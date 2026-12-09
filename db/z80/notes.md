@@ -36,6 +36,11 @@ SHA-1.
   code range.
 - 13 calls, 8 returns, no `jp (hl)`, no `jp (ix/iy)`, no push+ret dispatcher.
 - 0 `in`/`out` instructions; the PSG at `0x7F11` is never touched.
+- No ED `ld (nn),rr`/`ld rr,(nn)` form.  The decoder's four-byte length for
+  those eight encodings therefore does not move the walk: 360 instructions,
+  732 code bytes, 13 calls, 8 returns and 0 unreached bytes are unchanged.
+- Three `bit 7,(hl)` sites: `0x00A1`, `0x0131`, `0x01A4`.  Their F3/F5 come
+  from the WZ/MEMPTR high byte, which the translator now models.
 
 ## Self-modifying operands
 

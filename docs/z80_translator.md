@@ -57,7 +57,7 @@ them; `rom/` and `build/` stay gitignored.
 | `db/z80/notes.md` | the analysis facts, addresses only |
 | `src/platform/z80.h` | `struct z80`, `struct z80_image`, flag helpers, `Z80_CHECK` |
 | `src/platform/z80_rt.c` | reset, image guard, run loop, interrupts, trap |
-| `tests/z80/` | decoder table, 47 hand-assembled programs, C harness |
+| `tests/z80/` | decoder table, 62 hand-assembled programs, C harness |
 | `mk/z80.mk` | `check-z80` and the driver generation rule |
 
 ## 3. Decoder
@@ -65,7 +65,11 @@ them; `rom/` and `build/` stay gitignored.
 `decode(data, addr, base=0)` returns an `Insn` with the address, length, op,
 operands, condition, target, documented T-states and the number of M1 cycles
 (for R).  It handles the unprefixed table, `CB`, `ED`, `DD`, `FD` and
-`DDCB`/`FDCB`.
+`DDCB`/`FDCB`.  Instruction lengths include every prefix and operand byte: the
+eight ED loads `ED 43/4B/53/5B/63/6B/73/7B` are four bytes with the address at
+bytes 2/3, and the two-byte DD/FD forms (`add ix,rr`, `inc/dec ix`,
+`pop/push ix`, `ex (sp),ix`, `jp (ix)`, `ld sp,ix`) decode without reading a
+displacement they do not have.
 
 Documented means the Zilog Z80 CPU User Manual plus the documented prefixed
 forms.  The following are refused with `Unsupported`, never guessed:
@@ -116,6 +120,12 @@ of a hang.  The report is `build/z80/analysis.txt`.
 | YM `0x4000-0x4003` accesses | 15 |
 | PSG `0x7F11` accesses | 0 |
 | mailbox `0x1FEA-0x1FFF` accesses | 113 (the `ldir` clear expands to 42) |
+
+These numbers were re-run after the decoder was corrected to four-byte ED
+`LD (nn),rr`/`LD rr,(nn)` forms.  They are unchanged: the image contains no ED
+load form, so the walk, the 360 instructions, the 732 code bytes, the 13 calls,
+the 8 returns and the 0 unreached bytes are the same as before the fix.  (The
+driver has three `bit 7,(hl)` sites, at `0x00A1`, `0x0131` and `0x01A4`.)
 
 ### Interrupt entries
 
@@ -211,33 +221,68 @@ translated instruction; an unknown target is a `TRAP z80`.
 ### Flags
 
 S, Z, H, P/V, N and C are computed from the documented arithmetic.  The two
-undocumented flag bits are the part a reference core will check, so here is
-exactly what this translator does:
+undocumented bits F3/F5 and the internal WZ (MEMPTR) register are modelled too,
+because a reference core checks them.
 
 - **8-bit ALU results** (ADD, ADC, SUB, SBC, AND, OR, XOR, INC, DEC, NEG, DAA,
   and the CB rotates/shifts): F3/F5 are copies of result bits 3 and 5.
 - **CP**: F3/F5 are copies of the *operand* bits 3 and 5, not the result.
 - **BIT b,r**: F3/F5 are copies of the tested value's bits 3 and 5; S is set
   only for `bit 7` when the bit is 1; P/V is a copy of Z; H is set, N is clear,
-  C is preserved.
-- **RLCA/RRCA/RLA/RRA, CPL, SCF, CCF**: F3/F5 are copies of A's bits 3 and 5
-  (for SCF/CCF this replaces the old F3/F5; it is not ORed with them).
-- **ADD/ADC/SBC HL,rr**: F3/F5 are copies of the high byte of the result.
-- **LDI/LDD**: S/Z/C are preserved; H = N = 0; P/V = (BC != 0); F3/F5 are the
-  bits of A + the transferred byte.
+  C is preserved.  **BIT b,(HL)** takes F3/F5 from the high byte of WZ, and
+  **BIT b,(IX+d)/(IY+d)** from the high byte of the effective address.
+- **RLCA/RRCA/RLA/RRA, CPL**: F3/F5 are copies of A's bits 3 and 5.
+- **SCF/CCF**: F3/F5 are `(old F | A) & 0x28`, the SGS/Sharp/ZiLOG NMOS rule
+  (a bit already set in either the flags or A stays set).  S, Z and P/V are
+  preserved, H and N are cleared; CCF sets H from the old C and inverts C.
+- **ADD HL,rr**: F3/F5 are copies of the high byte of the result; S, Z, P/V
+  are preserved.  **ADC/SBC HL,rr**: F3/F5 come from the high byte and
+  S, Z, H, P/V, N and C from the full 16-bit operation, so Z is set only when
+  the whole 16-bit result is zero.
+- **LDI/LDD**: S/Z/C are preserved; H = N = 0; P/V = (BC != 0); F3 is bit 3
+  and F5 is bit 1 of A + the transferred byte.
 - **CPI/CPD**: S/Z/H/N come from A - value; P/V = (BC != 0); C is preserved;
-  F3/F5 come from A - value - H.
-- **INI/IND/OUTI/OUTD**: S is B's bit 7, Z is (B == 0), N is the transferred
-  byte's bit 7, H/C are set when value + (C + 1 or C - 1) (for IN) or value + L (for
-  OUT) exceeds 255, P/V is the parity of `(k & 7) ^ B`, F3/F5 are B's bits 3
-  and 5.
+  F3 is bit 3 and F5 is bit 1 of A - value - H.
+- **IN A,(n)** changes no flag.  **IN r,(C)** takes S, Z, F3/F5 and P/V from
+  the input byte, clears H and N and preserves C.
+- **INI/IND/OUTI/OUTD and their repeats**: S, Z and F3/F5 come from B after
+  the decrement; N is bit 7 of the transferred byte; H and C are set when the
+  k sum exceeds 255, where k is `value + C + 1` for INI, `value + C - 1` for
+  IND and `value + L` after the HL update for OUTI/OUTD; P/V is the parity of
+  `(k & 7) ^ B` with the same k and the decremented B.
 - **LDI/LDD/CPI/CPD/INI/IND/OUTI/OUTD** repeat by re-entering the instruction
   label, so the repeat's R increment and 5 extra T-states happen per iteration.
 
-Not modelled: the WZ/MEMPTR register.  In particular `BIT b,(HL)` and
-`BIT b,(IX+d)` take F3/F5 from the byte read, not from the high byte of the
-internal address; a reference core may disagree there.  The Q flag and the
-undocumented latch that affects SCF/CCF on some cores are not modelled.
+### WZ (MEMPTR)
+
+`struct z80` carries `uint16_t wz`.  The translated code updates it where the
+published research says the Z80 does, so `BIT b,(HL)` sees the same high byte
+a reference core uses:
+
+| instruction | WZ after |
+|---|---|
+| `(IX+d)`/`(IY+d)` operands, including BIT, rotates, INC/DEC and `ld (ix+d),n` | the effective address |
+| `LD A,(BC)` / `LD A,(DE)` | BC + 1 / DE + 1 |
+| `LD (BC),A` / `LD (DE),A` | `(A << 8) \| ((BC or DE + 1) & 0xFF)` |
+| `LD A,(nn)` / `LD (nn),A` | nn + 1 / `(A << 8) \| ((nn + 1) & 0xFF)` |
+| `LD HL,(nn)`, `LD (nn),HL`, ED `LD rr,(nn)`, ED `LD (nn),rr`, the DD/FD forms | nn + 1 |
+| `JP nn`, `JP cc,nn`, `CALL nn`, `CALL cc,nn` | nn, even when the condition is false |
+| `JR e`; `JR cc,e` and `DJNZ e` when taken | the target |
+| `RET`, `RETI`, `RETN`; `RET cc` when taken | the popped return address |
+| `RST p` | p |
+| `EX (SP),HL/IX/IY` | the value read from the stack |
+| `ADD/ADC/SBC HL,rr`, `ADD IX,rr`, `ADD IY,rr` | the destination pair before the addition + 1 |
+| `RLD` / `RRD` | HL + 1 |
+| `IN A,(n)` | `((A << 8) \| n) + 1` |
+| `OUT (n),A` | `(A << 8) \| ((n + 1) & 0xFF)` |
+| `IN r,(C)`, `OUT (C),r` | BC + 1 |
+| `INI` / `IND` | BC before + 1 / BC before - 1 |
+| `OUTI` / `OUTD` | BC after the decrement + 1 / - 1 |
+| repeating `LDIR`/`LDDR`/`CPIR`/`CPDR`/`INIR`/`INDR`/`OTIR`/`OTDR` | the instruction address + 1 |
+| one iteration of `CPI` / `CPD` | old WZ + 1 / old WZ - 1 |
+
+Instructions not in the table leave WZ unchanged.  Interrupt acceptance sets it
+like a call: IM 1 gives `0x0038`, IM 2 the vector, NMI `0x0066`.
 
 ### Timing
 
@@ -291,10 +336,11 @@ an indirect jump, a `halt`, an interrupt, or a budget stop.
 - **DI**: clears IFF1 and IFF2 immediately.
 - **IRQ**: `z80_irq(z, asserted)` sets the level.  At an instruction boundary
   with IFF1 set and no EI delay, `z80_run` accepts it: push PC, clear IFF1 and
-  IFF2, charge 13 T, then IM 1 gives `0x0038`, IM 2 gives `(I << 8) | z80_int_ack(z)`.
-  IM 0 would have to execute an opcode from the data bus, so it traps.
+  IFF2, charge 13 T, set WZ, then IM 1 gives `0x0038`, IM 2 gives
+  `(I << 8) | z80_int_ack(z)`.  IM 0 would have to execute an opcode from the
+  data bus, so it traps.
 - **NMI**: `z80_nmi(z)` sets the edge.  Delivery pushes PC, copies IFF1 to
-  IFF2, clears IFF1, charges 11 T and jumps to `0x0066`.
+  IFF2, clears IFF1, charges 11 T, sets WZ = W = 0x0066 and jumps to `0x0066`.
 - Interrupt delivery happens before the budget check in `z80_run`, so an
   interrupt is never starved by a slice boundary; it can overshoot the budget
   by 13 T-states.
@@ -386,14 +432,30 @@ for a jump/call/return/RST).  It charges the documented T-states and does not
 check a budget or dispatch to the target, so the harness can compare the whole
 `struct z80` and memory with a reference after one instruction.  Block
 instructions execute one iteration; the repeat is a control-flow back-edge, not
-part of a single instruction.  Every documented encoding can be emitted this
-way; `--coverage` generates all 716 of them and `check-z80` compiles the file.
+part of a single instruction.
+
+`struct z80` includes `uint16_t wz`, the internal WZ/MEMPTR register, as part of
+the state the test mode reads and writes.  Set `z->wz` to the reference's WZ
+before calling the generated function, and read it back (and compare it if the
+harness models WZ) after the call.  It matters for `BIT b,(HL)`, whose F3/F5
+come from the high byte of WZ.  A repeating block instruction executes one
+iteration in this mode, so the WZ value that belongs to the repeat back-edge is
+not applied; a harness that compares WZ must normalise it for those encodings
+the same way it normalises the 5 extra T-states.  The field is a normal named
+member added after the first version of `struct z80`: existing field-by-field
+and designated-initialiser users keep compiling, and `z80_reset` zeroes it.
+
+Every documented encoding can be emitted this way; `--coverage` generates all
+716 of them and `check-z80` compiles the file.
 
 ## 10. Checks
 
 `./dev check-z80` runs, in order:
 
-1. the 260-entry decoder table and the 27 refused encodings;
+1. the 260-entry decoder table, the 27 refused encodings, and the operand
+   checks: the eight ED loads are four bytes, two-byte DD/FD forms decode from
+   an unpadded buffer, and `operand_byte_offsets()` names the real operand
+   bytes;
 2. the loader verification (the six 68000 instructions and the sums);
 3. the analysis of the real image: 360 instructions, 732 code bytes, 4991 data
    bytes, no unreached byte, every indirect transfer resolved or listed;
@@ -403,12 +465,15 @@ way; `--coverage` generates all 716 of them and `check-z80` compiles the file.
    runtime check that one generated `--one` function executes exactly one
    instruction (stores the operand, leaves `pc` at the next address and
    charges 10 T);
-6. 47 hand-assembled programs: arithmetic and flags, 16-bit arithmetic,
-   rotates/shifts, bit operations, `ldir`/`lddr`/`cpir` (including a carry-in
-   case), stack, calls and returns, conditional jumps, `djnz`, index
-   registers, `ex`/`exx`, `daa`, `neg`, `cpl`/`scf`/`ccf`, IM 1 interrupts,
-   NMI and RETN, halt, halt idle and halt wake, `di`/`ei`, I/O,
-   `ld a,i`/`ld a,r`/`ld r,a`, RRD/RLD, and a mixed program;
+6. 62 hand-assembled programs: arithmetic and flags, 16-bit arithmetic,
+   rotates/shifts, bit operations (`BIT b,(HL)` from WZ and `BIT b,(IX+d)` from
+   the effective address), `ldir`/`lddr`/`cpir` (including a carry-in case),
+   stack, calls and returns, conditional jumps, `djnz`, index registers,
+   `ex`/`exx`, `daa`, `neg`, `cpl`/`scf`/`ccf` (including the `(old F | A)`
+   rule), IM 1 interrupts, NMI and RETN, halt, halt idle and halt wake,
+   `di`/`ei`, I/O (`in a,(n)` without a flag change, `outi`/`ini`/`ind` block
+   flags), `ld a,i`/`ld a,r`/`ld r,a`, RRD/RLD, the ED 16-bit loads and a
+   mixed program;
 7. the resume test: the mixed program is split at every instruction boundary
    (31 boundaries, 30 splits) and each resumed run must end with the same state
    and the same total T-states as the uninterrupted run;
@@ -424,19 +489,25 @@ instructions=360 code=732 data=4991 selfmod=28 resume=31`.
 
 ## 11. What is unverified
 
-Everything about flags and timing is **by documentation** until the
-differential test exists.  Specifically:
+Everything about flags and timing is **by documentation** and by the
+differential test, not by the reference core inside the game (there is none).
+Specifically:
 
-- The F3/F5 choices in section 5, the CP operand rule, the BIT value rule and
-  the block-instruction flag formulas are documented-by-test behaviour as
-  understood from public Z80 documentation, not compared against a reference
-  core in this tree.  The WZ/MEMPTR register is not modelled, so
-  `BIT b,(HL)`/`BIT b,(IX+d)` F3/F5 are the byte's bits, not the address high
-  byte's; a reference core may differ.  The Q flag is not modelled.
-- The T-state table is from the manual; the taken/not-taken and block repeat
-  extras are not yet compared with a reference.  The DAC sample rate depends on
-  this table, so the later sound task must validate the loop timing.
+- The F3/F5 rules in section 5 and the WZ table are the public documented-by-
+  research behaviour.  The differential test (`docs/notes/z80_difftest.md`)
+  reports zero `documented_flag` differences for every encoding after these
+  fixes; the only remaining flag class is `BIT b,(HL)`'s undocumented F3/F5,
+  because the harness does not pass its random WZ into `struct z80`.  The Q
+  flag and the manufacturer-specific SCF/CCF latch are not modelled.
+- The T-state table is from the manual; the differential test compares every
+  cost except the `INI`/`IND` 4-T oracle bias, and the block repeat back-edge is
+  normalised in the one-instruction mode.  The DAC sample rate depends on this
+  table, so the later sound task must validate the loop timing.
 - R is incremented per M1 fetch; HALT's idle fetch increments are not modelled.
+- Push order: `z80_push16` writes the high byte to SP-1 and then the low byte
+  to SP-2, the Z80 bus order.  A reference wrapper that logs the two stores in
+  ascending address order (low first) reports a different access order for
+  `PUSH`/`CALL`/`RST` even though the final memory is identical.
 - IM 0 delivery traps because it would require executing an opcode from the
   data bus.  The driver never uses it.
 - The bank/YM/mailbox attribution is constant propagation over the paths the
@@ -460,8 +531,12 @@ differential test exists.  Specifically:
 3. The two command slots A and B and the bank-byte semantics of a record are
    only partly decoded (`db/z80/notes.md`); the Z80 side treats them as opaque
    bytes.
-4. What the reference core does with `BIT b,(HL)` F3/F5 and with the block
-   instruction flags is the first thing the differential test should print.
+4. The `BIT b,(HL)` F3/F5 question is answered by the WZ model; the
+   differential test now needs to pass its randomised WZ into `struct z80`
+   (section 9) before it can compare those bits.  What remains is the
+   push/call/rst store-order difference, which is a representation choice of
+   the oracle wrapper, not an architectural one (the hardware writes the high
+   byte at SP-1 first, as the translator does).
 5. The NMI vector: `0x0066` is valid translated code but not a handler.  If the
    platform ever raises NMI, it will run the streaming routine at that point;
    the driver never enables interrupts, so this is not expected.

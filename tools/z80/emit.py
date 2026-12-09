@@ -606,7 +606,8 @@ def _block_step(ctx, name, direction):
         ctx.emit("z->wz = (uint16_t)(z80_get_bc(z) + %d);" % direction)
         ctx.emit("z->b--;")
         ctx.emit("z80_set_hl(z, (uint16_t)(z80_get_hl(z) + %d));" % direction)
-        ctx.emit("z80_io_flags(z, %s, z->b, (uint8_t)(z->c + 1));" % value)
+        ctx.emit("z80_io_flags(z, %s, z->b, (uint8_t)(z->c + %d));"
+                 % (value, direction))
         return "z->b != 0"
     if name in ("outi", "outd"):
         ctx.emit("uint16_t %s = z80_get_hl(z);" % hl)
@@ -615,7 +616,8 @@ def _block_step(ctx, name, direction):
         ctx.emit("z80_out(z, z80_get_bc(z), %s);" % value)
         ctx.emit("z->wz = (uint16_t)(z80_get_bc(z) + %d);" % direction)
         ctx.emit("z80_set_hl(z, (uint16_t)(%s + %d));" % (hl, direction))
-        ctx.emit("z80_io_flags(z, %s, z->b, (uint8_t)%s);" % (value, hl))
+        ctx.emit("z80_io_flags(z, %s, z->b, (uint8_t)z80_get_hl(z));"
+                 % value)
         return "z->b != 0"
     raise EmitError("unknown block instruction %s" % name)
 
@@ -726,6 +728,8 @@ def operand_byte_offsets(insn):
             else:
                 offsets[1] = "imm"
         elif insn.src in ("(ix+d)", "(iy+d)"):
+            offsets[2] = "disp"
+        elif insn.dst in ("(ix+d)", "(iy+d)"):
             offsets[2] = "disp"
     elif op == "ld16":
         offsets[insn.length - 2] = "imm"

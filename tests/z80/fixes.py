@@ -32,6 +32,8 @@ def _offset_cases():
         "2A 34 12": {1: "imm", 2: "imm"},
         "DD 21 34 12": {2: "imm", 3: "imm"},
         "DD 22 34 12": {2: "imm", 3: "imm"},
+        "DD 70 05": {2: "disp"},
+        "DD 36 05 66": {2: "disp", 3: "imm"},
     }
 
 
