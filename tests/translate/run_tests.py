@@ -97,6 +97,66 @@ def pea_l(address):
     return words(0x4879) + longs(address)
 
 
+def jsr_abs(address):
+    return words(0x4EB9) + longs(address)
+
+
+def bsr(addr, target):
+    return branch(0x6100, addr, target)
+
+
+def move_l_to_sp(value):
+    return words(0x2EBC) + longs(value)
+
+
+def move_l_to_disp_sp(value, disp):
+    return words(0x2F7C) + longs(value) + words(disp)
+
+
+def move_l_to_abs(value, address):
+    return words(0x23FC) + longs(value) + longs(address)
+
+
+def move_b_to_abs(value, address):
+    return words(0x13FC, value) + longs(address)
+
+
+def movea_l_imm_to(address, reg):
+    return words(0x207C | (reg << 9)) + longs(address)
+
+
+def movea_l_abs_to(address, reg):
+    return words(0x2079 | (reg << 9)) + longs(address)
+
+
+def move_w_sp_to_abs(address):
+    return words(0x33D7) + longs(address)
+
+
+def move_l_disp_sp_to_abs(disp, address):
+    return words(0x23EF, disp) + longs(address)
+
+
+def move_w_abs_to_sr(address):
+    return words(0x46F9) + longs(address)
+
+
+def move_w_imm_to_sr(value):
+    return words(0x46FC, value)
+
+
+def addq_l_abs(value, address):
+    return words(0x52B9) + longs(address)
+
+
+def cmpi_l_abs(value, address):
+    return words(0x0CB9) + longs(value) + longs(address)
+
+
+def tst_b_abs(address):
+    return words(0x4A39) + longs(address)
+
+
 RTS = words(0x4E75)
 NOP = words(0x4E71)
 JMP_A0 = words(0x4ED0)
@@ -124,6 +184,7 @@ PRELUDE = r"""
 #include "gen.h"
 #include "m68k.h"
 #include "bus.h"
+#include "m68k_hand.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -136,6 +197,14 @@ static int check(uint32_t got, uint32_t want, const char *what)
 {
   if (got == want) return 0;
   printf("  %%s: got %%08X want %%08X\n", what, got, want);
+  return 1;
+}
+
+static int check_le(uintptr_t got, uintptr_t limit, const char *what)
+{
+  if (got <= limit) return 0;
+  printf("  %%s: got %%lu want <= %%lu\n", what, (unsigned long)got,
+         (unsigned long)limit);
   return 1;
 }
 
@@ -165,6 +234,12 @@ static int64_t ack_at[8];
 static int ack_levels[8];
 static int ack_next[8];
 
+static uintptr_t depth_base;
+static uintptr_t ack_depth_at[16];
+static uintptr_t ack_depth_max;
+static int trigger_irq_level;
+static uint32_t trigger_irq_addr;
+
 uint8_t io_read8(uint32_t addr) { (void)addr; return 0xFF; }
 uint16_t io_read16(uint32_t addr)
 {
@@ -174,7 +249,14 @@ uint16_t io_read16(uint32_t addr)
   (void)addr;
   return 0xFFFF;
 }
-void io_write8(uint32_t addr, uint8_t value) { (void)addr; (void)value; }
+void io_write8(uint32_t addr, uint8_t value)
+{
+  (void)value;
+  if (trigger_irq_level && addr == trigger_irq_addr) {
+    g_cpu.irq = (uint8_t)trigger_irq_level;
+    g_cpu.cycle_end = g_cpu.cycles;
+  }
+}
 void io_write16(uint32_t addr, uint16_t value)
 {
   if (io_writes < 16) io_write_at[io_writes] = g_cpu.cycles;
@@ -193,6 +275,11 @@ void hw_irq_ack(struct cpu *c, int level)
     c->irq = (uint8_t)ack_next[index];
   } else {
     c->irq = 0;
+  }
+  if (depth_base) {
+    uintptr_t depth = depth_base - (uintptr_t)&index;
+    if (index < 16) ack_depth_at[index] = depth;
+    if (depth > ack_depth_max) ack_depth_max = depth;
   }
 }
 """ % (SENTINEL, STACK)
@@ -540,6 +627,136 @@ def drop_return():
     return Case("callee drops its return address", rom.bytes(), main=main)
 
 
+def replace_slot_unwinds():
+    rom = Rom()
+    rom.put(0x200, jsr_abs(0x300))
+    rom.put(0x206, moveq(1, 1))
+    rom.put(0x208, RTS)
+    rom.put(0x300, move_l_to_sp(0x400))
+    rom.put(0x306, RTS)
+    rom.put(0x400, moveq(2, 2))
+    rom.put(0x402, RTS)
+    main = "\n".join([
+        "static uintptr_t depth_base;",
+        "static uintptr_t depth_400;",
+        "static int probe_calls;",
+        "",
+        "void probe_400(struct cpu *c)",
+        "{",
+        "  probe_calls++;",
+        "  depth_400 = depth_base - (uintptr_t)__builtin_frame_address(0);",
+        "  c->d[2] = 2;",
+        "  m68k_rts(c);",
+        "}",
+        "",
+        "int main(void)",
+        "{",
+        "  char marker;",
+        "  depth_base = (uintptr_t)&marker;",
+        "  cpu_start(0x000400u);",
+        "  push32(SENTINEL);",
+        "  m68k_resume(&g_cpu);",
+        "  uintptr_t direct = depth_400;",
+        "  cpu_start(0x000200u);",
+        "  push32(SENTINEL);",
+        "  probe_calls = 0;",
+        "  fn_000200(&g_cpu);",
+        "  while ((g_cpu.pc & 0xFFFFFFu) != (SENTINEL & 0xFFFFFFu)) {",
+        "    if (!m68k_resume(&g_cpu)) break;",
+        "  }",
+        "  failures += check(g_cpu.d[0], 0u, \"d0\");",
+        "  failures += check(g_cpu.d[1], 0u, \"d1 (continuation skipped)\");",
+        "  failures += check(g_cpu.d[2], 2u, \"d2\");",
+        "  failures += check(g_cpu.pc, SENTINEL, \"pc\");",
+        "  failures += check(g_cpu.a[7], STACK, \"a7\");",
+        "  failures += check((uint32_t)probe_calls, 1u, \"probe calls\");",
+        "  failures += check_le(depth_400, direct, \"probe depth one frame\");",
+        "  return failures ? 1 : 0;",
+        "}",
+    ])
+    return Case("replace slot unwinds", rom.bytes(),
+                entries=[(0x400, "depth probe")],
+                replacements={0x400: "probe_400"}, main=main)
+
+
+DROP_DEPTH_MAIN = "\n".join([
+    "static uintptr_t depth_base;",
+    "static uintptr_t depth_probe;",
+    "static int probe_calls;",
+    "",
+    "void probe_180(struct cpu *c)",
+    "{",
+    "  probe_calls++;",
+    "  depth_probe = depth_base - (uintptr_t)__builtin_frame_address(0);",
+    "  c->d[3] = 0x77;",
+    "  m68k_rts(c);",
+    "}",
+    "",
+    "int main(void)",
+    "{",
+    "  char marker;",
+    "  depth_base = (uintptr_t)&marker;",
+    "  cpu_start(0x000140u);",
+    "  push32(SENTINEL);",
+    "  fn_000140(&g_cpu);",
+    "  uintptr_t normal = depth_probe;",
+    "  cpu_start(0x000100u);",
+    "  push32(SENTINEL);",
+    "  probe_calls = 0;",
+    "  fn_000100(&g_cpu);",
+    "  while ((g_cpu.pc & 0xFFFFFFu) != (SENTINEL & 0xFFFFFFu)) {",
+    "    if (!m68k_resume(&g_cpu)) break;",
+    "  }",
+    "  failures += check(g_cpu.d[0], 0u, \"d0\");",
+    "  failures += check(g_cpu.d[3], 0x77u, \"d3\");",
+    "  failures += check(g_cpu.pc, SENTINEL, \"pc\");",
+    "  failures += check(g_cpu.a[7], STACK, \"a7\");",
+    "  failures += check((uint32_t)probe_calls, 1u, \"probe calls\");",
+    "  failures += check_le(depth_probe, normal + 16u, \"continuation depth\");",
+    "  return failures ? 1 : 0;",
+    "}",
+])
+
+DROP_DEPTH_ENTRIES = [
+    (0x100, "dropping caller"),
+    (0x104, "foreign continuation"),
+    (0x140, "normal caller"),
+    (0x180, "depth probe"),
+]
+
+
+def _drop_depth_rom():
+    rom = Rom()
+    rom.put(0x100, bsr(0x100, 0x200))
+    rom.put(0x104, branch(0x6000, 0x104, 0x180))
+    rom.put(0x140, bsr(0x140, 0x240))
+    rom.put(0x144, branch(0x6000, 0x144, 0x180))
+    rom.put(0x180, moveq(0x77, 3))
+    rom.put(0x182, RTS)
+    rom.put(0x200, bsr(0x200, 0x300))
+    rom.put(0x204, moveq(0x99, 0))
+    rom.put(0x206, RTS)
+    rom.put(0x240, RTS)
+    return rom
+
+
+def drop_return_to_entry():
+    rom = _drop_depth_rom()
+    rom.put(0x300, addq_l(4, 7, areg=True))
+    rom.put(0x302, RTS)
+    return Case("drop return to entry", rom.bytes(), entries=DROP_DEPTH_ENTRIES,
+                replacements={0x180: "probe_180"}, main=DROP_DEPTH_MAIN)
+
+
+def drop_return_jump_on():
+    rom = _drop_depth_rom()
+    rom.put(0x300, addq_l(4, 7, areg=True))
+    rom.put(0x302, words(0x4EF9) + longs(0x500))
+    rom.put(0x500, RTS)
+    return Case("drop return jump on", rom.bytes(), entries=DROP_DEPTH_ENTRIES,
+                replacements={0x180: "probe_180"}, main=DROP_DEPTH_MAIN)
+
+
 def pea_rts():
     rom = Rom()
     rom.put(0x200, branch(0x6100, 0x200, 0x300))
@@ -550,20 +767,324 @@ def pea_rts():
     rom.put(0x500, moveq(0xCD, 0))
     rom.put(0x502, RTS)
     main = "\n".join([
+        "static uintptr_t depth_base;",
+        "static uintptr_t depth_500;",
+        "static int probe_calls;",
+        "",
+        "void probe_500(struct cpu *c)",
+        "{",
+        "  probe_calls++;",
+        "  depth_500 = depth_base - (uintptr_t)__builtin_frame_address(0);",
+        "  c->d[0] = 0xFFFFFFCDu;",
+        "  m68k_rts(c);",
+        "}",
+        "",
         "int main(void)",
         "{",
+        "  char marker;",
+        "  depth_base = (uintptr_t)&marker;",
+        "  cpu_start(0x000500u);",
+        "  push32(SENTINEL);",
+        "  m68k_resume(&g_cpu);",
+        "  uintptr_t direct = depth_500;",
         "  cpu_start(0x000200u);",
         "  push32(SENTINEL);",
+        "  probe_calls = 0;",
         "  fn_000200(&g_cpu);",
         "  failures += check(g_cpu.d[0], 0xFFFFFFCDu, \"d0\");",
         "  failures += check(g_cpu.d[2], 0xFFFFFFCDu, \"d2\");",
         "  failures += check(g_cpu.pc, SENTINEL, \"pc\");",
         "  failures += check(g_cpu.a[7], STACK, \"a7\");",
+        "  failures += check((uint32_t)probe_calls, 1u, \"probe calls\");",
+        "  if (depth_500 <= direct + 16u) {",
+        "    printf(\"  pea probe not nested: got %lu direct %lu\\n\",",
+        "           (unsigned long)depth_500, (unsigned long)direct);",
+        "    failures++;",
+        "  }",
         "  return failures ? 1 : 0;",
         "}",
     ])
     return Case("pea then rts dispatches and returns", rom.bytes(),
-                entries=[(0x500, "pea target")], main=main)
+                entries=[(0x500, "pea target")],
+                replacements={0x500: "probe_500"}, main=main)
+
+
+IRQ_SAVED_SR = 0x00FFF500
+IRQ_SAVED_PC = 0x00FFF502
+IRQ_IN_JOB = 0x00FFF506
+IRQ_FLAG = 0x00FFF507
+IRQ_COUNTER = 0x00FFF508
+IRQ_STUB = 0x150
+IRQ_JOB = 0x400
+IRQ_JOB_WAIT = 0x40A
+IRQ_MAIN_WAIT = 0x20C
+
+
+def irq_rom(events):
+    rom = Rom()
+    rom.data[0x78:0x7C] = longs(0x100)
+    rom.put(0x100, move_w_sp_to_abs(IRQ_SAVED_SR))
+    rom.put(0x106, move_l_disp_sp_to_abs(2, IRQ_SAVED_PC))
+    rom.put(0x10E, addq_l_abs(1, IRQ_COUNTER))
+    rom.put(0x114, cmpi_l_abs(events, IRQ_COUNTER))
+    rom.put(0x11E, branch(0x6600, 0x11E, 0x12A))
+    rom.put(0x120, move_l_to_disp_sp(SENTINEL, 2))
+    rom.put(0x128, branch(0x6000, 0x128, 0x132))
+    rom.put(0x12A, move_l_to_disp_sp(IRQ_STUB, 2))
+    rom.put(0x132, move_b_to_abs(1, IRQ_FLAG))
+    rom.put(0x13A, words(0x4E73))
+    rom.put(0x150, RTS)
+    rom.put(0x200, movea_l_imm_to(STACK, 7))
+    rom.put(0x206, jsr_abs(0x300))
+    rom.put(0x20C, move_b_to_abs(0, IRQ_IN_JOB))
+    rom.put(0x214, branch(0x6000, 0x214, 0x200))
+    rom.put(0x300, tst_b_abs(IRQ_FLAG))
+    rom.put(0x306, branch(0x6700, 0x306, 0x318))
+    rom.put(0x308, movea_l_abs_to(IRQ_SAVED_PC, 3))
+    rom.put(0x30E, move_w_abs_to_sr(IRQ_SAVED_SR))
+    rom.put(0x314, branch(0x6000, 0x314, 0x320))
+    rom.put(0x316, NOP)
+    rom.put(0x318, movea_l_imm_to(IRQ_JOB, 3))
+    rom.put(0x31E, NOP)
+    rom.put(0x320, move_b_to_abs(1, IRQ_IN_JOB))
+    rom.put(0x328, words(0x4ED3))
+    rom.put(0x400, addq_l(1, 5))
+    rom.put(0x402, move_b_to_abs(1, 0xA10001))
+    rom.put(0x40A, branch(0x6000, 0x40A, 0x400))
+    rom.put(0x600, move_w_imm_to_sr(0x2000))
+    rom.put(0x604, RTS)
+    rom.put(0x620, words(0x4E73))
+    return rom
+
+
+IRQ_ENTRIES = [
+    (0x100, "level 6 deferral handler"),
+    (0x150, "deferral stub"),
+    (0x200, "main loop"),
+    (0x20C, "main loop continuation"),
+    (0x300, "decoder dispatcher"),
+    (0x400, "job instruction 1"),
+    (0x40A, "job instruction 2"),
+    (0x600, "move to sr probe"),
+    (0x620, "rte probe"),
+]
+
+
+def irq_handler_rewrites_pc_body(events, include_depth):
+    lines = [
+        "static uintptr_t depth_base;",
+        "static int trigger_irq_level;",
+        "static uint32_t trigger_irq_addr;",
+        "",
+        "int main(void)",
+        "{",
+        "  char marker;",
+        "  depth_base = (uintptr_t)&marker;",
+        "  if (!bus_load_rom(\"rom.bin\")) return 9;",
+        "  memset(ram, 0, sizeof ram);",
+        "  trigger_irq_level = 6;",
+        "  trigger_irq_addr = 0x00A10001u;",
+        "  cpu_start(0x000200u);",
+        "  m68k_set_sr(&g_cpu, 0x2000);",
+        "  fn_000200(&g_cpu);",
+        "  failures += check(g_cpu.d[5], %du, \"d5\");" % (events & 0xFFFFFFFF),
+        "  failures += check((uint32_t)rd32(0x%08Xu), 0x%08Xu, \"saved pc\");"
+        % (IRQ_SAVED_PC, IRQ_JOB_WAIT),
+        "  failures += check((uint32_t)rd16(0x%08Xu), 0x2000u, \"saved sr\");"
+        % IRQ_SAVED_SR,
+        "  failures += check((uint32_t)rd32(0x%08Xu), %du, \"counter\");"
+        % (IRQ_COUNTER, events & 0xFFFFFFFF),
+        "  failures += check((uint32_t)rd8(0x%08Xu), 1u, \"flag\");" % IRQ_FLAG,
+        "  failures += check((uint32_t)rd8(0x%08Xu), 1u, \"in-job flag\");" % IRQ_IN_JOB,
+        "  failures += check((uint32_t)ack_count, %du, \"ack count\");"
+        % (events & 0xFFFFFFFF),
+        "  failures += check(g_cpu.pc, SENTINEL, \"pc\");",
+        "  failures += check(g_cpu.a[7], STACK - 4u, \"a7\");",
+        "  failures += check(g_cpu.insn_pc, 0x0000013Au, \"insn_pc is the rte\");",
+    ]
+    if include_depth:
+        lines += [
+            "  failures += check_le(ack_depth_max, ack_depth_at[9] + 8u, \"ack depth\");",
+            "  failures += check_le(ack_depth_max, 4096u, \"ack depth bound\");",
+        ]
+    lines += [
+        "  return failures ? 1 : 0;",
+        "}",
+    ]
+    return "\n".join(lines)
+
+
+def irq_handler_rewrites_pc():
+    rom = irq_rom(12)
+    return Case("irq handler rewrites pc", rom.bytes(), entries=IRQ_ENTRIES,
+                main=irq_handler_rewrites_pc_body(12, False))
+
+
+def irq_in_sr_write_unwinds():
+    rom = irq_rom(2)
+    main = "\n".join([
+        "static uintptr_t depth_base;",
+        "static int trigger_irq_level;",
+        "static uint32_t trigger_irq_addr;",
+        "",
+        "int main(void)",
+        "{",
+        "  char marker;",
+        "  depth_base = (uintptr_t)&marker;",
+        "  if (!bus_load_rom(\"rom.bin\")) return 9;",
+        "  memset(ram, 0, sizeof ram);",
+        "  cpu_start(0x000600u);",
+        "  m68k_set_sr(&g_cpu, 0x2700);",
+        "  g_cpu.a[7] = STACK - 4u;",
+        "  wr32(g_cpu.a[7], 0x0000020Cu);",
+        "  g_cpu.irq = 6;",
+        "  fn_000600(&g_cpu);",
+        "  failures += check(g_cpu.pc, 0x00000150u, \"move to sr pc is the stub\");",
+        "  failures += check(g_cpu.a[7], STACK - 4u, \"move to sr a7\");",
+        "  failures += check((uint32_t)ack_count, 1u, \"move to sr ack count\");",
+        "  failures += check((uint32_t)rd32(0x%08Xu), 0x00000604u, \"move to sr saved pc\");"
+        % IRQ_SAVED_PC,
+        "  ack_count = 0;",
+        "  memset(ram, 0, sizeof ram);",
+        "  cpu_start(0x000620u);",
+        "  g_cpu.a[7] = STACK - 8u;",
+        "  wr16(STACK - 8u, 0x2000u);",
+        "  wr32(STACK - 6u, 0x00000630u);",
+        "  wr32(STACK - 2u, 0x00DEAD00u);",
+        "  g_cpu.irq = 6;",
+        "  fn_000620(&g_cpu);",
+        "  failures += check(g_cpu.pc, 0x00000150u, \"rte pc is the stub\");",
+        "  failures += check(g_cpu.a[7], STACK - 2u, \"rte a7\");",
+        "  failures += check((uint32_t)ack_count, 1u, \"rte ack count\");",
+        "  failures += check((uint32_t)rd32(0x%08Xu), 0x00000630u, \"rte saved pc\");"
+        % IRQ_SAVED_PC,
+        "  return failures ? 1 : 0;",
+        "}",
+    ])
+    return Case("irq in sr write unwinds", rom.bytes(), entries=IRQ_ENTRIES,
+                main=main)
+
+
+def recursion_same_ret():
+    rom = Rom()
+    rom.put(0x200, tst_l(0))
+    rom.put(0x202, branch(0x6700, 0x202, 0x210))
+    rom.put(0x204, subq_l(1, 0))
+    rom.put(0x206, bsr(0x206, 0x200))
+    rom.put(0x20A, addq_l(1, 1))
+    rom.put(0x20C, RTS)
+    rom.put(0x210, addq_l(8, 7, areg=True))
+    rom.put(0x212, RTS)
+    main = "\n".join([
+        "int main(void)",
+        "{",
+        "  cpu_start(0x000200u);",
+        "  push32(SENTINEL);",
+        "  g_cpu.d[0] = 3u;",
+        "  fn_000200(&g_cpu);",
+        "  failures += check(g_cpu.d[0], 0u, \"d0\");",
+        "  failures += check(g_cpu.d[1], 1u, \"d1 (continuation once)\");",
+        "  failures += check(g_cpu.pc, SENTINEL, \"pc\");",
+        "  failures += check(g_cpu.a[7], STACK, \"a7\");",
+        "  return failures ? 1 : 0;",
+        "}",
+    ])
+    return Case("recursion same ret", rom.bytes(), main=main)
+
+
+def unwind_to_run_unknown():
+    rom = Rom()
+    rom.put(0x200, bsr(0x200, 0x300))
+    rom.put(0x204, moveq(0x99, 0))
+    rom.put(0x206, RTS)
+    rom.put(0x300, addq_l(4, 7, areg=True))
+    rom.put(0x302, RTS)
+    main = "\n".join([
+        "int main(void)",
+        "{",
+        "  cpu_start(0x000200u);",
+        "  push32(0x00ABCDEEu);",
+        "  fn_000200(&g_cpu);",
+        "  m68k_run(&g_cpu);",
+        "  return 0;",
+        "}",
+    ])
+    return Case("unwind to run unknown", rom.bytes(), main=main, expect_exit=3,
+                expect_stderr=["UNKNOWN TARGET ABCDEE", "kind r"])
+
+
+def replace_slot_soak_main():
+    return "\n".join([
+        "static uintptr_t depth_base;",
+        "static uintptr_t depth_at_ten;",
+        "static uintptr_t depth_max;",
+        "static unsigned probe_calls;",
+        "",
+        "void probe_400(struct cpu *c)",
+        "{",
+        "  probe_calls++;",
+        "  uintptr_t depth = depth_base - (uintptr_t)__builtin_frame_address(0);",
+        "  if (probe_calls == 10u) depth_at_ten = depth;",
+        "  if (depth > depth_max) depth_max = depth;",
+        "  c->a[7] -= 4u;",
+        "  if (--c->d[7] != 0) wr32(c->a[7], 0x00000200u);",
+        "  else wr32(c->a[7], SENTINEL);",
+        "  m68k_rts(c);",
+        "}",
+        "",
+        "int main(void)",
+        "{",
+        "  char marker;",
+        "  depth_base = (uintptr_t)&marker;",
+        "  cpu_start(0x000200u);",
+        "  g_cpu.d[7] = 100000u;",
+        "  fn_000200(&g_cpu);",
+        "  while ((g_cpu.pc & 0xFFFFFFu) != (SENTINEL & 0xFFFFFFu)) {",
+        "    if (!m68k_resume(&g_cpu)) break;",
+        "  }",
+        "  failures += check(g_cpu.d[7], 0u, \"d7\");",
+        "  failures += check((uint32_t)probe_calls, 100000u, \"probe calls\");",
+        "  failures += check(g_cpu.pc, SENTINEL, \"pc\");",
+        "  failures += check(g_cpu.a[7], STACK, \"a7\");",
+        "  failures += check_le(depth_max, depth_at_ten + 8u, \"depth after 100000\");",
+        "  failures += check_le(depth_max, 4096u, \"depth bound\");",
+        "  return failures ? 1 : 0;",
+        "}",
+    ])
+
+
+def replace_slot_soak(name, flags):
+    rom = Rom()
+    rom.put(0x200, jsr_abs(0x210))
+    rom.put(0x206, branch(0x6000, 0x206, 0x200))
+    rom.put(0x210, move_l_to_sp(0x400))
+    rom.put(0x216, RTS)
+    rom.put(0x400, moveq(0, 6))
+    rom.put(0x402, RTS)
+    return Case(name, rom.bytes(), entries=[(0x400, "depth probe")],
+                replacements={0x400: "probe_400"},
+                main=replace_slot_soak_main(), cflags=flags)
+
+
+def soak_replace_slot_100k():
+    return replace_slot_soak("soak replace slot 100k", CFLAGS)
+
+
+def soak_replace_slot_100k_o0():
+    return replace_slot_soak("soak replace slot 100k O0", CFLAGS_O0)
+
+
+def soak_irq_deferral_100k():
+    rom = irq_rom(100000)
+    return Case("soak irq deferral 100k", rom.bytes(), entries=IRQ_ENTRIES,
+                main=irq_handler_rewrites_pc_body(100000, True))
+
+
+def soak_irq_deferral_100k_o0():
+    rom = irq_rom(100000)
+    return Case("soak irq deferral 100k O0", rom.bytes(), entries=IRQ_ENTRIES,
+                main=irq_handler_rewrites_pc_body(100000, True),
+                cflags=CFLAGS_O0)
 
 
 def untranslated():
@@ -741,7 +1262,7 @@ def irq_handler_pea_rts():
         "  if (!bus_load_rom(\"rom.bin\")) return 9;",
         "  cpu_start(0x000200u);",
         "  g_cpu.irq = 4; g_cpu.imask = 0;",
-        "  m68k_irq(&g_cpu, SENTINEL);",
+        "  failures += check((uint32_t)m68k_irq(&g_cpu, SENTINEL), 0u, \"status\");",
         "  failures += check(g_cpu.d[3], 5u, \"d3\");",
         "  failures += check(g_cpu.pc, SENTINEL, \"pc\");",
         "  failures += check(g_cpu.a[7], STACK, \"a7\");",
@@ -876,7 +1397,7 @@ def irq_inside_rte():
         "  ack_next[0] = 4;",
         "  g_cpu.irq = 6;",
         "  g_cpu.cycle_end = (int64_t)1 << 60;",
-        "  m68k_irq(&g_cpu, 0x00002000u);",
+        "  failures += check((uint32_t)m68k_irq(&g_cpu, 0x00002000u), 0u, \"status\");",
         "  failures += check((uint32_t)rd16(0xFFFFF500u), 2u, \"handler order\");",
         "  failures += check(rd32(0xFFFFF502u), 0x00002000u, \"level 4 stacked pc\");",
         "  failures += check((uint32_t)ack_count, 2u, \"ack count\");",
@@ -1087,10 +1608,15 @@ def flow_continuation_checks():
     probe = ctx.lines[-4:-1]
     if probe != [
         "#ifdef M68K_TRACE",
-        "if ((c->pc & 0xFFFFFFu) != 0x00000202u) m68k_stack_abandon(c);",
+        "if ((c->pc & 0xFFFFFFu) != 0x00000202u) m68k_stack_abandon(c, return_slot);",
         "#endif",
     ]:
         errors.append("abandon probe before the resume loop is %r" % (probe,))
+    resume = ctx.lines[-1]
+    if not resume.startswith("while ((c->pc & 0xFFFFFFu) != 0x00000202u)"):
+        errors.append("resume loop is %r" % resume)
+    if "m68k_slot_popped(c, return_slot)" not in resume:
+        errors.append("resume loop does not test the return slot: %r" % resume)
 
     return errors
 
@@ -1107,7 +1633,18 @@ def make_cases():
         indirect_jmp(),
         indirect_jsr(),
         drop_return(),
+        drop_return_to_entry(),
+        drop_return_jump_on(),
         pea_rts(),
+        replace_slot_unwinds(),
+        irq_handler_rewrites_pc(),
+        irq_in_sr_write_unwinds(),
+        recursion_same_ret(),
+        unwind_to_run_unknown(),
+        soak_replace_slot_100k(),
+        soak_replace_slot_100k_o0(),
+        soak_irq_deferral_100k(),
+        soak_irq_deferral_100k_o0(),
         untranslated(),
         unknown_target(),
         replacement(),

@@ -104,6 +104,20 @@ static void case_lsl_w_imm3_wrong_extra(struct cpu *c)
   /* The data-dependent extra is deliberately left out so the cycle check must catch it. */
 }
 
+static void case_lsl_w_imm3_pending_cycles(struct cpu *c)
+{
+  lsl_w_3(c);
+  /* The extra is charged only through the deferred counter, as generated code now does. */
+  c->pending += 3 * 2 * 7;
+}
+
+static void case_lsl_w_imm3_pending_wrong_extra(struct cpu *c)
+{
+  lsl_w_3(c);
+  /* One cycle too many through pending, so the cycle check must report a difference. */
+  c->pending += 3 * 2 * 7 + 7;
+}
+
 static void set_move_w_flags(struct cpu *c, uint16_t value)
 {
   c->n = (uint8_t)(value >> 15);
@@ -233,6 +247,8 @@ const struct difftest_case difftest_cases[] = {
   { "bne_short", "cycles", { 0x66, 0x02 }, 2, case_bne_short_cycles },
   { "lsl_w_imm3", "cycles", { 0xE7, 0x48 }, 2, case_lsl_w_imm3_cycles },
   { "lsl_w_imm3_wrong_extra", "cycles", { 0xE7, 0x48 }, 2, case_lsl_w_imm3_wrong_extra },
+  { "lsl_w_imm3_pending", "cycles", { 0xE7, 0x48 }, 2, case_lsl_w_imm3_pending_cycles },
+  { "lsl_w_imm3_pending_wrong_extra", "cycles", { 0xE7, 0x48 }, 2, case_lsl_w_imm3_pending_wrong_extra },
   { "nop", "selftest", { 0x4E, 0x71 }, 2, case_nop },
   { "moveq", "selftest", { 0x70, 0x05 }, 2, case_moveq },
   { "move_w_to_mem", "selftest", { 0x30, 0x80 }, 2, case_move_w_to_mem },

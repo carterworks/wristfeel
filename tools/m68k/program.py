@@ -53,7 +53,7 @@ class ProgramFlow(Flow):
     def after_sr_write(self, ctx, next_pc):
         if isinstance(next_pc, int):
             next_pc = _u32(self.logical_pc(next_pc))
-        ctx.emit(f"if (c->irq > c->imask) m68k_irq_in_insn(c, {next_pc});")
+        ctx.emit(f"if (c->irq > c->imask && m68k_irq_in_insn(c, {next_pc})) return;")
 
     def _jump(self, ctx, target):
         target = mask(target)
@@ -97,16 +97,18 @@ class ProgramFlow(Flow):
     def _push_return(self, ctx, return_addr):
         ctx.emit("c->a[7] -= 4;")
         ctx.emit("wr32(c->a[7], %s);" % _u32(self.logical_pc(return_addr)))
+        ctx.emit("return_slot = c->a[7];")
 
     def _resume(self, ctx, return_addr):
         ctx.emit("#ifdef M68K_TRACE")
         ctx.emit(
-            "if ((c->pc & 0xFFFFFFu) != %s) m68k_stack_abandon(c);"
+            "if ((c->pc & 0xFFFFFFu) != %s) m68k_stack_abandon(c, return_slot);"
             % _u32(mask(return_addr))
         )
         ctx.emit("#endif")
         ctx.emit(
-            "while ((c->pc & 0xFFFFFFu) != %s) { if (!m68k_resume(c)) return; }"
+            "while ((c->pc & 0xFFFFFFu) != %s) { "
+            "if (m68k_slot_popped(c, return_slot) || !m68k_resume(c)) return; }"
             % _u32(mask(return_addr))
         )
 
@@ -287,6 +289,8 @@ class Program:
             "void %s(struct cpu *c)" % body_name,
             "{",
         ]
+        if any(insn.flow in ("call", "callind") for insn in insns):
+            lines.append("  uint32_t return_slot;")
         for segment in self.segments_of(function):
             lines.append(self._segment_guard(function, segment))
         if insns and insns[0].addr != function.entry:

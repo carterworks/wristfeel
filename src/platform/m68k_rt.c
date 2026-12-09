@@ -44,14 +44,15 @@ void m68k_stack_begin(const void *base)
   stack_on = stack_log != NULL;
 }
 
-void m68k_stack_abandon(const struct cpu *c)
+void m68k_stack_abandon(const struct cpu *c, uint32_t slot)
 {
   if (!stack_on) return;
   uintptr_t depth = stack_depth((uintptr_t)&depth);
   stack_abandon_events++;
-  fprintf(stack_log, "abandon %llu %06X -> %06X depth %lu\n",
+  fprintf(stack_log, "abandon %llu %06X -> %06X depth %lu %s\n",
           (unsigned long long)m68k_trace_state.index,
-          c->insn_pc & 0xFFFFFFu, c->pc & 0xFFFFFFu, (unsigned long)depth);
+          c->insn_pc & 0xFFFFFFu, c->pc & 0xFFFFFFu, (unsigned long)depth,
+          m68k_slot_popped(c, slot) ? "dead" : "alive");
 }
 
 static void stack_frame_end(uintptr_t here)
@@ -87,7 +88,7 @@ void m68k_set_sr(struct cpu *c, uint16_t sr)
   if (!(sr & 0x2000)) m68k_trap(c, c->insn_pc, "left supervisor mode");
 }
 
-void m68k_sync(struct cpu *c, uint32_t pc)
+int m68k_sync(struct cpu *c, uint32_t pc)
 {
   c->pc = pc;
   for (;;) {
@@ -102,17 +103,18 @@ void m68k_sync(struct cpu *c, uint32_t pc)
       }
 #endif
     }
-    if (c->irq <= c->imask) return;
-    m68k_irq(c, pc);
+    if (c->irq <= c->imask) return 0;
+    if (m68k_irq(c, pc)) return 1;
   }
 }
 
-static void m68k_interrupt(struct cpu *c, uint32_t ret_pc, int inside_instruction)
+static int m68k_interrupt(struct cpu *c, uint32_t ret_pc, int inside_instruction)
 {
   int level = c->irq;
   uint16_t sr = m68k_get_sr(c);
   c->a[7] -= 4;
   wr32(c->a[7], ret_pc);
+  uint32_t slot = c->a[7];
   c->a[7] -= 2;
   wr16(c->a[7], sr);
   c->s = (uint8_t)(c->s & ~4u);
@@ -128,9 +130,14 @@ static void m68k_interrupt(struct cpu *c, uint32_t ret_pc, int inside_instructio
   c->pc = rd32(0x60 + 4 * (uint32_t)level) & 0xFFFFFFu;
   m68k_jump(c);
 #ifdef M68K_TRACE
-  if ((c->pc & 0xFFFFFFu) != (ret_pc & 0xFFFFFFu)) m68k_stack_abandon(c);
+  if ((c->pc & 0xFFFFFFu) != (ret_pc & 0xFFFFFFu)) m68k_stack_abandon(c, slot);
 #endif
   while ((c->pc & 0xFFFFFFu) != (ret_pc & 0xFFFFFFu)) {
+    if (m68k_slot_popped(c, slot)) {
+      c->jump_from = c->insn_pc;
+      c->jump_kind = 'u';
+      return 1;
+    }
     if (!m68k_resume(c)) {
       char reason[96];
       snprintf(reason, sizeof reason, "interrupt handler returned to %06X instead",
@@ -140,16 +147,17 @@ static void m68k_interrupt(struct cpu *c, uint32_t ret_pc, int inside_instructio
   }
   c->cycles += c->pending;
   c->pending = 0;
+  return 0;
 }
 
-void m68k_irq(struct cpu *c, uint32_t ret_pc)
+int m68k_irq(struct cpu *c, uint32_t ret_pc)
 {
-  m68k_interrupt(c, ret_pc, 0);
+  return m68k_interrupt(c, ret_pc, 0);
 }
 
-void m68k_irq_in_insn(struct cpu *c, uint32_t ret_pc)
+int m68k_irq_in_insn(struct cpu *c, uint32_t ret_pc)
 {
-  m68k_interrupt(c, ret_pc, 1);
+  return m68k_interrupt(c, ret_pc, 1);
 }
 
 static m68k_fn *m68k_find(uint32_t pc)

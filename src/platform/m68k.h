@@ -25,9 +25,9 @@ struct m68k_func { uint32_t addr; m68k_fn *fn; };
 extern const struct m68k_func m68k_functab[];
 extern const unsigned m68k_functab_len;
 
-void m68k_sync(struct cpu *c, uint32_t pc);
-void m68k_irq(struct cpu *c, uint32_t ret_pc);
-void m68k_irq_in_insn(struct cpu *c, uint32_t ret_pc);
+__attribute__((warn_unused_result)) int m68k_sync(struct cpu *c, uint32_t pc);
+__attribute__((warn_unused_result)) int m68k_irq(struct cpu *c, uint32_t ret_pc);
+__attribute__((warn_unused_result)) int m68k_irq_in_insn(struct cpu *c, uint32_t ret_pc);
 void m68k_jump(struct cpu *c);
 int m68k_resume(struct cpu *c);
 _Noreturn void m68k_run(struct cpu *c);
@@ -57,15 +57,20 @@ void m68k_set_sr(struct cpu *c, uint16_t sr);
 #ifdef M68K_TRACE
 #define M68K_TRACE_HOOK(c, pc) m68k_trace((c), (pc))
 void m68k_stack_begin(const void *base);
-void m68k_stack_abandon(const struct cpu *c);
+void m68k_stack_abandon(const struct cpu *c, uint32_t slot);
 #else
 #define M68K_TRACE_HOOK(c, pc) ((void)0)
 #endif
 
+static inline int m68k_slot_popped(const struct cpu *c, uint32_t slot)
+{
+  return (c->a[7] & 0xFFFFFFu) > (slot & 0xFFFFFFu);
+}
+
 #define INSN(pc_, cost_) do { \
   c->cycles += c->pending; \
   c->pending = 0; \
-  if (c->cycles >= c->cycle_end) m68k_sync(c, (pc_)); \
+  if (c->cycles >= c->cycle_end && m68k_sync(c, (pc_))) return; \
   c->insn_pc = (pc_); \
   M68K_TRACE_HOOK(c, (pc_)); \
   c->pending = (cost_); \

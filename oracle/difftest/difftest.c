@@ -310,15 +310,16 @@ void m68k_jump(struct cpu *c)
   m68k_trap(c, c->pc, "indirect jump");
 }
 
-void m68k_irq(struct cpu *c, uint32_t ret_pc)
+int m68k_irq(struct cpu *c, uint32_t ret_pc)
 {
   m68k_trap(c, ret_pc, "interrupt");
 }
 
-void m68k_sync(struct cpu *c, uint32_t pc)
+int m68k_sync(struct cpu *c, uint32_t pc)
 {
   (void)c;
   (void)pc;
+  return 0;
 }
 
 void m68k_trace(struct cpu *c, uint32_t pc)
@@ -510,6 +511,7 @@ static void run_test(const struct difftest_case *tc, const struct start_state *s
   test_cpu.s = 1;
   test_cpu.irq = 0;
   test_cpu.cycles = 0;
+  test_cpu.pending = 0;
   test_cpu.cycle_end = (int64_t)1 << 62;
   g_cpu = test_cpu;
 
@@ -527,7 +529,7 @@ static void run_test(const struct difftest_case *tc, const struct start_state *s
   trap_armed = 0;
   g_cpu = test_cpu;
 
-  *charged_clocks = test_cpu.cycles;
+  *charged_clocks = test_cpu.cycles + test_cpu.pending;
 
   for (int i = 0; i < 8; i++) {
     out->d[i] = test_cpu.d[i];

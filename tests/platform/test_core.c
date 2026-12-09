@@ -1,3 +1,4 @@
+#define M68K_TRACE 1
 #include "m68k.h"
 #include "bus.h"
 #include "trace.h"
@@ -8,6 +9,20 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+extern struct trace m68k_trace_state;
+
+#define TEST_INSN(pc_, cost_) do { \
+  c->cycles += c->pending; \
+  c->pending = 0; \
+  if (c->cycles >= c->cycle_end && m68k_sync(c, (pc_))) { \
+    printf("NOT OK %s: unexpected unwind at %06X\n", cur_name, (unsigned)(pc_)); \
+    return 1; \
+  } \
+  c->insn_pc = (pc_); \
+  M68K_TRACE_HOOK(c, (pc_)); \
+  c->pending = (cost_); \
+} while (0);
 
 static const char *cur_name;
 static int failures;
@@ -182,6 +197,11 @@ static int r2_entry_syncs;
 static int r2_after_first_syncs;
 static int far_runs;
 
+static int rewrite_runs;
+static uint32_t rewrite_new_pc;
+static int pea_handler_runs;
+static int pea_rte_runs;
+
 static void handler_return(struct cpu *c)
 {
   uint16_t sr = rd16(c->a[7]);
@@ -223,6 +243,52 @@ static void f_far(struct cpu *c)
   handler_return(c);
 }
 
+static void f_rewrite(struct cpu *c)
+{
+  rewrite_runs++;
+  INSN(0x005400u, 140);
+  c->a[7] += 6;
+  c->pc = rewrite_new_pc;
+  c->irq = 6;
+}
+
+static void f_rewrite_quiet(struct cpu *c)
+{
+  rewrite_runs++;
+  c->pending = 140;
+  c->a[7] += 6;
+  c->pc = rewrite_new_pc;
+  c->irq = 6;
+}
+
+static void f_pea_handler(struct cpu *c)
+{
+  pea_handler_runs++;
+  INSN(0x005600u, 140);
+  c->a[7] -= 4;
+  wr32(c->a[7], 0x005500);
+  c->pc = rd32(c->a[7]);
+  c->a[7] += 4;
+}
+
+static void f_pea_rte(struct cpu *c)
+{
+  pea_rte_runs++;
+  INSN(0x005500u, 140);
+  uint16_t sr = rd16(c->a[7]);
+  c->a[7] += 2;
+  c->pc = rd32(c->a[7]);
+  c->a[7] += 4;
+  m68k_set_sr(c, sr);
+}
+
+static void f_two_insns(struct cpu *c)
+{
+  INSN(0x006000u, 28);
+  INSN(0x006002u, 56);
+  c->pc = 0x00000BADu;
+}
+
 const struct m68k_func m68k_functab[] = {
   { 0x001000, f_other },
   { 0x001100, f_irq_seq },
@@ -233,6 +299,11 @@ const struct m68k_func m68k_functab[] = {
   { 0x005100, f_h4 },
   { 0x005200, f_r2 },
   { 0x005300, f_far },
+  { 0x005400, f_rewrite },
+  { 0x005500, f_pea_rte },
+  { 0x005600, f_pea_handler },
+  { 0x005700, f_rewrite_quiet },
+  { 0x006000, f_two_insns },
 };
 const unsigned m68k_functab_len = sizeof m68k_functab / sizeof m68k_functab[0];
 
@@ -353,7 +424,8 @@ static int test_irq_entry(void)
   c->irq = 6;
   c->cycles = 1000;
   c->cycle_end = 1000;
-  m68k_irq(c, 0x00001234);
+  int status = m68k_irq(c, 0x00001234);
+  REQUIRE(status == 0, "m68k_irq did not report continue");
   REQUIRE(handler_runs == 1, "handler did not run once");
   REQUIRE(handler_ok, "handler saw wrong state");
   REQUIRE(ack_calls == 1 && ack_level == 6, "hw_irq_ack level");
@@ -375,7 +447,7 @@ static int test_sync(void)
   m68k_set_sr(c, 0x2303);
   c->a[7] = 0xFFFFFE00;
   c->irq = 0;
-  m68k_sync(c, 0x00002000);
+  REQUIRE(m68k_sync(c, 0x00002000) == 0, "sync reported unwound");
   REQUIRE(hw_sync_calls == 1, "hw_sync not called once");
   REQUIRE(handler_runs == 0, "handler ran without irq");
 
@@ -384,7 +456,7 @@ static int test_sync(void)
   plan_sync(1, 6, 0);
   c->a[7] = 0xFFFFFE00;
   m68k_set_sr(c, 0x2303);
-  m68k_sync(c, 0x00002000);
+  REQUIRE(m68k_sync(c, 0x00002000) == 0, "sync reported unwound");
   REQUIRE(hw_sync_calls == 1, "hw_sync not called once with irq");
   REQUIRE(handler_runs == 1, "handler did not run exactly once");
   REQUIRE(c->pc == 0x2000, "pc not restored");
@@ -397,15 +469,15 @@ static int test_deferred_charge(void)
   struct cpu *c = &g_cpu;
   memset(c, 0, sizeof *c);
   c->cycle_end = (int64_t)1 << 60;
-  INSN(0x001000u, 28);
-  INSN(0x001002u, 56);
+  TEST_INSN(0x001000u, 28);
+  TEST_INSN(0x001002u, 56);
   io_reset();
   (void)rd16(0xC00004);
   REQUIRE(io_n == 1, "hardware access count");
   REQUIRE(io_cycles[0] == 28, "hardware saw the instruction end time");
   REQUIRE(c->cycles == 28 && c->pending == 56, "cycle split");
   REQUIRE(c->cycles + c->pending == 84, "total after two instructions");
-  INSN(0x001004u, 0);
+  TEST_INSN(0x001004u, 0);
   REQUIRE(c->cycles == 84 && c->pending == 0, "third instruction charged the second");
   return 0;
 }
@@ -417,9 +489,9 @@ static int test_sync_boundary(void)
   memset(c, 0, sizeof *c);
   reset_events();
   c->cycle_end = 70;
-  INSN(0x002000u, 70);
+  TEST_INSN(0x002000u, 70);
   REQUIRE(hw_sync_calls == 0, "sync before the deadline");
-  INSN(0x002002u, 70);
+  TEST_INSN(0x002002u, 70);
   REQUIRE(hw_sync_calls == 1, "no sync at the instruction that reaches the deadline");
   REQUIRE(hw_sync_cycles == 70, "sync did not see the previous instruction charged");
   return 0;
@@ -442,8 +514,8 @@ static int test_irq_charge(void)
   c->imask = 0;
   c->a[7] = 0xFFFFFE00;
   c->cycle_end = 70;
-  INSN(0x002200u, 70);
-  INSN(0x002202u, 70);
+  TEST_INSN(0x002200u, 70);
+  TEST_INSN(0x002202u, 70);
   REQUIRE(irq_seq_runs == 1, "handler did not run");
   REQUIRE(irq_seq_seen == 378, "handler start time");
   REQUIRE(c->cycles == 546, "interrupt sequence charge");
@@ -463,6 +535,132 @@ static void write_vector(int level, uint32_t address)
   rom[offset + 3] = (uint8_t)address;
 }
 
+static int test_irq_returns_continue(void)
+{
+  cur_name = "irq-return-reports-continue";
+  struct cpu *c = &g_cpu;
+  memset(c, 0, sizeof *c);
+  write_vector(4, 0x001100);
+  reset_events();
+  plan_sync(1, 4, 0);
+  irq_seq_runs = 0;
+  irq_seq_seen = -1;
+  c->s = 1;
+  c->imask = 0;
+  c->a[7] = 0xFFFFFE00;
+  c->cycles = 0;
+  c->cycle_end = 70;
+  c->pending = 70;
+  int status = m68k_sync(c, 0x002200);
+  REQUIRE(status == 0, "m68k_sync did not report continue");
+  REQUIRE(irq_seq_runs == 1, "handler did not run");
+  REQUIRE(irq_seq_seen == 378, "handler start time");
+  REQUIRE(c->cycles == 546, "interrupt sequence charge");
+  REQUIRE(c->pending == 0, "handler cost not flushed");
+  REQUIRE(c->pc == 0x002200, "return pc");
+  return 0;
+}
+
+static int test_irq_rewritten_pc_reports_unwound(void)
+{
+  cur_name = "irq-rewritten-pc-reports-unwound";
+  struct cpu *c = &g_cpu;
+  memset(c, 0, sizeof *c);
+  write_vector(6, 0x005400);
+  reset_events();
+  rewrite_runs = 0;
+  rewrite_new_pc = 0x003000;
+  c->a[7] = 0xFFFFFE00;
+  m68k_set_sr(c, 0x2000);
+  c->irq = 6;
+  c->cycles = 70;
+  c->cycle_end = 70;
+  c->pending = 56;
+  int status = m68k_sync(c, 0x00002000);
+  REQUIRE(status == 1, "m68k_sync did not report unwound");
+  REQUIRE(rewrite_runs == 1, "handler did not run once");
+  REQUIRE(c->pc == 0x003000, "pc is not the rewritten exception pc");
+  REQUIRE(c->pending == 140, "rte cost was flushed");
+  REQUIRE(c->cycles == 434, "cycles changed after the unwind");
+  REQUIRE(ack_calls == 1, "a second interrupt was accepted");
+  REQUIRE(c->irq == 6, "line is no longer asserted");
+  REQUIRE(c->jump_kind == 'u' && c->jump_from == 0x005400,
+          "trap does not point at the rte");
+  return 0;
+}
+
+static int test_irq_pea_rts_not_unwound(void)
+{
+  cur_name = "irq-pea-rts-not-unwound";
+  struct cpu *c = &g_cpu;
+  memset(c, 0, sizeof *c);
+  write_vector(6, 0x005600);
+  reset_events();
+  pea_handler_runs = 0;
+  pea_rte_runs = 0;
+  c->a[7] = 0xFFFFFE00;
+  m68k_set_sr(c, 0x2000);
+  c->irq = 6;
+  c->cycles = 1000;
+  c->cycle_end = 1000;
+  int status = m68k_irq(c, 0x00001234);
+  REQUIRE(status == 0, "m68k_irq did not report continue");
+  REQUIRE(pea_handler_runs == 1, "handler did not run");
+  REQUIRE(pea_rte_runs == 1, "rte target did not run");
+  REQUIRE(c->pc == 0x00001234, "return pc");
+  REQUIRE(c->a[7] == 0xFFFFFE00, "a7 not restored");
+  return 0;
+}
+
+static int test_irq_in_insn_unwound(void)
+{
+  cur_name = "irq-in-insn-unwound";
+  struct cpu *c = &g_cpu;
+  memset(c, 0, sizeof *c);
+  write_vector(6, 0x005400);
+  reset_events();
+  rewrite_runs = 0;
+  rewrite_new_pc = 0x003000;
+  c->a[7] = 0xFFFFFE00;
+  m68k_set_sr(c, 0x2000);
+  c->irq = 6;
+  c->cycles = 1000;
+  c->cycle_end = 1000;
+  int status = m68k_irq_in_insn(c, 0x00001234);
+  REQUIRE(status == 1, "m68k_irq_in_insn did not report unwound");
+  REQUIRE(rewrite_runs == 1, "handler did not run once");
+  REQUIRE(c->pc == 0x003000, "pc is not the rewritten exception pc");
+  REQUIRE(c->pending == 140, "rte cost was flushed");
+  REQUIRE(c->cycles == 1308, "interrupt entry charge");
+  REQUIRE(ack_calls == 1, "ack count");
+  return 0;
+}
+
+static int test_insn_returns_before_interrupted_insn(void)
+{
+  cur_name = "insn-returns-before-interrupted-insn";
+  struct cpu *c = &g_cpu;
+  memset(c, 0, sizeof *c);
+  write_vector(6, 0x005700);
+  reset_events();
+  rewrite_runs = 0;
+  rewrite_new_pc = 0x003000;
+  c->a[7] = 0xFFFFFE00;
+  m68k_set_sr(c, 0x2000);
+  c->irq = 6;
+  c->cycles = 0;
+  c->cycle_end = 28;
+  c->pending = 0;
+  m68k_trace_state.index = 0;
+  f_two_insns(c);
+  REQUIRE(rewrite_runs == 1, "handler did not run");
+  REQUIRE(c->insn_pc == 0x006000, "interrupted instruction was recorded");
+  REQUIRE(m68k_trace_state.index == 1, "interrupted instruction was traced");
+  REQUIRE(c->pending == 140, "handler cost lost");
+  REQUIRE(c->pc == 0x003000, "pc is not the rewritten exception pc");
+  return 0;
+}
+
 static int test_irq_resync_after_handler(void)
 {
   cur_name = "irq-resync-after-handler";
@@ -480,7 +678,7 @@ static int test_irq_resync_after_handler(void)
   m68k_set_sr(c, 0x2000);
   c->cycles = 70;
   c->cycle_end = 70;
-  m68k_sync(c, 0x00002000);
+  REQUIRE(m68k_sync(c, 0x00002000) == 0, "sync reported unwound");
   REQUIRE(h6_runs == 1, "level 6 handler runs once");
   REQUIRE(h4_runs == 1, "level 4 handler runs after the first handler returns");
   REQUIRE(hw_sync_calls == 2, "hw_sync not called again after the handler");
@@ -508,7 +706,7 @@ static int test_irq_no_sync_before_first_handler_insn(void)
   m68k_set_sr(c, 0x2000);
   c->cycles = 70;
   c->cycle_end = 70;
-  m68k_sync(c, 0x00001000);
+  REQUIRE(m68k_sync(c, 0x00001000) == 0, "sync reported unwound");
   REQUIRE(r2_runs == 1, "handler did not run");
   REQUIRE(r2_entry_syncs == 1, "sync before the handler's first instruction");
   REQUIRE(r2_after_first_syncs == 1, "sync at the handler's first instruction");
@@ -531,7 +729,7 @@ static int test_irq_far_event_keeps_cycle_end(void)
   m68k_set_sr(c, 0x2000);
   c->cycles = 70;
   c->cycle_end = 70;
-  m68k_sync(c, 0x00001000);
+  REQUIRE(m68k_sync(c, 0x00001000) == 0, "sync reported unwound");
   REQUIRE(far_runs == 1, "handler did not run");
   REQUIRE(hw_sync_calls == 1, "sync inside the handler for a far event");
   REQUIRE(c->cycle_end == 470, "a far event deadline must not move");
@@ -551,7 +749,7 @@ static int test_trace_mode(void)
     struct cpu *c = &g_cpu;
     memset(c, 0, sizeof *c);
     c->cycle_end = (int64_t)1 << 60;
-    INSN(0x001234u, 28);
+    TEST_INSN(0x001234u, 28);
     m68k_set_sr(c, 0xA000);
     _exit(0);
   }
@@ -584,7 +782,7 @@ static int test_sr_trap_pc(void)
     memset(c, 0, sizeof *c);
     c->cycle_end = (int64_t)1 << 60;
     c->jump_from = 0x0000AA;
-    INSN(0x001234u, 28);
+    TEST_INSN(0x001234u, 28);
     m68k_set_sr(c, 0x0000);
     _exit(0);
   }
@@ -830,6 +1028,11 @@ int main(void)
     { "deferred-charge", test_deferred_charge },
     { "sync-boundary", test_sync_boundary },
     { "irq-charge", test_irq_charge },
+    { "irq-return-reports-continue", test_irq_returns_continue },
+    { "irq-rewritten-pc-reports-unwound", test_irq_rewritten_pc_reports_unwound },
+    { "irq-pea-rts-not-unwound", test_irq_pea_rts_not_unwound },
+    { "irq-in-insn-unwound", test_irq_in_insn_unwound },
+    { "insn-returns-before-interrupted-insn", test_insn_returns_before_interrupted_insn },
     { "irq-resync-after-handler", test_irq_resync_after_handler },
     { "irq-no-sync-before-first-handler-insn", test_irq_no_sync_before_first_handler_insn },
     { "irq-far-event-keeps-cycle-end", test_irq_far_event_keeps_cycle_end },

@@ -69,6 +69,7 @@ check-difftest-selftest: $(DIFFTEST_DIR)/selftest.bin
 	@set -u; log=$(DIFFTEST_DIR)/selftest.log; cyclog=$(DIFFTEST_DIR)/selftest_cycles.log; \
 	acclog=$(DIFFTEST_DIR)/selftest_access.log; oddlog=$(DIFFTEST_DIR)/selftest_odd.log; \
 	imasklog=$(DIFFTEST_DIR)/selftest_imask.log; alllog=$(DIFFTEST_DIR)/selftest_all.log; \
+	pendlog=$(DIFFTEST_DIR)/selftest_pending.log; \
 	if $(DIFFTEST_DIR)/selftest.bin --states 200 --max-report 1200 > $$log 2>&1; then status=0; else status=$$?; fi; \
 	cat $$log; \
 	last=$$(tail -n 1 $$log); \
@@ -82,7 +83,7 @@ check-difftest-selftest: $(DIFFTEST_DIR)/selftest.bin
 	  echo "FAIL: check-difftest-selftest family summary line is missing or wrong"; exit 1; fi; \
 	if ! grep -q '^SUMMARY family=selftest cases=12 states_per_case=200 case_pass=9 case_fail=3 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=0 seed=1$$' $$log; then \
 	  echo "FAIL: check-difftest-selftest summary line is missing or wrong"; exit 1; fi; \
-	if ! grep -q '^SUMMARY family=cycles cases=3 states_per_case=200 case_pass=3 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=0 seed=1$$' $$log; then \
+	if ! grep -q '^SUMMARY family=cycles cases=5 states_per_case=200 case_pass=5 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=0 seed=1$$' $$log; then \
 	  echo "FAIL: check-difftest-selftest cycles were not ignored without --check-cycles"; exit 1; fi; \
 	if ! grep -q '^SUMMARY family=access cases=6 states_per_case=200 case_pass=6 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=0 seed=1$$' $$log; then \
 	  echo "FAIL: check-difftest-selftest access cases do not pass without --check-access"; exit 1; fi; \
@@ -102,15 +103,15 @@ check-difftest-selftest: $(DIFFTEST_DIR)/selftest.bin
 	if $(DIFFTEST_DIR)/selftest.bin --states 200 --check-cycles --max-report 3 > $$cyclog 2>&1; then cstatus=0; else cstatus=$$?; fi; \
 	cat $$cyclog; \
 	clast=$$(tail -n 1 $$cyclog); \
-	if [ "$$clast" != "FAIL: difftest failed_cases=4" ]; then \
+	if [ "$$clast" != "FAIL: difftest failed_cases=5" ]; then \
 	  echo "FAIL: check-difftest-selftest run with --check-cycles last line was '$$clast'"; exit 1; fi; \
 	if [ "$$cstatus" -ne 1 ]; then \
 	  echo "FAIL: check-difftest-selftest run with --check-cycles exit status was $$cstatus, want 1"; exit 1; fi; \
-	if ! grep -q '^family cycles: cases=3 failed=1 ' $$cyclog; then \
+	if ! grep -q '^family cycles: cases=5 failed=2 ' $$cyclog; then \
 	  echo "FAIL: check-difftest-selftest --check-cycles did not fail the wrong-extra case"; exit 1; fi; \
 	if ! grep -q '^family selftest: cases=12 failed=3 ' $$cyclog; then \
 	  echo "FAIL: check-difftest-selftest --check-cycles lost the wrong_add failure"; exit 1; fi; \
-	if ! grep -q '^SUMMARY family=cycles cases=3 states_per_case=200 case_pass=2 case_fail=1 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0 seed=1$$' $$cyclog; then \
+	if ! grep -q '^SUMMARY family=cycles cases=5 states_per_case=200 case_pass=3 case_fail=2 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0 seed=1$$' $$cyclog; then \
 	  echo "FAIL: check-difftest-selftest cycle summary line is missing or wrong"; exit 1; fi; \
 	if ! grep -q '^SUMMARY family=selftest cases=12 states_per_case=200 case_pass=9 case_fail=3 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0 seed=1$$' $$cyclog; then \
 	  echo "FAIL: check-difftest-selftest cycle run selftest summary is missing or wrong"; exit 1; fi; \
@@ -119,6 +120,18 @@ check-difftest-selftest: $(DIFFTEST_DIR)/selftest.bin
 	  echo "FAIL: check-difftest-selftest --check-cycles failing cases were '$$cnames'"; exit 1; fi; \
 	if ! grep -q '^  cycles: expected extra 6 cpu cycles got extra 0 cpu cycles' $$cyclog; then \
 	  echo "FAIL: check-difftest-selftest the wrong-extra report has no cycle difference line"; exit 1; fi; \
+	if $(DIFFTEST_DIR)/selftest.bin --states 2 --check-cycles --max-report 400 > $$pendlog 2>&1; then pstatus=0; else pstatus=$$?; fi; \
+	grep -E '^(family|total|SUMMARY|FAIL: difftest)' $$pendlog; \
+	plast=$$(tail -n 1 $$pendlog); \
+	if [ "$$plast" != "FAIL: difftest failed_cases=5" ]; then \
+	  echo "FAIL: check-difftest-selftest pending-only run last line was '$$plast'"; exit 1; fi; \
+	if [ "$$pstatus" -ne 1 ]; then \
+	  echo "FAIL: check-difftest-selftest pending-only run exit status was $$pstatus, want 1"; exit 1; fi; \
+	if ! grep -q '^  cycles: expected extra 6 cpu cycles got extra 7 cpu cycles' $$pendlog; then \
+	  echo "FAIL: check-difftest-selftest the pending-only wrong extra has no cycle difference line"; exit 1; fi; \
+	pnames=$$(sed -n 's/^FAIL case \([^ ]*\) .*/\1/p' $$pendlog | sort -u | tr '\n' ' '); \
+	if [ "$$pnames" != "divu_by_zero_no_trap lsl_w_imm3_pending_wrong_extra lsl_w_imm3_wrong_extra move_a0_to_usp_wrong wrong_add " ]; then \
+	  echo "FAIL: check-difftest-selftest pending-only failing cases were '$$pnames'"; exit 1; fi; \
 	if $(DIFFTEST_DIR)/selftest.bin --states 20 --check-access --max-report 400 > $$acclog 2>&1; then astatus=0; else astatus=$$?; fi; \
 	grep -E '^(family|total|SUMMARY|FAIL: difftest)' $$acclog; \
 	alast=$$(tail -n 1 $$acclog); \

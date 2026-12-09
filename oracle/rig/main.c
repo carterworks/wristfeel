@@ -102,14 +102,14 @@ void m68k_set_sr(struct cpu *c, uint16_t sr)
   rig_unreachable("m68k_set_sr");
 }
 
-void m68k_sync(struct cpu *c, uint32_t pc)
+int m68k_sync(struct cpu *c, uint32_t pc)
 {
   (void)c;
   (void)pc;
   rig_unreachable("m68k_sync");
 }
 
-void m68k_irq(struct cpu *c, uint32_t ret_pc)
+int m68k_irq(struct cpu *c, uint32_t ret_pc)
 {
   (void)c;
   (void)ret_pc;
