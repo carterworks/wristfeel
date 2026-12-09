@@ -936,3 +936,23 @@ The same facts can be measured without reading any source:
   open-bus value of areas the game does not use are outside the comparison and are not pinned
   by vectors.  The implementation must keep the values the tests check and must not regress
   the frames-0..167 comparison.
+
+## 10. Renderer: the sprite dot limit (MEASURED)
+
+Section 9 leaves the renderer to its tests; this one rule is pinned because a movie showed it.
+
+- In H40 a line holds at most 320 sprite pixels (H32: 256), counted in sprite-list order over
+  the sprites that cover the line (x = 0 masking sprites excluded, as before).
+- The sprite that crosses the limit is **drawn up to the limit**: its leftmost
+  `limit - pixels_so_far` screen pixels are drawn, the rest of it and every later sprite on the
+  line are not.  A sprite that ends exactly at the limit is drawn whole.
+- Measured (black box, reference emulator): `round1_long` frame 3667, line 136, H40.  The
+  sprites covering the line sum to 312 pixels before sprite #45 (16 pixels wide at x = 129);
+  the reference shows that sprite's first 8 pixels (x = 129..136) and not its second cell, and
+  not sprite #47 after it.  Rendering the reference's own state with the earlier rule (drop
+  the whole crossing sprite) gave 14 frames of `round1_long` (3667, 3679, 3703, 3878, 3919,
+  5975-5980, 6041, 6043, 6187; 1-13 pixels each) that differ from the reference picture; with
+  this rule all 14 are pixel-identical.
+- Not measured: an h-flipped crossing sprite.  The implementation clips in screen space (the
+  leftmost pixels stay), which is what the unflipped measurement shows.
+- Test: `tests/platform/test_render_sprites.c` (`./dev check-platform-render`).

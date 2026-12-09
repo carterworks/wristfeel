@@ -8,7 +8,7 @@ struct sprite_pixel {
 };
 
 struct sprite_line {
-  int x, y, w, h;
+  int x, y, w, h, visible_w;
   int tile, palette, priority, hflip, vflip;
 };
 
@@ -89,7 +89,7 @@ static int plane_pixel(uint32_t base, int wcells, int hcells, int px, int py,
 static int sprite_pixel(const struct sprite_line *s, int x, int line, struct sprite_pixel *out)
 {
   int dx = x - s->x, dy = line - s->y;
-  if (dx < 0 || dx >= s->w || dy < 0 || dy >= s->h) return 0;
+  if (dx < 0 || dx >= s->visible_w || dy < 0 || dy >= s->h) return 0;
   if (s->hflip) dx = s->w - 1 - dx;
   if (s->vflip) dy = s->h - 1 - dy;
   int column = dx >> 3, row = dy >> 3;
@@ -168,11 +168,13 @@ void vdp_render_line(int line)
         if (seen_nonzero_x) break;
       } else {
         seen_nonzero_x = 1;
-        if (line_sprites >= line_limit || line_pixels + sw > pixel_limit) break;
+        if (line_sprites >= line_limit || line_pixels >= pixel_limit) break;
+        int room = pixel_limit - line_pixels;
         struct sprite_line *s = &sprites[nsprites++];
         s->x = xraw - 128;
         s->y = sy;
         s->w = sw;
+        s->visible_w = sw < room ? sw : room;
         s->h = sh;
         s->tile = attr & 0x7ff;
         s->palette = (attr >> 13) & 3;
@@ -180,7 +182,7 @@ void vdp_render_line(int line)
         s->hflip = (attr >> 11) & 1;
         s->vflip = (attr >> 12) & 1;
         line_sprites++;
-        line_pixels += sw;
+        line_pixels += s->visible_w;
       }
     }
     if (link == 0 || link >= max_sprites) break;
