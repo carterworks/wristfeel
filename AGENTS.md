@@ -1,0 +1,36 @@
+# AGENTS.md - rules for every agent working in this repository
+
+This project turns the Sega Genesis game Ristar (Motorola 68000 + Z80) into a native program:
+1. static translation: the game's machine code is translated ahead of time to C and compiled with clang;
+2. decompilation: translated functions are replaced one by one with readable hand-written C, each verified against the translated version.
+Read docs/DESIGN.md for the architecture and docs/STATUS.md for the current state.
+
+## Two worlds - never mix them
+- GAME = `src/` + generated C in `build/gen/`. Native code only. Binaries: `build/ristar` (SDL) and `build/ristar-headless`.
+- ORACLE = `oracle/`. A reference emulator and a 68000 core used ONLY by tests and tools. Never linked into the game, never included from `src/`. `./dev check-game-objects` fails the build if the game links any oracle object.
+A task works on one world or the other. Never move or copy code between them.
+
+## Hard rules
+1. Never commit the ROM or anything copied from it (graphics, level data, sound data, whole-routine disassembly listings). `rom/` and `build/` are gitignored and stay that way. Addresses, names and notes about the ROM are fine.
+2. Run every tool through `./dev`: `./dev <make target>` or `./dev -- <command>`. There is no compiler outside the dev shell. Never install anything.
+3. Edit only the files your task lists as yours. Never edit check scripts, tests, Makefiles or docs unless your task says so.
+4. Never run `git add`, `git commit`, `git checkout`, `git stash`, `git reset`, `git push`. Only the integrator task touches git.
+5. No interpreter in the game: never write a fetch-decode-execute loop over ROM or RAM bytes in `src/`. Game code is translated ahead of time by the Python tools in `tools/`.
+6. Say "translation" / "static translation" / "decompilation" for the game. The word "emulator" is only for the oracle.
+7. Style (C and Python): no comments unless they explain WHY (a gotcha, constraint or workaround). Use clear names instead of comments.
+8. Every task ends with its check command printing a last line starting with `PASS:`. Report real output. If you cannot get PASS, say so and show the failing output. Never weaken, skip or special-case a check to make it pass.
+9. Nothing is pushed or uploaded anywhere. Do not add a git remote.
+10. Memory is tight on this machine: never use more than `-j4`, never run two heavy builds at once.
+11. Licence wall: whoever reads the reference emulator's source (`$GPGX_SRC`, or third-party code under `oracle/`) writes specifications and tests only, never code under `src/`. A task that edits `src/platform` never reads that source; it works from `docs/hw/*.md`.
+12. Shared build tree: `build/` belongs to all agents. Do not run `./dev translate`, `./dev build` or `./dev clean` unless your task says so. If a build fails in a file that is not yours, wait and retry; never edit it.
+13. A trap (`TRAP pc=...`) is the correct result for missing knowledge. Never work around one; fix the analysis database or write the missing piece.
+
+## Commands
+- `./dev build`              build the game (needs rom/ristar.md)
+- `./dev oracle`             build the test oracles
+- `./dev test`               run every check that is expected to pass
+- `./dev worklist-summary`   hand-decompilation progress: functions and bytes done, replacements outside the image, claims
+- `./dev worklist-next`      the next functions to decompile, easiest first
+- `./dev -- <cmd>`           run any command inside the dev shell
+- Every check target prints `PASS: <name>` or `FAIL: <name> <reason>` as its last line and exits 0 or 1.
+<!-- END OF AGENTS -->

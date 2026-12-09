@@ -1,0 +1,329 @@
+$ git status --short
+ M oracle/difftest.mk
+ M oracle/difftest/difftest.c
+ M oracle/difftest/selftest_cases.c
+?? docs/notes/analysis_first_report.md
+?? docs/notes/rig_first_comparison.md
+?? docs/translator.md
+?? logs/0010-cycles.log
+?? mk/analyze.mk
+?? mk/cycles.mk
+?? oracle/rig.mk
+?? oracle/rig/
+?? tools/analyze.py
+?? tools/difftest_gen.py
+?? tools/m68k/analysis.py
+?? tools/m68k/cycles.py
+?? tools/m68k/emit.py
+?? tools/m68k/families/
+?? tools/m68k/image.py
+exit=0
+$ ./dev -- rm -f build/gen/cycles_by_opcode.bin
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+exit=0
+$ ./dev check-cycles
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/m68k/cycles.py --out build/gen/cycles_by_opcode.bin
+entries=65536 mismatches=0
+PASS: check-cycles
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ ./dev -- cmp build/gen/cycles_by_opcode.bin build/oracle/musashi_cycles.bin
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+exit=0
+$ ./dev -- grep -nE "build/oracle|musashi_cycles|open\(" tools/m68k/cycles.py
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+313:    with open(path, 'rb') as file:
+352:        with open(arguments.out, 'wb') as file:
+exit=0
+$ ./dev -- python3 -c "import re,sys; s=open('tools/m68k/cycles.py').read(); n=max((len(m.group(0)) for m in re.finditer(r'(?:\b\d+\s*,\s*){200,}', s)), default=0); print('longest numeric literal run chars:', n)"
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+longest numeric literal run chars: 0
+exit=0
+$ ./dev check-decode
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/check_decode.py build/oracle/dasm_all.txt
+lines=131072 mismatches=0
+PASS: check-decode
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ ./dev check-db
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tests/test_db.py
+ok empty-database
+ok import-edges
+ok happy-paths-and-errors
+ok check-reports-bad-line
+PASS: check-db
+python3 tools/db.py check
+PASS: db-check entries=0 edges=282 functions=0 ram=0
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ git status --short
+ M oracle/difftest.mk
+ M oracle/difftest/difftest.c
+ M oracle/difftest/selftest_cases.c
+ M src/platform/io.c
+?? docs/notes/analysis_first_report.md
+?? docs/notes/rig_first_comparison.md
+?? docs/translator.md
+?? logs/0010-cycles.log
+?? mk/analyze.mk
+?? mk/cycles.mk
+?? oracle/rig.mk
+?? oracle/rig/
+?? tools/analyze.py
+?? tools/difftest_gen.py
+?? tools/m68k/analysis.py
+?? tools/m68k/cycles.py
+?? tools/m68k/emit.py
+?? tools/m68k/families/
+?? tools/m68k/image.py
+exit=0
+$ ./dev check-difftest-selftest
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 1 of 200
+  start: d0=FFFFFFFF d1=FFFFFFFF d2=FFFFFFFF d3=FFFFFFFF d4=FFFFFFFF d5=FFFFFFFF d6=FFFFFFFF d7=FFFFFFFF
+  start: a0=3C3808A4 a1=98BA7052 a2=00BF1A6A a3=9DB379D2 a4=A3A15256 a5=B49102C2 a6=0DEC3C46 a7=C6F7B7D4
+  start: ccr XNZVC=11111
+  sr: expected 2719 got 2718
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 4 of 200
+  start: d0=B6063C28 d1=0000FFFF d2=8E9A6444 d3=46A40557 d4=A6945031 d5=0000003A d6=00000014 d7=A6A643F1
+  start: a0=41E399C8 a1=0B5B4A1A a2=80422CEC a3=07DE4C50 a4=BEDEA978 a5=B855A79A a6=F163E226 a7=B5D2C73C
+  start: ccr XNZVC=00111
+  sr: expected 2711 got 2710
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 5 of 200
+  start: d0=0000FFFF d1=FFFFFFFF d2=00000030 d3=3C93A725 d4=D32ED61A d5=9AAB90FF d6=336883BA d7=11F23D47
+  start: a0=6C9BEB66 a1=4A472DB0 a2=CB66195E a3=469340DE a4=345FCF6C a5=FE349004 a6=40E59494 a7=9D043B2A
+  start: ccr XNZVC=11010
+  sr: expected 2719 got 2718
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 7 of 200
+  start: d0=90BF9774 d1=F432D13B d2=000000FF d3=00000001 d4=00000004 d5=9F3859A6 d6=9A166E1F d7=0000FFFF
+  start: a0=2875EDDC a1=6CA92010 a2=6D239262 a3=735E87CA a4=46B97608 a5=1596A7A0 a6=AD611B54 a7=BCB314C6
+  start: ccr XNZVC=10010
+  sr: expected 2713 got 2712
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 8 of 200
+  start: d0=EA25AB34 d1=99A6E402 d2=2648D625 d3=CD82CE1D d4=F0B937CD d5=C491422D d6=8C8E1815 d7=A00F00E1
+  start: a0=B7239634 a1=E1F654B0 a2=AD016402 a3=1C65A39C a4=1E5F614C a5=76461CA6 a6=BE1F65B2 a7=42731DE8
+  start: ccr XNZVC=01111
+  sr: expected 2719 got 2718
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 13 of 200
+  start: d0=C0D5B48D d1=EEF6C3F6 d2=0000FFFF d3=312128E0 d4=0B50C280 d5=00000010 d6=1906C271 d7=846F7BF4
+  start: a0=BEC1DA4E a1=E78B0EF2 a2=79B9BB06 a3=93997D3E a4=7319AB00 a5=F071D3E8 a6=E858D874 a7=092801FC
+  start: ccr XNZVC=10111
+  sr: expected 2713 got 2712
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 14 of 200
+  start: d0=433CD95A d1=F4E4759A d2=7B1C16A1 d3=780222A4 d4=CD27267A d5=9B4342B4 d6=000000FF d7=7F0DD945
+  start: a0=DAE95F70 a1=30B61E90 a2=C0C102E4 a3=B6812D6E a4=14E6234E a5=91A2DCFE a6=02DE9A1A a7=408671B6
+  start: ccr XNZVC=01111
+  sr: expected 2711 got 2710
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 18 of 200
+  start: d0=1C2A4FC4 d1=0734B8C2 d2=FFFFFFFF d3=0562112F d4=9F768B46 d5=373CBE53 d6=56564FB4 d7=B5D2631C
+  start: a0=EF8E408C a1=95BAAA54 a2=47CD3BD4 a3=AFBD830C a4=8DD3E568 a5=BE274B28 a6=6BB08CE4 a7=CF826744
+  start: ccr XNZVC=10001
+  sr: expected 2711 got 2710
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 22 of 200
+  start: d0=0000FFFF d1=DE6C2EAD d2=1E4560F3 d3=1281ADE7 d4=50DC6C6C d5=7FFFFFFF d6=00000001 d7=0671ECB1
+  start: a0=E01485D0 a1=2C8DCD50 a2=F930621E a3=C0969158 a4=7761DA44 a5=6084D5E8 a6=ADB70144 a7=471DF902
+  start: ccr XNZVC=11100
+  sr: expected 2711 got 2710
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 25 of 200
+  start: d0=12D8E704 d1=29E7F951 d2=C358B189 d3=ACC2A302 d4=00000001 d5=7FFFFFFF d6=0289DA3A d7=6C491A84
+  start: a0=C9346318 a1=0F7BF4D6 a2=78569C9C a3=ECF17532 a4=93E511DA a5=68D19222 a6=001E5D7C a7=AC2E1C08
+  start: ccr XNZVC=11111
+  sr: expected 2719 got 2718
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 26 of 200
+  start: d0=50AEB451 d1=699C5146 d2=9DC33C56 d3=3320E1F5 d4=8F70DD6F d5=278CF233 d6=1F261281 d7=554BF9A2
+  start: a0=42BE3F22 a1=9528F31C a2=B379AF32 a3=CCD4993A a4=0F739720 a5=80931416 a6=73BDDB7A a7=658A3F3C
+  start: ccr XNZVC=01011
+  sr: expected 2711 got 2710
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 27 of 200
+  start: d0=314968DF d1=FFFFFFFF d2=3004FCB6 d3=0465FC05 d4=00000001 d5=4153169C d6=E5F1752F d7=63EAC72E
+  start: a0=96025836 a1=A1F6C404 a2=5DDF049E a3=C7453F16 a4=27EE7A7E a5=53906CDC a6=A1CAE024 a7=5AEC4F88
+  start: ccr XNZVC=00111
+  sr: expected 2711 got 2710
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 29 of 200
+  start: d0=5671F00F d1=7FFFFFFF d2=70A40569 d3=00008000 d4=9F8749C9 d5=74A96EA7 d6=0AF3992F d7=0D99A9C8
+  start: a0=6674A2D6 a1=FE27D300 a2=F122F0CC a3=18DCDBC4 a4=A1740056 a5=76C9E138 a6=431EFD44 a7=2CB60698
+  start: ccr XNZVC=01010
+  sr: expected 2719 got 2718
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 30 of 200
+  start: d0=F80FBBD7 d1=54D1FE44 d2=FFFFFFFF d3=61E03DD1 d4=80000000 d5=1F8A630D d6=00000080 d7=E77ABDF6
+  start: a0=E1DED1CC a1=083032C8 a2=8E21A472 a3=AD1FF17C a4=20C166CE a5=2E96B5F8 a6=E63DBEA2 a7=A8409714
+  start: ccr XNZVC=00101
+  sr: expected 2719 got 2718
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 31 of 200
+  start: d0=7295E4FC d1=723DA1A7 d2=C839E226 d3=65D0F9B8 d4=90ADAB25 d5=89DAC16B d6=88855FF8 d7=2E15279B
+  start: a0=0F4A7CD8 a1=072D76C2 a2=7BD65B18 a3=261F5DAA a4=9CEA21E0 a5=EF0EFB90 a6=4C3386E4 a7=D6265FE8
+  start: ccr XNZVC=00101
+  sr: expected 2719 got 2718
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 33 of 200
+  start: d0=7FFFFFFF d1=15EC3DFC d2=7FFFFFFF d3=8A175B16 d4=F85AF005 d5=D15E627D d6=0000FFFF d7=B35BA3DD
+  start: a0=A37A57CC a1=D82D6E74 a2=ED94C844 a3=4FC0DE2C a4=6D1A6628 a5=BF285254 a6=B6455C98 a7=232C69EC
+  start: ccr XNZVC=00101
+  sr: expected 2711 got 2710
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 34 of 200
+  start: d0=0000FFFF d1=AFC235DF d2=00EE229B d3=A15D2EC7 d4=1E8BB8A7 d5=A615CD5C d6=3440E5D6 d7=28B3EF1F
+  start: a0=074D72B4 a1=C64D8D02 a2=53193864 a3=943C5C24 a4=5A72E168 a5=E87612E2 a6=37BC04CA a7=FF549356
+  start: ccr XNZVC=01000
+  sr: expected 2711 got 2710
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 39 of 200
+  start: d0=6EA7E20A d1=E2B52E44 d2=D43233FD d3=1D5666F6 d4=06A17FF1 d5=00008000 d6=80000000 d7=A6D3CBB1
+  start: a0=CE3B8458 a1=A8CC32BA a2=DBF681BA a3=E0910872 a4=02B6209E a5=2970F044 a6=51F19578 a7=2B150802
+  start: ccr XNZVC=01001
+  sr: expected 2711 got 2710
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 41 of 200
+  start: d0=18C4AF55 d1=054A544B d2=00000001 d3=59A90D66 d4=C675C359 d5=34475324 d6=57DF67F5 d7=00000000
+  start: a0=28E77182 a1=B7A166EA a2=5E9AA0F2 a3=78BBDDE4 a4=BDC55696 a5=1A543A94 a6=DF12D6C4 a7=27B6E6B0
+  start: ccr XNZVC=00000
+  sr: expected 2711 got 2710
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 43 of 200
+  start: d0=A8EBF6FA d1=079F9879 d2=00000033 d3=82AF10C0 d4=DCB121BA d5=983CF8D2 d6=CB94A67C d7=073CC55C
+  start: a0=10AF61E0 a1=66888410 a2=FD8D6500 a3=765333FA a4=E845A2D8 a5=E3F1D360 a6=B43A33F0 a7=6D765876
+  start: ccr XNZVC=01011
+  sr: expected 2719 got 2718
+family cycles: cases=3 failed=0 skipped_states=0
+family selftest: cases=8 failed=1 skipped_states=0
+total: cases=11 failed=1
+SUMMARY family=cycles cases=3 states_per_case=200 case_pass=3 case_fail=0 cycles_checked=0
+SUMMARY family=selftest cases=8 states_per_case=200 case_pass=7 case_fail=1 cycles_checked=0
+FAIL: difftest failed_cases=1
+FAIL case lsl_w_imm3_wrong_extra (family cycles)
+  bytes: E7 48
+  disasm: lsl.w   #3, D0
+  state: 0 of 200
+  start: d0=00000000 d1=00000000 d2=00000000 d3=00000000 d4=00000000 d5=00000000 d6=00000000 d7=00000000
+  start: a0=00000000 a1=00000000 a2=00000000 a3=00000000 a4=00000000 a5=00000000 a6=00000000 a7=00000000
+  start: ccr XNZVC=00000
+  cycles: expected extra 6 cpu cycles got extra 0 cpu cycles (base 6, musashi used 12, charged 0 master clocks, expected 42)
+FAIL case lsl_w_imm3_wrong_extra (family cycles)
+  bytes: E7 48
+  disasm: lsl.w   #3, D0
+  state: 1 of 200
+  start: d0=FFFFFFFF d1=FFFFFFFF d2=FFFFFFFF d3=FFFFFFFF d4=FFFFFFFF d5=FFFFFFFF d6=FFFFFFFF d7=FFFFFFFF
+  start: a0=95F804E8 a1=39C8A53A a2=8095A20C a3=AE5334A6 a4=D0358864 a5=461A07D8 a6=DAC5B188 a7=F2605992
+  start: ccr XNZVC=11111
+  cycles: expected extra 6 cpu cycles got extra 0 cpu cycles (base 6, musashi used 12, charged 0 master clocks, expected 42)
+FAIL case lsl_w_imm3_wrong_extra (family cycles)
+  bytes: E7 48
+  disasm: lsl.w   #3, D0
+  state: 2 of 200
+  start: d0=65E95FD0 d1=00000000 d2=0F72857D d3=4334C6C1 d4=7FFFFFFF d5=00000032 d6=6A1778C5 d7=0000FFFF
+  start: a0=8C7C63F8 a1=B72A1C8C a2=A47C58F2 a3=A67DEDD6 a4=DA089A44 a5=C5E8C750 a6=24FCD202 a7=FEE19750
+  start: ccr XNZVC=10101
+  cycles: expected extra 6 cpu cycles got extra 0 cpu cycles (base 6, musashi used 12, charged 0 master clocks, expected 42)
+family cycles: cases=3 failed=1 skipped_states=0
+family selftest: cases=8 failed=1 skipped_states=0
+total: cases=11 failed=2
+SUMMARY family=cycles cases=3 states_per_case=200 case_pass=2 case_fail=1 cycles_checked=1
+SUMMARY family=selftest cases=8 states_per_case=200 case_pass=7 case_fail=1 cycles_checked=1
+FAIL: difftest failed_cases=2
+PASS: check-difftest-selftest
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ ./dev oracle
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+clang -O2 -g -Isrc/platform -c src/platform/io.c -o build/oracle/rig-obj/io.o
+clang build/oracle/rig-obj/bus.o build/oracle/rig-obj/sched.o build/oracle/rig-obj/io.o build/oracle/rig-obj/run.o build/oracle/rig-obj/vdp_io.o build/oracle/rig-obj/vdp_render.o build/oracle/rig-obj/backend_headless.o build/oracle/rig-obj/main.o build/oracle/musashi/m68kcpu.o build/oracle/musashi/m68kops.o build/oracle/musashi/m68kdasm.o build/oracle/musashi/softfloat.o -lm -o build/oracle/rig
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ git status --short
+ M oracle/difftest.mk
+ M oracle/difftest/difftest.c
+ M oracle/difftest/selftest_cases.c
+ M src/platform/io.c
+?? docs/notes/analysis_first_report.md
+?? docs/notes/rig_first_comparison.md
+?? docs/translator.md
+?? logs/0010-cycles.log
+?? mk/analyze.mk
+?? oracle/rig.mk
+?? oracle/rig/
+?? tools/analyze.py
+?? tools/difftest_gen.py
+?? tools/m68k/analysis.py
+?? tools/m68k/emit.py
+?? tools/m68k/families/
+?? tools/m68k/image.py
+exit=0
+$ git status --short
+ M src/platform/io.c
+?? docs/notes/analysis_first_report.md
+?? docs/notes/rig_first_comparison.md
+?? docs/translator.md
+?? logs/0010-cycles.log
+?? mk/analyze.mk
+?? oracle/rig.mk
+?? oracle/rig/
+?? tools/analyze.py
+?? tools/difftest_gen.py
+?? tools/m68k/analysis.py
+?? tools/m68k/emit.py
+?? tools/m68k/families/
+?? tools/m68k/image.py
+exit=0

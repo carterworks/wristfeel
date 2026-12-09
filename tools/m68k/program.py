@@ -1,0 +1,308 @@
+"""Whole-program translation: one 68000 function becomes one C function.
+
+`Program` owns the decisions that the per-instruction emitters must not make:
+which branch targets are labels of the same function, which are entries of
+other translated functions (tail calls) and which are addresses outside the
+translated image (dispatched through `m68k_jump`).  `ProgramFlow` is the `Flow`
+the emitters see while a game function is translated.
+"""
+
+from collections import Counter
+
+from .cycles import base_cost
+from .decode import format_insn
+from .emit import Flow, Unsupported, emit_insn, supported
+
+
+def mask(addr):
+    return addr & 0xFFFFFF
+
+
+def _u32(value):
+    return "0x%08Xu" % (value & 0xFFFFFFFF)
+
+
+def _c_string(text):
+    return text.replace("\\", "\\\\").replace('"', '\\"')
+
+
+class ProgramStats:
+    def __init__(self):
+        self.instructions = 0
+        self.untranslated = Counter()
+        self.tail_calls = 0
+        self.jump_calls = 0
+
+
+class ProgramFlow(Flow):
+    def __init__(self, function, functions, external_wrappers, stats):
+        self.function = function
+        self.functions = functions
+        self.external_wrappers = external_wrappers
+        self.stats = stats
+        ordered = list(function.insns)
+        self.insns = set(ordered)
+        self.following = {
+            addr: ordered[index + 1] for index, addr in enumerate(ordered[:-1])
+        }
+
+    def _jump(self, ctx, target):
+        target = mask(target)
+        if target in self.insns:
+            ctx.emit("goto L_%06X;" % target)
+        elif target in self.functions or target in self.external_wrappers:
+            self.stats.tail_calls += 1
+            ctx.emit("__attribute__((musttail)) return fn_%06X(c);" % target)
+        else:
+            ctx.emit("c->pc = %s;" % _u32(target))
+            ctx.emit("c->jump_from = 0x%06Xu;" % ctx.insn.addr)
+            ctx.emit("c->jump_kind = 'j';")
+            ctx.emit("__attribute__((musttail)) return m68k_jump(c);")
+
+    def goto(self, ctx, target):
+        target = mask(target)
+        if target == self.following.get(ctx.insn.addr):
+            return
+        self._jump(ctx, target)
+
+    def branch_if(self, ctx, cond_c_expr, target):
+        target = mask(target)
+        next_addr = ctx.insn.addr + ctx.insn.length
+        if target == self.following.get(ctx.insn.addr) == next_addr:
+            return
+        if target in self.insns:
+            ctx.emit("if (%s) goto L_%06X;" % (cond_c_expr, target))
+        elif target in self.functions or target in self.external_wrappers:
+            self.stats.tail_calls += 1
+            ctx.emit("if (%s) {" % cond_c_expr)
+            ctx.emit("  __attribute__((musttail)) return fn_%06X(c);" % target)
+            ctx.emit("}")
+        else:
+            ctx.emit("if (%s) {" % cond_c_expr)
+            ctx.emit("  c->pc = %s;" % _u32(target))
+            ctx.emit("  c->jump_from = 0x%06Xu;" % ctx.insn.addr)
+            ctx.emit("  c->jump_kind = 'j';")
+            ctx.emit("  __attribute__((musttail)) return m68k_jump(c);")
+            ctx.emit("}")
+
+    def _push_return(self, ctx, return_addr):
+        ctx.emit("c->a[7] -= 4;")
+        ctx.emit("wr32(c->a[7], %s);" % _u32(mask(return_addr)))
+
+    def _resume(self, ctx, return_addr):
+        ctx.emit(
+            "while (c->pc != %s) { if (!m68k_resume(c)) return; }"
+            % _u32(mask(return_addr))
+        )
+
+    def call(self, ctx, target, return_addr):
+        target = mask(target)
+        self._push_return(ctx, return_addr)
+        if target in self.functions or target in self.external_wrappers:
+            ctx.emit("fn_%06X(c);" % target)
+        else:
+            self.stats.jump_calls += 1
+            ctx.emit("c->pc = %s;" % _u32(target))
+            ctx.emit("c->jump_from = 0x%06Xu;" % ctx.insn.addr)
+            ctx.emit("c->jump_kind = 'c';")
+            ctx.emit("m68k_jump(c);")
+        self._resume(ctx, return_addr)
+        self.goto(ctx, return_addr)
+
+    def call_indirect(self, ctx, addr_c_expr, return_addr):
+        local = ctx.new("target")
+        ctx.emit("uint32_t %s = %s;" % (local, addr_c_expr))
+        self._push_return(ctx, return_addr)
+        self.stats.jump_calls += 1
+        ctx.emit("c->pc = (%s) & 0xFFFFFFu;" % local)
+        ctx.emit("c->jump_from = 0x%06Xu;" % ctx.insn.addr)
+        ctx.emit("c->jump_kind = 'c';")
+        ctx.emit("m68k_jump(c);")
+        self._resume(ctx, return_addr)
+        self.goto(ctx, return_addr)
+
+    def jump_indirect(self, ctx, addr_c_expr):
+        ctx.emit("c->pc = (%s) & 0xFFFFFFu;" % addr_c_expr)
+        ctx.emit("c->jump_from = 0x%06Xu;" % ctx.insn.addr)
+        ctx.emit("c->jump_kind = 'j';")
+        ctx.emit("__attribute__((musttail)) return m68k_jump(c);")
+
+    def ret(self, ctx, addr_c_expr):
+        ctx.emit("c->pc = (%s) & 0xFFFFFFu;" % addr_c_expr)
+        ctx.emit("return;")
+
+    def trap(self, ctx, reason):
+        ctx.emit(
+            'm68k_trap(c, 0x%06Xu, "%s");'
+            % (ctx.insn.addr, _c_string(reason))
+        )
+
+    def fallthrough(self, ctx):
+        target = mask(ctx.insn.addr + ctx.insn.length)
+        if target == self.following.get(ctx.insn.addr):
+            return
+        self._jump(ctx, target)
+
+
+TERMINAL_PREFIXES = (
+    "goto ",
+    "return;",
+    "__attribute__((musttail)) return",
+    "m68k_trap(",
+)
+
+
+class Program:
+    def __init__(self, analysis, replacements=None):
+        self.analysis = analysis
+        self.image = analysis.image
+        self.functions = analysis.functions
+        self.replacements = {
+            mask(addr): symbol for addr, symbol in (replacements or {}).items()
+        }
+        self.external_wrappers = {
+            addr for addr in self.replacements if addr not in self.functions
+        }
+        self.stats = ProgramStats()
+
+    def name_of(self, entry):
+        return "orig_%06X" % entry if entry in self.replacements else "fn_%06X" % entry
+
+    def entries(self):
+        return sorted(set(self.functions) | self.external_wrappers)
+
+    def segments_of(self, function):
+        found = []
+        for addr in function.insns:
+            segment = self.image.segment_of(addr)
+            if segment is None or segment.base == 0:
+                continue
+            if segment not in found:
+                found.append(segment)
+        return found
+
+    def segment_array_name(self, segment):
+        return "seg_%06X_expected" % segment.base
+
+    def _segment_guard(self, function, segment):
+        text = 'RAM code differs from the translated segment %s' % segment.name
+        return (
+            "  if (memcmp(&ram[(0x%06X) & 0xFFFF], %s, %du) != 0) "
+            "m68k_trap(c, 0x%06Xu, \"%s\");"
+            % (
+                segment.base,
+                self.segment_array_name(segment),
+                len(segment),
+                function.entry,
+                _c_string(text),
+            )
+        )
+
+    def _instruction_block(self, function, insn):
+        address = insn.addr
+        prefix = "  L_%06X: INSN(0x%06X, %d)" % (
+            address,
+            address,
+            base_cost(insn) * 7,
+        )
+        self.stats.instructions += 1
+        if supported(insn):
+            flow = ProgramFlow(
+                function, self.functions, self.external_wrappers, self.stats
+            )
+            try:
+                lines = emit_insn(insn, flow)
+            except Unsupported:
+                lines = None
+        else:
+            lines = None
+        if lines is None:
+            self.stats.untranslated[insn.op] += 1
+            reason = _c_string("untranslated: " + format_insn(insn))
+            lines = [
+                "{",
+                '  m68k_trap(c, 0x%06Xu, "%s");' % (address, reason),
+                "}",
+            ]
+        lines[0] = prefix + " " + lines[0]
+        result = ["  " + line for line in lines]
+        return result
+
+    def _require_continuation(self, insn, next_addr, block):
+        flow = insn.flow
+        if flow in ("next", "call", "callind", "cond"):
+            expected = mask(insn.addr + insn.length)
+        elif flow == "jump":
+            expected = mask(insn.target)
+        else:
+            expected = None
+        if next_addr == expected:
+            return
+        last = block[-2].strip() if len(block) >= 2 else ""
+        if last.startswith(TERMINAL_PREFIXES):
+            return
+        raise RuntimeError(
+            "instruction %06X ends with %r and falls through to %s instead of %s"
+            % (
+                insn.addr,
+                last,
+                "%06X" % next_addr if next_addr is not None else "the end",
+                "%06X" % expected if expected is not None else "a transfer",
+            )
+        )
+
+    def function_code(self, function):
+        replacement = self.replacements.get(function.entry)
+        body_name = self.name_of(function.entry)
+        insns = list(function.insns.values())
+        last = insns[-1]
+        lines = [
+            "/* %06X-%06X */" % (function.entry, mask(last.addr + last.length)),
+            "void %s(struct cpu *c)" % body_name,
+            "{",
+        ]
+        for segment in self.segments_of(function):
+            lines.append(self._segment_guard(function, segment))
+        if insns and insns[0].addr != function.entry:
+            lines.append("  goto L_%06X;" % function.entry)
+        for index, insn in enumerate(insns):
+            block = self._instruction_block(function, insn)
+            next_addr = insns[index + 1].addr if index + 1 < len(insns) else None
+            self._require_continuation(insn, next_addr, block)
+            lines.extend(block)
+        lines.append("}")
+        lines.append("")
+        if replacement is not None:
+            lines.append(
+                "void fn_%06X(struct cpu *c) "
+                "{ __attribute__((musttail)) return %s(c); }"
+                % (function.entry, replacement)
+            )
+            lines.append("")
+        return lines
+
+    def wrapper_code(self, entry, symbol):
+        return [
+            "/* %06X */" % entry,
+            "void fn_%06X(struct cpu *c) "
+            "{ __attribute__((musttail)) return %s(c); }" % (entry, symbol),
+            "",
+        ]
+
+    def prototypes(self):
+        lines = []
+        declared = set()
+        for entry in sorted(self.replacements):
+            symbol = self.replacements[entry]
+            if symbol in declared:
+                continue
+            declared.add(symbol)
+            lines.append("extern void %s(struct cpu *c);" % symbol)
+        if declared:
+            lines.append("")
+        for entry in self.entries():
+            function = self.functions.get(entry)
+            if function is not None and entry in self.replacements:
+                lines.append("void orig_%06X(struct cpu *c);" % entry)
+            lines.append("void fn_%06X(struct cpu *c);" % entry)
+        return lines

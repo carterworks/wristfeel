@@ -1,0 +1,268 @@
+#include "platform.h"
+#include "movie.h"
+
+#include <SDL.h>
+#include <stdio.h>
+
+enum {
+  LOGICAL_W = 320,
+  LOGICAL_H = 224,
+  AUDIO_FREQ = 48000,
+  AUDIO_CHANNELS = 2,
+  STICK_THRESHOLD = 13107,
+};
+
+static SDL_Window *window;
+static SDL_Renderer *renderer;
+static SDL_Texture *texture;
+static SDL_GameController *controller;
+static SDL_AudioDeviceID audio_device;
+static int quit_requested;
+static unsigned key_buttons;
+static uint64_t pace_freq;
+static uint64_t pace_interval;
+static uint64_t pace_next;
+
+static unsigned key_button_mask(SDL_Keycode sym)
+{
+  switch (sym) {
+    case SDLK_UP: return PAD_UP;
+    case SDLK_DOWN: return PAD_DOWN;
+    case SDLK_LEFT: return PAD_LEFT;
+    case SDLK_RIGHT: return PAD_RIGHT;
+    case SDLK_a:
+    case SDLK_z: return PAD_A;
+    case SDLK_s:
+    case SDLK_x: return PAD_B;
+    case SDLK_d:
+    case SDLK_c: return PAD_C;
+    case SDLK_RETURN: return PAD_START;
+    default: return 0;
+  }
+}
+
+static void toggle_fullscreen(void)
+{
+  Uint32 flags;
+
+  if (!window) return;
+  flags = SDL_GetWindowFlags(window);
+  SDL_SetWindowFullscreen(window,
+                          (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+}
+
+static void open_first_controller(void)
+{
+  int count = SDL_NumJoysticks();
+
+  for (int i = 0; i < count; i++) {
+    if (SDL_IsGameController(i)) {
+      controller = SDL_GameControllerOpen(i);
+      if (controller) return;
+    }
+  }
+}
+
+static void pump_events(void)
+{
+  SDL_Event e;
+
+  while (SDL_PollEvent(&e)) {
+    switch (e.type) {
+      case SDL_QUIT:
+        quit_requested = 1;
+        break;
+      case SDL_WINDOWEVENT:
+        if (e.window.event == SDL_WINDOWEVENT_CLOSE) quit_requested = 1;
+        break;
+      case SDL_CONTROLLERDEVICEADDED:
+        if (!controller && SDL_IsGameController(e.cdevice.which))
+          controller = SDL_GameControllerOpen(e.cdevice.which);
+        break;
+      case SDL_CONTROLLERDEVICEREMOVED:
+        if (controller && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))) {
+          SDL_GameControllerClose(controller);
+          controller = NULL;
+        }
+        break;
+      case SDL_KEYDOWN:
+        if (e.key.repeat) break;
+        if (e.key.keysym.sym == SDLK_ESCAPE) {
+          quit_requested = 1;
+          break;
+        }
+        if (e.key.keysym.sym == SDLK_F11 ||
+            (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT))) {
+          toggle_fullscreen();
+          break;
+        }
+        key_buttons |= key_button_mask(e.key.keysym.sym);
+        break;
+      case SDL_KEYUP:
+        key_buttons &= ~key_button_mask(e.key.keysym.sym);
+        break;
+      default:
+        break;
+    }
+  }
+}
+
+static void open_audio(void)
+{
+  SDL_AudioSpec want, have;
+
+  SDL_zero(want);
+  want.freq = AUDIO_FREQ;
+  want.format = AUDIO_S16SYS;
+  want.channels = AUDIO_CHANNELS;
+  want.samples = 1024;
+  audio_device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+  if (audio_device == 0) {
+    fprintf(stderr, "plat_init: audio unavailable: %s\n", SDL_GetError());
+    return;
+  }
+  SDL_PauseAudioDevice(audio_device, 0);
+}
+
+int plat_init(const char *title, int scale)
+{
+  if (scale < 1) scale = 1;
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER | SDL_INIT_TIMER) != 0) {
+    fprintf(stderr, "plat_init: SDL_Init failed: %s\n", SDL_GetError());
+    return 0;
+  }
+  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+  window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                            LOGICAL_W * scale, LOGICAL_H * scale, SDL_WINDOW_RESIZABLE);
+  if (!window) {
+    fprintf(stderr, "plat_init: SDL_CreateWindow failed: %s\n", SDL_GetError());
+    return 0;
+  }
+  renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+  if (!renderer) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+  if (!renderer) {
+    fprintf(stderr, "plat_init: SDL_CreateRenderer failed: %s\n", SDL_GetError());
+    return 0;
+  }
+  SDL_RenderSetLogicalSize(renderer, LOGICAL_W, LOGICAL_H);
+  texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING,
+                              LOGICAL_W, LOGICAL_H);
+  if (!texture) {
+    fprintf(stderr, "plat_init: SDL_CreateTexture failed: %s\n", SDL_GetError());
+    return 0;
+  }
+  quit_requested = 0;
+  key_buttons = 0;
+  open_audio();
+  open_first_controller();
+  return 1;
+}
+
+void plat_shutdown(void)
+{
+  if (controller) {
+    SDL_GameControllerClose(controller);
+    controller = NULL;
+  }
+  if (audio_device) {
+    SDL_CloseAudioDevice(audio_device);
+    audio_device = 0;
+  }
+  if (texture) {
+    SDL_DestroyTexture(texture);
+    texture = NULL;
+  }
+  if (renderer) {
+    SDL_DestroyRenderer(renderer);
+    renderer = NULL;
+  }
+  if (window) {
+    SDL_DestroyWindow(window);
+    window = NULL;
+  }
+  SDL_Quit();
+  pace_freq = 0;
+  pace_next = 0;
+}
+
+void plat_present(const uint32_t *pixels, int width, int height)
+{
+  SDL_Rect src;
+
+  if (!renderer || !texture || !pixels) return;
+  if (width <= 0 || height <= 0) return;
+  if (width > LOGICAL_W) width = LOGICAL_W;
+  if (height > LOGICAL_H) height = LOGICAL_H;
+  SDL_UpdateTexture(texture, NULL, pixels, LOGICAL_W * (int)sizeof(uint32_t));
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+  SDL_RenderClear(renderer);
+  src.x = 0;
+  src.y = 0;
+  src.w = width;
+  src.h = height;
+  SDL_RenderCopy(renderer, texture, &src, NULL);
+  SDL_RenderPresent(renderer);
+}
+
+unsigned plat_poll_pad(int player)
+{
+  unsigned buttons;
+  Sint16 x, y;
+
+  pump_events();
+  if (player != 0) return 0;
+  buttons = key_buttons;
+  if (!controller) return buttons;
+  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_UP)) buttons |= PAD_UP;
+  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) buttons |= PAD_DOWN;
+  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) buttons |= PAD_LEFT;
+  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) buttons |= PAD_RIGHT;
+  x = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX);
+  y = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY);
+  if (x <= -STICK_THRESHOLD) buttons |= PAD_LEFT;
+  if (x >= STICK_THRESHOLD) buttons |= PAD_RIGHT;
+  if (y <= -STICK_THRESHOLD) buttons |= PAD_UP;
+  if (y >= STICK_THRESHOLD) buttons |= PAD_DOWN;
+  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_X)) buttons |= PAD_A;
+  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_A)) buttons |= PAD_B;
+  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_B)) buttons |= PAD_C;
+  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_START)) buttons |= PAD_START;
+  return buttons;
+}
+
+int plat_quit_requested(void)
+{
+  return quit_requested;
+}
+
+void plat_audio_submit(const int16_t *stereo_samples, int frame_count)
+{
+  Uint32 max_queued;
+
+  if (!audio_device || !stereo_samples || frame_count <= 0) return;
+  max_queued = (Uint32)(AUDIO_FREQ / 4 * AUDIO_CHANNELS * (int)sizeof(int16_t));
+  if (SDL_GetQueuedAudioSize(audio_device) > max_queued) return;
+  SDL_QueueAudio(audio_device, stereo_samples,
+                 (Uint32)frame_count * AUDIO_CHANNELS * (Uint32)sizeof(int16_t));
+}
+
+void plat_pace_frame(void)
+{
+  uint64_t now;
+  uint64_t remaining_ms;
+
+  if (!pace_freq) {
+    pace_freq = SDL_GetPerformanceFrequency();
+    pace_interval = pace_freq * 1000 / 59920;
+    pace_next = SDL_GetPerformanceCounter();
+  }
+  now = SDL_GetPerformanceCounter();
+  if (now > pace_next + pace_freq / 10) pace_next = now;
+  pace_next += pace_interval;
+  for (;;) {
+    now = SDL_GetPerformanceCounter();
+    if (now >= pace_next) break;
+    remaining_ms = (pace_next - now) * 1000 / pace_freq;
+    SDL_Delay(remaining_ms ? (Uint32)remaining_ms : 1);
+  }
+}

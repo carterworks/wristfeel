@@ -1,0 +1,851 @@
+# Integration checks 0016 - game build (groups A-E)
+
+## git status --short BEFORE any check
+$ git status --short
+ M docs/translator.md
+ M mk/analyze.mk
+ M oracle/difftest.mk
+ M oracle/difftest/difftest.c
+ M oracle/difftest/selftest_cases.c
+ M src/platform/m68k.h
+ M src/platform/m68k_rt.c
+ M tests/platform/test_core.c
+ M tests/translate/check.py
+ M tests/translate/run_tests.py
+ M tools/analyze.py
+ M tools/m68k/analysis.py
+ M tools/m68k/emit.py
+ M tools/m68k/families/misc.py
+ M tools/m68k/families/move.py
+ M tools/m68k/program.py
+?? db/claims.txt
+?? docs/briefs/
+?? docs/hw/platform_spec.md
+?? docs/notes/first_boot.md
+?? docs/notes/licence_audit.md
+?? logs/0016-game-build.log
+?? mk/game.mk
+?? mk/test.mk
+?? mk/translate.mk
+?? mk/worklist.mk
+?? src/game/replacements.txt
+?? src/platform/main.c
+?? tools/worklist.py
+exit=0
+
+$ ./dev check-translate
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok straight-line arithmetic
+ok dbf loop
+ok bsr and rts
+ok conditional branch both ways
+ok conditional branch next to a tail call
+ok tail call by bra
+ok fall-through into an entry
+ok indirect jmp through a table
+ok indirect jsr through a0
+ok callee drops its return address
+ok pea then rts dispatches and returns
+ok untranslated op traps
+ok unknown indirect target traps
+ok replacement keeps orig
+ok external replacement called directly
+ok segment guard
+ok call returns to a foreign entry
+ok call returns inside its function
+ok interrupt handler jumps by pea and rts
+ok hardware sees the instruction start time
+ok conditional tail call loop at -O0
+ok indirect jump loop at -O0
+ok pushed return address is masked to 24 bits
+ok flow continuation
+unit tests: 24 passed
+translation time: 4.28 s
+compile time: 39.07 s (45 files)
+largest generated file: gen_024.c (18817 lines)
+peak clang memory: 117.7 MB (gen_024.c)
+warnings: 0
+PASS: check-translate functions=5125 instructions=105566 untranslated=0
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev check-platform-core
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok rom-read
+ok ram
+ok io-dispatch
+ok sr
+ok interrupt-entry
+ok sync
+ok deferred-charge
+ok sync-boundary
+ok irq-charge
+ok sr-trap-pc
+ok jump-mask
+UNKNOWN TARGET ABCDEE from 001000 kind j
+ok unknown-target
+ok resume
+ok run-unknown
+ok trace
+PASS: check-platform-core
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev translate
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/translate.py --rom rom/ristar.md --db db --out build/gen \
+  --segment FF9000:build/gen/ramcode_ff9000.bin:ff9000 \
+  --replacements src/game/replacements.txt
+functions: 5126
+instructions: 105637
+untranslated instructions: 0
+tail calls: 3482
+calls through m68k_jump: 136
+files: 43
+generation time: 3.77 s
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev -- sh -c 'grep -c "m68k_resume(c)) return; }" build/gen/gen_*.c | awk -F: "{s+=\$2} END {print s}"'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+9778
+exit=0
+
+$ ./dev -- sh -c 'grep -n -A1 -m2 "m68k_resume(c)) return; }" build/gen/gen_000.c; grep -n -A1 "m68k_resume(c)) return; }\|while (c->pc != 0x00006128u)" build/gen/gen_000.c | tail -4'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+613:    while (c->pc != 0x00000376u) { if (!m68k_resume(c)) return; }
+614-  }
+--
+1052:    while (c->pc != 0x0000049Eu) { if (!m68k_resume(c)) return; }
+1053-  }
+18146-  }
+--
+18214:    while (c->pc != 0x000064D6u) { if (!m68k_resume(c)) return; }
+18215-  }
+exit=0
+
+$ ./dev -- sh -c 'grep -n -A1 -m1 "m68k_resume(c)) return; }" build/gen/gen_014.c; grep -n -A1 -B1 "musttail" build/gen/gen_014.c | head -8'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+96:    while (c->pc != 0x000238EEu) { if (!m68k_resume(c)) return; }
+97-  }
+155-    L_023932: INSN(0x023932, 84) {
+156:    __attribute__((musttail)) return fn_005324(c);
+157-  }
+--
+255-    L_023932: INSN(0x023932, 84) {
+256:    __attribute__((musttail)) return fn_005324(c);
+257-  }
+--
+exit=0
+
+$ ./dev -- sh -c 'grep -n -A2 -m1 "m68k_resume(c)) return; }" build/gen/gen_000.c; echo ---; grep -n -A1 "0x00006128u" build/gen/gen_000.c | head -8; echo ---; grep -n -A1 -m1 "m68k_resume(c)) return; }" build/gen/gen_014.c'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+613:    while (c->pc != 0x00000376u) { if (!m68k_resume(c)) return; }
+614-  }
+615-    L_000376: INSN(0x000376, 56) {
+---
+15953:    wr32(c->a[7], 0x00006128u);
+15954-    fn_006130(c);
+15955:    while (c->pc != 0x00006128u) { if (!m68k_resume(c)) return; }
+15956-    __attribute__((musttail)) return fn_006128(c);
+---
+96:    while (c->pc != 0x000238EEu) { if (!m68k_resume(c)) return; }
+97-  }
+exit=0
+
+$ ./dev -- sh -c 'sed -n "15951,15958p" build/gen/gen_000.c'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+    L_006124: INSN(0x006124, 126) {
+    c->a[7] -= 4;
+    wr32(c->a[7], 0x00006128u);
+    fn_006130(c);
+    while (c->pc != 0x00006128u) { if (!m68k_resume(c)) return; }
+    __attribute__((musttail)) return fn_006128(c);
+  }
+}
+exit=0
+
+NOTE (A3): continuation kinds after the 9778 resume loops (counted with awk over build/gen/gen_*.c):
+  closing brace followed by the next instruction label: 9743
+  __attribute__((musttail)) return fn_<RET>(c):       35
+  direct next-instruction label or goto L_:            0
+L_006124 (bsr.w 0x6130, RET 0x006128 which is another function entry) ends with the musttail tail call to fn_006128 as required.
+
+$ ./dev difftest FAMILY=flow CYCLES=1
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+family flow: cases=608 failed=0 skipped_states=0
+total: cases=608 failed=0
+SUMMARY family=flow cases=608 states_per_case=64 case_pass=608 case_fail=0 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0
+PASS: difftest
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev check-ram-trampoline
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok dispatch-stored-target
+ok dispatch-other-target
+NOT OK cost-once: cost not charged once
+ok bad-opcode-traps
+ok unknown-target-traps
+FAIL: check-ram-trampoline 1 failed
+make: *** [mk/ramcode.mk:42: check-ram-trampoline] Error 1
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=2
+
+$ ./dev check-difftest-selftest
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 1 of 200
+  start: d0=FFFFFFFF d1=FFFFFFFF d2=FFFFFFFF d3=FFFFFFFF d4=FFFFFFFF d5=FFFFFFFF d6=FFFFFFFF d7=FFFFFFFF
+  start: a0=3C3808A4 a1=98BA7052 a2=00BF1A6A a3=9DB379D2 a4=A3A15256 a5=B49102C2 a6=0DEC3C46 a7=C6F7B7D4
+  start: ccr XNZVC=11111 imask=7
+  sr: expected 2719 got 2718
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 4 of 200
+  start: d0=B6063C28 d1=0000FFFF d2=8E9A6444 d3=46A40557 d4=A6945031 d5=0000003A d6=00000014 d7=A6A643F1
+  start: a0=41E399C8 a1=0B5B4A1A a2=80422CEC a3=07DE4C50 a4=BEDEA978 a5=B855A79A a6=F163E226 a7=B5D2C73C
+  start: ccr XNZVC=00111 imask=7
+  sr: expected 2711 got 2710
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 5 of 200
+  start: d0=0000FFFF d1=FFFFFFFF d2=00000030 d3=3C93A725 d4=D32ED61A d5=9AAB90FF d6=336883BA d7=11F23D47
+  start: a0=6C9BEB66 a1=4A472DB0 a2=CB66195E a3=469340DE a4=345FCF6C a5=FE349004 a6=40E59494 a7=9D043B2A
+  start: ccr XNZVC=11010 imask=7
+  sr: expected 2719 got 2718
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 7 of 200
+... [truncated: 170 lines cut of 260 total] ...
+family access: cases=6 failed=0 skipped_states=0
+family odd: cases=1 failed=0 skipped_states=0
+family imask: cases=1 failed=0 skipped_states=0
+total: cases=19 failed=2
+SUMMARY family=cycles cases=3 states_per_case=200 case_pass=2 case_fail=1 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0
+SUMMARY family=selftest cases=8 states_per_case=200 case_pass=7 case_fail=1 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0
+SUMMARY family=access cases=6 states_per_case=200 case_pass=6 case_fail=0 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0
+SUMMARY family=odd cases=1 states_per_case=200 case_pass=1 case_fail=0 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0
+SUMMARY family=imask cases=1 states_per_case=200 case_pass=1 case_fail=0 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0
+FAIL: difftest failed_cases=2
+family cycles: cases=3 failed=0 skipped_states=0
+family selftest: cases=8 failed=1 skipped_states=0
+family access: cases=6 failed=3 skipped_states=0
+family odd: cases=1 failed=0 skipped_states=0
+family imask: cases=1 failed=0 skipped_states=0
+total: cases=19 failed=4
+SUMMARY family=cycles cases=3 states_per_case=20 case_pass=3 case_fail=0 cycles_checked=0 access_checked=1 odd_addresses=0 imask_varied=0
+SUMMARY family=selftest cases=8 states_per_case=20 case_pass=7 case_fail=1 cycles_checked=0 access_checked=1 odd_addresses=0 imask_varied=0
+SUMMARY family=access cases=6 states_per_case=20 case_pass=3 case_fail=3 cycles_checked=0 access_checked=1 odd_addresses=0 imask_varied=0
+SUMMARY family=odd cases=1 states_per_case=20 case_pass=1 case_fail=0 cycles_checked=0 access_checked=1 odd_addresses=0 imask_varied=0
+SUMMARY family=imask cases=1 states_per_case=20 case_pass=1 case_fail=0 cycles_checked=0 access_checked=1 odd_addresses=0 imask_varied=0
+FAIL: difftest failed_cases=4
+family cycles: cases=3 failed=0 skipped_states=0
+family selftest: cases=8 failed=1 skipped_states=0
+family access: cases=6 failed=0 skipped_states=0
+family odd: cases=1 failed=1 skipped_states=0
+family imask: cases=1 failed=0 skipped_states=0
+total: cases=19 failed=2
+SUMMARY family=cycles cases=3 states_per_case=20 case_pass=3 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=1 imask_varied=0
+SUMMARY family=selftest cases=8 states_per_case=20 case_pass=7 case_fail=1 cycles_checked=0 access_checked=0 odd_addresses=1 imask_varied=0
+SUMMARY family=access cases=6 states_per_case=20 case_pass=6 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=1 imask_varied=0
+SUMMARY family=odd cases=1 states_per_case=20 case_pass=0 case_fail=1 cycles_checked=0 access_checked=0 odd_addresses=1 imask_varied=0
+SUMMARY family=imask cases=1 states_per_case=20 case_pass=1 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=1 imask_varied=0
+FAIL: difftest failed_cases=2
+family cycles: cases=3 failed=0 skipped_states=0
+family selftest: cases=8 failed=1 skipped_states=0
+family access: cases=6 failed=0 skipped_states=0
+family odd: cases=1 failed=0 skipped_states=0
+family imask: cases=1 failed=1 skipped_states=0
+total: cases=19 failed=2
+SUMMARY family=cycles cases=3 states_per_case=20 case_pass=3 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=1
+SUMMARY family=selftest cases=8 states_per_case=20 case_pass=7 case_fail=1 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=1
+SUMMARY family=access cases=6 states_per_case=20 case_pass=6 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=1
+SUMMARY family=odd cases=1 states_per_case=20 case_pass=1 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=1
+SUMMARY family=imask cases=1 states_per_case=20 case_pass=0 case_fail=1 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=1
+FAIL: difftest failed_cases=2
+family cycles: cases=3 failed=0 skipped_states=0
+family selftest: cases=8 failed=1 skipped_states=0
+family access: cases=6 failed=3 skipped_states=0
+family odd: cases=1 failed=1 skipped_states=0
+family imask: cases=1 failed=1 skipped_states=0
+total: cases=19 failed=6
+SUMMARY family=cycles cases=3 states_per_case=20 case_pass=3 case_fail=0 cycles_checked=0 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=selftest cases=8 states_per_case=20 case_pass=7 case_fail=1 cycles_checked=0 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=access cases=6 states_per_case=20 case_pass=3 case_fail=3 cycles_checked=0 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=odd cases=1 states_per_case=20 case_pass=0 case_fail=1 cycles_checked=0 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=imask cases=1 states_per_case=20 case_pass=0 case_fail=1 cycles_checked=0 access_checked=1 odd_addresses=1 imask_varied=1
+FAIL: difftest failed_cases=6
+PASS: check-difftest-selftest
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev difftest FAMILY=all CYCLES=1 ACCESS=1 ODD=1 IMASK=1
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+family move: cases=2492 failed=0 skipped_states=0
+family arith: cases=2079 failed=0 skipped_states=0
+family flow: cases=608 failed=0 skipped_states=0
+family logic: cases=1262 failed=0 skipped_states=0
+family shift: cases=680 failed=0 skipped_states=0
+family bit: cases=546 failed=0 skipped_states=0
+family muldiv: cases=197 failed=0 skipped_states=0
+family bcd: cases=52 failed=0 skipped_states=0
+family system: cases=207 failed=0 skipped_states=2006
+family misc: cases=571 failed=0 skipped_states=0
+total: cases=8694 failed=0
+SUMMARY family=move cases=2492 states_per_case=64 case_pass=2492 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=arith cases=2079 states_per_case=64 case_pass=2079 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=flow cases=608 states_per_case=64 case_pass=608 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=logic cases=1262 states_per_case=64 case_pass=1262 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=shift cases=680 states_per_case=64 case_pass=680 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=bit cases=546 states_per_case=64 case_pass=546 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=muldiv cases=197 states_per_case=64 case_pass=197 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=bcd cases=52 states_per_case=64 case_pass=52 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=system cases=207 states_per_case=64 case_pass=207 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=misc cases=571 states_per_case=64 case_pass=571 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+PASS: difftest
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev -- python3 tools/difftest_gen.py --audit
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+family move: shapes=367 covered=367 missing=0 a7_variants_missing=0
+family arith: shapes=406 covered=406 missing=0 a7_variants_missing=0
+family flow: shapes=28 covered=28 missing=0 a7_variants_missing=0
+family logic: shapes=228 covered=228 missing=0 a7_variants_missing=0
+family shift: shapes=104 covered=104 missing=0 a7_variants_missing=0
+family bit: shapes=69 covered=69 missing=0 a7_variants_missing=0
+family muldiv: shapes=44 covered=44 missing=0 a7_variants_missing=0
+family bcd: shapes=12 covered=12 missing=0 a7_variants_missing=0
+family system: shapes=50 covered=50 missing=0 a7_variants_missing=0 always_trap=5 ops
+family misc: shapes=48 covered=48 missing=0 a7_variants_missing=0
+exit=0
+
+$ ./dev -- sh -c 'grep -n "move.l d0, -(a7)" build/oracle/difftest/all_cases.c; grep -n -A9 "^static void case_945" build/oracle/difftest/all_cases.c | head -14'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+125454:  { "move.l d0, -(a7)", "move", { 0x2F, 0x00 }, 2, case_945 },
+12565:static void case_945(struct cpu *c)
+12566-{
+12567-  {
+12568-    uint32_t src0 = c->d[0];
+12569-    c->a[7] -= 4u;
+12570-    uint32_t stored1 = src0;
+12571-    wr16((c->a[7]) + 2u, (uint16_t)(stored1));
+12572-    wr16(c->a[7], (uint16_t)(stored1 >> 16));
+12573-    c->n = (uint8_t)(((uint32_t)(src0) >> 31) & 1);
+12574-    c->z = (uint8_t)((((uint32_t)(src0) & 0xFFFFFFFFu) == 0));
+exit=0
+
+$ ./dev build
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+make[1]: Nothing to be done for 'translate'.
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_000.c -o build/game-obj/gen/gen_000.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_001.c -o build/game-obj/gen/gen_001.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_002.c -o build/game-obj/gen/gen_002.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_003.c -o build/game-obj/gen/gen_003.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_004.c -o build/game-obj/gen/gen_004.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_005.c -o build/game-obj/gen/gen_005.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_006.c -o build/game-obj/gen/gen_006.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_007.c -o build/game-obj/gen/gen_007.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_008.c -o build/game-obj/gen/gen_008.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_009.c -o build/game-obj/gen/gen_009.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_010.c -o build/game-obj/gen/gen_010.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_011.c -o build/game-obj/gen/gen_011.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_012.c -o build/game-obj/gen/gen_012.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_013.c -o build/game-obj/gen/gen_013.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_014.c -o build/game-obj/gen/gen_014.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_015.c -o build/game-obj/gen/gen_015.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_016.c -o build/game-obj/gen/gen_016.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_017.c -o build/game-obj/gen/gen_017.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_018.c -o build/game-obj/gen/gen_018.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_019.c -o build/game-obj/gen/gen_019.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_020.c -o build/game-obj/gen/gen_020.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_021.c -o build/game-obj/gen/gen_021.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_022.c -o build/game-obj/gen/gen_022.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_023.c -o build/game-obj/gen/gen_023.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_024.c -o build/game-obj/gen/gen_024.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_025.c -o build/game-obj/gen/gen_025.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_026.c -o build/game-obj/gen/gen_026.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_027.c -o build/game-obj/gen/gen_027.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_028.c -o build/game-obj/gen/gen_028.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_029.c -o build/game-obj/gen/gen_029.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_030.c -o build/game-obj/gen/gen_030.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_031.c -o build/game-obj/gen/gen_031.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_032.c -o build/game-obj/gen/gen_032.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_033.c -o build/game-obj/gen/gen_033.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_034.c -o build/game-obj/gen/gen_034.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_035.c -o build/game-obj/gen/gen_035.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_036.c -o build/game-obj/gen/gen_036.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_037.c -o build/game-obj/gen/gen_037.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_038.c -o build/game-obj/gen/gen_038.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_039.c -o build/game-obj/gen/gen_039.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_040.c -o build/game-obj/gen/gen_040.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_041.c -o build/game-obj/gen/gen_041.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_042.c -o build/game-obj/gen/gen_042.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_cycles.c -o build/game-obj/gen/gen_cycles.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_functab.c -o build/game-obj/gen/gen_functab.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c src/platform/bus.c -o build/game-obj/src/platform/bus.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c src/platform/io.c -o build/game-obj/src/platform/io.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c src/platform/m68k_rt.c -o build/game-obj/src/platform/m68k_rt.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c src/platform/main.c -o build/game-obj/src/platform/main.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c src/platform/run.c -o build/game-obj/src/platform/run.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c src/platform/sched.c -o build/game-obj/src/platform/sched.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c src/platform/vdp_io.c -o build/game-obj/src/platform/vdp_io.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c src/platform/vdp_render.c -o build/game-obj/src/platform/vdp_render.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c src/game/ram_trampoline.c -o build/game-obj/src/game/ram_trampoline.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c src/platform/backend_headless.c -o build/game-obj/src/platform/backend_headless.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -D_GNU_SOURCE=1 -D_REENTRANT -I/nix/store/wmcx8p9gpsma0zzw8kbk1y4hd6jqhm6a-sdl2-compat-2.32.74-dev/include -I/nix/store/wmcx8p9gpsma0zzw8kbk1y4hd6jqhm6a-sdl2-compat-2.32.74-dev/include/SDL2 -c src/platform/backend_sdl.c -o build/game-obj/src/platform/backend_sdl.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_000.c -o build/game-obj-trace/gen/gen_000.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_001.c -o build/game-obj-trace/gen/gen_001.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_002.c -o build/game-obj-trace/gen/gen_002.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_003.c -o build/game-obj-trace/gen/gen_003.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_004.c -o build/game-obj-trace/gen/gen_004.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_005.c -o build/game-obj-trace/gen/gen_005.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_006.c -o build/game-obj-trace/gen/gen_006.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_007.c -o build/game-obj-trace/gen/gen_007.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_008.c -o build/game-obj-trace/gen/gen_008.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_009.c -o build/game-obj-trace/gen/gen_009.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_010.c -o build/game-obj-trace/gen/gen_010.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_011.c -o build/game-obj-trace/gen/gen_011.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_012.c -o build/game-obj-trace/gen/gen_012.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_013.c -o build/game-obj-trace/gen/gen_013.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_014.c -o build/game-obj-trace/gen/gen_014.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_015.c -o build/game-obj-trace/gen/gen_015.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_016.c -o build/game-obj-trace/gen/gen_016.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_017.c -o build/game-obj-trace/gen/gen_017.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_018.c -o build/game-obj-trace/gen/gen_018.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_019.c -o build/game-obj-trace/gen/gen_019.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_020.c -o build/game-obj-trace/gen/gen_020.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_021.c -o build/game-obj-trace/gen/gen_021.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_022.c -o build/game-obj-trace/gen/gen_022.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_023.c -o build/game-obj-trace/gen/gen_023.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_024.c -o build/game-obj-trace/gen/gen_024.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_025.c -o build/game-obj-trace/gen/gen_025.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_026.c -o build/game-obj-trace/gen/gen_026.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_027.c -o build/game-obj-trace/gen/gen_027.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_028.c -o build/game-obj-trace/gen/gen_028.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_029.c -o build/game-obj-trace/gen/gen_029.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_030.c -o build/game-obj-trace/gen/gen_030.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_031.c -o build/game-obj-trace/gen/gen_031.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_032.c -o build/game-obj-trace/gen/gen_032.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_033.c -o build/game-obj-trace/gen/gen_033.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_034.c -o build/game-obj-trace/gen/gen_034.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_035.c -o build/game-obj-trace/gen/gen_035.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_036.c -o build/game-obj-trace/gen/gen_036.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_037.c -o build/game-obj-trace/gen/gen_037.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_038.c -o build/game-obj-trace/gen/gen_038.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_039.c -o build/game-obj-trace/gen/gen_039.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_040.c -o build/game-obj-trace/gen/gen_040.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_041.c -o build/game-obj-trace/gen/gen_041.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_042.c -o build/game-obj-trace/gen/gen_042.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_cycles.c -o build/game-obj-trace/gen/gen_cycles.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_functab.c -o build/game-obj-trace/gen/gen_functab.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/bus.c -o build/game-obj-trace/src/platform/bus.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/io.c -o build/game-obj-trace/src/platform/io.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/m68k_rt.c -o build/game-obj-trace/src/platform/m68k_rt.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/main.c -o build/game-obj-trace/src/platform/main.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/run.c -o build/game-obj-trace/src/platform/run.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/sched.c -o build/game-obj-trace/src/platform/sched.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/vdp_io.c -o build/game-obj-trace/src/platform/vdp_io.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/vdp_render.c -o build/game-obj-trace/src/platform/vdp_render.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/game/ram_trampoline.c -o build/game-obj-trace/src/game/ram_trampoline.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/backend_headless.c -o build/game-obj-trace/src/platform/backend_headless.o
+clang -g build/game-obj/gen/gen_000.o build/game-obj/gen/gen_001.o build/game-obj/gen/gen_002.o build/game-obj/gen/gen_003.o build/game-obj/gen/gen_004.o build/game-obj/gen/gen_005.o build/game-obj/gen/gen_006.o build/game-obj/gen/gen_007.o build/game-obj/gen/gen_008.o build/game-obj/gen/gen_009.o build/game-obj/gen/gen_010.o build/game-obj/gen/gen_011.o build/game-obj/gen/gen_012.o build/game-obj/gen/gen_013.o build/game-obj/gen/gen_014.o build/game-obj/gen/gen_015.o build/game-obj/gen/gen_016.o build/game-obj/gen/gen_017.o build/game-obj/gen/gen_018.o build/game-obj/gen/gen_019.o build/game-obj/gen/gen_020.o build/game-obj/gen/gen_021.o build/game-obj/gen/gen_022.o build/game-obj/gen/gen_023.o build/game-obj/gen/gen_024.o build/game-obj/gen/gen_025.o build/game-obj/gen/gen_026.o build/game-obj/gen/gen_027.o build/game-obj/gen/gen_028.o build/game-obj/gen/gen_029.o build/game-obj/gen/gen_030.o build/game-obj/gen/gen_031.o build/game-obj/gen/gen_032.o build/game-obj/gen/gen_033.o build/game-obj/gen/gen_034.o build/game-obj/gen/gen_035.o build/game-obj/gen/gen_036.o build/game-obj/gen/gen_037.o build/game-obj/gen/gen_038.o build/game-obj/gen/gen_039.o build/game-obj/gen/gen_040.o build/game-obj/gen/gen_041.o build/game-obj/gen/gen_042.o build/game-obj/gen/gen_cycles.o build/game-obj/gen/gen_functab.o build/game-obj/src/platform/bus.o build/game-obj/src/platform/io.o build/game-obj/src/platform/m68k_rt.o build/game-obj/src/platform/main.o build/game-obj/src/platform/run.o build/game-obj/src/platform/sched.o build/game-obj/src/platform/vdp_io.o build/game-obj/src/platform/vdp_render.o build/game-obj/src/game/ram_trampoline.o build/game-obj/src/platform/backend_headless.o -lm -o build/ristar-headless
+clang -g build/game-obj/gen/gen_000.o build/game-obj/gen/gen_001.o build/game-obj/gen/gen_002.o build/game-obj/gen/gen_003.o build/game-obj/gen/gen_004.o build/game-obj/gen/gen_005.o build/game-obj/gen/gen_006.o build/game-obj/gen/gen_007.o build/game-obj/gen/gen_008.o build/game-obj/gen/gen_009.o build/game-obj/gen/gen_010.o build/game-obj/gen/gen_011.o build/game-obj/gen/gen_012.o build/game-obj/gen/gen_013.o build/game-obj/gen/gen_014.o build/game-obj/gen/gen_015.o build/game-obj/gen/gen_016.o build/game-obj/gen/gen_017.o build/game-obj/gen/gen_018.o build/game-obj/gen/gen_019.o build/game-obj/gen/gen_020.o build/game-obj/gen/gen_021.o build/game-obj/gen/gen_022.o build/game-obj/gen/gen_023.o build/game-obj/gen/gen_024.o build/game-obj/gen/gen_025.o build/game-obj/gen/gen_026.o build/game-obj/gen/gen_027.o build/game-obj/gen/gen_028.o build/game-obj/gen/gen_029.o build/game-obj/gen/gen_030.o build/game-obj/gen/gen_031.o build/game-obj/gen/gen_032.o build/game-obj/gen/gen_033.o build/game-obj/gen/gen_034.o build/game-obj/gen/gen_035.o build/game-obj/gen/gen_036.o build/game-obj/gen/gen_037.o build/game-obj/gen/gen_038.o build/game-obj/gen/gen_039.o build/game-obj/gen/gen_040.o build/game-obj/gen/gen_041.o build/game-obj/gen/gen_042.o build/game-obj/gen/gen_cycles.o build/game-obj/gen/gen_functab.o build/game-obj/src/platform/bus.o build/game-obj/src/platform/io.o build/game-obj/src/platform/m68k_rt.o build/game-obj/src/platform/main.o build/game-obj/src/platform/run.o build/game-obj/src/platform/sched.o build/game-obj/src/platform/vdp_io.o build/game-obj/src/platform/vdp_render.o build/game-obj/src/game/ram_trampoline.o build/game-obj/src/platform/backend_sdl.o -L/nix/store/ajwjgfw4jyx4idmylwyag0kl91wgckjr-sdl2-compat-2.32.74/lib -lSDL2 -lm -o build/ristar
+clang -g build/game-obj-trace/gen/gen_000.o build/game-obj-trace/gen/gen_001.o build/game-obj-trace/gen/gen_002.o build/game-obj-trace/gen/gen_003.o build/game-obj-trace/gen/gen_004.o build/game-obj-trace/gen/gen_005.o build/game-obj-trace/gen/gen_006.o build/game-obj-trace/gen/gen_007.o build/game-obj-trace/gen/gen_008.o build/game-obj-trace/gen/gen_009.o build/game-obj-trace/gen/gen_010.o build/game-obj-trace/gen/gen_011.o build/game-obj-trace/gen/gen_012.o build/game-obj-trace/gen/gen_013.o build/game-obj-trace/gen/gen_014.o build/game-obj-trace/gen/gen_015.o build/game-obj-trace/gen/gen_016.o build/game-obj-trace/gen/gen_017.o build/game-obj-trace/gen/gen_018.o build/game-obj-trace/gen/gen_019.o build/game-obj-trace/gen/gen_020.o build/game-obj-trace/gen/gen_021.o build/game-obj-trace/gen/gen_022.o build/game-obj-trace/gen/gen_023.o build/game-obj-trace/gen/gen_024.o build/game-obj-trace/gen/gen_025.o build/game-obj-trace/gen/gen_026.o build/game-obj-trace/gen/gen_027.o build/game-obj-trace/gen/gen_028.o build/game-obj-trace/gen/gen_029.o build/game-obj-trace/gen/gen_030.o build/game-obj-trace/gen/gen_031.o build/game-obj-trace/gen/gen_032.o build/game-obj-trace/gen/gen_033.o build/game-obj-trace/gen/gen_034.o build/game-obj-trace/gen/gen_035.o build/game-obj-trace/gen/gen_036.o build/game-obj-trace/gen/gen_037.o build/game-obj-trace/gen/gen_038.o build/game-obj-trace/gen/gen_039.o build/game-obj-trace/gen/gen_040.o build/game-obj-trace/gen/gen_041.o build/game-obj-trace/gen/gen_042.o build/game-obj-trace/gen/gen_cycles.o build/game-obj-trace/gen/gen_functab.o build/game-obj-trace/src/platform/bus.o build/game-obj-trace/src/platform/io.o build/game-obj-trace/src/platform/m68k_rt.o build/game-obj-trace/src/platform/main.o build/game-obj-trace/src/platform/run.o build/game-obj-trace/src/platform/sched.o build/game-obj-trace/src/platform/vdp_io.o build/game-obj-trace/src/platform/vdp_render.o build/game-obj-trace/src/game/ram_trampoline.o build/game-obj-trace/src/platform/backend_headless.o -lm -o build/ristar-trace
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev -- ls -l build/ristar build/ristar-headless build/ristar-trace
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+-rwxr-xr-x 1 carter users 43947024 Dec  9 01:57 build/ristar
+-rwxr-xr-x 1 carter users 43906992 Dec  9 01:57 build/ristar-headless
+-rwxr-xr-x 1 carter users 47440824 Dec  9 01:57 build/ristar-trace
+exit=0
+
+NOTE (D1): compiler warnings in the build output: 0 (every 'warning:' line in this log is nix's "Git tree ... is dirty").
+
+$ ./dev check-game-objects
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+make[1]: Nothing to be done for 'translate'.
+make[1]: Nothing to be done for 'game-binaries'.
+PASS: check-game-objects binaries=3 objects=111
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev -- sh -c 'for b in build/ristar build/ristar-headless build/ristar-trace; do printf "%s " $b; nm $b | grep -cE "m68k_execute|m68ki_|m68k_pulse_reset|z80_run|YM2612|vdp_ctrl_w|render_line_m5" ; done'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+build/ristar 0
+build/ristar-headless 0
+build/ristar-trace 0
+exit=1
+
+$ ./dev check-analysis-unit
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/analyze.py --self-test
+ok reset vector is an entry
+ok exception vector is an entry
+ok call discovery reaches a fixed point
+ok fall-through into an entry is a tail call
+ok shared tail is duplicated
+ok segment reached by jmp $9000.w
+ok segment crossing transfer is an entry
+ok unresolved indirect site is reported
+ok indirect jump edge is resolved
+ok indirect call edge is resolved
+ok illegal reached is reported
+ok external targets are recorded
+ok misaligned instruction is an overlap
+ok code map marks starts and continuations
+ok save and load round trip
+ok database names are used
+ok default name is the entry address
+ok signed offset table bounded by lowest target
+ok unsigned offset table bounded by lowest target
+ok word table read by pcindex jump
+ok branch table scaled by four
+ok branch table of words scaled by two
+ok long address table
+ok table bounded by compare
+ok implausible entry ends table
+ok nested table discovery reaches fixed point
+ok observed target missing is a failure
+PASS: check-analysis-unit
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev -- sh -c 'make -s check-analysis-unit | grep -c "^ok "'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+27
+exit=0
+
+NOTE (D3): 27 'ok ' lines now. HEAD (tools/analyze.py, single commit 0496aee) has 26 self-tests; the working tree adds 'segment crossing transfer is an entry' (RAM segment entry rule, group D). So the earlier 26 was HEAD, 27 is right now; the 11 report has no basis in the git history and was an undercount (the target prints every test as it runs).
+
+$ ./dev analyze
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/analyze.py --rom rom/ristar.md --db db \
+  --segment FF9000:build/gen/ramcode_ff9000.bin:ff9000 \
+  --out build/gen/analysis.json --report build/gen/analysis_report.txt \
+  --coverage build/ref/idle --coverage build/ref/level1 \
+  --used-ops build/gen/used_ops.txt
+functions: 5125
+instructions: 73612
+duplicated instructions: 10589
+rom bytes: total=2097152 code=311266 vectors+header=512 unknown=1785374
+rom bytes percent: code=14.8% vectors+header=0.0% unknown=85.1%
+tail calls: 6655
+unresolved indirect sites: 4
+  0127FC  jmp ($0,a0,d0.w)
+  02DE64  jmp (a3)
+  03467C  jmp ($0,a1,d0.w)
+  038894  jmp ($0,a1,d0.w)
+external targets: 0
+illegal reached: 0
+overlaps: 0
+jump tables: sites=610 recovered=593 entries=5086
+jump tables observed-not-recovered: 0
+jump tables recovered-not-observed: 4586
+indirect sites without static recovery: 17
+  0042CE class=d observed=6
+  004982 class=d observed=4
+  006C8E class=d observed=28
+  00BAA2 class=d observed=0
+  0127FC class=e observed=0
+  019908 class=d observed=0
+  01FE4C class=d observed=2
+  01FE6C class=d observed=2
+  01FE86 class=d observed=2
+  01FEA8 class=d observed=0
+  01FEC0 class=d observed=0
+  02DE64 class=d observed=0
+  03467C class=e observed=0
+  038894 class=e observed=0
+  055830 class=d observed=13
+  0559DC class=e observed=14
+  05752A class=e observed=3
+coverage idle: executed instruction starts=4651 found=4651 missing=0
+static instructions never executed in idle: 68890
+return edges not after a call: 43
+  004A66 004284
+  004A66 FFEA70
+  004A7A 004284
+  004A7A FFEA70
+  005060 004284
+  0050D2 FFEA70
+  00760C FFEA70
+  007640 004284
+  0152BA FFEA70
+  05571A FFEA70
+  0558E0 0557B2
+  0558FE 0557B2
+  055910 0557B2
+  055924 0557B2
+  055930 0557B2
+  05594A 0557B2
+  05595C 0557B2
+  055972 0557B2
+  055980 0557B2
+  05598E 0557B2
+  0559A4 0557B2
+  0559C0 0557B2
+  0559CC 0557B2
+  0559E6 0557B2
+  055A00 0557B2
+  055A38 0557B2
+  055A78 0557B2
+  055A9C 0557B2
+  055AE8 0557B2
+  055AF8 0557B2
+  ... 13 more
+rte edges not at an instruction start: 1
+coverage level1: executed instruction starts=9226 found=9226 missing=0
+static instructions never executed in level1: 64315
+return edges not after a call: 36
+  004A66 004284
+  004A66 FFEA70
+  004A7A 004284
+  004A7A FFEA70
+  0050D2 FFEA70
+  00760C FFEA70
+  05571A FFEA70
+  0558E0 0557B2
+  0558FE 0557B2
+  055910 0557B2
+  055924 0557B2
+  055930 0557B2
+  05594A 0557B2
+  05595C 0557B2
+  055972 0557B2
+  05598E 0557B2
+  0559A4 0557B2
+  0559C0 0557B2
+  0559CC 0557B2
+  0559E6 0557B2
+  055A38 0557B2
+  055A78 0557B2
+  055AE8 0557B2
+  055AF8 0557B2
+  055B26 055828
+  055B34 0557B2
+  055B46 055828
+  055B4E 0557B2
+  055B8A 0557B2
+  055B9C 0557B2
+  ... 6 more
+rte edges not at an instruction start: 1
+PASS: analyze
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev test
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+make[2]: Nothing to be done for 'translate'.
+make[2]: Nothing to be done for 'game-binaries'.
+== check-analysis-unit
+python3 tools/analyze.py --self-test
+ok reset vector is an entry
+ok exception vector is an entry
+ok call discovery reaches a fixed point
+ok fall-through into an entry is a tail call
+ok shared tail is duplicated
+ok segment reached by jmp $9000.w
+ok segment crossing transfer is an entry
+ok unresolved indirect site is reported
+ok indirect jump edge is resolved
+ok indirect call edge is resolved
+ok illegal reached is reported
+ok external targets are recorded
+ok misaligned instruction is an overlap
+ok code map marks starts and continuations
+ok save and load round trip
+ok database names are used
+ok default name is the entry address
+ok signed offset table bounded by lowest target
+ok unsigned offset table bounded by lowest target
+ok word table read by pcindex jump
+ok branch table scaled by four
+ok branch table of words scaled by two
+ok long address table
+ok table bounded by compare
+... [truncated: 439 lines cut of 529 total] ...
+  0558E0 0557B2
+  0558FE 0557B2
+  055910 0557B2
+  055924 0557B2
+  055930 0557B2
+  05594A 0557B2
+  05595C 0557B2
+  055972 0557B2
+  05598E 0557B2
+  0559A4 0557B2
+  0559C0 0557B2
+  0559CC 0557B2
+  0559E6 0557B2
+  055A38 0557B2
+  055A78 0557B2
+  055AE8 0557B2
+  055AF8 0557B2
+  055B26 055828
+  055B34 0557B2
+  055B46 055828
+  055B4E 0557B2
+  055B8A 0557B2
+  055B9C 0557B2
+  ... 6 more
+rte edges not at an instruction start: 1
+PASS: analyze
+== check-translate
+ok straight-line arithmetic
+ok dbf loop
+ok bsr and rts
+ok conditional branch both ways
+ok conditional branch next to a tail call
+ok tail call by bra
+ok fall-through into an entry
+ok indirect jmp through a table
+ok indirect jsr through a0
+ok callee drops its return address
+ok pea then rts dispatches and returns
+ok untranslated op traps
+ok unknown indirect target traps
+ok replacement keeps orig
+ok external replacement called directly
+ok segment guard
+ok call returns to a foreign entry
+ok call returns inside its function
+ok interrupt handler jumps by pea and rts
+ok hardware sees the instruction start time
+ok conditional tail call loop at -O0
+ok indirect jump loop at -O0
+ok pushed return address is masked to 24 bits
+ok flow continuation
+unit tests: 24 passed
+translation time: 4.19 s
+compile time: 38.21 s (45 files)
+largest generated file: gen_024.c (18817 lines)
+peak clang memory: 117.4 MB (gen_024.c)
+warnings: 0
+PASS: check-translate functions=5125 instructions=105566 untranslated=0
+PASS: test 14 checks
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+NOTE (D5): mk/test.mk TEST_CHECKS (14): check-analysis-unit check-db check-cycles check-decode check-difftest-selftest check-platform-core check-platform-sched check-platform-vdp-io check-backend-sdl check-vdp-render check-ramcode check-game-objects analyze check-translate
+  Each printed its own PASS line; final line: PASS: test 14 checks. check-ram-trampoline and check-worklist are not in TEST_CHECKS.
+
+$ ./dev -- sh -c 'build/ristar-headless --rom rom/ristar.md --movie movies/idle.txt --frames 60 --out build/diag/int0016/run; echo status=$?'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+cannot write run directory build/diag/int0016/run
+status=2
+exit=0
+
+$ ./dev -- mkdir -p build/diag/int0016
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+exit=0
+
+$ ./dev -- sh -c 'build/ristar-headless --rom rom/ristar.md --movie movies/idle.txt --frames 60 --out build/diag/int0016/run; echo status=$?'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+TRAP pc=00023A: USP access
+status=3
+exit=0
+
+NOTE (D6): the first attempt printed 'cannot write run directory build/diag/int0016/run' status=2 because the parent did not exist; after mkdir -p build/diag/int0016 the run gives exactly TRAP pc=00023A: USP access and status=3, as documented in docs/notes/first_boot.md (the system family traps 'move a6, usp'; next task adds a USP).
+
+$ ./dev -- grep -rnE "#include *[<\"]SDL" src/ | grep -v "^src/platform/backend_sdl.c" || true
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+exit=0
+
+$ ./dev -- grep -nE "sleep|usleep|nanosleep|SDL_Delay" src/platform/main.c src/platform/run.c src/platform/sched.c || true
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+exit=0
+
+$ ./dev -- grep -nE "switch *\(|opcode" src/platform/main.c || true
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+exit=0
+
+$ ./dev check-worklist
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/worklist.py --self-test
+ok summary counts a shared tail once
+ok replacement outside the image is listed
+ok claim release round trip
+ok claim refuses unknown replaced and claimed
+ok order easy puts executed then easy leaves first
+ok order hot follows executed instructions
+ok order size is smallest first
+ok flags and counts are reported
+ok translated and claimed functions are not offered
+ok show reports ranges and callees without a listing
+PASS: check-worklist
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev worklist-summary
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/worklist.py summary --rom rom/ristar.md --db db --segment FF9000:build/gen/ramcode_ff9000.bin:ff9000 --replacements src/game/replacements.txt --claims db/claims.txt --coverage build/ref/idle --coverage build/ref/level1
+functions: total=5125 hand_decompiled=0 translated=5125
+code bytes: total=311540 hand_decompiled=0 translated=311540
+hand_decompiled share: functions=0.00% bytes=0.00%
+replacements outside the image: 1
+  FFEA70 ram_FFEA70
+claimed: 0
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev check-db
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tests/test_db.py
+ok empty-database
+ok import-edges
+ok happy-paths-and-errors
+ok check-reports-bad-line
+PASS: check-db
+python3 tools/db.py check
+PASS: db-check entries=20 edges=282 functions=0 ram=0
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev check-decode
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/check_decode.py build/oracle/dasm_all.txt
+lines=131072 mismatches=0
+PASS: check-decode
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+## git status --short AFTER all checks and commits
+$ git status --short
+?? docs/hw/platform_spec.md
+?? docs/notes/licence_audit.md
+?? logs/0016-game-build.log
+exit=0
+
+## commits
+$ git log --oneline -7
+1586dfc Add work list tool with headline metrics and task-brief templates
+48d1cee Add native game build: main, headless/SDL/trace binaries, check-game-objects, ./dev test; RAM segment entry rule
+56f59f2 Fix bus order of long stores with predecrement (move.l, movem.l): low word first, as the 68000 does
+b0057fe Difftest: optional checks of bus access order, odd byte addresses and varying interrupt mask
+9f9e17a Fix review 0001 findings: call continuation, deferred cycle charge, interrupt resume, guaranteed tail calls, 24-bit addresses, trap address
+005e53a Log integration checks 0015
+00f5b08 Add system instruction family, fix shared case generator (embedded immediates, A7 variants), add coverage audit; all 45799 valid opcodes have emitters
+exit=0
+NOTE: the after-status above was taken before this log file was committed. All five groups were committed in the order A, B, C, D, E; after this log commit the only untracked paths are the other worker's docs/hw/platform_spec.md and docs/notes/licence_audit.md, which were left untouched and unstaged.
+

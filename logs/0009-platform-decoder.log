@@ -1,0 +1,161 @@
+Integration checks 0009-platform-decoder
+========================================
+
+$ git status --short (BEFORE)
+?? logs/0009-platform-decoder.log
+?? mk/backend_sdl.mk
+?? mk/sched.mk
+?? mk/vdp_io.mk
+?? oracle/rig.mk
+?? oracle/rig/
+?? src/platform/backend_headless.c
+?? src/platform/backend_sdl.c
+?? src/platform/io.c
+?? src/platform/run.c
+?? src/platform/run.h
+?? src/platform/sched.c
+?? src/platform/vdp_io.c
+?? tests/platform/test_backend_sdl.c
+?? tests/platform/test_sched.c
+?? tests/platform/test_vdp_io.c
+?? tools/m68k/
+exit=0
+
+$ ./dev check-platform-vdp-io
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok reg-write-stores-value-and-ignores-index-above-23
+ok vram-word-write-stores-big-endian-and-advances-by-reg15
+ok vram-odd-address-writes-the-word-byte-swapped
+ok cram-write-masks-0eee-and-wraps-at-64-entries
+ok vsram-write-masks-07ff-and-ignores-addresses-above-79
+ok status-read-and-data-write-cancel-a-pending-command
+ok vram-read-returns-big-endian-words-in-order
+ok dma-fill-writes-the-high-byte-from-the-post-write-address
+ok dma-68k-to-vram-copies-ram-words-and-charges-cpu-time
+ok dma-68k-to-cram-masks-each-word-to-0eee
+ok dma-copy-moves-vram-bytes-from-the-source-registers
+ok status-read-vblank-latch-fifo-empty-and-clear-on-read
+ok irq-level-follows-pending-flags-enables-and-ack-order
+ok hv-h40-h32-counter-mapping-and-ntsc-vcounter-wrap
+PASS: check-platform-vdp-io
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+ok lines: 14
+
+$ ./dev check-platform-sched
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok render-lines-0-223-in-order-each-frame
+ok scanline-order-224-261-0-223
+ok vint-once-per-frame-line-224-between-788-and-1152-first-frame-guarded
+ok hint-14-per-frame-reg10-15-lines-15-31-47-...-223
+ok vblank-status-bit3-set-on-line-224-cleared-on-line-261
+ok bus-refresh-costs-about-14-per-910-master-clocks
+ok frame-end-writes-hashes-ppm-and-state
+ok io-pad-th-multiplex-and-vdp-port-dispatch
+ok z80-bus-request-reset-and-ram-mirror
+ok movie-pad-frames-0-1-2-are-none-start-none
+PASS: check-platform-sched
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+ok lines: 10
+
+$ ./dev check-backend-sdl
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok init
+ok present
+ok keyboard pad
+ok key release
+ok player 1
+ok audio submit
+ok pacing
+ok quit
+ok shutdown
+PASS: check-backend-sdl
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+ok lines: 9
+
+$ ./dev -- grep -rl "SDL" src/
+src/platform/backend_sdl.c
+exit=0
+
+$ ./dev check-decode
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/check_decode.py build/oracle/dasm_all.txt
+lines=131072 mismatches=0
+PASS: check-decode
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev -- python3 -c "...m68k.decode..." (D2)
+000206 tst.l ($00A10008).l
+exit=0
+
+$ ./dev check-platform-core
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok rom-read
+ok ram
+ok io-dispatch
+ok sr
+ok interrupt-entry
+ok sync
+ok jump-mask
+UNKNOWN TARGET ABCDEE from 001000 kind j
+ok unknown-target
+ok trace
+PASS: check-platform-core
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev check-vdp-render
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+build/oracle/refemu --rom rom/ristar.md --out build/ref/render --movie movies/level1.txt --frames 3600 --frame-every 1 --state-every 20
+states=180 exact=180 near=0 total_diff_pixels=0
+PASS: check-vdp-render exact=180/180
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev check-db
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tests/test_db.py
+ok empty-database
+ok import-edges
+ok happy-paths-and-errors
+ok check-reports-bad-line
+PASS: check-db
+python3 tools/db.py check
+PASS: db-check entries=0 edges=282 functions=0 ram=0
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev -- grep -rnE "oracle/|musashi|Musashi|GPGX|gpgx|genplus" src/
+exit=1 (no matches)
+
+$ ./dev -- grep -rnE "switch *\( *(opcode|op|ir|insn)" src/
+exit=1 (no matches)
+
+$ git status --short (AFTER checks, BEFORE commits)
+?? logs/0009-platform-decoder.log
+?? mk/backend_sdl.mk
+?? mk/sched.mk
+?? mk/vdp_io.mk
+?? oracle/rig.mk
+?? oracle/rig/
+?? src/platform/backend_headless.c
+?? src/platform/backend_sdl.c
+?? src/platform/io.c
+?? src/platform/run.c
+?? src/platform/run.h
+?? src/platform/sched.c
+?? src/platform/vdp_io.c
+?? tests/platform/test_backend_sdl.c
+?? tests/platform/test_sched.c
+?? tests/platform/test_vdp_io.c
+?? tools/m68k/
+exit=0
+
+$ git status --short (AFTER commits, BEFORE log commit)
+?? logs/0009-platform-decoder.log
+?? oracle/rig.mk
+?? oracle/rig/
+exit=0

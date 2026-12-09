@@ -1,0 +1,22 @@
+TEST_CHECKS := check-analysis-unit check-db check-cycles check-decode \
+  check-difftest-selftest check-difftest check-platform-core \
+  check-platform-sched check-platform-vdp-io check-backend-sdl \
+  check-vdp-render check-ramcode check-ram-trampoline check-worklist \
+  check-game-objects analyze check-translate
+
+.PHONY: test check-difftest
+
+check-difftest:
+	+@$(MAKE) --no-print-directory difftest FAMILY=all CYCLES=1 ACCESS=1 ODD=1 IMASK=1
+
+test:
+	+@$(MAKE) --no-print-directory build
+	@set -e; n=0; \
+	for t in $(TEST_CHECKS); do \
+	  echo "== $$t"; \
+	  if ! $(MAKE) --no-print-directory $$t; then \
+	    echo "FAIL: test $$t"; exit 1; \
+	  fi; \
+	  n=$$((n+1)); \
+	done; \
+	echo "PASS: test $$n checks"

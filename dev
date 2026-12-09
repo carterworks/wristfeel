@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -n "${RISTAR_DEV_SHELL:-}" ]; then
+  exec "$@"
+fi
+export RISTAR_DEV_SHELL=1
+case "${1:-}" in
+  ""|-h|--help)
+    echo "usage: ./dev <target>   run 'make <target>' in the dev shell (build, test, ref, ...)"
+    echo "       ./dev -- <cmd>   run any command in the dev shell"
+    exit 0 ;;
+  --) shift; exec nix develop "$root" --command "$@" ;;
+  *) exec nix develop "$root" --command make -C "$root" "$@" ;;
+esac

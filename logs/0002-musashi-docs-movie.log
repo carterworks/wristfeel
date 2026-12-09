@@ -1,0 +1,90 @@
+# integration checks 0002 - musashi oracle tools, docs, level-1 movie
+# 2026-12-09T05:59:59Z
+
+## SECTION A oracle-m68k
+$ ./dev oracle-m68k
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+make: Nothing to be done for 'oracle-m68k'.
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ wc -l build/oracle/dasm_all.txt
+131072 build/oracle/dasm_all.txt
+exit=0
+
+$ wc -c build/oracle/musashi_cycles.bin
+65536 build/oracle/musashi_cycles.bin
+exit=0
+
+$ grep '^4E75 0012' build/oracle/dasm_all.txt
+4E75 0012 3456 0078 1ABC 1 2 rts
+exit=0
+
+$ grep '^4EF9 0012' build/oracle/dasm_all.txt
+4EF9 0012 3456 0078 1ABC 1 6 jmp     $123456.l
+exit=0
+
+$ ./dev -- python3 -c "..."  (cycles table probe)
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+16 4 4 0
+exit=0
+$ grep -rn "m68k_execute\|m68k_disassemble" src/ ; echo "exit=$?"
+exit=1
+PASS: oracle-m68k
+
+## SECTION B docs
+$ tail -n 1 AGENTS.md
+<!-- END OF AGENTS -->
+
+  (plain)
+<!-- END OF AGENTS -->
+
+$ tail -n 1 docs/DESIGN.md
+<!-- END OF DESIGN -->
+
+$ grep -c '^## ' docs/DESIGN.md
+11
+exit=0
+
+$ wc -l AGENTS.md docs/DESIGN.md
+   31 AGENTS.md
+  116 docs/DESIGN.md
+  147 total
+exit=0
+PASS: docs
+
+## SECTION C level1-movie
+$ ./dev oracle
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+make: Nothing to be done for 'oracle'.
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ mkdir -p build/ref && ./dev -- build/oracle/refemu --rom rom/ristar.md --out build/ref/level1check --movie movies/level1.txt --frames 2000 --frame-every 500 --state-every 1000
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+exit=0
+$ wc -l build/ref/level1check/hashes.txt
+2001 build/ref/level1check/hashes.txt
+exit=0
+
+$ ./dev -- python3 tools/sheet.py build/ref/level1check build/ref/level1check/sheet.png --every 500 --scale 0.5 --cols 4
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+4 frames -> build/ref/level1check/sheet.png (640x112)
+exit=0
+
+$ head -n 3 movies/level1.txt
+# frames: 3600
+# Draft: skip logos/intro with Start, start the game, then move right and jump.
+0 .
+exit=0
+
+note: sheet.png visually checked: frames 0,500,1000,1500 = black, SEGA logo, Ristar title screen, Round 1 start wipe
+PASS: level1-movie
+
+## SUMMARY
+PASS: oracle-m68k  (commit 2433699)
+PASS: docs  (commit deeb36a)
+PASS: level1-movie  (commit bbacdc1)
+
+note: untracked, not part of this task's commit list: mk/ref.mk, tools/compare_runs.py, tools/diff_state.py, tools/frame_diff.py

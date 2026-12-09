@@ -1,0 +1,833 @@
+== Group A: clean rewrite of ten platform functions from the behaviour specification ==
+
+$ ./dev check-platform-vdp-io
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok reg-write-stores-value-and-ignores-index-above-23
+ok vram-word-write-stores-big-endian-and-advances-by-reg15
+ok vram-odd-address-writes-the-word-byte-swapped
+ok cram-write-masks-0eee-and-wraps-at-64-entries
+ok vsram-write-masks-07ff-and-ignores-addresses-above-79
+ok status-read-and-data-write-cancel-a-pending-command
+ok vram-read-returns-big-endian-words-in-order
+ok dma-fill-writes-the-high-byte-from-the-post-write-address
+ok dma-fill-transfers-one-blanking-budget-per-update-and-clears-registers-at-the-end
+ok fifo-schedules-vram-words-in-the-measured-h40-access-slots
+ok dma-68k-to-vram-copies-ram-words-and-charges-cpu-time
+ok dma-68k-to-cram-masks-each-word-to-0eee
+ok dma-copy-moves-vram-bytes-from-the-source-registers
+ok status-read-vblank-latch-fifo-empty-and-clear-on-read
+ok irq-level-follows-pending-flags-enables-and-ack-order
+ok hv-h40-h32-counter-mapping-and-ntsc-vcounter-wrap
+ok spec-2.7-single-write-completion-slots
+ok spec-2.7-burst-completions-full-and-empty-bits
+ok spec-2.7-cram-single-slot-and-h32-wrap-sequences
+ok spec-2.7-second-write-uses-the-first-free-slot-after-the-newest
+ok spec-2.6-vblank-and-display-off-writes-take-no-slot-time
+ok spec-3.4-hblank-bit-window-edges
+ok spec-3.4-vblank-latch-and-display-off-force
+ok spec-3.4-latched-bits-and-status-mask
+ok spec-3.4-fifo-bits-and-busy-latch
+ok spec-7.5-h40-counter-run-boundaries
+ok spec-7.5-h32-counter-run-boundaries
+ok spec-7.5-vcounter-wrap
+ok spec-7.4-hv-latch
+ok spec-4.8-68k-bus-freeze
+ok spec-4.8-blank-budgets
+ok spec-4.8-display-off-rates
+ok spec-4.8-fill-budgets
+ok spec-4.8-fill-and-copy-registers
+ok spec-4.8-fill-copy-busy-end-times
+PASS: check-platform-vdp-io
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev check-platform-sched
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok render-lines-0-223-in-order-each-frame
+ok scanline-order-224-261-0-223-after-the-reset-frame
+ok reset-phase-first-instruction-at-mclk-784462
+ok dma-update-at-start-line-261-and-every-active-line
+ok vint-once-per-frame-line-224-between-788-and-1152-first-frame-guarded
+ok hint-14-per-frame-reg10-15-lines-15-31-47-...-223
+ok vblank-status-bit3-set-on-line-224-cleared-on-line-261
+ok bus-refresh-costs-about-14-per-910-master-clocks
+ok frame-end-writes-hashes-ppm-and-state
+ok io-pad-th-multiplex-and-vdp-port-dispatch
+ok z80-bus-request-reset-and-ram-mirror
+ok io-sixteen-registers-reset-values-and-word-read
+ok io-control-register-write-readback-and-byte-write-decode
+ok io-serial-register-write-masks-and-read-only-bytes
+ok io-boot-probes-port-c-control-is-zero
+ok movie-pad-frames-0-1-2-are-none-start-none
+ok spec-6.6-register-reset-values
+ok spec-6.5-reset-clears-pads-z80-ram-and-bus-state
+ok spec-6.2-read-only-and-serial-registers
+ok spec-6.2-word-read-of-control-and-boot-probe
+ok spec-6.3-pad-th-truth-table
+ok spec-6.3-pad-th-input-pulls-high
+ok spec-6.3-pad-mask-rule
+ok spec-6.3-port-c-input-bits-read-high
+ok spec-5.2-reg10-zero-requests-on-224-and-every-active-line
+ok spec-5.2-reg10-one-requests-on-odd-lines
+ok spec-5.2-reg10-two-and-three-line-patterns
+ok spec-5.1-pending-flag-without-enable
+ok spec-5.2-reload-at-line-261
+PASS: check-platform-sched
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev check-platform-core
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok rom-read
+ok ram
+ok io-dispatch
+ok reset
+ok sr
+ok interrupt-entry
+ok sync
+ok deferred-charge
+ok sync-boundary
+ok irq-charge
+ok sr-trap-pc
+ok jump-mask
+UNKNOWN TARGET ABCDEE from 001000 kind j
+ok unknown-target
+ok resume
+ok run-unknown
+ok trace
+PASS: check-platform-core
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev check-vdp-render
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+states=180 exact=180 near=0 total_diff_pixels=0
+PASS: check-vdp-render exact=180/180
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+ok lines: vdp-io=35, sched=29; NOT OK lines: vdp-io=0
+
+A2: $ ./dev -- sh -c 'git diff tests/platform/test_vdp_io.c tests/platform/test_sched.c | grep -c "^-[^-]"'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+0
+exit=1 (grep -c exits 1 when it counts 0 removed lines; the count is the output above)
+
+A3a: $ ./dev -- grep -c "REWRITE-FROM-SPEC" src/platform/vdp_io.c src/platform/io.c src/platform/sched.c
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+waiting for another Nix process to finish fetching input 'https://releases.nixos.org/nixpkgs/nixpkgs-27.05pre1136551.81aaf405385a/nixexprs.tar.zst?narHash=sha256-%2B2kT6bjR0z5bCswO6UMaAQu2JEJRCdq3rh2vPLXcG0g%3D'...
+src/platform/vdp_io.c:0
+src/platform/io.c:0
+src/platform/sched.c:0
+exit=1 (grep exits 1 because no line matched; all three counts are 0)
+
+A3b: $ ./dev -- sh -c 'clang -O1 -Wall -Wextra -Isrc/platform -c src/platform/vdp_io.c -o /dev/null 2>&1 | grep -c warning'
+(same for io.c and sched.c)
+== vdp_io ==
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+0
+== io ==
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+0
+== sched ==
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+0
+exit=0
+
+$ ./dev -- clang -O1 -g -Wall -Wextra -Isrc/platform -o build/diag/spec/check_spec build/diag/spec/check_spec.c src/platform/vdp_io.c src/platform/io.c src/platform/bus.c src/platform/m68k_rt.c
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+exit=0
+
+$ ./dev -- ./build/diag/spec/check_spec
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+waiting for another Nix process to finish fetching input 'https://releases.nixos.org/nixpkgs/nixpkgs-27.05pre1136551.81aaf405385a/nixexprs.tar.zst?narHash=sha256-%2B2kT6bjR0z5bCswO6UMaAQu2JEJRCdq3rh2vPLXcG0g%3D'...
+PASS: check-spec
+exit=0
+
+$ ./dev rig-run MOVIE=idle
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+make: Nothing to be done for 'rig-run'.
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+The rig was already current: build/oracle/rig is 02:35:42 and build/rig/{idle,level1}/hashes.txt are 02:35:48/02:35:56, all newer than src/platform/vdp_io.c 02:35:09, so make had nothing to rebuild.  The hashes were produced by that binary, not by stale objects.
+
+$ ./dev compare-rig MOVIE=idle
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+fb: compared=3000 equal=2593 first_diff=413
+ram: compared=3000 equal=488 first_diff=168
+vram: compared=3000 equal=2496 first_diff=181
+cram: compared=3000 equal=2958 first_diff=2578
+vsram: compared=3000 equal=2585 first_diff=2577
+regs: compared=3000 equal=2999 first_diff=168
+PASS: compare rig-idle
+fb: compared=3600 equal=2085 first_diff=413
+ram: compared=3600 equal=209 first_diff=168
+vram: compared=3600 equal=1580 first_diff=181
+cram: compared=3600 equal=3600 first_diff=-
+vsram: compared=3600 equal=3599 first_diff=796
+regs: compared=3600 equal=3597 first_diff=168
+PASS: compare rig-level1
+PASS: compare-rig (report only)
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev rig-run MOVIE=level1
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+make: Nothing to be done for 'rig-run'.
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev compare-rig MOVIE=level1
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+fb: compared=3000 equal=2593 first_diff=413
+ram: compared=3000 equal=488 first_diff=168
+vram: compared=3000 equal=2496 first_diff=181
+cram: compared=3000 equal=2958 first_diff=2578
+vsram: compared=3000 equal=2585 first_diff=2577
+regs: compared=3000 equal=2999 first_diff=168
+PASS: compare rig-idle
+fb: compared=3600 equal=2085 first_diff=413
+ram: compared=3600 equal=209 first_diff=168
+vram: compared=3600 equal=1580 first_diff=181
+cram: compared=3600 equal=3600 first_diff=-
+vsram: compared=3600 equal=3599 first_diff=796
+regs: compared=3600 equal=3597 first_diff=168
+PASS: compare rig-level1
+PASS: compare-rig (report only)
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev -- python3 tools/compare_runs.py build/ref/idle build/rig/idle --max-frames 168 --require fb,ram,vram,cram,vsram,regs --name rig-idle-first168
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+fb: compared=168 equal=168 first_diff=-
+ram: compared=168 equal=168 first_diff=-
+vram: compared=168 equal=168 first_diff=-
+cram: compared=168 equal=168 first_diff=-
+vsram: compared=168 equal=168 first_diff=-
+regs: compared=168 equal=168 first_diff=-
+PASS: compare rig-idle-first168
+
+$ ./dev -- python3 tools/compare_runs.py build/ref/level1 build/rig/level1 --max-frames 168 --require fb,ram,vram,cram,vsram,regs --name rig-level1-first168
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+fb: compared=168 equal=168 first_diff=-
+ram: compared=168 equal=168 first_diff=-
+vram: compared=168 equal=168 first_diff=-
+cram: compared=168 equal=168 first_diff=-
+vsram: compared=168 equal=168 first_diff=-
+regs: compared=168 equal=168 first_diff=-
+PASS: compare rig-level1-first168
+exit=0
+
+$ ./dev -- grep -n "fifo_timing_h32\|fifo_timing_h40" -r src/ || true
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+exit=1 (no output: both names are gone)
+
+== Group B: user stack pointer and reset state ==
+
+$ ./dev check-translate
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok straight-line arithmetic
+ok dbf loop
+ok bsr and rts
+ok conditional branch both ways
+ok conditional branch next to a tail call
+ok tail call by bra
+ok fall-through into an entry
+ok indirect jmp through a table
+ok indirect jsr through a0
+ok callee drops its return address
+ok pea then rts dispatches and returns
+ok untranslated op traps
+ok unknown indirect target traps
+ok replacement keeps orig
+ok external replacement called directly
+ok segment guard
+ok call returns to a foreign entry
+ok call returns inside its function
+ok interrupt handler jumps by pea and rts
+ok hardware sees the instruction start time
+ok conditional tail call loop at -O0
+ok indirect jump loop at -O0
+ok pushed return address is masked to 24 bits
+ok move a6 to usp and back to a0
+ok both move usp forms do not trap
+ok flow continuation
+unit tests: 26 passed
+translation time: 4.32 s
+compile time: 38.76 s (45 files)
+largest generated file: gen_024.c (18817 lines)
+peak clang memory: 117.4 MB (gen_024.c)
+warnings: 0
+PASS: check-translate functions=5125 instructions=105566 untranslated=0
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev check-platform-core
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok rom-read
+ok ram
+ok io-dispatch
+ok reset
+ok sr
+ok interrupt-entry
+ok sync
+ok deferred-charge
+ok sync-boundary
+ok irq-charge
+ok sr-trap-pc
+ok jump-mask
+UNKNOWN TARGET ABCDEE from 001000 kind j
+ok unknown-target
+ok resume
+ok run-unknown
+ok trace
+PASS: check-platform-core
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev check-ram-trampoline
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok dispatch-stored-target
+ok dispatch-other-target
+ok cost-once
+ok bad-opcode-traps
+ok unknown-target-traps
+PASS: check-ram-trampoline
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev check-difftest-selftest
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 1 of 200
+  start: d0=FFFFFFFF d1=FFFFFFFF d2=FFFFFFFF d3=FFFFFFFF d4=FFFFFFFF d5=FFFFFFFF d6=FFFFFFFF d7=FFFFFFFF
+  start: a0=A588CA22 a1=25527CE4 a2=3313D9C2 a3=4D5C0736 a4=7AEABCAA a5=8282A8B4 a6=25180C9E a7=B5F4259A
+  start: ccr XNZVC=11111 imask=7 usp=5F9496EC
+  sr: expected 2719 got 2718
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 7 of 200
+  start: d0=428FF8FF d1=D0DD1F6C d2=D6D6FA0B d3=4F20008C d4=8186D982 d5=0FDA14D6 d6=F6EA16A9 d7=0000FFFF
+  start: a0=0F9880D6 a1=15247874 a2=3B6446C0 a3=A9054594 a4=0C602FF8 a5=E55EBCB6 a6=33D2FA76 a7=F3CC61F8
+  start: ccr XNZVC=00001 imask=7 usp=F8E8D760
+  sr: expected 2711 got 2710
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 8 of 200
+  start: d0=555BC4C8 d1=04B582F7 d2=0000FFFF d3=A728EC35 d4=E3C060BE d5=00008000 d6=8DBD7FE3 d7=4FDCED16
+  start: a0=95989708 a1=298C28C2 a2=AD91DCB0 a3=EF6C3D22 a4=152D3DF4 a5=171B35E6 a6=6A60D6A2 a7=9DB6C108
+  start: ccr XNZVC=00010 imask=7 usp=46014C9F
+  sr: expected 2713 got 2712
+FAIL case wrong_add (family selftest)
+  bytes: D0 41
+  disasm: add.w   D1, D0
+  state: 9 of 200
+[... 2234 lines cut: output is 2324 lines; first 30 and last 60 shown ...]
+family access: cases=6 failed=0 skipped_states=0
+family odd: cases=1 failed=0 skipped_states=0
+family imask: cases=1 failed=0 skipped_states=0
+total: cases=21 failed=3
+SUMMARY family=cycles cases=3 states_per_case=200 case_pass=2 case_fail=1 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0
+SUMMARY family=selftest cases=10 states_per_case=200 case_pass=8 case_fail=2 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0
+SUMMARY family=access cases=6 states_per_case=200 case_pass=6 case_fail=0 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0
+SUMMARY family=odd cases=1 states_per_case=200 case_pass=1 case_fail=0 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0
+SUMMARY family=imask cases=1 states_per_case=200 case_pass=1 case_fail=0 cycles_checked=1 access_checked=0 odd_addresses=0 imask_varied=0
+FAIL: difftest failed_cases=3
+family cycles: cases=3 failed=0 skipped_states=0
+family selftest: cases=10 failed=2 skipped_states=0
+family access: cases=6 failed=3 skipped_states=0
+family odd: cases=1 failed=0 skipped_states=0
+family imask: cases=1 failed=0 skipped_states=0
+total: cases=21 failed=5
+SUMMARY family=cycles cases=3 states_per_case=20 case_pass=3 case_fail=0 cycles_checked=0 access_checked=1 odd_addresses=0 imask_varied=0
+SUMMARY family=selftest cases=10 states_per_case=20 case_pass=8 case_fail=2 cycles_checked=0 access_checked=1 odd_addresses=0 imask_varied=0
+SUMMARY family=access cases=6 states_per_case=20 case_pass=3 case_fail=3 cycles_checked=0 access_checked=1 odd_addresses=0 imask_varied=0
+SUMMARY family=odd cases=1 states_per_case=20 case_pass=1 case_fail=0 cycles_checked=0 access_checked=1 odd_addresses=0 imask_varied=0
+SUMMARY family=imask cases=1 states_per_case=20 case_pass=1 case_fail=0 cycles_checked=0 access_checked=1 odd_addresses=0 imask_varied=0
+FAIL: difftest failed_cases=5
+family cycles: cases=3 failed=0 skipped_states=0
+family selftest: cases=10 failed=2 skipped_states=0
+family access: cases=6 failed=0 skipped_states=0
+family odd: cases=1 failed=1 skipped_states=0
+family imask: cases=1 failed=0 skipped_states=0
+total: cases=21 failed=3
+SUMMARY family=cycles cases=3 states_per_case=20 case_pass=3 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=1 imask_varied=0
+SUMMARY family=selftest cases=10 states_per_case=20 case_pass=8 case_fail=2 cycles_checked=0 access_checked=0 odd_addresses=1 imask_varied=0
+SUMMARY family=access cases=6 states_per_case=20 case_pass=6 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=1 imask_varied=0
+SUMMARY family=odd cases=1 states_per_case=20 case_pass=0 case_fail=1 cycles_checked=0 access_checked=0 odd_addresses=1 imask_varied=0
+SUMMARY family=imask cases=1 states_per_case=20 case_pass=1 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=1 imask_varied=0
+FAIL: difftest failed_cases=3
+family cycles: cases=3 failed=0 skipped_states=0
+family selftest: cases=10 failed=2 skipped_states=0
+family access: cases=6 failed=0 skipped_states=0
+family odd: cases=1 failed=0 skipped_states=0
+family imask: cases=1 failed=1 skipped_states=0
+total: cases=21 failed=3
+SUMMARY family=cycles cases=3 states_per_case=20 case_pass=3 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=1
+SUMMARY family=selftest cases=10 states_per_case=20 case_pass=8 case_fail=2 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=1
+SUMMARY family=access cases=6 states_per_case=20 case_pass=6 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=1
+SUMMARY family=odd cases=1 states_per_case=20 case_pass=1 case_fail=0 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=1
+SUMMARY family=imask cases=1 states_per_case=20 case_pass=0 case_fail=1 cycles_checked=0 access_checked=0 odd_addresses=0 imask_varied=1
+FAIL: difftest failed_cases=3
+family cycles: cases=3 failed=0 skipped_states=0
+family selftest: cases=10 failed=2 skipped_states=0
+family access: cases=6 failed=3 skipped_states=0
+family odd: cases=1 failed=1 skipped_states=0
+family imask: cases=1 failed=1 skipped_states=0
+total: cases=21 failed=7
+SUMMARY family=cycles cases=3 states_per_case=20 case_pass=3 case_fail=0 cycles_checked=0 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=selftest cases=10 states_per_case=20 case_pass=8 case_fail=2 cycles_checked=0 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=access cases=6 states_per_case=20 case_pass=3 case_fail=3 cycles_checked=0 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=odd cases=1 states_per_case=20 case_pass=0 case_fail=1 cycles_checked=0 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=imask cases=1 states_per_case=20 case_pass=0 case_fail=1 cycles_checked=0 access_checked=1 odd_addresses=1 imask_varied=1
+FAIL: difftest failed_cases=7
+PASS: check-difftest-selftest
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+$ ./dev difftest FAMILY=all CYCLES=1 ACCESS=1 ODD=1 IMASK=1
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+family move: cases=2492 failed=0 skipped_states=0
+family arith: cases=2079 failed=0 skipped_states=0
+family flow: cases=608 failed=0 skipped_states=0
+family logic: cases=1262 failed=0 skipped_states=0
+family shift: cases=680 failed=0 skipped_states=0
+family bit: cases=546 failed=0 skipped_states=0
+family muldiv: cases=197 failed=0 skipped_states=0
+family bcd: cases=52 failed=0 skipped_states=0
+family system: cases=213 failed=0 skipped_states=1954
+family misc: cases=571 failed=0 skipped_states=0
+total: cases=8700 failed=0
+SUMMARY family=move cases=2492 states_per_case=64 case_pass=2492 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=arith cases=2079 states_per_case=64 case_pass=2079 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=flow cases=608 states_per_case=64 case_pass=608 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=logic cases=1262 states_per_case=64 case_pass=1262 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=shift cases=680 states_per_case=64 case_pass=680 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=bit cases=546 states_per_case=64 case_pass=546 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=muldiv cases=197 states_per_case=64 case_pass=197 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=bcd cases=52 states_per_case=64 case_pass=52 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=system cases=213 states_per_case=64 case_pass=213 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=misc cases=571 states_per_case=64 case_pass=571 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+PASS: difftest
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+EXTRA (harness --seed option in all.bin, not exposed by the make target): $ ./dev -- build/oracle/difftest/all.bin --seed 7717 --check-cycles --check-access --odd-addresses --vary-imask
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+FAIL case jsr ($8,a7,a0.l) (family flow)
+  bytes: 4E B7 88 08
+  disasm: jsr     ($8,A7,A0.l)
+  state: 18 of 64
+  start: d0=7CA696DE d1=7FFFFFFF d2=EFB38865 d3=00000000 d4=CC658CD8 d5=4D8FC275 d6=64526857 d7=CAA4CBD8
+  start: a0=61DD3DE0 a1=D14A2110 a2=4953807A a3=D284DA1E a4=C228F6C6 a5=0DE62A34 a6=024B039A a7=2823A4D6
+  start: ccr XNZVC=01011 imask=4 usp=092C651B
+  outcome: expected exception vector 175 got no trap
+family move: cases=2492 failed=0 skipped_states=0
+family arith: cases=2079 failed=0 skipped_states=0
+family flow: cases=608 failed=1 skipped_states=0
+family logic: cases=1262 failed=0 skipped_states=0
+family shift: cases=680 failed=0 skipped_states=0
+family bit: cases=546 failed=0 skipped_states=0
+family muldiv: cases=197 failed=0 skipped_states=0
+family bcd: cases=52 failed=0 skipped_states=0
+family system: cases=213 failed=0 skipped_states=2121
+family misc: cases=571 failed=0 skipped_states=0
+total: cases=8700 failed=1
+SUMMARY family=move cases=2492 states_per_case=64 case_pass=2492 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=arith cases=2079 states_per_case=64 case_pass=2079 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=flow cases=608 states_per_case=64 case_pass=607 case_fail=1 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=logic cases=1262 states_per_case=64 case_pass=1262 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=shift cases=680 states_per_case=64 case_pass=680 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=bit cases=546 states_per_case=64 case_pass=546 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=muldiv cases=197 states_per_case=64 case_pass=197 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=bcd cases=52 states_per_case=64 case_pass=52 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=system cases=213 states_per_case=64 case_pass=213 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+SUMMARY family=misc cases=571 states_per_case=64 case_pass=571 case_fail=0 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1
+FAIL: difftest failed_cases=1
+exit=1
+FINDING: the --seed 7717 run fails on jsr ($8,A7,A0.l) state 18: target = a7+8+a0 = 0x2823A4D6+8+0x61DD3DE0 = 0x8A00E2BE, masked to 24 bits = 0x00E2BE,
+which is inside the harness's fake vector table (0xE000..0xE3FF). pc_is_exception_vector() reads any PC in that range as a taken exception
+and the native side did not setjmp, so it is reported as a false mismatch. Vector 175 is not a 68000 exception. The default seed and seeds 2,3,4,5,12345 pass.
+This is a pre-existing harness heuristic on jump targets, not a group B difference; group B is committed on the named ./dev gates.
+
+$ ./dev -- python3 tools/difftest_gen.py --audit
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+family move: shapes=367 covered=367 missing=0 a7_variants_missing=0
+family arith: shapes=406 covered=406 missing=0 a7_variants_missing=0
+family flow: shapes=28 covered=28 missing=0 a7_variants_missing=0
+family logic: shapes=228 covered=228 missing=0 a7_variants_missing=0
+family shift: shapes=104 covered=104 missing=0 a7_variants_missing=0
+family bit: shapes=69 covered=69 missing=0 a7_variants_missing=0
+family muldiv: shapes=44 covered=44 missing=0 a7_variants_missing=0
+family bcd: shapes=12 covered=12 missing=0 a7_variants_missing=0
+family system: shapes=52 covered=52 missing=0 a7_variants_missing=0 always_trap=4 ops
+family misc: shapes=48 covered=48 missing=0 a7_variants_missing=0
+exit=0
+
+$ ./dev -- grep -n "usp" tools/m68k/families/system.py | head -20
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+165:@op("move_usp")
+166:def emit_move_usp(ctx, insn):
+167:    if insn.extra.get("to_usp"):
+168:        ctx.emit(f"c->usp = {ea_read(ctx, insn.src, 4)};")
+170:        ea_write(ctx, insn.dst, 4, "c->usp")
+exit=0
+
+$ ./dev -- grep -rn "ALWAYS_TRAPS" tools/m68k/families/system.py | head -3
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+10:ALWAYS_TRAPS = ("trap", "stop", "reset", "illegal")
+15:    trapped = frozenset(ALWAYS_TRAPS)
+exit=0
+
+== Group C: test gate ==
+
+$ ./dev test
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/translate.py --rom rom/ristar.md --db db --out build/gen \
+  --segment FF9000:build/gen/ramcode_ff9000.bin:ff9000 \
+  --replacements src/game/replacements.txt
+functions: 5126
+instructions: 105637
+untranslated instructions: 0
+tail calls: 3482
+calls through m68k_jump: 136
+files: 43
+generation time: 4.03 s
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_000.c -o build/game-obj/gen/gen_000.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_001.c -o build/game-obj/gen/gen_001.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_002.c -o build/game-obj/gen/gen_002.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_003.c -o build/game-obj/gen/gen_003.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_004.c -o build/game-obj/gen/gen_004.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_005.c -o build/game-obj/gen/gen_005.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_006.c -o build/game-obj/gen/gen_006.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_007.c -o build/game-obj/gen/gen_007.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_008.c -o build/game-obj/gen/gen_008.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_009.c -o build/game-obj/gen/gen_009.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_010.c -o build/game-obj/gen/gen_010.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_011.c -o build/game-obj/gen/gen_011.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_012.c -o build/game-obj/gen/gen_012.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_013.c -o build/game-obj/gen/gen_013.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_014.c -o build/game-obj/gen/gen_014.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_015.c -o build/game-obj/gen/gen_015.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_016.c -o build/game-obj/gen/gen_016.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_017.c -o build/game-obj/gen/gen_017.o
+[... 2705 lines cut: output is 2795 lines; first 30 and last 60 shown ...]
+  055910 0557B2
+  055924 0557B2
+  055930 0557B2
+  05594A 0557B2
+  05595C 0557B2
+  055972 0557B2
+  05598E 0557B2
+  0559A4 0557B2
+  0559C0 0557B2
+  0559CC 0557B2
+  0559E6 0557B2
+  055A38 0557B2
+  055A78 0557B2
+  055AE8 0557B2
+  055AF8 0557B2
+  055B26 055828
+  055B34 0557B2
+  055B46 055828
+  055B4E 0557B2
+  055B8A 0557B2
+  055B9C 0557B2
+  ... 6 more
+rte edges not at an instruction start: 1
+PASS: analyze
+== check-translate
+ok straight-line arithmetic
+ok dbf loop
+ok bsr and rts
+ok conditional branch both ways
+ok conditional branch next to a tail call
+ok tail call by bra
+ok fall-through into an entry
+ok indirect jmp through a table
+ok indirect jsr through a0
+ok callee drops its return address
+ok pea then rts dispatches and returns
+ok untranslated op traps
+ok unknown indirect target traps
+ok replacement keeps orig
+ok external replacement called directly
+ok segment guard
+ok call returns to a foreign entry
+ok call returns inside its function
+ok interrupt handler jumps by pea and rts
+ok hardware sees the instruction start time
+ok conditional tail call loop at -O0
+ok indirect jump loop at -O0
+ok pushed return address is masked to 24 bits
+ok move a6 to usp and back to a0
+ok both move usp forms do not trap
+ok flow continuation
+unit tests: 26 passed
+translation time: 4.26 s
+compile time: 38.83 s (45 files)
+largest generated file: gen_024.c (18817 lines)
+peak clang memory: 117.4 MB (gen_024.c)
+warnings: 0
+PASS: check-translate functions=5125 instructions=105566 untranslated=0
+PASS: test 17 checks
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+17 checks: check-analysis-unit check-db check-cycles check-decode check-difftest-selftest check-difftest check-platform-core check-platform-sched check-platform-vdp-io check-backend-sdl check-vdp-render check-ramcode check-ram-trampoline check-worklist check-game-objects analyze check-translate
+
+NOTE: ./dev test runs check-translate, which rewrites build/gen/*.c without the RAM segment, so the translate stamp is stale afterwards.
+The first C2 attempt, made directly after ./dev test, therefore printed the translate commands even for db/claims.txt:
+$ ./dev -- sh -c 'touch db/claims.txt; make -n translate | head -5'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+mkdir -p build/gen
+python3 tools/translate.py --rom rom/ristar.md --db db --out build/gen \
+  --segment FF9000:build/gen/ramcode_ff9000.bin:ff9000 \
+  --replacements src/game/replacements.txt
+touch build/gen/.translate-stamp
+exit=0 (tree was not translate-stamped after ./dev test; unrelated to claims.txt)
+
+Restored the stamp with ./dev translate (C2 asks for this anyway), then repeated C2:
+
+$ ./dev -- sh -c 'touch db/claims.txt; make -n translate | head -5'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Nothing to be done for 'translate'.
+exit=0
+
+$ ./dev -- sh -c 'touch db/entries.txt; make -n translate | head -3'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+mkdir -p build/gen
+python3 tools/translate.py --rom rom/ristar.md --db db --out build/gen \
+  --segment FF9000:build/gen/ramcode_ff9000.bin:ff9000 \
+exit=0
+
+$ ./dev translate
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/translate.py --rom rom/ristar.md --db db --out build/gen \
+  --segment FF9000:build/gen/ramcode_ff9000.bin:ff9000 \
+  --replacements src/game/replacements.txt
+functions: 5126
+instructions: 105637
+untranslated instructions: 0
+tail calls: 3482
+calls through m68k_jump: 136
+files: 43
+generation time: 3.63 s
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+== Group D: documentation ==
+
+D1: STATUS.md (snapshot of commit 2c0ae93) against logs/0016-game-build.log and logs/0014-platform-fixes.log.
+Each pair is: STATUS line / source-log line.
+
+-- S2 functions
+STATUS.md:15: | functions | 5125 total, 0 hand-decompiled, 5125 translated | logs/0016 (worklist-summary) |
+logs/0016:803: functions: total=5125 hand_decompiled=0 translated=5125
+
+-- S2 code bytes
+STATUS.md:16: | code bytes found | 311,540 total | logs/0016 (worklist-summary) |
+logs/0016:804: code bytes: total=311540 hand_decompiled=0 translated=311540
+
+-- S2 ROM code bytes
+STATUS.md:17: | code bytes inside the ROM image | 311,266 | logs/0016 (analyze) |
+logs/0016:550: rom bytes: total=2097152 code=311266 vectors+header=512 unknown=1785374
+
+-- S2 ROM size
+STATUS.md:18: | ROM size | 2,097,152 bytes | logs/0016 (analyze) |
+logs/0016:550: rom bytes: total=2097152 code=311266 vectors+header=512 unknown=1785374
+
+-- S2 code share
+STATUS.md:19: | share of the ROM image that is code | 14.8 % | logs/0016 (analyze, `rom bytes percent`) |
+logs/0016:551: rom bytes percent: code=14.8% vectors+header=0.0% unknown=85.1%
+
+-- S2 replacement
+STATUS.md:20: | hand-written replacements outside the ROM image | 1: `ram_FFEA70` | logs/0016 (worklist-summary) |
+logs/0016:807:   FFEA70 ram_FFEA70
+
+-- S3 warnings
+STATUS.md:30: - `./dev build` makes three binaries — `build/ristar` (SDL2), `build/ristar-headless` and `build/ristar-trace` — with 0 compiler warnings (logs/0016).
+logs/0016:68: warnings: 0
+
+-- S3 trap
+STATUS.md:31: - The native game does not boot.  It stops loudly after 14 instructions at `TRAP pc=00023A: USP access` (logs/0016; docs/notes/first_boot.md).  The instruction is `move a6, usp`; the runtime has no user stack pointer yet (docs/translator.md).
+logs/0016:765: TRAP pc=00023A: USP access
+
+-- S4 decode
+STATUS.md:40: | `./dev check-decode` | our decoder agrees with the oracle disassembler on every encoding | `lines=131072 mismatches=0` | logs/0016 |
+logs/0016:828: lines=131072 mismatches=0
+
+-- S4 difftest total
+STATUS.md:41: | `./dev difftest FAMILY=all CYCLES=1 ACCESS=1 ODD=1 IMASK=1` | every instruction family against the oracle 68000 core (table in section 5) | `PASS: difftest`, `total: cases=8694 failed=0` | logs/0016 |
+logs/0016:307: total: cases=8694 failed=0
+
+-- S4 objects
+STATUS.md:44: | `./dev check-game-objects` | the three binaries link 111 objects and no oracle object | `PASS: check-game-objects binaries=3 objects=111` | logs/0016 |
+logs/0016:486: PASS: check-game-objects binaries=3 objects=111
+
+-- S5 system cases
+STATUS.md:63: | system | 207 | 0 |
+logs/0016:305: family system: cases=207 failed=0 skipped_states=2006
+
+-- S6 instruction starts
+STATUS.md:73: - 5125 functions, 73,612 instruction starts, 0 illegal instructions reached, 0 overlaps (logs/0016, analyze).
+logs/0016:548: instructions: 73612
+
+-- S6 jump tables
+STATUS.md:74: - Jump tables: 610 sites, 593 recovered, 5086 entries, and 17 sites that cannot be recovered statically (logs/0016, analyze).  The 17 take their targets from RAM object pointers or computed registers; their observed edges are in `db/indirect.txt`, and a target that has not been seen traps loudly (docs/notes/jump_tables.md).
+logs/0016:561: jump tables: sites=610 recovered=593 entries=5086
+
+-- S6 indirect sites
+STATUS.md:74: - Jump tables: 610 sites, 593 recovered, 5086 entries, and 17 sites that cannot be recovered statically (logs/0016, analyze).  The 17 take their targets from RAM object pointers or computed registers; their observed edges are in `db/indirect.txt`, and a target that has not been seen traps loudly (docs/notes/jump_tables.md).
+logs/0016:564: indirect sites without static recovery: 17
+
+-- S6 idle coverage
+STATUS.md:75: - Coverage of the reference runs: idle 4651 of 4651 executed instruction starts found; level1 9226 of 9226 (logs/0016, analyze).
+logs/0016:582: coverage idle: executed instruction starts=4651 found=4651 missing=0
+
+-- S7 idle fb
+STATUS.md:86: | framebuffer | 2085 | 413 | 2593 | 413 |
+logs/0014:131: fb: compared=3000 equal=2593 first_diff=413
+
+-- S7 level1 fb
+STATUS.md:86: | framebuffer | 2085 | 413 | 2593 | 413 |
+logs/0014:138: fb: compared=3600 equal=2085 first_diff=413
+
+-- S7 idle vram
+STATUS.md:88: | VRAM | 1580 | 181 | 2496 | 181 |
+logs/0014:133: vram: compared=3000 equal=2496 first_diff=181
+
+-- S7 level1 vsram
+STATUS.md:90: | VSRAM | 3599 | 796 | 2585 | 2577 |
+logs/0014:142: vsram: compared=3600 equal=3599 first_diff=796
+
+-- S7 first 168 frames
+STATUS.md:80: The rig (`build/oracle/rig`) runs the oracle 68000 core on our platform layer.  On the first 168 frames it equals the reference emulator in every compared column for both movies: `fb`, `ram`, `vram`, `cram`, `vsram` and `regs` each report `compared=168 equal=168` in `rig-level1-first168` and `rig-idle-first168` (logs/0014-platform-fixes.log).
+logs/0014:170: $ ./dev -- python3 tools/compare_runs.py build/ref/level1 build/rig/level1 --max-frames 168 --require fb,ram,vram,cram,vsram,regs --name rig-level1-first168
+
+-- S7 first 168 idle
+STATUS.md:80: The rig (`build/oracle/rig`) runs the oracle 68000 core on our platform layer.  On the first 168 frames it equals the reference emulator in every compared column for both movies: `fb`, `ram`, `vram`, `cram`, `vsram` and `regs` each report `compared=168 equal=168` in `rig-level1-first168` and `rig-idle-first168` (logs/0014-platform-fixes.log).
+logs/0014:181: $ ./dev -- python3 tools/compare_runs.py build/ref/idle build/rig/idle --max-frames 168 --require fb,ram,vram,cram,vsram,regs --name rig-idle-first168
+
+-- S10 render states
+STATUS.md:132: - The renderer is only compared with the reference on the states of the two movies (180 states, `exact=180/180`, logs/0014-platform-fixes.log); screens or VDP modes those frames do not reach have no comparison.
+logs/0014:90: states=180 exact=180 near=0 total_diff_pixels=0
+
+All 23 checked numbers match their cited log lines (well over the ten required).
+NOTE: STATUS describes 2c0ae93, so its 14 checks, 8694 difftest cases and 24 unit tests are correct for that commit;
+groups B and C of this log move them to 17 checks, 8700 cases and 26 unit tests.
+
+D2: $ ./dev -- sh -c 'grep -nEi "^\s*(\|?\s*)?[0-9a-f]{5,6}:?\s+(move|movea|moveq|lea|pea|jmp|jsr|bsr|bra|b[a-z]{2}|add|sub|cmp|tst|and|or|ext|asl|lsl|lsr|swap|clr|rts)[a-z.]*\s" docs/notes/jump_tables.md | head -20; true'
+exit=0, matches=0 (the only output lines were nix's dirty-tree notice).
+Judgement: no instruction line with a ROM address is left in docs/notes/jump_tables.md; the three idiom blocks are generic
+schematics with placeholder operands (TABLE, aN, dX) and no address or immediate.  The old real listings (009016 moveq #0,d0, ...)
+are gone in git diff.  This is fine, so group D is not blocked.
+
+D3: $ ./dev -- grep -n "^1[123]\. " AGENTS.md
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+24:11. Licence wall: whoever reads the reference emulator's source (`$GPGX_SRC`, or third-party code under `oracle/`) writes specifications and tests only, never code under `src/`. A task that edits `src/platform` never reads that source; it works from `docs/hw/*.md`.
+25:12. Shared build tree: `build/` belongs to all agents. Do not run `./dev translate`, `./dev build` or `./dev clean` unless your task says so. If a build fails in a file that is not yours, wait and retry; never edit it.
+26:13. A trap (`TRAP pc=...`) is the correct result for missing knowledge. Never work around one; fix the analysis database or write the missing piece.
+exit=0; rules 11, 12 and 13 are present.
+
+D4: ./dev trace-compare.  KNOWN INACCURACY, reported, not fixed, not blocking.
+STATUS.md:178 says: - `./dev trace-compare`: no make target of that name exists in the repository (checked `mk/` and `Makefile`).  The planned layer-4 comparison is described in docs/DESIGN.md section 9; the rig has `--trace-hash`/`--trace-dump` and `build/ristar-trace` records a trace, but no compare target exists at this commit.
+This is false: oracle/trace.mk:6-7 defines the trace-compare target and the Makefile includes oracle/*.mk via a wildcard,
+so ./dev trace-compare exists; E3 below runs it.  No other statement in STATUS.md could be shown false by the logs or the tree.
+== After the commits: current state of the game (information for the next task, not a gate) ==
+
+E1: $ ./dev build
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+make[1]: Nothing to be done for 'translate'.
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_000.c -o build/game-obj/gen/gen_000.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_001.c -o build/game-obj/gen/gen_001.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_002.c -o build/game-obj/gen/gen_002.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_003.c -o build/game-obj/gen/gen_003.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_004.c -o build/game-obj/gen/gen_004.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_005.c -o build/game-obj/gen/gen_005.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_006.c -o build/game-obj/gen/gen_006.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_007.c -o build/game-obj/gen/gen_007.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_008.c -o build/game-obj/gen/gen_008.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_009.c -o build/game-obj/gen/gen_009.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_010.c -o build/game-obj/gen/gen_010.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_011.c -o build/game-obj/gen/gen_011.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_012.c -o build/game-obj/gen/gen_012.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_013.c -o build/game-obj/gen/gen_013.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_014.c -o build/game-obj/gen/gen_014.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_015.c -o build/game-obj/gen/gen_015.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_016.c -o build/game-obj/gen/gen_016.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -c build/gen/gen_017.c -o build/game-obj/gen/gen_017.o
+[... 77 lines cut: output is 117 lines; first 20 and last 20 shown ...]
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_039.c -o build/game-obj-trace/gen/gen_039.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_040.c -o build/game-obj-trace/gen/gen_040.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_041.c -o build/game-obj-trace/gen/gen_041.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_042.c -o build/game-obj-trace/gen/gen_042.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_cycles.c -o build/game-obj-trace/gen/gen_cycles.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c build/gen/gen_functab.c -o build/game-obj-trace/gen/gen_functab.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/bus.c -o build/game-obj-trace/src/platform/bus.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/io.c -o build/game-obj-trace/src/platform/io.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/m68k_rt.c -o build/game-obj-trace/src/platform/m68k_rt.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/main.c -o build/game-obj-trace/src/platform/main.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/run.c -o build/game-obj-trace/src/platform/run.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/sched.c -o build/game-obj-trace/src/platform/sched.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/vdp_io.c -o build/game-obj-trace/src/platform/vdp_io.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/vdp_render.c -o build/game-obj-trace/src/platform/vdp_render.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/game/ram_trampoline.c -o build/game-obj-trace/src/game/ram_trampoline.o
+clang -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Isrc/platform -Ibuild/gen -DM68K_TRACE -c src/platform/backend_headless.c -o build/game-obj-trace/src/platform/backend_headless.o
+clang -g build/game-obj/gen/gen_000.o build/game-obj/gen/gen_001.o build/game-obj/gen/gen_002.o build/game-obj/gen/gen_003.o build/game-obj/gen/gen_004.o build/game-obj/gen/gen_005.o build/game-obj/gen/gen_006.o build/game-obj/gen/gen_007.o build/game-obj/gen/gen_008.o build/game-obj/gen/gen_009.o build/game-obj/gen/gen_010.o build/game-obj/gen/gen_011.o build/game-obj/gen/gen_012.o build/game-obj/gen/gen_013.o build/game-obj/gen/gen_014.o build/game-obj/gen/gen_015.o build/game-obj/gen/gen_016.o build/game-obj/gen/gen_017.o build/game-obj/gen/gen_018.o build/game-obj/gen/gen_019.o build/game-obj/gen/gen_020.o build/game-obj/gen/gen_021.o build/game-obj/gen/gen_022.o build/game-obj/gen/gen_023.o build/game-obj/gen/gen_024.o build/game-obj/gen/gen_025.o build/game-obj/gen/gen_026.o build/game-obj/gen/gen_027.o build/game-obj/gen/gen_028.o build/game-obj/gen/gen_029.o build/game-obj/gen/gen_030.o build/game-obj/gen/gen_031.o build/game-obj/gen/gen_032.o build/game-obj/gen/gen_033.o build/game-obj/gen/gen_034.o build/game-obj/gen/gen_035.o build/game-obj/gen/gen_036.o build/game-obj/gen/gen_037.o build/game-obj/gen/gen_038.o build/game-obj/gen/gen_039.o build/game-obj/gen/gen_040.o build/game-obj/gen/gen_041.o build/game-obj/gen/gen_042.o build/game-obj/gen/gen_cycles.o build/game-obj/gen/gen_functab.o build/game-obj/src/platform/bus.o build/game-obj/src/platform/io.o build/game-obj/src/platform/m68k_rt.o build/game-obj/src/platform/main.o build/game-obj/src/platform/run.o build/game-obj/src/platform/sched.o build/game-obj/src/platform/vdp_io.o build/game-obj/src/platform/vdp_render.o build/game-obj/src/game/ram_trampoline.o build/game-obj/src/platform/backend_headless.o -lm -o build/ristar-headless
+clang -g build/game-obj/gen/gen_000.o build/game-obj/gen/gen_001.o build/game-obj/gen/gen_002.o build/game-obj/gen/gen_003.o build/game-obj/gen/gen_004.o build/game-obj/gen/gen_005.o build/game-obj/gen/gen_006.o build/game-obj/gen/gen_007.o build/game-obj/gen/gen_008.o build/game-obj/gen/gen_009.o build/game-obj/gen/gen_010.o build/game-obj/gen/gen_011.o build/game-obj/gen/gen_012.o build/game-obj/gen/gen_013.o build/game-obj/gen/gen_014.o build/game-obj/gen/gen_015.o build/game-obj/gen/gen_016.o build/game-obj/gen/gen_017.o build/game-obj/gen/gen_018.o build/game-obj/gen/gen_019.o build/game-obj/gen/gen_020.o build/game-obj/gen/gen_021.o build/game-obj/gen/gen_022.o build/game-obj/gen/gen_023.o build/game-obj/gen/gen_024.o build/game-obj/gen/gen_025.o build/game-obj/gen/gen_026.o build/game-obj/gen/gen_027.o build/game-obj/gen/gen_028.o build/game-obj/gen/gen_029.o build/game-obj/gen/gen_030.o build/game-obj/gen/gen_031.o build/game-obj/gen/gen_032.o build/game-obj/gen/gen_033.o build/game-obj/gen/gen_034.o build/game-obj/gen/gen_035.o build/game-obj/gen/gen_036.o build/game-obj/gen/gen_037.o build/game-obj/gen/gen_038.o build/game-obj/gen/gen_039.o build/game-obj/gen/gen_040.o build/game-obj/gen/gen_041.o build/game-obj/gen/gen_042.o build/game-obj/gen/gen_cycles.o build/game-obj/gen/gen_functab.o build/game-obj/src/platform/bus.o build/game-obj/src/platform/io.o build/game-obj/src/platform/m68k_rt.o build/game-obj/src/platform/main.o build/game-obj/src/platform/run.o build/game-obj/src/platform/sched.o build/game-obj/src/platform/vdp_io.o build/game-obj/src/platform/vdp_render.o build/game-obj/src/game/ram_trampoline.o build/game-obj/src/platform/backend_sdl.o -L/nix/store/ajwjgfw4jyx4idmylwyag0kl91wgckjr-sdl2-compat-2.32.74/lib -lSDL2 -lm -o build/ristar
+clang -g build/game-obj-trace/gen/gen_000.o build/game-obj-trace/gen/gen_001.o build/game-obj-trace/gen/gen_002.o build/game-obj-trace/gen/gen_003.o build/game-obj-trace/gen/gen_004.o build/game-obj-trace/gen/gen_005.o build/game-obj-trace/gen/gen_006.o build/game-obj-trace/gen/gen_007.o build/game-obj-trace/gen/gen_008.o build/game-obj-trace/gen/gen_009.o build/game-obj-trace/gen/gen_010.o build/game-obj-trace/gen/gen_011.o build/game-obj-trace/gen/gen_012.o build/game-obj-trace/gen/gen_013.o build/game-obj-trace/gen/gen_014.o build/game-obj-trace/gen/gen_015.o build/game-obj-trace/gen/gen_016.o build/game-obj-trace/gen/gen_017.o build/game-obj-trace/gen/gen_018.o build/game-obj-trace/gen/gen_019.o build/game-obj-trace/gen/gen_020.o build/game-obj-trace/gen/gen_021.o build/game-obj-trace/gen/gen_022.o build/game-obj-trace/gen/gen_023.o build/game-obj-trace/gen/gen_024.o build/game-obj-trace/gen/gen_025.o build/game-obj-trace/gen/gen_026.o build/game-obj-trace/gen/gen_027.o build/game-obj-trace/gen/gen_028.o build/game-obj-trace/gen/gen_029.o build/game-obj-trace/gen/gen_030.o build/game-obj-trace/gen/gen_031.o build/game-obj-trace/gen/gen_032.o build/game-obj-trace/gen/gen_033.o build/game-obj-trace/gen/gen_034.o build/game-obj-trace/gen/gen_035.o build/game-obj-trace/gen/gen_036.o build/game-obj-trace/gen/gen_037.o build/game-obj-trace/gen/gen_038.o build/game-obj-trace/gen/gen_039.o build/game-obj-trace/gen/gen_040.o build/game-obj-trace/gen/gen_041.o build/game-obj-trace/gen/gen_042.o build/game-obj-trace/gen/gen_cycles.o build/game-obj-trace/gen/gen_functab.o build/game-obj-trace/src/platform/bus.o build/game-obj-trace/src/platform/io.o build/game-obj-trace/src/platform/m68k_rt.o build/game-obj-trace/src/platform/main.o build/game-obj-trace/src/platform/run.o build/game-obj-trace/src/platform/sched.o build/game-obj-trace/src/platform/vdp_io.o build/game-obj-trace/src/platform/vdp_render.o build/game-obj-trace/src/game/ram_trampoline.o build/game-obj-trace/src/platform/backend_headless.o -lm -o build/ristar-trace
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0; compiler warnings=0 (grep -c 'warning:' on the whole output = 0)
+
+$ ./dev check-game-objects
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+make[1]: Nothing to be done for 'translate'.
+make[1]: Nothing to be done for 'game-binaries'.
+PASS: check-game-objects binaries=3 objects=111
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+
+E2: $ ./dev -- sh -c 'mkdir -p build/diag/int0017; timeout 300 build/ristar-headless --rom rom/ristar.md --movie movies/idle.txt --frames 300 --out build/diag/int0017/run; echo status=$?'
+status=0
+The native game now boots and runs the idle movie for 300 frames: no TRAP line, status=0.
+distinct framebuffer hashes in build/diag/int0017/run/hashes.txt: 56 (from 301 lines including the header)
+
+$ ./dev -- python3 tools/compare_runs.py build/rig/idle build/diag/int0017/run --name game-vs-rig-idle
+fb: compared=300 equal=300 first_diff=-
+ram: compared=300 equal=215 first_diff=168
+vram: compared=300 equal=299 first_diff=215
+cram: compared=300 equal=300 first_diff=-
+vsram: compared=300 equal=300 first_diff=-
+regs: compared=300 equal=300 first_diff=-
+PASS: compare game-vs-rig-idle
+The translated game equals the rig in fb (300/300), cram, vsram and regs for 300 frames; ram first differs at 168, vram at 215.
+
+E3: $ ./dev trace-compare MOVIE=idle FRAMES=3
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/trace_compare.py \
+  --a "build/oracle/rig --cycles build/oracle/musashi_cycles.bin --rom rom/ristar.md --movie movies/idle.txt --frames 3 --out build/trace/idle/rig" \
+  --b "build/ristar-trace --rom rom/ristar.md --movie movies/idle.txt --frames 3 --out build/trace/idle/game" \
+  --work build/trace/idle
+trace: identical instructions=24380
+PASS: trace-compare
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0; the first difference does not exist at 3 frames: 24380 instructions are identical between game and rig.
