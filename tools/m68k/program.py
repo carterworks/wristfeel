@@ -13,9 +13,104 @@ from .cycles import base_cost
 from .decode import format_insn
 from .emit import Flow, Unsupported, emit_insn, supported
 
+HARDWARE_START = 0xA00000
+HARDWARE_END = 0xDFFFFF
+
+SR_WRITE_OPS = frozenset({
+    "move_to_sr", "ori_sr", "andi_sr", "eori_sr", "rte",
+})
+SHIFT_OPS = frozenset({
+    "asl", "asr", "lsl", "lsr", "rol", "ror", "roxl", "roxr",
+})
+REGISTER_INDIRECT_MODES = frozenset({
+    "ind", "postinc", "predec", "disp", "index",
+})
+NO_EA_ACCESS_OPS = frozenset({"lea", "jmp", "jsr", "pea"})
+
 
 def mask(addr):
     return addr & 0xFFFFFF
+
+
+def _muls_max_extra_cycles():
+    """Largest `2 * popcount(x ^ (x << 1))` the MULS emitter can produce."""
+    best = 0
+    for raw in range(0x10000):
+        signed = raw - 0x10000 if raw & 0x8000 else raw
+        value = signed & 0xFFFFFFFF
+        transitions = (value ^ ((value << 1) & 0xFFFFFFFF)) & 0xFFFFFFFF
+        cycles = bin(transitions).count("1") - (1 if signed > 0 else 0)
+        if cycles > best:
+            best = cycles
+    return 2 * best
+
+
+MULS_MAX_EXTRA_CYCLES = _muls_max_extra_cycles()
+
+
+def extra_max_cycles(insn):
+    """Upper bound of the generated data-dependent extra, in CPU cycles.
+
+    None means this tool has no rule for the extra of that op; the sync-list
+    check then refuses to bound a lump through it.
+    """
+    if insn.op == "bcc":
+        return 0 if insn.length == 2 else 2
+    if insn.op == "dbcc":
+        return 2
+    if insn.op == "scc":
+        if insn.dst is not None and insn.dst.mode == "dreg" and insn.cond != 0:
+            return 2
+        return 0
+    if insn.op == "movem":
+        return len(insn.extra["regs"]) * (8 if insn.size == 4 else 4)
+    if insn.op in SHIFT_OPS:
+        if insn.src is None:
+            return 0
+        if insn.src.mode == "imm":
+            return 2 * insn.src.value
+        return 2 * 63
+    if insn.op == "mulu":
+        return 32
+    if insn.op == "muls":
+        return MULS_MAX_EXTRA_CYCLES
+    return None
+
+
+def hardware_access(insn):
+    """'yes', 'no' or 'unknown' for a static hardware address operand.
+
+    'yes' is an absolute operand inside 0xA00000-0xDFFFFF.  'unknown' is a
+    register-indirect operand, whose run-time address this tool cannot know.
+    """
+    if insn.op in NO_EA_ACCESS_OPS:
+        return "no"
+    result = "no"
+    for operand in (insn.src, insn.dst):
+        if operand is None:
+            continue
+        if operand.mode in ("absw", "absl"):
+            if HARDWARE_START <= mask(operand.value) <= HARDWARE_END:
+                return "yes"
+        elif operand.mode in REGISTER_INDIRECT_MODES:
+            result = "unknown"
+    return result
+
+
+def hardware_address(insn):
+    if insn.op in NO_EA_ACCESS_OPS:
+        return None
+    for operand in (insn.src, insn.dst):
+        if operand is None or operand.mode not in ("absw", "absl"):
+            continue
+        value = mask(operand.value)
+        if HARDWARE_START <= value <= HARDWARE_END:
+            return value
+    return None
+
+
+def writes_sr(insn):
+    return insn.op in SR_WRITE_OPS
 
 
 def _u32(value):
@@ -175,12 +270,13 @@ class Program:
         self.image = analysis.image
         self.functions = analysis.functions
         self.pc_highs = dict(pc_highs or {})
-        self.replacements = {
-            mask(addr): symbol for addr, symbol in (replacements or {}).items()
-        }
+        self.replacements = {}
+        for addr, item in (replacements or {}).items():
+            self.replacements[mask(addr)] = getattr(item, "symbol", item)
         self.external_wrappers = {
             addr for addr in self.replacements if addr not in self.functions
         }
+        self.costs = {}
         self.stats = ProgramStats()
 
     def pc_high_of(self, addr):
@@ -253,6 +349,13 @@ class Program:
                 "}",
             ]
         lines[0] = prefix + " " + lines[0]
+        emitted_extra = any("c->pending += " in line for line in lines)
+        bound = extra_max_cycles(insn) if emitted_extra else 0
+        self.costs[address] = (
+            base_cost(insn) * 7,
+            emitted_extra,
+            None if bound is None else bound * 7,
+        )
         result = ["  " + line for line in lines]
         return result
 
@@ -279,8 +382,7 @@ class Program:
             )
         )
 
-    def function_code(self, function):
-        replacement = self.replacements.get(function.entry)
+    def function_body(self, function):
         body_name = self.name_of(function.entry)
         insns = list(function.insns.values())
         last = insns[-1]
@@ -302,16 +404,31 @@ class Program:
             lines.extend(block)
         lines.append("}")
         lines.append("")
-        if replacement is not None:
-            lines.append(
-                "void fn_%06X(struct cpu *c) "
-                "{ __attribute__((musttail)) return %s(c); }"
-                % (function.entry, replacement)
-            )
-            lines.append("")
         return lines
 
-    def wrapper_code(self, entry, symbol):
+    def game_wrapper_code(self, entry):
+        symbol = self.replacements.get(entry)
+        if symbol is None:
+            return []
+        return [
+            "void fn_%06X(struct cpu *c) "
+            "{ __attribute__((musttail)) return %s(c); }" % (entry, symbol),
+            "",
+        ]
+
+    def record_wrapper_code(self, entry):
+        address = mask(entry)
+        return [
+            "void fn_%06X(struct cpu *c)" % entry,
+            "{",
+            "  m68k_record_enter(0x%06Xu, c);" % address,
+            "  orig_%06X(c);" % entry,
+            "  m68k_record_leave(0x%06Xu, c);" % address,
+            "}",
+            "",
+        ]
+
+    def external_wrapper_code(self, entry, symbol):
         return [
             "/* %06X */" % entry,
             "void fn_%06X(struct cpu *c) "
@@ -319,7 +436,7 @@ class Program:
             "",
         ]
 
-    def prototypes(self):
+    def prototypes(self, record_all=False):
         lines = []
         declared = set()
         for entry in sorted(self.replacements):
@@ -332,7 +449,155 @@ class Program:
             lines.append("")
         for entry in self.entries():
             function = self.functions.get(entry)
-            if function is not None and entry in self.replacements:
+            if function is None:
+                lines.append("void fn_%06X(struct cpu *c);" % entry)
+                continue
+            if record_all or entry in self.replacements:
                 lines.append("void orig_%06X(struct cpu *c);" % entry)
             lines.append("void fn_%06X(struct cpu *c);" % entry)
         return lines
+
+    def function_graph(self, function):
+        """Instructions, intra-function edges, calls and exits of one body."""
+        insns = function.insns
+        edges = {}
+        calls = []
+        exits = []
+        for addr, insn in insns.items():
+            next_addr = addr + insn.length
+            succ = []
+            flow = insn.flow
+            if flow == "next":
+                if next_addr in insns:
+                    succ.append(("fall", next_addr))
+                elif next_addr in self.functions or next_addr in self.external_wrappers:
+                    exits.append(
+                        {"site": addr, "kind": "tail", "target": mask(next_addr)}
+                    )
+                else:
+                    exits.append(
+                        {"site": addr, "kind": "jump", "target": mask(next_addr)}
+                    )
+            elif flow == "cond":
+                if next_addr in insns:
+                    succ.append(("fall", next_addr))
+                elif next_addr in self.functions or next_addr in self.external_wrappers:
+                    exits.append(
+                        {"site": addr, "kind": "tail", "target": mask(next_addr)}
+                    )
+                else:
+                    exits.append(
+                        {"site": addr, "kind": "jump", "target": mask(next_addr)}
+                    )
+                target = mask(insn.target)
+                if target in insns:
+                    succ.append(
+                        ("branch" if target > addr else "loop-back", target)
+                    )
+                elif target in self.functions or target in self.external_wrappers:
+                    exits.append({"site": addr, "kind": "tail", "target": target})
+                else:
+                    exits.append({"site": addr, "kind": "jump", "target": target})
+            elif flow == "jump":
+                target = mask(insn.target)
+                if target in insns:
+                    succ.append(
+                        ("branch" if target > addr else "loop-back", target)
+                    )
+                elif target in self.functions or target in self.external_wrappers:
+                    exits.append({"site": addr, "kind": "tail", "target": target})
+                else:
+                    exits.append({"site": addr, "kind": "jump", "target": target})
+            elif flow in ("call", "callind"):
+                calls.append({
+                    "site": addr,
+                    "target": (
+                        mask(insn.target) if flow == "call" else "indirect"
+                    ),
+                    "return": mask(next_addr),
+                })
+                if next_addr in insns:
+                    succ.append(("fall", next_addr))
+                else:
+                    exits.append(
+                        {"site": addr, "kind": "tail", "target": mask(next_addr)}
+                    )
+            elif flow in ("ret", "rte"):
+                exits.append({"site": addr, "kind": insn.op})
+            elif flow in ("trap", "illegal"):
+                exits.append({"site": addr, "kind": "trap"})
+            elif flow == "stop":
+                exits.append({"site": addr, "kind": "stop"})
+            elif flow == "jumpind":
+                exits.append({"site": addr, "kind": "jump"})
+            edges[addr] = succ
+        return {"edges": edges, "calls": calls, "exits": exits}
+
+    def _owners(self):
+        owners = {}
+        for entry, function in self.functions.items():
+            for addr in function.insns:
+                owners.setdefault(addr, []).append(entry)
+        return owners
+
+    def metadata_item(self, entry, owners=None):
+        if owners is None:
+            owners = self._owners()
+        function = self.functions[entry]
+        graph = self.function_graph(function)
+        shared = set()
+        for addr in function.insns:
+            shared.update(item for item in owners[addr] if item != entry)
+        instructions = []
+        function_hardware = "no"
+        function_writes_sr = False
+        for addr, insn in function.insns.items():
+            cost, has_extra, max_extra = self.costs.get(
+                addr, (base_cost(insn) * 7, False, 0)
+            )
+            hardware = hardware_access(insn)
+            sr = writes_sr(insn)
+            if hardware == "yes" or (
+                hardware == "unknown" and function_hardware == "no"
+            ):
+                function_hardware = hardware
+            function_writes_sr = function_writes_sr or sr
+            instructions.append({
+                "address": addr,
+                "cost": cost,
+                "extra": has_extra,
+                "max_extra": max_extra,
+                "hardware": hardware,
+                "writes_sr": sr,
+            })
+        last = list(function.insns.values())[-1]
+        segment = self.image.segment_of(entry)
+        return {
+            "address": entry,
+            "end": mask(last.addr + last.length),
+            "bytes": sum(function.insn_lengths.values()),
+            "instructions": instructions,
+            "edges": [
+                {"from": addr, "to": target, "kind": kind}
+                for addr in sorted(graph["edges"])
+                for kind, target in graph["edges"][addr]
+            ],
+            "calls": graph["calls"],
+            "exits": graph["exits"],
+            "hardware": function_hardware,
+            "writes_sr": function_writes_sr,
+            "shared": len(shared),
+            "ram": segment is not None and segment.base != 0,
+        }
+
+    def metadata(self):
+        owners = self._owners()
+        return {
+            "functions": [
+                self.metadata_item(entry, owners)
+                for entry in sorted(self.functions)
+            ]
+        }
+
+    def metadata_for(self, entry):
+        return self.metadata_item(entry)

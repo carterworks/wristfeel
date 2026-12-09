@@ -346,10 +346,18 @@ def write_case_files(case, directory):
         handle.write('{"functions": {}, "ram": {}}\n')
     replacements_path = None
     if case.replacements is not None:
+        ranges = [(0, len(case.rom))]
+        for spec in case.segments:
+            ranges.append((spec[0], spec[0] + len(spec[1])))
         replacements_path = os.path.join(directory, "replacements.txt")
         with open(replacements_path, "w", encoding="utf-8") as handle:
             for addr, symbol in case.replacements.items():
-                handle.write("%06X %s\n" % (addr, symbol))
+                inside = any(start <= addr < end for start, end in ranges)
+                handle.write(
+                    "%06X %s sync=\n" % (addr, symbol)
+                    if inside
+                    else "%06X %s\n" % (addr, symbol)
+                )
     segment_specs = []
     for index, spec in enumerate(case.segments):
         base, data, name = spec[0], spec[1], spec[2]

@@ -11,7 +11,9 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROM = os.path.join(ROOT, "rom", "ristar.md")
-GEN = os.environ.get("RISTAR_CHECK_GEN") or os.path.join(ROOT, "build", "gen")
+# Its own tree: this translation has no RAM segment, and rewriting the shared
+# build/gen with it made the next target re-translate and recompile the game.
+GEN = os.environ.get("RISTAR_CHECK_GEN") or os.path.join(ROOT, "build", "check-translate", "gen")
 OBJ = os.path.join(GEN, "obj")
 REPORT = os.path.join(GEN, "translate_report.txt")
 RUN_TESTS = os.path.join(ROOT, "tests", "translate", "run_tests.py")

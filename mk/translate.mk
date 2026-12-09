@@ -8,9 +8,8 @@ TRANSLATE_INPUTS = $(ROM) $(filter-out db/claims.txt,$(wildcard db/*)) \
 
 .PHONY: translate check-translate
 
-# The generated .c files are prerequisites of their own stamp. check-translate
-# rewrites them without the segment, so a later build must notice that they
-# changed and translate again.
+# The generated .c files are prerequisites of their own stamp, so a tree
+# rewritten by anything else is translated again.
 $(TRANSLATE_STAMP): $(TRANSLATE_INPUTS) $$(wildcard $(BUILD)/gen/gen_*.c)
 	@mkdir -p $(BUILD)/gen
 	python3 tools/translate.py --rom $(ROM) --db db --out $(BUILD)/gen \

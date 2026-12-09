@@ -10,6 +10,23 @@ struct cpu g_cpu;
 struct trace m68k_trace_state;
 int m68k_trace_cycles;
 
+#ifdef M68K_DEFER
+extern const uint32_t m68k_defer_set[];
+extern const unsigned m68k_defer_len;
+
+static int m68k_deferred(uint32_t pc)
+{
+  pc &= 0xFFFFFFu;
+  unsigned lo = 0, hi = m68k_defer_len;
+  while (lo < hi) {
+    unsigned mid = lo + (hi - lo) / 2;
+    if (m68k_defer_set[mid] < pc) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < m68k_defer_len && m68k_defer_set[lo] == pc;
+}
+#endif
+
 #ifdef M68K_TRACE
 static const char *stack_base;
 static FILE *stack_log;
@@ -66,6 +83,80 @@ static void stack_frame_end(uintptr_t here)
   stack_frames_seen = hw_frame;
   stack_frame_max = stack_depth(here);
 }
+
+/* The per-address counters live here rather than in m68k_hand.h so the leaf
+   verifier's harness, which includes that header, links unchanged. */
+struct pc_count {
+  uint32_t pc;
+  unsigned long long records, interrupts, unwinds;
+};
+static int count_state;
+static uint8_t *count_bits;
+static struct pc_count *counts;
+static unsigned count_len;
+static const char *count_out;
+
+/* A destructor instead of atexit: atexit is linked statically from libc and
+   check-game-objects allows no symbol that a game object does not define. */
+__attribute__((destructor)) static void count_write(void)
+{
+  if (count_state <= 0) return;
+  FILE *f = fopen(count_out, "w");
+  if (!f) return;
+  for (unsigned i = 0; i < count_len; i++)
+    fprintf(f, "%06X %llu %llu %llu\n", counts[i].pc, counts[i].records,
+            counts[i].interrupts, counts[i].unwinds);
+  fclose(f);
+}
+
+static void count_load(void)
+{
+  count_state = -1;
+  const char *list = getenv("RISTAR_COUNT_PCS");
+  count_out = getenv("RISTAR_COUNT_OUT");
+  if (!list || !*list || !count_out || !*count_out) return;
+  FILE *f = fopen(list, "r");
+  if (!f) {
+    fprintf(stderr, "cannot read RISTAR_COUNT_PCS %s\n", list);
+    exit(2);
+  }
+  count_bits = calloc(1u << 21, 1);
+  unsigned capacity = 0;
+  unsigned value;
+  while (fscanf(f, "%6x", &value) == 1) {
+    if (count_len == capacity) {
+      capacity = capacity ? capacity * 2 : 256;
+      counts = realloc(counts, capacity * sizeof *counts);
+    }
+    if (!count_bits || !counts) exit(2);
+    value &= 0xFFFFFFu;
+    counts[count_len++] = (struct pc_count){ value, 0, 0, 0 };
+    count_bits[value >> 3] |= (uint8_t)(1u << (value & 7));
+  }
+  fclose(f);
+  for (unsigned i = 1; i < count_len; i++) {
+    if (counts[i].pc <= counts[i - 1].pc) {
+      fprintf(stderr, "RISTAR_COUNT_PCS %s must ascend\n", list);
+      exit(2);
+    }
+  }
+  count_state = 1;
+}
+
+static struct pc_count *count_find(uint32_t pc)
+{
+  if (count_state == 0) count_load();
+  if (count_state < 0) return NULL;
+  pc &= 0xFFFFFFu;
+  if (!(count_bits[pc >> 3] & (1u << (pc & 7)))) return NULL;
+  unsigned lo = 0, hi = count_len;
+  while (lo < hi) {
+    unsigned mid = lo + (hi - lo) / 2;
+    if (counts[mid].pc < pc) lo = mid + 1;
+    else hi = mid;
+  }
+  return &counts[lo];
+}
 #endif
 
 void m68k_reset(struct cpu *c)
@@ -91,6 +182,9 @@ void m68k_set_sr(struct cpu *c, uint16_t sr)
 int m68k_sync(struct cpu *c, uint32_t pc)
 {
   c->pc = pc;
+#ifdef M68K_DEFER
+  if (m68k_deferred(pc)) return 0;
+#endif
   for (;;) {
     c->cycles += c->pending;
     c->pending = 0;
@@ -104,7 +198,13 @@ int m68k_sync(struct cpu *c, uint32_t pc)
 #endif
     }
     if (c->irq <= c->imask) return 0;
-    if (m68k_irq(c, pc)) return 1;
+    if (m68k_irq(c, pc)) {
+#ifdef M68K_TRACE
+      struct pc_count *count = count_find(pc);
+      if (count) count->unwinds++;
+#endif
+      return 1;
+    }
   }
 }
 
@@ -112,6 +212,12 @@ static int m68k_interrupt(struct cpu *c, uint32_t ret_pc, int inside_instruction
 {
   int level = c->irq;
   uint16_t sr = m68k_get_sr(c);
+#ifdef M68K_TRACE
+  {
+    struct pc_count *count = count_find(ret_pc);
+    if (count) count->interrupts++;
+  }
+#endif
   c->a[7] -= 4;
   wr32(c->a[7], ret_pc);
   uint32_t slot = c->a[7];
@@ -230,10 +336,15 @@ _Noreturn void m68k_trap_unknown(struct cpu *c)
 
 void m68k_trace(struct cpu *c, uint32_t pc)
 {
+#ifdef M68K_DEFER
+  if (m68k_deferred(pc)) return;
+#endif
 #ifdef M68K_TRACE
   {
     uintptr_t here = (uintptr_t)&here;
     stack_note(here);
+    struct pc_count *count = count_find(pc);
+    if (count) count->records++;
   }
 #endif
   uint32_t address = pc & 0xFFFFFFu;

@@ -37,12 +37,11 @@ def emit_add(ctx: Ctx, insn: Insn) -> None:
 - `Ctx` exposes `insn`, `flow`, `emit(line)`, `new(hint)` and
   `add_cycles(amount)`. `new()` returns a fresh name (`src0`, `res1`, ...)
   unique inside the instruction.
-- `ctx.add_cycles(x)` adds a data-dependent extra. For program translation it
-  emits `c->pending += (x) * 7;`, so the extra is charged together with the
-  instruction's base cost and every bus access of the instruction still sees
-  its start time. The differential harness runs one instruction without
-  `INSN` and compares the extras alone, so its `TestFlow` keeps
-  `c->cycles += (x) * 7;`.
+- `ctx.add_cycles(x)` adds a data-dependent extra. Both `ProgramFlow` and the
+  differential harness's `TestFlow` emit `c->pending += (x) * 7;`, so an
+  instruction's extra is charged together with its base cost and every bus
+  access of the instruction still sees its start time. The harness runs one
+  instruction without `INSN` and compares `c->cycles + c->pending`.
 - Emitters never write `return`, `goto`, `c->pc = ...` or labels. Control
   transfers go through `flow` only (section 5).
 
@@ -212,9 +211,9 @@ emitter adds only the data-dependent extra with `ctx.add_cycles(...)`, which
 goes into `c->pending` together with the base cost, so an instruction's bus
 accesses all happen at its start time and its total cost is charged when the
 next instruction starts. The harness check (`CYCLES=1`) verifies the extra
-alone: `TestFlow` adds extras directly to `c->cycles`, because the harness
-executes one instruction without `INSN`. On the 68000 the extras in this
-layer are:
+alone: `TestFlow` charges `c->pending` exactly like the game, and the harness
+compares `c->cycles + c->pending`, because it executes one instruction
+without `INSN`. On the 68000 the extras in this layer are:
 
 | instruction | extra (CPU cycles) |
 |---|---|
@@ -569,3 +568,133 @@ AND/OR/EOR in all sizes, every Scc condition and the fourteen Bcc conditions
 same program at `-O0` and `-O2`; a set of deliberately wrong variants (add
 with the wrong V, compare that clobbers X, RTS that masks, a call helper
 without the resume rule) must be detected and prints `ok detects-<name>`.
+
+## 13. Verifier support: record-all tree, metadata and sync lists
+
+The per-function verifier (D4-D6 of `docs/notes/verifier_design.md`) needs
+three things from the translator. All three are written by the same
+`tools/translate.py` run that writes `build/gen`.
+
+### 13.1 The sync= field
+
+A replacement line is `ADDRESS SYMBOL sync=A,B,...`. The addresses are the
+`SYNC` points of the hand-written function except the entry, which is always a
+sync point and must not be listed; `sync=` with nothing after it means the
+entry is the only one. Addresses are masked to 24 bits, so a RAM segment's
+logical address (`FFFF9000`) and its 24-bit form (`FF9000`) are the same.
+
+- An address inside the image needs the `sync=` field (possibly empty).
+- An address outside the image (`FFEA70`) has no translated body and no
+  deferral set; it keeps the two-field form and must not have `sync=`.
+- Duplicate addresses, duplicate sync points, a sync point that is not an
+  instruction start, and the entry in `sync=` are errors.
+
+### 13.2 Deferral set (`build/gen/deferred.txt`)
+
+One instruction address per line, six uppercase hex digits, LF, strictly
+ascending; an empty file is the empty set. It is every instruction address of
+an in-image replaced function except the entry and the declared sync points.
+The rig reads the same file with `--defer`.
+
+The translator does not emit anything different at a deferred address: the
+generated code is the same for every deferral set. Deferral happens in two
+places only. In the shipped game, a replaced function's hand-written body
+simply has no sync point there. In a deferral-capable build
+(`-DM68K_DEFER`, `src/platform/m68k_rt.c`), `m68k_sync` and `m68k_trace`
+look the PC up in a table generated from a set file and return at once
+(docs/notes/verifier_design.md, D4 game half).
+
+`tools/m68k/deferral.py` holds the format and the rules every set must obey;
+the translator applies them to the derived set and fails the run, and
+`deferral.py table` applies them to any other set before it writes a table.
+An address is refused when it is not an instruction start of exactly one
+function, is a function-table entry, lies in a RAM segment, is a declared
+sync point, statically accesses 0xA00000-0xDFFFFF, writes SR, is an RTE, RTR,
+TRAP or STOP, or is the fall-through successor of an SR write (an interrupt
+accepted inside the write returns there). The reason for each rule: the
+shipped game has no run-time deferral, so nothing but straight-line code of
+the replaced function itself may ever arrive at a deferred address.
+`./dev check-sync-lists` runs these rules on synthetic data
+(`tests/verify/test_deferral.py`) before the sync-list cases.
+
+### 13.2.1 Unchanged files keep their time stamps
+
+`translate.py` rewrites a generated file only when its text changes, so a run
+that changes one function recompiles one `gen_NNN.c` (and everything, when
+`gen.h` changes, as it does when a replacement is added).
+
+### 13.3 Record-all tree (`build/verify/gen`)
+
+A second generated tree, written in the same run, in which every in-image
+function has its translated body as `orig_XXXXXX` and `fn_XXXXXX` is a record
+wrapper:
+
+```c
+void fn_004E44(struct cpu *c)
+{
+  m68k_record_enter(0x004E44u, c);
+  orig_004E44(c);
+  m68k_record_leave(0x004E44u, c);
+}
+```
+
+Its `gen.h` declares the hooks and every `orig_`/`fn_` prototype. Direct
+calls, tail calls, the function table and interrupt dispatch all name
+`fn_XXXXXX`, so every entry path passes a wrapper. The wrapper's call of
+`orig_XXXXXX` cannot be a tail call because the leave hook follows it: the
+leave hook brackets the C frame, not the 68000 call. A tail-called function or
+a continuation the 68000 reached by `pea`/`rts` or a dropped return address
+can run inside the same C frame (review 0003 finding V9), so the leave hook
+does not promise that the 68000 returned to the caller; the verifier compares
+at the C return and again at the next frame end.
+
+The game tree and the record-all tree are generated from the same emitted
+lines; only the body's own name changes (`fn_` becomes `orig_`). The
+`orig_` body of an outside-image replacement does not exist; its `fn_XXXXXX`
+stays the plain `musttail` wrapper to the hand-written symbol, which is linked
+in both verifier children. A call to it is a comparison point at its entry and
+return, not inside the hand-written code.
+
+### 13.4 Metadata (`build/gen/functions.json`)
+
+One object per in-image function, sorted by address:
+
+```json
+{"address":20036,"end":20056,"bytes":20,"instructions":[{"address":20036,"cost":56,"extra":false,"max_extra":0,"hardware":"no","writes_sr":false}],"edges":[{"from":20036,"to":20040,"kind":"fall"}],"calls":[],"exits":[{"site":20054,"kind":"rts"}],"hardware":"unknown","writes_sr":false,"shared":0,"ram":false}
+```
+
+`cost` and `max_extra` are master clocks; `extra` says the instruction has a
+data-dependent extra and `max_extra` its upper bound (`null` if the tool has no
+rule, which the sync check treats as an error). `edges` uses `fall`, `branch`
+and `loop-back` (a target at or below the source address). `calls` list
+`site`, `target` (an address, or `"indirect"`) and `return`. `exits` list
+`site` and one of `rts`, `rtr`, `rte`, `tail` (with `target`), `jump` (an
+indirect or unknown dispatch), `trap` or `stop`. A call whose continuation is
+another function's entry also records a `tail` exit at the call site.
+`hardware` is `yes` for an absolute operand in 0xA00000-0xDFFFFF, `unknown` for
+a register-indirect operand, otherwise `no`; per instruction, `LEA`, `PEA`,
+`JMP` and `JSR` operands do not access memory and stay `no`. `shared` is the
+number of other functions that contain at least one of this function's
+instruction addresses. `ram` says the entry is in a non-ROM segment.
+
+### 13.5 Sync-list validation
+
+For every in-image replacement, translation fails with a message naming the
+function, the rule and the address when:
+
+- a `sync=` address is not an instruction start of the function;
+- an instruction that statically accesses 0xA00000-0xDFFFFF (an absolute
+  operand) or writes SR is not a sync point;
+- a control-flow cycle survives removing the sync points (every cycle needs
+  one);
+- some path from a sync point, entry or call continuation to the next sync
+  point, call or exit costs more than 1120 master clocks, counting the base
+  cost plus the maximum data-dependent extra;
+- an instruction on such a path has an extra the tool cannot bound.
+
+`./dev check-sync-lists` runs the accepted and rejected cases on a synthetic
+program. `./dev check-verify-tree` compares every body of the two trees after
+normalising only its name, checks every function-table entry points to a
+wrapper, and compiles the whole record-all tree at `-O1` with the trivial
+hooks from `tests/verify/record_hooks.c` and 0 warnings. It ends in
+`PASS: check-verify-tree functions=<table entries> identical=<bodies>`.

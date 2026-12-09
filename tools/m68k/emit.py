@@ -103,11 +103,6 @@ class Flow:
 
 
 class TestFlow(Flow):
-    def add_extra_cycles(self, ctx, amount):
-        # The differential harness runs one instruction without INSN, so it
-        # compares the extra cycles only and has no pending cost to flush.
-        ctx.emit(f"c->cycles += ({amount}) * 7;")
-
     def goto(self, ctx, target):
         ctx.emit(f"c->pc = {_u32(target)};")
         ctx.emit("return;")
