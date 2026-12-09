@@ -79,6 +79,8 @@ field player_object_layout 0x34 1 status 04166C tests bit 0 at 0416A4 and 035894
 field player_object_layout 0x35 1 terrain 0416C4 compares FFC000+0x35 with 4 and 04175A indexes 0417E4/041874 by this byte *16
 field player_object_layout 0x48 2 next 041708 clears FFC048 and 004EEA follows the +0x46/+0x48 list links
 field player_object_layout 0x4E 1 level_flag 041692 returns early when FFC04E is nonzero and 04166C uses FFC000 itself as the player
+field player_object_layout 0x54 1 idle_action 016EAC and 016F42 set bit 7 of 84(a0) when the idle timer runs out, 016ED0 ors level_data_index FFE500+5 into it and 016F60 adds 3; 016EA4 and 016F28 clear it on input
+field player_object_layout 0x56 1 idle_timer 016E98 and 016F1C increment this byte each idle frame, 016E8E tests bit 7 and 016F12 bit 4 of it, and 016E9E/016F22 clear the word at 86(a0) on input or motion
 field sound_channel 0x00 1 flags 0C8A00 tests bit 7 active and 0C9FE2 tests bit 7; 0C8B82 and 0C9DFE use the pause/key-off/hold bits
 field sound_channel 0x01 1 channel_register 0C9980 adds the YM channel offset and 0C9B48 uses the PSG latch base from it
 field sound_channel 0x02 1 note_multiplier 0C8A98 multiplies the note duration by it and the 0xFA command at 0CA132 writes it
