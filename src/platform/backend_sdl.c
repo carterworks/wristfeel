@@ -3,6 +3,7 @@
 
 #include <SDL.h>
 #include <stdio.h>
+#include <string.h>
 
 enum {
   LOGICAL_W = 320,
@@ -12,12 +13,27 @@ enum {
   STICK_THRESHOLD = 13107,
 };
 
+struct key_binding {
+  SDL_Keycode sym;
+  unsigned button;
+};
+
+static const struct key_binding key_bindings[] = {
+  { SDLK_UP, PAD_UP },     { SDLK_DOWN, PAD_DOWN },
+  { SDLK_LEFT, PAD_LEFT }, { SDLK_RIGHT, PAD_RIGHT },
+  { SDLK_a, PAD_A },       { SDLK_z, PAD_A },
+  { SDLK_s, PAD_B },       { SDLK_x, PAD_B },
+  { SDLK_d, PAD_C },       { SDLK_c, PAD_C },
+  { SDLK_RETURN, PAD_START },
+};
+
 static SDL_Window *window;
 static SDL_Renderer *renderer;
 static SDL_Texture *texture;
 static SDL_GameController *controller;
 static SDL_AudioDeviceID audio_device;
 static int quit_requested;
+static uint8_t key_down[SDL_NUM_SCANCODES];
 static unsigned key_buttons;
 static uint64_t pace_freq;
 static uint64_t pace_interval;
@@ -25,20 +41,30 @@ static uint64_t pace_next;
 
 static unsigned key_button_mask(SDL_Keycode sym)
 {
-  switch (sym) {
-    case SDLK_UP: return PAD_UP;
-    case SDLK_DOWN: return PAD_DOWN;
-    case SDLK_LEFT: return PAD_LEFT;
-    case SDLK_RIGHT: return PAD_RIGHT;
-    case SDLK_a:
-    case SDLK_z: return PAD_A;
-    case SDLK_s:
-    case SDLK_x: return PAD_B;
-    case SDLK_d:
-    case SDLK_c: return PAD_C;
-    case SDLK_RETURN: return PAD_START;
-    default: return 0;
-  }
+  for (unsigned i = 0; i < sizeof key_bindings / sizeof key_bindings[0]; i++)
+    if (key_bindings[i].sym == sym) return key_bindings[i].button;
+  return 0;
+}
+
+static void update_key_buttons(void)
+{
+  key_buttons = 0;
+  for (unsigned i = 0; i < sizeof key_bindings / sizeof key_bindings[0]; i++)
+    if (key_down[SDL_GetScancodeFromKey(key_bindings[i].sym)])
+      key_buttons |= key_bindings[i].button;
+}
+
+static void set_key_down(SDL_Scancode scancode, int down)
+{
+  if ((unsigned)scancode >= SDL_NUM_SCANCODES) return;
+  key_down[scancode] = (uint8_t)down;
+  update_key_buttons();
+}
+
+static void release_all_keys(void)
+{
+  memset(key_down, 0, sizeof key_down);
+  key_buttons = 0;
 }
 
 static void toggle_fullscreen(void)
@@ -74,6 +100,7 @@ static void pump_events(void)
         break;
       case SDL_WINDOWEVENT:
         if (e.window.event == SDL_WINDOWEVENT_CLOSE) quit_requested = 1;
+        else if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) release_all_keys();
         break;
       case SDL_CONTROLLERDEVICEADDED:
         if (!controller && SDL_IsGameController(e.cdevice.which))
@@ -96,10 +123,12 @@ static void pump_events(void)
           toggle_fullscreen();
           break;
         }
-        key_buttons |= key_button_mask(e.key.keysym.sym);
+        if (key_button_mask(e.key.keysym.sym))
+          set_key_down(e.key.keysym.scancode, 1);
         break;
       case SDL_KEYUP:
-        key_buttons &= ~key_button_mask(e.key.keysym.sym);
+        if (key_button_mask(e.key.keysym.sym))
+          set_key_down(e.key.keysym.scancode, 0);
         break;
       default:
         break;
@@ -152,7 +181,7 @@ int plat_init(const char *title, int scale)
     return 0;
   }
   quit_requested = 0;
-  key_buttons = 0;
+  release_all_keys();
   open_audio();
   open_first_controller();
   return 1;
