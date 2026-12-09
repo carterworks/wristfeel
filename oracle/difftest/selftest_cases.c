@@ -206,6 +206,22 @@ static void case_move_usp_to_a0(struct cpu *c)
   c->pc = 0x1002;
 }
 
+static void case_jsr_vector_area(struct cpu *c)
+{
+  /* JSR $8A00E2BE.l: the 24-bit target 0x00E2BE is inside the fake vector area,
+   * where the old PC-only rule reported vector 175, yet no exception is taken. */
+  wr32(c->a[7] - 4, 0x1006);
+  c->a[7] -= 4;
+  c->pc = 0x8A00E2BEu;
+}
+
+static void case_divu_by_zero_no_trap(struct cpu *c)
+{
+  /* The reference core raises the zero-divide exception; leaving the trap out
+   * makes the outcome comparison report the missing exception. */
+  c->pc = 0x1004;
+}
+
 static void case_move_a0_to_usp_wrong(struct cpu *c)
 {
   /* One bit off from the value the oracle stores, so the usp comparison must catch it. */
@@ -235,6 +251,8 @@ const struct difftest_case difftest_cases[] = {
   { "move_w_d0_d1_forces_imask7", "imask", { 0x32, 0x00 }, 2, case_move_w_d0_d1_forces_imask7 },
   { "move_usp_to_a0", "selftest", { 0x4E, 0x68 }, 2, case_move_usp_to_a0 },
   { "move_a0_to_usp_wrong", "selftest", { 0x4E, 0x60 }, 2, case_move_a0_to_usp_wrong },
+  { "jsr_vector_area", "selftest", { 0x4E, 0xB9, 0x8A, 0x00, 0xE2, 0xBE }, 6, case_jsr_vector_area },
+  { "divu_by_zero_no_trap", "selftest", { 0x80, 0xFC, 0x00, 0x00 }, 4, case_divu_by_zero_no_trap },
 };
 
 const int difftest_case_count = (int)(sizeof(difftest_cases) / sizeof(difftest_cases[0]));

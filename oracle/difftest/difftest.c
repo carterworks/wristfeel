@@ -83,6 +83,7 @@ static struct family_stat families[FAMILY_CAP];
 static int family_count;
 
 static uint32_t rng_state;
+static uint32_t seed_in_use;
 static int trap_armed;
 static char trap_reason[128];
 static jmp_buf trap_jmp;
@@ -448,10 +449,25 @@ static void make_state(int index, int byte_case, struct start_state *st)
   if (vary_imask) st->imask = (uint8_t)(rnd32() % 8u);
 }
 
-static int pc_is_exception_vector(uint32_t pc)
+/* An exception is only real when the core stacked the 68000 status/return frame.
+ * A control-transfer instruction can reach any address, including one inside the
+ * fake vector area, without taking an exception. The frame is located through the
+ * resulting A7 instead of an assumed 6-byte decrement, because a faulting
+ * instruction may already have adjusted A7 while evaluating its operand. The
+ * stacked status word is the core's final SR: the faulting instruction may have
+ * set flags before it raised the exception, so the start CCR cannot be used. */
+static int reference_exception_vector(const struct run_result *want, int insn_len)
 {
-  uint32_t addr = pc & MEM_MASK;
-  return addr >= VECTOR_BASE && addr < VECTOR_END;
+  uint32_t pc = want->pc & MEM_MASK;
+  uint32_t sp = want->a[7] & MEM_MASK;
+  uint32_t pushed_pc;
+
+  if (pc < VECTOR_BASE || pc >= VECTOR_END) return -1;
+  if ((pc & 3u) != 0) return -1;
+  if (mem_load16(sp) != want->sr) return -1;
+  pushed_pc = mem_load32(sp + 2);
+  if (pushed_pc != OPCODE_ADDR && pushed_pc != OPCODE_ADDR + (uint32_t)insn_len) return -1;
+  return (int)((pc - VECTOR_BASE) / 4u);
 }
 
 static void run_musashi(const struct start_state *st, struct run_result *out, int *used_cycles)
@@ -677,6 +693,7 @@ static int check_state(const struct difftest_case *tc, int state_index, int stat
 
   write_log_len = 0;
   run_musashi(&st, &want, &musashi_cycles);
+  want_exception = reference_exception_vector(&want, tc->len);
   want_n = collect_bytes(want_bytes);
   undo_writes();
 
@@ -691,8 +708,6 @@ static int check_state(const struct difftest_case *tc, int state_index, int stat
     *skipped = 1;
     return 1;
   }
-
-  want_exception = pc_is_exception_vector(want.pc) ? (int)(((want.pc & MEM_MASK) - VECTOR_BASE) / 4) : -1;
 
   if (check_cycles && want_exception < 0 && !test_trapped) {
     base = m68ki_cycles[0][(unsigned)((tc->bytes[0] << 8) | tc->bytes[1])];
@@ -792,6 +807,7 @@ int main(int argc, char **argv)
   if (max_report < 0) max_report = 0;
 
   rng_state = (uint32_t)seed ? (uint32_t)seed : 0x9E3779B9u;
+  seed_in_use = rng_state;
   init_memory();
 
   m68k_init();
@@ -829,6 +845,7 @@ int main(int argc, char **argv)
     }
   }
 
+  printf("seed: %u\n", (unsigned)seed_in_use);
   for (int i = 0; i < family_count; i++) {
     printf("family %s: cases=%d failed=%d skipped_states=%d\n",
            families[i].name, families[i].cases, families[i].failed, families[i].skipped);
@@ -836,10 +853,10 @@ int main(int argc, char **argv)
   printf("total: cases=%d failed=%d\n", total_cases, total_failed);
   for (int i = 0; i < family_count; i++) {
     printf("SUMMARY family=%s cases=%d states_per_case=%d case_pass=%d case_fail=%d cycles_checked=%d"
-           " access_checked=%d odd_addresses=%d imask_varied=%d\n",
+           " access_checked=%d odd_addresses=%d imask_varied=%d seed=%u\n",
            families[i].name, families[i].cases, states,
            families[i].cases - families[i].failed, families[i].failed, check_cycles,
-           check_access, odd_addresses, vary_imask);
+           check_access, odd_addresses, vary_imask, (unsigned)seed_in_use);
   }
 
   if (total_failed == 0 && total_cases > 0) {
