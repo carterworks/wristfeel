@@ -143,6 +143,38 @@ static int test_volume(const char *name)
   return 0;
 }
 
+static int test_write_ahead(const char *name)
+{
+  static struct psg ahead, step;
+  static int16_t a[4000], b[4000];
+  uint64_t t = 1500 * (uint64_t)PSG_MCYCLE_MCLK + 17;
+
+  psg_reset(&ahead);
+  psg_set_tone(&ahead, 0, 40, 0);
+  psg_write(&ahead, 0x92, t);
+  REQUIRE(ahead.pending_count == 1501 && ahead.dropped_samples == 0,
+          "a write ahead of the output did not synthesise up to its time");
+  REQUIRE(psg_samples_until(&ahead, 4000 * (uint64_t)PSG_MCYCLE_MCLK) == 4000,
+          "sample count ignores the pending samples");
+  psg_run_until(&ahead, 4000 * (uint64_t)PSG_MCYCLE_MCLK, a, 4000);
+
+  psg_reset(&step);
+  psg_set_tone(&step, 0, 40, 0);
+  psg_run_until(&step, t, b, 1501);
+  psg_write(&step, 0x92, t);
+  psg_run_until(&step, 4000 * (uint64_t)PSG_MCYCLE_MCLK, b + 1501, 4000 - 1501);
+  REQUIRE(memcmp(a, b, sizeof a) == 0, "write ahead differs from render-then-write");
+  REQUIRE(a[1400] == psg_volume_gain(0) || a[1400] == -psg_volume_gain(0),
+          "level before the write is wrong");
+  REQUIRE(a[1600] == psg_volume_gain(2) || a[1600] == -psg_volume_gain(2),
+          "level after the write is wrong");
+
+  psg_write(&step, 0x9F, 10);
+  psg_run_until(&step, 4001 * (uint64_t)PSG_MCYCLE_MCLK, b, 1);
+  REQUIRE(b[0] == 0, "a write behind the output does not apply to the next sample");
+  return 0;
+}
+
 static int test_silence(const char *name)
 {
   struct psg psg;
@@ -722,6 +754,7 @@ int main(void)
     { "psg-period-zero-as-one", test_period_zero },
     { "psg-volume-db", test_volume },
     { "psg-silence-at-15", test_silence },
+    { "psg-write-ahead-keeps-samples", test_write_ahead },
     { "psg-noise-white-period", test_noise_white },
     { "psg-noise-periodic-period", test_noise_periodic },
     { "psg-latch-data-after-volume", test_latch },

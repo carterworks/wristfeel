@@ -1,8 +1,11 @@
 #include "psg.h"
 
+/* psg_spec.md 5: full volume is a +-2040 square in the same units as one FM
+   channel's +-8191, and each attenuation step is 2 dB; the mixer adds PSG and
+   FM with equal gain, so this table also sets the PSG-to-FM ratio. */
 static const int16_t psg_volume_table[16] = {
-  8191, 6506, 5168, 4105, 3261, 2590, 2057, 1634,
-  1298, 1031, 819, 651, 517, 411, 326, 0,
+  2040, 1620, 1287, 1022, 812, 645, 512, 407,
+  323, 257, 204, 162, 129, 102, 81, 0,
 };
 
 int16_t psg_volume_gain(uint8_t attenuation)
@@ -88,7 +91,7 @@ void psg_reset(struct psg *p)
     p->tone[i].period = 0;
     p->tone[i].reload = 1;
     p->tone[i].counter = 0;
-    p->tone[i].attenuation = 0;
+    p->tone[i].attenuation = 15;
     p->tone[i].output = 0;
   }
   p->noise.shift = 0x8000;
@@ -97,17 +100,25 @@ void psg_reset(struct psg *p)
   p->noise.rate = 0;
   p->noise.white = 0;
   p->noise.level = 0;
-  p->noise.attenuation = 0;
+  p->noise.attenuation = 15;
   p->latch = 3;
   p->next_sample_mclk = 0;
+  p->pending_head = 0;
+  p->pending_count = 0;
+  p->dropped_samples = 0;
 }
 
 static void psg_advance_to_write(struct psg *p, uint64_t master_clock_time)
 {
-  uint64_t target = ((master_clock_time + PSG_MCYCLE_MCLK - 1) / PSG_MCYCLE_MCLK) *
-                    PSG_MCYCLE_MCLK;
-
-  while (p->next_sample_mclk < target) {
+  while (p->next_sample_mclk < master_clock_time) {
+    if (p->pending_count == PSG_PENDING_SAMPLES) {
+      p->pending_head = (p->pending_head + 1) & (PSG_PENDING_SAMPLES - 1);
+      p->pending_count--;
+      p->dropped_samples++;
+    }
+    p->pending[(p->pending_head + p->pending_count) & (PSG_PENDING_SAMPLES - 1)] =
+        psg_sample(p);
+    p->pending_count++;
     psg_tick(p);
     p->next_sample_mclk += PSG_MCYCLE_MCLK;
   }
@@ -148,21 +159,39 @@ void psg_write(struct psg *p, uint8_t value, uint64_t master_clock_time)
   }
 }
 
+static size_t pending_before(const struct psg *p, uint64_t master_clock_time)
+{
+  uint64_t first = p->next_sample_mclk - (uint64_t)p->pending_count * PSG_MCYCLE_MCLK;
+
+  if (master_clock_time <= first) return 0;
+  if (master_clock_time >= p->next_sample_mclk) return p->pending_count;
+  return (size_t)((master_clock_time - first + PSG_MCYCLE_MCLK - 1) / PSG_MCYCLE_MCLK);
+}
+
 size_t psg_samples_until(const struct psg *p, uint64_t master_clock_time)
 {
-  if (master_clock_time <= p->next_sample_mclk) return 0;
-  return (size_t)((master_clock_time - p->next_sample_mclk + PSG_MCYCLE_MCLK - 1) /
-                  PSG_MCYCLE_MCLK);
+  size_t count = pending_before(p, master_clock_time);
+
+  if (master_clock_time > p->next_sample_mclk)
+    count += (size_t)((master_clock_time - p->next_sample_mclk + PSG_MCYCLE_MCLK - 1) /
+                      PSG_MCYCLE_MCLK);
+  return count;
 }
 
 void psg_run_until(struct psg *p, uint64_t master_clock_time, int16_t *mono_out,
                    size_t capacity)
 {
-  size_t count = psg_samples_until(p, master_clock_time);
+  size_t queued = pending_before(p, master_clock_time);
+  size_t count = 0;
 
-  if (count > capacity) count = capacity;
-  for (size_t i = 0; i < count; i++) {
-    mono_out[i] = psg_sample(p);
+  while (count < capacity && queued != 0) {
+    mono_out[count++] = p->pending[p->pending_head];
+    p->pending_head = (p->pending_head + 1) & (PSG_PENDING_SAMPLES - 1);
+    p->pending_count--;
+    queued--;
+  }
+  while (count < capacity && p->next_sample_mclk < master_clock_time) {
+    mono_out[count++] = psg_sample(p);
     psg_tick(p);
     p->next_sample_mclk += PSG_MCYCLE_MCLK;
   }

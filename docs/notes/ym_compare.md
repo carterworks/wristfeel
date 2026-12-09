@@ -45,8 +45,10 @@ Metrics: bit-exactness, first differing frame, maximum absolute difference, RMS 
 | key_on_while_sounding | exact | 74574/74574 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 0.1/0.1 | 0.1/0.1 |
 | keyoff_all_operators | exact | 69247/69247 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | -4.3/-4.3 | -4.3/-4.3 |
 | ladder_9bit | exact | 79901/79901 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 0.0/0.0 | 0.0/0.0 |
+| lfo_am_and_pm | exact | 74574/74574 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 0.4/0.4 | 0.4/0.4 |
 | lfo_am_depths | exact | 79901/79901 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 1.2/1.2 | 1.2/1.2 |
 | lfo_off_am_enable | exact | 74574/74574 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 0.2/0.2 | 0.2/0.2 |
+| lfo_pm_depths | exact | 79901/79901 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 1.7/1.7 | 1.7/1.7 |
 | multiple_sweep | exact | 90554/90554 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 5.0/5.0 | 5.0/5.0 |
 | operator_key_control | exact | 79901/79901 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 1.7/1.7 | 1.7/1.7 |
 | panning | exact | 69247/69247 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | -0.4/0.8 | -0.4/0.8 |
@@ -54,16 +56,14 @@ Metrics: bit-exactness, first differing frame, maximum absolute difference, RMS 
 | release_fast | exact | 47941/47941 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 1.7/1.7 | 1.7/1.7 |
 | release_slow | exact | 85227/85227 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 2.7/2.7 | 2.7/2.7 |
 | silence_baseline | exact | 53267/53267 | - |  | 0 | 0.0 | 1.000 | 0 | 0 | 0.0 | 0.0/0.0 | 0.0/0.0 |
+| ssg_eg_hold | exact | 85227/85227 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 15.9/15.9 | 15.9/15.9 |
+| ssg_eg_shapes | exact | 90554/90554 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 17.9/17.9 | 17.9/17.9 |
 | sustain_fast | exact | 74574/74574 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 1.9/1.9 | 1.9/1.9 |
 | sustain_levels | exact | 79901/79901 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 1.6/1.6 | 1.6/1.6 |
 | sustain_slow | exact | 85227/85227 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 1.8/1.8 | 1.8/1.8 |
 | timer_a | exact | 2183/2183 | - |  | 0 | 0.0 | 1.000 | 0 | 0 | 0.0 | 0.0/0.0 | 0.0/0.0 |
 | timer_b | exact | 4465/4465 | - |  | 0 | 0.0 | 1.000 | 0 | 0 | 0.0 | 0.0/0.0 | 0.0/0.0 |
 | total_level_steps | exact | 85227/85227 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 2.6/2.6 | 2.6/2.6 |
-| lfo_am_and_pm | audible | 74574/74574 | 2667 | 1472/1472 vs 1500/1500 | 14464 | 0.2 | 0.477 | 7 | 10828 | -1.1 | 0.4/0.4 | 0.6/0.6 |
-| lfo_pm_depths | audible | 79901/79901 | 12818 | -7352/-7352 vs -7372/-7372 | 5164 | -10.2 | 0.952 | -5 | 3137 | -14.5 | 1.7/1.7 | 2.3/2.3 |
-| ssg_eg_hold | audible | 85227/85227 | 37287 | -99/-99 vs 0/0 | 1566 | -16.8 | 0.990 | 0 | 1566 | -16.8 | 15.9/15.9 | 19.7/19.7 |
-| ssg_eg_shapes | audible | 90554/90554 | 39951 | 31/31 vs 0/0 | 5021 | -8.3 | 0.934 | 0 | 5021 | -8.3 | 17.9/17.9 | 14.7/14.7 |
 
 ## FM vectors: discrete reference vs ladder synthesis
 
@@ -97,8 +97,10 @@ Metrics: bit-exactness, first differing frame, maximum absolute difference, RMS 
 | key_on_while_sounding | exact | 74574/74574 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 646.1/646.1 | 646.1/646.1 |
 | keyoff_all_operators | exact | 69247/69247 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 669.5/669.5 | 669.5/669.5 |
 | ladder_9bit | exact | 79901/79901 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 752.2/752.2 | 752.2/752.2 |
+| lfo_am_and_pm | exact | 74574/74574 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 663.9/663.9 | 663.9/663.9 |
 | lfo_am_depths | exact | 79901/79901 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 663.5/663.5 | 663.5/663.5 |
 | lfo_off_am_enable | exact | 74574/74574 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 663.4/663.4 | 663.4/663.4 |
+| lfo_pm_depths | exact | 79901/79901 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 668.1/668.1 | 668.1/668.1 |
 | multiple_sweep | exact | 90554/90554 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 668.6/668.6 | 668.6/668.6 |
 | operator_key_control | exact | 79901/79901 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 709.9/709.9 | 709.9/709.9 |
 | panning | exact | 69247/69247 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 664.5/665.8 | 664.5/665.8 |
@@ -106,24 +108,22 @@ Metrics: bit-exactness, first differing frame, maximum absolute difference, RMS 
 | release_fast | exact | 47941/47941 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 691.7/691.7 | 691.7/691.7 |
 | release_slow | exact | 85227/85227 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 648.3/648.3 | 648.3/648.3 |
 | silence_baseline | exact | 53267/53267 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 768.0/768.0 | 768.0/768.0 |
+| ssg_eg_hold | exact | 85227/85227 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 661.5/661.5 | 661.5/661.5 |
+| ssg_eg_shapes | exact | 90554/90554 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 663.4/663.4 | 663.4/663.4 |
 | sustain_fast | exact | 74574/74574 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 665.4/665.4 | 665.4/665.4 |
 | sustain_levels | exact | 79901/79901 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 668.0/668.0 | 668.0/668.0 |
 | sustain_slow | exact | 85227/85227 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 662.4/662.4 | 662.4/662.4 |
 | timer_a | exact | 2183/2183 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 768.0/768.0 | 768.0/768.0 |
 | timer_b | exact | 4465/4465 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 768.0/768.0 | 768.0/768.0 |
 | total_level_steps | exact | 85227/85227 | - |  | 0 | -inf | 1.000 | 0 | 0 | -inf | 694.7/694.7 | 694.7/694.7 |
-| lfo_am_and_pm | audible | 74574/74574 | 2669 | 3136/3136 vs 3168/3168 | 14688 | -0.0 | 0.479 | 6 | 11648 | -1.2 | 663.9/663.9 | 664.0/664.0 |
-| lfo_pm_depths | audible | 79901/79901 | 12818 | -6816/-6816 vs -6848/-6848 | 5408 | -10.3 | 0.952 | -5 | 3360 | -14.6 | 668.1/668.1 | 668.7/668.7 |
-| ssg_eg_hold | audible | 85227/85227 | 37287 | 416/416 vs 768/768 | 1568 | -16.7 | 0.989 | 0 | 1568 | -16.7 | 661.5/661.5 | 709.4/709.4 |
-| ssg_eg_shapes | audible | 90554/90554 | 40043 | 512/512 vs 768/768 | 5024 | -8.7 | 0.936 | 0 | 5024 | -8.7 | 663.4/663.4 | 708.7/708.7 |
 
 ## Totals
 
 | configuration | exact | aligned-exact | close | audible | silent-vs-sound |
 |---|---:|---:|---:|---:|---:|
-| enhanced vs default (47 FM) | 43 | 0 | 0 | 4 | 0 |
-| discrete vs ladder (47 FM) | 43 | 0 | 0 | 4 | 0 |
-| all 53 (FM enhanced + PSG features) | 43 | 0 | 4 | 6 | 0 |
+| enhanced vs default (47 FM) | 47 | 0 | 0 | 0 | 0 |
+| discrete vs ladder (47 FM) | 47 | 0 | 0 | 0 | 0 |
+| all 53 (FM enhanced + PSG features) | 47 | 0 | 4 | 2 | 0 |
 
 All 53 vectors include 47 FM vectors and 6 PSG vectors.  The PSG vectors are classified from the feature comparison below; the FM counts above are the sample-level comparison.
 
@@ -131,10 +131,6 @@ All 53 vectors include 47 FM vectors and 6 PSG vectors.  The PSG vectors are cla
 
 | vector | config | first event whose presence makes the output differ | first differing frame |
 |---|---|---|---:|
-| lfo_am_and_pm | enhanced | 2684690 ym 1 240 | 2667 |
-| lfo_pm_depths | enhanced | 12886360 ym 1 193 | 12818 |
-| ssg_eg_hold | enhanced | 37585140 ym 1 13 | 37287 |
-| ssg_eg_shapes | enhanced | 40269790 ym 1 12 | 39951 |
 
 The bisection is coarse when a write only sets a rate or a mode: the output usually diverges after the later key-on.  The root causes below come from targeted rerenders with the identified behaviour changed, not from the bisection alone.
 
@@ -156,8 +152,8 @@ The bisection is coarse when a write only sets a rate or a mode: the output usua
 | burst_400_same_sample | discrete | exact | - | 0 | -inf | 1.000 | 0 | -inf |
 | dac_stream_8344hz | enhanced | exact | - | 0 | -inf | 1.000 | 0 | -inf |
 | dac_stream_8344hz | discrete | exact | - | 0 | -inf | 1.000 | 0 | -inf |
-| instrument_load_note | enhanced | audible | 19845 | 31 | -19.0 | 0.994 | 0 | -19.0 |
-| instrument_load_note | discrete | audible | 19851 | 256 | -11.3 | 0.970 | 0 | -11.3 |
+| instrument_load_note | enhanced | exact | - | 0 | -inf | 1.000 | 0 | -inf |
+| instrument_load_note | discrete | exact | - | 0 | -inf | 1.000 | 0 | -inf |
 
 The burst test is the important one: with 200 or 400 data writes at one timestamp the queue overflows at 64 entries.  `enqueue()` then applies the 65th and later writes immediately, before the 64 queued writes are applied at the sample boundary, so the register ends with the value of write 64 instead of write 200/400.  In the test the last write sets OP1 TL 127 while write 64 is TL 0, so that operator stays 6 dB too loud.  With 400 writes spread over a frame each renderer flushes between events and both match; the risk is only a same-sample (or between-audio-callback) burst.
 
@@ -167,12 +163,12 @@ Boundary logs (`boundary_before/on/after`) put the key-on data write at 1008*n-1
 
 | vector | class | shift clock | shift rate | sequence mismatch | sequence shift | volume/level note |
 |---|---|---|---:|---:|---:|---|
-| psg_channel3_noise | audible | 1920 mclk | 27965.2 Hz | 114/22367 | 3 | ref RMS 1755, ours 2896 |
-| psg_noise_white_fast | close | 7680 mclk | 6991.3 Hz | 0/5591 | 0 | ref RMS 1979, ours 2048 |
-| psg_noise_white_mid | audible | 15360 mclk | 3495.6 Hz | 254/2793 | -1 | ref RMS 1998, ours 2048 |
-| psg_noise_white_slow | close | 30720 mclk | 1747.8 Hz | 0/1395 | -1 | ref RMS 1968, ours 2048 |
-| psg_periodic_noise | close | 30720 mclk | 1747.8 Hz | 0/1395 | -1 | ref RMS 1001, ours 2048 |
-| psg_tone_volume | close | - | - | - | - | frequency 1118.61 Hz (reference 1118.66, expected 1118.61); volume steps max 0.04 dB |
+| psg_channel3_noise | audible | 1920 mclk | 27965.2 Hz | 114/22367 | 3 | ref RMS 1755, ours 2885 |
+| psg_noise_white_fast | close | 7680 mclk | 6991.3 Hz | 0/5591 | 0 | ref RMS 1979, ours 2040 |
+| psg_noise_white_mid | audible | 15360 mclk | 3495.6 Hz | 254/2793 | -1 | ref RMS 1998, ours 2040 |
+| psg_noise_white_slow | close | 30720 mclk | 1747.8 Hz | 0/1395 | -1 | ref RMS 1968, ours 2040 |
+| psg_periodic_noise | close | 30720 mclk | 1747.8 Hz | 0/1395 | -1 | ref RMS 1001, ours 2040 |
+| psg_tone_volume | close | - | - | - | - | frequency 1118.61 Hz (reference 1118.66, expected 1118.61); volume steps max 0.05 dB |
 
 The nonzero sequence mismatches on `psg_channel3_noise` and `psg_noise_white_mid` come from sampling a 28 kHz / 3.5 kHz shift clock at the oracle's 53 kHz output rate: a shift can fall between output samples.  The rate-0 long logs, where the shift clock is 6991 Hz, give exact sequences (0 mismatches over 139,824 shifts).
 

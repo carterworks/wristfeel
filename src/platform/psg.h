@@ -10,6 +10,12 @@
 #define PSG_NATIVE_RATE_NUM PSG_MASTER_CLOCK
 #define PSG_NATIVE_RATE_DEN PSG_MCYCLE_MCLK
 
+/* A write first synthesises every sample before its time; those samples wait
+   here for psg_run_until.  A frame is 3734 samples, so a caller that drains
+   once per frame never fills the ring; if one does, the oldest samples are
+   discarded and counted in dropped_samples, while the chip state stays exact. */
+#define PSG_PENDING_SAMPLES 8192u
+
 struct psg_channel {
   uint16_t period;
   uint16_t reload;
@@ -33,8 +39,15 @@ struct psg {
   struct psg_noise noise;
   uint8_t latch;
   uint64_t next_sample_mclk;
+  int16_t pending[PSG_PENDING_SAMPLES];
+  uint32_t pending_head;
+  uint32_t pending_count;
+  uint64_t dropped_samples;
 };
 
+/* Writes take effect in call order at the next 240-clock tick at or after
+   their time; a time behind the synthesis position applies at the next tick
+   not yet synthesised. */
 void psg_reset(struct psg *p);
 void psg_write(struct psg *p, uint8_t value, uint64_t master_clock_time);
 void psg_run_until(struct psg *p, uint64_t master_clock_time, int16_t *mono_out, size_t capacity);

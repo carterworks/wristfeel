@@ -218,7 +218,7 @@ static double expected_linear_samples(int base_rate, int ks, int units)
 
 static double expected_attack_samples(int ar, int ks)
 {
-  int rate = (ar ? 32 + 2 * ar : 0) + (doc_kcode(1082, 4) >> (3 - ks));
+  int rate = 2 * ar + (doc_kcode(1082, 4) >> (3 - ks));
   int shift, att = 1023, ticks = 0;
 
   if (rate > 63) rate = 63;
@@ -369,13 +369,13 @@ static void test_envelope(void)
     render(ym, now, 2, buf);
     now += 2 * YM2612_MCLK_PER_SAMPLE;
     samples = 2;
-    while (ym->op[0][0].state == YM2612_ENV_DECAY && samples < 100000) {
+    while (ym->op[0][0].state == YM2612_ENV_DECAY && samples < 4000000) {
       render(ym, now, 1, buf);
       now += YM2612_MCLK_PER_SAMPLE;
       samples++;
     }
     {
-      double want = expected_linear_samples(32 + 2 * (int)decay_rates[r], 0, 992);
+      double want = expected_linear_samples(2 * (int)decay_rates[r], 0, 992);
       snprintf(name, sizeof name, "decay DR=%u time (10%%)", decay_rates[r]);
       ok_close(fabs((double)samples - want) <= 0.1 * want, name, (double)samples, want);
     }
@@ -395,13 +395,13 @@ static void test_envelope(void)
     render(ym, now, 2, buf);
     now += 2 * YM2612_MCLK_PER_SAMPLE;
     samples = 2;
-    while (ym->op[0][0].state == YM2612_ENV_RELEASE && samples < 200000) {
+    while (ym->op[0][0].state == YM2612_ENV_RELEASE && samples < 8000000) {
       render(ym, now, 1, buf);
       now += YM2612_MCLK_PER_SAMPLE;
       samples++;
     }
     {
-      double want = expected_linear_samples(34 + 4 * (int)release_rates[r], 0, 1023);
+      double want = expected_linear_samples(4 * (int)release_rates[r] + 2, 0, 1023);
       snprintf(name, sizeof name, "release RR=%u time (10%%)", release_rates[r]);
       ok_close(fabs((double)samples - want) <= 0.1 * want, name, (double)samples, want);
     }
@@ -421,7 +421,7 @@ static void test_envelope(void)
       render(ym, now, 2, buf);
       now += 2 * YM2612_MCLK_PER_SAMPLE;
       samples = 2;
-      while (ym->op[0][0].state == YM2612_ENV_ATTACK && samples < 200000) {
+      while (ym->op[0][0].state == YM2612_ENV_ATTACK && samples < 8000000) {
         render(ym, now, 1, buf);
         now += YM2612_MCLK_PER_SAMPLE;
         samples++;
@@ -459,13 +459,13 @@ static void test_key_off_silence(void)
 
 static void test_algorithms(void)
 {
-  /* Regression pins, not proof of correctness: these hashes are whatever the
-     current implementation produces for the patch below (FNV-1a over int16
-     samples).  A change means the audible output changed and must be intended. */
+  /* Regression pins (FNV-1a over int16 samples), taken when all eight
+     algo*_ vectors were bit-exact against the reference in ./dev ym-compare.
+     A change means the audible output changed and must be re-verified there. */
   static const uint64_t pins[8] = {
-    0x03eb9e6acdd5175full, 0xd56b20e04ac9583full, 0xd9fcac7dba1ad1dfull,
-    0xccfb848cfc0fad5bull, 0xc7ae43fc9885f573ull, 0x63f9cd71645fbf27ull,
-    0x85224652bf18155bull, 0xa1a1d986e0f757c3ull
+    0x00ccdb1f4df3816bull, 0x124db9d58ed1c1e7ull, 0x65cb3165453a7a83ull,
+    0xaa33907f9aa2bc2full, 0x6aa236a7f27e5ae7ull, 0xa443db0386ec4e07ull,
+    0x7de6752816c6dcf3ull, 0xbde98cdd445796c3ull
   };
   struct ym2612 *ym = malloc(sizeof *ym);
   int16_t *buf = malloc(8192 * 2 * sizeof *buf);
@@ -808,6 +808,158 @@ static void test_write_timing(void)
   free(ym);
 }
 
+static void test_write_bursts(void)
+{
+  struct ym2612 *ym = malloc(sizeof *ym);
+  struct ym2612 *ref = malloc(sizeof *ref);
+  int16_t *a = malloc(2048 * 2 * sizeof *a);
+  int16_t *b = malloc(2048 * 2 * sizeof *b);
+  unsigned i;
+
+  /* YM-D11: 400 data writes inside one sample period all reach the register
+     in the order given; the last write wins. */
+  ym2612_reset(ym);
+  setup_alg7_note(ym, 1082, 4, 1, 0, 31, 0, 0, 0, 15, 0);
+  ym2612_write(ym, 0, 0x40, 1000);
+  for (i = 0; i < 400; i++)
+    ym2612_write(ym, 1, (uint8_t)(i == 399 ? 127 : (i & 0x3F)), 500 + i);
+  ok(ym->op[0][0].tl == 127, "400 same-sample writes keep the last value");
+
+  ym2612_reset(ref);
+  setup_alg7_note(ref, 1082, 4, 1, 0, 31, 0, 0, 0, 15, 0);
+  ym2612_write(ref, 0, 0x40, 1000);
+  ym2612_write(ref, 1, 127, 0);
+  render(ym, 0, 2048, a);
+  render(ref, 0, 2048, b);
+  ok(memcmp(a, b, 2048 * 2 * sizeof *a) == 0,
+     "400 same-sample writes sound like one boundary write");
+
+  /* 5000 writes spread over one frame (889 samples), about six per sample.
+     Each sample must see the last write that maps to it; a chip that only
+     gets that final write at the boundary must render identically. */
+  ym2612_reset(ym);
+  setup_alg7_note(ym, 1082, 4, 1, 0, 31, 0, 0, 0, 15, 0);
+  ym2612_write(ym, 0, 0x40, 0);
+  for (i = 0; i < 5000; i++)
+    ym2612_write(ym, 1, (uint8_t)((i / 6) * 7 & 0x7F), (uint64_t)(i / 6) * 1008 + 1 + (i % 6) * 150);
+
+  ym2612_reset(ref);
+  setup_alg7_note(ref, 1082, 4, 1, 0, 31, 0, 0, 0, 15, 0);
+  ym2612_write(ref, 0, 0x40, 0);
+  for (i = 0; i < 834; i++)
+    ym2612_write(ref, 1, (uint8_t)(i * 7 & 0x7F), (uint64_t)(i + 1) * 1008);
+  render(ym, 0, 1024, a);
+  render(ref, 0, 1024, b);
+  ok(memcmp(a, b, 1024 * 2 * sizeof *a) == 0,
+     "5000 writes in one frame keep their per-sample order");
+
+  /* A write exactly on a sample boundary affects that sample; one clock
+     before it affects the same sample. */
+  ym2612_reset(ym);
+  setup_alg7_note(ym, 1082, 4, 1, 0, 31, 0, 0, 0, 15, 0);
+  render(ym, 0, 20, a);
+  ym2612_write(ym, 0, 0xB4, 20 * YM2612_MCLK_PER_SAMPLE);
+  ym2612_write(ym, 1, 0x00, 20 * YM2612_MCLK_PER_SAMPLE);
+  render(ym, 20 * YM2612_MCLK_PER_SAMPLE, 4, a);
+  ok(a[0] == 0 && a[1] == 0, "write on a sample boundary affects that sample");
+
+  ym2612_reset(ref);
+  setup_alg7_note(ref, 1082, 4, 1, 0, 31, 0, 0, 0, 15, 0);
+  render(ref, 0, 20, b);
+  ym2612_write(ref, 0, 0xB4, 20 * YM2612_MCLK_PER_SAMPLE - 1);
+  ym2612_write(ref, 1, 0x00, 20 * YM2612_MCLK_PER_SAMPLE - 1);
+  render(ref, 20 * YM2612_MCLK_PER_SAMPLE, 4, b);
+  ok(b[0] == 0 && b[1] == 0, "write one clock before a boundary affects the same sample");
+
+  /* Time going backwards by less than one sample: the write maps to the
+     sample the synthesis position is already waiting on, so it applies to
+     the next sample and never rewrites an already-synthesised one. */
+  ym2612_reset(ym);
+  setup_alg7_note(ym, 1082, 4, 1, 0, 31, 0, 0, 0, 15, 0);
+  render(ym, 0, 20, a);
+  ym2612_write(ym, 0, 0xB4, 20 * YM2612_MCLK_PER_SAMPLE - 1);
+  ym2612_write(ym, 1, 0x80, 20 * YM2612_MCLK_PER_SAMPLE - 1);
+  ym2612_write(ym, 0, 0xB4, 20 * YM2612_MCLK_PER_SAMPLE - 8);
+  ym2612_write(ym, 1, 0x00, 20 * YM2612_MCLK_PER_SAMPLE - 8);
+  render(ym, 20 * YM2612_MCLK_PER_SAMPLE, 4, a + 2 * 20);
+  ok(a[2 * 19] != 0 && a[2 * 19 + 1] != 0,
+     "backwards write leaves the earlier sample alone");
+  ok(a[2 * 20] == 0 && a[2 * 20 + 1] == 0,
+     "backwards write applies to the next sample");
+
+  free(b);
+  free(a);
+  free(ref);
+  free(ym);
+}
+
+static void test_address_latch(void)
+{
+  struct ym2612 *ym = malloc(sizeof *ym);
+
+  ym2612_reset(ym);
+  ym2612_write(ym, 0, 0x40, 0);
+  ym2612_write(ym, 2, 0x41, 10);
+  ym2612_write(ym, 1, 0x55, 20);
+  ok(ym->op[0][0].tl == 0 && ym->op[4][0].tl == 0x55 && ym->op[1][0].tl == 0,
+     "data port 1 writes the part and register of the last address write");
+
+  ym2612_reset(ym);
+  ym2612_write(ym, 2, 0x41, 0);
+  ym2612_write(ym, 0, 0x40, 10);
+  ym2612_write(ym, 3, 0x66, 20);
+  ok(ym->op[0][0].tl == 0x66 && ym->op[4][0].tl == 0,
+     "data port 3 after an address on port 0 writes part 0");
+
+  ym2612_reset(ym);
+  setup_alg7_note(ym, 1082, 4, 1, 0, 31, 0, 0, 0, 15, 0);
+  wr(ym, 2, 0x28, 0x00, 100);
+  wr(ym, 2, 0x2B, 0x80, 200);
+  wr(ym, 2, 0x27, 0x05, 300);
+  wr(ym, 2, 0x22, 0x08, 400);
+  ok(ym->op[0][0].keyed && !ym->dac_enable && ym->timer_mode == 0 && !ym->lfo_enable,
+     "registers 0x20-0x2F written through part 1 are ignored");
+  free(ym);
+}
+
+static void test_pending_ring(void)
+{
+  struct ym2612 *ym = malloc(sizeof *ym);
+  struct ym2612 *ref = malloc(sizeof *ref);
+  int16_t *a = malloc(64 * 2 * sizeof *a);
+  int16_t *b = malloc(64 * 2 * sizeof *b);
+  uint64_t far = (uint64_t)(YM2612_PENDING_SAMPLES + 100) * YM2612_MCLK_PER_SAMPLE;
+
+  ym2612_reset(ym);
+  setup_alg7_note(ym, 1082, 4, 1, 0, 31, 0, 0, 0, 15, 0);
+  wr(ym, 0, 0x40, 127, far);
+  ok(ym->dropped_samples == 101 && ym->next_sample == YM2612_PENDING_SAMPLES + 101,
+     "an undrained ring drops the oldest samples and counts them");
+
+  ym2612_reset(ref);
+  setup_alg7_note(ref, 1082, 4, 1, 0, 31, 0, 0, 0, 15, 0);
+  ym2612_run_until(ref, 101 * YM2612_MCLK_PER_SAMPLE, NULL, 101);
+  ym2612_run_until(ref, 165 * YM2612_MCLK_PER_SAMPLE, b, 64);
+  ok(ym2612_run_until(ym, far, a, 64) == 64 && peak(b, 64) > 100 &&
+     memcmp(a, b, 64 * 2 * sizeof *a) == 0,
+     "after a drop the ring hands out the newest samples, starting at sample 101");
+  {
+    size_t n, total = 0;
+    while ((n = ym2612_run_until(ym, far, a, 64)) != 0) total += n;
+    ok(total == 8292 - 165 && ym->pending_count == 1,
+       "the ring hands out every kept sample before the target exactly once");
+  }
+
+  ym2612_reset(ym);
+  ym2612_read_status(ym, 100 * YM2612_MCLK_PER_SAMPLE);
+  ok(ym->next_sample == 100 && ym->pending_count == 100,
+     "a status read synthesises up to its time");
+  free(b);
+  free(a);
+  free(ref);
+  free(ym);
+}
+
 static void test_determinism(void)
 {
   struct ym2612 *ym = malloc(sizeof *ym);
@@ -847,6 +999,9 @@ static void run_all(void)
   test_panning();
   test_feedback();
   test_write_timing();
+  test_write_bursts();
+  test_address_latch();
+  test_pending_ring();
   test_determinism();
 }
 

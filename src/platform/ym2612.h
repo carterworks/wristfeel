@@ -12,9 +12,12 @@
 #define YM2612_CHANNELS 6
 #define YM2612_OPS 4
 
-/* Register writes between two run_until calls queue up here; a caller that
-   overflows the queue has writes applied at the next generated sample. */
-#define YM2612_WRITE_QUEUE 64
+/* A timed write or status read first synthesises every sample before its
+   time; those samples wait here for ym2612_run_until.  A frame is 889 samples,
+   so a caller that drains once per frame never fills the ring; if one does,
+   the oldest samples are discarded and counted in dropped_samples, while the
+   chip state stays exact. */
+#define YM2612_PENDING_SAMPLES 8192u
 
 /* Two reference measurements disagree about the data-port busy window.  The
    game reference measured in docs/hw/timing_spec_2.md 3.7 uses
@@ -28,10 +31,11 @@
 #define YM2612_BUSY_VECTORS 0
 #endif
 
-/* The discrete YM2612's 9-bit ladder DAC adds a constant 768 offset in silence
-   and a +-128 step per channel, and clears the low 5 bits of every carrier.
-   The integrated variant is the default because it is exactly silent when
-   silent; -DYM2612_LADDER=1 selects the discrete-chip output model. */
+/* The default build (YM2612_LADDER=0) is the enhanced 14-bit path: full 13-bit
+   carrier resolution and an exactly-zero idle output.  -DYM2612_LADDER=1 selects
+   the discrete YM2612 output model, whose 9-bit ladder DAC adds a constant 768
+   offset in silence and a +-128 step per channel, and clears the low 5 bits of
+   every carrier.  The integrated 9-bit/no-ladder model has no build switch. */
 #ifndef YM2612_LADDER
 #define YM2612_LADDER 0
 #endif
@@ -76,18 +80,12 @@ struct ym2612_chan {
   int32_t fb_hist[2];
 };
 
-struct ym2612_write_event {
-  uint64_t apply_sample;
-  uint8_t part;
-  uint8_t reg;
-  uint8_t value;
-};
-
 struct ym2612 {
   struct ym2612_op op[YM2612_CHANNELS][YM2612_OPS];
   struct ym2612_chan chan[YM2612_CHANNELS];
 
-  uint8_t latch[2];
+  uint8_t address;
+  uint8_t address_part;
   uint8_t dac_data;
   uint8_t dac_enable;
 
@@ -119,20 +117,24 @@ struct ym2612 {
   uint64_t next_sample;
   uint64_t busy_until;
 
-  struct ym2612_write_event queue[YM2612_WRITE_QUEUE];
-  uint8_t queue_head;
-  uint8_t queue_count;
+  int16_t pending[2 * YM2612_PENDING_SAMPLES];
+  uint32_t pending_head;
+  uint32_t pending_count;
+  uint64_t dropped_samples;
 
   int16_t logsin[1024];
   int16_t expt[3328];
   int8_t detune[8][32];
   uint8_t eg_shift[64];
   uint8_t eg_inc[64][8];
-  int16_t pm_wave[32];
-  int32_t pm_depth[8];
+  int16_t pm_table[8][128][8];
 };
 
-/* The chip's time origin is 0: call reset before any timed operation. */
+/* The chip's time origin is 0: call reset before any timed operation.
+   Writes take effect in call order.  A write at master clock t is seen by
+   sample ceil(t / 1008) and later; a time already behind the synthesis
+   position (by less than a sample or more) applies to the next sample not
+   yet synthesised, never to one already produced. */
 void ym2612_reset(struct ym2612 *ym);
 void ym2612_write(struct ym2612 *ym, unsigned port, uint8_t value,
                   uint64_t master_clock_time);

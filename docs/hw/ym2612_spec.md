@@ -10,14 +10,23 @@ a statement describes.
 
 Tags used below:
 
-- **D**: documented chip behaviour, i.e. what the YM2612 data book and the widely
-  repeated register map say.
+- **D** = DOCUMENTED: documented chip behaviour, i.e. what the YM2612 data book and
+  the widely repeated public register map and hardware notes say.
 - **R**: how the reference used to check this port models it.  These statements are
-  the ones to follow when the goal is to match the oracle sample for sample.
-- **M**: measured from the oracle for this document (numbers that are chip constants
-  rather than choices).
+  the ones to follow when the goal is to match the oracle sample for sample.  Every
+  **R** statement in sections 1-12 was checked by rendering (so it is also MEASURED).
+- **M** = MEASURED: measured from the oracle by black-box rendering (numbers that are
+  chip constants rather than choices).
 
 Statements without a tag are common to both or are definitions.
+
+**Status (2026-12-09).**  `src/platform/ym2612.c` built from this text is
+sample-identical to `ymref` on all 47 FM vectors in both the enhanced and the discrete
+configuration (`./dev ym-compare`), on the 21 SSG-EG logs of
+`tests/ym/measure_ssg_eg.py` and on 32 of the 33 LFO-PM logs of
+`tests/ym/measure_lfo_pm.py` (the remaining one is described in 7.3).  The
+corrections of that date replace earlier text in 1.1, 1.4, 3.3-3.6, 4, 5, 7.3, 10 and
+12; `docs/notes/ym_compare.md` lists the defects (YM-D1..D11) they came from.
 
 ## 0. Conventions
 
@@ -65,8 +74,9 @@ Statements without a tag are common to both or are definitions.
 | | 1 | load timer B counter |
 | | 0 | load and enable timer A counter |
 | 0x28 | 7-4 | key on for operators 4,3,2,1 (bit 7 = operator 4, bit 4 = operator 1) |
-| | 3 | 0 = channels 1-3, 1 = channels 4-6 |
-| | 2-0 | channel number 1-3 inside the selected group (3 is ignored) |
+| | 3 | ignored (**M**) |
+| | 2 | 0 = channels 1-3, 1 = channels 4-6 (**M**) |
+| | 1-0 | channel 0-2 inside the selected group; 3 is ignored (**M**) |
 | 0x2A | 7-0 | DAC data byte (part 0 only, **R**) |
 | 0x2B | 7 | DAC enable (part 0 only, **R**); other bits ignored |
 
@@ -74,7 +84,8 @@ Statements without a tag are common to both or are definitions.
 so a write to 0x21-0x2B through part 1 changes the latch but has no effect on the
 chip.  **D** documents the timer, LFO, key-on and DAC registers in the low page;
 this specification does not claim that the real chip mirrors them in the high page.
-The key-on value still selects channels 4-6 with its bit 3.
+**M**: the key-on value selects channels 4-6 with its bit 2 (0xF4 keys channel 4,
+0xF6 channel 6); bit 3 has no effect (`both_parts`, `dac_and_fm_ch6`, YM-D3).
 
 ### 1.2 Per-channel frequency and control
 
@@ -135,7 +146,8 @@ After reset (**R**, and the values the chip documents where known):
   off, envelope off, feedback history 0.
 - Timers: timer A reload 1024 samples, timer B reload 4096 samples, both disabled,
   status 0.  LFO off, its amplitude value 126 (maximum), phase modulation 0.
-- DAC disabled; DAC value 0.
+- DAC disabled; DAC data latch **128** (**M**: enabling the DAC before the first 0x2A
+  write outputs 0, not -8192; `dac_stream`, YM-D4).
 - Envelope counter 0.
 
 The important consequence for a first implementation: an idle chip is **not** zero
@@ -199,8 +211,9 @@ key-on resets the operator's phase to 0 (unless the same operator is already on)
 LFO phase modulation adds a signed offset to a 12-bit copy of the frequency number
 (one extra fraction bit), then shifts by the block and applies detune and multiple
 exactly as above.  The offset is computed from the 7 most significant frequency
-number bits and the LFO step (section 7.3).  **R**: the block and the key code are
-not modified by phase modulation.
+number bits and the LFO step (section 7.3).  **M**: the block and the key code are
+not modified by phase modulation: the 12-bit sum wraps without carrying into the
+block, and detune uses the unmodulated key code (`tests/ym/measure_lfo_pm.py`).
 
 ## 3. Envelope generator
 
@@ -246,19 +259,23 @@ which the counter reaches the operator's update slot.
 
 ### 3.4 Rate computation
 
-The internal rate of a phase is:
+**M** (YM-D1, YM-D2): the internal rate of a phase is
 
 ```
-attack:   ar = (AR == 0) ? 0 : 32 + 2*AR
-decay:    dr = (DR == 0) ? 0 : 32 + 2*DR
-sustain:  sr = (SR == 0) ? 0 : 32 + 2*SR
-release:  rr = 34 + 4*RR
+attack:   base = 2*AR
+decay:    base = 2*DR
+sustain:  base = 2*SR
+release:  base = 4*RR + 2
 
-effective rate R = base + (kcode >> (3 - KS))
+if base == 0: the phase is frozen (no update at all, whatever the key scale)
+effective rate R = min(63, base + (kcode >> (3 - KS)))
 ```
 
-`KS` 0..3 therefore divides the key code by 8, 4, 2 or 1 before adding it.  Rates
-above 63 all behave as the fastest rate.
+`KS` 0..3 therefore divides the key code by 8, 4, 2 or 1 before adding it.  A base
+of 0 is a freeze, not the slowest rate: an operator with DR = 0 (or SR = 0) holds
+its attenuation indefinitely.  (The earlier text of this section used bases
+`32 + 2*R` and `34 + 4*RR` and the slowest pattern for rate 0; both were wrong by
+measurement.)
 
 The rate selects a counter shift and an 8-step increment pattern.  Define the four
 base patterns for the low 6-bit rate `R`:
@@ -276,11 +293,13 @@ Then, with `r = R`:
   `P[R & 3]`.
 - `48 <= R < 60` (rate classes 12..14): `shift = 0`, and the increments are
   `k * P'[R & 3]`, where `k = 1, 2, 4` for classes 12, 13, 14 and
-  `P'` is `(1,1,1,1)`, `(1,1,1,2)`, `(1,2,1,2)`, `(1,2,2,2)`.
+  `P'` is `(1,1,1,1,1,1,1,1)`, `(1,1,1,2,1,1,1,2)`, `(1,2,1,2,1,2,1,2)`,
+  `(1,2,2,2,1,2,2,2)`.
 - `R >= 60`: `shift = 0`, increments are 8 on every step.
 
-**M**: this compact rule reproduces the 19-row increment table of the reference
-(which is a measured chip constant); it is not a choice.
+**M**: this compact rule reproduces the reference's increment table; with the
+bases above every envelope vector (`attack_*`, `decay_*`, `sustain_*`, `release_*`,
+`rate_scaling`, `csm`) is sample-identical.
 
 The operator updates on an envelope tick when
 
@@ -291,22 +310,24 @@ The operator updates on an envelope tick when
 and uses `increment[(eg_counter >> shift) & 7]`.  With `shift = 0` it updates on
 every tick; with `shift = 11` it updates every 2048 ticks.
 
-Attack is special: if `ar + ksr >= 94` the attack phase is blocked, and key-on
-forces attenuation 0 and goes directly to decay or sustain (**R**, verified on
-hardware by the reference authors).
+Attack is special: if `2*AR + (kcode >> (3 - KS)) >= 62` the attack phase is
+blocked, and key-on forces attenuation 0 and goes directly to decay or sustain
+(**M**; this is the reference's `>= 94` test expressed with the corrected base).
 
 ### 3.5 Phase behaviour
 
 States: off, attack, decay, sustain, release.
 
-- **Key-on** (operator was off): phase = 0; if `ar + ksr < 94`, state = attack if
-  attenuation > 0, else decay (or sustain when SL = 0); otherwise attenuation = 0
-  and state = decay (or sustain when SL = 0).
+- **Key-on** (operator was off): phase = 0; the SSG inversion flag is cleared; if
+  the attack is not blocked (3.4), state = attack if attenuation > 0, else decay (or
+  sustain when SL = 0); otherwise attenuation = 0 and state = decay (or sustain when
+  SL = 0).
 - **Attack**: `att += (~att * increment) >> 4`, using 32-bit signed arithmetic.
   When att <= 0 it is clamped to 0 and the state becomes decay (sustain if SL = 0).
   The attack curve is exponential, reaching 0 in a finite number of steps; it is
   not linear.
-- **Decay**: `att += increment`; when `att >= SL`, state = sustain.
+- **Decay**: `att += increment`; when `att >= SL` (in attenuation units, 3.2),
+  state = sustain.
 - **Sustain**: `att += increment`, clamped to 1023; the state does not change when
   the maximum is reached (**R**; measured chip behaviour).
 - **Release** (key-off): `att += increment`; when `att >= 1023`, att = 1023 and
@@ -318,40 +339,49 @@ The total attenuation fed to the operator is `att + TL*8`, plus LFO amplitude.
 
 ### 3.6 SSG-EG
 
-SSG-EG is enabled by bit 3 of the 0x90 register.  When enabled, decay, sustain and
-release increments are multiplied by 4, which makes the envelope 256 steps instead
-of 1024.  The attack phase is normal.
-
-The three shape bits are: bit 2 = invert (direction), bit 1 = alternate, bit 0 =
-hold.  The eight documented shapes (E = enable, Inv = invert, Alt = alternate,
-H = hold) are:
+SSG-EG is enabled by bit 3 of the 0x90 register.  The three shape bits are: bit 2 =
+invert, bit 1 = alternate, bit 0 = hold.  The eight documented shapes (**D**;
+E = enable, Inv = invert, Alt = alternate, H = hold) are:
 
 | register | E Inv Alt H | shape |
 |---|---|---|
 | 0x08 | 1 0 0 0 | repeated falling ramp |
-| 0x09 | 1 0 0 1 | falling ramp then hold |
+| 0x09 | 1 0 0 1 | falling ramp then hold silent |
 | 0x0A | 1 0 1 0 | falling and rising, repeated |
-| 0x0B | 1 0 1 1 | falling ramp, hold, then attack |
+| 0x0B | 1 0 1 1 | falling ramp, then hold loud |
 | 0x0C | 1 1 0 0 | repeated rising ramp |
-| 0x0D | 1 1 0 1 | rising ramp then hold |
+| 0x0D | 1 1 0 1 | rising ramp then hold loud |
 | 0x0E | 1 1 1 0 | rising and falling, repeated |
-| 0x0F | 1 1 1 1 | rising ramp, hold, then attack |
+| 0x0F | 1 1 1 1 | rising ramp, then hold silent |
 
-**R** implements the shapes through these rules, applied before every sample:
+**M** (YM-D8; every rule below is needed for `ssg_eg_shapes`, `ssg_eg_hold` and the
+21 logs of `tests/ym/measure_ssg_eg.py` to be sample-identical, all eight shapes from
+a fresh key-on with fast and slow attacks, mid-note shape changes, key-off and
+release, in both chip configurations).  Let `END = 0x200` and let the operator keep
+one inversion flag `inv` (cleared at key-on).  The output inversion is active when
+SSG is enabled, the operator is in attack, decay or sustain, and
+`(Inv bit) XOR inv` is 1.
 
-- An operator with SSG enabled, attenuation >= 1024 and not in release is at the
-  end of a shape segment.
-- Hold (bit 0) set: if alternate (bit 1) is set, the output inversion flag is set;
-  in decay and sustain, attenuation is forced to 1023 when the inversion flag is
-  clear.
-- Hold clear (loop): toggle the inversion flag if alternate is set, otherwise reset
-  the phase; then re-enter attack/decay/sustain like a key-on.
-- Output inversion (bit 2 XOR inversion flag) outputs `(1024 - att)` instead of
-  `att`.  Key-off converts the attenuation to the inverted domain before the
-  release runs, and a release that reaches 1024 forces mute.
+1. **Increments.**  With SSG enabled, decay, sustain and release add
+   `4 * increment`, but only while `att < END`; at or above END the envelope does
+   not move.  Attack is normal.
+2. **Segment end**, checked for every operator before each sample's audio (12, step
+   1): if SSG is enabled, `att >= END`, and the state is attack, decay or sustain:
+   - hold set: if alternate is set, `inv = 1`.  Then, if the state is not attack and
+     the output inversion is not active, `att = 0x3FF`.
+   - hold clear: if alternate is set, toggle `inv`; otherwise reset the phase to 0.
+     Then, if the state is not attack: if the attack is blocked (3.4) set `att = 0`
+     and go to decay (sustain when SL = 0); otherwise go to attack.
+3. **Output.**  While the inversion is active the operator uses
+   `(END - att) & 0x3FF` instead of `att` (then adds TL and AM as usual).
+4. **Key-off.**  If the inversion is active at key-off, `att = (END - att) & 0x3FF`
+   first; the release then runs on the non-inverted value (the inversion is never
+   active in release), so the output level is continuous at key-off.
+5. **Release end.**  With SSG enabled the release ends at `att >= END` (instead of
+   1023): `att = 1023`, state off.
 
-The reference's own comments say the exact rule for resetting the phase on some
-shapes was not found; treat the shapes above as the reference's behaviour.
+The earlier text of this section placed the segment end at 1024 and inverted with
+`1024 - att`; both were wrong by measurement.
 
 ## 4. Operator output
 
@@ -363,12 +393,22 @@ level.  The implementation is a table pair, not a floating-point sine:
   i = 0..1023; the half-step offset is a measured chip property.
 - The sine's attenuation (in the same units as the envelope) is
   `256 * log2(1 / |sin|)`, rounded to an integer, with the sign in the low bit.
-- The amplitude table is indexed by `q = 4 * attenuation + sine_attenuation` and
-  evaluates to approximately `8192 * 2^(-(q + 1) / 256)`, rounded to 11 bits and
-  then stored as a 13-bit signed value.  The maximum is 8172, not 8192, because of
-  that rounding.  **M**: the oracle's full-scale single operator peaks at 8172 or
-  very close to it before the 9-bit DAC mask.
-- An index beyond the table's 13 coarse steps returns 0 (silence).
+- The amplitude table is indexed by `q = 4 * attenuation + sine_attenuation`,
+  where `attenuation` is the envelope value plus `8 * TL` plus the shifted AM value.
+  **M** (YM-D10): the 256 fine entries are
+
+  ```
+  m        = floor(65536 / 2^((i + 1) / 256)) >> 4      (i = 0..255, a 12-bit value)
+  fine[i]  = ((m >> 1) + (m & 1)) << 2                    (rounded to 11 bits, times 4)
+  table[q] = fine[q & 255] >> (q >> 8)                    (q = 0..3327)
+  ```
+
+  so the maximum is **8168**.  The plain `8192 * 2^(-(q+1)/256)` curve differs from
+  this by up to 2 LSB in 46 of the 256 fine entries, and a 2-LSB modulator error
+  decorrelates feedback-heavy patches completely (`feedback_7`), so the rounding
+  chain above is the specification, not an approximation of it.
+- `q >= 3328` returns 0 (silence).  The sign comes from bit 9 of the sine index
+  (the second half-cycle is negative).
 
 The operator output is therefore a 13-bit signed value.  With **R**, for the
 discrete and integrated chip types the low 5 bits of every *carrier* output are
@@ -402,45 +442,37 @@ The four operators are OP1..OP4 in Yamaha numbering.  Their register offsets are
 OP1 = 0x30 block, OP3 = 0x34 block, OP2 = 0x38 block, OP4 = 0x3C block (the odd
 register order above).  Feedback is always on OP1.
 
-The graphs below include the one-sample delay that the reference inserts on some
-connections.  A plain box is an operator; `D` is the one-sample delay; `+` sums
-inputs; `OUT` is the channel output.  All four operators advance their phase every
-sample whether or not they reach the output.
+**M** (YM-D5, YM-D6): one table for all eight algorithms.  "now" is the source
+operator's output computed earlier in the same sample; "prev" is its output from the
+previous sample (a one-sample delay).  A modulation input is the listed sum shifted
+right by one (arithmetic), added to the target's 10-bit sine index; OP1's input is
+its feedback (4.1).  Operators are evaluated in the order OP1, OP3, OP2, OP4 within
+the sample where a column needs it; the inputs below fix the result regardless.
 
-```
-algorithm 0:  OP1 -> OP2 -> D -> OP3 -> OP4 -> OUT
-algorithm 1:  OP1 -+-> D -> OP3 -> OP4 -> OUT
-              OP2 -+
-algorithm 2:  OP2 -> D -> OP3 -+-> OP4 -> OUT
-              OP1 -------------+
-algorithm 3:  OP1 -> OP2 -+-> OP4 -> OUT
-              OP3 -------+
-algorithm 4:  OP1 -> OP2 -> OUT
-              OP3 -> OP4 -> OUT
-algorithm 5:  OP1 -+-> OP2 -> OUT
-                   +-> OP3 -> OUT
-                   +-> OP4 -> OUT
-algorithm 6:  OP1 -> OP2 -> OUT
-              OP3 -> OUT
-              OP4 -> OUT
-algorithm 7:  OP1 -> OUT
-              OP2 -> OUT
-              OP3 -> OUT
-              OP4 -> OUT
-```
+| algorithm | OP2 input | OP3 input | OP4 input | carriers (channel output) |
+|---|---|---|---|---|
+| 0 | OP1 now | OP2 prev | OP3 now | OP4 |
+| 1 | none | (OP1 + OP2) prev, one sum | OP3 now | OP4 |
+| 2 | none | OP2 prev | OP1 now + OP3 now | OP4 |
+| 3 | OP1 now | none | OP2 prev + OP3 now | OP4 |
+| 4 | OP1 now | none | OP3 now | OP2 + OP4 |
+| 5 | OP1 now | OP1 prev | OP1 now | OP2 + OP3 + OP4 |
+| 6 | OP1 now | none | none | OP2 + OP3 + OP4 |
+| 7 | none | none | none | OP1 + OP2 + OP3 + OP4 |
 
 Notes:
 
-- Algorithm 0's `D` is a one-sample delay on the OP2-to-OP3 path.  **R**; this is
-  the reference's operator pipeline.  The other paths are direct.
-- Algorithm 3's OP2-to-OP4 path is delayed by one sample, and OP3 is added to the
-  same sum without a delay (**R**).
-- Algorithm 5 has a special fan-out: operator 1 feeds operators 2, 3 and 4
-  simultaneously, and all three are carriers.
-- The channel output is the sum of the carriers.  For algorithms 0-3 that is OP4;
-  for algorithm 4 it is OP2 + OP4; for algorithm 5 it is OP2 + OP3 + OP4; for
-  algorithm 6 it is OP2 + OP3 + OP4; for algorithm 7 it is all four.
-  **M**: this matches the reference's carrier mask.
+- The delayed values are the unmasked 13-bit operator outputs of the previous
+  sample (for algorithm 1 the stored value is the sum OP1 + OP2 of that sample).
+  Algorithm 5's OP1-to-OP3 path is the only delayed path from OP1; its OP1-to-OP2 and
+  OP1-to-OP4 paths are direct (the earlier text had no delay there: YM-D6).
+  Algorithm 2 adds OP1 at OP4, not at OP3 (YM-D5).
+- All four operators advance their phase every sample whether or not they reach
+  the output; the phases advance after all four outputs are computed.
+- The channel output is the sum of the carriers, each carrier masked as in 4 for
+  the 9-bit models, then clipped to `-8192..8191` (section 6).
+- The feedback history (4.1) stores OP1's output; with algorithm 7, where OP1 is a
+  carrier, it stores the masked carrier value in the 9-bit models.
 
 ## 6. Panning and the stereo mix
 
@@ -506,18 +538,49 @@ the LFO is off, and the full 8168 once it runs.
 
 ### 7.3 Phase modulation
 
-PM depth 0..7 corresponds to 0, 3.4, 6.7, 10, 14, 20, 40 and 80 cents (documented
-values).  The reference uses a measured 7-bit-frequency-number by 8-depth by 8-step
-quarter table; the full 32-step waveform is the quarter table mirrored and negated,
-and the phase offset for a channel is the sum of the weights of the set frequency
-number bits.  The effect is a phase offset proportional to the frequency number, so
-the depth in cents does not depend on the note.
+PM depth 0..7 corresponds to 0, 3.4, 6.7, 10, 14, 20, 40 and 80 cents (**D**,
+nominal values).  **M** (YM-D9): the exact rule, sample-identical on `lfo_pm_depths`,
+`lfo_am_and_pm` and 32 of the 33 sweeps of `tests/ym/measure_lfo_pm.py` (eight
+frequency numbers from 0x010 to 0x7FF, blocks 0, 3 and 7, detunes 0, 3 and 5, all
+eight LFO rates, PMS 0..7):
 
-**R** detail: the table is indexed by `(fnum & 0x7F0) << 4` + depth*32 + LFO step,
-the offset is added to `(fnum << 1)` and the 12-bit result is then shifted by the
-block.  A first implementation can replace the table with
-`round(fnum * (2^(cents/1200) - 1) * sin(2*pi*pm_step/32))` without an audible
-difference at the depths used by game music; the exact table is a chip measurement.
+- The PM step is the LFO step (7.1) divided by 4: 32 steps per LFO cycle.  Step `s`
+  uses the quarter index `l = s & 7` for `s & 8 == 0` and `l = 7 - (s & 7)`
+  otherwise; steps 16..31 negate the result of steps 0..15.
+- Let `h` be frequency-number bits 10..4 (7 bits).  For depth `p` and quarter index
+  `l`, two shift amounts are read from these tables (7 means "contributes nothing"):
+
+  ```
+  A[p][l]:  p=0: 7 7 7 7 7 7 7 7     B[p][l]:  p=0: 7 7 7 7 7 7 7 7
+            p=1: 7 7 7 7 7 7 7 7               p=1: 7 7 7 7 2 2 2 2
+            p=2: 7 7 7 7 7 7 1 1               p=2: 7 7 7 2 2 2 7 7
+            p=3: 7 7 7 7 1 1 1 1               p=3: 7 7 2 2 7 7 2 2
+            p=4: 7 7 7 1 1 1 1 0               p=4: 7 7 2 7 7 7 2 7
+            p=5: 7 7 1 1 0 0 0 0               p=5: 7 7 7 2 7 7 2 1
+            p=6: 7 7 1 1 0 0 0 0               p=6: 7 7 7 2 7 7 2 1
+            p=7: 7 7 1 1 0 0 0 0               p=7: 7 7 7 2 7 7 2 1
+  ```
+
+- The offset is a sum over the set bits of `h`, each truncated on its own: for each
+  bit weight `w` (1, 2, ..., 64) present in `h`,
+  `part = (w >> A[p][l]) + (w >> B[p][l])`, then `part <<= p - 5` when `p > 5`,
+  then `part >>= 2`; the offset is the sum of the parts (negated for PM steps
+  16..31).  Truncating the whole sum once instead differs by one at depth 5
+  (measured: 24, not 25, for `h` = 67 at the peak), and that is audible as phase
+  drift within 100 samples.
+- The offset is added to `fnum << 1` (a 12-bit value), the sum is masked to 12 bits
+  (no carry into the block), shifted by the block as in 2.2 (`(value << block) >> 2`
+  replaces `(fnum << block) >> 1`), and detune and multiple follow with the
+  unmodulated key code.
+
+Residual (**M**, not resolved): in channel-3 special mode (8.1), with PM active and a
+non-zero detune, OP3 (the slot written through 0xA8/0xAC) differs from this rule
+after the first non-zero PM offset (`pm_3ff_b2_dt6_r6_ch3`: -35 dB, max 341).  OP1 in
+the same log, every operator in normal mode, and special mode with detune 0 or at
+block 7 are exact; no constant key code for OP3's detune reproduces the reference.
+The game never selects special mode or a non-zero PMS (`ref_sound_capture.md`: 0x27
+is only written with 0, and no capture writes a non-zero PMS), so this does not
+reach the game.
 
 ## 8. Channel 3 special mode and CSM
 
@@ -603,22 +666,52 @@ that rule.  The oracle's `status` event models a read at address port 0.
 
 ### 9.4 Busy
 
-**R**: the reference front end, not the chip core, models busy.  Every write to a
-data port (1 or 3) sets
+Two rules exist and the game uses the second one.
 
-```
-busy_until = (ceil(t / 1008) + 32) * 1008
-```
+- **R** (the reference *renderer* `ymref`, used by the audio vectors): every write
+  to a data port (1 or 3) sets `busy_until = (ceil(t / 1008) + 32) * 1008`; a status
+  read at `t'` has bit 7 set while `t' < busy_until`.  `-DYM2612_BUSY_VECTORS=1`
+  selects it (tests/ym only).
+- **M** (the reference *game*, `docs/hw/timing_spec_2.md` 3.7): a data-port write at
+  `t` sets `busy_until = s + ceil((t - s) / 42) * 42 + 1344`, where `s` is the start
+  of the video frame that contains `t` (the 42-mclk grid is anchored to the frame,
+  and 896,040 is not a multiple of 42).  This is the default build and the rule
+  `src/platform/sound.c` applies to reads from both processors; it reproduces all
+  68000 status reads of every reference capture (`./dev check-sound`).
 
-so a status read at time `t'` returns bit 7 = 1 while `t' < busy_until`, for about
-33 sample periods (about 0.62 ms) after the write.  This is a coarse model of the
-real chip's busy time; the core itself does not have a busy flag.  A clean
-implementation that only needs "not busy" may omit it, but a translated Z80 driver
-polls it after every register write and the timing changes the driver's loop rate.
+The core itself has no busy flag.  The translated Z80 driver polls it after every
+register write, so its timing sets the driver's loop rate and the DAC pitch.
+
+### 9.5 Write timing and order
+
+The platform feeds the chip from two processors, so the write path is a contract
+(YM-D11 in `docs/notes/ym_compare.md`):
+
+1. A write at master clock `t` belongs to sample `n = ceil(t / 1008)` (section 0,
+   **R**).
+2. Writes are applied in the order they are given, each with its own time.  None is
+   queued, merged, reordered or dropped, whatever the number per sample or per
+   frame; the last of several writes to one register within a sample is the one that
+   sample sees.  **M**: `burst_200_same_sample`, `burst_400_same_sample` and
+   `burst_400_one_frame` (`./dev ym-compare`, extra logs) are sample-identical to the
+   reference.
+3. Before applying a write (or answering a status read) whose sample `n` is ahead of
+   the next unsynthesised sample, the chip synthesises every sample before `n` and
+   keeps it for the consumer.  The consumer drains once per frame (888 or 889
+   samples); `src/platform/ym2612.c` keeps 8,192 such samples and, if a consumer
+   fails to drain, discards the oldest and counts them, the chip state staying exact.
+4. A time that is behind the synthesis position (its sample `n` is already
+   produced) applies the write to the next unsynthesised sample; a produced sample is
+   never changed.  In the platform this happens only by less than one sample: the
+   Z80 may run up to one instruction (at most 23 T-states, 345 master clocks) past the
+   time at which the 68000 takes the bus, and a 68000 write right after the request
+   then carries an earlier time than the Z80's last write.  This is a platform rule,
+   not a chip measurement; `tests/ym/test_ym.c` ("backwards write ...") tests it.
 
 ## 10. DAC
 
-- Register 0x2A (part 0 only, **R**) holds an unsigned 8-bit DAC sample.
+- Register 0x2A (part 0 only, **R**) holds an unsigned 8-bit DAC sample; its reset
+  value is 128 (**M**, 1.4).
 - The analog-equivalent value is `(v - 128) * 64`, a 14-bit signed number in
   `-8192..8128`.
 - Register 0x2B bit 7 enables DAC mode.  While enabled, the sixth channel's FM
@@ -709,12 +802,13 @@ Ordered by decreasing audible benefit:
    bit-exactness to the oracle matters, keep it; if only pleasant music matters,
    skip it.
 2. **Use closed-form sine and exponential functions** instead of the two measured
-   tables.  `8192 * 2^(-q/256)` with `q` from the envelope and a logarithmic sine
-   is within a few LSB of the table; the table's phase offset
-   `sin((2i+1)pi/1024)` is the only non-obvious part.
-3. **Approximate LFO phase modulation with a sine** at the rated cents depth
-   (section 7.3).  The exact table only matters at the largest depths and is
-   otherwise a few cents of shaping.  Keep the AM triangle and its depths exact.
+   tables.  `8192 * 2^(-q/256)` is within 2 LSB of the table (4), which is
+   inaudible on simple patches but decorrelates feedback patches from the oracle;
+   the rounding chain in 4 costs nothing, so prefer it.
+3. **Approximate LFO phase modulation with a sine** at the rated cents depth.
+   This was measured at up to 15 cents of error against the reference at PMS 5-7;
+   the exact rule (7.3) is a 16 KiB table built at reset, so prefer it.  No capture
+   of this game uses PM.
 4. **Approximate the envelope increment patterns** by the average increment per
    rate.  This shifts fast attack and release times by a sample or two and changes
    short transient shapes; it is inaudible for sustained notes.  Keep the 3-sample
@@ -722,11 +816,10 @@ Ordered by decreasing audible benefit:
 5. **Omit the one-sample pipeline delays** in algorithms 0-3.  They add a
    frequency-dependent phase shift at 53 kHz and do not change the pitch or the
    algorithm's timbre materially.
-6. **Skip SSG-EG** if the game's patches do not set the register.  The game writes
-   the 0x90-0x9F range as part of patch loading, so it *could* use it; whether the
-   values have bit 3 set is not known without a captured write log (see
-   `docs/notes/z80_driver.md`), so a first implementation may leave it out and add
-   it if a track sounds wrong.
+6. **Skip SSG-EG** if the game's patches do not set the register.  **M**: no
+   reference capture of this game (idle, level1, options, pause, random,
+   sound_test, attract, explore, round1_long) writes a 0x90-0x9F value with bit 3
+   set.  The exact rule (3.6) is implemented anyway.
 7. **Skip CSM and 3-slot mode.**  The game writes register 0x27 only with data 0
    (per `docs/notes/z80_driver.md`), so these modes are not used by this game.
 8. **Skip the timers and the busy flag.**  The game never writes the timer period
