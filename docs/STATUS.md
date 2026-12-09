@@ -4,7 +4,21 @@ State described: commit `1477ea6` ("Log integration checks 0020").  Every number
 
 ## Now running / Next / Blocked
 
-- Updated by integration pass 0021e on 2026-12-09 at 10:32 MST.
+- Updated by integration pass 0021f on 2026-12-09 at 11:05 MST.
+- Is the game visibly correct? Yes, on the evidence below. On the six gameplay and menu movies every frame but one per movie (five in round1_long) is pixel-identical to the reference emulator, and each of the exceptions differs by 14 pixels or fewer. Two causes of wrong pictures were fixed: the FM chip's busy bit on the status port, which the game polls before every FM write, and the sprite renderer's per-line dot limit. What remains is parked: in one CPU-heavy intro cutscene and in the attract demo, our run is 1-12 frames ahead of the reference with the same content (docs/notes/frame_differences.md). Frames equal to the reference, measured by integration pass 0021f with `./dev check-ref-pictures` (the game binary was built with the 20-address deferral set and 3 hand-written functions); the game is also equal to the test rig on all six columns of every frame of every movie:
+
+  | movie | equal / frames | within 64 px |
+  |---|---:|---:|
+  | level1 | 3599 / 3600 | 3600 |
+  | options | 3399 / 3400 | 3400 |
+  | pause | 3199 / 3200 | 3200 |
+  | random | 5999 / 6000 | 6000 |
+  | sound_test | 1739 / 1740 | 1740 |
+  | round1_long | 13995 / 14000 | 14000 |
+  | idle | 2624 / 3000 | 2694 |
+  | attract | 3515 / 9000 | 3591 |
+
+  Side by side with the reference: /home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/pictures/idle_side_by_side.mp4, /home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/pictures/level1_side_by_side.mp4, /home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/pictures/round1_long_side_by_side.mp4; contact sheets: /home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/pictures/idle_contact.png, /home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/pictures/level1_contact.png, /home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/pictures/round1_long_contact.png.
 - The switch: on 2026-12-09 (written at 10:32 MST) the worker model changed. Before, many small single-purpose tasks ran on a DeepSeek model, up to about 18 at once. 20 at once held but was slow: load average 17 on 12 cores and waits of up to 8 minutes for the build lock. That model's monthly quota ran out, and ten running tasks died. Since then, 3-4 Opus-class workers run at once plus one integrator. Each worker owns a whole component end to end, and reviews are done at component boundaries by a fresh agent that did not write the code.
 - Totals for the DeepSeek period: about 146 tasks spawned (the orchestrator's count, approximate), plus 5 Opus review tasks.
 - Integration passes, as their logs state them (logs 0001-0020 record single tasks and have no accept/reject totals):
@@ -16,14 +30,16 @@ State described: commit `1477ea6` ("Log integration checks 0020").  Every number
   | 0021c | 7 | 0 | logs/0021c-batch.log |
   | 0021d | 4 commits in git (SDL test, movies, graphics extractors, Z80 differential test); no log | - | git log; its integrator died |
   | 0021e | 9 | 1 | logs/0021e-batch.log |
+  | 0021f | 1 | 0 | logs/0021f-batch.log |
 
 - Decompilation pilot: 5 workers attempted 32 leaf functions. The leaf verifier accepted 30 at the first attempt. 2 were blocked by verifier limits, and one of them passes since a tool fix. 20 of the accepted are trivial stubs (a lone `rts` or a branch to one), and about 10 have logic. An independent review (docs/reviews/0005-decompile-pilot.md) returned GO WITH CONDITIONS: the comparison held on a hidden seed for all 33 candidates, but the check can be fooled in several ways, and the larger functions read as transliterations. Functions hand-written AND running in the game: 0 confirmed.
 - Ten tasks died when the quota ran out: platform timing step 2, the game half of the verifier's deferral work, FM/PSG fixes, FM/PSG specification corrections, the sound wiring design, verifier hardening, candidates cleanup, brief amendment, a names-tool extension, and integration pass 0021d.
-- Now running (four workers): (1) the verifier, game side, end to end: deferral in the translated game, replacement plumbing, and linking the first hand-written functions into the game with a whole-game gate against the test rig; (2) leaf-verifier hardening from review 0005, candidates cleanup, and briefs for cluster-sized decompile tasks; (3) "is the game visibly correct": classifying the frame differences against the reference emulator with their causes, and fixing the causes that give a wrong picture; (4) sound: FM/PSG synthesis fixes against the reference, a reviewed wiring design, and the sound subsystem up to the platform hooks.
-- Next: a fresh-agent review of the verifier end to end; the first cluster-sized decompile batch; sound hooks into the platform layer once the platform worker releases io.c/sched.c; the full verifier for functions that call other functions (design task D5); adding the new checks to `./dev test`.
+- Now running (three workers plus a tooling worker): (1) the verifier, game side, end to end; (2) leaf-verifier hardening, candidates cleanup and briefs; (3) sound: synthesis fixes, the wiring design, and the sound subsystem up to the platform hooks; plus a tooling worker: the names tool (ROM symbols and struct field constants) and the level extractor's make file.
+- Next: sound hooks into io.c, sched.c and bus.c (now free: the platform worker has finished); `check-ref-pictures` and `check-platform-render` to be added to `./dev test` by the worker that owns mk/test.mk; a fresh-agent review of the verifier end to end; the first cluster-sized decompile batch; the full verifier for functions that call other functions (design task D5).
 - Blocked: nothing is blocked on a decision by the owner.
 - Pass 0021e: 9 items accepted, 1 rejected. The level extractors were rejected because their check names three generated C files by hand, and the functions it needs have moved to other files since the translation of 09:48.
-- Integration passes: 0021a, 0021b, 0021c, 0021d (incomplete: its integrator died), 0021e
+- Pass 0021f: 1 item accepted (the platform worker's busy bit, sprite dot limit and reference picture check, in 3 commits), 0 rejected. All 8 movies are at their stored floors, and the game equals the test rig given the same deferral set.
+- Integration passes: 0021a, 0021b, 0021c, 0021d (incomplete: its integrator died), 0021e, 0021f
 - Parked: further cycle-exact timing work against the reference emulator (see docs/notes/frame_differences.md).
 - To look at or listen to (under build/, not committed): build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav, build/ref-sound/level1/audio.wav (the REFERENCE emulator's sound for the level1 movie; the native game is still silent).
 
