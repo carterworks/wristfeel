@@ -2,12 +2,13 @@ TEST_CHECKS := check-analysis-unit check-db check-cycles check-decode \
   check-difftest-selftest check-difftest check-platform-core \
   check-platform-sched check-platform-vdp-io check-backend-sdl \
   check-vdp-render check-ramcode check-ram-trampoline check-worklist \
-  check-game-objects analyze check-translate
+  check-game-objects-selftest check-game-objects analyze check-translate
 
 .PHONY: test check-difftest
 
 check-difftest:
 	+@$(MAKE) --no-print-directory difftest FAMILY=all CYCLES=1 ACCESS=1 ODD=1 IMASK=1
+	@echo "PASS: check-difftest"
 
 test:
 	+@$(MAKE) --no-print-directory build

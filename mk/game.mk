@@ -24,40 +24,67 @@ HEADLESS_OBJS = $(GAME_GEN_OBJS) $(GAME_SHARED_OBJS) $(GAME_GAME_OBJS) $(HEADLES
 SDL_OBJS = $(GAME_GEN_OBJS) $(GAME_SHARED_OBJS) $(GAME_GAME_OBJS) $(SDL_BACKEND_OBJ)
 TRACE_OBJS = $(TRACE_GEN_OBJS) $(TRACE_SHARED_OBJS) $(TRACE_GAME_OBJS) $(TRACE_BACKEND_OBJ)
 ALL_GAME_OBJS = $(sort $(HEADLESS_OBJS) $(SDL_OBJS) $(TRACE_OBJS))
+GAME_DEPS = $(patsubst %.o,%.d,$(ALL_GAME_OBJS))
 
-GAME_BINARIES := $(BUILD)/ristar-headless $(BUILD)/ristar $(BUILD)/ristar-trace
+HEADLESS_BIN := $(BUILD)/ristar-headless
+SDL_BIN := $(BUILD)/ristar
+TRACE_BIN := $(BUILD)/ristar-trace
+GAME_BINARIES := $(HEADLESS_BIN) $(SDL_BIN) $(TRACE_BIN)
 GAME_LIBS := $(SDL2_LIBS)
 
 $(GAME_OBJDIR)/gen/%.o: $(BUILD)/gen/%.c $(BUILD)/gen/gen.h
 	@mkdir -p $(dir $@)
-	$(CC) $(GAME_CFLAGS) -c $< -o $@
+	$(CC) $(GAME_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
 
 $(GAME_OBJDIR)/%.o: %.c $(GAME_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(GAME_CFLAGS) -c $< -o $@
+	$(CC) $(GAME_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
 
 $(GAME_OBJDIR)/src/platform/backend_sdl.o: src/platform/backend_sdl.c $(GAME_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(GAME_CFLAGS) $(SDL2_CFLAGS) -c $< -o $@
+	$(CC) $(GAME_CFLAGS) $(SDL2_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
 
 $(GAME_TRACE_OBJDIR)/gen/%.o: $(BUILD)/gen/%.c $(BUILD)/gen/gen.h
 	@mkdir -p $(dir $@)
-	$(CC) $(GAME_CFLAGS) -DM68K_TRACE -c $< -o $@
+	$(CC) $(GAME_CFLAGS) -DM68K_TRACE -MMD -MF $(@:.o=.d) -c $< -o $@
 
 $(GAME_TRACE_OBJDIR)/%.o: %.c $(GAME_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(GAME_CFLAGS) -DM68K_TRACE -c $< -o $@
+	$(CC) $(GAME_CFLAGS) -DM68K_TRACE -MMD -MF $(@:.o=.d) -c $< -o $@
 
-$(BUILD)/ristar-headless: $(HEADLESS_OBJS)
+# The dependency files are what proves that no game object pulls in oracle code.
+# They are generated without code generation so that an existing build tree needs
+# no rebuild for the check to run.
+$(GAME_OBJDIR)/gen/%.d: $(BUILD)/gen/%.c $(BUILD)/gen/gen.h
+	@mkdir -p $(dir $@)
+	$(CC) $(GAME_CFLAGS) -MM -MT $(@:.d=.o) -MF $@ $<
+
+$(GAME_OBJDIR)/%.d: %.c $(GAME_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(GAME_CFLAGS) -MM -MT $(@:.d=.o) -MF $@ $<
+
+$(GAME_OBJDIR)/src/platform/backend_sdl.d: src/platform/backend_sdl.c $(GAME_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(GAME_CFLAGS) $(SDL2_CFLAGS) -MM -MT $(@:.d=.o) -MF $@ $<
+
+$(GAME_TRACE_OBJDIR)/gen/%.d: $(BUILD)/gen/%.c $(BUILD)/gen/gen.h
+	@mkdir -p $(dir $@)
+	$(CC) $(GAME_CFLAGS) -DM68K_TRACE -MM -MT $(@:.d=.o) -MF $@ $<
+
+$(GAME_TRACE_OBJDIR)/%.d: %.c $(GAME_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(GAME_CFLAGS) -DM68K_TRACE -MM -MT $(@:.d=.o) -MF $@ $<
+
+$(HEADLESS_BIN): $(HEADLESS_OBJS)
 	$(CC) -g $^ -lm -o $@
 
-$(BUILD)/ristar: $(SDL_OBJS)
+$(SDL_BIN): $(SDL_OBJS)
 	$(CC) -g $^ $(SDL2_LIBS) -lm -o $@
 
-$(BUILD)/ristar-trace: $(TRACE_OBJS)
+$(TRACE_BIN): $(TRACE_OBJS)
 	$(CC) -g $^ -lm -o $@
 
-.PHONY: build game-binaries run-headless check-game-objects
+.PHONY: build game-binaries run-headless check-game-objects check-game-objects-final
 
 # Generated function files are not known until translate has run, so the
 # binary lists are rebuilt by a sub-make that parses the tree again.
@@ -71,50 +98,58 @@ run-headless: build
 	@test -n "$(MOVIE)" || { echo "FAIL: run-headless needs MOVIE=<name>"; exit 1; }
 	@rm -rf $(BUILD)/run/$(MOVIE)
 	@mkdir -p $(BUILD)/run
-	$(BUILD)/ristar-headless --rom $(ROM) --movie movies/$(MOVIE).txt \
+	$(HEADLESS_BIN) --rom $(ROM) --movie movies/$(MOVIE).txt \
 	  --out $(BUILD)/run/$(MOVIE) --frames $(if $(FRAMES),$(FRAMES),600) \
 	  --frame-every 60 --state-every 300
 
 check-game-objects: build
+	+@$(MAKE) --no-print-directory check-game-objects-final
+
+# Names the game binaries may define although no game object does: the C runtime
+# start and exit stubs from crt1.o/crti.o/crtbegin.o and libgcc's transaction
+# memory clones. SDL is linked dynamically, so it contributes no defined symbol.
+GAME_CRT_SYMBOLS := _start _init _fini data_start register_tm_clones \
+  deregister_tm_clones frame_dummy __do_global_dtors_aux
+
+# Names the oracle cores define and the game legitimately defines too: the test
+# harnesses under oracle/ provide stubs with the names of src/platform functions,
+# and clang emits the same local copies of libc printf helpers on both sides.
+GAME_SHARED_SYMBOLS := main m68k_run m68k_sync io_reset vdp_reset vdp_dma_update \
+  _ZL7fprintfP8_IO_FILEU17pass_object_size1PKcz \
+  _ZL8snprintfPcU17pass_object_size1mPKcz
+
+GAME_ORACLE_CORE_OBJS = $(sort $(MUSASHI_OBJS) $(REFEMU_OBJS) $(DIFFTEST_MUSASHI_OBJS))
+
+check-game-objects-final: $(GAME_DEPS)
 	@set -u; \
-	bad=0; n=0; \
-	for b in $(GAME_BINARIES); do \
-	  if [ ! -x "$$b" ]; then \
-	    echo "FAIL: check-game-objects missing binary $$b"; exit 1; fi; \
-	done; \
-	for o in $(ALL_GAME_OBJS); do \
-	  n=$$((n+1)); \
-	  if [ ! -f "$$o" ]; then \
-	    echo "FAIL: check-game-objects missing object $$o"; exit 1; fi; \
-	  case "$$o" in oracle/*|$(BUILD)/oracle/*) \
-	    echo "FAIL: check-game-objects oracle object $$o"; bad=1;; esac; \
-	  if [ -n "$${GPGX_SRC:-}" ]; then \
-	    case "$$o" in "$$GPGX_SRC"/*) \
-	      echo "FAIL: check-game-objects reference-core object $$o"; bad=1;; esac; fi; \
-	  if [ -n "$${MUSASHI_SRC:-}" ]; then \
-	    case "$$o" in "$$MUSASHI_SRC"/*) \
-	      echo "FAIL: check-game-objects reference-core object $$o"; bad=1;; esac; fi; \
-	done; \
-	for lib in $(GAME_LIBS); do \
-	  case "$$lib" in -L*) dir=$${lib#-L};; /*) dir=$$lib;; *) continue;; esac; \
-	  case "$$dir" in oracle/*|$(BUILD)/oracle/*) \
-	    echo "FAIL: check-game-objects oracle library $$lib"; bad=1;; esac; \
-	  if [ -n "$${GPGX_SRC:-}" ]; then \
-	    case "$$dir" in "$$GPGX_SRC"/*) \
-	      echo "FAIL: check-game-objects reference-core library $$lib"; bad=1;; esac; fi; \
-	  if [ -n "$${MUSASHI_SRC:-}" ]; then \
-	    case "$$dir" in "$$MUSASHI_SRC"/*) \
-	      echo "FAIL: check-game-objects reference-core library $$lib"; bad=1;; esac; fi; \
-	done; \
-	[ "$$bad" -eq 0 ] || exit 1; \
-	symbols=$$(nm $(GAME_BINARIES) 2>/dev/null | \
-	  grep -E 'm68k_execute|m68ki_|m68k_pulse_reset|z80_run|YM2612|genesis_|vdp_ctrl_w|render_line_m5' || true); \
-	if [ -n "$$symbols" ]; then \
-	  echo "FAIL: check-game-objects reference-core symbols:"; \
-	  echo "$$symbols"; exit 1; fi; \
-	sdl=$$(grep -rlE '#[[:space:]]*include[[:space:]]*[<"](SDL|SDL2)' src \
-	  --include='*.c' --include='*.h' | grep -v '^src/platform/backend_sdl.c$$' || true); \
-	if [ -n "$$sdl" ]; then \
-	  echo "FAIL: check-game-objects SDL include outside src/platform/backend_sdl.c:"; \
-	  echo "$$sdl"; exit 1; fi; \
-	echo "PASS: check-game-objects binaries=$(words $(GAME_BINARIES)) objects=$$n"
+	sdl=$$(grep -rlE '#[[:space:]]*include[[:space:]]*[<"](SDL|SDL2)' src --include='*.c' --include='*.h'); \
+	status=$$?; \
+	if [ "$$status" -gt 1 ]; then \
+	  echo "FAIL: check-game-objects the SDL include scan failed with grep status $$status"; exit 1; fi; \
+	case "$$sdl" in \
+	  ""|src/platform/backend_sdl.c) ;; \
+	  *) echo "FAIL: check-game-objects SDL include outside src/platform/backend_sdl.c:"; \
+	     echo "$$sdl"; exit 1 ;; \
+	esac; \
+	tools/check_game_objects.sh \
+	  --binary $(HEADLESS_BIN) $(HEADLESS_OBJS) \
+	  --binary $(SDL_BIN) $(SDL_OBJS) \
+	  --binary $(TRACE_BIN) $(TRACE_OBJS) \
+	  --object-root $(GAME_OBJDIR)/gen/=$(BUILD)/gen/ \
+	  --object-root $(GAME_OBJDIR)/= \
+	  --object-root $(GAME_TRACE_OBJDIR)/gen/=$(BUILD)/gen/ \
+	  --object-root $(GAME_TRACE_OBJDIR)/= \
+	  --source-tree src \
+	  --source-tree $(BUILD)/gen \
+	  $(foreach symbol,$(GAME_CRT_SYMBOLS),--allow-symbol $(symbol)) \
+	  $(foreach symbol,$(GAME_SHARED_SYMBOLS),--shared-symbol $(symbol)) \
+	  $(foreach object,$(GAME_ORACLE_CORE_OBJS),--oracle-object $(object)) \
+	  $(foreach lib,$(GAME_LIBS),--lib $(lib))
+
+CHECK_GAME_OBJECTS_SELFTEST := tests/build/test_check_game_objects.sh
+CHECK_GAME_OBJECTS_SELFTEST_DIR := $(BUILD)/check-game-objects-selftest
+
+.PHONY: check-game-objects-selftest
+check-game-objects-selftest:
+	@bash $(CHECK_GAME_OBJECTS_SELFTEST) tools/check_game_objects.sh "$(CC)" \
+	  $(CHECK_GAME_OBJECTS_SELFTEST_DIR)
