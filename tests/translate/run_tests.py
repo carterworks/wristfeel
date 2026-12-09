@@ -1084,6 +1084,13 @@ def flow_continuation_checks():
     flow.call(ctx, 0x400, 0x202)
     if not ctx.lines[-1].startswith("while ((c->pc & 0xFFFFFFu) != 0x00000202u)"):
         errors.append("next block: last line is %r" % ctx.lines[-1])
+    probe = ctx.lines[-4:-1]
+    if probe != [
+        "#ifdef M68K_TRACE",
+        "if ((c->pc & 0xFFFFFFu) != 0x00000202u) m68k_stack_abandon(c);",
+        "#endif",
+    ]:
+        errors.append("abandon probe before the resume loop is %r" % (probe,))
 
     return errors
 

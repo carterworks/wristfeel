@@ -10,6 +10,63 @@ struct cpu g_cpu;
 struct trace m68k_trace_state;
 int m68k_trace_cycles;
 
+#ifdef M68K_TRACE
+static const char *stack_base;
+static FILE *stack_log;
+static int stack_on;
+static uintptr_t stack_max;
+static uintptr_t stack_frame_max;
+static unsigned stack_frames_seen;
+static unsigned stack_abandon_events;
+
+static uintptr_t stack_depth(uintptr_t here)
+{
+  return (uintptr_t)stack_base - here;
+}
+
+static void stack_note(uintptr_t here)
+{
+  if (!stack_on) return;
+  uintptr_t depth = stack_depth(here);
+  if (depth > stack_max) {
+    stack_max = depth;
+    fprintf(stack_log, "max %lu insn %llu\n", (unsigned long)depth,
+            (unsigned long long)m68k_trace_state.index);
+  }
+  if (depth > stack_frame_max) stack_frame_max = depth;
+}
+
+void m68k_stack_begin(const void *base)
+{
+  stack_base = base;
+  const char *path = getenv("RISTAR_STACK_LOG");
+  if (path && *path) stack_log = fopen(path, "w");
+  stack_on = stack_log != NULL;
+}
+
+void m68k_stack_abandon(const struct cpu *c)
+{
+  if (!stack_on) return;
+  uintptr_t depth = stack_depth((uintptr_t)&depth);
+  stack_abandon_events++;
+  fprintf(stack_log, "abandon %llu %06X -> %06X depth %lu\n",
+          (unsigned long long)m68k_trace_state.index,
+          c->insn_pc & 0xFFFFFFu, c->pc & 0xFFFFFFu, (unsigned long)depth);
+}
+
+static void stack_frame_end(uintptr_t here)
+{
+  if (!stack_on) return;
+  stack_note(here);
+  if (hw_frame == stack_frames_seen) return;
+  fprintf(stack_log, "frame %u depth %lu max %lu events %u\n",
+          hw_frame - 1, (unsigned long)stack_depth(here),
+          (unsigned long)stack_frame_max, stack_abandon_events);
+  stack_frames_seen = hw_frame;
+  stack_frame_max = stack_depth(here);
+}
+#endif
+
 void m68k_reset(struct cpu *c)
 {
   c->s = 1;
@@ -36,7 +93,15 @@ void m68k_sync(struct cpu *c, uint32_t pc)
   for (;;) {
     c->cycles += c->pending;
     c->pending = 0;
-    if (c->cycles >= c->cycle_end) hw_sync(c);
+    if (c->cycles >= c->cycle_end) {
+      hw_sync(c);
+#ifdef M68K_TRACE
+      {
+        uintptr_t here = (uintptr_t)&here;
+        stack_frame_end(here);
+      }
+#endif
+    }
     if (c->irq <= c->imask) return;
     m68k_irq(c, pc);
   }
@@ -62,6 +127,9 @@ static void m68k_interrupt(struct cpu *c, uint32_t ret_pc, int inside_instructio
   c->jump_kind = 'v';
   c->pc = rd32(0x60 + 4 * (uint32_t)level) & 0xFFFFFFu;
   m68k_jump(c);
+#ifdef M68K_TRACE
+  if ((c->pc & 0xFFFFFFu) != (ret_pc & 0xFFFFFFu)) m68k_stack_abandon(c);
+#endif
   while ((c->pc & 0xFFFFFFu) != (ret_pc & 0xFFFFFFu)) {
     if (!m68k_resume(c)) {
       char reason[96];
@@ -154,6 +222,12 @@ _Noreturn void m68k_trap_unknown(struct cpu *c)
 
 void m68k_trace(struct cpu *c, uint32_t pc)
 {
+#ifdef M68K_TRACE
+  {
+    uintptr_t here = (uintptr_t)&here;
+    stack_note(here);
+  }
+#endif
   uint32_t address = pc & 0xFFFFFFu;
   if (!m68k_trace_cycles) {
     trace_step(&m68k_trace_state, address, c->d, c->a, m68k_get_sr(c));

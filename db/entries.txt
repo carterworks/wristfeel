@@ -1,4 +1,6 @@
+000508 rts return target: the level-6 handler's wait stub returns here (rts 006C72 -> 000508, observed at rig level1 instruction 9604704); 000508 is the bra back to the 0004EC main loop, its return address pushed by jsr $006490 at 000504
 0044B0 hint handler via FFEA70 trampoline (immediate store at 0x4A8; also 0x6D08 0x8588 0xBC10 0xD4FA 0xE150 0xE4F0 0xEA5A 0xF1D8 0x619A4 0x61A0E 0x61AC2 and table 0x56174[0])
+006C6C rte return target: 004302 overwrites the level-6 handler's stacked PC with 006C6C (move.l #$6C6C,(2,a7)) after saving the interrupted SR/PC to FFE6CC/FFE6CE; the wait stub is also reached by jmp 006C6C at 004CA6 (observed in the rig trace at level1 instruction 9604701)
 00BDFA hint handler via FFEA70 trampoline (immediate store at 0xBDF0)
 00BE14 hint handler via FFEA70 trampoline (immediate store at 0xBE08)
 00BE9A hint handler via FFEA70 trampoline (immediate store at 0xBE8A)

@@ -99,6 +99,12 @@ class ProgramFlow(Flow):
         ctx.emit("wr32(c->a[7], %s);" % _u32(self.logical_pc(return_addr)))
 
     def _resume(self, ctx, return_addr):
+        ctx.emit("#ifdef M68K_TRACE")
+        ctx.emit(
+            "if ((c->pc & 0xFFFFFFu) != %s) m68k_stack_abandon(c);"
+            % _u32(mask(return_addr))
+        )
+        ctx.emit("#endif")
         ctx.emit(
             "while ((c->pc & 0xFFFFFFu) != %s) { if (!m68k_resume(c)) return; }"
             % _u32(mask(return_addr))

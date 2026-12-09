@@ -27,6 +27,9 @@ int main(int argc, char **argv)
   if (!run_parse_args(argc, argv, &options)) return 2;
   if (!run_begin(&options)) return 2;
 
+#ifdef M68K_TRACE
+  m68k_stack_begin(&options);
+#endif
   m68k_reset(&g_cpu);
   g_cpu.a[7] = rd32(0);
   g_cpu.pc = rd32(4) & 0xFFFFFF;

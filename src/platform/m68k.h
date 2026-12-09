@@ -56,6 +56,8 @@ void m68k_set_sr(struct cpu *c, uint16_t sr);
 
 #ifdef M68K_TRACE
 #define M68K_TRACE_HOOK(c, pc) m68k_trace((c), (pc))
+void m68k_stack_begin(const void *base);
+void m68k_stack_abandon(const struct cpu *c);
 #else
 #define M68K_TRACE_HOOK(c, pc) ((void)0)
 #endif
