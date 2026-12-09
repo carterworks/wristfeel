@@ -160,3 +160,58 @@ elsewhere:
   frame). We clamp a negative budget to zero instead; no such call occurs in these movies.
 - `./dev build` currently fails on a missing `build/gen/gen_031.c` (translation output
   mid-regeneration), not on anything in `src/platform/`.
+
+## 2026-12-09 - YM2612 busy bit kept, interrupt entry cost discarded, sprite dot limit
+
+A task ("platform timing 2") implemented two rules of `docs/hw/timing_spec_2.md` and died
+before finishing.  This section replaces its notes.  Every count below is game frames whose
+framebuffer hash equals the reference emulator's (`build/ref/<movie>/hashes.txt`), measured
+with a private rig built from exactly the listed platform sources (the rig equals the game on
+every column of every movie, re-checked at the end).
+
+| platform sources | idle /3000 | level1 /3600 | attract /9000 | options /3400 | pause /3200 | round1_long /14000 | random /6000 | sound_test /1740 |
+|---|---|---|---|---|---|---|---|---|
+| HEAD (`e76d107`) | 2593 | 2085 | 3501 | 3383 | 1756 | 1811 | 2114 | 1738 |
+| + busy bit (step 1) | 2624 | 3599 | 3515 | 3399 | 3199 | 13981 | 5999 | 1739 |
+| + busy bit + interrupt entry (step 2, the dead task's tree) | 2624 | 2086 | - | - | - | - | - | - |
+| + busy bit + sprite dot limit (kept) | 2624 | 3599 | 3515 | 3399 | 3199 | 13995 | 5999 | 1739 |
+
+### Kept: YM2612 busy bit (`src/platform/io.c`, `sched.c`, `hw.h`)
+
+`docs/hw/timing_spec_2.md` section 3.7.  A data-port write (`0xA04001`/`0xA04003` with the Z80
+bus granted) sets `ym_busy_end = ceil(t / 42) * 42 + 1344`; a read of `0xA04000` returns `0x80`
+while `t < ym_busy_end`, `t` taken after the 7-mclk Z80-area latency (the specification's
+`t + 7 < busy_end`).  `frame_end` rebases the deadline with the CPU counter
+(`io_rebase_clock`); without the rebase a write near a frame end keeps the chip busy for the
+whole next frame.  The dead task's address latch and write time were state that nothing read
+and were removed.
+
+Cause it removes: the 68000-side YM write routine `0x0C998C` polls
+`btst #7,(0xA04000)` at `0x0C9992` before every register write.  With bit 7 always 0 the
+game's sound update ran shorter than the reference's from frame 168 on, the main loop and the
+vertical interrupt met at different points, and the object state drifted (the "flying
+creature" and HUD pixels of `level1`).  Tests: `tests/platform/test_sched.c` `spec2-ym-busy-*`
+(no write, the 1000/2300/2407 vector, window boundary, 42-mclk rounding, both ports, word
+writes and repeats, no bus, frame-end rebase).
+
+### Discarded: phase-dependent interrupt entry cost (`hw_irq_ack` in `sched.c`)
+
+Section 1 of the timing specification (50..59 CPU cycles by `(t / 7) mod 10`, instead of the
+runtime's 44).  With it `level1` falls from 3599 to 2086 equal frames (the same loss the dead
+task recorded), and `idle`'s cutscene lead does not move (27 lag frames in 2500-2759 with and
+without it, reference 31).  The rule is probably right in isolation, but alone it removes a
+compensation for the rules that are still missing (interrupt acceptance before the refresh
+charge, status reads at `S + C`, divide/multiply costs), and cycle-exact timing is parked
+unless it fixes a picture: it makes pictures worse, so `hw_irq_ack` is back to HEAD and the
+four `spec2-irq-entry-*` tests and the widened `vint-once-per-frame` bound were removed with
+it.  If it is revisited, it must come with items 3-6 of section 5.3 of the specification and be
+judged by `./dev check-ref-pictures`.
+
+### Added: sprite dot limit (`src/platform/vdp_render.c`)
+
+`docs/hw/platform_spec.md` section 10.  The sprite that crosses the 320-pixel (H40) line limit
+is drawn up to the limit instead of being dropped.  Found because 14 `round1_long` frames had
+equal work RAM, VRAM, CRAM, VSRAM and registers at the frame end but 1-13 different pixels, and
+rendering the reference's own state with our renderer reproduced exactly our pixels.  Test:
+`tests/platform/test_render_sprites.c` (`./dev check-platform-render`; the old renderer fails
+its first case).  `round1_long` 13981 -> 13995.

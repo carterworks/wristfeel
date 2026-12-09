@@ -1,5 +1,91 @@
 # Frame differences against the reference recording
 
+**Answer (Wed Dec 09 2026, after the fixes below): the game is visibly correct.**  On the six
+gameplay and menu movies (`level1`, `options`, `pause`, `random`, `sound_test`, `round1_long`,
+31 940 frames) every frame but one per movie (five in `round1_long`) is pixel-identical to the
+reference emulator, and the exceptions differ by 4-14 pixels on a single frame each.  Those
+exceptions, and the long stretches of `idle` (376 frames) and `attract` (5485 frames), are
+timing, not wrong pictures: the same scene shown a few frames earlier than the reference,
+because the reference has a few more lag frames (frames where the game's per-frame work misses
+the vertical interrupt) in one CPU-heavy cutscene.  The evidence is state, not only pixels:
+the reference's own VDP state rendered by our renderer reproduces the reference picture on
+every steady frame, the work RAM outside the stack equals the reference at every frame end before
+`idle`/`attract` 2573 apart from half-written buffers in loading frames that converge again, and from there on our state equals the reference's state 1-12 frames
+later.  A player would see nothing: a sprite one frame late in a lag frame, a cutscene that
+starts and fades 1-5 frames (17-83 ms) earlier, and in the attract demo, which then runs 12
+frames ahead, decorative birds in other places.  Two causes of wrong pictures were found and
+fixed: the YM2612 busy bit (a hardware value the game polls) and the sprite dot limit (a
+renderer defect).  Cycle-exact timing stays parked.
+
+## 1. Equal frames per movie
+
+Frames whose framebuffer equals the reference's (`./dev check-ref-pictures`, tolerance 64
+pixels of 71 680 visible).  "Before" is HEAD `e76d107` platform sources, "after" is the
+working tree described in `docs/notes/platform_fixes.md` (busy bit + dot limit).
+
+| movie | frames | equal before | equal after | within 64 px after | worst frame after |
+|---|---|---|---|---|---|
+| level1 | 3600 | 2085 | 3599 | 3600 | 6 px |
+| options | 3400 | 3383 | 3399 | 3400 | 6 px |
+| pause | 3200 | 1756 | 3199 | 3200 | 6 px |
+| random | 6000 | 2114 | 5999 | 6000 | 6 px |
+| sound_test | 1740 | 1738 | 1739 | 1740 | 6 px |
+| round1_long | 14000 | 1811 | 13995 | 14000 | 14 px |
+| idle | 3000 | 2593 | 2624 | 2694 | 70 746 px |
+| attract | 9000 | 3501 | 3515 | 3591 | 71 680 px |
+
+Game against rig after the fixes: all six columns (fb, ram, vram, cram, vsram, regs) equal on
+every frame of all eight movies, with a game binary linked from the shared translated objects
+and the final platform sources, and a rig built from the same sources.
+
+## 2. Classification with causes
+
+Classes: (A) same VDP state, different picture = renderer; (B) different VDP state because
+the game state diverged through a hardware value the game read; (C) the same pictures shifted
+in time, or a sub-frame timing difference.
+
+| movie | frames | class | pixels | cause | evidence |
+|---|---|---|---|---|---|
+| level1, options, pause, random, round1_long (before) | level1 1752-3336 and similar runs, ~1500 frames per movie | B, **fixed** | 1-536 | YM2612 status bit 7 at `0xA04000`: the 68000-side YM write routine `0x0C998C` polls `btst #7,(0xA04000)` at `0x0C9992`; our port returned 0, the reference busy for ~1344 mclk after each data write.  The sound update was shorter, the main loop met the interrupt elsewhere, the object state drifted from frame 168 (the "flying creature" pixels) | `docs/hw/timing_spec_2.md` sections 3.7 and 4.2; level1 2085 -> 3599 equal frames with only this change |
+| round1_long | 3667, 3679, 3703, 3878, 3919, 5975-5980, 6041, 6043, 6187 (14) | A, **fixed** | 1-13 | sprite dot limit: the sprite crossing the 320-pixel line limit was dropped, the reference draws it up to the limit | RAM, VRAM, CRAM, VSRAM and registers equal at those frame ends; our renderer on the reference's state gave our pixels; `docs/hw/platform_spec.md` section 10 |
+| all eight movies | 413 | C | 6 | lag frame: the vertical interrupt lands inside `object_script_run` (`0x4FCA`, its step `0x5050`) while it rebuilds the sprite buffer at `FFEC00`; `vint_upload_sprites_and_palette` (`0x4314`) DMAs the half-built buffer.  Frame 412 ends at PC `0x5058` in the reference and `0x508A` in ours; the work RAM outside the stack is equal; SAT entry 37 (`0xA928`) differs on 413 only | per-frame states of both runs |
+| round1_long | 5606, 13457, 13880, 13882 | C | 4-14 | the same half-built sprite buffer: frame-end PCs `0x50AE/0x508C`, `0x5018/0x50C4`, `0x5080/0x50BE`, `0x506E/0x50AA` (reference/ours) the frame before; `FFEC00` differs at that frame end and the SAT the next frame, then both are equal again | per-frame states |
+| idle, attract | 2576-2999 (idle 376 frames); attract 2576-8999 | C | up to 70 746 | the cutscene that starts at 2573 is CPU-bound: both runs miss the vertical interrupt every ~3 frames, the reference 31 times in 2500-2759, ours 27.  Our scene logic is 1-5 frames ahead while the interrupt-driven parts (palette fade, two-frame flicker) run on the frame clock, so many frames combine the two at phases the reference never shows (no exact match at any offset) | work RAM outside the stack (`FF0000-FFFBFF`) equal at every frame end up to 2572 except transient half-written buffers in loading frames (202-220, 590-615, 1446-1540) that converge; the plane-A row request `FFF100` is issued at 2573 by us, 2574 by the reference; frame-end PCs per frame; frames 2831-2918 equal the reference 5 frames later; `idle/diff_002739.png` is the same star field scrolled further |
+| attract | 4000-8999 | C | 0-480 at the best offset | consequence of the lead: the attract demo plays the same input 11-12 frames ahead of the reference (Ristar, scroll, HUD identical at +12); the decorative birds in the background sit elsewhere because their pattern follows the frame clock, not the demo | ours 6400 against reference 6412: 480 px, all on the small birds; object slots `FFC800-FFD0FF` hold the same objects in other order |
+
+What causes the extra lag frames in the reference was narrowed but not chased (class C is
+parked): it is CPU throughput in this one cutscene, not a value read from hardware.  The
+phase-dependent interrupt entry cost (`docs/hw/timing_spec_2.md` section 1) does not change
+it (27 lag frames with and without it).  The candidates left are the other rules of that
+specification that change the 68000's speed: the opcode costs of section 2.8 (the translator
+and the cycle table, not `src/platform`), the data-dependent DIVU/DIVS/MULU/MULS costs of
+sections 2.1-2.7, and interrupt acceptance before the refresh charge (section 1.5).
+
+## 3. Evidence to look at
+
+Binaries frozen in `build/pictures/bin/` (SHA256SUMS there): `ristar-headless` is the shared
+translated objects linked with the final platform sources (`0ed22b7a...`), `rig` the rig
+from the same sources, `refemu` the reference.  Regenerate with
+`./dev pictures MOVIE=<movie>`.
+
+```
+build/pictures/level1_side_by_side.mp4   build/pictures/level1_contact.png   build/pictures/level1/diff_000413.png
+build/pictures/idle_side_by_side.mp4     build/pictures/idle_contact.png     build/pictures/idle/diff_00*.png
+build/pictures/round1_long_side_by_side.mp4  build/pictures/round1_long_contact.png  build/pictures/round1_long/diff_*.png
+build/pictures/<movie>/compare_game_ref.txt, compare_game_rig.txt, pixel_stats.txt, picture_matches.txt
+build/pictures/before-1477ea6/           the earlier pictures (section 4)
+```
+
+The check `./dev check-ref-pictures` reruns the game and the reference on all eight movies and
+fails when a movie's equal or within-64-pixel count falls below `tests/ref_pictures/floors.txt`.
+
+## 4. The earlier analysis at commit 1477ea6 (superseded)
+
+Kept for the record; its numbers are the "before" column of section 1, its level1 "flying
+creature" difference was the YM2612 busy bit, and its pictures now live under
+`build/pictures/before-1477ea6/`.
+
+
 Date: Wed Dec 09 2026.  State: commit `1477ea6` (see section 1).
 
 Question: on the frames where the game's framebuffer hash differs from the reference
@@ -24,10 +110,10 @@ pixel-identical, so those frames are "same picture, slightly different pixels" r
 clean offset.  Nothing is garbage: every differing picture shows the same screen as the
 reference, with no missing background, font or tile set and no wrong scroll of the level.
 
-## 1. State of the binaries
+### 1. State of the binaries
 
 `build/ristar-headless`, `build/oracle/rig` and `build/oracle/refemu` were copied to
-`build/pictures/bin/` at the start of this work (other workers were editing `src/platform`
+`build/pictures/before-1477ea6/bin/` at the start of this work (other workers were editing `src/platform`
 and rebuilding `build/`).  All runs below used only those copies.  SHA-256:
 
 ```
@@ -37,7 +123,7 @@ c85139af44bec2ff7e8e11a5349834bb2fc0dd90af6a3ae89a6b19946fa894c1  rig
 d675ef83bb4f2a7470e76f43b10935e8beb8aa6a3264649e3fc975fdaea59c8f  ristar-headless
 ```
 
-`build/pictures/bin/SHA256SUMS` holds the same list.  `git log` head was `1477ea6 Log
+`build/pictures/before-1477ea6/bin/SHA256SUMS` holds the same list.  `git log` head was `1477ea6 Log
 integration checks 0020`; `git status` showed only `tools/m68k/emit.py`,
 `tools/m68k/program.py`, `tools/translate.py` and `tools/worklist.py` modified (no
 `src/platform` change) at the time the binaries were copied.  The tree kept changing while
@@ -50,7 +136,7 @@ The copies reproduce log 0020's numbers exactly, so by the task's rule the state
 **commit 1477ea6**:
 
 ```
-game vs build/ref/idle     (build/pictures/idle/compare_game_ref.txt)
+game vs build/ref/idle     (build/pictures/before-1477ea6/idle/compare_game_ref.txt)
 fb: compared=3000 equal=2593 first_diff=413
 ram: compared=3000 equal=488 first_diff=168
 vram: compared=3000 equal=2496 first_diff=181
@@ -58,7 +144,7 @@ cram: compared=3000 equal=2958 first_diff=2578
 vsram: compared=3000 equal=2585 first_diff=2577
 regs: compared=3000 equal=2999 first_diff=168
 
-game vs build/ref/level1   (build/pictures/level1/compare_game_ref.txt)
+game vs build/ref/level1   (build/pictures/before-1477ea6/level1/compare_game_ref.txt)
 fb: compared=3600 equal=2085 first_diff=413
 ram: compared=3600 equal=209 first_diff=168
 vram: compared=3600 equal=1580 first_diff=181
@@ -84,13 +170,13 @@ A fresh `refemu` run made from the same copy is byte-identical to the recorded r
 (`compare_runs.py` on all six columns: 3000/3000 and 3600/3600 equal), so the recording and
 the fresh reference pictures are the same run.
 
-Runs: `build/pictures/runs/<movie>/{game,ref,rig}/hashes.txt` and, for `game` and `ref`,
+Runs: `build/pictures/before-1477ea6/runs/<movie>/{game,ref,rig}/hashes.txt` and, for `game` and `ref`,
 `frames/NNNNNN.ppm` for every frame (320x224).  The framebuffer hash covers the 320x240
 framebuffer buffer; the PPM covers the 320x224 visible area.  Every hash-differing frame of
 both movies also differs inside the visible area (checked over all 1922 differing frames),
 so no difference is hiding in the 16 bottom rows.
 
-## 2. Hash offsets, +-3 (part 1)
+### 2. Hash offsets, +-3 (part 1)
 
 Rule: a frame equal at k=0 is counted only there.  An offset match is counted only for
 frames that differ at k=0, so a still picture cannot inflate a lag.  `ours[N]` is compared
@@ -158,7 +244,7 @@ So the offset is *not* a constant lag that starts once and stays: `level1`'s run
 scattered and carry no offset at all, while `idle` has one long run with a drifting 1-5
 frame lead (section 4).
 
-## 3. Pictures (part 2)
+### 3. Pictures (part 2)
 
 Three panels per file: ours on top, reference in the middle, difference mask
 (differing pixels white on black) at the bottom, each at 2x, frame number in the top-left
@@ -205,7 +291,7 @@ median 130, max 420; 2126-3286: median 175, max 536; 3300-3331: median 72, max 1
 and 3336: 1.  `idle` per run: 413: 8; 419: 4; 2576-2918: median 3207, max 70800 (148
 frames over 10,000 pixels); 2920: 13; 2922-2923: 324; 2941-2999: median 722, max 932.
 
-## 4. Are the differing pictures reference pictures from another time?
+### 4. Are the differing pictures reference pictures from another time?
 
 For every differing frame the picture was compared against **all** 3000 or 3600 reference
 pictures, not just +-3 (`picture_matches.txt`).  This is the decisive test for "the same
@@ -285,7 +371,7 @@ frame 2600 ours is one step of the 3-bit CRAM ladder lower in every channel (our
 the reference has 0x44, e.g. 0x002222 against 0x004444), which is reference 2603's palette:
 the same picture 3 frames further into the fade.
 
-## 5. Why `level1` frames differ
+### 5. Why `level1` frames differ
 
 `level1` 1750 onwards: every differing frame is the same level view as the reference.  The
 differences are local: 1-536 pixels, always in CRAM-equal frames and, for all 1515 of them,
@@ -301,24 +387,24 @@ from frame 168 (interrupt entry cost, FIFO stall exit and per-instruction cycle 
 docs/notes/platform_fixes.md), the object state differs slightly; VRAM differing on these
 frames says the uploaded sprite tiles are part of the difference.
 
-## 6. Files (part 3) and how to regenerate
+### 6. Files (part 3) and how to regenerate
 
 ```
-build/pictures/bin/                                  the four frozen binaries + SHA256SUMS
-build/pictures/runs/<movie>/{game,ref,rig}/          hashes.txt, frames/*.ppm
-build/pictures/<movie>/offsets.txt                   part-1 tables (per column, plus runs)
-build/pictures/<movie>/pixel_stats.txt               pixel counts for every differing frame
-build/pictures/<movie>/picture_matches.txt           identical reference frames anywhere
-build/pictures/<movie>/diff_frames.txt               the chosen frames and their statistics
-build/pictures/<movie>/diff_NNNNNN.png               three-panel pictures (640x1372)
-build/pictures/<movie>/compare_game_ref.txt          game vs reference (six lines)
-build/pictures/<movie>/compare_game_rig.txt          game vs rig (six lines)
-build/pictures/level1_contact.png                    30 pairs, frame 0,120,...,3480 (640x27832)
-build/pictures/level1_contact.txt                    row, frame, y of ours, y of reference
-build/pictures/level1_side_by_side.mp4               all 3600 frames, ours left, ref right, 60 fps
-build/pictures/idle_contact.png                      25 pairs, frame 0,120,...,2880 (640x23192)
-build/pictures/idle_contact.txt
-build/pictures/idle_side_by_side.mp4                 all 3000 frames, 60 fps
+build/pictures/before-1477ea6/bin/                                  the four frozen binaries + SHA256SUMS
+build/pictures/before-1477ea6/runs/<movie>/{game,ref,rig}/          hashes.txt, frames/*.ppm
+build/pictures/before-1477ea6/<movie>/offsets.txt                   part-1 tables (per column, plus runs)
+build/pictures/before-1477ea6/<movie>/pixel_stats.txt               pixel counts for every differing frame
+build/pictures/before-1477ea6/<movie>/picture_matches.txt           identical reference frames anywhere
+build/pictures/before-1477ea6/<movie>/diff_frames.txt               the chosen frames and their statistics
+build/pictures/before-1477ea6/<movie>/diff_NNNNNN.png               three-panel pictures (640x1372)
+build/pictures/before-1477ea6/<movie>/compare_game_ref.txt          game vs reference (six lines)
+build/pictures/before-1477ea6/<movie>/compare_game_rig.txt          game vs rig (six lines)
+build/pictures/before-1477ea6/level1_contact.png                    30 pairs, frame 0,120,...,3480 (640x27832)
+build/pictures/before-1477ea6/level1_contact.txt                    row, frame, y of ours, y of reference
+build/pictures/before-1477ea6/level1_side_by_side.mp4               all 3600 frames, ours left, ref right, 60 fps
+build/pictures/before-1477ea6/idle_contact.png                      25 pairs, frame 0,120,...,2880 (640x23192)
+build/pictures/before-1477ea6/idle_contact.txt
+build/pictures/before-1477ea6/idle_side_by_side.mp4                 all 3000 frames, 60 fps
 ```
 
 Sizes: `level1_contact.png` 1,017,200 B; `level1_contact.txt` 582 B;
@@ -328,7 +414,7 @@ frames, 60 fps).  The diff PNGs are 640x1372 and 8-55 kB each; the whole `build/
 tree is 394 MB, 364 MB of it the per-frame PPMs.
 
 Regenerate everything for one movie (the runs are reused when they already exist; delete
-`build/pictures/runs/<movie>` to redo them, delete `build/pictures/bin` to take a new
+`build/pictures/before-1477ea6/runs/<movie>` to redo them, delete `build/pictures/before-1477ea6/bin` to take a new
 binary snapshot):
 
 ```
@@ -338,21 +424,21 @@ binary snapshot):
 
 The target is `mk/pictures.mk`; the `Makefile` already includes `mk/*.mk`, so no include
 line was added.  It runs the frozen binaries, `tools/compare_runs.py` (game vs reference
-and game vs rig, logs in `build/pictures/<movie>/`) and
+and game vs rig, logs in `build/pictures/before-1477ea6/<movie>/`) and
 `python3 tools/frame_pictures.py all`.  Individual steps:
 
 ```
-build/pictures/bin/ristar-headless --rom rom/ristar.md --movie movies/level1.txt \
-  --frames 3600 --frame-every 1 --out build/pictures/runs/level1/game
-build/pictures/bin/refemu --rom rom/ristar.md --movie movies/level1.txt \
-  --frames 3600 --frame-every 1 --out build/pictures/runs/level1/ref
-build/pictures/bin/rig --cycles build/pictures/bin/musashi_cycles.bin --rom rom/ristar.md \
-  --movie movies/level1.txt --frames 3600 --out build/pictures/runs/level1/rig
-python3 tools/compare_runs.py build/pictures/runs/level1/game build/pictures/runs/level1/ref
-python3 tools/frame_pictures.py offsets --ours ... --reference ... --out build/pictures/level1
-python3 tools/frame_pictures.py stats   --ours ... --reference ... --out build/pictures/level1
-python3 tools/frame_pictures.py matches --ours ... --reference ... --out build/pictures/level1
-python3 tools/frame_pictures.py diff    --ours ... --reference ... --out build/pictures/level1
+build/pictures/before-1477ea6/bin/ristar-headless --rom rom/ristar.md --movie movies/level1.txt \
+  --frames 3600 --frame-every 1 --out build/pictures/before-1477ea6/runs/level1/game
+build/pictures/before-1477ea6/bin/refemu --rom rom/ristar.md --movie movies/level1.txt \
+  --frames 3600 --frame-every 1 --out build/pictures/before-1477ea6/runs/level1/ref
+build/pictures/before-1477ea6/bin/rig --cycles build/pictures/before-1477ea6/bin/musashi_cycles.bin --rom rom/ristar.md \
+  --movie movies/level1.txt --frames 3600 --out build/pictures/before-1477ea6/runs/level1/rig
+python3 tools/compare_runs.py build/pictures/before-1477ea6/runs/level1/game build/pictures/before-1477ea6/runs/level1/ref
+python3 tools/frame_pictures.py offsets --ours ... --reference ... --out build/pictures/before-1477ea6/level1
+python3 tools/frame_pictures.py stats   --ours ... --reference ... --out build/pictures/before-1477ea6/level1
+python3 tools/frame_pictures.py matches --ours ... --reference ... --out build/pictures/before-1477ea6/level1
+python3 tools/frame_pictures.py diff    --ours ... --reference ... --out build/pictures/before-1477ea6/level1
 python3 tools/frame_pictures.py contact --ours ... --reference ... --out build/pictures --name level1
 python3 tools/frame_pictures.py video   --ours ... --reference ... --out build/pictures --name level1
 ```
@@ -368,7 +454,7 @@ GAME START / OPTION and the Ristar character; 1500 - the "ROUND 1 PLANET FLORA" 
 2400 - gameplay in Planet Flora with Ristar, the HUD timer and stars; 3300 - the same
 level, further along, HUD timer lower.
 
-## 7. Verdict
+### 7. Verdict
 
 * Are the differing frames the same pictures arriving early or late?  **For `idle`'s
   cutscene, yes, and they arrive early**: frames 2576-2588 are pixel-identical to the
@@ -387,7 +473,7 @@ level, further along, HUD timer lower.
 * The one whole-screen palette difference (`idle` 2578-2620, one 3-bit step, 68k pixels on
   the worst frames) is the fade running 2-5 frames ahead, not a wrong palette.
 
-## 8. Not determined
+### 8. Not determined
 
 - Why our cutscene runs ahead by 1-5 frames: the object state already differs from frame
   168 through the known cycle/interrupt differences, but no trace was run to attribute each
