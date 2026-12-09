@@ -31,6 +31,6 @@ word is never the evidence: raw command output or nothing.
 | `integrator.md` | verify, log and commit a wave of tasks |
 | `review-fix.md` | fix numbered findings of a review |
 | `platform-fix.md` | fix one platform divergence from the reference |
-| `decompile-function.md` | replace one translated function with hand-written C |
+| `decompile-function.md` | replace one translated function with hand-written C; not usable until tasks D2-D6 of `docs/notes/verifier_design.md` are done |
 
 Placeholders are written `<LIKE-THIS>` and must be replaced before use.
