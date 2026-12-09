@@ -1,20 +1,24 @@
-struct decoder_context
+struct decompressor_context
 struct dma_queue_entry
 struct hint_trampoline_layout
 struct level_object
 struct object_list_heads_layout
 struct object_slot
 struct pad_port_state
-field decoder_context 0x00 4 a0 004284 stores a0-a2 at FFE6B6 with movem.l
-field decoder_context 0x04 4 a1 004284 stores a1 at FFE6B6+4 and 006C74 restores it
-field decoder_context 0x08 4 a2 004284 stores a2 at FFE6B6+8 and 006C74 restores it
-field decoder_context 0x0C 2 d0 004284 stores d0-d3 and d6 at FFE6C2 with movem.w
-field decoder_context 0x0E 2 d1 004284 stores d1 at FFE6C2+2 with movem.w
-field decoder_context 0x10 2 d2 004284 stores d2 at FFE6C2+4 with movem.w
-field decoder_context 0x12 2 d3 004284 stores d3 at FFE6C2+6 with movem.w
-field decoder_context 0x14 2 d6 004284 stores d6 at FFE6C2+8 with movem.w
-field decoder_context 0x16 2 sr 004284 copies the stacked SR to FFE6CC
-field decoder_context 0x18 4 pc 004284 copies the stacked PC to FFE6CE and 006C60 loads it into a3
+struct player_object_layout
+struct sound_channel
+struct sound_state_layout
+struct tile_stream_record
+field decompressor_context 0x00 4 a0 004284 stores a0-a2 at FFE6B6 with movem.l
+field decompressor_context 0x04 4 a1 004284 stores a1 at FFE6B6+4 and 006C74 restores it
+field decompressor_context 0x08 4 a2 004284 stores a2 at FFE6B6+8 and 006C74 restores it
+field decompressor_context 0x0C 2 d0 004284 stores d0-d3 and d6 at FFE6C2 with movem.w
+field decompressor_context 0x0E 2 d1 004284 stores d1 at FFE6C2+2 with movem.w
+field decompressor_context 0x10 2 d2 004284 stores d2 at FFE6C2+4 with movem.w
+field decompressor_context 0x12 2 d3 004284 stores d3 at FFE6C2+6 with movem.w
+field decompressor_context 0x14 2 d6 004284 stores d6 at FFE6C2+8 with movem.w
+field decompressor_context 0x16 2 sr 004284 copies the stacked SR to FFE6CC
+field decompressor_context 0x18 4 pc 004284 copies the stacked PC to FFE6CE and 006C60 loads it into a3
 field dma_queue_entry 0x0A 1 repeat_delay 00CD4C copies 10(a1) down as the per-entry countdown and 00CD76 reloads it from the variant table at 6(a2,d2.w)
 field dma_queue_entry 0x0B 1 variant 00CD4C reads the variant index from 11(a1) and 00C8DE preloads it with 4 for the four slots at FFE900
 field dma_queue_entry 0x0C 1 pending 00CD84 sets bit 0 of 12(a1) when a transfer is queued and 05D4A0 sets it again for slot 0
@@ -22,20 +26,18 @@ field dma_queue_entry 0x10 4 address_command 00CD92 stores the long 004D10 retur
 field dma_queue_entry 0x14 4 length_registers 00CDA6 stores the 9300/9400 register words built at 00CDA0 into 20(a1)
 field hint_trampoline_layout 0x00 2 opcode the level-4 vector 0x70 points at FFEA70, where the game writes the 4EF9 jmp opcode
 field hint_trampoline_layout 0x02 4 target the jmp abs.l at FFEA70 takes its target from FFEA72, rewritten by 00E142 to 0044B0
-field level_object 0x00 2 handler 004ECA reads the word at (a0), masks it with 7FFC and calls the routine from the table at 00590; a slot with zero is skipped
-field level_object 0x02 1 flags 015E9E tests bit 7 to mirror the x offset and 0167B6 copies bit 4 from the player's same byte
-field level_object 0x04 1 enabled 04166C returns at once when it is zero at 04167C and 039A64 sets it to 1 before the interaction call
+field level_object 0x00 2 handler 004ECA reads the word at (a0), masks it with 7FFC and calls the routine from the table at 003B84; a slot with zero is skipped
+field level_object 0x02 1 flags 015E9E tests bit 7 to mirror the x offset of a spawned object and 0167B6 copies bit 4 from the player's same byte
 field level_object 0x10 2 owner 015AFC stores the spawning object pointer a0 in the six slots it fills, at 015B10 and 015B28
 field level_object 0x14 1 slot_column 015AFC stores 0, 1 and 2 in the three pairs of slots at 015B0A and 01E288 writes the same field from FFAEF4
 field level_object 0x16 1 state 00FB9A takes the byte at 22(a0) as an index and jumps through the table at 2(pc,d0.w)
 field level_object 0x17 1 substate 03630A masks 23(a0) with 7F and uses it as a second jump-table index and 01A296 stores 2 there
 field level_object 0x20 2 x 005416 subtracts the camera FFF020 from 32(a0) and 01C39A copies 112(a1) into 32(a0)
 field level_object 0x24 2 y 005416 subtracts the camera FFF024 from 36(a0) and 01C3A0 copies 116(a1) into 36(a0)
-field level_object 0x28 2 screen_x 005416 stores x minus the camera here with movem.w at 005462
-field level_object 0x2A 2 screen_y 005416 stores y minus the camera here with the same movem.w at 005462
+field level_object 0x28 2 screen_x 005416 stores x minus the camera here with movem.w at 005462 and 0058C6 tests this word
+field level_object 0x2A 2 screen_y 005416 stores y minus the camera here with the same movem.w at 005462 and 0058C6 tests this word
 field level_object 0x2D 1 slot_row 015AFC stores 0 and 1 in the two rows of slots at 015B04 and 015B1C
-field level_object 0x34 1 status 04166C tests bit 0 at 0416A4, 041700 clears bit 1 of 52(a0) and 0416E2 tests bit 1 again
-field level_object 0x35 1 terrain 04175A indexes 0417E4/041874 by this byte *16 and 04166C compares it with 4 at 0416C4
+field level_object 0x3F 1 phase 00537A clears this byte whenever it allocates a slot and 04175A adds it to terrain*16 before indexing the slope table
 field object_list_heads_layout 0x0A 2 free 005348 stores the pool head FFC600 at FFDFFA and 00537A pops the first node of that list, so the sixth slot is the free list
 field object_slot 0x00 2 routine 004EEA masks the word at (a0) with 7FFC and calls the long from the 003B84 table
 field object_slot 0x02 1 flags 005050 returns at once when bit 0 or bit 1 is set and 005176 sets bit 2 when an animation ends
@@ -47,8 +49,8 @@ field object_slot 0x08 4 script 005050 loads this long into a1 as the byte strea
 field object_slot 0x0C 1 frame_timer 005176 compares this byte with the duration at (a1)+1 and reloads it when it runs out
 field object_slot 0x0D 1 frame_index 005176 increments this byte while the timer is not zero and clears it when the animation restarts
 field object_slot 0x0E 2 tile_base 04248C takes the low 12 bits of this word as the tile index and 0126C4 writes 248D here
-field object_slot 0x10 2 size_a 04245C stores the second word of the table pair here while storing the first at +0x12
-field object_slot 0x12 2 size_b 04245C stores the first word of the table pair here at 042468
+field object_slot 0x10 2 size_a 04245C stores the second word of the (a1)+(4,a0)*4 pair here and the first at +0x12, so the pair is the object's width/height words
+field object_slot 0x12 2 size_b 04245C stores the first word of the (a1)+(4,a0)*4 pair here at 042468, the second goes to +0x10
 field object_slot 0x16 2 state 00537A clears this word when the slot is allocated and 042026 tests it for the floor snap
 field object_slot 0x1C 2 velocity_x 0053FC sign-extends this word, shifts it left 8 and adds it to the +0x20 position
 field object_slot 0x1E 2 velocity_y 0053FC sign-extends this word, shifts it left 8 and adds it to the +0x24 position
@@ -56,6 +58,7 @@ field object_slot 0x20 4 position_x 0053FC adds the shifted velocity to this lon
 field object_slot 0x24 4 position_y 0053FC adds the shifted velocity to this long at 005410
 field object_slot 0x28 2 screen_x 005416 stores x minus the camera here with the movem at 005462 and 0058C6 tests this word
 field object_slot 0x2A 2 screen_y 005416 stores y minus the camera here and 0058C6 tests this word against 0x60 and 0x180
+field object_slot 0x2C 1 facing 00524E clears bit 0 and toggles +2 bit 7 when the animation reaches frame 0x69 and sets bit 0 when the toggle turned mirroring on, so bit 0 is the horizontal facing that 005050 applies to every sprite
 field object_slot 0x34 2 status 00537A clears this word on alloc and 04166C tests bit 0 at 0416A4
 field object_slot 0x3A 2 sprite_record 04248C sign-extends this word into a2 and uses it as the sprite record pointer
 field object_slot 0x3E 1 timer 042026 returns while this byte is zero and decrements it at 042050
@@ -65,3 +68,85 @@ field object_slot 0x48 2 previous 00537A and 0053B4 relink this word as the back
 field pad_port_state 0x00 2 state 00450A stores the held buttons in the high byte at (a0) and 0044F2 reads the word
 field pad_port_state 0x02 1 previous 00450A keeps the previous held state at 2(a0) for edge detection
 field pad_port_state 0x03 1 pressed 00450A keeps the newly pressed bits at 3(a0)
+field player_object_layout 0x00 2 routine 04166C reads the word at (a0) and dispatches through 003B84; FFC000 is the player object that 006FAC and 04166C use
+field player_object_layout 0x04 1 enabled 04167C returns at once when it is zero and 039A64 sets it to 1 before the interaction call
+field player_object_layout 0x16 1 state 035822 masks the low 7 bits of 22(a0) and dispatches and 035874 sets bit 7 of the player state
+field player_object_layout 0x20 2 x 006FAC reads FFC000+0x20 as the player x and 03583C updates it
+field player_object_layout 0x24 2 y 006FAC reads FFC000+0x24 as the player y and 03583C updates it
+field player_object_layout 0x28 2 screen_x 005416 writes x minus the camera for objects and 035FC4 publishes the player screen x to (a0)+0x20
+field player_object_layout 0x2A 2 screen_y 005416 writes y minus the camera and 035FDC publishes the player screen y to (a0)+0x24
+field player_object_layout 0x34 1 status 04166C tests bit 0 at 0416A4 and 035894 sets bit 6 of the player status
+field player_object_layout 0x35 1 terrain 0416C4 compares FFC000+0x35 with 4 and 04175A indexes 0417E4/041874 by this byte *16
+field player_object_layout 0x48 2 next 041708 clears FFC048 and 004EEA follows the +0x46/+0x48 list links
+field player_object_layout 0x4E 1 level_flag 041692 returns early when FFC04E is nonzero and 04166C uses FFC000 itself as the player
+field sound_channel 0x00 1 flags 0C8A00 tests bit 7 active and 0C9FE2 tests bit 7; 0C8B82 and 0C9DFE use the pause/key-off/hold bits
+field sound_channel 0x01 1 channel_register 0C9980 adds the YM channel offset and 0C9B48 uses the PSG latch base from it
+field sound_channel 0x02 1 note_multiplier 0C8A98 multiplies the note duration by it and the 0xFA command at 0CA132 writes it
+field sound_channel 0x03 1 pitch_multiplier 0C8CAC and 0C8CF4 read the pitch-envelope multiplier
+field sound_channel 0x04 4 sequence_pointer 0C8A00 and 0C9A9C load the channel sequence pointer from it
+field sound_channel 0x08 1 transpose 0C8A66 and 0C9AFC add it to the note and 0CA13A writes it
+field sound_channel 0x09 1 volume 0C9F24 reads it as the channel attenuation and 0C9BC4 writes the PSG volume
+field sound_channel 0x0A 1 pitch_envelope 0C8CAC masks the table index from it and 0C9FD0 writes it
+field sound_channel 0x0B 1 instrument 0C9E8E selects an instrument with it and 0C9B72 uses it as the PSG pitch table index
+field sound_channel 0x0C 1 psg_envelope_step 0C9B94 and 0C9C06 read the PSG pitch-envelope step index
+field sound_channel 0x0D 1 stack_pointer 0C9E0C and 0CA10C keep the subroutine stack pointer, initialised to 0x34
+field sound_channel 0x0E 1 duration 0C8A00 and 0C9A9C decrement the duration countdown every tick
+field sound_channel 0x0F 1 duration_reload 0C8A98 stores the last explicit duration in it and 0C8AB8 reloads from it
+field sound_channel 0x10 2 pitch 0C8A92 and 0C9B0A store the current FM fnum/PSG divider here
+field sound_channel 0x12 1 gate 0C8B82 decrements the gate countdown and keys off when it expires
+field sound_channel 0x13 1 gate_reload 0C8B16 stores the gate reload and 0C9E04 writes it for command 0xE8
+field sound_channel 0x14 4 vibrato_pointer 0C9FAC and 0C8BBC read the vibrato data pointer inside the sequence
+field sound_channel 0x18 1 vibrato_delay 0C8BC0 decrements the vibrato delay counter
+field sound_channel 0x19 1 vibrato_speed 0C8BCC decrements the vibrato speed counter
+field sound_channel 0x1A 1 vibrato_delta 0C8C10 adds the signed vibrato delta
+field sound_channel 0x1B 1 vibrato_step 0C8BE4 advances the vibrato step counter
+field sound_channel 0x1C 2 vibrato_accumulator 0C8C42 accumulates the vibrato offset here
+field sound_channel 0x1E 1 detune 0C8D02 adds the signed detune and command 0xE1 at 0C9DA8 writes it
+field sound_channel 0x1F 1 pan_envelope_type 0C8D94 and 0C8DAE dispatch on the pan-envelope type and command 0xE4 writes it
+field sound_channel 0x20 1 pan_envelope_index 0C8CBE and 0C8DFC use this byte as a pan-envelope index 1..3; on an SFX channel 0C9204 stores a 32-bit instrument-table pointer over 0x20..0x23
+field sound_channel 0x21 1 pan_position 0C8DE0 advances the pan-envelope position
+field sound_channel 0x22 1 pan_end 0C8DDC compares the pan position with the end position
+field sound_channel 0x23 1 pan_speed_reload 0C8DD6 loads the pan-envelope speed reload from it
+field sound_channel 0x24 1 pan_speed 0C8E18 decrements the pan-envelope speed countdown
+field sound_channel 0x25 1 noise_control 0C9EC6 and 0CA0B0 use it as the PSG noise control byte
+field sound_channel 0x26 1 pitch_envelope_step 0C8CC6 advances the pitch-envelope step index
+field sound_channel 0x27 1 pan_shadow 0C9DA0 and 0C9062 keep the pan/AMS/PMS shadow written to register 0xB4
+field sound_channel 0x28 4 loop_counters 0CA0E4 uses the four bytes as the counted-jump loop counters for command 0xF7
+field sound_channel 0x2D 1 staccato 0C8B22 shortens the gate by it and command 0xFF06 writes it
+field sound_channel 0x2E 1 hold 0C8AB8 and 0C8B8E test the hold-this-note flag
+field sound_channel 0x2F 5 unused_tail 0C8816 advances by 0x34 bytes per channel, so +0x2F..+0x33 belong to the stride but no instruction reads them
+field sound_state_layout 0x00 1 priority 0C8ECA saves and restores the drain priority at (0,a6) and 0C8F1C reads it
+field sound_state_layout 0x01 1 tempo_fraction 0C9608 adds it to the tempo and uses the carry; the 0xEA command at 0C9E66 writes both
+field sound_state_layout 0x02 1 tempo 0C8FC4 loads the song header tempo into (2,a6) and 0C9608 adds it every frame
+field sound_state_layout 0x03 1 pause_flags 0C9512 sets bit 7 and 0C9552 clears it; 0C867E tests bit 7 before the tick
+field sound_state_layout 0x08 1 mute_flags 0C8816 writes 0x80 and 0 and 0C9FE2 tests bit 7
+field sound_state_layout 0x09 1 direct_command 0C8EDA writes the direct command byte and 0C8F1C reads it
+field sound_state_layout 0x0A 4 command_queue 006490 writes the game's command bytes at FFE00A..FFE00C and 0C8ECA drains the long at (0xA,a6)
+field sound_state_layout 0x0E 1 channel_group 0C8816 and 0C8D56 write the 0/0x40/0x80 group selector
+field sound_state_layout 0x0F 1 channel3_mode 0CA15E sets 0x80 and 0C8C78 tests it for the channel-3 special mode
+field sound_state_layout 0x10 8 channel3_frequency_a 0CA150 writes the four frequency-offset words for command 0xFE
+field sound_state_layout 0x18 8 channel3_frequency_b 0CA15C selects the second four-word bank when +0xE is nonzero
+field sound_state_layout 0x20 4 instrument_table 0C8FC4 stores the song header instrument pointer and 0C9E14 reads it
+field sound_state_layout 0x24 4 alternate_instrument_table 0C9284 writes it on the 0x90/0x91 path and channel code reads it when the channel pointer is negative
+field sound_state_layout 0x28 1 fade_mode 0C9A00 dispatches on 0 idle, 1 fade in, 2 done and 0x80 fade out
+field sound_state_layout 0x29 1 fm_fade_step 0C9A12 reads the FM fade volume step
+field sound_state_layout 0x2A 1 psg_fade_step 0C9A3E reads the PSG fade volume step
+field sound_state_layout 0x2B 1 sequence_command_state 0C9DAE writes it for sequence command 0xE2; no instruction in the module reads it
+field sound_state_layout 0x2C 1 fade_length 0C9474 counts it down during a fade
+field sound_state_layout 0x2D 1 fade_interval 0C9474 reloads the fade countdown from it
+field sound_state_layout 0x2E 1 fade_countdown 0C9474 decrements it and stops when it reaches zero
+field sound_state_layout 0x2F 1 bend_enable 0C9D74 writes it for command 0xFF05
+field sound_state_layout 0x30 1 drain_priority 0C8ECA snapshots the queue priority here during a drain
+field sound_state_layout 0x3E 1 mode 0C8B32 and 0C8BB6 test it; mode 2 changes vibrato/detune and the pitch write
+field sound_state_layout 0x3F 1 bend_value 0C8E42 adds it to the port-B frequencies of all channels
+field sound_state_layout 0x40 1 bend_table_index 0C8B32 and 0C8B54 index the 12-entry bend table with it
+field sound_state_layout 0x41 1 region_flag 0C977C preserves it across a stop and command 0xFF07 writes it
+field sound_state_layout 0x42 6 volume_ramp 0C9608 runs the six-byte global volume ramp and the game writes 0x42/0x44/0x46
+field sound_state_layout 0x48 1 extra_tick_counter 0C86B8 counts 0..5 for the PAL extra-tick path at 0C867E
+field tile_stream_record 0x00 4 trigger_word 006D58 stores the end-of-source address here; the vint handler 00D1C0 dereferences it and writes a word from it to the VDP data port to start the transfer
+field tile_stream_record 0x04 4 source_registers 006D58 builds the 0x9500/0x9600 register pair from the source address and 00D1C0 writes this long to the control port
+field tile_stream_record 0x08 2 source_high 006D58 stores 0x9700 | source bits 22-17 here and 00D1C0 writes it after the source pair
+field tile_stream_record 0x0A 4 length_registers 04248C stores 0x9300/0x9400 plus the tile count times 16 words here and 00D1C0 writes it first
+field tile_stream_record 0x0E 1 frame 04248C compares the object frame byte with this and skips the request when they match
+field tile_stream_record 0x0F 1 pending 04248C sets bit 7 when the DMA block is ready; 00D1C0 tests and clears bit 7 and uploads the record
+field tile_stream_record 0x10 2 tile_base 04248C stores the object tile base here and 00D1C0 builds the VRAM destination command from it

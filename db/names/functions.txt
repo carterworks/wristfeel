@@ -1,6 +1,6 @@
 000200 unused_interrupt_hang every unused vector from 0x08 to 0x6C and 0x7C to 0xFC points at 000200, which is nop, nop and bra back to 000200
 000206 reset_init the reset vector at 0x004 points at 000206; it initialises the VDP, Z80 and pads and installs 0043EA as the vint callback
-000508 main_loop_continuation 006C72 rts returns here after the deferred decoder stub; it increments FFEA0C, calls 006490 and branches back to 0004EC
+000508 main_loop_frame_end 006C72 rts returns here after the deferred decoder stub; it increments FFEA0C, calls 006490 and branches back to 0004EC
 000528 no_op_handler mode table 003B24 slots 0-1, 4-13, 15-17, 22-23 and 65 entries of the 003B84 object table point at 000528, a lone rts; 04FE dispatches modes and 04EFE object routines through those tables
 004284 vint_handler level-6 autovector 0x78 points at 004284; it saves the registers, calls the FFEA8C callback and the sound driver 0C8018
 004314 vint_upload_sprites_and_palette 00D1C0, 0043EA and 06166C call it; it waits on A11100, DMAs 0x140 bytes from FFEC00 to the VRAM sprite table and 0x40 bytes from FFEF00 to CRAM, then restores the register 1 shadow at FFEA46
@@ -33,15 +33,16 @@
 004E5E vdp_init_register_shadow 000206 calls it; it copies 19 words from the table at 004E7E to FFEA44
 004ECA level_object_update_all walks 64-byte slots from its argument, reads the handler word at (a0) and jsr's the routine from the table at 000590
 004EEA object_update_list 007978 calls it with the list heads at FFDFF4 and FFDFF8; it follows the +0x46 link and calls the handler selected by the word at (node)&0x7FFC through the table at 003B84
-004FCA sprite_descriptor_build 007944's phase path calls it; it walks the object lists through 005050 and writes 8-byte sprite descriptors at FFEC00, then stores the end cursor at FFE700 and the count at FFE702
+004FCA object_script_run 007944's phase path calls it; it walks the object lists through 005050 and writes 8-byte sprite descriptors at FFEC00, then stores the end cursor at FFE700 and the count at FFE702
 005050 object_script_step 005050 reads the script pointer at +8, indexes it with the byte at +3 and interprets one record into +4, +0x28 and +0x2A
 00515A level_state_clear its whole body is lea C000 at 005162 and a 0x7FF iteration loop that clears 0x2000 bytes of the object slots
 005176 object_anim_update 005176 indexes the table in a1 with the word at +6, advances the counters at +0xC/+0xD and writes the frame to +3
+0051C2 object_anim_step 0051C2 is the animation stepper without 005176's empty-record path: it indexes the table in a1 with +6, advances the timer at +0xC and the index at +0xD, writes the frame to +3 and returns when the record ends
 005324 object_draw_list_add 005324 shifts the layer byte at +5 left 7, appends a0 to the FFA000 bucket at 005344 and caps the count at 0x3F
 005348 level_object_pool_init builds 83 free 50-byte objects from FFC600 and links them through 70(a1) into the free list at FFFDFA
 00537A object_alloc 005802, 0094AA and 00551E call it; it pops a node from the FFDFFA free list, links it into the list whose head is at (a1) and clears the node fields
 0053B4 object_free 0437FE and the level handlers free nodes with it; it unlinks a0 through the +0x46/+0x48 links and pushes it on the FFDFFA free list
-0053D8 object_free_alt 0053D8 is the a1-register copy of 0053B4: it unlinks a1 through +0x46/+0x48 at 0053EA and pushes it on the FFDFFA free list at 0053F6
+0053D8 object_free_a1 0053D8 is the a1-register copy of 0053B4: it unlinks a1 through +0x46/+0x48 at 0053EA and pushes it on the FFDFFA free list at 0053F6
 0053FC object_integrate_velocity 0053FC adds the sign-extended +0x1C velocity shifted 8 to the +0x20 position and the same for +0x1E/+0x24
 005416 level_object_screen_positions writes 40(a0) and 42(a0) of each slot as x minus the camera and y minus the camera, and returns when FFAEDE is 3
 0054A2 object_draw_sort_list 0054A2 walks a list, tests the +2 flags and the +0x20/+0x24 position against the view and rebuilds the draw order
@@ -52,6 +53,7 @@
 005A30 vram_upload_tiles 005A30 expands a character list through the 0059B0 table and writes the tiles to C00000 at 005A36
 005BAC text_draw_request 005BAC builds a text request with 0058EE and stores the VRAM base in FFEA34 at 005BD4
 005D3A text_render_to_vram 005D3A converts the string at (a5) through the 005DA0 glyph table and writes the indices to C00000 at 005D3E
+005E96 text_number_render 0x5E96 writes a decimal number as font tiles to the VDP data port, using the place-value table at 0x5F60 and the tile base in d1; 0xE9BC calls it after 005D3A draws ROUND
 005FA2 screen_fade_out 005FA2 steps FFEA1A from -0x40 by 8 toward +0x40 with 0061CA/006258/006490 on each pass
 006094 hud_upload uploads the tile blocks headed by FFE5CE and FFE5EE to FFFFEF40 and FFFFFA40 through 006110
 00616A screen_transition_step 00616A adds d0 to FFEA1A, returns at 0 and 0x40, otherwise shifts and merges the FFEF00 buffers with 0061CA/006258
@@ -73,13 +75,13 @@
 0065D8 sine_scaled 0065D8 turns the angle byte at (0x2F,a0) into 006632 table offsets for sine and cosine and scales both by that byte
 00661E sine_cosine_pair 00661E returns the 006632 table entries at (d0&0xFF)*2 and +0x80 in d2 and d1
 006A1A score_add adds 100*d0 to the 32-bit score FFE574 at 006A22 and compares it with FFE570 at 006A4A
-006A60 hud_counter_increment increments FFE578 up to 0x63 at 006A68, sets FFE57A and plays sound 0x26
-006A7E score_flags_set 006A7E sets the three display flags FFE579, FFE57A and FFE57B to 1
+006A60 lives_increment increments FFE578 up to 0x63 at 006A68, sets FFE57A and plays sound 0x26
+006A7E hud_flags_set 006A7E sets the three display flags FFE579, FFE57A and FFE57B to 1
 006A92 hud_redraw dispatches on FFE579 to 006B60 or 006AD4 at 006A98-006AB8 and clears FFE57A
 006AD4 hud_score_draw 006AD4 renders the long at FFE574, FFFFFF28 or FFFE3C as eight digits through the 005F48 table to VRAM 1FF2BE
-006B60 hud_draw_number_hi reads FFE5B5 at 006B7E, multiplies by 100 and converts it to six decimal digits for VRAM 0x4760
-006BEC hud_number_to_digits subtracts the 32-bit weights at 005F5C from FFE578 at 006BF4 to build decimal digits
-006C6C decoder_wait_stub 004CA6 jumps here and it returns to 000508; it waits while FFEA08 is nonzero
+006B60 hud_bonus_draw reads FFE5B5 at 006B7E, multiplies by 100 and converts it to six decimal digits for VRAM 0x4760
+006BEC hud_lives_to_digits subtracts the 32-bit weights at 005F5C from FFE578 at 006BF4 to build decimal digits
+006C6C decompressor_wait_stub 004CA6 jumps here and it returns to 000508; it waits while FFEA08 is nonzero
 006CAA scene_advance 006CAA clears FFE700/FFEF00, resets FFEA0C, sets FFEA0A=4, installs 0043EA in FFEA8C and adds 4 to FFEA00
 006D56 level_setup_no_op 0004E2 calls it at boot with d0=0x10 d1=0x40 d2=0x20, 054990 calls it at 0549B6 from level scene init and 007960 calls it at 00E5D8 with d1=0x2B d2=0x21; the body is a lone rts
 006D58 dma_source_registers 00CD7C and 05D49A call it with the source in d0 and the queue entry in a1; it appends the 9600/9500/9700 source register words at (a1)+
@@ -87,7 +89,7 @@
 006E3A tilemap_tile_address 006E3A turns the row/column in d1/d2 into a tile address using the FF0000 or FFF094 base and returns it in a1; 006D7E calls it
 006E88 tilemap_mark_rect 006E88 ORs a value into 16 words of the FFA400 mapping buffer after 01429C
 006ECA tilemap_mark_rect_v 006ECA is the vertical variant of 006E88 on the FFA400 mapping buffer
-006FAC object_track_player reads the player at FFC000 (lea C000,a2) and writes a clamped approach delta to 40(a1) and 44(a1)
+006FAC camera_follow_dead_zone reads the player at FFC000 (lea C000,a2) and writes a clamped approach delta to 40(a1) and 44(a1)
 0070C4 camera_advance 00B908 and 00A568 call it with a1 = FFF000; it adds FFF028/FFF02C to the camera at +0x20/+0x24 and clamps against the bounds at +0x00/+0x04/+0x08/+0x0C, zeroing the delta on a bound
 007140 plane_scroll_update 00B982 and 00B98C call it with FFF000/FFF080 and FFF100/FFF202 or FFF284/FFF386; it compares the scroll at +0x20 with the copy at +0x30 and calls 0071B2 or 00729E when a tile boundary was crossed
 0071B2 plane_build_column_request 007140 calls it with a4 = FFF202 or FFF386; it writes the VRAM address word and the 16 tile words looked up through 16(a1)/20(a1), ORing FFE72A into each
@@ -96,7 +98,7 @@
 0073B6 sprite_buffer_flush_rows 0073B6 writes 0x20-long rows from (a3)/(a4) to the VDP data port for the tables at 07420 and 07496
 00767E plane_refresh 007B44 calls it at 00809E and 00796C at 00ECA6; it points a1/a3 at FFF000/FFF100 and FFF080/FFF284 and calls 00769E for both planes
 00769E plane_draw_rows 00767E calls it twice with a1 = FFF000/FFF080 and a3 = FFF100/FFF284; it draws 16 rows of the plane (0x10 per step) through 00729E and uploads each pass with 007384
-0076C6 scene_menu game-mode table 003B24 entry 0x08 points at it; it reads FFE57D from the table at 007A72 and sets FFE5A2 and FFE5A0
+0076C6 scene_prepare game-mode table 003B24 entry 0x08 points at it; it reads FFE57D from the table at 007A72 and sets FFE5A2 and FFE5A0
 007870 mode_rts 007870 is a lone rts used as the mode 0x38 slot in the table at 003B5C
 007872 level_frame 007872 is mode 0x0C: handles pause, the FFE596 music toggle and the 18-entry FFEA02 phase table at 007930
 00796C scene_load clamps FFE57D, copies it to FFE5BE and clears FFE5C2-FFE5CE at 00ED96-00EDF8 before calling 00F40E
@@ -105,8 +107,8 @@
 0085C6 level_object_update_player calls 004ECA for the player at FFC000 with count 0 and for FFC080 with count 5
 0087C6 object_update_groups 0087C6 runs 004EEA on the F2/F0/F6 lists and 004ECA on the eleven FFC000 records
 0087FC object_draw_phase 0087FC culls and sorts the FFC000/F2/F0/F8 lists through 005416 and 0054A2
-008836 level_graphics_load_a 008836 indexes the 163726 table by FFE500, decompresses into FF0000 with 004BBE and calls 013FBA/014058/014260
-008854 level_graphics_load_b 008854 decompresses 188796 into FF0000 and expands it into FFA400 with 01430A before 013F60/013F80
+008836 level_graphics_load_tiles 008836 indexes the 163726 table by FFE500, decompresses into FF0000 with 004BBE and calls 013FBA/014058/014260
+008854 level_graphics_load_mappings 008854 decompresses 188796 into FF0000 and expands it into FFA400 with 01430A before 013F60/013F80
 00889E level_graphics_init 00889E calls 013FEA and 014216 and tails into 0088B6 to fill the palette buffers
 0088B6 level_palette_load 0088B6 decompresses the palette into FF4000, writes FFAA00/FFA600 and expands the mapping with 01430A
 00890C level_scroll_state_init 00890C writes the per-scene bounds from the 0089B2 table into FFF000 and FFF080 and patches scenes 0x13/0x14/0x2A/8
@@ -114,15 +116,15 @@
 008ECE level_sound_init 008ECE selects the sound command from the 008F1C table by FFE57D, queues it with 006474 and writes FFE042/44/46
 008F32 hint_table_install 008F32 indexes 008F50 by FFE57D and writes the two longs of the 008F78 row to FFEA72 and FFEA8C
 008FE8 level_object_spawn_scripts 008FE8 indexes the 009054 spawn-script table by the scene and act bytes and dispatches the level's spawn routine
-009054 init_sprite_block 009066 clears four longs at FFE630 and 00908E then programs the VDP registers
-00910C init_probe_block 009138 clears four longs at FFE640 and 009126 clears FFE63D
+009054 level_object_group_init 009066 clears four longs at FFE630 and 00908E then programs the VDP registers
+00910C level_probe_object_init 009138 clears four longs at FFE640 and 009126 clears FFE63D
 0091F0 option_params_load indexes the 8-byte table at 009292 with FFE5A2 and stores word0/word1 in FFE630/FFE580/FFE634 and the long in FFE638
 009402 hud_panel_redraw sets FFE580=0x108, FFE592=0 and FFE594=7 at 00941A-00942E and uploads the palette at 009F56
-0094F2 object_slots_clear zeroes the object fields at FFE6BE and FFE633 and sets FFE58E, FFE58F, FFE592 and FFE594 at 00955A-009572
-0095B2 init_scroll_vars 0095CC to 0095F8 clear the animation and scroll bytes FFE633, FFE688, FFE690 and FFE694
-00968E init_object_pair 009720 stores FFE640 and 009742 writes the pointer pair at FFE646 with one move.l
-009790 init_effect_vars 0097BE stores 9 at FFE628, 009806 clears FFE69A and 00981E clears FFE644
-009B82 init_sprite_list 009BE6 sets FFE628 to 2, 009BB0 clears FFE684 and 009BA2 clears the sprite entry count
+0094F2 level_scene_state_init 0094F2 fills the level plane from 1FF2FE, clears FFE6BE/FFE633/FFE67C-FFE67F and the FFE680 block, allocates two object type 0x188 slots, then copies 0x1F longs from 009FF6 to the hint palette buffer FFFA00
+0095B2 level_animation_state_init 0095CC to 0095F8 clear the animation and scroll bytes FFE633, FFE688, FFE690 and FFE694
+00968E level_object_triplet_init 009720 stores FFE640 and 009742 writes the pointer pair at FFE646 with one move.l
+009790 level_camera_state_init 0097BE stores 9 at FFE628, 009806 clears FFE69A and 00981E clears FFE644
+009B82 level_sprite_state_init 009BE6 sets FFE628 to 2, 009BB0 clears FFE684 and 009BA2 clears the sprite entry count
 009C38 level_spawn_no_op_18 008FE8 indexes the 16-bit table at 00902A by 2*FFE57D and jumps at 009028; entry 18 points at 009C38, whose body is a lone rts, so level_select_index 18 has no spawn script
 009C3A hud_text_reserve_vram 009C3A is a jump-table object spawn selected through 008FE8; like 00919A and 009402 it adds 0x80 to the HUD VRAM allocator FFE5AE, and it clears the three per-object bytes FFE68E/FFE692/FFE696 that the same object family uses at 009790/0095B2/012A6A
 00A1B8 dispatch_level_script 00A1C2 reads FFE628, 00A1C6/00A1C8 double it twice and 00A1CA jumps to 00A1CE plus the value
@@ -137,11 +139,11 @@
 00CA3E build_sprite_list_b 00CA3E points a1 at FFE960 and 00CA42 decrements FFE695 before appending sprite entries
 00CD7C dma_queue_push 00CD4C calls it for one of the 4 slots at FFE900; it builds the VDP address with 004D10 into +0x10, the 9300/9400 length words into +0x14 and sets bit 0 of +0x0C
 00D1C0 level_vint_handler the vint callback 007944 installs (FFEA8C); it performs the FFAE22 and FFAE32 uploads and the per-frame VDP writes
-00E142 hint_palette_swap_a no direct caller: 00D1C0 stores it at FFEA72 (the level-4 trampoline) with FFEA92=1; it returns unless FFEA92 is set, then clears it, restores 0044B0 and copies FFFA00 to CRAM
-00E1D2 hint_deferred_upload_b 00E1D2 is the table-selected twin of 00E142: it tests FFEA92 and copies FFFA00 to the VDP data port
-00E250 hint_palette_swap_b level-4 handler reached through the FFEA72 trampoline; it returns unless FFEA92 is set, then clears it and copies the 16-colour table at ROM 0000E3FE to CRAM
-00E2A0 hint_palette_swap_c level-4 handler reached through the FFEA72 trampoline; it returns unless FFEA92 is set, then clears it and copies 16 longwords from ROM 0000E37E to CRAM
-00E30E hint_palette_swap_d level-4 handler reached through the FFEA72 trampoline; it returns unless FFEA92 is set, then clears it and copies 24 longwords from ROM 0000E3DE to CRAM
+00E142 hint_palette_upload_oneshot no direct caller: 00D1C0 stores it at FFEA72 (the level-4 trampoline) with FFEA92=1; it returns unless FFEA92 is set, then clears it, restores 0044B0 and copies FFFA00 to CRAM
+00E1D2 hint_palette_upload_persistent 00E1D2 is the table-selected twin of 00E142: it tests FFEA92 and copies FFFA00 to the VDP data port
+00E250 hint_cram_upload_8 level-4 handler reached through the FFEA72 trampoline; it returns unless FFEA92 is set, then clears it and copies the 16-colour table at ROM 0000E3FE to CRAM
+00E2A0 hint_cram_upload_16 level-4 handler reached through the FFEA72 trampoline; it returns unless FFEA92 is set, then clears it and copies 16 longwords from ROM 0000E37E to CRAM
+00E30E hint_cram_upload_24 level-4 handler reached through the FFEA72 trampoline; it returns unless FFEA92 is set, then clears it and copies 24 longwords from ROM 0000E3DE to CRAM
 00E6AA level_scene_script_a 00E6AA clears VRAM with 0045BE, builds the object pool with 005348, queues sound and calls 00E754/00E8D4
 00E754 level_scene_script_b 00E754 calls 007B44, 008ECE and the 05561E loader before running the object pipeline
 00E8D4 level_scene_script_c 00E8D4 runs the frame pipeline 0087C6/00E958/004EEA/0087FC/004FCA and 054754 when scene 0x0C
@@ -166,11 +168,11 @@
 0158A2 palette_fade_update builds the CRAM command FFE55E at 015902 and fills the buffer at FFE548 before 006D58
 015AFC level_object_spawn_grid fills the six object slots from FFC080 with handler 0x28 or 0x2C and the owner a0
 015DC8 level_parameters_init writes the default level start and mode bytes FFAE23, FFAE33, FFAE8E, FFAE9A, FFAED8, FFAEEC, FFAE88 and FFAEFD
-015E9E obj_sprite_position writes the object screen point into FFE530 with movem.w at 015ECE: when the jitter byte 47(a0) is zero it keeps x = 32(a0) and y = FFAE16, otherwise it uses 32(a0)+FFAE14 and FFAE16
-015ED6 obj_hotspot_update reads the hotspot table at 015F18 and stores 32(a0)+dx and 36(a0)+dy in FFAE14 and FFAE16
+015E9E object_sprite_position writes the object screen point into FFE530 with movem.w at 015ECE: when the jitter byte 47(a0) is zero it keeps x = 32(a0) and y = FFAE16, otherwise it uses 32(a0)+FFAE14 and FFAE16
+015ED6 object_hotspot_update reads the hotspot table at 015F18 and stores 32(a0)+dx and 36(a0)+dy in FFAE14 and FFAE16
 015F22 object_draw_prepare_stub 04F6A4, 04F6A8, 04F6AC and 04F6B0 call it at 04F898 after loading the object x and y into d1/d2 and then tail-call 005324 object_draw_list_add; the body is a lone rts
-015F24 obj_screen_jitter adds the random jitter from 0065D8 to FFAE44 and FFAE48 and returns the point in d1/d2
-015F48 obj_hotspot_aim calls 015F24, stores the result in FFAE14/FFAE16 and subtracts the hotspot from it
+015F24 object_sine_offset 015F24 adds the sine/cosine offsets returned by 0065D8 to object_position_x/object_position_y and returns the point in d1/d2; 0065D8 scales the 006632 sine table, so this is not a random source
+015F48 object_hotspot_aim calls 015F24, stores the result in FFAE14/FFAE16 and subtracts the hotspot from it
 015FE2 object_screen_position computes object +0x20+6 and +0x24+16 into FFE552/FFE556 and calls 01FBBA at 01600C
 016C40 dma_upload_a_request compares 3(a0) with FFAE23 and builds the FFAE22 to FFAE28 upload
 016CB0 dma_upload_b_request compares 3(a0) with FFAE33 and builds the FFAE32 to FFAE38 upload
@@ -182,13 +184,13 @@
 01FE98 object_probe_pair probes the offset point and the point below it and hands both to 01FDE8
 01FF1C terrain_cell_probe maps d1/d2 to a tile through 01429C, stores the cell at FFAE90 and the cell word at FFAEF6
 02001C object_probe_forward probes the point 32(a0)/36(a0) plus a direction offset from the table at 02005E
-02D26E store_object_a 02D422 stores a0 into the word at FFE6B4 when the state bit is set for the first time
-02D272 store_object_b 02D316 stores a0 into the word at FFE6B6, the second object pointer read as a long from FFE6B4
+02D26E object_pair_store_right 02D422 stores a0 into the word at FFE6B4 when the state bit is set for the first time
+02D272 object_pair_store_left 02D316 stores a0 into the word at FFE6B6, the second object pointer read as a long from FFE6B4
 035822 dispatch_object_state 035832 masks the low 7 bits of (a0)+0x16, doubles them twice and 035838 jumps to 0x3583C plus the value; 035822 clears FFE654 before the dispatch
 03604A set_object_state 03604A loads the object pointer word from FFE646 into a5 and 03604E stores the new state into (a5)+0x16
 0364C8 dispatch_effect_state 0364D8 loads the word at FFE65E, 0364E2 doubles it twice and 0364E4 jumps to 0364E8 plus the value
 03CD2A advance_object_step 03CD3E increments the byte at FFE6C8 and 03CD42 reads it back
-03CE16 init_pointer_effect 03CE7E stores a0 at FFE6AA, 03CE88 clears FFE6AC and 03CECC stores 0x270 at FFE698
+03CE16 object_spawn_link_init 03CE7E stores a0 at FFE6AA, 03CE88 clears FFE6AC and 03CECC stores 0x270 at FFE698
 03CE4A load_pointer_pair 03D506 loads the 32-bit pointer pair at FFE6B4 and 03D50A copies it to FFE6A0
 03CE56 advance_pointer_clock 03CE5A adds 1 to the word at FFE6B8 and stores it back
 04166C player_interaction_check tests the FFAEB6 long and its bytes and calls 041B4A, 042026, 041E68 and 04175A on the player at FFC000
@@ -220,32 +222,53 @@
 05666C level_scene_no_op_1 05619C indexes the 16-bit table at 0562B0 by 2*FFE57D and jumps at 0562AE; entry 1 points at 05666C, whose body is a lone rts
 056C2C clear_level_state 056C36 clears 21 longs from FFE62A and 056C58 then loads the level graphics
 05844A level_object_set_a_y_high_byte 057F72 jumps through the four-byte table at 058442 indexed by 4*((a2)+0x24-1); 05844A stores 2 in the high byte at FFE6A8 of the object_a_position y word whose low word 03D724 writes from (a0)+0x24
+05B318 text_object_from_descriptor 0x5B318 reads a 20-byte text descriptor through a4, spawns the text object with 0058EE and the string in a2, then copies the descriptor fields to object +0, +5, +0x18, +0x3A, +0x42, +0x20 and +0x24
 05C3F6 level_object_no_op_36 054E52 masks the object word with 0x7FFC and calls the longword at 055F26+offset at 054E66; slot 36 (offset 0x90) holds 05C3F6, whose body is a lone rts
 061602 upload_hint_dma 061602 tests FFE6D2 and 061634 DMAs the FFE6AC block to VRAM through the VDP data port
 06166C vint_scroll_split 004284 calls it after the FFEA8C callback; when FFF040 is nonzero it programs VDP register 0x0A with 0x8A00|(FFF040-camera_y) so the H-interrupt fires at that scanline and writes FFF064+FFF024 for the lower band, then calls 004314
 06173E hint_scroll_vram 06173E writes VSRAM from FFF024 at 06174A and sets VDP register 0x0A=0xFF
 06176A setup_hint_tilt 061ABC tests FFE687 and 061ADC to 061B32 build the scan counter and shear values at FFE6D4-FFE6E2
-061982 hint_scroll_count_a 061982 decrements FFE6F0 and branches to 06198A when it reaches zero
-0619F2 hint_scroll_vram_b 0619F2 writes VSRAM from FFF024/FFE6F2 and restores FFEA72 at 061A0E
-061B96 hint_scroll_count_b 061B96 counts FFE6D6 toward FFE6D8 and writes the VDP data port, installing 061BD0 when it passes
-061BD0 hint_scroll_count_b2 061BD0 continues 061B96: it adds FFE6DA toward FFE6E2 and writes C00000
-061C40 hint_scroll_count_c 061C40 is the count-up variant that updates FFE6D6 and writes the VDP data/scroll ports
-061C64 hint_scroll_count_d 061C64 counts FFE6D6 toward FFE6D8 and installs 061C9E when it passes
-061C9E hint_scroll_count_d2 061C9E continues 061C64 with FFE6DA/FFE6E2 and writes C00000
-061D0E hint_scroll_count_e 061D0E is the second continuation variant of 061C64 on FFE6D6
+061982 hint_scanline_delay 061982 decrements FFE6F0 and branches to 06198A when it reaches zero
+0619F2 hint_scanline_vsram 0619F2 writes VSRAM from FFF024/FFE6F2 and restores FFEA72 at 061A0E
+061B96 hint_scanline_down 061B96 counts FFE6D6 toward FFE6D8 and writes the VDP data port, installing 061BD0 when it passes
+061BD0 hint_scanline_down_step 061BD0 continues 061B96: it adds FFE6DA toward FFE6E2 and writes C00000
+061C40 hint_scanline_up 061C40 is the count-up variant that updates FFE6D6 and writes the VDP data/scroll ports
+061C64 hint_scanline_down_alt 061C64 counts FFE6D6 toward FFE6D8 and installs 061C9E when it passes
+061C9E hint_scanline_down_alt_step 061C9E continues 061C64 with FFE6DA/FFE6E2 and writes C00000
+061D0E hint_scanline_down_tail 061D0E is the second continuation variant of 061C64 on FFE6D6
+061E98 font_load 0x61E98 decompresses 001FE000, 001FE34E and 001FE8AC in turn to FF6000 and DMAs each to the tile number in d1, d2 and d3; 15 call sites in the 0x56xxx scene code
 0C8014 sound_entry_upload 0C8014 uploads the driver image to A00000/A002DC at 0C97BE/0C97D4 and tails into 0C9702
 0C8018 sound_driver_tick 004284 calls it after the frame callback; it loads a6 from the ROM pointer at 0C8010 and writes A11100 and A11200
+0C8816 sound_tick_channels 0C8816 walks the 18 channel structures from (0x4A,a6) and selects the 0/0x40/0x80 group
+0C88AE sound_pcm_channel_tick 0C88AE ticks the PCM channel: sequence at (4,a5), sample table and Z80 mailbox
+0C8A00 sound_fm_channel_tick 0C8A00 decrements the duration at (0xE,a5), keys the channel off and ticks the FM channel
+0C8A98 sound_set_note_duration 0C8A98 multiplies the note byte in d5 by the channel multiplier at (2,a5) and stores the duration
+0C8AB8 sound_note_start 0C8AB8 stores the sequence pointer, reloads the duration from (0xF,a5) and resets the envelopes
+0C8B16 sound_apply_gate 0C8B16 derives the gate countdown and reload from the duration and the staccato byte at (0x2D,a5)
+0C8C50 sound_fm_write_pitch 0C8C50 reads the pitch at (0x10,a5) and writes the FM frequency registers
+0C8CAC sound_fm_compute_pitch 0C8CAC combines pitch envelope, transpose, multiplier and detune into the channel pitch
 0C8DA6 sound_command_no_op_0 0C8D94 tail-jumps to it at 0C8D98 when bit 1 of (a5) is set and uses 0C8DA6 as the base of the computed jump at 0C8DA2; table index 0 lands on this lone rts
 0C8DC0 sound_command_no_op_0b 0C8DAE tail-jumps to it at 0C8DB2 when bit 1 of (a5) is set and uses 0C8DC0 as the base of the computed jump at 0C8DBC; table index 0 lands on this lone rts
 0C8DC2 sound_command_no_op_1b the computed jump at 0C8DBC from 0C8DAE lands on 0C8DC2 for table index 1 (offset 2); the body is a lone rts
 0C8ECA sound_mailbox_consume 0C8ECA reads the long at (0xA,a6) with a6=FFE000 and dispatches it through 0C8F1C
 0C8F1C sound_command_dispatch 0C8F1C compares command bytes 0x7B/0x59/0x8C, indexes 0C852A and writes the YM ports through 0C998C/0C99B2
+0C9310 sound_stop_music_channels 0C9310 keys off and clears the music/SFX channel groups
+0C9474 sound_fade_countdown 0C9474 counts down (0x2C,a6) and fades the channels out or stops the system
+0C968E sound_mute_operators 0C968E writes 0x7F TL and 0x1F SL/RR to the four operators
+0C96C2 sound_silence_channels 0C96C2 keys off all six YM channels and writes 0x2B = 0
 0C9702 z80_mailbox_init 0C9702 writes 0x80 and zeros into A01FEA, A01FF4 and A01FFE and waits on the bus with 0C99D0
+0C977C sound_stop_keep_priority 0C977C clears the state while preserving the queue priority
+0C993E sound_key_off 0C993E keys the channel off unless it is suppressed or already off
 0C998C ym2612_write_bank0 0C998C waits on A04000 bit 7 and writes the register/value pair to A04000 and A04001
 0C99B2 ym2612_write_bank1 0C99B2 waits on A04000 bit 7 and writes the register/value pair to A04002 and A04003
 0C99D0 z80_bus_wait 0C99D0 holds A11100, polls A01FFF at 0C99E2 and releases the bus
 0C9A00 sound_volume_fade 0C9A00 updates the per-channel volume at (0x9,a5) from the tempo byte at (0x28,a6)
+0C9A9C sound_psg_channel_tick 0C9A9C decrements the duration at (0xE,a5) and ticks the PSG channel
+0C9AF6 sound_psg_note 0C9AF6 converts the note in d5 through the divider table into (0x10,a5)
+0C9CD0 channel_command 0C9CD0 subtracts 0xE0 and dispatches channel commands through the table at 0C9CDA
 0C9D4A sound_channel_set_flags_bit7 0C9CD0 subtracts 0xE0 from the byte at (a4)+ and jumps through the table at 0C9CDA; 0C9D4A is command 0xFC and sets bit 7 of the byte at 0xA(a5), the per-channel state whose volume 0C9A00 reads at 0x9(a5)
 0C9D4E sound_channel_clear_flags_bit7 0C9CD0 subtracts 0xE0 from the byte at (a4)+ and jumps through the table at 0C9CDA; 0C9D4E is command 0xFD and clears bit 7 of the byte at 0xA(a5), the per-channel state whose volume 0C9A00 reads at 0x9(a5)
 0C9D68 sound_broadcast_duration_multiplier 0C9D56 dispatches here for sound subcommand 0x02; 0CA266 reads one byte from (a4) and 0CA26C writes it to field +2 of ten 0x34-byte channel structures from a6=FFE000, the note-duration multiplier documented in docs/notes/sound_driver_68k.md
 0C9D78 sound_channel_load_note_length 0C9D78 is handler 6 of the 0C9D56 command dispatch table: it branches to 0CA2A0 and stores the next command-stream byte from (a4)+ into the channel byte at (a5)+2D, then clears the note counters at (a5)+12/+13; 0C8B16 derives those counters from (a5)+2D and 0C9BC4 gates the PSG write on them
+0C9EB2 sound_load_instrument 0C9EB2 looks up the 25-byte voice and writes the YM operator registers
+0C9F24 sound_write_volume 0C9F24 adds the channel volume to the carrier TLs and writes 0x40/0x44/0x48/0x4C

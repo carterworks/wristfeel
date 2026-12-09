@@ -2,9 +2,9 @@ FFA400 512 sprite_mapping_buffer FFA400: 01430A expands the 0x188796 mapping row
 FFAE04 1 scene_reload_limit 007944 stores 1 when bit 3 of FFFE05 is set and 00847A compares the reload counter at FFAE05 against it [size forced: 052112 and 0521F4 write the word 0100 and 0000, which initialise the limit and counter bytes together, so a separate one-byte declaration is right]
 FFAE05 1 scene_reload_index 007944 increments it at 008482 until it equals FFAE04 and clears it at 0084B4 before the full level initialisation [size forced: the only conflicting access is the word write at 052112/0521F4 that initialises this byte together with the limit byte FFAE04]
 FFAE10 2 vint_counter 004284 increments the low byte with addq.b on every vint and 007944 reads and copies the word
-FFAE14 2 obj_hotspot_x 015ED6 adds the hotspot from the table at 015F18 to 32(a0) and stores it here; 018CBE passes FFAE44 and FFAE14 as the two x points of the overlap test 0544A4
-FFAE16 2 obj_hotspot_y 015ED6 adds the hotspot from the table at 015F18 to 36(a0) and stores it here; 018CBE passes FFAE48 and FFAE16 as the two y points of the same test
-FFAE18 6 obj_caller_state 01806E saves 96(a0), 32(a0) and 36(a0) as three words here and 019452 restores all three, so the lea at 01806E covers a six-byte save area
+FFAE14 2 object_hotspot_x 015ED6 adds the hotspot from the table at 015F18 to 32(a0) and stores it here; 018CBE passes FFAE44 and FFAE14 as the two x points of the overlap test 0544A4
+FFAE16 2 object_hotspot_y 015ED6 adds the hotspot from the table at 015F18 to 36(a0) and stores it here; 018CBE passes FFAE48 and FFAE16 as the two y points of the same test
+FFAE18 6 object_caller_save 01806E saves 96(a0), 32(a0) and 36(a0) as three words here and 019452 restores all three, so the lea at 01806E covers a six-byte save area
 FFAE22 1 dma_upload_a_pending 016C40 sets 1 when the object's 3(a0) differs from FFAE23 and the vint callback 00D1C0 does nothing while it is zero
 FFAE23 1 dma_upload_a_index 016C40 compares the object's 3(a0) with it at 016C54 and writes the new value at 016C64 so a repeated index starts no upload
 FFAE24 4 dma_upload_a_target 016C92 builds the VDP destination command (tile number with 9300/9400 in the long) here and 00D1C0 writes its two words to the control port
@@ -13,12 +13,12 @@ FFAE32 1 dma_upload_b_pending 016CB0 sets 1 when the object's 3(a0) differs from
 FFAE33 1 dma_upload_b_index 016CB0 compares the object's 3(a0) with it at 016CCE and stores the new value at 016CDE
 FFAE34 4 dma_upload_b_target 016D0C builds the destination command of the second channel here and 00D1C0 writes it at 00D34E
 FFAE38 10 dma_upload_b_block 016D1C hands this address to 006D58, which fills ten bytes of DMA command that 00D1C0 sends at 00D354
-FFAE44 2 obj_position_x 050E08 copies an object x from 32(a0) here, 0167F6 copies it back into 32(a0), and 01AD56/015F24 add offsets to it [size forced: 018DC4 and 01D086 write the long FFAE44/FFAE48 as one 4-byte move that copies both coordinate words]
-FFAE48 2 obj_position_y 050E10 copies an object y from 36(a0) here, 0167FE copies it back into 36(a0), and 018C9E adds a y offset to it [size forced: 018DCC and 01D090 are the high half of the 4-byte move at 018DC4/01D086 that stores x and y together]
+FFAE44 2 object_position_x 050E08 copies an object x from 32(a0) here, 0167F6 copies it back into 32(a0), and 01AD56/015F24 add offsets to it [size forced: 018DC4 and 01D086 write the long FFAE44/FFAE48 as one 4-byte move that copies both coordinate words]
+FFAE48 2 object_position_y 050E10 copies an object y from 36(a0) here, 0167FE copies it back into 36(a0), and 018C9E adds a y offset to it [size forced: 018DCC and 01D090 are the high half of the 4-byte move at 018DC4/01D086 that stores x and y together]
 FFAE50 2 probe_position_x 02001C adds a direction offset from the table at 02005E to 32(a0) and stores the probe x here with 02003E
 FFAE52 2 probe_position_y 02001C stores the probe y here with 02003E and 0164AE/0187D8 add the y offset to it before the probe
-FFAE5B 1 obj_angle_target 019C34 compares the object angle 45(a0) with it and 019C50 assigns it to 45(a0) when reached; 019BA8 stores 0x7F plus the angle
-FFAE64 2 level_pan_state 016FC2 branches on it, running the free camera move at 016FCC when zero and the pan at 017030 when nonzero; 041328 stores 1 and 035AB2 stores FFFF
+FFAE5B 1 object_angle_target 019C34 compares the object angle 45(a0) with it and 019C50 assigns it to 45(a0) when reached; 019BA8 stores 0x7F plus the angle
+FFAE64 2 level_pan_mode 016FC2 branches on it, running the free camera move at 016FCC when zero and the pan at 017030 when nonzero; 041328 stores 1 and 035AB2 stores FFFF
 FFAE66 2 level_pan_speed 017070 adds it to the scroll step and 0170EA tests its sign to pick the pan direction; 0528D6 loads 0x180
 FFAE68 2 level_pan_target_x 035ABE copies it from FFE638 and 01C748 moves the object to FFAE68/FFAE6A when the pan reaches the target
 FFAE6A 2 level_pan_target_y 035ACC stores FFE63A minus 0x20 here and 01C750 uses it as the object y
@@ -31,31 +31,33 @@ FFAE8A 2 slow_motion_timer 0157E8 decrements it and shifts the velocity 28(a0) r
 FFAE8E 2 level_start_y 015DC8 initialises it at level start with the same value it gives FFE522, and 01737A reads it as the y of the point it queries with 02007E
 FFAE90 2 terrain_cell_address 01FF2E stores the map address returned by 01429C and 01FFCC reads it back into a1 to inspect the same cell
 FFAE9E 1 level_object_init_bits 01BD5E sets bit 0 and 01BDFE sets bit 1 with bset and skip their body when already set, and 01C100/01C104 clear the same bits
-FFAEB6 4 interaction_parameters 1191 call sites write a long here before jsr 04166C: 012AB0 writes 00010100 and 020544 writes 00020001; 04166C tests the long, then byte 1 at 04169C, byte 2 at 0416CC and byte 3 at 0416EA
+FFAEB6 4 interaction_flags 1191 call sites write a long here before jsr 04166C: 012AB0 writes 00010100 and 020544 writes 00020001; 04166C tests the long, then byte 1 at 04169C, byte 2 at 0416CC and byte 3 at 0416EA
 FFAEBA 2 probe_offset_x 01FE2C adds it to 32(a0) before the probe and 01716A stores 0x0C or FFF4 here for the two facing directions
 FFAEBC 2 probe_offset_y 01FE70 adds it to 36(a0) before the probe and 042072/042082 store 0x0A or 0x0F for a lower probe
-FFAEC6 1 obj_angle_step 019C34 compares the remaining angle with it and 019C3E steps 45(a0) by it, so it is the maximum turn per frame
-FFAEC9 1 obj_angle_hold 019C16 returns while it is nonzero and decrements it, so the angle easing waits for it; 019674 loads 0x0E
-FFAECA 1 obj_angle_ramp_timer 017B16 decrements it and 017B30 tests for 4; 0528C2 and 024F58 load the word 0AC0, which sets it to 10 [size forced: 01D118 writes the word 0AC0, which sets the timer byte and the angle byte FFAECB together]
-FFAECB 1 obj_angle_ramp_angle 017ABA accumulates d0 into it and 017AE8 subtracts it from the object angle, a ramp toward 46(a0)+0x80 [size forced: its only absolute write is the word 0AC0 at 01D118, which also sets the timer byte FFAECA]
-FFAED8 2 obj_anim_previous 0158AC compares the animation id 96(a0) with it and 0158BC stores the new id so a change can be detected; 0620BC does the same
-FFAEDE 1 screen_update_mode 005416 returns when it is 3, updates only y when bit 0 is set and only x otherwise; 018130 sets bit 1 and 018434 sets bit 0 with bset
-FFAEE0 1 pending_action_count 017E08 adds it to the repeat count d5 and clears it, and 032F28/02F86A store 1 and 4 into it before 017DFE reads it
+FFAEC6 1 object_angle_step 019C34 compares the remaining angle with it and 019C3E steps 45(a0) by it, so it is the maximum turn per frame
+FFAEC9 1 object_angle_hold 019C16 returns while it is nonzero and decrements it, so the angle easing waits for it; 019674 loads 0x0E
+FFAECA 1 object_angle_ramp_timer 017B16 decrements it and 017B30 tests for 4; 0528C2 and 024F58 load the word 0AC0, which sets it to 10 [size forced: 01D118 writes the word 0AC0, which sets the timer byte and the angle byte FFAECB together]
+FFAECB 1 object_angle_ramp_angle 017ABA accumulates d0 into it and 017AE8 subtracts it from the object angle, a ramp toward 46(a0)+0x80 [size forced: its only absolute write is the word 0AC0 at 01D118, which also sets the timer byte FFAECA]
+FFAED8 2 object_anim_previous 0158AC compares the animation id 96(a0) with it and 0158BC stores the new id so a change can be detected; 0620BC does the same
+FFAEDE 1 object_screen_update_mode 005416 returns when it is 3, updates only y when bit 0 is set and only x otherwise; 018130 sets bit 1 and 018434 sets bit 0 with bset
+FFAEE0 1 action_repeat_count 017E08 adds it to the repeat count d5 and clears it, and 032F28/02F86A store 1 and 4 into it before 017DFE reads it
 FFAEE1 1 contact_flags 048FDE sets bit 0 when 36(a0) is at or below the table height and 049018 sets bit 1 when it is above, and 01AFAC tests bit d0 of it
-FFAEE2 1 obj_pending_action 017912 reads it as an index into the jump table at 017924 and clears it; 01639C sets 1
+FFAEE2 1 object_pending_action 017912 reads it as an index into the jump table at 017924 and clears it; 01639C sets 1
 FFAEE3 1 grab_search_active 010580 tests it, 010598 clears it and sets bit 0 of 52(a0) with the grabbed pointer 68(a1) once 041EF2 finds a target, and 041B5A clears it
 FFAEE6 2 target_position_x 0502E6 packs 32(a0) into it and 01E2A4 subtracts 32(a1) from it to aim [size forced: 0502E6 writes the long FFAEE6/FFAEE8, packing the x and y words with swap and move.l]
 FFAEE8 2 target_position_y 0502E6 packs 36(a0) here and 01E2DA subtracts 36(a1) from it [size forced: the 4-byte move at 0502E6 stores the x word and the y word in one long]
 FFAEEA 2 player_delta_x 041FD8 stores the x delta that 041FDE adds to 32(a1), and 017178 tests its sign to pick the probe direction
 FFAEEC 1 level_end_state 0085B8 leaves the level loop when it is 2, 0191C4 sets 1 and 01925E/01931C set 2 after a 0x78 frame count, and 041688 refuses interactions while nonzero
 FFAEED 1 level_end_stage 019282 sets bit 0 with bset and 019300 clears it; 008522 and 01E9F6 compare it with 1 and 01EB10 loads 2
-FFAEF1 1 level_exit_flag 007E28 and 0086B2 store FF here on the level exit path and 041760/01EC34 test its sign to skip the normal update
+FFAEF1 1 level_exit_request 007E28 and 0086B2 store FF here on the level exit path and 041760/01EC34 test its sign to skip the normal update
 FFAEF2 1 player_death_latch 041BA8 sets bit 0 and enters 041C8E only when it was clear; 01243E sets it and then sets state 0x0E and decrements 56(a1)
-FFAEF3 1 obj_attach_state 016E6A compares it with 1 and 5 to choose the held object path, 016F38 changes 3 to 4, and 01CD8E expects 0x14
+FFAEF3 1 object_attach_state 016E6A compares it with 1 and 5 to choose the held object path, 016F38 changes 3 to 4, and 01CD8E expects 0x14
 FFAEF4 1 attach_direction 01E246 sets 0, 1 or 2 from bit 0 of the pad state and bit 1 of 44(a0) and 01E282 copies it to 20(a1) and uses it as a 4-byte table index
 FFAEF6 2 terrain_cell_value 01FF34 stores the word read from the map cell at FFAE90 and 01FFD2/01ECD8 read it back
-FFAEFC 1 obj_next_action 01914C uses it as an index into the byte table at 019194 to set 54(a0) and clears it; 01244E loads 0x0C
+FFAEFC 1 object_next_action 01914C uses it as an index into the byte table at 019194 to set 54(a0) and clears it; 01244E loads 0x0C
 FFC000 128 player_object 00515A clears 0x2000 bytes from here at level start, 004ECA walks 64-byte slots and 015AFC starts the ordinary slots at FFC080, while 04166C uses FFC000 itself as the player (fields 52, 74 and 78)
+FFC080 6*64 level_object_slots 015AFC fills six 0x40-byte level slots from FFC080 through FFC1FF; 0085C6 and 0087C6 run 004ECA with d7=5 over the same base
+FFC200 252*4 level_object_spawn_state 0425FE runs 126 iterations, writing two four-byte entries each (1008 bytes) from FFC200 to FFC5EF; 00551E walks the same table and 00796C fills the definitions from 042BAE
 FFC5F0 2 level_stream_start_entry 005550 stores the visible window start entry a3 here and 0055BC reloads it
 FFC5F2 2 level_stream_end_entry 005580 stores the last visible entry address here and 0055D0 compares a3 against it
 FFC5F4 4 level_stream_start_record 005554 stores the record pointer a4 here and 0055C0 reloads it
@@ -63,12 +65,13 @@ FFC5F8 4 level_stream_end_record 00557C stores the end record pointer here and 0
 FFC5FC 4 level_stream_record_base 005522 loads the level object definition list from it and 00796C fills it from the table at 042BAE
 FFC600 6640 object_pool FFC600: 005348 links 83 slots of 0x50 bytes starting here, writes the next pointer at +0x46 and stores FFC600 in FFDFFA
 FFDFF0 16 object_list_heads 005348 clears the 8 words and links the 83 0x50-byte nodes at FFC600 into the free list whose head is at FFDFFA; 005802 indexes the array with a nibble (adda.w d6,a1) and 00537A links a new node into the slot at (a1)
-FFE00A 4 sound_mailbox 006490 writes the popped queue byte to FFE00A and then to FFE00B/FFE00C while holding the Z80 bus; 0C8ECA reads the four bytes as one long at (0xA,a6) with a6=FFE000
-FFE500 2 level_id 007B44 writes 0x100*FFE57D through the table at 008124; 009CAC and 013FBA index the level tables at 001856B4 and 0011C5AC with the byte at FFE500
-FFE502 2 obj_limit_x_min 0157E8 raises object +0x20 to FFE502 when it is lower; 00919A and 009402 stage it before redrawing the HUD object [size forced: 00A1D2 loads the x min and max pair with one move.l; each limit is still a 16-bit value]
-FFE504 2 obj_limit_x_max 0157E8 lowers object +0x20 to FFE504 when it is higher; 00919A and 009402 write it beside FFE502 [size forced: 00A1D2 loads the x min and max pair with one move.l; each limit is still a 16-bit value]
-FFE506 2 obj_limit_y_min 0157E8 raises object +0x24 to FFE506 when it is lower
-FFE508 2 obj_limit_y_max 0157E8 lowers object +0x24 to FFE508 when it is higher
+FFE000 74 sound_state 0C867E loads a6 from the pointer at 0C8010 (=FFE000) and the driver reads the globals at +0..+0x48; 006490 writes the command queue at +0xA through FFE00A and 0C8ECA drains it
+FFE04A 18*52 sound_channels 0C8816 walks 18 channel structures of 0x34 bytes from FFE04A and 006490/0C8ECA use the same base through a6
+FFE500 2 level_data_index 007B44 writes 0x100*FFE57D through the table at 008124; 009CAC and 013FBA index the level tables at 001856B4 and 0011C5AC with the byte at FFE500
+FFE502 2 object_limit_x_min 0157E8 raises object +0x20 to FFE502 when it is lower; 00919A and 009402 stage it before redrawing the HUD object [size forced: 00A1D2 loads the x min and max pair with one move.l; each limit is still a 16-bit value]
+FFE504 2 object_limit_x_max 0157E8 lowers object +0x20 to FFE504 when it is higher; 00919A and 009402 write it beside FFE502 [size forced: 00A1D2 loads the x min and max pair with one move.l; each limit is still a 16-bit value]
+FFE506 2 object_limit_y_min 0157E8 raises object +0x24 to FFE506 when it is lower
+FFE508 2 object_limit_y_max 0157E8 lowers object +0x24 to FFE508 when it is higher
 FFE50A 1 scene_start_timer 007944 writes 0x5A at 0083BC and decrements it at 008418 until it is 1; 015DC8 and 01EBB2 clear it at scene start
 FFE50B 1 palette_update_flag 0158A2 clears it, sets 1 when the object +0x60 palette value changed and builds the CRAM command at FFE55E; 00D1C0 reads it
 FFE51E 2 level_bound_x_span 015DC8 writes 0xC0 per level; 016FC2 clamps an object field between FFE522 and FFE522-FFE51E
@@ -84,10 +87,10 @@ FFE556 4 sprite_screen_y 015FE2 computes object +0x24 plus 16 here and 01FBBA cl
 FFE55E 4 cram_command 0158A2 ORs the fade colour with 0x93009400 into it at 015902; 00D1C0 reads it when re-issuing the CRAM write
 FFE570 4 score_next_life 006A1A compares the score with it at 006A4A and adds 0x7530 when the score reaches it; 0076C6 and 054A22 write it at scene start
 FFE574 4 score 006A1A adds 100 per pickup at 006A22 and clamps it at 0x0098961C; 006AD4 and 00795C read it for the HUD
-FFE578 1 hud_number_lo 006BEC converts it to decimal digits with the table at 005F5C; 006A60 increments it up to 0x63 and 007944 decrements it at 0085EA
+FFE578 1 lives_remaining 006BEC converts it to decimal digits with the table at 005F5C; 006A60 increments it up to 0x63 and 007944 decrements it at 0085EA
 FFE579 1 hud_refresh_request 006A92 calls 006B60 when it is 1 and 006AD4 when it is 2, then clears it; 006A1A and 013582 set it
 FFE57A 1 hud_redraw_flag 006A92 clears it at 006AC8 after the HUD redraw; 006A60, 006A7E and 013582 set it
-FFE57D 1 level_select_index 0076C6 reads it from the table at 007A72 or 007A88 and 007B44 and 00796C clamp it to 0x10 when it exceeds 0x28
+FFE57D 1 scene_id 0076C6 reads it from the table at 007A72 or 007A88 and 007B44 and 00796C clamp it to 0x10 when it exceeds 0x28
 FFE57E 2 level_progress_index 007968 copies it to FFFF FE98 and looks up the next level in the table at 007A72; 00794C increments it at 0079DC
 FFE590 2 view_height 00796C and 007B44 write 0xE0 and 011616 writes 0xF0; 014D62 compares a row against it at 01515E
 FFE592 2 view_row_scroll 014586 subtracts the FFFFF024 delta from it, advances it when FFEA0C matches FFE594 and masks it to 0x3F at 014DA8; 014D62 uses it as the row base
@@ -99,21 +102,21 @@ FFE59A 1 demo_input_byte 00C01E compares the script byte against it at 00C0A6 an
 FFE59B 1 intro_banner_flag 01088C clears it at 01088C and jumps through the table at 0108A6 indexed by 2*FFE57D; 01E538 tests it and draws the 0x47B4 tilemap banner when it is zero
 FFE5A0 1 scene_flags bit 0 is the HUD redraw request: 005FA2 and 013392 test and clear it and 007872 sets it at 007922; 007B44 writes 0x06 and 007944 sets bits 1-2 at 00826C and bit 5 at 00853A
 FFE5A1 1 scene_flags_previous 007944 copies FFE5A0 here at 008268 just before setting bit 1
-FFE5A2 1 option_index 0076C6 sets 0 or 1 from the menu input FFFE04 bit 6 at 007704 and 00771E; 0091F0 uses it as the index of the 8-byte parameter table at 009292
+FFE5A2 1 scene_act 0076C6 sets 0 or 1 from the menu input FFFE04 bit 6 at 007704 and 00771E; 0091F0 uses it as the index of the 8-byte parameter table at 009292
 FFE5A3 1 view_row_updated 014586 sets 1 at 014D94 after it recomputes FFE592; 014D62 tests it at 01513A
-FFE5A8 2 view_row_delta 01457A reads it at 014D2E and rewrites it at 014D32 while accumulating the FFFFF024 delta for FFE592
+FFE5A8 2 plane_b_scroll_delta 014D2E adds it to the accumulated vertical delta, 014D32 clears it, and 014D38 writes the result into plane_b_y FFF0A4; it does not feed view_row_scroll FFE592
 FFE5AA 4 vram_addr_saved 00A1D2 saves the 32-bit FFE502 value here at 00A228 before setting new VRAM addresses; 00A408 and 00B076 read it back
 FFE5AE 2 hud_vram_offset 00919A and 009402 add 0x80 to it at 00919A and 009402; 007944 and 00796C read it when staging HUD data
 FFE5B0 2 vram_upload_limit 007944 compares it with 0xFFFFF020 at 008438 and raises it to that value
-FFE5B2 2 obj_state_delay 00A30E decrements it at 00A3D4 and sets FFEA02 to 6 when it reaches zero; ten object routines reload it before the next state
+FFE5B2 2 object_state_timer 00A30E decrements it at 00A3D4 and sets FFEA02 to 6 when it reaches zero; ten object routines reload it before the next state
 FFE5B4 1 sound_driver_hold 004284 clears it at 0042BE, runs the frame callback and calls the Z80 driver 0C8018 only while it is still zero at 0042D0; 00E142 to 00E30E read it
-FFE5B5 1 hud_number_hi 006B60 reads it at 006B7E, multiplies by 100 and converts it to decimal digits for VRAM 0x4760; 007944 and 05367A write it
+FFE5B5 1 hud_bonus_number 006B60 reads it at 006B7E, multiplies by 100 and converts it to decimal digits for VRAM 0x4760; 007944 and 05367A write it
 FFE5B6 2 view_prev_scroll 014586 saves FFFFF024 here at 014D90 after using the old value to compute the FFE592 delta
 FFE5B9 1 pad_override_flag 007944 clears bit 0 at 008276 and, when it was set, clears pad1_state FFEA3A at 00827E; 00A1D2 sets it at 00A210
-FFE5BC 1 decoder_save_flag 004284 tests bit 7, 00430A sets 1 after saving and 006C84 sets 0xFF while resuming
+FFE5BC 1 decompressor_save_flag 004284 tests bit 7, 00430A sets 1 after saving and 006C84 sets 0xFF while resuming
 FFE5BD 1 level_init_variant 00796C writes 0xFF at 00ECBA; 007B44 writes 0xFE at 007B72 for levels 0x15..0x27 and tests it against 0xFE at 007D14; 007944 tests it at 008544
-FFE5BE 1 level_current_index 00796C copies FFE57D here at 00ED8C and 00EA1C rewrites it on a scene change; 05B242 and 05BC4A read it as the level index
-FFE5BF 1 obj_state_flags 009054 clears it at 009054 and 00968E clears it when FFE5A2 is zero; 030F12 sets bit 3 at 031040; 049C84, 049CA0, 04AFE2 and 0533B0 read or write its bits
+FFE5BE 1 scene_loaded_id 00796C copies FFE57D here at 00ED8C and 00EA1C rewrites it on a scene change; 05B242 and 05BC4A read it as the level index
+FFE5BF 1 object_state_flags 009054 clears it at 009054 and 00968E clears it when FFE5A2 is zero; 030F12 sets bit 3 at 031040; 049C84, 049CA0, 04AFE2 and 0533B0 read or write its bits
 FFE5CE 2 tile_anim_timer 011F4A decrements it and reloads 3 at 011F58; 013392 reloads 4 at 013418 and the HUD uploaders at 012468 and 012B10 reset it
 FFE5D0 2 tile_anim_step_x 013392 clamps it to 0..8 at 013432 and scales it by 4 to index the pointer table at 013476 for the FFFFEF00 tile block
 FFE5D2 2 tile_anim_step_x_delta 013392 adds it to FFE5D0 at 013428 and sets it to 1 or -1 at the limits 01342E and 01343A
@@ -129,62 +132,56 @@ FFE628 1 level_script_step 00A1B8 quadruples this byte and jumps to 00A1CE plus 
 FFE62A 2 level_flags 007974 tests bit 7 at 00F7BC; 00F9B8 sets bit 0 and clears bit 1; 00FBBC tests bit 5 at 00FF94; docs/notes/program_map.md names it level_flags
 FFE62C 2 level_script_timer 00F9C0 decrements it at 00FB10 and compares it with 0x14 at 00FB16; 00F9C0 clears it at 00FB5A [size forced: the move.l at 00FA4A clears the timer and the adjacent flag byte as one operand]
 FFE62F 1 level_script_flags 011A30 tests bit 7 at 011A3E and sets bit 6 at 011A68; 04C650 masks the byte with 7 at 04C738 [size forced: the long access at 00FA4A includes the neighbouring timer word FFE62C]
-FFE631 1 level_state_flag 00910C clears it at 009116 and sets 1 at 009120; 010C5A reads it at 010CA0 [size forced: the long read at 006FAC uses FFE630 and covers this byte]
-FFE633 1 level_scene_flag 0095B2 clears it at 0095CC; 03F06A sets 1 at 03F23C and 03F066 tests it at 03F1D0 [size forced: 006FAC reads a long at FFE630 that also covers this byte]
 FFE636 2 level_effect_timer 0226D6 stores 180 at 022804 and 0226BE stores 10 at 022768; 00FBA8 counts it at 00FC10 [size forced: 0091F0 writes the pair FFE636/FFE638 with one move.l at 00927E]
-FFE638 2 obj_screen_x 035FC4 copies the word at FFE63C into here and into (a0)+0x20; 00B208 subtracts it from the scroll buffer origin at FFF020 [size forced: the move.l at 009228 and the long read at 03FCF6 cover the adjacent screen y word FFE63A]
-FFE63A 2 obj_screen_y 035FDC copies FFE640 plus bit 3 of FFEA0C into here and 035FE0 stores it to (a0)+0x24; 00B218 subtracts it at FFF024 [size forced: 03FCEE read-modify-writes 4 bytes from FFE63A that also cover FFE638]
-FFE63C 4 obj_x_fixed 03583C stores 800 at 0358EA; 036060 adds a 32-bit delta at FFE63C; 035FC0 takes its high word as the screen x [size forced: 03FCEE read-modify-writes 4 bytes starting one byte below this field at FFE63A]
-FFE640 4 obj_y_fixed 03583C stores -80 at 0358F0; 036060 adds a 32-bit delta at FFE640; 035FCC takes its high word as the screen y [size forced: 009402 writes 4 bytes at FFE63E that include the high word of this value]
+FFE638 2 object_screen_x 035FC4 copies the word at FFE63C into here and into (a0)+0x20; 00B208 subtracts it from the scroll buffer origin at FFF020 [size forced: the move.l at 009228 and the long read at 03FCF6 cover the adjacent screen y word FFE63A]
+FFE63A 2 object_screen_y 035FDC copies FFE640 plus bit 3 of FFEA0C into here and 035FE0 stores it to (a0)+0x24; 00B218 subtracts it at FFF024 [size forced: 03FCEE read-modify-writes 4 bytes from FFE63A that also cover FFE638]
+FFE63C 4 object_x_fixed 03583C stores 800 at 0358EA; 036060 adds a 32-bit delta at FFE63C; 035FC0 takes its high word as the screen x [size forced: 03FCEE read-modify-writes 4 bytes starting one byte below this field at FFE63A]
+FFE640 4 object_y_fixed 03583C stores -80 at 0358F0; 036060 adds a 32-bit delta at FFE640; 035FCC takes its high word as the screen y [size forced: 009402 writes 4 bytes at FFE63E that include the high word of this value]
 FFE644 2 current_object 035874 stores a0 here after the state dispatch and 00AC2C loads it back into a0 at 00AD84 [size forced: 011B34 writes 4 bytes at FFE642 that include this pointer]
-FFE646 2 object_pointer_a 03604A sign-extends this word into a5 and writes (a5)+0x16 at 03604E [size forced: the move.l writes at 00968E and 009760 store the pointer pair FFE646/FFE648 with one instruction]
-FFE648 2 object_pointer_b 0360BC sign-extends this word into a3 and stores 8 at (a3)+0x16; 036238 and 036322 do the same; 024F28 clears it at 025050 [size forced: the same move.l writes at 00968E store this pointer and FFE646 together]
-FFE64C 2 obj_probe_right_x 035FE8 adds 0x1C to FFE638 and stores the result here; 035FF0 stores FFE63A at FFE64E [size forced: 03A928 writes 4 bytes at FFE64A that include this word]
-FFE64E 2 obj_probe_right_y 035FF0 copies FFE63A here, the y of the right probe point whose x is FFE64C
-FFE650 2 obj_probe_left_x 035FFA subtracts 0x14 from FFE638 and stores it here; 036B08 copies it to (a0)+0x20
-FFE652 2 obj_probe_left_y 036002 copies FFE63A here and 036B0E copies it to (a0)+0x24
-FFE654 1 obj_draw_enable 0366A4 tests this byte and 0366A8 skips the object position update when it is zero; 035822 clears it before each state dispatch [size forced: 00A7EE reads the word FFE654/FFE655 as one operand]
-FFE655 1 obj_step_flag 036D2E tests it at 036EDC and sets 1 at 036F22; 036D32 clears it at 036F4C [size forced: 00A7EE reads the word FFE654/FFE655 as one operand]
+FFE64C 2 object_probe_right_x 035FE8 adds 0x1C to FFE638 and stores the result here; 035FF0 stores FFE63A at FFE64E [size forced: 03A928 writes 4 bytes at FFE64A that include this word]
+FFE64E 2 object_probe_right_y 035FF0 copies FFE63A here, the y of the right probe point whose x is FFE64C
+FFE650 2 object_probe_left_x 035FFA subtracts 0x14 from FFE638 and stores it here; 036B08 copies it to (a0)+0x20
+FFE652 2 object_probe_left_y 036002 copies FFE63A here and 036B0E copies it to (a0)+0x24
+FFE654 1 object_draw_enable 0366A4 tests this byte and 0366A8 skips the object position update when it is zero; 035822 clears it before each state dispatch [size forced: 00A7EE reads the word FFE654/FFE655 as one operand]
+FFE655 1 object_remove_pending 036D2E tests it at 036EDC and sets 1 at 036F22; 036D32 clears it at 036F4C [size forced: 00A7EE reads the word FFE654/FFE655 as one operand]
 FFE657 1 level_step_count 010B60 compares it with 9 at 010B60 and increments it at 010C06 [size forced: 010B18 writes the word FFE656/FFE657 as one operand]
-FFE659 1 level_effect_flag 04EA2C, 04EAB2, 04EBF6, 04EEAC and 04EF74 each clear it before starting a level effect [size forced: the word reads at 045F42 and 02DB2A use operands that also cover this byte]
 FFE660 2 effect_delay 04EAAA loads a word from the table at 04F0E6 into it and 04F108 decrements it; 02F554 adds a delta at 02F802 [size forced: 029654 reads a long at FFE65E that includes this word]
 FFE662 2 effect_x_fixed 0092AA stores 336.0 as 0x01500000 at 0092B6; 011E36 stores 280.0 at 011E6E and 011E46 adds 0x4000 at 011E90 [size forced: the move.l at 0092B6 also writes the animation byte at FFE664]
-FFE664 1 sprite_anim_frame_b 00CA94 copies it to (a1)+0x0B at 00CAA8; 009660 clears it at 009672 [size forced: the move.l writes at 0092B6 and 011E6E cover the low bytes of FFE662]
-FFE665 1 sprite_anim_delay_b 00CA98 decrements it and 00CAA4 reloads it with 0x10 minus the word at FFE630 when it underflows [size forced: the long animation clear at 009AFE covers FFE664 and FFE665]
-FFE666 1 effect_frame_flag 0092AA clears it at 0092EE; 011E4A reads it at 011EA8 and toggles bit 0 at 011ECA [size forced: 009AFE writes a long at FFE664 and 009660 a word at FFE666 that both include this byte]
-FFE667 1 sprite_anim_frame_a 00CADE copies it to (a1)+0x0B; 0364C8 tests it at 0364C8 to choose its path [size forced: 009AFE clears the four animation bytes at FFE664 with one move.l]
-FFE668 1 sprite_anim_delay_a 00CACE decrements it and 00CADA reloads it with 0x11 minus FFE630 [size forced: 009AFE clears the four bytes at FFE668 with one move.l]
-FFE66A 1 gameplay_a_mode 007B44 stores 0xFF at 007D4E; 00B11C stores 2 at 00B15A; 0134AE stores 1 and 2 at 0134F0 and 013528 [size forced: 009AFE clears the long at FFE668 which also covers this byte]
-FFE66B 1 gameplay_e_phase 03584C stores 2 at 035A60 and 037168 stores 4 at 0372E2; 033EBA compares it with 2 and 4 [size forced: 009AFE clears the long at FFE668 and 044566 writes a word at FFE66A that both cover this byte]
-FFE670 2 gameplay_a_state 00A806 stores 1, 00A80A stores 2 and 00A832 stores 3; 00A7EE reads the word at 00A7FA
-FFE676 2 effect_phase 03AF72 stores 4 at 03AFAE and 03AF76 stores 8 at 03AFC8; 03C73E compares it with 1 at 03C7F0 [size forced: 013582 writes 4 bytes at FFE676]
+FFE664 1 sprite_list0_frame 00CA94 copies it to (a1)+0x0B at 00CAA8; 009660 clears it at 009672 [size forced: the move.l writes at 0092B6 and 011E6E cover the low bytes of FFE662]
+FFE665 1 sprite_list0_frame_timer 00CA98 decrements it and 00CAA4 reloads it with 0x10 minus the word at FFE630 when it underflows [size forced: the long animation clear at 009AFE covers FFE664 and FFE665]
+FFE666 1 level_effect_toggle 0092AA clears it at 0092EE; 011E4A reads it at 011EA8 and toggles bit 0 at 011ECA [size forced: 009AFE writes a long at FFE664 and 009660 a word at FFE666 that both include this byte]
+FFE667 1 sprite_list1_frame 00CADE copies it to (a1)+0x0B; 0364C8 tests it at 0364C8 to choose its path [size forced: 009AFE clears the four animation bytes at FFE664 with one move.l]
+FFE668 1 sprite_list1_frame_timer 00CACE decrements it and 00CADA reloads it with 0x11 minus FFE630 [size forced: 009AFE clears the four bytes at FFE668 with one move.l]
+FFE66A 1 player_control_mode 007B44 stores 0xFF at 007D4E; 00B11C stores 2 at 00B15A; 0134AE stores 1 and 2 at 0134F0 and 013528 [size forced: 009AFE clears the long at FFE668 which also covers this byte]
+FFE66B 1 player_action_phase 03584C stores 2 at 035A60 and 037168 stores 4 at 0372E2; 033EBA compares it with 2 and 4 [size forced: 009AFE clears the long at FFE668 and 044566 writes a word at FFE66A that both cover this byte]
+FFE670 2 player_action_state 00A806 stores 1, 00A80A stores 2 and 00A832 stores 3; 00A7EE reads the word at 00A7FA
+FFE676 2 level_effect_phase 03AF72 stores 4 at 03AFAE and 03AF76 stores 8 at 03AFC8; 03C73E compares it with 1 at 03C7F0 [size forced: 013582 writes 4 bytes at FFE676]
 FFE67C 1 sprite_entry_count 00C8DE masks the byte with 0x0F at 00C8E2 to choose how many sprite entries to append; docs/notes/program_map.md names it sprite_entry_count [size forced: 009B82 clears the four bytes at FFE67C with one move.l]
 FFE67D 1 sprite_entry_limit 00C90A compares the count from FFE67C with this byte and skips the entry when equal [size forced: the long clear at 009BA2 covers FFE67C and FFE67D]
-FFE680 2 effect_state 03030E stores 1 into it at 03037A; 00BA7C increments it at 00BAC2 and 00BA68 stores 0 into it at 00BA68 [size forced: 00B472 stores the six-byte driver state at FFE67E with a long move that also writes FFE680]
-FFE682 2 effect_y_velocity 00B46E stores -128 at 00B530 and 00B472 adds to it at 00B582; 00BA68 clears it at 00BA6E
-FFE686 1 level_trigger_flag 05DA70 clears it at 05DB0E and 05DA78 sets 1 at 05DC28; 05DC38 tests it at 05DC74 [size forced: 0095B2 clears the word FFE686/FFE687 as one operand]
+FFE680 2 level_effect_state 03030E stores 1 into it at 03037A; 00BA7C increments it at 00BAC2 and 00BA68 stores 0 into it at 00BA68 [size forced: 00B472 stores the six-byte driver state at FFE67E with a long move that also writes FFE680]
+FFE682 2 level_effect_y_velocity 00B46E stores -128 at 00B530 and 00B472 adds to it at 00B582; 00BA68 clears it at 00BA6E
+FFE686 1 level_script_trigger 05DA70 clears it at 05DB0E and 05DA78 sets 1 at 05DC28; 05DC38 tests it at 05DC74 [size forced: 0095B2 clears the word FFE686/FFE687 as one operand]
 FFE687 1 hint_tilt_end 06176A tests bit 7 at 061ABC and installs 0044B0 to end the tilt; 007974 writes 0xFF at 00F7FA [size forced: 0095EC clears the word FFE686/FFE687 in one instruction]
 FFE688 2 scroll_effect_target 00BE1E loads the word as the target and 00BE28 compares it with FFE68A plus 8 [size forced: 05619C clears a long at FFE686 that includes this word]
 FFE68A 2 scroll_effect_current 00BE2C stores the incremented value here and 00BE14 writes it to VSRAM as the scroll offset [size forced: 06075E writes a long at FFE688 that includes this word]
-FFE690 1 sprite_anim_phase 00CA0A reads it at 00CA22 and rewrites it at 00CA38 while building the sprite list [size forced: 0095B2 clears the word FFE690/FFE691 as one operand]
-FFE691 1 sprite_anim_phase_b 00CA3E reads it at 00CA58 and rewrites it at 00CA6E, the second sprite list channel [size forced: 0095F8 clears the word FFE690/FFE691 in one instruction]
-FFE693 1 sprite_anim_timer_c 00C9D6 read-modify-writes it at 00C9DA and 009790 clears it at 009856
-FFE694 1 sprite_anim_timer 00CA0A decrements it at 00CA0E and reloads it at 00CA1E; 01200E reloads it at 01201A
-FFE695 1 sprite_anim_timer_b 00CA3E decrements it at 00CA42 and reloads it at 00CA54
-FFE69C 4 sprite_entry_state 047926 clears the long at FFE69C at 0479F4; 047A90 writes 2 into its first five bytes at 047BCE; 00CC5A reads the byte at 00CC68
+FFE690 1 sprite_list2_phase 00CA0A reads it at 00CA22 and rewrites it at 00CA38 while building the sprite list [size forced: 0095B2 clears the word FFE690/FFE691 as one operand]
+FFE691 1 sprite_list3_phase 00CA3E reads it at 00CA58 and rewrites it at 00CA6E, the second sprite list channel [size forced: 0095F8 clears the word FFE690/FFE691 in one instruction]
+FFE693 1 sprite_list1_phase_timer 00C9D6 read-modify-writes it at 00C9DA and 009790 clears it at 009856
+FFE694 1 sprite_list2_phase_timer 00CA0A decrements it at 00CA0E and reloads it at 00CA1E; 01200E reloads it at 01201A
+FFE695 1 sprite_list3_phase_timer 00CA3E decrements it at 00CA42 and reloads it at 00CA54
+FFE69C 4 sprite_entry_flags 047926 clears the long at FFE69C at 0479F4; 047A90 writes 2 into its first five bytes at 047BCE; 00CC5A reads the byte at 00CC68
 FFE6A0 4 object_pointer_pair 03D506 copies the 32-bit pointer pair at FFE6B4 into FFE6A0 and 03D848 reads the low byte
-FFE6A4 1 object_step_flags 00A754 masks it with 0x0F at 00A76E; 047926 clears it at 0479EC and reads FFE6A5 at 0479FC [size forced: the word accesses at FFE6A4 read it together with the byte at FFE6A5]
-FFE6A6 4 object_a_position 03D71C stores (a0)+0x20 in the high word and 03D724 stores (a0)+0x24, the object position pair
-FFE6AA 2 spawn_object 03CE16 stores a0 here at 03CE7E and 03CAFA reads the word at 03CBA2; the level routines 0567FA and 0569BA write 1 into the low byte at 0568D4 [size forced: 047926 clears the pointer and the adjacent hint_dma_source at FFE6AC with one long move]
-FFE6AC 4 hint_dma_source 061602 tests FFE6D2 and DMAs the long at FFE6AC+4 and the word at +8 to VRAM at 061634 [size forced: 047926 clears FFE6AA and FFE6AC with one long move]
-FFE6B6 28 decoder_saved_context 004284 saves a0-a2 at FFE6B6, d0-d3/d6 at FFE6C2, SR at FFE6CC and PC at FFE6CE; 006C60 restores them [size forced: the context at FFE6B6 is only live while the decoder is deferred; 03CE4A and 03D798 use the adjacent scratch long at FFE6B4 in normal gameplay]
+FFE6A6 4 object_pair_position 03D71C stores (a0)+0x20 in the high word and 03D724 stores (a0)+0x24, the object position pair
+FFE6AA 2 spawn_source_object 03CE16 stores a0 here at 03CE7E and 03CAFA reads the word at 03CBA2; the level routines 0567FA and 0569BA write 1 into the low byte at 0568D4 [size forced: 047926 clears the pointer and the adjacent hint_dma_source at FFE6AC with one long move]
+FFE6AC 4 hint_dma_block 061602 tests FFE6D2 and DMAs the long at FFE6AC+4 and the word at +8 to VRAM at 061634 [size forced: 047926 clears FFE6AA and FFE6AC with one long move]
+FFE6B6 28 decompressor_saved_context 004284 saves a0-a2 at FFE6B6, d0-d3/d6 at FFE6C2, SR at FFE6CC and PC at FFE6CE; 006C60 restores them [size forced: the context at FFE6B6 is only live while the decoder is deferred; 03CE4A and 03D798 use the adjacent scratch long at FFE6B4 in normal gameplay]
 FFE6D2 1 hint_dma_pending 061602 tests the byte at 061602 and uploads the FFE6AC block when it is non-zero; 05619C clears it at 0561AE
 FFE6D4 2 hint_tilt_slope 061AE4 copies FFE6E6 here and 061B28 divides 0x9000 by it to form the scale
 FFE6D6 2 hint_scan_counter 061ADC stores minus the word at FFF024 here; 061B96 and 061C64 count it toward FFE6D8
 FFE6D8 2 hint_scan_target 061AFA stores FFE6E8 minus half of FFE6E6 here and 061B96 compares the counter with it
-FFE6DA 4 hint_shear_a 061B08 computes (FFE6D4 shifted right once minus 0xB8) shifted left 8 and stores it here at 061B10
-FFE6DE 4 hint_shear_b 061B14 negates the value at FFE6DA and stores it here at 061B16
-FFE6E2 4 hint_scale 061B28 divides 0x9000 by FFE6D4, subtracts 0x100 and stores the result here at 061B32
+FFE6DA 4 hint_shear_positive 061B08 computes (FFE6D4 shifted right once minus 0xB8) shifted left 8 and stores it here at 061B10
+FFE6DE 4 hint_shear_negative 061B14 negates the value at FFE6DA and stores it here at 061B16
+FFE6E2 4 hint_shear_scale 061B28 divides 0x9000 by FFE6D4, subtracts 0x100 and stores the result here at 061B32
 FFE6E6 2 hint_span 061AE0 loads this word into FFE6D4 and 061AF2 halves it for the scan target
 FFE6E8 2 hint_origin_y 061AF6 adds this word to the halved span to form FFE6D8
 FFE6EA 1 level_restart_request 054990 tests the sign bit at 0549EC and clears it at 054A00; 054A1E writes 0xFF at 054D4E
@@ -192,7 +189,7 @@ FFE6EB 1 level_scroll_flag 054A1A writes it at 054CA2; 05D112 reads it at 05D126
 FFE6EC 4 level_script_pointer 056C10 and 061E1A store 0x0005EDB8 here and 05568A loads it at 05568A
 FFE6F0 2 hint_scroll_delay 061982 subtracts 4 from the word and falls through to 006198A when it reaches zero
 FFE6F2 2 hint_scroll_value 0619F2 writes this word into the VSRAM scroll value together with FFF024
-FFE6F4 2 hint_scan_target_b 054A1A stores a table word here and 0557FC and 056682 compare it with 0xDE and 0x138
+FFE6F4 2 level_script_limit 054C84 clears it at level end, 055B3A compares a script word against it to choose the next script block, and 056688 sets it to 0xDE; it is not an H-interrupt scan target
 FFE700 2 sprite_build_cursor 004FCA writes the end of the 8-byte descriptor list it builds at FFEC00 to FFE700 and 0548E8 reads it as the place to append 4-word sprite entries
 FFE702 2 sprite_next_link 004FCA writes the number of descriptors it built here (capped at 0x50) and 0548E8 loads it as the link index of the first sprite entry
 FFE705 1 number_print_started 005BAC takes it from d4, sets it to 1 after the first nonzero digit (005BF4) and branches on it at 005BEA; 005C38 clears it at 005C6A
@@ -204,13 +201,14 @@ FFE800 8*32 level_upload_records 042518 indexes the block by a byte of the level
 FFE900 4*32 dma_queue 00CD4C picks one of 4 slots by the byte at (a2) times 0x20; 00CD7C stores the VDP address command at +0x10 and the 9300/9400 length words at +0x14 and sets bit 0 of +0x0C; 05D4A0 sets the same bit on slot 0
 FFEA00 2 game_mode 0004F2 reads the word as an index into the jump table at 003B24; 0004D0 writes 0x50 and 006CAA adds 4
 FFEA02 2 scene_phase 007928 loads it, shifts it twice and jumps through the table at 007930 to the phase handler (00E43E, 0079A4, 008182, 007AA8); 006CAA clears it whenever it advances the game mode
-FFEA08 2 decoder_budget 006C60 loads it from FFEA0A, 004284 clears it at the end of the vint and 006C6C waits until it is zero
-FFEA0A 2 decoder_budget_reload 006C60 copies the word to FFEA08; 006CAA and 007958 write 4 before a decoder run
+FFEA08 2 decompressor_budget 006C60 loads it from FFEA0A, 004284 clears it at the end of the vint and 006C6C waits until it is zero
+FFEA0A 2 decompressor_budget_reload 006C60 copies the word to FFEA08; 006CAA and 007958 write 4 before a decoder run
 FFEA0C 2 frame_counter 000500 increments the word once per main-loop pass; 006CAA clears it when the game mode changes
 FFEA0E 2 vint_countdown 004284 tests the word and decrements it once per vint before the frame callback
+FFEA10 8 sound_command_queue 006474 appends one byte per call at FFEA10 and refuses at count 8; 006490 pops one byte per main-loop pass and 006350 clears the queue and count
 FFEA18 2 sound_command_count 006474 increments it after appending a byte and refuses at 8, 006490 decrements it and 006350 clears it
 FFEA1A 2 palette_fade_level 005FA2 steps it from 0xFFC0 (-64) to 0x40 by 8 and 00614C adds 1/2/4 with the same clamp; 0061CA scales every palette colour by it (mulu d2, lsr #6, saturating at 0)
-FFEA1E 4 random_result_a 006580 stores the 32-bit LCG result here after advancing the seed at FFEA22; 0106D4 reads the word at FFEA1E and 010A42 the word at FFEA20
+FFEA1E 4 random_value 006580 stores the 32-bit LCG result here after advancing the seed at FFEA22; 0106D4 reads the word at FFEA1E and 010A42 the word at FFEA20
 FFEA22 4 random_seed_a 006580 reads and updates this LCG seed and uses 2A6D365A when it is zero
 FFEA26 4 random_seed_b 0065B2 reads and updates this second LCG seed and uses 2A6D365A when it is zero
 FFEA2A 12 scene_parameters 006CAA loads six words from the ROM table at 006D4A and stores them at FFEA2A before it calls 004E5E
