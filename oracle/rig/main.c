@@ -38,6 +38,7 @@ static uint32_t call_pc;
 static int hook_seen;
 static uint32_t hook_pc;
 static uint16_t hook_opcode;
+static int trace_cycles;
 
 static void print_cycle_stats(void)
 {
@@ -230,6 +231,10 @@ static void save_musashi_state(void)
   m68k_set_ccr(&g_cpu, sr);
 }
 
+/* src/platform/trace.h is the game's file and trace_step() has no time
+   parameter, so with --trace-cycles the rig writes the record itself in exactly
+   the same format and mixes the time into the hash after the SR, so that a
+   time-only difference makes the chunk hashes differ too. */
 static void trace_current(uint32_t pc)
 {
   uint32_t d[8], a[8];
@@ -237,7 +242,34 @@ static void trace_current(uint32_t pc)
     d[i] = m68k_get_reg(NULL, (m68k_register_t)(M68K_REG_D0 + i));
   for (int i = 0; i < 8; i++)
     a[i] = m68k_get_reg(NULL, (m68k_register_t)(M68K_REG_A0 + i));
-  trace_step(&m68k_trace_state, pc, d, a, (uint16_t)m68k_get_reg(NULL, M68K_REG_SR));
+  uint16_t sr = (uint16_t)m68k_get_reg(NULL, M68K_REG_SR);
+
+  if (!trace_cycles) {
+    trace_step(&m68k_trace_state, pc, d, a, sr);
+    return;
+  }
+
+  struct trace *t = &m68k_trace_state;
+  /* The hook runs before the instruction, and an interrupt taken before it has
+     already charged its 44 CPU cycles in rig_int_ack, so g_cpu.cycles here is
+     the platform's "now" for the instruction's first bus access. */
+  uint64_t now = (uint64_t)g_cpu.cycles;
+  if (t->dump_file && t->index >= t->dump_from && t->index < t->dump_from + t->dump_count) {
+    fprintf(t->dump_file, "%llu %06X %04X", (unsigned long long)t->index, pc, sr);
+    for (int i = 0; i < 8; i++) fprintf(t->dump_file, " %08X", d[i]);
+    for (int i = 0; i < 8; i++) fprintf(t->dump_file, " %08X", a[i]);
+    fprintf(t->dump_file, " %llu\n", (unsigned long long)now);
+  }
+  trace_hash_u32(t, pc);
+  for (int i = 0; i < 8; i++) trace_hash_u32(t, d[i]);
+  for (int i = 0; i < 8; i++) trace_hash_u32(t, a[i]);
+  trace_hash_u16(t, sr);
+  trace_hash_u32(t, (uint32_t)now);
+  trace_hash_u32(t, (uint32_t)(now >> 32));
+  t->index++;
+  if (t->hash_file && t->index % 65536 == 0)
+    fprintf(t->hash_file, "%llu %016llx\n", (unsigned long long)(t->index / 65536 - 1),
+            (unsigned long long)t->hash);
 }
 
 static uint16_t fetch_word(uint32_t pc)
@@ -311,6 +343,10 @@ int main(int argc, char **argv)
         return 2;
       }
       cycle_path = argv[++i];
+      continue;
+    }
+    if (!strcmp(argv[i], "--trace-cycles")) {
+      trace_cycles = 1;
       continue;
     }
     args[nargs++] = argv[i];
