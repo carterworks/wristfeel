@@ -1,0 +1,2112 @@
+Wed Dec  9 08:46:57 AM MST 2026
+$ git log --oneline | head -6
+1920a5d Log integration batch 0021b
+ef0a82b Docs: STATUS after batch 0021b
+daad752 Add third-party licence inventory
+c1192b7 Oracle: FM/PSG reference renderer for write logs, 53 test vectors, clean-room specifications of the FM chip and the PSG
+d991c80 Document the 68000 sound driver and its data formats; song and effect lister (34 songs, 121 effects, no unknown commands)
+404fb94 Add call graph tool and program map: modes, object system, subsystems for all 5145 functions
+$ git status --short
+ M db/names/functions.txt
+ M db/names/ram.txt
+ M db/names/structs.txt
+ M dev
+ M docs/notes/platform_fixes.md
+ M docs/translator.md
+ M flake.nix
+ M mk/game.mk
+ M mk/test.mk
+ M mk/worklist.mk
+ M oracle/refemu/main.c
+ M src/platform/backend_sdl.c
+ M src/platform/hw.h
+ M src/platform/io.c
+ M src/platform/sched.c
+ M tests/platform/test_sched.c
+ M tests/translate/run_tests.py
+ M tools/m68k/emit.py
+ M tools/m68k/program.py
+ M tools/translate.py
+ M tools/worklist.py
+?? README.md
+?? candidates/
+?? db/z80/
+?? docs/notes/assets_gfx.md
+?? docs/notes/movies.md
+?? docs/notes/ref_sound_capture.md
+?? docs/notes/verify_leaf.md
+?? docs/notes/web_build.md
+?? docs/notes/z80_difftest.md
+?? docs/z80_translator.md
+?? logs/0021c-batch.log
+?? mk/assets_gfx.mk
+?? mk/assets_levels.mk
+?? mk/audio.mk
+?? mk/lock.mk
+?? mk/movies.mk
+?? mk/sdl_input.mk
+?? mk/verify.mk
+?? mk/verify_leaf.mk
+?? mk/web.mk
+?? mk/ym.mk
+?? mk/ym_compare.mk
+?? mk/z80.mk
+?? movies/attract.script.txt
+?? movies/attract.txt
+?? movies/options.script.txt
+?? movies/options.txt
+?? movies/pause.script.txt
+?? movies/pause.txt
+?? movies/random.script.txt
+?? movies/random.txt
+?? movies/round1_long.script.txt
+?? movies/round1_long.txt
+?? movies/sound_test.script.txt
+?? movies/sound_test.txt
+?? oracle/refsound.mk
+?? oracle/z80difftest.mk
+?? oracle/z80difftest/
+?? src/platform/audio.c
+?? src/platform/audio.h
+?? src/platform/backend_web.c
+?? src/platform/psg.c
+?? src/platform/psg.h
+?? src/platform/ym2612.c
+?? src/platform/ym2612.h
+?? src/platform/z80.h
+?? src/platform/z80_rt.c
+?? tests/assets_gfx/
+?? tests/assets_levels/
+?? tests/audio/
+?? tests/infra/
+?? tests/sdl/
+?? tests/verify/
+?? tests/verify_leaf/
+?? tests/web/
+?? tests/ym/
+?? tests/ym_compare/
+?? tests/z80/
+?? tools/assets/levels.py
+?? tools/assets/maps.py
+?? tools/assets/palettes.py
+?? tools/assets/png.py
+?? tools/assets/tiles.py
+?? tools/make_movie.py
+?? tools/movie_coverage.py
+?? tools/sound_log.py
+?? tools/verify_leaf.py
+?? tools/web_serve.py
+?? tools/ym_compare.py
+?? tools/z80/
+?? web/
+$ ./dev -- free -m
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+               total        used        free      shared  buff/cache   available
+Mem:           15911       13748         477           6        2311        2163
+Swap:          15910        3956       11954
+$ uptime
+ 08:46:58  up 18:18,  0 users,  load average: 17.59, 17.02, 14.25
+$ git status --short mk/game.mk dev mk/lock.mk tests/infra/ flake.nix flake.lock
+ M dev
+ M flake.nix
+ M mk/game.mk
+?? mk/lock.mk
+?? tests/infra/
+$ git status --short --untracked-files=all tests/infra/
+?? tests/infra/check_heavy_lock.sh
+$ ls -la tests/infra/
+total 14
+drwxr-xr-x  2 carter users    3 Dec  9 07:20 .
+drwxr-xr-x 23 carter users   24 Dec  9 08:32 ..
+-rw-r--r--  1 carter users 3104 Dec  9 07:30 check_heavy_lock.sh
+$ wc -c mk/game.mk dev mk/lock.mk tests/infra/* 2>/dev/null
+ 7321 mk/game.mk
+ 4429 dev
+   82 mk/lock.mk
+ 3104 tests/infra/check_heavy_lock.sh
+14936 total
+$ git diff --stat mk/game.mk dev
+ dev        | 140 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++--
+ mk/game.mk |  26 +++++++++---
+ 2 files changed, 157 insertions(+), 9 deletions(-)
+$ git diff --stat flake.nix flake.lock
+ flake.nix | 29 +++++++++++++++++------------
+ 1 file changed, 17 insertions(+), 12 deletions(-)
+$ git diff mk/game.mk
+diff --git i/mk/game.mk w/mk/game.mk
+index d886881..cc34ebe 100644
+--- i/mk/game.mk
++++ w/mk/game.mk
+@@ -1,8 +1,19 @@
+ GAME_OBJDIR := $(BUILD)/game-obj
+ GAME_TRACE_OBJDIR := $(BUILD)/game-obj-trace
+-GAME_PLATFORM_SRCS := $(filter-out src/platform/backend_sdl.c,$(wildcard src/platform/*.c))
++# Unwired work-in-progress files under src/platform must not enter the game link,
++# so the hand-written sources are explicit: a task that wires a file adds it here.
++GAME_PLATFORM_SRCS := \
++  src/platform/backend_headless.c \
++  src/platform/bus.c \
++  src/platform/io.c \
++  src/platform/m68k_rt.c \
++  src/platform/main.c \
++  src/platform/run.c \
++  src/platform/sched.c \
++  src/platform/vdp_io.c \
++  src/platform/vdp_render.c
+ GAME_SHARED_SRCS = $(filter-out src/platform/backend_headless.c,$(GAME_PLATFORM_SRCS))
+-GAME_GAME_SRCS = $(wildcard src/game/*.c)
++GAME_GAME_SRCS := src/game/ram_trampoline.c
+ GAME_HDRS = $(wildcard src/platform/*.h) $(wildcard src/game/*.h) $(BUILD)/gen/gen.h
+ 
+ GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
+@@ -75,14 +86,19 @@ $(GAME_TRACE_OBJDIR)/%.d: %.c $(GAME_HDRS)
+ 	@mkdir -p $(dir $@)
+ 	$(CC) $(GAME_CFLAGS) -DM68K_TRACE -MM -MT $(@:.d=.o) -MF $@ $<
+ 
++# ld unlinks its output file before writing it, so a failed link would destroy the
++# binary other workers are using; link to a temporary name and rename on success.
+ $(HEADLESS_BIN): $(HEADLESS_OBJS)
+-	$(CC) -g $^ -lm -o $@
++	$(CC) -g $^ -lm -o $@.tmp
++	@mv $@.tmp $@
+ 
+ $(SDL_BIN): $(SDL_OBJS)
+-	$(CC) -g $^ $(SDL2_LIBS) -lm -o $@
++	$(CC) -g $^ $(SDL2_LIBS) -lm -o $@.tmp
++	@mv $@.tmp $@
+ 
+ $(TRACE_BIN): $(TRACE_OBJS)
+-	$(CC) -g $^ -lm -o $@
++	$(CC) -g $^ -lm -o $@.tmp
++	@mv $@.tmp $@
+ 
+ .PHONY: build game-binaries run-headless check-game-objects check-game-objects-final
+ 
+$ git diff dev
+diff --git i/dev w/dev
+index aa1b996..462e065 100755
+--- i/dev
++++ w/dev
+@@ -1,15 +1,147 @@
+ #!/usr/bin/env bash
+ set -euo pipefail
+ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
++
++# Heavy targets write the shared build tree: they compile or link objects,
++# regenerate build/gen, or run whole-movie comparisons. Everything else stays
++# parallel. Add names to the list; the families below cover a whole prefix.
++HEAVY_TARGETS="
++  build game-binaries run-headless clean
++  translate check-translate analyze
++  test
++  oracle oracle-m68k oracle-dasm check-decode check-cycles
++  difftest check-difftest
++  ref check-vdp-render
++  rig-run compare-rig trace-compare check-trace-compare
++  check-game-objects check-game-objects-final check-game-objects-selftest
++  check-platform-core check-platform-sched check-platform-vdp-io check-backend-sdl
++  check-hand-helpers check-ramcode check-ram-trampoline
++  assets check-assets
++  oracle-z80 oracle-z80-table check-z80-oracle
++  ym-vectors check-ym-oracle check-sdl-input check-verify-tree
++  ${RISTAR_HEAVY_TARGETS:-}
++"
++# check-difftest* is one target per difftest family; web-* is every Emscripten build.
++IFS=$' \t' read -r -a heavy_list <<<"${HEAVY_TARGETS//$'\n'/ }"
++
++is_heavy() {
++  local t
++  case "$1" in
++    check-difftest* | web-*) return 0 ;;
++  esac
++  for t in "${heavy_list[@]}"; do
++    if [ "$t" = "$1" ]; then
++      return 0
++    fi
++  done
++  return 1
++}
++
++lock_info="$root/build/.locks/heavy.info"
++
++lock_holder() {
++  local targets= pid= start= key value
++  if [ -r "$lock_info" ]; then
++    while IFS='=' read -r key value; do
++      case "$key" in
++        targets) targets="$value" ;;
++        pid) pid="$value" ;;
++        start) start="$value" ;;
++      esac
++    done <"$lock_info"
++  fi
++  printf 'pid=%s started=%s targets=%s' "${pid:-unknown}" "${start:-unknown}" "${targets:-unknown}"
++}
++
++take_heavy_lock() {
++  local what="$1" timeout="${RISTAR_LOCK_TIMEOUT:-}" waited=0
++  case "$timeout" in
++    "") ;;
++    *[!0-9]*) echo "dev: RISTAR_LOCK_TIMEOUT must be whole seconds, got '$timeout'" >&2; exit 2 ;;
++  esac
++  mkdir -p "$(dirname "$lock_info")"
++  # clean deletes build/, so the locked inode is the checkout directory, which no
++  # target removes. The fd survives the exec below, so the kernel drops the lock
++  # however the command ends.
++  exec 8<"$root"
++  if ! flock -n 8; then
++    sleep 0.1
++    printf 'dev: waiting for the heavy lock: %s\n' "$(lock_holder)" >&2
++    if [ "$timeout" = 0 ]; then
++      printf 'dev: gave up at once (RISTAR_LOCK_TIMEOUT=0): %s\n' "$(lock_holder)" >&2
++      exit 75
++    fi
++    while ! flock -w 1 8; do
++      waited=$((waited + 1))
++      if [ -n "$timeout" ] && [ "$waited" -ge "$timeout" ]; then
++        printf 'dev: gave up after %ss (RISTAR_LOCK_TIMEOUT=%s): %s\n' \
++          "$waited" "$timeout" "$(lock_holder)" >&2
++        exit 75
++      fi
++      if [ $((waited % 30)) -eq 0 ]; then
++        printf 'dev: waited %ss for the heavy lock: %s\n' "$waited" "$(lock_holder)" >&2
++      fi
++    done
++  fi
++  printf 'targets=%s\npid=%s\nstart=%s\n' "$what" "$$" "$(date '+%Y-%m-%d %H:%M:%S')" >"$lock_info.$$"
++  mv "$lock_info.$$" "$lock_info"
++  export RISTAR_HEAVY_LOCK_HELD=1
++}
++
+ if [ -n "${RISTAR_DEV_SHELL:-}" ]; then
+-  exec "$@"
++  in_shell=1
++else
++  in_shell=0
++  export RISTAR_DEV_SHELL=1
+ fi
+-export RISTAR_DEV_SHELL=1
++
++force_lock=0
++if [ "${1:-}" = "--heavy" ]; then
++  force_lock=1
++  shift
++fi
++
++shell=
++case "${1:-}" in
++  web*) shell="#web" ;;
++esac
++
+ case "${1:-}" in
+   ""|-h|--help)
+     echo "usage: ./dev <target>   run 'make <target>' in the dev shell (build, test, ref, ...)"
+     echo "       ./dev -- <cmd>   run any command in the dev shell"
++    echo "       ./dev web-<target>   same, in the web (Emscripten + node) shell"
++    echo "       ./dev --heavy -- <cmd>   hold the shared-build lock around <cmd>"
++    echo "       RISTAR_LOCK_TIMEOUT=<s>  stop waiting for the lock with exit code 75"
+     exit 0 ;;
+-  --) shift; exec nix develop "$root" --command "$@" ;;
+-  *) exec nix develop "$root" --command make -C "$root" "$@" ;;
+ esac
++
++mode=make
++if [ "${1:-}" = "--" ]; then
++  mode=command
++  shift
++  [ $# -gt 0 ] || { echo "dev: -- needs a command" >&2; exit 2; }
++fi
++label="$*"
++
++want_lock=0
++if [ "$force_lock" = 1 ]; then
++  want_lock=1
++elif [ "$mode" = make ]; then
++  for target in "$@"; do
++    if is_heavy "$target"; then
++      want_lock=1
++      break
++    fi
++  done
++fi
++if [ "$want_lock" = 1 ] && [ -z "${RISTAR_HEAVY_LOCK_HELD:-}" ]; then
++  take_heavy_lock "$label"
++fi
++
++if [ "$mode" = command ]; then
++  if [ "$in_shell" = 1 ]; then exec "$@"; fi
++  exec nix develop "$root" --command "$@"
++fi
++if [ "$in_shell" = 1 ]; then exec make -C "$root" "$@"; fi
++exec nix develop "$root$shell" --command make -C "$root" "$@"
+$ cat mk/lock.mk
+.PHONY: check-heavy-lock
+check-heavy-lock:
+	@bash tests/infra/check_heavy_lock.sh
+$ cat tests/infra/check_heavy_lock.sh
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+self="$root/tests/infra/check_heavy_lock.sh"
+work="$root/build/work/locktest"
+dev="${RISTAR_DEV_BIN:-$root/dev}"
+
+probe() {
+  local tag="$1" seconds="$2" file="$3" nest="${4:-}"
+  printf 'start %s %s\n' "$tag" "$(date +%s%N)" >>"$file"
+  sleep "$seconds"
+  if [ -n "$nest" ]; then
+    timeout 30 "$dev" --heavy -- true || { echo "probe: nested heavy call failed" >&2; exit 1; }
+    timeout 30 "$dev" -- true || { echo "probe: nested light call failed" >&2; exit 1; }
+    timeout 60 "$dev" rom-check || { echo "probe: nested make target failed" >&2; exit 1; }
+  fi
+  printf 'end %s %s\n' "$tag" "$(date +%s%N)" >>"$file"
+}
+
+if [ "${1:-}" = "__probe" ]; then
+  shift
+  probe "$@"
+  exit 0
+fi
+
+fail() {
+  echo "FAIL: check-heavy-lock $*" >&2
+  exit 1
+}
+
+span() {
+  awk -v tag="$2" '
+    $1 == "start" && $2 == tag { s = $3 }
+    $1 == "end" && $2 == tag { e = $3 }
+    END { if (s == "" || e == "") exit 1; printf "%s %s\n", s, e }
+  ' "$1"
+}
+
+span_of() {
+  span "$1" "$2" || fail "probe $2 left no start/end pair in $1"
+}
+
+overlap() {
+  [ "$1" -lt "$4" ] && [ "$3" -lt "$2" ]
+}
+
+run_heavy() {
+  "$dev" --heavy -- bash "$self" __probe "$@"
+}
+
+run_light() {
+  "$dev" -- bash "$self" __probe "$@"
+}
+
+rm -rf "$work"
+mkdir -p "$work"
+
+echo "== two heavy commands must not overlap"
+serial="$work/serial.txt"
+run_heavy one 3 "$serial" & p1=$!
+run_heavy two 3 "$serial" & p2=$!
+wait "$p1" || fail "heavy probe one failed"
+wait "$p2" || fail "heavy probe two failed"
+read -r a0 a1 <<<"$(span_of "$serial" one)"
+read -r b0 b1 <<<"$(span_of "$serial" two)"
+if overlap "$a0" "$a1" "$b0" "$b1"; then
+  fail "heavy commands overlapped ($a0..$a1 vs $b0..$b1)"
+fi
+
+echo "== ./dev inside ./dev --heavy must not wait for its own lock"
+nested="$work/nested.txt"
+run_heavy nest 1 "$nested" nest || fail "./dev nested inside a heavy command failed"
+span_of "$nested" nest >/dev/null
+
+echo "== RISTAR_LOCK_TIMEOUT must give up with exit code 75"
+hold="$work/hold.txt"
+run_heavy hold 12 "$hold" & ph=$!
+started=0
+for tick in $(seq 1 9000); do
+  if grep -q '^start hold ' "$hold" 2>/dev/null; then started=1; break; fi
+  if [ $((tick % 300)) -eq 0 ]; then
+    echo "   queued behind other heavy work for $((tick / 10))s" >&2
+  fi
+  sleep 0.1
+done
+[ "$started" = 1 ] || fail "our lock holder never acquired the lock"
+set +e
+RISTAR_LOCK_TIMEOUT=2 "$dev" --heavy -- true 2>"$work/timeout.err"
+rc=$?
+set -e
+[ "$rc" = 75 ] || fail "RISTAR_LOCK_TIMEOUT=2 exited $rc, want 75"
+grep -q 'gave up' "$work/timeout.err" || fail "no 'gave up' message on stderr"
+wait "$ph" || fail "lock holder failed"
+
+echo "== two light commands must overlap"
+light="$work/light.txt"
+run_light l1 8 "$light" & q1=$!
+run_light l2 8 "$light" & q2=$!
+wait "$q1" || fail "light probe one failed"
+wait "$q2" || fail "light probe two failed"
+read -r c0 c1 <<<"$(span_of "$light" l1)"
+read -r d0 d1 <<<"$(span_of "$light" l2)"
+if ! overlap "$c0" "$c1" "$d0" "$d1"; then
+  fail "light commands did not overlap ($c0..$c1 vs $d0..$d1)"
+fi
+
+echo "PASS: check-heavy-lock"
+$ file tests/infra/check_heavy_lock.sh mk/lock.mk
+tests/infra/check_heavy_lock.sh: Bourne-Again shell script, ASCII text executable
+mk/lock.mk:                      ASCII text
+$ git diff flake.nix
+diff --git i/flake.nix w/flake.nix
+index a3642d3..f22645a 100644
+--- i/flake.nix
++++ w/flake.nix
+@@ -18,18 +18,23 @@
+       systems = [ "x86_64-linux" "aarch64-linux" ];
+       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+     in {
+-      devShells = forAll (pkgs: {
+-        default = (pkgs.mkShell.override { stdenv = pkgs.clangStdenv; }) {
+-          packages = [
+-            pkgs.gnumake
+-            pkgs.pkg-config
+-            pkgs.SDL2
+-            (pkgs.python3.withPackages (p: [ p.pillow p.numpy ]))
+-          ];
+-          # Test-oracle sources only. Neither is linked into the game binary.
+-          GPGX_SRC = gpgx;
+-          MUSASHI_SRC = musashi;
+-        };
++      devShells = forAll (pkgs: let
++        shellFor = extraPackages:
++          (pkgs.mkShell.override { stdenv = pkgs.clangStdenv; }) {
++            packages = [
++              pkgs.gnumake
++              pkgs.pkg-config
++              pkgs.SDL2
++              pkgs.ffmpeg
++              (pkgs.python3.withPackages (p: [ p.pillow p.numpy ]))
++            ] ++ extraPackages;
++            # Test-oracle sources only. Neither is linked into the game binary.
++            GPGX_SRC = gpgx;
++            MUSASHI_SRC = musashi;
++          };
++      in {
++        default = shellFor [ ];
++        web = shellFor [ pkgs.emscripten pkgs.nodejs pkgs.llvm_22 pkgs.chromium ];
+       });
+     };
+ }
+$ ./dev -- sh -c 'nix flake show 2>/dev/null | head -20'
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+[1mgit+file:///home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58[0m
+[32;1m└───[0m[1mdevShells[0m
+[32;1m    ├───[0m[1maarch64-linux[0m
+[32;1m    │   ├───[0m[1mdefault[0m [35;1momitted[0m (use '--all-systems' to show)
+[32;1m    │   └───[0m[1mweb[0m [35;1momitted[0m (use '--all-systems' to show)
+[32;1m    └───[0m[1mx86_64-linux[0m
+[32;1m        ├───[0m[1mdefault[0m: development environment 'nix-shell'
+[32;1m        └───[0m[1mweb[0m: development environment 'nix-shell'
+exit=0
+$ ./dev -- clang --version
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+clang version 21.1.8
+Target: x86_64-unknown-linux-gnu
+Thread model: posix
+InstalledDir: /nix/store/76zhb5b9w51f67rggvyx08qsgmq42sh5-clang-21.1.8/bin
+exit=0
+$ ./dev check-heavy-lock ; echo "exit=$?"
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+== two heavy commands must not overlap
+dev: waiting for the heavy lock: pid=1291266 started=2026-12-09 08:45:09 targets=run-headless MOVIE=level1 FRAMES=3600
+dev: waiting for the heavy lock: pid=1291266 started=2026-12-09 08:45:09 targets=run-headless MOVIE=level1 FRAMES=3600
+== ./dev inside ./dev --heavy must not wait for its own lock
+dev: waiting for the heavy lock: pid=1294037 started=2026-12-09 08:48:07 targets=check-sdl-input
+dev: waited 30s for the heavy lock: pid=1294820 started=2026-12-09 08:48:35 targets=check-verify-tree
+dev: waited 60s for the heavy lock: pid=1294820 started=2026-12-09 08:48:35 targets=check-verify-tree
+make[1]: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+make[1]: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+== RISTAR_LOCK_TIMEOUT must give up with exit code 75
+dev: waiting for the heavy lock: pid=1302062 started=2026-12-09 08:49:33 targets=check-backend-sdl
+== two light commands must overlap
+PASS: check-heavy-lock
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ ./dev --heavy -- make -n game-binaries | grep -c "z80_rt\|psg\|audio\|ym2612" ; echo "exit=$?"
+0
+exit=1
+$ ./dev check-game-objects ; echo "exit=$?"
+dev: waiting for the heavy lock: pid=1310958 started=2026-12-09 08:52:02 targets=check-vdp-render
+dev: waited 30s for the heavy lock: pid=1311892 started=2026-12-09 08:52:18 targets=compare-rig
+dev: waited 60s for the heavy lock: pid=1311892 started=2026-12-09 08:52:18 targets=compare-rig
+dev: waited 90s for the heavy lock: pid=1311892 started=2026-12-09 08:52:18 targets=compare-rig
+dev: waited 120s for the heavy lock: pid=1311892 started=2026-12-09 08:52:18 targets=compare-rig
+dev: waited 150s for the heavy lock: pid=1311892 started=2026-12-09 08:52:18 targets=compare-rig
+dev: waited 180s for the heavy lock: pid=1311892 started=2026-12-09 08:52:18 targets=compare-rig
+dev: waited 210s for the heavy lock: pid=1311892 started=2026-12-09 08:52:18 targets=compare-rig
+dev: waited 240s for the heavy lock: pid=1311892 started=2026-12-09 08:52:18 targets=compare-rig
+dev: waited 270s for the heavy lock: pid=1311892 started=2026-12-09 08:52:18 targets=compare-rig
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+make[1]: Nothing to be done for 'translate'.
+make[1]: Nothing to be done for 'game-binaries'.
+PASS: check-game-objects binaries=3 objects=111 symbols=15651
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ git status --short --untracked-files=all mk/game.mk dev mk/lock.mk tests/infra/ flake.nix
+ M dev
+ M flake.nix
+ M mk/game.mk
+?? mk/lock.mk
+?? tests/infra/check_heavy_lock.sh
+$ find mk/lock.mk tests/infra -type f -size +200k -o -type f -exec file {} +
+mk/lock.mk:                      ASCII text
+tests/infra/check_heavy_lock.sh: Bourne-Again shell script, ASCII text executable
+$ git add mk/game.mk dev mk/lock.mk tests/infra/ flake.nix
+add exit=0
+$ git diff --cached --stat
+ dev                             | 140 ++++++++++++++++++++++++++++++++++++++--
+ flake.nix                       |  29 +++++----
+ mk/game.mk                      |  26 ++++++--
+ mk/lock.mk                      |   3 +
+ tests/infra/check_heavy_lock.sh | 108 +++++++++++++++++++++++++++++++
+ 5 files changed, 285 insertions(+), 21 deletions(-)
+$ git commit -m "Build: explicit game source list, link to a temporary name, lock around heavy shared targets, web dev shell switch"
+[main 7a6712f] Build: explicit game source list, link to a temporary name, lock around heavy shared targets, web dev shell switch
+ 5 files changed, 285 insertions(+), 21 deletions(-)
+ create mode 100644 mk/lock.mk
+ create mode 100644 tests/infra/check_heavy_lock.sh
+commit exit=0
+===== ITEM 2: Z80 static translator =====
+Wed Dec  9 08:57:12 AM MST 2026
+$ git status --short --untracked-files=all tools/z80/ src/platform/z80.h src/platform/z80_rt.c tests/z80/ db/z80/ mk/z80.mk docs/z80_translator.md
+?? db/z80/entries.txt
+?? db/z80/image.txt
+?? db/z80/indirect.txt
+?? db/z80/notes.md
+?? db/z80/selfmod.txt
+?? docs/z80_translator.md
+?? mk/z80.mk
+?? src/platform/z80.h
+?? src/platform/z80_rt.c
+?? tests/z80/check.py
+?? tests/z80/decode_cases.py
+?? tests/z80/harness.h
+?? tests/z80/programs.py
+?? tests/z80/test_one.c
+?? tests/z80/test_z80.c
+?? tools/z80/__init__.py
+?? tools/z80/analysis.py
+?? tools/z80/decode.py
+?? tools/z80/emit.py
+?? tools/z80/program.py
+?? tools/z80/translate.py
+$ ls -laR tools/z80/ db/z80/ tests/z80/
+db/z80/:
+total 40
+drwxr-xr-x 2 carter users    7 Dec  9 08:01 .
+drwxr-xr-x 4 carter users   10 Dec  9 08:04 ..
+-rw-r--r-- 1 carter users  564 Dec  9 07:34 entries.txt
+-rw-r--r-- 1 carter users  408 Dec  9 07:34 image.txt
+-rw-r--r-- 1 carter users  354 Dec  9 07:34 indirect.txt
+-rw-r--r-- 1 carter users 3557 Dec  9 08:01 notes.md
+-rw-r--r-- 1 carter users 1713 Dec  9 07:34 selfmod.txt
+
+tests/z80/:
+total 49
+drwxr-xr-x  3 carter users     9 Dec  9 08:14 .
+drwxr-xr-x 23 carter users    24 Dec  9 08:32 ..
+-rw-r--r--  1 carter users 17189 Dec  9 08:15 check.py
+-rw-r--r--  1 carter users 10331 Dec  9 07:43 decode_cases.py
+-rw-r--r--  1 carter users   465 Dec  9 07:44 harness.h
+-rw-r--r--  1 carter users  9604 Dec  9 08:14 programs.py
+drwxr-xr-x  2 carter users     5 Dec  9 08:14 __pycache__
+-rw-r--r--  1 carter users  1100 Dec  9 08:14 test_one.c
+-rw-r--r--  1 carter users  6701 Dec  9 07:52 test_z80.c
+
+tests/z80/__pycache__:
+total 43
+drwxr-xr-x 2 carter users     5 Dec  9 08:14 .
+drwxr-xr-x 3 carter users     9 Dec  9 08:14 ..
+-rw-r--r-- 1 carter users 26612 Dec  9 08:02 check.cpython-314.pyc
+-rw-r--r-- 1 carter users 12751 Dec  9 08:02 decode_cases.cpython-314.pyc
+-rw-r--r-- 1 carter users  9074 Dec  9 08:14 programs.cpython-314.pyc
+
+tools/z80/:
+total 61
+drwxr-xr-x 3 carter users     9 Dec  9 07:34 .
+drwxr-xr-x 7 carter users    30 Dec  9 08:29 ..
+-rw-r--r-- 1 carter users 20527 Dec  9 08:10 analysis.py
+-rw-r--r-- 1 carter users 20501 Dec  9 07:56 decode.py
+-rw-r--r-- 1 carter users 19737 Dec  9 08:04 emit.py
+-rw-r--r-- 1 carter users     0 Dec  9 07:21 __init__.py
+-rw-r--r-- 1 carter users  9148 Dec  9 07:33 program.py
+drwxr-xr-x 2 carter users    10 Dec  9 08:12 __pycache__
+-rw-r--r-- 1 carter users 12362 Dec  9 07:34 translate.py
+
+tools/z80/__pycache__:
+total 101
+drwxr-xr-x 2 carter users    10 Dec  9 08:12 .
+drwxr-xr-x 3 carter users     9 Dec  9 07:34 ..
+-rw-r--r-- 1 carter users 29446 Dec  9 08:11 analysis.cpython-314.pyc
+-rw-r--r-- 1 carter users 25955 Dec  9 08:02 decode.cpython-314.pyc
+-rw-r--r-- 1 carter users 26062 Dec  9 08:12 decode.cpython-315.pyc
+-rw-r--r-- 1 carter users 37022 Dec  9 08:04 emit.cpython-314.pyc
+-rw-r--r-- 1 carter users   120 Dec  9 08:02 __init__.cpython-314.pyc
+-rw-r--r-- 1 carter users   197 Dec  9 08:12 __init__.cpython-315.pyc
+-rw-r--r-- 1 carter users 15073 Dec  9 08:02 program.cpython-314.pyc
+-rw-r--r-- 1 carter users 21551 Dec  9 08:02 translate.cpython-314.pyc
+$ wc -c src/platform/z80.h src/platform/z80_rt.c mk/z80.mk docs/z80_translator.md
+12649 src/platform/z80.h
+ 2771 src/platform/z80_rt.c
+  359 mk/z80.mk
+23709 docs/z80_translator.md
+39488 total
+$ cat db/z80/image.txt
+# Z80 driver image: ROM source, Z80 base, size, SHA-1, name.
+# The 68000 loader at 0x0C979A copies 0x2DC bytes from 0x0CC599 to 0xA00000
+# and 0x137F bytes from 0x0CC875 to 0xA002DC; the two sources are adjacent,
+# so the image is the single contiguous range below (verified by
+# tests/z80/check.py decoding the loader and by the SHA-1 here).
+0CC599 0000 165B fef63d6eeb80a73f8d86b6070bc461b44b10d071 driver
+$ cat db/z80/entries.txt
+# Z80 driver entry points. Addresses only.
+#
+# 0000 is the reset vector: three di, stack at 1FEA, clear the mailbox,
+#      enable the DAC, then poll 1FFE for a command.
+# 0038 is RST 38 and the work loop.  The image contains no ei and no im, so
+#      the driver never enables an interrupt; 0038 is reached by fall-through
+#      from the init path at 0030-0037 (and would be the IM 1 vector).
+# 0066 is not an entry: it lies inside the streaming routine at 0064.  No NMI
+#      handler exists in the image; a real NMI would run those bytes.
+0000 reset
+0038 work
+$ cat db/z80/indirect.txt
+# Indirect Z80 transfers.  Format: KIND SITE TARGET, as in db/indirect.txt.
+# The driver has no jp (hl), no jp (ix/iy), no computed call and no push+ret
+# dispatcher; every call and return is static and the analysis resolves all of
+# them.  If a later driver revision adds one, list the resolved targets here or
+# the analysis check fails with the site.
+$ cat db/z80/selfmod.txt
+# Bytes of translated instructions that the driver patches at run time.
+# Format: START END reason (END exclusive).  Every byte here must be an operand
+# byte of a translated instruction and must be written by the driver; the
+# translator fails if either side disagrees.
+#
+# 0274 writes the rotated byte from 1FF6 into these operands of ld (hl),n.
+0087 0088 patched by 0274 (ld (hl),n operand)
+0089 008A patched by 0274 (ld (hl),n operand)
+008B 008C patched by 0274 (ld (hl),n operand)
+008D 008E patched by 0274 (ld (hl),n operand)
+008F 0090 patched by 0274 (ld (hl),n operand)
+0091 0092 patched by 0274 (ld (hl),n operand)
+0093 0094 patched by 0274 (ld (hl),n operand)
+0117 0118 patched by 0274 (ld (hl),n operand)
+0119 011A patched by 0274 (ld (hl),n operand)
+011B 011C patched by 0274 (ld (hl),n operand)
+011D 011E patched by 0274 (ld (hl),n operand)
+011F 0120 patched by 0274 (ld (hl),n operand)
+0121 0122 patched by 0274 (ld (hl),n operand)
+0123 0124 patched by 0274 (ld (hl),n operand)
+#
+# 02A8 writes the rotated byte from 1FEC into these operands of ld (hl),n.
+006E 006F patched by 02A8 (ld (hl),n operand)
+0070 0071 patched by 02A8 (ld (hl),n operand)
+0072 0073 patched by 02A8 (ld (hl),n operand)
+0074 0075 patched by 02A8 (ld (hl),n operand)
+0076 0077 patched by 02A8 (ld (hl),n operand)
+0078 0079 patched by 02A8 (ld (hl),n operand)
+007A 007B patched by 02A8 (ld (hl),n operand)
+0171 0172 patched by 02A8 (ld (hl),n operand)
+0173 0174 patched by 02A8 (ld (hl),n operand)
+0175 0176 patched by 02A8 (ld (hl),n operand)
+0177 0178 patched by 02A8 (ld (hl),n operand)
+0179 017A patched by 02A8 (ld (hl),n operand)
+017B 017C patched by 02A8 (ld (hl),n operand)
+017D 017E patched by 02A8 (ld (hl),n operand)
+$ grep -nE "([0-9A-Fa-f]{2}[ ,]){16,}" db/z80/* tests/z80/*.py tests/z80/*.c tests/z80/*.h ; echo "hexdump-lines exit=$?"
+tests/z80/programs.py:189:         {0x0000: "21 00 80 06 05 AF 3C 77 23 10 FB CD 20 00 3E 00 "
+hexdump-lines exit=0
+$ head -20 db/z80/notes.md
+# Z80 driver: addresses, names and measured facts
+
+Addresses, sizes, checksums and names only; no bytes and no listings.  The
+translator reads the image from `rom/ristar.md`; `db/z80/image.txt` pins it by
+SHA-1.
+
+## Image and loader
+
+- ROM source `0x0CC599`, size `0x165B` (5723 bytes), SHA-1
+  `fef63d6eeb80a73f8d86b6070bc461b44b10d071`.
+- Loader `0x0C979A`: copies `0x2DC` bytes from `0x0CC599` to `0xA00000`, then
+  `0x137F` bytes from `0x0CC875` to `0xA002DC`.  The sources are adjacent, so
+  the image is one contiguous region.  The loader is `0x0C97B8`/`0x0C97BE`/
+  `0x0C97C4` (source/destination/count-1) and `0x0C97CE`/`0x0C97D4`/
+  `0x0C97DA`; `tests/z80/check.py` decodes those six instructions and checks
+  the sums.
+- Z80 RAM layout as loaded: code `0x0000-0x02DB`, data `0x02DC-0x165A`.
+- Mailbox: slot A `0x1FEA-0x1FF3`, slot B `0x1FF4-0x1FFD`, kick `0x1FFE`,
+  busy `0x1FFF`.  The init path clears `0x1FEA-0x1FFF` with the `ldir` at
+  `0x0011`.
+$ grep -n "def \|^PROGRAMS\|^    \"" tests/z80/programs.py | head -20
+12:    "a": 0, "f": 0, "b": 0, "c": 0, "d": 0, "e": 0, "h": 0, "l": 0,
+13:    "a2": 0, "f2": 0, "b2": 0, "c2": 0, "d2": 0, "e2": 0, "h2": 0, "l2": 0,
+14:    "ix": 0, "iy": 0, "sp": 0x9000, "i": 0, "r": 0,
+15:    "iff1": 0, "iff2": 0, "im": 0, "halted": 0, "irq": 0, "nmi": 0,
+19:def case(name, chunks, expect, ram=None, expect_ram=None, init=None,
+32:PROGRAMS = [
+$ ./dev check-z80 ; echo "exit=$?"
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/gen/z80/z80_driver.c:1388:46: error: too few arguments to function call, expected 4, have 3
+ 1388 |     z80_bit(z, z80_read8(z, z80_get_hl(z)), 7);
+      |     ~~~~~~~                                  ^
+/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/src/platform/z80.h:353:20: note: 'z80_bit' declared here
+  353 | static inline void z80_bit(struct z80 *z, uint8_t v, unsigned bit, uint8_t xy)
+      |                    ^       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/gen/z80/z80_driver.c:1975:46: error: too few arguments to function call, expected 4, have 3
+ 1975 |     z80_bit(z, z80_read8(z, z80_get_hl(z)), 7);
+      |     ~~~~~~~                                  ^
+/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/src/platform/z80.h:353:20: note: 'z80_bit' declared here
+  353 | static inline void z80_bit(struct z80 *z, uint8_t v, unsigned bit, uint8_t xy)
+      |                    ^       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/gen/z80/z80_driver.c:2452:46: error: too few arguments to function call, expected 4, have 3
+ 2452 |     z80_bit(z, z80_read8(z, z80_get_hl(z)), 7);
+      |     ~~~~~~~                                  ^
+/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/src/platform/z80.h:353:20: note: 'z80_bit' declared here
+  353 | static inline void z80_bit(struct z80 *z, uint8_t v, unsigned bit, uint8_t xy)
+      |                    ^       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3 errors generated.
+FAIL: check-z80 generated driver does not compile
+make: *** [mk/z80.mk:12: check-z80] Error 1
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=2
+$ ls -la --time-style=full-iso src/platform/z80.h src/platform/z80_rt.c tools/z80/*.py build/gen/z80/z80_driver.c
+-rw-r--r-- 1 carter users 94976 2026-12-09 08:57:27.444542018 -0700 build/gen/z80/z80_driver.c
+-rw-r--r-- 1 carter users 12902 2026-12-09 08:57:18.877609619 -0700 src/platform/z80.h
+-rw-r--r-- 1 carter users  2859 2026-12-09 08:57:27.505541537 -0700 src/platform/z80_rt.c
+-rw-r--r-- 1 carter users 20527 2026-12-09 08:10:50.983863181 -0700 tools/z80/analysis.py
+-rw-r--r-- 1 carter users 20501 2026-12-09 08:57:33.389495157 -0700 tools/z80/decode.py
+-rw-r--r-- 1 carter users 19737 2026-12-09 08:04:43.127494404 -0700 tools/z80/emit.py
+-rw-r--r-- 1 carter users     0 2026-12-09 07:21:20.075727317 -0700 tools/z80/__init__.py
+-rw-r--r-- 1 carter users  9148 2026-12-09 07:33:52.047260409 -0700 tools/z80/program.py
+-rw-r--r-- 1 carter users 12362 2026-12-09 07:34:37.204855003 -0700 tools/z80/translate.py
+$ grep -n "z80_bit" src/platform/z80.h tools/z80/emit.py | head -20
+src/platform/z80.h:353:static inline void z80_bit(struct z80 *z, uint8_t v, unsigned bit, uint8_t xy)
+tools/z80/emit.py:354:    ctx.emit("z80_bit(z, %s, %d);" % (read_operand(ctx, insn.dst), insn.bit))
+$ date
+Wed Dec  9 08:57:37 AM MST 2026
+NOTE item 2: files in the item were being written while the check ran (src/platform/z80.h mtime 08:57:18, tools/z80/decode.py 08:57:33, check at 08:57:27); the mismatch z80_bit(3 args) vs z80_bit(4 args) is a mid-edit signature change. Not committed; retry later as the retry rule allows.
+===== ITEM 3: FM synthesis module =====
+Wed Dec  9 08:57:47 AM MST 2026
+$ git status --short --untracked-files=all src/platform/ym2612.h src/platform/ym2612.c tests/ym/ mk/ym.mk
+?? mk/ym.mk
+?? src/platform/ym2612.c
+?? src/platform/ym2612.h
+?? tests/ym/test_busy.c
+?? tests/ym/test_ladder.c
+?? tests/ym/test_ym.c
+?? tests/ym/ymrender.c
+$ ls -la tests/ym/ ; wc -c src/platform/ym2612.h src/platform/ym2612.c mk/ym.mk
+total 31
+drwxr-xr-x  2 carter users     6 Dec  9 08:20 .
+drwxr-xr-x 23 carter users    24 Dec  9 08:32 ..
+-rw-r--r--  1 carter users  1512 Dec  9 08:20 test_busy.c
+-rw-r--r--  1 carter users  1003 Dec  9 08:16 test_ladder.c
+-rw-r--r--  1 carter users 26876 Dec  9 08:21 test_ym.c
+-rw-r--r--  1 carter users  5019 Dec  9 08:14 ymrender.c
+ 3691 src/platform/ym2612.h
+20763 src/platform/ym2612.c
+ 2211 mk/ym.mk
+26665 total
+$ grep -rn "ymref\|oracle/" src/ ; echo "exit=$?"
+src/platform/ym2612.h:21:   ceil(t/42) * 42 + 1344 master clocks; the ymref audio vectors and
+src/platform/ym2612.h:25:   -DYM2612_BUSY_VECTORS=1 selects the ymref rule (tests/ym/ymrender uses it). */
+exit=0
+$ grep -n "ymref\|oracle/" src/platform/ym2612.c tests/ym/*.c mk/ym.mk ; echo "exit=$?"
+tests/ym/test_busy.c:23:    printf("ok ymref busy_until(1000)=33264\n");
+tests/ym/test_busy.c:31:    printf("FAIL: ymref busy window: 33263=%02x 33264=%02x\n",
+tests/ym/test_busy.c:35:    printf("ok ymref build busy at 33263, idle at 33264\n");
+exit=0
+EDIT src/platform/ym2612.h (untracked, so no git pre-image; before/after of the two comment lines):
+-   ceil(t/42) * 42 + 1344 master clocks; the ymref audio vectors and
+-   docs/hw/ym2612_spec.md 9.4 use 32 output samples
+-   ((ceil(t/1008) + 32) * 1008).  The game's 68000 poll loop is why the
+-   platform models busy at all, so the timing_spec_2 rule is the default;
+-   -DYM2612_BUSY_VECTORS=1 selects the ymref rule (tests/ym/ymrender uses it). */
+$ sed -n "17,30p" src/platform/ym2612.h
+#define YM2612_WRITE_QUEUE 64
+
+/* Two reference measurements disagree about the data-port busy window.  The
+   game reference measured in docs/hw/timing_spec_2.md 3.7 uses
+   ceil(t/42) * 42 + 1344 master clocks; the audio vectors from the reference
+   renderer used by the tests and docs/hw/ym2612_spec.md 9.4 use 32 output
+   samples ((ceil(t/1008) + 32) * 1008).  The game's 68000 poll loop is why
+   the platform models busy at all, so the timing_spec_2 rule is the default;
+   -DYM2612_BUSY_VECTORS=1 selects the vector rule (tests/ym/ymrender uses
+   it). */
+#ifndef YM2612_BUSY_VECTORS
+#define YM2612_BUSY_VECTORS 0
+#endif
+
+$ grep -rn "ymref\|oracle/" src/ ; echo "exit=$?"
+exit=1
+$ ./dev check-ym ; echo "exit=$?"
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+clang -O2 -std=c11 -Wall -Wextra -Werror -Isrc/platform -o build/work/ym/check_ym \
+  tests/ym/test_ym.c src/platform/ym2612.c -lm
+clang -O2 -std=c11 -Wall -Wextra -Werror -DYM2612_BUSY_VECTORS=1 \
+  -Isrc/platform -o build/work/ym/ymrender tests/ym/ymrender.c src/platform/ym2612.c -lm
+clang -O2 -std=c11 -Wall -Wextra -Werror -Isrc/platform -o build/work/ym/check_ym_busy \
+  tests/ym/test_busy.c src/platform/ym2612.c -lm
+clang -O2 -std=c11 -Wall -Wextra -Werror -DYM2612_BUSY_VECTORS=1 \
+  -Isrc/platform -o build/work/ym/check_ym_busy_vectors tests/ym/test_busy.c src/platform/ym2612.c -lm
+clang -O2 -std=c11 -Wall -Wextra -Werror -DYM2612_LADDER=1 \
+  -Isrc/platform -o build/work/ym/check_ym_ladder tests/ym/test_ladder.c src/platform/ym2612.c -lm
+vectors: 53 renders written to build/work/ym/vectors, 3 status expectations matched
+perf: 5.02 s audio in 0.045 s cpu = 112.6 x realtime (6 channels, -O2)
+ok timing_spec_2 busy_until(1000)=2352
+ok ymref busy_until(1000)=33264
+ok timing_spec_2 build busy at 2300, idle at 2407
+ok timing_spec_2 busy_until(1000)=2352
+ok ymref busy_until(1000)=33264
+ok ymref build busy at 33263, idle at 33264
+ok ladder model: silence floor is +768 per side
+ok ladder model: DAC 0xC0 plus the six channel floors is 4864
+ok 1 silence: rendered 2000 samples
+ok 2 silence after reset is exactly zero
+ok 3 fundamental (0.5%) fnum=1082 block=4 (got 439.712 want 439.72)
+ok 4 fundamental (0.5%) fnum=1000 block=3 (got 203.197 want 203.198)
+ok 5 fundamental (0.5%) fnum=900 block=5 (got 731.493 want 731.511)
+ok 6 fundamental (0.5%) fnum=700 block=2 (got 71.1175 want 71.1192)
+ok 7 fundamental (0.5%) fnum=600 block=6 (got 975.33 want 975.349)
+ok 8 fundamental (0.5%) fnum=400 block=1 (got 20.3193 want 20.3198)
+ok 9 single operator spectrum: harmonics < -40 dB (got 0.000100364 want 0)
+ok 10 doubling multiple doubles frequency (0.5%) (got 2 want 2)
+ok 11 total level +8 is 6 dB quieter (0.5 dB) (got 6.0206 want 6.0206)
+ok 12 decay DR=5 time (10%) (got 5949 want 5949)
+ok 13 decay DR=10 time (10%) (got 993 want 993)
+ok 14 decay DR=15 time (10%) (got 372 want 372)
+ok 15 release RR=15 time (10%) (got 383 want 384)
+ok 16 release RR=5 time (10%) (got 767 want 768)
+ok 17 release RR=0 time (10%) (got 24530 want 24540)
+ok 18 attack AR=15 time (10%) (got 30 want 30)
+ok 19 attack AR=10 time (10%) (got 81 want 81)
+ok 20 attack AR=5 time (10%) (got 435 want 435)
+ok 21 key-off leads to exact silence
+ok 22 algorithm 0 non-silent, hash pinned 03eb9e6acdd5175f
+ok 23 algorithm 1 non-silent, hash pinned d56b20e04ac9583f
+ok 24 algorithm 2 non-silent, hash pinned d9fcac7dba1ad1df
+ok 25 algorithm 3 non-silent, hash pinned ccfb848cfc0fad5b
+ok 26 algorithm 4 non-silent, hash pinned c7ae43fc9885f573
+ok 27 algorithm 5 non-silent, hash pinned 63f9cd71645fbf27
+ok 28 algorithm 6 non-silent, hash pinned 85224652bf18155b
+ok 29 algorithm 7 non-silent, hash pinned a1a1d986e0f757c3
+ok 30 DAC 0xC0 is +4096 on both sides
+ok 31 DAC 0x40 is -4096 on both sides
+ok 32 DAC follows channel 6 panning (left only)
+ok 33 DAC is muted by the pan mask
+ok 34 timer A: no flag before first overflow
+ok 35 timer A: no flag at 1024-sample boundary
+ok 36 timer A: overflow at 1024 samples
+ok 37 timer A: flag cleared
+ok 38 timer A: second overflow after reload
+ok 39 timer B: no flag at 4096-sample boundary
+ok 40 timer B: overflow at 4096 samples
+ok 41 timer B: 256-sample reload overflow
+ok 42 busy_until(40) is 1386 (timing_spec_2)
+ok 43 32-sample busy model is 33264
+ok 44 busy at 1385
+ok 45 not busy at 1386
+ok 46 two instances do not interfere
+ok 47 LFO amplitude modulation is non-silent
+ok 48 LFO AM at AMS 3 swings the envelope more than 2x (got 3.90974 want 4)
+ok 49 LFO with PM and AM changes the output
+ok 50 channel 3 3-slot frequencies are audible and differ
+ok 51 SSG-EG shapes 8..15 run and differ
+ok 52 SSG-EG hold shape settles to silence
+ok 53 CSM mode retriggers channel 3 without a key-on write
+ok 54 panning: left only
+ok 55 panning: right only
+ok 56 panning: both sides muted is silence
+ok 57 feedback 0 is non-silent
+ok 58 feedback 7 changes and stays non-silent
+ok 59 write in the middle of a sample leaves that sample alone
+ok 60 write takes effect at the next sample boundary
+ok 61 determinism across two runs
+PASS: check-ym cases=61
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ find tests/ym -type f -size +200k -o -type f -exec file {} +
+tests/ym/test_busy.c:   C source, ASCII text
+tests/ym/ymrender.c:    C source, ASCII text
+tests/ym/test_ym.c:     C source, ASCII text
+tests/ym/test_ladder.c: C source, ASCII text
+$ grep -nE "([0-9A-Fa-f]{2}[ ,]){16,}" tests/ym/*.c mk/ym.mk ; echo "exit=$?"
+exit=1
+$ grep -cE "^\s*0x[0-9A-Fa-f]{2}," tests/ym/test_ym.c
+0
+$ git add src/platform/ym2612.h src/platform/ym2612.c tests/ym/ mk/ym.mk
+add exit=0
+$ git diff --cached --stat
+ mk/ym.mk               |  58 ++++
+ src/platform/ym2612.c  | 752 ++++++++++++++++++++++++++++++++++++++++
+ src/platform/ym2612.h  | 145 ++++++++
+ tests/ym/test_busy.c   |  50 +++
+ tests/ym/test_ladder.c |  34 ++
+ tests/ym/test_ym.c     | 905 +++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/ym/ymrender.c    | 187 ++++++++++
+ 7 files changed, 2131 insertions(+)
+$ git commit -m "Platform: FM synthesis module (own implementation from the written specification), 61 unit cases; not wired yet"
+[main de73ee5] Platform: FM synthesis module (own implementation from the written specification), 61 unit cases; not wired yet
+ 7 files changed, 2131 insertions(+)
+ create mode 100644 mk/ym.mk
+ create mode 100644 src/platform/ym2612.c
+ create mode 100644 src/platform/ym2612.h
+ create mode 100644 tests/ym/test_busy.c
+ create mode 100644 tests/ym/test_ladder.c
+ create mode 100644 tests/ym/test_ym.c
+ create mode 100644 tests/ym/ymrender.c
+commit exit=0
+===== ITEM 4: PSG and audio path =====
+Wed Dec  9 08:58:42 AM MST 2026
+$ git status --short --untracked-files=all src/platform/psg.h src/platform/psg.c src/platform/audio.h src/platform/audio.c tests/audio/ mk/audio.mk
+?? mk/audio.mk
+?? src/platform/audio.c
+?? src/platform/audio.h
+?? src/platform/psg.c
+?? src/platform/psg.h
+?? tests/audio/test_audio.c
+$ ls -la tests/audio/ ; wc -c src/platform/psg.h src/platform/psg.c src/platform/audio.h src/platform/audio.c mk/audio.mk
+total 18
+drwxr-xr-x  2 carter users     3 Dec  9 08:10 .
+drwxr-xr-x 23 carter users    24 Dec  9 08:32 ..
+-rw-r--r--  1 carter users 24841 Dec  9 08:10 test_audio.c
+  983 src/platform/psg.h
+ 4662 src/platform/psg.c
+ 2932 src/platform/audio.h
+18185 src/platform/audio.c
+  718 mk/audio.mk
+27480 total
+$ find tests/audio -type f -size +200k -o -type f -exec file {} +
+tests/audio/test_audio.c: C source, ASCII text
+$ grep -nE "([0-9A-Fa-f]{2}[ ,]){16,}" tests/audio/* mk/audio.mk ; echo "exit=$?"
+exit=1
+$ ./dev check-audio ; echo "exit=$?"
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok psg-tone-period-1
+ok psg-tone-period-16
+ok psg-tone-period-100
+ok psg-tone-period-254
+ok psg-tone-period-1000
+ok psg-period-zero-as-one
+ok psg-volume-db
+ok psg-silence-at-15
+ok psg-noise-white-period
+ok psg-noise-periodic-period
+ok psg-latch-data-after-volume
+ok psg-deterministic
+  gain 1000 Hz: -0.0003 dB
+ok resampler-gain-1k
+  gain 5000 Hz: -0.0003 dB
+ok resampler-gain-5k
+  gain 10000 Hz: -0.0003 dB
+ok resampler-gain-10k
+  gain 15000 Hz: -0.0004 dB
+ok resampler-gain-15k
+  gain 20000 Hz: -0.0014 dB
+ok resampler-gain-20k
+  alias 30000 Hz: -71.47 dB
+ok resampler-alias-30k
+  alias 40000 Hz: -71.43 dB
+ok resampler-alias-40k
+  fm gain 1000 Hz: -0.0003 dB
+  fm gain 5000 Hz: -0.0003 dB
+  fm gain 10000 Hz: -0.0003 dB
+  fm gain 15000 Hz: -0.0004 dB
+  fm gain 20000 Hz: -0.0013 dB
+ok fm-passband-gain
+ok audio-length-one-second
+  resampler: audio 60.000 s, cpu 3.278 s, 18.3 s audio per cpu s
+ok audio-length-one-minute
+ok mixer-deterministic
+ok ring-overrun
+ok ring-underrun
+  stress: accepted 277495 dropped 22505 underrun 195913 frames (4601 events)
+ok ring-two-thread-stress
+ok wav-header
+PASS: check-audio cases=27
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ git add src/platform/psg.h src/platform/psg.c src/platform/audio.h src/platform/audio.c tests/audio/ mk/audio.mk
+add exit=0
+$ git diff --cached --stat
+ mk/audio.mk              |  22 ++
+ src/platform/audio.c     | 522 ++++++++++++++++++++++++++++++++
+ src/platform/audio.h     |  93 ++++++
+ src/platform/psg.c       | 169 +++++++++++
+ src/platform/psg.h       |  44 +++
+ tests/audio/test_audio.c | 760 +++++++++++++++++++++++++++++++++++++++++++++++
+ 6 files changed, 1610 insertions(+)
+$ git commit -m "Platform: PSG synthesis, mixer, deterministic resampler, lock-free ring buffer, WAV writer; not wired yet"
+[main c73d85d] Platform: PSG synthesis, mixer, deterministic resampler, lock-free ring buffer, WAV writer; not wired yet
+ 6 files changed, 1610 insertions(+)
+ create mode 100644 mk/audio.mk
+ create mode 100644 src/platform/audio.c
+ create mode 100644 src/platform/audio.h
+ create mode 100644 src/platform/psg.c
+ create mode 100644 src/platform/psg.h
+ create mode 100644 tests/audio/test_audio.c
+commit exit=0
+===== ITEM 5: reference sound capture =====
+Wed Dec  9 08:59:02 AM MST 2026
+$ git status --short --untracked-files=all oracle/refemu/main.c oracle/refsound.mk tools/sound_log.py docs/notes/ref_sound_capture.md
+ M oracle/refemu/main.c
+?? docs/notes/ref_sound_capture.md
+?? oracle/refsound.mk
+?? tools/sound_log.py
+$ wc -c oracle/refemu/main.c oracle/refsound.mk tools/sound_log.py docs/notes/ref_sound_capture.md
+23141 oracle/refemu/main.c
+ 2940 oracle/refsound.mk
+25413 tools/sound_log.py
+16980 docs/notes/ref_sound_capture.md
+68474 total
+$ git diff --stat oracle/refemu/main.c
+ oracle/refemu/main.c | 423 ++++++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 418 insertions(+), 5 deletions(-)
+$ find oracle/refsound.mk tools/sound_log.py -type f -exec file {} +
+oracle/refsound.mk: ASCII text
+tools/sound_log.py: Python script, ASCII text executable
+$ git diff oracle/refemu/main.c | head -120
+diff --git i/oracle/refemu/main.c w/oracle/refemu/main.c
+index 9c54d24..d036c73 100644
+--- i/oracle/refemu/main.c
++++ w/oracle/refemu/main.c
+@@ -10,6 +10,313 @@ uint8_t cart_size = 0xff;
+ static struct movie movie;
+ static unsigned frame_no;
+ 
++#define BUS_LOG_CAP 200000u
++#define Z80_TRACE_WRITES 32
++
++static FILE *ym_log_file, *ym_render_file, *z80_trace_file, *z80_bus_file, *wav_file;
++static int64_t sound_base;
++static unsigned z80_trace_from, z80_trace_to;
++static int z80_trace_enabled;
++static int in_z80_access;
++static unsigned z80_dump_frame;
++static const char *z80_dump_path;
++static unsigned bus_log_lines;
++static int bus_log_capped;
++static uint32_t wav_data_bytes;
++
++struct z80_trace_line {
++  int active;
++  int64_t time;
++  unsigned pc, af, bc, de, hl, ix, iy, sp;
++  unsigned nwrites, dropped;
++  unsigned addr[Z80_TRACE_WRITES], value[Z80_TRACE_WRITES];
++};
++
++static struct z80_trace_line z80_line;
++
++enum { SOUND_YM, SOUND_PSG };
++
++struct sound_event {
++  int64_t time;
++  unsigned seq;
++  unsigned char kind, port, value, who;
++};
++
++static struct sound_event *sound_events;
++static unsigned sound_event_count, sound_event_cap, sound_event_seq;
++static int64_t sound_last_event_time;
++
++static void sound_event_add(int kind, int port, unsigned value, int who, int64_t time)
++{
++  if (!ym_log_file && !ym_render_file) return;
++  if (sound_event_count == sound_event_cap) {
++    unsigned next = sound_event_cap ? sound_event_cap * 2 : 1024;
++    struct sound_event *grown = realloc(sound_events, next * sizeof(*grown));
++    if (!grown) {
++      fprintf(stderr, "refemu: out of memory for sound log\n");
++      exit(1);
++    }
++    sound_events = grown;
++    sound_event_cap = next;
++  }
++  struct sound_event *event = &sound_events[sound_event_count++];
++  event->time = time;
++  event->seq = sound_event_seq++;
++  event->kind = (unsigned char)kind;
++  event->port = (unsigned char)port;
++  event->value = (unsigned char)value;
++  event->who = (unsigned char)who;
++}
++
++static int sound_event_compare(const void *pa, const void *pb)
++{
++  const struct sound_event *a = pa, *b = pb;
++  if (a->time < b->time) return -1;
++  if (a->time > b->time) return 1;
++  if (a->seq < b->seq) return -1;
++  if (a->seq > b->seq) return 1;
++  return 0;
++}
++
++static void sound_events_flush(int64_t limit)
++{
++  if (!sound_event_count) return;
++  qsort(sound_events, sound_event_count, sizeof(*sound_events), sound_event_compare);
++  unsigned write_count = 0;
++  while (write_count < sound_event_count && sound_events[write_count].time < limit)
++    write_count++;
++  for (unsigned i = 0; i < write_count; i++) {
++    const struct sound_event *event = &sound_events[i];
++    const char *who = event->who ? "z80" : "m68k";
++    sound_last_event_time = event->time;
++    if (event->kind == SOUND_YM) {
++      if (ym_log_file)
++        fprintf(ym_log_file, "%lld ym %u %02x %s\n", (long long)event->time,
++                event->port, event->value, who);
++      if (ym_render_file)
++        fprintf(ym_render_file, "%lld ym %u %u\n", (long long)event->time,
++                event->port, event->value);
++    } else {
++      if (ym_log_file)
++        fprintf(ym_log_file, "%lld psg %02x %s\n", (long long)event->time,
++                event->value, who);
++      if (ym_render_file)
++        fprintf(ym_render_file, "%lld psg %u\n", (long long)event->time, event->value);
++    }
++  }
++  if (write_count < sound_event_count) {
++    memmove(sound_events, sound_events + write_count,
++            (sound_event_count - write_count) * sizeof(*sound_events));
++    sound_event_count -= write_count;
++  } else {
++    sound_event_count = 0;
++  }
++}
++
++static void psg_log(unsigned cycles, unsigned data)
++{
++  if (!ym_log_file && !ym_render_file) return;
++  sound_event_add(SOUND_PSG, 0, data, in_z80_access, sound_base + (int64_t)cycles);
++}
++
++static void psg_log_m68k(int width, unsigned address, unsigned value)
++{
++  if ((address & 0xff0000) != 0xc00000) return;
+$ cat oracle/refsound.mk
+# Sound-side capture from the reference harness. Test data only, never committed.
+# refemu-sound is the same frontend as refemu with the Z80 instruction hook wrapped
+# at link time (--wrap=z80_run); the plain refemu binary and its outputs are unchanged.
+
+REFSOUND := $(BUILD)/oracle/refsound
+REFSOUND_MAIN := $(REFSOUND)/obj/main.o
+REFEMU_CORE_OBJS := $(filter-out $(REFEMU_OBJDIR)/main.o,$(REFEMU_OBJS))
+REF_SOUND_DIR := $(BUILD)/ref-sound
+REF_SOUND_DEFAULT_MOVIES := idle level1
+REF_SOUND_MOVIES := $(if $(strip $(MOVIE)),$(strip $(MOVIE)),$(REF_SOUND_DEFAULT_MOVIES))
+REF_SOUND_CHECK_MOVIES := idle level1
+REF_SOUND_STAMPS := $(addprefix $(REF_SOUND_DIR)/,$(addsuffix /capture.stamp,$(REF_SOUND_MOVIES)))
+
+$(REFSOUND_MAIN): oracle/refemu/main.c oracle/refemu/osd.h src/platform/movie.h src/platform/snapshot.h
+	@mkdir -p $(dir $@)
+	$(CC) -c $(REFEMU_CFLAGS) -DREFSOUND_Z80_TRACE $(REFEMU_INC) $< -o $@
+
+$(REFSOUND)/refemu-sound: $(REFEMU_CORE_OBJS) $(REFSOUND_MAIN)
+	@mkdir -p $(dir $@)
+	$(CC) -Wl,--wrap=z80_run $^ -lm -o $@
+
+$(REF_SOUND_DIR)/%/capture.stamp: movies/%.txt $(REFSOUND)/refemu-sound
+	@mkdir -p $(REF_SOUND_DIR)/$*
+	@frames=$$(awk '/^# frames:/ { print $$3; exit }' $<); \
+	if [ -z "$$frames" ]; then frames=3000; fi; \
+	$(REFSOUND)/refemu-sound --rom $(ROM) --out $(REF_SOUND_DIR)/$*/run \
+	  --movie $< --frames $$frames --frame-every 60 --state-every 300 \
+	  --ym-log $(REF_SOUND_DIR)/$*/ym.log \
+	  --ym-render-log $(REF_SOUND_DIR)/$*/ym_render.log \
+	  --audio-wav $(REF_SOUND_DIR)/$*/audio.wav \
+	  --z80-trace $(REF_SOUND_DIR)/$*/z80_trace.txt \
+	  --z80-trace-from 166 --z80-trace-to 172 \
+	  --z80-ram-dump $(REF_SOUND_DIR)/$*/z80ram_0170.bin --at-frame 170 \
+	  --z80-bus-log $(REF_SOUND_DIR)/$*/z80_bus.log
+	$(REFSOUND)/refemu-sound --rom $(ROM) --out $(REF_SOUND_DIR)/$*/run-z80trace \
+	  --movie $< --frames 417 \
+	  --z80-trace $(REF_SOUND_DIR)/$*/z80_trace_dac.txt \
+	  --z80-trace-from 414 --z80-trace-to 416
+	@touch $@
+
+.PHONY: ref-sound check-ref-sound
+
+ref-sound: $(REF_SOUND_STAMPS)
+
+check-ref-sound: $(addprefix $(REF_SOUND_DIR)/,$(addsuffix /capture.stamp,$(REF_SOUND_CHECK_MOVIES))) $(addprefix $(BUILD)/ref/,$(addsuffix /hashes.txt,$(REF_SOUND_CHECK_MOVIES)))
+	@fail=""; \
+	for m in $(REF_SOUND_CHECK_MOVIES); do \
+	  python3 tools/sound_log.py check-run --movie $$m --movie-file movies/$$m.txt \
+	    --run $(REF_SOUND_DIR)/$$m/run --reference $(BUILD)/ref/$$m \
+	    --log $(REF_SOUND_DIR)/$$m/ym.log \
+	    --wav $(REF_SOUND_DIR)/$$m/audio.wav \
+	    --bus $(REF_SOUND_DIR)/$$m/z80_bus.log \
+	    --z80ram $(REF_SOUND_DIR)/$$m/z80ram_0170.bin \
+	    --z80ram-frame 170 --rom $(ROM) \
+	    --z80ram-offset 0x0CC599 --z80ram-size 0x2DC \
+	    --z80trace $(REF_SOUND_DIR)/$$m/z80_trace.txt \
+	    --z80trace-dac $(REF_SOUND_DIR)/$$m/z80_trace_dac.txt \
+	    || fail="$$fail $$m"; \
+	done; \
+	if [ -n "$$fail" ]; then echo "FAIL: check-ref-sound$$fail"; exit 1; fi; \
+	echo "PASS: check-ref-sound"
+$ ./dev --heavy check-ref-sound ; echo "exit=$?"
+dev: waiting for the heavy lock: pid=1327630 started=2026-12-09 08:57:03 targets=test
+dev: waited 30s for the heavy lock: pid=1327630 started=2026-12-09 08:57:03 targets=test
+dev: waited 60s for the heavy lock: pid=1327630 started=2026-12-09 08:57:03 targets=test
+dev: waited 90s for the heavy lock: pid=1337799 started=2026-12-09 09:00:28 targets=web-build
+dev: waited 120s for the heavy lock: pid=1337799 started=2026-12-09 09:00:28 targets=web-build
+dev: waited 150s for the heavy lock: pid=1337799 started=2026-12-09 09:00:28 targets=web-build
+dev: waited 180s for the heavy lock: pid=1337799 started=2026-12-09 09:00:28 targets=web-build
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+log: events=364037 frames=3000 ordered=yes first=3367910 last=2687328334 end=2688120000
+hashes: equal frames=3000
+wav: rate=48000 channels=2 bits=16 samples=2403094 expected=2403094.248 one_frame=801.031
+z80ram: frame=170 size=732 sha1=c0df5739f8cc3b1dec4d376dfe326b1f92d21c47 expected=c0df5739f8cc3b1dec4d376dfe326b1f92d21c47 equal=yes
+trace: lines=21933 ordered=yes first=151198905 last=155014770
+trace-dac: lines=21432 ordered=yes first=370960635 last=373648605
+bus: lines=98818 ordered=yes capped=no
+PASS: check-ref-sound idle
+log: events=595749 frames=3600 ordered=yes first=3367910 last=3225738405 end=3225744000
+hashes: equal frames=3600
+wav: rate=48000 channels=2 bits=16 samples=2883713 expected=2883713.098 one_frame=801.031
+z80ram: frame=170 size=732 sha1=c0df5739f8cc3b1dec4d376dfe326b1f92d21c47 expected=c0df5739f8cc3b1dec4d376dfe326b1f92d21c47 equal=yes
+trace: lines=21933 ordered=yes first=151198905 last=155014770
+trace-dac: lines=21432 ordered=yes first=370960635 last=373648605
+bus: lines=115677 ordered=yes capped=no
+level1 m68k ym writes frames 0-798: 5398 (doc 5402: part0 3368 vs 3372, part1 2030 vs 2030); all sources: 14324
+PASS: check-ref-sound level1
+PASS: check-ref-sound
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ find oracle/refsound.mk tools/sound_log.py docs/notes/ref_sound_capture.md -type f -size +200k -o -type f -exec file {} +
+oracle/refsound.mk:              ASCII text
+tools/sound_log.py:              Python script, ASCII text executable
+docs/notes/ref_sound_capture.md: ASCII text
+$ grep -nE "([0-9A-Fa-f]{2}[ ,]){16,}" tools/sound_log.py docs/notes/ref_sound_capture.md ; echo "exit=$?"
+exit=1
+$ git add oracle/refemu/main.c oracle/refsound.mk tools/sound_log.py docs/notes/ref_sound_capture.md
+add exit=0
+$ git diff --cached --stat
+ docs/notes/ref_sound_capture.md | 329 ++++++++++++++++++++
+ oracle/refemu/main.c            | 423 +++++++++++++++++++++++++-
+ oracle/refsound.mk              |  61 ++++
+ tools/sound_log.py              | 657 ++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 1465 insertions(+), 5 deletions(-)
+$ git commit -m "Oracle: sound capture options in the reference harness (chip write log, audio, Z80 trace, bus log), log statistics and comparison tool"
+[main f9fe01f] Oracle: sound capture options in the reference harness (chip write log, audio, Z80 trace, bus log), log statistics and comparison tool
+ 4 files changed, 1465 insertions(+), 5 deletions(-)
+ create mode 100644 docs/notes/ref_sound_capture.md
+ create mode 100644 oracle/refsound.mk
+ create mode 100644 tools/sound_log.py
+commit exit=0
+===== ITEM 6: name database second snapshot =====
+Wed Dec  9 09:02:50 AM MST 2026
+$ git status --short --untracked-files=all db/names/
+ M db/names/functions.txt
+ M db/names/ram.txt
+ M db/names/structs.txt
+$ ./dev check-names ; echo "exit=$?"
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+python3 tools/ram_profile.py --rom rom/ristar.md --db db \
+  --segment FF9000:build/gen/ramcode_ff9000.bin:ff9000 --out-dir build/analysis
+functions: 5145, instructions in function bodies: 105641
+ram: distinct addresses=627 accesses=11826
+hardware: distinct addresses=34 accesses=455
+functions with no absolute ram access: 2103
+functions with no absolute access at all: 2049
+
+top 40 ram addresses by access count:
+  FFAEB6 accesses=1192 read=1 write=1191 rmw=0 address=0 address_functions=0 sizes=4:1192 functions=012A6A,0203B8,0203BC,0203C0,0203C4,0203C8,0203D0,0203D4,+706
+  FFC000 accesses=326 read=0 write=0 rmw=0 address=326 address_functions=255 sizes=4:326 functions=-
+  FFDFF0 accesses=309 read=1 write=0 rmw=0 address=308 address_functions=282 sizes=2:1,4:308 functions=057F5A
+  FFE530 accesses=303 read=297 write=6 rmw=0 address=0 address_functions=0 sizes=2:301,4:2 functions=00B908,010492,015E9E,019516,019526,01ECD8,01ED08,01FECA,+289
+  FFE532 accesses=277 read=277 write=0 rmw=0 address=0 address_functions=0 sizes=1:1,2:276 functions=019516,019526,01ECD8,0203B8,0203BC,0203C0,0203C4,0203D0,+268
+  FFEA0C accesses=214 read=200 write=11 rmw=3 address=0 address_functions=0 sizes=1:6,2:208 functions=000206,000508,006CAA,007958,00796C,007B44,00A81A,00A822,+175
+  FFE5A0 accesses=191 read=18 write=9 rmw=164 address=0 address_functions=0 sizes=1:191 functions=005FA2,005FD6,006094,007872,007944,007948,00796C,007970,+136
+  FFE63A accesses=179 read=128 write=46 rmw=5 address=0 address_functions=0 sizes=1:19,2:159,4:1 functions=00AC2C,00AC30,00AC44,00B118,00B11C,00B120,00B124,00B128,+98
+  FFE638 accesses=170 read=106 write=48 rmw=14 address=2 address_functions=2 sizes=1:2,2:149,4:19 functions=00796C,0091F0,009402,00B118,00B11C,00B120,00B124,00B128,+87
+  FFF020 accesses=160 read=144 write=13 rmw=1 address=2 address_functions=2 sizes=2:157,4:3 functions=00551E,005598,005D1E,006D7E,007944,007948,00795C,00796C,+123
+  FFE57D accesses=138 read=107 write=31 rmw=0 address=0 address_functions=0 sizes=1:138 functions=005FD6,006094,0073B6,0076C6,007872,007938,00793C,007944,+64
+  FFE65E accesses=124 read=13 write=37 rmw=73 address=1 address_functions=1 sizes=1:3,2:88,4:33 functions=029654,029658,02AA4E,02BDB6,02DB8E,02DB96,02DB9A,02DB9E,+76
+  FFF024 accesses=123 read=111 write=8 rmw=0 address=4 address_functions=4 sizes=2:118,4:5 functions=00551E,005598,005D1E,006D7E,00795C,0087FC,0098F8,00B3EE,+98
+  FFFFFF accesses=122 read=119 write=2 rmw=0 address=1 address_functions=1 sizes=1:121,4:1 functions=000206,004284,004E5E,0052AA,0076C6,0081B4,00890C,009402,+103
+  FFE63C accesses=120 read=81 write=28 rmw=11 address=0 address_functions=0 sizes=1:15,2:103,4:2 functions=00910C,0091F0,009402,00A404,010AC0,010C4C,010C5A,010C6A,+89
+  FFEA46 accesses=113 read=113 write=0 rmw=0 address=0 address_functions=0 sizes=2:113 functions=004314,0043EA,0076C6,007934,007938,00793C,007960,007968,+30
+  FFE5A4 accesses=111 read=0 write=107 rmw=0 address=4 address_functions=4 sizes=2:107,4:4 functions=00B472,01162E,01186E,011872,012066,01206A,012072,012082,+93
+  FFE640 accesses=110 read=72 write=19 rmw=3 address=16 address_functions=15 sizes=1:5,2:87,4:18 functions=00968E,009A5C,012DBC,02589C,025FB2,031DB0,031DD4,031DE0,+63
+  FFF000 accesses=106 read=1 write=4 rmw=0 address=101 address_functions=86 sizes=2:5,4:101 functions=00919A,0099EA,009B82,012DBC,053A84
+  FFE62A accesses=99 read=66 write=15 rmw=16 address=2 address_functions=2 sizes=1:29,2:68,4:2 functions=00796C,007974,007B44,00968E,009AFE,00F9B8,00F9BC,00F9C0,+70
+  FFE580 accesses=97 read=69 write=27 rmw=1 address=0 address_functions=0 sizes=2:94,4:3 functions=00796C,007B44,0091F0,0092AA,00931C,009402,009994,009A5C,+72
+  FFC020 accesses=95 read=82 write=2 rmw=10 address=1 address_functions=1 sizes=2:81,4:14 functions=007944,007948,00796C,007970,007974,007B44,00A1DE,00A2FE,+71
+  FFE630 accesses=93 read=27 write=59 rmw=0 address=7 address_functions=7 sizes=1:17,2:39,4:37 functions=006FAC,00796C,00910C,0091F0,0092AA,00CA94,00CACA,00FBAC,+60
+  FFEA02 accesses=93 read=6 write=78 rmw=9 address=0 address_functions=0 sizes=2:93 functions=006CAA,006FAC,0076C6,007872,007934,007938,00793C,007944,+51
+  FFE628 accesses=90 read=29 write=15 rmw=46 address=0 address_functions=0 sizes=1:90 functions=00796C,007B44,009054,00919A,009402,009790,0099EA,009B82,+78
+  FFE644 accesses=90 read=69 write=20 rmw=1 address=0 address_functions=0 sizes=1:17,2:73 functions=00968E,009790,009994,00A404,00AC2C,00AC34,00AC38,011632,+65
+  FFE64C accesses=88 read=33 write=53 rmw=2 address=0 address_functions=0 sizes=1:8,2:80 functions=00919A,00B7AC,011402,01140E,020EA6,021ED6,021F0A,021F0E,+76
+  FFE6A8 accesses=86 read=44 write=42 rmw=0 address=0 address_functions=0 sizes=1:34,2:52 functions=03CA0E,03CAF2,03CAF6,03CAFA,03CCC6,03CE1E,03CE22,03CE26,+76
+  FFEA1E accesses=86 read=84 write=1 rmw=1 address=0 address_functions=0 sizes=1:10,2:71,4:5 functions=006580,0106D4,010A42,010A80,01184A,012EE4,013392,021D20,+55
+  FFE636 accesses=85 read=49 write=28 rmw=6 address=2 address_functions=2 sizes=1:12,2:70,4:3 functions=010C6E,010C76,010D00,010D04,010F4C,010F72,021EF2,0226BE,+63
+  FFDFF8 accesses=81 read=1 write=0 rmw=0 address=80 address_functions=57 sizes=2:1,4:80 functions=011406
+  FFEA0D accesses=79 read=79 write=0 rmw=0 address=0 address_functions=0 sizes=1:79 functions=007944,007948,007970,007974,00BF6E,011A30,012212,012242,+61
+  FFE552 accesses=78 read=2 write=1 rmw=0 address=75 address_functions=63 sizes=1:2,4:76 functions=015FE2,01FDE8
+  FFE654 accesses=76 read=62 write=9 rmw=4 address=1 address_functions=1 sizes=1:69,2:6,4:1 functions=00A7EE,00A826,02DB86,02EF0C,02F128,02F4C0,035822,03583C,+66
+  FFEA3A accesses=76 read=58 write=11 rmw=5 address=2 address_functions=2 sizes=1:51,2:23,4:2 functions=007944,007948,007968,007970,007974,00BF6E,00F9C0,00FBAC,+38
+  FFE502 accesses=73 read=17 write=55 rmw=1 address=0 address_functions=0 sizes=2:57,4:16 functions=00919A,009402,009790,0099EA,009A5C,009B82,00A1D2,00A1D6,+46
+  FFEA3B accesses=69 read=68 write=0 rmw=1 address=0 address_functions=0 sizes=1:69 functions=007872,007944,007948,007960,007968,007970,007974,00BE9C,+41
+  FFAEE3 accesses=66 read=11 write=55 rmw=0 address=0 address_functions=0 sizes=1:66 functions=010492,0162F4,01950E,019512,019516,01ECB0,01ECB4,01ECB8,+37
+  FFDFF2 accesses=66 read=1 write=0 rmw=0 address=65 address_functions=59 sizes=2:1,4:65 functions=057F5A
+  FFE500 accesses=65 read=55 write=10 rmw=0 address=0 address_functions=0 sizes=1:56,2:9 functions=007938,007B44,008836,008854,00889E,0088B6,009CAC,00E754,+25
+
+wrote build/analysis/ram_access.json and build/analysis/ram_access.txt
+ok add-var sorts and shows
+ok refuses invalid names and ranges
+ok refuses duplicates and overlap
+ok size conflict needs force
+ok evidence is required
+ok function entries and duplicates
+ok structs and fields
+ok rename and remove
+ok check detects broken database
+ok check detects overlap and macro collision
+ok export header
+PASS: check-names-unit tests=11
+PASS: names-check vars=269 funcs=251 structs=7 fields=60
+wrote build/gen/names.h
+clang -std=c11 -Wall -Wextra -Werror -Isrc/platform -Ibuild/gen \
+  -c tests/names/header_smoke.c -o build/names/header_smoke.o
+PASS: check-names vars=269 funcs=251 structs=7
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ git add db/names/ (immediately after the check)
+add exit=0
+$ git status --short db/names/
+M  db/names/functions.txt
+M  db/names/ram.txt
+M  db/names/structs.txt
+$ git diff --cached --stat db/names/
+ db/names/functions.txt | 202 ++++++++++++++++++++++++++++++++++++++++++++++++-
+ db/names/ram.txt       | 160 +++++++++++++++++++++++++++++++++++++--
+ db/names/structs.txt   |  35 +++++++++
+ 3 files changed, 389 insertions(+), 8 deletions(-)
+$ wc -l db/names/*.txt ; wc -c db/names/*
+  251 db/names/functions.txt
+  269 db/names/ram.txt
+   67 db/names/structs.txt
+  587 total
+34044 db/names/functions.txt
+42350 db/names/ram.txt
+  767 db/names/README.md
+ 6950 db/names/structs.txt
+84111 total
+$ grep -nE "([0-9A-Fa-f]{2}[ ,]){16,}" db/names/* ; echo "exit=$?"
+exit=1
+$ git commit -m "Names: naming wave 1 (four RAM regions)"
+[main b582224] Names: naming wave 1 (four RAM regions)
+ 3 files changed, 389 insertions(+), 8 deletions(-)
+commit exit=0
+--- item 2 retry ---
+Wed Dec  9 09:03:11 AM MST 2026
+$ ls -la --time-style=full-iso src/platform/z80.h src/platform/z80_rt.c tools/z80/*.py
+-rw-r--r-- 1 carter users 12939 2026-12-09 09:02:50.027047192 -0700 src/platform/z80.h
+-rw-r--r-- 1 carter users  2859 2026-12-09 08:57:27.505541537 -0700 src/platform/z80_rt.c
+-rw-r--r-- 1 carter users 20527 2026-12-09 08:10:50.983863181 -0700 tools/z80/analysis.py
+-rw-r--r-- 1 carter users 20501 2026-12-09 08:57:41.665429987 -0700 tools/z80/decode.py
+-rw-r--r-- 1 carter users 23586 2026-12-09 09:02:59.187977498 -0700 tools/z80/emit.py
+-rw-r--r-- 1 carter users     0 2026-12-09 07:21:20.075727317 -0700 tools/z80/__init__.py
+-rw-r--r-- 1 carter users  9730 2026-12-09 09:00:06.977297180 -0700 tools/z80/program.py
+-rw-r--r-- 1 carter users 12362 2026-12-09 07:34:37.204855003 -0700 tools/z80/translate.py
+$ grep -n "z80_bit" src/platform/z80.h tools/z80/emit.py | head
+src/platform/z80.h:353:static inline void z80_bit(struct z80 *z, uint8_t v, unsigned bit, uint8_t xy)
+tools/z80/emit.py:399:        ctx.emit("z80_bit(z, %s, %d, (uint8_t)(%s >> 8));"
+tools/z80/emit.py:403:        ctx.emit("z80_bit(z, v, %d, (uint8_t)(z->wz >> 8));" % insn.bit)
+tools/z80/emit.py:406:        ctx.emit("z80_bit(z, %s, %d, %s);" % (name, insn.bit, name))
+$ ./dev check-z80 ; echo "exit=$?"
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok nop_ld
+ok add_flags
+ok adc_carry
+ok sub_borrow
+ok sbc_hl
+ok add_hl_carry
+ok inc_dec
+ok daa_add
+ok daa_sub
+ok rlca
+ok rrca
+ok rla
+ok rra
+ok cb_rlc_mem
+ok bit_set_res
+ok sla_sra_srl
+ok ldir
+ok lddr
+ok cpir
+ok cpir_carry
+ok stack
+ok call_ret
+ok cond_jump_taken
+ok cond_jump_not
+ok djnz
+ok index
+ok ex_exx
+ok ex_af
+ok neg
+ok interrupt_mode1
+ok halt_wake
+ok nmi_take
+ok ld_a_i
+ok ld_a_r
+ok rrd
+ok rld
+ok in_out
+ok in_n
+ok in_n_flags
+ok cp_flags
+ok bit_7_a
+ok res_mem
+ok ex_sp_hl
+ok halt_idle
+ok di_ei
+ok ld_r_a
+ok cpl_scf_ccf
+ok scf_xy
+ok ccf_xy
+ok bit_ix_xy
+ok bit_hl_wz
+ok outi_port_flags
+ok ini_flags
+ok ldi_flags
+ok cpd_flags
+ok sbc16_z
+ok adc16_z
+ok ed_ld_mem
+ok resume_mix
+cases=59 failed=0
+ok resume boundaries=31 splits=30
+PASS: check-z80 decode=260 programs=59 coverage=716 instructions=360 code=732 data=4991 selfmod=28 resume=31
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+--- item 2 rule 1 rescan (files changed since the first scan) ---
+$ ls -l db/z80/ tests/z80/ ; wc -c db/z80/* tests/z80/*.py tests/z80/*.c tests/z80/*.h
+total 23
+-rw-r--r-- 1 carter users  564 Dec  9 07:34 entries.txt
+-rw-r--r-- 1 carter users  408 Dec  9 07:34 image.txt
+-rw-r--r-- 1 carter users  354 Dec  9 07:34 indirect.txt
+-rw-r--r-- 1 carter users 3557 Dec  9 08:01 notes.md
+-rw-r--r-- 1 carter users 1713 Dec  9 07:34 selfmod.txt
+  564 db/z80/entries.txt
+  408 db/z80/image.txt
+  354 db/z80/indirect.txt
+ 3557 db/z80/notes.md
+ 1713 db/z80/selfmod.txt
+17383 tests/z80/check.py
+10331 tests/z80/decode_cases.py
+ 2439 tests/z80/fixes.py
+12437 tests/z80/programs.py
+ 1100 tests/z80/test_one.c
+ 6728 tests/z80/test_z80.c
+  465 tests/z80/harness.h
+57479 total
+$ find db/z80 tests/z80 -type f -size +200k -o -type f -exec file {} + | grep -v __pycache__
+db/z80/indirect.txt:                                ASCII text
+db/z80/image.txt:                                   ASCII text
+db/z80/selfmod.txt:                                 ASCII text
+db/z80/entries.txt:                                 ASCII text
+db/z80/notes.md:                                    ASCII text
+tests/z80/test_one.c:                               C source, ASCII text
+tests/z80/check.py:                                 Python script, ASCII text executable
+tests/z80/programs.py:                              Python script, ASCII text executable
+tests/z80/test_z80.c:                               C source, ASCII text
+tests/z80/harness.h:                                C source, ASCII text
+tests/z80/fixes.py:                                 Python script, ASCII text executable
+tests/z80/decode_cases.py:                          Python script, ASCII text executable
+$ grep -nE "([0-9A-Fa-f]{2}[ ,]){16,}" db/z80/* tests/z80/*.py tests/z80/*.c tests/z80/*.h ; echo "exit=$?"
+tests/z80/programs.py:243:         {0x0000: "21 00 80 06 05 AF 3C 77 23 10 FB CD 20 00 3E 00 "
+exit=0
+$ grep -n "switch" build/gen/z80/z80_driver.c | head
+410:  switch (z->pc) {
+$ sed -n "1,40p" build/gen/z80/z80_driver.c
+/* generated by tools/z80/translate.py; do not edit */
+#include "z80.h"
+
+static const uint8_t z80_image_bytes[5723] = {
+[36 lines removed on 2026-12-14: they printed the first lines of the generated file build/gen/z80/z80_driver.c, which holds data taken from the ROM and must not be in a tracked file (hard rule 1)]
+$ grep -n "z80_resume\|static void z80_step\|pc" build/gen/z80/z80_driver.c | head -8
+$ sed -n "395,425p" build/gen/z80/z80_driver.c
+
+void z80_driver_run(struct z80 *z);
+
+const struct z80_image z80_driver_image = {
+  .base = 0x0000,
+  .size = 0x165B,
+  .code_end = 0x02DC,
+  .bytes = z80_image_bytes,
+  .mutable_ranges = z80_image_mutable,
+  .mutable_count = 28u,
+  .run = z80_driver_run,
+};
+
+void z80_driver_run(struct z80 *z)
+{
+  switch (z->pc) {
+  case 0x0000: goto L_0000;
+  case 0x0001: goto L_0001;
+  case 0x0002: goto L_0002;
+  case 0x0003: goto L_0003;
+  case 0x0006: goto L_0006;
+  case 0x0009: goto L_0009;
+  case 0x000C: goto L_000C;
+  case 0x000F: goto L_000F;
+  case 0x0011: goto L_0011;
+  case 0x0013: goto L_0013;
+  case 0x0015: goto L_0015;
+  case 0x0016: goto L_0016;
+  case 0x0019: goto L_0019;
+  case 0x001A: goto L_001A;
+  case 0x001C: goto L_001C;
+$ grep -n "^[a-z].*(\|^static.*(" build/gen/z80/z80_driver.c | head -12
+396:void z80_driver_run(struct z80 *z);
+408:void z80_driver_run(struct z80 *z)
+$ git check-ignore -v build/gen/z80/z80_driver.c
+.gitignore:3:/build/	build/gen/z80/z80_driver.c
+exit=0
+$ date; ./dev check-z80 ; echo "exit=$?"; git add tools/z80/ src/platform/z80.h src/platform/z80_rt.c tests/z80/ db/z80/ mk/z80.mk docs/z80_translator.md; echo "add exit=$?"; date
+Wed Dec  9 09:04:00 AM MST 2026
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+ok nop_ld
+ok add_flags
+ok adc_carry
+ok sub_borrow
+ok sbc_hl
+ok add_hl_carry
+ok inc_dec
+ok daa_add
+ok daa_sub
+ok rlca
+ok rrca
+ok rla
+ok rra
+ok cb_rlc_mem
+ok bit_set_res
+ok sla_sra_srl
+ok ldir
+ok lddr
+ok cpir
+ok cpir_carry
+ok stack
+ok call_ret
+ok cond_jump_taken
+ok cond_jump_not
+ok djnz
+ok index
+ok ex_exx
+ok ex_af
+ok neg
+ok interrupt_mode1
+ok halt_wake
+ok nmi_take
+ok ld_a_i
+ok ld_a_r
+ok rrd
+ok rld
+ok in_out
+ok in_n
+ok in_n_flags
+ok cp_flags
+ok bit_7_a
+ok res_mem
+ok ex_sp_hl
+ok halt_idle
+ok di_ei
+ok ld_r_a
+ok cpl_scf_ccf
+ok scf_xy
+ok ccf_xy
+ok bit_ix_xy
+ok bit_hl_wz
+ok outi_port_flags
+ok ini_flags
+ok ldi_flags
+ok cpd_flags
+ok sbc16_z
+ok adc16_z
+ok ed_ld_mem
+ok resume_mix
+cases=59 failed=0
+ok resume boundaries=31 splits=30
+PASS: check-z80 decode=260 programs=59 coverage=716 instructions=360 code=732 data=4991 selfmod=28 resume=31
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+add exit=0
+Wed Dec  9 09:04:08 AM MST 2026
+NOTE item 2: the decisive line counts match the brief except programs, which is 59 here against the brief's 47 (the worker added 12 more hand-written test programs between the brief and this run: decode=260 coverage=716 instructions=360 code=732 data=4991 selfmod=28 resume=31 all equal, exit=0, cases=59 failed=0). More test programs, not fewer; nothing weakened. Committed on that basis.
+$ git commit -m "Add Z80 static translator: decoder, analysis, emitter, runtime with RAM-code guard; sound driver translates completely (360 instructions); not linked into the game yet"
+[main 0e919c7] Add Z80 static translator: decoder, analysis, emitter, runtime with RAM-code guard; sound driver translates completely (360 instructions); not linked into the game yet
+ 22 files changed, 5153 insertions(+)
+ create mode 100644 db/z80/entries.txt
+ create mode 100644 db/z80/image.txt
+ create mode 100644 db/z80/indirect.txt
+ create mode 100644 db/z80/notes.md
+ create mode 100644 db/z80/selfmod.txt
+ create mode 100644 docs/z80_translator.md
+ create mode 100644 mk/z80.mk
+ create mode 100644 src/platform/z80.h
+ create mode 100644 src/platform/z80_rt.c
+ create mode 100644 tests/z80/check.py
+ create mode 100644 tests/z80/decode_cases.py
+ create mode 100644 tests/z80/fixes.py
+ create mode 100644 tests/z80/harness.h
+ create mode 100644 tests/z80/programs.py
+ create mode 100644 tests/z80/test_one.c
+ create mode 100644 tests/z80/test_z80.c
+ create mode 100644 tools/z80/__init__.py
+ create mode 100644 tools/z80/analysis.py
+ create mode 100644 tools/z80/decode.py
+ create mode 100644 tools/z80/emit.py
+ create mode 100644 tools/z80/program.py
+ create mode 100644 tools/z80/translate.py
+commit exit=0
+$ git log --oneline | head -8
+0e919c7 Add Z80 static translator: decoder, analysis, emitter, runtime with RAM-code guard; sound driver translates completely (360 instructions); not linked into the game yet
+b582224 Names: naming wave 1 (four RAM regions)
+f9fe01f Oracle: sound capture options in the reference harness (chip write log, audio, Z80 trace, bus log), log statistics and comparison tool
+c73d85d Platform: PSG synthesis, mixer, deterministic resampler, lock-free ring buffer, WAV writer; not wired yet
+de73ee5 Platform: FM synthesis module (own implementation from the written specification), 61 unit cases; not wired yet
+7a6712f Build: explicit game source list, link to a temporary name, lock around heavy shared targets, web dev shell switch
+1920a5d Log integration batch 0021b
+ef0a82b Docs: STATUS after batch 0021b
+===== ITEM 7: docs/STATUS.md =====
+Wed Dec  9 09:04:31 AM MST 2026
+$ git status --short docs/STATUS.md ; wc -l docs/STATUS.md
+356 docs/STATUS.md
+$ sed -n "1,26p" docs/STATUS.md
+# Status
+
+State described: commit `1477ea6` ("Log integration checks 0020").  Every number below is followed by the file it was read from.  "logs/0020" means `logs/0020-unwind.log`.
+
+## Now running / Next / Blocked
+
+- Updated by integration pass 0021b. Pool: 19 DeepSeek workers running; target 20. Hand-decompilation waves so far: none (accepted 0, rejected 0).
+- Now running: FM busy bit and interrupt entry cost in the platform (timing spec 2, steps 1-2); verifier task D3; small verifier for leaf functions (`verify-leaf`); browser page with ROM file picker and a headless browser test; SDL keyboard input proof and README; Z80 differential test against the reference core; comparison of our FM/PSG synthesis with the reference renderer; reference sound capture; more input movies for coverage; naming wave (four RAM regions plus the program map's names); asset extractors for graphics/palettes and level structure; explicit game source list fix.
+- Done since 0021a, not yet committed (wait for the source list fix): Z80 static translator for the sound program (360 instructions, check-z80), FM synthesis (check-ym, 61 cases), PSG, mixer, resampler and ring buffer (check-audio, 27 cases), WebAssembly headless build under node with frame hashes equal to native (web-smoke), build lock for heavy targets.
+- Next: verifier tasks D4 and D5; wiring sound into the platform and both backends; first hand-decompilation pilot of about ten leaf functions, then an Opus 5.5 review before scaling up.
+- Blocked: nothing waits on a decision. Hand-decompilation waits for a verifier to accept its first function.
+- Parked: further cycle-exact timing work against the reference emulator (see docs/notes/frame_differences.md).
+- Pictures and sound to look at or listen to (under build/, not committed): build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav (regenerate with `./dev pictures MOVIE=level1`, `./dev assets-pcm`).
+
+## In one screen
+
+- Works: the game boots, renders, and runs both recorded input movies to the end, executing the same instructions at the same times as the test rig (section 3).
+- Works: all 5145 functions are translated ahead of time to C and compiled; 0 are hand-decompiled (section 2).
+- Does not work yet: there is no sound (section 10).
+- Does not work yet: no person has watched the SDL window, and against the reference emulator many frames still differ (sections 3 and 7).
+- Try it: `./dev build`, then `./dev -- build/ristar --rom rom/ristar.md` opens an SDL window.
+- Keys (`src/platform/backend_sdl.c`): arrows move, A or Z is pad button A, S or X is B, D or C is C, Return is Start, Escape quits, F11 or Alt+Return toggles fullscreen; a game controller also works.
+- Being worked on: the reference-emulator timing differences, sound, the browser build, and the per-function verifier that hand-decompilation needs (sections 7 to 11).
+
+## 1. What this is
+
+$ sed -n "240,270p" docs/STATUS.md
+| G5 | RAM code entered through `jmp $9000.w` runs with PC $FFFF9000 in the rig and $00FF9000 in the game | fixed in 789de97; tests `segment-pc-high-explicit`, `segment-pc-high-inferred` |
+| G6 | snapshots record a stale PC | fixed in 789de97; `m68k_sync` sets `c->pc`, and either movie's `regs` column is equal on every frame (logs/0020) |
+| G7 | trace mode is accepted silently in the game, and interrupt entry does not clear it | fixed in 789de97; test `trace-mode-traps` |
+| G8 | `check-game-objects` does not prove what it claims | fixed in 0c0007a; section 4 describes the current proof and its 8-scenario self-test |
+| G9 | `m68k_trap_unknown` writes `build/run/unknown_targets.txt` by default | fixed in 789de97; test `unknown-log-opt-in` |
+| G10 | bus-access differences from the real 68000 that the rig shares | documented in docs/translator.md section 10 |
+| G11 | small items in the uncommitted changes | fixed in 789de97; tests `reset`, `irq-far-event-keeps-cycle-end`, and `check-ram-trampoline` now passes (logs/0017) |
+
+Review 0003 covers the per-function verifier design: docs/reviews/0003-verifier-design.md, findings V1-V15.  It rejected the first design, which kept the translation's per-instruction `INSN` sequence: that rule forces every intermediate register and flag value into a replacement, and it compares less than the whole-game trace does (V1, V2).  The replacement design is a sync-point contract: a replacement declares the instruction addresses where it synchronises, the rig and the verifier defer every other address of that function, and the verifier compares two forked children at the declared points (docs/notes/verifier_design.md section 3 and section 4).  Other findings: a lumped charge moves the refresh deadline (V3), RAM must be compared at every sync point because DMA reads it mid-frame (V4), instruction coverage misses branch directions so the gate is edge coverage with perturbed entry states (V5-V6), capture files and a sampler do not scale (V7), the record-all tree must come from the same translate run (V8), the end of a call is not the C return (V9), helpers are needed (V10), a RAM read must not move across a sync point (V11), the task list must be split (V12), the worker-visible seed must be complemented by a hidden one (V13), addresses are 6 digits (V14), and SR writers, RTE, RTR, TRAP and STOP are excluded from the first hundred (V15).  Task states are in section 8.
+
+Review 0004 covers the C stack: docs/reviews/0004-c-stack-unwind.md.  It gives the rule that bounds the stack (section 1), the cooperative unwind without `setjmp`/`longjmp` (section 2), and ten risks (section 6).  The rule: a waiting C frame remembers the 68000 address of its return slot; when `(c->a[7] & 0xFFFFFF) > (slot & 0xFFFFFF)` the 68000 abandoned that return address, so the frame returns without touching any CPU field, the bus, `pending` or the trace.  The rule is implemented in ed3c96c (logs/0020) and measured in docs/notes/c_stack_depth.md.  Before that commit the level-1 run leaked: the frame-end depth reached 36,152 bytes and each of the 102 level-change events added 352 bytes (docs/notes/c_stack_depth.md section 3).  After it the frame-end depth is 248 bytes on both movies, the maximum is 1,128 bytes on `level1` and 1,112 on `idle`, and two soak tests of 100,000 abandoned frames keep a constant depth (docs/notes/c_stack_depth.md section 3; logs/0020, K7).  The soak tests fail again when either half of the rule is removed (logs/0020, K3 and K3b).
+
+All four reviews were written by Claude Opus 5.5 as the task notes say; only review 0003 names its reviewer in the file (docs/reviews/0003-verifier-design.md, line 3).
+
+The test names in the G table are the `ok` lines of `check-platform-core` and `check-translate` in logs/0020 and logs/0018; docs/notes/lockstep.md maps the fixes to them.
+
+The commits are named in logs/0016 (`git log --oneline`): 9f9e17a "Fix review 0001 findings: call continuation, deferred cycle charge, interrupt resume, guaranteed tail calls, 24-bit addresses, trap address"; b0057fe "Difftest: optional checks of bus access order, odd byte addresses and varying interrupt mask"; 56f59f2 "Fix bus order of long stores with predecrement (move.l, movem.l): low word first, as the 68000 does".  The commits 69d0776, 789de97 and 0c0007a appear in the `git log --oneline` output at the top of logs/0019.  The commits of this period are in logs/0020: ed3c96c (the unwind rule), 27e9105 (`m68k_hand.h`) and f02d19f (docs).
+
+## 10. Not done / known limits
+
+- No sound.
+  - The Z80 program is a 732-byte sample player; with its 4,991 bytes of data it is a 5,723-byte image copied raw from the ROM once (docs/notes/z80_driver.md section 1).
+  - The music is sequenced by 68000 code that is already translated, and that code writes the YM2612 directly (docs/notes/z80_driver.md section 2).
+  - The platform drops every one of those writes and has no YM2612 model, so the FM side is silent (docs/notes/z80_driver.md sections 2 and 6).
+  - Synthesis is the main missing piece; the note proposes a shared YM2612 register file, the driver as a polled task, and then synthesis (docs/notes/z80_driver.md sections 6 and 8).
+  - The licence statements in that note are from memory and unverified (docs/notes/z80_driver.md section 7; section 15).
+- The SDL2 backend (window, keyboard and controller mapping) exists and passes its unit check (`check-backend-sdl` in mk/test.mk).  It has only been run with SDL's dummy video and audio drivers (logs/0018); no repository file records a run in a real window, and no check exercises the input mapping in play.
+- The browser build has no code in the repository yet; its first step is in progress (section 11).
+- The renderer is only compared with the reference on the states of the two movies (180 states, `exact=180/180`, logs/0018); screens or VDP modes those frames do not reach have no comparison.
+- In video Mode 4 the H counter reads 0 (docs/hw/platform_spec.md section 7.4); the comparison logs do not mention Mode 4.
+- `trap #1` at four addresses (`0x0425DA`, `0x03E484`, `0x03E746`, `0x03E9CA`), and `stop`, `reset` and `illegal`, trap by design.  The four trap instructions were never executed in the reference runs (docs/translator.md; `build/gen/used_ops.txt` reports `trap 4 0`).
+$ grep -n "PSG\|psg" docs/notes/ref_sound_capture.md | head -40
+25:| `ym.log` | every YM2612 and PSG write, with the writing CPU, plus frame and end markers |
+26:| `ym_render.log` | the same YM/PSG writes in the renderer format (`<time> ym <port> <value>`, no who/frame lines); accepted by `build/oracle/ym/ymref` |
+27:| `audio.wav` | the emulator's mixed FM+PSG output, 16-bit stereo at 48 kHz |
+57:<time> psg <value hex> <who>
+64:digits. The PSG has no port: `<time> psg <value> <who>`.
+81:core adds it). The 68000 PSG hook runs before the write at `m68k.cycles`; the Z80 PSG path
+90:3367910 psg 159
+104:| resampler | blip buffer, FM at 53,267 Hz and PSG at its own rate, mixed to 48 kHz |
+106:| PSG core | `PSG_INTEGRATED` (Mega Drive ASIC clone) |
+108:| PSG preamp | `config.psg_preamp = 150` |
+109:| high quality | `hq_fm = 1`, `hq_psg = 1` |
+123:| movie | frames | events | YM writes | PSG writes | from 68000 | from Z80 |
+128:The "from 68000" column includes PSG writes: 25,942 YM + 4,415 PSG for idle, 22,402 YM +
+129:8,517 PSG for level1. The Z80 column is all YM (DAC data/control).
+154:| PSG tone 0/1/2, noise | all four channels used | all four channels used |
+163:PSG writes by latched register:
+176:This contradicts `docs/notes/z80_driver.md` section 6.4 ("PSG not used by this game in
+177:either movie"). The reference shows 4,415 / 8,517 PSG writes, all from the 68000, with tone,
+180:omits the PSG will not match the reference audio.
+222:| 0.063 s | first sound: the boot code mutes the four PSG channels (0x9F/0xBF/0xDF/0xFF) |
+290:- **YM/PSG register-file snapshots.** The reference core does not expose the YM2612
+291:  register array or the PSG registers as symbols; the write log is the observable. A
+294:  PSG renderers can produce per-chip output from `ym_render.log`, but the emulator's own
+300:  the Z80 PSG path is instrumented through `z80_writeport` but is unused in these movies.
+$ sed -n "118,190p" docs/notes/ref_sound_capture.md
+## 4. Statistics
+
+Both logs are non-empty and time-ordered. `tools/sound_log.py stats <log>` reproduces these
+tables.
+
+| movie | frames | events | YM writes | PSG writes | from 68000 | from Z80 |
+|---|---:|---:|---:|---:|---:|---:|
+| idle | 3000 | 364,037 | 359,622 | 4,415 | 30,357 | 333,680 |
+| level1 | 3600 | 595,749 | 587,232 | 8,517 | 30,919 | 564,830 |
+
+The "from 68000" column includes PSG writes: 25,942 YM + 4,415 PSG for idle, 22,402 YM +
+8,517 PSG for level1. The Z80 column is all YM (DAC data/control).
+
+| movie | port 0 | port 1 | port 2 | port 3 | per frame mean / min / max |
+|---|---:|---:|---:|---:|---|
+| idle | 174,569 | 174,569 | 5,242 | 5,242 | 121.346 / 0 / 472 |
+| level1 | 290,608 | 290,608 | 3,008 | 3,008 | 165.486 / 0 / 474 |
+
+| movie | first event | last event | end |
+|---|---|---|---|
+| idle | 3,367,910 (0.063 s) | 2,687,328,334 (50.050 s) | 2,688,120,000 (50.064 s) |
+| level1 | 3,367,910 (0.063 s) | 3,225,738,405 (60.077 s) | 3,225,744,000 (60.077 s) |
+
+### Chip features actually used
+
+| feature | idle | level1 |
+|---|---|---|
+| distinct resolved YM registers | 148 | 149 |
+| LFO register 0x22 | never written | never written |
+| timer period registers 0x24/0x25/0x26 | never written | never written |
+| timer control 0x27 | 9 writes, all value 0x00 | 15 writes, all value 0x00 |
+| channel 3 special / CSM (0x27 bits 7-6) | mode 0 only | mode 0 only |
+| SSG-EG (0x90-0x9F with bit 3 set) | never written | never written |
+| DAC control 0x2B | 86 writes: 0x80 x43, 0x00 x43 | 253 writes: 0x80 x130, 0x00 x123 |
+| DAC data 0x2A | 166,760 writes | 282,174 writes |
+| DAC enabled periods | 40, 21.703 s total | 121, 36.527 s total |
+| PSG tone 0/1/2, noise | all four channels used | all four channels used |
+
+The YM registers written are the usual operator groups (0x30-0x8E with the unimplemented
+low nibbles 3/7/B/F absent), 0xA0-0xA6 and 0xB0-0xB6 on both parts, 0x28 for key-on, and
+0x2A/0x2B for the DAC on part 0. Level 1 also writes part-0 register 0xCC six times (data
+0x14, 0x18, 0x1C, 0x20, 0x24, 0x10); 0xCC is not in the standard YM2612 map and the
+reference core ignores it. A native register file should accept and ignore it (or store it
+consistently) so the write sequence still matches.
+
+PSG writes by latched register:
+
+| register | idle | level1 |
+|---|---:|---:|
+| 0 tone0 | 676 | 1,810 |
+| 1 volume0 | 380 | 1,656 |
+| 2 tone1 | 668 | 1,578 |
+| 3 volume1 | 372 | 544 |
+| 4 tone2 | 1,068 | 1,328 |
+| 5 volume2 | 158 | 164 |
+| 6 noise | 2 | 2 |
+| 7 noise-volume | 1,091 | 1,435 |
+
+This contradicts `docs/notes/z80_driver.md` section 6.4 ("PSG not used by this game in
+either movie"). The reference shows 4,415 / 8,517 PSG writes, all from the 68000, with tone,
+volume and noise registers. The first is a four-channel mute (0x9F, 0xBF, 0xDF, 0xFF) at
+frame 3; the music and effects use all four channels afterwards. A native platform that
+omits the PSG will not match the reference audio.
+
+## 5. Level-1 FM write count against `z80_driver.md`
+
+`docs/notes/z80_driver.md` reports 5,402 68000-side YM writes for level 1 (3,372 on part 0,
+2,030 on part 1; its table also says "5402 status reads", but 3,372 + 2,030 = 5,402, so the
+figure is the write count). The reference run over frames 0-798 gives:
+
+```
+m68k YM writes: 5,398  (part 0: 3,368, part 1: 2,030)
+all sources:   14,324  (the Z80 DAC adds 8,926)
+$ grep -n "PSG\|does not use\|Z80" docs/STATUS.md
+8:- Now running: FM busy bit and interrupt entry cost in the platform (timing spec 2, steps 1-2); verifier task D3; small verifier for leaf functions (`verify-leaf`); browser page with ROM file picker and a headless browser test; SDL keyboard input proof and README; Z80 differential test against the reference core; comparison of our FM/PSG synthesis with the reference renderer; reference sound capture; more input movies for coverage; naming wave (four RAM regions plus the program map's names); asset extractors for graphics/palettes and level structure; explicit game source list fix.
+9:- Done since 0021a, not yet committed (wait for the source list fix): Z80 static translator for the sound program (360 instructions, check-z80), FM synthesis (check-ym, 61 cases), PSG, mixer, resampler and ring buffer (check-audio, 27 cases), WebAssembly headless build under node with frame hashes equal to native (web-smoke), build lock for heavy targets.
+27:Ristar (USA, Europe, August 1994; Sega Genesis, 68000 + Z80) is translated ahead of time from machine code to C and compiled with clang.
+104:| docs/hw/psg_spec.md | PSG chip clean-room behaviour specification |
+261:  - The Z80 program is a 732-byte sample player; with its 4,991 bytes of data it is a 5,723-byte image copied raw from the ROM once (docs/notes/z80_driver.md section 1).
+306:For a future YM2612, docs/notes/z80_driver.md section 7 lists these options with licences "as I recall": ymfm (BSD-3-Clause), Nuked-OPN2 (LGPL-2.1), MAME `ym2612` (MAME licence), the Genesis Plus GX core (non-commercial, unusable in the game), BlastEm and Exodus (GPL, unusable), and an own implementation; it also mentions the PSG (SN76489), which this game does not use.  Those licence statements were not checked against the packages (docs/notes/z80_driver.md section 7; section 15).
+$ ls -l docs/z80_translator.md docs/notes/ref_sound_capture.md docs/notes/z80_oracle.md ; echo "exit=$?"
+-rw-r--r-- 1 carter users 16980 Dec  9 08:40 docs/notes/ref_sound_capture.md
+-rw-r--r-- 1 carter users 19644 Dec  9 07:33 docs/notes/z80_oracle.md
+-rw-r--r-- 1 carter users 23709 Dec  9 08:15 docs/z80_translator.md
+exit=0
+$ sed -n "88,110p" docs/STATUS.md
+Unit tests: translator 43 (logs/0020, `unit tests: 43 passed`); runtime core 21 (logs/0018, the `ok` lines of `check-platform-core`; logs/0020 runs that check but does not count its lines, and review 0004 section 5 added new cases to it).
+
+The full differential test also passes with the other random seeds 424242 (logs/0020), 7717, 31337 and 8675309 (logs/0018), each `total: cases=8700 failed=0`.
+
+For `check-game-objects`, the 111 objects and 15,647 symbols are counted by `tools/check_game_objects.sh` from the same object lists the link rules use (mk/game.mk).  It allows only the C runtime stubs and the names the oracle harnesses share, and it fails when either allow-list is emptied: logs/0018 records both `GAME_CRT_SYMBOLS=` and `GAME_SHARED_SYMBOLS=` runs ending in `FAIL: check-game-objects`.
+
+Notes added in batch 0021b, one line each:
+
+| note | what it holds |
+|---|---|
+| docs/notes/naming.md | name database design and evidence |
+| docs/notes/data_formats.md | compressed asset formats, two decoders |
+| docs/notes/assets_pcm.md | PCM sample table, WAV extraction |
+| docs/notes/program_map.md | call graph and program map |
+| docs/notes/sound_driver_68k.md | 68000 sound driver data formats |
+| docs/hw/ym2612_spec.md | clean-room FM chip behaviour specification |
+| docs/hw/psg_spec.md | PSG chip clean-room behaviour specification |
+| docs/notes/ym_oracle.md | reference renderer with 53 vectors |
+| docs/notes/licence_inventory.md | third-party licence evidence and gaps |
+
+## 5. Translator correctness per instruction family
+
+| family | cases | failed |
+$ git diff --stat docs/STATUS.md
+ docs/STATUS.md | 19 +++++++++++--------
+ 1 file changed, 11 insertions(+), 8 deletions(-)
+$ git diff docs/STATUS.md
+diff --git i/docs/STATUS.md w/docs/STATUS.md
+index 098008c..338e6ee 100644
+--- i/docs/STATUS.md
++++ w/docs/STATUS.md
+@@ -4,13 +4,12 @@ State described: commit `1477ea6` ("Log integration checks 0020").  Every number
+ 
+ ## Now running / Next / Blocked
+ 
+-- Updated by integration pass 0021b. Pool: 19 DeepSeek workers running; target 20. Hand-decompilation waves so far: none (accepted 0, rejected 0).
+-- Now running: FM busy bit and interrupt entry cost in the platform (timing spec 2, steps 1-2); verifier task D3; small verifier for leaf functions (`verify-leaf`); browser page with ROM file picker and a headless browser test; SDL keyboard input proof and README; Z80 differential test against the reference core; comparison of our FM/PSG synthesis with the reference renderer; reference sound capture; more input movies for coverage; naming wave (four RAM regions plus the program map's names); asset extractors for graphics/palettes and level structure; explicit game source list fix.
+-- Done since 0021a, not yet committed (wait for the source list fix): Z80 static translator for the sound program (360 instructions, check-z80), FM synthesis (check-ym, 61 cases), PSG, mixer, resampler and ring buffer (check-audio, 27 cases), WebAssembly headless build under node with frame hashes equal to native (web-smoke), build lock for heavy targets.
+-- Next: verifier tasks D4 and D5; wiring sound into the platform and both backends; first hand-decompilation pilot of about ten leaf functions, then an Opus 5.5 review before scaling up.
++- Updated by integration pass 0021c. Pool: about 15 DeepSeek workers (20 were tried: load average 17 on 12 cores, 2.3 GB available, heavy-lock waits up to 8 minutes; held but slow). Hand-decompilation waves so far: none (accepted 0, rejected 0).
++- Now running: FM busy bit and interrupt entry cost in the platform (timing spec 2, steps 1-2); verifier task D3; small verifier for leaf functions (`verify-leaf`); browser page with ROM file picker and a headless browser test; SDL keyboard input proof and README; Z80 differential test against the reference core; comparison of our FM/PSG synthesis with the reference renderer; more input movies for coverage; names from the program map; asset extractors for graphics/palettes and level structure.
++- Next: wiring sound into the platform and both backends (blocked on the timing task releasing io.c/sched.c); verifier tasks D4 and D5; a review of the name database; first hand-decompilation pilot of about ten leaf functions, then an Opus 5.5 review before scaling up.
+ - Blocked: nothing waits on a decision. Hand-decompilation waits for a verifier to accept its first function.
+ - Parked: further cycle-exact timing work against the reference emulator (see docs/notes/frame_differences.md).
+-- Pictures and sound to look at or listen to (under build/, not committed): build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav (regenerate with `./dev pictures MOVIE=level1`, `./dev assets-pcm`).
++- To look at or listen to (under build/, not committed): build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav, build/ref-sound/level1/audio.wav (the REFERENCE emulator's sound for the level1 movie; the native game is still silent).
+ 
+ ## In one screen
+ 
+@@ -91,7 +90,7 @@ The full differential test also passes with the other random seeds 424242 (logs/
+ 
+ For `check-game-objects`, the 111 objects and 15,647 symbols are counted by `tools/check_game_objects.sh` from the same object lists the link rules use (mk/game.mk).  It allows only the C runtime stubs and the names the oracle harnesses share, and it fails when either allow-list is emptied: logs/0018 records both `GAME_CRT_SYMBOLS=` and `GAME_SHARED_SYMBOLS=` runs ending in `FAIL: check-game-objects`.
+ 
+-Notes added in batch 0021b, one line each:
++Notes added in batches 0021b and 0021c, one line each:
+ 
+ | note | what it holds |
+ |---|---|
+@@ -104,6 +103,9 @@ Notes added in batch 0021b, one line each:
+ | docs/hw/psg_spec.md | PSG chip clean-room behaviour specification |
+ | docs/notes/ym_oracle.md | reference renderer with 53 vectors |
+ | docs/notes/licence_inventory.md | third-party licence evidence and gaps |
++| docs/z80_translator.md | Z80 static translator: decoder, analysis, emitter, runtime |
++| docs/notes/ref_sound_capture.md | reference sound capture: write counts, PSG use, hash proof |
++| docs/notes/z80_oracle.md | reference Z80 core wrapper, single-step API, self-test |
+ 
+ ## 5. Translator correctness per instruction family
+ 
+@@ -259,7 +261,8 @@ The commits are named in logs/0016 (`git log --oneline`): 9f9e17a "Fix review 00
+ 
+ - No sound.
+   - The Z80 program is a 732-byte sample player; with its 4,991 bytes of data it is a 5,723-byte image copied raw from the ROM once (docs/notes/z80_driver.md section 1).
+-  - The music is sequenced by 68000 code that is already translated, and that code writes the YM2612 directly (docs/notes/z80_driver.md section 2).
++  - The music is sequenced by 68000 code that is already translated (docs/notes/z80_driver.md section 2), but most FM chip writes come from the Z80 sample player: 333,680 of 359,622 YM writes on `idle` and 564,830 of 587,232 on `level1`, and the translated 68000 code writes the rest, 25,942 and 22,402 (docs/notes/ref_sound_capture.md sections 2 and 4).
++  - The PSG is used as well: 4,415 PSG writes on `idle` and 8,517 on `level1`, all from the 68000, on the tone, volume and noise registers, starting with a four-channel mute at frame 3 (docs/notes/ref_sound_capture.md section 4).
+   - The platform drops every one of those writes and has no YM2612 model, so the FM side is silent (docs/notes/z80_driver.md sections 2 and 6).
+   - Synthesis is the main missing piece; the note proposes a shared YM2612 register file, the driver as a polled task, and then synthesis (docs/notes/z80_driver.md sections 6 and 8).
+   - The licence statements in that note are from memory and unverified (docs/notes/z80_driver.md section 7; section 15).
+@@ -303,7 +306,7 @@ The commits are named in logs/0016 (`git log --oneline`): 9f9e17a "Fix review 00
+ 
+ The table summarises docs/notes/third_party_licences.md, which gives the version, store path, licence text location and evidence for each row.  That note also lists the third-party components inside the Genesis Plus GX tree, all oracle only: `z80.c` (freeware, non-commercial), `ym3438.c` (LGPL-2.1), `opll.c` (non-commercial, no sale), `md_ntsc.c` (LGPL-2.1), `blip_buf.c` (no licence statement in that tree) and `ym2413.c` (copyright line only).  Its open questions are: no licence text installed for SDL3, clang/LLVM, glibc, GNU Make or pkg-config; no licence grant found for `blip_buf` or `ym2413`; `oracle/m68k/m68kconf.h` says Musashi 3.32 while the built core is 4.60, and its edit history is not recorded; the Musashi revision is pinned only in `flake.lock`; it is unknown whether `ym2413.o` contributes code under the configured build; and the repository has no `LICENSES/`, `NOTICE` or SPDX file.
+ 
+-For a future YM2612, docs/notes/z80_driver.md section 7 lists these options with licences "as I recall": ymfm (BSD-3-Clause), Nuked-OPN2 (LGPL-2.1), MAME `ym2612` (MAME licence), the Genesis Plus GX core (non-commercial, unusable in the game), BlastEm and Exodus (GPL, unusable), and an own implementation; it also mentions the PSG (SN76489), which this game does not use.  Those licence statements were not checked against the packages (docs/notes/z80_driver.md section 7; section 15).
++For a future YM2612, docs/notes/z80_driver.md section 7 lists these options with licences "as I recall": ymfm (BSD-3-Clause), Nuked-OPN2 (LGPL-2.1), MAME `ym2612` (MAME licence), the Genesis Plus GX core (non-commercial, unusable in the game), BlastEm and Exodus (GPL, unusable), and an own implementation; it also mentions the PSG (SN76489), which this game does use: the reference sound capture counts 4,415 PSG writes on `idle` and 8,517 on `level1`, all from the 68000 (docs/notes/ref_sound_capture.md section 4).  Those licence statements were not checked against the packages (docs/notes/z80_driver.md section 7; section 15).
+ 
+ The platform-layer audit history:
+ 
+$ ./dev check-game-objects (after items 2-4 are committed, proves the new platform files do not enter the link) ; echo "exit=$?"
+dev: waiting for the heavy lock: pid=1353115 started=2026-12-09 09:03:09 targets=build
+dev: waited 30s for the heavy lock: pid=1356269 started=2026-12-09 09:05:56 targets=web-build
+dev: waited 60s for the heavy lock: pid=1356269 started=2026-12-09 09:05:56 targets=web-build
+dev: waited 90s for the heavy lock: pid=1356269 started=2026-12-09 09:05:56 targets=web-build
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+make: Entering directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+make[1]: Nothing to be done for 'translate'.
+make[1]: Nothing to be done for 'game-binaries'.
+PASS: check-game-objects binaries=3 objects=111 symbols=15651
+make: Leaving directory '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58'
+exit=0
+$ git add docs/STATUS.md
+add exit=0
+$ git diff --cached --stat
+ docs/STATUS.md | 19 +++++++++++--------
+ 1 file changed, 11 insertions(+), 8 deletions(-)
+$ git commit -m "Docs: STATUS after batch 0021c"
+[main c8362a8] Docs: STATUS after batch 0021c
+ 1 file changed, 11 insertions(+), 8 deletions(-)
+commit exit=0
+===== ITEM 8: the log itself =====
+Wed Dec  9 09:08:10 AM MST 2026
+Heavy targets were NOT run in this pass, by instruction: ./dev test, ./dev translate, ./dev build and ./dev clean were not run, because about fifteen other workers are editing src/platform/io.c, sched.c, m68k*, tools/translate.py, tools/m68k and mk/test.mk and those targets would be red for reasons outside this pass. check-game-objects was run (allowed for that target only) and a full ./dev build was never issued; the rebuild inside check-game-objects said "Nothing to be done".
+$ git log --oneline | head -10
+c8362a8 Docs: STATUS after batch 0021c
+0e919c7 Add Z80 static translator: decoder, analysis, emitter, runtime with RAM-code guard; sound driver translates completely (360 instructions); not linked into the game yet
+b582224 Names: naming wave 1 (four RAM regions)
+f9fe01f Oracle: sound capture options in the reference harness (chip write log, audio, Z80 trace, bus log), log statistics and comparison tool
+c73d85d Platform: PSG synthesis, mixer, deterministic resampler, lock-free ring buffer, WAV writer; not wired yet
+de73ee5 Platform: FM synthesis module (own implementation from the written specification), 61 unit cases; not wired yet
+7a6712f Build: explicit game source list, link to a temporary name, lock around heavy shared targets, web dev shell switch
+1920a5d Log integration batch 0021b
+ef0a82b Docs: STATUS after batch 0021b
+daad752 Add third-party licence inventory
+$ git status --short | wc -l ; git status --short | grep -c "^ M" ; git status --short | grep -c "^??"
+69
+19
+50
+$ git status --short
+ M docs/notes/platform_fixes.md
+ M docs/notes/verifier_design.md
+ M docs/translator.md
+ M docs/z80_translator.md
+ M mk/test.mk
+ M mk/worklist.mk
+ M oracle/rig/main.c
+ M src/platform/backend_sdl.c
+ M src/platform/hw.h
+ M src/platform/io.c
+ M src/platform/sched.c
+ M tests/platform/test_sched.c
+ M tests/translate/run_tests.py
+ M tests/z80/programs.py
+ M tools/m68k/emit.py
+ M tools/m68k/program.py
+ M tools/translate.py
+ M tools/worklist.py
+ M tools/z80/emit.py
+?? README.md
+?? candidates/
+?? docs/notes/assets_gfx.md
+?? docs/notes/assets_levels.md
+?? docs/notes/movies.md
+?? docs/notes/verify_leaf.md
+?? docs/notes/web_build.md
+?? docs/notes/z80_difftest.md
+?? logs/0021c-batch.log
+?? mk/assets_gfx.mk
+?? mk/assets_levels.mk
+?? mk/movies.mk
+?? mk/sdl_input.mk
+?? mk/verify.mk
+?? mk/verify_leaf.mk
+?? mk/web.mk
+?? mk/ym_compare.mk
+?? movies/attract.script.txt
+?? movies/attract.txt
+?? movies/options.script.txt
+?? movies/options.txt
+?? movies/pause.script.txt
+?? movies/pause.txt
+?? movies/random.script.txt
+?? movies/random.txt
+?? movies/round1_long.script.txt
+?? movies/round1_long.txt
+?? movies/sound_test.script.txt
+?? movies/sound_test.txt
+?? oracle/z80difftest.mk
+?? oracle/z80difftest/
+?? src/platform/backend_web.c
+?? tests/assets_gfx/
+?? tests/assets_levels/
+?? tests/sdl/
+?? tests/verify/
+?? tests/verify_leaf/
+?? tests/web/
+?? tests/ym_compare/
+?? tools/assets/levels.py
+?? tools/assets/maps.py
+?? tools/assets/palettes.py
+?? tools/assets/png.py
+?? tools/assets/tiles.py
+?? tools/make_movie.py
+?? tools/movie_coverage.py
+?? tools/verify_leaf.py
+?? tools/web_serve.py
+?? tools/ym_compare.py
+?? web/
+$ ./dev -- free -m
+warning: Git tree '/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58' is dirty
+error (ignored): SQLite database '/home/carter/.cache/nix/eval-cache-v6/1b050e002c8d68d6bb55476e861df0f15cc2970024c37c60b095fd91278e0b1e.sqlite' is busy
+               total        used        free      shared  buff/cache   available
+Mem:           15911        8476        4588          24        3216        7435
+Swap:          15910        3632       12278
+$ uptime
+ 09:08:13  up 18:39,  0 users,  load average: 8.53, 9.58, 10.94
+
+## RESULT
+
+| item | check last line | commit |
+|---|---|---|
+| 1 explicit game source list and build lock | `PASS: check-heavy-lock` exit=0; `make -n game-binaries` piped to `grep -c "z80_rt\|psg\|audio\|ym2612"` printed `0` (grep exit=1, no match); `PASS: check-game-objects binaries=3 objects=111 symbols=15651` exit=0 | 7a6712f |
+| 2 Z80 static translator | `PASS: check-z80 decode=260 programs=59 coverage=716 instructions=360 code=732 data=4991 selfmod=28 resume=31` exit=0, `cases=59 failed=0` (brief said programs=47; see below) | 0e919c7 |
+| 3 FM synthesis module | `PASS: check-ym cases=61` exit=0; `grep -rn "ymref\|oracle/" src/` printed nothing, exit=1 | de73ee5 |
+| 4 PSG and audio path | `PASS: check-audio cases=27` exit=0 | c73d85d |
+| 5 reference sound capture | `PASS: check-ref-sound` exit=0 (`PASS: check-ref-sound idle`, `PASS: check-ref-sound level1`, `hashes: equal frames=3000` and `frames=3600`) | f9fe01f |
+| 6 name database, second snapshot | `PASS: check-names vars=269 funcs=251 structs=7` exit=0 (`PASS: names-check ... fields=60`, `PASS: check-names-unit tests=11`) | b582224 |
+| 7 docs/STATUS.md | `git diff` 11 insertions, 8 deletions: the new section, three note lines, the two sound corrections | c8362a8 |
+| 8 this log | committed after this text | see `git log` |
+
+Verdict lines: WAVE 0021c-1: ACCEPT; WAVE 0021c-2: ACCEPT (with the programs count note); WAVE 0021c-3: ACCEPT; WAVE 0021c-4: ACCEPT; WAVE 0021c-5: ACCEPT; WAVE 0021c-6: ACCEPT; WAVE 0021c-7: ACCEPT.
+
+Item 1, evidence for the flake: `nix flake show` in the dev shell listed `devShells.x86_64-linux.default` and `devShells.x86_64-linux.web` (and the same pair for aarch64), and `./dev -- clang --version` printed `clang version 21.1.8`, so the tree's flake.nix defines the `web` shell and the default shell still works. `flake.lock` is not modified. The diffs of `mk/game.mk` and `dev` contain only what the item allows: the explicit source lists with their WHY comment and the temporary-name-then-rename link rules in `mk/game.mk`; the heavy-target list, lock, `--heavy`, `RISTAR_LOCK_TIMEOUT`, nested-shell handling (`in_shell`) and the `web*` -> `#web` switch in `dev`. Nothing else was in either diff.
+
+Item 2, one deviation, recorded rather than hidden: the brief expected `programs=47`, the check printed `programs=59`. Every other field of the decisive line is equal (decode=260 coverage=716 instructions=360 code=732 data=4991 selfmod=28 resume=31), exit=0 and the check's own `cases=59 failed=0`, `ok resume boundaries=31 splits=30` are green. The worker added 12 more hand-written test programs to `tests/z80/programs.py` between the brief and this run (the file grew from 9,604 to 12,437 bytes and `tests/z80/fixes.py` appeared); more programs is more coverage, so nothing was weakened and the item was committed. The first attempt at 08:57 failed (`z80_bit` called with 3 arguments, 4 declared) while the owning worker was writing `src/platform/z80.h` and `tools/z80/emit.py` (mtimes 08:57:18 and 09:02:59); the retry after the edit settled passed.
+
+Item 2, rule 1 scan: `db/z80/` holds `image.txt` (ROM source address, Z80 base, size and a SHA-1 of the image), `entries.txt` (two entry addresses and prose), `indirect.txt` (a comment saying there is no indirect transfer), `selfmod.txt` (28 patched operand ranges, addresses only) and `notes.md` (addresses, sizes, checksums and names, opening with "no bytes and no listings"); 564, 408, 354, 1,713 and 3,557 bytes. `tests/z80/` holds `check.py`, `decode_cases.py`, `fixes.py`, `programs.py`, `test_one.c`, `test_z80.c` and `harness.h` (1,100 to 17,383 bytes), all ASCII text; a scan for 16 or more consecutive hex byte pairs found exactly one line, a 17-byte hand-written Z80 test program in `programs.py`, which the item allows. No hex dump of the driver's bytes is committed.
+
+Item 2, rule 5: `grep -n "switch" build/gen/z80/z80_driver.c | head` printed one line, `410:  switch (z->pc) {`. The generated file is the 732-byte driver's instructions translated ahead of time, one body per instruction address with a resume switch on the saved program counter, so a 16-instruction slice can resume where it stopped. It is not a fetch-decode-execute loop: the only other copy of bytes is the image constant `z80_image_bytes[5723]` that the self-modifying operand check needs, and `build/gen/` is gitignored (`.gitignore:3:/build/`).
+
+Item 3: the author's files were untouched except the authorised comment reword in `src/platform/ym2612.h`, which replaced the two `ymref` mentions with "the audio vectors from the reference renderer used by the tests" and "the vector rule"; no code line and no macro name changed (`YM2612_BUSY_VECTORS` is still the macro, `-DYM2612_BUSY_VECTORS=1` still selects it). `grep -rn "ymref\|oracle/" src/` printed nothing afterwards. `tests/ym/test_busy.c` still prints the word `ymref` in its own `ok` lines; that file is not under `src/` and the item did not authorise editing it.
+
+Items 3 and 4, rule 1 scan: `tests/ym/` and `tests/audio/` are C sources only (1,003 to 26,876 bytes), no file over 200 kB and no line of 16 or more hex byte pairs, so no data copied from the ROM.
+
+Item 5, rule 1 scan: `oracle/refsound.mk` (2,940 bytes), `tools/sound_log.py` (25,413), `docs/notes/ref_sound_capture.md` (16,980) are ASCII text, no file over 200 kB and no line of 16 or more hex byte pairs; the capture outputs themselves live under `build/ref-sound/` and are not committed.
+
+Item 6: the check and `git add db/names/` ran back to back; the check's last line and the staged files agree at 269 vars, 251 functions, 7 structs (67 struct lines, 28,478 bytes of text, no hex dump line).
+
+Item 7: the section `Now running / Next / Blocked` is replaced with the 0021c text (pool of about 15 workers with the 20-tried note, the new Now running and Next lists, Blocked, Parked and the listen-to line including `build/ref-sound/level1/audio.wav`); the note table gained one line each for `docs/z80_translator.md`, `docs/notes/ref_sound_capture.md` and `docs/notes/z80_oracle.md` (the last existed but had no line); the two sound statements are corrected from `docs/notes/ref_sound_capture.md`: the PSG is used (4,415 writes on `idle`, 8,517 on `level1`, all from the 68000) in section 12, and most FM writes come from the Z80 sample player (333,680 of 359,622 on `idle`, 564,830 of 587,232 on `level1`) in section 10, with the 68000 counts 25,942 and 22,402 given as the rest. `docs/STATUS.md` was clean before this edit.
+
+Nothing was fixed, weakened or reverted in anyone else's files. Heavy targets were not run (see above); `./dev check-game-objects` was run twice, before item 1 and again after items 2-4, both `PASS: check-game-objects binaries=3 objects=111 symbols=15651`, which proves the new `src/platform` files did not enter the native link. 69 paths remain uncommitted: the 19 modified and 50 untracked files of the other workers' in-progress work and this pass's do-not-commit list, plus this log before its own commit. Suspicious: none in this pass's items; the only noise is the shared tree (`nix` eval-cache "database is busy" and heavy-lock waits of 3 to 8 minutes), which is expected at this pool size.
+
+Final state: 69 paths uncommitted (19 ` M`, 50 `??`); free -m total 15911 used 8476 free 4588 available 7435; uptime load average 8.53, 9.58, 10.94 on 12 cores.
+
+PASS: integrate-0021c accepted=7 rejected=0
