@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -61,25 +62,61 @@ void io_write16(uint32_t addr, uint16_t value)
 }
 
 static int hw_sync_calls;
-static int hw_sync_irq;
 static int64_t hw_sync_cycles;
+static int64_t hw_sync_at[8];
+static int hw_sync_irq[8];
+static int64_t hw_sync_advance[8];
 static int ack_calls;
 static int ack_level;
+static int64_t ack_cycles[8];
+static int ack_levels[8];
+
+static void plan_sync(int call, int level, int64_t advance)
+{
+  hw_sync_irq[call - 1] = level;
+  hw_sync_advance[call - 1] = advance;
+}
+
+static void reset_events(void)
+{
+  hw_sync_calls = 0;
+  hw_sync_cycles = -1;
+  ack_calls = 0;
+  ack_level = -1;
+  memset(hw_sync_at, 0, sizeof hw_sync_at);
+  memset(hw_sync_irq, 0, sizeof hw_sync_irq);
+  memset(hw_sync_advance, 0, sizeof hw_sync_advance);
+  memset(ack_cycles, 0, sizeof ack_cycles);
+  memset(ack_levels, 0, sizeof ack_levels);
+}
 
 void hw_sync(struct cpu *c)
 {
+  int index = hw_sync_calls;
   hw_sync_calls++;
   hw_sync_cycles = c->cycles;
-  if (hw_sync_irq) {
-    c->irq = (uint8_t)hw_sync_irq;
-    hw_sync_irq = 0;
+  if (index < 8) {
+    hw_sync_at[index] = c->cycles;
+    if (hw_sync_irq[index]) {
+      c->irq = (uint8_t)hw_sync_irq[index];
+      hw_sync_irq[index] = 0;
+    }
+    if (hw_sync_advance[index]) {
+      c->cycle_end = c->cycles + hw_sync_advance[index];
+      hw_sync_advance[index] = 0;
+    }
   }
 }
 
 void hw_irq_ack(struct cpu *c, int level)
 {
+  int index = ack_calls;
   ack_calls++;
   ack_level = level;
+  if (index < 8) {
+    ack_cycles[index] = c->cycles;
+    ack_levels[index] = level;
+  }
   c->irq = 0;
 }
 
@@ -137,12 +174,65 @@ static void f_rts(struct cpu *c)
   c->a[7] += 4;
 }
 
+static int h6_runs;
+static int h4_runs;
+static uint32_t h4_stacked_pc;
+static int r2_runs;
+static int r2_entry_syncs;
+static int r2_after_first_syncs;
+static int far_runs;
+
+static void handler_return(struct cpu *c)
+{
+  uint16_t sr = rd16(c->a[7]);
+  c->a[7] += 2;
+  c->pc = rd32(c->a[7]);
+  c->a[7] += 4;
+  m68k_set_sr(c, sr);
+}
+
+static void f_h6(struct cpu *c)
+{
+  h6_runs++;
+  INSN(0x005000u, 140);
+  handler_return(c);
+}
+
+static void f_h4(struct cpu *c)
+{
+  h4_runs++;
+  h4_stacked_pc = rd32(c->a[7] + 2);
+  INSN(0x005100u, 0);
+  handler_return(c);
+}
+
+static void f_r2(struct cpu *c)
+{
+  r2_runs++;
+  r2_entry_syncs = hw_sync_calls;
+  INSN(0x005200u, 28);
+  r2_after_first_syncs = hw_sync_calls;
+  INSN(0x005202u, 56);
+  handler_return(c);
+}
+
+static void f_far(struct cpu *c)
+{
+  far_runs++;
+  INSN(0x005300u, 0);
+  handler_return(c);
+}
+
 const struct m68k_func m68k_functab[] = {
   { 0x001000, f_other },
   { 0x001100, f_irq_seq },
   { 0x002000, f_rts },
   { 0x004284, f_handler },
   { 0x004300, f_other },
+  { 0x005000, f_h6 },
+  { 0x005100, f_h4 },
+  { 0x005200, f_r2 },
+  { 0x005300, f_far },
 };
 const unsigned m68k_functab_len = sizeof m68k_functab / sizeof m68k_functab[0];
 
@@ -216,9 +306,15 @@ static int test_reset(void)
   struct cpu *c = &g_cpu;
   memset(c, 0, sizeof *c);
   c->d[0] = 0xFFFFFFFFu;
+  c->pending = 123;
+  c->irq = 5;
+  c->usp = 0xDEADBEEF;
   m68k_reset(c);
   REQUIRE(m68k_get_sr(c) == 0x2704, "reset SR");
   REQUIRE(c->d[0] == 0xFFFFFFFFu, "reset touched a data register");
+  REQUIRE(c->pending == 0, "reset leaves pending charged");
+  REQUIRE(c->irq == 0, "reset leaves an interrupt pending");
+  REQUIRE(c->usp == 0, "reset leaves usp set");
   return 0;
 }
 
@@ -251,8 +347,7 @@ static int test_irq_entry(void)
   handler_runs = 0;
   handler_expect = 1;
   handler_ok = 0;
-  ack_calls = 0;
-  ack_level = -1;
+  reset_events();
   c->a[7] = 0xFFFFFE00;
   m68k_set_sr(c, 0x2315);
   c->irq = 6;
@@ -276,10 +371,7 @@ static int test_sync(void)
   memset(c, 0, sizeof *c);
   handler_expect = 0;
   handler_runs = 0;
-  hw_sync_calls = 0;
-  hw_sync_irq = 0;
-  ack_calls = 0;
-  ack_level = -1;
+  reset_events();
   m68k_set_sr(c, 0x2303);
   c->a[7] = 0xFFFFFE00;
   c->irq = 0;
@@ -287,16 +379,15 @@ static int test_sync(void)
   REQUIRE(hw_sync_calls == 1, "hw_sync not called once");
   REQUIRE(handler_runs == 0, "handler ran without irq");
 
-  hw_sync_calls = 0;
+  reset_events();
   handler_runs = 0;
-  hw_sync_irq = 6;
+  plan_sync(1, 6, 0);
   c->a[7] = 0xFFFFFE00;
   m68k_set_sr(c, 0x2303);
   m68k_sync(c, 0x00002000);
   REQUIRE(hw_sync_calls == 1, "hw_sync not called once with irq");
   REQUIRE(handler_runs == 1, "handler did not run exactly once");
   REQUIRE(c->pc == 0x2000, "pc not restored");
-  hw_sync_irq = 0;
   return 0;
 }
 
@@ -324,9 +415,7 @@ static int test_sync_boundary(void)
   cur_name = "sync-boundary";
   struct cpu *c = &g_cpu;
   memset(c, 0, sizeof *c);
-  hw_sync_calls = 0;
-  hw_sync_irq = 0;
-  hw_sync_cycles = -1;
+  reset_events();
   c->cycle_end = 70;
   INSN(0x002000u, 70);
   REQUIRE(hw_sync_calls == 0, "sync before the deadline");
@@ -345,10 +434,8 @@ static int test_irq_charge(void)
   rom[0x71] = 0x00;
   rom[0x72] = 0x11;
   rom[0x73] = 0x00;
-  hw_sync_calls = 0;
-  hw_sync_irq = 4;
-  ack_calls = 0;
-  ack_level = -1;
+  reset_events();
+  plan_sync(1, 4, 0);
   irq_seq_runs = 0;
   irq_seq_seen = -1;
   c->s = 1;
@@ -363,6 +450,123 @@ static int test_irq_charge(void)
   REQUIRE(c->pending == 70, "interrupted instruction cost");
   REQUIRE(c->cycles + c->pending == 616, "total charge");
   REQUIRE(c->pc == 0x002202, "rte return pc");
+  return 0;
+}
+
+static void write_vector(int level, uint32_t address)
+{
+  if (rom_size < 0x100) rom_size = 0x100;
+  uint32_t offset = 0x60u + 4u * (uint32_t)level;
+  rom[offset] = (uint8_t)(address >> 24);
+  rom[offset + 1] = (uint8_t)(address >> 16);
+  rom[offset + 2] = (uint8_t)(address >> 8);
+  rom[offset + 3] = (uint8_t)address;
+}
+
+static int test_irq_resync_after_handler(void)
+{
+  cur_name = "irq-resync-after-handler";
+  struct cpu *c = &g_cpu;
+  memset(c, 0, sizeof *c);
+  write_vector(6, 0x005000);
+  write_vector(4, 0x005100);
+  reset_events();
+  plan_sync(1, 6, 0);
+  plan_sync(2, 4, 0);
+  h6_runs = 0;
+  h4_runs = 0;
+  h4_stacked_pc = 0;
+  c->a[7] = 0xFFFFFE00;
+  m68k_set_sr(c, 0x2000);
+  c->cycles = 70;
+  c->cycle_end = 70;
+  m68k_sync(c, 0x00002000);
+  REQUIRE(h6_runs == 1, "level 6 handler runs once");
+  REQUIRE(h4_runs == 1, "level 4 handler runs after the first handler returns");
+  REQUIRE(hw_sync_calls == 2, "hw_sync not called again after the handler");
+  REQUIRE(hw_sync_at[0] == 70, "first sync time");
+  REQUIRE(hw_sync_at[1] == 518, "second sync time");
+  REQUIRE(h4_stacked_pc == 0x00002000,
+          "second handler must return to the interrupted instruction");
+  REQUIRE(c->pc == 0x00002000, "sync returns with the interrupted pc");
+  return 0;
+}
+
+static int test_irq_no_sync_before_first_handler_insn(void)
+{
+  cur_name = "irq-no-sync-before-first-handler-insn";
+  struct cpu *c = &g_cpu;
+  memset(c, 0, sizeof *c);
+  write_vector(6, 0x005200);
+  reset_events();
+  plan_sync(1, 6, 100);
+  plan_sync(2, 0, 3420);
+  r2_runs = 0;
+  r2_entry_syncs = -1;
+  r2_after_first_syncs = -1;
+  c->a[7] = 0xFFFFFE00;
+  m68k_set_sr(c, 0x2000);
+  c->cycles = 70;
+  c->cycle_end = 70;
+  m68k_sync(c, 0x00001000);
+  REQUIRE(r2_runs == 1, "handler did not run");
+  REQUIRE(r2_entry_syncs == 1, "sync before the handler's first instruction");
+  REQUIRE(r2_after_first_syncs == 1, "sync at the handler's first instruction");
+  REQUIRE(hw_sync_calls == 2, "sync count inside the handler");
+  REQUIRE(hw_sync_at[1] == 406, "second sync time");
+  REQUIRE(c->cycle_end == 406 + 3420, "cycle_end not taken from the second sync");
+  return 0;
+}
+
+static int test_irq_far_event_keeps_cycle_end(void)
+{
+  cur_name = "irq-far-event-keeps-cycle-end";
+  struct cpu *c = &g_cpu;
+  memset(c, 0, sizeof *c);
+  write_vector(6, 0x005300);
+  reset_events();
+  plan_sync(1, 6, 400);
+  far_runs = 0;
+  c->a[7] = 0xFFFFFE00;
+  m68k_set_sr(c, 0x2000);
+  c->cycles = 70;
+  c->cycle_end = 70;
+  m68k_sync(c, 0x00001000);
+  REQUIRE(far_runs == 1, "handler did not run");
+  REQUIRE(hw_sync_calls == 1, "sync inside the handler for a far event");
+  REQUIRE(c->cycle_end == 470, "a far event deadline must not move");
+  return 0;
+}
+
+static int test_trace_mode(void)
+{
+  cur_name = "trace-mode-traps";
+  const char *err = "build/tests/trace_mode.txt";
+  remove(err);
+  fflush(NULL);
+  pid_t pid = fork();
+  REQUIRE(pid >= 0, "fork failed");
+  if (pid == 0) {
+    if (!freopen(err, "w", stderr)) _exit(4);
+    struct cpu *c = &g_cpu;
+    memset(c, 0, sizeof *c);
+    c->cycle_end = (int64_t)1 << 60;
+    INSN(0x001234u, 28);
+    m68k_set_sr(c, 0xA000);
+    _exit(0);
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  REQUIRE(WIFEXITED(status) && WEXITSTATUS(status) == 3, "child exit status");
+  char line[256];
+  FILE *f = fopen(err, "r");
+  REQUIRE(f != NULL, "stderr file missing");
+  size_t n = fread(line, 1, sizeof line - 1, f);
+  fclose(f);
+  line[n] = 0;
+  char why[320];
+  snprintf(why, sizeof why, "trap does not name trace mode: %s", line);
+  REQUIRE(strcmp(line, "TRAP pc=001234: trace mode\n") == 0, why);
   return 0;
 }
 
@@ -538,6 +742,38 @@ static int test_run_unknown(void)
   return 0;
 }
 
+static int test_unknown_log_opt_in(void)
+{
+  cur_name = "unknown-log-opt-in";
+  const char *dir = "build/tests/g9";
+  const char *err = "build/tests/g9_err.txt";
+  const char *log = "build/tests/g9/build/run/unknown_targets.txt";
+  mkdir("build/tests", 0777);
+  mkdir(dir, 0777);
+  mkdir("build/tests/g9/build", 0777);
+  mkdir("build/tests/g9/build/run", 0777);
+  remove(log);
+  remove(err);
+  fflush(NULL);
+  pid_t pid = fork();
+  REQUIRE(pid >= 0, "fork failed");
+  if (pid == 0) {
+    if (!freopen(err, "w", stderr)) _exit(4);
+    unsetenv("RISTAR_UNKNOWN_LOG");
+    if (chdir(dir) != 0) _exit(4);
+    memset(&g_cpu, 0, sizeof g_cpu);
+    g_cpu.pc = 0x00ABCDEE;
+    m68k_jump(&g_cpu);
+    _exit(0);
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  REQUIRE(WIFEXITED(status) && WEXITSTATUS(status) == 3, "child exit status");
+  REQUIRE(access(log, F_OK) != 0,
+          "trap_unknown wrote a log without an explicit path");
+  return 0;
+}
+
 static int test_trace(void)
 {
   cur_name = "trace";
@@ -594,11 +830,16 @@ int main(void)
     { "deferred-charge", test_deferred_charge },
     { "sync-boundary", test_sync_boundary },
     { "irq-charge", test_irq_charge },
+    { "irq-resync-after-handler", test_irq_resync_after_handler },
+    { "irq-no-sync-before-first-handler-insn", test_irq_no_sync_before_first_handler_insn },
+    { "irq-far-event-keeps-cycle-end", test_irq_far_event_keeps_cycle_end },
+    { "trace-mode-traps", test_trace_mode },
     { "sr-trap-pc", test_sr_trap_pc },
     { "jump-mask", test_jump },
     { "unknown-target", test_unknown },
     { "resume", test_resume },
     { "run-unknown", test_run_unknown },
+    { "unknown-log-opt-in", test_unknown_log_opt_in },
     { "trace", test_trace },
   };
   for (unsigned i = 0; i < sizeof tests / sizeof tests[0]; i++) {

@@ -33,8 +33,9 @@ def _apply_sr(ctx, sr):
     ctx.emit(f"if ({sr} & 0x8000u) c->s = (uint8_t)(c->s | 4u);")
 
 
-def _write_sr(ctx, value):
+def _write_sr(ctx, insn, value):
     _apply_sr(ctx, materialize_expression(ctx, f"(uint16_t)({value})", hint="sr"))
+    ctx.flow.after_sr_write(ctx, insn.addr + insn.length)
 
 
 def _write_ccr(ctx, value):
@@ -56,7 +57,7 @@ def emit_move_to_ccr(ctx, insn):
 @op("move_to_sr")
 def emit_move_to_sr(ctx, insn):
     value = materialize(ctx, insn.src, 2, hint="src")
-    _write_sr(ctx, value)
+    _write_sr(ctx, insn, value)
 
 
 def _ccr_immediate(ctx, insn, operator):
@@ -64,7 +65,7 @@ def _ccr_immediate(ctx, insn, operator):
 
 
 def _sr_immediate(ctx, insn, operator):
-    _write_sr(ctx, f"m68k_get_sr(c) {operator} 0x{insn.src.value & 0xFFFF:04X}u")
+    _write_sr(ctx, insn, f"m68k_get_sr(c) {operator} 0x{insn.src.value & 0xFFFF:04X}u")
 
 
 @op("ori_ccr")
@@ -105,6 +106,7 @@ def emit_rte(ctx, insn):
     ctx.emit(f"uint32_t {pc} = rd32(c->a[7] + 2u);")
     ctx.emit("c->a[7] += 6u;")
     _apply_sr(ctx, sr)
+    ctx.flow.after_sr_write(ctx, pc)
     ctx.flow.ret(ctx, pc)
 
 

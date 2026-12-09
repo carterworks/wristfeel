@@ -27,12 +27,14 @@ extern const unsigned m68k_functab_len;
 
 void m68k_sync(struct cpu *c, uint32_t pc);
 void m68k_irq(struct cpu *c, uint32_t ret_pc);
+void m68k_irq_in_insn(struct cpu *c, uint32_t ret_pc);
 void m68k_jump(struct cpu *c);
 int m68k_resume(struct cpu *c);
 _Noreturn void m68k_run(struct cpu *c);
 _Noreturn void m68k_trap(struct cpu *c, uint32_t pc, const char *reason);
 _Noreturn void m68k_trap_unknown(struct cpu *c);
 void m68k_trace(struct cpu *c, uint32_t pc);
+extern int m68k_trace_cycles;
 
 static inline uint16_t m68k_get_ccr(const struct cpu *c)
 {

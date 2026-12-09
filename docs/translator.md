@@ -37,7 +37,12 @@ def emit_add(ctx: Ctx, insn: Insn) -> None:
 - `Ctx` exposes `insn`, `flow`, `emit(line)`, `new(hint)` and
   `add_cycles(amount)`. `new()` returns a fresh name (`src0`, `res1`, ...)
   unique inside the instruction.
-- `ctx.add_cycles(x)` emits `c->cycles += (x) * 7;`.
+- `ctx.add_cycles(x)` adds a data-dependent extra. For program translation it
+  emits `c->pending += (x) * 7;`, so the extra is charged together with the
+  instruction's base cost and every bus access of the instruction still sees
+  its start time. The differential harness runs one instruction without
+  `INSN` and compares the extras alone, so its `TestFlow` keeps
+  `c->cycles += (x) * 7;`.
 - Emitters never write `return`, `goto`, `c->pc = ...` or labels. Control
   transfers go through `flow` only (section 5).
 
@@ -108,8 +113,20 @@ the differential tests and for whole-program translation:
 - `call_indirect(ctx, addr_c_expr, return_addr)`: JSR through a register.
 - `jump_indirect(ctx, addr_c_expr)`: JMP through a register.
 - `ret(ctx, addr_c_expr)`: RTS/RTR/RTE after the emitter popped the address.
+  The popped long is kept as it is (the 68000 keeps the PC's upper byte);
+  `c->pc` comparisons in resume loops mask to 24 bits.
 - `trap(ctx, reason)`: the game's trap path.
 - `fallthrough(ctx)`: PC = `insn.addr + insn.length`.
+- `after_sr_write(ctx, next_pc)`: called after a write to SR (not CCR):
+  `move to sr`, `andi_sr`, `ori_sr`, `eori_sr`, and RTE after the popped SR is
+  applied. `next_pc` is the next instruction address, or a C expression
+  holding the popped PC for RTE. `ProgramFlow` emits
+  `if (c->irq > c->imask) m68k_irq_in_insn(c, NEXT);`, so a pending interrupt
+  is accepted inside the instruction, at the instruction's start time, with
+  the next instruction as the return address. `TestFlow` emits nothing.
+- `pc_relative(value)`: resolves a decoder PC-relative operand for the running
+  program. `ProgramFlow` adds the RAM segment's logical high byte (G5);
+  `TestFlow` returns the value unchanged.
 
 `TestFlow` is the implementation for `oracle/difftest/`: every transfer sets
 `c->pc` and returns from the case function. `call` pushes the return address
@@ -118,17 +135,21 @@ like the hardware (A7 -= 4, 32-bit write, high word first) before setting PC.
 must use the old A7. `trap` calls `m68k_trap(c, insn.addr, reason)`.
 `ProgramFlow` (in `tools/m68k/program.py`) is the implementation for the
 game: labels of the same function, tail calls to other translated functions,
-indirect dispatch through `m68k_jump`. Emitters must not care which one is in
-use.
+indirect dispatch through `m68k_jump`. It pushes the logical return address of
+a RAM segment and compares a resumed `c->pc` only after masking to 24 bits.
+Emitters must not care which one is in use.
 
 ## 6. Cycles
 
 `INSN(pc, cost)` charges the fixed base cost from
 `build/gen/cycles_by_opcode.bin`, indexed by the first opcode word. The
-emitter adds only the data-dependent extra with `ctx.add_cycles(...)`. The
-harness check (`CYCLES=1`) verifies
-`c->cycles delta == (oracle cycles - oracle base entry for the word) * 7`.
-On the 68000 the extras in this layer are:
+emitter adds only the data-dependent extra with `ctx.add_cycles(...)`, which
+goes into `c->pending` together with the base cost, so an instruction's bus
+accesses all happen at its start time and its total cost is charged when the
+next instruction starts. The harness check (`CYCLES=1`) verifies the extra
+alone: `TestFlow` adds extras directly to `c->cycles`, because the harness
+executes one instruction without `INSN`. On the 68000 the extras in this
+layer are:
 
 | instruction | extra (CPU cycles) |
 |---|---|
@@ -289,7 +310,20 @@ vector.
   every other long store, `clr.l -(An)` included, stays high word first.
 - PC-relative operands are resolved at translation time to a fixed address
   (extension-word address plus displacement), exact because translated code
-  never moves.
+  never moves. In a RAM segment the 68000 keeps the upper byte of the jump
+  target that entered the segment: code entered by `jmp $9000.w` runs at
+  `$FFFF9000`, so `pcdisp`/`pcindex` values and pushed return addresses use
+  `$FFxxxxxx` (G5). `tools/translate.py` takes the high byte from a static
+  transfer into the segment (or a fourth `--segment` field), keeps it per
+  segment, and `m68k_functab`/`m68k_find` keep masking to 24 bits for
+  lookups. The trace dump records the 24-bit address, as the rig does.
+- Three bus-access differences from a real 68000 are shared with the rig and
+  invisible to layer 4: MOVEM memory→registers does not read the extra word
+  after the last register; MOVE from SR to memory does not read the
+  destination first (as CLR does); ADDX.L/SUBX.L `-(Ay),-(Ax)` writes the
+  high word first, as Musashi does.
+- The differential harness keeps T1 in bit 2 of `c->s`; the game traps on a
+  write that sets bit 15 of SR (section 11).
 - Musashi's IMUL/DIV base times are the table's maximum; `muldiv.py` adds the
   data-dependent part the oracle charges on top (the popcount/bit-transition
   extra) and reproduces its special cases (`0x80000000 / 0xFFFF`).
@@ -326,7 +360,23 @@ supervisor stack pointer, and SR value = `(s << 13) | (imask << 8) | CCR`.
 Exceptions are not emulated. Where the 68000 would take one, the generated
 code calls `m68k_trap(c, pc, "reason")`, which prints the reason and exits:
 TRAP, STOP, RESET, illegal/line A/F, a failing CHK, division by zero and
-TRAPV with V set.
+TRAPV with V set. A write that sets T1 (bit 15) also traps, with reason
+`trace mode`; trace exceptions are not translated.
+
+Interrupts are accepted at two places only. `m68k_sync(c, P)` is the
+instruction-boundary loop: it flushes `pending`, runs `hw_sync` when the
+program counter reaches the next hardware event, accepts every level above
+the mask with return address P, and repeats both checks after the handler
+returns (G1). `m68k_irq` also sets `c->pc = P` for the frame snapshot. When
+the boundary acceptance charges the 308-clock entry it pushes `cycle_end` out
+to `cycles + 1` if the entry overtook it, so the handler's first instruction
+does not sync; the rig runs it in the same execute call (R2/G3). An SR write
+(`move to sr`, `andi/ori/eori sr`, RTE) calls `m68k_irq_in_insn` after the new
+SR is in place, which acknowledges at the instruction's start time and uses
+the next instruction as the return address (R3/G2). CCR-only writes never
+accept. `m68k_reset` clears `pending`, `irq` and `usp`; its CCR is Z because
+that is the oracle's starting SR 2704 (a real reset leaves the CCR
+undefined).
 
 `m68k_set_sr` (in `src/platform/m68k_rt.c` and in the difftest harness)
 copies S, the interrupt mask and the CCR, and then traps with reason

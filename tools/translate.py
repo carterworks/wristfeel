@@ -67,6 +67,35 @@ def _read_text(path):
         return ""
 
 
+def infer_pc_highs(analysis):
+    """Logical high byte of each RAM segment's program counter.
+
+    The 68000 keeps all 32 bits of a jump target, so a segment entered by
+    `jmp $9000.w` runs at $FFFF9000 and its PC-relative operands and pushed
+    return addresses use the high byte $FF.  A static transfer from outside
+    the segment is the evidence; a segment whose transfers disagree keeps 0.
+    """
+    found = {}
+    for function in analysis.functions.values():
+        source = analysis.image.segment_of(function.entry)
+        for insn in function.insns.values():
+            if insn.target is None:
+                continue
+            target = insn.target & 0xFFFFFF
+            target_segment = analysis.image.segment_of(target)
+            if target_segment is None or target_segment is source:
+                continue
+            if target_segment.base == 0:
+                continue
+            high = (insn.target >> 24) & 0xFF
+            found.setdefault(target_segment.base, set()).add(high)
+    return {
+        base: next(iter(values))
+        for base, values in found.items()
+        if len(values) == 1
+    }
+
+
 def prepare_db(db_dir, image, replacements):
     """Make sure every in-image replacement address is a known function entry.
 
@@ -242,15 +271,18 @@ def write_report(program, files, out_dir):
 
 def translate(rom, db_dir, out_dir, segments=(), replacements=None):
     image = Image.from_rom(rom)
+    explicit_highs = {}
     for spec in segments:
         fields = spec.split(":")
-        if len(fields) not in (2, 3):
-            raise ValueError("--segment needs BASE:FILE[:NAME], got %r" % spec)
+        if len(fields) not in (2, 3, 4):
+            raise ValueError("--segment needs BASE:FILE[:NAME[:PC_HIGH]], got %r" % spec)
         base = int(fields[0], 16)
         with open(fields[1], "rb") as handle:
             data = handle.read()
-        name = fields[2] if len(fields) == 3 else os.path.basename(fields[1])
+        name = fields[2] if len(fields) >= 3 else os.path.basename(fields[1])
         image.add_segment(base, data, name)
+        if len(fields) == 4:
+            explicit_highs[base & 0xFFFFFF] = int(fields[3], 16) & 0xFF
 
     prepared_db, temp_db = prepare_db(db_dir, image, replacements or {})
     try:
@@ -259,7 +291,9 @@ def translate(rom, db_dir, out_dir, segments=(), replacements=None):
         if temp_db is not None:
             shutil.rmtree(temp_db, ignore_errors=True)
 
-    program = Program(analysis, replacements)
+    pc_highs = infer_pc_highs(analysis)
+    pc_highs.update(explicit_highs)
+    program = Program(analysis, replacements, pc_highs)
     os.makedirs(out_dir, exist_ok=True)
     write_header(program, out_dir)
     files = write_function_files(program, out_dir)

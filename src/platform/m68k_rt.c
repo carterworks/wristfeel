@@ -8,17 +8,22 @@
 
 struct cpu g_cpu;
 struct trace m68k_trace_state;
+int m68k_trace_cycles;
 
 void m68k_reset(struct cpu *c)
 {
   c->s = 1;
   c->imask = 7;
-  /* The 68000 leaves Z set at reset, so the first instruction starts at SR 2704. */
+  c->pending = 0;
+  c->irq = 0;
+  c->usp = 0;
+  /* A real reset leaves the CCR undefined; the oracle starts at SR 2704. */
   m68k_set_ccr(c, 0x04);
 }
 
 void m68k_set_sr(struct cpu *c, uint16_t sr)
 {
+  if (sr & 0x8000) m68k_trap(c, c->insn_pc, "trace mode");
   c->s = (uint8_t)((sr >> 13) & 1);
   c->imask = (uint8_t)((sr >> 8) & 7);
   m68k_set_ccr(c, sr);
@@ -27,36 +32,56 @@ void m68k_set_sr(struct cpu *c, uint16_t sr)
 
 void m68k_sync(struct cpu *c, uint32_t pc)
 {
+  c->pc = pc;
+  for (;;) {
+    c->cycles += c->pending;
+    c->pending = 0;
+    if (c->cycles >= c->cycle_end) hw_sync(c);
+    if (c->irq <= c->imask) return;
+    m68k_irq(c, pc);
+  }
+}
+
+static void m68k_interrupt(struct cpu *c, uint32_t ret_pc, int inside_instruction)
+{
+  int level = c->irq;
+  uint16_t sr = m68k_get_sr(c);
+  c->a[7] -= 4;
+  wr32(c->a[7], ret_pc);
+  c->a[7] -= 2;
+  wr16(c->a[7], sr);
+  c->s = (uint8_t)(c->s & ~4u);
+  c->imask = (uint8_t)level;
+  hw_irq_ack(c, level);
+  c->cycles += 44 * MCLK_PER_CPU_CYCLE;
   c->cycles += c->pending;
   c->pending = 0;
-  hw_sync(c);
-  while (c->irq > c->imask) m68k_irq(c, pc);
+  if (!inside_instruction && c->cycle_end <= c->cycles)
+    c->cycle_end = c->cycles + 1;
+  c->jump_from = ret_pc;
+  c->jump_kind = 'v';
+  c->pc = rd32(0x60 + 4 * (uint32_t)level) & 0xFFFFFFu;
+  m68k_jump(c);
+  while ((c->pc & 0xFFFFFFu) != (ret_pc & 0xFFFFFFu)) {
+    if (!m68k_resume(c)) {
+      char reason[96];
+      snprintf(reason, sizeof reason, "interrupt handler returned to %06X instead",
+               c->pc & 0xFFFFFFu);
+      m68k_trap(c, ret_pc, reason);
+    }
+  }
+  c->cycles += c->pending;
+  c->pending = 0;
 }
 
 void m68k_irq(struct cpu *c, uint32_t ret_pc)
 {
-  uint32_t ret = ret_pc & 0xFFFFFFu;
-  int level = c->irq;
-  uint16_t sr = m68k_get_sr(c);
-  c->cycles += c->pending;
-  c->pending = 0;
-  c->a[7] -= 4;
-  wr32(c->a[7], ret);
-  c->a[7] -= 2;
-  wr16(c->a[7], sr);
-  c->imask = (uint8_t)level;
-  hw_irq_ack(c, level);
-  c->cycles += 44 * MCLK_PER_CPU_CYCLE;
-  c->jump_from = ret;
-  c->jump_kind = 'v';
-  c->pc = rd32(0x60 + 4 * (uint32_t)level) & 0xFFFFFFu;
-  m68k_jump(c);
-  while (c->pc != ret) {
-    if (!m68k_resume(c))
-      m68k_trap(c, ret, "interrupt handler returned to an unexpected address");
-  }
-  c->cycles += c->pending;
-  c->pending = 0;
+  m68k_interrupt(c, ret_pc, 0);
+}
+
+void m68k_irq_in_insn(struct cpu *c, uint32_t ret_pc)
+{
+  m68k_interrupt(c, ret_pc, 1);
 }
 
 static m68k_fn *m68k_find(uint32_t pc)
@@ -115,11 +140,12 @@ _Noreturn void m68k_trap_unknown(struct cpu *c)
   fprintf(stderr, "UNKNOWN TARGET %06X from %06X kind %c\n", to, c->jump_from, c->jump_kind);
 
   const char *path = getenv("RISTAR_UNKNOWN_LOG");
-  if (!path) path = "build/run/unknown_targets.txt";
-  FILE *f = fopen(path, "a");
-  if (f) {
-    fprintf(f, "%c %06x %06x\n", c->jump_kind, c->jump_from, to);
-    fclose(f);
+  if (path && *path) {
+    FILE *f = fopen(path, "a");
+    if (f) {
+      fprintf(f, "%c %06x %06x\n", c->jump_kind, c->jump_from, to);
+      fclose(f);
+    }
   }
 
   trace_close(&m68k_trace_state);
@@ -128,5 +154,29 @@ _Noreturn void m68k_trap_unknown(struct cpu *c)
 
 void m68k_trace(struct cpu *c, uint32_t pc)
 {
-  trace_step(&m68k_trace_state, pc, c->d, c->a, m68k_get_sr(c));
+  uint32_t address = pc & 0xFFFFFFu;
+  if (!m68k_trace_cycles) {
+    trace_step(&m68k_trace_state, address, c->d, c->a, m68k_get_sr(c));
+    return;
+  }
+  struct trace *t = &m68k_trace_state;
+  if (t->dump_file && t->index >= t->dump_from
+      && t->index < t->dump_from + t->dump_count) {
+    fprintf(t->dump_file, "%llu %06X %04X", (unsigned long long)t->index,
+            address, m68k_get_sr(c));
+    for (int i = 0; i < 8; i++) fprintf(t->dump_file, " %08X", c->d[i]);
+    for (int i = 0; i < 8; i++) fprintf(t->dump_file, " %08X", c->a[i]);
+    fprintf(t->dump_file, " %llu\n", (unsigned long long)c->cycles);
+  }
+  trace_hash_u32(t, address);
+  for (int i = 0; i < 8; i++) trace_hash_u32(t, c->d[i]);
+  for (int i = 0; i < 8; i++) trace_hash_u32(t, c->a[i]);
+  trace_hash_u16(t, m68k_get_sr(c));
+  trace_hash_u32(t, (uint32_t)c->cycles);
+  trace_hash_u32(t, (uint32_t)((uint64_t)c->cycles >> 32));
+  t->index++;
+  if (t->hash_file && t->index % 65536 == 0)
+    fprintf(t->hash_file, "%llu %016llx\n",
+            (unsigned long long)(t->index / 65536 - 1),
+            (unsigned long long)t->hash);
 }

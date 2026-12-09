@@ -34,7 +34,7 @@ class Ctx:
         return name
 
     def add_cycles(self, amount):
-        self.emit(f"c->cycles += ({amount}) * 7;")
+        self.flow.add_extra_cycles(self, amount)
 
 
 _EMITTERS = {}
@@ -68,6 +68,15 @@ def emit_insn(insn, flow):
 
 
 class Flow:
+    def add_extra_cycles(self, ctx, amount):
+        ctx.emit(f"c->pending += ({amount}) * 7;")
+
+    def pc_relative(self, value):
+        return value
+
+    def after_sr_write(self, ctx, next_pc):
+        pass
+
     def goto(self, ctx, target):
         raise NotImplementedError
 
@@ -94,6 +103,11 @@ class Flow:
 
 
 class TestFlow(Flow):
+    def add_extra_cycles(self, ctx, amount):
+        # The differential harness runs one instruction without INSN, so it
+        # compares the extra cycles only and has no pending cost to flush.
+        ctx.emit(f"c->cycles += ({amount}) * 7;")
+
     def goto(self, ctx, target):
         ctx.emit(f"c->pc = {_u32(target)};")
         ctx.emit("return;")
@@ -160,9 +174,9 @@ def ea_addr(ctx, ea, size):
     if ea.mode == "index":
         return f"(c->a[{ea.reg}] + {_u32(ea.disp)} + {_index_term(ea)})"
     if ea.mode == "pcdisp":
-        return _u32(ea.value)
+        return _u32(ctx.flow.pc_relative(ea.value))
     if ea.mode == "pcindex":
-        return f"({_u32(ea.value)} + {_index_term(ea)})"
+        return f"({_u32(ctx.flow.pc_relative(ea.value))} + {_index_term(ea)})"
     if ea.mode == "absw" or ea.mode == "absl":
         return _u32(ea.value)
     raise Unsupported(f"no address for mode {ea.mode!r}")

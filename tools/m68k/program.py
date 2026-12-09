@@ -35,16 +35,25 @@ class ProgramStats:
 
 
 class ProgramFlow(Flow):
-    def __init__(self, function, functions, external_wrappers, stats):
+    def __init__(self, function, functions, external_wrappers, stats, logical_pc):
         self.function = function
         self.functions = functions
         self.external_wrappers = external_wrappers
         self.stats = stats
+        self.logical_pc = logical_pc
         ordered = list(function.insns)
         self.insns = set(ordered)
         self.following = {
             addr: ordered[index + 1] for index, addr in enumerate(ordered[:-1])
         }
+
+    def pc_relative(self, value):
+        return self.logical_pc(value)
+
+    def after_sr_write(self, ctx, next_pc):
+        if isinstance(next_pc, int):
+            next_pc = _u32(self.logical_pc(next_pc))
+        ctx.emit(f"if (c->irq > c->imask) m68k_irq_in_insn(c, {next_pc});")
 
     def _jump(self, ctx, target):
         target = mask(target)
@@ -87,11 +96,11 @@ class ProgramFlow(Flow):
 
     def _push_return(self, ctx, return_addr):
         ctx.emit("c->a[7] -= 4;")
-        ctx.emit("wr32(c->a[7], %s);" % _u32(mask(return_addr)))
+        ctx.emit("wr32(c->a[7], %s);" % _u32(self.logical_pc(return_addr)))
 
     def _resume(self, ctx, return_addr):
         ctx.emit(
-            "while (c->pc != %s) { if (!m68k_resume(c)) return; }"
+            "while ((c->pc & 0xFFFFFFu) != %s) { if (!m68k_resume(c)) return; }"
             % _u32(mask(return_addr))
         )
 
@@ -128,7 +137,7 @@ class ProgramFlow(Flow):
         ctx.emit("__attribute__((musttail)) return m68k_jump(c);")
 
     def ret(self, ctx, addr_c_expr):
-        ctx.emit("c->pc = (%s) & 0xFFFFFFu;" % addr_c_expr)
+        ctx.emit("c->pc = (%s);" % addr_c_expr)
         ctx.emit("return;")
 
     def trap(self, ctx, reason):
@@ -153,10 +162,11 @@ TERMINAL_PREFIXES = (
 
 
 class Program:
-    def __init__(self, analysis, replacements=None):
+    def __init__(self, analysis, replacements=None, pc_highs=None):
         self.analysis = analysis
         self.image = analysis.image
         self.functions = analysis.functions
+        self.pc_highs = dict(pc_highs or {})
         self.replacements = {
             mask(addr): symbol for addr, symbol in (replacements or {}).items()
         }
@@ -164,6 +174,15 @@ class Program:
             addr for addr in self.replacements if addr not in self.functions
         }
         self.stats = ProgramStats()
+
+    def pc_high_of(self, addr):
+        segment = self.image.segment_of(addr)
+        if segment is None or segment.base == 0:
+            return 0
+        return self.pc_highs.get(segment.base, 0)
+
+    def logical_pc(self, addr):
+        return (addr & 0xFFFFFF) | (self.pc_high_of(addr) << 24)
 
     def name_of(self, entry):
         return "orig_%06X" % entry if entry in self.replacements else "fn_%06X" % entry
@@ -200,15 +219,16 @@ class Program:
 
     def _instruction_block(self, function, insn):
         address = insn.addr
-        prefix = "  L_%06X: INSN(0x%06X, %d)" % (
+        prefix = "  L_%06X: INSN(0x%08X, %d)" % (
             address,
-            address,
+            self.logical_pc(address),
             base_cost(insn) * 7,
         )
         self.stats.instructions += 1
         if supported(insn):
             flow = ProgramFlow(
-                function, self.functions, self.external_wrappers, self.stats
+                function, self.functions, self.external_wrappers, self.stats,
+                self.logical_pc,
             )
             try:
                 lines = emit_insn(insn, flow)

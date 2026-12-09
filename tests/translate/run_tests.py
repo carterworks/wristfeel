@@ -156,13 +156,45 @@ static void push32(uint32_t value)
 }
 
 static int64_t io_seen_cycles;
+static int64_t io_read_at[8];
+static int io_reads;
+static int64_t io_write_at[16];
+static int io_writes;
+static int ack_count;
+static int64_t ack_at[8];
+static int ack_levels[8];
+static int ack_next[8];
 
 uint8_t io_read8(uint32_t addr) { (void)addr; return 0xFF; }
-uint16_t io_read16(uint32_t addr) { io_seen_cycles = g_cpu.cycles; (void)addr; return 0xFFFF; }
+uint16_t io_read16(uint32_t addr)
+{
+  io_seen_cycles = g_cpu.cycles;
+  if (io_reads < 8) io_read_at[io_reads] = g_cpu.cycles;
+  io_reads++;
+  (void)addr;
+  return 0xFFFF;
+}
 void io_write8(uint32_t addr, uint8_t value) { (void)addr; (void)value; }
-void io_write16(uint32_t addr, uint16_t value) { (void)addr; (void)value; }
+void io_write16(uint32_t addr, uint16_t value)
+{
+  if (io_writes < 16) io_write_at[io_writes] = g_cpu.cycles;
+  io_writes++;
+  (void)addr;
+  (void)value;
+}
 void hw_sync(struct cpu *c) { (void)c; }
-void hw_irq_ack(struct cpu *c, int level) { (void)c; (void)level; }
+void hw_irq_ack(struct cpu *c, int level)
+{
+  int index = ack_count;
+  ack_count++;
+  if (index < 8) {
+    ack_at[index] = g_cpu.cycles;
+    ack_levels[index] = level;
+    c->irq = (uint8_t)ack_next[index];
+  } else {
+    c->irq = 0;
+  }
+}
 """ % (SENTINEL, STACK)
 
 
@@ -232,11 +264,15 @@ def write_case_files(case, directory):
             for addr, symbol in case.replacements.items():
                 handle.write("%06X %s\n" % (addr, symbol))
     segment_specs = []
-    for index, (base, data, name) in enumerate(case.segments):
+    for index, spec in enumerate(case.segments):
+        base, data, name = spec[0], spec[1], spec[2]
         segment_path = os.path.join(directory, "segment%d.bin" % index)
         with open(segment_path, "wb") as handle:
             handle.write(data)
-        segment_specs.append("%06X:%s:%s" % (base, segment_path, name))
+        text = "%06X:%s:%s" % (base, segment_path, name)
+        if len(spec) > 3:
+            text += ":%s" % spec[3]
+        segment_specs.append(text)
     with open(os.path.join(directory, "test_main.c"), "w", encoding="utf-8",
               newline="\n") as handle:
         handle.write(main_source(case.main))
@@ -727,6 +763,174 @@ def hardware_sees_start_time():
     return Case("hardware sees the instruction start time", rom.bytes(), main=main)
 
 
+def movem_extra_cycles_are_pending():
+    rom = Rom()
+    end = rom.put(0x200, words(0x48F9, 0x0003) + longs(0x00C00000))
+    end = rom.put(end, words(0x3039) + longs(0xC00004))
+    rom.put(end, RTS)
+    main = "\n".join([
+        "int main(void)",
+        "{",
+        "  cpu_start(0x000200u);",
+        "  push32(SENTINEL);",
+        "  fn_000200(&g_cpu);",
+        "  failures += check((uint32_t)io_writes, 4u, \"movem write count\");",
+        "  for (int i = 0; i < 4 && i < io_writes; i++)",
+        "    failures += check((uint32_t)io_write_at[i], 0u, \"movem write time\");",
+        "  failures += check((uint32_t)io_read_at[0], 32u * 7u, \"next instruction start\");",
+        "  failures += check(g_cpu.pc, SENTINEL, \"pc\");",
+        "  return failures ? 1 : 0;",
+        "}",
+    ])
+    return Case("movem-extra-cycles-are-pending", rom.bytes(), main=main,
+                source_checks=[("c->cycles +=", False)])
+
+
+SEGMENT_PC_HIGH_CODE = (
+    words(0x41FA, 0x0002)
+    + words(0x6100, 0x000A)
+    + RTS
+    + words(0x4E71, 0x4E71, 0x4E71)
+    + words(0x2017)
+    + RTS
+)
+
+
+def segment_pc_high(explicit, name):
+    base = 0xFF9000
+    code = SEGMENT_PC_HIGH_CODE
+    rom = Rom()
+    rom.put(0x200, words(0x4EF8, 0x9000))
+    spec = (base, code, "ram_code", explicit) if explicit else (base, code, "ram_code")
+    main = "\n".join([
+        "static const uint8_t expected[%d] = {%s};" % (
+            len(code), ", ".join("0x%02X" % byte for byte in code)),
+        "",
+        "int main(void)",
+        "{",
+        "  memcpy(&ram[0x9000], expected, sizeof expected);",
+        "  cpu_start(0x000200u);",
+        "  push32(SENTINEL);",
+        "  fn_000200(&g_cpu);",
+        "  failures += check(g_cpu.a[0], 0xFFFF9004u, \"lea (2,pc) value\");",
+        "  failures += check(g_cpu.d[0], 0xFFFF9008u, \"pushed return address\");",
+        "  failures += check(g_cpu.pc, SENTINEL, \"pc\");",
+        "  failures += check(g_cpu.a[7], STACK, \"a7\");",
+        "  return failures ? 1 : 0;",
+        "}",
+    ])
+    return Case(name, rom.bytes(), main=main, segments=[spec])
+
+
+def irq_inside_move_to_sr():
+    rom = Rom()
+    rom.data[0x70:0x74] = longs(0x300)
+    rom.put(0x200, words(0x46FC, 0x2300))
+    rom.put(0x204, moveq(1, 0))
+    rom.put(0x206, RTS)
+    rom.put(0x300, words(0x3039) + longs(0xC00004))
+    rom.put(0x306, words(0x31D7, 0xF500))
+    rom.put(0x30A, words(0x21EF, 0x0002, 0xF502))
+    rom.put(0x310, words(0x4E73))
+    main = "\n".join([
+        "int main(void)",
+        "{",
+        "  if (!bus_load_rom(\"rom.bin\")) return 9;",
+        "  cpu_start(0x000200u);",
+        "  push32(SENTINEL);",
+        "  g_cpu.irq = 4;",
+        "  g_cpu.imask = 7;",
+        "  fn_000200(&g_cpu);",
+        "  failures += check(g_cpu.d[0], 1u, \"moveq ran after the handler\");",
+        "  failures += check((uint32_t)rd16(0xFFFFF500u), 0x2300u, \"stacked sr\");",
+        "  failures += check(rd32(0xFFFFF502u), 0x00000204u, \"stacked pc\");",
+        "  failures += check((uint32_t)ack_count, 1u, \"ack count\");",
+        "  failures += check((uint32_t)ack_levels[0], 4u, \"ack level\");",
+        "  failures += check((uint32_t)ack_at[0], 0u, \"ack time\");",
+        "  failures += check((uint32_t)io_read_at[0], 420u, \"handler first instruction\");",
+        "  failures += check(g_cpu.pc, SENTINEL, \"pc\");",
+        "  failures += check(g_cpu.a[7], STACK, \"a7\");",
+        "  return failures ? 1 : 0;",
+        "}",
+    ])
+    return Case("irq-inside-move-to-sr", rom.bytes(), main=main)
+
+
+def irq_inside_rte():
+    rom = Rom()
+    rom.data[0x70:0x74] = longs(0x400)
+    rom.data[0x78:0x7C] = longs(0x300)
+    rom.put(0x300, words(0x31FC, 0x0001, 0xF500))
+    rom.put(0x306, words(0x3EBC, 0x2300))
+    rom.put(0x30A, words(0x4E73))
+    rom.put(0x400, words(0x31FC, 0x0002, 0xF500))
+    rom.put(0x406, words(0x21EF, 0x0002, 0xF502))
+    rom.put(0x40C, words(0x4E73))
+    main = "\n".join([
+        "int main(void)",
+        "{",
+        "  if (!bus_load_rom(\"rom.bin\")) return 9;",
+        "  cpu_start(0x000200u);",
+        "  push32(SENTINEL);",
+        "  m68k_set_sr(&g_cpu, 0x2000);",
+        "  ack_next[0] = 4;",
+        "  g_cpu.irq = 6;",
+        "  g_cpu.cycle_end = (int64_t)1 << 60;",
+        "  m68k_irq(&g_cpu, 0x00002000u);",
+        "  failures += check((uint32_t)rd16(0xFFFFF500u), 2u, \"handler order\");",
+        "  failures += check(rd32(0xFFFFF502u), 0x00002000u, \"level 4 stacked pc\");",
+        "  failures += check((uint32_t)ack_count, 2u, \"ack count\");",
+        "  failures += check((uint32_t)ack_levels[0], 6u, \"first ack level\");",
+        "  failures += check((uint32_t)ack_levels[1], 4u, \"second ack level\");",
+        "  failures += check(g_cpu.a[7], STACK - 4u, \"a7 restored\");",
+        "  failures += check(g_cpu.pc, 0x00002000u, \"return pc\");",
+        "  return failures ? 1 : 0;",
+        "}",
+    ])
+    return Case("irq-inside-rte", rom.bytes(), main=main)
+
+
+def irq_negative_cases():
+    rom = Rom()
+    rom.data[0x70:0x74] = longs(0x500)
+    rom.put(0x200, words(0x007C, 0x0700, 0x4E75))
+    rom.put(0x300, words(0x027C, 0xFDFF, 0x4E75))
+    rom.put(0x400, words(0x44FC, 0x2400, 0x4E75))
+    rom.put(0x500, words(0x31FC, 0x0001, 0xF504, 0x4E73))
+    main = "\n".join([
+        "int main(void)",
+        "{",
+        "  if (!bus_load_rom(\"rom.bin\")) return 9;",
+        "  cpu_start(0x000200u);",
+        "  push32(SENTINEL);",
+        "  m68k_set_sr(&g_cpu, 0x2000);",
+        "  g_cpu.irq = 4;",
+        "  fn_000200(&g_cpu);",
+        "  failures += check((uint32_t)ack_count, 0u, \"ori #$0700,sr accepted\");",
+        "  failures += check((uint32_t)rd16(0xFFFFF504u), 0u, \"ori handler ran\");",
+        "  ack_count = 0;",
+        "  cpu_start(0x000300u);",
+        "  push32(SENTINEL);",
+        "  m68k_set_sr(&g_cpu, 0x2700);",
+        "  g_cpu.irq = 4;",
+        "  fn_000300(&g_cpu);",
+        "  failures += check((uint32_t)ack_count, 0u, \"andi #$fdff,sr accepted\");",
+        "  failures += check((uint32_t)rd16(0xFFFFF504u), 0u, \"andi handler ran\");",
+        "  ack_count = 0;",
+        "  cpu_start(0x000400u);",
+        "  push32(SENTINEL);",
+        "  m68k_set_sr(&g_cpu, 0x2000);",
+        "  g_cpu.irq = 4;",
+        "  fn_000400(&g_cpu);",
+        "  failures += check((uint32_t)ack_count, 0u, \"ccr write accepted\");",
+        "  failures += check((uint32_t)rd16(0xFFFFF504u), 0u, \"ccr handler ran\");",
+        "  return failures ? 1 : 0;",
+        "}",
+    ])
+    return Case("irq-negative-cases", rom.bytes(), main=main,
+                entries=[(0x300, "irq negative andi"), (0x400, "irq negative ccr")])
+
+
 def conditional_tail_loop():
     rom = Rom()
     rom.put(0x200, subq_l(1, 0))
@@ -869,7 +1073,7 @@ def flow_continuation_checks():
         0x202: _FakeInsn(0x202),
         0x206: _FakeInsn(0x206, 2),
     }
-    flow = ProgramFlow(function, {}, set(), ProgramStats())
+    flow = ProgramFlow(function, {}, set(), ProgramStats(), lambda addr: addr)
 
     ctx = _FakeCtx(_FakeInsn(0x200))
     flow.call(ctx, 0x400, 0x206)
@@ -878,7 +1082,7 @@ def flow_continuation_checks():
 
     ctx = _FakeCtx(_FakeInsn(0x200))
     flow.call(ctx, 0x400, 0x202)
-    if not ctx.lines[-1].startswith("while (c->pc != 0x00000202u)"):
+    if not ctx.lines[-1].startswith("while ((c->pc & 0xFFFFFFu) != 0x00000202u)"):
         errors.append("next block: last line is %r" % ctx.lines[-1])
 
     return errors
@@ -902,10 +1106,16 @@ def make_cases():
         replacement(),
         external_replacement(),
         segment(),
+        segment_pc_high("FF", "segment-pc-high-explicit"),
+        segment_pc_high(None, "segment-pc-high-inferred"),
         call_return_to_foreign_entry(),
         call_return_inside_function(),
         irq_handler_pea_rts(),
         hardware_sees_start_time(),
+        movem_extra_cycles_are_pending(),
+        irq_inside_move_to_sr(),
+        irq_inside_rte(),
+        irq_negative_cases(),
         conditional_tail_loop(),
         indirect_jump_loop(),
         return_address_24bit(),
