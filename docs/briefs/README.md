@@ -5,8 +5,10 @@ leave the rest alone; a worker that has to guess is a bug in the brief.
 
 ## One worker, one task
 
-One brief gives one worker one small task and the exact list of files it may
-edit. Two unrelated changes are two briefs.
+One brief gives one worker one task and the exact list of files it may edit.
+A task is a component or a cluster owned end to end (decompilation: ten to
+twenty related leaf functions or one small subsystem per task), never two
+unrelated changes.
 
 Every brief carries:
 
@@ -31,6 +33,7 @@ word is never the evidence: raw command output or nothing.
 | `integrator.md` | verify, log and commit a wave of tasks |
 | `review-fix.md` | fix numbered findings of a review |
 | `platform-fix.md` | fix one platform divergence from the reference |
-| `decompile-function.md` | replace one translated function with hand-written C; not usable until tasks D2-D6 of `docs/notes/verifier_design.md` are done |
+| `decompile-cluster.md` | decompile a cluster of leaf functions with `./dev verify-leaf`, names included |
+| `integrate-candidates.md` | accept or reject decompiled candidates: hidden seed, reading, `hand-accept` |
 
 Placeholders are written `<LIKE-THIS>` and must be replaced before use.

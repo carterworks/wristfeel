@@ -25,6 +25,14 @@ A task works on one world or the other. Never move or copy code between them.
 12. Shared build tree: `build/` belongs to all agents. Do not run `./dev translate`, `./dev build` or `./dev clean` unless your task says so. If a build fails in a file that is not yours, wait and retry; never edit it.
 13. A trap (`TRAP pc=...`) is the correct result for missing knowledge. Never work around one; fix the analysis database or write the missing piece.
 
+## How work is organised
+- A worker owns one component or one cluster end to end (decisions, code, tests, its check); file ownership between workers is disjoint, and a change needed in another worker's files is reported, not made.
+- Every task ends in a check whose last line is `PASS: ...` or `FAIL: ...`.
+- Acceptance rests on the integrator re-running that check, never on the worker's report.
+- Review is done by a fresh agent that did not write the code, at component boundaries.
+- Only the integrator touches git.
+- Memory is tight: heavy commands (builds, sanitizer compiles, verifier loops) run one at a time.
+
 ## Commands
 - `./dev build`              build the game (needs rom/ristar.md)
 - `./dev oracle`             build the test oracles
