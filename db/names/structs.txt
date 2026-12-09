@@ -1,6 +1,9 @@
 struct decoder_context
+struct dma_queue_entry
 struct hint_trampoline_layout
 struct level_object
+struct object_list_heads_layout
+struct object_slot
 struct pad_port_state
 field decoder_context 0x00 4 a0 004284 stores a0-a2 at FFE6B6 with movem.l
 field decoder_context 0x04 4 a1 004284 stores a1 at FFE6B6+4 and 006C74 restores it
@@ -12,6 +15,11 @@ field decoder_context 0x12 2 d3 004284 stores d3 at FFE6C2+6 with movem.w
 field decoder_context 0x14 2 d6 004284 stores d6 at FFE6C2+8 with movem.w
 field decoder_context 0x16 2 sr 004284 copies the stacked SR to FFE6CC
 field decoder_context 0x18 4 pc 004284 copies the stacked PC to FFE6CE and 006C60 loads it into a3
+field dma_queue_entry 0x0A 1 repeat_delay 00CD4C copies 10(a1) down as the per-entry countdown and 00CD76 reloads it from the variant table at 6(a2,d2.w)
+field dma_queue_entry 0x0B 1 variant 00CD4C reads the variant index from 11(a1) and 00C8DE preloads it with 4 for the four slots at FFE900
+field dma_queue_entry 0x0C 1 pending 00CD84 sets bit 0 of 12(a1) when a transfer is queued and 05D4A0 sets it again for slot 0
+field dma_queue_entry 0x10 4 address_command 00CD92 stores the long 004D10 returns into 16(a1), which is the VDP control-port address command for the transfer
+field dma_queue_entry 0x14 4 length_registers 00CDA6 stores the 9300/9400 register words built at 00CDA0 into 20(a1)
 field hint_trampoline_layout 0x00 2 opcode the level-4 vector 0x70 points at FFEA70, where the game writes the 4EF9 jmp opcode
 field hint_trampoline_layout 0x02 4 target the jmp abs.l at FFEA70 takes its target from FFEA72, rewritten by 00E142 to 0044B0
 field level_object 0x00 2 handler 004ECA reads the word at (a0), masks it with 7FFC and calls the routine from the table at 00590; a slot with zero is skipped
@@ -27,6 +35,33 @@ field level_object 0x28 2 screen_x 005416 stores x minus the camera here with mo
 field level_object 0x2A 2 screen_y 005416 stores y minus the camera here with the same movem.w at 005462
 field level_object 0x2D 1 slot_row 015AFC stores 0 and 1 in the two rows of slots at 015B04 and 015B1C
 field level_object 0x34 1 status 04166C tests bit 0 at 0416A4, 041700 clears bit 1 of 52(a0) and 0416E2 tests bit 1 again
+field level_object 0x35 1 terrain 04175A indexes 0417E4/041874 by this byte *16 and 04166C compares it with 4 at 0416C4
+field object_list_heads_layout 0x0A 2 free 005348 stores the pool head FFC600 at FFDFFA and 00537A pops the first node of that list, so the sixth slot is the free list
+field object_slot 0x00 2 routine 004EEA masks the word at (a0) with 7FFC and calls the long from the 003B84 table
+field object_slot 0x02 1 flags 005050 returns at once when bit 0 or bit 1 is set and 005176 sets bit 2 when an animation ends
+field object_slot 0x03 1 frame 005176 writes the animation frame index here and 04248C compares it with the record byte at +0x0E
+field object_slot 0x04 1 mapping 005050 stores the script byte here, 04245C indexes a table of word pairs with it and 04166C skips the object when it is zero
+field object_slot 0x05 1 layer 005324 shifts this byte left 7 to pick one of the 0x40 buckets in FFA000
+field object_slot 0x06 2 animation 005176 adds the signed word at this offset to the table pointer in a1
+field object_slot 0x08 4 script 005050 loads this long into a1 as the byte stream it interprets
+field object_slot 0x0C 1 frame_timer 005176 compares this byte with the duration at (a1)+1 and reloads it when it runs out
+field object_slot 0x0D 1 frame_index 005176 increments this byte while the timer is not zero and clears it when the animation restarts
+field object_slot 0x0E 2 tile_base 04248C takes the low 12 bits of this word as the tile index and 0126C4 writes 248D here
+field object_slot 0x10 2 size_a 04245C stores the second word of the table pair here while storing the first at +0x12
+field object_slot 0x12 2 size_b 04245C stores the first word of the table pair here at 042468
+field object_slot 0x16 2 state 00537A clears this word when the slot is allocated and 042026 tests it for the floor snap
+field object_slot 0x1C 2 velocity_x 0053FC sign-extends this word, shifts it left 8 and adds it to the +0x20 position
+field object_slot 0x1E 2 velocity_y 0053FC sign-extends this word, shifts it left 8 and adds it to the +0x24 position
+field object_slot 0x20 4 position_x 0053FC adds the shifted velocity to this long at 005404
+field object_slot 0x24 4 position_y 0053FC adds the shifted velocity to this long at 005410
+field object_slot 0x28 2 screen_x 005416 stores x minus the camera here with the movem at 005462 and 0058C6 tests this word
+field object_slot 0x2A 2 screen_y 005416 stores y minus the camera here and 0058C6 tests this word against 0x60 and 0x180
+field object_slot 0x34 2 status 00537A clears this word on alloc and 04166C tests bit 0 at 0416A4
+field object_slot 0x3A 2 sprite_record 04248C sign-extends this word into a2 and uses it as the sprite record pointer
+field object_slot 0x3E 1 timer 042026 returns while this byte is zero and decrements it at 042050
+field object_slot 0x3F 1 terrain_offset 00537A clears this byte and 04175A adds it to terrain*16 before indexing the slope table
+field object_slot 0x46 2 next 00537A and 0053B4 relink this word as the forward list link and 004EEA follows it
+field object_slot 0x48 2 previous 00537A and 0053B4 relink this word as the backward list link
 field pad_port_state 0x00 2 state 00450A stores the held buttons in the high byte at (a0) and 0044F2 reads the word
 field pad_port_state 0x02 1 previous 00450A keeps the previous held state at 2(a0) for edge detection
 field pad_port_state 0x03 1 pressed 00450A keeps the newly pressed bits at 3(a0)
