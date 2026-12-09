@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ristar in the browser</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Ristar <span>in the browser</span></h1>
+  <p class="note">Sound is not implemented yet.</p>
+
+  <section id="picker" class="panel">
+    <p class="lead">Choose your own Sega Genesis dump of Ristar. The file is read in this
+      page, checked, written into the game's in-memory file system and never uploaded.</p>
+    <div id="drop" tabindex="0">
+      <strong>Drop rom/ristar.md here</strong>
+      <span>or</span>
+      <label class="button" for="file">Choose ROM file</label>
+      <input id="file" type="file">
+    </div>
+    <p id="rom-status" class="status"></p>
+  </section>
+
+  <section id="stage" class="panel" hidden>
+    <div id="screen-wrap">
+      <canvas id="screen" width="320" height="224"></canvas>
+    </div>
+    <div class="bar">
+      <span id="fps">0.0 fps</span>
+      <span id="frame">frame 0</span>
+      <span id="pad">pad 00</span>
+      <button id="stop" type="button">Stop</button>
+    </div>
+    <p class="note">Sound is not implemented yet. Keyboard only: gamepad and touch
+      input are not wired up.</p>
+  </section>
+
+  <section id="test" class="panel" hidden>
+    <h2>Test result</h2>
+    <pre id="result"></pre>
+  </section>
+
+  <section class="panel keys">
+    <h2>Keys</h2>
+    <table>
+      <tr><th>Pad button</th><th>Key</th></tr>
+      <tr><td>Up</td><td>Up arrow</td></tr>
+      <tr><td>Down</td><td>Down arrow</td></tr>
+      <tr><td>Left</td><td>Left arrow</td></tr>
+      <tr><td>Right</td><td>Right arrow</td></tr>
+      <tr><td>A</td><td>A or Z</td></tr>
+      <tr><td>B</td><td>S or X</td></tr>
+      <tr><td>C</td><td>D or C</td></tr>
+      <tr><td>Start</td><td>Return</td></tr>
+      <tr><td>Fullscreen</td><td>F11 or Alt+Return</td></tr>
+      <tr><td>Stop</td><td>Escape</td></tr>
+    </table>
+  </section>
+
+  <p class="note">Nothing from the ROM is in this page or the bundle around it. The
+    game runs as ahead-of-time compiled WebAssembly in a worker; no interpreter.</p>
+</main>
+<script src="shared.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

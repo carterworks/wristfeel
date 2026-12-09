@@ -1,0 +1,60 @@
+#include "platform.h"
+#include "hw.h"
+
+#include <emscripten.h>
+
+EM_JS(void, web_present, (const uint32_t *pixels, int width, int height, unsigned frame), {
+  Module.webPresent(pixels, width, height, frame);
+});
+
+EM_JS(unsigned, web_poll_pad, (int player, unsigned frame), {
+  return Module.webPollPad(player, frame) >>> 0;
+});
+
+EM_JS(int, web_quit, (void), {
+  return Module.webQuitRequested() ? 1 : 0;
+});
+
+EM_JS(void, web_pace, (void), {
+  Module.webPace();
+});
+
+int plat_init(const char *title, int scale)
+{
+  (void)title;
+  (void)scale;
+  return 1;
+}
+
+void plat_shutdown(void)
+{
+}
+
+void plat_present(const uint32_t *pixels, int width, int height)
+{
+  if (!pixels || width <= 0 || height <= 0) return;
+  if (width > 320) width = 320;
+  if (height > 224) height = 224;
+  web_present(pixels, width, height, hw_frame);
+}
+
+unsigned plat_poll_pad(int player)
+{
+  return web_poll_pad(player, hw_frame);
+}
+
+int plat_quit_requested(void)
+{
+  return web_quit();
+}
+
+void plat_audio_submit(const int16_t *stereo_samples, int frame_count)
+{
+  (void)stereo_samples;
+  (void)frame_count;
+}
+
+void plat_pace_frame(void)
+{
+  web_pace();
+}

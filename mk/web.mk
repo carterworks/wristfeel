@@ -1,0 +1,109 @@
+WEB_OBJDIR := $(BUILD)/web-obj
+WEB_OUTDIR := $(BUILD)/web
+WEB_JS := $(WEB_OUTDIR)/ristar-headless.js
+WEB_WASM := $(WEB_OUTDIR)/ristar-headless.wasm
+WEB_BROWSER_JS := $(WEB_OUTDIR)/ristar-web.js
+WEB_BROWSER_WASM := $(WEB_OUTDIR)/ristar-web.wasm
+
+WEB_EMCC ?= emcc
+WEB_CFLAGS := -O2 -mtail-call -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
+  -Wno-unused-but-set-variable -Isrc/platform -I$(BUILD)/gen
+# NODERAWFS gives the smoke test the real file system, so the ROM and movie paths are
+# the same as for the native binary. EXIT_RUNTIME forwards main's exit code and lets a
+# trap's stderr message reach node instead of leaving the module suspended.
+WEB_LINK_FLAGS := -O2 -mtail-call -sENVIRONMENT=node -sNODERAWFS=1 \
+  -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sEXIT_RUNTIME=1 \
+  -sERROR_ON_UNDEFINED_SYMBOLS=1
+
+# The page runs the module in a plain Web Worker: main never returns between frames
+# and blocks in web_pace(), which is allowed in a worker and lets the page stay
+# responsive. SharedArrayBuffer carries the pad, frame counter and pixels; that is
+# why web_serve.py sends COOP/COEP. No pthread runtime and no Asyncify.
+WEB_BROWSER_LINK_FLAGS := -O2 -mtail-call -sENVIRONMENT=web,worker -sMODULARIZE=1 \
+  -sEXPORT_NAME=createRistar -sINVOKE_RUN=0 -sFORCE_FILESYSTEM=1 \
+  -sEXPORTED_RUNTIME_METHODS=HEAPU8,FS,callMain \
+  -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sEXIT_RUNTIME=1 \
+  -sERROR_ON_UNDEFINED_SYMBOLS=1
+
+WEB_BACKEND_SRC := $(patsubst $(GAME_OBJDIR)/%.o,%.c,$(HEADLESS_BACKEND_OBJ))
+WEB_SRCS := $(GAME_SHARED_SRCS) $(GAME_GAME_SRCS) $(WEB_BACKEND_SRC)
+WEB_GEN_OBJS := $(patsubst $(BUILD)/gen/%.c,$(WEB_OBJDIR)/gen/%.o,$(GAME_GEN_SRCS))
+WEB_OBJS := $(WEB_GEN_OBJS) $(patsubst %.c,$(WEB_OBJDIR)/%.o,$(WEB_SRCS))
+
+WEB_BROWSER_BACKEND_SRC := src/platform/backend_web.c
+WEB_BROWSER_SRCS := $(GAME_SHARED_SRCS) $(GAME_GAME_SRCS) $(WEB_BROWSER_BACKEND_SRC)
+WEB_BROWSER_OBJS := $(WEB_GEN_OBJS) $(patsubst %.c,$(WEB_OBJDIR)/%.o,$(WEB_BROWSER_SRCS))
+
+WEB_SITE_FILES := index.html style.css shared.js main.js worker.js
+WEB_SITE := $(addprefix $(WEB_OUTDIR)/,$(WEB_SITE_FILES))
+WEB_PORT ?= 8123
+
+WEB_JOBS ?= 2
+# oracle/trace.mk sets MOVIE/FRAMES ?= for the trace targets, so a file-origin
+# value is that default and not a user request; only command line or environment
+# values select the smoke run.
+WEB_SMOKE_MOVIE := $(if $(filter file undefined,$(origin MOVIE)),idle,$(MOVIE))
+WEB_SMOKE_FRAMES := $(if $(filter file undefined,$(origin FRAMES)),300,$(FRAMES))
+
+$(WEB_OBJDIR)/gen/%.o: $(BUILD)/gen/%.c $(BUILD)/gen/gen.h
+	@mkdir -p $(dir $@)
+	$(WEB_EMCC) $(WEB_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
+
+$(WEB_OBJDIR)/%.o: %.c $(GAME_HDRS)
+	@mkdir -p $(dir $@)
+	$(WEB_EMCC) $(WEB_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
+
+$(WEB_JS) $(WEB_WASM) &: $(WEB_OBJS)
+	@mkdir -p $(dir $@)
+	$(WEB_EMCC) $(WEB_LINK_FLAGS) $(WEB_OBJS) -o $(WEB_JS)
+
+$(WEB_BROWSER_JS) $(WEB_BROWSER_WASM) &: $(WEB_BROWSER_OBJS)
+	@mkdir -p $(dir $@)
+	$(WEB_EMCC) $(WEB_BROWSER_LINK_FLAGS) $(WEB_BROWSER_OBJS) -o $(WEB_BROWSER_JS)
+
+$(WEB_SITE): $(WEB_OUTDIR)/%: web/%
+	@mkdir -p $(dir $@)
+	cp $< $@
+
+.PHONY: web-build web-binaries web-smoke web-check web-check-objects web-serve
+
+web-build: rom-check
+	@test -n "$(GAME_GEN_SRCS)" || \
+	  { echo "FAIL: web-build build/gen has no generated C; run ./dev translate first"; exit 1; }
+	+@$(MAKE) --no-print-directory -j$(WEB_JOBS) web-binaries
+
+web-binaries: $(WEB_JS) $(WEB_BROWSER_JS) $(WEB_SITE)
+
+# The native binary is the reference, but it belongs to the shared build tree and
+# another worker may be translating or editing it; this target must not rebuild it.
+web-smoke: web-build
+	MOVIE=$(WEB_SMOKE_MOVIE) FRAMES=$(WEB_SMOKE_FRAMES) \
+	  bash tests/web/smoke.sh
+
+web-check: web-build
+	bash tests/web/check.sh
+
+web-serve: web-build
+	@echo "http://127.0.0.1:$(WEB_PORT)/"
+	python3 tools/web_serve.py --port $(WEB_PORT)
+
+# The release module keeps a name section with its exports only; wasm-ld strips
+# local names unless the link carries DWARF, and a -g module names locals
+# "name_<function index>", which no object symbol can match. So the module side
+# proves the export set and the object side proves every linked wasm object comes
+# from src/ or build/gen with no oracle dependency.
+WEB_RUNTIME_SYMBOLS := __funcs_on_exit __wasm_call_ctors _emscripten_stack_alloc \
+  _emscripten_stack_restore emscripten_stack_get_current fflush
+
+web-check-objects: web-build
+	tools/check_game_objects.sh \
+	  --binary $(WEB_WASM) $(WEB_OBJS) \
+	  --binary $(WEB_BROWSER_WASM) $(WEB_BROWSER_OBJS) \
+	  --object-root $(WEB_OBJDIR)/gen/=$(BUILD)/gen/ \
+	  --object-root $(WEB_OBJDIR)/= \
+	  --source-tree src \
+	  --source-tree $(BUILD)/gen \
+	  --nm tests/web/llvm-nm.sh \
+	  $(foreach symbol,$(WEB_RUNTIME_SYMBOLS),--allow-symbol $(symbol)) \
+	  $(foreach symbol,$(GAME_SHARED_SYMBOLS),--shared-symbol $(symbol)) \
+	  $(foreach object,$(GAME_ORACLE_CORE_OBJS),--oracle-object $(object))
