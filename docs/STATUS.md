@@ -4,10 +4,26 @@ State described: commit `1477ea6` ("Log integration checks 0020").  Every number
 
 ## Now running / Next / Blocked
 
-- Updated by integration pass 0021c. Pool: about 15 DeepSeek workers (20 were tried: load average 17 on 12 cores, 2.3 GB available, heavy-lock waits up to 8 minutes; held but slow). Hand-decompilation waves so far: none (accepted 0, rejected 0).
-- Now running: FM busy bit and interrupt entry cost in the platform (timing spec 2, steps 1-2); verifier task D3; small verifier for leaf functions (`verify-leaf`); browser page with ROM file picker and a headless browser test; SDL keyboard input proof and README; Z80 differential test against the reference core; comparison of our FM/PSG synthesis with the reference renderer; more input movies for coverage; names from the program map; asset extractors for graphics/palettes and level structure.
-- Next: wiring sound into the platform and both backends (blocked on the timing task releasing io.c/sched.c); verifier tasks D4 and D5; a review of the name database; first hand-decompilation pilot of about ten leaf functions, then an Opus 5.5 review before scaling up.
-- Blocked: nothing waits on a decision. Hand-decompilation waits for a verifier to accept its first function.
+- Updated by integration pass 0021e on 2026-12-09 at 10:32 MST.
+- The switch: on 2026-12-09 (written at 10:32 MST) the worker model changed. Before, many small single-purpose tasks ran on a DeepSeek model, up to about 18 at once. 20 at once held but was slow: load average 17 on 12 cores and waits of up to 8 minutes for the build lock. That model's monthly quota ran out, and ten running tasks died. Since then, 3-4 Opus-class workers run at once plus one integrator. Each worker owns a whole component end to end, and reviews are done at component boundaries by a fresh agent that did not write the code.
+- Totals for the DeepSeek period: about 146 tasks spawned (the orchestrator's count, approximate), plus 5 Opus review tasks.
+- Integration passes, as their logs state them (logs 0001-0020 record single tasks and have no accept/reject totals):
+
+  | pass | items accepted | items rejected | source |
+  |---|---:|---:|---|
+  | 0021a | 3 | 0 | logs/0021a-batch.log |
+  | 0021b | 8 | 0 | logs/0021b-batch.log |
+  | 0021c | 7 | 0 | logs/0021c-batch.log |
+  | 0021d | 4 commits in git (SDL test, movies, graphics extractors, Z80 differential test); no log | - | git log; its integrator died |
+  | 0021e | 9 | 1 | logs/0021e-batch.log |
+
+- Decompilation pilot: 5 workers attempted 32 leaf functions. The leaf verifier accepted 30 at the first attempt. 2 were blocked by verifier limits, and one of them passes since a tool fix. 20 of the accepted are trivial stubs (a lone `rts` or a branch to one), and about 10 have logic. An independent review (docs/reviews/0005-decompile-pilot.md) returned GO WITH CONDITIONS: the comparison held on a hidden seed for all 33 candidates, but the check can be fooled in several ways, and the larger functions read as transliterations. Functions hand-written AND running in the game: 0 confirmed.
+- Ten tasks died when the quota ran out: platform timing step 2, the game half of the verifier's deferral work, FM/PSG fixes, FM/PSG specification corrections, the sound wiring design, verifier hardening, candidates cleanup, brief amendment, a names-tool extension, and integration pass 0021d.
+- Now running (four workers): (1) the verifier, game side, end to end: deferral in the translated game, replacement plumbing, and linking the first hand-written functions into the game with a whole-game gate against the test rig; (2) leaf-verifier hardening from review 0005, candidates cleanup, and briefs for cluster-sized decompile tasks; (3) "is the game visibly correct": classifying the frame differences against the reference emulator with their causes, and fixing the causes that give a wrong picture; (4) sound: FM/PSG synthesis fixes against the reference, a reviewed wiring design, and the sound subsystem up to the platform hooks.
+- Next: a fresh-agent review of the verifier end to end; the first cluster-sized decompile batch; sound hooks into the platform layer once the platform worker releases io.c/sched.c; the full verifier for functions that call other functions (design task D5); adding the new checks to `./dev test`.
+- Blocked: nothing is blocked on a decision by the owner.
+- Pass 0021e: 9 items accepted, 1 rejected. The level extractors were rejected because their check names three generated C files by hand, and the functions it needs have moved to other files since the translation of 09:48.
+- Integration passes: 0021a, 0021b, 0021c, 0021d (incomplete: its integrator died), 0021e
 - Parked: further cycle-exact timing work against the reference emulator (see docs/notes/frame_differences.md).
 - To look at or listen to (under build/, not committed): build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav, build/ref-sound/level1/audio.wav (the REFERENCE emulator's sound for the level1 movie; the native game is still silent).
 
