@@ -4,12 +4,13 @@ State described: commit `1477ea6` ("Log integration checks 0020").  Every number
 
 ## Now running / Next / Blocked
 
-- Updated by integration pass 0021a. Pool: 17 DeepSeek workers running; target 20. Hand-decompilation waves so far: none (accepted 0, rejected 0).
-- Now running: FM busy bit and interrupt entry cost in the platform (timing spec 2, steps 1-2); verifier task D3 (record-all tree, function metadata, sync lists); small verifier for leaf functions (`verify-leaf`, private directory per function); WebAssembly headless build under node; SDL keyboard input proof and README; Z80 static translator for the sound program; FM chip reference renderer, written specification and test vectors; FM synthesis and PSG/mixer/resampler for the platform (not wired yet); name database for RAM variables and functions; first asset extractor (compressed data formats); program map (call graph, game modes, object system); study of the 68000 music driver; reference sound capture; more input movies for coverage; licence inventory.
-- Next: verifier tasks D4 and D5; Z80 differential test against the reference core; wiring sound into the platform and both backends; browser page with a ROM file picker; naming wave; first hand-decompilation pilot of about ten leaf functions, then an Opus 5.5 review of the accepted functions before scaling up.
+- Updated by integration pass 0021b. Pool: 19 DeepSeek workers running; target 20. Hand-decompilation waves so far: none (accepted 0, rejected 0).
+- Now running: FM busy bit and interrupt entry cost in the platform (timing spec 2, steps 1-2); verifier task D3; small verifier for leaf functions (`verify-leaf`); browser page with ROM file picker and a headless browser test; SDL keyboard input proof and README; Z80 differential test against the reference core; comparison of our FM/PSG synthesis with the reference renderer; reference sound capture; more input movies for coverage; naming wave (four RAM regions plus the program map's names); asset extractors for graphics/palettes and level structure; explicit game source list fix.
+- Done since 0021a, not yet committed (wait for the source list fix): Z80 static translator for the sound program (360 instructions, check-z80), FM synthesis (check-ym, 61 cases), PSG, mixer, resampler and ring buffer (check-audio, 27 cases), WebAssembly headless build under node with frame hashes equal to native (web-smoke), build lock for heavy targets.
+- Next: verifier tasks D4 and D5; wiring sound into the platform and both backends; first hand-decompilation pilot of about ten leaf functions, then an Opus 5.5 review before scaling up.
 - Blocked: nothing waits on a decision. Hand-decompilation waits for a verifier to accept its first function.
-- Parked: further cycle-exact timing work against the reference emulator, until the frame differences are re-classified after timing steps 1-2 (see docs/notes/frame_differences.md).
-- Pictures to look at (not committed, regenerate with `./dev pictures MOVIE=level1`): build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/pictures/idle_side_by_side.mp4, build/pictures/idle_contact.png, build/pictures/<movie>/diff_<frame>.png.
+- Parked: further cycle-exact timing work against the reference emulator (see docs/notes/frame_differences.md).
+- Pictures and sound to look at or listen to (under build/, not committed): build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav (regenerate with `./dev pictures MOVIE=level1`, `./dev assets-pcm`).
 
 ## In one screen
 
@@ -89,6 +90,20 @@ Unit tests: translator 43 (logs/0020, `unit tests: 43 passed`); runtime core 21 
 The full differential test also passes with the other random seeds 424242 (logs/0020), 7717, 31337 and 8675309 (logs/0018), each `total: cases=8700 failed=0`.
 
 For `check-game-objects`, the 111 objects and 15,647 symbols are counted by `tools/check_game_objects.sh` from the same object lists the link rules use (mk/game.mk).  It allows only the C runtime stubs and the names the oracle harnesses share, and it fails when either allow-list is emptied: logs/0018 records both `GAME_CRT_SYMBOLS=` and `GAME_SHARED_SYMBOLS=` runs ending in `FAIL: check-game-objects`.
+
+Notes added in batch 0021b, one line each:
+
+| note | what it holds |
+|---|---|
+| docs/notes/naming.md | name database design and evidence |
+| docs/notes/data_formats.md | compressed asset formats, two decoders |
+| docs/notes/assets_pcm.md | PCM sample table, WAV extraction |
+| docs/notes/program_map.md | call graph and program map |
+| docs/notes/sound_driver_68k.md | 68000 sound driver data formats |
+| docs/hw/ym2612_spec.md | clean-room FM chip behaviour specification |
+| docs/hw/psg_spec.md | PSG chip clean-room behaviour specification |
+| docs/notes/ym_oracle.md | reference renderer with 53 vectors |
+| docs/notes/licence_inventory.md | third-party licence evidence and gaps |
 
 ## 5. Translator correctness per instruction family
 
@@ -258,6 +273,7 @@ The commits are named in logs/0016 (`git log --oneline`): 9f9e17a "Fix review 00
 - 17 indirect sites cannot be recovered statically, and the resume targets of the level-1 decompressor include 15 inferred addresses (sections 3 and 6).
 - One abandoned-return shape is not bounded by the unwind rule: a callee that drops its return address and jumps into code that never returns leaves the frames below alive.  Detection happens only when a frame regains control.  It does not occur measurably in either movie (docs/reviews/0004-c-stack-unwind.md, risk 5; docs/notes/c_stack_depth.md section 4).
 - Differences between this platform and the reference emulator remain (section 7): the YM2612 busy bit, interrupt entry cost, FIFO stall exit time and 2,007 differing opcode costs.
+- Coverage of the two movies is thin: per docs/notes/program_map.md the two movies execute 336 (idle) and 731 (level1) of 5145 functions.
 - 0 functions are hand-decompiled, and the verifier tasks D3-D7 are not done (section 8).
 
 ## 11. Tracked goals
