@@ -366,6 +366,164 @@ hand-assembled tables:
 10. an observed target outside the recovered table produces the
     `observed-not-recovered` line and a failure.
 
+## 2026-12-09 - vint callback 0042CE and the object-script dispatchers 055830/0559DC
+
+Two movie traps (`UNKNOWN TARGET 061A1C from 0042CE` and `UNKNOWN TARGET
+057BDC from 055830`) were both incomplete target sets, not two missing
+addresses.  This section lists the complete sets, how each was recovered and
+which part is observed versus inferred.  No analyzer change was made; the
+targets are `db/indirect.txt` edges, so the analysis decodes them as entries.
+
+### 0042CE - the vertical-interrupt frame callback
+
+`0042CA move.l $FFEA8C,a1` / `0042CE jsr (a1)`.  Every value the game can
+store into `$FFEA8C` was collected from the translated code
+(`build/gen/*.c`, one labelled block per instruction) and from
+`build/analysis/ram_access.txt` (37 accesses, 35 writes, size 4, no access in
+the FF9000 segment).  There is no `lea $FFEA8C` anywhere, so every write is an
+absolute store.  The writes come from three sources:
+
+1. Immediate stores (21 instructions, 9 distinct values):
+
+   | value | installed at |
+   |---|---|
+   | `0043EA` | `0004B0` `006CD8` `007AE0` `00E4C8` `00E76A` `00EA32` `054A3E` `054B24` |
+   | `0044AE` | `007B44` `00AF98` `00ECB2` `00F206` `013582` `054B9A` |
+   | `00D1C0` | `008590` |
+   | `00D89C` | `00AFD8` |
+   | `00F82A` | `00F1E0` |
+   | `00F836` | `00F260` |
+   | `00D56E` | `01164E` |
+   | `00D3BA` | `01180C` |
+   | `00E0D8` | `0525AA` |
+
+2. The 14-row table at `008F78` (8-byte rows; row 0 starts at `008F78` and
+   the table ends at the code at `008FE8`; row index comes from the byte table
+   `008F50[E57D]`, whose 40 entries all index rows 0-13).  `008F48` installs
+   the second longword of the row (`(4,a2)`; the first is the `$FFEA72`
+   handler).  Values, in row order:
+   `00D1C0 00D3BA 00D5C8 00D5D8 00D63A 00D5BC 00D89C 00DA92 00DC90
+   00DCA8 00DEA6 00E0CC 00DC9C 00DA9E`.
+
+3. Table `05617C` (9 longwords).  `05612C` reads level byte `E57D`, scales by
+   2 into the 18 two-byte pairs at `056150`, and uses the second byte of the
+   pair as a byte offset: `056148 move.l (05617C,pc,d1.w),$FFEA8C`.
+   The pairs index the first byte into the `$FFEA72` table at `056174` and the
+   second into `05617C`; the second bytes used are 0, 4, 8, 0xC, 0x10, 0x14
+   and 0x1C, giving
+   `06166C 061760 06176A 061A1C 0619B4 061774 00D1C0`.
+
+Union: **26 callback values**.  `0043EA`, `0044AE`, `00D1C0`, `06166C`,
+`061760` and `06176A` were already in `db/indirect.txt`; the other 20 were
+added as `c 0042CE` edges:
+
+`00D89C 00F82A 00F836 00D56E 00D3BA 00E0D8 00D5C8 00D5D8 00D63A
+00D5BC 00DA92 00DC90 00DCA8 00DEA6 00E0CC 00DC9C 00DA9E 061A1C 0619B4
+061774`.
+
+`061A1C` is observed (the sound-test reference edge, trap frame 1732); the
+other 19 are inferred from the static stores, as no current movie reaches
+them.
+
+`061A1C` was the movie trap.  It is not an instruction start of `fn_06176A`:
+the analysed body of `06176A` (a hint-handler trampoline) does not contain the
+`061A00`-`061A1A` callback at all, and `061A1C` directly follows the `rte` at
+`061A1A` that ends `fn_0619F2`.  It is a separate callback routine, entered
+only through `$FFEA8C` (table `05617C`, pair index 3), which is why nothing
+static decoded it before.  The `06176A-061A72` range in `docs/notes/movies.md`
+was the containing address interval, not the function body.
+
+### 055830 - the object-script "set callback" dispatch
+
+`0557A4` is the per-object bytecode interpreter.  `0557A4` reads the opcode
+byte at `(0x10,a0)`, stores the advanced pointer back through `0557B2`, and
+dispatches positive opcodes through the 28-entry `bra.w` table at `0557B8`
+(opcode = 4 * table index, 0x00-0x6C).  Negative bytes take `055828`:
+`move.l (0x3C,a0),d2` / `beq` / `movea.l d2,a1` / `055830 jsr (a1)`.  That
+callback at object offset `0x3C` is installed by script opcode `0x20`
+(`0559A6`):
+
+```
+0559A6  move.b (a2)+,d1        flag: bit 7 set = install, else clear
+0559A8  move.w (a2)+,d2        signed offset
+0559AA  ext.l d2
+0559AC  add.l a2,d2            target = a2_after_operands + offset
+0559B2  move.l #0,(0x3C,a0)    flag clear
+0559C2  move.l d2,(0x3C,a0)    flag set
+```
+
+The script streams themselves are the table: the level loader `0561E6`
+allocates an object with type 4 and sets `(0x10,a6)` from a block of word
+offsets.  The blocks are selected by `E57D` through two 18-entry master
+tables, `056364` (list `DFF0`) and `056388` (list `DFF2`), with alternate
+blocks `0563E8` (5 scripts) and `0564C8` (3 scripts) when `E6EA` is set; one
+more script (`05AEDA`) is spawned directly by `0568C2`.  Each block is
+`count, offset[count]`, offsets relative to the block start.  That gives
+**98 script starts** (97 block entries + `05AEDA`).
+
+Walking those 98 streams with the opcode operand lengths from the handlers at
+`0558C8`-`055C66` (following both arms of the conditional relative branch
+`0x48`) finds **21 distinct targets** for `055830`:
+
+`057016 05714E 057230 057244 057258 057404 05745E 0574E8 057526 057BDC
+057D52 057F24 05A97A 05A9AE 05AA18 05B11E 05B1EE 05C5CE 05C5F0 05C616
+05E8DA`.
+
+13 were already in the database.  The 8 added as `c 055830` edges are
+`057BDC 057F24 05B11E 05B1EE 05C5CE 05C5F0 05C616 05E8DA`.  `057BDC` is
+observed (attract frame 3578, installed by `20 80 D9 80` at `05A258`:
+`05A25C - 0x2680 = 057BDC`); the other seven are inferred from the same
+opcode walk in scripts of levels 3, 5, 6 and 8 that no current movie reaches.
+
+### 0559DC - the sibling script "call" dispatch
+
+The same interpreter has a script subroutine call as opcode `0x24`
+(`0559CE`: skip one byte, signed word offset, `jsr (a2)`).  The same walk
+finds **33 distinct targets**; one candidate (`0595D4` from the data at
+`059456`) was excluded because it decodes as data (`ori`/`illegal`), leaving
+32:
+
+`057004 0570FC 057122 0573C4 05751E 057D42 059514 059548 059584 0595BA
+059602 05960E 059654 0596A0 0596F8 059700 05974A 05AB2A 05AF5A 05AFFE
+05B05A 05B06A 05CBC2 05DA30 05E6E0 05E6E2 05E86C 05EC94 05F224 05F234
+05FB38 05FB60`.
+
+14 were already in the database (all observed).  The 18 added as
+`c 0559DC` edges are inferred from the script walk:
+`0573C4 05960E 0596F8 05974A 05AF5A 05AFFE 05B05A 05B06A 05CBC2 05DA30
+05E6E0 05E6E2 05E86C 05EC94 05F224 05F234 05FB38 05FB60`.
+
+The other two sites of this subsystem need no additions: the 28-entry opcode
+table at `0557B8` (site `0557AE`) and the five-entry object-state table at
+`05583C` (site `055838`) were already fully recovered by the jump-table work
+above.
+
+### Result
+
+`db/indirect.txt`: 300 -> 346 edges (46 new: 20 for `0042CE`, 8 for
+`055830`, 18 for `0559DC`).  Observed by a reference run: `061A1C` (the
+sound-test trap) and `057BDC` (the attract trap); the remaining 44 are
+inferred from the complete static sets above.  `db/entries.txt` is unchanged.
+
+`./dev check-db`: `PASS: db-check entries=22 edges=346`.  `./dev
+worklist-summary`: functions 5145 -> 5202, code bytes 311540 -> 318264,
+translated 5202/5202.  `./dev translate`: `functions: 5203, instructions:
+107355, untranslated instructions: 0` (the translator counts the FF9000
+segment function separately).
+
+Movies, `build/ristar-headless` against a fresh `build/oracle/rig` run of the
+same movie, `tools/compare_runs.py --require fb,ram,vram,cram,vsram,regs`:
+
+| movie | frames | result |
+|---|---|---|
+| attract | 9000 | fb/ram/vram/cram/vsram/regs 9000/9000 |
+| sound_test | 1740 | fb/ram/vram/cram/vsram/regs 1740/1740 |
+| idle | 3000 | fb/ram/vram/cram/vsram/regs 3000/3000 |
+| level1 | 3600 | fb/ram/vram/cram/vsram/regs 3600/3600 |
+
+No new unknown target appeared after the additions; attract and sound_test
+both reach their last frame.
+
 ## Commands
 
 ```
