@@ -1,0 +1,11 @@
+# Z80 driver entry points. Addresses only.
+#
+# 0000 is the reset vector: three di, stack at 1FEA, clear the mailbox,
+#      enable the DAC, then poll 1FFE for a command.
+# 0038 is RST 38 and the work loop.  The image contains no ei and no im, so
+#      the driver never enables an interrupt; 0038 is reached by fall-through
+#      from the init path at 0030-0037 (and would be the IM 1 vector).
+# 0066 is not an entry: it lies inside the streaming routine at 0064.  No NMI
+#      handler exists in the image; a real NMI would run those bytes.
+0000 reset
+0038 work
