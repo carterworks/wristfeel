@@ -1,5 +1,6 @@
 TEST_CHECKS := check-analysis-unit check-db check-cycles check-decode \
   check-difftest-selftest check-difftest check-platform-core \
+  check-hand-helpers \
   check-platform-sched check-platform-vdp-io check-backend-sdl \
   check-vdp-render check-ramcode check-ram-trampoline check-worklist \
   check-game-objects-selftest check-game-objects analyze check-translate
