@@ -15,6 +15,21 @@ Edges come from the static analysis, never from a trace:
 - jump-indirect / call-indirect: a target from db/indirect.txt, observed in a
   reference run or inferred by hand
 
+A table edge carries the table base and the slot index the target occupies, so a
+reader does not have to rebuild the dispatcher's lea and index by hand.  A table
+whose entries run into another recovered table is trimmed at the inner base for
+the `tables:` section; `--table-target` reports placements in the over-wide range
+under the inner table but keeps their original dispatcher.  The recovered
+entries and the analysis database are not rewritten here.  Those tables are
+printed as `suspect:` lines (the mode table 003B24 is the known case: 24 real
+entries, 472 recovered because the object table 003B84 follows it).
+
+Modes:
+
+    tools/callgraph.py ...                    build and write json + txt
+    tools/callgraph.py --check-tables ...     verify the written files from ROM
+    tools/callgraph.py --table-target 000528  report the slots that reach a function
+
 An indirect database edge whose target is an interrupt vector entry is dropped:
 the reference hook records such an edge when an interrupt is taken at the
 indirect transfer, so the handler was entered by the hardware, not by the jump
@@ -40,7 +55,7 @@ import sys
 try:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from m68k.analysis import analyze
-    from m68k.decode import format_insn
+    from m68k.decode import decode
     from m68k.image import Image, mask
 except Exception as error:
     print("FAIL: callgraph (cannot import tools/m68k: %s)" % error)
@@ -49,7 +64,14 @@ except Exception as error:
 CALL_KINDS = ("call", "tail")
 INDIRECT_KINDS = ("call-table", "jump-table", "call-indirect", "jump-indirect")
 ALL_KINDS = CALL_KINDS + INDIRECT_KINDS
+TABLE_KINDS = ("call-table", "jump-table")
 KIND_ORDER = {kind: index for index, kind in enumerate(ALL_KINDS)}
+ENCODING_LONG = "long-absolute"
+ENCODING_OFFSET = "word-offset"
+ENCODING_OFFSET_SIGNED = "word-offset-signed"
+ENCODING_BRANCH = "branch-slot"
+ENCODING_UNKNOWN = "unknown"
+BRANCH_ENTRY_FLOWS = frozenset({"jump", "cond", "ret", "rte"})
 RESET_VECTOR = 4
 VBLANK_VECTOR = 0x78
 HBLANK_VECTOR = 0x70
@@ -105,6 +127,171 @@ def read_report_functions(path):
     return None
 
 
+def read_address_names(db_dir):
+    """Names the naming database has for an address, functions first."""
+    names = {}
+    for section in ("ram.txt", "functions.txt"):
+        path = os.path.join(db_dir, "names", section)
+        for line in read_lines(path):
+            fields = line.split(None, 2)
+            if len(fields) < 2:
+                continue
+            try:
+                names[int(fields[0], 16) & 0xFFFFFF] = fields[1]
+            except ValueError:
+                continue
+    return names
+
+
+def signed_word(value):
+    return value - 0x10000 if value & 0x8000 else value
+
+
+def table_split(base, entries, stride, bases):
+    """Trim a recovered table at the first recovered table inside its range.
+
+    Returns (effective entries, inner base or None).  A recovered table can run
+    past the real end of its table and cover the next table; the analysis keeps
+    both, so the report splits the outer one without changing the database.
+    """
+    inner = [other for other in bases if base < other < base + entries * stride]
+    if not inner:
+        return entries, None
+    other = min(inner)
+    delta = other - base
+    if delta % stride:
+        return entries, other
+    return delta // stride, other
+
+
+def table_encoding(reader, base, targets, stride, kind):
+    """The encoding that reproduces every stored target, or unknown."""
+    if kind == "long":
+        return ENCODING_LONG
+    if kind == "branch":
+        return ENCODING_BRANCH
+    unsigned_ok = True
+    signed_ok = True
+    for slot, target in enumerate(targets):
+        word = reader.read_word(base + slot * stride)
+        if word is None:
+            return ENCODING_UNKNOWN
+        if mask(base + word) != mask(target):
+            unsigned_ok = False
+        if mask(base + signed_word(word)) != mask(target):
+            signed_ok = False
+    if unsigned_ok:
+        return ENCODING_OFFSET
+    if signed_ok:
+        return ENCODING_OFFSET_SIGNED
+    return ENCODING_UNKNOWN
+
+
+def table_entry_target(reader, record, slot):
+    """Re-read one table slot with the record's encoding.
+
+    Returns (target, problem).  `problem` is None when the slot decodes as a
+    valid entry; the caller compares `target` with the edge's target.
+    """
+    base = record["base"]
+    stride = record["stride"]
+    encoding = record["encoding"]
+    if slot < 0 or slot >= record["recovered"]:
+        return None, "slot outside the recovered table"
+    position = base + slot * stride
+    if encoding == ENCODING_LONG:
+        value = reader.read_long(position)
+        if value is None:
+            return None, "slot outside the image"
+        return mask(value), None
+    if encoding in (ENCODING_OFFSET, ENCODING_OFFSET_SIGNED):
+        word = reader.read_word(position)
+        if word is None:
+            return None, "slot outside the image"
+        if encoding == ENCODING_OFFSET_SIGNED:
+            word = signed_word(word)
+        return mask(base + word), None
+    if encoding == ENCODING_BRANCH:
+        if slot == record["recovered"] - 1 and record.get("trailing"):
+            return mask(position), None
+        insn = decode(reader.flat, position)
+        if insn.length != stride:
+            return mask(position), "branch entry is %d bytes, not %d" % (
+                insn.length, stride)
+        if insn.flow not in BRANCH_ENTRY_FLOWS:
+            return mask(position), "entry is not a branch"
+        return mask(position), None
+    return None, "table has no usable encoding"
+
+
+def verify_table_entry(reader, record, slot, target):
+    if record is None:
+        return ["no table record"]
+    expected, problem = table_entry_target(reader, record, slot)
+    if problem is not None:
+        return [problem]
+    if expected != mask(target):
+        return ["slot holds %06X, edge says %06X" % (expected, mask(target))]
+    return []
+
+
+def build_table_records(analysis, names):
+    """One record per recovered table base, ordered by base."""
+    grouped = {}
+    for table in analysis.jump_tables.values():
+        grouped.setdefault(table.base, []).append(table)
+    bases = sorted(grouped)
+    records = []
+    for base in bases:
+        tables = grouped[base]
+        canonical = max(tables, key=lambda table: len(table.targets))
+        recovered = len(canonical.targets)
+        stride = canonical.stride
+        kind = canonical.kind
+        entries, inner = table_split(base, recovered, stride, bases)
+        suspect = None
+        if inner is not None and entries != recovered:
+            suspect = "entries run into table %06X at slot %d" % (inner, entries)
+        elif inner is not None:
+            suspect = "entries overlap table %06X" % inner
+        if suspect is None and kind != "branch":
+            for slot in range(recovered):
+                position = base + slot * stride
+                if position in analysis.instruction_starts:
+                    suspect = "entries run into code at %06X" % position
+                    break
+        encoding = table_encoding(
+            analysis.image, base, canonical.targets, stride, kind)
+        if encoding == ENCODING_UNKNOWN:
+            suspect = suspect or "entries do not decode as one encoding"
+        sites = []
+        for table in sorted(tables, key=lambda item: item.site):
+            flow = analysis.insn_at(table.site).flow
+            sites.append({
+                "site": table.site,
+                "kind": "call-table" if flow == "callind" else "jump-table",
+                "entries": len(table.targets),
+                "bound": table.bound,
+            })
+        records.append({
+            "base": base,
+            "entries": entries,
+            "recovered": recovered,
+            "stride": stride,
+            "kind": kind,
+            "encoding": encoding,
+            # A branch table's base is slot 0, so a name there is the slot
+            # function's; the names database has no table category.
+            "name": None if kind == "branch" else names.get(base),
+            "suspect": suspect,
+            "trailing": any(table.bound == "trailing code entry"
+                            and len(table.targets) == recovered
+                            for table in tables),
+            "sites": sites,
+        })
+    return records
+
+
 def interrupt_handlers(image):
     handlers = set()
     for offset in range(0x60, 0x80, 4):
@@ -121,6 +308,7 @@ class Graph:
         self.subsystems = subsystems
         self.functions = analysis.functions
         self.edges = {}
+        self.table_placements = {}
         self.bad_targets = []
         self.bad_sources = []
         self.unresolved = set(analysis.unresolved_indirect_sites)
@@ -133,7 +321,7 @@ class Graph:
             self.callees[source].setdefault(target, []).append(kind)
             self.callers[target].setdefault(source, []).append(kind)
 
-    def _edge(self, source, target, kind, site):
+    def _edge(self, source, target, kind, site, table=None, slot=None):
         target = mask(target)
         if source not in self.functions:
             self.bad_sources.append((source, target, kind, site))
@@ -143,6 +331,11 @@ class Graph:
             return
         key = (source, target, kind)
         self.edges.setdefault(key, set()).add(site)
+        if table is not None:
+            placement = (table, slot, site)
+            placements = self.table_placements.setdefault(key, [])
+            if placement not in placements:
+                placements.append(placement)
 
     def _database_edge(self, source, target, kind, site):
         if mask(target) in self.handlers:
@@ -194,9 +387,25 @@ class Graph:
         table = self.analysis.jump_tables.get(addr)
         if table is None:
             return
-        for target in table.targets:
-            self._edge(entry, target, kind, addr)
+        for slot, target in enumerate(table.targets):
+            self._edge(entry, target, kind, addr, table.base, slot)
             indirect_targets.add(mask(target))
+
+    def table_edges_for(self, source, target, kinds):
+        placements = []
+        for kind in sorted(set(kinds), key=KIND_ORDER.get):
+            for table, slot, site in self.table_placements.get(
+                    (source, target, kind), ()):
+                placements.append({
+                    "kind": kind,
+                    "table": table,
+                    "slot": slot,
+                    "site": site,
+                })
+        placements.sort(key=lambda item: (
+            KIND_ORDER[item["kind"]], item["table"], item["slot"],
+            item["site"]))
+        return placements
 
     def edge_records(self):
         records = []
@@ -206,6 +415,7 @@ class Graph:
                 "to": target,
                 "kind": kind,
                 "sites": sorted(sites),
+                "table_edges": self.table_edges_for(source, target, (kind,)),
             })
         records.sort(key=lambda item: (
             item["from"], item["to"], KIND_ORDER[item["kind"]]))
@@ -318,6 +528,414 @@ def strongly_connected(adjacency):
     return component, components
 
 
+def load_document(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        print("FAIL: callgraph (no %s; run ./dev callgraph)" % path)
+        return None
+    except ValueError as error:
+        print("FAIL: callgraph (%s is not valid json: %s)" % (path, error))
+        return None
+
+
+def covering_table(records, position):
+    candidates = [
+        record for record in records
+        if record["base"] <= position < record["base"]
+        + record["entries"] * record["stride"]
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda record: record["base"])
+
+
+def display_name(names, address, fallback):
+    return names.get(address) or fallback or "fn_%06X" % address
+
+
+def append_edge_lines(lines, arrow, other, item):
+    """One line for the plain kinds, then one per table slot.
+
+    The table fields are appended after the kind so an older reader that splits
+    the line on whitespace and reads the first three fields keeps working.
+    """
+    placements = item.get("table_edges", [])
+    plain = [kind for kind in item["kinds"] if kind not in TABLE_KINDS]
+    if plain or not placements:
+        lines.append("  %s %06X %s" % (
+            arrow, other, ",".join(plain if plain else item["kinds"])))
+    for placement in placements:
+        lines.append("  %s %06X %s table=%06X slot=%d site=%06X" % (
+            arrow, other, placement["kind"], placement["table"],
+            placement["slot"], placement["site"]))
+
+
+def table_target_report(document, address, names):
+    """Lines for one function and the table slots that reach it."""
+    records = {record["base"]: record for record in document.get("tables", [])}
+    functions = {function["address"]: function for function in document["functions"]}
+    function = functions.get(address)
+    lines = ["table-target %06X" % address]
+    if function is None:
+        lines.append("  no function entry at %06X" % address)
+        return lines, None
+    lines.append("  function %06X name=%s" % (
+        address, display_name(names, address, function.get("name"))))
+
+    raw = []
+    owners = {}
+    for source in document["functions"]:
+        for item in source["callees"]:
+            for placement in item.get("table_edges", []):
+                owners.setdefault(placement["site"], set()).add(
+                    source["address"])
+            if item["to"] != address:
+                continue
+            for placement in item.get("table_edges", []):
+                raw.append((source["address"], placement))
+
+    facts = {}
+    reattributed = {}
+    for _source, placement in raw:
+        record = records.get(placement["table"])
+        if record is None:
+            continue
+        base = record["base"]
+        slot = placement["slot"]
+        position = base + slot * record["stride"]
+        covering = covering_table(records.values(), position)
+        if covering is not None and covering["base"] != base:
+            inner_slot = (position - covering["base"]) // covering["stride"]
+            if (covering["base"] + inner_slot * covering["stride"] == position):
+                reattributed[base] = reattributed.get(base, 0) + 1
+                base, slot = covering["base"], inner_slot
+        fact = facts.setdefault(base, {"slots": {}, "sites": set()})
+        fact["slots"].setdefault(slot, set()).add(placement["site"])
+        fact["sites"].add(placement["site"])
+
+    if not facts:
+        callers = function.get("callers", [])
+        direct_only = all(
+            kind in CALL_KINDS for caller in callers for kind in caller["kinds"])
+        if direct_only:
+            lines.append(
+                "  no table slot holds %06X; reached by direct calls only"
+                % address)
+        else:
+            lines.append("  no table slot holds %06X" % address)
+        if callers:
+            lines.append("  callers (%d):" % len(callers))
+            for caller in callers:
+                lines.append("    %06X %s %s" % (
+                    caller["from"], ",".join(caller["kinds"]),
+                    display_name(names, caller["from"], None)))
+        else:
+            lines.append("  no callers")
+        return lines, {"tables": 0, "slots": 0, "facts": facts}
+
+    total_slots = 0
+    for base in sorted(facts):
+        fact = facts[base]
+        record = records[base]
+        slots = sorted(fact["slots"])
+        total_slots += len(slots)
+        lines.append(
+            "  table %06X entries=%d recovered=%d stride=%d encoding=%s "
+            "name=%s"
+            % (base, record["entries"], record["recovered"], record["stride"],
+               record["encoding"], record.get("name") or "-"))
+        groups = {}
+        for slot in slots:
+            signature = tuple(sorted(fact["slots"][slot]))
+            groups.setdefault(signature, []).append(slot)
+        for signature in sorted(groups):
+            sites = []
+            for site in signature:
+                for owner in sorted(owners.get(site, {site})):
+                    sites.append("%06X in %06X (%s)" % (
+                        site, owner,
+                        display_name(names, owner, None)))
+            lines.append("    slots=%s sites=%s" % (
+                ",".join(str(slot) for slot in groups[signature]),
+                ",".join(sites)))
+        lines.append("    slots_with_target=%d others=%d" % (
+            len(slots), len(slots) - 1))
+    for base in sorted(reattributed):
+        record = records[base]
+        inner = covering_table(
+            records.values(), base + record["entries"] * record["stride"])
+        lines.append(
+            "  note: table %06X recovered %d entries; %d placements from its "
+            "over-wide range are reported under table %06X"
+            % (base, record["recovered"], reattributed[base],
+               inner["base"] if inner else 0))
+    return lines, {"tables": len(facts), "slots": total_slots, "facts": facts}
+
+
+EDGE_LINE = re.compile(
+    r"^  (->|<-) ([0-9A-F]{6}) (\S+)"
+    r"(?: table=([0-9A-F]{6}) slot=(\d+) site=([0-9A-F]{6}))?$")
+FUNCTION_LINE = re.compile(r"^([0-9A-F]{6}) ")
+TABLE_HEADER = re.compile(r"^tables: (\d+) \(table edges (\d+)\)$")
+TABLE_LINE = re.compile(
+    r"^  base=([0-9A-F]{6}) entries=(\d+) recovered=(\d+) stride=(\d+) "
+    r"encoding=(\S+) kind=(\S+) sites=([0-9A-F,]+) name=(\S+)$")
+SUSPECT_LINE = re.compile(r"^suspect: table ([0-9A-F]{6}) ")
+
+
+def parse_txt_placements(path):
+    placements = set()
+    count = 0
+    problems = []
+    current = None
+    for number, line in enumerate(read_lines(path), 1):
+        header = FUNCTION_LINE.match(line)
+        if header:
+            current = int(header.group(1), 16)
+            continue
+        match = EDGE_LINE.match(line)
+        if not match:
+            continue
+        direction, other, kind = match.group(1), int(match.group(2), 16), match.group(3)
+        if match.group(4) is None:
+            continue
+        count += 1
+        table = int(match.group(4), 16)
+        slot = int(match.group(5))
+        site = int(match.group(6), 16)
+        if current is None:
+            problems.append("%s:%d table edge before a function header"
+                            % (path, number))
+            continue
+        if direction == "->":
+            placements.add((current, other, kind, table, slot, site))
+        else:
+            placements.add((other, current, kind, table, slot, site))
+    return placements, count, problems
+
+
+def parse_txt_tables(path):
+    records = {}
+    suspect_bases = set()
+    header = None
+    for line in read_lines(path):
+        match = TABLE_HEADER.match(line)
+        if match:
+            header = (int(match.group(1)), int(match.group(2)))
+            continue
+        match = TABLE_LINE.match(line)
+        if match:
+            records[int(match.group(1), 16)] = (
+                int(match.group(2)), int(match.group(3)),
+                int(match.group(4)), match.group(5), match.group(6),
+                match.group(7).split(","), match.group(8))
+            continue
+        match = SUSPECT_LINE.match(line)
+        if match:
+            suspect_bases.add(int(match.group(1), 16))
+    return records, suspect_bases, header
+
+
+def check_tables(args):
+    document = load_document(args.out)
+    if document is None:
+        return 1
+    try:
+        image = Image.from_rom(args.rom)
+    except Exception as error:
+        print("FAIL: callgraph (cannot read the ROM: %s)" % error)
+        return 1
+    for spec in args.segment:
+        fields = spec.split(":")
+        if len(fields) not in (2, 3):
+            print("FAIL: callgraph (--segment needs BASE:FILE[:NAME], got %r)"
+                  % spec)
+            return 1
+        base = int(fields[0], 16)
+        with open(fields[1], "rb") as handle:
+            data = handle.read()
+        name = fields[2] if len(fields) == 3 else os.path.basename(fields[1])
+        image.add_segment(base, data, name)
+    names = read_address_names(args.db)
+    failures = []
+    tables = {record["base"]: record for record in document.get("tables", [])}
+    summary = document.get("summary", {})
+
+    placements = 0
+    for edge in document["edges"]:
+        if edge["kind"] in TABLE_KINDS and not edge.get("table_edges"):
+            failures.append("%06X -> %06X %s has no table slot" % (
+                edge["from"], edge["to"], edge["kind"]))
+        for placement in edge.get("table_edges", []):
+            placements += 1
+            problems = verify_table_entry(
+                image, tables.get(placement["table"]), placement["slot"],
+                edge["to"])
+            for problem in problems:
+                failures.append("%06X -> %06X %s table=%06X slot=%d: %s" % (
+                    edge["from"], edge["to"], edge["kind"],
+                    placement["table"], placement["slot"], problem))
+            if placement["site"] not in edge["sites"]:
+                failures.append("%06X -> %06X: site %06X is not an edge site"
+                                % (edge["from"], edge["to"], placement["site"]))
+
+    if summary.get("edges") != len(document["edges"]):
+        failures.append("summary edges %r != %d edge records" % (
+            summary.get("edges"), len(document["edges"])))
+    if summary.get("tables") != len(document["tables"]):
+        failures.append("summary tables %r != %d table records" % (
+            summary.get("tables"), len(document["tables"])))
+    if summary.get("table_edges") != placements:
+        failures.append("summary table_edges %r != %d placements" % (
+            summary.get("table_edges"), placements))
+    suspects = sum(1 for record in document["tables"] if record["suspect"])
+    if summary.get("suspect_tables") != suspects:
+        failures.append("summary suspect_tables %r != %d" % (
+            summary.get("suspect_tables"), suspects))
+    for base, record in tables.items():
+        if not 0 < record["entries"] <= record["recovered"]:
+            failures.append(
+                "table %06X entries=%d recovered=%d are inconsistent"
+                % (base, record["entries"], record["recovered"]))
+        if record["encoding"] not in (
+                ENCODING_LONG, ENCODING_OFFSET, ENCODING_OFFSET_SIGNED,
+                ENCODING_BRANCH):
+            failures.append("table %06X encoding %r is not a known encoding"
+                            % (base, record["encoding"]))
+    callee_placements = sum(
+        len(item.get("table_edges", []))
+        for function in document["functions"] for item in function["callees"])
+    if callee_placements != placements:
+        failures.append("%d callee placements != %d edge placements"
+                        % (callee_placements, placements))
+    from_functions = set()
+    for function in document["functions"]:
+        for item in function["callees"]:
+            for placement in item.get("table_edges", []):
+                from_functions.add((
+                    function["address"], item["to"], placement["kind"],
+                    placement["table"], placement["slot"], placement["site"]))
+        for item in function["callers"]:
+            for placement in item.get("table_edges", []):
+                from_functions.add((
+                    item["from"], function["address"], placement["kind"],
+                    placement["table"], placement["slot"], placement["site"]))
+
+    txt_placements, txt_count, txt_problems = parse_txt_placements(args.txt)
+    failures.extend(txt_problems)
+    if txt_count != 2 * placements:
+        failures.append(
+            "txt has %d table lines, expected %d (each placement is listed "
+            "once as a callee and once as a caller)" % (txt_count, 2 * placements))
+    from_json = set()
+    for edge in document["edges"]:
+        for placement in edge.get("table_edges", []):
+            from_json.add((edge["from"], edge["to"], edge["kind"],
+                           placement["table"], placement["slot"],
+                           placement["site"]))
+    if txt_placements != from_json:
+        missing = len(from_json - txt_placements)
+        extra = len(txt_placements - from_json)
+        failures.append(
+            "txt has %d table lines that disagree with json (missing %d, extra %d)"
+            % (len(txt_placements), missing, extra))
+    if from_functions != from_json:
+        failures.append(
+            "function rows and edge records disagree on %d placements"
+            % len(from_functions ^ from_json))
+    for source, target, kind, table, slot, site in txt_placements:
+        problems = verify_table_entry(image, tables.get(table), slot, target)
+        for problem in problems:
+            failures.append("txt %06X -> %06X %s table=%06X slot=%d: %s" % (
+                source, target, kind, table, slot, problem))
+
+    txt_tables, txt_suspects, txt_header = parse_txt_tables(args.txt)
+    if txt_header != (len(tables), placements):
+        failures.append("txt tables header %r != (%d, %d)" % (
+            txt_header, len(tables), placements))
+    for base in sorted(set(tables) | set(txt_tables)):
+        record = tables.get(base)
+        if record is None:
+            failures.append("txt lists table %06X that json does not" % base)
+            continue
+        expected = (
+            record["entries"], record["recovered"], record["stride"],
+            record["encoding"], record["kind"],
+            ["%06X" % site["site"] for site in record["sites"]],
+            record["name"] or "-")
+        if txt_tables.get(base) != expected:
+            failures.append("txt table %06X %r != %r" % (
+                base, txt_tables.get(base), expected))
+    expected_suspects = {base for base, record in tables.items()
+                         if record["suspect"]}
+    if txt_suspects != expected_suspects:
+        failures.append("txt suspect tables %s != %s" % (
+            sorted("%06X" % base for base in txt_suspects),
+            sorted("%06X" % base for base in expected_suspects)))
+
+    expected_mode_slots = [0, 1] + list(range(4, 14)) + [15, 16, 17, 22, 23]
+    lines, facts = table_target_report(document, 0x000528, names)
+    if facts is None:
+        failures.append("table-target 000528 finds no function entry")
+    else:
+        mode_slots = sorted(facts["facts"].get(0x003B24, {"slots": {}})["slots"])
+        if mode_slots != expected_mode_slots:
+            failures.append(
+                "table-target 000528 mode slots %s != %s"
+                % (mode_slots, expected_mode_slots))
+        object_slots = facts["facts"].get(0x003B84, {"slots": {}})["slots"]
+        if len(object_slots) != 65:
+            failures.append(
+                "table-target 000528 has %d slots in 003B84, not 65"
+                % len(object_slots))
+    table_target_lines = lines
+
+    if failures:
+        for failure in failures[:40]:
+            print("FAIL: check-callgraph-tables %s" % failure)
+        if len(failures) > 40:
+            print("FAIL: check-callgraph-tables ... %d more"
+                  % (len(failures) - 40))
+        return 1
+    for line in table_target_lines:
+        print(line)
+    for base in sorted(tables):
+        record = tables[base]
+        if record.get("suspect"):
+            print("suspect: table %06X %s" % (base, record["suspect"]))
+    print("txt table placements verified: %d (%d lines)"
+          % (len(txt_placements), txt_count))
+    print("PASS: check-callgraph-tables tables=%d table_edges=%d"
+          % (len(tables), placements))
+    return 0
+
+
+def run_table_target(args):
+    target = args.table_target.strip()
+    if target.upper().startswith("FN="):
+        target = target[3:]
+    try:
+        address = int(target, 16) & 0xFFFFFF
+    except ValueError:
+        print("FAIL: table-target (bad function address %r)" % args.table_target)
+        return 2
+    document = load_document(args.out)
+    if document is None:
+        return 1
+    lines, facts = table_target_report(
+        document, address, read_address_names(args.db))
+    for line in lines:
+        print(line)
+    if facts is None:
+        print("FAIL: table-target no function entry at %06X" % address)
+        return 1
+    print("PASS: table-target address=%06X tables=%d slots=%d"
+          % (address, facts["tables"], facts["slots"]))
+    return 0
+
+
 def main(argv):
     parser = argparse.ArgumentParser(
         prog="callgraph.py", description="whole-program call graph of the game")
@@ -330,7 +948,16 @@ def main(argv):
     parser.add_argument("--txt", default="build/analysis/callgraph.txt")
     parser.add_argument("--report", default="build/gen/analysis_report.txt")
     parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--table-target", metavar="ADDR",
+                        help="print the table slots that reach one function")
+    parser.add_argument("--check-tables", action="store_true",
+                        help="verify the written table data against the ROM")
     args = parser.parse_args(argv)
+
+    if args.table_target is not None:
+        return run_table_target(args)
+    if args.check_tables:
+        return check_tables(args)
 
     image = Image.from_rom(args.rom)
     for spec in args.segment:
@@ -383,6 +1010,10 @@ def main(argv):
         if target in graph.functions:
             vectors.setdefault(target, []).append(offset)
 
+    table_records = build_table_records(analysis, read_address_names(args.db))
+    table_edges = sum(len(placements)
+                      for placements in graph.table_placements.values())
+
     records = []
     for entry in sorted(graph.functions):
         function = graph.functions[entry]
@@ -433,14 +1064,16 @@ def main(argv):
                 {"to": target, "kinds": sorted(set(kinds),
                                                key=KIND_ORDER.get),
                  "sites": sorted(set().union(*[
-                     graph.edges[(entry, target, kind)] for kind in set(kinds)]))}
+                     graph.edges[(entry, target, kind)] for kind in set(kinds)])),
+                 "table_edges": graph.table_edges_for(entry, target, kinds)}
                 for target, kinds in sorted(callees.items())
             ],
             "callers": [
                 {"from": source, "kinds": sorted(set(kinds),
                                                  key=KIND_ORDER.get),
                  "sites": sorted(set().union(*[
-                     graph.edges[(source, entry, kind)] for kind in set(kinds)]))}
+                     graph.edges[(source, entry, kind)] for kind in set(kinds)])),
+                 "table_edges": graph.table_edges_for(source, entry, kinds)}
                 for source, kinds in sorted(callers.items())
             ],
         })
@@ -499,6 +1132,10 @@ def main(argv):
         "edge_pairs": len({(source, target)
                            for source, target, _kind in graph.edges}),
         "edges_by_kind": kind_counts,
+        "tables": len(table_records),
+        "table_edges": table_edges,
+        "suspect_tables": sum(1 for record in table_records
+                              if record["suspect"]),
         "leaves": leaves,
         "recursive_components": len(recursive),
         "functions_in_recursion": sum(len(members) for members in recursive),
@@ -519,6 +1156,7 @@ def main(argv):
         "most_called": top_called,
         "recursive_components": [members for members in recursive],
         "functions": records,
+        "tables": table_records,
         "edges": graph.edge_records(),
     }
 
@@ -572,6 +1210,21 @@ def main(argv):
                      % len(graph.skipped_artifacts))
         for source, target, kind, site in graph.skipped_artifacts:
             lines.append("  %s %06X -> %06X" % (kind, site, target))
+    head_end = len(lines)
+    lines.append("tables: %d (table edges %d)" % (
+        len(table_records), table_edges))
+    for record in table_records:
+        lines.append(
+            "  base=%06X entries=%d recovered=%d stride=%d encoding=%s "
+            "kind=%s sites=%s name=%s"
+            % (record["base"], record["entries"], record["recovered"],
+               record["stride"], record["encoding"], record["kind"],
+               ",".join("%06X" % site["site"] for site in record["sites"]),
+               record["name"] or "-"))
+    for record in table_records:
+        if record["suspect"]:
+            lines.append("suspect: table %06X %s"
+                         % (record["base"], record["suspect"]))
     lines.append("")
     lines.append("50 most-called functions:")
     for item in top_called:
@@ -634,9 +1287,9 @@ def main(argv):
         bits.extend(execution)
         lines.append(" ".join(bits))
         for item in record["callees"]:
-            lines.append("  -> %06X %s" % (item["to"], ",".join(item["kinds"])))
+            append_edge_lines(lines, "->", item["to"], item)
         for item in record["callers"]:
-            lines.append("  <- %06X %s" % (item["from"], ",".join(item["kinds"])))
+            append_edge_lines(lines, "<-", item["from"], item)
 
     directory = os.path.dirname(args.txt)
     if directory:
@@ -645,8 +1298,12 @@ def main(argv):
         handle.write("\n".join(lines) + "\n")
 
     if not args.quiet:
-        for line in lines[:lines.index("50 most-called functions:")]:
+        for line in lines[:head_end]:
             print(line)
+        for record in table_records:
+            if record["suspect"]:
+                print("suspect: table %06X %s"
+                      % (record["base"], record["suspect"]))
         for item in top_called[:10]:
             print("  %06X %-28s callers=%3d"
                   % (item["address"], item["name"], item["callers"]))
@@ -656,8 +1313,9 @@ def main(argv):
             for failure in failures:
                 print("FAIL: callgraph %s" % failure)
             return 1
-        print("PASS: callgraph functions=%d edges=%d"
-              % (len(graph.functions), edge_count))
+        print("PASS: callgraph functions=%d edges=%d tables=%d table_edges=%d"
+              % (len(graph.functions), edge_count, len(table_records),
+                 table_edges))
     return 0 if not failures else 1
 
 

@@ -9,8 +9,10 @@ No ROM bytes, graphics, level data or whole-routine listings are reproduced.
 Tooling for the numbers in this note:
 
 ```
-./dev callgraph        # build/analysis/callgraph.json and .txt
-./dev analyze          # build/gen/analysis.json (already run for this tree)
+./dev callgraph              # build/analysis/callgraph.json and .txt
+./dev analyze                # build/gen/analysis.json (already run for this tree)
+./dev table-target FN=000528 # tables and slots that reach one function
+./dev check-callgraph-tables # verify the table data against the ROM
 ```
 
 `tools/callgraph.py` builds one node per function and six edge kinds:
@@ -21,6 +23,35 @@ Tooling for the numbers in this note:
 | `tail` | static `bra`/`bcc`/`jmp` or end-of-block fall-through | control leaves the function into another entry |
 | `call-table` / `jump-table` | recovered jump tables (`tools/m68k/jumptables.py`) | table target of a `jsr`/`jmp` |
 | `call-indirect` / `jump-indirect` | `db/indirect.txt` | target observed in a reference run or inferred by hand |
+
+A table edge in `callgraph.txt` ends with `table=<base> slot=<index>
+site=<dispatcher>`, one line per slot, so a target that sits in several slots
+gives several lines and no one has to rebuild the dispatcher's `lea` and index
+by hand.  The JSON edge records carry the same facts in a `table_edges` list per
+edge and per function `callees`/`callers` row.  The table fields are appended
+after the kind, so a reader that takes the first three whitespace fields of an
+edge line is unaffected.  The `table_edges` total counts slot placements (one
+per slot, per containing function body), not distinct `(from,to)` pairs.
+
+The `.txt` also has a `tables:` section, one line per recovered table base:
+`entries` (the real count after trimming), `recovered` (what the scan produced),
+`stride`, `encoding`, the dispatching sites and the names-database name.  The
+encodings are `long-absolute` (a 32-bit address), `word-offset` and
+`word-offset-signed` (a 16-bit offset relative to the base) and `branch-slot`
+(the slot holds a branch, and the slot address is the function entry; the last
+slot may be the code entry just past the table).  The names database has no
+table category today, so `name` is `-` unless its function or RAM files name the
+base address (a branch table's base is slot 0, so that name is the slot
+function's, not the table's).
+
+A `suspect:` line marks a table whose recovered entries run into another table
+or into known code.  The mode table `003B24` is the known case: the scan sees the
+472 contiguous longwords up to `004284`, but the real mode table is only the 24
+entries before the object table `003B84`, and the report trims it there without
+changing the analysis database.  `./dev table-target FN=000528` prints the 17
+unused mode slots (`0,1,4-13,15-17,22,23`) and the 65 `003B84` slots that hold
+the same no-op; a placement that the mode dispatcher's over-wide table also
+covers is reported under `003B84` with its original dispatcher.
 
 The level-4 vector points at the six-byte RAM trampoline `FFEA70`; the tool uses
 the `db/entries.txt` rows marked "hint handler via FFEA70 trampoline" as the
@@ -1052,7 +1083,15 @@ on the translated C alone.
 ```
 ./dev callgraph
 # -> build/analysis/callgraph.json, build/analysis/callgraph.txt
-# last line: PASS: callgraph functions=5145 edges=18150
+# last line: PASS: callgraph functions=<n> edges=<n> tables=590 table_edges=6479
+
+./dev table-target FN=000528
+# the mode-table and object-table slots that reach 000528, with dispatcher and
+# containing function; direct-only functions list their callers instead
+# last line: PASS: table-target address=000528 tables=3 slots=83
+
+./dev check-callgraph-tables
+# last line: PASS: check-callgraph-tables tables=590 table_edges=6479
 
 ./dev worklist-summary
 # functions: total=5145 hand_decompiled=0 translated=5145
@@ -1065,3 +1104,10 @@ function count is the same analysis the work list uses (5145).  When
 `build/gen/analysis_report.txt` is current it is compared too; a stale report
 is printed as a note, not a failure.  If a real check fails the tool prints
 `FAIL: callgraph ...` and exits 1.
+
+`check-callgraph-tables` re-reads every `table=`/`slot=` pair from the ROM with
+the encoding printed in the `tables:` section and compares it with the edge's
+target; it also recounts the edge/table/placement totals, parses both the JSON
+and the text output back, and pins the `000528` facts (17 unused mode slots,
+65 object-table slots).  `tests/callgraph/test_callgraph_tables.py` unit-tests
+the encoding arithmetic and the line parsers.
