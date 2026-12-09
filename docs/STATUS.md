@@ -1,6 +1,25 @@
 # Status
 
-State described: commit `c3a02f7` ("Log integration checks 0018").  Every number below is followed by the file it was read from.  "logs/0018" means `logs/0018-lockstep.log`.
+State described: commit `1477ea6` ("Log integration checks 0020").  Every number below is followed by the file it was read from.  "logs/0020" means `logs/0020-unwind.log`.
+
+## Now running / Next / Blocked
+
+- Updated by integration pass 0021a. Pool: 17 DeepSeek workers running; target 20. Hand-decompilation waves so far: none (accepted 0, rejected 0).
+- Now running: FM busy bit and interrupt entry cost in the platform (timing spec 2, steps 1-2); verifier task D3 (record-all tree, function metadata, sync lists); small verifier for leaf functions (`verify-leaf`, private directory per function); WebAssembly headless build under node; SDL keyboard input proof and README; Z80 static translator for the sound program; FM chip reference renderer, written specification and test vectors; FM synthesis and PSG/mixer/resampler for the platform (not wired yet); name database for RAM variables and functions; first asset extractor (compressed data formats); program map (call graph, game modes, object system); study of the 68000 music driver; reference sound capture; more input movies for coverage; licence inventory.
+- Next: verifier tasks D4 and D5; Z80 differential test against the reference core; wiring sound into the platform and both backends; browser page with a ROM file picker; naming wave; first hand-decompilation pilot of about ten leaf functions, then an Opus 5.5 review of the accepted functions before scaling up.
+- Blocked: nothing waits on a decision. Hand-decompilation waits for a verifier to accept its first function.
+- Parked: further cycle-exact timing work against the reference emulator, until the frame differences are re-classified after timing steps 1-2 (see docs/notes/frame_differences.md).
+- Pictures to look at (not committed, regenerate with `./dev pictures MOVIE=level1`): build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/pictures/idle_side_by_side.mp4, build/pictures/idle_contact.png, build/pictures/<movie>/diff_<frame>.png.
+
+## In one screen
+
+- Works: the game boots, renders, and runs both recorded input movies to the end, executing the same instructions at the same times as the test rig (section 3).
+- Works: all 5145 functions are translated ahead of time to C and compiled; 0 are hand-decompiled (section 2).
+- Does not work yet: there is no sound (section 10).
+- Does not work yet: no person has watched the SDL window, and against the reference emulator many frames still differ (sections 3 and 7).
+- Try it: `./dev build`, then `./dev -- build/ristar --rom rom/ristar.md` opens an SDL window.
+- Keys (`src/platform/backend_sdl.c`): arrows move, A or Z is pad button A, S or X is B, D or C is C, Return is Start, Escape quits, F11 or Alt+Return toggles fullscreen; a game controller also works.
+- Being worked on: the reference-emulator timing differences, sound, the browser build, and the per-function verifier that hand-decompilation needs (sections 7 to 11).
 
 ## 1. What this is
 
@@ -12,32 +31,35 @@ The game contains no interpreter of game code and no emulator core.
 
 | metric | value | source |
 |---|---|---|
-| functions | 5125 total, 0 hand-decompiled, 5125 translated | logs/0018 (`check-translate`), logs/0016 (worklist-summary) |
-| code bytes found | 311,540 total | logs/0016 (worklist-summary) |
-| code bytes inside the ROM image | 311,266 | logs/0016 (analyze) |
-| ROM size | 2,097,152 bytes | logs/0016 (analyze) |
-| share of the ROM image that is code | 14.8 % | logs/0016 (analyze, `rom bytes percent`) |
-| hand-written replacements outside the ROM image | 1: `ram_FFEA70` | logs/0016 (worklist-summary) |
+| functions | 5145 total, 0 hand-decompiled, 5145 translated | logs/0019 (`worklist-summary`), logs/0020 (`check-translate`) |
+| code bytes found | 311,540 total | logs/0019 (`worklist-summary`) |
+| code bytes inside the ROM image | 311,266 | logs/0019 (`analyze`) |
+| ROM size | 2,097,152 bytes | logs/0019 (`analyze`) |
+| share of the ROM image that is code | 14.8 % | logs/0019 (`analyze`, `rom bytes percent`) |
+| hand-written replacements outside the ROM image | 1: `ram_FFEA70` | logs/0019 (`worklist-summary`) |
 
 `ram_FFEA70` is the 6-byte level-4 (horizontal interrupt) trampoline that the game builds in RAM at FFEA70 (docs/notes/ram_code.md).
 
 The two code-byte totals differ because they count different ranges.  `analyze` walks the code map only over the ROM image size (tools/analyze.py), so it counts 311,266 bytes.  `worklist` sums the instruction bytes of every function, including the RAM segment at FF9000 (tools/worklist.py), so it counts 311,540.  The difference is 274 bytes.
 
-The two function totals in the logs also differ.  `./dev translate` translates the FF9000 segment and reports `functions: 5126`, `instructions: 105637` (logs/0018).  `check-translate` translates without the segment and reports `functions=5125`, `instructions=105566` (logs/0018; tests/translate/check.py).  The difference is the segment entry `fn_FF9000` and its 71 instructions (105,637 - 105,566 = 71); the 2,218-byte block and its ROM source are listed in `db/ramcode.txt`, and the entry rule is in docs/notes/first_boot.md.  The replacement wrapper `fn_FFEA70` is present in both runs because both pass `--replacements src/game/replacements.txt`.
+The two function totals in the logs also differ.  The translate step of `./dev build` reports `functions: 5146`, `instructions: 105641` (logs/0019 and logs/0020).  `check-translate` reports `functions=5145`, `instructions=105570` (logs/0020).  The difference is the segment entry `fn_FF9000` and its 71 instructions (105,641 - 105,570 = 71); the 2,218-byte block and its ROM source are listed in `db/ramcode.txt`, and the entry rule is in docs/notes/first_boot.md.  The replacement wrapper `fn_FFEA70` is present in both runs because both pass `--replacements src/game/replacements.txt`.
 
-The worklist rows above were last written to a log by logs/0016; logs/0017 and logs/0018 contain no `worklist-summary` run.
+The worklist rows above were last written to a log by logs/0019; logs/0020 contains no `worklist-summary` run.
 
 ## 3. Does it run?
 
-Yes.  It boots and renders natively.
+Yes.  It boots, renders and runs both movies natively to the end.
 
-- `./dev build` makes three binaries: `build/ristar` (SDL2), `build/ristar-headless` and `build/ristar-trace` (logs/0018).  The build has 0 compiler warnings (logs/0018, `warnings: 0`).
+- `./dev build` makes three binaries: `build/ristar` (SDL2), `build/ristar-headless` and `build/ristar-trace` (logs/0020).  The build has 0 compiler warnings (logs/0020, `warnings: 0`).
 - Input movie `idle` (3000 frames, no input: boot, logos, title, attract demo; movies/idle.txt).  The native game is identical to the test rig, which is the oracle 68000 core running on our platform layer:
-  - the instruction trace, including times, is identical for 34,126,904 instructions (docs/notes/lockstep.md, row 11);
-  - all six frame columns (framebuffer, work RAM, VRAM, CRAM, VSRAM, VDP registers) are equal on 3000 of 3000 frames (logs/0018).
-- Against the reference emulator's recording the native game has the same numbers as the rig: framebuffer 2593 of 3000 equal with the first difference at frame 413; work RAM 488, first 168; VRAM 2496, first 181; CRAM 2958, first 2578; VSRAM 2585, first 2577; registers 2999, first 168 (logs/0018).
-- Input movie `level1` (3600 frames, Start then move and jump; movies/level1.txt).  The game is identical to the rig for frames 0-798: all six columns 799 of 799 equal (logs/0018).  The instruction trace is identical until instruction 9,604,701, during frame 799; then the game stops loudly with `TRAP pc=004C58: interrupt handler returned to 006C6C instead` (docs/notes/lockstep.md, row 13; logs/0018).  The address 006C6C is inside `fn_004C90` and is not a function entry, so `m68k_resume` refuses it while the rig continues there.  The likely fix is a `db/entries.txt` line for 006C6C (docs/notes/lockstep.md, row 13).
-- Speed: 3000 frames in 5.49 s headless, about 546 frames per second (logs/0018, `real 0m5.491s`).
+  - the instruction trace, including times, is identical for 34,126,904 instructions (logs/0020, `identical instructions=34126904 (time included)`);
+  - all six frame columns (framebuffer, work RAM, VRAM, CRAM, VSRAM, VDP registers) are equal on 3000 of 3000 frames (logs/0020).
+- Input movie `level1` (3600 frames, Start then move and jump; movies/level1.txt).  The game is identical to the rig for the whole movie:
+  - the instruction trace is identical for 41,484,520 instructions, times included (logs/0020);
+  - all six columns are equal on 3600 of 3600 frames (logs/0020).
+- The old stop during frame 799 of `level1` is gone.  The level-6 handler at 004284 can defer the interrupted job: it copies the exception frame to RAM, rewrites the stacked PC to 006C6C, and the interrupted decompressor is resumed later through `jmp (a3)` at 006C8E (docs/notes/lockstep.md).  The analysis database lacked the two return targets (000508 and 006C6C) and 18 instruction boundaries of the decompressor that this resume can reach.  Two `db/entries.txt` lines and 18 `db/indirect.txt` edges were added: 3 targets were observed in the rig trace and 15 were inferred from the decompressor's instruction boundaries (logs/0019; docs/notes/lockstep.md).  `check-db` now reports `entries=22 edges=300` (logs/0019).
+- Against the reference emulator's recording the native game has the same numbers as the rig: framebuffer 2593 of 3000 equal with the first difference at frame 413 for `idle`, and 2085 of 3600 with the first difference at frame 413 for `level1` (logs/0020; the full table is in section 7).
+- Speed: 3000 frames in 5.245 s headless for `idle`, about 572 frames per second; 3600 frames in 6.001 s for `level1`, about 600 frames per second (logs/0020).
 - The SDL binary, run with dummy video and audio drivers for 300 frames, produces the same hashes as the headless binary (logs/0018).  No repository file records a run of the SDL binary in a real window with a person watching.  The input mapping exists in `src/platform/backend_sdl.c`; no check exercises it in play.
 - Sound: none (section 10).
 
@@ -47,24 +69,26 @@ So "playable" is not claimed.
 
 | check command | what it proves | last result | log |
 |---|---|---|---|
-| `./dev test` | builds the game, then runs 18 checks (listed below) | `PASS: test 18 checks` | logs/0018 |
+| `./dev test` | builds the game, then runs 19 checks (listed below) | `PASS: test 19 checks` | logs/0020 |
 | `./dev check-decode` | our decoder agrees with the oracle disassembler on every encoding | `lines=131072 mismatches=0` | logs/0016 |
-| `./dev difftest FAMILY=all CYCLES=1 ACCESS=1 ODD=1 IMASK=1` | every instruction family against the oracle 68000 core (table in section 5) | `PASS: difftest`, `total: cases=8700 failed=0` | logs/0018 |
-| `./dev analyze` | static analysis over the ROM (section 6) | `PASS: analyze` | logs/0018 |
-| `./dev check-translate` | translates, compiles and runs 32 program-level unit tests | `PASS: check-translate functions=5125 instructions=105566 untranslated=0` | logs/0018 |
-| `./dev check-game-objects` | every function symbol in the three binaries is defined by one of their 111 game objects | `PASS: check-game-objects binaries=3 objects=111 symbols=15585` | logs/0018 |
+| `./dev difftest FAMILY=all CYCLES=1 ACCESS=1 ODD=1 IMASK=1` | every instruction family against the oracle 68000 core (table in section 5) | `PASS: difftest`, `total: cases=8700 failed=0` | logs/0020 |
+| `./dev analyze` | static analysis over the ROM (section 6) | `PASS: analyze` | logs/0019 |
+| `./dev check-translate` | translates, compiles and runs 43 program-level unit tests | `PASS: check-translate functions=5145 instructions=105570 untranslated=0` | logs/0020 |
+| `./dev check-hand-helpers` | each `m68k_hand.h` helper equals the translator's emitted block | `PASS: check-hand-helpers cases=65 states=2000` | logs/0020 |
+| `./dev check-game-objects` | every function symbol in the three binaries is defined by one of their 111 game objects | `PASS: check-game-objects binaries=3 objects=111 symbols=15647` | logs/0020 |
 | `./dev check-game-objects-selftest` | the object check fails when it should | `PASS: check-game-objects-selftest`, 8 scenarios | logs/0018 |
-| `./dev trace-compare MOVIE=idle FRAMES=600 TRACE_CYCLES=1` | the game and the rig execute the same instructions at the same times | `trace: identical instructions=7185565 (time included)` | logs/0018 |
+| `./dev trace-compare MOVIE=idle FRAMES=3000 TRACE_CYCLES=1` | the game and the rig execute the same instructions at the same times | `trace: identical instructions=34126904 (time included)` | logs/0020 |
+| `./dev trace-compare MOVIE=level1 FRAMES=3600 TRACE_CYCLES=1` | the same, over the whole level-1 movie | `trace: identical instructions=41484520 (time included)` | logs/0020 |
 | `./dev check-trace-compare` | the trace comparison detects instruction, time and length differences | `PASS: check-trace-compare`, 6 cases | logs/0018 |
 | `./dev rig-run` + `./dev compare-rig` | the rig against the reference emulator (section 7) | report only: `PASS: compare-rig (report only)` | logs/0018 |
 
-The 18 checks of `./dev test`, in order (mk/test.mk): `check-analysis-unit`, `check-db`, `check-cycles`, `check-decode`, `check-difftest-selftest`, `check-difftest`, `check-platform-core`, `check-platform-sched`, `check-platform-vdp-io`, `check-backend-sdl`, `check-vdp-render`, `check-ramcode`, `check-ram-trampoline`, `check-worklist`, `check-game-objects-selftest`, `check-game-objects`, `analyze`, `check-translate`.
+The 19 checks of `./dev test`, in order (mk/test.mk): `check-analysis-unit`, `check-db`, `check-cycles`, `check-decode`, `check-difftest-selftest`, `check-difftest`, `check-platform-core`, `check-hand-helpers`, `check-platform-sched`, `check-platform-vdp-io`, `check-backend-sdl`, `check-vdp-render`, `check-ramcode`, `check-ram-trampoline`, `check-worklist`, `check-game-objects-selftest`, `check-game-objects`, `analyze`, `check-translate`.
 
-Unit tests: translator 32 (logs/0018, `unit tests: 32 passed`); runtime core 21 (logs/0018, the `ok` lines of `check-platform-core`).
+Unit tests: translator 43 (logs/0020, `unit tests: 43 passed`); runtime core 21 (logs/0018, the `ok` lines of `check-platform-core`; logs/0020 runs that check but does not count its lines, and review 0004 section 5 added new cases to it).
 
-The full differential test also passes with the other random seeds 7717, 31337 and 8675309 (logs/0018), each `total: cases=8700 failed=0`.
+The full differential test also passes with the other random seeds 424242 (logs/0020), 7717, 31337 and 8675309 (logs/0018), each `total: cases=8700 failed=0`.
 
-For `check-game-objects`, the 111 objects and 15,585 symbols are counted by `tools/check_game_objects.sh` from the same object lists the link rules use (mk/game.mk).  It allows only the C runtime stubs and the names the oracle harnesses share, and it fails when either allow-list is emptied: logs/0018 records both `GAME_CRT_SYMBOLS=` and `GAME_SHARED_SYMBOLS=` runs ending in `FAIL: check-game-objects`.
+For `check-game-objects`, the 111 objects and 15,647 symbols are counted by `tools/check_game_objects.sh` from the same object lists the link rules use (mk/game.mk).  It allows only the C runtime stubs and the names the oracle harnesses share, and it fails when either allow-list is emptied: logs/0018 records both `GAME_CRT_SYMBOLS=` and `GAME_SHARED_SYMBOLS=` runs ending in `FAIL: check-game-objects`.
 
 ## 5. Translator correctness per instruction family
 
@@ -82,25 +106,28 @@ For `check-game-objects`, the 111 objects and 15,585 symbols are counted by `too
 | misc | 571 | 0 |
 | **total** | **8700** | **0** |
 
-Source: logs/0018 (difftest `family` lines and `SUMMARY` lines).
+Source: logs/0020 (difftest `family` lines and `SUMMARY` lines).
 
-Each case runs 64 random machine states against the oracle 68000 core and compares registers, flags, memory, cycle count, bus access order, odd byte addresses and interrupt mask (logs/0018, the `SUMMARY` lines with `states_per_case=64 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1`).  The `system` family grew from 207 to 213 cases when the two `move usp` forms were translated instead of trapping (logs/0018; logs/0017, `move a6 to usp and back to a0`).  All 45,799 valid first opcode words have an emitter: `tools/difftest_gen.py --audit` reports `missing=0` for every family (docs/translator.md; logs/0017).
+Each case runs 64 random machine states against the oracle 68000 core and compares registers, flags, memory, cycle count, bus access order, odd byte addresses and interrupt mask (logs/0020, the `SUMMARY` lines with `states_per_case=64 cycles_checked=1 access_checked=1 odd_addresses=1 imask_varied=1`).  The `system` family reports `skipped_states=2006` in logs/0020 while the other families report 0.  The `system` family grew from 207 to 213 cases when the two `move usp` forms were translated instead of trapping (logs/0018; logs/0017, `move a6 to usp and back to a0`).  All 45,799 valid first opcode words have an emitter: `tools/difftest_gen.py --audit` reports `missing=0` for every family (docs/translator.md; logs/0017).
+
+Data-dependent extra cycles reach the difftest through `pending`.  `TestFlow` in tools/m68k/emit.py does not override `add_extra_cycles`; it inherits `Flow.add_extra_cycles`, which emits `c->pending += (amount) * 7;` (tools/m68k/emit.py lines 71-72 and 105), so both paths charge the same way and the difftest passes (logs/0020).  docs/DESIGN.md line 59 says the same; its earlier text (that `TestFlow` adds them to `c->cycles`) was stale.
 
 ## 6. Static analysis
 
-- 5125 functions, 73,612 instruction starts, 0 illegal instructions reached, 0 overlaps (logs/0016, analyze).
-- The FF9000 RAM block is a translated segment: `db/ramcode.txt` lists a 2,218-byte block decompressed from ROM address 008A96.  A static transfer into another segment makes the target a function entry, which is how `fn_FF9000` exists (docs/notes/first_boot.md; the `segment crossing transfer is an entry` self-test in logs/0018).
-- Jump tables: 610 sites, 593 recovered, 5086 entries, and 17 sites that cannot be recovered statically (logs/0016, analyze).  The 17 take their targets from RAM object pointers or computed registers; their observed edges are in `db/indirect.txt`, and a target that has not been seen traps loudly (docs/notes/jump_tables.md).
-- Coverage of the reference runs: idle 4651 of 4651 executed instruction starts found; level1 9226 of 9226 (logs/0016, analyze).
-- ROM bytes: code 311,266, vectors and header 512, unknown 1,785,374 (logs/0016, analyze).  "Unknown" means data, or code the analysis has not reached yet.
+- 5145 functions, 73,612 instruction starts, 0 illegal instructions reached, 0 overlaps (logs/0019, analyze).
+- The FF9000 RAM block is a translated segment: `db/ramcode.txt` lists a 2,218-byte block decompressed from ROM address 008A96.  A static transfer into another segment makes the target a function entry, which is how `fn_FF9000` exists (docs/notes/first_boot.md; the `segment crossing transfer is an entry` self-test in logs/0020).
+- Jump tables: 610 sites, 593 recovered, 5086 entries, and 17 sites that cannot be recovered statically (logs/0019, analyze).  The 17 take their targets from RAM object pointers or computed registers; their observed edges are in `db/indirect.txt`, and a target that has not been seen traps loudly (docs/notes/jump_tables.md).
+- Coverage of the reference runs: idle 4651 of 4651 executed instruction starts found; level1 9226 of 9226 (logs/0019, analyze).
+- ROM bytes: code 311,266, vectors and header 512, unknown 1,785,374 (logs/0019, analyze).  "Unknown" means data, or code the analysis has not reached yet.
+- The analysis database has 22 entries and 300 indirect edges (logs/0019, `check-db`).  The last two entries and 18 of the edges are the level-1 decompressor resume targets of section 3.
 
-The analysis summary lines are cut before these rows in the recorded `analyze` output of logs/0017 and logs/0018, so the numbers in this section are the last ones written to a log (logs/0016).
+The analysis summary lines are cut before these rows in the recorded `analyze` output of logs/0020, so the numbers in this section are the last ones written to a log (logs/0019).
 
 ## 7. Platform layer against the reference emulator
 
 The rig (`build/oracle/rig`) runs the oracle 68000 core on our platform layer.  The game runs the translated code on the same platform layer.  On the first 168 frames the rig equals the reference emulator in every compared column for both movies: `fb`, `ram`, `vram`, `cram`, `vsram` and `regs` each report `compared=168 equal=168` in `rig-level1-first168` and `rig-idle-first168` (logs/0017).
 
-Totals over the whole movies (logs/0018; the same numbers were first recorded in logs/0014-platform-fixes.log and docs/notes/platform_fixes.md):
+Totals over the whole movies (logs/0020; the same numbers were first recorded in logs/0018 and docs/notes/platform_fixes.md):
 
 | column | level1, 3600 frames: equal | first difference | idle, 3000 frames: equal | first difference |
 |---|---|---|---|---|
@@ -111,66 +138,83 @@ Totals over the whole movies (logs/0018; the same numbers were first recorded in
 | VSRAM | 3599 | 796 | 2585 | 2577 |
 | VDP registers | 3597 | 168 | 2999 | 168 |
 
-The native game has the same numbers as the rig against the reference for `idle`, 3000 frames (logs/0018).  For `level1` the game reaches frame 798 only, so the game-against-reference comparison covers those 799 frames, where the game equals the rig (logs/0018).
+The native game has the same numbers as the rig against the reference, for both movies: the comparison covers 3600 frames of `level1` and 3000 frames of `idle` (logs/0020).
 
-Known causes of the remaining differences (docs/notes/platform_fixes.md):
+### What the differing frames are
 
-- Interrupt entry: the reference charges 50-59 CPU cycles depending on the E-clock phase; this platform charges a fixed 44.
-- FIFO stall exit: the reference ends a stalled data-port write one instruction cost after the slot; this platform ends it at the slot.
-- The two 68000 cores count per-instruction cycles slightly differently; that is the Musashi/GPGX per-instruction cycle-count difference named in docs/notes/platform_fixes.md.
+`level1` is not a timing offset: 1514 of its 1515 differing frames are pixel-identical to no reference frame anywhere in the movie, and each carries 1 to 536 different pixels of 71,680 (median 166), with CRAM equal on all 3600 frames and VSRAM on 3599, so neither palette nor scroll.  Those differences are local sprite content: a small flying creature one side draws and the other does not, plus a few sprite-edge and HUD pixels (docs/notes/frame_differences.md sections 2, 4 and 5).  `idle` is identical on 2593 of 3000 frames and differs on 407; part of that is a timing lead of our build, with 88 frames (2831-2918) pixel-identical to the reference 5 frames later and 1-3 frames of lead at 2576-2588, and the palette fade 2-5 frames ahead.  No differing picture is a wrong picture: no missing background, font or tile set, no wrong scroll of the level, no garbage (docs/notes/frame_differences.md section 7).
+
+Measured causes of the remaining differences (docs/hw/timing_spec_2.md):
+
+1. The first cause at frame 168 of `idle` is the FM chip's busy bit, which our platform never sets: the reference returns bit 7 of `0xA04000` as busy, the rig and game return `0x00`, and the poll at index 8706 accounts for 27,363 of the 27,447 mclk difference at the handler entry (docs/hw/timing_spec_2.md section 4.2).
+2. Interrupt entry costs 50 to 59 CPU cycles (350 to 413 mclk) depending on the clock phase in the reference; this platform charges a fixed 44 (docs/hw/timing_spec_2.md section 1.2; `src/platform/m68k_rt.c` line 123; docs/notes/platform_fixes.md).
+3. Two further differences: the reference ends a stalled FIFO data-port write one instruction cost after the slot, and 2,007 opcodes have different cycle counts between the reference and the oracle core the rig uses (docs/notes/platform_fixes.md; docs/hw/timing_spec_2.md section 2.8).
+4. Section 5.3 of the note gives the order of fixes: the YM2612 busy bit, the interrupt entry cost, acceptance before refresh, the status read end time, divide and multiply costs in the oracle core and the translator together, then the delayed-raise path if it ever matters.
+5. Work on the first two is in progress; no log records it yet (section 15).
 
 ## 8. Worker waves and process
 
-Wave 1, instruction families: 7 work items — logic, shift, bit, bcd, muldiv, misc and system — were integrated in logs 0011-0015.  Each log ends with the family's difftest passing and a commit (logs/0011, 0012, 0013, 0015).  logs/0012 records `WAVE shift: ACCEPT`, `WAVE bit: ACCEPT`, `WAVE bcd: ACCEPT` and `WAVE muldiv: ACCEPT`; no log contains a `WAVE ...: REJECT` line.  The 300-state stress runs use seed 20261209 (logs/0012, 0013, 0015).
+Wave 1, instruction families: 7 work items - logic, shift, bit, bcd, muldiv, misc and system - were integrated in logs 0011-0015.  Each log records the family's difftest passing and a commit (logs/0011, 0012, 0013, 0015).  logs/0012 records `WAVE shift: ACCEPT`, `WAVE bit: ACCEPT`, `WAVE bcd: ACCEPT` and `WAVE muldiv: ACCEPT`; no log contains a `WAVE ...: REJECT` line.  The 300-state stress runs use seed 20261209 (logs/0012, 0013, 0015).
 
-Later integration logs: 0017 rewrote ten platform functions from the behaviour specification and added the user stack pointer and reset state (logs/0017); 0018 brought the game into lockstep with the rig (logs/0018).
+Later integration logs: 0017 rewrote ten platform functions from the behaviour specification and added the user stack pointer and reset state (logs/0017); 0018 brought the game into lockstep with the rig (logs/0018); 0019 added the two database entries and the 18 decompressor resume targets, so `level1` now runs to the end, and added the C stack probe (logs/0019); 0020 unwound waiting C frames whose 68000 return slot was popped, added `m68k_hand.h`, and fixed the C stack leak (logs/0020).
 
-Hand-decompilation wave: not started.  0 functions are hand-decompiled (logs/0016, worklist-summary; no later worklist run is logged).  The per-function verifier does not exist; `docs/briefs/decompile-function.md` starts with "DRAFT - do not brief a worker with this yet".  Review 0002 section F gives the capture points and the contract for replacements; `docs/notes/verifier_design.md` is not in the repository.
+Hand-decompilation wave: not started.  0 functions are hand-decompiled (logs/0019, worklist-summary; no later worklist run is logged).  The per-function verifier does not exist: `docs/briefs/decompile-function.md` starts with "STATUS: not usable until tasks D2-D6 of docs/notes/verifier_design.md are done".  The design is docs/notes/verifier_design.md, adopted after review 0003 (section 9).  Its task list:
+
+| task | state |
+|---|---|
+| D1, adopt the contract in docs | done: docs/notes/verifier_design.md, docs/DESIGN.md and the brief carry it (docs/notes/verifier_design.md section 7) |
+| D2, `m68k_hand.h` helpers | done and committed in 27e9105 (logs/0020); `check-hand-helpers` passes with 65 cases and 2000 states per case (logs/0020).  The design text asks for 10,000 random states per case; the implemented check uses 2,000 (docs/notes/verifier_design.md section 7; logs/0020) |
+| D3, record-all tree and static data | in progress |
+| D4 to D7, deferral, fork verifier, coverage and integrator loop | not started |
+
+The D3 and later states are supplied with this task; no repository file states them (section 15).
 
 ### Integration logs
 
-| log | subject | last line |
-|---|---|---|
-| 0001 | oracle refemu | `PASS: 0001-oracle-refemu` |
-| 0002 | Musashi, docs and the level1 movie | `PASS: level1-movie  (commit bbacdc1)` |
-| 0003 | compare tools | `FAIL: 0003-compare-tools check 4: fb first_diff=702, expected a frame between 400 and 500` |
-| 0004 | compare tools and platform core | `PASS: platform-core` |
-| 0005 | analysis database | `PASS: 0005-db` |
-| 0006 | difftest harness and hardware document | `PASS: hw-doc` |
-| 0007 | VDP renderer | `PASS: design-doc (ENDS marker, 12 sections, +16/-0)` |
-| 0008 | RAM code diagnosis | `PASS: 0008-ramcode-diag` |
-| 0009 | platform and decoder | `PASS: db-check entries=0 edges=282 functions=0 ram=0` |
-| 0010 | cycle table | `PASS: check-difftest-selftest` |
-| 0011 | translator and analysis | `PASS: check-cycles` |
-| 0012 | instruction families and translator | `PASS: check-translate functions=5124 instructions=105566 untranslated=197` |
-| 0013 | rig and trace | `PASS: 0013-rig-trace` |
-| 0014 | platform fixes | `PASS: compare rig-idle-first168` |
-| 0015 | system family | `PASS: check-decode` |
-| 0016 | game build | `PASS: check-decode` |
-| 0017 | clean rewrite and USP | `PASS: trace-compare` |
-| 0018 | lockstep | `PASS: compare sdl-vs-headless` |
+| log | subject | last check the log ran | last line of the file |
+|---|---|---|---|
+| 0001 | oracle refemu | `PASS: 0001-oracle-refemu` | `PASS: 0001-oracle-refemu` |
+| 0002 | Musashi, docs and the level1 movie | `PASS: level1-movie  (commit bbacdc1)` | `note: untracked, not part of this task's commit list: mk/ref.mk, tools/compare_runs.py, tools/diff_state.py, tools/frame_diff.py` |
+| 0003 | compare tools | `FAIL: 0003-compare-tools check 4: fb first_diff=702, expected a frame between 400 and 500` | the same line |
+| 0004 | compare tools and platform core | `PASS: platform-core` | `PASS: platform-core` |
+| 0005 | analysis database | `PASS: 0005-db` | `PASS: 0005-db` |
+| 0006 | difftest harness and hardware document | `PASS: hw-doc` | `Section B committed: "Document reference emulator timing and I/O behaviour used as platform specification"` |
+| 0007 | VDP renderer | `PASS: design-doc (ENDS marker, 12 sections, +16/-0)` | `Observation (not a check failure): tests/platform/vdp_render_test.c line 222 accepts a PASS at >=90% exact states, and lines 199-206 compare each state against both frame s and s+1. The required summary here is exact=180/180 with total_diff_pixels=0, so the leniency was never used.` |
+| 0008 | RAM code diagnosis | `PASS: 0008-ramcode-diag` | `PASS: 0008-ramcode-diag` |
+| 0009 | platform and decoder | `PASS: db-check entries=0 edges=282 functions=0 ram=0` | `exit=0` |
+| 0010 | cycle table | `PASS: check-difftest-selftest` | `exit=0` |
+| 0011 | translator and analysis | `PASS: check-cycles` | `exit=0` |
+| 0012 | instruction families and translator | `PASS: check-translate functions=5124 instructions=105566 untranslated=197` | `exit=0` |
+| 0013 | rig and trace | `PASS: 0013-rig-trace` | `PASS: 0013-rig-trace` |
+| 0014 | platform fixes | `PASS: compare rig-idle-first168` | `b10d830 Add misc data instruction family (movem, movep, link, unlk, swap, ext, exg, tas)` |
+| 0015 | system family | `PASS: check-decode` | `?? src/platform/main.c` |
+| 0016 | game build | `PASS: check-decode` | `NOTE: the after-status above was taken before this log file was committed. ...` (a five-line note; the last line of the file) |
+| 0017 | clean rewrite and USP | `PASS: trace-compare` | `exit=0; the first difference does not exist at 3 frames: 24380 instructions are identical between game and rig.` |
+| 0018 | lockstep | `PASS: compare sdl-vs-headless` | `exit=0` |
+| 0019 | level1 to the end | `PASS: compare ref-level1` | `?? tests/hand/` |
+| 0020 | C stack unwind | `PASS: check-hand-helpers cases=65 states=2000 seed=777001` | `(The only untracked path is this log; it is committed next as "Log integration checks 0020".)` |
 
-Each row's last line was read from the named file in `logs/`.  Log 0003 is the only one whose last line is a `FAIL`; later logs end in a `PASS` of the check the log was run for.
+Every cell was read from the named file in `logs/`.  The earlier version of this table quoted a `PASS:` line as the "last line"; most log files continue after their last check with `git status` output, a commit line or a note, so the table now gives both.  Log 0003 is the only log whose last check is a `FAIL`.  Logs 0019 and 0020 end with `git status` text; log 0020 also contains two `FAIL: check-translate-unit` lines, from the deliberate red runs that show the stack tests can fail (logs/0020, K3 and K3b).  Log 0016's last line is longer than the cell; the note says that its status snapshot was taken before the log was committed.
 
 ## 9. Reviews
 
-Review 0001 (Claude Opus 5.5) covers the translator and the runtime core: docs/reviews/0001-translator-runtime.md, findings F1-F11.
+Review 0001 covers the translator and the runtime core: docs/reviews/0001-translator-runtime.md, findings F1-F11.
 
 | finding | description (from the review heading) | state |
 |---|---|---|
 | F1 | call does not continue at its return address (silent wrong code) | fixed in 9f9e17a; confirmed by review 0002 |
 | F2 | game and rig disagree on the time at which an instruction's I/O happens | fixed in 9f9e17a for base costs; extra cycles were the exception, fixed as G4 |
-| F3 | `./dev test` never runs the instruction difftests | fixed in 69d0776; `check-difftest` is in mk/test.mk and logs/0018 runs it |
+| F3 | `./dev test` never runs the instruction difftests | fixed in 69d0776; `check-difftest` is in mk/test.mk and logs/0020 runs it |
 | F4 | interrupt entry does not apply the resume rule | fixed in 9f9e17a; confirmed by review 0002 |
 | F5 | unbounded C stack where tail calls are not guaranteed | fixed in 9f9e17a; confirmed by review 0002 |
 | F6 | return PCs are not masked to 24 bits | fixed in 9f9e17a; confirmed by review 0002 |
 | F7 | after interrupt entry, the game may sync before the handler's first instruction; the rig cannot | fixed by rule R2 in 789de97; test `irq-no-sync-before-first-handler-insn` (docs/notes/lockstep.md) |
 | F8 | difftest blind spots that matter for I/O-heavy code | addressed by b0057fe and 56f59f2; the new harness options found a real bug: the bus order of long stores with predecrement |
 | F9 | RAM segment guard is entry-only and costs a 2218-byte memcmp per call | open, recorded as a known limit |
-| F10 | hand-written replacements have no cycle/sync contract | open, recorded as a known limit; the contract is drafted in review 0002 section F |
+| F10 | hand-written replacements have no cycle/sync contract | the contract is adopted in docs/notes/verifier_design.md section 2; no replacement uses it yet |
 | F11 | "left supervisor mode" trap reports a stale address | fixed in 9f9e17a; confirmed by review 0002 |
 
-Review 0002 (Claude Opus 5.5) covers the review-0001 fixes, the misc and system families, the uncommitted runtime changes and main: docs/reviews/0002-runtime-fixes-families-main.md, findings G1-G11.  It confirmed F1, F4, F5, F6 and F11 as correctly fixed, and F2 as fixed for base costs with G4 as the exception (same file, Verdict).  It read Musashi and `oracle/rig/main.c` and did not read the reference emulator's source (same file, Scope).  Nothing was built or run for it.
+Review 0002 covers the review-0001 fixes, the misc and system families, the uncommitted runtime changes and main: docs/reviews/0002-runtime-fixes-families-main.md, findings G1-G11.  It confirmed F1, F4, F5, F6 and F11 as correctly fixed, and F2 as fixed for base costs with G4 as the exception (same file, Verdict).  It read Musashi and `oracle/rig/main.c` and did not read the reference emulator's source (same file, Scope).  Nothing was built or run for it.
 
 | finding | description (from the review heading) | state |
 |---|---|---|
@@ -179,37 +223,50 @@ Review 0002 (Claude Opus 5.5) covers the review-0001 fixes, the misc and system 
 | G3 | F7 is still open: the game may sync before an interrupt handler's first instruction | fixed in 789de97; test `irq-no-sync-before-first-handler-insn` |
 | G4 | MOVEM charges its per-register extra before its bus accesses | fixed in 789de97; test `movem-extra-cycles-are-pending` |
 | G5 | RAM code entered through `jmp $9000.w` runs with PC $FFFF9000 in the rig and $00FF9000 in the game | fixed in 789de97; tests `segment-pc-high-explicit`, `segment-pc-high-inferred` |
-| G6 | snapshots record a stale PC | fixed in 789de97; `m68k_sync` sets `c->pc`, and the `regs` column is equal 3000 of 3000 frames (logs/0018) |
+| G6 | snapshots record a stale PC | fixed in 789de97; `m68k_sync` sets `c->pc`, and either movie's `regs` column is equal on every frame (logs/0020) |
 | G7 | trace mode is accepted silently in the game, and interrupt entry does not clear it | fixed in 789de97; test `trace-mode-traps` |
 | G8 | `check-game-objects` does not prove what it claims | fixed in 0c0007a; section 4 describes the current proof and its 8-scenario self-test |
 | G9 | `m68k_trap_unknown` writes `build/run/unknown_targets.txt` by default | fixed in 789de97; test `unknown-log-opt-in` |
 | G10 | bus-access differences from the real 68000 that the rig shares | documented in docs/translator.md section 10 |
 | G11 | small items in the uncommitted changes | fixed in 789de97; tests `reset`, `irq-far-event-keeps-cycle-end`, and `check-ram-trampoline` now passes (logs/0017) |
 
-The test names in the G table are the `ok` lines of `check-platform-core` and `check-translate` in logs/0018; docs/notes/lockstep.md maps the fixes to them.
+Review 0003 covers the per-function verifier design: docs/reviews/0003-verifier-design.md, findings V1-V15.  It rejected the first design, which kept the translation's per-instruction `INSN` sequence: that rule forces every intermediate register and flag value into a replacement, and it compares less than the whole-game trace does (V1, V2).  The replacement design is a sync-point contract: a replacement declares the instruction addresses where it synchronises, the rig and the verifier defer every other address of that function, and the verifier compares two forked children at the declared points (docs/notes/verifier_design.md section 3 and section 4).  Other findings: a lumped charge moves the refresh deadline (V3), RAM must be compared at every sync point because DMA reads it mid-frame (V4), instruction coverage misses branch directions so the gate is edge coverage with perturbed entry states (V5-V6), capture files and a sampler do not scale (V7), the record-all tree must come from the same translate run (V8), the end of a call is not the C return (V9), helpers are needed (V10), a RAM read must not move across a sync point (V11), the task list must be split (V12), the worker-visible seed must be complemented by a hidden one (V13), addresses are 6 digits (V14), and SR writers, RTE, RTR, TRAP and STOP are excluded from the first hundred (V15).  Task states are in section 8.
 
-The commits are named in logs/0016 (`git log --oneline`): 9f9e17a "Fix review 0001 findings: call continuation, deferred cycle charge, interrupt resume, guaranteed tail calls, 24-bit addresses, trap address"; b0057fe "Difftest: optional checks of bus access order, odd byte addresses and varying interrupt mask"; 56f59f2 "Fix bus order of long stores with predecrement (move.l, movem.l): low word first, as the 68000 does".  The commit ids 69d0776, 789de97 and 0c0007a come with this task's notes; no repository file records them (section 15).
+Review 0004 covers the C stack: docs/reviews/0004-c-stack-unwind.md.  It gives the rule that bounds the stack (section 1), the cooperative unwind without `setjmp`/`longjmp` (section 2), and ten risks (section 6).  The rule: a waiting C frame remembers the 68000 address of its return slot; when `(c->a[7] & 0xFFFFFF) > (slot & 0xFFFFFF)` the 68000 abandoned that return address, so the frame returns without touching any CPU field, the bus, `pending` or the trace.  The rule is implemented in ed3c96c (logs/0020) and measured in docs/notes/c_stack_depth.md.  Before that commit the level-1 run leaked: the frame-end depth reached 36,152 bytes and each of the 102 level-change events added 352 bytes (docs/notes/c_stack_depth.md section 3).  After it the frame-end depth is 248 bytes on both movies, the maximum is 1,128 bytes on `level1` and 1,112 on `idle`, and two soak tests of 100,000 abandoned frames keep a constant depth (docs/notes/c_stack_depth.md section 3; logs/0020, K7).  The soak tests fail again when either half of the rule is removed (logs/0020, K3 and K3b).
+
+All four reviews were written by Claude Opus 5.5 as the task notes say; only review 0003 names its reviewer in the file (docs/reviews/0003-verifier-design.md, line 3).
+
+The test names in the G table are the `ok` lines of `check-platform-core` and `check-translate` in logs/0020 and logs/0018; docs/notes/lockstep.md maps the fixes to them.
+
+The commits are named in logs/0016 (`git log --oneline`): 9f9e17a "Fix review 0001 findings: call continuation, deferred cycle charge, interrupt resume, guaranteed tail calls, 24-bit addresses, trap address"; b0057fe "Difftest: optional checks of bus access order, odd byte addresses and varying interrupt mask"; 56f59f2 "Fix bus order of long stores with predecrement (move.l, movem.l): low word first, as the 68000 does".  The commits 69d0776, 789de97 and 0c0007a appear in the `git log --oneline` output at the top of logs/0019.  The commits of this period are in logs/0020: ed3c96c (the unwind rule), 27e9105 (`m68k_hand.h`) and f02d19f (docs).
 
 ## 10. Not done / known limits
 
-- No sound.  The Z80 sound driver is not translated and there is no FM/PSG synthesis, so the game is silent (docs/DESIGN.md section 7).
+- No sound.
+  - The Z80 program is a 732-byte sample player; with its 4,991 bytes of data it is a 5,723-byte image copied raw from the ROM once (docs/notes/z80_driver.md section 1).
+  - The music is sequenced by 68000 code that is already translated, and that code writes the YM2612 directly (docs/notes/z80_driver.md section 2).
+  - The platform drops every one of those writes and has no YM2612 model, so the FM side is silent (docs/notes/z80_driver.md sections 2 and 6).
+  - Synthesis is the main missing piece; the note proposes a shared YM2612 register file, the driver as a polled task, and then synthesis (docs/notes/z80_driver.md sections 6 and 8).
+  - The licence statements in that note are from memory and unverified (docs/notes/z80_driver.md section 7; section 15).
 - The SDL2 backend (window, keyboard and controller mapping) exists and passes its unit check (`check-backend-sdl` in mk/test.mk).  It has only been run with SDL's dummy video and audio drivers (logs/0018); no repository file records a run in a real window, and no check exercises the input mapping in play.
-- The game stops during frame 799 of the `level1` movie, at the missing 006C6C function entry (section 3).  Behaviour after that point is not compared.
-- The browser build has not started (docs/DESIGN.md section 12).
+- The browser build has no code in the repository yet; its first step is in progress (section 11).
 - The renderer is only compared with the reference on the states of the two movies (180 states, `exact=180/180`, logs/0018); screens or VDP modes those frames do not reach have no comparison.
 - In video Mode 4 the H counter reads 0 (docs/hw/platform_spec.md section 7.4); the comparison logs do not mention Mode 4.
 - `trap #1` at four addresses (`0x0425DA`, `0x03E484`, `0x03E746`, `0x03E9CA`), and `stop`, `reset` and `illegal`, trap by design.  The four trap instructions were never executed in the reference runs (docs/translator.md; `build/gen/used_ops.txt` reports `trap 4 0`).
 - CLR's read-before-write is not checked by the oracle harness: the oracle core only writes, a real 68000 reads the destination first (oracle/difftest/selftest_cases.c).
-- Data-dependent extra cycles are tested through a separate charging path.  The game's `ProgramFlow` adds them to `c->pending`, but `TestFlow` adds them to `c->cycles`, because `oracle/difftest/difftest.c` reads `cycles` only (tools/m68k/emit.py; docs/notes/lockstep.md).  The two paths are to be unified.
-- Differences between this platform and the reference emulator remain (section 7): interrupt entry cost, FIFO stall exit time and the per-instruction cycle-count difference.
+- The RAM segment guard is entry-only and costs a 2,218-byte `memcmp` per call (review 0001, F9).
+- 17 indirect sites cannot be recovered statically, and the resume targets of the level-1 decompressor include 15 inferred addresses (sections 3 and 6).
+- One abandoned-return shape is not bounded by the unwind rule: a callee that drops its return address and jumps into code that never returns leaves the frames below alive.  Detection happens only when a frame regains control.  It does not occur measurably in either movie (docs/reviews/0004-c-stack-unwind.md, risk 5; docs/notes/c_stack_depth.md section 4).
+- Differences between this platform and the reference emulator remain (section 7): the YM2612 busy bit, interrupt entry cost, FIFO stall exit time and 2,007 differing opcode costs.
+- 0 functions are hand-decompiled, and the verifier tasks D3-D7 are not done (section 8).
 
 ## 11. Tracked goals
 
-(a) Native playable game: SDL2 window, input, sound.  The game boots and renders (section 3); sound, a person-checked window run and play testing are missing.  No repository file describes the Z80 driver work yet; `docs/notes/z80_driver.md` is not in the repository.
+(a) Native playable game: SDL2 window, input, sound.  The game boots, renders and runs both movies (section 3); sound, a person-checked window run and play testing are missing.  The sound work is specified in docs/notes/z80_driver.md: a YM2612 register file reachable from both CPUs, the driver as a polled task, and synthesis.  Its section 7 licence table is written from memory and is not verified.
 
-(b) Browser build: the same C game compiled to WebAssembly with Emscripten and its SDL port.  No interpreter.  The game-links-no-oracle check applies to the wasm build too.  The frame loop returns to the browser once per frame; no blocking sleeps or file-system assumptions in game or shared platform code.  The user picks their own ROM file in the page.  The wasm bundle is never committed.  Planned command `./dev web`, with a node smoke test that compares a frame hash with the native headless build.  Guaranteed tail calls need the compiler flag `-mtail-call` (docs/reviews/0001-translator-runtime.md, F5; docs/reviews/0002-runtime-fixes-families-main.md, section E).  Review 0002 advises that Emscripten's Asyncify transform is unlikely to work with guaranteed tail calls, and recommends JSPI (or, as a fallback, a Web Worker that blocks in the frame-pacing function and posts frames to the main thread).  The stack size should come from the measured deepest native stack plus a margin; that measurement is in progress and `docs/notes/c_stack_depth.md` is not in the repository.  The start condition, "the native game boots and renders", is met.
+(b) Browser build: the same C game compiled to WebAssembly with Emscripten and its SDL port.  No interpreter.  The game-links-no-oracle check applies to the wasm build too.  The frame loop returns to the browser once per frame; no blocking sleeps or file-system assumptions in game or shared platform code.  The user picks their own ROM file in the page.  The wasm bundle is never committed.  Planned command `./dev web`, with a node smoke test that compares a frame hash with the native headless build.  Guaranteed tail calls need the compiler flag `-mtail-call` (docs/reviews/0001-translator-runtime.md, F5; docs/reviews/0002-runtime-fixes-families-main.md, section E).  Review 0002 advises that Emscripten's Asyncify transform is unlikely to work with guaranteed tail calls, and recommends JSPI (or, as a fallback, a Web Worker that blocks in the frame-pacing function and posts frames to the main thread).  The native stack is now measured: frame-end depth 248 bytes and a maximum of 1,128 bytes on `level1` (1,112 on `idle`) (docs/notes/c_stack_depth.md section 3); the note says a 64 KiB `-sSTACK_SIZE` leaves a wide margin.  The first step (an Emscripten toolchain and a WebAssembly headless smoke test in node) is in progress and nothing is committed; no repository file records it.  The start condition, "the native game boots and renders", is met.
 
-(c) Hand-decompile functions one by one, each checked against its translated version.
+(c) Hand-decompile functions one by one, each checked against its translated version.  The design is adopted (docs/notes/verifier_design.md); D1 and D2 are done, D3 is in progress and D4-D7 are not started (section 8).
 
 ## 12. Licences
 
@@ -230,19 +287,21 @@ The commits are named in logs/0016 (`git log --oneline`): 9f9e17a "Fix review 00
 
 The table summarises docs/notes/third_party_licences.md, which gives the version, store path, licence text location and evidence for each row.  That note also lists the third-party components inside the Genesis Plus GX tree, all oracle only: `z80.c` (freeware, non-commercial), `ym3438.c` (LGPL-2.1), `opll.c` (non-commercial, no sale), `md_ntsc.c` (LGPL-2.1), `blip_buf.c` (no licence statement in that tree) and `ym2413.c` (copyright line only).  Its open questions are: no licence text installed for SDL3, clang/LLVM, glibc, GNU Make or pkg-config; no licence grant found for `blip_buf` or `ym2413`; `oracle/m68k/m68kconf.h` says Musashi 3.32 while the built core is 4.60, and its edit history is not recorded; the Musashi revision is pinned only in `flake.lock`; it is unknown whether `ym2413.o` contributes code under the configured build; and the repository has no `LICENSES/`, `NOTICE` or SPDX file.
 
+For a future YM2612, docs/notes/z80_driver.md section 7 lists these options with licences "as I recall": ymfm (BSD-3-Clause), Nuked-OPN2 (LGPL-2.1), MAME `ym2612` (MAME licence), the Genesis Plus GX core (non-commercial, unusable in the game), BlastEm and Exodus (GPL, unusable), and an own implementation; it also mentions the PSG (SN76489), which this game does not use.  Those licence statements were not checked against the packages (docs/notes/z80_driver.md section 7; section 15).
+
 The platform-layer audit history:
 
-- The first audit (docs/notes/licence_audit.md) covered the 108 functions of `src/platform` and classed 77 as the project's own, 28 as similar in structure and 3 as transcribed from the reference (`vdp_dma_update`, `vdp_read_status`, `fifo_schedule_write`), plus two copied tables (`fifo_timing_h32`, `fifo_timing_h40`).  `hint_tick` and `io_reset` were also on the required rewrite list; `hcounter_h40`, `vdp_read_hv` and `pad_read` were recommended.  All of them were deleted and rewritten from the behaviour specification in docs/hw/platform_spec.md (docs/notes/licence_audit_recheck.md); the task notes say the workers read neither the reference source nor the old code.
+- The first audit (docs/notes/licence_audit.md) covered the 108 functions of `src/platform` and classed 77 as the project's own, 28 as similar in structure and 3 as transcribed from the reference (`vdp_dma_update`, `vdp_read_status`, `fifo_schedule_write`), plus two copied tables (`fifo_timing_h32`, `fifo_timing_h40`).  `hint_tick` and `io_reset` were also on the required rewrite list; `hcounter_h40`, `vdp_read_hv` and `pad_read` were recommended.  All of them were deleted and rewritten from the behaviour specification in docs/hw/platform_spec.md (docs/notes/licence_audit_recheck.md).
 - The second audit (docs/notes/licence_audit_recheck.md) still found `vdp_dma_update` transcribed in substance and three items similar (`fifo_schedule_write`, `vdp_read_hv`, `hint_tick`).  They were restructured.
 - The third audit (docs/notes/licence_audit_recheck2.md) ends with "Nothing left to rewrite."
 
 Three points about the history:
 
 1. Commits before 044e741 still contain the earlier versions of the rewritten functions and tables.  Nothing has been published: AGENTS.md rule 9 forbids pushing or uploading, and docs/notes/third_party_licences.md records that nothing is redistributed today.  Whoever publishes this repository must decide whether to rewrite history first.
-2. The first audit classed 28 functions as similar.  Three of them were rewritten in the first round (`io_reset` and `pad_read` are own code; `hint_tick` changed form), which leaves 25, and the second audit gives a one-line judgement for each (docs/notes/licence_audit_recheck.md, "The SIMILAR functions of the first audit that were not rewritten").  In that table one row is judged **not acceptable**: row 10, `vdp_read_hv` (its 17-bit latch sentinel `0x10000` and its read shape are reference-specific).  Row 9, `hcounter_h40`, is recorded as already own code.  The other 23 rows are left alone as acceptable, each with a one-line reason: an offset switch over a register map, a hardware decode, a value that can be measured, and so on.  `vdp_read_hv` was rewritten in the second round and the third audit classes it as own code.  The table's own count of 25 therefore includes one function that the same table records as already own code (`hcounter_h40`), so the number of rows strictly left as they were is 24.
-3. Process notes, supplied with this task and not recorded in a repository file (section 15): before rule 11 existed, one runtime worker read Musashi sources (a permissive licence) and the harness while writing `m68k_reset`; and the round-2 rewrite worker reports that a repository-wide grep printed four lines of the second audit note before it narrowed its search.  Rule 11 now forbids reading the reference source for anyone who writes `src/platform`.
+2. The first audit classed 28 functions as similar.  Three of them were rewritten in the first round (`io_reset` and `pad_read` are own code; `hint_tick` changed form), which leaves 25, and the second audit gives a one-line judgement for each (docs/notes/licence_audit_recheck.md, "The SIMILAR functions of the first audit that were not rewritten").  In that table one row is judged **not acceptable**: row 10, `vdp_read_hv` (its 17-bit latch sentinel `0x10000` and its read shape are reference-specific).  Row 9, `hcounter_h40`, is recorded as already own code.  The other 23 rows are left alone as acceptable, each with a one-line reason.  `vdp_read_hv` was rewritten in the second round and the third audit classes it as own code, so the number of rows strictly left as they were is 24.
+3. Process notes, supplied with this task and not recorded in a repository file (section 15): before rule 11 existed, three workers read permissively licensed Musashi sources - the `m68k_reset` author, the system-family author and the predecrement-store fix author.  None of them edited `src/platform` video or I/O code.  The round-2 rewrite worker's repository-wide grep printed an audit note before it narrowed its search.  Rule 11 now forbids reading the reference source for anyone who writes `src/platform`.
 
-The commit ids 213141b (first rewrite) and 044e741 (second restructure) come with this task's notes; no repository file records them (section 15).
+The commit ids 213141b (first rewrite) and 044e741 (second restructure) appear in the `git log --oneline` output at the top of logs/0019.
 
 ## 13. Conservative decisions taken without asking
 
@@ -251,26 +310,31 @@ The commit ids 213141b (first rewrite) and 044e741 (second restructure) come wit
 - The game ships silent rather than use a third-party sound core.
 - An unknown indirect jump target traps instead of falling back to any interpreter.
 - The browser build is scheduled after the native game boots and renders.
+- No worker brief for hand-decompilation goes out before the deferral gate (D4) and the verifier self-test (D5) pass (docs/notes/verifier_design.md section 7).
 
 ## 14. Where things are
 
-- `tools/` — translator, decoder, cycle table, static analysis, difftest generator, work list, RAM code decompressor.
-- `src/platform/` — hand-written port layer: CPU state and runtime, bus, scheduler, VDP, I/O, host backends.
-- `src/game/` — hand-written replacement functions (`replacements.txt` lists them).
-- `build/gen/` — generated C, a build product, never committed.
-- `oracle/` — test-only reference emulator, 68000 core, difftests and rig.
-- `db/` — analysis database: entries, indirect edges, names, claims, and the RAM code block list (`ramcode.txt`).
-- `tests/` — check drivers; `movies/` — input movies.
-- `logs/` — check logs written by integrator tasks.
-- `docs/briefs/` — task templates; `docs/notes/` — measurements and first reports; `docs/hw/` — hardware behaviour specifications.
+- `tools/` - translator, decoder, cycle table, static analysis, difftest generator, work list, RAM code decompressor.
+- `src/platform/` - hand-written port layer: CPU state and runtime, bus, scheduler, VDP, I/O, host backends; `m68k_hand.h` holds the helpers for hand-written replacements.
+- `src/game/` - hand-written replacement functions (`replacements.txt` lists them).
+- `build/gen/` - generated C, a build product, never committed.
+- `oracle/` - test-only reference emulator, 68000 core, difftests and rig.
+- `db/` - analysis database: entries, indirect edges, names, claims, and the RAM code block list (`ramcode.txt`).
+- `tests/` - check drivers, including `tests/hand/`; `movies/` - input movies.
+- `logs/` - check logs written by integrator tasks.
+- `docs/briefs/` - task templates; `docs/notes/` - measurements and first reports; `docs/hw/` - hardware behaviour specifications; `docs/reviews/` - design reviews.
 
 ## 15. Unverified
 
-- The commit id `c3a02f7`: no repository file records it, because it is the commit that adds this document.  It was supplied with the task and is the state every other line describes.
-- The commit ids 69d0776, 789de97, 0c0007a, 213141b and 044e741: supplied with the task; no repository file or log names them.  The changes they describe are evidenced by the review states and the `ok` test names in logs/0018 and docs/notes/lockstep.md.
+- The commit id `1477ea6` ("Log integration checks 0020"): no repository file records it yet, because it is the newest integration commit.  It was supplied with the task and is the state every other line describes.  Its three predecessors (ed3c96c, 27e9105, f02d19f) appear in the commit section of logs/0020, so only `1477ea6` itself lacks a file.
+- The differential-test seed 5551212: no file in the repository contains it.  The other four seeds are in logs/0020 (424242) and logs/0018 (7717, 31337, 8675309).
+- The verifier task states D3 (in progress) and D4-D7 (not started): supplied with this task; no repository file records D3's progress.  docs/notes/verifier_design.md section 7 now records D2's completion in 27e9105 and D3 as in progress.
+- The browser first step (an Emscripten toolchain and a WebAssembly headless smoke test in node): supplied with the task; no repository file records it, and nothing is committed.
+- Work in progress on the first two timing rules of docs/hw/timing_spec_2.md (the YM2612 busy bit and interrupt entry cost): supplied with the task; no log or note records it.
+- The three licence disclosures and the round-2 worker's grep (section 12): supplied with the task; no repository file records them.
+- Reviews 0001, 0002 and 0004 were written by Claude Opus 5.5: supplied with the task; only review 0003 names its reviewer in the file.
 - "144 measured vectors" for docs/hw/platform_spec.md: no file in the repository gives that count.  The specification has numbered test vectors in sections 2.7, 3.4, 4.8, 5.3, 6.6 and 7.5, but it does not state a total.
-- Divide instruction timing as a cause of the remaining difference from the reference emulator: no note or log says this.  docs/notes/platform_fixes.md records only a general Musashi/GPGX per-instruction cycle-count difference, and docs/translator.md section 10 says the oracle core's IMUL/DIV base times are the table's maximum.
+- Divide instruction timing as a cause of the remaining difference from the reference emulator: docs/hw/timing_spec_2.md section 6 says the dynamic use of DIVU/DIVS/MULU/MULS was not established, and section 2.8 gives the measured per-opcode differences instead.
 - "No movie uses Mode 4": no repository file states the VDP mode a movie reaches.  The Mode 4 behaviour itself is in docs/hw/platform_spec.md section 7.4.
-- The licence process notes in section 12: that the first-round rewrite workers read neither the reference source nor the old code; that a runtime worker read Musashi before rule 11 existed; and that the round-2 rewrite worker's repository-wide grep printed four lines of the second audit note.  These are supplied with the task; no repository file records them.
 - The four `trap #1` addresses: they appear only in generated C (`build/gen/gen_003.c`, `build/gen/gen_028.c`), which is not committed.  The committed docs/translator.md says "four `trap #n`" without addresses, and `build/gen/used_ops.txt` gives the count 4 with 0 executions.
 - The wave-1 workers' model ("DeepSeek V4.1 Flash"): no file names it.  Explicit `WAVE ...: ACCEPT` lines exist only for shift, bit, bcd and muldiv (logs/0012); the other three items are accepted only in the sense that their checks pass and they were committed.

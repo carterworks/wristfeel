@@ -181,7 +181,11 @@ A deferred address changes three things:
 
 The instruction's cost is still charged. Nothing else changes: the instruction still reads and writes RAM, calls functions and sets registers exactly as before.
 
-OPEN 9: `build/gen/deferred.txt` has no specified format. Is it one address per line, one line per function with the function's instruction addresses, or ranges? Does it contain the entry addresses (which are sync points)?
+Decision (D3): one instruction address per line, uppercase six-digit hex,
+ascending, with a newline after each. It contains every instruction address of
+the in-image replaced functions that is neither the entry nor a declared sync
+point; entry addresses never appear. A tree with no in-image replacement has
+an empty file.
 
 ### 3.2 In the runtime and the reference run
 
@@ -243,17 +247,29 @@ OPEN 4: the review names `mk/verify.mk` and a verifier process, but no target th
 - At the C return: `pc`, d0-d7, a0-a7, `usp`, CCR, `imask`, `s`, `irq`, `cycles + pending`, `cycle_end`, and all 64 KiB of RAM. The verifier does not need a recorded post-state: both children start from the same state and their end states are compared.
 - At the end of the next frame: the six snapshot hashes. This catches a difference that the C return does not see: a DMA that read RAM, a handler that ran later, a frame-end state.
 
-The C return is not the end of the comparison. The C frame can include a tail-called function or a continuation the 68000 reached by `pea`/`rts` or a dropped return address (V9). The next frame end is the second point, and coverage counts only the function's own instruction addresses.
+The C return is not the end of the comparison. The C frame can include a tail-called function or a continuation the 68000 reached by `pea`/`rts` or a dropped return address (V9). The next frame end is the second point, and coverage counts only the function's own instruction addresses. The record wrapper's leave hook runs when `orig_X` returns in C and therefore brackets that C frame; it does not promise that the 68000 returned to the wrapper's caller.
 
 ### 4.3 Callees and accepted replacements
 
 Callees run from the record-all tree, which is all-translated. Accepted replacements are represented by their translated body (`orig_X`) plus their deferral entries. Acceptance proved them equal, so the verification world has the behaviour of the current game.
 
-OPEN 14: an outside-image replacement such as `FFEA70` has no translated body. The old design linked its hand-written symbol into the verifier; the review says callees run from the translated tree. Does the verifier link the hand-written symbol in both children, and is a call to it a comparison point?
+Decision (D3): an outside-image replacement such as `FFEA70` is linked as the
+hand-written symbol in both children, because there is no translated body to
+run instead. The record-all tree keeps its `fn_FFEA70` as the plain `musttail`
+wrapper to `ram_FFEA70`, without record hooks: there is no `orig_FFEA70` to
+bracket. Its entry and return are comparison points in the calling function;
+nothing inside the hand-written symbol is compared, and a wrong symbol is a
+failure of the whole-game comparison rather than of the per-function verifier.
 
 This also means that a stale record-all tree or a wrong deferral set is the failure class "verification world differs from the shipped game". The tree is generated in the same `translate.py` run as `build/gen` and every `orig_X` body is checked to be textually identical (V8, D3).
 
-OPEN 8: the review says the record-all tree is written in the same `translate.py` invocation as `build/gen`, but it does not name the output path or say how one invocation writes both trees. Is the old design's `build/verify/gen` path kept?
+Decision (D3): the old path is kept: `build/verify/gen`. One
+`tools/translate.py` invocation emits the function bodies once and writes both
+trees from those same lines; `--verify-out DIR` overrides the default, which is
+`<parent of --out>/verify/gen`. The record-all tree has its own `gen.h` with
+the `m68k_record_enter`/`m68k_record_leave` declarations, `gen_*.c`,
+`gen_functab.c` and `gen_cycles.c`. `build/gen/functions.json` and
+`build/gen/deferred.txt` belong to the game tree.
 
 A call that takes an interrupt runs live in both children at the declared sync points. A DMA that reads RAM runs for real in both children; the RAM-at-sync-point rule and the frame-end compare cover it. RAM-segment code and shared tails are refused (section 5).
 
@@ -401,10 +417,10 @@ The review's order: D1, then D2 and D3 in parallel, then D4, then D5, then D6, t
 - Owner: weak worker.
 - World: GAME.
 - Files: `src/platform/m68k_hand.h`, `tests/platform/test_hand.c`, one line in `mk/test.mk`.
-- Work: `SYNC`, `CHARGE`, `m68k_call`, `m68k_call_indirect`, `m68k_jump_to`, `m68k_rts` and the flag helpers. Each is tested against the emitted block of the matching instruction on 10,000 random states.
+- Work: `SYNC`, `CHARGE`, `m68k_call`, `m68k_call_indirect`, `m68k_jump_to`, `m68k_rts` and the flag helpers. Each is tested against the emitted block of the matching instruction on 10,000 random states; the implemented check runs 2,000 states per case.
 - PASS: `./dev check-hand-helpers` (PLANNED) and `./dev check-platform-core` (exists).
 - Depends on: D1.
-- State: not started.
+- State: done in commit `27e9105` (logs/0020).  `./dev check-hand-helpers` passes with 65 cases and 2,000 states per case (logs/0020).
 
 ### D3 - record-all tree and static data
 
@@ -412,11 +428,26 @@ The review's order: D1, then D2 and D3 in parallel, then D4, then D5, then D6, t
 - World: tools.
 - Files: `tools/translate.py`, `tools/m68k/program.py`, `tools/worklist.py`, the translate and worklist make rules, the `check-verify-tree` driver.
 - Work: `translate.py` writes the record-all tree in the same run as `build/gen`; `build/gen/functions.json` with each function's instructions, CFG edges, base cost and maximum extra; `build/gen/deferred.txt` from the `sync=` fields; the `replacements.txt` parser in translate and worklist accepts `sync=`; every record-all `orig_X` body is identical to `build/gen`.
-- PASS: `./dev check-translate` (exists) and `./dev check-verify-tree` (PLANNED).
+- PASS: `./dev check-translate`, `./dev check-verify-tree` and `./dev check-sync-lists`.
 - Depends on: D1.
-- State: not started.
+- State: in progress. The work described below is written in the working tree but is
+  not committed yet (integration pass 0021a: `tools/translate.py`, `tools/m68k/program.py`,
+  `tools/worklist.py`, `mk/verify.mk` and `tests/verify/` are all still modified or
+  untracked). `translate.py` writes both trees from one emitted body set; the
+  record wrapper is `m68k_record_enter` / `orig_X` / `m68k_record_leave`; the
+  bodies are checked textually; `functions.json` and `deferred.txt` have the
+  formats decided above; the parser enforces the `sync=` rule; `worklist-next`
+  lists only functions eligible by section 5 and `worklist-summary` prints the
+  `eligible:` line. The wrapper's leave hook brackets the C frame only: finding
+  V9's tail-called functions and resume continuations run inside it, which is
+  why the verifier compares at the C return and again at the next frame end.
 
-OPEN 13: does the new `replacements.txt` parser require `sync=` on every line? The existing outside-image line `FFEA70 ram_FFEA70` has no `sync=` and no translated body, and `./dev check-ram-trampoline` must keep working. Is the two-field form kept for entries outside the ROM image?
+Decision (D3): an in-image replacement must carry the `sync=` field, possibly
+empty (`004E44 name sync=` means the entry is the only sync point), because the
+deferral set is derived from it. An outside-image replacement keeps the
+two-field form `FFEA70 ram_FFEA70` and must not carry `sync=`; it has no
+translated body and no deferral set. The existing line is unchanged and
+`./dev check-ram-trampoline` still passes.
 
 ### D4 - deferral in the rig and the reference run
 
@@ -470,13 +501,21 @@ Every `OPEN:` above, in one list:
 5. The integrator's hidden-seed option: name and syntax (`SEED=<n>`, `--seed N`, environment variable?). (Section 6.2.)
 6. How `./dev trace-compare` selects `ristar-trace-defer` and passes `--defer FILE` to the rig. (Section 6.2.)
 7. The `PASS:` lines and target names for D4's gate and D7's integrator loop. (Section 7.)
-8. The record-all tree's output path and how one `translate.py` run writes both trees. Is `build/verify/gen` kept? (Section 4.3.)
-9. The format of `build/gen/deferred.txt`: one address per line, per function, or ranges? Does it contain the entry addresses? (Section 3.1.)
+8. Resolved (D3): the record-all tree is `build/verify/gen` and is written by
+   the same `translate.py` run from the same emitted lines; `--verify-out`
+   overrides it. (Section 4.3.)
+9. Resolved (D3): `build/gen/deferred.txt` is one deferred instruction address
+   per line, ascending, and contains no entry addresses. (Section 3.1.)
 10. Rule 4 says one `CHARGE(<sum>)` per lump; the 004E44 example splits the last lump into two calls. Is a split allowed? (Section 2.2.)
 11. The perturbed variant's RAM read set: is it collected once from the unperturbed call, or extended by each variant's own reads? (Section 4.5.)
 12. D1's PASS says the brief contains "no placeholder", but the brief is a template with `<ADDR>`, `<SYMBOL>`, `<FILE>` and `<WORKER>` that the integrator fills. Does "no placeholder" mean no unresolved verifier command or status marker, or a filled brief for one specific function? (Section 7, D1.)
-13. Does the new `replacements.txt` parser require `sync=` on every line? The existing `FFEA70 ram_FFEA70` line has no `sync=` and no translated body; `./dev check-ram-trampoline` must keep working. (Section 7, D3.)
-14. How does the verifier handle an outside-image replacement such as `FFEA70`, which has no `orig_X`? Does it link the hand-written symbol in both children, and is a call to it a comparison point? (Section 4.3.)
+13. Resolved (D3): an in-image replacement needs the `sync=` field (possibly
+    empty); an outside-image replacement keeps the two-field form and may not
+    carry it. (Section 7, D3.)
+14. Resolved (D3): the verifier links the hand-written outside-image symbol in
+    both children; the record-all tree keeps a plain `musttail` wrapper with no
+    hooks, and the comparison points are the call and its return in the caller.
+    (Section 4.3.)
 
 ## History
 
