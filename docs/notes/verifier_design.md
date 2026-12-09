@@ -53,8 +53,8 @@ A replacement is one function. It follows these rules. The numbers are used by t
 1. Write one function `void <name>(struct cpu *c)` in `src/game/<name>.c`, named for what it does (never `fn_` or `orig_`), and add one line `<ADDR> <name> sync=<A>,<B>,...` to `src/game/replacements.txt` listing every `SYNC` address except the entry (`sync=` empty when there is none).
    Why: the translator needs the symbol to build the wrapper, and the verifier and the rig need the declared sync points to derive the deferral set; the name must not collide with a generated symbol.
 
-2. The first statement is `SYNC(0x<ADDR>);`, and the only ways to touch time are `SYNC(pc)` and `CHARGE(n)`: never write `c->cycles`, `c->pending` or `c->cycle_end`.
-   Why: time is the platform's contract; a direct write bypasses deferred charging and the trace, and cannot be verified.
+2. The first statement is `SYNC(0x<ADDR>);`, and the only ways to touch time are `SYNC(pc)` and `CHARGE(n)`: never write `c->cycles`, `c->pending` or `c->cycle_end`. `SYNC` and the call helpers contain a `return`, so they may appear only in the replacement's own `void` function body, never in a helper function: a helper that needs a sync point or a call returns a status, and the caller writes `if (helper(c)) return;` / `if (!helper(c)) return;`.
+   Why: time is the platform's contract; a direct write bypasses deferred charging and the trace, and cannot be verified. The `return` must leave the replacement itself, otherwise the abandoned instruction boundary would still run code after the sync point.
 
 3. `SYNC(0x<pc>)` goes immediately before the code of every instruction that can access an address from 0xA00000 to 0xDFFFFF, every instruction that writes SR, and at least one instruction inside every loop.
    Why: a hardware access must see the instruction's start time (`cycles` is stale inside a lump), an SR write can accept an interrupt inside the instruction, and a loop without a sync can wait forever on a flag that only an interrupt can set.
@@ -71,8 +71,8 @@ A replacement is one function. It follows these rules. The numbers are used by t
 7. Every RAM read and write stays between the same two sync points or calls as in the original, and every hardware access keeps its address, size, value and order and happens after the `SYNC` of its own instruction.
    Why: the platform reads RAM at line starts (VDP DMA) and interrupt handlers read it at arbitrary boundaries, so a moved access can change what they see; hardware order and start time are observable.
 
-8. A call is `CHARGE(<call cost>); if (!m68k_call(c, fn_<TARGET>, <RET>)) return;` with RET exactly the address the original pushes; an indirect call uses `m68k_call_indirect(c, target, <JSR pc>, <RET>)` with the target evaluated first; if the original continues in another function after the call, follow with `__attribute__((musttail)) return fn_<OWNER>(c);`.
-   Why: the helper reproduces the push and the resume rule, including a callee that drops its return address; a function pointer turns a wrong target into a link error instead of a run-time trap.
+8. A call is `CHARGE(<call cost>); if (!m68k_call(c, fn_<TARGET>, <RET>)) return;` with RET exactly the address the original pushes; an indirect call uses `m68k_call_indirect(c, target, <JSR pc>, <RET>)` with the target evaluated first; if the original continues in another function after the call, follow with `__attribute__((musttail)) return fn_<OWNER>(c);`. Both helpers return 0 when the called function abandoned its return address as well as when no function owns the continuation; the `if (!...) return;` is what unwinds the replacement.
+   Why: the helper reproduces the push and the resume rule, including a callee that drops its return address and the reschedule of an interrupted function; a function pointer turns a wrong target into a link error instead of a run-time trap. The call may appear only in the replacement's own `void` function body (rule 2), because its `return` must leave the replacement.
 
 9. A tail call or jump to another entry is `CHARGE(...); __attribute__((musttail)) return fn_<TARGET>(c);`, an indirect jump is `__attribute__((musttail)) return m68k_jump_to(c, target, <JMP pc>);`, and an RTS is `CHARGE(<rts cost>); m68k_rts(c); return;`.
    Why: `musttail` keeps the C stack bounded as the translated code does; `m68k_jump_to` sets the indirect-transfer diagnostics before the lookup; `m68k_rts` matches the generated RTS.
@@ -93,10 +93,10 @@ A replacement is one function. It follows these rules. The numbers are used by t
 
 The helpers live in `src/platform/m68k_hand.h` as `static inline` functions, so the production build is unchanged and the helpers compile into the replacement's object. D2 writes them and tests each against the translator's emitted block for the same instruction on random states.
 
-- `SYNC(pc)` is `INSN(pc, 0)`: flush `pending`, sync and accept interrupts if due, set `insn_pc`, run the trace hook.
+- `SYNC(pc)` is `INSN(pc, 0)` plus the unwind: flush `pending`, sync and accept interrupts if due, set `insn_pc`, run the trace hook, and return from the replacement when the accepted interrupt abandoned its C frame. It may appear only in the replacement's own `void` function body (rule 2).
 - `CHARGE(n)` adds `n` master clocks to `c->pending`. It subsumes the old `EXTRA(n)`, so a worker copies the `INSN` literals and the extra values into one sum.
-- `m68k_call(c, fn_TARGET, ret)` takes a function pointer, not an address. It pushes `ret`, calls the function and runs the resume loop; it returns 0 when the 68000 left the function. `ret` carries the segment's high byte; the compare masks to 24 bits.
-- `m68k_call_indirect(c, target, jsr_pc, ret)` evaluates the target in the caller, pushes `ret`, sets `c->pc`, `jump_from` and `jump_kind = 'c'`, calls `m68k_jump`, and runs the same resume loop. The target is evaluated before the push, as in the generated JSR.
+- `m68k_call(c, fn_TARGET, ret)` takes a function pointer, not an address. It pushes `ret`, remembers the return slot, calls the function and runs the resume loop; it returns 0 when the 68000 abandoned the return address or left the function. `ret` carries the segment's high byte; the compare masks to 24 bits.
+- `m68k_call_indirect(c, target, jsr_pc, ret)` evaluates the target in the caller, pushes `ret`, sets `c->pc`, `jump_from` and `jump_kind = 'c'`, calls `m68k_jump`, and runs the same resume loop with the same status. The target is evaluated before the push, as in the generated JSR.
 - `m68k_jump_to(c, target, jmp_pc)` sets `pc` (masked), `jump_from` and `jump_kind = 'j'`, and ends in a `musttail` `m68k_jump`.
 - `m68k_rts(c)` is `c->pc = rd32(c->a[7]); c->a[7] += 4;` with no mask, then returns. The name matches the instruction.
 - `m68k_flags_logic(c, value, bits)`, `m68k_flags_add`, `m68k_flags_sub` and `m68k_flags_cmp` set exactly the flags the instruction sets and leave X where it does. They are tested against the emitters.
@@ -185,7 +185,7 @@ OPEN 9: `build/gen/deferred.txt` has no specified format. Is it one address per 
 
 ### 3.2 In the runtime and the reference run
 
-The production game does not need a deferral hook: a replacement has no `INSN` at a deferred address, so it cannot sync there. The translated game with deferral is a verify build of `m68k_rt.c` with `M68K_DEFER`. In that build, `m68k_sync(c, pc)` returns early when `pc` is in the deferral set: no `hw_sync`, no interrupt acceptance, no `cycle_end` change. `INSN` has already added the previous instruction's cost to `cycles` and cleared `pending`; it still sets `insn_pc`. The next `INSN` sees `cycles >= cycle_end` again and retries the sync at its own address. Nothing is lost.
+The production game does not need a deferral hook: a replacement has no `INSN` at a deferred address, so it cannot sync there. The translated game with deferral is a verify build of `m68k_rt.c` with `M68K_DEFER`. In that build, `m68k_sync(c, pc)` returns 0 early when `pc` is in the deferral set: no `hw_sync`, no interrupt acceptance, no `cycle_end` change, no unwind. `INSN` has already added the previous instruction's cost to `cycles` and cleared `pending`; it still sets `insn_pc`. The next `INSN` sees `cycles >= cycle_end` again and retries the sync at its own address. Nothing is lost.
 
 The verifier's reference child runs `orig_X` with this build and the same set. It logs only the non-deferred instructions. The candidate child runs the replacement; its `SYNC` calls are the only sync points it has. A missing `SYNC` in the candidate leaves a reference record unmatched; an extra `SYNC` gives a candidate record with no reference record. The first such difference is the report.
 

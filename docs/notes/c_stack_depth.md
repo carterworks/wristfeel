@@ -23,7 +23,10 @@ An indirect call and an interrupt use the same shape. `m68k_interrupt` in
 handler with `m68k_jump` (a guaranteed tail call) and then runs
 
 ```c
+uint32_t slot = c->a[7];          /* after the PC push, before the SR push */
+...
 while ((c->pc & 0xFFFFFFu) != (ret_pc & 0xFFFFFFu)) {
+  if (m68k_slot_popped(c, slot)) return 1;
   if (!m68k_resume(c)) { ... m68k_trap(c, ret_pc, "interrupt handler returned to ... instead"); }
 }
 ```
@@ -31,24 +34,27 @@ while ((c->pc & 0xFFFFFFu) != (ret_pc & 0xFFFFFFu)) {
 `m68k_resume` looks `c->pc` up in `m68k_functab` and calls that function; it
 returns 0 when no function owns the address.
 
-There is **no rule that records the 68000 stack pointer at a call and compares
-it later**, and no rule that compares the popped return address with the
-return address the C frame is waiting for. The only ways a waiting C frame can
-stop waiting are:
+There is a rule that records the 68000 address of each waiting frame's return
+slot and compares it with A7 after the callee returns (`m68k_slot_popped` in
+`src/platform/m68k.h`): the slot is the value of A7 immediately after the
+return address is pushed (immediately after the PC push and before the SR
+push for an interrupt), and the slot is popped when
+`(c->a[7] & 0xFFFFFF) > (slot & 0xFFFFFF)`. The three ways a waiting C frame
+can stop waiting are:
 
 1. `c->pc` reaches its `RET` (a normal return, including a callee that
-   dispatched to another function which later `rts`ed back to `RET`), or
-2. `m68k_resume` returns 0 (`pc` is not a function entry). The generated
+   dispatched to another function which later `rts`ed back to `RET`);
+2. the slot is popped (the 68000 abandoned this return address): the frame
+   returns at once without touching any CPU field, the bus, `pending` or the
+   trace, and the frame that owns `c->pc` (or `m68k_run`) continues;
+3. `m68k_resume` returns 0 (`pc` is not a function entry). The generated
    function then returns to its C caller, whose resume loop retries the same
    `pc` and also gets 0, so the C chain unwinds frame by frame until
-   `m68k_run` (unknown-target trap) or `m68k_interrupt` (the trap quoted above)
-   ends the program.
+   `m68k_run` (unknown-target trap) ends the program.
 
-A 68000 return address that is abandoned therefore keeps its C frame alive
-until the resumed code happens to reach its `RET` or the program ends, and
-the frames above it too. A C frame only dies when its own `RET` is reached;
-there is no path that says "my caller's return slot is gone, so I can
-return".
+A 68000 return address that is abandoned therefore no longer keeps its C frame
+alive until the resumed code happens to reach its `RET`: the first frame that
+regains control sees the popped slot and returns.
 
 Two shapes abandon a return address in this game:
 
@@ -61,8 +67,19 @@ Two shapes abandon a return address in this game:
 The first shape usually does **not** leak: the `pea target / rts` dispatchers
 (0557B2, 055828, the 0C8000 RAM trampolines) pop only the pushed word and
 return to a continuation that eventually `rts`es to the waiting `RET`, so the
-resume loop exits normally. The second shape leaks, because the interrupted
-job's `RET` is never reached again.
+resume loop exits normally, and the slot test keeps the frame (A7 is back at
+the slot). A dispatcher that *replaces* its own return slot in place and
+`rts`es to a new address is classified `dead` at that frame (A7 is above the
+slot), and the next waiting frame resumes the new address because its own slot
+is still there; that is the "replaces its slot in place" row of review 0004
+section 1 and needs no entry for the replaced slot's caller.
+
+The second shape leaked before this rule: the interrupted job's `RET` is never
+reached again, so the frame waiting for it stayed alive, and the resume of the
+saved decoder PC ran *inside* the previous `m68k_interrupt` frame. The slot
+test now returns the interrupt frame dead at the `rte`, and the frame waiting
+for the main loop's continuation reschedules the saved PC in its own C
+frame.
 
 ## 2. Probe (trace build only)
 
@@ -77,11 +94,15 @@ The probe lives entirely behind `#ifdef M68K_TRACE`, so `build/ristar`,
 - At every frame end `m68k_sync` writes
   `frame <n> depth <bytes> max <bytes since last frame> events <n>`.
 - `tools/m68k/program.py` emits, after each translated call and before its
-  resume loop, `if ((c->pc & 0xFFFFFFu) != RET) m68k_stack_abandon(c);` under
-  `#ifdef M68K_TRACE`. `m68k_interrupt` emits the same check after the handler
-  returns when `pc != ret_pc`. Each event is written as
-  `abandon <index> <pc> -> <target> depth <bytes>`; `<pc>` is the `rts`/`rte`
-  that left the frame.
+  resume loop, `if ((c->pc & 0xFFFFFFu) != RET) m68k_stack_abandon(c, return_slot);`
+  under `#ifdef M68K_TRACE`. `m68k_interrupt` emits the same check after the
+  handler returns when `pc != ret_pc`, passing the exception frame's slot.
+  Each event is written as
+  `abandon <index> <pc> -> <target> depth <bytes> dead|alive`; `<pc>` is the
+  `rts`/`rte` that left the frame and the last field applies the slot test to
+  the frame that logs the event. One abandonment is therefore normally logged
+  twice: `dead` where the exception frame or replaced slot was detected, and
+  `alive` at the waiting frame that then resumes the continuation.
 - The log is enabled by the environment variable: `RISTAR_STACK_LOG=FILE`.
   With the variable unset the probe costs one call and one branch per
   instruction and writes nothing.
@@ -90,14 +111,18 @@ The probe lives entirely behind `#ifdef M68K_TRACE`, so `build/ristar`,
 
 ## 3. Measurements (question b)
 
-Command (the same for both movies; no `--out` is needed):
+Command (the same for both movies; `--trace-hash` and `--out` are only needed
+for the identity checks):
 
 ```
-RISTAR_STACK_LOG=/tmp/stack-level1.log build/ristar-trace \
-  --rom rom/ristar.md --movie movies/level1.txt --frames 3600
+RISTAR_STACK_LOG=/tmp/stack-level1.log build/ristar-trace --trace-cycles \
+  --rom rom/ristar.md --movie movies/level1.txt --frames 3600 \
+  --out /tmp/run-level1 --trace-hash /tmp/trace-level1.txt
 ```
 
 Depth is in bytes below the local in `main`.
+
+Before review 0004 (commit b4943c7), the same two runs gave:
 
 | frame | idle depth | level1 depth |
 |---|---|---|
@@ -114,84 +139,88 @@ Depth is in bytes below the local in `main`.
 | idle 3000 | 1096 | 16464844 | 2999 |
 | level1 3600 | 37016 | 20370178 | 3599 |
 
-`idle` is flat: after the first interrupt window the frame-end depth is 248
-with +-16 noise for the rest of the run, and the maximum (1096) is a transient
-handler call chain. Its 24,201 abandonment events are the `pea`/`rts`
-dispatchers and do not raise the frame-end depth.
+After the cooperative unwind (`m68k_slot_popped`, review 0004) the same
+commands with `--trace-cycles` and `--out`:
 
-`level1` grows in one window only:
+| frame | idle depth | level1 depth |
+|---|---|---|
+| 0 | 200 | 200 |
+| 600 | 392 | 392 |
+| 1200 | 248 | 248 |
+| 1800 | 248 | 248 |
+| 2400 | 248 | 248 |
+| 3000 | 248 | 248 |
+| last logged (2998 / 3598) | 248 | 248 |
 
-- depth at frame 798 is 232; the level-change deferral starts at frame 798 and
-  ends at frame 1297;
-- every deferral adds exactly **352 bytes**: 102 events at `0042E8 -> 006C6C`
-  (an `rte`), first at instruction 9,604,701 with depth 464, last at
-  instruction 15,380,843 with depth 36,016, and all 101 consecutive depth
-  deltas between those events are +352;
-- the frame-end depth therefore climbs +368 every 5 frames during that window
-  (the 16-byte difference is frame-end sampling noise), 35,904 bytes in total;
-- from frame ~1300 to the end of the run the depth is constant at 36,152
-  (+-64 depending on where in the current call chain the frame ends).
-
-Growth rate: 352 bytes per deferral event, 0 bytes per frame outside the
-transition window, about 10 bytes per frame when averaged over the whole
-3600-frame run (35,904 / 3600). It is a bounded step per event, not a
-per-frame leak: there are no deferrals after frame 1297, so the depth stops
-growing.
-
-Abandonment counts per 68000 address for `level1` (the `rts`/`rte` that left
-the frame, and where it went):
-
-| address | target | count | leaks? |
+| movie | maximum depth | at instruction | frame ends logged |
 |---|---|---|---|
-| 0042E8 | 006C6C | 102 | yes, +352 bytes each |
-| 055B46 | 055828 | 2385 | no (dispatcher, returns to RET) |
-| 0C8BAC | 0C8844 | 521 | no |
-| 0C8BB4 | 0C8856 | 447 | no |
-| 055B26 | 055828 | 421 | no |
-| 055BD0 | 055828 | 219 | no |
-| 055C04 | 055828 | 201 | no |
-| 0558E0 | 0557B2 | 36 | no |
-| 055B4E | 0557B2 | 18 | no |
-| 055BEE | 0557B2 | 14 | no |
-| 055B34 | 0557B2 | 13 | no |
-| 0CA0A8 | 0C8844/0C8856/0C886E/0C8880/0C86A6 | 32 | no |
-| 015A4A | 01EC7C | 2 | no |
+| idle 3000 | 1112 | 16464844 | 2999 |
+| level1 3600 | 1128 | 20597814 | 3599 |
 
-`idle` has the same dispatcher events (24,201, led by 055B46 -> 055828 with
-19,170) and none of 0042E8.
+`idle` is flat: after the first interrupt window the frame-end depth is 248
+with +-16 noise for the rest of the run, and the maximum (1112) is a transient
+handler call chain. Its 24,201 abandonment events (23,620 alive, 581 dead at
+slot-replacing dispatchers) do not raise the frame-end depth.
 
-The 352 bytes one deferral costs are the C frames that stay alive:
-the decoder chunk's call chain that was interrupted (the translated
-functions plus the `m68k_sync`/`m68k_jump` frames), the `m68k_interrupt`
-frame, and the handler's call chain. The next deferral nests another copy of them, because the resume of the
-saved decoder PC runs *inside* the previous `m68k_interrupt` frame.
+`level1` is flat after frame 600: the 102 level-change deferrals now unwind
+their C frames instead of nesting them. Depth at frame 1200 is 248, and it
+stays at 248 through frame 3598.
+
+The instruction trace and the frame columns are unchanged: `end 34126904
+65732b594419312f` and `end 41484520 2246b6acd9acbd7c` are identical to the
+baseline with time included, and `tools/compare_runs.py` reports all six
+columns `equal=compared` against both the baseline and `build/rig`.
+
+Abandonment counts per 68000 address for `level1` after the change (`dead`
+means the slot was popped at that frame, `alive` means the frame resumes the
+continuation):
+
+| address | target | dead | alive | before |
+|---|---|---|---|---|
+| 0042E8 | 006C6C | 102 | 102 | `interrupt handler returned` case, +352 bytes each |
+| 055B46 | 055828 | 0 | 2385 | no leak (dispatcher) |
+| 0C8BAC | 0C8844 | 521 | 0 | no leak (drops its return: addq #4,a7; rts) |
+| 0C8BB4 | 0C8856 | 447 | 0 | no leak (drops its return: addq #4,a7; rts) |
+| 055B26 | 055828 | 0 | 421 | no leak (dispatcher) |
+| 055BD0 | 055828 | 0 | 219 | no leak (dispatcher) |
+| 055C04 | 055828 | 0 | 201 | no leak (dispatcher) |
+| 0558E0 | 0557B2 | 0 | 36 | no leak (dispatcher) |
+| 055B4E | 0557B2 | 0 | 18 | no leak (dispatcher) |
+| 055BEE | 0557B2 | 0 | 14 | no leak (dispatcher) |
+| 055B34 | 0557B2 | 0 | 13 | no leak (dispatcher) |
+| 0CA0A8 | 0C8844/0C8856/0C886E/0C8880/0C86A6 | 32 | 0 | no leak (drops two: addq #8,a7; rts) |
+| 015A4A | 01EC7C | 2 | 0 | no leak |
+
+The 102 `0042E8` events are logged twice: `dead` at the exception frame inside
+`m68k_interrupt` (depth 400), and `alive` at the main loop's `jsr $006490`
+resume loop (depth 160), which is the frame that now resumes `$006C6C` and
+reclaims the level. `idle` has the same dispatcher events (24,201, led by
+055B46 -> 055828 with 19,170 alive) and none of 0042E8.
 
 For the WebAssembly stack size: the measured worst case for these two movies
-is 37,016 bytes. A safe build budget for the same code should be at least
-64 KiB, and a level with several transitions would need 352 bytes for each
-deferral that is left unreclaimed, so the number should be re-measured if the
-call rule is not changed.
+is now 1,128 bytes, a bounded transient call chain rather than a function of
+the number of level loads. A 64 KiB `-sSTACK_SIZE` still leaves a wide margin.
 
-## 4. Smallest rule that would bound the growth (question c)
+## 4. The rule that bounds the growth (question c)
 
-Do not implement this here; it is a decision for a later task.
-
-The smallest rule is a stack-pointer test at the points where a frame waits,
-not a new interpreter. For each translated call remember the 68000 A7
-immediately **after** the return address is pushed (so the remembered value is
-the address of the frame's return slot). For an interrupt remember A7
-immediately **before** the 6-byte exception frame is pushed:
+The implemented rule is a stack-pointer test at the points where a frame waits,
+not a new interpreter. For each translated call the generated C keeps one
+`uint32_t return_slot` local per function, assigned immediately **after** the
+return address is pushed. `m68k_interrupt` takes the equivalent value
+immediately **after** the PC push and before the SR push of its 6-byte
+exception frame. `m68k_slot_popped(c, slot)` is
+`(c->a[7] & 0xFFFFFF) > (slot & 0xFFFFFF)`:
 
 ```c
-uint32_t sp = c->a[7];          /* call: after the push; interrupt: before it */
-...
-if ((c->pc & 0xFFFFFFu) != RET && c->a[7] > sp) return;   /* slot popped: dead */
+while ((c->pc & 0xFFFFFF) != RET) {
+  if (m68k_slot_popped(c, return_slot) || !m68k_resume(c)) return;
+}
 ```
 
 On a normal `rts` the pc is `RET`, so the test is not consulted. On a normal
 `rte` A7 returns to exactly the remembered value. The interrupt deferral pops
-the exception frame and then the stub's `rts` pops one more word, so A7 ends
-4 bytes above it.
+the exception frame and then the stub's `rts` pops the caller's word, so A7
+ends above the slot.
 
 Why this is enough for the shapes seen here:
 
@@ -201,51 +230,65 @@ Why this is enough for the shapes seen here:
   `RET`;
 - dropped return (`addq #4,a7; rts`): A7 is 4 above the slot, so the frame
   returns immediately;
-- the level-change `rte` (0042E8): the handler pops the 6-byte exception frame
-  and then the stub `rts` pops the caller's word, so A7 ends 4 above the value
-  remembered before the exception frame was pushed; `m68k_interrupt` returns
-  instead of resuming.
+- the level-change `rte` (0042E8): the handler's exception frame is above the
+  interrupted job's jsr slot, and the frame waiting for the main loop's
+  continuation is the owner; it sees `pc == $000508` after the stub's `rts`
+  and continues in its own C frame instead of nesting a new main loop;
+- a callee that *replaces* its own return slot in place and `rts`es: the
+  `rts` pops the replaced slot, so A7 ends 4 above it and the frame is dead;
+  the caller's caller then resumes the new address because its own slot is
+  still there. The earlier note called this a limitation: that was wrong.
+  None of these shapes needs a shadow return-address stack.
 
-Limitation: a callee that *replaces* its own return slot in place and `rts`es
-to an address that never returns to `RET` leaves A7 at the slot address, so
-this test does not catch that shape. None is observed in the two movies. A
-stricter variant would keep the waiting return address in the C frame and
-compare the popped value with it (a small return-address stack in `struct
-cpu`), at the cost of one word per live frame.
+The test alone is not enough: the abandoned 68000 code was run *nested* inside
+the dead C frame, and when the handler's stub `rts`es the control is inside
+`m68k_sync`/`INSN`, which must not continue executing the interrupted
+instruction. The implemented unwind status is:
 
-The test alone is not enough: the abandoned 68000 code is currently run
-*nested* inside the dead C frame, and when the handler's stub `rts`es the
-control is inside `m68k_sync`/`INSN`, which must not continue executing the
-interrupted instruction. The rule therefore needs an unwind status:
+1. `m68k_sync`, `m68k_irq` and `m68k_irq_in_insn` return an `int`
+   ("unwound", `warn_unused_result`); `m68k_sync` returns 1 immediately after
+   `m68k_irq` reports it, without another loop iteration (its `pc` is stale).
+2. `INSN` becomes `if (c->cycles >= c->cycle_end && m68k_sync(c, pc)) return;`
+   (the sync runs before the instruction, so returning is safe and the
+   instruction has not executed). `SYNC` in `src/platform/m68k_hand.h` does the
+   same through `m68k_sync_point`.
+3. `m68k_interrupt`, after the handler returns with `pc != ret_pc`, checks the
+   A7 rule; if the slot was popped it sets `c->jump_from = c->insn_pc` and
+   `c->jump_kind = 'u'` (so a later trap names the `rte`) and returns 1 instead
+   of entering its resume loop or flushing `pending`.
+4. Each generated resume loop checks `m68k_slot_popped` before `m68k_resume`;
+   `m68k_run` still treats a remaining `c->pc` as an ordinary dispatch through
+   the unchanged function table.
+5. `m68k_call`/`m68k_call_indirect` return 0 for a dead frame and for an
+   unknown continuation, 1 for a normal return. `SYNC` and the call helpers
+   contain a `return`, so the replacement contract restricts them to the
+   replacement's own `void` function body.
 
-1. `m68k_sync` returns an `int` ("unwound"); `INSN` becomes
-   `if (m68k_sync(c, pc)) return;` (the sync runs before the instruction, so
-   returning is safe and the instruction has not executed).
-2. `m68k_interrupt`, after the handler returns with `pc != ret_pc`, checks the
-   A7 rule; if the slot was popped it returns the unwound status instead of
-   entering its resume loop.
-3. Each generated resume loop, before resuming, checks its own state: if
-   `pc == RET` clear the status and continue at `RET` (this frame is the owner
-   of the continuation); otherwise, if the A7 rule says this frame's slot is
-   popped, return and keep unwinding; otherwise resume as today.
-4. `m68k_run` treats a remaining status as an ordinary dispatch.
+The tests added with the rule:
 
-Tests this rule needs:
+- `tests/translate/run_tests.py`: `replace_slot_unwinds`,
+  `drop_return_to_entry`, `drop_return_jump_on`, the depth check in the
+  existing `pea_rts`, `irq_handler_rewrites_pc`,
+  `irq_in_sr_write_unwinds`, `recursion_same_ret`, `unwind_to_run_unknown`,
+  `soak_replace_slot_100k` and `soak_irq_deferral_100k`, the soak cases at both
+  `-O1` and `-O0`. Before the rule the two soaks grew to 6.4 MB / 8 MB of C
+  stack (the first) and died with SIGSEGV (the second); after it the maximum
+  depth equals the depth at the tenth event and stays under 4 KiB.
+- `tests/platform/test_core.c`: `irq-return-reports-continue`,
+  `irq-rewritten-pc-reports-unwound`, `irq-pea-rts-not-unwound`,
+  `irq-in-insn-unwound`, `insn-returns-before-interrupted-insn`.
+- `tests/hand`: `m68k_call` status for a dead frame, an unknown continuation
+  and a normal return, and `SYNC` leaving a replacement before a marker write.
 
-- `tests/translate/run_tests.py`: a callee that drops its return address and
-  `rts`es to the caller's caller must make the caller's C frame return (depth
-  back to the baseline), not stay in the resume loop; the existing
-  `drop_return` case covers the result values, a new case must cover the
-  depth.
-- `tests/translate/run_tests.py`: the existing `pea_rts` dispatcher case must
-  still resume nested and reach `RET` (the A7 test must not unwind it).
-- `tests/platform/test_core.c`: an interrupt handler that stores a new PC in
-  its own frame and `rte`s (or `rts`es past the frame) must report "unwound"
-  and must not let the interrupted instruction run; a handler that returns to
-  `ret_pc` must not report anything.
-- `level1` 3600 and `idle` 3000 with `RISTAR_STACK_LOG`: the frame-end depth
-  after the transition window must return to the pre-transition baseline
-  (+-64), the maximum must stay in the low kilobytes, and trace-compare and
-  the six frame columns must stay identical.
-- normal call/return, tail calls, indirect calls and the `unknown target`
-  traps must be unchanged.
+Known shape not fixed by this rule (review R5, phase 2 if ever needed): a
+callee that drops its return address and jumps (`musttail`) into code that
+never returns leaves the frames below alive forever; detection happens only
+when a frame regains control. It does not occur measurably in `idle` or
+`level1`: the frame-end depth is flat after frame 600 in both movies.
+
+Observation (not changed in this task): with the new rule the
+`db/entries.txt` line for `000508` is no longer needed for `level1`. The main
+loop's frame waiting at the `jsr $006490` slot is alive, sees `pc == $000508`
+after the stub's `rts`, and continues at the label; no `m68k_resume` lookup of
+`000508` is required any more. The line stays for now; removing it is a
+separate database change and it is still shared with other movies.
