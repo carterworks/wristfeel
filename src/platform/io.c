@@ -35,6 +35,25 @@ static uint8_t io_reg[IO_REG_COUNT];
 static unsigned pad_state[2];
 static int zstate;
 
+#define YM_BUSY_GRID_MCLK 42
+#define YM_BUSY_MCLK 1344
+#define YM_STATUS_BUSY 0x80
+
+static int64_t ym_busy_end;
+
+/* docs/hw/timing_spec_2.md section 3.7: the busy period starts on the next 42-mclk
+   step after a data-port write. Only bit 7 is modelled; the game tests nothing else. */
+static int64_t ym_busy_deadline(int64_t write_time)
+{
+  int64_t steps = (write_time + YM_BUSY_GRID_MCLK - 1) / YM_BUSY_GRID_MCLK;
+  return steps * YM_BUSY_GRID_MCLK + YM_BUSY_MCLK;
+}
+
+void io_rebase_clock(int64_t delta)
+{
+  ym_busy_end -= delta;
+}
+
 void io_reset(void)
 {
   memset(io_reg, 0, sizeof io_reg);
@@ -45,6 +64,7 @@ void io_reset(void)
   pad_state[0] = 0;
   pad_state[1] = 0;
   zstate = 0;
+  ym_busy_end = 0;
   memset(z80_ram, 0, sizeof z80_ram);
 }
 
@@ -141,7 +161,9 @@ static uint8_t z80_read8(uint32_t addr)
     case 1:
       return z80_ram[addr & 0x1FFF];
     case 2:
-      return (addr & 0x1FFF) < 4 ? 0x00 : 0xFF;
+      if ((addr & 0x1FFF) == 0)
+        return (uint8_t)(g_cpu.cycles < ym_busy_end ? YM_STATUS_BUSY : 0x00);
+      return (uint8_t)((addr & 0x1FFF) < 4 ? 0x00 : 0xFF);
     default:
       return 0xFF;
   }
@@ -154,6 +176,9 @@ static void z80_write8(uint32_t addr, uint8_t value)
     case 0:
     case 1:
       z80_ram[addr & 0x1FFF] = value;
+      break;
+    case 2:
+      if ((addr & 0x1FFF) < 4 && (addr & 1)) ym_busy_end = ym_busy_deadline(g_cpu.cycles);
       break;
     default:
       break;

@@ -1285,6 +1285,236 @@ static int test_spec_5_1_pending_without_enable(void)
   return 0;
 }
 
+static void ym_bus(int granted)
+{
+  io_reset();
+  if (granted) {
+    wr16(0xA11100, 0x0100);
+    wr16(0xA11200, 0x0100);
+  }
+}
+
+static int ym_read_at(const char *what, int64_t start, uint8_t expect, char *msg, size_t n)
+{
+  g_cpu.cycles = start;
+  uint8_t got = rd8(0xA04000);
+  if (got != expect) {
+    snprintf(msg, n, "%s: read at %lld returned %02X, expected %02X",
+             what, (long long)start, got, expect);
+    return 0;
+  }
+  if (g_cpu.cycles != start + 7) {
+    snprintf(msg, n, "%s: read at %lld ended at %lld, expected %lld",
+             what, (long long)start, (long long)g_cpu.cycles, (long long)start + 7);
+    return 0;
+  }
+  return 1;
+}
+
+static int test_spec2_ym_busy_read_without_write(void)
+{
+  char msg[220];
+  static const uint32_t quiet[3] = { 0xA04001, 0xA04002, 0xA04003 };
+
+  ym_bus(1);
+  if (!ym_read_at("no write", 1000, 0x00, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  for (unsigned i = 0; i < 3; i++) {
+    g_cpu.cycles = 1000;
+    uint8_t got = rd8(quiet[i]);
+    if (got != 0x00 || g_cpu.cycles != 1007) {
+      snprintf(msg, sizeof msg, "%06X reads %02X, ends at %lld; expected 00 at 1007",
+               quiet[i], got, (long long)g_cpu.cycles);
+      printf("NOT OK %s: %s\n", cur_name, msg);
+      return 1;
+    }
+  }
+  g_cpu.cycles = 1000;
+  if (rd8(0xA04004) != 0xFF) {
+    snprintf(msg, sizeof msg, "0xA04004 reads %02X, expected FF", rd8(0xA04004));
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  io_reset();
+  g_cpu.cycles = 1000;
+  if (rd8(0xA04000) != 0xFF || g_cpu.cycles != 1000) {
+    snprintf(msg, sizeof msg, "released bus read %02X at %lld, expected FF and no latency",
+             rd8(0xA04000), (long long)g_cpu.cycles);
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  return 0;
+}
+
+static int test_spec2_ym_busy_spec_vector_1000_2300_2407(void)
+{
+  char msg[220];
+
+  ym_bus(1);
+  g_cpu.cycles = 1000;
+  wr8(0xA04001, 0x2A);
+  if (g_cpu.cycles != 1007) {
+    snprintf(msg, sizeof msg, "write at 1000 ended at %lld, expected 1007",
+             (long long)g_cpu.cycles);
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  if (!ym_read_at("write at 1000, read at 2300", 2300, 0x80, msg, sizeof msg)
+      || !ym_read_at("write at 1000, read at 2407", 2407, 0x00, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  return 0;
+}
+
+static int test_spec2_ym_busy_window_boundary(void)
+{
+  char msg[220];
+
+  ym_bus(1);
+  g_cpu.cycles = 1000;
+  wr8(0xA04001, 0x2A);
+  if (!ym_read_at("one clock before the busy end", 2344, 0x80, msg, sizeof msg)
+      || !ym_read_at("at the busy end", 2345, 0x00, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  return 0;
+}
+
+static int test_spec2_ym_busy_grid_rounding(void)
+{
+  char msg[220];
+
+  ym_bus(1);
+  g_cpu.cycles = 722606;
+  wr8(0xA04001, 0x2A);
+  if (!ym_read_at("frame-168 write, last busy read", 723988, 0x80, msg, sizeof msg)
+      || !ym_read_at("frame-168 write, first idle read", 723989, 0x00, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+
+  ym_bus(1);
+  g_cpu.cycles = 722645;
+  wr8(0xA04001, 0x2A);
+  if (!ym_read_at("write on the grid, last busy read", 723988, 0x80, msg, sizeof msg)
+      || !ym_read_at("write on the grid, first idle read", 723989, 0x00, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+
+  ym_bus(1);
+  g_cpu.cycles = 722646;
+  wr8(0xA04001, 0x2A);
+  if (!ym_read_at("write past the grid, last busy read", 724030, 0x80, msg, sizeof msg)
+      || !ym_read_at("write past the grid, first idle read", 724031, 0x00, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  return 0;
+}
+
+static int test_spec2_ym_busy_port_writes(void)
+{
+  char msg[220];
+
+  ym_bus(1);
+  g_cpu.cycles = 1000;
+  wr8(0xA04000, 0x2A);
+  if (g_cpu.cycles != 1007) {
+    snprintf(msg, sizeof msg, "address latch write ended at %lld, expected 1007",
+             (long long)g_cpu.cycles);
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  if (!ym_read_at("address latch write", 1100, 0x00, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+
+  g_cpu.cycles = 2000;
+  wr8(0xA04001, 0x2A);
+  if (!ym_read_at("port 0 data write, last busy read", 3340, 0x80, msg, sizeof msg)
+      || !ym_read_at("port 0 data write, first idle read", 3353, 0x00, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+
+  g_cpu.cycles = 4000;
+  wr8(0xA04003, 0x00);
+  if (!ym_read_at("port 1 data write, last busy read", 5360, 0x80, msg, sizeof msg)
+      || !ym_read_at("port 1 data write, first idle read", 5369, 0x00, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+
+  g_cpu.cycles = 6000;
+  wr8(0xA04002, 0x11);
+  if (!ym_read_at("port 1 address latch write", 6100, 0x00, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  return 0;
+}
+
+static int test_spec2_ym_busy_word_write_and_repeat(void)
+{
+  char msg[220];
+
+  ym_bus(1);
+  g_cpu.cycles = 1000;
+  wr16(0xA04001, 0x2A5A);
+  if (!ym_read_at("word write at 1000", 2000, 0x80, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+
+  g_cpu.cycles = 2330;
+  wr8(0xA04001, 0x55);
+  if (!ym_read_at("repeat write, first idle read", 3689, 0x00, msg, sizeof msg)
+      || !ym_read_at("repeat write, still busy", 3600, 0x80, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+
+  ym_bus(0);
+  g_cpu.cycles = 5000;
+  wr8(0xA04001, 0x2A);
+  if (g_cpu.cycles != 5000) {
+    snprintf(msg, sizeof msg, "write without the bus ended at %lld, expected 5000",
+             (long long)g_cpu.cycles);
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  wr16(0xA11100, 0x0100);
+  wr16(0xA11200, 0x0100);
+  if (!ym_read_at("write without the bus did not start a busy period", 6000, 0x00,
+                  msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  return 0;
+}
+
+static int test_spec2_ym_busy_rebase(void)
+{
+  char msg[220];
+
+  ym_bus(1);
+  g_cpu.cycles = 895000;
+  wr8(0xA04001, 0x2A);
+  io_rebase_clock(896040);
+  if (!ym_read_at("busy window across the frame end, busy", 316, 0x80, msg, sizeof msg)
+      || !ym_read_at("busy window across the frame end, idle", 317, 0x00, msg, sizeof msg)) {
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  return 0;
+}
+
 static int test_spec_5_2_reload_at_line_261(void)
 {
   char msg[200];
@@ -1355,6 +1585,13 @@ int main(void)
     { "spec-5.2-reg10-two-and-three-line-patterns", test_spec_5_2_reg10_two_and_three },
     { "spec-5.1-pending-flag-without-enable", test_spec_5_1_pending_without_enable },
     { "spec-5.2-reload-at-line-261", test_spec_5_2_reload_at_line_261 },
+    { "spec2-ym-busy-read-without-write", test_spec2_ym_busy_read_without_write },
+    { "spec2-ym-busy-write-1000-read-2300-2407", test_spec2_ym_busy_spec_vector_1000_2300_2407 },
+    { "spec2-ym-busy-window-boundary", test_spec2_ym_busy_window_boundary },
+    { "spec2-ym-busy-grid-rounding", test_spec2_ym_busy_grid_rounding },
+    { "spec2-ym-busy-port-writes", test_spec2_ym_busy_port_writes },
+    { "spec2-ym-busy-word-write-and-repeat", test_spec2_ym_busy_word_write_and_repeat },
+    { "spec2-ym-busy-rebase-at-frame-end", test_spec2_ym_busy_rebase },
   };
 
   for (unsigned i = 0; i < sizeof tests / sizeof tests[0]; i++) {

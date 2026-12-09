@@ -16,4 +16,6 @@ int hw_scanline(void);
 int hw_line_mclk(void);
 extern unsigned hw_frame;
 
+void io_rebase_clock(int64_t delta);
+
 #endif

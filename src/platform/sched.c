@@ -140,6 +140,7 @@ static void frame_end(struct cpu *c)
   hw_frame++;
   c->cycles -= FRAME_MCLK;
   refresh_deadline -= FRAME_MCLK;
+  io_rebase_clock(FRAME_MCLK);
   next_line = 0;
   vint_point_passed = 0;
 }
