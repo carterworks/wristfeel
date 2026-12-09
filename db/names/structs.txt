@@ -1,0 +1,32 @@
+struct decoder_context
+struct hint_trampoline_layout
+struct level_object
+struct pad_port_state
+field decoder_context 0x00 4 a0 004284 stores a0-a2 at FFE6B6 with movem.l
+field decoder_context 0x04 4 a1 004284 stores a1 at FFE6B6+4 and 006C74 restores it
+field decoder_context 0x08 4 a2 004284 stores a2 at FFE6B6+8 and 006C74 restores it
+field decoder_context 0x0C 2 d0 004284 stores d0-d3 and d6 at FFE6C2 with movem.w
+field decoder_context 0x0E 2 d1 004284 stores d1 at FFE6C2+2 with movem.w
+field decoder_context 0x10 2 d2 004284 stores d2 at FFE6C2+4 with movem.w
+field decoder_context 0x12 2 d3 004284 stores d3 at FFE6C2+6 with movem.w
+field decoder_context 0x14 2 d6 004284 stores d6 at FFE6C2+8 with movem.w
+field decoder_context 0x16 2 sr 004284 copies the stacked SR to FFE6CC
+field decoder_context 0x18 4 pc 004284 copies the stacked PC to FFE6CE and 006C60 loads it into a3
+field hint_trampoline_layout 0x00 2 opcode the level-4 vector 0x70 points at FFEA70, where the game writes the 4EF9 jmp opcode
+field hint_trampoline_layout 0x02 4 target the jmp abs.l at FFEA70 takes its target from FFEA72, rewritten by 00E142 to 0044B0
+field level_object 0x00 2 handler 004ECA reads the word at (a0), masks it with 7FFC and calls the routine from the table at 00590; a slot with zero is skipped
+field level_object 0x02 1 flags 015E9E tests bit 7 to mirror the x offset and 0167B6 copies bit 4 from the player's same byte
+field level_object 0x04 1 enabled 04166C returns at once when it is zero at 04167C and 039A64 sets it to 1 before the interaction call
+field level_object 0x10 2 owner 015AFC stores the spawning object pointer a0 in the six slots it fills, at 015B10 and 015B28
+field level_object 0x14 1 slot_column 015AFC stores 0, 1 and 2 in the three pairs of slots at 015B0A and 01E288 writes the same field from FFAEF4
+field level_object 0x16 1 state 00FB9A takes the byte at 22(a0) as an index and jumps through the table at 2(pc,d0.w)
+field level_object 0x17 1 substate 03630A masks 23(a0) with 7F and uses it as a second jump-table index and 01A296 stores 2 there
+field level_object 0x20 2 x 005416 subtracts the camera FFF020 from 32(a0) and 01C39A copies 112(a1) into 32(a0)
+field level_object 0x24 2 y 005416 subtracts the camera FFF024 from 36(a0) and 01C3A0 copies 116(a1) into 36(a0)
+field level_object 0x28 2 screen_x 005416 stores x minus the camera here with movem.w at 005462
+field level_object 0x2A 2 screen_y 005416 stores y minus the camera here with the same movem.w at 005462
+field level_object 0x2D 1 slot_row 015AFC stores 0 and 1 in the two rows of slots at 015B04 and 015B1C
+field level_object 0x34 1 status 04166C tests bit 0 at 0416A4, 041700 clears bit 1 of 52(a0) and 0416E2 tests bit 1 again
+field pad_port_state 0x00 2 state 00450A stores the held buttons in the high byte at (a0) and 0044F2 reads the word
+field pad_port_state 0x02 1 previous 00450A keeps the previous held state at 2(a0) for edge detection
+field pad_port_state 0x03 1 pressed 00450A keeps the newly pressed bits at 3(a0)

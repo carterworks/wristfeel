@@ -1,0 +1,53 @@
+000200 unused_interrupt_hang every unused vector from 0x08 to 0x6C and 0x7C to 0xFC points at 000200, which is nop, nop and bra back to 000200
+000206 reset_init the reset vector at 0x004 points at 000206; it initialises the VDP, Z80 and pads and installs 0043EA as the vint callback
+000508 main_loop_continuation 006C72 rts returns here after the deferred decoder stub; it increments FFEA0C, calls 006490 and branches back to 0004EC
+004284 vint_handler level-6 autovector 0x78 points at 004284; it saves the registers, calls the FFEA8C callback and the sound driver 0C8018
+0043EA vint_vdp_dma 004284 calls it through the FFEA8C callback and 0004B0 installs it there; it programs the VDP DMA registers and restores the register 1 shadow at FFEA46
+0044F2 read_pads 004314 calls it; it points a1 at A10003 and reads A10005 after addq.w #2
+00450A read_pad_port 0044F2 calls it once per port; it toggles TH on A10003 or A10005 and stores the state at (a0)+
+004634 vdp_fill_plane 000206 and 0076C6 call it; it walks d0<<5 by 0x20 and calls 0048B8 with an increasing colour byte
+0048B6 vdp_fill_rect_zero 004CAC and 004CD0 jump here; it zeroes d1 and falls into 0048B8
+0048B8 vdp_fill_rect 004634 calls it in a loop; it builds a VRAM command from d0 and d2 and writes d1 through C00000
+004BBE decompressor_run 29 callers including 00796C and 008854; it expands bytes from (a0) to (a1) with back references
+004C24 decompressor_save_context 0520A2 and 055E3E call it; it stores SR at FFE6CC, PC 004C3E at FFE6CE, a0-a2 at FFE6B6 and sets FFE5BC
+004CA2 decompressor_clear_save_flag 004C94 branches here from the decompressor; it clears FFE5BC before the decoder continues
+004CAC vram_clear 000206 calls it; it writes the VRAM command C0000000 to C00004 and then 64 zero words to C00000
+004E44 vdp_write_register_shadow 000206 and the scene handlers call it; it writes the 19 words at FFEA44 to the VDP control port C00004
+004E5E vdp_init_register_shadow 000206 calls it; it copies 19 words from the table at 004E7E to FFEA44
+004ECA level_object_update_all walks 64-byte slots from its argument, reads the handler word at (a0) and jsr's the routine from the table at 000590
+00515A level_state_clear its whole body is lea C000 at 005162 and a 0x7FF iteration loop that clears 0x2000 bytes of the object slots
+005348 level_object_pool_init builds 83 free 50-byte objects from FFC600 and links them through 70(a1) into the free list at FFFDFA
+005416 level_object_screen_positions writes 40(a0) and 42(a0) of each slot as x minus the camera and y minus the camera, and returns when FFAEDE is 3
+00551E level_object_stream_spawn loads the definition list from FFC5FC, walks it against the camera FFF020 and copies each visible record into a new object
+005598 level_object_stream_update re-runs the visible window of 00551E after the camera moved and stores the window in FFC5F0
+006350 z80_sound_init 000206 calls it; it resets the Z80 with 006402, clears A00000 with 0064DA, calls 0C8014 and clears FFEA18
+0063C4 z80_bus_acquire 0044F2 calls it before reading the pads; it tests bit 0 of A11100 and stores whether the bus was already held in FFEA38
+0063F8 z80_bus_release 0044F2 branches to 0063F2, which reaches 0063F8 when FFEA38 is set; it writes 0 to A11100
+006402 z80_reset 006350 calls it twice; it drives A11200 low, waits three times and releases the Z80 with 0x100
+006474 input_queue_push 006A60 and 007872 call it; it appends a byte to the 8-entry queue at FFEA10 and increments FFEA18
+006490 frame_step 000508 calls it every main-loop pass; it pops one byte from the FFEA18 queue into FFE00A, FFE00B or FFE00C and then runs 006C60
+0064DA z80_ram_clear 006350 calls it; it writes 0 to 0x2000 bytes at A00000 and checks the readback
+006580 random_next_a 004284 and 59 other functions call it; it advances the seed at FFEA22 and stores the 32-bit result
+0065B2 random_next_b 004284 and 44 other functions call it; it advances the second seed at FFEA26
+006C6C decoder_wait_stub 004CA6 jumps here and it returns to 000508; it waits while FFEA08 is nonzero
+006FAC object_track_player reads the player at FFC000 (lea C000,a2) and writes a clamped approach delta to 40(a1) and 44(a1)
+0085C6 level_object_update_player calls 004ECA for the player at FFC000 with count 0 and for FFC080 with count 5
+00D1C0 level_vint_handler the vint callback 007944 installs (FFEA8C); it performs the FFAE22 and FFAE32 uploads and the per-frame VDP writes
+015AFC level_object_spawn_grid fills the six object slots from FFC080 with handler 0x28 or 0x2C and the owner a0
+015DC8 level_parameters_init writes the default level start and mode bytes FFAE23, FFAE33, FFAE8E, FFAE9A, FFAED8, FFAEEC, FFAE88 and FFAEFD
+015E9E obj_sprite_position writes the object screen point into FFE530 with movem.w at 015ECE: when the jitter byte 47(a0) is zero it keeps x = 32(a0) and y = FFAE16, otherwise it uses 32(a0)+FFAE14 and FFAE16
+015ED6 obj_hotspot_update reads the hotspot table at 015F18 and stores 32(a0)+dx and 36(a0)+dy in FFAE14 and FFAE16
+015F24 obj_screen_jitter adds the random jitter from 0065D8 to FFAE44 and FFAE48 and returns the point in d1/d2
+015F48 obj_hotspot_aim calls 015F24, stores the result in FFAE14/FFAE16 and subtracts the hotspot from it
+016C40 dma_upload_a_request compares 3(a0) with FFAE23 and builds the FFAE22 to FFAE28 upload
+016CB0 dma_upload_b_request compares 3(a0) with FFAE33 and builds the FFAE32 to FFAE38 upload
+016FC2 level_pan_update pans the camera value at 26(a0) with FFAE66 toward FFAE68/FFAE6A, with FFAE64 selecting the mode
+01B440 path_walk_step walks the object along the path recorded in FFAE7C to FFAE84 and turns 45(a0) toward the next point
+01FE2C object_probe_column probes three points at 32(a0)+FFAEBA with the y offsets FFAEBC and d3
+01FE98 object_probe_pair probes the offset point and the point below it and hands both to 01FDE8
+01FF1C terrain_cell_probe maps d1/d2 to a tile through 01429C, stores the cell at FFAE90 and the cell word at FFAEF6
+02001C object_probe_forward probes the point 32(a0)/36(a0) plus a direction offset from the table at 02005E
+04166C player_interaction_check tests the FFAEB6 long and its bytes and calls 041B4A, 042026, 041E68 and 04175A on the player at FFC000
+041B4A player_grab_result reads FFAEB7 to pick the player's next state and stores FFAE44/FFAE48 from FFE530/FFE532
+0425FE level_object_spawn_state_reset clears 1000 bytes at FFC200 and copies the record word 22(a3) into each 4-byte entry
+0C8018 sound_driver_tick 004284 calls it after the frame callback; it loads a6 from the ROM pointer at 0C8010 and writes A11100 and A11200
