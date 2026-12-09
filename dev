@@ -1,15 +1,147 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Heavy targets write the shared build tree: they compile or link objects,
+# regenerate build/gen, or run whole-movie comparisons. Everything else stays
+# parallel. Add names to the list; the families below cover a whole prefix.
+HEAVY_TARGETS="
+  build game-binaries run-headless clean
+  translate check-translate analyze
+  test
+  oracle oracle-m68k oracle-dasm check-decode check-cycles
+  difftest check-difftest
+  ref check-vdp-render
+  rig-run compare-rig trace-compare check-trace-compare
+  check-game-objects check-game-objects-final check-game-objects-selftest
+  check-platform-core check-platform-sched check-platform-vdp-io check-backend-sdl
+  check-hand-helpers check-ramcode check-ram-trampoline
+  assets check-assets
+  oracle-z80 oracle-z80-table check-z80-oracle
+  ym-vectors check-ym-oracle check-sdl-input check-verify-tree
+  ${RISTAR_HEAVY_TARGETS:-}
+"
+# check-difftest* is one target per difftest family; web-* is every Emscripten build.
+IFS=$' \t' read -r -a heavy_list <<<"${HEAVY_TARGETS//$'\n'/ }"
+
+is_heavy() {
+  local t
+  case "$1" in
+    check-difftest* | web-*) return 0 ;;
+  esac
+  for t in "${heavy_list[@]}"; do
+    if [ "$t" = "$1" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+lock_info="$root/build/.locks/heavy.info"
+
+lock_holder() {
+  local targets= pid= start= key value
+  if [ -r "$lock_info" ]; then
+    while IFS='=' read -r key value; do
+      case "$key" in
+        targets) targets="$value" ;;
+        pid) pid="$value" ;;
+        start) start="$value" ;;
+      esac
+    done <"$lock_info"
+  fi
+  printf 'pid=%s started=%s targets=%s' "${pid:-unknown}" "${start:-unknown}" "${targets:-unknown}"
+}
+
+take_heavy_lock() {
+  local what="$1" timeout="${RISTAR_LOCK_TIMEOUT:-}" waited=0
+  case "$timeout" in
+    "") ;;
+    *[!0-9]*) echo "dev: RISTAR_LOCK_TIMEOUT must be whole seconds, got '$timeout'" >&2; exit 2 ;;
+  esac
+  mkdir -p "$(dirname "$lock_info")"
+  # clean deletes build/, so the locked inode is the checkout directory, which no
+  # target removes. The fd survives the exec below, so the kernel drops the lock
+  # however the command ends.
+  exec 8<"$root"
+  if ! flock -n 8; then
+    sleep 0.1
+    printf 'dev: waiting for the heavy lock: %s\n' "$(lock_holder)" >&2
+    if [ "$timeout" = 0 ]; then
+      printf 'dev: gave up at once (RISTAR_LOCK_TIMEOUT=0): %s\n' "$(lock_holder)" >&2
+      exit 75
+    fi
+    while ! flock -w 1 8; do
+      waited=$((waited + 1))
+      if [ -n "$timeout" ] && [ "$waited" -ge "$timeout" ]; then
+        printf 'dev: gave up after %ss (RISTAR_LOCK_TIMEOUT=%s): %s\n' \
+          "$waited" "$timeout" "$(lock_holder)" >&2
+        exit 75
+      fi
+      if [ $((waited % 30)) -eq 0 ]; then
+        printf 'dev: waited %ss for the heavy lock: %s\n' "$waited" "$(lock_holder)" >&2
+      fi
+    done
+  fi
+  printf 'targets=%s\npid=%s\nstart=%s\n' "$what" "$$" "$(date '+%Y-%m-%d %H:%M:%S')" >"$lock_info.$$"
+  mv "$lock_info.$$" "$lock_info"
+  export RISTAR_HEAVY_LOCK_HELD=1
+}
+
 if [ -n "${RISTAR_DEV_SHELL:-}" ]; then
-  exec "$@"
+  in_shell=1
+else
+  in_shell=0
+  export RISTAR_DEV_SHELL=1
 fi
-export RISTAR_DEV_SHELL=1
+
+force_lock=0
+if [ "${1:-}" = "--heavy" ]; then
+  force_lock=1
+  shift
+fi
+
+shell=
+case "${1:-}" in
+  web*) shell="#web" ;;
+esac
+
 case "${1:-}" in
   ""|-h|--help)
     echo "usage: ./dev <target>   run 'make <target>' in the dev shell (build, test, ref, ...)"
     echo "       ./dev -- <cmd>   run any command in the dev shell"
+    echo "       ./dev web-<target>   same, in the web (Emscripten + node) shell"
+    echo "       ./dev --heavy -- <cmd>   hold the shared-build lock around <cmd>"
+    echo "       RISTAR_LOCK_TIMEOUT=<s>  stop waiting for the lock with exit code 75"
     exit 0 ;;
-  --) shift; exec nix develop "$root" --command "$@" ;;
-  *) exec nix develop "$root" --command make -C "$root" "$@" ;;
 esac
+
+mode=make
+if [ "${1:-}" = "--" ]; then
+  mode=command
+  shift
+  [ $# -gt 0 ] || { echo "dev: -- needs a command" >&2; exit 2; }
+fi
+label="$*"
+
+want_lock=0
+if [ "$force_lock" = 1 ]; then
+  want_lock=1
+elif [ "$mode" = make ]; then
+  for target in "$@"; do
+    if is_heavy "$target"; then
+      want_lock=1
+      break
+    fi
+  done
+fi
+if [ "$want_lock" = 1 ] && [ -z "${RISTAR_HEAVY_LOCK_HELD:-}" ]; then
+  take_heavy_lock "$label"
+fi
+
+if [ "$mode" = command ]; then
+  if [ "$in_shell" = 1 ]; then exec "$@"; fi
+  exec nix develop "$root" --command "$@"
+fi
+if [ "$in_shell" = 1 ]; then exec make -C "$root" "$@"; fi
+exec nix develop "$root$shell" --command make -C "$root" "$@"

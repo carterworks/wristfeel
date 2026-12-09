@@ -1,8 +1,19 @@
 GAME_OBJDIR := $(BUILD)/game-obj
 GAME_TRACE_OBJDIR := $(BUILD)/game-obj-trace
-GAME_PLATFORM_SRCS := $(filter-out src/platform/backend_sdl.c,$(wildcard src/platform/*.c))
+# Unwired work-in-progress files under src/platform must not enter the game link,
+# so the hand-written sources are explicit: a task that wires a file adds it here.
+GAME_PLATFORM_SRCS := \
+  src/platform/backend_headless.c \
+  src/platform/bus.c \
+  src/platform/io.c \
+  src/platform/m68k_rt.c \
+  src/platform/main.c \
+  src/platform/run.c \
+  src/platform/sched.c \
+  src/platform/vdp_io.c \
+  src/platform/vdp_render.c
 GAME_SHARED_SRCS = $(filter-out src/platform/backend_headless.c,$(GAME_PLATFORM_SRCS))
-GAME_GAME_SRCS = $(wildcard src/game/*.c)
+GAME_GAME_SRCS := src/game/ram_trampoline.c
 GAME_HDRS = $(wildcard src/platform/*.h) $(wildcard src/game/*.h) $(BUILD)/gen/gen.h
 
 GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
@@ -75,14 +86,19 @@ $(GAME_TRACE_OBJDIR)/%.d: %.c $(GAME_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(GAME_CFLAGS) -DM68K_TRACE -MM -MT $(@:.d=.o) -MF $@ $<
 
+# ld unlinks its output file before writing it, so a failed link would destroy the
+# binary other workers are using; link to a temporary name and rename on success.
 $(HEADLESS_BIN): $(HEADLESS_OBJS)
-	$(CC) -g $^ -lm -o $@
+	$(CC) -g $^ -lm -o $@.tmp
+	@mv $@.tmp $@
 
 $(SDL_BIN): $(SDL_OBJS)
-	$(CC) -g $^ $(SDL2_LIBS) -lm -o $@
+	$(CC) -g $^ $(SDL2_LIBS) -lm -o $@.tmp
+	@mv $@.tmp $@
 
 $(TRACE_BIN): $(TRACE_OBJS)
-	$(CC) -g $^ -lm -o $@
+	$(CC) -g $^ -lm -o $@.tmp
+	@mv $@.tmp $@
 
 .PHONY: build game-binaries run-headless check-game-objects check-game-objects-final
 
