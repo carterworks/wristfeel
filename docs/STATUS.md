@@ -4,13 +4,12 @@ State described: commit `1477ea6` ("Log integration checks 0020").  Every number
 
 ## Now running / Next / Blocked
 
-- Updated by integration pass 0021b. Pool: 19 DeepSeek workers running; target 20. Hand-decompilation waves so far: none (accepted 0, rejected 0).
-- Now running: FM busy bit and interrupt entry cost in the platform (timing spec 2, steps 1-2); verifier task D3; small verifier for leaf functions (`verify-leaf`); browser page with ROM file picker and a headless browser test; SDL keyboard input proof and README; Z80 differential test against the reference core; comparison of our FM/PSG synthesis with the reference renderer; reference sound capture; more input movies for coverage; naming wave (four RAM regions plus the program map's names); asset extractors for graphics/palettes and level structure; explicit game source list fix.
-- Done since 0021a, not yet committed (wait for the source list fix): Z80 static translator for the sound program (360 instructions, check-z80), FM synthesis (check-ym, 61 cases), PSG, mixer, resampler and ring buffer (check-audio, 27 cases), WebAssembly headless build under node with frame hashes equal to native (web-smoke), build lock for heavy targets.
-- Next: verifier tasks D4 and D5; wiring sound into the platform and both backends; first hand-decompilation pilot of about ten leaf functions, then an Opus 5.5 review before scaling up.
+- Updated by integration pass 0021c. Pool: about 15 DeepSeek workers (20 were tried: load average 17 on 12 cores, 2.3 GB available, heavy-lock waits up to 8 minutes; held but slow). Hand-decompilation waves so far: none (accepted 0, rejected 0).
+- Now running: FM busy bit and interrupt entry cost in the platform (timing spec 2, steps 1-2); verifier task D3; small verifier for leaf functions (`verify-leaf`); browser page with ROM file picker and a headless browser test; SDL keyboard input proof and README; Z80 differential test against the reference core; comparison of our FM/PSG synthesis with the reference renderer; more input movies for coverage; names from the program map; asset extractors for graphics/palettes and level structure.
+- Next: wiring sound into the platform and both backends (blocked on the timing task releasing io.c/sched.c); verifier tasks D4 and D5; a review of the name database; first hand-decompilation pilot of about ten leaf functions, then an Opus 5.5 review before scaling up.
 - Blocked: nothing waits on a decision. Hand-decompilation waits for a verifier to accept its first function.
 - Parked: further cycle-exact timing work against the reference emulator (see docs/notes/frame_differences.md).
-- Pictures and sound to look at or listen to (under build/, not committed): build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav (regenerate with `./dev pictures MOVIE=level1`, `./dev assets-pcm`).
+- To look at or listen to (under build/, not committed): build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav, build/ref-sound/level1/audio.wav (the REFERENCE emulator's sound for the level1 movie; the native game is still silent).
 
 ## In one screen
 
@@ -91,7 +90,7 @@ The full differential test also passes with the other random seeds 424242 (logs/
 
 For `check-game-objects`, the 111 objects and 15,647 symbols are counted by `tools/check_game_objects.sh` from the same object lists the link rules use (mk/game.mk).  It allows only the C runtime stubs and the names the oracle harnesses share, and it fails when either allow-list is emptied: logs/0018 records both `GAME_CRT_SYMBOLS=` and `GAME_SHARED_SYMBOLS=` runs ending in `FAIL: check-game-objects`.
 
-Notes added in batch 0021b, one line each:
+Notes added in batches 0021b and 0021c, one line each:
 
 | note | what it holds |
 |---|---|
@@ -104,6 +103,9 @@ Notes added in batch 0021b, one line each:
 | docs/hw/psg_spec.md | PSG chip clean-room behaviour specification |
 | docs/notes/ym_oracle.md | reference renderer with 53 vectors |
 | docs/notes/licence_inventory.md | third-party licence evidence and gaps |
+| docs/z80_translator.md | Z80 static translator: decoder, analysis, emitter, runtime |
+| docs/notes/ref_sound_capture.md | reference sound capture: write counts, PSG use, hash proof |
+| docs/notes/z80_oracle.md | reference Z80 core wrapper, single-step API, self-test |
 
 ## 5. Translator correctness per instruction family
 
@@ -259,7 +261,8 @@ The commits are named in logs/0016 (`git log --oneline`): 9f9e17a "Fix review 00
 
 - No sound.
   - The Z80 program is a 732-byte sample player; with its 4,991 bytes of data it is a 5,723-byte image copied raw from the ROM once (docs/notes/z80_driver.md section 1).
-  - The music is sequenced by 68000 code that is already translated, and that code writes the YM2612 directly (docs/notes/z80_driver.md section 2).
+  - The music is sequenced by 68000 code that is already translated (docs/notes/z80_driver.md section 2), but most FM chip writes come from the Z80 sample player: 333,680 of 359,622 YM writes on `idle` and 564,830 of 587,232 on `level1`, and the translated 68000 code writes the rest, 25,942 and 22,402 (docs/notes/ref_sound_capture.md sections 2 and 4).
+  - The PSG is used as well: 4,415 PSG writes on `idle` and 8,517 on `level1`, all from the 68000, on the tone, volume and noise registers, starting with a four-channel mute at frame 3 (docs/notes/ref_sound_capture.md section 4).
   - The platform drops every one of those writes and has no YM2612 model, so the FM side is silent (docs/notes/z80_driver.md sections 2 and 6).
   - Synthesis is the main missing piece; the note proposes a shared YM2612 register file, the driver as a polled task, and then synthesis (docs/notes/z80_driver.md sections 6 and 8).
   - The licence statements in that note are from memory and unverified (docs/notes/z80_driver.md section 7; section 15).
@@ -303,7 +306,7 @@ The commits are named in logs/0016 (`git log --oneline`): 9f9e17a "Fix review 00
 
 The table summarises docs/notes/third_party_licences.md, which gives the version, store path, licence text location and evidence for each row.  That note also lists the third-party components inside the Genesis Plus GX tree, all oracle only: `z80.c` (freeware, non-commercial), `ym3438.c` (LGPL-2.1), `opll.c` (non-commercial, no sale), `md_ntsc.c` (LGPL-2.1), `blip_buf.c` (no licence statement in that tree) and `ym2413.c` (copyright line only).  Its open questions are: no licence text installed for SDL3, clang/LLVM, glibc, GNU Make or pkg-config; no licence grant found for `blip_buf` or `ym2413`; `oracle/m68k/m68kconf.h` says Musashi 3.32 while the built core is 4.60, and its edit history is not recorded; the Musashi revision is pinned only in `flake.lock`; it is unknown whether `ym2413.o` contributes code under the configured build; and the repository has no `LICENSES/`, `NOTICE` or SPDX file.
 
-For a future YM2612, docs/notes/z80_driver.md section 7 lists these options with licences "as I recall": ymfm (BSD-3-Clause), Nuked-OPN2 (LGPL-2.1), MAME `ym2612` (MAME licence), the Genesis Plus GX core (non-commercial, unusable in the game), BlastEm and Exodus (GPL, unusable), and an own implementation; it also mentions the PSG (SN76489), which this game does not use.  Those licence statements were not checked against the packages (docs/notes/z80_driver.md section 7; section 15).
+For a future YM2612, docs/notes/z80_driver.md section 7 lists these options with licences "as I recall": ymfm (BSD-3-Clause), Nuked-OPN2 (LGPL-2.1), MAME `ym2612` (MAME licence), the Genesis Plus GX core (non-commercial, unusable in the game), BlastEm and Exodus (GPL, unusable), and an own implementation; it also mentions the PSG (SN76489), which this game does use: the reference sound capture counts 4,415 PSG writes on `idle` and 8,517 on `level1`, all from the 68000 (docs/notes/ref_sound_capture.md section 4).  Those licence statements were not checked against the packages (docs/notes/z80_driver.md section 7; section 15).
 
 The platform-layer audit history:
 
