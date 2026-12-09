@@ -38,7 +38,20 @@ static uint32_t call_pc;
 static int hook_seen;
 static uint32_t hook_pc;
 static uint16_t hook_opcode;
+static int hook_deferred;
 static int trace_cycles;
+
+static uint32_t *defer_addresses;
+static size_t defer_count;
+static int defer_given;
+static unsigned long long deferred_instructions;
+
+#define DEFER_VIOLATION_EXIT 5
+#define HARDWARE_FIRST 0x00A00000u
+#define HARDWARE_END 0x00E00000u
+
+static int defer_contains(uint32_t pc);
+static void defer_bus_check(uint32_t address, unsigned size);
 
 static void print_cycle_stats(void)
 {
@@ -144,41 +157,49 @@ void m68k_trace(struct cpu *c, uint32_t pc)
 
 unsigned int m68k_read_memory_8(unsigned int address)
 {
+  defer_bus_check(address, 1);
   return rd8(address);
 }
 
 unsigned int m68k_read_memory_16(unsigned int address)
 {
+  defer_bus_check(address, 2);
   return rd16(address);
 }
 
 unsigned int m68k_read_memory_32(unsigned int address)
 {
+  defer_bus_check(address, 4);
   return rd32(address);
 }
 
 unsigned int m68k_read_immediate_16(unsigned int address)
 {
+  defer_bus_check(address, 2);
   return rd16(address);
 }
 
 unsigned int m68k_read_immediate_32(unsigned int address)
 {
+  defer_bus_check(address, 4);
   return rd32(address);
 }
 
 unsigned int m68k_read_pcrelative_8(unsigned int address)
 {
+  defer_bus_check(address, 1);
   return rd8(address);
 }
 
 unsigned int m68k_read_pcrelative_16(unsigned int address)
 {
+  defer_bus_check(address, 2);
   return rd16(address);
 }
 
 unsigned int m68k_read_pcrelative_32(unsigned int address)
 {
+  defer_bus_check(address, 4);
   return rd32(address);
 }
 
@@ -199,21 +220,25 @@ unsigned int m68k_read_disassembler_32(unsigned int address)
 
 void m68k_write_memory_8(unsigned int address, unsigned int value)
 {
+  defer_bus_check(address, 1);
   wr8(address, (uint8_t)value);
 }
 
 void m68k_write_memory_16(unsigned int address, unsigned int value)
 {
+  defer_bus_check(address, 2);
   wr16(address, (uint16_t)value);
 }
 
 void m68k_write_memory_32(unsigned int address, unsigned int value)
 {
+  defer_bus_check(address, 4);
   wr32(address, value);
 }
 
 void m68k_write_memory_32_pd(unsigned int address, unsigned int value)
 {
+  defer_bus_check(address, 4);
   wr16(address + 2, (uint16_t)value);
   wr16(address, (uint16_t)(value >> 16));
 }
@@ -292,9 +317,14 @@ static void rig_instruction_hook(unsigned int pc)
   hook_seen = 1;
   hook_pc = pc & 0xFFFFFF;
   hook_opcode = fetch_word(hook_pc);
+  hook_deferred = defer_given && defer_contains(hook_pc);
   if (hook_opcode == 0x4E72 || cycles_table[hook_opcode] == 0) {
     fprintf(stderr, "RIG: unsupported opcode %04X at %06X\n", hook_opcode, hook_pc);
     exit(4);
+  }
+  if (hook_deferred) {
+    deferred_instructions++;
+    return;
   }
   if (m68k_trace_state.hash_file || m68k_trace_state.dump_file) trace_current(hook_pc);
 }
@@ -316,6 +346,119 @@ static int load_cycles(const char *path)
   return 1;
 }
 
+static int load_defer(const char *path)
+{
+  FILE *f = fopen(path, "r");
+  if (!f) {
+    fprintf(stderr, "RIG: cannot read deferral file %s\n", path);
+    return 0;
+  }
+
+  size_t capacity = 0;
+  unsigned long previous = 0;
+  int first = 1;
+  int line_number = 0;
+  char line[64];
+  int ok = 1;
+
+  while (ok && fgets(line, sizeof line, f)) {
+    line_number++;
+    char *begin = line;
+    while (*begin == ' ' || *begin == '\t') begin++;
+    char *end = begin + strlen(begin);
+    while (end > begin && (end[-1] == '\n' || end[-1] == '\r' ||
+                           end[-1] == ' ' || end[-1] == '\t')) {
+      end--;
+    }
+    if (begin == end) continue;
+    if (end - begin != 6) {
+      fprintf(stderr, "RIG: deferral file %s line %d: want six hex digits\n",
+              path, line_number);
+      ok = 0;
+      break;
+    }
+    unsigned long address = 0;
+    for (char *p = begin; p < end; p++) {
+      int digit;
+      if (*p >= '0' && *p <= '9') digit = *p - '0';
+      else if (*p >= 'A' && *p <= 'F') digit = *p - 'A' + 10;
+      else if (*p >= 'a' && *p <= 'f') digit = *p - 'a' + 10;
+      else {
+        digit = -1;
+      }
+      if (digit < 0) {
+        fprintf(stderr, "RIG: deferral file %s line %d: want six hex digits\n",
+                path, line_number);
+        ok = 0;
+        break;
+      }
+      address = address * 16 + (unsigned long)digit;
+    }
+    if (!ok) break;
+    if (!first && address <= previous) {
+      fprintf(stderr, "RIG: deferral file %s line %d: addresses must ascend\n",
+              path, line_number);
+      ok = 0;
+      break;
+    }
+    if (defer_count == capacity) {
+      capacity = capacity ? capacity * 2 : 256;
+      uint32_t *grown = realloc(defer_addresses, capacity * sizeof *grown);
+      if (!grown) {
+        fprintf(stderr, "RIG: out of memory reading deferral file %s\n", path);
+        ok = 0;
+        break;
+      }
+      defer_addresses = grown;
+    }
+    defer_addresses[defer_count++] = (uint32_t)address;
+    previous = address;
+    first = 0;
+  }
+  if (ok && ferror(f)) {
+    fprintf(stderr, "RIG: cannot read deferral file %s\n", path);
+    ok = 0;
+  }
+  fclose(f);
+  return ok;
+}
+
+static int defer_contains(uint32_t pc)
+{
+  uint32_t address = pc & 0xFFFFFFu;
+  size_t lo = 0, hi = defer_count;
+  while (lo < hi) {
+    size_t mid = lo + (hi - lo) / 2;
+    if (defer_addresses[mid] < address) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < defer_count && defer_addresses[lo] == address;
+}
+
+static void print_defer_stats(void)
+{
+  if (!defer_given) return;
+  fprintf(stderr, "RIG defer: deferred_instructions=%llu addresses=%zu\n",
+          deferred_instructions, defer_count);
+}
+
+static _Noreturn void defer_violation(uint32_t address)
+{
+  fprintf(stderr, "DEFER VIOLATION pc=%06X address=%06X\n",
+          hook_pc & 0xFFFFFFu, address & 0xFFFFFFu);
+  trace_close(&m68k_trace_state);
+  exit(DEFER_VIOLATION_EXIT);
+}
+
+static void defer_bus_check(uint32_t address, unsigned size)
+{
+  if (!hook_deferred) return;
+  for (unsigned offset = 0; offset < size; offset += 2) {
+    uint32_t word = (address + offset) & 0xFFFFFFu;
+    if (word >= HARDWARE_FIRST && word < HARDWARE_END) defer_violation(word);
+  }
+}
+
 static int rig_int_ack(int level)
 {
   hw_irq_ack(&g_cpu, level);
@@ -332,6 +475,7 @@ static int rig_int_ack(int level)
 int main(int argc, char **argv)
 {
   const char *cycle_path = NULL;
+  const char *defer_path = NULL;
   char **args = calloc((size_t)argc + 1, sizeof *args);
   if (!args) return 2;
 
@@ -345,6 +489,14 @@ int main(int argc, char **argv)
       cycle_path = argv[++i];
       continue;
     }
+    if (!strcmp(argv[i], "--defer")) {
+      if (i + 1 >= argc) {
+        fprintf(stderr, "RIG: --defer needs a file\n");
+        return 2;
+      }
+      defer_path = argv[++i];
+      continue;
+    }
     if (!strcmp(argv[i], "--trace-cycles")) {
       trace_cycles = 1;
       continue;
@@ -356,6 +508,11 @@ int main(int argc, char **argv)
     return 2;
   }
   if (!load_cycles(cycle_path)) return 2;
+  if (defer_path) {
+    if (!load_defer(defer_path)) return 2;
+    defer_given = 1;
+    atexit(print_defer_stats);
+  }
 
   struct run_options options;
   if (!run_parse_args(nargs, args, &options)) return 2;
@@ -382,7 +539,10 @@ int main(int argc, char **argv)
   unsigned level_given = 0;
 
   for (;;) {
-    if (g_cpu.cycles >= g_cpu.cycle_end) {
+    uint32_t pc = (uint32_t)m68k_get_reg(NULL, M68K_REG_PC) & 0xFFFFFF;
+    int deferred = defer_given && defer_contains(pc);
+
+    if (!deferred && g_cpu.cycles >= g_cpu.cycle_end) {
       save_musashi_state();
       hw_sync(&g_cpu);
       if (debug && hw_frame != debug_frame) {
@@ -396,8 +556,6 @@ int main(int argc, char **argv)
       }
     }
 
-    uint32_t pc = (uint32_t)m68k_get_reg(NULL, M68K_REG_PC) & 0xFFFFFF;
-
     call_pc = pc;
     hook_seen = 0;
     unsigned long acks_before = irq_serial;
@@ -409,6 +567,14 @@ int main(int argc, char **argv)
       return 4;
     }
     unsigned long acks = irq_serial - acks_before;
+    if (deferred && acks) {
+      /* A deferred instruction must not be a sync point, so the core cannot be
+         offered an interrupt before it and cannot accept one inside it. */
+      fprintf(stderr, "DEFER VIOLATION pc=%06X interrupt level=%d\n",
+              pc & 0xFFFFFFu, (int)level_given);
+      trace_close(&m68k_trace_state);
+      return DEFER_VIOLATION_EXIT;
+    }
     if (acks) {
       /* The return value includes Musashi's 44-cycle interrupt entry, which the
          acknowledge callback has already charged; only the instruction is left. */
@@ -429,7 +595,7 @@ int main(int argc, char **argv)
       stat_diff[opcode] += (int64_t)used - cycles_table[opcode];
     }
 
-    if (g_cpu.irq != (uint8_t)level_given) {
+    if (!deferred && g_cpu.irq != (uint8_t)level_given) {
       level_given = g_cpu.irq;
       m68k_set_irq(level_given);
     }

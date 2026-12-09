@@ -278,3 +278,20 @@ FAIL: trace-compare first_diff=1
 
 While the game does not accept the option, the comparison stops with a single
 line: `FAIL: trace-compare game does not accept --trace-cycles ...`.
+
+## 8. Traces under deferral
+
+With a deferral set (section 3 of `docs/notes/verifier_design.md`) the record
+stream contains exactly the non-deferred instructions of the run, in order: at
+a deferred PC neither the rig nor the game's trace hook writes a record, while
+the instruction's cost is still charged and appears in the time field of the
+next record. The `index` therefore counts only written records, so a deferred
+run has fewer records than the same run without the set and its `end` count is
+the number of non-deferred instructions; hash chunk boundaries follow the
+filtered stream. The rig reads the set with `--defer FILE`; the game side is
+built with the same file into `build/ristar-trace-defer`, and the record format,
+hash input order and frame rebasing are unchanged. An empty set is byte-for-byte
+the run without the option. A hardware access from a deferred instruction is a
+contract violation and aborts the rig with exit code 5 and
+`DEFER VIOLATION pc=<pc> address=<address>`, so such a record never appears in a
+completed trace.

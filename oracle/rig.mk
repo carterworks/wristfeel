@@ -26,21 +26,30 @@ $(RIG): $(RIG_PLATFORM_OBJS) $(RIG_OBJDIR)/main.o $$(MUSASHI_OBJS)
 
 oracle: $(RIG)
 
-RIG_RUNS := $(patsubst movies/%.txt,$(BUILD)/rig/%/hashes.txt,$(wildcard movies/*.txt))
+DEFER ?=
+RIG_DEFER_ARG := $(if $(DEFER),--defer $(DEFER))
+RIG_MOVIES := $(if $(MOVIE),$(MOVIE),$(patsubst movies/%.txt,%,$(wildcard movies/*.txt)))
+RIG_DIR := $(if $(DEFER),$(BUILD)/rig-defer,$(BUILD)/rig)
+RIG_RUNS := $(patsubst %,$(RIG_DIR)/%/hashes.txt,$(RIG_MOVIES))
+RIG_REF_RUNS := $(patsubst %,$(BUILD)/ref/%/hashes.txt,$(RIG_MOVIES))
 
-$(BUILD)/rig/%/hashes.txt: movies/%.txt $(RIG) $(BUILD)/oracle/musashi_cycles.bin
-	@mkdir -p $(BUILD)/rig
+$(RIG_DIR)/%/hashes.txt: movies/%.txt $(RIG) $(BUILD)/oracle/musashi_cycles.bin
+	@mkdir -p $(RIG_DIR)
 	@frames=$$(awk '/^# frames:/ { print $$3; exit }' $<); \
 	if [ -z "$$frames" ]; then frames=3000; fi; \
 	$(RIG) --cycles $(BUILD)/oracle/musashi_cycles.bin --rom $(ROM) \
-	  --out $(BUILD)/rig/$* --movie $< --frames $$frames --frame-every 60 --state-every 300
+	  $(RIG_DEFER_ARG) --out $(RIG_DIR)/$* --movie $< --frames $$frames \
+	  --frame-every 60 --state-every 300
 
-.PHONY: rig-run compare-rig
+.PHONY: rig-run compare-rig check-rig-defer
 rig-run: $(RIG_RUNS)
 
-compare-rig: $(REF_RUNS) $(RIG_RUNS)
-	@for movie in $(wildcard movies/*.txt); do \
-	  name=$$(basename $$movie .txt); \
-	  python3 tools/compare_runs.py $(BUILD)/ref/$$name $(BUILD)/rig/$$name --name rig-$$name; \
+compare-rig: $(RIG_REF_RUNS) $(RIG_RUNS)
+	@for name in $(RIG_MOVIES); do \
+	  python3 tools/compare_runs.py $(BUILD)/ref/$$name $(RIG_DIR)/$$name --name rig-$$name; \
 	done
 	@echo "PASS: compare-rig (report only)"
+
+check-rig-defer: $(RIG) $(BUILD)/oracle/musashi_cycles.bin
+	@bash tests/rig/check_defer.sh "$(RIG)" "$(BUILD)/oracle/musashi_cycles.bin" \
+	  "$(ROM)" "$(BUILD)/check-rig-defer"
