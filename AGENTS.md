@@ -24,6 +24,7 @@ A task works on one world or the other. Never move or copy code between them.
 11. Licence wall: whoever reads the reference emulator's source (`$GPGX_SRC`, or third-party code under `oracle/`) writes specifications and tests only, never code under `src/`. A task that edits `src/platform` never reads that source; it works from `docs/hw/*.md`.
 12. Shared build tree: `build/` belongs to all agents. Do not run `./dev translate`, `./dev build` or `./dev clean` unless your task says so. If a build fails in a file that is not yours, wait and retry; never edit it.
 13. A trap (`TRAP pc=...`) is the correct result for missing knowledge. Never work around one; fix the analysis database or write the missing piece.
+14. No system-wide side effects outside the repository and its worktrees: never create input devices (uinput, virtual controllers visible to other programs), never read or write under the owner's home directory outside the repository unless the task lists the path, never leave a process running after the task ends, never open a window on the owner's desktop unless the task says so. If a diagnosis needs something outside, describe it in the report and ask first.
 
 ## How work is organised
 - A worker owns one component or one cluster end to end (decisions, code, tests, its check); file ownership between workers is disjoint, and a change needed in another worker's files is reported, not made.
