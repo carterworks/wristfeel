@@ -140,7 +140,7 @@ pass_case d_no_display
 play_frames e_audio_fails "$rt_wayland" SDL_AUDIODRIVER=no-such-driver
 expect_status e_audio_fails "$?" 0
 expect_line e_audio_fails "audio: SDL_AUDIODRIVER=no-such-driver (set by you)"
-expect_line e_audio_fails "no sound: SDL could not start audio"
+expect_line e_audio_fails "no sound: the game could not open audio"
 expect_frames e_audio_fails
 pass_case e_audio_fails
 
