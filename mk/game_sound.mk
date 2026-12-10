@@ -8,7 +8,8 @@ $(GAME_SOUND_COMPARE): tests/game_sound/compare_sound.c
 	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -o $@ $< -lm
 
 .PHONY: check-game-sound
-check-game-sound: $(ROM) $(HEADLESS_BIN) $(GAME_SOUND_COMPARE)
+check-game-sound: $(ROM) $(HEADLESS_BIN) $(GAME_SOUND_COMPARE) \
+    $(foreach movie,$(GAME_SOUND_MOVIES),$(BUILD)/ref-sound/$(movie)/capture.stamp)
 	@$(GAME_SOUND_LOCK) bash tests/game_sound/check.sh "$(HEADLESS_BIN)" "$(GAME_SOUND_COMPARE)" \
 	  "$(ROM)" "$(BUILD)/ref-sound" "$(GAME_SOUND_WORK)" "$(BUILD)/sound" $(GAME_SOUND_MOVIES)
 

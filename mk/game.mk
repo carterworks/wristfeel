@@ -161,6 +161,7 @@ $(TRACE_BIN): $(TRACE_OBJS)
 	@mv $@.tmp $@
 
 $(HEADLESS_BIN) $(SDL_BIN) $(TRACE_BIN) $(HAND_OBJS): | $(HAND_SHIPPED_STAMP)
+$(HAND_OBJS) $(HAND_OBJS:.o=.d): $(BUILD)/gen/names.h
 
 # A shipped hand-written file must be byte for byte the file the leaf verifier
 # passed (review 0005 P1); tools/hand_accept.py records the hashes at acceptance.

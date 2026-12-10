@@ -1,6 +1,13 @@
 NAMES_SEGMENT = FF9000:$(TRANSLATE_RAMCODE):ff9000
 NAMES_ARGS = --rom $(ROM) --db db/names --analysis-db db --segment $(NAMES_SEGMENT) \
   --analysis $(BUILD)/gen/analysis.json --profile $(BUILD)/analysis/ram_access.json
+NAMES_HEADER := $(BUILD)/gen/names.h
+
+# export-header leaves an unchanged header alone; the touch keeps it from looking
+# stale to make and to tools/verify_leaf.py once a database file is newer.
+$(NAMES_HEADER): tools/names.py $(wildcard db/names/*.txt)
+	@python3 tools/names.py export-header --db db/names --out $@
+	@touch $@
 
 .PHONY: ram-profile names-list names-check check-names
 

@@ -8,9 +8,10 @@ definitions and two tile attribute tables are produced by 01430A and 004BBE
 and compared byte for byte.  Layer 3: every main stage's 004916 tile stream is
 decoded by the translated routine and compared with tools/assets/maps.py.
 
-When a private copy of the game binary is available, the level1 movie is run
-past the round 1 load and the layout, object table, palette, attribute tables
-and two VRAM uploads are compared with the extractor.
+A private copy of build/ristar-headless runs the level1 movie past the round 1
+load and the layout, object table, palette, attribute tables and two VRAM
+uploads are compared with the extractor; a movie part that does not run fails
+the check.
 """
 
 import argparse
@@ -256,14 +257,17 @@ def main(argv):
         return 1
 
     verified = result.verified_stages(levels.REACHABLE_STAGE_COUNT)
-    if movie_ok:
-        print("movie: level 0 in-situ at frames %s ok"
-              % ", ".join(map(str, STATE_FRAMES)))
-    elif not args.no_movie:
-        print("movie: level 0 in-situ check did not run or differ")
     print("levels: %d descriptions, %d reachable stages verified for objects, "
           "layout and tile data" % (levels.OBJECT_TABLE_COUNT, verified))
-    print("PASS: check-assets-levels levels=%d verified=%d"
+    if not movie_ok:
+        print("FAIL: check-assets-levels movie in-situ check %s "
+              "(levels=%d verified=%d)"
+              % ("skipped by --no-movie" if args.no_movie else "did not run",
+                 levels.OBJECT_TABLE_COUNT, verified))
+        return 1
+    print("movie: level 0 in-situ at frames %s ok"
+          % ", ".join(map(str, STATE_FRAMES)))
+    print("PASS: check-assets-levels levels=%d verified=%d movie=ok"
           % (levels.OBJECT_TABLE_COUNT, verified))
     return 0
 

@@ -53,6 +53,8 @@ $(WEB_OBJDIR)/%.o: %.c $(GAME_HDRS)
 	@mkdir -p $(dir $@)
 	$(WEB_EMCC) $(WEB_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
 
+$(patsubst %.c,$(WEB_OBJDIR)/%.o,$(GAME_HAND_SRCS)): $(BUILD)/gen/names.h
+
 $(WEB_JS) $(WEB_WASM) &: $(WEB_OBJS)
 	@mkdir -p $(dir $@)
 	$(WEB_EMCC) $(WEB_LINK_FLAGS) $(WEB_OBJS) -o $(WEB_JS)

@@ -46,7 +46,9 @@ assets-levels: $(LEVELS_SCRIPTS) $(ROM)
 	    --special $$n || exit 1; \
 	done
 
-check-assets-levels: assets-levels $(LEVELS_RUNNER) $(ROM)
+# build first: the movie part runs the game binary, and the runner links
+# whatever translation build leaves in build/gen.
+check-assets-levels: build assets-levels $(LEVELS_RUNNER) $(ROM)
 	@python3 tests/assets_levels/check_levels.py --rom $(ROM) \
 	  --runner $(LEVELS_RUNNER) --work $(LEVELS_TEST_DIR) \
 	  --levels $(LEVELS_DIR)
