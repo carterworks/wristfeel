@@ -10,6 +10,10 @@ src/platform/*.c + build/gen/*.c + src/game/*.c --clang--> build/ristar, build/r
 - ORACLE (`oracle/`, tests only): `refemu` = headless Genesis Plus GX; Musashi 68000 core for instruction differential tests and for the `rig`.
 - The game loads the ROM image at run time (`--rom`, default `rom/ristar.md`) because translated code reads its data tables from it.
 
+Two builds from one source tree (the owner's decision of 2026-12-10, "option C"; section 5, "Two builds"):
+- the EXACT build (`build/ristar`, `build/ristar-headless`, `build/ristar-trace`) is the static translation; it is what `./play` runs and what is compared with the reference emulator, frame-identical in the sound configuration. It plays the role a matching ROM plays for other decompilation projects: the proof of fidelity. It stays pure translation.
+- the DECOMPILED build (`build/ristar-decomp`, not built yet; design `docs/notes/decomp_side_build.md`, review 0014) is the program made of hand-written C, with its own timing.
+
 ## 2. Directory layout
 ```
 dev flake.nix Makefile mk/*.mk   build entry points (Makefile includes mk/*.mk and oracle/*.mk)
@@ -87,7 +91,18 @@ The boundary path is `m68k_sync(c, pc)`, a loop (review 0002 rule R1):
 The exception frame's slot is the value of A7 immediately after the PC push and before the SR push. If the handler returns with `c->pc` different from `ret_pc` and that slot has been popped, the handler abandoned its exception frame: `m68k_interrupt` sets `jump_from`/`jump_kind` for the diagnostic report and returns 1 without running the resumed code or flushing `pending` (review 0004 rules U2/U4, risk R7). `m68k_sync` then returns 1 at once, `INSN`/`SYNC` return from the interrupted instruction before it runs, and each waiting call frame re-applies the slot test as it regains control; `m68k_run` dispatches any remaining `c->pc` through the same function table, so the set of entries that must exist can only shrink.
 Any hardware write that changes the interrupt line sets `c->cycle_end = c->cycles + 1` so the next instruction boundary syncs.
 
-### Hand-written replacement functions
+### Two builds (the owner's decision of 2026-12-10)
+
+The owner decided, verbatim: "okay. option C". Meaning, as given by the owner's coordinator:
+
+1. Two builds from one source tree. The exact build is what `./play` runs and what is compared with the reference emulator; its standard is frame-identical to the reference in the sound configuration. The decompiled build (`build/ristar-decomp`) is the program made of hand-written C, with its own timing, never confused with the exact build and never what `./play` runs until the owner says so. Its standard is separate: per-function equivalence for every function in it; every movie reaches its end with no trap; picture agreement with the exact build measured and reported per movie (a measurement, not a gate).
+2. The exact build stays pure translation. The quiet-call contract (hand-written functions kept frame-exact by running the translation as a shadow) is shelved, not built; its design note and review stay as a recorded option. The two hand-written functions still in the exact build (fn_0044AE, fn_0C8DC0, one instruction each) are exact and stay until the decompiled build's first implementation step lands; then they move there, the exact build has no hand-written code, and a check guards that.
+3. The road in the decompiled build, in order: leaf functions first, from a cheaper tier of workers; then the verifier extension for functions that call others; then functions that touch hardware; and, long term, the game's timing-dependent behaviours (the background decompressor that works until the interrupt, frame overrun and lag, sound handshakes) as explicit rules in the decompiled build, scheduled when the per-movie agreement numbers show where the decompiled build first leaves the exact one.
+4. Switching `./play` to the decompiled build is the owner's decision, later, on evidence.
+
+### Hand-written replacement functions (inside the exact build: superseded)
+
+SUPERSEDED by "Two builds" above: hand-written functions no longer replace translated ones inside the exact build; they will live in the decompiled build. This section describes the mechanism the two remaining stubs still use until then.
 
 A translated function may be replaced by readable hand-written C. A replacement is one function `void <name>(struct cpu *c)` in `src/game/<name>.c`, registered by one line in `src/game/replacements.txt`:
 
