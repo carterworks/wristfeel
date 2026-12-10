@@ -408,20 +408,28 @@ is not expressible without changing the movie format or the platform layer.
    frames to PNG and look at them.  Change the script until the pictures show
    the situation you want.  Do not guess: a held direction or a delayed press
    changes everything.
-4. Run the frozen game and rig over the whole movie and compare all six
-   columns:
+4. Run the build tree's game (`build/ristar-headless`) and rig
+   (`build/oracle/rig --cycles build/oracle/musashi_cycles.bin --defer
+   build/gen/deferred.txt`) over the whole movie, once as is and once with
+   `--z80-held` on both, and compare all six columns:
    `python3 tools/compare_runs.py <game> <rig> --require fb,ram,vram,cram,vsram,regs`.
    A trap is a finding; keep the movie and record the exact line.
 5. Run `./dev movies-measure` (new movie only: add `--movie <name>` to the
    Python command) and `./dev movies-report`; add the row to this note.
 6. Run `./dev check-movies`; its last line must be
-   `PASS: check-movies movies=<n>`.
+   `PASS: check-movies movies=<n> configs=2`.
 
-`check-movies` runs only the first 600 frames of each movie, uses
-`build/movies/bin/ristar-headless` and `build/movies/bin/rig` when they exist
-(and the build tree otherwise), requires all six columns and the full frame
-count, and prints the cached coverage summary when
-`build/movies/coverage/report.json` is present.
+`check-movies` runs only the first 600 frames of each movie (fewer when the
+movie's `# frames:` line says so).  It always uses the build tree's
+`build/ristar-headless` and `build/oracle/rig`, never the frozen copies in
+`build/movies/bin/` (section 8), which predate the hand-written functions and
+the rig's `--defer` option.  The rig runs with `--defer build/gen/deferred.txt`,
+the game's deferral set: without it the two part at the first interrupt that
+lands inside a hand-written function.  Each movie runs in both sound
+configurations of docs/notes/sound_wiring.md, `sound` (Z80 running) and `held`
+(`--z80-held`), with the game and the rig always in the same one.  It requires
+all six columns and the full frame count, and prints the cached coverage
+summary when `build/movies/coverage/report.json` is present.
 
 ## 8. Files and frozen binaries
 
