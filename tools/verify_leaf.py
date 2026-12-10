@@ -3622,19 +3622,18 @@ def readability_outcome(case, label, code, last, output):
 
 
 def check_readability_debt():
-    """The debt list: listed rules must be exactly the broken ones, only for
-    the shipped bytes, and only the four functions shipped before the
-    rules may be on it."""
+    """The debt checker on a private debt list, so the real list may be
+    empty: listed rules must be exactly the broken ones, only for the
+    shipped bytes; an unlisted function gets no debt; and only the four
+    functions shipped before the rules may be listed."""
     import hand_accept
 
     class Shipped:
         pass
 
     problems = []
-    debt = hand_accept.read_readability_debt()
-    if not debt:
-        return ["the debt list is empty or missing"]
-    address, rules = sorted(debt.items())[0]
+    address = min(hand_accept.READABILITY_DEBT_ALLOWED)
+    rules = ("R3", "R5")
     shipped = Shipped()
     shipped.source_path = os.path.join(hand_accept.function_dir(address),
                                        "fn_%06X.c" % address)
@@ -3643,7 +3642,7 @@ def check_readability_debt():
                                       "fn_%06X" % address,
                                       "fn_%06X.c" % address)
     broken = [(rule, "error", "-") for rule in rules]
-    cases = (
+    listed_cases = (
         ("listed rules on the shipped bytes", shipped, broken, False),
         ("the same rules on staged bytes (hand-accept)", staged, broken,
          True),
@@ -3651,15 +3650,25 @@ def check_readability_debt():
         ("a listed function breaking one more rule", shipped,
          broken + [("R1", "error", "-")], True),
     )
-    for what, candidate, findings, should_fail in cases:
-        verdict = readability_verdict(address, candidate, findings)
-        if verdict["failure"] != should_fail:
-            problems.append("%s: failure=%s" % (what, verdict["failure"]))
+    empty_cases = (
+        ("an unlisted function breaking rules", shipped, broken, True),
+        ("an unlisted clean function", shipped, [], False),
+    )
     saved = hand_accept.READABILITY_DEBT
     directory = os.path.join(WORK_ROOT, "check-readability-debt")
     os.makedirs(directory, exist_ok=True)
     hand_accept.READABILITY_DEBT = os.path.join(directory, "debt.txt")
     try:
+        for listing, cases in (("%06X %s\n" % (address, ",".join(rules)),
+                                listed_cases),
+                               ("# no debt\n", empty_cases)):
+            with open(hand_accept.READABILITY_DEBT, "w") as handle:
+                handle.write(listing)
+            for what, candidate, findings, should_fail in cases:
+                verdict = readability_verdict(address, candidate, findings)
+                if verdict["failure"] != should_fail:
+                    problems.append("%s: failure=%s"
+                                    % (what, verdict["failure"]))
         with open(hand_accept.READABILITY_DEBT, "w") as handle:
             handle.write("02B758 R5\n")
         try:
@@ -3878,9 +3887,9 @@ def check_hidden_seed(accepted_cases, mutant_cases):
     return problems, harness_lines
 
 
-def check_names_identity():
-    """MF2: a used names.h value that changes fails hand-verify; an added
-    unrelated name does not."""
+def check_names_identity_shipped():
+    """End to end through hand-verify, when a shipped function records a
+    used names.h value; None when none does."""
     import hand_accept
     lines = hand_accept.read_replacements()
     chosen = None
@@ -3892,7 +3901,7 @@ def check_names_identity():
             chosen = address, recorded
             break
     if chosen is None:
-        return ["no shipped function records a used names.h value"], ""
+        return None
     address, recorded = chosen
     name = next(key for key, value in sorted(recorded.items())
                 if value.startswith("0x"))
@@ -3930,6 +3939,62 @@ def check_names_identity():
                             "unrelated name added failed: %r"
                             % (address, last))
     return problems, "%06X %s %s->%s" % (address, name, old, new)
+
+
+SELFTEST_NAMES = os.path.join(TEST_DIR, "selftest", "names_identity")
+SELFTEST_NAMES_FN = 0x00F000
+
+
+def check_names_identity():
+    """MF2 on a synthetic fixture: a changed value or helper of a used
+    names.h name is a names change, an added unrelated name is not, and a
+    record without names_used is refused; then, when a shipped function
+    records one, the same through hand-verify."""
+    import hand_accept
+    with open(os.path.join(SELFTEST_NAMES, "names.h"), "r",
+              encoding="utf-8") as handle:
+        header = handle.read()
+    directory = os.path.join(WORK_ROOT, "check-names-identity-fixture")
+    shutil.rmtree(directory, ignore_errors=True)
+    os.makedirs(directory)
+    variants = (
+        ("unchanged", header, []),
+        ("added", header.replace("#endif", "#define selftest_added 0xFFE020u"
+                                 "\n\n#endif"), []),
+        ("unused changed", header.replace("0xFFE010u", "0xFFE012u"), []),
+        ("value changed", header.replace("0x2\n", "0x4\n"),
+         ["names changed: selftest_step old=0x2 new=0x4"]),
+        ("helper changed", header.replace("rd16((uint32_t)", "rd16((uint32_t)2 + "),
+         ["names changed: selftest_counter_read"]),
+    )
+    problems = []
+    for variant, text, expected in variants:
+        path = os.path.join(directory, "names_%s.h" % variant.replace(" ", "_"))
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        _current, changes = hand_accept.names_identity(
+            SELFTEST_NAMES, SELFTEST_NAMES_FN, path)
+        if len(changes) != len(expected) or not all(
+                change.startswith(prefix)
+                for change, prefix in zip(changes, expected)):
+            problems.append("fixture with %s names.h: %s" % (variant, changes))
+    bare = os.path.join(directory, "bare")
+    os.makedirs(bare)
+    shutil.copy(os.path.join(SELFTEST_NAMES, "fn_%06X.c" % SELFTEST_NAMES_FN),
+                bare)
+    with open(os.path.join(bare, hand_accept.RECORD), "w") as handle:
+        handle.write("verify-leaf PASS\n")
+    _current, changes = hand_accept.names_identity(
+        bare, SELFTEST_NAMES_FN, os.path.join(SELFTEST_NAMES, "names.h"))
+    if not changes:
+        problems.append("a record without names_used was accepted")
+    shipped = check_names_identity_shipped()
+    if shipped is None:
+        return problems, "fixture %06X; no shipped function records a " \
+            "used names.h value" % SELFTEST_NAMES_FN
+    more, what = shipped
+    return problems + more, "fixture %06X and shipped %s" % (
+        SELFTEST_NAMES_FN, what)
 
 
 def check(args):
@@ -3976,9 +4041,9 @@ def check(args):
             failures.append("names-identity")
             print("not ok names-identity: %s" % "; ".join(problems))
         else:
-            print("ok names-identity: hand-verify fails with 'names changed' "
-                  "when a used value changes (%s) and passes when an "
-                  "unrelated name is added" % what)
+            print("ok names-identity: a used value or helper that changes is "
+                  "a 'names changed' failure and an unrelated added name is "
+                  "not (%s)" % what)
 
     if not only or "readability-debt" in only:
         problems = check_readability_debt()
@@ -3986,9 +4051,10 @@ def check(args):
             failures.append("readability-debt")
             print("not ok readability-debt: %s" % "; ".join(problems))
         else:
-            print("ok readability-debt: listed rules pass only on the shipped "
-                  "bytes and only while they are exactly the broken rules; "
-                  "a function not shipped before the rules cannot be listed")
+            print("ok readability-debt: on a private debt list, listed rules "
+                  "pass only on the shipped bytes and only while they are "
+                  "exactly the broken rules; an empty list gives no debt; a "
+                  "function not shipped before the rules cannot be listed")
 
     accepted = 0
     for case in accepted_cases:
