@@ -88,13 +88,97 @@ The last line the game prints always says why it stopped:
 | trap (missing knowledge, AGENTS.md rule 13) | `ristar: exit: TRAP pc=XXXXXX: ...`, `ristar: exit: TRAP UNKNOWN TARGET 03469C from 03467C kind j`, `ristar: exit: TRAP z80 pc=...` | 3 |
 | SIGINT (Ctrl+C in the terminal) | `ristar: exit: signal SIGINT at frame N` | 130 |
 | SIGTERM | `ristar: exit: signal SIGTERM at frame N` | 143 |
-| SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT | `ristar: exit: signal SIGSEGV at frame N`, or `during start-up` before the first frame | dies of that signal, so a core is still dumped (shell status 128+n: 139 for SIGSEGV) |
+| SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT | `ristar: exit: signal SIGSEGV at frame N`, or `during start-up` before the first frame | dies of that signal, so a core is still dumped (shell status 128+n: 139 for SIGSEGV); the checks that crash it on purpose preload `tests/sdl/no_core_dump.c`, which marks only the game not dumpable, so they leave no core with the system's crash handler |
 | SIGKILL | none possible | 137 |
 
-Every exit whose status is not 0 adds `; inputs recorded in <session file>` once a session file exists.
+Every exit whose status is not 0 adds `; inputs recorded in <session file>` once a session file exists, and a 68000 trap adds `; report in <report file>` (section "When the game stops").
 The traps' own lines (`TRAP pc=...`, `UNKNOWN TARGET ...`, `TRAP z80 pc=...`) are unchanged and come first. The 68000 and Z80 runtimes call `exit(3)` themselves, so the SDL binary keeps a copy of what is written to stderr to name the trap in its exit line.
 SIGINT and SIGTERM during play end the run at the end of the current frame, through the same shutdown as a quit, so the session file and `--out` are complete; during start-up (SDL can wait forever on a Wayland socket that never answers), or on a second signal, the game stops at once. SDL's own SIGINT/SIGTERM handlers, which would turn both into an SDL_QUIT event, are switched off (`SDL_HINT_NO_SIGNAL_HANDLERS`).
-Only the SDL binary (`build/ristar`, `plat_interactive` in its backend) does any of this; the headless, trace and web binaries print and exit exactly as before.
+Only the SDL binary (`build/ristar`, `plat_interactive` in its backend) prints an exit line and records a session; the headless, trace and web binaries print and exit as before, except that every game binary writes a trap report (next section).
+
+## When the game stops
+
+What you see: the game's last line, `ristar: exit: <reason>`, which `./play` repeats as the very last line on the terminal (the table above lists every reason and its exit status).
+A quit (window closed, Ctrl+Q, `--frames`) ends there. Any other stop adds where its files are and how to report it.
+
+Two files can describe a stop, both in `build/sessions/` under the same name:
+
+- `<YYYYMMDD-HHMMSS>-<pid>.movie`: the session, every input of player 1 (section "Sessions"); it is written for every run, so it exists after any stop, even after SIGKILL.
+- `<YYYYMMDD-HHMMSS>-<pid>.trap`: the trap report, written only when the game stops at a trap of the 68000 runtime, `TRAP pc=...` or `UNKNOWN TARGET ... from ... kind ...`: the translation met something it does not know (AGENTS.md rule 13). A Z80 trap (`TRAP z80 pc=...`) has no report yet: its runtime has no hook.
+
+On a trap the exit line names both, and `./play` says what to do with them (the trap any player meets today, after 20,050 frames with an idle pad):
+
+```
+UNKNOWN TARGET 03469C from 03467C kind j
+ristar: exit: TRAP UNKNOWN TARGET 03469C from 03467C kind j; inputs recorded in build/sessions/20261210-060006-3354671.movie; report in build/sessions/20261210-060006-3354671.trap
+play: the inputs of this session are in build/sessions/20261210-060006-3354671.movie
+play: the game stopped at a trap; its report is in build/sessions/20261210-060006-3354671.trap
+play: to report it, send both files and the lines above; the inputs replay exactly with: ./dev -- build/ristar-headless --rom rom/ristar.md --movie build/sessions/20261210-060006-3354671.movie
+play: a developer turns the report into a database fix with: ./dev trap-to-db REPORT=build/sessions/20261210-060006-3354671.trap
+ristar: exit: TRAP UNKNOWN TARGET 03469C from 03467C kind j; inputs recorded in build/sessions/20261210-060006-3354671.movie; report in build/sessions/20261210-060006-3354671.trap
+```
+
+To report a stop, send the `.movie` file, the `.trap` file if there is one, and the lines the terminal shows.
+
+Binaries without a session (the headless, trace and test binaries, or `build/ristar --movie`) write the report next to their `--out` run directory as `<out>.trap`, or without `--out` to `traps/` next to the binary (`build/traps/<YYYYMMDD-HHMMSS>-<pid>.trap`, the newest 20 kept), and print `ristar: trap report written to <path>`. Its `session:` line then names the `--movie` the run replayed, or `none`.
+
+The report is plain text, one `key: value` per line, then three blocks (this one is from the run above, made with `build/ristar-sdl-input`, the shipped SDL game linked with the test input script so that it runs unpaced):
+
+```
+# ristar trap report
+trap: UNKNOWN TARGET 03469C from 03467C kind j
+site: 03467C
+target: 03469C
+kind: j
+frame: 20050
+session: /home/you/ristar/build/sessions/20261210-060006-3354671.movie
+movie kind: inputs recorded by this run
+binary: /home/you/ristar/build/ristar-sdl-input
+build: commit 5c69df3 at build time
+functions: 5203
+db edges: 346
+scene: scene_id FFE57D=0C scene_act FFE5A2=00 scene_loaded_id FFE5BE=00
+registers:
+  pc 03469C  sr 2010
+  d0 0000000C d1 00000000 d2 0000022B d3 FFFF022B d4 0000003F d5 00000000 d6 0000000F d7 0000FFFF
+  a0 FFFFCAB0 a1 00034690 a2 000346A0 a3 FFFFC200 a4 FFFFA400 a5 FFFFDFB2 a6 FFFFCC40 a7 00FFFDF0
+stack (8 longwords from a7, raw: return addresses are among them):
+  FFFDF0:00004F00 FFFDF4:000087D0 FFFDF8:000084D8 FFFDFC:00000500 FFFE00:02000000 FFFE04:000020FF FFFE08:20FF20FF FFFE0C:20FF20FF
+transfers (the last 32 indirect transfers through m68k_jump, oldest first; 1422289 in this run):
+  j 04FD68 -> 04FD6C
+  c 004EFE -> 01034C
+  j 010352 -> 010356
+  ... (25 more)
+  j 033B44 -> 033B4C
+  j 033B58 -> 033B60
+  j 0344D0 -> 0344D4
+  j 03467C -> 03469C
+```
+
+- `trap:` the trap line exactly as the runtime printed it; `site:`, `target:` and `kind:` the transfer that had no translated target (`c` jsr, `j` jmp, `v` a dispatch through an exception vector, as in `db/indirect.txt`; `r` a return to an address no function starts at), or `target: none` for a `TRAP pc=` trap, whose `site:` is the instruction.
+- `frame:` the frame the game was running (0-based), which is also the number of frames completed and the session's `# frames:` line.
+- `session:` the absolute path of the session movie (or the replayed `--movie`); `binary:` the binary that ran.
+- `build:` the commit the binary was built from (`git rev-parse --short HEAD` when `build/trap_report/build_id.h` was last written, so a working tree with uncommitted changes shows its base commit); `functions:` the entries of the translated function table; `db edges:` the lines of `db/indirect.txt` at build time.
+- `scene:` the bytes `scene_id`, `scene_act` and `scene_loaded_id` (addresses from db/names, `build/gen/names.h`).
+- `registers:` the 68000 registers at the trap; `stack`: the 8 longwords from a7, raw (return addresses are among them; the runtime keeps no cheap call stack).
+- `transfers`: the last 32 transfers through `m68k_jump`, the single dispatch of every jsr and jmp whose target is computed, oldest first; the last one is the transfer that trapped. Storing them costs about 67 transfers a frame in level 1, three stores each: headless level 1 ran 548.4 frames per second with it against 556.8 without, and interleaved runs of the two binaries differed by about 1 %, less than the spread between rounds of the same binary: 538.5-551.0 against 544.8-556.6 frames per second in three rounds of 7 runs (2026-12-10). The work itself is about 200 stores a frame, far below 1 % of a frame, so the difference is mostly code layout.
+
+### From a report to a fix
+
+```
+./dev trap-to-db REPORT=build/sessions/<name>.trap            # prints, writes nothing
+./dev trap-to-db REPORT=build/sessions/<name>.trap APPLY=1    # adds the edge and the regression movie
+```
+
+`tools/trap_to_db.py` reads the report and prints:
+
+- the missing edge in `db/indirect.txt`'s own format (`j 03467C 03469C`), or why there is none (`TRAP pc=` traps, and kind `r`, a return to an address no function starts at). `db/indirect.txt` has no comment syntax (`tools/db.py` rejects any other line), so the evidence line it prints, naming the frame, the report and the session, is for the per-site sidecar `db/indirect_sites.txt` that a merge in progress adds;
+- the regression movie: the session's inputs only, no comment that holds a path, cut `300` frames after the trap, as `movies/reports/trap_<site>_<target>_<name>.txt`, and the headless command that replays it;
+- the steps left to a person: read the whole table at that site from the ROM and justify its bound (every entry is an edge of that site, not only the one observed); the coming gate `check-indirect-surface` treats an observed edge outside a reasoned table as a refutation; then `./dev translate`, `./dev build`, and replay the movie past the trap frame.
+
+With `APPLY=1` it adds the edge through `tools/db.py add-edge` (which keeps the file sorted) and writes the movie. It never edits anything else and never translates.
+
+`./dev check-trap-report` proves the chain on a real trap without touching `db/`: test binaries link the game's objects with a function table that lacks one target (`004C4C`, reached by the jmp at `006C8E` in frame 898 of `movies/level1.txt`), which is what the runtime sees when the database lacks that edge. The SDL test binary records the session and traps; the check reads every field of the report, replays the session in the headless test binary (same trap, same frame, same registers and transfers), runs `trap-to-db` on a scratch copy of `db/` without `j 006C8E 004C4C` and requires exactly that edge, applies it to the scratch copy (which then equals `db/` byte for byte), and replays the regression movie with and without the target. It takes about 12 seconds.
 
 ## Sessions
 

@@ -44,6 +44,8 @@ Only player 1 is mapped: the keyboard and the first controller SDL maps feed con
 The game prints one line naming the controller it uses (or `no controller seen by SDL (keyboard only)`) at start and again when one is plugged in or out. A Steam controller in Steam's desktop configuration types keys instead (docs/notes/play.md, "Steam controllers").
 
 Every run records player 1's inputs to `build/sessions/<date>-<time>-<pid>.movie` (the newest 20 are kept), and the game's last line says why it stopped, for example `ristar: exit: window closed` or `ristar: exit: signal SIGSEGV at frame 122; inputs recorded in ...`. `./play` repeats that line last and, when the exit status is not 0, says how to replay and report the session. Exit statuses and the replay command: docs/notes/play.md.
+When the game stops at a trap (missing knowledge in the translation) it also writes a report next to the session, `build/sessions/<same name>.trap`, and `./play` prints both paths: send both files to report it.
+`./dev trap-to-db REPORT=<file>` turns a report into the missing `db/indirect.txt` edge and a regression movie (nothing is written without `APPLY=1`); docs/notes/play.md, "When the game stops".
 
 Known not to work:
 

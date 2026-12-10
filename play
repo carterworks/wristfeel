@@ -245,13 +245,20 @@ init_failed() {
 }
 
 finish() {
-  local status="$1" line session
+  local status="$1" line session report
   line="$(exit_line)"
   session="$(session_file)"
+  report="$(printf '%s\n' "$line" | sed -n 's/.*; report in //p')"
   if [ "$status" != 0 ]; then
     if [ -n "$session" ]; then
       say "the inputs of this session are in $session"
-      say "to report it, send that file and the lines above; it replays exactly with: ./dev -- build/ristar-headless --rom rom/ristar.md --movie $session"
+      if [ -n "$report" ]; then
+        say "the game stopped at a trap; its report is in $report"
+        say "to report it, send both files and the lines above; the inputs replay exactly with: ./dev -- build/ristar-headless --rom rom/ristar.md --movie $session"
+        say "a developer turns the report into a database fix with: ./dev trap-to-db REPORT=$report"
+      else
+        say "to report it, send that file and the lines above; it replays exactly with: ./dev -- build/ristar-headless --rom rom/ristar.md --movie $session"
+      fi
     else
       say "to report it, send the lines above (no session file was recorded)"
     fi
