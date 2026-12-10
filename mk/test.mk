@@ -5,7 +5,8 @@ TEST_CHECKS := check-analysis-unit check-db check-cycles check-decode \
   check-vdp-render check-ramcode check-ram-trampoline check-worklist \
   check-game-objects-selftest check-game-objects analyze check-translate \
   check-sync-lists check-verify-tree check-verify-leaf check-rig-defer check-hand check-movies \
-  check-platform-render check-ref-pictures check-game-sound check-sdl-audio
+  check-platform-render check-ref-pictures check-game-sound check-sdl-audio \
+  check-sdl-input check-session
 
 .PHONY: test check-difftest
 

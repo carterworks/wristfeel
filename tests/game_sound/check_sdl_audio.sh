@@ -4,11 +4,12 @@ set -u
 probe=$1 game=$2 rom=$3 movie=$4 frames=$5 work=$6
 
 fail() { echo "FAIL: check-sdl-audio $*"; exit 1; }
+without_devices="$(dirname "${BASH_SOURCE[0]}")/../sdl/without_devices.sh"
 
 mkdir -p "$work"
 
 no_audio_err=$work/no-audio.err
-SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=no-such-driver "$game" --rom "$rom" --movie "$movie" \
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=no-such-driver "$without_devices" "$game" --rom "$rom" --movie "$movie" \
   --frames 120 > /dev/null 2> "$no_audio_err" ||
   fail "without an audio device the game exited with status $? instead of running video only: $(tail -n 1 "$no_audio_err")"
 [ "$(grep -c 'audio unavailable: .*; sound is off, video only' "$no_audio_err")" = 1 ] && grep -q "no-such-driver" "$no_audio_err" ||
@@ -16,7 +17,7 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=no-such-driver "$game" --rom "$rom" --movi
 echo "sdl-audio no audio device: $(cat "$no_audio_err")"
 
 no_video_err=$work/no-video.err
-if SDL_VIDEODRIVER=no-such-driver SDL_AUDIODRIVER=dummy "$game" --rom "$rom" --movie "$movie" \
+if SDL_VIDEODRIVER=no-such-driver SDL_AUDIODRIVER=dummy "$without_devices" "$game" --rom "$rom" --movie "$movie" \
     --frames 1 > /dev/null 2> "$no_video_err"; then
   fail "the game reported success without a video device"
 fi
@@ -25,7 +26,7 @@ for word in DISPLAY= WAYLAND_DISPLAY= XDG_RUNTIME_DIR= ./play; do
 done
 echo "sdl-audio no video device:"; sed 's/^/  /' "$no_video_err"
 report=$work/sdl-audio.txt
-SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$probe" --rom "$rom" --movie "$movie" \
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$without_devices" "$probe" --rom "$rom" --movie "$movie" \
   --frames "$frames" > "$report" 2> "$work/sdl-audio.err" || fail "the game exited with status $?: $(tail -n 1 "$work/sdl-audio.err")"
 grep '^sdl-audio' "$report"
 
