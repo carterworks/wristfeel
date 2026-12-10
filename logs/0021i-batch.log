@@ -1,0 +1,198 @@
+Thu Dec 10 12:26:20 AM MST 2026
+Pass 0021i, resumed by a second integrator after the owner's pause (the first 0021i integrator, session 9c22f63d, was stopped mid-batch; nothing committed).
+
+===== STEP 0: STOCK-TAKE (22:21, nothing changed while taking stock) =====
+$ git log --oneline -5
+eaf587e Log integration batch 0021h
+01eed67 Docs: STATUS after batch 0021h
+a71aa8a Design: target shape of a decompiled function (plain C with generated adapters, timing and live masks), examples, review 0008 (ADOPT WITH CHANGES)
+551af7b Assets: level descriptions and maps for 40 stages, 37 reachable stages checked against the translated loaders and level 0 in the movie
+e8b83e2 Briefs: decompile one function for the pilot tier, hidden-seed batch acceptance in the integration brief, leaf verifier note after review 0006
+$ git diff --cached --stat   -> empty (nothing staged)
+$ git diff --stat
+ src/game/replacements.txt | 8 ++++++++
+$ git status --short (classified)
+ M src/game/replacements.txt          acceptance tool, dead integrator's batch (8 lines: 004D10 00661E 0053FC 006474 01045A 006A7E 041F34 004A6C)
+?? candidates/fn_{00460A,004A6C,004D10,0053FC,006474,00661E,006A7E,008F32,01045A,041F34}/   pilot candidates (CLAIM.txt, fn_<ADDR>.c, meta.txt; plus REJECTED.txt by the dead integrator in 00460A and 008F32)
+?? src/game/hand/fn_{004A6C,004D10,0053FC,006474,00661E,006A7E,01045A,041F34}/   acceptance tool, dead integrator's batch
+?? docs/reviews/0009-haiku-pilot.md   reviewer's finished file
+SOMETHING ELSE: none. No path of the sound patch differs from HEAD in the shared tree: the sound patch was NOT half-applied.
+Peers: pgrep -af claude: pid 2695435 (started 22:19:36) and 2696612 (22:20:33) = the ./play worker and the sound worker started alongside; this integrator pid 2697660 (22:21:43). No other integrator alive (build/work/0021i/PROGRESS.md last written 21:00 by session 9c22f63d).
+Dead integrator's state (build/work/0021i/PROGRESS.md): check-verify-leaf PASS 20:10; batch DEST accepted=10; it rejected 008F32 on reading; real accept of 9; check-hand FAIL (DEFER VIOLATION pc=00461C, 00460A) -> removed 00460A; check-hand PASS functions=17 at 21:00 with 8; ./dev test never run. A half-accepted batch: 8 of 10 in src/game/hand/.
+What I did: moved its 8 hand dirs, its replacements.txt and the two REJECTED.txt files to build/work/0021i/dead-integrator/, restored replacements.txt to HEAD's content, and re-ran the whole acceptance from the candidates with my own seed.
+$ git worktree list
+/home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58  eaf587e [main]
+/home/carter/Projects/code/worktrees/scratch/t3-67ef0ed3-2761258468052e49/2026-12-09-ristar-usa-europe-august-1994-ffa31d58  e8b83e2 [t3/ristar-playthrough-trap-fixes]   (coverage worker)
+$ free -m -> available 8696 MB
+$ pgrep -af "make|clang|ristar|verify" -> only my own shell; no leftover process of the dead agents; nothing killed.
+
+===== ITEM 1: pilot acceptance (ten functions, Haiku 5.5) =====
+Hidden seed: ~/.cache/ristar-integrator/0021i-b-seed (python secrets, randbits(64) | 1<<62, outside the repository, never printed).
+1a: each candidate dir holds only CLAIM.txt, fn_<ADDR>.c, meta.txt (allowed by docs/briefs/decompile-one-function.md); meta name= equals tools/names.py show for all ten; no other path in git status was touched by them.
+$ ./dev check-verify-leaf   (wall 307 s)
+PASS: check-verify-leaf accepted=14 mutants_rejected=74/74 open_attacks=1
+$ VERIFY_SEED_FILE=<file> ./dev hand-accept-batch FNS="<ten>" DEST=build/work/integrate-0021i-b/accepted   (wall 499 s)
+FN     insns      reason      executed by movies / detail
+004D10     6 PASS -           attract,idle,level1,options,pause,random,round1_long,sound_test seeds=1
+00661E     6 PASS -           attract,idle,level1,options,pause,random,round1_long,sound_test seeds=1
+0053FC     9 PASS -           attract,idle,level1,options,pause,random,round1_long,sound_test seeds=1
+006474     8 PASS -           attract,idle,level1,options,pause,random,round1_long,sound_test seeds=2
+01045A     8 PASS -           attract,idle,level1,options,pause,random,round1_long,sound_test seeds=2
+006A7E     4 PASS -           level1,options,pause,random,round1_long seeds=1
+041F34     9 PASS -           level1,pause,random,round1_long seeds=2
+008F32     8 PASS -           level1,pause,random,round1_long seeds=1
+00460A     9 PASS -           attract,idle,level1,options,pause,random,round1_long,sound_test seeds=1
+004A6C     7 PASS -           attract,idle,level1,options,pause,random,round1_long,sound_test seeds=2
+destination: build/work/integrate-0021i-b/accepted; states=200000 per seed; 498 s
+PASS: hand-accept-batch accepted=10 rejected_verifier=0 rejected_readability=0 rejected_other=0
+Seed leak check: the seed's decimal and hex digits appear in no file under build/work/0021i or the DEST directory.
+Hidden-seed last lines (build/work/verify_leaf/<ADDR>/batch-20261209-222737-s1|s2/result.txt), readability:
+PASS: verify-leaf FN=004D10 states=200000 coverage=6/6 edges=5/5 rarest_edge=200000 seed=(hidden seed) source=4caae3c15d42a2df
+PASS: verify-leaf FN=00661E states=200000 coverage=6/6 edges=5/5 rarest_edge=200000 seed=(hidden seed) source=afd98cb913659634
+PASS: verify-leaf FN=0053FC states=200000 coverage=9/9 edges=8/8 rarest_edge=200000 seed=(hidden seed) source=f71e56bef5def3aa
+PASS: verify-leaf FN=006474 states=200000 coverage=8/8 edges=8/8 rarest_edge=34002 seed=(hidden seed) source=39e2dfa453ec57bc
+PASS: verify-leaf FN=006474 states=200000 coverage=8/8 edges=8/8 rarest_edge=34140 seed=(hidden seed) source=39e2dfa453ec57bc
+PASS: verify-leaf FN=01045A states=200000 coverage=8/8 edges=8/8 rarest_edge=53954 seed=(hidden seed) source=11bf0a4f6ad8c788
+PASS: verify-leaf FN=01045A states=200000 coverage=8/8 edges=8/8 rarest_edge=54033 seed=(hidden seed) source=11bf0a4f6ad8c788
+PASS: verify-leaf FN=006A7E states=200000 coverage=4/4 edges=3/3 rarest_edge=200000 seed=(hidden seed) source=121d28b2c737166f
+PASS: verify-leaf FN=041F34 states=200000 coverage=9/9 edges=10/10 rarest_edge=94861 seed=(hidden seed) source=be171fbe650c1fec
+PASS: verify-leaf FN=041F34 states=200000 coverage=9/9 edges=10/10 rarest_edge=94979 seed=(hidden seed) source=be171fbe650c1fec
+PASS: verify-leaf FN=008F32 states=200000 coverage=8/8 edges=7/7 rarest_edge=200000 seed=(hidden seed) source=8555c446e9582098
+PASS: verify-leaf FN=00460A states=200000 coverage=9/9 edges=8/8 rarest_edge=200000 seed=(hidden seed) source=816d39e713a42ec4
+PASS: verify-leaf FN=004A6C states=200000 coverage=7/7 edges=7/7 rarest_edge=2758 seed=(hidden seed) source=90414eae52d17efd
+PASS: verify-leaf FN=004A6C states=200000 coverage=7/7 edges=7/7 rarest_edge=2755 seed=(hidden seed) source=90414eae52d17efd
+readability: R8 warning: 23 lines for 7 instructions (more than 3 per instruction)
+Reading (step 3; both greps empty except the hand_<ADDR> line for all ten):
+  004D10 vdp_address_command        6 insns 23 lines  straight line over the command words; X=0 claim exact                          
+  00661E sine_cosine_pair           6 insns 27 lines  two table reads, X from add.w explained                                      
+  0053FC object_integrate_velocity  9 insns 28 lines  field accessors and scaled_velocity helper; bare CHARGE(1008) (nit)          
+  006474 sound_command_push         8 insns 30 lines  faithful re-read of the pushed slot; comment states a verifier-only state as game fact (review 0009 fix first)
+  01045A object_blink_update        8 insns 29 lines  Z from the old bit, one direct assignment with a true why-comment            
+  006A7E hud_flags_set              4 insns 16 lines  three named flag writes                                                       
+  041F34 terrain_collision_test     9 insns 39 lines  merged status write equal; Z=1 path explained                                 
+  008F32 hint_table_install         8 insns 36 lines  correct; pair_longword wrapper + local offsets dodge R5 (review 0009 fix first): accepted per orchestrator, readability follow-up in STATUS
+  00460A vdp_set_vram_address_word  9 insns 26 lines  correct C, but wr32(c->a[6]) is a VDP control port store
+  004A6C bitstream_skip             7 insns 41 lines  two exits, X on each path explained; R8 warning only
+  Rejected by reading: none.
+$ VERIFY_SEED_FILE=<file> ./dev hand-accept-batch FNS="<ten>"   (real, wall 506 s)
+PASS: hand-accept-batch accepted=10 rejected_verifier=0 rejected_readability=0 rejected_other=0
+$ ./dev translate (121 s); ./dev build (107 s); ./dev check-hand (294 s) exit=2
+trace idle: trace: a ended after 2271481 instructions (exit 5)
+trace idle: trace: b ended after 33830315 instructions (exit 0)
+trace idle: trace: last common instruction 2271480
+trace idle 3000 frames DEFER=build/gen/deferred.txt: FAIL: trace-compare last_common=2271480
+FAIL: check-hand trace-compare idle against the rig: FAIL: trace-compare last_common=2271480
+$ ./dev trace-compare MOVIE=idle FRAMES=3000 TRACE_CYCLES=1 DEFER=build/gen/deferred.txt   (28 s) exit=2
+  DEFER VIOLATION pc=00461C address=C00004
+  RIG defer: deferred_instructions=55 addresses=99
+FAIL: trace-compare last_common=2271480
+-> pc 00461C lies inside 00460A: 00460A REJECTED (candidates/fn_00460A/REJECTED.txt); its hand dir moved to build/work/0021i/rejected-hand/, its replacements line removed.
+$ ./dev translate (9 s); ./dev build (113 s); ./dev check-hand (412 s)
+PASS: check-hand functions=18 executed=16 never_executed=2 readability_debt=4
+PASS: check-game-objects binaries=6 objects=154 symbols=31871
+$ RISTAR_MEM_REPORT=1 ./dev test   (nine pilot functions; wall 1113 s) exit=2; every other check PASS incl. check-hand; the ref-picture lines:
+options: frames=3400 equal=3398 (floor 3399) within64px=3400 (floor 3400) worst=39px
+round1_long: frames=14000 equal=13709 (floor 13995) within64px=13750 (floor 14000) worst=4654px
+FAIL: check-ref-pictures options equal 3398 < 3399; round1_long equal 13709 < 13995; round1_long within 13750 < 14000
+FAIL: test check-ref-pictures
+Subsets (HEAD's nine + the listed pilot functions; ./dev translate, ./dev build, ./dev check-ref-pictures MOVIE=options and MOVIE=round1_long; build/work/0021i/bisect-*.out):
+subset A: 004D10 00661E 0053FC 006474
+options: frames=3400 equal=3398 (floor 3399) within64px=3400 (floor 3400) worst=39px
+round1_long: frames=14000 equal=1812 (floor 13995) within64px=1987 (floor 14000) worst=71309px
+wall=284
+subset A1: 004D10 00661E
+options: frames=3400 equal=3399 (floor 3399) within64px=3400 (floor 3400) worst=6px
+round1_long: frames=14000 equal=13995 (floor 13995) within64px=14000 (floor 14000) worst=14px
+wall=198
+subset A2: 0053FC
+options: frames=3400 equal=3398 (floor 3399) within64px=3400 (floor 3400) worst=39px
+round1_long: frames=14000 equal=13995 (floor 13995) within64px=14000 (floor 14000) worst=14px
+wall=249
+subset A3: 006474
+options: frames=3400 equal=3399 (floor 3399) within64px=3400 (floor 3400) worst=6px
+round1_long: frames=14000 equal=1812 (floor 13995) within64px=1987 (floor 14000) worst=71309px
+wall=377
+subset B7: 004D10 00661E 01045A 006A7E 041F34 008F32 004A6C
+options: frames=3400 equal=3399 (floor 3399) within64px=3400 (floor 3400) worst=4px
+round1_long: frames=14000 equal=13709 (floor 13995) within64px=13750 (floor 14000) worst=4654px
+wall=227
+subset B1: 041F34 008F32 004A6C
+options: frames=3400 equal=3399 (floor 3399) within64px=3400 (floor 3400) worst=6px
+round1_long: frames=14000 equal=13709 (floor 13995) within64px=13750 (floor 14000) worst=4654px
+wall=205
+subset B2: 004A6C
+options: frames=3400 equal=3399 (floor 3399) within64px=3400 (floor 3400) worst=6px
+round1_long: frames=14000 equal=13709 (floor 13995) within64px=13750 (floor 14000) worst=4654px
+wall=205
+subset F6: 004D10 00661E 01045A 006A7E 041F34 008F32
+options: frames=3400 equal=3399 (floor 3399) within64px=3400 (floor 3400) worst=4px
+round1_long: frames=14000 equal=13995 (floor 13995) within64px=14000 (floor 14000) worst=14px
+wall=212
+-> 0053FC (options), 006474 (round1_long, alone 1812) and 004A6C (round1_long, alone 13709) each break a floor; all three pass check-hand (equal to the no-hand game), so the cause is their deferral set's timing against the reference emulator, not their C. Rejected (REJECTED.txt in each candidate dir); hand dirs in build/work/0021i/rejected-hand/. The final six pass both movies (F6).
+$ ./dev check-hand   (six, wall 398 s)
+never executed: 015FC8 (the leaf verifier is its only evidence)
+never executed: 02B758 (the leaf verifier is its only evidence)
+PASS: check-hand functions=15 executed=13 never_executed=2 readability_debt=4
+$ RISTAR_MEM_REPORT=1 ./dev test   (six, wall 1185 s) exit=0
+PASS: check-game-objects binaries=6 objects=148 symbols=31835
+PASS: check-ref-pictures attract=3515/9000 idle=2624/3000 level1=3599/3600 options=3399/3400 pause=3199/3200 random=5999/6000 round1_long=13995/14000 sound_test=1739/1740
+PASS: test 26 checks
+dev: memory peak 467M of cap 5G
+$ ./dev worklist-summary (before: logs/0021h-batch.log, hand_decompiled=9, 150 bytes; after:)
+functions: total=5202 hand_decompiled=15 translated=5187
+eligible: 627 of 5202
+code bytes: total=318264 hand_decompiled=304 translated=317960
+hand_decompiled share: functions=0.29% bytes=0.10%
+replacements outside the image: 1
+  FFEA70 ram_FFEA70
+all functions: stubs=118 (354 bytes) with_logic=5084 (317910 bytes); a stub is one instruction, a shared byte counts once per kind
+hand_decompiled functions: stubs=2 (4 bytes) with_logic=13 (300 bytes); a stub is one instruction, a shared byte counts once per kind
+claimed: 0
+Per function (accepted.txt names_used):
+004D10 names_used (none)
+00661E names_used sine_table=0x006632u
+01045A names_used frame_counter=0xFFEA0Cu frame_counter_read=inline:7ada903a5300 object_slot_blink_mask=0x18 object_slot_blink_mask_read=inline:e2c89727b135 object_slot_flags=0x02 object_slot_flags_read=inline:6153529da13f object_slot_flags_write=inline:855a9ef4054a
+006A7E names_used hud_redraw_flag=0xFFE57Au hud_redraw_flag_write=inline:51080d4f1584 hud_refresh_request=0xFFE579u hud_refresh_request_write=inline:81e5e0b6c6cb hud_write_only_flag=0xFFE57Bu hud_write_only_flag_write=inline:985bcdf18615
+041F34 names_used object_slot_position_x=0x20 object_slot_position_y=0x24 object_slot_status=0x34
+008F32 names_used hint_handler_pair_table=0x008F78u hint_trampoline=0xFFEA70u hint_trampoline_layout_target=0x02 hint_trampoline_layout_target_write=inline:969cba5dfbdd scene_hint_row_table=0x008F50u scene_id=0xFFE57Du scene_id_read=inline:8801d74b4986 vint_frame_callback=0xFFEA8Cu vint_frame_callback_write=inline:5064ae376d21
+Verdicts: ACCEPT 004D10 00661E 01045A 006A7E 041F34 008F32; REJECT 00460A (check-hand), 0053FC 006474 004A6C (check-ref-pictures).
+bab689d Hand: six pilot functions from the cheaper tier accepted with a hidden seed (004D10 00661E 01045A 006A7E 041F34 008F32); four rejected candidates stay out
+b7214fa Review 0009: the cheaper-tier pilot, ten functions correct, ship 8, fix first 2; tier fit for stage 2 yes with conditions
+ACCEPT pilot-0021i accepted=6 stubs=0 rejected=4 blocked=0
+
+===== ITEM 1b: ./play launcher =====
+Read play: no download, no sudo, explicit WAYLAND_DISPLAY/DISPLAY/SDL_VIDEODRIVER are never overridden, the game starts through ./dev. flake.nix diff: RISTAR_WESTON env var and a nix run app; flake.lock unchanged (git diff --stat flake.nix flake.lock -> flake.nix only).
+$ ./dev check-play   (build/ristar from the six-function build, wall 35 s; headless weston inside unshare namespaces; ./play not run on the real desktop)
+  a_wayland: 240 frames presented, 3 distinct pictures
+case a_wayland: ok
+  keys: 11 bindings in the backend, all 7 phrases printed
+case keys: ok
+case e_no_audio_route: ok
+case d_no_display: ok
+  e_audio_fails: 240 frames presented, 3 distinct pictures
+case e_audio_fails: ok
+case c_explicit_wayland: ok
+  g_retry_next: 240 frames presented, 3 distinct pictures
+case g_retry_next: ok
+  b_x11: 240 frames presented, 3 distinct pictures
+case b_x11: ok
+  c_explicit_display: 240 frames presented, 3 distinct pictures
+case c_explicit_display: ok
+case f_rom_missing: ok
+case f_rom_wrong: ok
+PASS: check-play cases=11
+$ ./dev -- true -> exit=0
+9e0531c Play: ./play launcher with display and audio discovery, check-play
+
+===== ITEM 2: docs/STATUS.md =====
+Updated: state line, Now running, ./dev test line, priorities, user bug (fixed by ./play), interruptions (owner's pause), hand-written functions (15), pilot rejections and follow-ups, timing decision moved out of open decisions, worker-tier pilot row, row 0021i, Next, Uncommitted, In one screen (Try it).
+122ee2b Docs: STATUS after batch 0021i
+
+===== END OF PASS 0021i =====
+$ git status --short   (before this log's commit)
+?? candidates/fn_00460A/
+?? candidates/fn_004A6C/
+?? candidates/fn_0053FC/
+?? candidates/fn_006474/
+?? logs/0021i-batch.log
+accepted=8 items (6 functions + review 0009 + play) rejected=4 functions; this log's commit follows
