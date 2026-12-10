@@ -12,6 +12,7 @@ GAME_PLATFORM_SRCS := \
   src/platform/psg.c \
   src/platform/run.c \
   src/platform/sched.c \
+  src/platform/session.c \
   src/platform/sound.c \
   src/platform/vdp_io.c \
   src/platform/vdp_render.c \

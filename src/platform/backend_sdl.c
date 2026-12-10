@@ -10,6 +10,7 @@
 #include <string.h>
 
 const int plat_test_configurations = 0;
+const int plat_interactive = 1;
 
 enum {
   LOGICAL_W = 320,
@@ -37,12 +38,26 @@ static const struct key_binding key_bindings[] = {
   { SDLK_RETURN, PAD_START },
 };
 
+struct pad_binding {
+  SDL_GameControllerButton button;
+  unsigned pad;
+};
+
+static const struct pad_binding pad_bindings[] = {
+  { SDL_CONTROLLER_BUTTON_DPAD_UP, PAD_UP },     { SDL_CONTROLLER_BUTTON_DPAD_DOWN, PAD_DOWN },
+  { SDL_CONTROLLER_BUTTON_DPAD_LEFT, PAD_LEFT }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, PAD_RIGHT },
+  { SDL_CONTROLLER_BUTTON_X, PAD_A },            { SDL_CONTROLLER_BUTTON_A, PAD_B },
+  { SDL_CONTROLLER_BUTTON_B, PAD_C },            { SDL_CONTROLLER_BUTTON_START, PAD_START },
+};
+
 static SDL_Window *window;
 static SDL_Renderer *renderer;
 static SDL_Texture *texture;
 static SDL_GameController *controller;
+static SDL_JoystickID controller_id = -1;
+static char controller_report[256];
 static SDL_AudioDeviceID audio_device;
-static int quit_requested;
+static const char *quit_reason;
 static uint8_t key_down[SDL_NUM_SCANCODES];
 static unsigned key_buttons;
 static uint64_t pace_freq;
@@ -88,16 +103,76 @@ static void toggle_fullscreen(void)
                           (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
 }
 
-static void open_first_controller(void)
+static void request_quit(const char *reason)
+{
+  if (!quit_reason) quit_reason = reason;
+}
+
+static void choose_controller(void)
+{
+  int count;
+
+  if (controller && SDL_GameControllerGetAttached(controller)) return;
+  if (controller) {
+    SDL_GameControllerClose(controller);
+    controller = NULL;
+    controller_id = -1;
+  }
+  count = SDL_NumJoysticks();
+  for (int i = 0; i < count && !controller; i++) {
+    if (!SDL_IsGameController(i)) continue;
+    controller = SDL_GameControllerOpen(i);
+    if (controller) controller_id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller));
+  }
+}
+
+/* Keyboards and mice can show up as joysticks without a mapping (a wireless
+   keyboard's system-control interface does), so an unmapped joystick is only
+   mentioned, never called the controller. */
+static void describe_controllers(char *text, size_t size)
 {
   int count = SDL_NumJoysticks();
+  int others = 0, unmapped = 0, first_unmapped = -1;
+  const char *name;
 
   for (int i = 0; i < count; i++) {
-    if (SDL_IsGameController(i)) {
-      controller = SDL_GameControllerOpen(i);
-      if (controller) return;
+    if (!SDL_IsGameController(i)) {
+      if (first_unmapped < 0) first_unmapped = i;
+      unmapped++;
+    } else if (SDL_JoystickGetDeviceInstanceID(i) != controller_id) {
+      others++;
     }
   }
+  if (controller) {
+    name = SDL_JoystickName(SDL_GameControllerGetJoystick(controller));
+    if (others)
+      snprintf(text, size, "controller: %s (GameController mapping) is player 1; %d more not used",
+               name ? name : "(no name)", others);
+    else
+      snprintf(text, size, "controller: %s (GameController mapping) is player 1", name ? name : "(no name)");
+    return;
+  }
+  if (!unmapped) {
+    snprintf(text, size, "no controller seen by SDL (keyboard only)");
+    return;
+  }
+  name = SDL_JoystickNameForIndex(first_unmapped);
+  snprintf(text, size,
+           "no controller seen by SDL (keyboard only); %d joystick(s) without a GameController mapping "
+           "not used, first: %s (SDL_GAMECONTROLLERCONFIG can map one)",
+           unmapped, name ? name : "(no name)");
+}
+
+/* SDL also queues an added event for every device present at start-up, so a
+   line is printed only when the description changes. */
+static void report_controllers(const char *prefix)
+{
+  char text[sizeof controller_report];
+
+  describe_controllers(text, sizeof text);
+  if (!strcmp(text, controller_report)) return;
+  memcpy(controller_report, text, sizeof controller_report);
+  fprintf(stderr, "ristar: %s%s\n", prefix, text);
 }
 
 static void pump_events(void)
@@ -107,26 +182,23 @@ static void pump_events(void)
   while (SDL_PollEvent(&e)) {
     switch (e.type) {
       case SDL_QUIT:
-        quit_requested = 1;
+        request_quit("the desktop asked the game to quit (SDL_QUIT)");
         break;
       case SDL_WINDOWEVENT:
-        if (e.window.event == SDL_WINDOWEVENT_CLOSE) quit_requested = 1;
+        if (e.window.event == SDL_WINDOWEVENT_CLOSE) request_quit("window closed");
         else if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) release_all_keys();
         break;
+      case SDL_JOYDEVICEADDED:
+      case SDL_JOYDEVICEREMOVED:
       case SDL_CONTROLLERDEVICEADDED:
-        if (!controller && SDL_IsGameController(e.cdevice.which))
-          controller = SDL_GameControllerOpen(e.cdevice.which);
-        break;
       case SDL_CONTROLLERDEVICEREMOVED:
-        if (controller && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))) {
-          SDL_GameControllerClose(controller);
-          controller = NULL;
-        }
+        choose_controller();
+        report_controllers("hot-plug: ");
         break;
       case SDL_KEYDOWN:
         if (e.key.repeat) break;
-        if (e.key.keysym.sym == SDLK_ESCAPE) {
-          quit_requested = 1;
+        if (e.key.keysym.sym == SDLK_q && (e.key.keysym.mod & KMOD_CTRL)) {
+          request_quit("Ctrl+Q");
           break;
         }
         if (e.key.keysym.sym == SDLK_F11 ||
@@ -201,6 +273,9 @@ static void report_no_video(const char *what)
 int plat_init(const char *title, int scale)
 {
   if (scale < 1) scale = 1;
+  /* The game's own SIGINT and SIGTERM handlers give the exit its reason;
+     SDL's would turn both into an anonymous SDL_QUIT event. */
+  SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
   if (SDL_Init(SDL_INIT_GAMECONTROLLER | SDL_INIT_TIMER) != 0) {
     fprintf(stderr, "plat_init: SDL_Init failed: %s\n", SDL_GetError());
     return 0;
@@ -229,10 +304,12 @@ int plat_init(const char *title, int scale)
     fprintf(stderr, "plat_init: SDL_CreateTexture failed: %s\n", SDL_GetError());
     return 0;
   }
-  quit_requested = 0;
+  quit_reason = NULL;
   release_all_keys();
   open_audio();
-  open_first_controller();
+  choose_controller();
+  controller_report[0] = 0;
+  report_controllers("");
   return 1;
 }
 
@@ -241,6 +318,7 @@ void plat_shutdown(void)
   if (controller) {
     SDL_GameControllerClose(controller);
     controller = NULL;
+    controller_id = -1;
   }
   if (audio_device) {
     SDL_CloseAudioDevice(audio_device);
@@ -292,26 +370,25 @@ unsigned plat_poll_pad(int player)
   if (player != 0) return 0;
   buttons = key_buttons;
   if (!controller) return buttons;
-  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_UP)) buttons |= PAD_UP;
-  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) buttons |= PAD_DOWN;
-  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) buttons |= PAD_LEFT;
-  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) buttons |= PAD_RIGHT;
+  for (unsigned i = 0; i < sizeof pad_bindings / sizeof pad_bindings[0]; i++)
+    if (SDL_GameControllerGetButton(controller, pad_bindings[i].button)) buttons |= pad_bindings[i].pad;
   x = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX);
   y = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY);
   if (x <= -STICK_THRESHOLD) buttons |= PAD_LEFT;
   if (x >= STICK_THRESHOLD) buttons |= PAD_RIGHT;
   if (y <= -STICK_THRESHOLD) buttons |= PAD_UP;
   if (y >= STICK_THRESHOLD) buttons |= PAD_DOWN;
-  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_X)) buttons |= PAD_A;
-  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_A)) buttons |= PAD_B;
-  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_B)) buttons |= PAD_C;
-  if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_START)) buttons |= PAD_START;
   return buttons;
 }
 
 int plat_quit_requested(void)
 {
-  return quit_requested;
+  return quit_reason != NULL;
+}
+
+const char *plat_quit_reason(void)
+{
+  return quit_reason;
 }
 
 static uint32_t audio_queued_frames(void)

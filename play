@@ -191,8 +191,9 @@ choose_audio() {
 print_keys() {
   cat <<'EOF'
 Ristar keys: arrows = D-pad    A or Z = A    S or X = B    D or C = C    Return = Start
-             F11 or Alt+Return = fullscreen    Escape or closing the window = quit
-             Player 1 only; the first game controller SDL finds also works.
+             F11 or Alt+Return = fullscreen    Ctrl+Q or closing the window = quit    Escape does nothing
+Controller:  D-pad or left stick = D-pad    X = A    A = B    B = C    Start = Start
+             (SDL GameController button names; the first controller SDL maps is player 1)
 EOF
 }
 
@@ -202,7 +203,7 @@ trap 'rm -f "$log"' EXIT
 relay_game_stderr() {
   local line
   while IFS= read -r line; do
-    printf '%s\n' "$line" >&2
+    printf '%s\n' "$line" >&4
     printf '%s\n' "$line" >>"$log"
     case "$line" in
       *"audio unavailable"*)
@@ -211,18 +212,58 @@ relay_game_stderr() {
   done
 }
 
+# The shell's own notice about a game that died of a signal ("line N: Segmentation
+# fault (core dumped) env ...") goes to /dev/null: the game's exit line and
+# finish() say it better. The game's stderr still reaches the terminal via fd 4.
 run_game() {
   local status
   : >"$log"
   {
-    env "$@" "$root/dev" -- "$game" --rom "$rom" "${game_args[@]}" 2>&1 1>&3 3>&- | relay_game_stderr
+    env "$@" "$root/dev" -- "$game" --rom "$rom" "${game_args[@]}" 2>&1 1>&3 3>&- 4>&- | relay_game_stderr 3>&-
     status="${PIPESTATUS[0]}"
-  } 3>&1
+  } 3>&1 4>&2 2>/dev/null
   return "$status"
 }
 
+exit_line() {
+  grep '^ristar: exit: ' "$log" | tail -n 1 || true
+}
+
+session_file() {
+  sed -n 's/^ristar: session: recording inputs to //p' "$log" | tail -n 1
+}
+
+# SDL itself can crash while it starts a display (SDL3 3.4 on a Wayland socket
+# whose server advertises no wl_shm dereferences NULL in Wayland_InitMouse);
+# that is a display that did not work, like one SDL refuses.
+crashed_starting() {
+  grep -q '^ristar: exit: signal SIG[A-Z]* during start-up' "$log"
+}
+
 init_failed() {
-  grep -q '^cannot initialise the platform backend' "$log"
+  grep -q '^cannot initialise the platform backend' "$log" || crashed_starting
+}
+
+finish() {
+  local status="$1" line session
+  line="$(exit_line)"
+  session="$(session_file)"
+  if [ "$status" != 0 ]; then
+    if [ -n "$session" ]; then
+      say "the inputs of this session are in $session"
+      say "to report it, send that file and the lines above; it replays exactly with: ./dev -- build/ristar-headless --rom rom/ristar.md --movie $session"
+    else
+      say "to report it, send the lines above (no session file was recorded)"
+    fi
+  fi
+  if [ -n "$line" ]; then
+    printf '%s\n' "$line" >&2
+  elif [ "$status" -gt 128 ]; then
+    complain "the game ended without an exit line: killed by SIG$(kill -l $((status - 128)) 2>/dev/null || echo "nal $((status - 128))") (status $status)"
+  else
+    complain "the game ended without an exit line (status $status)"
+  fi
+  exit "$status"
 }
 
 init_error() {
@@ -267,9 +308,12 @@ while :; do
   status=0
   run_game "${video_env[@]}" "${audio_env[@]}" || status=$?
   if [ "$status" = 0 ] || ! init_failed; then
-    exit "$status"
+    finish "$status"
   fi
   error="$(init_error)"
+  if crashed_starting; then
+    error="SDL crashed while starting the display ($(exit_line))"
+  fi
   if [ "$audio_retried" = 0 ] && grep -qi 'audio' <<<"$error"; then
     audio_retried=1
     audio_env=(SDL_AUDIODRIVER=dummy)
@@ -279,7 +323,7 @@ while :; do
   if [ -n "$explicit_display" ]; then
     complain "SDL could not open the display you chose ($explicit_display): $error"
     complain "  Unset those variables to let ./play look for the desktop's display, or fix their values."
-    exit "$status"
+    finish "$status"
   fi
   display_errors+=("${candidate_names[$candidate_index]}: $error")
   if [ "$candidate_index" = 0 ] && [ "${#candidates[@]}" -gt 1 ]; then

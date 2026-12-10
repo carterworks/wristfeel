@@ -5,11 +5,13 @@
 #include "m68k.h"
 #include "movie.h"
 #include "platform.h"
+#include "session.h"
 #include "snapshot.h"
 #include "sound.h"
 #include "trace.h"
 #include "vdp.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,7 +40,10 @@ static void usage(void)
           "  --scale N           window scale (default 3)\n"
           "  --wav FILE          write the game's audio as a 48 kHz stereo WAV\n"
           "  --sound-log FILE    write every YM2612 and PSG write with its master-clock time\n"
-          "%s",
+          "%s%s",
+          plat_session
+              ? "  --session-dir DIR   record the session's inputs there (default: sessions/ next to the binary)\n"
+              : "",
           plat_test_configurations
               ? "  --z80-held          test configuration: hold the Z80 so that no sound driver runs\n"
               : "");
@@ -96,6 +101,9 @@ int run_parse_args(int argc, char **argv, struct run_options *o)
     } else if (!strcmp(a, "--sound-log")) {
       if (!(v = value_of(argc, argv, &i))) goto bad;
       o->sound_log = v;
+    } else if (!strcmp(a, "--session-dir")) {
+      if (!(v = value_of(argc, argv, &i))) goto bad;
+      o->session_dir = v;
     } else if (!strcmp(a, "--z80-held")) {
       if (!plat_test_configurations) {
         fprintf(stderr, "--z80-held is a test configuration, available only in the headless "
@@ -115,65 +123,71 @@ int run_parse_args(int argc, char **argv, struct run_options *o)
   return 1;
 }
 
+const struct session_hooks *plat_session;
+
+static void note_exit(int status, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+
+static void note_exit(int status, const char *fmt, ...)
+{
+  va_list args;
+
+  if (!plat_session) return;
+  va_start(args, fmt);
+  plat_session->note_exit(status, fmt, args);
+  va_end(args);
+}
+
+static int start_failed(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+static int start_failed(const char *fmt, ...)
+{
+  char text[512];
+  va_list args;
+
+  va_start(args, fmt);
+  vsnprintf(text, sizeof text, fmt, args);
+  va_end(args);
+  fprintf(stderr, "%s\n", text);
+  note_exit(SESSION_EXIT_START_FAILED, "start-up failed: %s", text);
+  return 0;
+}
+
 int run_begin(const struct run_options *o)
 {
   opts = *o;
 
-  if (!bus_load_rom(o->rom)) {
-    fprintf(stderr, "cannot read ROM image %s\n", o->rom);
-    return 0;
-  }
-  if (!sound_init(rom, rom_size)) {
-    fprintf(stderr, "cannot initialise sound\n");
-    return 0;
-  }
+  if (!bus_load_rom(o->rom)) return start_failed("cannot read ROM image %s", o->rom);
+  if (!sound_init(rom, rom_size)) return start_failed("cannot initialise sound");
   io_hold_z80(o->z80_held);
-  if (o->wav && !sound_wav_open(o->wav)) {
-    fprintf(stderr, "cannot write WAV file %s\n", o->wav);
-    return 0;
-  }
-  if (o->sound_log && !sound_log_open(o->sound_log)) {
-    fprintf(stderr, "cannot write sound log %s\n", o->sound_log);
-    return 0;
-  }
+  if (o->wav && !sound_wav_open(o->wav)) return start_failed("cannot write WAV file %s", o->wav);
+  if (o->sound_log && !sound_log_open(o->sound_log))
+    return start_failed("cannot write sound log %s", o->sound_log);
   if (o->movie) {
-    if (!movie_load(&movie, o->movie)) {
-      fprintf(stderr, "cannot read movie %s\n", o->movie);
-      return 0;
-    }
+    if (!movie_load(&movie, o->movie)) return start_failed("cannot read movie %s", o->movie);
     have_movie = 1;
   }
   if (o->out) {
-    if (!snapshot_writer_open(&writer, o->out, o->frame_every, o->state_every)) {
-      fprintf(stderr, "cannot write run directory %s\n", o->out);
-      return 0;
-    }
+    if (!snapshot_writer_open(&writer, o->out, o->frame_every, o->state_every))
+      return start_failed("cannot write run directory %s", o->out);
     have_writer = 1;
   }
 
   trace_init(&m68k_trace_state);
   if (o->trace_hash) {
     m68k_trace_state.hash_file = fopen(o->trace_hash, "w");
-    if (!m68k_trace_state.hash_file) {
-      fprintf(stderr, "cannot write trace hash %s\n", o->trace_hash);
-      return 0;
-    }
+    if (!m68k_trace_state.hash_file) return start_failed("cannot write trace hash %s", o->trace_hash);
   }
   if (o->trace_dump) {
     m68k_trace_state.dump_file = fopen(o->trace_dump, "w");
-    if (!m68k_trace_state.dump_file) {
-      fprintf(stderr, "cannot write trace dump %s\n", o->trace_dump);
-      return 0;
-    }
+    if (!m68k_trace_state.dump_file) return start_failed("cannot write trace dump %s", o->trace_dump);
   }
   m68k_trace_state.dump_from = o->trace_from;
   m68k_trace_state.dump_count = o->trace_count;
 
-  if (!plat_init("Ristar", o->scale)) {
-    fprintf(stderr, "cannot initialise the platform backend\n");
-    return 0;
-  }
+  if (!plat_init("Ristar", o->scale)) return start_failed("cannot initialise the platform backend");
+  if (plat_session && !have_movie) plat_session->open(o->session_dir);
   hw_reset();
+  if (plat_session) plat_session->running();
   return 1;
 }
 
@@ -219,21 +233,36 @@ void run_frame_done(void)
 
   plat_present(vdp.fb, width, 224);
   plat_pace_frame();
+  if (plat_session) plat_session->frames_done(hw_frame + 1);
 
   if (opts.frames && hw_frame + 1 >= opts.frames) {
     run_end();
-    exit(0);
+    note_exit(SESSION_EXIT_QUIT, "reached --frames %u", opts.frames);
+    exit(SESSION_EXIT_QUIT);
   }
   if (plat_quit_requested()) {
+    const char *reason = plat_quit_reason();
     run_end();
-    exit(0);
+    note_exit(SESSION_EXIT_QUIT, "%s", reason ? reason : "quit requested");
+    exit(SESSION_EXIT_QUIT);
+  }
+  int quit_signal = plat_session ? plat_session->quit_signal() : 0;
+  if (quit_signal) {
+    run_end();
+    note_exit(SESSION_EXIT_SIGNAL_BASE + quit_signal, "signal %s at frame %u",
+              plat_session->signal_name(quit_signal), hw_frame + 1);
+    exit(SESSION_EXIT_SIGNAL_BASE + quit_signal);
   }
 }
 
 unsigned run_pad(int port)
 {
+  unsigned buttons;
+
   if (have_movie) return port == 0 ? movie_buttons(&movie, hw_frame) : 0;
-  return plat_poll_pad(port);
+  buttons = plat_poll_pad(port);
+  if (port == 0 && plat_session) plat_session->record(hw_frame, buttons);
+  return buttons;
 }
 
 void run_end(void)

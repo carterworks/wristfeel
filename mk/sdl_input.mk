@@ -1,6 +1,7 @@
 SDL_INPUT_SCRIPT_OBJ := $(BUILD)/tests/sdl_input_script.o
 SDL_INPUT_BIN := $(BUILD)/ristar-sdl-input
 SDL_INPUT_BUTTONS_BIN := $(BUILD)/ristar-sdl-buttons
+SDL_INPUT_CONTROLLER_BIN := $(BUILD)/ristar-sdl-controller
 SDL_INPUT_BUTTON_OBJS := $(filter-out $(GAME_OBJDIR)/src/platform/main.o,$(SDL_OBJS))
 
 $(SDL_INPUT_SCRIPT_OBJ): tests/sdl/sdl_input_script.c $(GAME_HDRS)
@@ -16,9 +17,16 @@ $(SDL_INPUT_BUTTONS_BIN): $(SDL_INPUT_BUTTON_OBJS) tests/sdl/test_sdl_buttons.c 
 	      tests/sdl/test_sdl_buttons.c $(SDL_INPUT_BUTTON_OBJS) $(SDL2_LIBS) -lm \
 	      -Wl,--wrap=plat_pace_frame
 
+$(SDL_INPUT_CONTROLLER_BIN): $(SDL_INPUT_BUTTON_OBJS) tests/sdl/test_sdl_controller.c $(GAME_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) -O1 -g -Wall -Wextra -Isrc/platform -I$(BUILD)/gen $(SDL2_CFLAGS) -o $@ \
+	      tests/sdl/test_sdl_controller.c $(SDL_INPUT_BUTTON_OBJS) $(SDL2_LIBS) -lm \
+	      -Wl,--wrap=plat_pace_frame
+
 .PHONY: check-sdl-input
-check-sdl-input: $(SDL_INPUT_BIN) $(SDL_INPUT_BUTTONS_BIN) $(HEADLESS_BIN)
-	@SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+check-sdl-input: $(SDL_INPUT_BIN) $(SDL_INPUT_BUTTONS_BIN) $(SDL_INPUT_CONTROLLER_BIN) $(HEADLESS_BIN) $(SDL_BIN)
+	@SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy tests/sdl/without_devices.sh \
 	  bash tests/sdl/check.sh "$(HEADLESS_BIN)" "$(SDL_INPUT_BIN)" "$(SDL_INPUT_BUTTONS_BIN)" \
 	  "$(ROM)" "movies/level1.txt" "$(BUILD)/run" \
-	  "$(if $(SDL_INPUT_FRAMES),$(SDL_INPUT_FRAMES),1400)"
+	  "$(if $(SDL_INPUT_FRAMES),$(SDL_INPUT_FRAMES),1400)" \
+	  "$(SDL_INPUT_CONTROLLER_BIN)" "$(SDL_BIN)"

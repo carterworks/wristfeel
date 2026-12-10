@@ -1,7 +1,9 @@
 #include "bus.h"
 #include "m68k.h"
 #include "run.h"
+#include "session.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 static int take_trace_cycles(int *argc, char **argv)
@@ -23,9 +25,14 @@ int main(int argc, char **argv)
 {
   struct run_options options;
 
+  if (plat_interactive) {
+    plat_session = &session_hooks;
+    session_guard();
+  }
   m68k_trace_cycles = take_trace_cycles(&argc, argv);
-  if (!run_parse_args(argc, argv, &options)) return 2;
-  if (!run_begin(&options)) return 2;
+  if (!run_parse_args(argc, argv, &options))
+    session_exit(SESSION_EXIT_START_FAILED, "bad command line (the option list is above)");
+  if (!run_begin(&options)) exit(SESSION_EXIT_START_FAILED);
 
 #ifdef M68K_TRACE
   m68k_stack_begin(&options);

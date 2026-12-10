@@ -1,7 +1,10 @@
 #include "platform.h"
 #include "run.h"
 
+#include <stddef.h>
+
 const int plat_test_configurations = 1;
+const int plat_interactive = 0;
 
 int plat_init(const char *title, int scale)
 {
@@ -30,6 +33,11 @@ unsigned plat_poll_pad(int player)
 int plat_quit_requested(void)
 {
   return 0;
+}
+
+const char *plat_quit_reason(void)
+{
+  return NULL;
 }
 
 void plat_audio_submit(const int16_t *stereo_samples, int frame_count)
