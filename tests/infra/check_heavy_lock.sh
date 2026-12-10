@@ -105,4 +105,99 @@ if ! overlap "$c0" "$c1" "$d0" "$d1"; then
   fail "light commands did not overlap ($c0..$c1 vs $d0..$d1)"
 fi
 
+mem_available_mb() {
+  awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo
+}
+
+uncapped_dev() {
+  env -u RISTAR_MEM_CAPPED "$@"
+}
+
+if systemd-run --user --scope -q -- true >/dev/null 2>&1; then
+  echo "== a command that allocates past RISTAR_MEM_MAX is killed, reported, and nothing else is"
+  sleep 120 & bystander=$!
+  before="$(mem_available_mb)"
+  set +e
+  uncapped_dev RISTAR_MEM_MAX=256M RISTAR_MEM_SWAP_MAX=0 "$dev" -- \
+    python3 -c 'big = bytearray(1 << 30); print("allocated", len(big))' \
+    >"$work/cap.out" 2>"$work/cap.err"
+  rc=$?
+  set -e
+  after="$(mem_available_mb)"
+  [ "$rc" = 137 ] || fail "allocation past the cap exited $rc, want 137 (stderr: $(cat "$work/cap.err"))"
+  grep -q 'allocated' "$work/cap.out" && fail "the allocation past the cap completed"
+  grep -q 'dev: KILLED: the command exceeded the memory cap RISTAR_MEM_MAX=256M' "$work/cap.err" ||
+    fail "no cap message on stderr: $(cat "$work/cap.err")"
+  kill -0 "$bystander" 2>/dev/null || fail "a process outside the capped command died"
+  kill "$bystander"
+  wait "$bystander" 2>/dev/null || true
+  [ $((before - after)) -lt 512 ] || fail "available memory fell from ${before}M to ${after}M"
+  echo "   killed at the cap, bystander alive, MemAvailable ${before}M before, ${after}M after"
+
+  echo "== an out-of-memory kill from outside the command is not reported as the command's cap"
+  probe_slice="ristar-heavy-lock-probe-$$.slice"
+  systemctl --user set-property --runtime "$probe_slice" MemoryMax=128M MemorySwapMax=0 ||
+    fail "could not limit the probe slice"
+  set +e
+  uncapped_dev RISTAR_MEM_SLICE="$probe_slice" RISTAR_MEM_MAX=1G RISTAR_MEM_SWAP_MAX=0 "$dev" -- \
+    python3 -c 'big = bytearray(512 << 20); print("allocated", len(big))' \
+    >"$work/slice.out" 2>"$work/slice.err"
+  rc=$?
+  set -e
+  systemctl --user revert "$probe_slice" >/dev/null 2>&1 || true
+  [ "$rc" = 137 ] || fail "allocation past the parent slice exited $rc, want 137 (stderr: $(cat "$work/slice.err"))"
+  grep -q 'dev: KILLED by an out-of-memory kill outside this command' "$work/slice.err" ||
+    fail "a kill by the parent slice was not told apart from the cap: $(cat "$work/slice.err")"
+  grep -q 'exceeded the memory cap' "$work/slice.err" &&
+    fail "a kill by the parent slice was blamed on the command's cap: $(cat "$work/slice.err")"
+
+  echo "== a command under the cap runs normally"
+  uncapped_dev RISTAR_MEM_MAX=256M RISTAR_MEM_SWAP_MAX=0 "$dev" -- \
+    python3 -c 'small = bytearray(64 << 20)' || fail "64M under a 256M cap failed"
+
+  echo "== a nested ./dev runs in the outer cgroup, not in a second one"
+  outer_inner="$(uncapped_dev "$dev" -- bash -c \
+    'cat /proc/self/cgroup; "$0" -- cat /proc/self/cgroup' "$dev")"
+  [ "$(printf '%s\n' "$outer_inner" | sort -u | wc -l)" = 1 ] ||
+    fail "nested ./dev changed cgroup: $outer_inner"
+  case "$outer_inner" in
+    *ristar-dev-*.scope*) ;;
+    *) fail "the outer ./dev did not run in a capped scope: $outer_inner" ;;
+  esac
+
+  echo "== a timeout around ./dev ends the capped command too"
+  rm -f "$work/child.pid"
+  set +e
+  uncapped_dev timeout 5 "$dev" -- bash -c 'echo $$ >"$0"; exec sleep 60' "$work/child.pid"
+  rc=$?
+  set -e
+  [ "$rc" = 124 ] || fail "timeout exited $rc, want 124"
+  sleep 1
+  [ -s "$work/child.pid" ] || fail "the capped command never started"
+  if kill -0 "$(cat "$work/child.pid")" 2>/dev/null; then
+    kill "$(cat "$work/child.pid")"
+    fail "the capped command outlived the timeout around ./dev"
+  fi
+else
+  echo "== systemd-run --user is unavailable here: the cap cases are skipped"
+fi
+
+echo "== without systemd-run, ./dev warns and runs the command uncapped"
+fake="$work/no-systemd"
+mkdir -p "$fake"
+printf '#!/bin/sh\nexit 1\n' >"$fake/systemd-run"
+chmod +x "$fake/systemd-run"
+fallback="$(uncapped_dev PATH="$fake:$PATH" "$dev" -- echo ran 2>"$work/fallback.err")" ||
+  fail "the fallback run failed: $(cat "$work/fallback.err")"
+[ "$fallback" = ran ] || fail "the fallback run printed '$fallback'"
+grep -q 'warning: systemd-run --user is unavailable' "$work/fallback.err" ||
+  fail "no warning without systemd-run: $(cat "$work/fallback.err")"
+
+echo "== a check's PASS line is the last line, with no make directory line after it"
+last="$("$dev" check-sync-lists 2>&1 | tail -1)"
+case "$last" in
+  PASS:*) ;;
+  *) fail "the last line of ./dev check-sync-lists is '$last'" ;;
+esac
+
 echo "PASS: check-heavy-lock"

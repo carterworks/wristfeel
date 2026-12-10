@@ -3,7 +3,9 @@ TEST_CHECKS := check-analysis-unit check-db check-cycles check-decode \
   check-hand-helpers \
   check-platform-sched check-platform-vdp-io check-backend-sdl \
   check-vdp-render check-ramcode check-ram-trampoline check-worklist \
-  check-game-objects-selftest check-game-objects analyze check-translate
+  check-game-objects-selftest check-game-objects analyze check-translate \
+  check-sync-lists check-verify-tree check-verify-leaf check-rig-defer check-hand \
+  check-platform-render check-ref-pictures
 
 .PHONY: test check-difftest
 
@@ -12,11 +14,11 @@ check-difftest:
 	@echo "PASS: check-difftest"
 
 test:
-	+@$(MAKE) --no-print-directory build
+	+@python3 tests/infra/measured.py build -- $(MAKE) --no-print-directory build
 	@set -e; n=0; \
 	for t in $(TEST_CHECKS); do \
 	  echo "== $$t"; \
-	  if ! $(MAKE) --no-print-directory $$t; then \
+	  if ! python3 tests/infra/measured.py $$t -- $(MAKE) --no-print-directory $$t; then \
 	    echo "FAIL: test $$t"; exit 1; \
 	  fi; \
 	  n=$$((n+1)); \

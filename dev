@@ -7,7 +7,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # parallel. Add names to the list; the families below cover a whole prefix.
 HEAVY_TARGETS="
   build game-binaries run-headless clean
-  translate check-translate analyze
+  translate check-translate analyze trace-defer nohand
   test
   oracle oracle-m68k oracle-dasm check-decode check-cycles
   difftest check-difftest
@@ -19,6 +19,10 @@ HEAVY_TARGETS="
   assets check-assets
   oracle-z80 oracle-z80-table check-z80-oracle
   ym-vectors check-ym-oracle check-sdl-input check-verify-tree
+  check-verify-leaf check-rig-defer check-hand hand-verify hand-accept verify-leaf
+  check-ref-pictures check-sound check-movies movies-measure pictures
+  ref-sound check-ref-sound ym-compare check-ym check-audio
+  check-platform-render check-assets-levels z80-difftest check-z80-difftest-selftest
   ${RISTAR_HEAVY_TARGETS:-}
 "
 # check-difftest* is one target per difftest family; web-* is every Emscripten build.
@@ -88,6 +92,55 @@ take_heavy_lock() {
   export RISTAR_HEAVY_LOCK_HELD=1
 }
 
+mem_max="${RISTAR_MEM_MAX:-5G}"
+swap_max="${RISTAR_MEM_SWAP_MAX:-1G}"
+
+# One runaway job (a test accumulating data, a long comparison) has taken the
+# whole machine down more than once, killing unrelated agents. Every command
+# therefore runs in its own cgroup with a hard limit, so the kernel kills only
+# the offender. Nested ./dev calls already sit inside the outer cgroup.
+run_capped() {
+  if [ -n "${RISTAR_MEM_CAPPED:-}" ]; then
+    exec "$@"
+  fi
+  if ! command -v systemd-run >/dev/null 2>&1 ||
+    ! systemd-run --user --scope -q -- true >/dev/null 2>&1; then
+    echo "dev: warning: systemd-run --user is unavailable, running without the ${mem_max} memory cap" >&2
+    exec "$@"
+  fi
+  local unit="ristar-dev-$$-$RANDOM" rc=0 result peak limit slice=()
+  export RISTAR_MEM_CAPPED="$mem_max"
+  if [ -n "${RISTAR_MEM_SLICE:-}" ]; then
+    slice=(--slice="$RISTAR_MEM_SLICE")
+  fi
+  if [ -n "${RISTAR_MEM_REPORT:-}" ]; then
+    set -- bash -c '"$@"; rc=$?; cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+      echo "dev: memory peak $(( $(cat "$cg/memory.peak") / 1048576 ))M of cap '"$mem_max"'" >&2
+      exit $rc' dev-peak "$@"
+  fi
+  systemd-run --user --scope -q --unit="$unit" "${slice[@]}" \
+    -p MemoryMax="$mem_max" -p MemorySwapMax="$swap_max" -- "$@" || rc=$?
+  if [ "$rc" != 0 ]; then
+    result="$(systemctl --user show -p Result --value "$unit.scope" 2>/dev/null || true)"
+    peak="$(systemctl --user show -p MemoryPeak --value "$unit.scope" 2>/dev/null || true)"
+    limit="$(systemctl --user show -p MemoryMax --value "$unit.scope" 2>/dev/null || true)"
+    systemctl --user reset-failed "$unit.scope" >/dev/null 2>&1 || true
+    if [ "$result" = oom-kill ]; then
+      # Result=oom-kill also follows a machine-wide OOM (or a parent slice's
+      # limit) that picked a victim in this scope; only a peak at the cap means
+      # this command itself outgrew it.
+      if [[ "$peak" =~ ^[0-9]+$ && "$limit" =~ ^[0-9]+$ ]] && [ $((peak * 100)) -lt $((limit * 95)) ]; then
+        printf 'dev: KILLED by an out-of-memory kill outside this command: its peak was %sM, below its cap RISTAR_MEM_MAX=%s; the machine (or a parent slice) ran out of memory, see journalctl -k (exit %s): %s\n' \
+          "$((peak / 1048576))" "$mem_max" "$rc" "$label" >&2
+      else
+        printf 'dev: KILLED: the command exceeded the memory cap RISTAR_MEM_MAX=%s (exit %s): %s\n' \
+          "$mem_max" "$rc" "$label" >&2
+      fi
+    fi
+  fi
+  exit "$rc"
+}
+
 if [ -n "${RISTAR_DEV_SHELL:-}" ]; then
   in_shell=1
 else
@@ -111,7 +164,11 @@ case "${1:-}" in
     echo "usage: ./dev <target>   run 'make <target>' in the dev shell (build, test, ref, ...)"
     echo "       ./dev -- <cmd>   run any command in the dev shell"
     echo "       ./dev web-<target>   same, in the web (Emscripten + node) shell"
-    echo "       ./dev --heavy -- <cmd>   hold the shared-build lock around <cmd>"
+    echo "       ./dev --heavy -- <cmd>   hold the shared-build lock around <cmd>; use it for any long ad-hoc run"
+    echo "       RISTAR_MEM_MAX=<size>    memory cap for the whole command (default 5G, systemd syntax)"
+    echo "       RISTAR_MEM_SWAP_MAX=<size>  swap the command may use on top (default 1G)"
+    echo "       RISTAR_MEM_REPORT=1      print the command's peak memory when it ends"
+    echo "       RISTAR_MEM_SLICE=<name.slice>  systemd user slice for the capped scope (default: systemd's)"
     echo "       RISTAR_LOCK_TIMEOUT=<s>  stop waiting for the lock with exit code 75"
     exit 0 ;;
 esac
@@ -139,9 +196,10 @@ if [ "$want_lock" = 1 ] && [ -z "${RISTAR_HEAVY_LOCK_HELD:-}" ]; then
   take_heavy_lock "$label"
 fi
 
-if [ "$mode" = command ]; then
-  if [ "$in_shell" = 1 ]; then exec "$@"; fi
-  exec nix develop "$root" --command "$@"
+if [ "$mode" = make ]; then
+  set -- make --no-print-directory -C "$root" "$@"
 fi
-if [ "$in_shell" = 1 ]; then exec make -C "$root" "$@"; fi
-exec nix develop "$root$shell" --command make -C "$root" "$@"
+if [ "$in_shell" = 0 ]; then
+  set -- nix develop "$root$shell" --command "$@"
+fi
+run_capped "$@"
