@@ -167,7 +167,7 @@ def prepare_db(db_dir, image, replacements):
     if not extra:
         return db_dir, None
     directory = tempfile.mkdtemp(prefix="translate-db-")
-    for name in ("entries.txt", "indirect.txt", "names.json"):
+    for name in ("entries.txt", "indirect.txt", "indirect_sites.txt", "names.json"):
         source = os.path.join(db_dir, name) if db_dir else None
         text = _read_text(source) if source else ""
         if name == "entries.txt":

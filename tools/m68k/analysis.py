@@ -12,7 +12,10 @@ import os
 
 from .decode import decode, format_insn
 from .image import ADDRESS_SPACE, mask
-from .jumptables import scan as scan_jump_tables
+from .jumptables import Table, scan as scan_jump_tables
+from . import indirect_db
+
+SCANNER_KINDS = {"bra": "branch", "woff": "offset", "uwoff": "offset"}
 
 
 class Function:
@@ -61,6 +64,8 @@ class Analysis:
         self.static_targets = set()
         self.jump_tables = {}
         self.indirect_classes = {}
+        self.site_db = indirect_db.SiteDb()
+        self.speculative_entries = set()
         self._cache = {}
         self._entry_set = set()
 
@@ -70,6 +75,7 @@ class Analysis:
         self.db_entries = _read_entries(os.path.join(db_dir, "entries.txt"))
         self.indirect = _read_edges(os.path.join(db_dir, "indirect.txt"))
         self.names = _read_names(os.path.join(db_dir, "names.json"))
+        self.site_db = indirect_db.read(db_dir)
 
     def name_for(self, entry):
         return self.names.get(entry, "fn_%06X" % entry)
@@ -126,6 +132,10 @@ class Analysis:
                 entries.add(addr)
         entries.update(self.db_entries)
         entries.update(self.static_targets)
+        for items in self.site_db.consts.values():
+            for target, _, _ in items:
+                if target % 2 == 0 and self.image.contains(target):
+                    entries.add(target)
         for edges in self.indirect.values():
             for kind, target in edges:
                 if kind in ("j", "c"):
@@ -198,6 +208,7 @@ class Analysis:
             for edge, target in self.indirect.get(addr, ())
             if edge == kind
         ]
+        targets.extend(target for target, _, _ in self.site_db.consts.get(addr, ()))
         table = self.jump_tables.get(addr)
         if table is not None:
             targets.extend(table.targets)
@@ -210,6 +221,25 @@ class Analysis:
         caller can run the discovery and the table scan to a joint fixed point.
         """
         tables, classes = scan_jump_tables(self)
+        for site in self.site_db.record_sites():
+            targets = self.site_db.reasoned_targets(site, self.image)
+            targets.extend(
+                target for target, _, _, _ in self.site_db.specs.get(site, ())
+                if target in self._entry_set
+            )
+            if self.site_db.is_open(site):
+                targets.extend(mask(target) for _, target in self.indirect.get(site, ()))
+            base, kind, stride, bound = self.site_db.describe(site)
+            # Readers of analysis.json (names.py, callgraph.py) count a table's
+            # entries as len(targets) and know the scanner's kind names.
+            slotted = [
+                target
+                for record in self.site_db.tables.get(site, ())
+                for target in record.targets(self.image)
+            ]
+            rest = sorted(set(targets) - set(slotted))
+            kind = SCANNER_KINDS.get(kind, kind)
+            tables[site] = Table(site, base, kind, "db", stride, slotted + rest, bound)
         self.jump_tables = tables
         self.indirect_classes = classes
         known = set(self.entries) | self.static_targets
@@ -302,6 +332,38 @@ class Analysis:
 
     def _record_external(self, insn, target):
         self.external_targets[(insn.addr, target)] = insn
+
+    def add_speculative_entries(self):
+        """Give every speculative target its own function, after the fixed point.
+
+        A speculative entry is in the function table but is not a body
+        boundary: no other function's body changes, and it cannot feed the
+        table scan.  Direct calls out of a speculative body that are not yet
+        entries become speculative entries too, so the body never reaches an
+        address the function table lacks.
+        """
+        pending = sorted(
+            target for target in self.site_db.spec_targets()
+            if target not in self._entry_set and self.image.contains(target)
+        )
+        while pending:
+            entry = pending.pop()
+            if entry in self.functions:
+                continue
+            function = Function(entry, self.name_for(entry))
+            self._walk_body(function)
+            function.finalize()
+            self.functions[entry] = function
+            self.speculative_entries.add(entry)
+            for target in function.calls:
+                if target not in self.functions and self.image.contains(target):
+                    pending.append(target)
+        self.entries = sorted(set(self.entries) | self.speculative_entries)
+        counts = {}
+        for function in self.functions.values():
+            for addr in function.insns:
+                counts[addr] = counts.get(addr, 0) + 1
+        self.duplicated = {addr: count for addr, count in counts.items() if count > 1}
 
     def duplicated_instruction_count(self):
         return len(self.duplicated)
@@ -455,4 +517,5 @@ def analyze(image, db_dir=None):
         if not result.recover_tables():
             break
         result.discover()
+    result.add_speculative_entries()
     return result
