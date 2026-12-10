@@ -3,15 +3,20 @@ GAME_TRACE_OBJDIR := $(BUILD)/game-obj-trace
 # Unwired work-in-progress files under src/platform must not enter the game link,
 # so the hand-written sources are explicit: a task that wires a file adds it here.
 GAME_PLATFORM_SRCS := \
+  src/platform/audio.c \
   src/platform/backend_headless.c \
   src/platform/bus.c \
   src/platform/io.c \
   src/platform/m68k_rt.c \
   src/platform/main.c \
+  src/platform/psg.c \
   src/platform/run.c \
   src/platform/sched.c \
+  src/platform/sound.c \
   src/platform/vdp_io.c \
-  src/platform/vdp_render.c
+  src/platform/vdp_render.c \
+  src/platform/ym2612.c \
+  src/platform/z80_rt.c
 GAME_SHARED_SRCS = $(filter-out src/platform/backend_headless.c,$(GAME_PLATFORM_SRCS))
 # The same rule holds for hand-written functions: their sources come from the
 # replacement lines in src/game/replacements.txt, never from a wildcard, so a
@@ -26,7 +31,9 @@ GAME_HDRS = $(wildcard src/platform/*.h) $(wildcard src/game/*.h) $(BUILD)/gen/g
 GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
   -Wno-unused-but-set-variable -Isrc/platform -I$(BUILD)/gen
 
-GAME_GEN_SRCS = $(wildcard $(BUILD)/gen/gen_*.c)
+GAME_TRANSLATED_SRCS = $(wildcard $(BUILD)/gen/gen_*.c)
+GAME_Z80_DRIVER_SRC = $(BUILD)/gen/z80/z80_driver.c
+GAME_GEN_SRCS = $(GAME_TRANSLATED_SRCS) $(GAME_Z80_DRIVER_SRC)
 GAME_GEN_OBJS = $(patsubst $(BUILD)/gen/%.c,$(GAME_OBJDIR)/gen/%.o,$(GAME_GEN_SRCS))
 GAME_SHARED_OBJS = $(patsubst %.c,$(GAME_OBJDIR)/%.o,$(GAME_SHARED_SRCS))
 GAME_GAME_OBJS = $(patsubst %.c,$(GAME_OBJDIR)/%.o,$(GAME_GAME_SRCS))
@@ -102,6 +109,10 @@ $(GAME_OBJDIR)/%.o: %.c $(GAME_HDRS)
 $(GAME_OBJDIR)/src/platform/backend_sdl.o: src/platform/backend_sdl.c $(GAME_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(GAME_CFLAGS) $(SDL2_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
+
+# The pattern rules above know only gen.h; the translated Z80 driver also
+# includes src/platform/z80.h.
+$(GAME_OBJDIR)/gen/z80/z80_driver.o $(GAME_TRACE_OBJDIR)/gen/z80/z80_driver.o: $(GAME_HDRS)
 
 $(GAME_TRACE_OBJDIR)/gen/%.o: $(BUILD)/gen/%.c $(BUILD)/gen/gen.h
 	@mkdir -p $(dir $@)
@@ -243,6 +254,7 @@ GAME_CRT_SYMBOLS := _start _init _fini data_start register_tm_clones \
 # harnesses under oracle/ provide stubs with the names of src/platform functions,
 # and clang emits the same local copies of libc printf helpers on both sides.
 GAME_SHARED_SYMBOLS := main m68k_run m68k_sync io_reset vdp_reset vdp_dma_update \
+  psg_reset psg_write sound_init sound_reset z80_reset z80_run \
   _ZL7fprintfP8_IO_FILEU17pass_object_size1PKcz \
   _ZL8snprintfPcU17pass_object_size1mPKcz
 

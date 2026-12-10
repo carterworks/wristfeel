@@ -3,11 +3,10 @@
 #include "m68k.h"
 #include "movie.h"
 #include "run.h"
+#include "sound.h"
 #include "vdp.h"
 
 #include <string.h>
-
-uint8_t z80_ram[0x2000];
 
 #define IO_VERSION_USA_NTSC 0xA0
 
@@ -33,25 +32,25 @@ enum {
 
 static uint8_t io_reg[IO_REG_COUNT];
 static unsigned pad_state[2];
-static int zstate;
 
-#define YM_BUSY_GRID_MCLK 42
-#define YM_BUSY_MCLK 1344
-#define YM_STATUS_BUSY 0x80
+enum { HELD_RESET_RELEASED = 1, HELD_BUS_REQUESTED = 2 };
 
-static int64_t ym_busy_end;
+/* The z80-held test configuration (docs/notes/sound_wiring.md, "Two
+   configurations"): the 68000's bus-request and reset lines never reach the
+   sound subsystem, so the Z80 never runs, and the grant follows the lines
+   alone, as it did before sound was wired. */
+static int z80_held;
+static int held_lines;
 
-/* docs/hw/timing_spec_2.md section 3.7: the busy period starts on the next 42-mclk
-   step after a data-port write. Only bit 7 is modelled; the game tests nothing else. */
-static int64_t ym_busy_deadline(int64_t write_time)
+void io_hold_z80(int held)
 {
-  int64_t steps = (write_time + YM_BUSY_GRID_MCLK - 1) / YM_BUSY_GRID_MCLK;
-  return steps * YM_BUSY_GRID_MCLK + YM_BUSY_MCLK;
+  z80_held = held != 0;
+  held_lines = 0;
 }
 
-void io_rebase_clock(int64_t delta)
+int64_t hw_time(void)
 {
-  ym_busy_end -= delta;
+  return (int64_t)hw_frame * HW_FRAME_MCLK + g_cpu.cycles;
 }
 
 void io_reset(void)
@@ -63,9 +62,8 @@ void io_reset(void)
   io_reg[IO_REG_PORT_C_TXDATA] = 0xFB;
   pad_state[0] = 0;
   pad_state[1] = 0;
-  zstate = 0;
-  ym_busy_end = 0;
-  memset(z80_ram, 0, sizeof z80_ram);
+  held_lines = 0;
+  sound_reset();
 }
 
 void io_set_pad(int port, unsigned buttons)
@@ -141,48 +139,40 @@ static void io_chip_write8(uint32_t addr, uint8_t value)
   }
 }
 
-static void zbusreq_write(int asserted)
+static void held_line_write(int line, int bit)
 {
-  if (asserted) zstate |= 2;
-  else zstate &= 1;
+  if (bit) held_lines |= line;
+  else held_lines &= ~line;
 }
 
-static void zreset_write(int asserted)
+static void zbusreq_write(int bit)
 {
-  if (asserted) zstate |= 1;
-  else zstate &= 2;
+  if (z80_held) held_line_write(HELD_BUS_REQUESTED, bit);
+  else sound_bus_request(bit, hw_time());
 }
 
-static uint8_t z80_read8(uint32_t addr)
+static void zreset_write(int bit)
+{
+  if (z80_held) held_line_write(HELD_RESET_RELEASED, bit);
+  else sound_reset_line(bit, hw_time());
+}
+
+static int zbus_granted(void)
+{
+  if (z80_held) return held_lines == (HELD_RESET_RELEASED | HELD_BUS_REQUESTED);
+  return sound_bus_granted();
+}
+
+static uint8_t zbus_read8(uint32_t addr)
 {
   g_cpu.cycles += MCLK_PER_CPU_CYCLE;
-  switch ((addr >> 13) & 3) {
-    case 0:
-    case 1:
-      return z80_ram[addr & 0x1FFF];
-    case 2:
-      if ((addr & 0x1FFF) == 0)
-        return (uint8_t)(g_cpu.cycles < ym_busy_end ? YM_STATUS_BUSY : 0x00);
-      return (uint8_t)((addr & 0x1FFF) < 4 ? 0x00 : 0xFF);
-    default:
-      return 0xFF;
-  }
+  return sound_m68k_read((uint16_t)(addr & 0x7FFF), hw_time());
 }
 
-static void z80_write8(uint32_t addr, uint8_t value)
+static void zbus_write8(uint32_t addr, uint8_t value)
 {
   g_cpu.cycles += MCLK_PER_CPU_CYCLE;
-  switch ((addr >> 13) & 3) {
-    case 0:
-    case 1:
-      z80_ram[addr & 0x1FFF] = value;
-      break;
-    case 2:
-      if ((addr & 0x1FFF) < 4 && (addr & 1)) ym_busy_end = ym_busy_deadline(g_cpu.cycles);
-      break;
-    default:
-      break;
-  }
+  sound_m68k_write((uint16_t)(addr & 0x7FFF), value, hw_time());
 }
 
 static int vdp_port(uint32_t addr, unsigned *off)
@@ -220,13 +210,13 @@ uint8_t io_read8(uint32_t addr)
 
   if (addr < 0xA00000) return 0xFF;
   if (addr < 0xA10000) {
-    if (zstate != 3) return 0xFF;
-    return z80_read8(addr);
+    if (!zbus_granted()) return 0xFF;
+    return zbus_read8(addr);
   }
   if (addr < 0xA20000) {
     unsigned page = (addr >> 8) & 0xFF;
     if (page == 0x00 && (addr & 0xE0) == 0) return io_chip_read8(addr);
-    if (page == 0x11 && !(addr & 1)) return (uint8_t)(zstate == 3 ? 0x00 : 0x01);
+    if (page == 0x11 && !(addr & 1)) return (uint8_t)(zbus_granted() ? 0x00 : 0x01);
     return 0xFF;
   }
   if (vdp_port(addr, &off)) {
@@ -242,8 +232,8 @@ uint16_t io_read16(uint32_t addr)
 
   if (addr < 0xA00000) return 0xFFFF;
   if (addr < 0xA10000) {
-    if (zstate != 3) return 0xFFFF;
-    uint8_t byte = z80_read8(addr);
+    if (!zbus_granted()) return 0xFFFF;
+    uint8_t byte = zbus_read8(addr);
     return (uint16_t)((byte << 8) | byte);
   }
   if (addr < 0xA20000) {
@@ -252,7 +242,7 @@ uint16_t io_read16(uint32_t addr)
       uint8_t byte = io_chip_read8(addr);
       return (uint16_t)((byte << 8) | byte);
     }
-    if (page == 0x11 && !(addr & 1)) return (uint16_t)(zstate == 3 ? 0x0000 : 0x0100);
+    if (page == 0x11 && !(addr & 1)) return (uint16_t)(zbus_granted() ? 0x0000 : 0x0100);
     return 0xFFFF;
   }
   if (vdp_port(addr, &off)) return vdp_read(addr);
@@ -265,7 +255,7 @@ void io_write8(uint32_t addr, uint8_t value)
 
   if (addr < 0xA00000) return;
   if (addr < 0xA10000) {
-    if (zstate == 3) z80_write8(addr, value);
+    if (zbus_granted()) zbus_write8(addr, value);
     return;
   }
   if (addr < 0xA20000) {
@@ -284,7 +274,13 @@ void io_write8(uint32_t addr, uint8_t value)
     }
     return;
   }
-  if (vdp_port(addr, &off)) vdp_write(addr, (uint16_t)((value << 8) | value));
+  if (vdp_port(addr, &off)) {
+    if ((off & 0x18) == 0x10) {
+      if (off & 1) sound_psg_write(value, hw_time());
+      return;
+    }
+    vdp_write(addr, (uint16_t)((value << 8) | value));
+  }
 }
 
 void io_write16(uint32_t addr, uint16_t value)
@@ -293,7 +289,7 @@ void io_write16(uint32_t addr, uint16_t value)
 
   if (addr < 0xA00000) return;
   if (addr < 0xA10000) {
-    if (zstate == 3) z80_write8(addr, (uint8_t)(value >> 8));
+    if (zbus_granted()) zbus_write8(addr, (uint8_t)(value >> 8));
     return;
   }
   if (addr < 0xA20000) {
@@ -312,5 +308,11 @@ void io_write16(uint32_t addr, uint16_t value)
     }
     return;
   }
-  if (vdp_port(addr, &off)) vdp_write(addr, value);
+  if (vdp_port(addr, &off)) {
+    if ((off & 0x18) == 0x10) {
+      sound_psg_write((uint8_t)value, hw_time());
+      return;
+    }
+    vdp_write(addr, value);
+  }
 }

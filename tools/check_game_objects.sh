@@ -186,15 +186,16 @@ scan_dependency_file() {
   fi
 }
 
+# The listing goes through a file, never a shell variable: listings pass 128 KiB, and a
+# variable of that size breaks every later exec once it is exported (nix develop
+# exports $out) or passed as an argument (E2BIG).
 function_symbols() {
-  local file=$1 what=$2 out
-  if ! out=$("${nm_words[@]}" --defined-only --format=posix -- "$file" 2>"$tmp/nm.err"); then
+  local file=$1 what=$2 symbol_listing=$tmp/nm.out
+  if ! "${nm_words[@]}" --defined-only --format=posix -- "$file" >"$symbol_listing" 2>"$tmp/nm.err"; then
     problem "${nm_words[0]} failed for $what $file: $(head -n 1 "$tmp/nm.err")"
     return 1
   fi
-  if [ -n "$out" ]; then
-    printf '%s\n' "$out" | awk '$2 ~ /^[TtWwi]$/ { print $1 }'
-  fi
+  awk '$2 ~ /^[TtWwi]$/ { print $1 }' "$symbol_listing"
   return 0
 }
 

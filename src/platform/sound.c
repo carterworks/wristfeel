@@ -32,6 +32,12 @@ struct log_event {
   uint8_t who;
 };
 
+/* Static, so that a harness driving io and the scheduler without sound_init
+   (no cartridge, no mixer) still has chips to reset and write; such a frame
+   produces no output. */
+static struct ym2612 ym_chip;
+static struct psg psg_chip;
+
 static struct {
   const uint8_t *rom;
   uint32_t rom_size;
@@ -61,7 +67,13 @@ static struct {
   int64_t last_m68k_time;
   struct wav_writer wav;
   int wav_open;
-} s;
+} s = { .ym = &ym_chip, .psg = &psg_chip };
+
+static void attach_chips(void)
+{
+  s.ym = &ym_chip;
+  s.psg = &psg_chip;
+}
 
 static int64_t z80_now(void)
 {
@@ -293,9 +305,7 @@ int sound_init(const uint8_t *rom, uint32_t rom_size)
   sound_shutdown();
   s.rom = rom;
   s.rom_size = rom_size;
-  s.ym = malloc(sizeof *s.ym);
-  s.psg = malloc(sizeof *s.psg);
-  if (!s.ym || !s.psg || !audio_mixer_init(&s.mixer)) {
+  if (!audio_mixer_init(&s.mixer)) {
     sound_shutdown();
     return 0;
   }
@@ -314,9 +324,8 @@ void sound_shutdown(void)
   sound_log_close();
   sound_wav_close();
   if (s.mixer_ready) audio_mixer_destroy(&s.mixer);
-  free(s.ym);
-  free(s.psg);
   memset(&s, 0, sizeof s);
+  attach_chips();
 }
 
 void sound_reset(void)
@@ -334,7 +343,7 @@ void sound_reset(void)
   g_z80.image = &z80_driver_image;
   ym2612_reset(s.ym);
   psg_reset(s.psg);
-  audio_mixer_reset(&s.mixer);
+  if (s.mixer_ready) audio_mixer_reset(&s.mixer);
   s.hash = 0xcbf29ce484222325ull;
   memset(&s.stats, 0, sizeof s.stats);
   s.event_count = 0;
@@ -412,14 +421,15 @@ size_t sound_frame_end(int64_t end, int16_t *stereo_out, size_t capacity)
 
   z80_advance(end);
   while ((n = ym2612_run_until(s.ym, (uint64_t)end, s.fm, FM_CHUNK)) != 0)
-    audio_mixer_push_fm(&s.mixer, s.fm, n);
+    if (s.mixer_ready) audio_mixer_push_fm(&s.mixer, s.fm, n);
   while ((n = psg_samples_until(s.psg, (uint64_t)end)) != 0) {
     if (n > PSG_CHUNK) n = PSG_CHUNK;
     psg_run_until(s.psg, (uint64_t)end, s.psg_out, n);
-    audio_mixer_push_psg(&s.mixer, s.psg_out, n);
+    if (s.mixer_ready) audio_mixer_push_psg(&s.mixer, s.psg_out, n);
   }
-  produced = audio_mixer_render(&s.mixer, (uint64_t)(end - s.mixed_until), stereo_out,
-                                capacity);
+  produced = s.mixer_ready ? audio_mixer_render(&s.mixer, (uint64_t)(end - s.mixed_until),
+                                                stereo_out, capacity)
+                           : 0;
   s.mixed_until = end;
   s.frame_start = end;
 

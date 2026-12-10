@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#define FRAME_MCLK ((int64_t)MCLK_PER_LINE * LINES_PER_FRAME)
+#define FRAME_MCLK HW_FRAME_MCLK
 #define REFRESH_PERIOD (128 * 7)
 #define REFRESH_COST (2 * 7)
 #define VINT_POINT_H40 788
@@ -140,7 +140,6 @@ static void frame_end(struct cpu *c)
   hw_frame++;
   c->cycles -= FRAME_MCLK;
   refresh_deadline -= FRAME_MCLK;
-  io_rebase_clock(FRAME_MCLK);
   next_line = 0;
   vint_point_passed = 0;
 }

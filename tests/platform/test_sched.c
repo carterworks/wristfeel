@@ -3,6 +3,7 @@
 #include "m68k.h"
 #include "movie.h"
 #include "run.h"
+#include "sound.h"
 #include "vdp.h"
 
 #include <stdint.h>
@@ -711,6 +712,10 @@ static int test_z80_bus(void)
     printf("NOT OK %s: %s\n", cur_name, msg);
     return 1;
   }
+  /* Releasing the bus starts the Z80, which traps on RAM that is neither the
+     driver nor the boot leftovers (z80-start-on-a-foreign-image-traps), so
+     the RAM goes back to the cleared state first. */
+  wr8(0xA00010, 0x00);
   wr16(0xA11100, 0x0000);
   if (rd8(0xA00010) != 0xFF) {
     snprintf(msg, sizeof msg, "z80 area reads %02X after releasing the bus, expected FF",
@@ -856,6 +861,14 @@ static int test_io_boot_probes(void)
   return 0;
 }
 
+/* run_end shuts the sound subsystem down like the game's exit does; the tests
+   after this one still reset the platform, which needs it. */
+static void end_run_keep_sound(void)
+{
+  run_end();
+  sound_init(rom, ROM_MAX);
+}
+
 static int test_movie(void)
 {
   const char *movie_path = "build/tests/sched_movie.txt";
@@ -889,11 +902,11 @@ static int test_movie(void)
     if (got != expect[frame]) {
       snprintf(msg, sizeof msg, "frame %u pad is %02X, expected %02X", frame, got, expect[frame]);
       printf("NOT OK %s: %s\n", cur_name, msg);
-      run_end();
+      end_run_keep_sound();
       return 1;
     }
   }
-  run_end();
+  end_run_keep_sound();
   return 0;
 }
 
@@ -1287,6 +1300,7 @@ static int test_spec_5_1_pending_without_enable(void)
 
 static void ym_bus(int granted)
 {
+  hw_frame = 0;
   io_reset();
   if (granted) {
     wr16(0xA11100, 0x0100);
@@ -1499,17 +1513,62 @@ static int test_spec2_ym_busy_word_write_and_repeat(void)
   return 0;
 }
 
-static int test_spec2_ym_busy_rebase(void)
+static int test_spec2_ym_busy_across_frame_end(void)
 {
   char msg[220];
 
-  ym_bus(1);
+  setup_run();
+  wr16(0xA11100, 0x0100);
+  wr16(0xA11200, 0x0100);
   g_cpu.cycles = 895000;
   wr8(0xA04001, 0x2A);
-  io_rebase_clock(896040);
+  g_cpu.cycles = HW_FRAME_MCLK;
+  hw_sync(&g_cpu);
+  if (hw_frame != 1 || g_cpu.cycles < 0 || g_cpu.cycles > 316) {
+    snprintf(msg, sizeof msg, "after the frame end: frame %u, cycles %lld", hw_frame,
+             (long long)g_cpu.cycles);
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  if (hw_time() != HW_FRAME_MCLK + g_cpu.cycles) {
+    snprintf(msg, sizeof msg, "hw_time %lld, expected %lld", (long long)hw_time(),
+             (long long)(HW_FRAME_MCLK + g_cpu.cycles));
+    printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
   if (!ym_read_at("busy window across the frame end, busy", 316, 0x80, msg, sizeof msg)
       || !ym_read_at("busy window across the frame end, idle", 317, 0x00, msg, sizeof msg)) {
     printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  return 0;
+}
+
+static int test_z80_start_on_a_foreign_image_traps(void)
+{
+  int status = 0;
+  pid_t pid;
+
+  fflush(NULL);
+  pid = fork();
+  if (pid < 0) {
+    printf("NOT OK %s: fork failed\n", cur_name);
+    return 1;
+  }
+  if (pid == 0) {
+    if (!freopen("/dev/null", "w", stderr)) _exit(9);
+    hw_frame = 0;
+    io_reset();
+    wr16(0xA11100, 0x0100);
+    wr16(0xA11200, 0x0100);
+    wr8(0xA00010, 0x5A);
+    wr16(0xA11100, 0x0000);
+    _exit(0);
+  }
+  waitpid(pid, &status, 0);
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 3) {
+    printf("NOT OK %s: child status %d, expected the Z80 trap's exit status 3\n", cur_name,
+           WIFEXITED(status) ? WEXITSTATUS(status) : -1);
     return 1;
   }
   return 0;
@@ -1591,9 +1650,16 @@ int main(void)
     { "spec2-ym-busy-grid-rounding", test_spec2_ym_busy_grid_rounding },
     { "spec2-ym-busy-port-writes", test_spec2_ym_busy_port_writes },
     { "spec2-ym-busy-word-write-and-repeat", test_spec2_ym_busy_word_write_and_repeat },
-    { "spec2-ym-busy-rebase-at-frame-end", test_spec2_ym_busy_rebase },
+    { "spec2-ym-busy-across-the-frame-end", test_spec2_ym_busy_across_frame_end },
+    { "z80-start-on-a-foreign-image-traps", test_z80_start_on_a_foreign_image_traps },
   };
 
+  /* The platform's reset resets the sound subsystem, which exists only after
+     sound_init; the game does this in run_begin. */
+  if (!sound_init(rom, ROM_MAX)) {
+    printf("FAIL: check-platform-sched sound_init\n");
+    return 1;
+  }
   for (unsigned i = 0; i < sizeof tests / sizeof tests[0]; i++) {
     cur_name = tests[i].name;
     if (tests[i].fn() == 0) printf("ok %s\n", tests[i].name);

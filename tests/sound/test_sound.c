@@ -812,6 +812,9 @@ static void replay(const char *dir, const char *wav, const char *log, int compar
         dir, g_cmp.ym_ours, g_cmp.psg_ours, g_cmp.ym_ref, g_cmp.psg_ref);
   CHECK(g_cmp.mismatches == 0, "replay %s: %" PRIu64 " Z80 writes differ in port or value",
         dir, g_cmp.mismatches);
+  CHECK(g_cmp.delta.count == 0 || (g_cmp.delta.min == 0 && g_cmp.delta.max == 0),
+        "replay %s: Z80 write times differ from the reference by %" PRId64 "..%" PRId64
+        " mclk", dir, g_cmp.delta.min, g_cmp.delta.max);
   CHECK(st.dropped_samples == 0, "replay %s: %" PRIu64 " samples dropped", dir,
         st.dropped_samples);
   if (g_sink) audio_report(wav_path);

@@ -7,6 +7,7 @@ struct cpu;
 #define MCLK_PER_CPU_CYCLE 7
 #define MCLK_PER_LINE 3420
 #define LINES_PER_FRAME 262
+#define HW_FRAME_MCLK ((int64_t)MCLK_PER_LINE * LINES_PER_FRAME)
 
 void hw_reset(void);
 void hw_sync(struct cpu *c);
@@ -16,6 +17,8 @@ int hw_scanline(void);
 int hw_line_mclk(void);
 extern unsigned hw_frame;
 
-void io_rebase_clock(int64_t delta);
+/* Master clocks since the start of frame 0; unlike g_cpu.cycles it is not
+   rebased at frame ends. */
+int64_t hw_time(void);
 
 #endif

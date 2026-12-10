@@ -1,7 +1,10 @@
 #include "platform.h"
 #include "hw.h"
+#include "run.h"
 
 #include <emscripten.h>
+
+const int plat_test_configurations = 0;
 
 EM_JS(void, web_present, (const uint32_t *pixels, int width, int height, unsigned frame), {
   Module.webPresent(pixels, width, height, frame);

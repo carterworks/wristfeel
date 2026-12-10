@@ -1,4 +1,7 @@
 #include "platform.h"
+#include "run.h"
+
+const int plat_test_configurations = 1;
 
 int plat_init(const char *title, int scale)
 {

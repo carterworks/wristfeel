@@ -68,7 +68,7 @@ $(WEB_SITE): $(WEB_OUTDIR)/%: web/%
 .PHONY: web-build web-binaries web-smoke web-check web-check-objects web-serve
 
 web-build: rom-check
-	@test -n "$(GAME_GEN_SRCS)" || \
+	@test -n "$(GAME_TRANSLATED_SRCS)" || \
 	  { echo "FAIL: web-build build/gen has no generated C; run ./dev translate first"; exit 1; }
 	+@$(MAKE) --no-print-directory -j$(WEB_JOBS) web-binaries
 

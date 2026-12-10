@@ -6,6 +6,7 @@
 #include "movie.h"
 #include "platform.h"
 #include "snapshot.h"
+#include "sound.h"
 #include "trace.h"
 #include "vdp.h"
 
@@ -34,7 +35,13 @@ static void usage(void)
           "  --trace-dump FILE   per-instruction trace dump\n"
           "  --trace-from N      first traced instruction\n"
           "  --trace-count N     number of traced instructions\n"
-          "  --scale N           window scale (default 3)\n");
+          "  --scale N           window scale (default 3)\n"
+          "  --wav FILE          write the game's audio as a 48 kHz stereo WAV\n"
+          "  --sound-log FILE    write every YM2612 and PSG write with its master-clock time\n"
+          "%s",
+          plat_test_configurations
+              ? "  --z80-held          test configuration: hold the Z80 so that no sound driver runs\n"
+              : "");
 }
 
 static const char *value_of(int argc, char **argv, int *i)
@@ -83,6 +90,19 @@ int run_parse_args(int argc, char **argv, struct run_options *o)
     } else if (!strcmp(a, "--scale")) {
       if (!(v = value_of(argc, argv, &i))) goto bad;
       o->scale = atoi(v);
+    } else if (!strcmp(a, "--wav")) {
+      if (!(v = value_of(argc, argv, &i))) goto bad;
+      o->wav = v;
+    } else if (!strcmp(a, "--sound-log")) {
+      if (!(v = value_of(argc, argv, &i))) goto bad;
+      o->sound_log = v;
+    } else if (!strcmp(a, "--z80-held")) {
+      if (!plat_test_configurations) {
+        fprintf(stderr, "--z80-held is a test configuration, available only in the headless "
+                        "and trace binaries\n");
+        return 0;
+      }
+      o->z80_held = 1;
     } else {
       fprintf(stderr, "unknown option %s\n", a);
       goto bad;
@@ -101,6 +121,19 @@ int run_begin(const struct run_options *o)
 
   if (!bus_load_rom(o->rom)) {
     fprintf(stderr, "cannot read ROM image %s\n", o->rom);
+    return 0;
+  }
+  if (!sound_init(rom, rom_size)) {
+    fprintf(stderr, "cannot initialise sound\n");
+    return 0;
+  }
+  io_hold_z80(o->z80_held);
+  if (o->wav && !sound_wav_open(o->wav)) {
+    fprintf(stderr, "cannot write WAV file %s\n", o->wav);
+    return 0;
+  }
+  if (o->sound_log && !sound_log_open(o->sound_log)) {
+    fprintf(stderr, "cannot write sound log %s\n", o->sound_log);
     return 0;
   }
   if (o->movie) {
@@ -169,6 +202,11 @@ static void fill_snapshot(struct snapshot *s)
 void run_frame_done(void)
 {
   int width = vdp_display_width();
+  int16_t audio[2 * SOUND_MAX_FRAME_OUTPUT];
+  size_t audio_frames = sound_frame_end((int64_t)(hw_frame + 1) * HW_FRAME_MCLK, audio,
+                                        SOUND_MAX_FRAME_OUTPUT);
+
+  plat_audio_submit(audio, (int)audio_frames);
 
   if (have_writer) {
     struct snapshot s;
@@ -205,5 +243,6 @@ void run_end(void)
     have_writer = 0;
   }
   trace_close(&m68k_trace_state);
+  sound_shutdown();
   plat_shutdown();
 }

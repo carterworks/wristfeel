@@ -1,8 +1,10 @@
 RIG := $(BUILD)/oracle/rig
 RIG_OBJDIR := $(BUILD)/oracle/rig-obj
 
-RIG_PLATFORM_SRCS := bus.c sched.c io.c run.c vdp_io.c vdp_render.c backend_headless.c
-RIG_PLATFORM_OBJS := $(addprefix $(RIG_OBJDIR)/,$(RIG_PLATFORM_SRCS:.c=.o))
+RIG_PLATFORM_SRCS := bus.c sched.c io.c run.c vdp_io.c vdp_render.c backend_headless.c \
+  sound.c ym2612.c psg.c audio.c z80_rt.c
+RIG_PLATFORM_OBJS := $(addprefix $(RIG_OBJDIR)/,$(RIG_PLATFORM_SRCS:.c=.o)) \
+  $(GAME_OBJDIR)/gen/z80/z80_driver.o
 
 # Musashi's m68k.h has the same name as the game's, so the absolute path is passed in.
 # -include forces our 68000-only m68kconf.h, which the quoted #include in m68k.h would
