@@ -21,7 +21,7 @@ $(SDL_INPUT_CONTROLLER_BIN): $(SDL_INPUT_BUTTON_OBJS) tests/sdl/test_sdl_control
 	@mkdir -p $(dir $@)
 	$(CC) -O1 -g -Wall -Wextra -Isrc/platform -I$(BUILD)/gen $(SDL2_CFLAGS) -o $@ \
 	      tests/sdl/test_sdl_controller.c $(SDL_INPUT_BUTTON_OBJS) $(SDL2_LIBS) -lm \
-	      -Wl,--wrap=plat_pace_frame
+	      -Wl,--wrap=plat_pace_frame -Wl,--wrap=SDL_SetWindowFullscreen
 
 .PHONY: check-sdl-input
 check-sdl-input: $(SDL_INPUT_BIN) $(SDL_INPUT_BUTTONS_BIN) $(SDL_INPUT_CONTROLLER_BIN) $(HEADLESS_BIN) $(SDL_BIN)

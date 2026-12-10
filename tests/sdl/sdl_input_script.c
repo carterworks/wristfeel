@@ -21,6 +21,18 @@ static const struct binding bindings[] = {
   { SDLK_RETURN, PAD_START },
 };
 
+struct pad_binding {
+  unsigned button;
+  SDL_GameControllerButton pad_button;
+};
+
+static const struct pad_binding pad_bindings[] = {
+  { PAD_UP, SDL_CONTROLLER_BUTTON_DPAD_UP },     { PAD_DOWN, SDL_CONTROLLER_BUTTON_DPAD_DOWN },
+  { PAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_LEFT }, { PAD_RIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT },
+  { PAD_A, SDL_CONTROLLER_BUTTON_X },            { PAD_B, SDL_CONTROLLER_BUTTON_A },
+  { PAD_C, SDL_CONTROLLER_BUTTON_B },            { PAD_START, SDL_CONTROLLER_BUTTON_START },
+};
+
 enum quit_kind { QUIT_NONE, QUIT_ESCAPE, QUIT_CTRL_Q, QUIT_CLOSE, QUIT_SDL };
 
 static struct movie script;
@@ -34,6 +46,13 @@ static int quit_sent;
 static unsigned key_events;
 static unsigned noise_every;
 static unsigned window_events;
+static struct movie pad_script;
+static int have_pad_script;
+static SDL_Joystick *script_pad;
+static unsigned pad_mask;
+static unsigned pad_changes;
+static unsigned stall_frame, stall_ms;
+static int stalled;
 
 int __real_SDL_PollEvent(SDL_Event *event);
 
@@ -121,15 +140,49 @@ static const char *quit_name(void)
 static void report(void)
 {
   if (!configured) return;
-  printf("script: movie=%s quit=%s quit_frame=%u key_events=%u window_events=%u\n",
-         have_script ? "yes" : "no", quit_name(), quit_frame, key_events, window_events);
+  printf("script: movie=%s quit=%s quit_frame=%u key_events=%u window_events=%u pad_movie=%s pad_changes=%u\n",
+         have_script ? "yes" : "no", quit_name(), quit_frame, key_events, window_events,
+         have_pad_script ? "yes" : "no", pad_changes);
+}
+
+/* A virtual pad inside this process only: nothing outside it can see SDL's
+   virtual joysticks. */
+static void attach_script_pad(void)
+{
+  SDL_VirtualJoystickDesc desc;
+  int index;
+
+  SDL_zero(desc);
+  desc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+  desc.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+  desc.name = "Ristar Script Pad";
+  desc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+  desc.naxes = SDL_CONTROLLER_AXIS_MAX;
+  desc.button_mask = (1u << SDL_CONTROLLER_BUTTON_MAX) - 1;
+  desc.axis_mask = (1u << SDL_CONTROLLER_AXIS_MAX) - 1;
+  index = SDL_JoystickAttachVirtualEx(&desc);
+  script_pad = index >= 0 ? SDL_JoystickOpen(index) : NULL;
+  if (!script_pad) die("cannot attach the virtual pad for SDL_INPUT_PAD_MOVIE");
+}
+
+static void script_pad_frame(unsigned frame)
+{
+  unsigned want = movie_buttons(&pad_script, frame);
+
+  if (want == pad_mask) return;
+  for (unsigned i = 0; i < sizeof pad_bindings / sizeof pad_bindings[0]; i++)
+    SDL_JoystickSetVirtualButton(script_pad, pad_bindings[i].pad_button, (want & pad_bindings[i].button) != 0);
+  pad_mask = want;
+  pad_changes++;
 }
 
 static void configure(void)
 {
   const char *movie_path = getenv("SDL_INPUT_MOVIE");
+  const char *pad_movie_path = getenv("SDL_INPUT_PAD_MOVIE");
   const char *quit_spec = getenv("SDL_INPUT_QUIT");
   const char *noise = getenv("SDL_INPUT_WINDOW_NOISE");
+  const char *stall = getenv("SDL_INPUT_STALL");
 
   configured = 1;
   atexit(report);
@@ -137,6 +190,13 @@ static void configure(void)
     if (!movie_load(&script, movie_path)) die("cannot read the input script");
     have_script = 1;
   }
+  if (pad_movie_path && *pad_movie_path) {
+    if (!movie_load(&pad_script, pad_movie_path)) die("cannot read the pad script");
+    have_pad_script = 1;
+    attach_script_pad();
+  }
+  if (stall && *stall && sscanf(stall, "%u:%u", &stall_frame, &stall_ms) != 2)
+    die("SDL_INPUT_STALL must look like FRAME:MILLISECONDS");
   if (noise && *noise) noise_every = (unsigned)strtoul(noise, NULL, 0);
   if (quit_spec && *quit_spec) {
     char kind[16];
@@ -173,6 +233,13 @@ int __wrap_SDL_PollEvent(SDL_Event *event)
   if (hw_frame != script_frame) {
     script_frame = hw_frame;
     if (have_script) script_frame_events(hw_frame);
+    if (have_pad_script) script_pad_frame(hw_frame);
+    /* Blocks the game's thread the way a slow call would, so the sound
+       device runs dry while the game is late. */
+    if (stall_ms && !stalled && hw_frame >= stall_frame) {
+      stalled = 1;
+      SDL_Delay(stall_ms);
+    }
     if (noise_every && hw_frame && hw_frame % noise_every == 0) push_window_noise(hw_frame);
   }
   if (quit_kind != QUIT_NONE && !quit_sent && hw_frame >= quit_frame) {

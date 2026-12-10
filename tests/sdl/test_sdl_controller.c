@@ -1,7 +1,9 @@
 #include "bus.h"
 #include "hw.h"
 #include "m68k.h"
+#include "movie.h"
 #include "platform.h"
+#include "run.h"
 
 #include <SDL.h>
 #include <fcntl.h>
@@ -34,6 +36,8 @@ static const struct port_value pressed_b = { 0x2F, 0x33 };
 static const struct port_value pressed_c = { 0x1F, 0x33 };
 static const struct port_value pressed_start = { 0x3F, 0x13 };
 static const struct port_value pressed_up_left = { 0x3A, 0x32 };
+static const struct port_value pressed_up_right = { 0x36, 0x32 };
+static const struct port_value pressed_right_b = { 0x27, 0x33 };
 
 struct button_case {
   const char *pad_name, *genesis_name;
@@ -136,6 +140,50 @@ static void advance_frames(int n)
 
 void __wrap_plat_pace_frame(void)
 {
+}
+
+static int fullscreen_toggles;
+
+int __real_SDL_SetWindowFullscreen(SDL_Window *window, Uint32 flags);
+
+int __wrap_SDL_SetWindowFullscreen(SDL_Window *window, Uint32 flags)
+{
+  fullscreen_toggles++;
+  return __real_SDL_SetWindowFullscreen(window, flags);
+}
+
+static const char switch_line[] =
+    "ristar: controller in use, keyboard game keys ignored (--keyboard-too to keep both)\n";
+
+struct game_key {
+  const char *name;
+  SDL_Keycode sym;
+  SDL_Scancode scancode;
+};
+
+static const struct game_key game_keys[] = {
+  { "Up", SDLK_UP, SDL_SCANCODE_UP },          { "Down", SDLK_DOWN, SDL_SCANCODE_DOWN },
+  { "Left", SDLK_LEFT, SDL_SCANCODE_LEFT },    { "Right", SDLK_RIGHT, SDL_SCANCODE_RIGHT },
+  { "A", SDLK_a, SDL_SCANCODE_A },             { "Z", SDLK_z, SDL_SCANCODE_Z },
+  { "S", SDLK_s, SDL_SCANCODE_S },             { "X", SDLK_x, SDL_SCANCODE_X },
+  { "D", SDLK_d, SDL_SCANCODE_D },             { "C", SDLK_c, SDL_SCANCODE_C },
+  { "Return", SDLK_RETURN, SDL_SCANCODE_RETURN },
+};
+
+static const struct game_key key_right = { "Right", SDLK_RIGHT, SDL_SCANCODE_RIGHT };
+static const struct game_key key_return = { "Return", SDLK_RETURN, SDL_SCANCODE_RETURN };
+
+static void push_key(const struct game_key *key, int down, Uint16 mod)
+{
+  SDL_Event e;
+
+  SDL_zero(e);
+  e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+  e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+  e.key.keysym.sym = key->sym;
+  e.key.keysym.scancode = key->scancode;
+  e.key.keysym.mod = mod;
+  SDL_PushEvent(&e);
 }
 
 static struct port_value read_port(uint32_t data, uint32_t ctrl)
@@ -388,10 +436,7 @@ static void phase_hot_plug(void)
     SDL_PushEvent(&e);
     set_button(&two, SDL_CONTROLLER_BUTTON_DPAD_UP, 1);
     advance_frames(2);
-    {
-      struct port_value up_right = { 0x36, 0x32 };
-      result("keyboard-and-pad-combine", port_a_is(&up_right, details, sizeof details), details);
-    }
+    result("keyboard-ignored-next-to-pad", port_a_is(&pressed_up, details, sizeof details), details);
     set_button(&two, SDL_CONTROLLER_BUTTON_DPAD_UP, 0);
     e.type = SDL_KEYUP;
     SDL_PushEvent(&e);
@@ -401,6 +446,231 @@ static void phase_hot_plug(void)
   detach(&two);
   advance_frames(2);
   expect_line("last-detach-line", new_stderr_lines(), "ristar: hot-plug: no controller seen by SDL (keyboard only)\n");
+  plat_shutdown();
+}
+
+static void restart(const char *title, int keyboard_too)
+{
+  plat_shutdown();
+  plat_keep_keyboard(keyboard_too);
+  start(title);
+}
+
+static void phase_controller_takes_over(void)
+{
+  struct pad pad;
+  char details[512], label[128];
+  const char *text;
+  int ok;
+
+  plat_keep_keyboard(0);
+  start("controller-takes-over");
+  new_stderr_lines();
+
+  push_key(&key_right, 1, KMOD_NONE);
+  advance_frames(2);
+  result("keyboard-works-before-any-pad", port_a_is(&pressed_right, details, sizeof details), details);
+  push_key(&key_right, 0, KMOD_NONE);
+  advance_frames(2);
+
+  attach(&pad, "Ristar Test Pad 1", 1);
+  advance_frames(2);
+  new_stderr_lines();
+  push_key(&key_return, 1, KMOD_NONE);
+  advance_frames(2);
+  ok = port_a_is(&pressed_start, details, sizeof details);
+  push_key(&key_return, 0, KMOD_NONE);
+  advance_frames(2);
+  result("keyboard-works-with-an-idle-pad-attached", ok, details);
+
+  set_axis(&pad, SDL_CONTROLLER_AXIS_LEFTX, STICK_EDGE - 1);
+  set_axis(&pad, SDL_CONTROLLER_AXIS_LEFTY, -(STICK_EDGE - 1));
+  set_axis(&pad, SDL_CONTROLLER_AXIS_RIGHTX, -(STICK_EDGE - 1));
+  set_axis(&pad, SDL_CONTROLLER_AXIS_RIGHTY, STICK_EDGE - 1);
+  advance_frames(4);
+  push_key(&key_right, 1, KMOD_NONE);
+  advance_frames(2);
+  ok = port_a_is(&pressed_right, details, sizeof details);
+  text = new_stderr_lines();
+  ok &= count_lines_with(text, switch_line) == 0;
+  result("stick-noise-in-dead-zone-does-not-switch", ok,
+         ok ? "sticks at 13106 on both axes: no switch line, keyboard Right still reaches the game" : text);
+  for (int axis = 0; axis < 4; axis++) set_axis(&pad, axis, 0);
+
+  set_button(&pad, SDL_CONTROLLER_BUTTON_A, 1);
+  advance_frames(2);
+  text = new_stderr_lines();
+  expect_line("first-pad-input-prints-switch-line", text, switch_line);
+  result("key-held-across-switch-is-released", port_a_is(&pressed_b, details, sizeof details), details);
+  set_button(&pad, SDL_CONTROLLER_BUTTON_A, 0);
+  advance_frames(2);
+  push_key(&key_right, 0, KMOD_NONE);
+  advance_frames(2);
+  result("released-key-stays-released", port_a_is(&idle, details, sizeof details), details);
+
+  ok = 1;
+  details[0] = 0;
+  for (unsigned i = 0; i < sizeof game_keys / sizeof game_keys[0]; i++) {
+    push_key(&game_keys[i], 1, KMOD_NONE);
+    advance_frames(2);
+    if (!port_a_is(&idle, label, sizeof label)) {
+      ok = 0;
+      snprintf(details, sizeof details, "%s reached the game: %s", game_keys[i].name, label);
+    }
+    push_key(&game_keys[i], 0, KMOD_NONE);
+    advance_frames(2);
+  }
+  result("mapped-keys-ignored-after-switch", ok, ok ? "all 11 game keys leave port A idle" : details);
+
+  push_key(&key_return, 1, KMOD_NONE);
+  advance_frames(2);
+  {
+    int start_bit = (plat_poll_pad(0) & PAD_START) != 0;
+    int port_idle = port_a_is(&idle, label, sizeof label);
+
+    snprintf(details, sizeof details, "Start bit in the pad state: %d; %s", start_bit, label);
+    ok = !start_bit && port_idle;
+  }
+  push_key(&key_return, 0, KMOD_NONE);
+  advance_frames(2);
+  result("return-does-not-pause-after-switch", ok, details);
+
+  check_press("pad-still-works-after-switch", &pad, SDL_CONTROLLER_BUTTON_START, &pressed_start);
+  set_axis(&pad, SDL_CONTROLLER_AXIS_LEFTX, 32767);
+  advance_frames(2);
+  set_axis(&pad, SDL_CONTROLLER_AXIS_LEFTX, 0);
+  advance_frames(2);
+  result("switch-line-printed-once", count_lines_with(new_stderr_lines(), switch_line) == 0,
+         "no second line after more pad input");
+
+  fullscreen_toggles = 0;
+  push_key(&(struct game_key){ "F11", SDLK_F11, SDL_SCANCODE_F11 }, 1, KMOD_NONE);
+  advance_frames(2);
+  push_key(&(struct game_key){ "F11", SDLK_F11, SDL_SCANCODE_F11 }, 0, KMOD_NONE);
+  advance_frames(2);
+  snprintf(details, sizeof details, "fullscreen toggled %d time(s)", fullscreen_toggles);
+  result("f11-still-works-after-switch", fullscreen_toggles == 1, details);
+  push_key(&key_return, 1, KMOD_LALT);
+  advance_frames(2);
+  ok = port_a_is(&idle, label, sizeof label);
+  push_key(&key_return, 0, KMOD_LALT);
+  advance_frames(2);
+  snprintf(details, sizeof details, "fullscreen toggled %d time(s) in all; %s", fullscreen_toggles, label);
+  result("alt-return-still-works-after-switch", fullscreen_toggles == 2 && ok, details);
+
+  detach(&pad);
+  advance_frames(2);
+  new_stderr_lines();
+  push_key(&key_right, 1, KMOD_NONE);
+  advance_frames(2);
+  result("keyboard-stays-ignored-after-unplug", port_a_is(&idle, details, sizeof details), details);
+  push_key(&key_right, 0, KMOD_NONE);
+  advance_frames(2);
+
+  push_key(&(struct game_key){ "Q", SDLK_q, SDL_SCANCODE_Q }, 1, KMOD_LCTRL);
+  plat_poll_pad(0);
+  snprintf(details, sizeof details, "quit requested: %d, reason: %s", plat_quit_requested(),
+           plat_quit_reason() ? plat_quit_reason() : "(none)");
+  result("ctrl-q-still-works-after-switch",
+         plat_quit_requested() && plat_quit_reason() && !strcmp(plat_quit_reason(), "Ctrl+Q"), details);
+
+  restart("controller-new-session", 0);
+  new_stderr_lines();
+  push_key(&key_right, 1, KMOD_NONE);
+  advance_frames(2);
+  result("next-session-starts-with-keyboard", port_a_is(&pressed_right, details, sizeof details), details);
+  push_key(&key_right, 0, KMOD_NONE);
+  advance_frames(2);
+
+  restart("controller-keyboard-too", 1);
+  attach(&pad, "Ristar Test Pad 1", 1);
+  advance_frames(2);
+  new_stderr_lines();
+  push_key(&key_right, 1, KMOD_NONE);
+  set_button(&pad, SDL_CONTROLLER_BUTTON_DPAD_UP, 1);
+  advance_frames(2);
+  ok = port_a_is(&pressed_up_right, details, sizeof details);
+  set_button(&pad, SDL_CONTROLLER_BUTTON_DPAD_UP, 0);
+  advance_frames(2);
+  set_button(&pad, SDL_CONTROLLER_BUTTON_A, 1);
+  advance_frames(2);
+  ok &= port_a_is(&pressed_right_b, label, sizeof label);
+  set_button(&pad, SDL_CONTROLLER_BUTTON_A, 0);
+  push_key(&key_right, 0, KMOD_NONE);
+  advance_frames(2);
+  text = new_stderr_lines();
+  ok &= count_lines_with(text, switch_line) == 0;
+  result("keyboard-too-keeps-both", ok, ok ? "keyboard Right with pad Up, then pad A: both reach port A; no switch line"
+                                           : details);
+  push_key(&key_return, 1, KMOD_NONE);
+  advance_frames(2);
+  result("keyboard-too-return-still-start", port_a_is(&pressed_start, details, sizeof details), details);
+  push_key(&key_return, 0, KMOD_NONE);
+  advance_frames(2);
+  detach(&pad);
+  advance_frames(2);
+  plat_keep_keyboard(0);
+  plat_shutdown();
+}
+
+static const char steam_line_end[] =
+    ": while Steam runs, its desktop layout may also type keys and open Steam's keyboard; "
+    "the remedy is in docs/notes/play.md, \"Steam controllers\"\n";
+
+static void steam_line_at_start(void)
+{
+  struct pad pad;
+  char needle[256];
+
+  SDL_InitSubSystem(SDL_INIT_JOYSTICK);
+  attach(&pad, "Steam Controller", 1);
+  start("controller-steam-at-start");
+  snprintf(needle, sizeof needle, "ristar: Steam Controller%s", steam_line_end);
+  expect_line("steam-controller-line-at-start", new_stderr_lines(), needle);
+  SDL_JoystickClose(pad.joystick);
+  plat_shutdown();
+  SDL_QuitSubSystem(SDL_INIT_JOYSTICK);
+}
+
+static void expect_no_steam_line(const char *case_name, struct pad *pad, const char *pad_name)
+{
+  char details[256];
+  int count;
+
+  attach(pad, pad_name, 1);
+  advance_frames(2);
+  count = count_lines_with(new_stderr_lines(), "desktop layout");
+  snprintf(details, sizeof details, "pad named '%s' plugged in: %d warning line(s)", pad_name, count);
+  result(case_name, count == 0, details);
+  detach(pad);
+  advance_frames(2);
+}
+
+/* Every SDL start costs seconds in the namespace that hides the real devices,
+   so all but the start-up case share one session. */
+static void phase_steam_controller(void)
+{
+  struct pad pad;
+  char needle[256];
+
+  steam_line_at_start();
+
+  start("controller-steam-hot-plug");
+  new_stderr_lines();
+  expect_no_steam_line("steam-virtual-gamepad-no-line", &pad, "Steam Virtual Gamepad");
+  expect_no_steam_line("other-pad-no-steam-line", &pad, "Ristar Test Pad 1");
+  attach(&pad, "Steam Deck", 1);
+  advance_frames(2);
+  snprintf(needle, sizeof needle, "ristar: Steam Deck%s", steam_line_end);
+  expect_line("steam-deck-line-on-hot-plug", new_stderr_lines(), needle);
+  detach(&pad);
+  advance_frames(2);
+  attach(&pad, "Steam Deck", 1);
+  advance_frames(2);
+  result("steam-line-once-per-session", count_lines_with(new_stderr_lines(), "desktop layout") == 0,
+         "not repeated when the pad is plugged in again");
+  detach(&pad);
+  advance_frames(2);
   plat_shutdown();
 }
 
@@ -434,6 +704,8 @@ int main(int argc, char **argv)
   phase_two_pads_at_start();
   phase_joystick_only();
   phase_hot_plug();
+  phase_controller_takes_over();
+  phase_steam_controller();
 
   if (failures) {
     printf("FAIL: sdl-controller %u of %u cases failed\n", failures, cases);

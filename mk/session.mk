@@ -4,11 +4,18 @@ SESSION_MOVIE ?= movies/level1.txt
 SESSION_LONG_FRAMES ?= 3600
 SESSION_PACED_FRAMES ?= 900
 
-# The paced binary wraps only SDL_PollEvent (the injected inputs): frame pacing
-# and the audio queue are the shipped ones, so a session replay that matches
-# shows that neither leaks into game state.
-$(SESSION_PACED_BIN): $(SDL_OBJS) $(SDL_INPUT_SCRIPT_OBJ)
-	$(CC) -g $^ $(SDL2_LIBS) -lm -Wl,--wrap=SDL_PollEvent -o $@
+SESSION_GAME_SLEEP_OBJ := $(BUILD)/tests/session_game_sleep.o
+
+$(SESSION_GAME_SLEEP_OBJ): tests/session/game_sleep.c $(GAME_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(GAME_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
+
+# The paced binary wraps only SDL_PollEvent (the injected inputs) and
+# sound_frame_end (a sleep on request, nothing otherwise): frame pacing and the
+# audio queue are the shipped ones, so a session replay that matches shows that
+# neither leaks into game state.
+$(SESSION_PACED_BIN): $(SDL_OBJS) $(SDL_INPUT_SCRIPT_OBJ) $(SESSION_GAME_SLEEP_OBJ)
+	$(CC) -g $^ $(SDL2_LIBS) -lm -Wl,--wrap=SDL_PollEvent -Wl,--wrap=sound_frame_end -o $@
 
 .PHONY: check-session
 check-session: $(ROM) $(HEADLESS_BIN) $(SDL_INPUT_BIN) $(SESSION_PACED_BIN) $(NO_CORE_DUMP_LIB)
