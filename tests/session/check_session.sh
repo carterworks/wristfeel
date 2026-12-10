@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: check_session.sh <headless> <sdl unpaced> <sdl paced> <rom> <movie> <work dir> <long frames> <paced frames>
+# usage: check_session.sh <headless> <sdl unpaced> <sdl paced> <rom> <movie> <work dir> <long frames> <paced frames> <no-core-dump library>
 set -uo pipefail
 
 headless=$1
@@ -10,6 +10,7 @@ movie=$5
 work=$6
 long_frames=$7
 paced_frames=$8
+no_core_dump=$(realpath "$9")
 
 export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
 
@@ -141,16 +142,21 @@ kill_case() {
   local name=$1 sig=$2 want_status=$3 pid status session
   shift 3
   mkdir -p "$work/$name"
+  # The crash cases must not reach the system's crash handler (a core_pattern
+  # pipe ignores ulimit -c 0); the library marks the game not dumpable.
   (
-    ulimit -c 0
-    SDL_INPUT_MOVIE=$movie exec "$unpaced" --rom "$rom" --session-dir "$work/$name/sessions" \
+    SDL_INPUT_MOVIE=$movie LD_PRELOAD=$no_core_dump exec "$unpaced" --rom "$rom" --session-dir "$work/$name/sessions" \
       --out "$work/$name/run" --frames 0 >"$work/$name.out" 2>"$work/$name.err"
   ) &
   pid=$!
   wait_for_frame "$name" "$pid" 1000 || { kill -9 "$pid" 2>/dev/null; fail "case $name: the game never reached frame 1000: $(tail -n 3 "$work/$name.err")"; }
   kill "-$sig" "$pid"
-  wait "$pid"
+  { wait "$pid"; } 2>"$work/$name.notice"
   status=$?
+  if [ "$sig" = SEGV ]; then
+    grep -q 'Segmentation fault' "$work/$name.notice" || fail "case $name: the shell's notice of the crash was not captured: $(cat "$work/$name.notice")"
+    grep -q 'core dumped' "$work/$name.notice" && fail "case $name: the crash dumped a core: $(cat "$work/$name.notice")"
+  fi
   expect_status "$name" "$status" "$want_status"
   session=$(session_of "$name")
   case "$sig" in
@@ -168,7 +174,7 @@ kill_case() {
 
 kill_case sigint INT 130
 kill_case sigterm TERM 143
-kill_case sigsegv SEGV 139 "default action re-raised"
+kill_case sigsegv SEGV 139 "default action re-raised, no core dumped"
 kill_case sigkill KILL 137 "no exit line possible, the file holds every change up to the kill"
 
 long_session=$(session_of long)

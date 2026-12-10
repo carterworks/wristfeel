@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# usage: check_play.sh <launcher> <weston> <out dir>
+# usage: check_play.sh <launcher> <weston> <out dir> <no-core-dump library>
 set -uo pipefail
 
 launcher="$1"
 weston="$2"
 out="$3"
+no_core_dump="$4"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 frames=240
 
@@ -14,6 +15,7 @@ fail() {
 }
 
 [ -x "$launcher" ] || fail "no launcher at $launcher"
+[ -f "$no_core_dump" ] || fail "no library at $no_core_dump"
 [ -x "$weston" ] || fail "no weston at $weston (RISTAR_WESTON comes from the dev shell in flake.nix)"
 command -v unshare >/dev/null || fail "unshare (util-linux) is not on PATH"
 
@@ -37,8 +39,8 @@ if [ "${PLAY_CHECK_INSIDE:-}" != 1 ]; then
       [ -e "$node" ] || continue
       mount --bind /dev/null "$node" || exit 1
     done
-    PLAY_CHECK_INSIDE=1 exec unshare --user --map-user="$1" --map-group="$2" -- bash "$3" "$4" "$5" "$6"
-  ' sh "$(id -u)" "$(id -g)" "${BASH_SOURCE[0]}" "$launcher" "$weston" "$out"
+    PLAY_CHECK_INSIDE=1 exec unshare --user --map-user="$1" --map-group="$2" -- bash "$3" "$4" "$5" "$6" "$7"
+  ' sh "$(id -u)" "$(id -g)" "${BASH_SOURCE[0]}" "$launcher" "$weston" "$out" "$no_core_dump"
 fi
 
 mkdir -m 1777 /tmp/.X11-unix
@@ -101,11 +103,13 @@ expect_last_line_matches() {
 
 # The session file name ends in the game's pid, so the kill reaches exactly the
 # game this case started and nothing else on the machine.
+# The no-core-dump library (tests/sdl/no_core_dump.c) keeps the crashes these
+# cases cause away from the system's crash handler; ulimit -c 0 cannot, because
+# this machine's core_pattern pipes to systemd-coredump.
 kill_game_case() {
   local name="$1" runtime="$2" sig="$3" pid session
   (
-    ulimit -c 0
-    bare_play "$name" "$runtime" "$launcher" -- --frames 0 --session-dir "$out/sessions-$name"
+    bare_play "$name" "$runtime" "$launcher" LD_PRELOAD="$no_core_dump" -- --frames 0 --session-dir "$out/sessions-$name"
   ) &
   pid=$!
   session=
@@ -122,6 +126,12 @@ kill_game_case() {
   sleep 2
   game_pid="${session##*-}"
   game_pid="${game_pid%.movie}"
+  if [ "$sig" = SEGV ]; then
+    # The kernel hands a process that is not dumpable to root: its /proc files
+    # stop belonging to the user who started it.
+    [ "$(stat -c %u "/proc/$game_pid/maps")" != "$(id -u)" ] ||
+      fail "case $name: the game $game_pid is still dumpable (did it load $no_core_dump?), so its crash would dump a core"
+  fi
   kill "-$sig" "$game_pid" || fail "case $name: no game process $game_pid to signal"
   wait "$pid"
   case_status=$?
@@ -282,10 +292,7 @@ for _ in $(seq 50); do
   sleep 0.1
 done
 start_weston "$rt_crash" wayland-1 crash
-(
-  ulimit -c 0
-  play_frames h_sdl_crash_retry "$rt_crash"
-)
+play_frames h_sdl_crash_retry "$rt_crash" LD_PRELOAD="$no_core_dump"
 expect_status h_sdl_crash_retry "$?" 0
 expect_line h_sdl_crash_retry "display: Wayland wayland-0 (found in $rt_crash"
 expect_line h_sdl_crash_retry "ristar: exit: signal SIGSEGV during start-up"
