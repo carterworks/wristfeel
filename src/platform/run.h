@@ -9,6 +9,7 @@ struct run_options {
   unsigned long long trace_from, trace_count;
   int scale;
   int z80_held;
+  int keyboard_too;
 };
 
 /* Whether this binary offers test configurations such as --z80-held: each
@@ -30,6 +31,19 @@ extern const struct session_hooks *plat_session;
 /* Why plat_quit_requested() said yes, for the exit line; NULL when the
    backend does not know. */
 const char *plat_quit_reason(void);
+
+/* What the backend measured since the previous call, for the session's
+   .audio file; a backend without a sound device or a window reports zeros. */
+struct plat_frame_notes {
+  unsigned audio_refills, audio_dropped;
+  unsigned queued_before, queued_after;
+  unsigned events;
+  double events_ms, present_ms;
+};
+void plat_take_frame_notes(struct plat_frame_notes *notes);
+
+/* --keyboard-too: keep the keyboard's game keys after a controller is used. */
+void plat_keep_keyboard(int keep);
 
 int run_parse_args(int argc, char **argv, struct run_options *o);
 int run_begin(const struct run_options *o);

@@ -64,6 +64,9 @@ static uint64_t pace_freq;
 static double pace_frame_ticks;
 static double pace_queue_level = AUDIO_TARGET_FRAMES;
 static uint64_t pace_next;
+static int keyboard_too, keyboard_ignored, steam_line_printed;
+static int audio_filled_once;
+static struct plat_frame_notes notes;
 
 static unsigned key_button_mask(SDL_Keycode sym)
 {
@@ -106,6 +109,11 @@ static void toggle_fullscreen(void)
 static void request_quit(const char *reason)
 {
   if (!quit_reason) quit_reason = reason;
+}
+
+static double elapsed_ms(uint64_t started)
+{
+  return (double)(SDL_GetPerformanceCounter() - started) * 1000.0 / (double)SDL_GetPerformanceFrequency();
 }
 
 static void choose_controller(void)
@@ -163,6 +171,30 @@ static void describe_controllers(char *text, size_t size)
            unmapped, name ? name : "(no name)");
 }
 
+/* The names SDL's HIDAPI driver gives Valve's own pads. Steam's virtual pad
+   ("Steam Virtual Gamepad") is left out on purpose: SDL sees it only while
+   Steam applies a game configuration, which is the remedy, not the problem. */
+static int is_steam_pad(const char *name)
+{
+  static const char *const steam_names[] = { "Steam Controller", "Steam Deck" };
+
+  for (unsigned i = 0; name && i < sizeof steam_names / sizeof steam_names[0]; i++)
+    if (!strncmp(name, steam_names[i], strlen(steam_names[i]))) return 1;
+  return 0;
+}
+
+static void report_steam_pad(void)
+{
+  const char *name;
+
+  if (!controller || steam_line_printed) return;
+  name = SDL_JoystickName(SDL_GameControllerGetJoystick(controller));
+  if (!is_steam_pad(name)) return;
+  steam_line_printed = 1;
+  fprintf(stderr, "ristar: %s: while Steam runs, its desktop layout may also type keys and open Steam's "
+                  "keyboard; the remedy is in docs/notes/play.md, \"Steam controllers\"\n", name);
+}
+
 /* SDL also queues an added event for every device present at start-up, so a
    line is printed only when the description changes. */
 static void report_controllers(const char *prefix)
@@ -173,13 +205,16 @@ static void report_controllers(const char *prefix)
   if (!strcmp(text, controller_report)) return;
   memcpy(controller_report, text, sizeof controller_report);
   fprintf(stderr, "ristar: %s%s\n", prefix, text);
+  report_steam_pad();
 }
 
 static void pump_events(void)
 {
   SDL_Event e;
+  uint64_t started = SDL_GetPerformanceCounter();
 
   while (SDL_PollEvent(&e)) {
+    notes.events++;
     switch (e.type) {
       case SDL_QUIT:
         request_quit("the desktop asked the game to quit (SDL_QUIT)");
@@ -206,7 +241,7 @@ static void pump_events(void)
           toggle_fullscreen();
           break;
         }
-        if (key_button_mask(e.key.keysym.sym))
+        if (!keyboard_ignored && key_button_mask(e.key.keysym.sym))
           set_key_down(e.key.keysym.scancode, 1);
         break;
       case SDL_KEYUP:
@@ -217,6 +252,7 @@ static void pump_events(void)
         break;
     }
   }
+  notes.events_ms += elapsed_ms(started);
 }
 
 /* One line; ./play keys on "audio unavailable: " and shows what follows. */
@@ -306,6 +342,10 @@ int plat_init(const char *title, int scale)
   }
   quit_reason = NULL;
   release_all_keys();
+  keyboard_ignored = 0;
+  steam_line_printed = 0;
+  audio_filled_once = 0;
+  memset(&notes, 0, sizeof notes);
   open_audio();
   choose_controller();
   controller_report[0] = 0;
@@ -345,11 +385,13 @@ void plat_shutdown(void)
 void plat_present(const uint32_t *pixels, int width, int height)
 {
   SDL_Rect src;
+  uint64_t started;
 
   if (!renderer || !texture || !pixels) return;
   if (width <= 0 || height <= 0) return;
   if (width > LOGICAL_W) width = LOGICAL_W;
   if (height > LOGICAL_H) height = LOGICAL_H;
+  started = SDL_GetPerformanceCounter();
   SDL_UpdateTexture(texture, NULL, pixels, LOGICAL_W * (int)sizeof(uint32_t));
   SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
   SDL_RenderClear(renderer);
@@ -359,17 +401,20 @@ void plat_present(const uint32_t *pixels, int width, int height)
   src.h = height;
   SDL_RenderCopy(renderer, texture, &src, NULL);
   SDL_RenderPresent(renderer);
+  notes.present_ms += elapsed_ms(started);
 }
 
-unsigned plat_poll_pad(int player)
+void plat_keep_keyboard(int keep)
 {
-  unsigned buttons;
+  keyboard_too = keep;
+}
+
+static unsigned controller_buttons(void)
+{
+  unsigned buttons = 0;
   Sint16 x, y;
 
-  pump_events();
-  if (player != 0) return 0;
-  buttons = key_buttons;
-  if (!controller) return buttons;
+  if (!controller) return 0;
   for (unsigned i = 0; i < sizeof pad_bindings / sizeof pad_bindings[0]; i++)
     if (SDL_GameControllerGetButton(controller, pad_bindings[i].button)) buttons |= pad_bindings[i].pad;
   x = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX);
@@ -379,6 +424,42 @@ unsigned plat_poll_pad(int player)
   if (y <= -STICK_THRESHOLD) buttons |= PAD_UP;
   if (y >= STICK_THRESHOLD) buttons |= PAD_DOWN;
   return buttons;
+}
+
+/* Steam's desktop layout types keys for the same presses the pad reports
+   (A types Return, which is Start), so once the pad has been used the
+   keyboard's game keys would only ever double or corrupt its input. Keys
+   held at this moment need no release: plat_poll_pad masks them all. */
+static void ignore_keyboard(void)
+{
+  keyboard_ignored = 1;
+  fprintf(stderr, "ristar: controller in use, keyboard game keys ignored (--keyboard-too to keep both)\n");
+}
+
+static int beyond_dead_zone(SDL_GameControllerAxis axis)
+{
+  Sint16 value = SDL_GameControllerGetAxis(controller, axis);
+
+  return value <= -STICK_THRESHOLD || value >= STICK_THRESHOLD;
+}
+
+/* Every button counts, mapped or not: in Steam's desktop layout Y opens
+   Steam's keyboard (the owner's report of 2026-12-10). */
+static int controller_used(void)
+{
+  if (!controller) return 0;
+  for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; b++)
+    if (SDL_GameControllerGetButton(controller, (SDL_GameControllerButton)b)) return 1;
+  return beyond_dead_zone(SDL_CONTROLLER_AXIS_LEFTX) || beyond_dead_zone(SDL_CONTROLLER_AXIS_LEFTY) ||
+         beyond_dead_zone(SDL_CONTROLLER_AXIS_RIGHTX) || beyond_dead_zone(SDL_CONTROLLER_AXIS_RIGHTY);
+}
+
+unsigned plat_poll_pad(int player)
+{
+  pump_events();
+  if (player != 0) return 0;
+  if (!keyboard_too && !keyboard_ignored && controller_used()) ignore_keyboard();
+  return keyboard_ignored ? controller_buttons() : key_buttons | controller_buttons();
 }
 
 int plat_quit_requested(void)
@@ -403,13 +484,27 @@ void plat_audio_submit(const int16_t *stereo_samples, int frame_count)
 
   if (!audio_device || !stereo_samples || frame_count <= 0) return;
   queued = audio_queued_frames();
-  if (queued > AUDIO_MAX_QUEUED_FRAMES) return;
+  if (queued > AUDIO_MAX_QUEUED_FRAMES) {
+    notes.audio_dropped++;
+    notes.queued_before = notes.queued_after = queued;
+    return;
+  }
   /* An empty queue means the device ran dry (or has just opened): refill the
      cushion at once instead of crackling until the pacing catches up. */
   if (queued == 0 && (uint32_t)frame_count < AUDIO_TARGET_FRAMES)
     SDL_QueueAudio(audio_device, silence,
                    (AUDIO_TARGET_FRAMES - (uint32_t)frame_count) * AUDIO_BYTES_PER_FRAME);
   SDL_QueueAudio(audio_device, stereo_samples, (Uint32)frame_count * AUDIO_BYTES_PER_FRAME);
+  notes.queued_before = queued;
+  notes.queued_after = audio_queued_frames();
+  if (queued == 0 && audio_filled_once) notes.audio_refills++;
+  audio_filled_once = 1;
+}
+
+void plat_take_frame_notes(struct plat_frame_notes *out)
+{
+  *out = notes;
+  memset(&notes, 0, sizeof notes);
 }
 
 /* The sound device's clock is the real one: a game frame lasts as long as the

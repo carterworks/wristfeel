@@ -40,6 +40,16 @@ const char *plat_quit_reason(void)
   return NULL;
 }
 
+void plat_take_frame_notes(struct plat_frame_notes *notes)
+{
+  *notes = (struct plat_frame_notes){ 0 };
+}
+
+void plat_keep_keyboard(int keep)
+{
+  (void)keep;
+}
+
 void plat_audio_submit(const int16_t *stereo_samples, int frame_count)
 {
   (void)stereo_samples;

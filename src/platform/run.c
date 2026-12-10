@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 extern struct trace m68k_trace_state;
 
@@ -22,6 +23,7 @@ static struct run_options opts;
 static struct movie movie;
 static struct snapshot_writer writer;
 static int have_movie, have_writer;
+static double frame_work_started_ms, frame_cpu_started_ms;
 
 static void usage(void)
 {
@@ -40,9 +42,12 @@ static void usage(void)
           "  --scale N           window scale (default 3)\n"
           "  --wav FILE          write the game's audio as a 48 kHz stereo WAV\n"
           "  --sound-log FILE    write every YM2612 and PSG write with its master-clock time\n"
-          "%s%s",
+          "%s%s%s",
           plat_session
               ? "  --session-dir DIR   record the session's inputs there (default: sessions/ next to the binary)\n"
+              : "",
+          plat_interactive
+              ? "  --keyboard-too      keep the keyboard's game keys after a controller is used\n"
               : "",
           plat_test_configurations
               ? "  --z80-held          test configuration: hold the Z80 so that no sound driver runs\n"
@@ -104,6 +109,12 @@ int run_parse_args(int argc, char **argv, struct run_options *o)
     } else if (!strcmp(a, "--session-dir")) {
       if (!(v = value_of(argc, argv, &i))) goto bad;
       o->session_dir = v;
+    } else if (!strcmp(a, "--keyboard-too")) {
+      if (!plat_interactive) {
+        fprintf(stderr, "--keyboard-too is for the binary with a window (build/ristar)\n");
+        return 0;
+      }
+      o->keyboard_too = 1;
     } else if (!strcmp(a, "--z80-held")) {
       if (!plat_test_configurations) {
         fprintf(stderr, "--z80-held is a test configuration, available only in the headless "
@@ -184,6 +195,7 @@ int run_begin(const struct run_options *o)
   m68k_trace_state.dump_from = o->trace_from;
   m68k_trace_state.dump_count = o->trace_count;
 
+  plat_keep_keyboard(o->keyboard_too);
   if (!plat_init("Ristar", o->scale)) return start_failed("cannot initialise the platform backend");
   if (plat_session && !have_movie) plat_session->open(o->session_dir);
   hw_reset();
@@ -213,6 +225,28 @@ static void fill_snapshot(struct snapshot *s)
   s->cpu[17] = m68k_get_sr(&g_cpu);
 }
 
+static double clock_ms(clockid_t clock)
+{
+  struct timespec now;
+
+  clock_gettime(clock, &now);
+  return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1e6;
+}
+
+/* The work of a frame runs from the end of one wait for the sound device to
+   the start of the next; the first frame also loads the game, so it is not
+   timed. The thread's CPU time beside it tells a busy frame from one in which
+   the game was not running (another program had the CPU, or a call blocked). */
+static void note_frame_timing(void)
+{
+  struct plat_frame_notes notes;
+
+  plat_take_frame_notes(&notes);
+  if (frame_work_started_ms == 0.0) return;
+  plat_session->frame_timing(hw_frame, clock_ms(CLOCK_MONOTONIC) - frame_work_started_ms,
+                             clock_ms(CLOCK_THREAD_CPUTIME_ID) - frame_cpu_started_ms, &notes);
+}
+
 void run_frame_done(void)
 {
   int width = vdp_display_width();
@@ -232,8 +266,13 @@ void run_frame_done(void)
   }
 
   plat_present(vdp.fb, width, 224);
+  if (plat_session) note_frame_timing();
   plat_pace_frame();
-  if (plat_session) plat_session->frames_done(hw_frame + 1);
+  if (plat_session) {
+    frame_work_started_ms = clock_ms(CLOCK_MONOTONIC);
+    frame_cpu_started_ms = clock_ms(CLOCK_THREAD_CPUTIME_ID);
+    plat_session->frames_done(hw_frame + 1);
+  }
 
   if (opts.frames && hw_frame + 1 >= opts.frames) {
     run_end();
