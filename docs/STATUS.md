@@ -1,13 +1,20 @@
 # Status
 
-State described: commit `9e2b7d1` (integration pass 0021k: exit reasons, Escape ignored, session recording, controller line). Pass 0021j (sound in the game, rule 14) is described below it. The sections from 1 on still describe commit `1477ea6` ("Log integration checks 0020") unless this top part says otherwise; where they disagree, this top part is newer. "logs/0020" means `logs/0020-unwind.log`.
+State described: commit `5f98a0a` (integration pass 0021l: the build works from an empty build directory, `check-clean-build`). Pass 0021k (exit reasons, Escape ignored, session recording, controller line) and pass 0021j (sound in the game, rule 14) is described below it. The sections from 1 on still describe commit `1477ea6` ("Log integration checks 0020") unless this top part says otherwise; where they disagree, this top part is newer. "logs/0020" means `logs/0020-unwind.log`.
 
 ## Now running / Next / Blocked
 
-- Updated by integration pass 0021k on 2026-12-10 at about 04:45 MST.
-- Now running: the trap report file and `./dev trap-to-db` (platform follow-up); the clean-tree build fix (worktree t3-a20c765f-...); merge preparation of the coverage movies, the static indirect-target database and the timing-lead diagnosis (worktree t3-11264ca1-...).
+- Updated by integration pass 0021l on 2026-12-10 at about 05:25 MST.
+- Now running: the trap report file and `./dev trap-to-db` (platform follow-up, editing in this checkout); merge preparation of the coverage movies, the static indirect-target database and the timing-lead diagnosis (worktree t3-11264ca1-...).
 - Next: integrate those; then the timing fix (approved by the coordinator; after everything the owner can feel; all its rules together or none; held floors must not drop; a fresh review of the game-side change); then stage-2 step 1 (liveness at the exit in the leaf verifier).
 - Decompilation: no hand-written functions beyond the 15 in the hand-charged form until the timing fix and generated charges are in.
+
+#### A FRESH CHECKOUT BUILDS (pass 0021l: b63a8a7, 21a72bb, 5f98a0a)
+
+- `./dev build` (and so `./play`) from an empty build/ used to stop with `'names.h' file not found` (only check-names wrote build/gen/names.h). build/gen/names.h now has its own rule (mk/names.mk) and the hand objects and their dependency files depend on it (mk/game.mk, mk/web.mk). From nothing: about 1m50s (worker measurement in its clean worktree; `PASS: test 30 checks` there from an empty build/).
+- Also: the decompressor runner links the gen files the translator chose (no literal gen_000.c); check-game-sound depends on its reference captures; check-assets-levels builds first and FAILS when its movie part does not run (`PASS: ... verified=37 movie=ok`).
+- Guarded by `./dev check-clean-build` (in `./dev test` after check-translate; heavy): copies the tracked files into build/work/check-clean-build/tree, translates from nothing, resolves every game binary's rules and preprocesses every game object. `PASS: check-clean-build files=899 gen=46 objects=157 rev=5f98a0a` (10 s); on the unfixed 5c69df3 it fails with `'names.h' file not found`. Without CLEAN_BUILD_REV it checks the tracked files as they stand in the working tree: during this pass that failed inside the platform worker's in-progress edit (its mk/game.mk lists src/platform/trap_report.c, which is still untracked), which is the check doing its job; that worker must commit trap_report.c together with that line.
+- Known gaps: build/oracle/musashi/m68kops.c has no rule of its own (written as a side effect of m68kops.stamp; `make build/oracle/musashi/m68kops.o` from nothing stops with "No rule to make target"; proposed fix in oracle/m68k.mk: `$(MUSASHI_OBJDIR)/m68kops.c $(MUSASHI_OBJDIR)/m68kops.h: $(MUSASHI_OPS_STAMP) ;`). check-clean-build checks dependency-file and link rules, not compile rules (it does not compile). The heavy lock in `dev` is per checkout (flock on the checkout directory), not shared between worktrees.
 
 #### THE OWNER'S BUG REPORT, PASS 0021k (1f66b5d, fdf638c, 7b7314a, 9e2b7d1)
 
@@ -186,13 +193,14 @@ Pilot 0021i in detail:
 | 0021h | 6 (names tool, leaf verifier MF2-MF5, worklist split, briefs, level extractor, target-shape design and review 0008) | 0 | logs/0021h-batch.log |
 | 0021i | 6 pilot functions, review 0009, `./play` launcher | 4 pilot functions (00460A, 0053FC, 006474, 004A6C) | logs/0021i-batch.log; first integrator stopped by the owner's pause |
 | 0021j | 3 (sound in the game with its checks and docs, the check-play expectation, AGENTS.md rule 14) | 0 | logs/0021j-batch.log |
+| 0021l | 3 (the clean-build fix: names.h rule and stricter asset/sound checks; check-clean-build with two authorised lines in mk/test.mk and dev; movies.md section 7) | 0 | logs/0021l-batch.log |
 | 0021k | 2 (the platform task: exit reasons, Escape ignored, sessions, controller line, 45 virtual-controller cases, the 2729214 retry; three authorised check edits: sdl-input and session in the test list, check-session heavy, SDL audio check hides real input devices) | 0 | logs/0021k-batch.log |
 
 ### Next, in order
 
-Now running: the trap report file and `./dev trap-to-db` (platform follow-up); the clean-tree build fix (worktree); merge preparation of the coverage movies, the static indirect-target database and the timing-lead diagnosis (worktree).
+Now running: the trap report file and `./dev trap-to-db` (platform follow-up); merge preparation of the coverage movies, the static indirect-target database and the timing-lead diagnosis (worktree).
 
-1. Integrate those three.
+1. Integrate those two; with the trap report run the full `./dev test` (not run in pass 0021l: the checkout held another worker's unfinished edits). Add the m68kops.c rule to oracle/m68k.mk.
 2. The timing fix (approved by the coordinator): after everything the owner can feel; all its rules together or none; held floors must not drop; a fresh review of the game-side change.
 3. The 03467C trap (`UNKNOWN TARGET 03469C from 03467C kind j`, idle attract loop at about frame 20,040), if the static database does not already cover it.
 4. Sound in the browser build.
@@ -202,7 +210,7 @@ Now running: the trap report file and `./dev trap-to-db` (platform follow-up); t
 - Decompilation: no hand-written functions beyond the 15 in the hand-charged form until the timing fix and generated charges are in.
 
 - Blocked: nothing.
-- Uncommitted and why (git status --short at the end of pass 0021k, before this file's and the log's commits; unchanged since 0021j): `?? candidates/fn_00460A/`, `?? candidates/fn_004A6C/`, `?? candidates/fn_0053FC/`, `?? candidates/fn_006474/`: the four rejected pilot candidates with their REJECTED.txt, left uncommitted by instruction until they are reworked. Outside this checkout, uncommitted or unmerged in their worktrees: the static indirect-target discovery (t3-7367c545-..., branch t3/static-indirect-target-surface), the coverage movies (t3-67ef0ed3-..., t3/ristar-playthrough-trap-fixes), their merge preparation with the timing-lead diagnosis (t3-11264ca1-..., t3/merge-indirect-coverage-timing; t3-8930e842-..., t3/timing-lead-diagnosis), the clean-tree build fix (t3-a20c765f-..., t3/fix-clean-build-generated-headers).
+- Uncommitted and why (git status --short at the end of pass 0021l, before this file's and the log's commits): the platform worker's in-progress trap report, not part of any pass yet: ` M` mk/backend_sdl.mk, mk/game.mk (its trap_report.c line only), mk/play.mk, mk/session.mk, play, src/platform/m68k_rt.c, src/platform/main.c, src/platform/session.c, src/platform/session.h, tests/play/check_play.sh, tests/session/check_session.sh; `??` mk/trap_report.mk, movies/reports/, src/platform/trap_log.h, src/platform/trap_report.c, src/platform/trap_report.h, tests/sdl/no_core_dump.c, tests/trap_report/, tools/trap_to_db.py. Unchanged since 0021j: `?? candidates/fn_00460A/`, `?? candidates/fn_004A6C/`, `?? candidates/fn_0053FC/`, `?? candidates/fn_006474/`: the four rejected pilot candidates with their REJECTED.txt, left uncommitted by instruction until they are reworked. Outside this checkout, uncommitted or unmerged in their worktrees: the static indirect-target discovery (t3-7367c545-..., branch t3/static-indirect-target-surface), the coverage movies (t3-67ef0ed3-..., t3/ristar-playthrough-trap-fixes), their merge preparation with the timing-lead diagnosis (t3-11264ca1-..., t3/merge-indirect-coverage-timing; t3-8930e842-..., t3/timing-lead-diagnosis); the clean-tree build fix (t3-a20c765f-...) is landed (pass 0021l) and its worktree can be removed.
 - Parked: further cycle-exact timing work against the reference emulator (docs/notes/frame_differences.md).
 - To look at or listen to (under build/, not committed): build/sound/round1_long_2min.wav, build/sound/level1.wav (the game's own sound), build/ref-sound/level1/audio.wav (the reference emulator's), build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav.
 
@@ -212,6 +220,7 @@ Now running: the trap report file and `./dev trap-to-db` (platform follow-up); t
 - Works: all 5202 functions are translated ahead of time to C and compiled (`check-translate functions=5202`); 15 are replaced by hand-written C that the leaf verifier accepted, 2 of them one-instruction stubs (above).
 - Works: sound. The translated Z80 driver, FM, PSG and mixer run in the game with SDL audio (pass 0021j); 0 differing sound writes against the reference on three movies. Known open defect: with sound on, the game and the reference become different playthroughs from about frame 414 (above).
 - Fixed (0021k): B on a Steam-mapped controller no longer quits (Escape does nothing). Suspected, unverified: Steam may still type Return (Start, pause) for the pad's A. A trap after about five and a half minutes idle in the attract loop (03467C). Level clear into round 1-2 is untested.
+- Fixed (0021l): a fresh checkout builds with `./dev build` / `./play` (from nothing: about 1m50s, worker measurement), guarded by `check-clean-build`.
 - Does not work yet: no person has confirmed key response, fullscreen or a controller in the real window; `./play` opens it from a bare shell (check-play on a headless compositor), but the window itself is checked by no machine (section 3).
 - Try it: `./play` (it builds first if the tree is stale and may wait minutes for the heavy lock while agents work); fallback `WAYLAND_DISPLAY=wayland-1 ./play`. Without `./play`: `WAYLAND_DISPLAY=wayland-1 ./dev -- build/ristar --rom rom/ristar.md` (a bare `./dev -- build/ristar` from a terminal without DISPLAY or WAYLAND_DISPLAY fails with `SDL_Init failed: No available video device`).
 - Try it, what `./play` prints at start (from check-play):
@@ -227,7 +236,7 @@ Now running: the trap report file and `./dev trap-to-db` (platform follow-up); t
 - Quit: Ctrl+Q or closing the window. Escape does nothing. The last line is the game's exit line, for example `ristar: exit: Ctrl+Q`.
 - Sessions: every run's inputs are in build/sessions/ (newest 20 kept); replay one with `./dev -- build/ristar-headless --rom rom/ristar.md --movie build/sessions/<file>.movie`.
 - Exit statuses: 0 deliberate (Ctrl+Q, window closed, `--frames` reached), 2 start-up failure, 3 trap, signals 128+n (130 SIGINT, 143 SIGTERM, 139 SIGSEGV with a core). Table: docs/notes/play.md.
-- Being worked on next: the trap report, the clean-tree build fix, the coverage and static databases with the timing-lead diagnosis, then the timing fix (above).
+- Being worked on next: the trap report, the coverage and static databases with the timing-lead diagnosis, then the timing fix (above).
 
 ## 1. What this is
 
