@@ -22,6 +22,7 @@ or, equivalently, `nix run` in the repository root (the flake app runs `./play` 
                 F11 or Alt+Return = fullscreen    Ctrl+Q or closing the window = quit    Escape does nothing
    Controller:  D-pad or left stick = D-pad    X = A    A = B    B = C    Start = Start
                 (SDL GameController button names; the first controller SDL maps is player 1)
+                Once the controller is used the keys above are ignored; ./play --keyboard-too keeps both
    play: display: Wayland wayland-1 (found in /run/user/1000; WAYLAND_DISPLAY and DISPLAY were unset) | audio: PipeWire (/run/user/1000/pipewire-0)
    ```
 5. Starts `build/ristar --rom rom/ristar.md` through `./dev --`, passing every argument of `./play` after that, so `./play --scale 4` or `./play --frames 600` work (an unknown option such as `--help` makes the game print its option list).
@@ -46,7 +47,8 @@ or, equivalently, `nix run` in the repository root (the flake app runs `./play` 
 The key map is the table `key_bindings[]` in `src/platform/backend_sdl.c` and the controller map is `pad_bindings[]` beside it; `./dev check-play` fails if what `./play` prints and those tables disagree.
 
 - Ctrl+Q or closing the window quits. Escape does nothing (see "Steam controllers"). F11 or Alt+Return toggles fullscreen.
-- Controller, in SDL GameController button names: D-pad or left stick = D-pad (the stick counts past 40% of its travel, 13107 of 32767), X = A, A = B, B = C, Start = Start. Other buttons, the right stick and the triggers do nothing. The keyboard and the controller add up.
+- Controller, in SDL GameController button names: D-pad or left stick = D-pad (the stick counts past 40% of its travel, 13107 of 32767), X = A, A = B, B = C, Start = Start. Other buttons, the right stick and the triggers do nothing.
+- The controller takes over (next section).
 - Only player 1 is mapped; port B always reads no buttons. The first controller SDL maps is player 1 (at start the lowest SDL device index, later the one plugged in first). Any other controller is not used, and the controller line says so. When player 1's controller is unplugged the next mapped one takes over; buttons held on an unplugged controller are released.
 - A device SDL knows only as a joystick (no GameController mapping) is not used. Guessing which of its buttons is Start would make it unusable in another way, and on this machine SDL lists a wireless keyboard's system-control interface ("NuPhy Air75 V3 Dongle System Control") as such a joystick, so it must not be called the controller. The line names it; a mapping in `SDL_GAMECONTROLLERCONFIG` (SDL's own mechanism) makes a real pad a controller.
 
@@ -63,14 +65,39 @@ ristar: hot-plug: no controller seen by SDL (keyboard only)
 
 The name is the device's own (`SDL_JoystickName`), not the mapping's.
 
+### The controller takes over
+
+Once player 1's controller has been used in a session (any button, mapped or not, the D-pad, or either stick past the dead zone), the keyboard's game keys are ignored until the game ends: the arrows, A/Z, S/X, D/C and Return. Ctrl+Q, F11 and Alt+Return keep working. At that moment the game prints, once:
+
+```
+ristar: controller in use, keyboard game keys ignored (--keyboard-too to keep both)
+```
+
+A game key held at that moment is released. Stick noise inside the dead zone does not count, and a controller that is plugged in but never touched changes nothing, so keyboard-only play is as before.
+The reason is Steam (next section): its desktop layout types keys for the same presses the pad reports, so the keyboard would only ever double or corrupt the pad's input (pad A also typed Return, which is Start, and paused the game).
+`./play --keyboard-too` (the game's option `--keyboard-too`) keeps both for the whole session; then keyboard and controller add up as they did before 2026-12-10.
+The rule is per session and one-way: after the controller is unplugged the keyboard stays ignored until the game is started again. That is the simplest rule to state and to test; "the keyboard returns when no controller is attached" would hand the game to Steam's typed keys again whenever the pad's wireless link drops for a moment, which is the case the rule is for.
+The session file records what the game saw, after this filtering (`./dev check-session`, case `mixed`).
+
 ## Steam controllers
 
-Unverified by us: nobody pressed a real pad for this.
-While Steam runs, a pad in Steam's desktop configuration (what Steam applies outside Steam games; this game is not one) types keys: B types Escape, A types Return.
-The game reads typed keys like any keyboard: Return is Start, and Escape does nothing. Until 2026-12-10 Escape quit the game silently with exit status 0, which is how pressing B "crashed" it.
-To use the pad as a pad, add `./play` to Steam as a non-Steam game (Steam then applies a gamepad configuration while it runs), or take the pad out of the desktop configuration in Steam's controller settings.
+Confirmed by the owner on 2026-12-10 (Steam running, a Steam Controller, SDL 3.4.20 through sdl2-compat 2.32.74): SDL's HIDAPI driver opens the Steam Controller itself (`ristar: controller: Steam Controller (GameController mapping) is player 1`), and at the same time Steam's desktop layout (what Steam applies to a pad outside Steam games; this game is not one) types keys for it: pad A also typed Return, so it paused the game, and pad Y opened Steam's on-screen keyboard. Every press arrived twice, once from the pad and once as a key.
+Since then the controller takes over (previous section), so the typed keys no longer reach the game once the pad has been used. Steam's on-screen keyboard and any other key Steam types into other windows are Steam's; the game cannot stop them.
 
-What we saw on this machine on 2026-12-10 (Steam running, a Steam Controller connected, SDL 3.4.20 through sdl2-compat 2.32.74): SDL's HIDAPI driver opened the Steam Controller itself, and the game printed `ristar: controller: Steam Controller (GameController mapping) is player 1`. So SDL does not necessarily see "no controller" under Steam; if Steam's desktop configuration also types keys at the same time, every press would arrive twice (pad A = Genesis B, and the typed Return = Start). Whether it does is not verified. If it happens, `SDL_JOYSTICK_HIDAPI_STEAM=0 ./play` (an SDL hint) leaves the pad to Steam.
+When the opened controller is a Steam Controller or a Steam Deck (SDL's name for it starts with `Steam Controller` or `Steam Deck`), the game prints one more line, once per session:
+
+```
+ristar: Steam Controller: while Steam runs, its desktop layout may also type keys and open Steam's keyboard; the remedy is in docs/notes/play.md, "Steam controllers"
+```
+
+`Steam Virtual Gamepad` (Steam's own virtual pad, which SDL sees while Steam applies a game configuration) gets no such line: it is what the remedy below produces.
+
+The remedy is in Steam's own settings; the game and `./play` never write Steam's files. Either (menu names as in the Steam client of 2026; they move between versions, and nobody here has clicked through them):
+
+1. Clear the desktop layout's bindings for that controller: in Steam, Settings → Controller → "Desktop Layout" (Edit), and remove the bindings of the buttons you play with (at least A, B, X, Y and the D-pad), or pick an empty layout there. This changes what the pad does on the desktop everywhere, not only in this game.
+2. Or add `./play` to Steam as a non-Steam game: Games → "Add a Non-Steam Game to My Library…" → Browse → the `play` script in the repository, and start it from Steam. While it runs Steam applies a gamepad configuration instead of the desktop layout, types no keys, and SDL sees `Steam Virtual Gamepad`.
+
+Without either, `SDL_JOYSTICK_HIDAPI_STEAM=0 ./play` (an SDL hint) leaves the pad to Steam: SDL then does not open it, the game sees only the typed keys, and they work as the keyboard map says (A types Return = Start, B types Escape, which does nothing).
 SDL's Steam Controller driver may also change the pad's mode while the game holds it open; for that reason every check that runs SDL hides the real input devices (`tests/sdl/without_devices.sh`; check-play does the same in its own namespace).
 
 ## Exit line and exit status
@@ -184,7 +211,7 @@ With `APPLY=1` it adds the edge through `tools/db.py add-edge` (which keeps the 
 
 Every run of `build/ristar` that does not replay a movie (`--movie`) records player 1's pad, exactly as the game latched it at the start of each frame (`run_pad`), in the project's movie format (`src/platform/movie.h`: one line `<frame> <buttons>` per change, buttons from `UDLRABCS` or `.`), to `build/sessions/<YYYYMMDD-HHMMSS>-<pid>.movie` (`sessions/` next to the binary; `--session-dir DIR` puts it elsewhere, which every check does so that checks never touch your sessions).
 Each change is one unbuffered `write`, so a crash, a trap or a kill keeps every change up to the last frame the game ran; the file ends with `# exit: <reason>` and `# frames: N` unless the game was killed with SIGKILL.
-At start the game deletes all but the newest 19 sessions, so with the new one there are at most 20.
+At start the game deletes all but the newest 19 sessions, so with the new one there are at most 20; the same holds for the audio logs beside them (section "Audio").
 
 Replay one exactly:
 
@@ -240,6 +267,37 @@ The game keeps running without sound when SDL cannot open an audio device (`plat
 When audio fails so early that SDL itself does not start (`SDL_Init` fails, for example with a wrong `SDL_AUDIODRIVER`), the current backend exits; `./play` then restarts the game once with `SDL_AUDIODRIVER=dummy` and prints `play: no sound: SDL could not start audio (...); starting again with video only`.
 The backend change that would make this restart unnecessary: in `src/platform/backend_sdl.c`, `plat_init` should call `SDL_Init` without `SDL_INIT_AUDIO` and have `open_audio` call `SDL_InitSubSystem(SDL_INIT_AUDIO)` itself, warning and continuing when it fails, as it already does when `SDL_OpenAudioDevice` fails.
 
+### The audio log: finding a stutter
+
+Beside every session file the game writes `<same name>.audio` (text, a few lines per session; the newest 20 are kept). It holds:
+
+- one line per audio refill: the sound device ran dry (an audible gap) and the game refilled its queue, with the frame and the queue level before and after, in 48 kHz sample frames (the game aims at 3072, 64 ms):
+  `frame 17587 audio refill: the device ran dry; queue 0 -> 3072`
+- one line per frame whose work took longer than the 16.69 ms frame budget (from the end of one wait for the sound device to the start of the next; the first frame, which loads the game, is not timed), with what it was doing as far as the back end measures it: the game itself (the translated code and sound), not running, the session write, the picture rebuild (texture upload and present, which includes any resize) and SDL's event pumping (named "window event burst" when it is the largest part), and the queue level:
+  `frame 1026 over budget: 24.64 ms, mostly picture rebuild (game 2.58, not running 0.00, session write 0.000, picture 22.04, events 0.03 in 0); audio queue 1857 -> 2658`
+
+  "not running" is time the game's thread did not run outside those calls (wall time minus the thread's CPU time): another program had the CPU, or the system stalled it. Time a measured call spent blocked stays with that call.
+- at the end, the totals (frames timed, refills, frames over budget and the longest, mean frame work, submits dropped on a full queue, session writes and the longest) and `# exit: <reason>`; after a crash signal one short totals line; after SIGKILL none.
+
+When there was at least one refill, the exit line says so and names the file: `ristar: exit: Ctrl+Q; 1 audio refill, see build/sessions/<name>.audio`.
+One frame over budget is not a gap by itself: the queue holds about 64 ms, so a gap needs the game to fall behind by that much (one frame of 50 ms or more, or a run of slow frames). `./dev check-session` blocks the game for 300 ms inside SDL's event pumping (case `stall`) and puts its thread to sleep for 300 ms inside its own frame work while the audio thread keeps draining (case `asleep`; a SIGSTOP would stop the audio thread too), and checks the refill line, which part the over-budget line names, and the exit line.
+
+What the log cannot see: what happens after the game's queue, in SDL's audio thread, PipeWire (its quantum and any xrun) and the sound card. A stutter with no refill line in the log is there, not in the game; `pw-top` while playing shows PipeWire's side.
+
+### The owner's stutter of 2026-12-10 (session 20261210-071019-3435017)
+
+The owner heard one stutter in about 171 s. His session was replayed through the SDL binary on SDL's dummy video and audio drivers, once with the shipped pacing (real time, so the dummy device drains its queue as a sound card would) and once unpaced, with every frame timed.
+In the paced run 3 of his 10,274 frames went over budget (frame 12: 49 ms, frame 1026: 25 ms, frame 1637: 19 ms), there was no refill, and after start-up the queue never fell below 1123 sample frames (23 ms).
+None of the three repeats in the unpaced run (2.5, 3.2 and 2.3 ms there), and the unpaced run's own slow frames fall elsewhere (frame 3729: 120 ms there, under 4 ms in the paced run). They are the host's scheduling, not the game: other agents were running builds on this machine throughout.
+Taking for every frame the shorter of the two runs, the game's own work never exceeds 5.6 ms (frame 1383, before round 1-1 starts: his inputs walk through the title and menus until frame 1605; the round 1-1 stretch around frames 8100 to 9060 is the busiest second at 4.3 ms on average). Entering the bonus area (frames 10250 to 10274) costs 2.4 ms a frame, nothing special.
+Running on with no input past his last frame (the trap at 0049B2 is fixed since), the paced run met 12 refills between frames 17587 and 50069, each on a frame of 50 to 130 ms that the unpaced run did in about 2.4 ms: the same cause, larger.
+So the likeliest cause of his stutter is the game not getting the CPU for 60 ms or more while other programs ran, or something after the game's queue (PipeWire); the dummy device cannot show the second. His next session's audio log tells the two apart: a refill next to a frame that is "mostly not running" is the first; no refill line at all is the second.
+
+### Blocking calls measured (2026-12-10)
+
+On this machine (ZFS home, other agents running heavy builds), 200,000 session-style appends of one line each: mean 0.004 ms, 99.9th percentile 0.028 ms, longest 3.1 ms, 4 over 1 ms. Opening a file with `O_CREAT|O_EXCL` (start-up only): longest 0.11 ms. A line written to stderr through a pipe: longest 0.01 ms. `fsync` (not used): typically 0.3 ms, longest 14 ms.
+A real session writes a line only when the pad changes (the owner's 171 s session: 300 lines, about 2 a second). The session writes stay on the game's thread. A 3 ms write uses a fifth of one frame's budget and a twentieth of the queue's 64 ms, and the frame time is about 3.5 ms on average. A writer thread with a lock-free ring would turn the SIGKILL guarantee from "every change up to the kill" into "up to a few ms before it", and would need a drain in the crash path that orders its writes against the thread's. That trade is not worth it while no session shows a refill next to a slow session write; the audio log reports the longest write of every session, so the owner's next session will show it if it happens.
+
 ## Troubleshooting
 
 - `play: no usable display found`: run in a terminal opened inside the desktop
@@ -266,6 +324,8 @@ The owner's input devices are hidden as well (an empty `/dev/input`, `/dev/null`
 Cases: no display at all (with a socket nobody listens on), Wayland only, the start lines and the exit line as the last line, the printed key map against the backend's tables, no audio route, an audio driver SDL cannot start, an explicit wrong `WAYLAND_DISPLAY` that must not be replaced, a refusing X server on `:0` followed by a working one on `:1` (retry), X only, an explicit `DISPLAY`, a Wayland socket that makes SDL crash followed by a working one (retry after the crash), the game terminated (SIGTERM), crashed (SIGSEGV) and killed (SIGKILL) under `./play`, ROM missing, ROM wrong.
 The check does not build: when `build/ristar` is out of date it fails at once and asks for `./dev build`.
 
-Other checks of the SDL binary: `./dev check-sdl-input` (keys, Escape ignored, Ctrl+Q, window close, SDL_QUIT, and 45 controller cases on SDL's in-process virtual joysticks, which only the test binary `build/ristar-sdl-controller` links; `build/ristar` does not import `SDL_JoystickAttachVirtual*`) and `./dev check-session` (session files replayed in the headless binary).
+Other checks of the SDL binary: `./dev check-sdl-input` (keys, Escape ignored, Ctrl+Q, window close, SDL_QUIT, and 67 controller cases on SDL's in-process virtual joysticks, which only the test binary `build/ristar-sdl-controller` links; `build/ristar` does not import `SDL_JoystickAttachVirtual*`) and `./dev check-session` (session files replayed in the headless binary, among them one played on the keyboard and then on a scripted virtual pad, and the audio log of each).
+The 22 controller cases added on 2026-12-10 for the takeover and the Steam line: the keyboard works before any pad input and with an idle pad attached; stick noise inside the dead zone (13106 on both sticks) does not switch; the first pad input prints the switch line once; a key held across the switch is released; all 11 game keys are ignored afterwards and Return sets no Start bit; the pad still works; F11, Alt+Return and Ctrl+Q still work; the keyboard stays ignored after the pad is unplugged; the next session starts with the keyboard; `--keyboard-too` keeps both and Return stays Start; the Steam line at start for a `Steam Controller` and on hot-plug for a `Steam Deck`, once per session, and none for `Steam Virtual Gamepad` or another pad.
+Each SDL start inside the namespace that hides the real devices costs 8 to 16 s, so check-sdl-input's controller test takes about two minutes.
 
-Not checked by any machine: fullscreen, keyboard focus, a real game controller, Steam, sound actually reaching speakers.
+Not checked by any machine: fullscreen (the test counts the toggle calls only), keyboard focus, a real game controller, Steam itself, sound actually reaching speakers.

@@ -41,9 +41,10 @@ Keys and controller (the tables `key_bindings[]` and `pad_bindings[]` in `src/pl
 F11 or Alt+Return toggles fullscreen.
 Ctrl+Q, or closing the window, quits. Escape does nothing.
 Only player 1 is mapped: the keyboard and the first controller SDL maps feed controller port A; port B always reads no buttons.
-The game prints one line naming the controller it uses (or `no controller seen by SDL (keyboard only)`) at start and again when one is plugged in or out. A Steam controller in Steam's desktop configuration types keys instead (docs/notes/play.md, "Steam controllers").
+Once the controller has been used, the keyboard's game keys (the table's keys) are ignored until the game ends, and the game says so in one line; Ctrl+Q, F11 and Alt+Return keep working. `./play --keyboard-too` keeps both.
+The game prints one line naming the controller it uses (or `no controller seen by SDL (keyboard only)`) at start and again when one is plugged in or out. While Steam runs, its desktop layout also types keys for a Steam Controller and opens Steam's keyboard; the game prints a line pointing to the remedy in Steam's settings (docs/notes/play.md, "Steam controllers").
 
-Every run records player 1's inputs to `build/sessions/<date>-<time>-<pid>.movie` (the newest 20 are kept), and the game's last line says why it stopped, for example `ristar: exit: window closed` or `ristar: exit: signal SIGSEGV at frame 122; inputs recorded in ...`. `./play` repeats that line last and, when the exit status is not 0, says how to replay and report the session. Exit statuses and the replay command: docs/notes/play.md.
+Every run records player 1's inputs to `build/sessions/<date>-<time>-<pid>.movie` (the newest 20 are kept) and writes an audio log beside it, `<same name>.audio`, with a line for every audio gap and every frame that took longer than its 16.7 ms (docs/notes/play.md, "Audio"); and the game's last line says why it stopped, for example `ristar: exit: window closed` or `ristar: exit: signal SIGSEGV at frame 122; inputs recorded in ...`. `./play` repeats that line last and, when the exit status is not 0, says how to replay and report the session. Exit statuses and the replay command: docs/notes/play.md.
 When the game stops at a trap (missing knowledge in the translation) it also writes a report next to the session, `build/sessions/<same name>.trap`, and `./play` prints both paths: send both files to report it.
 `./dev trap-to-db REPORT=<file>` turns a report into the missing `db/indirect.txt` edge and a regression movie (nothing is written without `APPLY=1`); docs/notes/play.md, "When the game stops".
 
@@ -60,7 +61,7 @@ Checks:
 builds the game and runs the checks that are expected to pass.
 `./dev check-sdl-input` is not part of `./dev test`.
 It replays `movies/level1.txt` as SDL keyboard events through the real SDL backend and compares every frame hash with the headless binary; it also checks every key bit at the controller port, that Escape is ignored, that Ctrl+Q, window close and SDL_QUIT end the run with exit status 0 and the right exit line, and runs the controller cases on SDL's in-process virtual joysticks (a test binary only; `build/ristar` does not link them).
-`./dev check-session` records sessions in the SDL binary (a long movie, Ctrl+Q, window close, SIGINT, SIGTERM, SIGSEGV, SIGKILL) and replays each one in the headless binary frame by frame.
+`./dev check-session` records sessions in the SDL binary (a long movie, real pacing, a 300 ms stall in event pumping and a 300 ms sleep in the game's own work, each draining the audio queue, Ctrl+Q, window close, keyboard then controller, SIGINT, SIGTERM, SIGSEGV, SIGKILL) and replays each one in the headless binary frame by frame.
 Both hide the machine's own input devices from SDL so that no real controller is opened.
 
 ## Sound
