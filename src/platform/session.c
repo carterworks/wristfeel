@@ -27,6 +27,8 @@ static const int quit_signals[] = { SIGINT, SIGTERM };
 static int guarded;
 static int movie_fd = -1;
 static char movie_path[PATH_MAX];
+static char report_path[PATH_MAX];
+static const char *kept_suffix = ".movie";
 static unsigned last_buttons = ~0u;
 
 static char exit_reason[TEXT_MAX];
@@ -185,7 +187,7 @@ static void copy_stderr(void)
    program's destructors after every atexit handler, so this line stays last. */
 __attribute__((destructor)) static void print_exit_line(void)
 {
-  char line[TEXT_MAX + PATH_MAX + 64];
+  char line[TEXT_MAX + 2 * PATH_MAX + 64];
   char trailer[TEXT_MAX + 64];
   const char *reason = exit_reason;
   int abnormal = exit_status != SESSION_EXIT_QUIT;
@@ -195,9 +197,10 @@ __attribute__((destructor)) static void print_exit_line(void)
     abnormal = 1;
     reason = trap_text[0] ? trap_text : "exit() with no recorded reason";
   }
-  snprintf(line, sizeof line, "ristar: exit: %s%s%s\n", reason,
+  snprintf(line, sizeof line, "ristar: exit: %s%s%s%s%s\n", reason,
            abnormal && movie_fd >= 0 ? "; inputs recorded in " : "",
-           abnormal && movie_fd >= 0 ? movie_path : "");
+           abnormal && movie_fd >= 0 ? movie_path : "",
+           report_path[0] ? "; report in " : "", report_path);
   if (movie_fd >= 0) {
     snprintf(trailer, sizeof trailer, "# exit: %s\n# frames: %u\n", reason, (unsigned)frames_done);
     write_text(movie_fd, trailer);
@@ -227,7 +230,7 @@ void session_guard(void)
   copy_stderr();
 }
 
-static void default_directory(char *dir, size_t size)
+int session_binary_directory(char *dir, size_t size, const char *leaf)
 {
   char exe[PATH_MAX];
   ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
@@ -238,20 +241,20 @@ static void default_directory(char *dir, size_t size)
     slash = strrchr(exe, '/');
     if (slash) {
       *slash = 0;
-      snprintf(dir, size, "%s/sessions", exe);
-      return;
+      return snprintf(dir, size, "%s/%s", exe, leaf) < (int)size;
     }
   }
-  snprintf(dir, size, "build/sessions");
+  return snprintf(dir, size, "build/%s", leaf) < (int)size;
 }
 
 static int is_session_name(const struct dirent *entry)
 {
   const char *name = entry->d_name;
   size_t length = strlen(name);
+  size_t suffix = strlen(kept_suffix);
 
-  if (length < 23 || strcmp(name + length - 6, ".movie")) return 0;
-  for (size_t i = 0; i < length - 6; i++) {
+  if (length < 17 + suffix || strcmp(name + length - suffix, kept_suffix)) return 0;
+  for (size_t i = 0; i < length - suffix; i++) {
     int digit = name[i] >= '0' && name[i] <= '9';
     if (i == 8 || i == 15) {
       if (name[i] != '-') return 0;
@@ -262,11 +265,15 @@ static int is_session_name(const struct dirent *entry)
   return 1;
 }
 
-static void keep_newest(const char *dir, int keep)
+void session_keep_newest(const char *dir, const char *suffix)
 {
   struct dirent **entries;
-  int count = scandir(dir, &entries, is_session_name, alphasort);
+  int keep = SESSIONS_KEPT - 1;
+  int count;
   char path[PATH_MAX];
+
+  kept_suffix = suffix;
+  count = scandir(dir, &entries, is_session_name, alphasort);
 
   if (count < 0) return;
   for (int i = 0; i < count; i++) {
@@ -287,14 +294,14 @@ int session_open(const char *dir)
   struct tm local;
 
   if (!dir) {
-    default_directory(default_dir, sizeof default_dir);
+    session_binary_directory(default_dir, sizeof default_dir, "sessions");
     dir = default_dir;
   }
   if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
     fprintf(stderr, "ristar: session: not recorded: cannot create %s: %s\n", dir, strerror(errno));
     return 0;
   }
-  keep_newest(dir, SESSIONS_KEPT - 1);
+  session_keep_newest(dir, ".movie");
   localtime_r(&now, &local);
   strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &local);
   snprintf(movie_path, sizeof movie_path, "%s/%s-%ld.movie", dir, stamp, (long)getpid());
@@ -313,6 +320,17 @@ int session_open(const char *dir)
   write_text(movie_fd, header);
   fprintf(stderr, "ristar: session: recording inputs to %s\n", movie_path);
   return 1;
+}
+
+const char *session_movie_path(void)
+{
+  return movie_fd >= 0 ? movie_path : NULL;
+}
+
+int session_note_report(const char *path)
+{
+  snprintf(report_path, sizeof report_path, "%s", path);
+  return guarded;
 }
 
 void session_record(unsigned frame, unsigned buttons)

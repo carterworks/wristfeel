@@ -1,5 +1,10 @@
 PLAY_LAUNCHER ?= $(CURDIR)/play
+NO_CORE_DUMP_LIB := $(BUILD)/tests/no_core_dump.so
+
+$(NO_CORE_DUMP_LIB): tests/sdl/no_core_dump.c
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -Wall -Wextra -Werror -shared -fPIC -o $@ $<
 
 .PHONY: check-play
-check-play:
-	@bash tests/play/check_play.sh "$(PLAY_LAUNCHER)" "$(RISTAR_WESTON)" "$(CURDIR)/$(BUILD)/play-check"
+check-play: $(NO_CORE_DUMP_LIB)
+	@bash tests/play/check_play.sh "$(PLAY_LAUNCHER)" "$(RISTAR_WESTON)" "$(CURDIR)/$(BUILD)/play-check" "$(CURDIR)/$(NO_CORE_DUMP_LIB)"

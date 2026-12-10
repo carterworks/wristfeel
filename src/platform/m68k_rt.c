@@ -2,6 +2,7 @@
 #include "bus.h"
 #include "hw.h"
 #include "trace.h"
+#include "trap_log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -280,8 +281,16 @@ static m68k_fn *m68k_find(uint32_t pc)
   return NULL;
 }
 
+struct m68k_transfer m68k_transfers[M68K_TRANSFERS];
+unsigned m68k_transfer_count;
+void (*m68k_trap_hook)(struct cpu *c, const char *line);
+
 void m68k_jump(struct cpu *c)
 {
+  struct m68k_transfer *transfer = &m68k_transfers[m68k_transfer_count++ % M68K_TRANSFERS];
+  transfer->from = c->jump_from;
+  transfer->to = c->pc & 0xFFFFFF;
+  transfer->kind = c->jump_kind;
   m68k_fn *fn = m68k_find(c->pc);
   if (!fn) m68k_trap_unknown(c);
   __attribute__((musttail)) return fn(c);
@@ -310,8 +319,12 @@ _Noreturn void m68k_run(struct cpu *c)
 
 _Noreturn void m68k_trap(struct cpu *c, uint32_t pc, const char *reason)
 {
-  (void)c;
   fprintf(stderr, "TRAP pc=%06X: %s\n", pc & 0xFFFFFF, reason);
+  if (m68k_trap_hook) {
+    char line[512];
+    snprintf(line, sizeof line, "TRAP pc=%06X: %s", pc & 0xFFFFFF, reason);
+    m68k_trap_hook(c, line);
+  }
   trace_close(&m68k_trace_state);
   exit(3);
 }
@@ -320,6 +333,11 @@ _Noreturn void m68k_trap_unknown(struct cpu *c)
 {
   uint32_t to = c->pc & 0xFFFFFF;
   fprintf(stderr, "UNKNOWN TARGET %06X from %06X kind %c\n", to, c->jump_from, c->jump_kind);
+  if (m68k_trap_hook) {
+    char line[64];
+    snprintf(line, sizeof line, "UNKNOWN TARGET %06X from %06X kind %c", to, c->jump_from, c->jump_kind);
+    m68k_trap_hook(c, line);
+  }
 
   const char *path = getenv("RISTAR_UNKNOWN_LOG");
   if (path && *path) {

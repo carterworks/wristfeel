@@ -14,6 +14,7 @@ GAME_PLATFORM_SRCS := \
   src/platform/sched.c \
   src/platform/session.c \
   src/platform/sound.c \
+  src/platform/trap_report.c \
   src/platform/vdp_io.c \
   src/platform/vdp_render.c \
   src/platform/ym2612.c \
