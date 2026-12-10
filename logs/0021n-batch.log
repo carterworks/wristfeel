@@ -1,0 +1,273 @@
+Pass 0021n integration log (worktree t3-3205f8eb-274904444bb82d03, branch t3/pass-0021n-timing-fix, base main eb8e684), 2026-12-10 12:34-16:52 MST.
+Contents: the leaf-verifier self-test fix; the timing fix (oracle side and game side together, review 0011); the 045F1E trap edge; the movie round1_clear; the platform pad rule and audio log; the owner's two-builds decision in DESIGN and STATUS; STATUS. Scratch logs under build/work/0021n/ and the session scratchpad.
+
+===== STEP 1: VERIFIER SELF-TEST PATCH =====
+MAIN/build/work/verifier-selftest/selftest-unshipped.patch (sha256 18ec6fcb...), git apply: tools/verify_leaf.py, tests/verify_leaf/selftest/names_identity/{fn_00F000.c,names.h,accepted.txt} (synthetic, no ROM material).
+Base tree (15 shipped) built from nothing: ./dev translate && ./dev build && ./dev oracle (3 min).
+$ ./dev check-verify-leaf (5 min 16 s): PASS: check-verify-leaf accepted=14 mutants_rejected=74/74 open_attacks=1
+  'ok names-identity: ... (fixture 00F000 and shipped 00661E sine_table 0x006632u->0x6634u)', 'ok readability-debt: on a private debt list ...'
+commit 22841d3.
+
+===== STEP 2: THE TIMING FIX =====
+Oracle side: DELIVERY-oracle.md names paths, no patch file. Its six tracked files (oracle/difftest.mk, oracle/difftest/difftest.c, oracle/m68k.mk, oracle/m68k/cycles_dump.c, oracle/rig.mk, oracle/rig/main.c) are byte-equal at e21f369 and eb8e684, so TIMING's copies were taken as they are; new files copied (oracle/m68k/timing.{c,h}, oracle/rig/rules.h, oracle/timing.mk, oracle/timing/{ref_cycles_dump.c,vectors.h,vectors_ref.c,vectors_rig.c}, tests/timing_lead/{check_timing_vectors.py,expected_vectors.txt,rig_as_game.sh,expected_rig_level1.txt}); oracle/timing_lead.mk, tests/timing_lead/{check_timing_lead.py,tl_collect.py} copied (their deltas against main's committed copies are exactly the oracle's: +13, +4/-3, +13/-9); docs/hw/timing_spec_2.md copied (+72/-16 against main, as the delivery says); docs/notes/timing_lead.md: TIMING lines 390-475 (section 10) appended. oracle/refemu/main.c in TIMING equals main's.
+Game side (sha256 52e13cca / bbcc62de / 8f2bbb6a): git apply timing-fix-game.patch (offsets only: mk/game.mk +1, m68k_rt.c +1 twice), timing-fix-outside-brief.patch (clean), timing-fix-game-docs.patch: first 'patch failed: docs/notes/timing_lead.md:473' because my section-10 copy took line 476 (a blank line that belongs to the game's section 11); after removing it, clean. Afterwards docs/DESIGN.md, docs/notes/timing_lead.md, src/platform/{sched.c,m68k.h}, mk/{timing_lead,web}.mk, tests/timing_lead/expected_level1.txt are byte-identical to TIMING's.
+docs/hw/timing_spec_2.md:585-586 replaced with the game worker's BOARD text ("`m68k_refresh` in `src/platform/m68k.h` implements this rule ..."). docs/reviews/0011-timing-fix-game.md copied unchanged (cmp).
+Un-ship state: replacements.txt = FFEA70 ram_FFEA70, 0C8DC0, 0044AE; readability_debt.txt = its two header lines; src/game/hand/ = fn_0044AE fn_0C8DC0; all thirteen are tracked candidates, their .c byte-identical to the shipped ones except fn_004D10 (CHARGE 448 -> 462). The four untracked candidates in MAIN untouched.
+Step 4 (test list, heavy list): mk/test.mk + 'check-deferral-empty check-timing-vectors check-timing-lead-rig'; dev HEAVY_TARGETS + 'check-deferral-empty check-timing-vectors check-timing-lead-rig timing-lead-rig-expect'.
+
+===== STEP 3: CLEAN BUILD =====
+$ ./dev clean && ./dev translate && ./dev build && ./dev oracle (2 min 30 s): functions: 5299, untranslated instructions: 0, PASS: hand-shipped functions=2. (./dev clean also deleted this pass's first scratch logs and patch copies under build/work/0021n; the raw lines above were read before that; the patches were copied again.)
+$ ./dev web-check (from no web objects, 2 min 24 s): PASS: web-smoke movie=idle frames=300 / PASS: web-check idle600=equal level1_1400=equal fps=59.9
+
+===== STEP 6: REQUIRED RESULTS =====
+$ ./dev check-deferral-empty (1 s): PASS: check-deferral-empty deferred=0
+$ ./dev check-timing-lead (12 s): PASS: check-timing-lead movie=level1 first_difference frame=159 line=22 pc=004E52 lead=154 polls=710 lead_min=0 lead_median=0 lead_max=0 lead_mean=0.0 nonzero=0
+$ ./dev check-timing-vectors (2 s): PASS: check-timing-vectors vectors=353 time_differences=0 table_differences=0 result_notes=44
+$ ./dev check-timing-lead-rig (11 s): PASS: check-timing-lead-rig movie=level1 first_difference frame=159 line=22 pc=004E52 lead=154 polls=710 lead_min=0 lead_median=0 lead_max=0 lead_mean=0.0 nonzero=0
+$ ./dev check-cycles: PASS: check-cycles; ./dev check-difftest-selftest: PASS: check-difftest-selftest; ./dev check-difftest: PASS: check-difftest
+$ ./dev trace-compare MOVIE=level1 FRAMES=3600 TRACE_CYCLES=1 DEFER=build/gen/deferred.txt (31 s): trace: identical instructions=41488909 (time included) / PASS: trace-compare
+$ ./dev check-hand (476 s): PASS: check-hand functions=2 executed=2 never_executed=0 readability_debt=0
+$ ./dev check-verify-leaf (300 s): PASS: check-verify-leaf accepted=14 mutants_rejected=74/74 open_attacks=1 ('ok names-identity: ... no shipped function records a used names.h value', 'ok readability-debt: ...')
+All the game worker's numbers reproduce.
+
+===== STEP 5: FLOORS =====
+$ ./dev -- python3 tools/ref_pictures.py --game build/ristar-headless --reference build/oracle/refemu --rom rom/ristar.md --floors held=<zero floors> --floors sound=<zero floors> --work build/work/0021n/measure (17 min 24 s, 15 default movies incl. round1_clear; every reference capture regenerated, none copied):
+attract held: frames=9000 equal=3766 (floor 0) within64px=3875 (floor 0) worst=71680px
+attract sound: frames=9000 equal=9000 (floor 0) within64px=9000 (floor 0) worst=0px
+boss_rush held: frames=5000 equal=5000 (floor 0) within64px=5000 (floor 0) worst=0px
+boss_rush sound: frames=5000 equal=5000 (floor 0) within64px=5000 (floor 0) worst=0px
+grab_b held: frames=7000 equal=7000 (floor 0) within64px=7000 (floor 0) worst=0px
+grab_b sound: frames=7000 equal=7000 (floor 0) within64px=7000 (floor 0) worst=0px
+idle held: frames=3000 equal=2597 (floor 0) within64px=2692 (floor 0) worst=70746px
+idle sound: frames=3000 equal=3000 (floor 0) within64px=3000 (floor 0) worst=0px
+level1 held: frames=3600 equal=3600 (floor 0) within64px=3600 (floor 0) worst=0px
+level1 sound: frames=3600 equal=3600 (floor 0) within64px=3600 (floor 0) worst=0px
+options held: frames=3400 equal=3399 (floor 0) within64px=3400 (floor 0) worst=39px
+options sound: frames=3400 equal=3400 (floor 0) within64px=3400 (floor 0) worst=0px
+pause held: frames=3200 equal=3200 (floor 0) within64px=3200 (floor 0) worst=0px
+pause sound: frames=3200 equal=3200 (floor 0) within64px=3200 (floor 0) worst=0px
+random held: frames=6000 equal=6000 (floor 0) within64px=6000 (floor 0) worst=0px
+random sound: frames=6000 equal=6000 (floor 0) within64px=6000 (floor 0) worst=0px
+round1_clear held: frames=12600 equal=12599 (floor 0) within64px=12599 (floor 0) worst=695px
+round1_clear sound: frames=12600 equal=12600 (floor 0) within64px=12600 (floor 0) worst=0px
+round1_long held: frames=14000 equal=13998 (floor 0) within64px=14000 (floor 0) worst=14px
+round1_long sound: frames=14000 equal=14000 (floor 0) within64px=14000 (floor 0) worst=0px
+round_select held: frames=4400 equal=4399 (floor 0) within64px=4400 (floor 0) worst=48px
+round_select sound: frames=4400 equal=4400 (floor 0) within64px=4400 (floor 0) worst=0px
+sound_test held: frames=1740 equal=1740 (floor 0) within64px=1740 (floor 0) worst=0px
+sound_test sound: frames=1740 equal=1740 (floor 0) within64px=1740 (floor 0) worst=0px
+sound_theater held: frames=4400 equal=4400 (floor 0) within64px=4400 (floor 0) worst=0px
+sound_theater sound: frames=4400 equal=4400 (floor 0) within64px=4400 (floor 0) worst=0px
+time_attack held: frames=5000 equal=5000 (floor 0) within64px=5000 (floor 0) worst=0px
+time_attack sound: frames=5000 equal=5000 (floor 0) within64px=5000 (floor 0) worst=0px
+user_round1_clear held: frames=20520 equal=19357 (floor 0) within64px=19540 (floor 0) worst=38199px
+user_round1_clear sound: frames=20520 equal=20520 (floor 0) within64px=20520 (floor 0) worst=0px
+PASS: check-ref-pictures held=attract:3766/9000,boss_rush:5000/5000,grab_b:7000/7000,idle:2597/3000,level1:3600/3600,options:3399/3400,pause:3200/3200,random:6000/6000,round1_clear:12599/12600,round1_long:13998/14000,round_select:4399/4400,sound_test:1740/1740,sound_theater:4400/4400,time_attack:5000/5000,user_round1_clear:19357/20520 sound=attract:9000/9000,boss_rush:5000/5000,grab_b:7000/7000,idle:3000/3000,level1:3600/3600,options:3400/3400,pause:3200/3200,random:6000/6000,round1_clear:12600/12600,round1_long:14000/14000,round_select:4400/4400,sound_test:1740/1740,sound_theater:4400/4400,time_attack:5000/5000,user_round1_clear:20520/20520
+Before (stored 0021m) -> after (measured), equal/within64:
+  attract: sound 5282/5620 -> 9000/9000; held 3515/3591 -> 3766/3875
+  idle: sound 2683/2792 -> 3000/3000; held 2624/2694 -> 2597/2692
+  level1: sound 2086/2313 -> 3600/3600; held 3599/3600 -> 3600/3600
+  options: sound 3399/3400 -> 3400/3400; held 3399/3400 -> 3399/3400
+  pause: sound 1757/1854 -> 3200/3200; held 3199/3200 -> 3200/3200
+  random: sound 2115/2669 -> 6000/6000; held 5999/6000 -> 6000/6000
+  round1_long: sound 1812/1987 -> 14000/14000; held 13995/14000 -> 13998/14000
+  sound_test: sound 1739/1740 -> 1740/1740; held 1739/1740 -> 1740/1740
+  boss_rush: sound 4999/5000 -> 5000/5000; held 4999/5000 -> 5000/5000
+  round_select: sound 3026/3027 -> 4400/4400; held 3026/3027 -> 4399/4400
+  sound_theater: sound 4399/4400 -> 4400/4400; held 4399/4400 -> 4400/4400
+  time_attack: sound 2510/2724 -> 5000/5000; held 2510/2724 -> 5000/5000
+  grab_b: sound 2128/2647 -> 7000/7000; held 6999/7000 -> 7000/7000
+  user_round1_clear: sound 1502/1963 -> 20520/20520; held 1502/1963 -> 19357/19540
+  round1_clear: sound - -> 12600/12600; held - -> 12599/12599
+Only drop: held idle 2624/2694 -> 2597/2692 (approved). Every worker value reproduces exactly; boss_rush, round_select, time_attack (not run by the worker) rise in both configurations.
+floors.txt header: the held configuration is a test option, floors at measured values, why; floors_sound.txt header: the strict standard.
+commits 1b29fec (rules, un-ship, mk, checks, floors without round1_clear), 382e793 (docs, review 0011), cf4d6d5 (test list).
+
+===== STEP 7: PLAY-AHEAD, THE 045F1E EDGE =====
+Read: MAIN/build/work/level-end-delivery/DELIVERY.md, DELIVERY-1..5.md, SUMMARY-task4.md, trap-1.txt, trap-1.report.txt, edges-1.txt; PLAY build/work/level-end/DELIVERY.md.
+movies/user_round1_clear.txt: the re-issued file (sha1 70b9d50f) is the one already committed in 0021m; input lines identical. Its script (PLAY) regenerates it byte for byte with tools/make_movie.py.
+Every delivered movie run on this pass's build, both configurations, --state-every 50 (scene byte FFE57D, x, y), runs to its last frame, exit 0, no trap:
+  RUN user_round1_clear sound frames=20520 rc=0 58s last='20519 c66e4e9b 562b944a 2730ab7e 6c8a81db 0cc88d2c dfbab4f5' trap=''
+  user_round1_clear sound: last  20500 mode=000C E57D=00 E5BE=00 x=3015 y=686 lives=5 E5AE=17F0
+  RUN user_round1_clear held frames=20520 rc=0 57s last='20519 82d054a1 4823b8be 7abbcca4 6c8a81db 0cc88d2c dfbab4f5' trap=''
+  user_round1_clear held: last  20500 mode=000C E57D=00 E5BE=00 x=3015 y=686 lives=5 E5AE=17F0
+  RUN play_bonus_treasure sound frames=12900 rc=0 36s last='12899 523ce3b9 11be7779 84f6917e 6c8a81db 6879edba dfbab4f5' trap=''
+  play_bonus_treasure sound: last  12850 mode=000C E57D=00 E5BE=00 x=2883 y=719 lives=5 E5AE=17F0
+  RUN play_bonus_treasure held frames=12900 rc=0 36s last='12899 523ce3b9 26b0c565 84f6917e 6c8a81db 6879edba dfbab4f5' trap=''
+  play_bonus_treasure held: last  12850 mode=000C E57D=00 E5BE=00 x=2883 y=719 lives=5 E5AE=17F0
+  RUN play_round1_2 sound frames=24400 rc=0 68s last='24399 ce90256b 0b6a44f6 455dcba9 6c8a81db 1b71108e dfbab4f5' trap=''
+  play_round1_2 sound: last  24350 mode=000C E57D=00 E5BE=00 x=3523 y=831 lives=4 E5AE=17F0
+  RUN play_round1_2 held frames=24400 rc=0 68s last='24399 ce90256b c264d4d5 455dcba9 6c8a81db 1b71108e dfbab4f5' trap=''
+  play_round1_2 held: last  24350 mode=000C E57D=00 E5BE=00 x=3523 y=831 lives=4 E5AE=17F0
+  RUN play_continue_yes sound frames=25700 rc=0 74s last='25699 c044076d a43e8bcb f09a986b 6c8a81db 6879edba dfbab4f5' trap=''
+  play_continue_yes sound: last  25650 mode=000C E57D=00 E5BE=00 x=2883 y=719 lives=3 E5AE=17F0
+  RUN play_continue_yes held frames=25700 rc=0 74s last='25699 c044076d 0e3b0851 f09a986b 6c8a81db 6879edba dfbab4f5' trap=''
+  play_continue_yes held: last  25650 mode=000C E57D=00 E5BE=00 x=2883 y=719 lives=3 E5AE=17F0
+  RUN play_continue_no sound frames=27000 rc=0 81s last='26999 b8321bee a8b0d84c f5fa6a47 6c8a81db 6879edba dfbab4f5' trap=''
+  play_continue_no sound: last  26950 mode=000C E57D=00 E5BE=00 x=2883 y=719 lives=3 E5AE=17F0
+  RUN play_continue_no held frames=27000 rc=0 75s last='26999 b8321bee 51f2505f f5fa6a47 6c8a81db 6879edba dfbab4f5' trap=''
+  play_continue_no held: last  26950 mode=000C E57D=00 E5BE=00 x=2883 y=719 lives=3 E5AE=17F0
+  RUN play_continue_timeout sound frames=27000 rc=0 78s last='26999 ac7bd433 06b70d43 111f8cdc 6c8a81db 6879edba dfbab4f5' trap=''
+  play_continue_timeout sound: last  26950 mode=000C E57D=00 E5BE=00 x=2883 y=719 lives=3 E5AE=17F0
+  RUN play_continue_timeout held frames=27000 rc=0 74s last='26999 ac7bd433 40c39c15 111f8cdc 6c8a81db 6879edba dfbab4f5' trap=''
+  play_continue_timeout held: last  26950 mode=000C E57D=00 E5BE=00 x=2883 y=719 lives=3 E5AE=17F0
+  RUN play_round1_boss sound frames=35550 rc=0 101s last='35549 c06b99a4 239aadfe d4991864 6c8a81db b3e70011 dfbab4f5' trap=''
+  play_round1_boss sound: last  35500 mode=000C E57D=00 E5BE=00 x=4459 y=913 lives=3 E5AE=17F0
+  RUN play_round1_boss held frames=35550 rc=0 101s last='35549 e6a809f2 cf8acc00 6810c74f 6c8a81db b3e70011 dfbab4f5' trap=''
+  play_round1_boss held: last  35500 mode=000C E57D=00 E5BE=00 x=4479 y=943 lives=3 E5AE=17F0
+  RUN trap_round2_1_flood sound frames=39400 rc=0 110s last='39399 e6320f02 44de9532 1609b53f 6c8a81db b3e70011 dfbab4f5' trap=''
+  trap_round2_1_flood sound: last  39350 mode=000C E57D=00 E5BE=00 x=4367 y=943 lives=3 E5AE=17F0
+  RUN trap_round2_1_flood held frames=39400 rc=0 112s last='39399 6cbfff79 53fb7bc7 024855af 6c8a81db b3e70011 dfbab4f5' trap=''
+  trap_round2_1_flood held: last  39350 mode=000C E57D=00 E5BE=00 x=4372 y=943 lives=3 E5AE=17F0
+  RUN held_round1_boss sound frames=28000 rc=0 79s last='27999 710658b1 7c3696d0 267ed3aa 29aceeab b3e70011 dfbab4f5' trap=''
+  held_round1_boss sound: last  27950 mode=000C E57D=01 E5BE=01 x=4300 y=943 lives=3 E5AE=17F0
+  RUN held_round1_boss held frames=28000 rc=0 79s last='27999 710658b1 6dd38e85 267ed3aa 29aceeab b3e70011 dfbab4f5' trap=''
+  held_round1_boss held: last  27950 mode=000C E57D=01 E5BE=01 x=4300 y=943 lives=3 E5AE=17F0
+  RUN round1_clear sound frames=12600 rc=0 36s last='12599 81216217 9ebb7b5d ddebc745 29aceeab 986b3369 b81ac312' trap=''
+  round1_clear sound: last  12550 mode=000C E57D=01 E5BE=01 x=320 y=674 lives=4 E5AE=17F0
+  RUN round1_clear held frames=12600 rc=0 35s last='12599 81216217 0438a448 ddebc745 29aceeab 986b3369 b81ac312' trap=''
+  round1_clear held: last  12550 mode=000C E57D=01 E5BE=01 x=320 y=674 lives=4 E5AE=17F0
+=> play_bonus_treasure, play_round1_2, play_continue_yes, play_continue_no, play_continue_timeout, play_round1_boss, trap_round2_1_flood, held_round1_boss are DESYNCED by the timing fix (typed on the pre-fix game); NOT landed, listed in STATUS for re-typing. round1_clear (PLAY, delivered as held-only) now follows its header in both configurations: landed with floors 12600/12600 sound, 12599/12599 held. user_round1_clear: header note added (inputs unchanged).
+Edge: db/indirect.txt + 'j 045F1E 045F46'; the derived line 'table 045F1E bra 045F22 4 9 invalid@045F46' replaced by a hand record 'table 045F1E bra 045F22 4 10 inline@045F46 -- <reason>'; `derive --out` reproduces the edited file byte for byte; docs/notes/indirect_targets.md section 7 paragraph.
+$ ./dev check-indirect-surface before: PASS: check-indirect-surface proven=58 structural=594 observed_only=7 speculative=0 unknown=0 hand_reviewed=8
+$ ./dev check-indirect-surface after: PASS: indirect-surface-selftest cases=16 / PASS: check-indirect-surface proven=58 structural=594 observed_only=7 speculative=0 unknown=0 hand_reviewed=8
+$ ./dev translate && ./dev build: functions: 5300, untranslated instructions: 0
+On the current build trap_round2_1_flood stays in round 1-1: the transfer 045F1E -> 045F46 is not executed there. Verified on the timing where the trap was found: eb8e684 exported (git archive) to build/work/0021n/old-eb8e684 with the edge, built with make in this checkout's dev shell (functions: 5300, PASS: hand-shipped functions=15):
+  eb8e684 without the edge (PLAY's read-only copy, sha1 47c0acbe): exit 3, 'UNKNOWN TARGET 045F46 from 045F1E kind j', last hash '39356 604133f3 3a4c4231 75b94fbc c07c0dbf daac4d4a 6a10fed5'
+  eb8e684 + edge: exit 0, last '39399 b93b6c7b 15a277f3 0f0ef877 563a12c6 6690b1f9 015c3f8f', frames 0-39356 identical, last state E57D=03 (round 2-1) x 5536.
+commits 04e860a (database), c8b26da (movies).
+
+===== STEP 7b: PLATFORM PAD + AUDIO LOG =====
+MAIN's sixteen files hashed (sha256) before copying and again before landing; none of my commits touched them (git diff --name-only eb8e684 HEAD -- <16>: empty). Copied with cp -p, which kept their older times, so the first ./dev build (4 s) rebuilt nothing and the first round ran the old platform code: check-sdl-input rc=2 (link: undefined reference to `plat_keep_keyboard'), 'FAIL: check-session case long: no audio log ... next to the session', 'FAIL: check-sdl-audio the queue was empty after a paced frame'. After touch + ./dev build (88 compiles), every check on the rebuilt tree:
+== ./dev build rc=0 1s load=6.06 5.76 5.56
+== ./dev check-play rc=0 244s load=1.69 3.83 4.84
+PASS: check-play cases=16
+== ./dev check-sdl-input rc=0 265s load=3.82 3.03 4.19
+PASS: sdl-input frames=1400 controller_cases=67
+(the first rebuilt-tree run of check-session was cut by a server restart at about 14:10 before printing; rerun:)
+== ./dev check-session rc=0 283s load=4.87 3.77 2.51
+PASS: check-session cases=11 replayed_frames=13710
+== ./dev check-trap-report rc=0 35s load=11.03 5.48 3.13
+PASS: check-trap-report checks=7 trap_frame=843 edge='j 006C8E 004C4C'
+== ./dev check-backend-sdl rc=0 16s load=8.09 5.23 3.11
+PASS: check-backend-sdl
+== ./dev check-game-objects rc=0 6s load=7.24 5.14 3.10
+PASS: check-game-objects binaries=6 objects=138 symbols=32928
+== ./dev web-check rc=0 64s load=6.58 5.47 3.35
+PASS: web-smoke movie=idle frames=300
+PASS: web-check idle600=equal level1_1400=equal fps=59.9
+== ./dev check-clean-build rc=0 8s load=6.03 5.39 3.35
+PASS: check-clean-build files=1043 gen=46 objects=133 rev=worktree
+PASS: check-sdl-audio no_audio=video-only no_video=explained frames=3600 submitted=2883714 refills_after_start=0 host_stall_refills=0 min_queue=1509 max_queue=2657 growth=25 host_hz=60.5811 interval_mean_ms=16.490 interval_worst_ms=17.580 work_mean_ms=2.383 work_worst_ms=4.769
+coredumpctl list --since '2026-12-10 13:57:17': No coredumps found. (Last 3 h: one dump, 12:13, from worktree t3-e43fc5af's build/ristar-sdl-input, not mine.)
+commits 0a5cdc5 (platform + play), eee5b72 (tests + mk), 272629b (docs), afbf529 (play.md: the owner as they; MAIN is compared against 272629b at landing).
+
+===== STEP 8: DOCS =====
+docs/DESIGN.md: the owner's decision of 2026-12-10 ("okay. option C"): two builds; the in-binary replacement section marked superseded. docs/STATUS.md: new top part.
+$ ./dev check-callgraph-tables (not gated): FAIL ... 386 more (40 listed + 386 = 426).
+$ ./dev worklist-summary: functions: total=5299 hand_decompiled=2 translated=5297 / code bytes: total=321016 hand_decompiled=4 translated=321012
+
+===== STEP 9: FULL TEST =====
+All changes committed except docs/DESIGN.md and docs/STATUS.md (tracked, modified, so in the clean-build copy).
+$ ./dev test (15:10-16:13, one run): FULLTEST rc=0 seconds=3802
+measured: build seconds=1 max_rss=111M exit=0
+measured: check-analysis-unit seconds=1 max_rss=65M exit=0
+measured: check-db seconds=1 max_rss=20M exit=0
+measured: check-cycles seconds=0 max_rss=20M exit=0
+measured: check-decode seconds=1 max_rss=20M exit=0
+measured: check-difftest-selftest seconds=1 max_rss=20M exit=0
+measured: check-difftest seconds=0 max_rss=21M exit=0
+measured: check-platform-core seconds=2 max_rss=68M exit=0
+measured: check-hand-helpers seconds=20 max_rss=81M exit=0
+measured: check-platform-sched seconds=3 max_rss=87M exit=0
+measured: check-platform-vdp-io seconds=1 max_rss=70M exit=0
+measured: check-backend-sdl seconds=8 max_rss=20M exit=0
+measured: check-play seconds=233 max_rss=239M exit=0
+measured: check-vdp-render seconds=14 max_rss=71M exit=0
+measured: check-ramcode seconds=3 max_rss=20M exit=0
+measured: check-ram-trampoline seconds=1 max_rss=69M exit=0
+measured: check-worklist seconds=2 max_rss=112M exit=0
+measured: check-game-objects-selftest seconds=1 max_rss=62M exit=0
+measured: check-game-objects seconds=6 max_rss=111M exit=0
+measured: analyze seconds=14 max_rss=128M exit=0
+measured: check-translate seconds=116 max_rss=320M exit=0
+measured: check-indirect-surface seconds=23 max_rss=119M exit=0
+measured: check-clean-build seconds=7 max_rss=320M exit=0
+measured: check-sync-lists seconds=6 max_rss=80M exit=0
+measured: check-verify-tree seconds=37 max_rss=154M exit=0
+measured: check-verify-leaf seconds=294 max_rss=93M exit=0
+measured: check-rig-defer seconds=10 max_rss=110M exit=0
+measured: check-hand seconds=568 max_rss=111M exit=0
+measured: check-movies seconds=132 max_rss=20M exit=0
+measured: check-platform-render seconds=0 max_rss=69M exit=0
+measured: check-ref-pictures seconds=1500 max_rss=36M exit=0
+measured: check-game-sound seconds=56 max_rss=74M exit=0
+measured: check-sdl-audio seconds=107 max_rss=20M exit=0
+measured: check-sdl-input seconds=248 max_rss=20M exit=0
+measured: check-session seconds=303 max_rss=20M exit=0
+measured: check-trap-report seconds=30 max_rss=20M exit=0
+measured: check-timing-lead seconds=22 max_rss=946M exit=0
+measured: check-deferral-empty seconds=0 max_rss=20M exit=0
+measured: check-timing-vectors seconds=1 max_rss=20M exit=0
+measured: check-timing-lead-rig seconds=24 max_rss=947M exit=0
+PASS: check-analysis-unit
+PASS: check-db
+PASS: check-cycles
+PASS: check-decode
+PASS: check-difftest-selftest
+PASS: check-difftest
+PASS: check-platform-core
+PASS: check-hand-helpers cases=65 states=2000 seed=20261209
+PASS: check-platform-sched
+PASS: check-platform-vdp-io
+PASS: check-backend-sdl
+PASS: check-play cases=16
+PASS: check-vdp-render exact=180/180
+PASS: check-ramcode size=2218
+PASS: check-ram-trampoline
+PASS: check-worklist
+PASS: check-game-objects-selftest
+PASS: check-game-objects binaries=6 objects=138 symbols=32928
+PASS: check-translate functions=5299 instructions=108197 untranslated=0
+PASS: check-indirect-surface proven=58 structural=594 observed_only=7 speculative=0 unknown=0 hand_reviewed=8
+PASS: check-clean-build files=1044 gen=46 objects=133 rev=worktree
+PASS: check-sync-lists cases=9
+PASS: check-verify-tree functions=5300 identical=5299
+PASS: check-verify-leaf accepted=14 mutants_rejected=74/74 open_attacks=1
+PASS: check-rig-defer
+PASS: check-hand functions=2 executed=2 never_executed=0 readability_debt=0
+PASS: check-movies movies=15 configs=2
+PASS: check-platform-render
+PASS: check-ref-pictures held=attract:3766/9000,boss_rush:5000/5000,grab_b:7000/7000,idle:2597/3000,level1:3600/3600,options:3399/3400,pause:3200/3200,random:6000/6000,round1_clear:12599/12600,round1_long:13998/14000,round_select:4399/4400,sound_test:1740/1740,sound_theater:4400/4400,time_attack:5000/5000,user_round1_clear:19357/20520 sound=attract:9000/9000,boss_rush:5000/5000,grab_b:7000/7000,idle:3000/3000,level1:3600/3600,options:3400/3400,pause:3200/3200,random:6000/6000,round1_clear:12600/12600,round1_long:14000/14000,round_select:4400/4400,sound_test:1740/1740,sound_theater:4400/4400,time_attack:5000/5000,user_round1_clear:20520/20520
+PASS: check-game-sound movies=3 writes=1142985 differing=0 min_correlation=0.9620
+PASS: check-sdl-audio no_audio=video-only no_video=explained frames=3600 submitted=2883714 refills_after_start=0 host_stall_refills=0 min_queue=1610 max_queue=3087 growth=12 host_hz=60.3041 interval_mean_ms=16.567 interval_worst_ms=21.013 work_mean_ms=4.022 work_worst_ms=9.273
+PASS: sdl-input frames=1400 controller_cases=67
+PASS: check-session cases=11 replayed_frames=13703
+PASS: check-trap-report checks=7 trap_frame=843 edge='j 006C8E 004C4C'
+PASS: check-timing-lead movie=level1 first_difference frame=159 line=22 pc=004E52 lead=154 polls=710 lead_min=0 lead_median=0 lead_max=0 lead_mean=0.0 nonzero=0
+PASS: check-deferral-empty deferred=0
+PASS: check-timing-vectors vectors=353 time_differences=0 table_differences=0 result_notes=44
+PASS: check-timing-lead-rig movie=level1 first_difference frame=159 line=22 pc=004E52 lead=154 polls=710 lead_min=0 lead_median=0 lead_max=0 lead_mean=0.0 nonzero=0
+PASS: test 39 checks
+$ ./dev check-movies-long (after the test): (2311 s) PASS: check-movies-long runs=122 configs=2 frames=859200
+
+===== COMMITS (branch t3/pass-0021n-timing-fix, on eb8e684) =====
+1f4c81a Docs: STATUS after pass 0021n
+da0c3d3 Docs: DESIGN records the owner's decision of 2026-12-10, two builds (the exact build stays pure translation; hand-written C goes to a separate decompiled build); the in-binary replacement section is marked superseded
+afbf529 Docs: play.md refers to the owner as they
+272629b Docs: play.md and README on the pad-only rule, --keyboard-too, the .audio file and the Steam-side remedies
+eee5b72 Tests: controller cases for the pad-only rule (67) and session cases for the audio log (11)
+0a5cdc5 Platform: once a controller has given input, keyboard game keys are ignored for the rest of the session (--keyboard-too keeps both; Ctrl+Q, F11 and Alt+Return still work); a start-up line for a Steam Controller; a .audio side file next to each session movie logging audio refills and over-budget frames
+c8b26da Movies: round1_clear (round 1-1 played to its clear, NEXT AREA, round 1-2; both configurations on the fixed timing), floors 12600/12600 sound and 12599/12599 held; user_round1_clear's script lands with a header note that since the timing fix its inputs stay in round 1-1
+04e860a Database: edge j 045F1E 045F46 from the play-ahead trap in the round 2-1 flood arena; the site's record becomes 10 entries inline@045F46 (still structural), with the refuted bound noted in indirect_targets.md
+cf4d6d5 Test list: check-deferral-empty, check-timing-vectors and check-timing-lead-rig in ./dev test; the three and timing-lead-rig-expect are heavy targets
+382e793 Docs: the timing fix in DESIGN.md, timing_spec_2.md corrections with their measurements, timing_lead.md sections 10-12 (oracle side, game side, the dead end of lump-charged deferred hand functions), review 0011
+1b29fec Timing fix: the 68000 rules of docs/hw/timing_spec_2.md in the game and the rig together
+22841d3 Leaf verifier: the names-identity and readability-debt self-tests run on a fixture and a private debt list, so they hold whichever hand-written functions are shipped
+(and this log)
+
+===== NOT LANDED =====
+play_bonus_treasure, play_round1_2, play_continue_yes, play_continue_no, play_continue_timeout, play_round1_boss, trap_round2_1_flood, held_round1_boss: desynced by the timing fix (above). scout_round2_2.rig-movie.txt, predicted-edges-1.txt: not in any brief. Static follow-up patches and verifier step1.patch: not in this pass.
+
+===== LANDING =====
+In MAIN: git status --short = the sixteen platform paths + the four untracked candidates only; sha256 of the sixteen unchanged since before the copy. Each compared with cmp against commit 272629b (play.md's later pronoun fix afbf529 is mine), then restored / deleted, then git merge --ff-only; then ./dev clean, build, oracle, check-play, check-deferral-empty, check-timing-lead in MAIN (results in the integrator's report).
