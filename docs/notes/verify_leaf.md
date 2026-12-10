@@ -455,7 +455,7 @@ takes 11 s at 20,000 states and 83 s at 200,000; peak child RSS 93 MiB.
   (straight line, branches, boundaries, a counted loop with a sync point, a
   dbf loop with a proven count, seven sync points, a status-register read, a
   names.h symbol, a pointer loaded from RAM; the five clean `clean_*` cases:
-  `01100A 011612 012062` and the review's sketches of `031640` and `0C9D78`).
+  `01100A 011612 013984` and the review's sketches of `031640` and `0C9D78`).
   A case with `readability=<rules>` in `expect.txt` (five shapes written
   before the rules) must compare equal on both builds and then fail on
   exactly those rules;
