@@ -120,6 +120,13 @@ S + C(interrupted instruction) + entry(phase(S)) + refresh(if due at the handler
 instruction; 14 mclk)
 ```
 
+**Correction (Measured against the reference (`./dev check-timing-vectors`, vectors in `tests/timing_lead/expected_vectors.txt`, 2026-12-10)):** for case 2, `S` here is the counter *after* the refresh charged at
+the SR-writing instruction's own start (section 3.4), i.e. `S + R` in the notation of section
+3.8.  Vectors, `move.w #$2500,sr` with level 6 pending and the refresh due at the instruction's
+start: start 700 gives 560 = 14 (refresh) + 112 + 406 (phase of 714 = 2) + 28 (the handler's
+NOP); start 707 gives 553 = 14 + 112 + 399 (phase of 721 = 3) + 28.  With the phase of the
+pre-refresh 700 the first would be 504.
+
 The refresh term is the ordinary per-instruction refresh of section 3.4 and is charged before the
 handler's first fetch, after the entry.
 
@@ -253,8 +260,10 @@ cost = 76 + E
   charges **10 CPU cycles** and sets V; the destination is unchanged.  This is far below the
   76..136 range and below any published 68000 figure; it is the reference's behaviour and a
   port must reproduce it.
-- **Divide by zero**: 38 CPU cycles (the zero-divide trap), V undefined, destination unchanged.
-  Measured for both dividers 0 and the same for DIVS.
+- **Divide by zero**: 38 CPU cycles (the zero-divide trap) **plus the effective-address time**,
+  V undefined, destination unchanged; the same for DIVS.  (Measured against the reference (`./dev check-timing-vectors`, vectors in `tests/timing_lead/expected_vectors.txt`, 2026-12-10): `divu.w (a0)` by
+  zero 42, `-(a0)` 44, `d16(a0)` 46, `d8(a0,Xn)` 48, `abs.L` 50, `#imm` 42; the earlier text gave
+  38 from the `Dn` form only.)
 
 ### 2.2 DIVS
 
@@ -288,9 +297,17 @@ For a non-overflow divide this is 120..156 CPU cycles (measured min 120, max 156
 - **Divide by zero**: 38 CPU cycles, same as DIVU.
 - **Dividend `0x80000000`**: the reference's magnitude of `INT_MIN` wraps and the overflow test
   sees a negative value, so this dividend takes the *non-overflow* branch even when the true
-  quotient overflows.  The measured costs are not 16/18 and must be taken from the vectors:
-  `/1 = 156`, `/2 = 156`, `/3 = 140`, `/0x7FFF = 126`, `/0x8000 = 154`, `/0xFFFF = 154` (all
-  plus the EA time).  A port must special-case this dividend rather than compute a magnitude.
+  quotient overflows.  The measured costs are not 16/18: `/1 = 156`, `/2 = 156`, `/3 = 140`,
+  `/0x7FFF = 126`, `/0x8000 = 154`, `/0xFFFF = 154` (all plus the EA time).  **Correction (Measured against the reference (`./dev check-timing-vectors`, vectors in `tests/timing_lead/expected_vectors.txt`, 2026-12-10)):**
+  no special case is needed: the formula above reproduces all six when `|D|` is computed with
+  32-bit wrap-around (so `|0x80000000|` stays `0x80000000`, a negative signed value), the overflow
+  test `(|D| >> 16) < |d|` is a signed comparison with an arithmetic shift, and `q` is that
+  wrapped magnitude divided by `|d|`.  Only bits 1..15 of `q` are examined by the 15 steps, so a
+  logical or an arithmetic shift of `q` gives the same count.
+- **The non-overflow cost does not mean the division fits**: the cost formula's overflow test is
+  on the magnitudes, the result's overflow test is on the true quotient.  `0x0000FFFF / 1` costs
+  120 (non-overflow timing) but overflows (V set, destination unchanged); likewise
+  `0x00010000 / 2` costs 148 and overflows.  Time and result are decided separately.
 
 ### 2.3 Effective-address time
 
@@ -376,7 +393,7 @@ Both take a 16-bit source and a 16-bit destination low half and produce a 32-bit
   above bit 15.  This is the published algorithm.  The rig's core misses the final 1->0
   transition above the highest set bit when the value is not sign-extended, so it is 2 cycles
   low for every `0 < src < 0x8000` and agrees for `src = 0` and `src >= 0x8000`: measured
-  `src = 1: ref 42, rig 40`; `src = 3: ref 42, rig 40`; `src = 0xAAA: ref 68, rig 68`;
+  `src = 1: ref 42, rig 40`; `src = 3: ref 42, rig 40`; `src = 0xAAAA: ref 68, rig 68` (typo `0xAAA` corrected; measured against the reference, vector `muls_d1=AAAA`, `./dev check-timing-vectors`, 2026-12-10);
   `src = 0x8000: ref 40, rig 40`; `src = 0xFFFF: ref 40, rig 40`.
 
 Measured MULS sweep (`muls.w D1,D0`, D0 = 0):
@@ -430,6 +447,18 @@ and "rig" are measured CPU cycles for the same instruction, "table" is
 The first groups are all cases where the reference is the correct 68000 timing and the Musashi
 table is not: `ADDQ.W #n,An` is 8 on a real 68000, `ADD.L Dn,Dn` is 8, the immediate
 ADD/SUB/AND/OR forms are 8 (16 for `.L`), `ANDI.L` is 16, and `TAS` memory forms are 14/16/18/20/22.
+
+`ANDI.L #imm,Dn`: the reference's opcode table marks its 16 with a reference to "Yacht.txt"
+(the public cycle-by-cycle 68000 timing document), against the User's Manual's 14.  No hardware
+is available here, so which one a real 68000 does is not settled by measurement; the project
+follows the reference (16), as decided for this fix.
+
+Complete check (Measured against the reference (`./dev check-timing-vectors`, vectors in `tests/timing_lead/expected_vectors.txt`, 2026-12-10)): the reference's whole per-opcode base table equals the rig core's
+(`build/oracle/musashi_cycles.bin`, which `tools/m68k/cycles.py` must equal) on every 68000
+opcode, except where the two put a run-time part on different bases with equal totals:
+`MULU`/`MULS` (reference EA only, rig 38 + EA, both add `2n`), `CHK` (reference EA, rig 10 + EA,
+reference adds 10 when in bounds), `TRAP`/`TRAPV` (reference 0, the exception or the 4 cycles of
+a `TRAPV` that does not trap added at run time).  `DIVU`/`DIVS` hold the EA time only on both.
 The `BTST Dn,#imm` group is an invalid encoding that the decoder reports as an immediate
 destination; the game does not use it.  The DIVU/DIVS/MULU/MULS groups are data-dependent and
 covered above.
@@ -451,10 +480,12 @@ For the forms with a data-register destination (static `#n,Dn` and dynamic `Dm,D
 | `BCHG Dm,Dn`, `BSET Dm,Dn` | 6 | 8 |
 | `BCLR Dm,Dn` | 8 | 10 |
 
-(CPU cycles.)  The static rows are the section 2.8 groups for `b` < 16; the dynamic rows
-are the same +2 rule on the dynamic base and were not met in the traces; confirm them
-with the opcode probe before relying on them.  `BTST` and the memory forms do not
-depend on the bit number.
+(CPU cycles.)  The static rows are the section 2.8 groups for `b` < 16.  **Confirmed
+(Measured against the reference (`./dev check-timing-vectors`, vectors in `tests/timing_lead/expected_vectors.txt`, 2026-12-10))** for both forms, with `b` = 3, 15, 16, 19, 31, 35, 51 and a register value
+`0xFFFFFFF3`: the static form uses the immediate mod 32 (`#35` costs as `#3`, `#51` as `#19`),
+the dynamic form the register mod 32 (`0x23` costs as 3, `0xFFFFFFF3` as 19).  `BTST` (10
+static, 6 dynamic, for every `b`) and the memory forms (`bset Dm,(An)` 12, `bset #n,(An)` 16) do
+not depend on the bit number.
 
 ## 3. Everything that stops or delays the CPU
 
@@ -551,8 +582,9 @@ length 9 completes; if the budget had used the instruction end (140 mclk, i.e. `
   938).  So the next deadline is not `t + 14 + 896`.
 - At an interrupt acceptance the refresh is charged after the entry (section 1.5).
 
-`src/platform/sched.c` already implements this rule (`refresh_deadline = c->cycles + 896`
-before `c->cycles += 14`, rebased by -896040 at the frame end).
+`m68k_refresh` in `src/platform/m68k.h` implements this rule (`refresh_deadline = c->cycles
++ 896` before `c->cycles += 14`, at the instruction start after the interrupt test; `sched.c` rebases the deadline by
+-896040 at the frame end).
 
 ### 3.5 Z80 bus access latency
 
@@ -618,10 +650,13 @@ Section 3.4 charges 14 mclk at the start of the first instruction at or after th
 deadline.  In addition, after these instructions the deadline can move on without a
 charge:
 
-- `MOVEM.L` in either direction, every addressing mode (not `MOVEM.W`);
+- `MOVEM.L` in either direction, every addressing mode (not `MOVEM.W`), also with an empty
+  register list (`X` = 0, which can never fire);
 - `ASL/ASR/LSL/LSR/ROL/ROR/ROXL/ROXR` with the count in a register, `.B/.W/.L`, when the
   count (register value mod 64) is not 0 (not the immediate-count or memory forms);
-- `DIVU` and `DIVS`, except the zero-divide and overflow paths.
+- `DIVU` except the zero-divide and overflow paths;
+- `DIVS` except the zero-divide path: **the overflow path makes the test too** (correction,
+  below).
 
 Rule: let `S` be the instruction's start, `R` = 14 if section 3.4 charged a refresh at this
 start and 0 otherwise, and `X` the instruction's data-dependent part in mclk:
@@ -631,9 +666,17 @@ start and 0 otherwise, and `X` the instruction's data-dependent part in mclk:
 | `MOVEM.L` | 56 x (number of registers moved) |
 | register-count shift or rotate | 14 x count |
 | `DIVU` / `DIVS` | the whole divide time of sections 2.1/2.2 (the 76/122-cycle base plus the steps), without the effective-address time |
+| `DIVS` overflow | the overflow cost of section 2.2: 16 cycles (non-negative dividend) or 18 (negative), 112/126 mclk |
 
 If `S + R + X >= deadline` then `deadline += 896`.  Nothing is charged and the
-instruction's cost is unchanged.  The test happens once per instruction.
+instruction's cost is unchanged.  The test happens once per instruction, **after the
+instruction body**: if the body moved the counter (a Z80-area access, a FIFO-full hold or a
+DMA freeze of a `MOVEM.L` to the VDP, sections 3.2-3.5), the test uses the moved counter in
+place of `S + R`.  (The reference makes the test inside the instruction, after the
+data-dependent part and before the table part of the cost is added.)
+
+The reference also moves the deadline by 896 after every `RESET` instruction, without a test
+and without a charge.  The game does not use `RESET`.
 
 Measured vector (level1, frame 3, master clocks from power-on): a refresh charged at
 3,368,386 sets the deadline to 3,369,282; `movem.l (a6),d0-d7/a0-a6` starts at 3,368,736,
@@ -641,9 +684,23 @@ Measured vector (level1, frame 3, master clocks from power-on): a refresh charge
 3,370,178 and the next instruction (`move.w #$2700,sr`, 3,369,660) is not charged.  A
 platform without the rule charges 14 at 3,369,660 and is 14 mclk late from there.
 
-Not measured: whether `X` for a `DIVU`/`DIVS` with a memory or immediate source includes
-the effective-address time (every divide in the traces is `divu.w d6,d7`, `divu.w #$C,d5`
-or `divs.w d3,d1`).
+**Settled (Measured against the reference (`./dev check-timing-vectors`, vectors in `tests/timing_lead/expected_vectors.txt`, 2026-12-10)):**
+
+- The effective-address time is **not** in `X` and not in the tested counter.
+  `divu.w #$1234,d0` with `D = 0x10000` (`X` = 130 cycles = 910 mclk, EA 4 cycles = 28):
+  deadline at `S + 910` is skipped (deadline after = `S + 1806`), at `S + 911` and at
+  `S + 938` (= `X` + EA) it is not.  The same for `divu.w (a0),d0` (`S + 938` not skipped)
+  and `divu.w 2(a0,d2.w),d0` (EA 10 cycles; `S + 980` not skipped).
+- `DIVS` overflow tests: `divs.w d1,d0` with `0x12345678 / 3` (16 cycles): deadline at
+  `S + 112` skipped, `S + 113` not; `0x80000001 / 1` (18 cycles): `S + 126` skipped.  `DIVU`
+  overflow (10 cycles) does not test: deadline at `S + 70` stays.  A zero divide (either)
+  does not test.  `divs.w` `0x80000000 / 0xFFFF` (154): `S + 1078` skipped.
+- `R` counts: with the refresh due at `S`, `movem.l (a0),d0-d7/a0-a6` (15 registers,
+  `X` = 840) is not skipped (14 + 840 < 896; deadline after = `S + 896`) and the 16-register
+  form (`X` = 896) is (deadline after = `S + 1792`).
+- Shift counts are mod 64 with no further reduction: `lsl.w` by 69 tests `X` = 70, `roxr.l`
+  by 40 tests `X` = 560, `asr.l` by 63 tests `X` = 882; `lsl.w #5` and `lsl.w (a0)` do not
+  test.
 
 ## 4. Effect at frame 168 of the idle movie
 
