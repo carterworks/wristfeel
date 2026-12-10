@@ -24,6 +24,18 @@ static unsigned bus_log_lines;
 static int bus_log_capped;
 static uint32_t wav_data_bytes;
 
+#ifdef TIMING_LEAD_TRACE
+static FILE *time_trace_file;
+static unsigned time_trace_from, time_trace_to = 0xffffffffu;
+
+static void time_trace_record(unsigned pc)
+{
+  if (frame_no < time_trace_from || frame_no > time_trace_to) return;
+  uint32_t rec[4] = {frame_no, pc, (uint32_t)m68k.cycles, (uint32_t)m68k.refresh_cycles};
+  fwrite(rec, sizeof(rec), 1, time_trace_file);
+}
+#endif
+
 struct z80_trace_line {
   int active;
   int64_t time;
@@ -482,6 +494,9 @@ static void hook(hook_type_t type, int width, unsigned int address, unsigned int
   }
   if (type != HOOK_M68K_E) return;
   unsigned pc = address & 0xffffff;
+#ifdef TIMING_LEAD_TRACE
+  if (time_trace_file) time_trace_record(pc);
+#endif
   if (cov && pc < ROM_LIMIT) cov[pc] |= 1;
   else if (edges) edge_add('x', pc, pc);
   if (edges && prev_pc != 0xffffffff) {
@@ -571,6 +586,18 @@ int main(int argc, char **argv)
     else if (!strcmp(a, "--z80-ram-dump")) z80_dump_path = v, i++;
     else if (!strcmp(a, "--at-frame")) z80_at_frame = strtoul(v, NULL, 0), have_at_frame = 1, i++;
     else if (!strcmp(a, "--z80-bus-log")) z80_bus_path = v, i++;
+#ifdef TIMING_LEAD_TRACE
+    else if (!strcmp(a, "--m68k-time-trace")) {
+      time_trace_file = fopen(v, "wb");
+      if (!time_trace_file) {
+        fprintf(stderr, "refemu: cannot write %s\n", v);
+        return 1;
+      }
+      i++;
+    }
+    else if (!strcmp(a, "--time-from")) time_trace_from = strtoul(v, NULL, 0), i++;
+    else if (!strcmp(a, "--time-to")) time_trace_to = strtoul(v, NULL, 0), i++;
+#endif
     else usage();
   }
   if (!rom || !out) usage();
@@ -671,8 +698,11 @@ int main(int argc, char **argv)
     z80_writeport_original = z80_writeport;
     z80_writeport = refsound_z80_writeport;
   }
-  if (coverage || ram_exec_dir || z80_bus_file || ym_log_file || ym_render_file)
-    set_cpu_hook(hook);
+  int want_hook = coverage || ram_exec_dir || z80_bus_file || ym_log_file || ym_render_file;
+#ifdef TIMING_LEAD_TRACE
+  want_hook = want_hook || time_trace_file;
+#endif
+  if (want_hook) set_cpu_hook(hook);
 
   struct snapshot_writer w;
   if (!snapshot_writer_open(&w, out, frame_every, state_every)) {
@@ -722,6 +752,9 @@ int main(int argc, char **argv)
     fclose(z80_bus_file);
   }
   wav_close();
+#ifdef TIMING_LEAD_TRACE
+  if (time_trace_file) fclose(time_trace_file);
+#endif
 
   if (coverage) {
     char path[4096];

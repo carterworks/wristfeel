@@ -434,6 +434,28 @@ The `BTST Dn,#imm` group is an invalid encoding that the decoder reports as an i
 destination; the game does not use it.  The DIVU/DIVS/MULU/MULS groups are data-dependent and
 covered above.
 
+### 2.9 BSET, BCHG and BCLR on a data register depend on the bit number
+
+Source: measured against the reference (`docs/notes/timing_lead.md`, level1 trace: 598
+`bset #n,Dn` and 509 `bclr #n,Dn`, all with bit numbers below 16, each 2 cycles cheaper
+than the translator's table); the bit-number dependence is the reference's rule and
+matches the M68000 User's Manual, which lists these times as maximum values.
+
+For the forms with a data-register destination (static `#n,Dn` and dynamic `Dm,Dn`), let
+`b = bit number mod 32`:
+
+| form | `b` < 16 | `b` >= 16 |
+|---|---|---|
+| `BCHG #n,Dn`, `BSET #n,Dn` | 10 | 12 |
+| `BCLR #n,Dn` | 12 | 14 |
+| `BCHG Dm,Dn`, `BSET Dm,Dn` | 6 | 8 |
+| `BCLR Dm,Dn` | 8 | 10 |
+
+(CPU cycles.)  The static rows are the section 2.8 groups for `b` < 16; the dynamic rows
+are the same +2 rule on the dynamic base and were not met in the traces; confirm them
+with the opcode probe before relying on them.  `BTST` and the memory forms do not
+depend on the bit number.
+
 ## 3. Everything that stops or delays the CPU
 
 ### 3.1 The four ways the CPU counter moves outside the instruction cost
@@ -583,6 +605,45 @@ be specified even though it is outside the three rules.
   (busy), read at `t = 2407` returns `0x00` (not busy).
 - The current platform returns `0x00` for the first four bytes of the YM2612 area, so a port
   must add this rule to reproduce the reference's poll-loop timing.
+
+### 3.8 Refresh skipped after long instructions (MEASURED against the reference)
+
+Source: measured against the reference with a per-instruction trace of its 68000 clock
+and refresh deadline (`docs/notes/timing_lead.md`; `build/oracle/timing_lead/refemu-time
+--m68k-time-trace`): 8,129 occurrences in level1 frames 0..413, the first at frame 3,
+`movem.l (a6),d0-d7/a0-a6` at `00028A`.  It is the reference's refresh model (section
+3.4), not a published 68000 timing.
+
+Section 3.4 charges 14 mclk at the start of the first instruction at or after the
+deadline.  In addition, after these instructions the deadline can move on without a
+charge:
+
+- `MOVEM.L` in either direction, every addressing mode (not `MOVEM.W`);
+- `ASL/ASR/LSL/LSR/ROL/ROR/ROXL/ROXR` with the count in a register, `.B/.W/.L`, when the
+  count (register value mod 64) is not 0 (not the immediate-count or memory forms);
+- `DIVU` and `DIVS`, except the zero-divide and overflow paths.
+
+Rule: let `S` be the instruction's start, `R` = 14 if section 3.4 charged a refresh at this
+start and 0 otherwise, and `X` the instruction's data-dependent part in mclk:
+
+| instruction | `X` |
+|---|---|
+| `MOVEM.L` | 56 x (number of registers moved) |
+| register-count shift or rotate | 14 x count |
+| `DIVU` / `DIVS` | the whole divide time of sections 2.1/2.2 (the 76/122-cycle base plus the steps), without the effective-address time |
+
+If `S + R + X >= deadline` then `deadline += 896`.  Nothing is charged and the
+instruction's cost is unchanged.  The test happens once per instruction.
+
+Measured vector (level1, frame 3, master clocks from power-on): a refresh charged at
+3,368,386 sets the deadline to 3,369,282; `movem.l (a6),d0-d7/a0-a6` starts at 3,368,736,
+`X` = 15 x 56 = 840, 3,368,736 + 840 = 3,369,576 >= 3,369,282, so the deadline becomes
+3,370,178 and the next instruction (`move.w #$2700,sr`, 3,369,660) is not charged.  A
+platform without the rule charges 14 at 3,369,660 and is 14 mclk late from there.
+
+Not measured: whether `X` for a `DIVU`/`DIVS` with a memory or immediate source includes
+the effective-address time (every divide in the traces is `divu.w d6,d7`, `divu.w #$C,d5`
+or `divs.w d3,d1`).
 
 ## 4. Effect at frame 168 of the idle movie
 
