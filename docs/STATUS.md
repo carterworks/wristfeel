@@ -1,12 +1,46 @@
 # Status
 
-State described: commit `9e0531c` (integration pass 0021i, item 1b). The sections from 1 on still describe commit `1477ea6` ("Log integration checks 0020") unless this top part says otherwise; where they disagree, this top part is newer. "logs/0020" means `logs/0020-unwind.log`.
+State described: commit `e1f44f3` (integration pass 0021j: sound in the game, rule 14). The sections from 1 on still describe commit `1477ea6` ("Log integration checks 0020") unless this top part says otherwise; where they disagree, this top part is newer. "logs/0020" means `logs/0020-unwind.log`.
 
 ## Now running / Next / Blocked
 
-- Updated by integration pass 0021i on 2026-12-10 at about 00:20 MST.
-- Now running: the sound landing (one worker, in its private copy until this pass's log commit exists); then the coverage movies resume (separate worktree).
-- Is the game visibly correct? Yes, on the evidence below. `./dev check-ref-pictures`, run inside `./dev test` by pass 0021i on the game with the 15 hand-written functions and their deferral set, keeps every movie at its stored floor. The game is also equal to the test rig on all six columns of every frame of every movie (pass 0021f) and, with the hand-written functions, equal to the game without them (below):
+- Updated by integration pass 0021j on 2026-12-10 at about 02:40 MST.
+- Now running: the platform task (exit reasons, Escape, session recording, controller line and virtual-joystick tests; then the trap report file and `./dev trap-to-db`); the static-analysis fixes after review 0010 (worktree); the old-database check of round 1-2.
+- Next: integrate the coverage movies and the static indirect-target database together; the 03467C trap; the timing-lead diagnosis with sound on; sound in the browser build; stage-2 step 1 (liveness at the exit in the leaf verifier).
+- Blocked: nothing.
+- Worker limit now: 3 Opus workers plus the integrator. AGENTS.md hard rule 14 (e1f44f3): no system-wide side effects outside the repository and its worktrees (no input devices, nothing under the owner's home outside the repository unless listed, no process left running, no window on the owner's desktop unless the task says so; ask first).
+
+#### SOUND IS IN (pass 0021j: 9da312d, cd755df, 60e275a, d067bca)
+
+- The translated Z80 sound driver (C generated under build/gen/z80, no interpreter), the YM2612, the PSG and the 48 kHz stereo mixer run inside the game; `build/ristar` plays through SDL and, if no audio device opens, prints one line (`ristar: audio unavailable: ...; sound is off, video only`) and runs with video only (exit 0).
+- How to hear it: `./play`. Recorded evidence (under build/, not committed): build/sound/round1_long_2min.wav (120.15 s) and build/sound/level1.wav (60.08 s), both 48 kHz, 2 channels, 16 bit, about -20 dBFS RMS. To write a WAV yourself (README): `./dev -- build/ristar-headless --rom rom/ristar.md --movie movies/level1.txt --frames 3600 --wav level1.wav`.
+- Two configurations (docs/notes/sound_wiring.md, "Two configurations"):
+  - **sound**: the default in every binary; the game as played; its reference-picture floors are tests/ref_pictures/floors_sound.txt.
+  - **z80-held**: `--z80-held`, a test option of the headless and trace binaries only (`build/ristar` refuses it with exit 2); the Z80 never runs; equal to the pre-sound game and held to the strict floors in tests/ref_pictures/floors.txt (unchanged).
+- SDL audio, ten minutes (worker measurement, short form re-run by the integrator in check-sdl-audio): 36,000 frames, no underrun, queue 35-63 ms, bounded, 59.7 % average headroom per frame. The integrator's one-minute run in `./dev test`: 3600 frames, 0 refills, queue 1733-2945 frames, growth -12, headroom 59.5 %.
+- KNOWN OPEN DEFECT: with sound on, the game and the reference emulator diverge into a different playthrough from about frame 414: the 68000 reaches the sound driver's busy-byte poll 28-133 master clocks early. Sound floors per movie (floors_sound.txt, equal frames): attract 5282/9000, idle 2683/3000, level1 2086/3600, options 3399/3400, pause 1757/3200, random 2115/6000, round1_long 1812/14000, sound_test 1739/1740. A bounded diagnosis is queued.
+- Also open: the level1 audio envelope dips at seconds 4-6 before any differing poll (unexplained).
+
+#### THE OWNER PLAYED IT (2026-12-09 night)
+
+- He got through round 1-1 with `./play` and reported: "It crashed whenever I hit 'B' on the controller and after the first level."
+- (1) B on his controller was the Escape key: Steam's desktop configuration maps the pad's B to Escape and A to Return when the game is not a Steam game, and the SDL back end quit silently on Escape with exit 0. The grab itself runs clean (movie grab_b, 7,000 frames, in a worktree). Decided fix, in progress (platform task): Escape does nothing in play; quit = closing the window or Ctrl+Q; every exit prints its reason; every interactive session is recorded to build/sessions/; the controller SDL opened is named at start. Until then: play on the keyboard, or add `./play` to Steam as a non-Steam game.
+- (2) "After the first level" is NOT reproduced: no scripted route finishes round 1-1 (furthest: x 5528 of 5816, no trap); level clear, tally and the natural transition into 1-2 are untested. The owner's binary lacked 62 indirect edges that the coverage worker has since found in a worktree, so the cause may already be fixed there; being checked.
+
+#### A TRAP ANY PLAYER CAN HIT NOW
+
+- `UNKNOWN TARGET 03469C from 03467C kind j` appears when the game is left running with an idle pad (attract loop at about frame 20,040, about five and a half minutes). Reported by the sound worker; pre-existing; not yet fixed.
+
+#### Uncommitted work in worktrees (lands after the platform task)
+
+- STATIC INDIRECT-TARGET DISCOVERY (worktree /home/carter/Projects/code/worktrees/scratch/t3-7367c545-b1846ccdc406fa20/2026-12-09-ristar-usa-europe-august-1994-ffa31d58): 659 indirect sites classified; first result claimed 649 complete / 5 observed-only / 5 unknown. Review 0010: ADOPT WITH CHANGES, four must-fix (structural table bounds counted as complete and refuted at three sites; three wrong hand-written sets; a gate that trusts const/noise lines; a wrong merge prediction); fixes in progress; the honest counts come with the fixed version.
+- COVERAGE MOVIES (worktree /home/carter/Projects/code/worktrees/scratch/t3-67ef0ed3-2761258468052e49/2026-12-09-ristar-usa-europe-august-1994-ffa31d58): 62 new edges, 10 entries, 61 long movies; round select reaches every round 1-6 (-1, -2, BOSS), 7-1, 7 BOSS and LAST BOSS; time attack all 12 bonus areas; continue yes/no; no boss defeated; no natural level clear.
+
+#### Pipeline lesson (pass 0021i)
+
+- The leaf verifier passed 10 of 10 pilot functions but the game-level checks rejected 4 (one hardware write; three whose deferral lowers reference-picture floors): eligibility must exclude hardware writers, and acceptance must run the picture floors.
+
+- Is the game visibly correct? In the z80-held configuration yes, on the evidence below. `./dev check-ref-pictures`, run inside `./dev test` by pass 0021j on the game with the 15 hand-written functions and their deferral set, keeps every movie at its stored strict floor with the Z80 held and at its sound floor with sound on. The game is also equal to the test rig on all six columns of every frame of every movie (pass 0021f) and, with the hand-written functions, equal to the game without them (below):
 
   | movie | equal / frames | within 64 px |
   |---|---:|---:|
@@ -20,7 +54,7 @@ State described: commit `9e0531c` (integration pass 0021i, item 1b). The section
   | attract | 3515 / 9000 | 3591 |
 
   What remains is parked: in one CPU-heavy intro cutscene and in the attract demo our run is 1-12 frames ahead of the reference with the same content (docs/notes/frame_differences.md). Side by side with the reference: build/pictures/idle_side_by_side.mp4, build/pictures/level1_side_by_side.mp4, build/pictures/round1_long_side_by_side.mp4; contact sheets build/pictures/*_contact.png (under build/, not committed).
-- `./dev test` (pass 0021i, 15 hand-written functions): `PASS: test 26 checks`, wall 1185 s, `dev: memory peak 467M of cap 5G`; check-ref-pictures keeps all eight movies at the floors above (logs/0021i-batch.log). It includes check-sync-lists, check-verify-tree, check-verify-leaf, check-rig-defer, check-hand, check-platform-render and check-ref-pictures. It does not include check-ym, check-audio, check-z80 or check-sound; those are run separately.
+- `./dev test` (pass 0021j, sound in, 15 hand-written functions): `PASS: test 30 checks`, wall 1664 s, `dev: memory peak 607M of cap 5G` (logs/0021j-batch.log). New in it: check-play (`cases=11`), check-movies (`movies=8 configs=2`), check-game-sound (`movies=3 writes=1143029 differing=0 min_correlation=0.8789`), check-sdl-audio. Also inside: check-hand `functions=15`, check-game-objects `binaries=6 objects=160 symbols=32323`, check-ref-pictures held at the strict floors and sound at floors_sound.txt. Run separately in 0021j, all PASS: check-sound (`differing=0 ... hash=8f4516cbf7d28939`), check-ym `cases=75`, check-audio `cases=28`, check-z80, web-check (`idle600=equal level1_1400=equal fps=59.9`).
 - Correction: the earlier statement that `./dev test` exceeds the 5 GB cap was wrong. The kill at 12:02 was a machine-wide out-of-memory event caused by another project's agent (scope t3code-claude-87eef25f, 9.5 GB memory plus 14.3 GB swap at peak); `./dev test` peaks at about 0.6 GB (618 MB then, 418 MB in this pass). `dev` now tells a cap kill from an out-of-memory kill outside the command (commit 4d13652, check-heavy-lock).
 
 ### Priorities (decided by the project coordinator on the owner's behalf, 2026-12-09)
@@ -44,7 +78,8 @@ The owner: "I just want to play the game as a native app, without an emulator. D
 - Fixed by `./play` (commit 9e0531c): it finds the desktop's Wayland or X socket and an audio route when the variables are unset, never overrides DISPLAY / WAYLAND_DISPLAY / SDL_VIDEODRIVER set by the user, downloads nothing, and starts the game through `./dev`. Fallback: `WAYLAND_DISPLAY=wayland-1 ./play`.
 - `./dev check-play` (pass 0021i): `PASS: check-play cases=11`, 35 s, on a headless weston inside private namespaces (Wayland, X11, explicit display, retry on the next display, no display, audio failing, no audio route, ROM missing or wrong, key help equal to the backend's bindings). It is not yet in `./dev test` (added with the sound landing).
 - `./play` rebuilds when the tree is stale and then waits for the heavy lock, so while agents are working a start can take minutes.
-- Not verified by any machine: the fullscreen toggle, keyboard focus and key response in the real window, a real controller, sound from the speakers (the shared tree's binary has no sound yet).
+- Not verified by any machine: the fullscreen toggle, keyboard focus and key response in the real window, a real controller, sound from the speakers. The owner played round 1-1 with `./play` on 2026-12-09 night (above).
+- `./dev check-play` is in `./dev test` since pass 0021j; its case e_audio_fails now expects the game's own notice (`no sound: the game could not open audio`), since the game runs with video only instead of being restarted by the launcher (d067bca).
 
 ### Interruptions today
 
@@ -52,7 +87,7 @@ The owner: "I just want to play the game as a native app, without an emulator. D
 - About 12:45 MST the account's usage limit stopped four workers and the 0021g integrator. About 15:00 an account billing error stopped the next integrator and one worker again.
 - A recovery stock-take (build/work/recovery/REPORT.md, not committed) found three components complete and passing (the verifier's game side; the leaf verifier with candidates and briefs; the sound module), the names tool resumable, and the level extractor broken.
 - Lost: the written reports of two workers (the verifier game side and sound; their results survive in their PROGRESS files), and review 0007 of the sound module (six findings were noted, no review file). Review 0007 is not redone: the sound hooks get a review after they are in the game.
-- Rule since then: integrate as soon as a worker finishes a verified piece; every worker keeps build/work/<task>/PROGRESS.md; at most two workers plus the integrator until the account has been stable for a few hours.
+- Rule since then: integrate as soon as a worker finishes a verified piece; every worker keeps build/work/<task>/PROGRESS.md. Worker limit (pass 0021j): 3 Opus workers plus the integrator.
 
 ### Hand-written functions in the game
 
@@ -109,8 +144,8 @@ Exact during the migration, then a deliberate, documented retirement of the timi
 ### Sound
 
 - Module, replay check and wiring design committed (a4e3c6c): `PASS: check-sound replays=10 full + 4 to the bus-log cap + 30 through frame 170 (0 skipped), frames=64718 z80_writes=7032514 differing=0 ... hash=8f4516cbf7d28939` (logs/0021g-batch.log, also in the export). FM synthesis is sample-identical to the reference on 47 of 47 vectors (fad46fc).
-- THE GAME IS STILL SILENT: the module is not linked into the game.
-- Known gaps: the oracle capture tool's 200,000-line bus-log cap (4 replays stop there); the power-on click is not modelled; libm in the FM tables (a risk for bit-equal browser builds); tests/platform/test_sched.c calls `hw_reset` without `sound_init` (it will crash once the reset hook exists).
+- IN THE GAME since pass 0021j (9da312d): two configurations, sound (default) and z80-held (test option); see "SOUND IS IN" above.
+- Known gaps: the oracle capture tool's 200,000-line bus-log cap (4 replays stop there); the power-on click is not modelled; libm in the FM tables (a risk for bit-equal browser builds); the browser build has no audio output yet; the timing lead with sound on (above).
 
 ### Worker tiers
 
@@ -140,30 +175,33 @@ Pilot 0021i in detail:
 | 0021g | 8 (FM/PSG fixes, Z80 translator, sound module, names, leaf verifier with candidates and review 0006, verifier game side, hand-written function plumbing, dev memory cap and test list) | 0 | logs/0021g-batch.log; three integrators (two stopped by account errors) |
 | 0021h | 6 (names tool, leaf verifier MF2-MF5, worklist split, briefs, level extractor, target-shape design and review 0008) | 0 | logs/0021h-batch.log |
 | 0021i | 6 pilot functions, review 0009, `./play` launcher | 4 pilot functions (00460A, 0053FC, 006474, 004A6C) | logs/0021i-batch.log; first integrator stopped by the owner's pause |
+| 0021j | 3 (sound in the game with its checks and docs, the check-play expectation, AGENTS.md rule 14) | 0 | logs/0021j-batch.log |
 
 ### Next, in order
 
-Now running: the sound landing (it waits for this pass's log commit, then lands with the "sound" and "z80-held" configurations and adds `check-play` to `./dev test`); then the coverage movies resume (separate worktree).
+Now running: the platform task (exit reasons, Escape does nothing in play, session recording to build/sessions/, controller line and virtual-joystick tests; then the trap report file and `./dev trap-to-db`); the static-analysis fixes after review 0010 (worktree); the old-database check of round 1-2.
 
-1. Real-window checks, game controller, trap report file with an input log and `./dev trap-to-db` (priority 1).
-2. A bounded diagnosis of the timing lead with sound on (the busy-byte poll reached 28-133 master clocks early; divergence from about frame 414).
-3. Liveness at the exit in the leaf verifier (build order step 1).
-4. Verifier must-fix items MF1 and MF6 of review 0006.
+1. Integrate the coverage movies and the static indirect-target database together (after the platform task).
+2. The 03467C trap (`UNKNOWN TARGET 03469C from 03467C kind j`, idle attract loop at about frame 20,040).
+3. A bounded diagnosis of the timing lead with sound on (the busy-byte poll reached 28-133 master clocks early; divergence from about frame 414).
+4. Sound in the browser build.
+5. Stage-2 step 1: liveness at the exit in the leaf verifier; then verifier must-fix items MF1 and MF6 of review 0006.
 
 - Blocked: nothing.
-- Uncommitted and why (git status --short at the end of pass 0021i, before this file's and the log's commits): `?? candidates/fn_00460A/`, `?? candidates/fn_004A6C/`, `?? candidates/fn_0053FC/`, `?? candidates/fn_006474/`: the four rejected pilot candidates with their REJECTED.txt, left uncommitted by instruction until they are reworked. The sound-landing worker's edits are in its private copy (build/work/sound-hooks/), not here.
+- Uncommitted and why (git status --short at the end of pass 0021j, before this file's and the log's commits): `?? candidates/fn_00460A/`, `?? candidates/fn_004A6C/`, `?? candidates/fn_0053FC/`, `?? candidates/fn_006474/`: the four rejected pilot candidates with their REJECTED.txt, left uncommitted by instruction until they are reworked. Outside this checkout, uncommitted in their worktrees: the static indirect-target discovery (t3-7367c545-...) and the coverage movies (t3-67ef0ed3-...), above.
 - Parked: further cycle-exact timing work against the reference emulator (docs/notes/frame_differences.md).
-- To look at or listen to (under build/, not committed): build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav, build/ref-sound/level1/audio.wav (the REFERENCE emulator's sound for the level1 movie; the native game is still silent).
+- To look at or listen to (under build/, not committed): build/sound/round1_long_2min.wav, build/sound/level1.wav (the game's own sound), build/ref-sound/level1/audio.wav (the reference emulator's), build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav.
 
 ## In one screen
 
 - Works: the game boots, renders, and runs all eight recorded input movies to the end, equal to the test rig and, on 6 of 8 movies, equal to the reference emulator on all but at most five frames (above).
 - Works: all 5202 functions are translated ahead of time to C and compiled (`check-translate functions=5202`); 15 are replaced by hand-written C that the leaf verifier accepted, 2 of them one-instruction stubs (above).
-- Does not work yet: there is no sound in the game; the sound module exists and is checked but is not linked (above).
+- Works: sound. The translated Z80 driver, FM, PSG and mixer run in the game with SDL audio (pass 0021j); 0 differing sound writes against the reference on three movies. Known open defect: with sound on, the game and the reference become different playthroughs from about frame 414 (above).
+- Does not work yet: B on a Steam-mapped controller quits the game (Escape); fix in progress. A trap after about five and a half minutes idle in the attract loop (03467C). Level clear into round 1-2 is untested.
 - Does not work yet: no person has confirmed key response, fullscreen or a controller in the real window; `./play` opens it from a bare shell (check-play on a headless compositor), but the window itself is checked by no machine (section 3).
 - Try it: `./play` (it builds first if the tree is stale and may wait minutes for the heavy lock while agents work); fallback `WAYLAND_DISPLAY=wayland-1 ./play`. Without `./play`: `WAYLAND_DISPLAY=wayland-1 ./dev -- build/ristar --rom rom/ristar.md` (a bare `./dev -- build/ristar` from a terminal without DISPLAY or WAYLAND_DISPLAY fails with `SDL_Init failed: No available video device`).
-- Keys (`src/platform/backend_sdl.c`): arrows move, A or Z is pad button A, S or X is B, D or C is C, Return is Start, Escape quits, F11 or Alt+Return toggles fullscreen; a game controller also works.
-- Being worked on next: the sound in the game, real-window checks and the controller, the trap report, liveness in the leaf verifier (above).
+- Keys (`src/platform/backend_sdl.c`): arrows move, A or Z is pad button A, S or X is B, D or C is C, Return is Start, Escape quits (to change: Escape will do nothing, quit = closing the window or Ctrl+Q), F11 or Alt+Return toggles fullscreen; a game controller also works, but under Steam's desktop configuration its B is Escape.
+- Being worked on next: exit reasons and the Escape fix, the trap report, the coverage and static databases, the 03467C trap, the timing lead with sound (above).
 
 ## 1. What this is
 
