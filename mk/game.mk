@@ -305,3 +305,9 @@ CHECK_GAME_OBJECTS_SELFTEST_DIR := $(BUILD)/check-game-objects-selftest
 check-game-objects-selftest:
 	@bash $(CHECK_GAME_OBJECTS_SELFTEST) tools/check_game_objects.sh "$(CC)" \
 	  $(CHECK_GAME_OBJECTS_SELFTEST_DIR)
+
+# The pattern rules name only gen.h or GAME_HDRS; the compiler's -MMD files list
+# every header an object really read, so a struct or header change rebuilds every
+# object compiled against it (a translated object whose gen_NNN.c is unchanged too).
+-include $(wildcard $(GAME_DEPS) $(HAND_OBJS:.o=.d) $(TRACE_DEFER_OBJS:.o=.d) \
+  $(NOHAND_HEADLESS_OBJS:.o=.d) $(NOHAND_TRACE_OBJS:.o=.d))

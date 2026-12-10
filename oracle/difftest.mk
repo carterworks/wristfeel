@@ -18,13 +18,13 @@ DIFFTEST_HARNESS_FLAGS = -O1 -w -DM68K_BUS_EXTERN -Isrc/platform -Ioracle/diffte
 DIFFTEST_MUSASHI_DIR := $(DIFFTEST_DIR)/musashi
 DIFFTEST_MUSASHI_FLAGS = $(MUSASHI_CFLAGS) -DM68K_SEPARATE_READS=1 -DM68K_EMULATE_PMMU=0
 DIFFTEST_MUSASHI_OBJS = $(DIFFTEST_MUSASHI_DIR)/m68kcpu.o $(DIFFTEST_MUSASHI_DIR)/m68kops.o \
-  $(MUSASHI_OBJDIR)/m68kdasm.o $(MUSASHI_OBJDIR)/softfloat.o
+  $(DIFFTEST_MUSASHI_DIR)/timing.o $(MUSASHI_OBJDIR)/m68kdasm.o $(MUSASHI_OBJDIR)/softfloat.o
 
 # MUSASHI_OBJS comes from oracle/m68k.mk, which is read after this file.
 .SECONDEXPANSION:
 
 DIFFTEST_HARNESS_SRCS := oracle/difftest/difftest.c oracle/difftest/difftest.h \
-    oracle/difftest/selftest_cases.c src/platform/m68k.h src/platform/bus.h
+    oracle/difftest/selftest_cases.c oracle/m68k/timing.h src/platform/m68k.h src/platform/bus.h
 
 $(DIFFTEST_DIR)/difftest.o: $(DIFFTEST_HARNESS_SRCS)
 	@mkdir -p $(dir $@)
@@ -36,6 +36,12 @@ $(DIFFTEST_MUSASHI_DIR)/m68kcpu.o: $(MUSASHI_SRC)/m68kcpu.c $(MUSASHI_SRC)/m68kf
 	$(CC) -c $(DIFFTEST_MUSASHI_FLAGS) $(MUSASHI_INC) $< -o $@
 
 $(DIFFTEST_MUSASHI_DIR)/m68kops.o: $$(MUSASHI_OBJDIR)/m68kops.c $$(MUSASHI_OPS_STAMP) oracle/m68k/m68kconf.h
+	@mkdir -p $(dir $@)
+	$(CC) -c $(DIFFTEST_MUSASHI_FLAGS) $(MUSASHI_INC) $< -o $@
+
+# The cost layer reads operands through the core's inline accessors, so it is
+# built with the same configuration as the core it wraps.
+$(DIFFTEST_MUSASHI_DIR)/timing.o: oracle/m68k/timing.c oracle/m68k/timing.h $$(MUSASHI_OPS_STAMP) oracle/m68k/m68kconf.h
 	@mkdir -p $(dir $@)
 	$(CC) -c $(DIFFTEST_MUSASHI_FLAGS) $(MUSASHI_INC) $< -o $@
 

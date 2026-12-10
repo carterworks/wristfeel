@@ -69,6 +69,7 @@ def main():
     ap.add_argument("--polls", type=int, default=710)
     ap.add_argument("--work", required=True)
     ap.add_argument("--expect", required=True)
+    ap.add_argument("--check-name", default="check-timing-lead")
     ap.add_argument("--write-expect", action="store_true",
                     help="store today's measurement as the expectation")
     a = ap.parse_args()
@@ -93,7 +94,7 @@ def main():
         with open(a.expect) as f:
             expected = f.read().split("\n")
     except OSError:
-        print(f"FAIL: check-timing-lead no expectation file {a.expect}")
+        print(f"FAIL: {a.check_name} no expectation file {a.expect}")
         return 1
     expected = [x for x in expected if x and not x.startswith("#")]
     if expected != lines:
@@ -103,9 +104,9 @@ def main():
                 break
         else:
             print(f"line count: expected {len(expected)} measured {len(lines)}")
-        print(f"FAIL: check-timing-lead movie={a.movie} measurement differs from {a.expect}")
+        print(f"FAIL: {a.check_name} movie={a.movie} measurement differs from {a.expect}")
         return 1
-    print(f"PASS: check-timing-lead movie={a.movie} {lines[0].replace(' ', ',', 0)} {summary}")
+    print(f"PASS: {a.check_name} movie={a.movie} {lines[0].replace(' ', ',', 0)} {summary}")
     return 0
 
 

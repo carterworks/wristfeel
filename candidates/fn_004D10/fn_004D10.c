@@ -18,6 +18,6 @@ void hand_004D10(struct cpu *c)
   /* X is always clear here: the lsr.w #2 shifts out a bit that is zero. */
   c->x = 0;
   m68k_flags_move32(c, command);
-  CHARGE(448);
+  CHARGE(462);
   m68k_rts(c);
 }

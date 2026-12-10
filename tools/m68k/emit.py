@@ -77,6 +77,9 @@ class Flow:
     def after_sr_write(self, ctx, next_pc):
         pass
 
+    def refresh_skip(self, ctx, busy_mclk, condition=None):
+        pass
+
     def goto(self, ctx, target):
         raise NotImplementedError
 

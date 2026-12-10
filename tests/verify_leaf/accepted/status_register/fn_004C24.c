@@ -20,6 +20,7 @@ void hand_004C24(struct cpu *c)
   wr32(DECODER_SAVED_CONTEXT + SAVED_A0, c->a[0]);
   wr32(DECODER_SAVED_CONTEXT + SAVED_A1, c->a[1]);
   wr32(DECODER_SAVED_CONTEXT + SAVED_A2, c->a[2]);
+  m68k_refresh_skip(c, 112 + 168 + 168);
   wr8(DECODER_SAVE_FLAG, 1);
   m68k_flags_move8(c, 1);
 

@@ -18,7 +18,7 @@ $(RIG_OBJDIR)/%.o: src/platform/%.c
 	@mkdir -p $(dir $@)
 	$(CC) -O2 -g -Isrc/platform -c $< -o $@
 
-$(RIG_OBJDIR)/main.o: oracle/rig/main.c src/platform/m68k.h src/platform/bus.h \
+$(RIG_OBJDIR)/main.o: oracle/rig/main.c oracle/rig/rules.h oracle/m68k/timing.h src/platform/m68k.h src/platform/bus.h \
     src/platform/hw.h src/platform/run.h src/platform/trace.h
 	@mkdir -p $(dir $@)
 	$(CC) $(RIG_MAIN_FLAGS) -c $< -o $@

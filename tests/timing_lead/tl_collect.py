@@ -30,18 +30,19 @@ def collect_ref(ref_bin, rom, movie, frames, out_dir):
     frame = raw[:, 0].astype(np.int64)
     pc = raw[:, 1].copy()
     t = raw[:, 2].astype(np.int32).astype(np.int64) + frame * FRAME_MCLK
-    rel = raw[:, 2].astype(np.int32).astype(np.int64)
-    deadline = raw[:, 3].astype(np.int32).astype(np.int64)
-    same_frame = frame[1:] == frame[:-1]
-    moved = deadline[1:] - rel[:-1]
+    deadline = raw[:, 3].astype(np.int32).astype(np.int64) + frame * FRAME_MCLK
+    # Absolute times, so that an instruction across a frame end is classified
+    # too; and only a deadline that changed can mean a refresh, because a skip
+    # can leave the deadline exactly one period after the next instruction start.
+    changed = deadline[1:] != deadline[:-1]
+    moved = deadline[1:] - t[:-1]
     refresh = np.zeros(len(pc), dtype=bool)
     skip = np.zeros(len(pc), dtype=bool)
-    refresh[:-1] = same_frame & ((moved == 896) | (moved == 2 * 896))
-    skip[:-1] = same_frame & (deadline[1:] != deadline[:-1]) & ~refresh[:-1]
-    skip[:-1] |= same_frame & (moved == 2 * 896)
+    refresh[:-1] = changed & ((moved == 896) | (moved == 2 * 896))
+    skip[:-1] = changed & (~refresh[:-1] | (moved == 2 * 896))
     os.remove(trace)
     np.savez(os.path.join(out_dir, "ref.npz"), pc=pc, t=t, refresh=refresh, skip=skip,
-             deadline=deadline + frame * FRAME_MCLK)
+             deadline=deadline)
     return len(pc)
 
 
@@ -64,7 +65,10 @@ def collect_game(game_bin, rom, movie, frames, out_dir, held=False):
         for line in f:
             fields = line.split()
             t = int(fields[19])
-            if last is not None and t < last - FRAME_MCLK // 2:
+            # The dumped counter only rises inside a frame and drops by one frame at
+            # its end; an instruction that stalls across the end (a VDP write held for
+            # most of a frame) makes that drop much smaller than a frame.
+            if last is not None and t < last:
                 frame += 1
             last = t
             pcs.append(int(fields[1], 16))

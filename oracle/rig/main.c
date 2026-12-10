@@ -6,10 +6,12 @@
 #include "bus.h"
 #include "hw.h"
 #include "m68k.h"
+#include "rules.h"
 #include "run.h"
 #include "trace.h"
 
 #include MUSASHI_HEADER
+#include "timing.h"
 
 struct cpu g_cpu;
 struct trace m68k_trace_state;
@@ -52,6 +54,13 @@ static unsigned long long deferred_instructions;
 
 static int defer_contains(uint32_t pc);
 static void defer_bus_check(uint32_t address, unsigned size);
+
+static int supported_opcode(uint16_t opcode)
+{
+  unsigned line = opcode & 0xF000u;
+  return opcode != 0x4E72 && line != 0xA000u && line != 0xF000u &&
+         m68k_is_valid_instruction(opcode, M68K_CPU_TYPE_68000);
+}
 
 static void print_cycle_stats(void)
 {
@@ -275,9 +284,10 @@ static void trace_current(uint32_t pc)
   }
 
   struct trace *t = &m68k_trace_state;
-  /* The hook runs before the instruction, and an interrupt taken before it has
-     already charged its 44 CPU cycles in rig_int_ack, so g_cpu.cycles here is
-     the platform's "now" for the instruction's first bus access. */
+  /* The hook runs before the instruction, after an interrupt entry taken before
+     it (charged in rig_int_ack) and after the refresh charged at this start, so
+     g_cpu.cycles here is the platform's "now" for the instruction's first bus
+     access. */
   uint64_t now = (uint64_t)g_cpu.cycles;
   if (t->dump_file && t->index >= t->dump_from && t->index < t->dump_from + t->dump_count) {
     fprintf(t->dump_file, "%llu %06X %04X", (unsigned long long)t->index, pc, sr);
@@ -318,10 +328,13 @@ static void rig_instruction_hook(unsigned int pc)
   hook_pc = pc & 0xFFFFFF;
   hook_opcode = fetch_word(hook_pc);
   hook_deferred = defer_given && defer_contains(hook_pc);
-  if (hook_opcode == 0x4E72 || cycles_table[hook_opcode] == 0) {
+  if (!supported_opcode(hook_opcode)) {
     fprintf(stderr, "RIG: unsupported opcode %04X at %06X\n", hook_opcode, hook_pc);
     exit(4);
   }
+  /* The game charges the refresh only where it can sync, i.e. not at a
+     deferred address; the next synced instruction takes it. */
+  if (!hook_deferred) rig_refresh(&g_cpu);
   if (hook_deferred) {
     deferred_instructions++;
     return;
@@ -461,11 +474,12 @@ static void defer_bus_check(uint32_t address, unsigned size)
 
 static int rig_int_ack(int level)
 {
+  int64_t entry = rig_interrupt_entry_mclk(g_cpu.cycles);
   hw_irq_ack(&g_cpu, level);
-  g_cpu.cycles += 44 * MCLK_PER_CPU_CYCLE;
+  g_cpu.cycles += entry;
   irq_accepted++;
   irq_serial++;
-  irq_entry_clocks += 44 * MCLK_PER_CPU_CYCLE;
+  irq_entry_clocks += entry;
   uint32_t pc = (uint32_t)m68k_get_reg(NULL, M68K_REG_PC) & 0xFFFFFF;
   if (pc == call_pc) irq_between++;
   else irq_inside++;
@@ -527,6 +541,7 @@ int main(int argc, char **argv)
 
   m68k_init();
   m68k_set_cpu_type(M68K_CPU_TYPE_68000);
+  m68k_timing_install();
   m68k_set_int_ack_callback(rig_int_ack);
   m68k_pulse_reset();
   /* Musashi charges the 40-cycle reset exception to the next m68k_execute(), which
@@ -559,10 +574,11 @@ int main(int argc, char **argv)
     call_pc = pc;
     hook_seen = 0;
     unsigned long acks_before = irq_serial;
+    m68k_timing_busy_cycles = -1;
     int used = m68k_execute(1);
     uint32_t ipc = hook_seen ? hook_pc : pc;
     uint16_t opcode = hook_seen ? hook_opcode : fetch_word(ipc);
-    if (!hook_seen && (opcode == 0x4E72 || cycles_table[opcode] == 0)) {
+    if (!hook_seen && !supported_opcode(opcode)) {
       fprintf(stderr, "RIG: unsupported opcode %04X at %06X\n", opcode, ipc);
       return 4;
     }
@@ -576,11 +592,12 @@ int main(int argc, char **argv)
       return DEFER_VIOLATION_EXIT;
     }
     if (acks) {
-      /* The return value includes Musashi's 44-cycle interrupt entry, which the
-         acknowledge callback has already charged; only the instruction is left. */
+      /* The return value includes Musashi's own 44-cycle interrupt entry; the
+         acknowledge callback has charged the phase-dependent one instead. */
       used -= (int)(44 * acks);
       irq_deducted_clocks += (int64_t)(44 * acks) * MCLK_PER_CPU_CYCLE;
     }
+    rig_refresh_skip(&g_cpu, m68k_timing_busy_cycles);
     g_cpu.cycles += (int64_t)used * MCLK_PER_CPU_CYCLE;
 
     if (cycle_stats) {

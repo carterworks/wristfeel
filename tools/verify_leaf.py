@@ -80,7 +80,8 @@ ALLOWED_INCLUDES = ("m68k.h", "m68k_hand.h", "names.h")
 PLATFORM_PREFIXES = ("hw_", "vdp_", "io_", "plat_", "run_", "sched_",
                      "bus_", "trace_", "snapshot_")
 ALLOWED_RDWR = frozenset({"rd8", "rd16", "rd32", "wr8", "wr16", "wr32"})
-ALLOWED_M68K = frozenset({"m68k_rts", "m68k_get_sr", "m68k_get_ccr"})
+ALLOWED_M68K = frozenset({"m68k_rts", "m68k_get_sr", "m68k_get_ccr",
+                          "m68k_refresh_skip"})
 ALLOWED_M68K_PREFIXES = ("m68k_flags_", "m68k_cc_")
 EXPANDED_ONLY = frozenset({"m68k_sync_point", "m68k_charge"})
 CPU_VISIBLE_FIELDS = frozenset({"d", "a", "x", "n", "z", "v", "c"})

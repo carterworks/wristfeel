@@ -100,6 +100,8 @@ def emit_movem(ctx, insn):
         _movem_store(ctx, insn.dst, size, registers)
     else:
         _movem_load(ctx, insn.src, size, registers)
+    if size == 4:
+        ctx.flow.refresh_skip(ctx, 7 * extra)
 
 
 @op("movep")

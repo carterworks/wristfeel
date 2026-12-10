@@ -2,35 +2,38 @@
 
 The cost is computed from the instruction form with the M68000 user's manual
 timing tables: an effective-address time table plus a per-instruction base.
-The oracle's 65536-entry table is the definition of "base", so where the real
-time depends on data this module uses the one value the oracle keeps:
+The values are the reference emulator's (docs/hw/timing_spec_2.md 2.8); the
+oracle's 65536-entry table must equal this one.  Where the time depends on
+data the table holds the part that does not, and the translated code adds the
+rest at run time:
 
-  instruction              oracle base
+  instruction              base
   Bcc/BRA                  10 (taken)
   BSR                      18
   DBcc                     12
   Scc Dn                   6 for ST, 4 for every other condition
   shifts by count          6 (.b/.w) / 8 (.l) register, 8 + EA memory
   MULU/MULS                38 + EA   (minimum)
-  DIVU                     140 + EA  (maximum)
-  DIVS                     158 + EA  (maximum)
+  DIVU/DIVS                EA only; the divide time (spec 2.1/2.2) is added
+                           at run time
   MOVEM                    8/12 + EA only; the per-register cost is added by
                            the translated code from the register mask
-  BTST/BCHG/BCLR/BSET      register forms fixed, static forms fixed
-  TAS                      4 register, 14 + EA memory
+  BTST/BCHG/BCLR/BSET      fixed; on a data register BCHG/BCLR/BSET add 2
+                           when the bit number mod 32 is 16..31 (spec 2.9)
+  TAS                      4 register, 10 + EA memory
   CHK                      10 + EA
   TRAP/TRAPV/STOP/NOP      4, RESET 0
   RTE/RTS/RTR              20/16/20
 
-Oracle quirks that the tables below reproduce (all are per-form rules, not
-opcode-number special cases):
-  - ADD/SUB/AND/OR with an immediate source cost 2 more than CMP/MOVE do
-    (10/10/16 instead of 8/8/14).
-  - ANDI.L Dn and CMPI.L Dn cost 14, while ORI/SUBI/ADDI/EORI.L Dn cost 16.
+Per-form rules that the tables below reproduce:
+  - ADD/SUB/AND/OR .L into Dn cost 2 more with a register or immediate
+    source (8, and 16 for #imm), as ADDA.L/SUBA.L do.
+  - ANDI.L Dn costs 16 like ORI/SUBI/ADDI/EORI.L Dn; CMPI.L Dn costs 14.
+    The reference charges 16 for ANDI.L; the User's Manual lists 14.
   - ORI/ANDI/SUBI/ADDI/EORI to memory are 12 + EA (.b/.w) and 20 + EA (.l),
     but CMPI to memory is 8 + EA and 12 + EA.
   - BCLR register forms cost 2 more than BCHG/BSET; memory forms do not.
-  - SUBQ.W An costs 8, while ADDQ.W An costs 4 (the .l forms are both 8).
+  - ADDQ.W/SUBQ.W An cost 8 like the .l forms.
 """
 
 import argparse
@@ -89,9 +92,14 @@ def _memory_base(size):
     return 12 if size == 4 else 8
 
 
+_SHORT_SOURCE = ('dreg', 'areg', 'imm')
+
+
 def _er_alu(insn):
     if insn.dst.mode == 'dreg':
-        extra = 2 if insn.src.mode == 'imm' and insn.op != 'cmp' else 0
+        extra = 0
+        if insn.size == 4 and insn.op != 'cmp' and insn.src.mode in _SHORT_SOURCE:
+            extra = 2
         return _register_base(insn.size) + _ea(insn.src, insn.size) + extra
     return _memory_base(insn.size) + _ea(insn.dst, insn.size)
 
@@ -103,8 +111,10 @@ def _eor(insn):
 
 
 def _adda(insn):
-    extra = 2 if insn.src.mode == 'imm' else 0
-    return (6 if insn.size == 4 else 8) + _ea(insn.src, insn.size) + extra
+    if insn.size == 4:
+        extra = 2 if insn.src.mode in _SHORT_SOURCE else 0
+        return 6 + _ea(insn.src, insn.size) + extra
+    return 8 + _ea(insn.src, insn.size)
 
 
 def _cmpa(insn):
@@ -112,9 +122,9 @@ def _cmpa(insn):
 
 
 def _quick(insn):
-    if insn.dst.mode in ('dreg', 'areg'):
-        if insn.op == 'subq' and insn.size == 2 and insn.dst.mode == 'areg':
-            return 8
+    if insn.dst.mode == 'areg':
+        return 8
+    if insn.dst.mode == 'dreg':
         return 8 if insn.size == 4 else 4
     return _memory_base(insn.size) + _ea(insn.dst, insn.size)
 
@@ -142,7 +152,7 @@ def _tst(insn):
 def _tas(insn):
     if insn.dst.mode == 'dreg':
         return 4
-    return 14 + _ea(insn.dst, 1)
+    return 10 + _ea(insn.dst, 1)
 
 
 def _nbcd(insn):
@@ -157,11 +167,13 @@ def _bit(insn):
         base = 8 if static else 4
         if insn.dst.mode == 'dreg':
             return base + 2
+        if insn.dst.mode == 'imm':
+            return 10
         return base + _ea(insn.dst, 1)
-    base = 12 if static else 8
-    if insn.dst.mode == 'dreg' and insn.op == 'bclr':
-        return base + 2
-    return base + _ea(insn.dst, 1)
+    if insn.dst.mode == 'dreg':
+        base = 10 if static else 6
+        return base + 2 if insn.op == 'bclr' else base
+    return (12 if static else 8) + _ea(insn.dst, 1)
 
 
 def _shift(insn):
@@ -171,7 +183,7 @@ def _shift(insn):
 
 
 def _muldiv(insn):
-    base = {'mulu': 38, 'muls': 38, 'divu': 140, 'divs': 158}[insn.op]
+    base = 38 if insn.op in ('mulu', 'muls') else 0
     return base + _ea(insn.src, 2)
 
 
@@ -230,9 +242,7 @@ def _move_to_status(insn):
 
 def _immediate(insn):
     if insn.dst.mode == 'dreg':
-        if insn.size == 4:
-            return 14 if insn.op == 'andi' else 16
-        return 8
+        return 16 if insn.size == 4 else 8
     return (20 if insn.size == 4 else 12) + _ea(insn.dst, insn.size)
 
 

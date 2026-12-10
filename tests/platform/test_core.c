@@ -31,6 +31,12 @@ static int failures;
   if (!(cond)) { printf("NOT OK %s: %s\n", cur_name, msg); return 1; } \
 } while (0)
 
+static void clear_cpu(struct cpu *c)
+{
+  memset(c, 0, sizeof *c);
+  c->refresh_deadline = INT64_MAX;
+}
+
 enum { IO_R8, IO_R16, IO_W8, IO_W16 };
 struct io_rec { int kind; uint32_t addr; uint16_t value; };
 
@@ -148,7 +154,7 @@ static void f_handler(struct cpu *c)
               && c->a[7] == 0xFFFFFDFA
               && rd16(c->a[7]) == 0x2315
               && rd32(c->a[7] + 2) == 0x00001234
-              && c->cycles == 1308
+              && c->cycles == 1406
               && ack_calls == 1
               && ack_level == 6;
   }
@@ -282,6 +288,15 @@ static void f_pea_rte(struct cpu *c)
   m68k_set_sr(c, sr);
 }
 
+static int64_t probe_start;
+
+static void f_probe(struct cpu *c)
+{
+  INSN(0x005800u, 28);
+  probe_start = c->cycles;
+  handler_return(c);
+}
+
 static void f_two_insns(struct cpu *c)
 {
   INSN(0x006000u, 28);
@@ -303,6 +318,7 @@ const struct m68k_func m68k_functab[] = {
   { 0x005500, f_pea_rte },
   { 0x005600, f_pea_handler },
   { 0x005700, f_rewrite_quiet },
+  { 0x005800, f_probe },
   { 0x006000, f_two_insns },
 };
 const unsigned m68k_functab_len = sizeof m68k_functab / sizeof m68k_functab[0];
@@ -375,7 +391,7 @@ static int test_reset(void)
 {
   cur_name = "reset";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   c->d[0] = 0xFFFFFFFFu;
   c->pending = 123;
   c->irq = 5;
@@ -393,7 +409,7 @@ static int test_sr(void)
 {
   cur_name = "sr";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   for (int imask = 0; imask < 8; imask++) {
     for (int flags = 0; flags < 32; flags++) {
       uint16_t value = (uint16_t)(0x2000 | (imask << 8) | flags);
@@ -410,7 +426,7 @@ static int test_irq_entry(void)
 {
   cur_name = "interrupt-entry";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   rom[0x78] = 0x00;
   rom[0x79] = 0x00;
   rom[0x7A] = 0x42;
@@ -440,7 +456,7 @@ static int test_sync(void)
 {
   cur_name = "sync";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   handler_expect = 0;
   handler_runs = 0;
   reset_events();
@@ -467,7 +483,7 @@ static int test_deferred_charge(void)
 {
   cur_name = "deferred-charge";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   c->cycle_end = (int64_t)1 << 60;
   TEST_INSN(0x001000u, 28);
   TEST_INSN(0x001002u, 56);
@@ -486,7 +502,7 @@ static int test_sync_boundary(void)
 {
   cur_name = "sync-boundary";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   reset_events();
   c->cycle_end = 70;
   TEST_INSN(0x002000u, 70);
@@ -501,7 +517,7 @@ static int test_irq_charge(void)
 {
   cur_name = "irq-charge";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   rom[0x70] = 0x00;
   rom[0x71] = 0x00;
   rom[0x72] = 0x11;
@@ -517,10 +533,10 @@ static int test_irq_charge(void)
   TEST_INSN(0x002200u, 70);
   TEST_INSN(0x002202u, 70);
   REQUIRE(irq_seq_runs == 1, "handler did not run");
-  REQUIRE(irq_seq_seen == 378, "handler start time");
-  REQUIRE(c->cycles == 546, "interrupt sequence charge");
+  REQUIRE(irq_seq_seen == 420, "handler start time");
+  REQUIRE(c->cycles == 588, "interrupt sequence charge");
   REQUIRE(c->pending == 70, "interrupted instruction cost");
-  REQUIRE(c->cycles + c->pending == 616, "total charge");
+  REQUIRE(c->cycles + c->pending == 658, "total charge");
   REQUIRE(c->pc == 0x002202, "rte return pc");
   return 0;
 }
@@ -539,7 +555,7 @@ static int test_irq_returns_continue(void)
 {
   cur_name = "irq-return-reports-continue";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   write_vector(4, 0x001100);
   reset_events();
   plan_sync(1, 4, 0);
@@ -554,8 +570,8 @@ static int test_irq_returns_continue(void)
   int status = m68k_sync(c, 0x002200);
   REQUIRE(status == 0, "m68k_sync did not report continue");
   REQUIRE(irq_seq_runs == 1, "handler did not run");
-  REQUIRE(irq_seq_seen == 378, "handler start time");
-  REQUIRE(c->cycles == 546, "interrupt sequence charge");
+  REQUIRE(irq_seq_seen == 420, "handler start time");
+  REQUIRE(c->cycles == 588, "interrupt sequence charge");
   REQUIRE(c->pending == 0, "handler cost not flushed");
   REQUIRE(c->pc == 0x002200, "return pc");
   return 0;
@@ -565,7 +581,7 @@ static int test_irq_rewritten_pc_reports_unwound(void)
 {
   cur_name = "irq-rewritten-pc-reports-unwound";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   write_vector(6, 0x005400);
   reset_events();
   rewrite_runs = 0;
@@ -581,7 +597,7 @@ static int test_irq_rewritten_pc_reports_unwound(void)
   REQUIRE(rewrite_runs == 1, "handler did not run once");
   REQUIRE(c->pc == 0x003000, "pc is not the rewritten exception pc");
   REQUIRE(c->pending == 140, "rte cost was flushed");
-  REQUIRE(c->cycles == 434, "cycles changed after the unwind");
+  REQUIRE(c->cycles == 490, "cycles changed after the unwind");
   REQUIRE(ack_calls == 1, "a second interrupt was accepted");
   REQUIRE(c->irq == 6, "line is no longer asserted");
   REQUIRE(c->jump_kind == 'u' && c->jump_from == 0x005400,
@@ -593,7 +609,7 @@ static int test_irq_pea_rts_not_unwound(void)
 {
   cur_name = "irq-pea-rts-not-unwound";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   write_vector(6, 0x005600);
   reset_events();
   pea_handler_runs = 0;
@@ -616,7 +632,7 @@ static int test_irq_in_insn_unwound(void)
 {
   cur_name = "irq-in-insn-unwound";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   write_vector(6, 0x005400);
   reset_events();
   rewrite_runs = 0;
@@ -631,7 +647,7 @@ static int test_irq_in_insn_unwound(void)
   REQUIRE(rewrite_runs == 1, "handler did not run once");
   REQUIRE(c->pc == 0x003000, "pc is not the rewritten exception pc");
   REQUIRE(c->pending == 140, "rte cost was flushed");
-  REQUIRE(c->cycles == 1308, "interrupt entry charge");
+  REQUIRE(c->cycles == 1406, "interrupt entry charge");
   REQUIRE(ack_calls == 1, "ack count");
   return 0;
 }
@@ -640,7 +656,7 @@ static int test_insn_returns_before_interrupted_insn(void)
 {
   cur_name = "insn-returns-before-interrupted-insn";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   write_vector(6, 0x005700);
   reset_events();
   rewrite_runs = 0;
@@ -665,7 +681,7 @@ static int test_irq_resync_after_handler(void)
 {
   cur_name = "irq-resync-after-handler";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   write_vector(6, 0x005000);
   write_vector(4, 0x005100);
   reset_events();
@@ -683,7 +699,7 @@ static int test_irq_resync_after_handler(void)
   REQUIRE(h4_runs == 1, "level 4 handler runs after the first handler returns");
   REQUIRE(hw_sync_calls == 2, "hw_sync not called again after the handler");
   REQUIRE(hw_sync_at[0] == 70, "first sync time");
-  REQUIRE(hw_sync_at[1] == 518, "second sync time");
+  REQUIRE(hw_sync_at[1] == 560, "second sync time");
   REQUIRE(h4_stacked_pc == 0x00002000,
           "second handler must return to the interrupted instruction");
   REQUIRE(c->pc == 0x00002000, "sync returns with the interrupted pc");
@@ -694,7 +710,7 @@ static int test_irq_no_sync_before_first_handler_insn(void)
 {
   cur_name = "irq-no-sync-before-first-handler-insn";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   write_vector(6, 0x005200);
   reset_events();
   plan_sync(1, 6, 100);
@@ -711,8 +727,8 @@ static int test_irq_no_sync_before_first_handler_insn(void)
   REQUIRE(r2_entry_syncs == 1, "sync before the handler's first instruction");
   REQUIRE(r2_after_first_syncs == 1, "sync at the handler's first instruction");
   REQUIRE(hw_sync_calls == 2, "sync count inside the handler");
-  REQUIRE(hw_sync_at[1] == 406, "second sync time");
-  REQUIRE(c->cycle_end == 406 + 3420, "cycle_end not taken from the second sync");
+  REQUIRE(hw_sync_at[1] == 448, "second sync time");
+  REQUIRE(c->cycle_end == 448 + 3420, "cycle_end not taken from the second sync");
   return 0;
 }
 
@@ -720,7 +736,7 @@ static int test_irq_far_event_keeps_cycle_end(void)
 {
   cur_name = "irq-far-event-keeps-cycle-end";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   write_vector(6, 0x005300);
   reset_events();
   plan_sync(1, 6, 400);
@@ -736,6 +752,225 @@ static int test_irq_far_event_keeps_cycle_end(void)
   return 0;
 }
 
+static const int64_t entry_by_phase[10] = {
+  350, 413, 406, 399, 392, 385, 378, 371, 364, 357,
+};
+
+static void prepare_probe_irq(struct cpu *c, int level, int64_t at)
+{
+  clear_cpu(c);
+  write_vector(level, 0x005800);
+  reset_events();
+  c->a[7] = 0xFFFFFE00;
+  m68k_set_sr(c, 0x2000);
+  c->irq = (uint8_t)level;
+  c->cycles = at;
+  c->cycle_end = (int64_t)1 << 60;
+  probe_start = -1;
+}
+
+static int test_irq_entry_phase(void)
+{
+  cur_name = "irq-entry-phase";
+  struct cpu *c = &g_cpu;
+  char msg[96];
+  for (int level = 4; level <= 6; level += 2) {
+    for (int phase = 0; phase < 10; phase++) {
+      int64_t at = 700 + 7 * phase;
+      prepare_probe_irq(c, level, at);
+      REQUIRE(m68k_irq(c, 0x00001234) == 0, "m68k_irq did not report continue");
+      snprintf(msg, sizeof msg, "level %d start %lld entry %lld", level, (long long)at,
+               (long long)(probe_start - at));
+      REQUIRE(probe_start - at == entry_by_phase[phase], msg);
+      REQUIRE(c->cycles == probe_start + 28, "handler cost");
+    }
+  }
+  static const int64_t same_phase[][2] = {
+    { 703, 350 }, { 704, 350 }, { 706, 350 }, { 707, 413 }, { 70000, 350 },
+  };
+  for (unsigned i = 0; i < sizeof same_phase / sizeof same_phase[0]; i++) {
+    prepare_probe_irq(c, 6, same_phase[i][0]);
+    REQUIRE(m68k_irq(c, 0x00001234) == 0, "m68k_irq did not report continue");
+    snprintf(msg, sizeof msg, "start %lld entry %lld", (long long)same_phase[i][0],
+             (long long)(probe_start - same_phase[i][0]));
+    REQUIRE(probe_start - same_phase[i][0] == same_phase[i][1], msg);
+  }
+  return 0;
+}
+
+static int test_irq_entry_phase_in_sr_write(void)
+{
+  cur_name = "irq-entry-phase-in-sr-write";
+  struct cpu *c = &g_cpu;
+  static const int64_t total[10] = { 462, 525, 518, 511, 504, 497, 490, 483, 476, 469 };
+  char msg[96];
+  for (int phase = 0; phase < 10; phase++) {
+    int64_t at = 700 + 7 * phase;
+    prepare_probe_irq(c, 6, at);
+    c->pending = 112;
+    REQUIRE(m68k_irq_in_insn(c, 0x00001234) == 0, "m68k_irq_in_insn did not report continue");
+    snprintf(msg, sizeof msg, "move.w #$2500,sr at %lld: %lld", (long long)at,
+             (long long)(probe_start - at));
+    REQUIRE(probe_start - at == total[phase], msg);
+  }
+  static const int64_t refresh_first[][2] = { { 700, 560 }, { 707, 553 } };
+  for (unsigned i = 0; i < 2; i++) {
+    int64_t at = refresh_first[i][0];
+    prepare_probe_irq(c, 6, at);
+    m68k_set_sr(c, 0x2700);
+    c->cycle_end = at;
+    c->refresh_deadline = at;
+    TEST_INSN(0x0004C6u, 112);
+    m68k_set_sr(c, 0x2500);
+    REQUIRE(m68k_irq_in_insn(c, 0x000004CA) == 0, "m68k_irq_in_insn did not report continue");
+    c->cycles += c->pending;
+    snprintf(msg, sizeof msg, "refresh due at %lld: delta %lld", (long long)at,
+             (long long)(c->cycles - at));
+    REQUIRE(c->cycles - at == refresh_first[i][1], msg);
+  }
+  return 0;
+}
+
+static int test_irq_before_refresh(void)
+{
+  cur_name = "irq-before-refresh";
+  struct cpu *c = &g_cpu;
+  prepare_probe_irq(c, 6, 700);
+  c->imask = 0;
+  c->cycle_end = 700;
+  REQUIRE(m68k_sync(c, 0x00001234) == 0, "sync reported unwound");
+  REQUIRE(probe_start == 1050, "handler start without a refresh");
+  REQUIRE(c->cycles == 1078, "delta 378 without a refresh");
+
+  prepare_probe_irq(c, 6, 700);
+  c->imask = 0;
+  c->cycle_end = 700;
+  c->refresh_deadline = 700;
+  REQUIRE(m68k_sync(c, 0x00001234) == 0, "sync reported unwound");
+  REQUIRE(probe_start == 1064, "the refresh lands at the handler's first instruction");
+  REQUIRE(c->cycles == 1092, "delta 392: entry at phase 0, then the refresh");
+  REQUIRE(c->refresh_deadline == 1050 + 896, "deadline from the handler's start");
+  return 0;
+}
+
+static int test_refresh_charge(void)
+{
+  cur_name = "refresh-charge";
+  struct cpu *c = &g_cpu;
+  clear_cpu(c);
+  reset_events();
+  c->imask = 7;
+  c->refresh_deadline = 0;
+  TEST_INSN(0x001000u, 28);
+  c->cycles += c->pending;
+  c->pending = 0;
+  REQUIRE(c->cycles == 42, "NOP at 0 with the refresh due ends at 42");
+  REQUIRE(c->refresh_deadline == 896, "deadline from the pre-charge time");
+
+  c->cycles = 895;
+  c->cycle_end = 0;
+  TEST_INSN(0x001000u, 28);
+  c->cycles += c->pending;
+  c->pending = 0;
+  REQUIRE(c->cycles == 923, "NOP at 895 does not charge");
+
+  c->cycles = 896;
+  c->cycle_end = 0;
+  TEST_INSN(0x001000u, 28);
+  c->cycles += c->pending;
+  c->pending = 0;
+  REQUIRE(c->cycles == 938, "NOP at 896 charges");
+  REQUIRE(c->refresh_deadline == 1792, "next deadline");
+  return 0;
+}
+
+static int test_refresh_skip(void)
+{
+  cur_name = "refresh-skip";
+  struct cpu *c = &g_cpu;
+  clear_cpu(c);
+  c->cycles = 3368736;
+  c->refresh_deadline = 3369282;
+  m68k_refresh_skip(c, 15 * 56);
+  REQUIRE(c->refresh_deadline == 3370178, "movem.l of 15 registers moves the deadline");
+  c->cycles = 3369660;
+  c->cycle_end = 0;
+  reset_events();
+  c->imask = 7;
+  TEST_INSN(0x00028Eu, 112);
+  REQUIRE(c->cycles == 3369660, "no refresh at the next instruction");
+
+  c->cycles = 1000;
+  c->refresh_deadline = 1841;
+  m68k_refresh_skip(c, 840);
+  REQUIRE(c->refresh_deadline == 1841, "S + X below the deadline keeps it");
+  m68k_refresh_skip(c, 841);
+  REQUIRE(c->refresh_deadline == 1841 + 896, "S + X at the deadline moves it");
+  return 0;
+}
+
+static int test_divide_cycles(void)
+{
+  cur_name = "divide-cycles";
+  static const uint32_t divu[][3] = {
+    { 0x00000000, 0x0001, 136 }, { 0x00000001, 0x0001, 136 }, { 0x00000002, 0x0001, 134 },
+    { 0x00000003, 0x0001, 134 }, { 0x0000000F, 0x0001, 130 }, { 0x000000FF, 0x0001, 122 },
+    { 0x00000100, 0x0001, 134 }, { 0x0000FFFF, 0x0001, 106 }, { 0x00000000, 0x0002, 136 },
+    { 0x00000001, 0x0002, 136 }, { 0x0000FFFF, 0x0002, 108 }, { 0x00010000, 0x0002, 134 },
+    { 0x00000000, 0x0003, 136 }, { 0x00000000, 0xFFFF, 136 }, { 0x0000FFFF, 0x0000, 38 },
+    { 0x80000000, 0x0000, 38 }, { 0x0000FFFF, 0xFFFF, 136 }, { 0x00010000, 0xFFFF, 136 },
+    { 0x7FFFFFFF, 0xFFFF, 134 }, { 0x80000000, 0xFFFF, 132 }, { 0xFFFFFFFF, 0xFFFF, 10 },
+    { 0x12345678, 0x1000, 10 }, { 0x0000FFFF, 0x8000, 136 }, { 0x00010000, 0x1234, 130 },
+    { 0x00010000, 0x0002, 134 }, { 0x00000006, 0x0003, 134 }, { 0x0000000A, 0x0003, 134 },
+    { 0x00000064, 0x0003, 134 }, { 0x00001000, 0x0007, 130 }, { 0x00001234, 0x0000, 38 },
+    { 0x00010000, 0x0000, 38 },
+  };
+  static const uint32_t divs[][3] = {
+    { 0x00000000, 0x0001, 150 }, { 0x00000001, 0x0001, 150 }, { 0x00000002, 0x0001, 148 },
+    { 0x00000003, 0x0001, 148 }, { 0x0000000F, 0x0001, 144 }, { 0x000000FF, 0x0001, 136 },
+    { 0x00000100, 0x0001, 148 }, { 0x0000FFFF, 0x0001, 120 }, { 0x00000000, 0x0002, 150 },
+    { 0x00000001, 0x0002, 150 }, { 0x0000FFFF, 0x0002, 122 }, { 0x00010000, 0x0002, 148 },
+    { 0x00000000, 0x0003, 150 }, { 0x00000006, 0x0003, 148 }, { 0x0000000A, 0x0003, 148 },
+    { 0x00000064, 0x0003, 148 }, { 0x00001000, 0x0007, 144 }, { 0x0000FFFF, 0xFFFF, 122 },
+    { 0x00010000, 0xFFFF, 16 }, { 0x7FFFFFFF, 0xFFFF, 16 }, { 0x80000000, 0xFFFF, 154 },
+    { 0xFFFFFFFF, 0xFFFF, 154 }, { 0xFFFFFFF0, 0x0002, 154 }, { 0x0000FFFF, 0x8000, 152 },
+    { 0x80000000, 0x0001, 156 }, { 0x80000001, 0x0001, 18 }, { 0x80000000, 0x0002, 156 },
+    { 0x80000000, 0x0003, 140 }, { 0x80000000, 0x7FFF, 126 }, { 0x80000000, 0x8000, 154 },
+    { 0x00001234, 0x0000, 38 }, { 0x0000FFFF, 0x0000, 38 }, { 0x12345678, 0x0000, 38 },
+  };
+  char msg[96];
+  for (unsigned i = 0; i < sizeof divu / sizeof divu[0]; i++) {
+    unsigned cycles = m68k_divu_cycles(divu[i][0], (uint16_t)divu[i][1]);
+    snprintf(msg, sizeof msg, "divu %08X / %04X = %u, expected %u", divu[i][0], divu[i][1],
+             cycles, divu[i][2]);
+    REQUIRE(cycles == divu[i][2], msg);
+  }
+  for (unsigned i = 0; i < sizeof divs / sizeof divs[0]; i++) {
+    unsigned cycles = m68k_divs_cycles(divs[i][0], (uint16_t)divs[i][1]);
+    snprintf(msg, sizeof msg, "divs %08X / %04X = %u, expected %u", divs[i][0], divs[i][1],
+             cycles, divs[i][2]);
+    REQUIRE(cycles == divs[i][2], msg);
+  }
+  return 0;
+}
+
+static int test_muls_cycles(void)
+{
+  cur_name = "muls-cycles";
+  static const unsigned sweep[][2] = {
+    { 0x0000, 38 }, { 0x0001, 42 }, { 0x0002, 42 }, { 0x0003, 42 }, { 0x0004, 42 },
+    { 0x0005, 46 }, { 0x0007, 42 }, { 0x0010, 42 }, { 0x00FF, 42 }, { 0x0155, 58 },
+    { 0x8000, 40 }, { 0xAAAA, 68 }, { 0xFFFE, 40 }, { 0xFFFF, 40 },
+  };
+  char msg[64];
+  for (unsigned i = 0; i < sizeof sweep / sizeof sweep[0]; i++) {
+    unsigned cycles = 38 + m68k_muls_extra_cycles((uint16_t)sweep[i][0]);
+    snprintf(msg, sizeof msg, "muls %04X = %u, expected %u", sweep[i][0], cycles, sweep[i][1]);
+    REQUIRE(cycles == sweep[i][1], msg);
+  }
+  return 0;
+}
+
 static int test_trace_mode(void)
 {
   cur_name = "trace-mode-traps";
@@ -747,7 +982,7 @@ static int test_trace_mode(void)
   if (pid == 0) {
     if (!freopen(err, "w", stderr)) _exit(4);
     struct cpu *c = &g_cpu;
-    memset(c, 0, sizeof *c);
+    clear_cpu(c);
     c->cycle_end = (int64_t)1 << 60;
     TEST_INSN(0x001234u, 28);
     m68k_set_sr(c, 0xA000);
@@ -779,7 +1014,7 @@ static int test_sr_trap_pc(void)
   if (pid == 0) {
     if (!freopen(err, "w", stderr)) _exit(4);
     struct cpu *c = &g_cpu;
-    memset(c, 0, sizeof *c);
+    clear_cpu(c);
     c->cycle_end = (int64_t)1 << 60;
     c->jump_from = 0x0000AA;
     TEST_INSN(0x001234u, 28);
@@ -806,7 +1041,7 @@ static int test_jump(void)
 {
   cur_name = "jump-mask";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   handler_expect = 0;
   handler_runs = 0;
   other_runs = 0;
@@ -886,7 +1121,7 @@ static int test_resume(void)
 {
   cur_name = "resume";
   struct cpu *c = &g_cpu;
-  memset(c, 0, sizeof *c);
+  clear_cpu(c);
   rts_runs = 0;
   c->a[7] = 0xFFFFF000;
   wr32(c->a[7], 0x00001111);
@@ -1036,6 +1271,13 @@ int main(void)
     { "irq-resync-after-handler", test_irq_resync_after_handler },
     { "irq-no-sync-before-first-handler-insn", test_irq_no_sync_before_first_handler_insn },
     { "irq-far-event-keeps-cycle-end", test_irq_far_event_keeps_cycle_end },
+    { "irq-entry-phase", test_irq_entry_phase },
+    { "irq-entry-phase-in-sr-write", test_irq_entry_phase_in_sr_write },
+    { "irq-before-refresh", test_irq_before_refresh },
+    { "refresh-charge", test_refresh_charge },
+    { "refresh-skip", test_refresh_skip },
+    { "divide-cycles", test_divide_cycles },
+    { "muls-cycles", test_muls_cycles },
     { "trace-mode-traps", test_trace_mode },
     { "sr-trap-pc", test_sr_trap_pc },
     { "jump-mask", test_jump },

@@ -24,14 +24,11 @@ def _multiply(ctx, insn, signed):
         ctx.emit(
             f"uint32_t {multiplier} = (uint32_t)(int32_t)(int16_t){source};"
         )
-        cycles = _popcount(
-            ctx, f"{multiplier} ^ ({multiplier} << 1)", hint="cycles"
-        )
-        ctx.emit(f"{cycles} -= ((int32_t){multiplier} > 0) ? 1u : 0u;")
+        ctx.add_cycles(f"m68k_muls_extra_cycles((uint16_t){source})")
     else:
         multiplier = source
         cycles = _popcount(ctx, source, hint="cycles")
-    ctx.add_cycles(f"2 * {cycles}")
+        ctx.add_cycles(f"2 * {cycles}")
     register = insn.dst.reg
     if signed:
         destination = ctx.new("dst")
@@ -49,11 +46,23 @@ def _multiply(ctx, insn, signed):
     set_vc_clear(ctx)
 
 
-def _indented_div_flags(ctx, value, pad):
+def _indented(ctx, emit, pad):
     start = len(ctx.lines)
-    set_nz(ctx, value, 2)
-    set_vc_clear(ctx)
+    emit()
     ctx.lines[start:] = [pad + line for line in ctx.lines[start:]]
+
+
+def _indented_div_flags(ctx, value, pad):
+    def flags():
+        set_nz(ctx, value, 2)
+        set_vc_clear(ctx)
+    _indented(ctx, flags, pad)
+
+
+def _refresh_skip(ctx, divide_cycles, pad):
+    _indented(
+        ctx, lambda: ctx.flow.refresh_skip(ctx, f"7 * {divide_cycles}"), pad
+    )
 
 
 def _divide(ctx, insn, signed):
@@ -66,6 +75,12 @@ def _divide(ctx, insn, signed):
     ctx.emit("} else {")
     dividend = ctx.new("dividend")
     ctx.emit(f"  uint32_t {dividend} = c->d[{register}];")
+    divide_cycles = ctx.new("divide_cycles")
+    helper = "m68k_divs_cycles" if signed else "m68k_divu_cycles"
+    ctx.emit(
+        f"  unsigned {divide_cycles} = {helper}({dividend}, (uint16_t){source});"
+    )
+    _indented(ctx, lambda: ctx.add_cycles(divide_cycles), "  ")
     if signed:
         special = ctx.new("special")
         ctx.emit(
@@ -96,6 +111,7 @@ def _divide(ctx, insn, signed):
         )
         _indented_div_flags(ctx, quotient, "    ")
         ctx.emit("  }")
+        _refresh_skip(ctx, divide_cycles, "  ")
     else:
         ctx.emit(f"  uint32_t {quotient} = {dividend} / {source};")
         ctx.emit(f"  uint32_t {remainder} = {dividend} % {source};")
@@ -106,6 +122,7 @@ def _divide(ctx, insn, signed):
             f"    c->d[{register}] = {quotient} | ({remainder} << 16);"
         )
         _indented_div_flags(ctx, quotient, "    ")
+        _refresh_skip(ctx, divide_cycles, "    ")
         ctx.emit("  }")
     ctx.emit("}")
 

@@ -9,8 +9,6 @@
 #include <string.h>
 
 #define FRAME_MCLK HW_FRAME_MCLK
-#define REFRESH_PERIOD (128 * 7)
-#define REFRESH_COST (2 * 7)
 #define VINT_POINT_H40 788
 #define VINT_POINT_H32 770
 #define FIRST_LINE 224
@@ -25,14 +23,13 @@ unsigned hw_frame;
    between the frame schedule and vdp_io.c. */
 extern void vdp_dma_update(int64_t cycles, int64_t line_start, int frame_h);
 
-static int64_t refresh_deadline;
 static unsigned next_line;
 static int vint_point_passed;
 static int vint_point_skipped;
 static int irq_recompute;
 static int frame_h;
 
-enum event { EV_NONE, EV_LINE_START, EV_VINT_POINT, EV_REFRESH, EV_FRAME_END };
+enum event { EV_NONE, EV_LINE_START, EV_VINT_POINT, EV_FRAME_END };
 
 static int64_t line_start_time(void)
 {
@@ -46,8 +43,8 @@ static int64_t vint_point_time(void)
 
 static enum event earliest_event(int64_t limit, int64_t *when)
 {
-  enum event kinds[4];
-  int64_t times[4];
+  enum event kinds[3];
+  int64_t times[3];
   unsigned n = 0;
   enum event pick = EV_NONE;
   int64_t pick_time = 0;
@@ -60,8 +57,6 @@ static enum event earliest_event(int64_t limit, int64_t *when)
     kinds[n] = EV_VINT_POINT;
     times[n++] = vint_point_time();
   }
-  kinds[n] = EV_REFRESH;
-  times[n++] = refresh_deadline;
   kinds[n] = EV_FRAME_END;
   times[n++] = FRAME_MCLK;
 
@@ -74,11 +69,11 @@ static enum event earliest_event(int64_t limit, int64_t *when)
   return pick;
 }
 
-static int64_t next_event_time(void)
+static int64_t next_event_time(const struct cpu *c)
 {
   int64_t when = 0;
   (void)earliest_event(INT64_MAX, &when);
-  return when;
+  return c->refresh_deadline < when ? c->refresh_deadline : when;
 }
 
 static int hint_tick(void)
@@ -139,7 +134,7 @@ static void frame_end(struct cpu *c)
   run_frame_done();
   hw_frame++;
   c->cycles -= FRAME_MCLK;
-  refresh_deadline -= FRAME_MCLK;
+  c->refresh_deadline -= FRAME_MCLK;
   next_line = 0;
   vint_point_passed = 0;
 }
@@ -153,14 +148,17 @@ void hw_reset(void)
                  RESET_EXCEPTION_MCLK;
   g_cpu.irq = 0;
   hw_frame = 0;
-  refresh_deadline = (g_cpu.cycles / REFRESH_PERIOD + 1) * REFRESH_PERIOD;
+  g_cpu.refresh_deadline = (g_cpu.cycles / M68K_REFRESH_PERIOD + 1) * M68K_REFRESH_PERIOD;
   next_line = 0;
   vint_point_passed = 0;
   vint_point_skipped = 1;
   irq_recompute = 0;
-  g_cpu.cycle_end = next_event_time();
+  g_cpu.cycle_end = next_event_time(&g_cpu);
 }
 
+/* The refresh deadline stays in cycle_end but is charged by m68k_refresh,
+   after the interrupt test, at the instruction about to run
+   (timing_spec_2.md 1.5). */
 void hw_sync(struct cpu *c)
 {
   int changed = irq_recompute;
@@ -175,10 +173,6 @@ void hw_sync(struct cpu *c)
       case EV_VINT_POINT:
         changed |= vint_point();
         break;
-      case EV_REFRESH:
-        refresh_deadline = c->cycles + REFRESH_PERIOD;
-        c->cycles += REFRESH_COST;
-        break;
       case EV_FRAME_END:
         frame_end(c);
         break;
@@ -189,7 +183,7 @@ void hw_sync(struct cpu *c)
 
 done:
   if (changed) c->irq = (uint8_t)vdp_irq_level();
-  c->cycle_end = next_event_time();
+  c->cycle_end = next_event_time(c);
 }
 
 void hw_irq_ack(struct cpu *c, int level)

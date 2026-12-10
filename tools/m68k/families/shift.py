@@ -211,6 +211,7 @@ def _register(ctx, insn, kind):
     count = materialize(ctx, insn.src, 4, hint="count")
     ctx.emit(f"{count} &= 0x3Fu;")
     ctx.add_cycles(f"2 * {count}")
+    ctx.flow.refresh_skip(ctx, f"14 * {count}", condition=f"{count} != 0")
     src = materialize(ctx, insn.dst, size, hint="src")
 
     ctx.emit(f"if ({count} == 0) {{")

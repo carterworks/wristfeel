@@ -198,7 +198,10 @@ int m68k_sync(struct cpu *c, uint32_t pc)
       }
 #endif
     }
-    if (c->irq <= c->imask) return 0;
+    if (c->irq <= c->imask) {
+      m68k_refresh(c);
+      return 0;
+    }
     if (m68k_irq(c, pc)) {
 #ifdef M68K_TRACE
       struct pc_count *count = count_find(pc);
@@ -227,11 +230,13 @@ static int m68k_interrupt(struct cpu *c, uint32_t ret_pc, int inside_instruction
   c->s = (uint8_t)(c->s & ~4u);
   c->imask = (uint8_t)level;
   hw_irq_ack(c, level);
-  c->cycles += 44 * MCLK_PER_CPU_CYCLE;
+  c->cycles += m68k_interrupt_entry_mclk(c->cycles);
   c->cycles += c->pending;
   c->pending = 0;
-  if (!inside_instruction && c->cycle_end <= c->cycles)
-    c->cycle_end = c->cycles + 1;
+  if (!inside_instruction) {
+    m68k_refresh(c);
+    if (c->cycle_end <= c->cycles) c->cycle_end = c->cycles + 1;
+  }
   c->jump_from = ret_pc;
   c->jump_kind = 'v';
   c->pc = rd32(0x60 + 4 * (uint32_t)level) & 0xFFFFFFu;

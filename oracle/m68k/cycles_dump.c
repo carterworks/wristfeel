@@ -1,6 +1,7 @@
 #include <stdio.h>
 
 #include "m68k.h"
+#include "timing.h"
 
 extern unsigned char m68ki_cycles[][0x10000];
 
@@ -36,6 +37,7 @@ int main(int argc, char **argv)
 
 	m68k_init();
 	m68k_set_cpu_type(M68K_CPU_TYPE_68000);
+	m68k_timing_install();
 
 	for (op = 0; op < 0x10000; op++)
 	{

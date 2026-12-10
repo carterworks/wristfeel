@@ -38,8 +38,19 @@ def emit_btst(ctx, insn):
     ctx.emit(f"c->z = (uint8_t)(({value} & {mask}) == 0);")
 
 
+def _high_bit_cycles(ctx, insn, mask):
+    if insn.dst.mode != "dreg":
+        return
+    if insn.src.mode == "imm":
+        if insn.src.value & 0x10:
+            ctx.add_cycles(2)
+        return
+    ctx.add_cycles(f"({mask} >> 16) != 0 ? 2u : 0u")
+
+
 def _modify(ctx, insn, expression):
     mask = _bit_mask(ctx, insn)
+    _high_bit_cycles(ctx, insn, mask)
     addr, load = ea_read_modify(ctx, insn.dst, insn.size)
     value = materialize_expression(ctx, load, hint="src")
     ctx.emit(f"c->z = (uint8_t)(({value} & {mask}) == 0);")

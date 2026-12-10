@@ -216,6 +216,7 @@ static void cpu_start(uint32_t entry)
   g_cpu.imask = 7;
   g_cpu.s = 1;
   g_cpu.cycle_end = (int64_t)1 << 60;
+  g_cpu.refresh_deadline = (int64_t)1 << 60;
 }
 
 static void push32(uint32_t value)
@@ -1376,7 +1377,7 @@ def irq_inside_move_to_sr():
         "  failures += check((uint32_t)ack_count, 1u, \"ack count\");",
         "  failures += check((uint32_t)ack_levels[0], 4u, \"ack level\");",
         "  failures += check((uint32_t)ack_at[0], 0u, \"ack time\");",
-        "  failures += check((uint32_t)io_read_at[0], 420u, \"handler first instruction\");",
+        "  failures += check((uint32_t)io_read_at[0], 462u, \"handler first instruction\");",
         "  failures += check(g_cpu.pc, SENTINEL, \"pc\");",
         "  failures += check(g_cpu.a[7], STACK, \"a7\");",
         "  return failures ? 1 : 0;",

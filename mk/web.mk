@@ -109,3 +109,7 @@ web-check-objects: web-build
 	  $(foreach symbol,$(WEB_RUNTIME_SYMBOLS),--allow-symbol $(symbol)) \
 	  $(foreach symbol,$(GAME_SHARED_SYMBOLS),--shared-symbol $(symbol)) \
 	  $(foreach object,$(GAME_ORACLE_CORE_OBJS),--oracle-object $(object))
+
+# Same reason as the -include at the end of mk/game.mk: the -MMD files list every header an
+# object really read, so a struct cpu layout change rebuilds the web objects compiled against it.
+-include $(wildcard $(sort $(WEB_OBJS:.o=.d) $(WEB_BROWSER_OBJS:.o=.d)))

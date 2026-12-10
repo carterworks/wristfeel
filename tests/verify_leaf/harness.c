@@ -732,6 +732,11 @@ static void randomise_time(struct cpu *cpu, uint64_t *state)
   /* cycle_end at or below cycles makes every SYNC of the candidate call
      m68k_sync, which is where the harness observes it. */
   cpu->cycle_end = cpu->cycles - (int64_t)(rnd_next(state) & 0xFFFFu);
+  /* The refresh deadline lands within 4096 mclk of the start, so that a
+     refresh-skip test (MOVEM.L, DIVU/DIVS, register shifts) can go either
+     way.  It reuses bits of cycles instead of drawing, so that the random
+     stream of every other field stays as it was. */
+  cpu->refresh_deadline = cpu->cycles + ((cpu->cycles >> 8) & 0xFFF);
 }
 
 static void randomise_cpu(uint64_t *state)

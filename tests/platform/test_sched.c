@@ -368,9 +368,10 @@ static int test_vint(void)
       printf("NOT OK %s: %s\n", cur_name, msg);
       return 1;
     }
-    if (irq6_log[i].mclk < 788 || irq6_log[i].mclk > 788 + 56 + 44 * 7) {
+    int latest = 788 + 56 + 59 * 7 + 14;
+    if (irq6_log[i].mclk < 788 || irq6_log[i].mclk > latest) {
       snprintf(msg, sizeof msg, "level 6 run %u entered at mclk %d, expected 788..%d",
-               i, irq6_log[i].mclk, 788 + 56 + 44 * 7);
+               i, irq6_log[i].mclk, latest);
       printf("NOT OK %s: %s\n", cur_name, msg);
       return 1;
     }
@@ -481,6 +482,34 @@ static int test_bus_refresh(void)
     snprintf(msg, sizeof msg, "loop consumed %lld mclk, frame %f, shortfall %f, expected %f",
              consumed, frame, shortfall, refresh);
     printf("NOT OK %s: %s\n", cur_name, msg);
+    return 1;
+  }
+  return 0;
+}
+
+static int test_refresh_after_hw_sync(void)
+{
+  setup_run();
+  int64_t due = g_cpu.refresh_deadline;
+  g_cpu.cycles = due;
+  hw_sync(&g_cpu);
+  if (g_cpu.cycles != due || g_cpu.refresh_deadline != due) {
+    printf("NOT OK %s: hw_sync charged the refresh (cycles %lld deadline %lld)\n", cur_name,
+           (long long)g_cpu.cycles, (long long)g_cpu.refresh_deadline);
+    return 1;
+  }
+  if (g_cpu.cycle_end > due) {
+    printf("NOT OK %s: cycle_end %lld is past the due refresh %lld\n", cur_name,
+           (long long)g_cpu.cycle_end, (long long)due);
+    return 1;
+  }
+  if (m68k_sync(&g_cpu, 0x1000) != 0) {
+    printf("NOT OK %s: sync reported unwound\n", cur_name);
+    return 1;
+  }
+  if (g_cpu.cycles != due + 14 || g_cpu.refresh_deadline != due + 896) {
+    printf("NOT OK %s: m68k_sync left cycles %lld deadline %lld\n", cur_name,
+           (long long)g_cpu.cycles, (long long)g_cpu.refresh_deadline);
     return 1;
   }
   return 0;
@@ -1618,10 +1647,11 @@ int main(void)
     { "scanline-order-224-261-0-223-after-the-reset-frame", test_scanline_order },
     { "reset-phase-first-instruction-at-mclk-784462", test_reset_phase },
     { "dma-update-at-start-line-261-and-every-active-line", test_dma_update_points },
-    { "vint-once-per-frame-line-224-between-788-and-1152-first-frame-guarded", test_vint },
+    { "vint-once-per-frame-line-224-between-788-and-1271-first-frame-guarded", test_vint },
     { "hint-14-per-frame-reg10-15-lines-15-31-47-...-223", test_hint },
     { "vblank-status-bit3-set-on-line-224-cleared-on-line-261", test_vblank_status },
     { "bus-refresh-costs-about-14-per-910-master-clocks", test_bus_refresh },
+    { "refresh-charged-by-the-cpu-after-hw-sync", test_refresh_after_hw_sync },
     { "frame-end-writes-hashes-ppm-and-state", test_frame_end },
     { "io-pad-th-multiplex-and-vdp-port-dispatch", test_pad },
     { "z80-bus-request-reset-and-ram-mirror", test_z80_bus },

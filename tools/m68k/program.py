@@ -32,22 +32,6 @@ def mask(addr):
     return addr & 0xFFFFFF
 
 
-def _muls_max_extra_cycles():
-    """Largest `2 * popcount(x ^ (x << 1))` the MULS emitter can produce."""
-    best = 0
-    for raw in range(0x10000):
-        signed = raw - 0x10000 if raw & 0x8000 else raw
-        value = signed & 0xFFFFFFFF
-        transitions = (value ^ ((value << 1) & 0xFFFFFFFF)) & 0xFFFFFFFF
-        cycles = bin(transitions).count("1") - (1 if signed > 0 else 0)
-        if cycles > best:
-            best = cycles
-    return 2 * best
-
-
-MULS_MAX_EXTRA_CYCLES = _muls_max_extra_cycles()
-
-
 def extra_max_cycles(insn):
     """Upper bound of the generated data-dependent extra, in CPU cycles.
 
@@ -70,10 +54,14 @@ def extra_max_cycles(insn):
         if insn.src.mode == "imm":
             return 2 * insn.src.value
         return 2 * 63
-    if insn.op == "mulu":
+    if insn.op in ("mulu", "muls"):
         return 32
-    if insn.op == "muls":
-        return MULS_MAX_EXTRA_CYCLES
+    if insn.op == "divu":
+        return 136
+    if insn.op == "divs":
+        return 156
+    if insn.op in ("bchg", "bclr", "bset"):
+        return 2
     return None
 
 
@@ -149,6 +137,10 @@ class ProgramFlow(Flow):
         if isinstance(next_pc, int):
             next_pc = _u32(self.logical_pc(next_pc))
         ctx.emit(f"if (c->irq > c->imask && m68k_irq_in_insn(c, {next_pc})) return;")
+
+    def refresh_skip(self, ctx, busy_mclk, condition=None):
+        call = f"m68k_refresh_skip(c, {busy_mclk});"
+        ctx.emit(call if condition is None else f"if ({condition}) {call}")
 
     def _jump(self, ctx, target):
         target = mask(target)
