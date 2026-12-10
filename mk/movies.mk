@@ -8,9 +8,18 @@ MOVIES_RUN := $(MOVIES_DIR)/runs
 MOVIES_COVERAGE := $(MOVIES_DIR)/coverage
 MOVIES_CHECK_FRAMES := 600
 
-MOVIES_GAME := $(if $(wildcard $(MOVIES_BIN_DIR)/ristar-headless),$(MOVIES_BIN_DIR)/ristar-headless,$(BUILD)/ristar-headless)
-MOVIES_RIG := $(if $(wildcard $(MOVIES_BIN_DIR)/rig),$(MOVIES_BIN_DIR)/rig,$(BUILD)/oracle/rig)
-MOVIES_CYCLES := $(if $(wildcard $(MOVIES_BIN_DIR)/musashi_cycles.bin),$(MOVIES_BIN_DIR)/musashi_cycles.bin,$(BUILD)/oracle/musashi_cycles.bin)
+# The game under test, never the frozen copies in $(MOVIES_BIN_DIR): those predate
+# the hand-written functions and the rig's --defer option.  The rig must apply the
+# game's deferral set (the addresses inside hand-written functions, where the game
+# has no instruction boundary); without it the two part at the first interrupt that
+# lands on one of them (work RAM, frame 236 on every movie).
+MOVIES_GAME := $(BUILD)/ristar-headless
+MOVIES_RIG := $(BUILD)/oracle/rig
+MOVIES_CYCLES := $(BUILD)/oracle/musashi_cycles.bin
+MOVIES_DEFER := $(BUILD)/gen/deferred.txt
+# Both configurations of docs/notes/sound_wiring.md ("Two configurations"); the
+# game and the rig always run the same one.
+MOVIES_CONFIGS := sound held
 
 .PHONY: movies-generate movies-measure movies-report check-movies
 
@@ -23,43 +32,46 @@ movies-measure:
 movies-report:
 	@python3 tools/movie_coverage.py report --top 50
 
-check-movies:
-	@if [ ! -x "$(MOVIES_GAME)" ]; then \
-	  echo "FAIL: check-movies missing $(MOVIES_GAME) - run ./dev build"; exit 1; \
-	fi
-	@if [ ! -x "$(MOVIES_RIG)" ]; then \
-	  echo "FAIL: check-movies missing $(MOVIES_RIG) - run ./dev oracle"; exit 1; \
+check-movies: $(MOVIES_GAME) $(MOVIES_RIG) $(MOVIES_CYCLES)
+	@for f in "$(MOVIES_GAME)" "$(MOVIES_RIG)"; do \
+	  if [ ! -x "$$f" ]; then echo "FAIL: check-movies missing $$f - run ./dev build and ./dev oracle"; exit 1; fi; \
+	done
+	@if [ ! -f "$(MOVIES_DEFER)" ]; then \
+	  echo "FAIL: check-movies missing $(MOVIES_DEFER) - run ./dev build"; exit 1; \
 	fi
 	@set -e; n=0; \
 	for movie in $(MOVIES_ALL); do \
 	  frames=$$(awk '/^# frames:/ { print $$3; exit }' movies/$$movie.txt); \
 	  if [ -z "$$frames" ]; then frames=3000; fi; \
 	  if [ "$$frames" -gt $(MOVIES_CHECK_FRAMES) ]; then frames=$(MOVIES_CHECK_FRAMES); fi; \
-	  dir=$(MOVIES_RUN)/$$movie/check; \
-	  mkdir -p "$$dir/game" "$$dir/rig"; \
-	  if ! "$(MOVIES_GAME)" --rom $(ROM) --movie movies/$$movie.txt --frames $$frames \
-	      --out "$$dir/game" > "$$dir/game.log" 2>&1; then \
-	    echo "FAIL: check-movies $$movie game stopped early:"; \
-	    tail -5 "$$dir/game.log"; exit 1; \
-	  fi; \
-	  if ! "$(MOVIES_RIG)" --cycles "$(MOVIES_CYCLES)" --rom $(ROM) \
-	      --movie movies/$$movie.txt --frames $$frames \
-	      --out "$$dir/rig" > "$$dir/rig.log" 2>&1; then \
-	    echo "FAIL: check-movies $$movie rig stopped early:"; \
-	    tail -5 "$$dir/rig.log"; exit 1; \
-	  fi; \
-	  if ! python3 tools/compare_runs.py "$$dir/game" "$$dir/rig" \
-	      --require fb,ram,vram,cram,vsram,regs --name "game-rig-$$movie" \
-	      > "$$dir/compare.txt" 2>&1; then \
-	    cat "$$dir/compare.txt"; \
-	    echo "FAIL: check-movies $$movie game differs from rig"; exit 1; \
-	  fi; \
-	  if ! awk -v want=$$frames '/^fb:/ { if ($$2 != "compared=" want) exit 1 }' \
-	      "$$dir/compare.txt"; then \
-	    echo "FAIL: check-movies $$movie compared fewer than $$frames frames"; \
-	    cat "$$dir/compare.txt"; exit 1; \
-	  fi; \
-	  echo "check-movies $$movie frames=$$frames equal"; \
+	  for config in $(MOVIES_CONFIGS); do \
+	    case $$config in held) flag=--z80-held ;; *) flag= ;; esac; \
+	    dir=$(MOVIES_RUN)/$$movie/check-$$config; \
+	    mkdir -p "$$dir/game" "$$dir/rig"; \
+	    if ! "$(MOVIES_GAME)" --rom $(ROM) --movie movies/$$movie.txt --frames $$frames $$flag \
+	        --out "$$dir/game" > "$$dir/game.log" 2>&1; then \
+	      echo "FAIL: check-movies $$movie $$config game stopped early:"; \
+	      tail -5 "$$dir/game.log"; exit 1; \
+	    fi; \
+	    if ! "$(MOVIES_RIG)" --cycles "$(MOVIES_CYCLES)" --defer "$(MOVIES_DEFER)" --rom $(ROM) \
+	        --movie movies/$$movie.txt --frames $$frames $$flag \
+	        --out "$$dir/rig" > "$$dir/rig.log" 2>&1; then \
+	      echo "FAIL: check-movies $$movie $$config rig stopped early:"; \
+	      tail -5 "$$dir/rig.log"; exit 1; \
+	    fi; \
+	    if ! python3 tools/compare_runs.py "$$dir/game" "$$dir/rig" \
+	        --require fb,ram,vram,cram,vsram,regs --name "game-rig-$$movie-$$config" \
+	        > "$$dir/compare.txt" 2>&1; then \
+	      cat "$$dir/compare.txt"; \
+	      echo "FAIL: check-movies $$movie $$config game differs from rig"; exit 1; \
+	    fi; \
+	    if ! awk -v want=$$frames '/^fb:/ { if ($$2 != "compared=" want) exit 1 }' \
+	        "$$dir/compare.txt"; then \
+	      echo "FAIL: check-movies $$movie $$config compared fewer than $$frames frames"; \
+	      cat "$$dir/compare.txt"; exit 1; \
+	    fi; \
+	    echo "check-movies $$movie $$config frames=$$frames equal"; \
+	  done; \
 	  n=$$((n + 1)); \
 	done; \
 	if [ -f "$(MOVIES_COVERAGE)/report.json" ]; then \
@@ -67,4 +79,4 @@ check-movies:
 	else \
 	  echo "coverage: not measured (run ./dev movies-measure)"; \
 	fi; \
-	echo "PASS: check-movies movies=$$n"
+	echo "PASS: check-movies movies=$$n configs=$(words $(MOVIES_CONFIGS))"
