@@ -383,7 +383,33 @@ class Worklist:
         ]
         for addr in outside:
             lines.append("  %06X %s" % (addr, self.replacements[addr]))
+        lines.extend(self._stub_split())
         lines.append("claimed: %d" % claimed)
+        return lines
+
+    def _stub_split(self):
+        """Review 0005 P8: a one-instruction stub (an rts) is not a
+        decompiled function in the sense that matters; count it apart."""
+        hand = self.hand_entries()
+        counts = {}
+        spans = {}
+        for entry, function in self.analysis.functions.items():
+            kind = "stubs" if len(function.insn_lengths) == 1 else "with_logic"
+            groups = ("all", "hand_decompiled") if entry in hand else ("all",)
+            for group in groups:
+                counts[(group, kind)] = counts.get((group, kind), 0) + 1
+                spans.setdefault((group, kind), {}).update(
+                    function.insn_lengths)
+        lines = []
+        for group in ("all", "hand_decompiled"):
+            cells = []
+            for kind in ("stubs", "with_logic"):
+                cells.append("%s=%d (%d bytes)" % (
+                    kind, counts.get((group, kind), 0),
+                    sum(spans.get((group, kind), {}).values())))
+            lines.append("%s functions: %s; a stub is one instruction, a "
+                         "shared byte counts once per kind"
+                         % (group, " ".join(cells)))
         return lines
 
     def available(self):
@@ -408,9 +434,11 @@ class Worklist:
             item.addr,
         )
 
-    def next_lines(self, order="easy", limit=20):
+    def next_lines(self, order="easy", limit=20, max_insns=0, stubs=True):
         items = [self.record(entry) for entry in self.available()]
-        items = [item for item in items if item.eligible]
+        items = [item for item in items if item.eligible
+                 and (not max_insns or item.insns <= max_insns)
+                 and (stubs or item.insns > 1)]
         items.sort(key=self._sort_key(order))
         if limit > 0:
             items = items[:limit]
@@ -720,7 +748,12 @@ def _self_tests(bed):
         assert lines[2] == "code bytes: total=14 hand_decompiled=0 translated=14", lines
         assert lines[3] == "hand_decompiled share: functions=0.00% bytes=0.00%", lines
         assert lines[4] == "replacements outside the image: 0", lines
-        assert lines[5] == "claimed: 0", lines
+        assert lines[5].startswith(
+            "all functions: stubs=1 (2 bytes) with_logic=2 (12 bytes);"), lines
+        assert lines[6].startswith(
+            "hand_decompiled functions: stubs=0 (0 bytes) with_logic=0 "
+            "(0 bytes);"), lines
+        assert lines[7] == "claimed: 0", lines
 
         one = bed.file("rep-one.txt", "000200 fn_000200 sync=\n")
         second = _worklist_from_image(image, db, one, claims, [])
@@ -751,7 +784,10 @@ def _self_tests(bed):
         assert lines[0] == "functions: total=3 hand_decompiled=1 translated=2", lines
         assert lines[4] == "replacements outside the image: 1", lines
         assert lines[5] == "  FFEA70 ram_FFEA70", lines
-        assert lines[6] == "claimed: 0", lines
+        assert lines[7].startswith(
+            "hand_decompiled functions: stubs=0 (0 bytes) with_logic=1 "
+            "(8 bytes);"), lines
+        assert lines[8] == "claimed: 0", lines
 
     def in_image_replacement_needs_a_sync_field():
         image = _shared_tail_program()
@@ -1096,6 +1132,9 @@ def main(argv):
         "--limit", type=int, default=20, help="0 lists every function"
     )
     next_parser.add_argument("--order", choices=ORDERS, default="easy")
+    next_parser.add_argument("--max-insns", type=int, default=0)
+    next_parser.add_argument("--no-stubs", action="store_true",
+                             help="leave out one-instruction functions")
 
     claim_parser = subparsers.add_parser("claim")
     claim_parser.add_argument("address")
@@ -1119,7 +1158,9 @@ def main(argv):
             for line in worklist.summary():
                 print(line)
         elif args.command == "next":
-            for line in worklist.next_lines(args.order, args.limit):
+            for line in worklist.next_lines(args.order, args.limit,
+                                            args.max_insns,
+                                            not args.no_stubs):
                 print(line)
         elif args.command == "show":
             for line in worklist.show(_address(args.address)):
