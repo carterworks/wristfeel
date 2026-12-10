@@ -1,11 +1,12 @@
 # Status
 
-State described: commit `1477ea6` ("Log integration checks 0020").  Every number below is followed by the file it was read from.  "logs/0020" means `logs/0020-unwind.log`.
+State described: commit `4d13652` (integration pass 0021g, item 6). The sections from 1 on still describe commit `1477ea6` ("Log integration checks 0020") unless this top part says otherwise; where they disagree, this top part is newer. "logs/0020" means `logs/0020-unwind.log`.
 
 ## Now running / Next / Blocked
 
-- Updated by integration pass 0021f on 2026-12-09 at 11:05 MST.
-- Is the game visibly correct? Yes, on the evidence below. On the six gameplay and menu movies every frame but one per movie (five in round1_long) is pixel-identical to the reference emulator, and each of the exceptions differs by 14 pixels or fewer. Two causes of wrong pictures were fixed: the FM chip's busy bit on the status port, which the game polls before every FM write, and the sprite renderer's per-line dot limit. What remains is parked: in one CPU-heavy intro cutscene and in the attract demo, our run is 1-12 frames ahead of the reference with the same content (docs/notes/frame_differences.md). Frames equal to the reference, measured by integration pass 0021f with `./dev check-ref-pictures` (the game binary was built with the 20-address deferral set and 3 hand-written functions); the game is also equal to the test rig on all six columns of every frame of every movie:
+- Updated by integration pass 0021g on 2026-12-09 at about 17:35 MST.
+- Now running: nothing until this pass ends.
+- Is the game visibly correct? Yes, on the evidence below. `./dev check-ref-pictures`, run inside `./dev test` by pass 0021g on the game with the 35-address deferral set and the 9 hand-written functions, keeps every movie at its stored floor. The game is also equal to the test rig on all six columns of every frame of every movie (pass 0021f) and, with the hand-written functions, equal to the game without them (below):
 
   | movie | equal / frames | within 64 px |
   |---|---:|---:|
@@ -18,40 +19,81 @@ State described: commit `1477ea6` ("Log integration checks 0020").  Every number
   | idle | 2624 / 3000 | 2694 |
   | attract | 3515 / 9000 | 3591 |
 
-  Side by side with the reference: /home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/pictures/idle_side_by_side.mp4, /home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/pictures/level1_side_by_side.mp4, /home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/pictures/round1_long_side_by_side.mp4; contact sheets: /home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/pictures/idle_contact.png, /home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/pictures/level1_contact.png, /home/carter/.t3/scratch/2026-12-09-ristar-usa-europe-august-1994-ffa31d58/build/pictures/round1_long_contact.png.
-- The switch: on 2026-12-09 (written at 10:32 MST) the worker model changed. Before, many small single-purpose tasks ran on a DeepSeek model, up to about 18 at once. 20 at once held but was slow: load average 17 on 12 cores and waits of up to 8 minutes for the build lock. That model's monthly quota ran out, and ten running tasks died. Since then, 3-4 Opus-class workers run at once plus one integrator. Each worker owns a whole component end to end, and reviews are done at component boundaries by a fresh agent that did not write the code.
-- Totals for the DeepSeek period: about 146 tasks spawned (the orchestrator's count, approximate), plus 5 Opus review tasks.
-- Integration passes, as their logs state them (logs 0001-0020 record single tasks and have no accept/reject totals):
+  What remains is parked: in one CPU-heavy intro cutscene and in the attract demo our run is 1-12 frames ahead of the reference with the same content (docs/notes/frame_differences.md). Side by side with the reference: build/pictures/idle_side_by_side.mp4, build/pictures/level1_side_by_side.mp4, build/pictures/round1_long_side_by_side.mp4; contact sheets build/pictures/*_contact.png (under build/, not committed).
+- `./dev test` (pass 0021g): `PASS: test 26 checks`, wall 870 s, `dev: memory peak 418M of cap 5G` (logs/0021g-batch.log). It now includes check-sync-lists, check-verify-tree, check-verify-leaf, check-rig-defer, check-hand, check-platform-render and check-ref-pictures. It does not include check-ym, check-audio, check-z80 or check-sound; those are run separately.
+- Correction: the earlier statement that `./dev test` exceeds the 5 GB cap was wrong. The kill at 12:02 was a machine-wide out-of-memory event caused by another project's agent (scope t3code-claude-87eef25f, 9.5 GB memory plus 14.3 GB swap at peak); `./dev test` peaks at about 0.6 GB (618 MB then, 418 MB in this pass). `dev` now tells a cap kill from an out-of-memory kill outside the command (commit 4d13652, check-heavy-lock).
 
-  | pass | items accepted | items rejected | source |
-  |---|---:|---:|---|
-  | 0021a | 3 | 0 | logs/0021a-batch.log |
-  | 0021b | 8 | 0 | logs/0021b-batch.log |
-  | 0021c | 7 | 0 | logs/0021c-batch.log |
-  | 0021d | 4 commits in git (SDL test, movies, graphics extractors, Z80 differential test); no log | - | git log; its integrator died |
-  | 0021e | 9 | 1 | logs/0021e-batch.log |
-  | 0021f | 1 | 0 | logs/0021f-batch.log |
+### Interruptions today
 
-- Decompilation pilot: 5 workers attempted 32 leaf functions. The leaf verifier accepted 30 at the first attempt. 2 were blocked by verifier limits, and one of them passes since a tool fix. 20 of the accepted are trivial stubs (a lone `rts` or a branch to one), and about 10 have logic. An independent review (docs/reviews/0005-decompile-pilot.md) returned GO WITH CONDITIONS: the comparison held on a hidden seed for all 33 candidates, but the check can be fooled in several ways, and the larger functions read as transliterations. Functions hand-written AND running in the game: 0 confirmed.
-- Ten tasks died when the quota ran out: platform timing step 2, the game half of the verifier's deferral work, FM/PSG fixes, FM/PSG specification corrections, the sound wiring design, verifier hardening, candidates cleanup, brief amendment, a names-tool extension, and integration pass 0021d.
-- Now running (three workers plus a tooling worker): (1) the verifier, game side, end to end; (2) leaf-verifier hardening, candidates cleanup and briefs; (3) sound: synthesis fixes, the wiring design, and the sound subsystem up to the platform hooks; plus a tooling worker: the names tool (ROM symbols and struct field constants) and the level extractor's make file.
-- Next: sound hooks into io.c, sched.c and bus.c (now free: the platform worker has finished); `check-ref-pictures` and `check-platform-render` to be added to `./dev test` by the worker that owns mk/test.mk; a fresh-agent review of the verifier end to end; the first cluster-sized decompile batch; the full verifier for functions that call other functions (design task D5).
+- About 12:45 MST the account's usage limit stopped four workers and the 0021g integrator. About 15:00 an account billing error stopped the next integrator and one worker again.
+- A recovery stock-take (build/work/recovery/REPORT.md, not committed) found three components complete and passing (the verifier's game side; the leaf verifier with candidates and briefs; the sound module), the names tool resumable, and the level extractor broken.
+- Lost: the written reports of two workers (the verifier game side and sound; their results survive in their PROGRESS files), and review 0007 of the sound module (six findings were noted, no review file). Review 0007 is not redone: the sound hooks get a review after they are in the game.
+- Rule since then: integrate as soon as a worker finishes a verified piece; every worker keeps build/work/<task>/PROGRESS.md; at most two workers plus the integrator until the account has been stable for a few hours.
+
+### Hand-written functions in the game
+
+- Linked into the game: 9 (src/game/replacements.txt): 0044AE 004E5E 015FC8 02B758 05844A 0C8A98 0C8DC0 0C9D4E 0C9D78. 7 of them are executed by the recorded movies; 015FC8 and 02B758 by none; 05844A once, in sound_test only. 2 of the 9 (0044AE, 0C8DC0) are one-instruction stubs.
+- `./dev worklist-summary`: `functions: total=5202 hand_decompiled=9 translated=5193`, `code bytes: total=318264 hand_decompiled=150 translated=318114` (0.17 % of functions, 0.05 % of bytes; the count includes the two stubs).
+- Evidence: `PASS: check-hand functions=9 executed=7 never_executed=2` (logs/0021g-batch.log). What it proves: the shipped files are byte-equal to their verified copies; the game with the 9 functions equals the game without them in all six columns on every frame of the eight movies; and the game equals the test rig under the same deferral set, instruction for instruction with times, on idle (3000 frames, 34,118,407 instructions) and level1 (3600 frames, 41,468,814 instructions); a game built for that set against a rig with an empty set fails, as required. What it does not prove: anything about 015FC8 and 02B758 (no movie executes them; the leaf verifier is their only evidence), or about the inputs the movies never give the other seven. Each of the 9 also passes `verify-leaf` with two hidden seeds at 200,000 states in this pass.
+- Review 0006 (docs/reviews/0006-leaf-verifier-hardening.md): GO WITH CONDITIONS. All 35 candidates pass with a hidden seed and 65 of 65 mutants are rejected, but:
+  - MF1: the verifier does not generate overlapping (aliased) memory operands, so an honest reordering that is wrong only when two pointers alias can pass;
+  - MF2: the names header is not part of the verified identity;
+  - MF3: readability is checked by eye only; 10 of the 17 non-stub candidates break the brief's naming rule, four of them already shipped (004E5E, 05844A, 0C9D4E, 0C9D78);
+  - MF4: the hidden seed leaks in failure reports (and, seen in this pass, in the harness's command line while it runs), and the nine shipped functions were accepted with a visible seed;
+  - MF5: verify-leaf queues behind the global heavy lock;
+  - MF6: pointer-type lint and harness fingerprints;
+  - MF7: ROM writes and odd addresses;
+  - MF8: replay of real entry states from the movies.
+  Conditions: MF2-MF5 before a ten-function pilot on the cheaper tier (ceiling 12 instructions, no sync points; list in the review's section E1); MF1 and MF6 before a swarm (ceiling 30 instructions, 2 sync points); strong-worker clusters up to 80 instructions and 8 sync points. First cluster proposed: the sound sequence command handlers 0C9CDE-0C9D84 (17 new functions plus four to redo).
+
+### Sound
+
+- Module, replay check and wiring design committed (a4e3c6c): `PASS: check-sound replays=10 full + 4 to the bus-log cap + 30 through frame 170 (0 skipped), frames=64718 z80_writes=7032514 differing=0 ... hash=8f4516cbf7d28939` (logs/0021g-batch.log, also in the export). FM synthesis is sample-identical to the reference on 47 of 47 vectors (fad46fc).
+- THE GAME IS STILL SILENT: the module is not linked into the game.
+- Known gaps: the oracle capture tool's 200,000-line bus-log cap (4 replays stop there); the power-on click is not modelled; libm in the FM tables (a risk for bit-equal browser builds); tests/platform/test_sched.c calls `hw_reset` without `sound_init` (it will crash once the reset hook exists).
+
+### Worker tiers
+
+A second worker tier is planned: one-function decompile tasks on a cheaper model (Haiku 5.5), about 8 at once, each verified in its own scratch directory without the shared build. It starts with the ten-function pilot once MF2-MF5 are in, and the pilot is reviewed before scaling.
+
+| batch | model | tasks issued | accepted first try | accepted after retry | rejected by verifier | rejected for readability | functions running in the game (total) | bytes (total) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| earlier pilot (review 0005) | DeepSeek | 32 | 30 | not counted then | - | - | - | - |
+
+### Integration passes
+
+| pass | items accepted | items rejected | source |
+|---|---:|---:|---|
+| 0021a | 3 | 0 | logs/0021a-batch.log |
+| 0021b | 8 | 0 | logs/0021b-batch.log |
+| 0021c | 7 | 0 | logs/0021c-batch.log |
+| 0021d | 4 commits in git (SDL test, movies, graphics extractors, Z80 differential test); no log | - | git log; its integrator died |
+| 0021e | 9 | 1 | logs/0021e-batch.log |
+| 0021f | 1 | 0 | logs/0021f-batch.log |
+| 0021g | 8 (FM/PSG fixes, Z80 translator, sound module, names, leaf verifier with candidates and review 0006, verifier game side, hand-written function plumbing, dev memory cap and test list) | 0 | logs/0021g-batch.log; three integrators (two stopped by account errors) |
+
+### Next, in order
+
+1. Verifier must-fix items MF2-MF6 and MF1, the mechanical readability rules, and the brief edits of review 0006 section E4.
+2. Sound hooks into io.c, sched.c, hw.h, run.c, run.h, mk/game.mk, mk/sched.mk and the rig source list. Acceptance: frames at the stored floors, game equal to the rig, the game's own FM write log equal to the reference capture, a WAV to listen to.
+3. Names tool (one failing unit test, documentation) and the level extractor check.
+4. The ten-function pilot and the first cluster.
+5. The full verifier for functions that call other functions (design task D5).
+
 - Blocked: nothing is blocked on a decision by the owner.
-- Pass 0021e: 9 items accepted, 1 rejected. The level extractors were rejected because their check names three generated C files by hand, and the functions it needs have moved to other files since the translation of 09:48.
-- Pass 0021f: 1 item accepted (the platform worker's busy bit, sprite dot limit and reference picture check, in 3 commits), 0 rejected. All 8 movies are at their stored floors, and the game equals the test rig given the same deferral set.
-- Integration passes: 0021a, 0021b, 0021c, 0021d (incomplete: its integrator died), 0021e, 0021f
-- Parked: further cycle-exact timing work against the reference emulator (see docs/notes/frame_differences.md).
+- Uncommitted and why: tools/names.py, tests/names/run_tests.py, the 004FCA line of db/names/functions.txt, db/names/rom.txt and db/names/aliases.txt (the names-tool task is unfinished: one unit test fails); tools/assets/levels.py, tools/assets/maps.py, tests/assets_levels/, mk/assets_levels.mk and docs/notes/assets_levels.md (the level extractor check is broken: it names generated C files by hand; a repair was stopped half-way); logs/0021g-batch.log until its own commit.
+- Parked: further cycle-exact timing work against the reference emulator (docs/notes/frame_differences.md).
 - To look at or listen to (under build/, not committed): build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav, build/ref-sound/level1/audio.wav (the REFERENCE emulator's sound for the level1 movie; the native game is still silent).
 
 ## In one screen
 
-- Works: the game boots, renders, and runs both recorded input movies to the end, executing the same instructions at the same times as the test rig (section 3).
-- Works: all 5145 functions are translated ahead of time to C and compiled; 0 are hand-decompiled (section 2).
-- Does not work yet: there is no sound (section 10).
-- Does not work yet: no person has watched the SDL window, and against the reference emulator many frames still differ (sections 3 and 7).
+- Works: the game boots, renders, and runs all eight recorded input movies to the end, equal to the test rig and, on 6 of 8 movies, equal to the reference emulator on all but at most five frames (above).
+- Works: all 5202 functions are translated ahead of time to C and compiled (`check-translate functions=5202`); 9 are replaced by hand-written C that the leaf verifier accepted, 2 of them one-instruction stubs (above).
+- Does not work yet: there is no sound in the game; the sound module exists and is checked but is not linked (above).
+- Does not work yet: no person has watched the SDL window in play (section 3).
 - Try it: `./dev build`, then `./dev -- build/ristar --rom rom/ristar.md` opens an SDL window.
 - Keys (`src/platform/backend_sdl.c`): arrows move, A or Z is pad button A, S or X is B, D or C is C, Return is Start, Escape quits, F11 or Alt+Return toggles fullscreen; a game controller also works.
-- Being worked on: the reference-emulator timing differences, sound, the browser build, and the per-function verifier that hand-decompilation needs (sections 7 to 11).
+- Being worked on next: the verifier's must-fix items, the sound hooks, the names tool and level extractor, then the decompilation pilot (above).
 
 ## 1. What this is
 
