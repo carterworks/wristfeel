@@ -167,7 +167,7 @@ FFE688 2 scroll_effect_target 00BE1E loads the word as the target and 00BE28 com
 FFE68A 2 scroll_effect_current 00BE2C stores the incremented value here and 00BE14 writes it to VSRAM as the scroll offset [size forced: 06075E writes a long at FFE688 that includes this word]
 FFE690 1 sprite_list2_phase 00CA0A reads it at 00CA22 and rewrites it at 00CA38 while building the sprite list [size forced: 0095B2 clears the word FFE690/FFE691 as one operand]
 FFE691 1 sprite_list3_phase 00CA3E reads it at 00CA58 and rewrites it at 00CA6E, the second sprite list channel [size forced: 0095F8 clears the word FFE690/FFE691 in one instruction]
-FFE693 1 sprite_list1_phase_timer 00C9D6 read-modify-writes it at 00C9DA and 009790 clears it at 009856
+FFE693 1 sprite_list1_phase_timer 00C9D6 read-modify-writes it at 00C9DA and 009790 clears it at 009856 [size forced: the word FFE692, of which this is the low byte, is scratch shared between scenes: 00BB0A clears it at 00BB4C, 00BC2A steps it 0-6 at 00BCC6-00BCD6 and 00BC2A/00BCDC AND it with FFEA1E at 00BCAE/00BD2A (the 00BAA2 effect), 012804/01281C load 0x5A at 012850 and 012808/012820 count it down at 01286C-012872; 009790 and 056C2C clear FFE692 and FFE693 with separate byte writes, and 00C9D6 uses this byte alone as the sprite list 1 timer]
 FFE694 1 sprite_list2_phase_timer 00CA0A decrements it at 00CA0E and reloads it at 00CA1E; 01200E reloads it at 01201A
 FFE695 1 sprite_list3_phase_timer 00CA3E decrements it at 00CA42 and reloads it at 00CA54
 FFE69C 4 sprite_entry_flags 047926 clears the long at FFE69C at 0479F4; 047A90 writes 2 into its first five bytes at 047BCE; 00CC5A reads the byte at 00CC68
