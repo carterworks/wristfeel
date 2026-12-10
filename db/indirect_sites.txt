@@ -428,7 +428,6 @@ table 045C08 bra 045C0C 4 4 invalid@045C1C -- idiom b; scanner said 'entry is no
 table 045CFC bra 045D00 4 3 invalid@045D0C -- idiom b; scanner said 'entry is not a branch'
 table 045DBE bra 045DC2 4 2 invalid@045DCA -- idiom b; scanner said 'entry is not a branch'
 table 045E2A bra 045E2E 4 3 invalid@045E3A -- idiom b; scanner said 'entry is not a branch'
-table 045F1E bra 045F22 4 9 invalid@045F46 -- idiom b; scanner said 'entry is not a branch'
 table 0460AE bra 0460B2 4 3 inline@0460BA -- idiom b; scanner said 'trailing code entry'
 table 0460D0 bra 0460D4 4 2 invalid@0460DC -- idiom b; scanner said 'entry is not a branch'
 table 046198 bra 04619C 4 3 invalid@0461A8 -- idiom b; scanner said 'entry is not a branch'
@@ -747,3 +746,4 @@ const 004982 0049A6 writer@00491A,00493C
 const 004982 0049B2 writer@00492C
 const 004982 0049BC writer@00492C,00493C
 noise 004982 004284 -- the level-6 vector; the reference run logs the interrupt taken right after the jmp as the jmp's edge
+table 045F1E bra 045F22 4 10 inline@045F46 -- index = word FFE63C (the round 2-1 flood state); the tenth index 0x24 runs the code after the nine branch slots, 045F46 (also slot 04's target): 0117F8 stores 0x24 after the third creature wave and 045F1E jumps on it in the same frame (trap at frame 39357, movies/long/trap_round2_1_flood.txt); the other round 2-1 writers are constants 4..0x20 (00A498 01165E 0116C8 0116F4 011700 011720 011752 01178A 0117D8 0117EC), but FFE63C has computed writers in other stages, so the bound is structural, not proven

@@ -258,6 +258,19 @@ Ranked by how likely a normal play-through is to meet it:
 E57D is stated once here: all four E57D-dependent groups are structural, none
 is counted proven.
 
+A structural bound refuted by play (pass 0021n): 045F1E (`bra` table at
+045F22, index word FFE63C) was derived as 9 entries `invalid@045F46`.  In round
+2-1, 0117F8 stores 0x24 into FFE63C once the flood arena's third creature wave
+is dead, and 045F1E jumps on it in the same frame to 045F46, the code right
+after the nine branch slots (also slot 04's target): `UNKNOWN TARGET 045F46
+from 045F1E kind j`, frame 39357 of movies/long/trap_round2_1_flood.txt.  The
+site is now a hand record of 10 entries `inline@045F46`, still structural:
+FFE63C's round 2-1 writers are constants 4..0x24, but it has computed writers in
+other stages.  The sibling dispatch 01160E on the same word already had 10
+entries (`ctl@011636`).  So `invalid@` says where the table's bytes stop, not
+where the index stops; checking the writers of each table's index (rank 1) is
+the follow-up.
+
 The player and the grab (`report --reach`): the player state dispatcher
 035822 (82 functions) reaches 6 sites and the grab 04166C/041B4A (38
 functions) 1 site, all of them structural `bra` tables (none proven, none
