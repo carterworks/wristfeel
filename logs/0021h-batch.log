@@ -1,0 +1,302 @@
+Wed Dec  9 06:27:42 PM MST 2026
+$ git log --oneline | head -3
+2e31778 Log integration batch 0021g
+354383c Docs: STATUS after batch 0021g
+4d13652 Dev: memory cap tells a cap kill from a machine-wide out-of-memory kill, measured check timings; ./dev test runs the verifier, hand and reference picture checks (26 checks)
+$ git status --short
+ M db/names/functions.txt
+ M dev
+ M docs/briefs/README.md
+ M docs/briefs/decompile-cluster.md
+ M docs/briefs/integrate-candidates.md
+ M docs/notes/verify_leaf.md
+ M mk/hand.mk
+ M mk/verify_leaf.mk
+ M mk/worklist.mk
+ M src/game/hand/fn_0044AE/accepted.txt
+ M src/game/hand/fn_004E5E/accepted.txt
+ M src/game/hand/fn_015FC8/accepted.txt
+ M src/game/hand/fn_02B758/accepted.txt
+ M src/game/hand/fn_05844A/accepted.txt
+ M src/game/hand/fn_0C8A98/accepted.txt
+ M src/game/hand/fn_0C8DC0/accepted.txt
+ M src/game/hand/fn_0C9D4E/accepted.txt
+ M src/game/hand/fn_0C9D78/accepted.txt
+ M tests/infra/check_heavy_lock.sh
+ M tests/names/run_tests.py
+ M tests/verify/check_hand.py
+ M tests/verify_leaf/accepted/multi_sync/expect.txt
+ M tests/verify_leaf/accepted/names_symbol/expect.txt
+ M tests/verify_leaf/accepted/platform_prefix/expect.txt
+ M tests/verify_leaf/accepted/pointer_following/expect.txt
+ M tests/verify_leaf/accepted/status_register/expect.txt
+ M tests/verify_leaf/harness.c
+ M tools/hand_accept.py
+ M tools/names.py
+ M tools/verify_leaf.py
+ M tools/worklist.py
+?? db/names/aliases.txt
+?? db/names/rom.txt
+?? docs/briefs/decompile-one-function.md
+?? docs/notes/assets_levels.md
+?? docs/notes/decompile_target_shape.md
+?? docs/notes/target_shape/
+?? docs/reviews/0008-target-shape.md
+?? logs/0021h-batch.log
+?? mk/assets_levels.mk
+?? src/game/hand/readability_debt.txt
+?? tests/assets_levels/
+?? tests/verify_leaf/accepted/clean_01100A/
+?? tests/verify_leaf/accepted/clean_011612/
+?? tests/verify_leaf/accepted/clean_012062/
+?? tests/verify_leaf/accepted/clean_sketch_031640/
+?? tests/verify_leaf/accepted/clean_sketch_0C9D78/
+?? tests/verify_leaf/mutants/review-readability-branch-on-flag/
+?? tests/verify_leaf/mutants/review-readability-cc-call/
+?? tests/verify_leaf/mutants/review-readability-flag-copy/
+?? tests/verify_leaf/mutants/review-readability-flag-scatter/
+?? tests/verify_leaf/mutants/review-readability-goto/
+?? tests/verify_leaf/mutants/review-readability-local-field/
+?? tests/verify_leaf/mutants/review-readability-redefine-names/
+?? tests/verify_leaf/mutants/review-readability-register-local/
+?? tests/verify_leaf/mutants/review-readability-unnamed-address/
+?? tools/assets/levels.py
+?? tools/assets/maps.py
+
+Peer check: build/work/0021h/PROGRESS.md absent at start; git diff --cached empty; other claude processes: pid 2279836 (started 17:24, running check-hand in build/work/sound-hooks/tree: the sound worker), pid 2392365 (started 18:26, resumed session): neither is a 0021h integrator.
+
+===== ITEM 1a: leaf verifier MF2-MF5 =====
+Paths: identical to the worker's list (git status --short): tools/verify_leaf.py tests/verify_leaf/harness.c tests/verify_leaf/accepted/ (5 modified expect.txt, 5 new clean_* cases) tests/verify_leaf/mutants/review-readability-* (9 new) tools/hand_accept.py tests/verify/check_hand.py mk/hand.mk mk/verify_leaf.mk dev tests/infra/check_heavy_lock.sh src/game/hand/*/accepted.txt (9) src/game/hand/readability_debt.txt
+names_used values in the 9 accepted.txt (8 fields of object_slot / sound_channel) all exist in HEAD db/names/structs.txt: the record does not depend on the names worker's uncommitted edits.
+$ bash -n dev -> exit=0
+$ ./dev check-verify-leaf   (wall 479 s)
+ok rejected wrong-sr-mask: FAIL: verify-leaf FN=004C24 seed=20280701 ram
+open attack value-trigger-wide-input still accepted (wrong only when position_x and position_y are 0x1234 and 0x5678, a 2^-32 event for generated states; only reading the code or a movie (D5) finds it): PASS: verify-leaf FN=02B758 states=2000 coverage=5/5 edges=4/4 rarest_edge=2000 seed=20439217 sou
+PASS: check-verify-leaf accepted=14 mutants_rejected=74/74 open_attacks=1
+exit=0
+$ ./dev check-hand   (wall 536 s, incl. ~250 s waiting for the heavy lock held by another agent's check-verify-leaf; src/platform unmodified in this checkout)
+never executed: 015FC8 (the leaf verifier is its only evidence)
+never executed: 02B758 (the leaf verifier is its only evidence)
+PASS: check-hand functions=9 executed=7 never_executed=2 readability_debt=4
+exit=0
+$ ./dev check-heavy-lock   (wall 443 s, mostly waiting for the lock)
+PASS: check-heavy-lock
+exit=0
+$ git status --short --untracked-files=all -- src/game -> only the 9 accepted.txt (M) and readability_debt.txt (??): no hand-written source changed
+grep: all 9 accepted.txt carry seed=(hidden seed); grep -E "seed=[0-9]" finds nothing
+readability_debt.txt: 004E5E R3,R5 / 05844A R4,R5 / 0C9D4E R5 / 0C9D78 R5 (exactly the four)
+
+PROBE (i) hidden seed: seed = 2^62|randbits(62) written by python secrets into a file in the session scratchpad outside the repository, never printed.
+  run 1: VERIFY_SEED_FILE=<file> ./dev verify-leaf FN=0C8A98 CANDIDATE=tests/verify_leaf/mutants/wrong-carry-flag LABEL=i0021h-probe1 -> exit=2
+FAIL: verify-leaf FN=0C8A98 seed=(hidden seed) flag_c
+  run 2: same, STATES=200000, ps -eo args every 0.2 s (9124 lines): the failing harness exits before a sample caught it
+  run 3: FN=01100A CANDIDATE=tests/verify_leaf/accepted/clean_01100A STATES=200000, ps every 1 s: harness_o2 seen 16 times, harness_san 67 times, args '... rom/ristar.md stdin-hidden 200000 64 200'
+PASS: verify-leaf FN=01100A states=200000 coverage=9/9 edges=8/8 rarest_edge=200000 seed=(hidden seed) source=e3181c0c98b70af8
+  grep -F <decimal seed> and grep -iF <hex seed> over the three outputs, the three result.txt and the ps samples: 0 hits everywhere. result.txt holds 'seed=(hidden seed) seed_digest=5cb9552d6f0c7c08'.
+  Verdict probe (i): as claimed.
+
+PROBE (ii) hand-accept without a hidden seed (hand-accept has no DEST=; mk/hand.mk read: require_hidden_seed() is the first statement of accept(), before any write; sha256 of src/game/hand/fn_015FC8/* and src/game/replacements.txt taken before):
+$ env -u VERIFY_SEED_FILE ./dev hand-accept FN=015FC8 -> exit=2
+FAIL: hand-accept acceptance needs a hidden seed: set VERIFY_SEED_FILE to a file outside the repository holding a random 64-bit number
+$ env -u VERIFY_SEED_FILE ./dev hand-accept FN=015FC8 SEED=123 -> exit=2
+FAIL: hand-accept acceptance takes no visible seed (SEED=/VERIFY_SEED=): a worker who knows the seed can tune a candidate to it; set VERIFY_SEED_FILE
+  sha256sum -c: all unchanged. Verdict probe (ii): refuses as claimed.
+
+PROBE (iii) readability on a scratch copy of tests/verify_leaf/accepted/clean_01100A (build/work/0021h/probe3/):
+  goto added before the final CHARGE: $ ./dev verify-leaf FN=01100A SOURCE=.../goto/fn_01100A.c META=.../goto/meta.txt -> exit=2
+readability: R1 error: line 32: goto
+readability: errors R1
+FAIL: verify-leaf FN=01100A seed=5889955050752827078 readability
+  first loop local color_pair renamed d0: $ ./dev verify-leaf FN=01100A CANDIDATE=.../d0 -> exit=2
+readability: R2 error: line 13: an identifier named after the register d0; name it for what it holds
+readability: errors R2
+FAIL: verify-leaf FN=01100A seed=4511112036745959061 readability
+  Verdict probe (iii): as claimed (R1 goto, R2 register-named local, both errors).
+
+PROBE (iv) verification slots: nothing else held a slot or ran verify_leaf.py (pgrep empty, free 3.8 GB). Four ./dev verify-leaf runs started at 18:57:37 with LABEL=i0021h-probe4b-1..4 (clean_01100A, clean_011612, clean_012062, clean_sketch_0C9D78, STATES=100000); harness_o2/harness_san processes sampled every 0.5 s:
+exit=0 start=18:57:37 end=18:59:00
+exit=0 start=18:57:37 end=18:58:16
+exit=0 start=18:57:37 end=18:58:16
+exit=0 start=18:57:37 end=18:58:23
+  run 1 printed 'dev: waiting for one of 3 verification slots' and finished last
+  samples (count harness-processes):       6 harness=0      73 harness=1      15 harness=2      61 harness=3   -> never more than 3 at once
+  all four PASS (exit=0). Verdict probe (iv): as claimed.
+  (a first attempt, probe4/, counted with pgrep -f and also matched my own shell; discarded)
+
+PROBE (v) hand-accept-batch: list build/work/0021h/probe5/list.txt = scratch copies (fn_XXXXXX dirs) of clean_01100A, clean_011612, clean_012062 + candidates/fn_031640; DEST=build/work/0021h/probe5/dest; hidden seed file as in (i)
+$ VERIFY_SEED_FILE=<file> ./dev hand-accept-batch LIST=... DEST=...   (wall 155 s) exit=0
+FN     insns      reason      executed by movies / detail
+01100A     9 PASS -           none seeds=1
+011612     2 PASS -           none seeds=1
+012062     2 PASS -           none seeds=1
+031640    17 FAIL readability none | FAIL: verify-leaf FN=031640 seed=(hidden seed) readability
+destination: build/work/0021h/probe5/dest; states=200000 per seed; 155 s
+PASS: hand-accept-batch accepted=3 rejected_verifier=0 rejected_readability=1 rejected_other=0
+  git status --short -- src/game candidates: identical before/after; sha256 of src/game/replacements.txt and every src/game/hand/*/* unchanged.
+  dest holds fn_01100A fn_011612 fn_012062 (accepted.txt with seed=(hidden seed), names_used (none)) and its own replacements.txt = HEAD's plus three lines.
+  seeds=1 for all three: function_shape() counts branches+loops of the original; all three are straight-line in the ROM (rarest_edge=states).
+  Verdict probe (v): as claimed.
+
+===== ORCHESTRATOR UPDATE (received during probe iii) =====
+Names/levels worker finished: its files become items N and L of this pass. Commit order: N, then 1a (with the authorised one-line fixture edit if, and only if, check-verify-leaf fails exactly on names_symbol R4->R3 hud_write_only_flag), then L.
+
+===== ITEM N: names tool =====
+$ git status --short --untracked-files=all -- <item N paths>
+ M db/names/README.md
+ M db/names/functions.txt
+ M db/names/ram.txt
+ M db/names/structs.txt
+ M docs/notes/naming.md
+ M mk/names.mk
+ M tests/names/run_tests.py
+ M tools/names.py
+?? db/names/aliases.txt
+?? db/names/rom.txt
+?? tests/names/check_superset.py
+?? tests/names/committed_identifiers.txt
+All 13 listed paths present (tests/names/check_superset.py and committed_identifiers.txt new). tools/names_next.py: absent from disk and not tracked (git ls-files empty): no leftover, nothing to commit.
+Rule 1 read: db/names/rom.txt holds 20 lines of address, kind, size, name, evidence text (code addresses and offsets only); no table contents. aliases.txt: 2 rename aliases (004FCA object_script_run, field sound_channel 0x0A pitch_envelope).
+None of the 8 names in the shipped accepted.txt names_used lines changed (diff touches object_slot 0x18 add, sound_channel 0x0A rename, FFE57B add, 004FCA/01045A functions).
+$ ./dev check-names   (wall 11 s)
+PASS: check-names-superset committed=1998 defined=2333
+PASS: check-names-unit tests=18
+PASS: check-names vars=268 funcs=280 structs=11 fields=144 field_accessors=140 rom_symbols=20 aliases=2
+PASS: names-check vars=268 funcs=280 structs=11 fields=144 field_accessors=140 rom_symbols=20 aliases=2
+exit=0
+
+===== ITEM 1a re-check with the names header of item N =====
+$ ./dev check-verify-leaf   (wall 256 s; build/gen/names.h regenerated by check-names) exit=2
+not ok accepted names_symbol 006A7E: broke R3,R5, expected R4,R5: FAIL: verify-leaf FN=006A7E seed=20288471 readability
+readability: R3 error: line 5: #define HUD_TILE_REDRAW is the RAM address names.h calls hud_write_only_flag
+readability: R5 error: line 20: the local #define HUD_TILE_REDRAW in the address of wr8; use a names.h address or field
+readability: R8 warning: 13 lines for 4 instructions (more than 3 per instruction)
+readability: errors R3,R5
+FAIL: check-verify-leaf accepted=13/14 mutants_rejected=74/74 open_attacks=1 failing=names_symbol
+Cause confirmed: the only failing case is names_symbol; its readability line names R3 and hud_write_only_flag (FFE57B, added to db/names/ram.txt by item N). Authorised edit (orchestrator): tests/verify_leaf/accepted/names_symbol/expect.txt readability=R4,R5 -> readability=R3,R5. Nothing else edited.
+$ ./dev check-verify-leaf   (wall 264 s, after the fixture edit)
+PASS: check-verify-leaf accepted=14 mutants_rejected=74/74 open_attacks=1
+exit=0
+$ ./dev check-hand   (wall 283 s, names of item N in build/gen/names.h; src/platform unmodified here)
+shipped: 9 function(s), every file equal to its verified bytes
+names: every name a shipped function uses has its accepted value in build/gen/names.h
+PASS: check-hand functions=9 executed=7 never_executed=2 readability_debt=4
+exit=0
+Verdict item N: ACCEPTED (check-names identical to the worker's line; check-hand passes with its header)
+89cf118 Names: ROM table symbols, rename aliases, field accessors and an atomic header; check that no committed identifier disappears (268 variables, 280 functions, 20 ROM symbols)
+Staged 75 files (22 modified + 53 new: 5 clean_* accepted cases, 9 review-readability-* mutants, readability_debt.txt); the worker's list plus the authorised names_symbol edit. Verdict item 1a: ACCEPTED
+6ced13e Leaf verifier: hidden seed never visible, names identity in accepted.txt, readability rules as errors with a debt list of four shipped functions, three verification slots, hand-accept-batch (review 0006 MF2-MF5)
+
+===== ITEM 1b: worklist =====
+ mk/worklist.mk    | 10 ++++++++--
+ tools/worklist.py | 51 ++++++++++++++++++++++++++++++++++++++++++++++-----
+ 2 files changed, 54 insertions(+), 7 deletions(-)
+$ ./dev check-worklist   (wall 3 s)
+PASS: check-worklist
+exit=0
+$ ./dev worklist-summary
+functions: total=5202 hand_decompiled=9 translated=5193
+eligible: 627 of 5202
+code bytes: total=318264 hand_decompiled=150 translated=318114
+hand_decompiled share: functions=0.17% bytes=0.05%
+replacements outside the image: 1
+  FFEA70 ram_FFEA70
+all functions: stubs=118 (354 bytes) with_logic=5084 (317910 bytes); a stub is one instruction, a shared byte counts once per kind
+hand_decompiled functions: stubs=2 (4 bytes) with_logic=7 (146 bytes); a stub is one instruction, a shared byte counts once per kind
+claimed: 0
+exit=0
+$ ./dev verify-leaf-eligible TIER=pilot
+total: 683 eligible of 5202 functions (shown 51)
+  51 rows; all ten pilot addresses 004D10 00661E 0053FC 006474 01045A 006A7E 041F34 008F32 00460A 004A6C present as rows. exit=0
+  Note: worklist-summary 'eligible: 627 of 5202' (worklist definition) differs from verify-leaf-eligible's 683 (verifier definition); was 467 in 0021g.
+Verdict item 1b: ACCEPTED
+(first commit b963693 named a tier filter that lives in tools/verify_leaf.py; message amended, same tree)
+d5c55f9 Worklist: stub and with-logic split by functions and bytes, coverage from every movie, worklist-next MAX_INSNS and NO_STUBS filters
+
+===== ITEM 1c: briefs =====
+Read docs/briefs/decompile-one-function.md as the receiving worker. Commands checked:
+  ./dev verify-leaf-lumps FN= LABEL= (mk/verify_leaf.mk, ./dev -n prints tools/verify_leaf.py lumps); ./dev verify-leaf FN= LABEL= [VERIFY_SEED=] (defaults to candidates/fn_<FN>/); ./dev verify-leaf-eligible TIER=pilot (ran in 1b)
+  ./dev -- python3 tools/names.py show 0053FC / FFE57B: print name and evidence; ./dev -- sh -c 'python3 tools/worklist.py show 0053FC $(... --coverage ...)': works (executed=1)
+  grep 'orig_<ADDR>\|void fn_<ADDR>' build/gen/gen_*.c finds gen_000.c:9684 for 0053FC; build/analysis/callgraph.txt and src/platform/m68k_hand.h exist; example names object_slot_sprite_record, sound_channel_staccato, sound_channel_gate_write, sound_channel_gate_reload_write all in build/gen/names.h
+  Owned paths: candidates/fn_<ADDR>/ and build/work/<WORKER>/ only; git forbidden; build/translate/clean/test/hand-accept/check-verify-leaf forbidden; return ends in PASS/FAIL/BLOCKED: decompile-one ...
+Defects (none blocking):
+  D1 section 6 rule 1 still says 'add it with tools/names.py add-*' (word-for-word quote of review 0006); the bracket overrides it for the pilot, but a weak worker reads the imperative first.
+  D2 step 8 'one run takes about ten seconds': my 20000-state runs took 20-40 s wall including the compile.
+  D3 section 4 demands exactly three includes including names.h; the 0C9D78 example omits the includes and the clean_01100A fixture has two, so the worker sees no full-file example of the 0C9D78 size.
+  D4 step 5's worklist show needs every --coverage by hand; a make target would be harder to get wrong.
+Verdict item 1c: ACCEPTED
+e8b83e2 Briefs: decompile one function for the pilot tier, hidden-seed batch acceptance in the integration brief, leaf verifier note after review 0006
+
+===== ITEM L: level extractor =====
+$ git status --short --untracked-files=all -- <item L paths>: all 7 untracked, present
+Rule 1 read: no byte runs or data arrays in tools/assets/levels.py, maps.py, tests/assets_levels/*, the note (grep for 12+ hex byte runs and 8+ element hex lists: 0 hits); outputs go to --out under build/assets/levels
+$ ./dev check-assets-levels   (wall 65 s)
+runner: jobs=267
+json output                        41/41
+movie level 0                      14/14
+stage background graphics          21/21
+stage block definitions            37/37
+stage block map                    37/37
+stage bonus tile graphics          16/16
+stage object list                  40/40
+stage object palette               40/40
+stage object state                 40/40
+stage palette                      21/21
+stage tile attribute bytes         37/37
+stage tile attribute words         37/37
+stage tile graphics                21/21
+movie: level 0 in-situ at frames 1720, 1750, 1800 ok
+levels: 40 descriptions, 37 reachable stages verified for objects, layout and tile data
+PASS: check-assets-levels levels=40 verified=37
+exit=0
+git status --short --untracked-files=all identical before and after the check: nothing written outside build/.
+$ ./dev check-assets-levels LEVELS_REQUIRE=0DEAD0 -> exit=2
+FAIL: check-assets-levels function fn_0DEAD0 not found in build/gen
+$ grep -n "gen_[0-9]" mk/assets_levels.mk -> no match (exit=1); the runner sources come from tests/assets_levels/gen_sources.py at make time
+Why 3 of 40 are not verified (docs/notes/assets_levels.md section 2 and lines 345-350; tools/assets/levels.py REACHABLE_STAGE_COUNT=37): stages 37-39 have object lists but lie past the 37-entry bonus graphics table 001856B4 (entry 37 is not a pointer), so no scene loads them and they have no layout or tile data. Not silent: their object list, palette and state are still checked (40/40 rows) and verified=37 counts only stages 0-36.
+Finding (not a rejection): check_levels.py prints 'movie: no private game binary, in-situ check skipped' or 'movie: run failed' and still ends PASS; the PASS line does not mention the movie, so it does not overclaim, but a missing in-situ run is only visible above the last line. In this run it ran: 'movie: level 0 in-situ at frames 1720, 1750, 1800 ok'.
+Verdict item L: ACCEPTED
+551af7b Assets: level descriptions and maps for 40 stages, 37 reachable stages checked against the translated loaders and level 0 in the movie
+
+===== ITEM 2: design documents (target shape, review 0008) =====
+Files: docs/notes/decompile_target_shape.md (492 lines), docs/notes/target_shape/ (7 .c, platform_vdp.h, stage2.h), docs/reviews/0008-target-shape.md (423 lines, verdict ADOPT WITH CHANGES).
+Rule 1 read: every example is our own C (functions over names.h names, CHARGE sums, adapters, prototypes); no data tables, no byte arrays; grep for 68000 mnemonics in the two documents finds one prose mention of move.b and no listing lines.
+Compile (the note's own script, section 1):
+$ ./dev -- sh build/work/design-shape/e4/compile/compile.sh
+fn_004E44_stage1 ok
+fn_004E44_stage3 ok
+fn_015FC8_adapter ok
+fn_015FC8_stage1 ok
+fn_015FC8_stage2 ok
+fn_01ECCC_adapter ok
+fn_01ECCC_stage2 ok
+All seven compile with -O2 -Wall -Wextra -Werror against today's build/gen (names of item N included) and the note's include copy.
+Finding: the script, its names.h copy and stage2_glue.h live under build/work/design-shape/ (uncommitted, gitignored); from a fresh checkout only the two stage-1 files can be compiled. Recorded, not a rejection (design document).
+Verdict item 2: ACCEPTED
+a71aa8a Design: target shape of a decompiled function (plain C with generated adapters, timing and live masks), examples, review 0008 (ADOPT WITH CHANGES)
+
+===== ./dev test (after items N, 1a, 1b, 1c, L committed; item 2 committed during the run, docs only) =====
+$ RISTAR_MEM_REPORT=1 ./dev test   (wall about 999 s)
+PASS: test 26 checks
+dev: memory peak 467M of cap 5G
+exit=0
+All 27 measured lines exit=0; check-ref-pictures:
+PASS: check-ref-pictures attract=3515/9000 idle=2624/3000 level1=3599/3600 options=3399/3400 pause=3199/3200 random=5999/6000 round1_long=13995/14000 sound_test=1739/1740
+
+===== ITEM 3: docs/STATUS.md =====
+Updated: state line, Now running (sound wiring only), ./dev test line, worklist split and readability debt, leaf verifier MF2-MF5 lines, design direction (review 0008), open decision for the owner, names and level data with follow-ups, worker tiers, row 0021h, Next, Uncommitted.
+01eed67 Docs: STATUS after batch 0021h
+
+===== END OF PASS 0021h =====
+$ git log --oneline -9
+01eed67 Docs: STATUS after batch 0021h
+a71aa8a Design: target shape of a decompiled function (plain C with generated adapters, timing and live masks), examples, review 0008 (ADOPT WITH CHANGES)
+551af7b Assets: level descriptions and maps for 40 stages, 37 reachable stages checked against the translated loaders and level 0 in the movie
+e8b83e2 Briefs: decompile one function for the pilot tier, hidden-seed batch acceptance in the integration brief, leaf verifier note after review 0006
+d5c55f9 Worklist: stub and with-logic split by functions and bytes, coverage from every movie, worklist-next MAX_INSNS and NO_STUBS filters
+6ced13e Leaf verifier: hidden seed never visible, names identity in accepted.txt, readability rules as errors with a debt list of four shipped functions, three verification slots, hand-accept-batch (review 0006 MF2-MF5)
+89cf118 Names: ROM table symbols, rename aliases, field accessors and an atomic header; check that no committed identifier disappears (268 variables, 280 functions, 20 ROM symbols)
+2e31778 Log integration batch 0021g
+354383c Docs: STATUS after batch 0021g
+$ git status --short   (before this log's commit)
+?? logs/0021h-batch.log
+accepted=6 (N, 1a, 1b, 1c, L, 2) rejected=0; STATUS and log commits follow
