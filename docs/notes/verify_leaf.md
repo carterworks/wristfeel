@@ -1,6 +1,9 @@
 # verify-leaf: the small verifier for leaf replacements
 
-Status: hardened after review 0005 (`docs/reviews/0005-decompile-pilot.md`).
+Status: hardened after review 0005 (`docs/reviews/0005-decompile-pilot.md`);
+review 0006 MF2-MF5 done (names identity, readability rules, hidden seed,
+verification slots). MF1 (aliased operands), MF6 (pointer lint), MF7 and MF8
+are open.
 This is the first slice of the per-function verifier of
 `docs/notes/verifier_design.md`. It accepts the easiest class of hand-written
 replacement (leaf functions) before the full verifier (design tasks D3-D5)
@@ -8,12 +11,14 @@ exists. The full verifier re-checks every function this tool accepts, in the
 live platform, with deferral and fork replay.
 
 ```
-./dev verify-leaf FN=00XXXX [STATES=20000] [VERIFY_SEED=n]      candidates/fn_00XXXX/
+./dev verify-leaf FN=00XXXX [STATES=20000] [VERIFY_SEED=n] [LABEL=l]  candidates/fn_00XXXX/
 ./dev verify-leaf FN=00XXXX CANDIDATE=<dir>                      any directory laid out like a candidate
 ./dev verify-leaf FN=00XXXX SOURCE=<file> [META=<file> | SYNC=A,B] [STATES_FILE=<file>]
-./dev verify-leaf-lumps FN=00XXXX [SYNC=A,B]                     costs, lumps, suggested sync set
+./dev verify-leaf-lumps FN=00XXXX [SYNC=A,B] [LABEL=l]           costs, lumps, suggested sync set
 ./dev verify-leaf-eligible [SUBSYSTEM=name] [FROM=rank] [TO=rank] [LIMIT=n]
-./dev check-verify-leaf [ONLY=name,name]                         self-test: accepted, mutants, open attacks
+                           [TIER=pilot|weak|strong] [MAX_INSNS= MAX_SYNC= MAX_LOOPS= MAX_BASES=] [EXECUTED=1] [NO_STUBS=1]
+./dev check-verify-leaf [ONLY=name,name]                         self-test: steps, accepted, mutants, open attacks
+VERIFY_SEED_FILE=<file> ./dev hand-accept-batch FNS="..." | LIST=<file> [STATES=200000] [DEST=<dir>]
 ```
 
 ## What it proves
@@ -168,6 +173,24 @@ static ROM address. At 2026-12-09: 683 eligible functions of 5202.
 memory operands, bytes, address) with `rank=`, `subsystem=`, `name=` and
 `callers=` hints; a rank is stable only while `build/gen/functions.json` is.
 
+With a filter it also prints `sync=` (the sync points beyond the entry the
+lump cap and the loops need, as `suggest SYNC=` computes them; `?` when an
+extra cannot be bounded), `bases=` (address registers dereferenced, a7 aside:
+saving registers on the stack cannot alias game data) and `movies=` (the
+recorded movies whose `build/movies/coverage/<movie>/coverage.bin` marks the
+entry executed). `TIER=` applies the ceilings of review 0006:
+
+| tier | insns | sync | loops | bases | also |
+|---|---|---|---|---|---|
+| pilot | 12 | 0 | 0 | 1 | executed by a movie, not a stub |
+| weak | 30 | 2 | 1 | - | every loop count proven (a `dbf` from an immediate) |
+| strong | 80 | 8 | - | - | |
+
+`MAX_*`, `EXECUTED=1` and `NO_STUBS=1` override or add to a tier. At
+2026-12-09: pilot 51, weak 582, strong 679 functions; the pilot set contains
+all ten of review 0006 E1 and leaves out its two reserves (`04245C`,
+`0053B4`: two or three base registers).
+
 ## The lump tool
 
 ```
@@ -205,6 +228,125 @@ pointer_repairs=`, the RAM the original read), the sync point (`record index`,
 0-based) and the first difference. Replay a failure with `VERIFY_SEED=<seed>`.
 The full report is `build/work/verify_leaf/XXXXXX/<LABEL>/result.txt`.
 
+## Readability rules (review 0006 C2, MF3)
+
+After the comparison passes, the tool applies these rules to the source
+(comments removed, tokens as the lint reads them). Each break prints
+`readability: R<n> error|warning: <where and what>`, and the summary line
+`readability: clean` or `readability: errors R<n>,...`. Any error makes the
+last line `FAIL: verify-leaf FN=... seed=... readability`; `both builds
+agree` is in `result.txt` above it. Warnings never fail.
+
+| rule | kind | exact check |
+|---|---|---|
+| R1 | error | any `goto` |
+| R2 | error | any identifier named `d0`-`d7` or `a0`-`a7` (a declaration needs one; the review counted declarations) |
+| R3 | error | a `#define NAME` whose lower-cased `NAME` is a `names.h` identifier, or whose value is a RAM address (24 bits `>= E00000`, masks `FFFFFFFF`/`FFFF0000`/`FFFFFF00` excluded) that `names.h` names |
+| R4 | error | a `#define NAME` whose value is such a RAM address that `names.h` does not name |
+| R5 | error | inside the first argument of `rd8/16/32` or `wr8/16/32`, after removing `c->a[n]`/`c->d[n]`: any integer literal, or a local `#define` that is not a `names.h` identifier |
+| R6 | error | an `if`/`while`/`for`/`switch` or `?:` condition that reads `c->x/n/z/v/c`, calls `m68k_cc_*`/`m68k_get_ccr`/`m68k_get_sr`, or uses a local assigned (directly or through other locals) from one of those |
+| R7 | warning | a `CHARGE(...)` argument containing `- <number>` |
+| R8 | warning | non-blank lines that are not only braces, directives excluded, more than 3 x instructions |
+| R9 | warning | `CHARGE` calls more than exits (`m68k_rts`) + `SYNC`s + 2 |
+| R10 | error | `m68k_flags_*` calls more than 2 x (exits + `SYNC`s) |
+
+R7-R10 apply only above two instructions, as in the review; a one-instruction
+stub (`SYNC`, `CHARGE`, `m68k_rts`) never breaks R1-R6 either. Departures from
+the review's script, on purpose: R6 also catches `m68k_cc_*` calls and copies
+of a flag into a local (the two cheapest ways around the review's form, both
+mutants); R3 does not exempt names ending in `_size` (the review's script
+did, so it missed `0C9D68`'s `SOUND_CHANNEL_SIZE`, which is `names.h`
+`sound_channel_size`). What the rules cannot see: an address computed into a
+local before the `rd*` call (`uint32_t p = base + 0x20; rd8(p)` passes R5),
+a flag tested inside a helper that returns it, and every judgement of C3 item
+8; the integrator reads for those.
+
+On the 35 candidates of 2026-12-09: clean are the 18 one-instruction stubs and
+`01100A 011612 012062 015FC8 01A7D2 02B758 0C8A98`; rejected are `004C24`
+(R3,R5), `004E5E` (R3,R5; warnings R7,R8,R9), `009C3A` (R3,R4,R5), `016E6A`
+(R3,R5), `031640` (R5,R6,R10; warnings R7,R8,R9), `05844A` (R4,R5), `0C9D4A`
+(R5), `0C9D4E` (R5), `0C9D68` (R3,R5; warning R7), `0C9D78` (R5). The review's
+two sketches (`031640`, `0C9D78`) are clean.
+
+**Debt.** Four functions shipped before the rules break them: `004E5E`,
+`05844A`, `0C9D4E`, `0C9D78`. `src/game/hand/readability_debt.txt` lists each
+with exactly the error rules it breaks. A run passes despite those errors only
+when the verified source is the shipped file `src/game/hand/fn_XXXXXX/` of a
+listed function and the broken rules equal the listed ones; the PASS line then
+ends `readability_debt=R3,R5`. `hand-accept` verifies a staged copy, so it
+never benefits; `tools/hand_accept.py` refuses any function on the list but
+those four; a listed function that became clean (or worse) fails until the
+line is changed. `check-hand` prints the count in its last line.
+
+## Hidden seed (MF4)
+
+`VERIFY_SEED_FILE=<file>` makes the seed hidden. The seed is passed to the
+harness on stdin (`harness_o2 ROM stdin-hidden ...`), never in a command line,
+and `VERIFY_SEED_FILE` is removed from the environment of every child. The
+failing-state report prints `seed=(hidden seed)`, `result.txt` records
+`seed=(hidden seed) seed_digest=<16 hex of SHA-256>`, and every decimal and
+hex form of the seed is redacted from output and `result.txt`. A hidden seed
+below 2^40 is refused (its digest could be searched). `VERIFY_SEED_INDEX=2`
+derives a second hidden seed from the same file. `hand-accept` and
+`hand-accept-batch` refuse to run without `VERIFY_SEED_FILE` or with `SEED=`;
+`hand_accept.py check-shipped` refuses an `accepted.txt` whose PASS line holds
+a numeric seed. Same-user processes can still read the seed file itself if
+they learn its path (which is in the integrator's environment): keep it in a
+private directory outside the repository.
+
+## Names identity (MF2)
+
+`result.txt` and the verifier's PASS output carry `names_origin=`,
+`names_sha256=` (of the `names.h` it compiled with) and `names_used=`: every
+`names.h` identifier the source spells, closed over the identifiers those
+definitions spell, each with its value (a macro's replacement text, or
+`inline:<12 hex>` of a helper's normalised definition). Acceptance writes
+`names_sha256` and `names_used` into `accepted.txt`. `hand-verify` and
+`check-hand` recompute `names_used` from the shipped source and the current
+`build/gen/names.h` and fail with `names changed: <name> old=<v> new=<v>` on
+any difference, including a name that disappears and a new `names.h`
+identifier that a source spells as a local name. Only used names count, so
+adding names leaves every accepted function valid: the uncommitted names
+tool of 2026-12-09 adds 317 identifiers and changes 2 (`object_script_run*`,
+a function rename with an alias); the nine shipped functions' used names are
+identical under both headers.
+
+## Concurrency (MF5)
+
+`verify-leaf` and `verify-leaf-lumps` do not take the heavy lock. `./dev`
+gives each one of `RISTAR_VERIFY_SLOTS` (default 3) counting slots, flock'd
+files in `$XDG_RUNTIME_DIR` (outside `build/`, which `clean` deletes); each
+run is still under the `RISTAR_MEM_MAX` cap (one run peaks at 92 MiB).
+`./dev --verify-slot -- <cmd>` holds a slot for an ad-hoc command.
+`check-verify-leaf`, `hand-accept`, `hand-accept-batch`, `hand-verify` and
+`check-hand` stay heavy. A run reads `rom/`, `build/gen/gen_*.c`,
+`build/gen/functions.json`, `build/gen/names.h`, `db/names/`, `mk/game.mk`,
+`src/platform/` and `tests/verify_leaf/harness.c`, and writes only under
+`build/work/verify_leaf/<FN>/<LABEL>/` (its cache, private translation and
+include copies included) and the compiler's temporary files (checked with
+strace). It never writes `build/gen/names.h`: when that file is older than
+`db/names/`, the run renders a private copy from the database and says so in
+`names_origin=`. Two runs of one function with different `LABEL`s are
+independent; the same `LABEL` twice overwrites itself. Measured: one
+20,000-state run of `015FC8` 10.1 s; six started together 22.0 s wall (three
+at 10.7-11.0 s, three waited for a slot and ended at 21.7-22.0 s).
+
+## Batch acceptance
+
+`./dev hand-accept-batch` (`tools/hand_accept.py batch`) takes `FNS="..."` and
+or `LIST=<file>` (addresses or `fn_XXXXXX` directories, `#` comments),
+`STATES=` (default 200,000) and `DEST=<dir>`. It needs `VERIFY_SEED_FILE`. For
+each function, three at a time: stage, lint, verify with the hidden seed
+(label `batch-<time>-s1`) and, when the function has a branch or a loop, with
+the derived second seed (label `batch-<time>-s2`); then install the passing
+ones (into `DEST` and its own copy of `replacements.txt` when given), with the
+second-seed line in `accepted.txt`. One table row per function (instructions,
+PASS/FAIL, reason `verifier`/`readability`/`names`/`lint`/`install`, movies
+executing it) and the last line `PASS: hand-accept-batch accepted=<n>
+rejected_verifier=<n> rejected_readability=<n> rejected_other=<n>`. Dry run of
+2026-12-09 into a scratch directory: `01100A 0C8A98 02B758` accepted,
+`031640` rejected for readability, 403 s.
+
 ## Worker gotchas
 
 - Address registers hold 32-bit values; a word `lea` sign-extends:
@@ -222,7 +364,7 @@ The full report is `build/work/verify_leaf/XXXXXX/<LABEL>/result.txt`.
 
 - `VERIFY_SEED_FILE=<file outside the repository> ./dev verify-leaf FN=...`
   reads the seed from the file; it wins over `VERIFY_SEED=`/`SEED=` and the
-  output says `seed=(hidden seed)`.
+  output says `seed=(hidden seed)` (section Hidden seed).
 - `CANDIDATE=<dir>` verifies any directory laid out like a candidate
   (`fn_XXXXXX.c`, `meta.txt`, optional `states.txt`; any other `.c`/`.h` in it
   is refused, because the game build would include a sibling header first).
@@ -279,7 +421,7 @@ The full report is `build/work/verify_leaf/XXXXXX/<LABEL>/result.txt`.
 The tool reads the translated body of `fn_XXXXXX` from `build/gen/gen_*.c` and
 checks that its `INSN(0xADDR, cost)` sequence equals `build/gen/functions.json`.
 If it does not, it regenerates the translation into its own work directory
-(never `build/gen`). The private harness links exactly the original body
+`build/work/verify_leaf/<FN>/<LABEL>/translation` (never `build/gen`). The private harness links exactly the original body
 (built with an `INSN` that calls the trace hook at the boundary a candidate's
 `SYNC` observes), the candidate's harness object, `bus.c` and
 `tests/verify_leaf/harness.c`, against the real `rom/ristar.md` and 64 KiB of
@@ -295,15 +437,38 @@ takes 11 s at 20,000 states and 83 s at 200,000; peak child RSS 93 MiB.
 
 - `game-flags`: verify-leaf's flags equal `make -n` of the game and trace
   rules for a source under `tests/`;
+- `hidden-seed`: a failing mutant and a passing 20,000-state case run with a
+  fresh `VERIFY_SEED_FILE`; while they run, the command line and environment
+  of every process under the run's work directory are sampled every 5 ms.
+  The seed (decimal or hex) must appear in no output, `result.txt` or command
+  line, the harness must not inherit `VERIFY_SEED_FILE`, at least one harness
+  command line must have been sampled, the failure report must say
+  `(seed=(hidden seed))`; `hand-accept` must refuse `--seed` and a missing
+  `VERIFY_SEED_FILE`; a numeric seed in an `accepted.txt` must be refused;
+- `names-identity`: `hand-verify` of a shipped function against a `names.h`
+  copy with one used value changed must fail with `names changed: <name>
+  old=<v> new=<v>`, and against a copy with an unrelated name added must pass;
+- `readability-debt`: the debt list passes the listed rules only for the
+  shipped bytes, fails a listed function that became clean or breaks one more
+  rule, and refuses a function not shipped before the rules;
 - `tests/verify_leaf/accepted/*`: correct candidates that must PASS
   (straight line, branches, boundaries, a counted loop with a sync point, a
   dbf loop with a proven count, seven sync points, a status-register read, a
-  names.h symbol, a pointer loaded from RAM);
+  names.h symbol, a pointer loaded from RAM; the five clean `clean_*` cases:
+  `01100A 011612 012062` and the review's sketches of `031640` and `0C9D78`).
+  A case with `readability=<rules>` in `expect.txt` (five shapes written
+  before the rules) must compare equal on both builds and then fail on
+  exactly those rules;
 - `tests/verify_leaf/mutants/*`: wrong or forbidden candidates that must FAIL
   with the reason in `expect.txt`; this includes every exploit of review 0005
   verbatim (`review-x1-ifdef` ... `review-x5-include-original`,
   `review-false-loop-override`, `review-rule7-stale-read`,
-  `review-boundary-without-states`) and the attacks added since (`attack-*`);
+  `review-boundary-without-states`), the attacks added since (`attack-*`),
+  and one mutant per readability error rule (`review-readability-goto`
+  R1, `-register-local` R2, `-redefine-names` R3, `-unnamed-address` R4,
+  `-local-field` R5, `-branch-on-flag` (the old `031640`) R5,R6,R10,
+  `-flag-copy` and `-cc-call` R6, `-flag-scatter` R10): each is correct and
+  must fail on exactly its rules;
 - `tests/verify_leaf/open/*`: attacks that still pass, reported, never
   failing the check.
 
