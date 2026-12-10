@@ -31,10 +31,29 @@
             # Test-oracle sources only. Neither is linked into the game binary.
             GPGX_SRC = gpgx;
             MUSASHI_SRC = musashi;
+            # A headless compositor (with Xwayland) for check-play; an env var rather than a
+            # package so it adds nothing to PATH or the build environment of every shell.
+            RISTAR_WESTON = "${pkgs.weston}/bin/weston";
           };
       in {
         default = shellFor [ ];
         web = shellFor [ pkgs.emscripten pkgs.nodejs pkgs.llvm_22 pkgs.chromium ];
+      });
+
+      # The game needs the checkout's rom/ and build/, which never enter the store,
+      # so the app runs ./play from the directory nix run was started in.
+      apps = forAll (pkgs: {
+        default = {
+          type = "app";
+          meta.description = "Build if needed and play Ristar (runs ./play in the checkout)";
+          program = toString (pkgs.writeShellScript "ristar-play" ''
+            if [ ! -x ./play ] || [ ! -f ./flake.nix ]; then
+              echo "nix run: start it from the root of the Ristar checkout; it runs ./play there" >&2
+              exit 2
+            fi
+            exec ./play "$@"
+          '');
+        };
       });
     };
 }
