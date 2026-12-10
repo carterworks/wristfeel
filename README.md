@@ -25,22 +25,25 @@ Play:
 The first build statically translates the ROM and writes generated C to `build/gen/`.
 `./dev build` builds without starting the game; it also builds `build/ristar-headless` and `build/ristar-trace`, which take an input movie instead of a keyboard.
 
-Keys (the table in `src/platform/backend_sdl.c`):
+Keys and controller (the tables `key_bindings[]` and `pad_bindings[]` in `src/platform/backend_sdl.c`):
 
-| Pad button | Key |
-|---|---|
-| Up | Up arrow |
-| Down | Down arrow |
-| Left | Left arrow |
-| Right | Right arrow |
-| A | A or Z |
-| B | S or X |
-| C | D or C |
-| Start | Return |
+| Pad button | Key | Controller (SDL GameController names) |
+|---|---|---|
+| Up | Up arrow | D-pad up or left stick up |
+| Down | Down arrow | D-pad down or left stick down |
+| Left | Left arrow | D-pad left or left stick left |
+| Right | Right arrow | D-pad right or left stick right |
+| A | A or Z | X |
+| B | S or X | A |
+| C | D or C | B |
+| Start | Return | Start |
 
 F11 or Alt+Return toggles fullscreen.
-Escape, or closing the window, quits.
-Only player 1 is mapped: the keyboard and the first SDL game controller feed controller port A; port B always reads no buttons.
+Ctrl+Q, or closing the window, quits. Escape does nothing.
+Only player 1 is mapped: the keyboard and the first controller SDL maps feed controller port A; port B always reads no buttons.
+The game prints one line naming the controller it uses (or `no controller seen by SDL (keyboard only)`) at start and again when one is plugged in or out. A Steam controller in Steam's desktop configuration types keys instead (docs/notes/play.md, "Steam controllers").
+
+Every run records player 1's inputs to `build/sessions/<date>-<time>-<pid>.movie` (the newest 20 are kept), and the game's last line says why it stopped, for example `ristar: exit: window closed` or `ristar: exit: signal SIGSEGV at frame 122; inputs recorded in ...`. `./play` repeats that line last and, when the exit status is not 0, says how to replay and report the session. Exit statuses and the replay command: docs/notes/play.md.
 
 Known not to work:
 
@@ -54,7 +57,9 @@ Checks:
 
 builds the game and runs the checks that are expected to pass.
 `./dev check-sdl-input` is not part of `./dev test`.
-It replays `movies/level1.txt` as SDL keyboard events through the real SDL backend and compares every frame hash with the headless binary; it also checks every key bit at the controller port and that Escape and window close end the run with exit status 0.
+It replays `movies/level1.txt` as SDL keyboard events through the real SDL backend and compares every frame hash with the headless binary; it also checks every key bit at the controller port, that Escape is ignored, that Ctrl+Q, window close and SDL_QUIT end the run with exit status 0 and the right exit line, and runs the controller cases on SDL's in-process virtual joysticks (a test binary only; `build/ristar` does not link them).
+`./dev check-session` records sessions in the SDL binary (a long movie, Ctrl+Q, window close, SIGINT, SIGTERM, SIGSEGV, SIGKILL) and replays each one in the headless binary frame by frame.
+Both hide the machine's own input devices from SDL so that no real controller is opened.
 
 ## Sound
 
