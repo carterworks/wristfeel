@@ -1,18 +1,119 @@
 # Status
 
-State described: commit `a4a8484` (integration pass 0021m: the trap report and `./dev trap-to-db`; the merge of the static indirect-target database, the coverage movies and the timing-lead diagnosis, which fixes the owner's stop after round 1-1; the owner's play-through as a movie). Pass 0021l (`5f98a0a`: the build works from an empty build directory, `check-clean-build`), pass 0021k (exit reasons, Escape ignored, session recording, controller line) and pass 0021j (sound in the game, rule 14) is described below it. The sections from 1 on still describe commit `1477ea6` ("Log integration checks 0020") unless this top part says otherwise; where they disagree, this top part is newer. "logs/0020" means `logs/0020-unwind.log`.
+State described: integration pass 0021n (the timing fix with its review 0011, the verifier self-test fix, the 045F1E trap edge, the movie round1_clear, the platform pad rule and audio log). The 0021m and older parts below are kept for history; where they disagree, this top part is newer. "Held" means the `--z80-held` test configuration, "sound" the game as played.
+
+## The owner's decision of 2026-12-10: two builds
+
+The owner, verbatim: "okay. option C". Two builds from one source tree (docs/DESIGN.md, "Two builds"):
+- The EXACT build is the static translation: what `./play` runs and what is compared with the reference emulator, frame-identical in the sound configuration (achieved in this pass on every default movie). It is the proof of fidelity, as a matching ROM is for other decompilation projects, and it stays pure translation. The two one-instruction hand-written stubs still in it (fn_0044AE, fn_0C8DC0) are exact and move to the decompiled build when its first step lands; then a check guards that the exact build has no hand-written code.
+- The DECOMPILED build (`build/ristar-decomp`) is the program made of hand-written C with its own timing. Its standard: per-function equivalence for every function in it; every movie reaches its end with no trap; picture agreement with the exact build measured and reported per movie (a measurement, not a gate). Road: leaf functions (cheaper worker tier), then the verifier for functions that call others, then hardware-touching functions, then, when the agreement numbers show where it first leaves the exact build, the game's timing-dependent behaviours as explicit rules.
+- The quiet-call contract (hand-written functions kept frame-exact with the translation as a shadow) is shelved, not built; its note and review stay as a recorded option.
+- Switching `./play` to the decompiled build is the owner's decision, later, on evidence.
+- Decompiled build, per pass (functions, code bytes and executed instructions hand-written; per-movie agreement with the exact build): not built yet (design docs/notes/decomp_side_build.md reviewed, review 0014; implementation is next).
 
 ## Now running / Next / Blocked
 
-- Updated by integration pass 0021m on 2026-12-10 at about 09:30 MST.
-- THE OWNER'S NEW INSTRUCTION, verbatim, 2026-12-10 morning: "go as far as you can - figure out the level 2 crash, get frame perfect, etc." Priority order decided from it:
-  - A. The stop after round 1-1: EXPLAINED AND FIXED in this pass (below). Remaining: a movie that finishes 1-1 and plays 60 seconds of 1-2 in BOTH configurations (the landed movie does it in the sound configuration; in z80-held the same inputs part from the sound run at frame 5548 and stay in 1-1). The three hypotheses were: a hang waiting on the sound driver that the 9 December binary did not run; a trap in clear/tally/next-round code; the Escape quit (fixed in 0021k). It was the second kind: a trap at an unmapped indirect target, on the way into the round 1-1 bonus area.
-  - B. Frame perfect: the timing fix is IN PROGRESS in a worktree (two workers, game side and oracle side; all rules together or none; held floors never drop; `check-timing-lead` to zero lead; a fresh review of the game side before acceptance); then the sound configuration to the held standard; then the remaining non-identical frames one by one; then audio sample comparison.
-  - C. Everything a player can hit: this pass (trap report, the merged database, the idle trap fixed).
-  - D. Decompilation: leaf-verifier step 1 (liveness at exit, hardware-writer eligibility, aliased-operand states) in progress in a worktree; no hand-written functions beyond the 15 in the hand-charged form until the timing fix and generated charges are in; then the cheaper worker tier.
-  - E. Browser parity, lowest.
-- Worker limit: 4 Opus workers plus the integrator and a reviewer when needed.
-- POLICY from now on: any indirect edge or entry found by any worker reaches the integrator in the same pass cycle as a database-only change, never held for a larger merge. (The edge behind the owner's second report had been found days of work earlier and sat unmerged in a worktree.)
+- Updated by integration pass 0021n on 2026-12-10 at about 15:10 MST.
+- The owner's instruction of 2026-12-10, verbatim: "go as far as you can - figure out the level 2 crash, get frame perfect, etc." Priorities, in order:
+  - A. Play-ahead: re-type the desynced play-ahead movies on the fixed timing (list below), then play on from round 1-2.
+  - B. Frame-exact: the sound configuration now equals the reference emulator on every frame of every default movie; next is the audio sample-stream comparison.
+  - C. Indirect surface follow-up (the static follow-up's gate rules and `check-callgraph-tables` are delivered and go to review first).
+  - D. Decompilation: the decompiled build (owner's decision above), first its implementation step.
+  - E. Browser parity.
+- Worker limit for now: 2 Opus workers plus the integrator.
+- Furthest point played with no stop:
+  - on the current build (sound and held end at the same place): round 1-2 at x 4300, frame 27,999 of the held_round1_boss inputs (not landed: its boss route is desynced); landed: movies/round1_clear, round 1-1 cleared, round 1-2 to x 320 at frame 12,599, both configurations;
+  - on the pre-fix build: sound, round 2-1 flood arena won, frame 39,356 (the trap at 39,357 is fixed by this pass's edge); held, round 2-1 at the tower, frame 27,999; predicted on the test rig only: round 2-2 at x 1271.
+- `./dev test` on this pass's tree: `PASS: test 39 checks`, 3802 s, one run, nothing rerun (logs/0021n-batch.log); `PASS: check-movies-long runs=122 configs=2 frames=859200` (all 61 long movies to their end in both configurations).
+- POLICY (since 0021m): any indirect edge or entry found by any worker reaches the integrator in the same pass cycle as a database-only change.
+
+#### FRAME-EXACT TIMING: LANDED (pass 0021n: 1b29fec rules, 382e793 docs, cf4d6d5 test list)
+
+- The game and the test rig now charge the 68000 rules of docs/hw/timing_spec_2.md (opcode-group costs, data-dependent bit, MULS, DIVU and DIVS costs, refresh skip, interrupt entry by E-clock phase, refresh after the interrupt test). `PASS: check-timing-lead movie=level1 first_difference frame=159 line=22 pc=004E52 lead=154 polls=710 lead_min=0 lead_median=0 lead_max=0 lead_mean=0.0 nonzero=0` (lead 0 on all 710 polls; was nonzero=688). The rig alone: `check-timing-lead-rig` the same. 353 instruction vectors: `PASS: check-timing-vectors vectors=353 time_differences=0 table_differences=0 result_notes=44`.
+- Reference pictures, frames equal to the reference emulator (equal / within 64 px), before = the 0021m floors, after = measured on this pass's clean build:
+
+  | movie (frames) | sound before | sound after | held before | held after |
+  |---|---|---|---|---|
+  | attract (9000) | 5282/5620 | 9000/9000 | 3515/3591 | 3766/3875 |
+  | idle (3000) | 2683/2792 | 3000/3000 | 2624/2694 | 2597/2692 |
+  | level1 (3600) | 2086/2313 | 3600/3600 | 3599/3600 | 3600/3600 |
+  | options (3400) | 3399/3400 | 3400/3400 | 3399/3400 | 3399/3400 |
+  | pause (3200) | 1757/1854 | 3200/3200 | 3199/3200 | 3200/3200 |
+  | random (6000) | 2115/2669 | 6000/6000 | 5999/6000 | 6000/6000 |
+  | round1_long (14000) | 1812/1987 | 14000/14000 | 13995/14000 | 13998/14000 |
+  | sound_test (1740) | 1739/1740 | 1740/1740 | 1739/1740 | 1740/1740 |
+  | boss_rush (5000) | 4999/5000 | 5000/5000 | 4999/5000 | 5000/5000 |
+  | round_select (4400) | 3026/3027 | 4400/4400 | 3026/3027 | 4399/4400 |
+  | sound_theater (4400) | 4399/4400 | 4400/4400 | 4399/4400 | 4400/4400 |
+  | time_attack (5000) | 2510/2724 | 5000/5000 | 2510/2724 | 5000/5000 |
+  | grab_b (7000) | 2128/2647 | 7000/7000 | 6999/7000 | 7000/7000 |
+  | user_round1_clear (20520) | 1502/1963 | 20520/20520 | 1502/1963 | 19357/19540 |
+  | round1_clear (12600, new) | - | 12600/12600 | - | 12599/12599 |
+
+- The sound configuration is now the strict standard (tests/ref_pictures/floors_sound.txt). The held configuration is kept as a test option for game-versus-rig and no-trap checks with its floors at the measured values, because with the Z80 held the reference emulator and the real timing differ in ways the sound configuration does not show (review 0011, section A); its idle floor dropped 2624/2694 -> 2597/2692 by the coordinator's decision, no other floor dropped.
+- Review 0011 (docs/reviews/0011-timing-fix-game.md): ADOPT WITH CHANGES. Both must-fix findings are resolved: MF1, the thirteen hand-written functions with deferred addresses are un-shipped (two remain, fn_0044AE and fn_0C8DC0, one instruction each; the thirteen stay in candidates/); MF2, mk/web.mk (and mk/game.mk) include the generated dependency files, so a `struct cpu` change rebuilds every object.
+- DEAD END, recorded: hand-written functions with hand-written cycle charges and a deferral region (the events inside the function delivered at its end in one lump) cannot be frame-exact: the reference takes refreshes and interrupts inside them. `./dev check-deferral-empty` (in `./dev test`) fails if any deferred address exists: `PASS: check-deferral-empty deferred=0`. Resolved by the owner's decision above: hand-written functions go to the decompiled build, and the exact build stays pure translation (docs/notes/timing_lead.md section 12).
+- Hand decompilation after the un-ship (`./dev worklist-summary`): `functions: total=5299 hand_decompiled=2 translated=5297`, `code bytes: total=321016 hand_decompiled=4 translated=321012` (both hand functions are one-instruction stubs). `check-hand functions=2 executed=2 never_executed=0 readability_debt=0`.
+- The leaf verifier's names-identity and readability-debt self-tests now use a fixture and a private debt list, so they pass whichever functions are shipped (22841d3): `PASS: check-verify-leaf accepted=14 mutants_rejected=74/74 open_attacks=1`.
+
+#### PLAY-AHEAD MOVIES DESYNCED BY THE TIMING FIX: NEED RE-TYPING
+
+The play-ahead movies were typed against the pre-fix game, whose timing differed from the reference. On the fixed game (current build; both configurations end at the same place) they no longer go where their deliveries say. Each runs to its last frame with no trap; where it ends (scene byte FFE57D, position):
+
+| movie (frames) | delivered as | on the current build |
+|---|---|---|
+| play_bonus_treasure (12900) | bonus treasure taken, 1-1 resumes | stays in round 1-1, x 2883 |
+| play_round1_2 (24400) | 1-1 and 1-2 cleared, boss stage | stays in round 1-1, x 3523 |
+| play_continue_yes / _no / _timeout (25700/27000/27000) | lives lost in 1-2, continue screen | stay in round 1-1, x 2883, lives 3 |
+| play_round1_boss (35550) | boss defeated, round 2-1 | stays in round 1-1, x 4459 |
+| trap_round2_1_flood (39400) | flood arena won, trap at 39357 | stays in round 1-1, x 4367; the 045F1E transfer never runs |
+| held_round1_boss (28000) | held: boss defeated, round 2-1 | both configurations: 1-1 cleared, round 1-2 to x 4300 (no boss) |
+
+None of these is landed; they wait in build/work/level-end-delivery/ and the play-ahead worktree. Landed: movies/round1_clear (its header holds on the fixed timing in both configurations) and the script of movies/user_round1_clear.
+
+- The owner's recorded play: movies/user_round1_clear no longer clears round 1-1 on the current build. It stays in 1-1 (x 3015, frame 20500, no trap) in both configurations, and the reference emulator plays exactly the same frames (20520/20520 equal), so on correct timing the owner's inputs do not take Ristar into the bonus area; the movie's header now says so.
+
+#### TRAP AT 045F1E (round 2-1 flood arena): EDGE LANDED (04e860a)
+
+- Found by play-ahead on the pre-fix build: `UNKNOWN TARGET 045F46 from 045F1E kind j` at frame 39357, the frame the flood arena is won. 0117F8 writes state 0x24 and the jump table at 045F1E had slots for 0 to 0x20 only; index 0x24 runs the code right after the table (045F46). Edge `j 045F1E 045F46` added; the site's record is now `table 045F1E bra 045F22 4 10 inline@045F46` (still structural; the form the static follow-up's new gate also accepts). `check-indirect-surface` before and after: `proven=58 structural=594 observed_only=7 speculative=0 unknown=0 hand_reviewed=8`.
+- Verified on the timing where the trap was found: eb8e684 without the edge stops at frame 39357 with that trap; eb8e684 plus the edge runs the same movie to frame 39399 in round 2-1, frames 0-39356 identical. On the current build the movie no longer reaches the arena, so the edge has not yet been executed there.
+- A STRUCTURAL bound was refuted by a state value written elsewhere (the table's bytes ended at 045F46, the index did not), so "structural" is weaker than it sounds; the static follow-up is extending the gate to check the writers of table indexes.
+
+#### PLATFORM: THE PAD TAKES OVER, AND AN AUDIO LOG (pass 0021n: 0a5cdc5, eee5b72, 272629b, afbf529)
+
+- Once a controller has given any input in a session, the keyboard's game keys (arrows, A/Z, S/X, D/C, Return) are ignored until the game ends; Ctrl+Q, F11 and Alt+Return keep working. `./play --keyboard-too` keeps both. This stops Steam's desktop layout from doubling the pad's presses as keys (pad A typed Return = Start and paused the game).
+- What `./play` prints about the controller: at start `ristar: controller: <name> (GameController mapping) is player 1` (or `ristar: no controller seen by SDL (keyboard only)`); for a Steam Controller once more `ristar: Steam Controller: while Steam runs, its desktop layout may also type keys and open Steam's keyboard; the remedy is in docs/notes/play.md, "Steam controllers"`; on the first pad press `ristar: controller in use, keyboard game keys ignored (--keyboard-too to keep both)`.
+- The audio log: beside every session movie, `build/sessions/<date>-<time>-<pid>.audio`, one line per audio refill (an audible gap) and per frame over its 16.7 ms budget, with totals at the end; when a refill happened the exit line names the file.
+- Decision: the session-writer thread was NOT built. Measured on this machine the longest session write was 3.1 ms (4 of 200,000 over 1 ms) against a 64 ms audio queue, and a thread would weaken the kill-safety of the recording; it is built only if an `.audio` log ever shows a refill next to a slow session write.
+- Only the owner can verify: the switch line on the first press of their Steam Controller; that Return (pad A) no longer pauses the game; the Steam-side remedies in docs/notes/play.md ("Steam controllers").
+- Checks on this pass's tree: `PASS: check-play cases=16`, `PASS: sdl-input frames=1400 controller_cases=67`, `PASS: check-session cases=11 replayed_frames=13710`, check-trap-report, check-sdl-audio, check-backend-sdl, check-game-objects, web-check, check-clean-build all PASS; no core dump recorded by these runs (`coredumpctl list` since 13:57: none).
+
+#### Indirect sites that are not structural or proven (15)
+
+Observed-only (7; targets are the observed ones):
+- 0127FC, 02DE64, 03467C, 038894: `jmp (0,aN,dX.w)` / `jmp (a3)` with the base set by a `lea` before a shared branch; need a path-sensitive base register to become table records (structural).
+- 05752A: `jmp (pc,d0.w)` with a byte offset from an object field; needs writer analysis of that field.
+- 0559DC, 055830: object-script interpreter; the script walk does not follow six computed stores to +10 (3 observed targets lie in scripts it does not reach); need those stores followed (per-object tables) to close the walk.
+
+Hand-reviewed (8; counted proven, completeness argued by hand, constants checked byte for byte):
+- 006C8E: the interrupted-PC resume (FFE5BC sign protocol); needs a tool check of that protocol.
+- 004982: argument a3 (two `lea` plus an `adda` on carry); needs register data flow across the callees 0049CC-004A6C.
+- 019908: a4 set by a `lea` on every path into 0198EC; needs a path analysis of 01987C.
+- 01FE4C, 01FE6C, 01FE86: argument a5 of 01FE2C from its three callers; need interprocedural argument analysis.
+- 01FEA8, 01FEC0: argument a5 of 01FE98 loaded from (1C/20,a4) of 019908's records; need the same plus record field reads.
+
+#### Open items
+
+- Reviewed and next, NOT applied in this pass: the static follow-up's patches (MAIN/build/work/static-followup/: gate rules for gap sites and sibling tables, `check-callgraph-tables` passing, four observed-only sites closed) and the leaf verifier's step 1 (MAIN/build/work/verifier-step1/step1.patch).
+- PREDICTED trap, not yet fixed: `UNKNOWN TARGET 012C0E from 012BF6 kind j`, expected in round 4-1 (review 0015); its database fix is the first item of the next static round.
+- `./dev check-callgraph-tables` (not in `./dev test`) is still red on the new analysis: 40 errors listed and "... 386 more" (426) on this tree. The static follow-up's fix is delivered (MAIN/build/work/static-followup/) and goes to a fresh review before the next pass.
+- Names to correct in the names database: FFAEEC is the player's death state, not "level_end_state"; FFE5AE is the round's end x (bit 15 = cleared), not "hud_vram_offset".
+- For the difftest owner: on DIVU/DIVS overflow the reference sets N=1 and C=0, the oracle core (and so the game) leaves N; 44 timing vectors show it (`result_notes=44`).
+- oracle/rig.mk compiles src/platform objects without header dependencies (same gap mk/game.mk had); the rig does not read the moved fields today (review 0011), but a clean oracle build is needed after a `struct cpu` change.
+- mk/ref_pictures.mk's comment still calls floors.txt the strict table.
+- `./dev worklist-summary` prints `eligible: 0 of 5299` on a fresh build until `./dev movies-measure` has written the coverage.
+
+#### Pass 0021m and older (history)
 
 #### THE OWNER'S SECOND REPORT: EXPLAINED AND FIXED (pass 0021m: 6c8b5dd and the merge commits, movie `a4a8484`)
 
@@ -257,6 +358,7 @@ Open items:
 
 ## In one screen
 
+- Pass 0021n: the game (the exact build, the static translation) is frame-identical to the reference emulator in the sound configuration on every frame of every default movie (15 movies, 102,860 frames); a controller takes over from the keyboard once used; the round 2-1 flood-arena trap edge is in. The play-ahead movies typed on the pre-fix timing need re-typing (above). The older bullets below are from 0021m.
 - Works: the game boots, renders, and runs all eight recorded input movies to the end, equal to the test rig and, on 6 of 8 movies, equal to the reference emulator on all but at most five frames (above).
 - Fixed (0021m): the owner's stop after round 1-1 (a trap on the way into the bonus area, `0049B2 from 004982`); their play-through now continues through the round clear into round 1-2 (movies/user_round1_clear). The trap any player could hit by idling (03467C, about frame 20,040): FIXED (40,000 idle frames, no trap).
 - New (0021m): when the game stops it writes a report and a replayable session; `./dev trap-to-db REPORT=...` turns the report into a database proposal.
