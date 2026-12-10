@@ -19,7 +19,7 @@ HEAVY_TARGETS="
   assets check-assets
   oracle-z80 oracle-z80-table check-z80-oracle
   ym-vectors check-ym-oracle check-sdl-input check-verify-tree
-  check-verify-leaf check-rig-defer check-hand hand-verify hand-accept verify-leaf
+  check-verify-leaf check-rig-defer check-hand hand-verify hand-accept hand-accept-batch
   check-ref-pictures check-sound check-movies movies-measure pictures
   ref-sound check-ref-sound ym-compare check-ym check-audio
   check-platform-render check-assets-levels z80-difftest check-z80-difftest-selftest
@@ -34,6 +34,21 @@ is_heavy() {
     check-difftest* | web-*) return 0 ;;
   esac
   for t in "${heavy_list[@]}"; do
+    if [ "$t" = "$1" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# A leaf verification reads build/gen and names.h and writes only under
+# build/work/verify_leaf/<FN>/<LABEL>/, so it does not wait for heavy targets;
+# a few slots keep many workers' runs from crowding the machine.
+VERIFY_TARGETS="verify-leaf verify-leaf-lumps"
+
+is_verify() {
+  local t
+  for t in $VERIFY_TARGETS; do
     if [ "$t" = "$1" ]; then
       return 0
     fi
@@ -90,6 +105,45 @@ take_heavy_lock() {
   printf 'targets=%s\npid=%s\nstart=%s\n' "$what" "$$" "$(date '+%Y-%m-%d %H:%M:%S')" >"$lock_info.$$"
   mv "$lock_info.$$" "$lock_info"
   export RISTAR_HEAVY_LOCK_HELD=1
+}
+
+# The slot files live outside build/ because clean deletes build/ while a
+# verification may hold a slot.
+verify_slot_file() {
+  local key
+  key="$(printf '%s' "$root" | cksum | cut -d' ' -f1)"
+  printf '%s/ristar-verify-%s-%s.%s' "${XDG_RUNTIME_DIR:-/tmp}" "$(id -u)" "$key" "$1"
+}
+
+take_verify_slot() {
+  local slots="${RISTAR_VERIFY_SLOTS:-3}" timeout="${RISTAR_LOCK_TIMEOUT:-}" waited=0 i
+  case "$slots" in
+    "" | *[!0-9]* | 0) echo "dev: RISTAR_VERIFY_SLOTS must be a whole number of at least 1, got '$slots'" >&2; exit 2 ;;
+  esac
+  case "$timeout" in
+    "") ;;
+    *[!0-9]*) echo "dev: RISTAR_LOCK_TIMEOUT must be whole seconds, got '$timeout'" >&2; exit 2 ;;
+  esac
+  while :; do
+    for i in $(seq 1 "$slots"); do
+      exec 7>>"$(verify_slot_file "$i")"
+      if flock -n 7; then
+        export RISTAR_VERIFY_SLOT_HELD="$i"
+        return 0
+      fi
+      exec 7>&-
+    done
+    if [ "$waited" = 0 ]; then
+      printf 'dev: waiting for one of %s verification slots\n' "$slots" >&2
+    fi
+    if [ -n "$timeout" ] && [ "$waited" -ge "$timeout" ]; then
+      printf 'dev: gave up after %ss (RISTAR_LOCK_TIMEOUT=%s): all %s verification slots busy\n' \
+        "$waited" "$timeout" "$slots" >&2
+      exit 75
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
 }
 
 mem_max="${RISTAR_MEM_MAX:-5G}"
@@ -149,8 +203,12 @@ else
 fi
 
 force_lock=0
+force_slot=0
 if [ "${1:-}" = "--heavy" ]; then
   force_lock=1
+  shift
+elif [ "${1:-}" = "--verify-slot" ]; then
+  force_slot=1
   shift
 fi
 
@@ -165,11 +223,13 @@ case "${1:-}" in
     echo "       ./dev -- <cmd>   run any command in the dev shell"
     echo "       ./dev web-<target>   same, in the web (Emscripten + node) shell"
     echo "       ./dev --heavy -- <cmd>   hold the shared-build lock around <cmd>; use it for any long ad-hoc run"
+    echo "       ./dev --verify-slot -- <cmd>   hold one verification slot (as verify-leaf does) around <cmd>"
     echo "       RISTAR_MEM_MAX=<size>    memory cap for the whole command (default 5G, systemd syntax)"
     echo "       RISTAR_MEM_SWAP_MAX=<size>  swap the command may use on top (default 1G)"
     echo "       RISTAR_MEM_REPORT=1      print the command's peak memory when it ends"
     echo "       RISTAR_MEM_SLICE=<name.slice>  systemd user slice for the capped scope (default: systemd's)"
-    echo "       RISTAR_LOCK_TIMEOUT=<s>  stop waiting for the lock with exit code 75"
+    echo "       RISTAR_LOCK_TIMEOUT=<s>  stop waiting for the lock (or a slot) with exit code 75"
+    echo "       RISTAR_VERIFY_SLOTS=<n>  verify-leaf and verify-leaf-lumps runs at once (default 3)"
     exit 0 ;;
 esac
 
@@ -182,18 +242,27 @@ fi
 label="$*"
 
 want_lock=0
+want_slot=0
 if [ "$force_lock" = 1 ]; then
   want_lock=1
+elif [ "$force_slot" = 1 ]; then
+  want_slot=1
 elif [ "$mode" = make ]; then
   for target in "$@"; do
     if is_heavy "$target"; then
       want_lock=1
       break
     fi
+    if is_verify "$target"; then
+      want_slot=1
+    fi
   done
 fi
 if [ "$want_lock" = 1 ] && [ -z "${RISTAR_HEAVY_LOCK_HELD:-}" ]; then
   take_heavy_lock "$label"
+elif [ "$want_slot" = 1 ] && [ -z "${RISTAR_HEAVY_LOCK_HELD:-}" ] &&
+  [ -z "${RISTAR_VERIFY_SLOT_HELD:-}" ]; then
+  take_verify_slot
 fi
 
 if [ "$mode" = make ]; then

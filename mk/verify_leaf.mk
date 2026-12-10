@@ -21,11 +21,17 @@ verify-leaf-eligible: $(ROM)
 	  $(if $(LIMIT),--limit $(LIMIT)) \
 	  $(if $(SUBSYSTEM),--subsystem "$(SUBSYSTEM)") \
 	  $(if $(FROM),--rank-from $(FROM)) \
-	  $(if $(TO),--rank-to $(TO))
+	  $(if $(TO),--rank-to $(TO)) \
+	  $(if $(TIER),--tier $(TIER)) $(if $(MAX_INSNS),--max-insns $(MAX_INSNS)) \
+	  $(if $(MAX_SYNC),--max-sync $(MAX_SYNC)) \
+	  $(if $(MAX_LOOPS),--max-loops $(MAX_LOOPS)) \
+	  $(if $(MAX_BASES),--max-bases $(MAX_BASES)) \
+	  $(if $(EXECUTED),--executed) $(if $(NO_STUBS),--no-stubs)
 
 verify-leaf-lumps: $(ROM)
 	@python3 tools/verify_leaf.py lumps --fn "$(FN)" \
-	  $(if $(SYNC),--sync "$(SYNC)")
+	  $(if $(SYNC),--sync "$(SYNC)") \
+	  $(if $(LABEL),--label "$(LABEL)")
 
 check-verify-leaf: $(ROM)
 	@python3 tools/verify_leaf.py check $(if $(ONLY),--only "$(ONLY)")

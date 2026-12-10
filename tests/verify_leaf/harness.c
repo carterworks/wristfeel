@@ -138,6 +138,7 @@ static uint64_t g_salt2[0x10000];
 static uint64_t g_ram_hash;
 static uint64_t g_ram_hash2;
 static uint64_t g_seed;
+static int g_seed_hidden;
 static uint64_t g_current_token;
 static sigjmp_buf g_jmp;
 static int g_side;
@@ -1435,8 +1436,13 @@ static void format_reason(const struct failure *failure, char *buffer,
 
 static void print_failure(const struct failure *failure, int kind)
 {
-  printf("state token=%" PRIu64 " (seed=%" PRIu64 ") %s\n",
-         g_current_token, g_seed,
+  char seed_text[32];
+  if (g_seed_hidden)
+    snprintf(seed_text, sizeof seed_text, "(hidden seed)");
+  else
+    snprintf(seed_text, sizeof seed_text, "%" PRIu64, g_seed);
+  printf("state token=%" PRIu64 " (seed=%s) %s\n",
+         g_current_token, seed_text,
          kind == KIND_DIRECTED ? "directed"
          : kind == KIND_FOCUSED ? "focused (a neighbour of a generated state)"
          : "generated");
@@ -1718,6 +1724,22 @@ static unsigned long long parse_number(const char *text)
   return value;
 }
 
+/* The seed arrives on stdin, never in argv: a command line is readable by
+   every process on the machine (review 0006 MF4). */
+static uint64_t read_seed(const char *mode)
+{
+  if (strcmp(mode, "stdin") == 0)
+    g_seed_hidden = 0;
+  else if (strcmp(mode, "stdin-hidden") == 0)
+    g_seed_hidden = 1;
+  else
+    die("the seed argument must be stdin or stdin-hidden");
+  char line[64];
+  if (!fgets(line, sizeof line, stdin)) die("no seed on stdin");
+  line[strcspn(line, "\n")] = '\0';
+  return parse_number(line);
+}
+
 static void allocate_runs(void)
 {
   for (int side = 0; side < 2; side++) {
@@ -1768,7 +1790,7 @@ static int report_comparison_failure(const struct failure *failure, int kind,
 int main(int argc, char **argv)
 {
   if (argc != 6) {
-    fprintf(stderr, "usage: %s ROM SEED STATES DIRECTED_VARIANTS "
+    fprintf(stderr, "usage: %s ROM stdin|stdin-hidden STATES DIRECTED_VARIANTS "
             "MIN_EDGE_STATES\n", argv[0]);
     return 2;
   }
@@ -1776,7 +1798,7 @@ int main(int argc, char **argv)
     fprintf(stderr, "harness: cannot read %s\n", argv[1]);
     return 2;
   }
-  g_seed = parse_number(argv[2]);
+  g_seed = read_seed(argv[2]);
   long states = strtol(argv[3], NULL, 10);
   long directed_variants = strtol(argv[4], NULL, 10);
   unsigned long long min_edge_states = parse_number(argv[5]);

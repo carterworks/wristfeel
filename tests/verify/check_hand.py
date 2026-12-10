@@ -15,7 +15,9 @@ Run by `./dev check-hand` after `build`, inside the heavy lock:
    frame; the no-hand trace build must give the same counts.
 
 The last line is `PASS: check-hand functions=<n> executed=<n>
-never_executed=<n>`.  A function no movie executes has only the leaf
+never_executed=<n> readability_debt=<n>`; the debt is the number of shipped
+functions on src/game/hand/readability_debt.txt, each of which the leaf
+verifier passes only while it breaks exactly its listed rules.  A function no movie executes has only the leaf
 verifier as evidence; it is named.
 """
 
@@ -164,7 +166,22 @@ def main(argv):
         return fail(str(error).replace("\n", " "))
     print("shipped: %d function(s), every file equal to its verified bytes"
           % len(lines))
+    try:
+        changes = hand_accept.names_check(lines)
+    except (OSError, hand_accept.AcceptError) as error:
+        return fail("names identity: %s" % error)
+    if changes:
+        for change in changes:
+            print(change)
+        return fail(changes[0])
+    print("names: every name a shipped function uses has its accepted value "
+          "in build/gen/names.h")
 
+    debt = hand_accept.read_readability_debt()
+    for address, rules in sorted(debt.items()):
+        print("readability debt: %06X breaks %s (%s)"
+              % (address, ",".join(rules),
+                 hand_accept.relative(hand_accept.READABILITY_DEBT)))
     for address in sorted(lines):
         try:
             print(hand_accept.run_verify_leaf(
@@ -266,8 +283,9 @@ def main(argv):
     for address in never:
         print("never executed: %06X (the leaf verifier is its only evidence)"
               % address)
-    print("PASS: check-hand functions=%d executed=%d never_executed=%d"
-          % (len(lines), len(executed), len(never)))
+    print("PASS: check-hand functions=%d executed=%d never_executed=%d "
+          "readability_debt=%d" % (len(lines), len(executed), len(never),
+                                   len(debt)))
     return 0
 
 

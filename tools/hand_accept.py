@@ -47,6 +47,10 @@ STAGING = os.path.join(ROOT, "build", "hand", "accept")
 VERIFY_LEAF = os.path.join(ROOT, "tools", "verify_leaf.py")
 
 SHIPPED_FILES = ("meta.txt", "states.txt")
+READABILITY_DEBT = os.path.join(HAND_DIR, "readability_debt.txt")
+# Review 0006 C2: these four were shipped before the readability rules
+# existed. The list may only shrink; hand-accept never adds to it.
+READABILITY_DEBT_ALLOWED = frozenset({0x004E5E, 0x05844A, 0x0C9D4E, 0x0C9D78})
 RECORD = "accepted.txt"
 ALLOWED_INCLUDES = ('"m68k.h"', '"m68k_hand.h"', '"names.h"')
 C_KEYWORDS = frozenset("""
@@ -236,14 +240,115 @@ def lint(source, address):
     return problems
 
 
-def run_verify_leaf(address, directory, label, states=None, seed=None):
+NAMES_HEADER = os.path.join(ROOT, "build", "gen", "names.h")
+NAMES_DEFINE_RE = re.compile(r"#define\s+([A-Za-z_]\w*)(.*)")
+NAMES_HELPER_RE = re.compile(r"static\s+inline\s+[^(]*?\b([A-Za-z_]\w*)\s*\(")
+
+
+def names_header_entries(text):
+    """Each names.h identifier with the text that gives it its meaning."""
+    entries = {}
+    lines = text.split("\n")
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        define = NAMES_DEFINE_RE.match(line)
+        helper = NAMES_HELPER_RE.match(line)
+        if define:
+            entries[define.group(1)] = ("macro", "".join(
+                define.group(2).split()))
+        elif helper:
+            end = index
+            while end < len(lines) and lines[end] != "}":
+                end += 1
+            body = "\n".join(lines[index:end + 1])
+            entries[helper.group(1)] = ("helper", body)
+            index = end
+        index += 1
+    entries.pop("RISTAR_NAMES_H", None)
+    return entries
+
+
+def names_used(source, header_text):
+    """The names.h identifiers a source depends on, each with its value.
+
+    A source depends on every names.h identifier it spells (a local name that
+    names.h later defines as a macro changes the source too) and on every one
+    those spell in turn.  Only these are recorded, so adding unrelated names
+    to the database leaves an accepted function's identity unchanged."""
+    entries = names_header_entries(header_text)
+    pending = set(IDENTIFIER_RE.findall(strip_comments(source))) & set(entries)
+    used = {}
+    while pending:
+        name = pending.pop()
+        if name in used:
+            continue
+        kind, text = entries[name]
+        if kind == "macro":
+            used[name] = text or "(empty)"
+        else:
+            used[name] = "inline:" + hashlib.sha256(
+                " ".join(text.split()).encode()).hexdigest()[:12]
+        pending |= (set(IDENTIFIER_RE.findall(text)) & set(entries)) - set(used)
+    return dict(sorted(used.items()))
+
+
+def format_names_used(used):
+    return " ".join("%s=%s" % item for item in used.items()) or "(none)"
+
+
+def parse_names_used(text):
+    if text.strip() == "(none)":
+        return {}
+    return dict(item.split("=", 1) for item in text.split())
+
+
+def names_changes(recorded, current):
+    problems = []
+    for name in sorted(set(recorded) | set(current)):
+        old = recorded.get(name, "(unused)")
+        new = current.get(name, "(missing)")
+        if old != new:
+            problems.append("names changed: %s old=%s new=%s"
+                            % (name, old, new))
+    return problems
+
+
+def names_identity(directory, address, header=NAMES_HEADER):
+    """The used names of a shipped source against a names.h, and the
+    differences from what its accepted.txt recorded."""
+    with open(os.path.join(directory, source_name(address)), "r",
+              encoding="utf-8") as handle:
+        source = handle.read()
+    with open(header, "r", encoding="utf-8") as handle:
+        current = names_used(source, handle.read())
+    record = read_names_record(directory)
+    if record is None:
+        return current, ["%s has no names_used line (accepted before the "
+                         "names identity; re-accept it)" % RECORD]
+    return current, names_changes(record, current)
+
+
+def names_check(lines, header=NAMES_HEADER):
+    problems = []
+    for address in sorted(lines):
+        _current, changes = names_identity(function_dir(address), address,
+                                           header)
+        problems.extend("%06X: %s" % (address, change) for change in changes)
+    return problems
+
+
+def run_verify_leaf(address, directory, label, states=None, seed=None,
+                    seed_index=1):
     command = [sys.executable, VERIFY_LEAF, "verify", "--fn", "%06X" % address,
                "--candidate", directory, "--label", label]
     if states:
         command += ["--states", str(states)]
     if seed is not None:
         command += ["--seed", str(seed)]
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    env = dict(os.environ, VERIFY_SEED_INDEX=str(seed_index))
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
+                            env=env)
     output = (result.stdout + result.stderr).strip().splitlines()
     last = output[-1] if output else ""
     if result.returncode != 0 or not last.startswith(
@@ -255,8 +360,28 @@ def run_verify_leaf(address, directory, label, states=None, seed=None):
     return last
 
 
-def stage(address):
-    candidate = os.path.join(CANDIDATES, "fn_%06X" % address)
+def run_verify_leaf_names(address, directory, label, states=None, seed=None,
+                          seed_index=1):
+    """run_verify_leaf, plus the names identity the verifier compiled with."""
+    command_last = run_verify_leaf(address, directory, label, states, seed,
+                                   seed_index)
+    result = os.path.join(ROOT, "build", "work", "verify_leaf",
+                          "%06X" % address, label, "result.txt")
+    identity = {}
+    with open(result, "r", encoding="utf-8") as handle:
+        for text in handle:
+            key, _, value = text.rstrip("\n").partition("=")
+            if key in ("names_sha256", "names_used"):
+                identity[key] = value
+    if set(identity) != {"names_sha256", "names_used"} or \
+            text.rstrip("\n") != command_last:
+        raise AcceptError("%s does not hold this run's names identity"
+                          % relative(result))
+    return command_last, identity
+
+
+def stage(address, candidate=None):
+    candidate = candidate or os.path.join(CANDIDATES, "fn_%06X" % address)
     source = os.path.join(candidate, source_name(address))
     if not os.path.isfile(source):
         raise AcceptError("no candidate %s" % relative(source))
@@ -278,8 +403,13 @@ def shipped_names(directory, address):
             if os.path.isfile(os.path.join(directory, name))]
 
 
-def write_record(directory, address, hashes, verify_line):
+def write_record(directory, address, hashes, verify_line, identity,
+                 second_line=None):
     lines = ["%s %s" % (name, hashes[name]) for name in sorted(hashes)]
+    lines.append("names_sha256 %s" % identity["names_sha256"])
+    lines.append("names_used %s" % identity["names_used"])
+    if second_line is not None:
+        lines.append("verify-leaf-second-seed %s" % second_line)
     lines.append("verify-leaf %s" % verify_line)
     with open(os.path.join(directory, RECORD), "w", encoding="utf-8",
               newline="\n") as handle:
@@ -296,6 +426,8 @@ def read_record(directory):
             if text.startswith("verify-leaf "):
                 verify_line = text[len("verify-leaf "):]
                 continue
+            if text.startswith(NAMES_RECORD_KEYS):
+                continue
             name, _, digest = text.partition(" ")
             hashes[name] = digest
     if verify_line is None:
@@ -303,8 +435,55 @@ def read_record(directory):
     return hashes, verify_line
 
 
-def update_replacements(address, sync):
-    with open(REPLACEMENTS, "r", encoding="utf-8") as handle:
+NAMES_RECORD_KEYS = ("names_sha256 ", "names_used ",
+                     "verify-leaf-second-seed ")
+
+
+def read_names_record(directory):
+    with open(os.path.join(directory, RECORD), "r", encoding="utf-8") as handle:
+        for text in handle:
+            if text.startswith("names_used "):
+                return parse_names_used(text[len("names_used "):].strip())
+    return None
+
+
+def read_readability_debt():
+    """XXXXXX R3,R5 lines: shipped functions allowed to break exactly these
+    readability error rules until a decompile task rewrites them."""
+    debt = {}
+    if not os.path.isfile(READABILITY_DEBT):
+        return debt
+    with open(READABILITY_DEBT, "r", encoding="utf-8") as handle:
+        for number, text in enumerate(handle, 1):
+            text = text.split("#", 1)[0].strip()
+            if not text:
+                continue
+            fields = text.split()
+            rules = fields[1].split(",") if len(fields) == 2 else []
+            if (len(fields) != 2 or not all(
+                    re.fullmatch(r"R(1|2|3|4|5|6|10)", rule)
+                    for rule in rules)):
+                raise AcceptError("%s:%d: expected XXXXXX R<n>,R<n>"
+                                  % (relative(READABILITY_DEBT), number))
+            address = parse_address(fields[0])
+            if address not in READABILITY_DEBT_ALLOWED:
+                raise AcceptError(
+                    "%s:%d: %06X was not shipped before the readability "
+                    "rules; only %s may be listed"
+                    % (relative(READABILITY_DEBT), number, address,
+                       " ".join("%06X" % item
+                                for item in sorted(READABILITY_DEBT_ALLOWED))))
+            if address in debt:
+                raise AcceptError("%s:%d: %06X is listed twice"
+                                  % (relative(READABILITY_DEBT), number,
+                                     address))
+            debt[address] = tuple(rules)
+    return debt
+
+
+def update_replacements(address, sync, path=None):
+    path = path or REPLACEMENTS
+    with open(path, "r", encoding="utf-8") as handle:
         lines = handle.read().splitlines()
     wanted = "%06X hand_%06X sync=%s" % (address, address, format_sync(sync))
     for index, text in enumerate(lines):
@@ -315,23 +494,53 @@ def update_replacements(address, sync):
             break
     else:
         lines.append(wanted)
-    with open(REPLACEMENTS, "w", encoding="utf-8", newline="\n") as handle:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(lines) + "\n")
 
 
-def accept(address, states=None, seed=None):
-    staged = stage(address)
+HIDDEN_SEED = "seed=(hidden seed)"
+
+
+def require_hidden_seed(seed):
+    if seed is not None:
+        raise AcceptError("acceptance takes no visible seed (SEED=/"
+                          "VERIFY_SEED=): a worker who knows the seed can "
+                          "tune a candidate to it; set VERIFY_SEED_FILE")
+    if not os.environ.get("VERIFY_SEED_FILE"):
+        raise AcceptError("acceptance needs a hidden seed: set "
+                          "VERIFY_SEED_FILE to a file outside the repository "
+                          "holding a random 64-bit number")
+
+
+def record_seed_problem(verify_line):
+    if HIDDEN_SEED not in verify_line or re.search(r"\bseed=\d", verify_line):
+        return ("its verify-leaf line was not run with a hidden seed "
+                "(re-accept it with VERIFY_SEED_FILE set)")
+    return None
+
+
+def stage_and_lint(address, candidate=None):
+    staged = stage(address, candidate)
     with open(os.path.join(staged, source_name(address)), "r",
               encoding="utf-8") as handle:
         problems = lint(handle.read(), address)
     if problems:
-        raise AcceptError("fn_%06X.c: %s" % (address, "; ".join(problems)))
+        raise AcceptError("lint: fn_%06X.c: %s"
+                          % (address, "; ".join(problems)))
     meta = read_meta(os.path.join(staged, "meta.txt"))
-    sync = parse_sync(meta["sync"])
-    verify_line = run_verify_leaf(address, staged, "accept", states, seed)
+    return staged, parse_sync(meta["sync"])
+
+
+def install(address, staged, sync, verify_line, identity, second_line=None,
+            hand_dir=None, replacements=None):
+    """Copy the verified staged bytes into the game tree (or a scratch
+    destination) and record them."""
+    problem = record_seed_problem(verify_line)
+    if problem is not None:
+        raise AcceptError(problem)
     hashes = {name: sha256(os.path.join(staged, name))
               for name in shipped_names(staged, address)}
-    target = function_dir(address)
+    target = os.path.join(hand_dir or HAND_DIR, "fn_%06X" % address)
     if os.path.isdir(target):
         shutil.rmtree(target)
     os.makedirs(target)
@@ -339,12 +548,194 @@ def accept(address, states=None, seed=None):
         shutil.copyfile(os.path.join(staged, name), os.path.join(target, name))
         if sha256(os.path.join(target, name)) != hashes[name]:
             raise AcceptError("copy of %s changed its bytes" % name)
-    write_record(target, address, hashes, verify_line)
-    update_replacements(address, sync)
+    write_record(target, address, hashes, verify_line, identity, second_line)
+    update_replacements(address, sync, replacements)
+    return target
+
+
+def accept(address, states=None, seed=None):
+    require_hidden_seed(seed)
+    staged, sync = stage_and_lint(address)
+    verify_line, identity = run_verify_leaf_names(address, staged, "accept",
+                                                  states, seed)
+    target = install(address, staged, sync, verify_line, identity)
     print(verify_line)
     print("accepted %06X hand_%06X %s sync=%s"
           % (address, address, relative(target), format_sync(sync)))
     print("PASS: hand-accept FN=%06X" % address)
+
+
+MOVIE_COVERAGE = os.path.join(ROOT, "build", "movies", "coverage")
+BATCH_STATES = 200000
+BATCH_JOBS = 3
+
+
+def movies_executing(address):
+    """The recorded movies whose coverage (build/movies/coverage/<movie>/
+    coverage.bin, one byte per ROM address as tools/worklist.py reads it)
+    shows the entry executed."""
+    movies = []
+    try:
+        names = sorted(os.listdir(MOVIE_COVERAGE))
+    except OSError:
+        return None
+    for name in names:
+        path = os.path.join(MOVIE_COVERAGE, name, "coverage.bin")
+        try:
+            with open(path, "rb") as handle:
+                handle.seek(address)
+                byte = handle.read(1)
+        except OSError:
+            continue
+        if byte and byte[0]:
+            movies.append(name)
+    return movies
+
+
+def batch_items(list_path, fns):
+    """(address, candidate directory) for each address or directory."""
+    words = []
+    if list_path:
+        with open(list_path, "r", encoding="utf-8") as handle:
+            for text in handle:
+                words.extend(text.split("#", 1)[0].split())
+    words.extend((fns or "").split())
+    items = []
+    for word in words:
+        if os.path.isdir(os.path.join(ROOT, word)) or os.path.isdir(word):
+            directory = os.path.abspath(os.path.join(ROOT, word)
+                                        if not os.path.isabs(word) else word)
+            match = re.fullmatch(r"fn_([0-9A-Fa-f]{6})",
+                                 os.path.basename(directory.rstrip("/")))
+            if not match:
+                raise AcceptError("%s is not a fn_XXXXXX directory" % word)
+            items.append((int(match.group(1), 16), directory))
+        else:
+            address = parse_address(word)
+            items.append((address, os.path.join(CANDIDATES,
+                                                "fn_%06X" % address)))
+    seen = set()
+    for address, _directory in items:
+        if address in seen:
+            raise AcceptError("%06X is listed twice" % address)
+        seen.add(address)
+    if not items:
+        raise AcceptError("no functions: give LIST=<file> or FNS=\"...\"")
+    return items
+
+
+def classify_failure(text):
+    last = text.strip().splitlines()[-1] if text.strip() else ""
+    if last.endswith(" readability") or "readability" in last.split()[-1:]:
+        return "readability"
+    if "lint:" in text or "lint " in last:
+        return "lint"
+    if "names database" in text or "names changed" in text or \
+            "meta.txt name=" in text:
+        return "names"
+    return "verifier"
+
+
+def function_shape(address):
+    import verify_leaf
+    record = verify_leaf.load_function(address)
+    if record is None:
+        return None, None
+    info = verify_leaf.FunctionInfo(address, record, verify_leaf.read_rom())
+    return len(info.addresses), info.branches + len(info.loops)
+
+
+def batch_verify(address, candidate, states, stamp, shape):
+    """Stage, lint and verify one function; never raises."""
+    insns, branching = shape
+    row = {"address": address, "insns": "-" if insns is None else insns,
+           "seeds": 1}
+    try:
+        staged, sync = stage_and_lint(address, candidate)
+        row["staged"], row["sync"] = staged, sync
+        label = "batch-%s-s1" % stamp
+        row["line"], row["identity"] = run_verify_leaf_names(
+            address, staged, label, states)
+        row["second"] = None
+        if branching:
+            row["seeds"] = 2
+            row["second"], _identity = run_verify_leaf_names(
+                address, staged, "batch-%s-s2" % stamp, states,
+                seed_index=2)
+        row["ok"] = True
+    except (AcceptError, OSError, ValueError) as error:
+        row["ok"] = False
+        row["reason"] = classify_failure(str(error))
+        row["detail"] = str(error).strip().splitlines()[-1][:160] \
+            if str(error).strip() else "-"
+    return row
+
+
+def accept_batch(list_path, fns, states=None, seed=None, dest=None):
+    """Verify each listed candidate with the hidden seed (a second hidden
+    seed when it branches), then accept every one that passes; a rejection
+    is a row of the table, never the end of the batch."""
+    import concurrent.futures
+    import time
+    require_hidden_seed(seed)
+    items = batch_items(list_path, fns)
+    states = states or BATCH_STATES
+    hand_dir = replacements = None
+    if dest:
+        hand_dir = os.path.abspath(dest)
+        replacements = os.path.join(hand_dir, "replacements.txt")
+        os.makedirs(hand_dir, exist_ok=True)
+        if not os.path.isfile(replacements):
+            shutil.copyfile(REPLACEMENTS, replacements)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    started = time.monotonic()
+    shapes = {}
+    for address, _candidate in items:
+        try:
+            shapes[address] = function_shape(address)
+        except Exception:
+            shapes[address] = (None, True)
+    with concurrent.futures.ThreadPoolExecutor(BATCH_JOBS) as pool:
+        rows = list(pool.map(lambda item: batch_verify(
+            item[0], item[1], states, stamp, shapes[item[0]]), items))
+    for row in rows:
+        if not row["ok"]:
+            continue
+        try:
+            install(row["address"], row["staged"], row["sync"], row["line"],
+                    row["identity"], row["second"], hand_dir, replacements)
+        except (AcceptError, OSError) as error:
+            row["ok"] = False
+            row["reason"] = "install"
+            row["detail"] = str(error).splitlines()[0][:160]
+    counts = {"accepted": 0, "verifier": 0, "readability": 0, "other": 0}
+    print("%-6s %5s %-4s %-11s %s" % ("FN", "insns", "", "reason",
+                                       "executed by movies / detail"))
+    for row in rows:
+        movies = movies_executing(row["address"])
+        movie_text = ("(no coverage in build/movies/coverage)"
+                      if movies is None else ",".join(movies) or "none")
+        if row["ok"]:
+            counts["accepted"] += 1
+            print("%06X %5s PASS %-11s %s seeds=%d"
+                  % (row["address"], row["insns"], "-", movie_text,
+                     row["seeds"]))
+        else:
+            key = row["reason"] if row["reason"] in counts else "other"
+            counts[key] += 1
+            print("%06X %5s FAIL %-11s %s | %s"
+                  % (row["address"], row["insns"], row["reason"], movie_text,
+                     row["detail"]))
+    print("destination: %s; states=%d per seed; %.0f s"
+          % (relative(hand_dir) if hand_dir and hand_dir.startswith(ROOT)
+             else hand_dir or relative(HAND_DIR), states,
+             time.monotonic() - started))
+    if counts["accepted"] and not dest:
+        print("next: ./dev check-hand (once for the whole batch)")
+    print("PASS: hand-accept-batch accepted=%d rejected_verifier=%d "
+          "rejected_readability=%d rejected_other=%d"
+          % (counts["accepted"], counts["verifier"], counts["readability"],
+             counts["other"]))
 
 
 def check_shipped(quiet=False):
@@ -357,10 +748,13 @@ def check_shipped(quiet=False):
             problems.append("%06X: no %s" % (address, relative(directory)))
             continue
         try:
-            hashes, _ = read_record(directory)
+            hashes, verify_line = read_record(directory)
         except (OSError, AcceptError) as error:
             problems.append("%06X: %s" % (address, error))
             continue
+        seed_problem = record_seed_problem(verify_line)
+        if seed_problem is not None:
+            problems.append("%06X: %s" % (address, seed_problem))
         present = set(os.listdir(directory)) - {RECORD}
         if present != set(hashes):
             problems.append("%06X: files %s, accepted %s"
@@ -380,8 +774,17 @@ def check_shipped(quiet=False):
                   encoding="utf-8") as handle:
             for problem in lint(handle.read(), address):
                 problems.append("%06X: %s" % (address, problem))
+    try:
+        for address in sorted(read_readability_debt()):
+            if address not in lines:
+                problems.append("%06X is on %s but not shipped"
+                                % (address, relative(READABILITY_DEBT)))
+    except AcceptError as error:
+        problems.append(str(error))
     if os.path.isdir(HAND_DIR):
         for name in sorted(os.listdir(HAND_DIR)):
+            if name == os.path.basename(READABILITY_DEBT):
+                continue
             match = re.fullmatch(r"fn_([0-9A-F]{6})", name)
             if not match or int(match.group(1), 16) not in lines:
                 problems.append("%s has no replacement line"
@@ -394,10 +797,13 @@ def check_shipped(quiet=False):
     return lines
 
 
-def verify_shipped(address, states=None, seed=None):
+def verify_shipped(address, states=None, seed=None, header=NAMES_HEADER):
     lines = check_shipped(quiet=True)
     if address not in lines:
         raise AcceptError("%06X has no replacement line" % address)
+    problems = names_check([address], header)
+    if problems:
+        raise AcceptError("; ".join(problems))
     print(run_verify_leaf(address, function_dir(address), "shipped", states,
                           seed))
 
@@ -430,7 +836,7 @@ def sync_points():
 
 
 def main(argv):
-    if len(argv) == 1 and argv[0] not in ("list", "check-shipped",
+    if len(argv) == 1 and argv[0] not in ("list", "check-shipped", "batch",
                                           "sync-points", "-h", "--help"):
         argv = ["accept"] + argv
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -440,6 +846,14 @@ def main(argv):
         item.add_argument("fn")
         item.add_argument("--states", type=int)
         item.add_argument("--seed")
+        if name == "verify":
+            item.add_argument("--names-header", default=NAMES_HEADER)
+    batch = sub.add_parser("batch")
+    batch.add_argument("--list")
+    batch.add_argument("--fns")
+    batch.add_argument("--states", type=int)
+    batch.add_argument("--seed")
+    batch.add_argument("--dest")
     sub.add_parser("list")
     sub.add_parser("check-shipped")
     sub.add_parser("sync-points")
@@ -457,12 +871,17 @@ def main(argv):
             sync_points()
         elif args.command == "shim":
             write_shim(args.out)
+        elif args.command == "batch":
+            accept_batch(args.list, args.fns, args.states, args.seed,
+                         args.dest)
         elif args.command == "verify":
-            verify_shipped(parse_address(args.fn), args.states, args.seed)
+            verify_shipped(parse_address(args.fn), args.states, args.seed,
+                           args.names_header)
         else:
             accept(parse_address(args.fn), args.states, args.seed)
     except (AcceptError, OSError, ValueError) as error:
-        print("FAIL: hand-%s %s" % (args.command, error))
+        print("FAIL: hand-%s %s" % ("accept-batch" if args.command == "batch"
+                                    else args.command, error))
         return 1
     return 0
 

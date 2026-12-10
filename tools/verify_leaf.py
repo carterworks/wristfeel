@@ -539,10 +539,9 @@ def private_translation(directory):
     FUNCTIONS_JSON = os.path.join(GEN, "functions.json")
 
 
-def ensure_translation(fn):
+def ensure_translation(directory):
     if not os.path.isfile(FUNCTIONS_JSON):
-        private_translation(os.path.join(WORK_ROOT, "%06X" % fn,
-                                         "translation"))
+        private_translation(directory)
 
 
 def names_database_files():
@@ -581,35 +580,27 @@ def render_names_header():
     return stream.getvalue()
 
 
-def write_names_header(text):
-    os.makedirs(NAMES_DIR, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(prefix=".names.h.", dir=NAMES_DIR)
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
-            stream.write(text)
-        os.replace(temporary, NAMES_HEADER)
-    except OSError as error:
-        try:
-            os.unlink(temporary)
-        except OSError:
-            pass
-        raise VerifyError("cannot write %s: %s" % (NAMES_HEADER, error))
-
-
-def ensure_names_header():
+def copy_names_header(destination):
+    """Copy build/gen/names.h, or render db/names privately when that file is
+    older than the database: a verification never writes the shared build
+    (review 0006 MF5).  Returns where the header came from."""
     if not names_header_stale():
-        return NAMES_HEADER
+        shutil.copyfile(NAMES_HEADER, destination)
+        return "build/gen/names.h"
     last = None
     for _attempt in range(4):
         try:
-            write_names_header(render_names_header())
-            return NAMES_HEADER
+            text = render_names_header()
+            with open(destination, "w", encoding="utf-8",
+                      newline="\n") as handle:
+                handle.write(text)
+            return ("rendered from db/names (build/gen/names.h is older than "
+                    "the database)")
         except Exception as error:
             last = error
             time.sleep(0.25)
-    if os.path.isfile(NAMES_HEADER):
-        return NAMES_HEADER
-    raise VerifyError("cannot generate the names header: %s" % last)
+    raise VerifyError("cannot render the names header from db/names: %s"
+                      % last)
 
 
 def find_original(entry, info):
@@ -2457,8 +2448,8 @@ def prepare_isolation(work, candidate):
     for name in PLATFORM_HEADERS:
         shutil.copyfile(os.path.join(PLATFORM, name),
                         os.path.join(include_dir, name))
-    shutil.copyfile(ensure_names_header(), os.path.join(include_dir,
-                                                        "names.h"))
+    global NAMES_ORIGIN
+    NAMES_ORIGIN = copy_names_header(os.path.join(include_dir, "names.h"))
     copy = os.path.join(source_dir, os.path.basename(candidate.source_path))
     with open(copy, "w", encoding="utf-8", newline="") as handle:
         handle.write(candidate.source)
@@ -2471,6 +2462,7 @@ def prepare_isolation(work, candidate):
 
 def compiler_env(sanitized):
     env = dict(os.environ)
+    env.pop("VERIFY_SEED_FILE", None)
     if sanitized:
         env["ASAN_OPTIONS"] = "detect_leaks=0:abort_on_error=1"
         env["UBSAN_OPTIONS"] = "halt_on_error=1:print_stacktrace=0"
@@ -2525,7 +2517,7 @@ def build_harness(work, fn, candidate_object, sanitized):
     sanitizer = (["-O1", "-fsanitize=undefined,address",
                   "-fno-sanitize-recover=all"] if sanitized else ["-O2"])
     warning = ["-Wall", "-Wextra", "-Werror"]
-    cache = os.path.join(WORK_ROOT, "%06X" % fn, "cache")
+    cache = os.path.join(work, "cache")
     os.makedirs(cache, exist_ok=True)
     objects = [candidate_object]
     original_path = os.path.join(work, "original.c")
@@ -2550,13 +2542,14 @@ def build_harness(work, fn, candidate_object, sanitized):
     return binary
 
 
-def run_harness(binary, seed, states, directed_variants, min_edge, sanitized):
-    command = [binary, ROM, str(seed), str(states), str(directed_variants),
-               str(min_edge)]
+def run_harness(binary, seed, hidden, states, directed_variants, min_edge,
+                sanitized):
+    command = [binary, ROM, "stdin-hidden" if hidden else "stdin",
+               str(states), str(directed_variants), str(min_edge)]
     try:
         result = subprocess.run(command, cwd=ROOT, capture_output=True,
                                 text=True, env=compiler_env(sanitized),
-                                timeout=1800)
+                                input="%d\n" % seed, timeout=1800)
     except subprocess.TimeoutExpired:
         raise VerifyError("harness timed out (the candidate did not "
                           "terminate)")
@@ -2582,7 +2575,7 @@ def record_file(path, lines):
 
 
 def choose_seed(argument):
-    path = os.environ.get("VERIFY_SEED_FILE")
+    path = os.environ.pop("VERIFY_SEED_FILE", None)
     if path:
         try:
             with open(path, "r", encoding="utf-8") as handle:
@@ -2594,10 +2587,39 @@ def choose_seed(argument):
             seed = int(token, 0)
         except ValueError:
             raise VerifyError("VERIFY_SEED_FILE does not contain a number")
-        return seed & ((1 << 64) - 1), "hidden seed"
+        seed &= (1 << 64) - 1
+        if seed < HIDDEN_SEED_MINIMUM:
+            raise VerifyError("the hidden seed is below 2^40, so its digest "
+                              "in result.txt could be searched; write a "
+                              "random 64-bit number into VERIFY_SEED_FILE")
+        index = os.environ.get("VERIFY_SEED_INDEX", "1")
+        if not index.isdigit() or int(index) < 1:
+            raise VerifyError("VERIFY_SEED_INDEX must be 1, 2, ...")
+        if int(index) > 1:
+            seed = int.from_bytes(hashlib.sha256(
+                b"verify-leaf seed %d index %d" % (seed, int(index))).digest()
+                [:8], "little") | (1 << 62)
+        return seed, "hidden seed"
     if argument is not None:
         return argument & ((1 << 64) - 1), "argument"
     return secrets.randbits(63), "random"
+
+
+HIDDEN_SEED_MINIMUM = 1 << 40
+
+
+def seed_digest(seed):
+    return hashlib.sha256(b"verify-leaf seed %d" % seed).hexdigest()[:16]
+
+
+def seed_redactor(seed, hidden):
+    if not hidden:
+        return lambda text: text
+    forms = sorted({"%d" % seed, "%x" % seed, "%X" % seed, "%#x" % seed,
+                    "%d" % (seed - (1 << 64))}, key=len, reverse=True)
+    pattern = re.compile("|".join(r"(?<![0-9A-Za-z])%s(?![0-9A-Za-z])"
+                                  % re.escape(form) for form in forms))
+    return lambda text: pattern.sub("(hidden seed)", text)
 
 
 def analyse_original(entry, info, work):
@@ -2630,6 +2652,311 @@ def preprocess(copy, include_dir):
     flags = game_cflags() + ["-I" + include_dir]
     result = run_command(["clang", "-E", *flags, copy])
     return result.stdout
+
+
+READABILITY_ERRORS = ("R1", "R2", "R3", "R4", "R5", "R6", "R10")
+READABILITY_WARNINGS = ("R7", "R8", "R9")
+REGISTER_NAME_RE = re.compile(r"[ad][0-7]")
+FLAG_FIELDS = frozenset("xnzvc")
+FLAG_READ_CALLS = ("m68k_cc_", "m68k_get_ccr", "m68k_get_sr")
+ADDRESS_MASKS = frozenset({0xFFFFFFFF, 0xFFFF0000, 0xFFFFFF00})
+NAMES_DEFINE_VALUE_RE = re.compile(
+    r"^#define\s+([A-Za-z_]\w*)\s+(0x[0-9A-Fa-f]+|\d+)[uU]?\s*$", re.M)
+
+
+class NamesView:
+    """What the readability rules need from names.h."""
+
+    def __init__(self, header_text):
+        import hand_accept
+        self.identifiers = frozenset(
+            hand_accept.names_header_entries(header_text))
+        self.addresses = {}
+        for name, value in NAMES_DEFINE_VALUE_RE.findall(header_text):
+            number = int(value, 0)
+            if name.endswith(("_size", "_addr")) or number < RAM_BASE:
+                continue
+            self.addresses.setdefault(number & 0xFFFFFF, name)
+
+
+def literal_value(tokens):
+    texts = [token.text for token in tokens if token.text not in "()"]
+    if len(texts) != 1:
+        return None
+    match = re.fullmatch(r"(0[xX][0-9A-Fa-f]+|\d+)[uUlL]*", texts[0])
+    return int(match.group(1), 0) if match else None
+
+
+def call_arguments(tokens, open_index):
+    """The token lists of each argument of the call whose '(' is at
+    open_index, and the index of its ')'."""
+    arguments = [[]]
+    depth = 0
+    for index in range(open_index, len(tokens)):
+        text = tokens[index].text
+        if text in "([{":
+            depth += 1
+            if depth == 1:
+                continue
+        elif text in ")]}":
+            depth -= 1
+            if depth == 0:
+                return arguments, index
+        elif text == "," and depth == 1:
+            arguments.append([])
+            continue
+        arguments[-1].append(tokens[index])
+    return arguments, len(tokens) - 1
+
+
+def without_register_operands(tokens):
+    kept = []
+    index = 0
+    while index < len(tokens):
+        texts = [token.text for token in tokens[index:index + 6]]
+        if (len(texts) == 6 and texts[0] == "c" and texts[1] == "->"
+                and texts[2] in ("a", "d") and texts[3] == "["
+                and texts[5] == "]"):
+            index += 6
+            continue
+        kept.append(tokens[index])
+        index += 1
+    return kept
+
+
+def reads_flag(tokens, tainted):
+    for index, token in enumerate(tokens):
+        if token.kind != "id":
+            continue
+        if (token.text in FLAG_FIELDS and index >= 2
+                and tokens[index - 1].text == "->"
+                and tokens[index - 2].text == "c"
+                and not (index + 1 < len(tokens)
+                         and tokens[index + 1].text == "=")):
+            return "c->%s" % token.text
+        if token.text.startswith(FLAG_READ_CALLS):
+            return token.text
+        if token.text in tainted and not (
+                index > 0 and tokens[index - 1].text in ("->", ".")):
+            return "%s (a copy of a flag)" % token.text
+    return None
+
+
+def statement_spans(tokens):
+    """(target, value tokens) of each assignment or initialised declaration."""
+    spans = []
+    for index, token in enumerate(tokens):
+        if token.text not in ("=", "|=", "&=", "^=", "+=", "-="):
+            continue
+        if index == 0 or tokens[index - 1].kind != "id":
+            continue
+        if index >= 2 and tokens[index - 2].text in ("->", "."):
+            continue
+        depth = 0
+        end = index + 1
+        while end < len(tokens):
+            text = tokens[end].text
+            if text in "([{":
+                depth += 1
+            elif text in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif text in (";", ",") and depth == 0:
+                break
+            end += 1
+        spans.append((tokens[index - 1].text, tokens[index + 1:end]))
+    return spans
+
+
+def flag_tainted_locals(tokens):
+    tainted = set()
+    spans = statement_spans(tokens)
+    changed = True
+    while changed:
+        changed = False
+        for target, value in spans:
+            if target not in tainted and reads_flag(value, tainted):
+                tainted.add(target)
+                changed = True
+    return tainted
+
+
+def condition_spans(tokens):
+    spans = []
+    for index, token in enumerate(tokens):
+        if token.text in ("if", "while", "switch", "for") and \
+                index + 1 < len(tokens) and tokens[index + 1].text == "(":
+            arguments, _end = call_arguments(tokens, index + 1)
+            spans.append((token.line, token.text,
+                          [item for argument in arguments
+                           for item in argument]))
+        elif token.text == "?":
+            depth = 0
+            start = index - 1
+            while start >= 0:
+                text = tokens[start].text
+                if text in ")]":
+                    depth += 1
+                elif text in "([":
+                    if depth == 0:
+                        break
+                    depth -= 1
+                elif depth == 0 and text in (";", "{", "}", ",", "=",
+                                             "return", "?", ":"):
+                    break
+                start -= 1
+            spans.append((token.line, "?:", tokens[start + 1:index]))
+    return spans
+
+
+def readability_findings(source, insn_count, names):
+    """Review 0006 C2: (rule, 'error'|'warning', detail) for a source."""
+    tokens = lex_c(source, strict=False)
+    directives = directive_lines(tokens)
+    code = [token for token in tokens if token.line not in directives]
+    findings = []
+
+    def add(rule, detail):
+        kind = "error" if rule in READABILITY_ERRORS else "warning"
+        findings.append((rule, kind, detail))
+
+    defines = {}
+    for line, items in sorted(directives.items()):
+        if len(items) >= 3 and items[1].text == "define":
+            defines[items[2].text] = (line, items[3:])
+
+    for token in code:
+        if token.text == "goto":
+            add("R1", "line %d: goto" % token.line)
+    for token in tokens:
+        if token.kind == "id" and REGISTER_NAME_RE.fullmatch(token.text):
+            add("R2", "line %d: an identifier named after the register %s; "
+                "name it for what it holds" % (token.line, token.text))
+            break
+
+    for name, (line, value) in sorted(defines.items()):
+        if name.lower() in names.identifiers:
+            add("R3", "line %d: #define %s redefines names.h %s"
+                % (line, name, name.lower()))
+            continue
+        number = literal_value(value)
+        if number is None or number < RAM_BASE or number in ADDRESS_MASKS:
+            continue
+        known = names.addresses.get(number & 0xFFFFFF)
+        if known:
+            add("R3", "line %d: #define %s is the RAM address names.h "
+                "calls %s" % (line, name, known))
+        else:
+            add("R4", "line %d: #define %s is a RAM address with no "
+                "names.h name; add one with tools/names.py" % (line, name))
+
+    for index, token in enumerate(code):
+        if token.text not in ALLOWED_RDWR or index + 1 >= len(code) or \
+                code[index + 1].text != "(":
+            continue
+        arguments, _end = call_arguments(code, index + 1)
+        address_tokens = without_register_operands(arguments[0])
+        for item in address_tokens:
+            if item.kind == "num":
+                add("R5", "line %d: the literal %s in the address of %s; "
+                    "use a names.h address or field" % (item.line, item.text,
+                                                         token.text))
+            elif item.kind == "id" and item.text in defines \
+                    and item.text not in names.identifiers:
+                add("R5", "line %d: the local #define %s in the address of "
+                    "%s; use a names.h address or field"
+                    % (item.line, item.text, token.text))
+
+    tainted = flag_tainted_locals(code)
+    for line, kind, condition in condition_spans(code):
+        flag = reads_flag(condition, tainted)
+        if flag:
+            add("R6", "line %d: the %s condition reads %s; compare the "
+                "values instead of the condition codes" % (line, kind, flag))
+
+    charges = [index for index, token in enumerate(code)
+               if token.text == "CHARGE"]
+    for index in charges:
+        if index + 1 < len(code) and code[index + 1].text == "(":
+            arguments, _end = call_arguments(code, index + 1)
+            argument = [item for part in arguments for item in part]
+            for position in range(len(argument) - 1):
+                if argument[position].text == "-" and \
+                        argument[position + 1].kind == "num":
+                    add("R7", "line %d: CHARGE subtracts %s"
+                        % (code[index].line, argument[position + 1].text))
+                    break
+
+    if insn_count > 2:
+        exits = sum(1 for token in code if token.text == "m68k_rts")
+        syncs = sum(1 for token in code if token.text == "SYNC")
+        flag_calls = sum(1 for token in code
+                         if token.text.startswith("m68k_flags_"))
+        brace_only = {"{", "}", ";"}
+        lines = {token.line for token in code}
+        lines -= {line for line in lines
+                  if all(token.text in brace_only for token in code
+                         if token.line == line)}
+        if len(lines) > 3 * insn_count:
+            add("R8", "%d lines for %d instructions (more than 3 per "
+                "instruction)" % (len(lines), insn_count))
+        if len(charges) > exits + syncs + 2:
+            add("R9", "%d CHARGE for %d exits and %d SYNC"
+                % (len(charges), exits, syncs))
+        if flag_calls > 2 * (exits + syncs):
+            add("R10", "%d m68k_flags_ calls for %d exits and %d SYNC; set "
+                "the flags once per exit" % (flag_calls, exits, syncs))
+    return findings
+
+
+def rule_order(rule):
+    return int(rule[1:])
+
+
+def readability_verdict(fn, candidate, findings):
+    """Lines to print, whether readability fails the run, and the debt the
+    run was allowed.  Debt applies only to the shipped bytes of a function on
+    src/game/hand/readability_debt.txt, and only when the rules it breaks
+    are exactly the listed ones, so a function that became clean (or worse)
+    fails until its line is changed."""
+    import hand_accept
+    errors = sorted({rule for rule, kind, _ in findings if kind == "error"},
+                    key=rule_order)
+    lines = ["readability: %s %s: %s" % (rule, kind, detail)
+             for rule, kind, detail in sorted(
+                 findings, key=lambda item: rule_order(item[0]))]
+    shipped = os.path.realpath(hand_accept.function_dir(fn))
+    listed = None
+    if os.path.realpath(os.path.dirname(candidate.source_path)) == shipped:
+        listed = hand_accept.read_readability_debt().get(fn)
+    if listed is None:
+        lines.append("readability: %s" % (
+            "errors %s" % ",".join(errors) if errors else "clean"))
+        return {"lines": lines, "failure": bool(errors), "debt": ()}
+    if list(listed) != errors:
+        lines.append("readability: %06X is on %s with %s but its source "
+                     "breaks %s; change that line"
+                     % (fn, hand_accept.relative(hand_accept.READABILITY_DEBT),
+                        ",".join(listed), ",".join(errors) or "nothing"))
+        return {"lines": lines, "failure": True, "debt": ()}
+    lines.append("readability: errors %s accepted as listed debt (%s)"
+                 % (",".join(errors),
+                    hand_accept.relative(hand_accept.READABILITY_DEBT)))
+    return {"lines": lines, "failure": False, "debt": tuple(errors)}
+
+
+def names_identity_lines(source, include_dir):
+    import hand_accept
+    with open(os.path.join(include_dir, "names.h"), "r",
+              encoding="utf-8") as handle:
+        header = handle.read()
+    return [
+        "names_origin=%s" % NAMES_ORIGIN,
+        "names_sha256=%s" % hashlib.sha256(header.encode()).hexdigest(),
+        "names_used=%s" % hand_accept.format_names_used(
+            hand_accept.names_used(source, header)),
+    ]
 
 
 def static_verification(candidate, info, fn, work):
@@ -2669,23 +2996,34 @@ def static_verification(candidate, info, fn, work):
     return objects, lines, proofs, include_dir
 
 
+NAMES_ORIGIN = "-"
+
+
+def check_label(label):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]*", label) or label.startswith(".") \
+            or label in ("cache", "translation", "include", "source"):
+        raise VerifyError("--label may hold only letters, digits, '_', '-' "
+                          "and '.', must not start with '.' and must not be "
+                          "cache, translation, include or source")
+    return label
+
+
 def verify(args):
     started = time.monotonic()
     fn = address(args.fn)
     seed, seed_source = choose_seed(args.seed)
     seed_label = ("(hidden seed)" if seed_source == "hidden seed"
                   else "%d" % seed)
-    label = args.label or ""
-    if not re.fullmatch(r"[A-Za-z0-9_.-]*", label) or label.startswith("."):
-        raise VerifyError("--label may hold only letters, digits, '_', '-' "
-                          "and '.' and must not start with '.'")
+    label = check_label(args.label or "")
     work = os.path.join(WORK_ROOT, "%06X" % fn, label)
     os.makedirs(work, exist_ok=True)
     result_path = os.path.join(work, "result.txt")
     min_edge = min_edge_states(args.states)
+    hidden = seed_source == "hidden seed"
+    redact = seed_redactor(seed, hidden)
     lines = [
         "verify-leaf FN=%06X" % fn,
-        ("seed=(hidden seed)" if seed_source == "hidden seed"
+        ("seed=(hidden seed) seed_digest=%s" % seed_digest(seed) if hidden
          else "seed=%d (%s)" % (seed, seed_source)),
         "states=%d" % args.states,
         "directed_variants=%d" % args.directed_variants,
@@ -2704,19 +3042,22 @@ def verify(args):
                     % (fn, ok["valid"], ok["insns"], ok["insns_total"],
                        ok["edges"], ok["edges_total"], ok["rarest"],
                        seed_label, digest["source"]))
+            if digest.get("debt"):
+                last += " readability_debt=%s" % ",".join(digest["debt"])
         else:
             last = "FAIL: verify-leaf FN=%06X seed=%s %s" % (fn, seed_label,
                                                              reason)
         lines.append(last)
-        record_file(result_path, lines)
+        record_file(result_path, [redact(line) for line in lines])
         if detail:
-            print("\n".join(detail))
-        print(last)
+            print(redact("\n".join(detail)))
+        if ok:
+            print("\n".join(digest.get("names", ())))
+        print(redact(last))
         return 0 if ok else 1
 
     try:
-        ensure_translation(fn)
-        ensure_names_header()
+        ensure_translation(os.path.join(work, "translation"))
         rom = read_rom()
         try:
             record = load_function(fn)
@@ -2739,8 +3080,17 @@ def verify(args):
         lines.append("source_sha256=%s" % sha256_text(candidate.source))
         body, source_path, source_kind, info = analyse_original(
             fn, info, work)
-        objects, object_lines, proofs, _include = static_verification(
+        objects, object_lines, proofs, include_dir = static_verification(
             candidate, info, fn, work)
+        digest["names"] = names_identity_lines(candidate.source, include_dir)
+        lines.extend(digest["names"])
+        with open(os.path.join(include_dir, "names.h"), "r",
+                  encoding="utf-8") as handle:
+            findings = readability_findings(
+                candidate.source, len(info.addresses),
+                NamesView(handle.read()))
+        readability = readability_verdict(fn, candidate, findings)
+        lines.extend(readability["lines"])
         lines.extend(object_lines)
         for head, (count, reason) in sorted(proofs.items()):
             lines.append("loop %06X: %s%s" % (
@@ -2769,8 +3119,8 @@ def verify(args):
         try:
             binary = build_harness(work, fn, objects[object_name], sanitized)
             marker, output = run_harness(
-                binary, seed, args.states, args.directed_variants, min_edge,
-                sanitized)
+                binary, seed, hidden, args.states, args.directed_variants,
+                min_edge, sanitized)
         except VerifyError as error:
             lines.append("build %s: %s" % (name, error))
             detail = ["build %s failed:" % name] + str(error).splitlines()
@@ -2790,6 +3140,10 @@ def verify(args):
         summaries.append(fields)
 
     first = summaries[0]
+    lines.append("both builds agree")
+    if readability["failure"]:
+        return finish(False, "readability", readability["lines"])
+    print("\n".join(readability["lines"]))
     counts = {
         "valid": int(first["valid"]),
         "insns": int(first["insns"]),
@@ -2798,7 +3152,7 @@ def verify(args):
         "edges_total": int(first["edges_total"]),
         "rarest": int(first["rarest_edge"]),
     }
-    lines.append("both builds agree")
+    digest["debt"] = readability["debt"]
     return finish(counts, "", ())
 
 
@@ -2826,8 +3180,79 @@ def collect_eligible(rom):
     return rows, eligible_count, total, callers
 
 
+# Review 0006, verdict: size ceilings per tier. "pilot" also wants a function
+# a movie executes and no stub; "weak" wants every loop count proven.
+TIERS = {
+    "pilot": {"insns": 12, "sync": 0, "loops": 0, "bases": 1,
+              "executed": True, "stubs": False, "proven_loops": True},
+    "weak": {"insns": 30, "sync": 2, "loops": 1, "bases": None,
+             "executed": False, "stubs": True, "proven_loops": True},
+    "strong": {"insns": 80, "sync": 8, "loops": None, "bases": None,
+               "executed": False, "stubs": True, "proven_loops": False},
+}
+MEMORY_BASE_MODES = frozenset({"ind", "postinc", "predec", "disp", "index"})
+
+
+def base_registers(info):
+    """Address registers the function dereferences, a7 aside: saving and
+    restoring registers on the stack is not an operand that can alias the
+    game's data the way two object pointers can."""
+    registers = set()
+    for addr in info.addresses:
+        insn = info.insns[addr]
+        for operand in (insn.src, insn.dst):
+            if operand is not None and operand.mode in MEMORY_BASE_MODES \
+                    and operand.reg != 7:
+                registers.add(operand.reg)
+    return registers
+
+
+def sync_points_needed(info):
+    """Sync points beyond the entry that the lump cap and the loops need,
+    or None when an extra cannot be bounded."""
+    weights = {}
+    items = info.record["instructions"]
+    for index, addr in enumerate(info.addresses):
+        if items[index].get("extra") and items[index].get("max_extra") is None:
+            return None
+        low, high = extra_range(info.insns[addr], items[index])
+        weights[addr] = (items[index]["cost"] + low,
+                         items[index]["cost"] + high)
+    suggestion = suggest_sync(info, weights)
+    return None if suggestion is None else len(suggestion)
+
+
+def tier_filter(args):
+    limits = dict(TIERS[args.tier]) if args.tier else {
+        "insns": None, "sync": None, "loops": None, "bases": None,
+        "executed": False, "stubs": True, "proven_loops": False}
+    for key in ("insns", "sync", "loops", "bases"):
+        value = getattr(args, "max_" + key)
+        if value is not None:
+            limits[key] = value
+    if args.executed:
+        limits["executed"] = True
+    if args.no_stubs:
+        limits["stubs"] = False
+    return limits
+
+
+def tier_problem(limits, shape):
+    for key in ("insns", "sync", "loops", "bases"):
+        if limits[key] is not None and (shape[key] is None
+                                        or shape[key] > limits[key]):
+            return key
+    if limits["executed"] and not shape["movies"]:
+        return "executed"
+    if not limits["stubs"] and shape["insns"] == 1:
+        return "stub"
+    if limits["proven_loops"] and not shape["proven"]:
+        return "loop count"
+    return None
+
+
 def eligible(args):
-    ensure_translation(0)
+    ensure_translation(os.path.join(WORK_ROOT, "eligible", "translation"))
     rom = read_rom()
     try:
         rows, eligible_count, total, callers = collect_eligible(rom)
@@ -2845,6 +3270,15 @@ def eligible(args):
           "unchanged")
     names = column_map(os.path.join(NAMES_DB, "functions.txt"))
     subsystems = column_map(os.path.join(DB, "subsystems.txt"))
+    limits = tier_filter(args)
+    filtering = any(limits[key] is not None
+                    for key in ("insns", "sync", "loops", "bases")) \
+        or limits["executed"] or not limits["stubs"]
+    if filtering:
+        import hand_accept
+        print("tier filter: %s" % " ".join(
+            "%s=%s" % (key, "-" if value is None else value)
+            for key, value in sorted(limits.items())))
     last = len(rows)
     if args.limit and args.limit > 0:
         last = min(last, args.limit)
@@ -2860,13 +3294,30 @@ def eligible(args):
             continue
         name = record.get("name") or "fn_%06X" % entry
         entries = callers.get(entry, [])
+        extra = ""
+        if filtering:
+            proofs = prove_loop_counts(info)
+            shape = {
+                "insns": len(info.addresses),
+                "sync": sync_points_needed(info),
+                "loops": len(info.loops),
+                "bases": len(base_registers(info)),
+                "movies": hand_accept.movies_executing(entry) or [],
+                "proven": all(count is not None
+                              for count, _reason in proofs.values()),
+            }
+            if tier_problem(limits, shape) is not None:
+                continue
+            extra = " sync=%s bases=%d movies=%s" % (
+                "?" if shape["sync"] is None else shape["sync"],
+                shape["bases"], ",".join(shape["movies"]) or "none")
         print("rank=%d %06X %s insns=%d bytes=%d loops=%d mem=%d branches=%d "
-              "edges=%d callers=%d:%s subsystem=%s name=%s"
+              "edges=%d callers=%d:%s subsystem=%s name=%s%s"
               % (rank, entry, name, len(info.addresses), record["bytes"],
                  len(info.loops), info.memory_uses, info.branches,
                  info.branch_edges, len(entries),
                  ",".join("%06X" % item for item in entries[:3]),
-                 subsystem, names.get(entry, "-")))
+                 subsystem, names.get(entry, "-"), extra))
         shown += 1
     print("total: %d eligible of %d functions (shown %d)"
           % (eligible_count, total, shown))
@@ -3017,12 +3468,14 @@ def print_lumps(info, weights, sync):
 
 def lumps(args):
     fn = address(args.fn)
-    ensure_translation(fn)
+    label = check_label(args.label)
+    work = os.path.join(WORK_ROOT, "%06X" % fn, label)
+    ensure_translation(os.path.join(work, "translation"))
     rom = read_rom()
     try:
         record = load_function(fn)
     except VerifyError:
-        private_translation(os.path.join(WORK_ROOT, "%06X" % fn, "lumps"))
+        private_translation(os.path.join(work, "translation"))
         record = load_function(fn)
     if record is None:
         raise VerifyError("not a function in the analysis")
@@ -3043,7 +3496,6 @@ def lumps(args):
                               % point)
         sync.add(point)
         listed.append(point)
-    work = os.path.join(WORK_ROOT, "%06X" % fn, "lumps")
     os.makedirs(work, exist_ok=True)
     body, source_path, source_kind, info = analyse_original(fn, info, work)
     rules = emitted_extra_rules(body)
@@ -3105,7 +3557,8 @@ def lumps(args):
 
 
 CHECK_SEED_BASE = 20261209
-CHECK_CASE_KEYS = {"fn", "states", "shape", "expect", "seed", "open"}
+CHECK_CASE_KEYS = {"fn", "states", "shape", "expect", "seed", "open",
+                   "readability"}
 
 
 def read_case(directory):
@@ -3145,6 +3598,79 @@ def case_directories(kind):
         raise VerifyError("%s is missing" % root)
     return [os.path.join(root, name) for name in sorted(os.listdir(root))
             if os.path.isdir(os.path.join(root, name))]
+
+
+def readability_outcome(case, label, code, last, output):
+    """For a case with readability=<rules>: the run must have compared equal
+    on both builds and then failed on exactly those error rules."""
+    wanted = case["readability"]
+    result = os.path.join(WORK_ROOT, "%06X" % case["fn"], label, "result.txt")
+    try:
+        with open(result, "r", encoding="utf-8") as handle:
+            agreed = "both builds agree" in handle.read().splitlines()
+    except OSError:
+        agreed = False
+    errors = re.findall(r"^readability: errors (\S+)$", output, re.M)
+    if code == 0 or not last.endswith(" readability"):
+        return "did not fail on readability"
+    if not agreed:
+        return "the comparison did not pass before the readability verdict"
+    if errors != [wanted]:
+        return "broke %s, expected %s" % (errors[0] if errors else "nothing",
+                                           wanted)
+    return None
+
+
+def check_readability_debt():
+    """The debt list: listed rules must be exactly the broken ones, only for
+    the shipped bytes, and only the four functions shipped before the
+    rules may be on it."""
+    import hand_accept
+
+    class Shipped:
+        pass
+
+    problems = []
+    debt = hand_accept.read_readability_debt()
+    if not debt:
+        return ["the debt list is empty or missing"]
+    address, rules = sorted(debt.items())[0]
+    shipped = Shipped()
+    shipped.source_path = os.path.join(hand_accept.function_dir(address),
+                                       "fn_%06X.c" % address)
+    staged = Shipped()
+    staged.source_path = os.path.join(ROOT, "build", "hand", "accept",
+                                      "fn_%06X" % address,
+                                      "fn_%06X.c" % address)
+    broken = [(rule, "error", "-") for rule in rules]
+    cases = (
+        ("listed rules on the shipped bytes", shipped, broken, False),
+        ("the same rules on staged bytes (hand-accept)", staged, broken,
+         True),
+        ("a listed function that became clean", shipped, [], True),
+        ("a listed function breaking one more rule", shipped,
+         broken + [("R1", "error", "-")], True),
+    )
+    for what, candidate, findings, should_fail in cases:
+        verdict = readability_verdict(address, candidate, findings)
+        if verdict["failure"] != should_fail:
+            problems.append("%s: failure=%s" % (what, verdict["failure"]))
+    saved = hand_accept.READABILITY_DEBT
+    directory = os.path.join(WORK_ROOT, "check-readability-debt")
+    os.makedirs(directory, exist_ok=True)
+    hand_accept.READABILITY_DEBT = os.path.join(directory, "debt.txt")
+    try:
+        with open(hand_accept.READABILITY_DEBT, "w") as handle:
+            handle.write("02B758 R5\n")
+        try:
+            hand_accept.read_readability_debt()
+            problems.append("a function not shipped before the rules was "
+                            "accepted on the debt list")
+        except hand_accept.AcceptError:
+            pass
+    finally:
+        hand_accept.READABILITY_DEBT = saved
+    return problems
 
 
 def run_verifier_subprocess(case, label):
@@ -3218,6 +3744,194 @@ def check_game_flags(source):
     return " ".join(expected)
 
 
+def process_snapshot(marker):
+    seen = []
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open("/proc/%s/cmdline" % pid, "rb") as handle:
+                cmdline = handle.read().replace(b"\0", b" ").decode(
+                    "utf-8", "replace")
+        except OSError:
+            continue
+        if marker not in cmdline:
+            continue
+        try:
+            with open("/proc/%s/environ" % pid, "rb") as handle:
+                environ = handle.read().replace(b"\0", b" ").decode(
+                    "utf-8", "replace")
+        except OSError:
+            environ = ""
+        seen.append((cmdline, environ))
+    return seen
+
+
+def run_watched(command, env, marker):
+    """Run command, sampling the command line and environment of every
+    process whose command line holds marker until it ends."""
+    seen = []
+    with tempfile.TemporaryFile("w+") as sink:
+        process = subprocess.Popen(command, cwd=ROOT, env=env, text=True,
+                                   stdout=sink, stderr=subprocess.STDOUT)
+        while process.poll() is None:
+            seen.extend(process_snapshot(marker))
+            time.sleep(0.005)
+        sink.seek(0)
+        output = sink.read()
+    return process.returncode, output, seen
+
+
+def seed_leaks(seed, texts):
+    forms = {"%d" % seed, "%x" % seed, "%X" % seed}
+    return [form for form in sorted(forms)
+            if any(form in text for text in texts)]
+
+
+def check_hidden_seed(accepted_cases, mutant_cases):
+    """MF4: a hidden seed is in no output, result.txt or command line."""
+    import hand_accept
+    directory = os.path.join(WORK_ROOT, "check-hidden-seed")
+    shutil.rmtree(directory, ignore_errors=True)
+    os.makedirs(directory)
+    seed = secrets.randbits(64) | (1 << 62)
+    seed_file = os.path.join(directory, "seed.txt")
+    descriptor = os.open(seed_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                         0o600)
+    with os.fdopen(descriptor, "w") as handle:
+        handle.write("%d\n" % seed)
+    env = dict(os.environ, VERIFY_SEED_FILE=seed_file)
+    problems = []
+    mutant = next(case for case in mutant_cases
+                  if case["name"] == "wrong-carry-flag")
+    passing = next(case for case in accepted_cases
+                   if case["name"] == "straight_line")
+    runs = ((mutant, "check-hidden-seed-fail", 400, False),
+            (passing, "check-hidden-seed-pass", 20000, True))
+    harness_lines = 0
+    for case, label, states, should_pass in runs:
+        marker = os.path.join(WORK_ROOT, "%06X" % case["fn"], label)
+        command = [sys.executable, os.path.join(TOOLS, "verify_leaf.py"),
+                   "verify", "--fn", "%06X" % case["fn"],
+                   "--states", str(states), "--candidate", case["directory"],
+                   "--label", label]
+        code, output, seen = run_watched(command, env, marker)
+        last = [line for line in output.splitlines()
+                if line.startswith(("PASS:", "FAIL:"))]
+        last = last[-1] if last else ""
+        if should_pass != (code == 0 and last.startswith("PASS:")):
+            problems.append("%s ended with %r" % (label, last))
+        if "seed=(hidden seed)" not in last:
+            problems.append("%s: the last line does not say seed=(hidden "
+                            "seed): %r" % (label, last))
+        if not should_pass and "(seed=(hidden seed))" not in output:
+            problems.append("%s printed no failing-state report with a "
+                            "hidden seed" % label)
+        try:
+            with open(os.path.join(marker, "result.txt"), "r",
+                      encoding="utf-8") as handle:
+                result = handle.read()
+        except OSError as error:
+            problems.append("%s: %s" % (label, error))
+            result = ""
+        if "seed_digest=" not in result:
+            problems.append("%s: result.txt has no seed_digest" % label)
+        harness = [item for item in seen
+                   if re.match(r"\S*/harness_(o2|san) ", item[0])]
+        harness_lines += len(harness)
+        texts = [output, result] + [item[0] for item in seen] \
+            + [item[1] for item in harness]
+        for form in seed_leaks(seed, texts):
+            problems.append("%s: the hidden seed (as %s digits) appears in "
+                            "the output, result.txt or a command line"
+                            % (label, "hex" if form != "%d" % seed
+                               else "decimal"))
+        for cmdline, environ in harness:
+            if "VERIFY_SEED_FILE" in environ:
+                problems.append("%s: the harness inherits VERIFY_SEED_FILE"
+                                % label)
+                break
+    if harness_lines == 0:
+        problems.append("no harness command line was sampled, so the "
+                        "process-list test proved nothing")
+    plain = dict(os.environ)
+    plain.pop("VERIFY_SEED_FILE", None)
+    for extra, environment in ((["--seed", "7"], env), ([], plain)):
+        result = subprocess.run(
+            [sys.executable, os.path.join(TOOLS, "hand_accept.py"), "accept",
+             "%06X" % passing["fn"], *extra],
+            cwd=ROOT, env=environment, capture_output=True, text=True)
+        last = (result.stdout.strip().splitlines() or [""])[-1]
+        if result.returncode == 0 or "seed" not in last:
+            problems.append("hand-accept %s did not refuse: %r"
+                            % (" ".join(extra) or "without VERIFY_SEED_FILE",
+                               last))
+    if hand_accept.record_seed_problem(
+            "PASS: verify-leaf FN=02B758 states=20000 coverage=5/5 edges=4/4 "
+            "rarest_edge=20000 seed=3752967049569593825 source=0") is None:
+        problems.append("an accepted.txt with a numeric seed is not refused")
+    if hand_accept.record_seed_problem(
+            "PASS: verify-leaf FN=02B758 states=20000 coverage=5/5 edges=4/4 "
+            "rarest_edge=20000 seed=(hidden seed) source=0") is not None:
+        problems.append("an accepted.txt with a hidden seed is refused")
+    os.unlink(seed_file)
+    return problems, harness_lines
+
+
+def check_names_identity():
+    """MF2: a used names.h value that changes fails hand-verify; an added
+    unrelated name does not."""
+    import hand_accept
+    lines = hand_accept.read_replacements()
+    chosen = None
+    for address in sorted(lines):
+        recorded = hand_accept.read_names_record(
+            hand_accept.function_dir(address))
+        if recorded and any(value.startswith("0x")
+                            for value in recorded.values()):
+            chosen = address, recorded
+            break
+    if chosen is None:
+        return ["no shipped function records a used names.h value"], ""
+    address, recorded = chosen
+    name = next(key for key, value in sorted(recorded.items())
+                if value.startswith("0x"))
+    directory = os.path.join(WORK_ROOT, "check-names-identity")
+    shutil.rmtree(directory, ignore_errors=True)
+    os.makedirs(directory)
+    with open(NAMES_HEADER, "r", encoding="utf-8") as handle:
+        header = handle.read()
+    old = recorded[name]
+    new = "0x%X%s" % (int(old.rstrip("uU"), 16) + 2,
+                      "u" if old.endswith("u") else "")
+    pattern = re.compile(r"^(#define\s+%s\s+)\S+$" % re.escape(name), re.M)
+    variants = {
+        "changed": (pattern.sub(lambda m: m.group(1) + new, header, count=1),
+                    "names changed: %s old=%s new=%s" % (name, old, new)),
+        "added": (header.replace("#endif", "#define check_names_identity_"
+                                 "unrelated 0xFFFF00u\n#endif"), None),
+    }
+    problems = []
+    for variant, (text, expected) in variants.items():
+        path = os.path.join(directory, "names_%s.h" % variant)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        result = subprocess.run(
+            [sys.executable, os.path.join(TOOLS, "hand_accept.py"), "verify",
+             "%06X" % address, "--states", "200", "--names-header", path],
+            cwd=ROOT, capture_output=True, text=True)
+        last = (result.stdout.strip().splitlines() or [""])[-1]
+        if expected is not None and (result.returncode == 0
+                                     or expected not in last):
+            problems.append("hand-verify %06X against names.h with %s "
+                            "changed: %r" % (address, name, last))
+        if expected is None and result.returncode != 0:
+            problems.append("hand-verify %06X against names.h with an "
+                            "unrelated name added failed: %r"
+                            % (address, last))
+    return problems, "%06X %s %s->%s" % (address, name, old, new)
+
+
 def check(args):
     only = {name for name in args.only.split(",") if name}
     failures = []
@@ -3243,13 +3957,60 @@ def check(args):
             failures.append("game-flags")
             print("not ok game-flags: %s" % error)
 
+    if not only or "hidden-seed" in only:
+        problems, sampled = check_hidden_seed(accepted_cases, mutant_cases)
+        if problems:
+            failures.append("hidden-seed")
+            print("not ok hidden-seed: %s" % "; ".join(problems))
+        else:
+            print("ok hidden-seed: a failing and a passing run with "
+                  "VERIFY_SEED_FILE show the seed in no output, result.txt, "
+                  "harness command line or environment (%d harness process "
+                  "samples); hand-accept refuses SEED= and a missing "
+                  "VERIFY_SEED_FILE; an accepted.txt with a numeric seed is "
+                  "refused" % sampled)
+
+    if not only or "names-identity" in only:
+        problems, what = check_names_identity()
+        if problems:
+            failures.append("names-identity")
+            print("not ok names-identity: %s" % "; ".join(problems))
+        else:
+            print("ok names-identity: hand-verify fails with 'names changed' "
+                  "when a used value changes (%s) and passes when an "
+                  "unrelated name is added" % what)
+
+    if not only or "readability-debt" in only:
+        problems = check_readability_debt()
+        if problems:
+            failures.append("readability-debt")
+            print("not ok readability-debt: %s" % "; ".join(problems))
+        else:
+            print("ok readability-debt: listed rules pass only on the shipped "
+                  "bytes and only while they are exactly the broken rules; "
+                  "a function not shipped before the rules cannot be listed")
+
     accepted = 0
     for case in accepted_cases:
         if only and case["name"] not in only:
             continue
-        code, last, output = run_verifier_subprocess(
-            case, "check-accepted-" + case["name"])
-        if code == 0 and last.startswith("PASS:"):
+        label = "check-accepted-" + case["name"]
+        code, last, output = run_verifier_subprocess(case, label)
+        if case.get("readability"):
+            problem = readability_outcome(case, label, code, last, output)
+            if problem is None:
+                accepted += 1
+                print("ok accepted %s %06X (%s): both builds agree; "
+                      "readability errors %s as expected (a shape written "
+                      "before the rules): %s"
+                      % (case["name"], case["fn"], case.get("shape", "-"),
+                         case["readability"], last))
+            else:
+                failures.append(case["name"])
+                print("not ok accepted %s %06X: %s: %s"
+                      % (case["name"], case["fn"], problem, last))
+                print(output[-4000:])
+        elif code == 0 and last.startswith("PASS:"):
             accepted += 1
             print("ok accepted %s %06X (%s): %s"
                   % (case["name"], case["fn"], case.get("shape", "-"), last))
@@ -3265,10 +4026,15 @@ def check(args):
         if only and case["name"] not in only:
             continue
         ran_mutants += 1
-        code, last, output = run_verifier_subprocess(
-            case, "check-mutant-" + case["name"])
+        label = "check-mutant-" + case["name"]
+        code, last, output = run_verifier_subprocess(case, label)
         matched = [pattern for pattern in case["expect"]
                    if re.search(pattern, last)]
+        problem = (readability_outcome(case, label, code, last, output)
+                   if case.get("readability") else None)
+        if problem is not None:
+            matched = []
+            last = "%s (%s)" % (last, problem)
         if code != 0 and last.startswith("FAIL:") and matched:
             rejected += 1
             print("ok rejected %s: %s" % (case["name"], last[:240]))
@@ -3329,10 +4095,17 @@ def main(argv):
                                  default=0)
     eligible_parser.add_argument("--rank-to", type=lambda value: int(value, 0),
                                  default=0)
+    eligible_parser.add_argument("--tier", choices=sorted(TIERS))
+    for key in ("insns", "sync", "loops", "bases"):
+        eligible_parser.add_argument("--max-" + key, type=int)
+    eligible_parser.add_argument("--executed", action="store_true",
+                                 help="only functions a recorded movie runs")
+    eligible_parser.add_argument("--no-stubs", action="store_true")
 
     lumps_parser = sub.add_parser("lumps")
     lumps_parser.add_argument("--fn", required=True)
     lumps_parser.add_argument("--sync", default="")
+    lumps_parser.add_argument("--label", default="lumps")
 
     check_parser = sub.add_parser("check")
     check_parser.add_argument("--only", default="")

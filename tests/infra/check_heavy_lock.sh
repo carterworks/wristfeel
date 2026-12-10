@@ -105,6 +105,55 @@ if ! overlap "$c0" "$c1" "$d0" "$d1"; then
   fail "light commands did not overlap ($c0..$c1 vs $d0..$d1)"
 fi
 
+wait_for_start() {
+  local tag="$1" file="$2" tick
+  for tick in $(seq 1 9000); do
+    if grep -q "^start $tag " "$file" 2>/dev/null; then return 0; fi
+    if [ $((tick % 300)) -eq 0 ]; then
+      echo "   waiting for $tag to start for $((tick / 10))s" >&2
+    fi
+    sleep 0.1
+  done
+  return 1
+}
+
+run_slot() {
+  RISTAR_VERIFY_SLOTS=2 "$dev" --verify-slot -- bash "$self" __probe "$@"
+}
+
+echo "== verification slots run beside a heavy command, at most RISTAR_VERIFY_SLOTS at once"
+slots="$work/slots.txt"
+run_heavy holder 120 "$slots" & pholder=$!
+wait_for_start holder "$slots" || fail "the heavy holder never acquired the lock"
+run_slot v1 8 "$slots" & s1=$!
+run_slot v2 8 "$slots" & s2=$!
+wait_for_start v1 "$slots" || fail "slot probe v1 never started"
+wait_for_start v2 "$slots" || fail "slot probe v2 never started"
+run_slot v3 2 "$slots" & s3=$!
+verify_out="$work/verify-leaf.out"
+"$dev" verify-leaf FN=02B758 CANDIDATE=tests/verify_leaf/accepted/straight_line \
+  STATES=200 LABEL=check-heavy-lock-a >"$verify_out" 2>&1 & r1=$!
+"$dev" verify-leaf FN=02B758 CANDIDATE=tests/verify_leaf/accepted/straight_line \
+  STATES=200 LABEL=check-heavy-lock-b >"$verify_out.b" 2>&1 & r2=$!
+wait "$s1" || fail "slot probe v1 failed"
+wait "$s2" || fail "slot probe v2 failed"
+wait "$s3" || fail "slot probe v3 failed"
+wait "$r1" || fail "verify-leaf beside a heavy command failed: $(tail -3 "$verify_out")"
+wait "$r2" || fail "verify-leaf beside a heavy command failed: $(tail -3 "$verify_out.b")"
+printf 'end verify %s\n' "$(date +%s%N)" >>"$slots"
+grep -q '^PASS: verify-leaf FN=02B758' "$verify_out" || fail "verify-leaf a: $(tail -1 "$verify_out")"
+grep -q '^PASS: verify-leaf FN=02B758' "$verify_out.b" || fail "verify-leaf b: $(tail -1 "$verify_out.b")"
+grep -q '^start holder' "$slots" && ! grep -q '^end holder' "$slots" ||
+  fail "the heavy holder ended before the verifications did; the overlap proves nothing"
+read -r e0 e1 <<<"$(span_of "$slots" v1)"
+read -r f0 f1 <<<"$(span_of "$slots" v2)"
+read -r g0 g1 <<<"$(span_of "$slots" v3)"
+overlap "$e0" "$e1" "$f0" "$f1" || fail "two slot probes did not overlap ($e0..$e1 vs $f0..$f1)"
+first_end=$((e1 < f1 ? e1 : f1))
+[ "$g0" -ge "$first_end" ] || fail "a third probe ran with RISTAR_VERIFY_SLOTS=2 busy ($g0 < $first_end)"
+wait "$pholder" || fail "the heavy holder failed"
+echo "   v1 and v2 overlapped, v3 waited for a free slot, two verify-leaf runs (different LABELs) passed while the heavy lock was held"
+
 mem_available_mb() {
   awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo
 }
