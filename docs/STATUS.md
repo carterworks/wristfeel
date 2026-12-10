@@ -1,13 +1,45 @@
 # Status
 
-State described: commit `5f98a0a` (integration pass 0021l: the build works from an empty build directory, `check-clean-build`). Pass 0021k (exit reasons, Escape ignored, session recording, controller line) and pass 0021j (sound in the game, rule 14) is described below it. The sections from 1 on still describe commit `1477ea6` ("Log integration checks 0020") unless this top part says otherwise; where they disagree, this top part is newer. "logs/0020" means `logs/0020-unwind.log`.
+State described: commit `a4a8484` (integration pass 0021m: the trap report and `./dev trap-to-db`; the merge of the static indirect-target database, the coverage movies and the timing-lead diagnosis, which fixes the owner's stop after round 1-1; the owner's play-through as a movie). Pass 0021l (`5f98a0a`: the build works from an empty build directory, `check-clean-build`), pass 0021k (exit reasons, Escape ignored, session recording, controller line) and pass 0021j (sound in the game, rule 14) is described below it. The sections from 1 on still describe commit `1477ea6` ("Log integration checks 0020") unless this top part says otherwise; where they disagree, this top part is newer. "logs/0020" means `logs/0020-unwind.log`.
 
 ## Now running / Next / Blocked
 
-- Updated by integration pass 0021l on 2026-12-10 at about 05:25 MST.
-- Now running: the trap report file and `./dev trap-to-db` (platform follow-up, editing in this checkout); merge preparation of the coverage movies, the static indirect-target database and the timing-lead diagnosis (worktree t3-11264ca1-...).
-- Next: integrate those; then the timing fix (approved by the coordinator; after everything the owner can feel; all its rules together or none; held floors must not drop; a fresh review of the game-side change); then stage-2 step 1 (liveness at the exit in the leaf verifier).
-- Decompilation: no hand-written functions beyond the 15 in the hand-charged form until the timing fix and generated charges are in.
+- Updated by integration pass 0021m on 2026-12-10 at about 09:30 MST.
+- THE OWNER'S NEW INSTRUCTION, verbatim, 2026-12-10 morning: "go as far as you can - figure out the level 2 crash, get frame perfect, etc." Priority order decided from it:
+  - A. The stop after round 1-1: EXPLAINED AND FIXED in this pass (below). Remaining: a movie that finishes 1-1 and plays 60 seconds of 1-2 in BOTH configurations (the landed movie does it in the sound configuration; in z80-held the same inputs part from the sound run at frame 5548 and stay in 1-1). The three hypotheses were: a hang waiting on the sound driver that the 9 December binary did not run; a trap in clear/tally/next-round code; the Escape quit (fixed in 0021k). It was the second kind: a trap at an unmapped indirect target, on the way into the round 1-1 bonus area.
+  - B. Frame perfect: the timing fix is IN PROGRESS in a worktree (two workers, game side and oracle side; all rules together or none; held floors never drop; `check-timing-lead` to zero lead; a fresh review of the game side before acceptance); then the sound configuration to the held standard; then the remaining non-identical frames one by one; then audio sample comparison.
+  - C. Everything a player can hit: this pass (trap report, the merged database, the idle trap fixed).
+  - D. Decompilation: leaf-verifier step 1 (liveness at exit, hardware-writer eligibility, aliased-operand states) in progress in a worktree; no hand-written functions beyond the 15 in the hand-charged form until the timing fix and generated charges are in; then the cheaper worker tier.
+  - E. Browser parity, lowest.
+- Worker limit: 4 Opus workers plus the integrator and a reviewer when needed.
+- POLICY from now on: any indirect edge or entry found by any worker reaches the integrator in the same pass cycle as a database-only change, never held for a larger merge. (The edge behind the owner's second report had been found days of work earlier and sat unmerged in a worktree.)
+
+#### THE OWNER'S SECOND REPORT: EXPLAINED AND FIXED (pass 0021m: 6c8b5dd and the merge commits, movie `a4a8484`)
+
+- What happened: a real trap, `TRAP UNKNOWN TARGET 0049B2 from 004982 kind j`, at frame 10274 of the owner's session (build/sessions/20261210-071019-3435017.movie, scene_id FFE57D=28), after the owner finished round 1-1's play and while the game entered the ROUND 1-1 BONUS AREA through the bonus star handle. Main's database had site 004982 with targets 004284, 00499C, 0049A6, 0049BC; 0049B2 was one of the 62 edges found by the coverage worker and held in a worktree.
+- Reproduced on the pre-merge binary: `./dev -- build/ristar-headless --rom rom/ristar.md --movie build/sessions/20261210-071019-3435017.movie --frames 10400` -> `UNKNOWN TARGET 0049B2 from 004982 kind j`, exit 3, report at frame 10274.
+- Fixed by the merge: the same command with `--frames 14000` on the merged binary: exit 0, no trap; after frame 10274 the frame-buffer hash differs on 3,708 of 3,726 frames (the game runs on: the bonus area with its countdown timer; pictures at 10000/10500/11000/12000/13500 under build/work/0021m/owner14k-pics/frames).
+- The session continued into a permanent movie, movies/user_round1_clear.txt (`a4a8484`): the owner's inputs to 10273, idle while the bonus area's 60 s timer runs out, then inputs found by a fork search on the game: the guardian worm, the goal handle, round clear at about 15680, NEXT AREA DARK WOODS, round 1-2 from 16430, play to frame 20520. Sound configuration: exit 0, no trap, last hash `20519 6c59e96c 91d94177 1ee17dbd 29aceeab a1ad6c9a dfbab4f5`. z80-held: exit 0, no trap (stays in 1-1: the inputs part from the sound run at 5548). Floors 1502 1963 in both tables (the reference emulator parts from both configurations at about frame 1386, so the floor measures the reference's timing, not this route).
+- The owner's controller report, verbatim: "pad a also paused the game, pad y opened the keyboard, so we were sending pad presses and keyboard presses the whole time." Confirmed: Steam's desktop layout types keys while SDL also reads the pad. Decided fix, queued as the next platform task: once a controller has produced input in a session, keyboard game keys and Return are ignored for the rest of it (`--keyboard-too` restores both; Ctrl+Q, F11, Alt+Return keep working). Y opening Steam's on-screen keyboard cannot be fixed inside the game (remedies in docs/notes/play.md).
+- The owner heard one audio stutter in about 171 seconds. Queued: a side file per session logging underruns/refills and over-budget frames, and moving the session's file writes off the audio-critical path.
+- The trap report and the session recording worked as designed on a real stop: the .trap file beside the .movie named the site, target, frame, scene and the last 32 transfers.
+
+#### WHEN THE GAME STOPS IT SAYS WHY (pass 0021m: c0d2e81 cbd1ac1 6f6030f 4480a37 88a80bf)
+
+- Every 68000 trap writes a report (site, target, kind, frame, session, binary, build commit, function and database-edge counts, scene bytes, registers, 8 stack longwords, the last 32 indirect transfers) next to the session movie (`./play`), next to the `--out` directory, or in traps/ beside the binary; the exit line names it and `./play` prints how to send it.
+- `./dev trap-to-db REPORT=<file>` turns a report into a proposed database edge and a regression movie (the session's inputs up to the trap); it writes nothing without `APPLY=1`.
+- Guarded by `./dev check-trap-report` (in `./dev test`): `PASS: check-trap-report checks=7 trap_frame=898 edge='j 006C8E 004C4C'` (a real trap from a function table without one target; the database is not touched).
+- Crash tests no longer dump cores: check-play and check-session load a test-only preload library (tests/sdl/no_core_dump.c) that makes the game process not dumpable; the shipped game still dumps a core on a real crash. The two dumps of 05:46 and 05:58 today (pids 3337393, 3351274) were this checkout's build/ristar, SIGSEGV, started by check-play case h_sdl_crash_retry before that fix. No dump from this checkout during this pass's full test. Six dumps since 07:34 come from the timing-fix worktree (t3-e52a2b4f-..., base e21f369, which predates the fix; its check-play case i_sigsegv): it stops when that worktree is rebased onto main.
+- check-backend-sdl now runs inside tests/sdl/without_devices.sh (its output: `ristar: no controller seen by SDL (keyboard only)`), so a plain `./dev test` can never open a real controller.
+
+#### THE MERGE (pass 0021m: 6c8b5dd 57ede0d 50221a0 3c99a27 62f260e 5a23b93)
+
+- Static indirect-target database: db/indirect_sites.txt gives a reason for every indirect site; `./dev check-indirect-surface`: `proven=58 structural=594 observed_only=7 speculative=0 unknown=0 hand_reviewed=8` (self-test: 16 cases, each fails as intended). "Structural" means the targets come from reading a jump or call table between bounds the analysis justified (the next table, invalid data, control code); for a player that means an out-of-range index into one of about 575 such tables would still trap. Review 0010 (docs/reviews/0010-static-indirect.md) is answered by this version.
+- Coverage: 62 new edges and 10 entries in the database; 5 new default movies (round_select, time_attack, boss_rush, sound_theater, grab_b) with floors in both configurations (new lines only, no stored number changed); 61 long movies and `./dev check-movies-long`.
+- Timing-lead diagnosis: docs/notes/timing_lead.md, docs/hw/timing_spec_2.md, oracle-side instrumentation; `check-timing-lead` (in `./dev test`, documenting mode): `first_difference frame=3 ... polls=710`.
+- The idle trap (`UNKNOWN TARGET 03469C from 03467C kind j`) is FIXED: movies/idle.txt to 40,000 frames, sound configuration, pre-merge binary: trap at frame 20049, exit 3; merged: exit 0, last hash `39999 c99aa368 20e7228a 340ec973 5e6d483a 8e2318e6 3a7b677b`.
+- Also: FFE693 names-database correction; leaf-verifier fixture clean_012062 replaced by clean_013984.
+- Counts: `functions: total=5298 hand_decompiled=15 translated=5283`, `code bytes: total=321016 hand_decompiled=304 translated=320712`.
 
 #### A FRESH CHECKOUT BUILDS (pass 0021l: b63a8a7, 21a72bb, 5f98a0a)
 
@@ -43,11 +75,11 @@ State described: commit `5f98a0a` (integration pass 0021l: the build works from 
 - (1) B on his controller was the Escape key: Steam's desktop configuration maps the pad's B to Escape and A to Return when the game is not a Steam game, and the SDL back end quit silently on Escape with exit 0. The grab itself runs clean (movie grab_b, 7,000 frames, in a worktree). Decided fix, in progress (platform task): Escape does nothing in play; quit = closing the window or Ctrl+Q; every exit prints its reason; every interactive session is recorded to build/sessions/; the controller SDL opened is named at start. Until then: play on the keyboard, or add `./play` to Steam as a non-Steam game.
 - (2) "After the first level" is NOT reproduced: no scripted route finishes round 1-1 (furthest: x 5528 of 5816, no trap); level clear, tally and the natural transition into 1-2 are untested. The owner's binary lacked 62 indirect edges that the coverage worker has since found in a worktree, so the cause may already be fixed there; being checked.
 
-#### A TRAP ANY PLAYER CAN HIT NOW
+#### A TRAP ANY PLAYER COULD HIT (FIXED in pass 0021m)
 
-- `UNKNOWN TARGET 03469C from 03467C kind j` appears when the game is left running with an idle pad (attract loop at about frame 20,040, about five and a half minutes). Reported by the sound worker; pre-existing; not yet fixed.
+- `UNKNOWN TARGET 03469C from 03467C kind j` appeared when the game was left running with an idle pad (attract loop at about frame 20,040, about five and a half minutes). Fixed by the merge (above): 40,000 idle frames, no trap.
 
-#### Uncommitted work in worktrees (lands after the platform task)
+#### Work that was in worktrees (LANDED in pass 0021m)
 
 - STATIC INDIRECT-TARGET DISCOVERY (worktree /home/carter/Projects/code/worktrees/scratch/t3-7367c545-b1846ccdc406fa20/2026-12-09-ristar-usa-europe-august-1994-ffa31d58): 659 indirect sites classified; first result claimed 649 complete / 5 observed-only / 5 unknown. Review 0010: ADOPT WITH CHANGES, four must-fix (structural table bounds counted as complete and refuted at three sites; three wrong hand-written sets; a gate that trusts const/noise lines; a wrong merge prediction); fixes in progress; the honest counts come with the fixed version.
 - COVERAGE MOVIES (worktree /home/carter/Projects/code/worktrees/scratch/t3-67ef0ed3-2761258468052e49/2026-12-09-ristar-usa-europe-august-1994-ffa31d58): 62 new edges, 10 entries, 61 long movies; round select reaches every round 1-6 (-1, -2, BOSS), 7-1, 7 BOSS and LAST BOSS; time attack all 12 bonus areas; continue yes/no; no boss defeated; no natural level clear.
@@ -194,32 +226,44 @@ Pilot 0021i in detail:
 | 0021i | 6 pilot functions, review 0009, `./play` launcher | 4 pilot functions (00460A, 0053FC, 006474, 004A6C) | logs/0021i-batch.log; first integrator stopped by the owner's pause |
 | 0021j | 3 (sound in the game with its checks and docs, the check-play expectation, AGENTS.md rule 14) | 0 | logs/0021j-batch.log |
 | 0021l | 3 (the clean-build fix: names.h rule and stricter asset/sound checks; check-clean-build with two authorised lines in mk/test.mk and dev; movies.md section 7) | 0 | logs/0021l-batch.log |
+| 0021m | 13 (trap report and trap-to-db in 5 commits; the merge in 6: static indirect database and gate with review 0010, names correction, fixture change, coverage movies and long movies, timing-lead diagnosis, test list; the owner's round 1-1 movie; authorised list edits: check-trap-report, check-indirect-surface, check-timing-lead in the test list, five names heavy in dev, two floor lines) | 0 | logs/0021m-batch.log |
 | 0021k | 2 (the platform task: exit reasons, Escape ignored, sessions, controller line, 45 virtual-controller cases, the 2729214 retry; three authorised check edits: sdl-input and session in the test list, check-session heavy, SDL audio check hides real input devices) | 0 | logs/0021k-batch.log |
 
 ### Next, in order
 
-Now running: the trap report file and `./dev trap-to-db` (platform follow-up); merge preparation of the coverage movies, the static indirect-target database and the timing-lead diagnosis (worktree).
+Now running (worktrees): the timing fix (game side and oracle side), leaf-verifier step 1, the level-end worker (it also delivered movies/play_bonus_treasure, the bonus area's treasure taken, in build/work/level-end-delivery/DELIVERY-1.md: not landed in 0021m, it was not in this pass's brief).
 
-1. Integrate those two; with the trap report run the full `./dev test` (not run in pass 0021l: the checkout held another worker's unfinished edits). Add the m68kops.c rule to oracle/m68k.mk.
-2. The timing fix (approved by the coordinator): after everything the owner can feel; all its rules together or none; held floors must not drop; a fresh review of the game-side change.
-3. The 03467C trap (`UNKNOWN TARGET 03469C from 03467C kind j`, idle attract loop at about frame 20,040), if the static database does not already cover it.
-4. Sound in the browser build.
-5. Stage-2 step 1: liveness at the exit in the leaf verifier; then verifier must-fix items MF1 and MF6 of review 0006.
-6. Wrap check-backend-sdl in tests/sdl/without_devices.sh (mk/backend_sdl.mk) so that a plain `./dev test` can never open a real controller.
+1. A: a movie that finishes 1-1 and plays 60 seconds of 1-2 in the z80-held configuration too (the sound one is landed).
+2. Platform: the controller-only input rule (keyboard game keys and Return ignored once a pad has given input; `--keyboard-too`); the audio-stutter side file and moving session writes off the audio-critical path.
+3. B: the timing fix (all rules together or none; held floors never drop; `check-timing-lead` to zero lead; a fresh review of the game side).
+4. D: leaf-verifier step 1; then verifier must-fix items MF1 and MF6 of review 0006.
+5. E: sound in the browser build.
+
+Open items:
+- `./dev check-callgraph-tables` (not in `./dev test`) fails on the new analysis: 40 errors listed and "... 384 more" in this pass (the merge worker counted 385), e.g. `004284 -> 0043EA call-table table=008F7C slot=22: slot holds E20170, edge says 0043EA` and `table has no usable encoding` for range/walk/list records callgraph.py cannot encode. Owner: callgraph.py or the analysis.
+- The two object-script sites 055830/0559DC and site 05752A.
+- FFAEEC is misnamed in the names database (it is the death handler's state).
+- oracle/m68k.mk lacks a rule for m68kops.c (proposed line in the 0021l section above).
+- The Steam-types-Return question needs the owner (now partly answered by the owner's report: pad A paused the game).
+- No boss has been defeated in any movie.
+- The timing-fix worktree (t3-e52a2b4f-...) predates the no-core-dump fix and still leaves cores from its check-play crash cases; rebase it onto main.
 
 - Decompilation: no hand-written functions beyond the 15 in the hand-charged form until the timing fix and generated charges are in.
 
 - Blocked: nothing.
-- Uncommitted and why (git status --short at the end of pass 0021l, before this file's and the log's commits): the platform worker's in-progress trap report, not part of any pass yet: ` M` mk/backend_sdl.mk, mk/game.mk (its trap_report.c line only), mk/play.mk, mk/session.mk, play, src/platform/m68k_rt.c, src/platform/main.c, src/platform/session.c, src/platform/session.h, tests/play/check_play.sh, tests/session/check_session.sh; `??` mk/trap_report.mk, movies/reports/, src/platform/trap_log.h, src/platform/trap_report.c, src/platform/trap_report.h, tests/sdl/no_core_dump.c, tests/trap_report/, tools/trap_to_db.py. Unchanged since 0021j: `?? candidates/fn_00460A/`, `?? candidates/fn_004A6C/`, `?? candidates/fn_0053FC/`, `?? candidates/fn_006474/`: the four rejected pilot candidates with their REJECTED.txt, left uncommitted by instruction until they are reworked. Outside this checkout, uncommitted or unmerged in their worktrees: the static indirect-target discovery (t3-7367c545-..., branch t3/static-indirect-target-surface), the coverage movies (t3-67ef0ed3-..., t3/ristar-playthrough-trap-fixes), their merge preparation with the timing-lead diagnosis (t3-11264ca1-..., t3/merge-indirect-coverage-timing; t3-8930e842-..., t3/timing-lead-diagnosis); the clean-tree build fix (t3-a20c765f-...) is landed (pass 0021l) and its worktree can be removed.
+- Uncommitted and why (git status --short at the end of pass 0021m, before this file's and the log's commits): only `?? candidates/fn_00460A/`, `?? candidates/fn_004A6C/`, `?? candidates/fn_0053FC/`, `?? candidates/fn_006474/` (the four rejected pilot candidates with their REJECTED.txt, left uncommitted by instruction until they are reworked). Worktrees (`git worktree list`): LANDED, the owner can remove them: t3-11264ca1-... (t3/merge-indirect-coverage-timing, the merge, landed 0021m), t3-7367c545-... (t3/static-indirect-target-surface, landed through the merge), t3-8930e842-... (t3/timing-lead-diagnosis, landed through the merge), t3-a20c765f-... (t3/fix-clean-build-generated-headers, landed 0021l). LIVE, keep: t3-67ef0ed3-... (t3/ristar-playthrough-trap-fixes: the coverage worktree, now the level-end worker's; holds movies/user_round1_clear.script.txt, the script the landed movie was generated from, and the not-yet-landed play_bonus_treasure), t3-e52a2b4f-... (t3/game-timing-lead-fix, the timing fix, in progress), t3-e43fc5af-... (t3/liveness-exit-masks-verifier, leaf-verifier step 1, in progress).
 - Parked: further cycle-exact timing work against the reference emulator (docs/notes/frame_differences.md).
 - To look at or listen to (under build/, not committed): build/sound/round1_long_2min.wav, build/sound/level1.wav (the game's own sound), build/ref-sound/level1/audio.wav (the reference emulator's), build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav.
 
 ## In one screen
 
 - Works: the game boots, renders, and runs all eight recorded input movies to the end, equal to the test rig and, on 6 of 8 movies, equal to the reference emulator on all but at most five frames (above).
-- Works: all 5202 functions are translated ahead of time to C and compiled (`check-translate functions=5202`); 15 are replaced by hand-written C that the leaf verifier accepted, 2 of them one-instruction stubs (above).
+- Fixed (0021m): the owner's stop after round 1-1 (a trap on the way into the bonus area, `0049B2 from 004982`); their play-through now continues through the round clear into round 1-2 (movies/user_round1_clear). The trap any player could hit by idling (03467C, about frame 20,040): FIXED (40,000 idle frames, no trap).
+- New (0021m): when the game stops it writes a report and a replayable session; `./dev trap-to-db REPORT=...` turns the report into a database proposal.
+- Trap surface (0021m, honest counts): proven=58 structural=594 observed_only=7 speculative=0 unknown=0. "Structural" for a player: an out-of-range index into one of about 575 jump or call tables would still trap.
+- Works: all 5298 functions (321,016 code bytes) are translated ahead of time to C and compiled (`check-translate functions=5298`); 15 (304 bytes) are replaced by hand-written C that the leaf verifier accepted, 2 of them one-instruction stubs (above).
 - Works: sound. The translated Z80 driver, FM, PSG and mixer run in the game with SDL audio (pass 0021j); 0 differing sound writes against the reference on three movies. Known open defect: with sound on, the game and the reference become different playthroughs from about frame 414 (above).
-- Fixed (0021k): B on a Steam-mapped controller no longer quits (Escape does nothing). Suspected, unverified: Steam may still type Return (Start, pause) for the pad's A. A trap after about five and a half minutes idle in the attract loop (03467C). Level clear into round 1-2 is untested.
+- Fixed (0021k): B on a Steam-mapped controller no longer quits (Escape does nothing). Confirmed by the owner on 2026-12-10: Steam's desktop layout still types keys for the pad (A paused the game); the controller-only input rule is the next platform task.
 - Fixed (0021l): a fresh checkout builds with `./dev build` / `./play` (from nothing: about 1m50s, worker measurement), guarded by `check-clean-build`.
 - Does not work yet: no person has confirmed key response, fullscreen or a controller in the real window; `./play` opens it from a bare shell (check-play on a headless compositor), but the window itself is checked by no machine (section 3).
 - Try it: `./play` (it builds first if the tree is stale and may wait minutes for the heavy lock while agents work); fallback `WAYLAND_DISPLAY=wayland-1 ./play`. Without `./play`: `WAYLAND_DISPLAY=wayland-1 ./dev -- build/ristar --rom rom/ristar.md` (a bare `./dev -- build/ristar` from a terminal without DISPLAY or WAYLAND_DISPLAY fails with `SDL_Init failed: No available video device`).
@@ -236,7 +280,7 @@ Now running: the trap report file and `./dev trap-to-db` (platform follow-up); m
 - Quit: Ctrl+Q or closing the window. Escape does nothing. The last line is the game's exit line, for example `ristar: exit: Ctrl+Q`.
 - Sessions: every run's inputs are in build/sessions/ (newest 20 kept); replay one with `./dev -- build/ristar-headless --rom rom/ristar.md --movie build/sessions/<file>.movie`.
 - Exit statuses: 0 deliberate (Ctrl+Q, window closed, `--frames` reached), 2 start-up failure, 3 trap, signals 128+n (130 SIGINT, 143 SIGTERM, 139 SIGSEGV with a core). Table: docs/notes/play.md.
-- Being worked on next: the trap report, the coverage and static databases with the timing-lead diagnosis, then the timing fix (above).
+- Being worked on next: the timing fix, the controller-only input rule, the audio-stutter log, leaf-verifier step 1 (above).
 
 ## 1. What this is
 
