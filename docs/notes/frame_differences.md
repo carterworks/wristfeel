@@ -17,6 +17,73 @@ frames ahead, decorative birds in other places.  Two causes of wrong pictures we
 fixed: the YM2612 busy bit (a hardware value the game polls) and the sprite dot limit (a
 renderer defect).  Cycle-exact timing stays parked.
 
+This answer was measured before sound was wired and holds today for the z80-held test
+configuration only.  **With sound on (the game as played) it does not hold: see
+section 0.**
+
+## 0. With sound on: a different playthrough from about frame 414 (KNOWN, OPEN DEFECT)
+
+**This is a defect, not an accepted result.**  Since sound was wired into the game
+(`docs/notes/sound_wiring.md`), the game as played (the "sound" configuration: the Z80
+runs the translated sound driver) and the reference emulator run the same input movie
+into two different, self-consistent playthroughs.  The tables in section 1 and the floors
+in `tests/ref_pictures/floors.txt` describe the game with the Z80 held (the "z80-held"
+test configuration, `--z80-held`, available only in the headless and trace
+binaries), which is the pre-sound game exactly.  `./dev check-ref-pictures` measures both;
+the sound configuration has its own, much lower floors in
+`tests/ref_pictures/floors_sound.txt`.
+
+| movie | frames | equal, z80-held (floor) | equal, sound (floor) | within 64 px, sound (floor) |
+|---|---|---|---|---|
+| attract | 9,000 | 3,515 (3,515) | 5,282 (5,282) | 5,620 (5,620) |
+| idle | 3,000 | 2,624 (2,624) | 2,683 (2,683) | 2,792 (2,792) |
+| level1 | 3,600 | 3,599 (3,599) | 2,086 (2,086) | 2,313 (2,313) |
+| options | 3,400 | 3,399 (3,399) | 3,399 (3,399) | 3,400 (3,400) |
+| pause | 3,200 | 3,199 (3,199) | 1,757 (1,757) | 1,854 (1,854) |
+| random | 6,000 | 5,999 (5,999) | 2,115 (2,115) | 2,669 (2,669) |
+| round1_long | 14,000 | 13,995 (13,995) | 1,812 (1,812) | 1,987 (1,987) |
+| sound_test | 1,740 | 1,739 (1,739) | 1,739 (1,739) | 1,740 (1,740) |
+
+Measured by `./dev check-ref-pictures` at batch 0021i (both configurations in one run); the
+floors are the measured values.  The z80-held column equals the strict floors exactly.
+
+Mechanism, measured on level1:
+
+1. The game's 68000 polls a busy byte at Z80 RAM `0x1FFF` (through the bus grant at
+   `0xA00000 + 0x1FFF`) before it hands the driver a command.  Before sound was wired,
+   nothing wrote that byte, so every poll read 0.  Now the translated driver sets it
+   (0x2A) while it works.
+2. Our 68000 is 28-133 master clocks ahead of the reference at these polls (the known
+   68000 timing lead, `trace-compare`).  The Z80 side is exact: fed the reference's
+   access times, the sound subsystem reproduces every Z80 write with time difference 0
+   (`./dev check-sound`).
+3. The first poll that reads a different value is at frame 414: ours reads `00` at master
+   clock 371,061,956, the reference reads `2a` at 371,062,005 (49 mclk later).
+4. A poll that sees "busy" where the reference saw "free" (or the reverse) moves when a
+   sound command is sent, which moves the random-number use: a lag frame at 1,388
+   (frame counter `FFAE10`, RNG `FFEA22`/`FFEA26`), visible on screen from frame 1,748.
+   From there the run is a different playthrough of the same inputs.
+5. With the Z80 held, the game equals the pre-sound game on every frame and hash
+   column of all eight movies (sound_wiring.md, "Two configurations"), so the whole
+   difference comes from the running Z80; the earliest effect measured is this poll.
+6. The game equals the rig (the same `io.c` and `sound.c` around a reference 68000
+   core) on the first 600 frames of every movie in both configurations
+   (`./dev check-movies`): the sound path is deterministic and the same on both sides;
+   what differs from the reference emulator is the 68000's timing.
+
+A lead for the diagnosis task: on five movies the sound configuration's equal counts are
+the counts this note measured before the YM2612 busy-bit fix (level1 2085, pause 1756,
+random 2114, sound_test 1738, round1_long 1811; section 1, "equal before"), exactly at
+batch 0021h and plus one frame each at 0021i.  Both
+are the same visible divergence (the playthrough splits in the first level and only the
+menus and transitions still match), not evidence that the busy bit is lost.  Not
+measured: whether both lose the same lag frame (1,388 on level1).
+
+The fix belongs to the 68000's timing at these polls (closing the 28-133 mclk lead), not
+to the sound model, and has its own task.  Until it lands, the strict floors are held in
+the z80-held configuration and the sound configuration's floors only guard against
+further loss.
+
 ## 1. Equal frames per movie
 
 Frames whose framebuffer equals the reference's (`./dev check-ref-pictures`, tolerance 64

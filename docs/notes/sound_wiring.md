@@ -1,9 +1,13 @@
 # Wiring sound into the native game
 
-Status: **reviewed design, implemented up to the hooks.**  `src/platform/sound.c`
-(`sound.h`) contains everything below except the hooks in section 6: the Z80
-running the translated driver, its bus, the YM2612, the PSG and the 48 kHz mixer.
-It is not linked into the game yet.  The design was reviewed against that code
+Status: **linked into the game** (section 6 as applied, checks in section 7), in two
+named configurations ("Two configurations" below).  One known, open defect: with
+sound on, the game and the reference emulator become different playthroughs of the
+same movie from about frame 414, because the 68000 now polls a live busy byte that the
+Z80 sets and our 68000 reaches those polls a little early (8.1,
+`docs/notes/frame_differences.md` section 0).  `src/platform/sound.c`
+(`sound.h`) contains the Z80 running the translated driver, its bus, the YM2612, the
+PSG and the 48 kHz mixer.  The design was reviewed against that code
 and against the replay of the reference captures (`./dev check-sound`, section 7);
 every statement tagged **MEASURED** comes from that replay.  Review: the design was
 drafted by earlier workers and re-checked on 2026-12-09 by a worker that did not write
@@ -23,6 +27,51 @@ was read; the rig's source list is known only from the single
 Constants: master clock 53,693,175 Hz; 15 mclk per Z80 T-state; 3420 mclk per line;
 262 lines; **896,040 mclk per frame**; 59,736 T-states per frame; one YM sample per
 1008 mclk; one PSG step per 240 mclk; 48,000 Hz output.
+
+## Two configurations
+
+The game has exactly two configurations.  Do not mistake one for the other.
+
+| | **sound** (the game) | **z80-held** (a test configuration) |
+|---|---|---|
+| what runs | the Z80 runs the translated sound driver; YM2612, PSG and mixer make the audio | the Z80 is held: the 68000's bus-request and reset lines never reach `sound.c`, so no driver code runs; the 68000's own Z80-RAM, YM2612 and PSG accesses still reach `sound.c` |
+| how it is selected | the default, always | `--z80-held` on the command line |
+| where it exists | every binary: `build/ristar` (SDL), the browser build, `build/ristar-headless`, `build/ristar-trace*`, `build/nohand/*`, the rig | only binaries linked with `backend_headless.c`: `build/ristar-headless`, `build/ristar-trace`, `build/ristar-trace-defer`, `build/nohand/*`, the rig (`build/oracle/rig`), the node module of `web-check` |
+| where it is refused | - | `build/ristar` and the browser build: `backend_sdl.c` and `backend_web.c` define `plat_test_configurations = 0`, so `run_parse_args` rejects the option (`--z80-held is a test configuration, available only in the headless and trace binaries`, exit status 2) and their usage text does not list it |
+| what it equals | against the reference emulator, a different playthrough from about frame 414 (a known, open defect, `frame_differences.md` section 0) | the pre-sound game: every frame, all six hash columns, `hashes.txt` byte-identical on all eight movies at full length (**MEASURED**, 7.4) |
+| floors in `check-ref-pictures` | `tests/ref_pictures/floors_sound.txt` | `tests/ref_pictures/floors.txt` (the strict table, unchanged) |
+
+Why the held configuration exists: before sound, the busy byte at Z80 RAM `0x1FFF` was
+never written and the 68000's polls of it always read 0.  With the driver running, the
+polls race the Z80, and our 68000 reaches them 28-133 master clocks ahead of the
+reference, so a poll can read another value and the run splits.  The strict floors
+measure the translation of the 68000 game; they stay strict by measuring it with the
+race removed.  The sound configuration has its own floors, which only guard against
+further loss until the timing lead is fixed.  The held configuration is not a way to
+play: nothing a player runs can select it.
+
+Implementation (`src/platform/io.c`): `io_hold_z80(1)` (called by `run_begin` from
+`run_options.z80_held`) makes `zbusreq_write`/`zreset_write` record the two lines in
+`io.c` instead of calling `sound_bus_request`/`sound_reset_line`; the bus grant is then
+"reset released and bus requested", the pre-sound rule.  `sound.c` never sees a reset
+release, so the Z80 never starts.  `plat_test_configurations` (declared in `run.h`) is
+defined by each back end: 1 in `backend_headless.c`, 0 in `backend_sdl.c` and
+`backend_web.c`.
+
+Which configuration each check runs:
+
+| check | configuration | why |
+|---|---|---|
+| `check-ref-pictures` | both, one floor file each; the last line names both (`held=... sound=...`) | strict floors on the translation, sound floors on the game as played |
+| `check-movies` (game = rig, six columns, first 600 frames of every movie) | both; game and rig always in the same one, the rig with the game's deferral set | the rig shares `io.c`/`sound.c`, so the comparison isolates the 68000 translation in each |
+| `check-hand` (hand build = no-hand build on every movie; game = rig with time on idle and level1) | sound (the default of every binary involved) | the configuration that matters; the game, the no-hand build and the rig all run it |
+| `check-game-sound`, `check-sdl-audio`, `check-sdl-input`, `web-check` | sound (the SDL and browser builds have no other) | they test what a player gets |
+| `check-platform-sched`, `check-sound` | the sound subsystem itself, no configuration switch | |
+| other checks that run the game (`check-assets*`, `trace-compare`) | sound (the default) | |
+
+No check stores per-frame hashes of a movie run; the stored numbers are the floors.  The
+proof that held equals the pre-sound game is a comparison with a pre-sound binary built
+from the same commit (7.4).
 
 ## 1. Time and scheduling
 
@@ -83,9 +132,12 @@ output hash is equal both times; the same holds for the stand-alone boot and PCM
 
 **MEASURED** (`check-sound`, `-O2`, this machine, 2026-12-09): 0.87-1.13 ms per frame
 for the Z80, FM, PSG and mixer together (level1: 1.02 ms, 1.12 ms with the WAV
-writer), about 54,000 Z80 T-states per frame (level1: 193.9 M over 3,600 frames).  The subsystem holds no heap memory beyond
-two chip structures allocated once; `check-sound` peaks at 4.6 MiB resident over
-all replays.
+writer), about 54,000 Z80 T-states per frame (level1: 193.9 M over 3,600 frames).  The
+two chip structures are static and the mixer's buffers are allocated once by
+`sound_init`; `check-sound` peaks at 4.6 MiB resident over all replays.  **MEASURED**
+in the game (`build/ristar-headless`, level1, 3,600 frames, this machine): 3.7-4.5 s (805-970 frames/s) before sound, 8.0-8.4 s (430-450 frames/s) with
+sound, about 1.1 ms per frame (load average 7 during the runs).  `--wav` and
+`--sound-log` add no measurable time.
 
 ## 2. The bus, address by address
 
@@ -259,19 +311,83 @@ the RIFF sizes).  The WAV is the buffer the back end receives.  Headless
 
 ### 4.4 SDL
 
-First wiring: no change.  `backend_sdl.c plat_audio_submit` already queues 48 kHz S16
-stereo with `SDL_QueueAudio` and drops a frame when more than 1/4 s is queued; 801/802
-frames per call fit.  Follow-up (separate task): a callback device reading the tested
-lock-free `audio_ring` (capacity 4,096 frames, prebuffer 2 frames, overrun drops the
-newest and counts, underrun repeats the last sample and counts), so a slow windowed run
-clicks instead of dropping whole frames.  The game never blocks on audio.
+`backend_sdl.c` opens a 48 kHz S16 stereo device with 1,024-frame buffers and queues
+each frame's 801/802 frames with `SDL_QueueAudio`.  Three rules, all on the host side
+(nothing here feeds back into the game's state, so headless and SDL runs stay
+identical frame for frame):
+
+1. **Cushion.**  The queue is kept near `AUDIO_TARGET_FRAMES` = 3 device buffers
+   (3,072 frames, 64 ms).  When a submit finds the queue empty (the device has just
+   opened, or it ran dry) the back end first queues silence up to that target.
+2. **Pacing follows the device.**  A frame lasts `HW_FRAME_MCLK / AUDIO_MASTER_CLOCK`
+   seconds (59.9227 Hz; the old 59.920 Hz drained 2.2 frames per second), corrected by
+   `(queue - target) / 24,000` (smoothed over 16 frames, since the device drains in
+   whole buffers), clamped to +-2 %.  The game therefore runs at the device's clock:
+   the queue neither drains nor grows whatever the host's timer says.
+3. **Cap.**  Above 1/4 s queued, a frame's audio is dropped (unchanged).
+
+**MEASURED** (`./dev check-sdl-audio`, SDL 2.32.74 = sdl2-compat over SDL3, dummy video
+and audio drivers, level1, 3,600 frames in real time): every frame submitted 801 or
+802 frames, 2,883,714 in total (= `ceil(3600 * 896040 * 48000 / 53693175)`); silence only
+at start-up (2,270 frames).  After the first second the queue stayed between 1,567 and
+3,639 frames after each paced frame, and its mean moved by 18 frames between the first
+and the last ten seconds.  No frame was dropped.  SDL's dummy device consumes about 1 % fast
+(48,492 frames/s measured), so the game ran at 60.47 Hz there; a real device is within
+a few hundred ppm.  The back end before this change fails the same check: no cushion
+and 59.920 Hz pacing left the queue below one device buffer after 3,222 of 3,540
+frames and empty at times (`FAIL: check-sdl-audio the queue was empty after a paced
+frame`).
+
+**MEASURED**, ten minutes (`./dev check-sdl-audio MINUTES=10`, level1 then the idle
+pad, 36,000 frames, 594.7 s, shared tree after batch 0021i, an otherwise idle machine):
+28,837,131 audio frames submitted, exactly the 48 kHz clock's count; no refill after
+start-up, nothing dropped, no frame below one device buffer.  Queue after each paced
+frame between 1,675 and 3,002 frames (35-63 ms); per-minute means 2,340-2,357, a spread
+of 17 frames, and the mean moved by 25 frames between the first and the last ten
+seconds: bounded, no growth.  Frame interval mean 16.517 ms (dummy device, 60.54 Hz),
+worst 24.4 ms; a frame's work (game, sound, presentation to the dummy video driver)
+mean 6.73 ms, 99th percentile 12.5 ms, worst 24.4 ms, 4 of 35,940 frames over the
+16.69 ms budget, mean headroom 59.7 %.  An earlier ten-minute run while another
+agent's build started (22:46) had one refill: one frame's work took 65.9 ms with
+33 ms queued, so the device ran dry once and got 47 ms of silence; the check now counts
+such host-stall refills separately and fails only on a refill without a stall.  What a
+machine cannot judge here: audible crackle or pops (the dummy driver plays nothing),
+the latency a person perceives, and a real device's clock.  A person should listen to
+level1 for clicks at frame boundaries, gaps after a window drag or a busy moment, and
+music that drifts against the picture.
+
+Host slower than the game (a frame's work takes longer than 16.7 ms): the pacing never
+sleeps, the queue runs dry, and each time it is refilled with 47 ms of silence.  The
+game runs slow, the sound plays at the right pitch in chunks with gaps, and the
+latency stays bounded.  **MEASURED** with 20 ms of extra work per frame
+(`RISTAR_PROBE_FRAME_WORK_US=20000`, 40 Hz): a refill every 6 frames on average,
+46 % of the played audio silence.  Host faster: the pacing sleeps; the frame rate
+follows the device within +-2 %.  A device more than 2 % off nominal would let the
+queue grow to the 1/4 s cap, after which whole frames of audio are dropped (clicks,
+bounded latency).  The game never blocks on audio.
+
+Without a device.  The audio subsystem is initialised on its own after the window
+exists.  If it or the device cannot be opened, the game runs with video only, paced by
+the host timer, and prints one line, for example `ristar: audio unavailable: audio
+driver 'no-such-driver' (SDL_AUDIODRIVER) failed: Audio target 'no-such-driver' not
+available; sound is off, video only` (`./play` recognises `audio unavailable: ` and
+repeats what follows).  If SDL's video cannot start (or no window can be created) the game
+exits with status 2 after naming the display variables it saw and pointing at the
+launcher: `ristar: checked DISPLAY=(unset) WAYLAND_DISPLAY=(unset)
+XDG_RUNTIME_DIR=/run/user/1000` and `ristar: start the game with ./play, which finds
+the display for you`.  Both cases are part of `check-sdl-audio` (7.3).
 
 ### 4.5 Browser
 
-First wiring: no change (`backend_web.c plat_audio_submit` is a no-op, so the web build
-computes the same samples and hash and plays nothing).  Follow-up: an `EM_JS` import
-copies each frame into a `SharedArrayBuffer` stereo ring (2^14 frames) read by an
-`AudioWorklet` in 128-frame quanta at 48 kHz, repeating the last sample on underrun.
+The web build links the whole sound subsystem (`GAME_SHARED_SRCS` and the Z80 driver
+in `GAME_GEN_SRCS`), so it computes the same samples and hash as native.
+`backend_web.c plat_audio_submit` stays a no-op: it plays nothing.  **MEASURED**: `web-check` passes (`idle600=equal level1_1400=equal fps=59.9`).  The
+node build (`build/web/ristar-headless.js`, NODERAWFS) run with `--wav` and
+`--sound-log` on level1 for 1,400 frames writes a WAV and a sound log byte-identical to
+native, so the wasm libm gives the same YM tables (8.8 did not happen).
+Follow-up: an `EM_JS` import copies each frame into a `SharedArrayBuffer` stereo ring
+(2^14 frames) read by an `AudioWorklet` in 128-frame quanta at 48 kHz, repeating the
+last sample on underrun.
 
 ### 4.6 What is hashed
 
@@ -279,7 +395,7 @@ copies each frame into a `SharedArrayBuffer` stereo ring (2^14 frames) read by a
 since reset.  `hashes.txt` keeps its six columns (`compare_runs.py`, `snapshot.h` and
 the reference layout must not change).  Exposing the audio hash (a `--audio-hash FILE`
 option printing the per-frame value, or a line at `run_end`) is part of the run.c hook
-if the integrator wants it in `trace-compare`; it is not needed for the first wiring.
+if the integrator wants it in `trace-compare`; the wiring does not add it.
 
 ## 5. Interfaces
 
@@ -301,9 +417,11 @@ int64_t hw_time(void);
 
 and loses `io_rebase_clock`.
 
-## 6. Hook list (exact)
+## 6. Hook list (as applied)
 
-Applying this list links sound into the game.  Nothing else in `src/platform` changes.
+This is the list as applied.  Where the application differed from the reviewed
+list, the entry says how and why ("Applied:").  The `io.c`, `hw.h`, `run.h` and `run.c`
+items went in exactly as written.
 
 **`src/platform/io.c`**
 1. `#include "sound.h"`.  Delete `uint8_t z80_ram[0x2000];`, `static int zstate;`,
@@ -330,7 +448,7 @@ Applying this list links sound into the game.  Nothing else in `src/platform` ch
    (The game writes byte `0xC00011`; the even-byte rule is a choice, not measured.)
 
 **`src/platform/sched.c`**: delete `io_rebase_clock(FRAME_MCLK);` in `frame_end`.
-Optionally define `FRAME_MCLK` as `HW_FRAME_MCLK`.
+Applied: `FRAME_MCLK` is defined as `HW_FRAME_MCLK`, so the two cannot disagree.
 
 **`src/platform/hw.h`**: add `HW_FRAME_MCLK` and `hw_time` (section 5); delete
 `void io_rebase_clock(int64_t delta);`.
@@ -351,35 +469,72 @@ add `const char *wav, *sound_log;` to `struct run_options`.
 
 **`src/platform/main.c`, `bus.c`**: no change (`bus.h` already exports `rom`/`rom_size`).
 
-**Back ends**: no change for the first wiring (4.3-4.5).
+**Back ends**: headless and web unchanged.  Applied: `backend_sdl.c` changed (4.4),
+because the unchanged back end starved the device (measured in 4.4).
+
+**`src/platform/sound.c`** (applied, not in the reviewed list): the YM2612 and PSG
+structures are static instead of allocated by `sound_init`.  Harnesses that drive
+`io.c` and the scheduler without `run_begin` (`tests/sdl/test_sdl_buttons.c`, and
+`test_sched` before it called `sound_init`) reached `ym2612_reset(NULL)` through
+`io_reset` and crashed.  Without `sound_init` the chips still reset and take writes,
+and a frame produces no output (no mixer).  The game always calls `sound_init` in
+`run_begin`.  Output unchanged: `check-sound` hash `8f4516cbf7d28939` and the
+`check-game-sound` WAVs byte-identical before and after.
 
 **`mk/game.mk`**
 1. `GAME_PLATFORM_SRCS` += `src/platform/audio.c src/platform/psg.c src/platform/sound.c
    src/platform/ym2612.c src/platform/z80_rt.c`.
-2. `GAME_GEN_SRCS = $(wildcard $(BUILD)/gen/gen_*.c) $(BUILD)/gen/z80/z80_driver.c`
-   (generated by the `$(Z80_GEN)` rule in `mk/z80.mk`; the existing
-   `$(GAME_OBJDIR)/gen/%.o` pattern compiles it).
-3. Link with `-lm` (`ym2612.c` builds its tables with `sin`/`pow`) if the game link
-   does not already.
+2. Applied as `GAME_TRANSLATED_SRCS = $(wildcard $(BUILD)/gen/gen_*.c)`,
+   `GAME_Z80_DRIVER_SRC = $(BUILD)/gen/z80/z80_driver.c`,
+   `GAME_GEN_SRCS = $(GAME_TRANSLATED_SRCS) $(GAME_Z80_DRIVER_SRC)`.  The driver path
+   is literal, not `$(Z80_GEN)`: `mk/web.mk` expands `GAME_GEN_SRCS` with `:=` before
+   `mk/z80.mk` is read.  The existing `$(GAME_OBJDIR)/gen/%.o` pattern compiles it.  A
+   rule makes the driver's objects depend on `$(GAME_HDRS)`, because the pattern rule
+   knows only `gen.h` and the driver includes `src/platform/z80.h`.
+3. `-lm`: every game link already had it.
 4. `GAME_SHARED_SYMBOLS` += `psg_reset psg_write sound_init sound_reset z80_reset z80_run`:
    the function names the game now defines that the reference emulator also defines
    (from `nm` on `build/movies/bin/refemu`; run `./dev check-game-objects` to confirm
    against the current oracle objects).
 
-**`mk/web.mk`**: nothing; it takes `GAME_SHARED_SRCS` and `GAME_GEN_SRCS`.
+5. Applied, not in the reviewed list: `tools/check_game_objects.sh` writes its `nm`
+   listing to a file in its scratch directory and `awk` reads that file; it used to
+   keep the listing in a shell variable named `out`.  `nix develop` exports `out`, and a
+   `local out` keeps the export, so the listing was handed to every later exec as an
+   environment string, and the kernel refuses strings over 128 KiB (E2BIG).  The
+   pre-sound game binary's listing is 128,497 bytes; with sound it is 131,087, and
+   every `awk` and `nm` call in the script failed ("nm listed no defined function
+   symbols"); a variable passed to `awk` as an argument hits the same limit.  The
+   check itself is unchanged (8.5).
+
+**`mk/web.mk`**: it takes `GAME_SHARED_SRCS` and `GAME_GEN_SRCS`, so sound is linked.
+Applied: `web-build`'s guard "build/gen has no generated C" tests
+`$(GAME_TRANSLATED_SRCS)`, because `GAME_GEN_SRCS` now always holds the driver's path
+and the guard would never fire.
 
 **`mk/sched.mk`**: `test_sched` links `io.c`, so add the five sources, the driver and
-`-lm` to its prerequisites and link line.
+`-lm` to its prerequisites and link line (applied as written).
+
+**`tests/platform/test_sched.c`** (applied): `main` calls `sound_init` on the test ROM
+image before the tests (`hw_reset` without it was the hazard named in the task).
+`ym_bus` sets `hw_frame = 0` before `io_reset`.  `test_z80_bus` writes the byte it
+changed in Z80 RAM back before releasing the bus, since a foreign image traps (2.4).
+The `io_rebase_clock` test became `test_spec2_ym_busy_across_frame_end` (busy set at
+895,000, read 316 and 317 mclk into the next frame).  New:
+`test_z80_start_on_a_foreign_image_traps` (forked child, exit status 3).
+`test_movie` ends its in-process run with `run_end` and re-initialises sound for the
+tests after it.
 
 **Rig** (`oracle/rig.mk`, `RIG_PLATFORM_SRCS := bus.c sched.c io.c run.c vdp_io.c
 vdp_render.c backend_headless.c`): add `sound.c ym2612.c psg.c audio.c z80_rt.c` and
 the object of `$(BUILD)/gen/z80/z80_driver.c`, plus `-lm`.  Without them the rig's
 `io.c` does not link; with a different list the game and rig timelines diverge at the
-first mailbox poll.
+first mailbox poll.  Applied as written (`-lm` was already on the rig's link line),
+with the driver object taken from `$(GAME_OBJDIR)`.
 
 ## 7. Verification
 
-Done (this task):
+### 7.1 `./dev check-sound`: the subsystem against the captures
 
 | check | result |
 |---|---|
@@ -388,21 +543,178 @@ Done (this task):
 | result | 7,032,514 Z80 FM writes compared over the 14 replays with writes: 0 differing in port or value, 0 time differences (min = max = 0 mclk); 0 differing 68000 reads (YM status, bus grant, Z80 RAM) in all 44; every replay's output hash equal on a second run |
 | bounds | memory: fixed buffers only, peak resident size 4.6 MiB for the whole check (`getrusage`), cgroup cap 2 GiB inside `./dev`'s 5 GiB; time: about 2.5 minutes for all 44 replays twice, limit 1,200 s; the check takes the shared heavy lock itself |
 
-After the hooks (integrator):
+The time check is now enforced: a replay whose Z80 write times differ from the
+reference by any amount fails (`tests/sound/test_sound.c`; before, the difference was
+printed and ignored).  All 28 replays with writes: min = max = 0 mclk.
 
-1. `./dev check-game-objects` (with the shared names of 6), `./dev build`.
-2. `./dev trace-compare` for idle and level1: game and rig identical (they share the
-   platform).  The frame hashes against the reference may change from the first
-   mailbox poll (frame 168), where the 68000 now reads a live busy byte; the replay's
-   zero differing Z80 RAM reads predicts that they move toward the reference.
-3. `build/ristar-headless --movie movies/level1.txt --frames 3600 --sound-log L --wav W`:
-   L equals `build/ref-sound/level1/ym.log` line for line (times included); W has
-   2,883,714 frames.  The `check-sound` comparison code can be pointed at L.
-4. Web build: the audio hash equals native (6, risk 3).
+### 7.2 `./dev check-game-sound`: the game against the captures
+
+`tests/game_sound/check.sh` runs `build/ristar-headless` on level1 (3,600 frames),
+idle (3,000; the movie has no `# frames:` line) and sound_test (1,740) with
+`--sound-log` and `--wav`.  `tests/game_sound/compare_sound.c` compares each run with
+`build/ref-sound/<movie>/{ym.log,audio.wav}`, cut at the same frame end.  Then the
+last movie runs a second time and its log and WAV must be byte-identical.  The WAVs
+are kept as `build/sound/<movie>.wav`.
+
+The log is split into three classes, each compared write for write:
+
+| class | rule | why |
+|---|---|---|
+| 68000 YM and PSG writes | same sequence of (chip, port, value), same count; each time within 1/8 frame (112,005 mclk) of the reference's | the game's 68000 is not cycle-exact against the reference (trace-compare), so its mailbox polls race the Z80 differently and every write moves inside the frame; the vertical interrupt realigns both each frame.  A lost, extra or reordered write, or one a frame late, fails |
+| Z80 FM writes (not the DAC) | same rule | the driver's FM writes follow the 68000's commands, so they inherit the same offset |
+| Z80 DAC bytes (part 0, register 0x2A data) | cumulative count at every frame end within 80 of the reference's; banded LCS (band 256) of the byte sequences leaves at most 8 % of the reference's bytes unmatched | the sample player's start moves by a few DAC periods with the race, so bytes shift but the stream is the same |
+
+Audio: best-lag correlation over +-64 samples at least 0.85, level within 0.5 dB, per-second
+RMS correlation at least 0.99, and the WAV length is `ceil(frames * 896040 * 48000 /
+53693175)` frames.  The correlation and level use the left channel; they include the
+reference's power-on click (4.1, peak 768), which our output does not have.
+
+**MEASURED** (this machine, 2026-12-09):
+
+| movie | 68000 writes (worst offset) | Z80 FM writes (worst) | DAC bytes ours / ref, unmatched, max drift | correlation (lag) | level | envelope |
+|---|---|---|---|---|---|---|
+| level1 | 30,919, 0 differing (-9,394 mclk) | 482, 0 (-6,765) | 282,193 / 282,174, 4,957, 38 | 0.9233 (-30) | -0.22 dB | 0.9986 |
+| idle | 30,357, 0 (+45,010) | 160, 0 (-10,620) | 166,761 / 166,760, 3,771, 12 | 0.9545 (-31) | -0.10 dB | 0.9993 |
+| sound_test | 18,067, 0 (-9,394) | 122, 0 (-82,380) | 82,514 / 82,505, 3,615, 24 | 0.8891 (-31) | -0.24 dB | 0.9993 |
+
+`PASS: check-game-sound movies=3 writes=1143043 differing=0 min_correlation=0.8891`.
+The lag of -30/-31 samples is the same as the replay's (`check-sound`: correlation
+0.9620 at lag -31): it is the output path, not the game.
+
+Defects caught (each built as a scratch game binary, check run unchanged):
+
+| defect | result |
+|---|---|
+| the 5,000th 68000 YM data write dropped | level1: 14,939 differing; `FAIL: check-game-sound level1 differs from the reference capture` |
+| FM busy bit never set (`YM_BUSY_MCLK` 0) | level1: DAC drift 451 > 80, correlation 0.8659; sound_test: drift 132, 15 % unmatched, correlation 0.788; FAIL |
+| busy twice as long (`YM_BUSY_MCLK` 2,688) | every movie fails |
+| busy slightly long (`YM_BUSY_MCLK` 1,300 instead of 1,344) | **not caught**: the busy window is rarely on the critical path of a poll; `check-sound` (exact times) is the check for that constant |
+
+### 7.3 `./dev check-sdl-audio`: the SDL back end
+
+`tests/game_sound/sdl_audio_probe.c` is linked into the real SDL game with
+`--wrap=SDL_QueueAudio,plat_audio_submit,plat_pace_frame`; it records what `run.c`
+submits, what the back end queues and the queue left after each paced frame.
+`tests/game_sound/check_sdl_audio.sh` runs it with `SDL_VIDEODRIVER=dummy
+SDL_AUDIODRIVER=dummy` on level1 for 3,600 frames (one minute, real time).  It
+requires:
+- every frame submits 801 or 802 frames, with the exact total;
+- no audio dropped;
+- no refill after start-up, except after a host stall: a frame whose work took longer
+  than the audio left in the queue (no queue survives a stall longer than itself); such
+  refills are counted and printed (`host_stall_refills`, and a `sdl-audio silence` line
+  with `queue_before_ms` and `work_ms` for each);
+- the queue never empty after the first second and below the cap;
+- the mean level moves by less than one device buffer between the first and the
+  last ten seconds.
+
+- the per-minute mean queue level (printed for runs of two minutes or more) spreads
+  over less than one device buffer.
+
+Before that run it starts the plain SDL binary twice: with
+`SDL_AUDIODRIVER=no-such-driver` (dummy video) it must run 120 frames, exit 0 and print
+exactly one line saying that sound is off and naming the driver; with
+`SDL_VIDEODRIVER=no-such-driver` it must fail and name `DISPLAY`, `WAYLAND_DISPLAY`,
+`XDG_RUNTIME_DIR` and `./play` (4.4, "Without a device").
+
+`./dev check-sdl-audio MINUTES=N` runs N minutes instead of one (level1 with the pad
+idle past the movie's end; round1_long, idle and attract stop at a pre-existing
+`UNKNOWN TARGET 03469C` trap after 20,000 to 33,000 frames).  It also prints, per
+minute and for the whole run, the queue minimum, maximum and mean, the frames below one
+device buffer, refills, the frame interval (mean and worst) and the frame's work time
+(mean, 99th percentile, worst, frames over the 16.69 ms budget, headroom).
+
+Results in 4.4.
+
+### 7.4 Gates (shared tree, batch 0021i plus this change, 2026-12-10)
+
+| gate | last line |
+|---|---|
+| `./dev test` (30 checks) | 29 run with `TEST_CHECKS` minus `check-play`: `PASS: test 29 checks`, 1,781 s wall including the build; `check-play` run alone fails (next row) |
+| `check-play` | `FAIL: check-play case e_audio_fails: output lacks 'no sound: SDL could not start audio'`: the game now runs on with video only, and the launcher prints `no sound: the game could not open audio (...)` instead of restarting it; the case expects the old restart line (`tests/play` is not this change's file) |
+| `check-ref-pictures` | `PASS: check-ref-pictures held=attract:3515/9000,idle:2624/3000,level1:3599/3600,options:3399/3400,pause:3199/3200,random:5999/6000,round1_long:13995/14000,sound_test:1739/1740 sound=attract:5282/9000,idle:2683/3000,level1:2086/3600,options:3399/3400,pause:1757/3200,random:2115/6000,round1_long:1812/14000,sound_test:1739/1740` |
+| `check-hand` | `PASS: check-hand functions=15 executed=13 never_executed=2 readability_debt=4` |
+| `check-movies` (game = rig, 6 columns, 600 frames, both configurations) | `PASS: check-movies movies=8 configs=2` |
+| `check-game-objects` | `PASS: check-game-objects binaries=6 objects=160 symbols=32323` |
+| `check-game-sound` | `PASS: check-game-sound movies=3 writes=1143029 differing=0 min_correlation=0.8789` |
+| `check-sdl-audio` | `PASS: check-sdl-audio no_audio=video-only no_video=explained frames=3600 submitted=2883714 refills_after_start=0 host_stall_refills=0 min_queue=1518 max_queue=2912 growth=-67 host_hz=60.5169 interval_mean_ms=16.509 interval_worst_ms=19.136 work_mean_ms=5.834 work_worst_ms=19.135` |
+| `check-platform-sched` | `PASS: check-platform-sched` |
+| `check-sound` | `PASS: check-sound replays=10 full + 4 to the bus-log cap + 30 through frame 170 (0 skipped), frames=64718 z80_writes=7032514 differing=0 worst=1.171ms/frame peak_rss=4844KiB hash=8f4516cbf7d28939` |
+| `check-ym` | `PASS: check-ym cases=75` |
+| `check-audio` | `PASS: check-audio cases=28` |
+| `check-z80` | `PASS: check-z80 decode=260 programs=62 coverage=716 instructions=360 code=732 data=4991 selfmod=28 resume=31` |
+| `web-check` | `PASS: web-check idle600=equal level1_1400=equal fps=60.0` |
+| z80-held = pre-sound game, full length, 8 movies | `held-vs-presound movies_equal=8/8`, `hashes.txt` byte-identical on every movie (`build/ristar-headless --z80-held` against the pre-sound 0021i build) |
 
 ## 8. Open questions and risks
 
-1. **Captures for the older movies.**  explore, explore2 and probe* are replayed only to
+1. **With sound on, a different playthrough from about frame 414 (known, open
+   defect).**  Landed as two configurations ("Two configurations"): the strict floors
+   are kept and measured with the Z80 held; the sound configuration has its own floors
+   (`frame_differences.md` section 0 has the current numbers).  The diagnosis of the
+   timing lead is a separate task.  The measurement that led there, `check-ref-pictures`
+   with sound linked and the old single floor table:
+
+   | movie | frames | equal (floor) | within 64 px (floor) |
+   |---|---|---|---|
+   | attract | 9,000 | 5,282 (3,515) | 5,620 (3,591) |
+   | idle | 3,000 | 2,683 (2,624) | 2,792 (2,694) |
+   | level1 | 3,600 | **2,085 (3,599)** | **2,313 (3,600)** |
+   | options | 3,400 | **3,398 (3,399)** | 3,400 (3,400) |
+   | pause | 3,200 | **1,756 (3,199)** | **1,854 (3,200)** |
+   | random | 6,000 | **2,114 (5,999)** | **2,669 (6,000)** |
+   | round1_long | 14,000 | **1,811 (13,995)** | **1,987 (14,000)** |
+   | sound_test | 1,740 | **1,738 (1,739)** | 1,740 (1,740) |
+
+   attract and idle rise above their floors; six movies fall below.
+
+   Cause, as far as measured:
+   - **Not the busy bit.**  With the Z80 never started (a scratch binary whose
+     reset release does nothing), level1 is identical to the pre-sound game on
+     all 3,600 frames and all six hash columns: the YM busy rule moved into
+     `sound.c` unchanged.
+   - **The live busy byte.**  The difference is the busy byte at Z80 RAM 0x1FFF
+     (2.5), which the driver now sets (0x2A) and the 68000 polls.  Before, that
+     RAM was never written and always read 0.  First differing value on level1:
+     frame 414, where we read 00 at mclk 371,061,956 and the reference reads 2a
+     at 371,062,005.  Our 68000 reaches the poll 28 to 133 mclk early at each
+     poll; this is the known 68000 timing gap against the reference
+     (`trace-compare`).
+   - **Not a wrong Z80.**  The rate of busy reads matches: ours 11.2 %, the
+     reference's 11.9 % of 0x1FFF reads.
+   - **How it shows.**  A poll that sees "busy" where the reference saw "free"
+     (or the reverse) shifts when the game sends a command, which moves RNG
+     consumption: a lag frame at 1,388 (counter FFAE10, RNG FFEA22/26), visible
+     from frame 1,748.
+   - **Tried, did not help.**  A phase-dependent interrupt-entry rule (level1
+     2,086, pause 1,757, sound_test 1,739).
+
+   The game is deterministic and identical to the rig (7.4), so the drop is the
+   68000's cycle error made visible by a race, not a sound-model error.  The fix
+   belongs to 68000 timing (closing the 28-133 mclk gap at these polls), not to
+   `sound.c`.
+2. **Game vs rig RAM 583/600 (resolved, not a defect).**  That comparison ran the rig
+   without the game's deferral set: the shipped game has no instruction boundary
+   inside a hand-written function, so an interrupt falling inside one is taken at its
+   end, while the rig took it inside.  The only differing byte is a stale interrupt
+   return address just below the stack pointer (frame 236, `FFFDFB`).  With
+   `--defer build/gen/deferred.txt` the rig equals the game on all six columns of the
+   first 600 frames of all eight movies, in both configurations.  `check-movies` used
+   frozen 07:45 binaries when present and never passed `--defer`; it now runs the
+   build tree's game and rig with the deferral set in both configurations and is part
+   of `./dev test`.
+3. **Integration lines**: `check-game-sound`, `check-sdl-audio` and `check-movies`
+   are in `TEST_CHECKS`; `check-game-sound` is in `dev`'s `HEAVY_TARGETS`.
+   `check-sdl-audio` takes one minute of real time and little CPU.
+4. **A small error in the busy length is not caught by `check-game-sound`**
+   (`YM_BUSY_MCLK` 1,300 passes, 7.2); `check-sound`, which compares times exactly,
+   is the guard for that constant.
+5. **`tools/check_game_objects.sh` and `$out`** (resolved): the `nm` listing goes
+   through a file, never a shell variable, so its size no longer matters and the
+   `env -u out` guard in `mk/game.mk` is gone; `web-check-objects` calls the same
+   script; `check-game-objects-selftest` (oracle object, oracle symbol and oracle
+   dependency cases) passes unchanged.
+6. **Captures for the older movies.**  explore, explore2 and probe* are replayed only to
    frame 170; `movies/explore.txt` is no longer in `movies/`, so they cannot be
    re-captured with the current capture tool from this checkout.  attract and
    round1_long stop at the capture harness's 200,000-line bus-log cap (frame 6,007 /
@@ -410,13 +722,28 @@ After the hooks (integrator):
    cap, or not logging grant reads after frame 170, in the oracle's capture harness
    would let `check-sound` replay them in full; that harness is not part of this
    design.
-2. **Command 2** (a second driver image) traps by design (2.4); reached in no capture.
-3. **Floating-point tables**: `ym2612.c` builds its sine and exponential tables with
+7. **Command 2** (a second driver image) traps by design (2.4); reached in no capture.
+8. **Floating-point tables**: `ym2612.c` builds its sine and exponential tables with
    `sin`/`pow`; another libm (wasm) could differ by one unit and change the hash.  If
    the web hash differs, replace them with integer tables (`ym2612_spec.md` 4).
-4. **Busy grid across a frame boundary**: a Z80 write in the overshoot after a frame's
+   **MEASURED** with emscripten's libm: no difference (4.5); still a risk on other
+   targets.
+9. **Busy grid across a frame boundary**: a Z80 write in the overshoot after a frame's
    end uses the previous frame's grid origin (896,040 is not a multiple of 42).  It
    matches the reference in every replay; it is a model property, not a measurement.
-5. **PSG even-byte writes** (6, io.c 7): not measured.
-6. **Cost**: about 1.1 ms per frame on top of the game; a no-audio switch could skip FM
+10. **PSG even-byte writes** (6, io.c 7): not measured.
+11. **Cost**: about 1.1 ms per frame on top of the game; a no-audio switch could skip FM
    and PSG synthesis (the busy bit does not depend on it) if headless speed matters.
+12. **`check-play` case `e_audio_fails`** expects the launcher's line for a game that
+   exits when SDL audio fails (`no sound: SDL could not start audio`).  The game now
+   keeps running with video only, so the launcher prints its other line, `no sound: the
+   game could not open audio (...)`; the case needs that expectation (one line in
+   `tests/play/check_play.sh`, owned by the launcher's owner).
+13. **A pre-existing trap past the movies' ends**: `UNKNOWN TARGET 03469C from 03467C
+   kind j` stops idle (pre-sound game too, frame about 20,040), attract and round1_long
+   when they run with the pad idle beyond their recorded inputs (20,055 and 33,374
+   frames).  Not caused by sound; it is missing knowledge in the analysis database.
+14. **Audio of level1, seconds 4-6** (frames 240-420): the 10 ms envelope correlation
+   with the reference capture drops to 0.20-0.65, before the first poll that reads a
+   different busy byte (frame 414); the DAC stream's timing differs there (`check-game-sound`: 4,936 unmatched
+   DAC bytes, drift up to 34).  Not explained yet.

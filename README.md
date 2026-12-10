@@ -14,15 +14,16 @@ You need:
   It must have SHA-1 `cf0215feddd38f19cd2d27bfa96dd4d742ba8bf7` (`rom/SHA1SUMS`); `./dev build` checks this.
   Nothing taken from the ROM is in the repository: `rom/` and `build/` are ignored by git, and the translated C in `build/gen/` is a local build product.
 
-Build and run:
+Play:
 
 ```
-./dev build
-./dev -- build/ristar --rom rom/ristar.md
+./play
 ```
+
+(or `nix run` in the repository root). `./play` checks `rom/ristar.md`, builds the game first when it is missing or out of date, prints the keys and one line naming the display and audio it chose, and starts the game; extra arguments go to the game (`./play --scale 4`). It finds the desktop's display even from a terminal that has no `WAYLAND_DISPLAY` or `DISPLAY` set; a value you set yourself always wins. If it cannot find one it says what it looked for and how to run it instead, for example `WAYLAND_DISPLAY=wayland-1 ./play` or `DISPLAY=:0 ./play`. Without sound it still starts, with video only, and says so. Troubleshooting: docs/notes/play.md.
 
 The first build statically translates the ROM and writes generated C to `build/gen/`.
-The same command also builds `build/ristar-headless` and `build/ristar-trace`, which take an input movie instead of a keyboard.
+`./dev build` builds without starting the game; it also builds `build/ristar-headless` and `build/ristar-trace`, which take an input movie instead of a keyboard.
 
 Keys (the table in `src/platform/backend_sdl.c`):
 
@@ -43,8 +44,6 @@ Only player 1 is mapped: the keyboard and the first SDL game controller feed con
 
 Known not to work:
 
-- No sound.
-  The Z80 sample player is not translated and the 68000 music code's YM2612 writes are dropped: "the platform drops every one of those writes and has no YM2612 model, so the FM side is silent" (docs/STATUS.md section 10).
 - Nothing records a run in a real window with a person watching, so "playable" is not claimed (docs/STATUS.md section 3).
 
 Checks:
@@ -56,6 +55,19 @@ Checks:
 builds the game and runs the checks that are expected to pass.
 `./dev check-sdl-input` is not part of `./dev test`.
 It replays `movies/level1.txt` as SDL keyboard events through the real SDL backend and compares every frame hash with the headless binary; it also checks every key bit at the controller port and that Escape and window close end the run with exit status 0.
+
+## Sound
+
+Sound works: the Z80 sound driver is statically translated like the 68000 code, and the YM2612 FM chip, the PSG and a 48 kHz stereo mixer are modelled in `src/platform`.
+`build/ristar` plays it through SDL; if no audio device can be opened it says so in one line and runs with video only.
+To write the audio of a movie to a WAV file (48 kHz stereo):
+
+```
+./dev -- build/ristar-headless --rom rom/ristar.md --movie movies/level1.txt --frames 3600 --wav level1.wav
+```
+
+`--sound-log FILE` writes every YM2612 and PSG write with its master-clock time; `./dev check-game-sound` compares both with reference captures.
+With sound on, the game and the reference emulator become different playthroughs of the same movie (their state parts at frame 414, about seven seconds in; on screen from frame 1,748 in level1); this is a known, open timing defect (docs/notes/frame_differences.md section 0, docs/notes/sound_wiring.md "Two configurations").
 
 ## Play in the browser
 
