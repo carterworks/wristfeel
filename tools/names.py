@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Name database for RAM variables, functions, structures and struct fields.
+"""Name database for RAM variables, functions, structures, struct fields,
+ROM data symbols and deprecated aliases.
 
-The database is three line-oriented files under db/names/.  Every write goes
+The database is five line-oriented files under db/names/.  Every write goes
 through this tool so names, addresses, overlap rules and sorting stay valid;
 parallel naming workers are serialised by an flock under build/.
 
     python3 tools/names.py add-var FFE5BC 1 decoder_save_flag \
         --evidence "004284 tests it and 00430A sets it to 1"
+    python3 tools/names.py add-rom 015F18 table - object_hotspot_table \
+        --evidence "015ED6 loads it into a1 and indexes it by the frame"
     python3 tools/names.py check
     python3 tools/names.py export-header --out build/gen/names.h
+
+docs/notes/names_format.md describes the files and the generated header.
 """
 
 import argparse
@@ -17,8 +22,10 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROM_END = 0x3FFFFF
 RAM_START = 0xFF0000
 RAM_END = 0xFFFFFF
 ADDRESS_SPACE = 0x1000000
@@ -40,6 +47,17 @@ C_KEYWORDS = frozenset({
     "uint8_t", "uint16_t", "uint32_t", "uint64_t", "int8_t", "int16_t",
     "int32_t", "int64_t", "intptr_t", "uintptr_t",
 })
+
+
+ROM_KIND_SUFFIXES = {
+    "jump-table": ("_table",),
+    "table": ("_table", "_tables"),
+    "script": ("_script", "_scripts"),
+    "string": ("_text", "_string", "_strings"),
+    "data": None,
+}
+BANNED_PREFIXES = ("obj_", "decoder_", "init_")
+ROM_DERIVED_SUFFIXES = ("_size", "_count")
 
 
 class NamesError(Exception):
@@ -73,6 +91,45 @@ def parse_size(text):
     if total > 0x10000:
         raise NamesError("size %d is larger than the 64 KiB work RAM" % total)
     return total, ("%d*%d" % (count, element) if match.group(2) else "%d" % total)
+
+
+def parse_rom_size(text):
+    text = text.strip()
+    if text == "-":
+        return None, None, "-"
+    match = SIZE_RE.match(text)
+    if not match:
+        raise NamesError("invalid ROM size '%s', want -, N or N*K" % text)
+    count = int(match.group(1))
+    element = int(match.group(2) or 1)
+    if count <= 0 or element <= 0:
+        raise NamesError("ROM size must be positive")
+    total = count * element
+    if total > ROM_END + 1:
+        raise NamesError("ROM size %d is larger than the cartridge space" % total)
+    if match.group(2):
+        return total, count, "%d*%d" % (count, element)
+    return total, None, "%d" % total
+
+
+def validate_rom_vocabulary(kind, name):
+    if kind not in ROM_KIND_SUFFIXES:
+        raise NamesError("invalid ROM kind '%s', want one of %s"
+                         % (kind, ", ".join(sorted(ROM_KIND_SUFFIXES))))
+    for prefix in BANNED_PREFIXES:
+        if name.startswith(prefix):
+            raise NamesError("ROM name '%s' uses the banned prefix '%s' "
+                             "(docs/notes/names_review.md glossary)"
+                             % (name, prefix))
+    for suffix in ROM_DERIVED_SUFFIXES:
+        if name.endswith(suffix):
+            raise NamesError("ROM name '%s' uses the reserved suffix '%s' because "
+                             "the exported header derives macros from the name"
+                             % (name, suffix))
+    suffixes = ROM_KIND_SUFFIXES[kind]
+    if suffixes and not name.endswith(suffixes):
+        raise NamesError("a %s name must end with %s, got '%s'"
+                         % (kind, " or ".join(suffixes), name))
 
 
 def parse_offset(text):
@@ -126,13 +183,27 @@ def read_text(path):
 
 
 def write_text(path, text):
-    directory = os.path.dirname(path)
-    if directory:
-        os.makedirs(directory, exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
-    os.replace(tmp, path)
+    if read_text(path) == text:
+        return False
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(
+        prefix="." + os.path.basename(path) + ".", dir=directory
+    )
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+        umask = os.umask(0)
+        os.umask(umask)
+        os.chmod(temporary, 0o666 & ~umask)
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+    return True
 
 
 def split_lines(text):
@@ -171,12 +242,37 @@ class Field:
         self.evidence = evidence
 
 
+class RomSym:
+    __slots__ = ("addr", "kind", "size", "count", "size_text", "name",
+                 "evidence")
+
+    def __init__(self, addr, kind, size, count, size_text, name, evidence):
+        self.addr = addr
+        self.kind = kind
+        self.size = size
+        self.count = count
+        self.size_text = size_text
+        self.name = name
+        self.evidence = evidence
+
+
+class Alias:
+    __slots__ = ("old", "new", "evidence")
+
+    def __init__(self, old, new, evidence):
+        self.old = old
+        self.new = new
+        self.evidence = evidence
+
+
 class Names:
     def __init__(self):
         self.vars = {}
         self.funcs = {}
         self.structs = {}
         self.fields = {}
+        self.roms = {}
+        self.aliases = {}
 
     def copy(self):
         result = Names()
@@ -184,6 +280,8 @@ class Names:
         result.funcs = dict(self.funcs)
         result.structs = dict(self.structs)
         result.fields = dict(self.fields)
+        result.roms = dict(self.roms)
+        result.aliases = dict(self.aliases)
         return result
 
 
@@ -192,6 +290,8 @@ def paths(db):
         "ram": os.path.join(db, "ram.txt"),
         "functions": os.path.join(db, "functions.txt"),
         "structs": os.path.join(db, "structs.txt"),
+        "rom": os.path.join(db, "rom.txt"),
+        "aliases": os.path.join(db, "aliases.txt"),
     }
 
 
@@ -336,6 +436,66 @@ def read_names(db, strict=True):
             continue
         fail(struct_path, number, "expected 'struct NAME' or 'field ...'")
 
+    rom_path = paths(db)["rom"]
+    previous_rom = None
+    for number, line in enumerate(split_lines(read_text(rom_path)), 1):
+        if not line.strip():
+            fail(rom_path, number, "blank line")
+            continue
+        fields = line.split(None, 4)
+        if len(fields) != 5:
+            fail(rom_path, number, "expected ADDR KIND SIZE NAME EVIDENCE")
+            continue
+        try:
+            addr = parse_address(fields[0], "rom")
+            size, count, size_text = parse_rom_size(fields[2])
+            validate_name(fields[3], "rom")
+            validate_rom_vocabulary(fields[1], fields[3])
+            evidence = validate_evidence(fields[4], "rom")
+        except NamesError as error:
+            fail(rom_path, number, str(error))
+            continue
+        if addr > ROM_END or (size is not None and addr + size > ROM_END + 1):
+            fail(rom_path, number, "rom symbol %s is outside the cartridge space"
+                 % hex6(addr))
+            continue
+        if addr in names.roms:
+            fail(rom_path, number, "duplicate rom address %s" % hex6(addr))
+            continue
+        if previous_rom is not None and addr < previous_rom:
+            fail(rom_path, number, "rom entries not sorted by address")
+            continue
+        previous_rom = addr
+        names.roms[addr] = RomSym(addr, fields[1], size, count, size_text,
+                                  fields[3], evidence)
+
+    alias_path = paths(db)["aliases"]
+    previous_alias = None
+    for number, line in enumerate(split_lines(read_text(alias_path)), 1):
+        if not line.strip():
+            fail(alias_path, number, "blank line")
+            continue
+        fields = line.split(None, 2)
+        if len(fields) != 3:
+            fail(alias_path, number, "expected OLD NEW EVIDENCE")
+            continue
+        try:
+            if not NAME_RE.match(fields[0]):
+                raise NamesError("invalid alias name '%s'" % fields[0])
+            validate_name(fields[1], "alias target")
+            evidence = validate_evidence(fields[2], "alias")
+        except NamesError as error:
+            fail(alias_path, number, str(error))
+            continue
+        if fields[0] in names.aliases:
+            fail(alias_path, number, "duplicate alias '%s'" % fields[0])
+            continue
+        if previous_alias is not None and fields[0] < previous_alias:
+            fail(alias_path, number, "aliases not sorted by old name")
+            continue
+        previous_alias = fields[0]
+        names.aliases[fields[0]] = Alias(fields[0], fields[1], evidence)
+
     if errors:
         raise NamesError("\n".join(str(error) for error in errors))
     return names
@@ -354,14 +514,25 @@ def format_names(names):
     ) for field in sorted(
         names.fields.values(), key=lambda item: (item.struct, item.offset)
     )]
-    return ram_lines, func_lines, struct_lines + field_lines
+    rom_lines = ["%s %s %s %s %s\n" % (
+        hex6(rom.addr), rom.kind, rom.size_text, rom.name, rom.evidence
+    ) for rom in sorted(names.roms.values(), key=lambda item: item.addr)]
+    alias_lines = ["%s %s %s\n" % (alias.old, alias.new, alias.evidence)
+                   for alias in sorted(names.aliases.values(),
+                                       key=lambda item: item.old)]
+    return (ram_lines, func_lines, struct_lines + field_lines, rom_lines,
+            alias_lines)
 
 
 def save_names(db, names):
-    ram_text, func_text, struct_text = format_names(names)
+    ram_text, func_text, struct_text, rom_text, alias_text = format_names(names)
     write_text(paths(db)["ram"], "".join(ram_text))
     write_text(paths(db)["functions"], "".join(func_text))
     write_text(paths(db)["structs"], "".join(struct_text))
+    if rom_text or os.path.exists(paths(db)["rom"]):
+        write_text(paths(db)["rom"], "".join(rom_text))
+    if alias_text or os.path.exists(paths(db)["aliases"]):
+        write_text(paths(db)["aliases"], "".join(alias_text))
 
 
 class Lock:
@@ -449,7 +620,197 @@ def profile_conflicts(profile, addr, size):
     return conflicts
 
 
-def check_names(names, entries, profile):
+def field_has_accessor(field):
+    return field.size in HEADER_ACCESS and "*" not in field.size_text
+
+
+def var_suffixes(var):
+    suffixes = ["", "_size"]
+    if var.size in HEADER_ACCESS:
+        suffixes += ["_read", "_write"]
+    return suffixes
+
+
+def rom_suffixes(rom):
+    suffixes = [""]
+    if rom.size is not None:
+        suffixes.append("_size")
+    if rom.count is not None:
+        suffixes.append("_count")
+    return suffixes
+
+
+def entry_by_name(names, name):
+    for var in names.vars.values():
+        if var.name == name:
+            return "ram", var
+    for func in names.funcs.values():
+        if func.name == name:
+            return "function", func
+    for rom in names.roms.values():
+        if rom.name == name:
+            return "rom", rom
+    for field in names.fields.values():
+        if field_identifier(field) == name:
+            return "field", field
+    return None, None
+
+
+def field_identifier(field, name=None):
+    return "%s_%s" % (field.struct, field.name if name is None else name)
+
+
+def entry_suffixes(kind, item):
+    if kind == "ram":
+        return var_suffixes(item)
+    if kind == "function":
+        return ["", "_addr"]
+    if kind == "rom":
+        return rom_suffixes(item)
+    if kind == "field":
+        return ["", "_read", "_write"] if field_has_accessor(item) else [""]
+    return []
+
+
+def exported_identifiers(names):
+    result = []
+    for var in names.vars.values():
+        owner = "ram %s" % hex6(var.addr)
+        result.extend((var.name + suffix, owner) for suffix in var_suffixes(var))
+    for func in names.funcs.values():
+        owner = "function %s" % hex6(func.addr)
+        result.extend((func.name + suffix, owner) for suffix in ("", "_addr"))
+    for field in names.fields.values():
+        owner = "field %s.%s" % (field.struct, field.name)
+        base = "%s_%s" % (field.struct, field.name)
+        result.append((base, owner))
+        if field_has_accessor(field):
+            result.extend((base + suffix, owner)
+                          for suffix in ("_read", "_write"))
+    for name in names.structs:
+        result.append(("%s_size" % name, "struct %s" % name))
+    for rom in names.roms.values():
+        owner = "rom %s" % hex6(rom.addr)
+        result.extend((rom.name + suffix, owner) for suffix in rom_suffixes(rom))
+    for alias in names.aliases.values():
+        kind, item = entry_by_name(names, alias.new)
+        owner = "alias %s" % alias.old
+        result.extend((alias.old + suffix, owner)
+                      for suffix in entry_suffixes(kind, item) or [""])
+    return result
+
+
+def collision_errors(names):
+    errors = []
+    owner_of = {}
+    for identifier, owner in exported_identifiers(names):
+        other = owner_of.get(identifier)
+        if other is not None and other != owner:
+            errors.append("exported macro '%s' collides between %s and %s"
+                          % (identifier, other, owner))
+        owner_of.setdefault(identifier, owner)
+    return errors
+
+
+def alias_errors(names):
+    errors = []
+    for alias in sorted(names.aliases.values(), key=lambda item: item.old):
+        kind, _item = entry_by_name(names, alias.new)
+        if kind is None:
+            errors.append("alias %s points at '%s', which is not a variable, "
+                          "function, ROM symbol or struct field identifier"
+                          % (alias.old, alias.new))
+        if alias.new in names.aliases:
+            errors.append("alias %s points at another alias %s"
+                          % (alias.old, alias.new))
+    return errors
+
+
+def load_analysis_data(path):
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except ValueError as error:
+        raise NamesError("%s: %s" % (path, error))
+
+
+def instruction_spans(analysis):
+    spans = set()
+    for function in analysis.get("functions", ()):
+        for start, length in function.get("insns", ()):
+            spans.add((start, length))
+    return sorted(spans)
+
+
+def rom_errors(names, entries, analysis):
+    import bisect
+    if analysis is None:
+        return ["ROM symbols are checked against build/gen/analysis.json, "
+                "which is missing; run ./dev translate"]
+    errors = []
+    rom_bytes = None
+    for segment in analysis.get("segments", ()):
+        if segment.get("name") == "rom":
+            rom_bytes = segment.get("base", 0) + segment.get("size", 0)
+    spans = instruction_spans(analysis)
+    starts = [start for start, _ in spans]
+    tables = {}
+    for table in analysis.get("jump_tables", ()):
+        tables.setdefault(table["base"], []).append(table)
+    ordered = sorted(names.roms.values(), key=lambda item: item.addr)
+    previous = None
+    for rom in ordered:
+        label = "rom %s %s" % (hex6(rom.addr), rom.name)
+        end = rom.addr + (rom.size or 1)
+        if rom_bytes is not None and end > rom_bytes:
+            errors.append("%s runs past the end of the ROM image (%s)"
+                          % (label, hex6(rom_bytes)))
+        if previous is not None:
+            previous_end = previous.addr + (previous.size or 1)
+            if rom.addr < previous_end:
+                errors.append("%s overlaps rom %s %s"
+                              % (label, hex6(previous.addr), previous.name))
+        previous = rom
+        if rom.addr in entries:
+            errors.append("%s is a function entry; name code with add-func"
+                          % label)
+        index = bisect.bisect_right(starts, rom.addr) - 1
+        if index >= 0 and spans[index][0] < rom.addr \
+                < spans[index][0] + spans[index][1]:
+            errors.append("%s starts inside the instruction at %s"
+                          % (label, hex6(spans[index][0])))
+        inside = bisect.bisect_left(starts, rom.addr)
+        if inside < len(starts) and starts[inside] < end:
+            errors.append("%s contains the decoded instruction at %s"
+                          % (label, hex6(starts[inside])))
+        element = (rom.size // rom.count) if rom.count else None
+        if element and element > 1 and rom.addr % 2:
+            errors.append("%s is an array of %d-byte entries at an odd address"
+                          % (label, element))
+        if rom.kind != "jump-table":
+            continue
+        found = [table for table in tables.get(rom.addr, ())
+                 if table.get("kind") in ("long", "offset")]
+        if not found:
+            errors.append("%s: the analysis recovered no address or offset jump "
+                          "table at this base" % label)
+            continue
+        stride = found[0]["stride"]
+        recovered = max(len(table["targets"]) for table in found)
+        if rom.size is not None:
+            count = rom.count if rom.count else rom.size // stride
+            if rom.size != count * stride:
+                errors.append("%s: entries are %d bytes in the analysis, size %s "
+                              "disagrees" % (label, stride, rom.size_text))
+            elif count > recovered:
+                errors.append("%s: %d entries, the analysis bounds the table "
+                              "at %d" % (label, count, recovered))
+    return errors
+
+
+def check_names(names, entries, profile, analysis=None):
     errors = []
     owners = {}
 
@@ -503,34 +864,15 @@ def check_names(names, entries, profile):
             errors.append("field name '%s' is used twice in struct %s"
                           % (field.name, field.struct))
 
-    macro_owner = {}
+    for rom in sorted(names.roms.values(), key=lambda item: item.addr):
+        claim(rom.name, "rom %s" % hex6(rom.addr))
+    for alias in sorted(names.aliases.values(), key=lambda item: item.old):
+        claim(alias.old, "alias %s" % alias.old)
 
-    def macro(name, owner):
-        other = macro_owner.get(name)
-        if other is not None and other != owner:
-            errors.append("exported macro '%s' collides between %s and %s"
-                          % (name, other, owner))
-        macro_owner[name] = owner
-
-    for var in names.vars.values():
-        owner = "ram %s" % hex6(var.addr)
-        macro(var.name, owner)
-        macro("%s_size" % var.name, owner)
-        if var.size in (1, 2, 4):
-            macro("%s_read" % var.name, owner)
-            macro("%s_write" % var.name, owner)
-
-    for func in names.funcs.values():
-        owner = "function %s" % hex6(func.addr)
-        macro(func.name, owner)
-        macro("%s_addr" % func.name, owner)
-
-    for field in names.fields.values():
-        owner = "field %s.%s" % (field.struct, field.name)
-        macro("%s_%s" % (field.struct, field.name), owner)
-
-    for name in names.structs:
-        macro("%s_size" % name, "struct %s" % name)
+    errors.extend(collision_errors(names))
+    errors.extend(alias_errors(names))
+    if names.roms:
+        errors.extend(rom_errors(names, entries, analysis))
 
     if profile is not None:
         for var in names.vars.values():
@@ -556,6 +898,7 @@ def cmd_add_var(args):
         raise NamesError("variable %s runs past the address space" % hex6(addr))
     with Lock(args.lock):
         names = read_names(args.db, strict=False)
+        before = collision_errors(names) + alias_errors(names)
         for var in names.vars.values():
             if var.name == args.name:
                 raise NamesError("ram name '%s' is already used at %s"
@@ -586,6 +929,7 @@ def cmd_add_var(args):
                   % (size_text, hex6(addr), "; ".join(conflicts[:4])),
                   file=sys.stderr)
         names.vars[addr] = RamVar(addr, size, size_text, args.name, evidence)
+        refuse_collisions(names, before)
         save_names(args.db, names)
     print("added ram %s %s %s" % (hex6(addr), size_text, args.name))
     return 0
@@ -605,6 +949,7 @@ def cmd_add_func(args):
         )
     with Lock(args.lock):
         names = read_names(args.db, strict=False)
+        before = collision_errors(names) + alias_errors(names)
         for func in names.funcs.values():
             if func.name == args.name:
                 raise NamesError("function name '%s' is already used at %s"
@@ -619,6 +964,7 @@ def cmd_add_func(args):
             if name == args.name:
                 raise NamesError("struct name '%s' is already used" % args.name)
         names.funcs[addr] = FuncName(addr, args.name, evidence)
+        refuse_collisions(names, before)
         save_names(args.db, names)
     print("added function %s %s" % (hex6(addr), args.name))
     return 0
@@ -628,6 +974,7 @@ def cmd_add_struct(args):
     validate_name(args.name, "struct")
     with Lock(args.lock):
         names = read_names(args.db, strict=False)
+        before = collision_errors(names) + alias_errors(names)
         if args.name in names.structs:
             raise NamesError("struct '%s' already exists" % args.name)
         for var in names.vars.values():
@@ -637,6 +984,7 @@ def cmd_add_struct(args):
             if func.name == args.name:
                 raise NamesError("function name '%s' is already used" % args.name)
         names.structs[args.name] = args.name
+        refuse_collisions(names, before)
         save_names(args.db, names)
     print("added struct %s" % args.name)
     return 0
@@ -650,6 +998,7 @@ def cmd_add_field(args):
     evidence = validate_evidence(args.evidence, "field")
     with Lock(args.lock):
         names = read_names(args.db, strict=False)
+        before = collision_errors(names) + alias_errors(names)
         if args.struct not in names.structs:
             raise NamesError("no struct '%s'; add it first" % args.struct)
         for var in names.vars.values():
@@ -673,6 +1022,7 @@ def cmd_add_field(args):
         names.fields[(args.struct, args.name)] = Field(
             args.struct, offset, size, size_text, args.name, evidence
         )
+        refuse_collisions(names, before)
         save_names(args.db, names)
     print("added field %s 0x%02X %s %s"
           % (args.struct, offset, size_text, args.name))
@@ -692,14 +1042,83 @@ def find_named(names, text):
     for field in names.fields.values():
         if field.name == text:
             matches.append(("field", field))
+    for rom in names.roms.values():
+        if rom.name == text:
+            matches.append(("rom", rom))
+    if text in names.aliases:
+        matches.append(("alias", names.aliases[text]))
     return matches
+
+
+def refuse_collisions(names, before):
+    known = set(before)
+    fresh = [error for error in collision_errors(names) + alias_errors(names)
+             if error not in known]
+    if fresh:
+        raise NamesError("\n".join(fresh))
+
+
+def cmd_add_rom(args):
+    addr = parse_address(args.address, "rom")
+    size, count, size_text = parse_rom_size(args.size)
+    validate_name(args.name, "rom")
+    validate_rom_vocabulary(args.kind, args.name)
+    evidence = validate_evidence(args.evidence, "rom")
+    if addr > ROM_END or (size is not None and addr + size > ROM_END + 1):
+        raise NamesError("rom symbol %s is outside the cartridge space"
+                         % hex6(addr))
+    analysis = load_analysis_data(args.analysis)
+    if analysis is None:
+        raise NamesError("add-rom checks the symbol against %s, which is "
+                         "missing; run ./dev translate" % args.analysis)
+    entries = {int(value) for value in analysis.get("entries", ())}
+    with Lock(args.lock):
+        names = read_names(args.db, strict=False)
+        if addr in names.roms:
+            raise NamesError("%s is already named %s"
+                             % (hex6(addr), names.roms[addr].name))
+        before_collisions = collision_errors(names) + alias_errors(names)
+        before_rom = rom_errors(names, entries, analysis) if names.roms else []
+        names.roms[addr] = RomSym(addr, args.kind, size, count, size_text,
+                                  args.name, evidence)
+        if find_named(names, args.name)[1:]:
+            raise NamesError("name '%s' is already used" % args.name)
+        refuse_collisions(names, before_collisions)
+        fresh = [error for error in rom_errors(names, entries, analysis)
+                 if error not in before_rom]
+        if fresh:
+            raise NamesError("\n".join(fresh))
+        save_names(args.db, names)
+    print("added rom %s %s %s %s" % (hex6(addr), args.kind, size_text, args.name))
+    return 0
+
+
+def cmd_add_alias(args):
+    if not NAME_RE.match(args.old):
+        raise NamesError("invalid alias name '%s'" % args.old)
+    evidence = validate_evidence(args.evidence, "alias")
+    with Lock(args.lock):
+        names = read_names(args.db, strict=False)
+        if args.old in names.aliases:
+            raise NamesError("alias '%s' already exists" % args.old)
+        if find_named(names, args.old):
+            raise NamesError("'%s' is a live name, not a retired one" % args.old)
+        before = collision_errors(names) + alias_errors(names)
+        names.aliases[args.old] = Alias(args.old, args.new, evidence)
+        refuse_collisions(names, before)
+        save_names(args.db, names)
+    print("added alias %s -> %s" % (args.old, args.new))
+    return 0
 
 
 def cmd_rename(args):
     validate_name(args.new, "name")
+    evidence = (validate_evidence(args.evidence, "rename")
+                if args.evidence is not None else None)
     with Lock(args.lock):
         names = read_names(args.db, strict=False)
-        matches = find_named(names, args.old)
+        matches = [match for match in find_named(names, args.old)
+                   if match[0] != "alias"]
         if not matches:
             raise NamesError("no entry named '%s'" % args.old)
         if len(matches) > 1:
@@ -707,16 +1126,27 @@ def cmd_rename(args):
                 args.old, ", ".join(kind for kind, _ in matches)
             ))
         kind, item = matches[0]
-        for var in names.vars.values():
-            if var.name == args.new and not (kind == "ram" and var is item):
-                raise NamesError("name '%s' is already used" % args.new)
-        for func in names.funcs.values():
-            if func.name == args.new and not (kind == "function" and func is item):
-                raise NamesError("name '%s' is already used" % args.new)
-        if args.new in names.structs and not (kind == "struct" and item == args.new):
+        if args.keep_alias and kind not in ("ram", "function", "rom", "field"):
+            raise NamesError("--keep-alias works for variables, functions, "
+                             "ROM symbols and fields, not a %s" % kind)
+        if evidence is not None and kind == "struct":
+            raise NamesError("a struct has no evidence; rename its fields")
+        if kind == "rom":
+            validate_rom_vocabulary(item.kind, args.new)
+        clash = [match for match in find_named(names, args.new)
+                 if match[0] != "field" or kind == "field"]
+        if kind == "field":
+            clash = [match for match in clash if match[0] != "field"
+                     or match[1].struct == item.struct]
+        if clash or args.new in names.aliases:
             raise NamesError("name '%s' is already used" % args.new)
+        before = collision_errors(names) + alias_errors(names)
+        retarget = {}
         if kind == "struct":
             old = item
+            retarget = {field_identifier(field):
+                        "%s_%s" % (args.new, field.name)
+                        for field in names.fields.values() if field.struct == old}
             names.structs.pop(old)
             names.structs[args.new] = args.new
             for key in [key for key in names.fields if key[0] == old]:
@@ -724,17 +1154,33 @@ def cmd_rename(args):
                 field.struct = args.new
                 names.fields[(args.new, field.name)] = field
         elif kind == "field":
-            if args.new in {field.name for field in names.fields.values()
-                            if field.struct == item.struct}:
-                raise NamesError("struct %s already has field '%s'"
-                                 % (item.struct, args.new))
+            retarget = {field_identifier(item): field_identifier(item, args.new)}
             names.fields.pop((item.struct, item.name))
             item.name = args.new
             names.fields[(item.struct, args.new)] = item
         else:
+            retarget = {args.old: args.new}
             item.name = args.new
+        if evidence is not None:
+            item.evidence = evidence
+        for alias in names.aliases.values():
+            alias.new = retarget.get(alias.new, alias.new)
+        if args.keep_alias:
+            old_identifier, new_identifier = next(iter(retarget.items()))
+            if kind == "field":
+                why = ("deprecated: field %s 0x%02X was renamed to %s: %s"
+                       % (item.struct, item.offset, new_identifier,
+                          item.evidence))
+            else:
+                why = ("deprecated: %s %s was renamed to %s"
+                       % (kind, hex6(item.addr), new_identifier))
+            names.aliases[old_identifier] = Alias(old_identifier,
+                                                  new_identifier, why)
+        refuse_collisions(names, before)
         save_names(args.db, names)
-    print("renamed %s %s" % (kind, args.new))
+    print("renamed %s %s%s" % (kind, args.new,
+                               " (alias %s kept)" % next(iter(retarget))
+                               if args.keep_alias else ""))
     return 0
 
 
@@ -751,6 +1197,9 @@ def cmd_remove(args):
             elif addr in names.funcs:
                 removed = "function %s %s" % (hex6(addr), names.funcs[addr].name)
                 names.funcs.pop(addr)
+            elif addr in names.roms:
+                removed = "rom %s %s" % (hex6(addr), names.roms[addr].name)
+                names.roms.pop(addr)
         if removed is None:
             matches = find_named(names, target)
             if len(matches) > 1:
@@ -770,11 +1219,21 @@ def cmd_remove(args):
                 elif kind == "ram":
                     names.vars.pop(item.addr)
                     removed = "ram %s %s" % (hex6(item.addr), item.name)
+                elif kind == "rom":
+                    names.roms.pop(item.addr)
+                    removed = "rom %s %s" % (hex6(item.addr), item.name)
+                elif kind == "alias":
+                    names.aliases.pop(item.old)
+                    removed = "alias %s" % item.old
                 else:
                     names.funcs.pop(item.addr)
                     removed = "function %s %s" % (hex6(item.addr), item.name)
         if removed is None:
             raise NamesError("no entry named or at '%s'" % target)
+        dangling = alias_errors(names)
+        if dangling:
+            raise NamesError("\n".join(dangling + [
+                "remove or retarget those aliases first"]))
         save_names(args.db, names)
     print("removed %s" % removed)
     return 0
@@ -825,6 +1284,12 @@ def cmd_show(args):
                 for address, pc, kind, size in uses[:20]:
                     print("    %s %s %s %d" % (address, pc, kind, size))
             return 0
+        if addr in names.roms:
+            rom = names.roms[addr]
+            print("rom %s %s size=%s %s"
+                  % (hex6(rom.addr), rom.kind, rom.size_text, rom.name))
+            print("  evidence: %s" % rom.evidence)
+            return 0
     matches = find_named(names, target)
     if not matches:
         raise NamesError("no entry named '%s'" % target)
@@ -836,9 +1301,13 @@ def cmd_show(args):
     if kind == "ram":
         return cmd_show(argparse.Namespace(db=args.db, profile=args.profile,
                                           target=hex6(item.addr)))
-    if kind == "function":
+    if kind in ("function", "rom"):
         return cmd_show(argparse.Namespace(db=args.db, profile=args.profile,
                                           target=hex6(item.addr)))
+    if kind == "alias":
+        print("alias %s -> %s (deprecated)" % (item.old, item.new))
+        print("  evidence: %s" % item.evidence)
+        return 0
     if kind == "struct":
         print("struct %s size=0x%X fields=%d" % (
             item, struct_size(names, item),
@@ -875,6 +1344,11 @@ def cmd_list(args):
             name, struct_size(names, name),
             sum(1 for field in names.fields.values() if field.struct == name)
         ))
+    for rom in sorted(names.roms.values(), key=lambda item: item.addr):
+        print("rom %s %s %s %s" % (hex6(rom.addr), rom.kind, rom.size_text,
+                                   rom.name))
+    for alias in sorted(names.aliases.values(), key=lambda item: item.old):
+        print("alias %s %s" % (alias.old, alias.new))
     return 0
 
 
@@ -888,22 +1362,30 @@ def cmd_check(args):
         return 1
     entries = load_analysis_entries(args)
     profile = load_profile(args.profile)
-    errors = check_names(names, entries, profile)
+    analysis = load_analysis_data(args.analysis)
+    errors = check_names(names, entries, profile, analysis)
     for error in errors:
         print("ERROR: %s" % error)
     if errors:
         print("FAIL: names-check %d errors" % len(errors))
         return 1
-    print("PASS: names-check vars=%d funcs=%d structs=%d fields=%d"
-          % (len(names.vars), len(names.funcs), len(names.structs),
-             len(names.fields)))
+    print("PASS: names-check %s" % stats_text(names))
     return 0
+
+
+def stats_text(names):
+    return ("vars=%d funcs=%d structs=%d fields=%d field_accessors=%d "
+            "rom_symbols=%d aliases=%d"
+            % (len(names.vars), len(names.funcs), len(names.structs),
+               len(names.fields),
+               sum(1 for field in names.fields.values()
+                   if field_has_accessor(field)),
+               len(names.roms), len(names.aliases)))
 
 
 def cmd_stats(args):
     names = read_names(args.db, strict=False)
-    print("vars=%d funcs=%d structs=%d"
-          % (len(names.vars), len(names.funcs), len(names.structs)))
+    print(stats_text(names))
     return 0
 
 
@@ -914,8 +1396,7 @@ HEADER_ACCESS = {
 }
 
 
-def cmd_export_header(args):
-    names = read_names(args.db, strict=True)
+def render_header(names):
     lines = [
         "/* generated by tools/names.py from db/names; do not edit */",
         "#ifndef RISTAR_NAMES_H",
@@ -947,20 +1428,59 @@ def cmd_export_header(args):
         lines.append("#define %s_addr 0x%06Xu" % (func.name, func.addr))
         lines.append("")
     for name in sorted(names.structs):
-        for field in sorted((field for field in names.fields.values()
-                             if field.struct == name),
-                            key=lambda field: field.offset):
+        fields = sorted((field for field in names.fields.values()
+                         if field.struct == name),
+                        key=lambda field: field.offset)
+        for field in fields:
             lines.append("#define %s_%s 0x%02X"
                          % (name, field.name, field.offset))
         lines.append("#define %s_size 0x%X" % (name, struct_size(names, name)))
+        for field in fields:
+            if not field_has_accessor(field):
+                continue
+            ctype, reader, writer = HEADER_ACCESS[field.size]
+            macro = "%s_%s" % (name, field.name)
+            lines.append("static inline %s %s_read(uint32_t base)"
+                         % (ctype, macro))
+            lines.append("{")
+            lines.append("  return %s(base + (uint32_t)%s);" % (reader, macro))
+            lines.append("}")
+            lines.append("static inline void %s_write(uint32_t base, %s value)"
+                         % (macro, ctype))
+            lines.append("{")
+            lines.append("  %s(base + (uint32_t)%s, value);" % (writer, macro))
+            lines.append("}")
+        lines.append("")
+    for rom in sorted(names.roms.values(), key=lambda item: item.addr):
+        lines.append("#define %s 0x%06Xu" % (rom.name, rom.addr))
+        if rom.size is not None:
+            lines.append("#define %s_size %du" % (rom.name, rom.size))
+        if rom.count is not None:
+            lines.append("#define %s_count %du" % (rom.name, rom.count))
+        lines.append("")
+    for alias in sorted(names.aliases.values(), key=lambda item: item.old):
+        kind, item = entry_by_name(names, alias.new)
+        lines.append("/* deprecated: %s is the old spelling of %s */"
+                     % (alias.old, alias.new))
+        for suffix in entry_suffixes(kind, item):
+            lines.append("#define %s%s %s%s"
+                         % (alias.old, suffix, alias.new, suffix))
         lines.append("")
     lines.append("#endif")
-    text = "\n".join(lines) + "\n"
-    if args.stdout:
+    return "\n".join(lines) + "\n"
+
+
+def cmd_export_header(args):
+    names = read_names(args.db, strict=True)
+    errors = collision_errors(names) + alias_errors(names)
+    if errors:
+        raise NamesError("\n".join(errors))
+    text = render_header(names)
+    if getattr(args, "stdout", False):
         sys.stdout.write(text)
     else:
-        write_text(args.out, text)
-        print("wrote %s" % args.out)
+        changed = write_text(args.out, text)
+        print("%s %s" % ("wrote" if changed else "unchanged", args.out))
     return 0
 
 
@@ -988,7 +1508,8 @@ def add_common(parser):
 
 def main(argv):
     parser = argparse.ArgumentParser(
-        prog="names.py", description="RAM variable, function and struct names"
+        prog="names.py",
+        description="RAM variable, function, struct and ROM symbol names"
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -1018,10 +1539,28 @@ def main(argv):
     field_parser.add_argument("name")
     field_parser.add_argument("--evidence", required=True)
 
+    rom_parser = subparsers.add_parser("add-rom")
+    add_common(rom_parser)
+    rom_parser.add_argument("address")
+    rom_parser.add_argument("kind", help=", ".join(sorted(ROM_KIND_SUFFIXES)))
+    rom_parser.add_argument("size", help="-, N bytes or COUNT*ENTRY_BYTES")
+    rom_parser.add_argument("name")
+    rom_parser.add_argument("--evidence", required=True)
+
+    alias_parser = subparsers.add_parser("add-alias")
+    add_common(alias_parser)
+    alias_parser.add_argument("old")
+    alias_parser.add_argument("new")
+    alias_parser.add_argument("--evidence", required=True)
+
     rename_parser = subparsers.add_parser("rename")
     add_common(rename_parser)
     rename_parser.add_argument("old")
     rename_parser.add_argument("new")
+    rename_parser.add_argument("--evidence",
+                               help="replace the entry's evidence")
+    rename_parser.add_argument("--keep-alias", action="store_true",
+                               help="keep the old name as a deprecated alias")
 
     remove_parser = subparsers.add_parser("remove")
     add_common(remove_parser)
@@ -1057,6 +1596,10 @@ def main(argv):
             return cmd_add_struct(args)
         if args.command == "add-field":
             return cmd_add_field(args)
+        if args.command == "add-rom":
+            return cmd_add_rom(args)
+        if args.command == "add-alias":
+            return cmd_add_alias(args)
         if args.command == "rename":
             return cmd_rename(args)
         if args.command == "remove":

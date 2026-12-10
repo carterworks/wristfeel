@@ -22,6 +22,8 @@ check-names: ram-profile $(ROM) $(BUILD)/gen/ramcode_ff9000.bin
 	@mkdir -p $(BUILD)/names
 	@python3 tools/names.py export-header --db db/names \
 	  --out $(BUILD)/gen/names.h
+	@python3 tests/names/check_superset.py tests/names/committed_identifiers.txt \
+	  $(BUILD)/gen/names.h
 	$(CC) -std=c11 -Wall -Wextra -Werror -Isrc/platform -I$(BUILD)/gen \
 	  -c tests/names/header_smoke.c -o $(BUILD)/names/header_smoke.o
 	@stats=$$(python3 tools/names.py stats --db db/names) && \

@@ -7,7 +7,7 @@ static analysis of the translated ROM, never the oracle.
 
 ## 1. The database
 
-Names live in three committed files under `db/names/` and are edited only
+Names live in five committed files under `db/names/` and are edited only
 through `tools/names.py`.  The files are line-oriented so a diff shows one name
 per line and the tool can sort them:
 
@@ -16,13 +16,96 @@ db/names/ram.txt        ADDR SIZE NAME EVIDENCE
 db/names/functions.txt  ADDR NAME EVIDENCE
 db/names/structs.txt    struct NAME
                         field STRUCT 0xOFFSET SIZE FIELD EVIDENCE
+db/names/rom.txt        ADDR KIND SIZE NAME EVIDENCE
+db/names/aliases.txt    OLD NEW EVIDENCE
 ```
 
 `ADDR` is six upper-case hex digits, `SIZE` is bytes as `N` or `N*K` (N
 elements of K bytes), `OFFSET` is C hex (`0x10`), and `EVIDENCE` is one line.
 `tools/names.py export-header` turns the database into `build/gen/names.h`:
 address macros, typed `read`/`write` accessors for scalar variables, function
-aliases, struct field offsets and sizes.
+aliases, struct field offsets and sizes, field accessors, ROM symbols and
+deprecated aliases.  The header is replaced atomically and only when its text
+changes, because other workers' compiles read it while it is being written.
+
+### ROM data symbols (`rom.txt`)
+
+A ROM symbol names a table, string or blob that code reads from the cartridge.
+The file records where it is and how big it is, never its bytes (hard rule 1).
+
+- `KIND` is one of `table`, `jump-table`, `script`, `string`, `data`.  The name
+  must end with the kind's suffix: `_table`/`_tables` for the two table kinds,
+  `_script`/`_scripts`, `_text`/`_string`/`_strings`; `data` is free.
+- `SIZE` is `-` (extent unknown), `N` bytes, or `COUNT*ENTRY` (rows of
+  `ENTRY` bytes).  Prefer `COUNT*ENTRY` when the code indexes rows: the header
+  then exports `_count` too.
+- The tool refuses a symbol that starts on a function entry, inside a decoded
+  instruction or covers one, overlaps another symbol, has an array of words at
+  an odd address, or (for `jump-table`) disagrees with the jump table the
+  analysis recovered.
+- Header: `#define NAME 0xADDRu`, plus `NAME_size` and `NAME_count` when known.
+  Hand-written code reads ROM through the bus accessors with these constants
+  (`rd8(scene_hint_row_table + scene)`), never through a host copy.
+
+The evidence describes the reader, the indexing and the row layout in words
+(addresses, sizes, what each column is for), for example
+`008F78 hint_handler_pair_table`: 14 rows of two longwords, the H-int handler
+copied to FFEA72 and the frame callback copied to FFEA8C.
+
+### Deprecated aliases (`aliases.txt`)
+
+A rename must not break code that already spells the old name (accepted
+hand-written functions, candidates, briefs).  `rename --keep-alias` keeps the
+old spelling as an alias: one line `OLD NEW EVIDENCE` where `NEW` is the live
+name of a variable, function or ROM symbol, or the exported identifier
+`<struct>_<field>` of a field.  The header emits, after everything else:
+
+```
+/* deprecated: object_script_run is the old spelling of sprite_table_build_from_objects */
+#define object_script_run sprite_table_build_from_objects
+#define object_script_run_addr sprite_table_build_from_objects_addr
+```
+
+with one `#define` per exported suffix of the target (`_size`, `_read`,
+`_write`, `_addr`, `_count` as they apply), so every old identifier keeps its
+value.  A later rename of the target retargets its aliases; `remove` refuses
+while an alias points at the entry.  New code uses the new name.  `add-alias
+OLD NEW --evidence ...` records an alias for a name that was retired without
+`--keep-alias`.
+
+`tests/names/committed_identifiers.txt` lists every identifier of the header as
+committed (names only).  `check-names` fails if the generated header stops
+defining one of them; regenerate the list only when the integrator commits a
+header change that is meant to remove a name.
+
+### Field accessors and big-endian game memory
+
+Game memory is big-endian 68000 memory reached through the bus (`rd8/rd16/
+rd32`, `wr8/wr16/wr32` in `bus.h`).  A struct layout in the database is a list
+of byte offsets, never a C struct: never overlay a host `struct` on game RAM or
+ROM, never cast a game address to a host pointer.  Host structs would get the
+byte order, padding and alignment wrong and would bypass the bus.
+
+For every field of 1, 2 or 4 bytes (not an array), the header exports the
+offset and two accessors that take the game address of the object:
+
+```
+#define object_slot_velocity_x 0x1C
+static inline uint16_t object_slot_velocity_x_read(uint32_t base);
+static inline void object_slot_velocity_x_write(uint32_t base, uint16_t value);
+```
+
+Both forms are allowed; the accessor is the readable one.  Before and after,
+from `candidates/fn_015FC8/fn_015FC8.c`:
+
+```
+uint32_t velocity = rd16(c->a[0] + object_slot_velocity_x);    /* before */
+uint32_t velocity = object_slot_velocity_x_read(c->a[0]);       /* after */
+```
+
+The accessor compiles to the same bus call.  Use the plain offset form for
+arrays, for `lea`-style address arithmetic, and when one access covers two
+fields (a `move.l` over two word fields).
 
 ## 2. Conventions
 
@@ -94,7 +177,15 @@ python3 tools/names.py add-func 004284 vint_handler \
 python3 tools/names.py add-struct decoder_context
 python3 tools/names.py add-field decoder_context 0x00 4 a0 \
   --evidence "004284 stores a0-a2 at FFE6B6 with movem.l"
+python3 tools/names.py add-rom 008F78 table 14*8 hint_handler_pair_table \
+  --evidence "008F32 indexes 8-byte rows at 008F78: H-int handler to FFEA72, frame callback to FFEA8C"
 python3 tools/names.py rename old_name new_name
+python3 tools/names.py rename object_script_run sprite_table_build_from_objects \
+  --keep-alias --evidence "004FCA ..."           # old spelling stays as an alias
+python3 tools/names.py rename pitch_envelope modulation_control --keep-alias \
+  --evidence "..."                                # field: alias sound_channel_pitch_envelope
+python3 tools/names.py add-alias old_identifier live_identifier \
+  --evidence "renamed at 004FCA ..."
 python3 tools/names.py remove FFE5BC
 python3 tools/names.py check
 ./dev check-names
@@ -105,18 +196,25 @@ address that is not a function entry of the analysis: if `./dev analyze` has
 not run since an entry was added, run it first.  Every modification takes an
 `flock` on `build/names.lock` and rewrites the three files atomically, so
 workers can add names in parallel.  Never edit `db/names/*.txt` by hand.
+`rename --evidence` replaces the entry's evidence together with the name.
+`add-rom` reads `build/gen/analysis.json` (run `./dev translate` first if it
+is missing).
 
 ## 5. The check
 
 `./dev check-names` runs the unit tests of the tool on temporary database
-copies, then `names.py check` on the committed database, then exports
-`build/gen/names.h` and compiles `tests/names/header_smoke.c` with
+copies (`PASS: check-names-unit`), then `names.py check` on the committed
+database (`PASS: names-check`), then exports `build/gen/names.h`, checks that it
+still defines every identifier of `tests/names/committed_identifiers.txt`
+(`PASS: check-names-superset`) and compiles `tests/names/header_smoke.c` with
 `clang -std=c11 -Wall -Wextra -Werror`.  The last line is
-`PASS: check-names vars=<n> funcs=<n> structs=<n>`.
+`PASS: check-names vars=<n> funcs=<n> structs=<n> fields=<n>
+field_accessors=<n> rom_symbols=<n> aliases=<n>`.
 
 `names.py check` verifies the file format and sorting, C identifiers, duplicate
-names, variable and field overlaps, RAM range, function entries, size conflicts
-and every derived macro collision.  A failing line names the address and the
+names, variable and field overlaps, RAM range, function entries, size conflicts,
+ROM symbol placement and vocabulary, aliases that point nowhere or at another
+alias, and every derived macro collision (aliases included).  A failing line names the address and the
 conflicting access or name.  Do not weaken the check: fix the name, the size or
 the evidence.
 

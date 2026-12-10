@@ -52,6 +52,7 @@ field object_slot 0x0E 2 tile_base 04248C takes the low 12 bits of this word as 
 field object_slot 0x10 2 size_a 04245C stores the second word of the (a1)+(4,a0)*4 pair here and the first at +0x12, so the pair is the object's width/height words
 field object_slot 0x12 2 size_b 04245C stores the first word of the (a1)+(4,a0)*4 pair here at 042468, the second goes to +0x10
 field object_slot 0x16 2 state 00537A clears this word when the slot is allocated and 042026 tests it for the floor snap
+field object_slot 0x18 2 blink_mask 01045A ANDs this word with frame_counter FFEA0C and sets flags bit 1 (005050 then skips the sprite) while the result is non-zero, so 0x20 flashes the object every 32 frames; the 00FBB0-00FBBC spawners store 0x0020 or 0 here at 01005A/010086/010122/00FCD0, and those parent routines reuse the word as a countdown (00FD9A stores 0xB4, 00FDEE decrements it)
 field object_slot 0x1C 2 velocity_x 0053FC sign-extends this word, shifts it left 8 and adds it to the +0x20 position
 field object_slot 0x1E 2 velocity_y 0053FC sign-extends this word, shifts it left 8 and adds it to the +0x24 position
 field object_slot 0x20 4 position_x 0053FC adds the shifted velocity to this long at 005404
@@ -88,7 +89,7 @@ field sound_channel 0x03 1 pitch_multiplier 0C8CAC and 0C8CF4 read the pitch-env
 field sound_channel 0x04 4 sequence_pointer 0C8A00 and 0C9A9C load the channel sequence pointer from it
 field sound_channel 0x08 1 transpose 0C8A66 and 0C9AFC add it to the note and 0CA13A writes it
 field sound_channel 0x09 1 volume 0C9F24 reads it as the channel attenuation and 0C9BC4 writes the PSG volume
-field sound_channel 0x0A 1 pitch_envelope 0C8CAC masks the table index from it and 0C9FD0 writes it
+field sound_channel 0x0A 1 modulation_control bit 7 enables vibrato: 0C9FAC sets it with the vibrato pointer, 0C9D4A sets and 0C9D4E clears it, 0C8BB6/0C8AF0/0C8D08 test it before using the vibrato state; bits 0-6 index the pitch envelope: 0C8CAE masks it with 0x7F and 0C9FD0/0CA0C4 store the sequence byte
 field sound_channel 0x0B 1 instrument 0C9E8E selects an instrument with it and 0C9B72 uses it as the PSG pitch table index
 field sound_channel 0x0C 1 psg_envelope_step 0C9B94 and 0C9C06 read the PSG pitch-envelope step index
 field sound_channel 0x0D 1 stack_pointer 0C9E0C and 0CA10C keep the subroutine stack pointer, initialised to 0x34

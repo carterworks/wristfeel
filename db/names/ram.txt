@@ -90,6 +90,7 @@ FFE574 4 score 006A1A adds 100 per pickup at 006A22 and clamps it at 0x0098961C;
 FFE578 1 lives_remaining 006BEC converts it to decimal digits with the table at 005F5C; 006A60 increments it up to 0x63 and 007944 decrements it at 0085EA
 FFE579 1 hud_refresh_request 006A92 calls 006B60 when it is 1 and 006AD4 when it is 2, then clears it; 006A1A and 013582 set it
 FFE57A 1 hud_redraw_flag 006A92 clears it at 006AC8 after the HUD redraw; 006A60, 006A7E and 013582 set it
+FFE57B 1 hud_write_only_flag 006A7E hud_flags_set stores 1 here after FFE579 and FFE57A at 006A8A; 12 more sites (012460, 019118, 0191D2, 01AC44, 01C776, 01C808, 01C8CA, 01EBFA, 01EC5E, 05393C, 0539E2) store 1, and the static profile and the translated code show no instruction that reads it
 FFE57D 1 scene_id 0076C6 reads it from the table at 007A72 or 007A88 and 007B44 and 00796C clamp it to 0x10 when it exceeds 0x28
 FFE57E 2 level_progress_index 007968 copies it to FFFF FE98 and looks up the next level in the table at 007A72; 00794C increments it at 0079DC
 FFE590 2 view_height 00796C and 007B44 write 0xE0 and 011616 writes 0xF0; 014D62 compares a row against it at 01515E

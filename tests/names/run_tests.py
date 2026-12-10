@@ -32,7 +32,21 @@ PROFILE = {
     }
 }
 
-ANALYSIS = {"entries": [0x100, 0x200, 0x300]}
+ANALYSIS = {
+    "entries": [0x100, 0x200, 0x300],
+    "segments": [{"base": 0, "size": 0x1000, "name": "rom"}],
+    "functions": [
+        {"entry": 0x100, "insns": [[0x100, 2], [0x102, 4]]},
+        {"entry": 0x200, "insns": [[0x200, 2]]},
+        {"entry": 0x300, "insns": [[0x300, 2]]},
+    ],
+    "jump_tables": [
+        {"site": 0x106, "base": 0x400, "kind": "offset", "idiom": "a",
+         "stride": 2, "targets": [0x100, 0x200, 0x300]},
+        {"site": 0x202, "base": 0x500, "kind": "branch", "idiom": "b",
+         "stride": 4, "targets": [0x500, 0x504]},
+    ],
+}
 
 
 class Bed:
@@ -244,6 +258,183 @@ def test_export_header(bed):
     assert os.path.exists(bed.lock)
 
 
+def add_rom(bed, *args, expect=0):
+    return bed.run("add-rom", *args, expect=expect)
+
+
+def test_add_rom_and_header(bed):
+    add_rom(bed, "000400", "jump-table", "3*2", "mode_table",
+            "--evidence", "000100 adds the word at 2*mode to 000400")
+    add_rom(bed, "000600", "table", "-", "sine_table",
+            "--evidence", "000200 reads words from 000600")
+    add_rom(bed, "000700", "string", "12", "title_text",
+            "--evidence", "000300 renders 000700")
+    assert bed.read("rom.txt").splitlines() == [
+        "000400 jump-table 3*2 mode_table 000100 adds the word at 2*mode to 000400",
+        "000600 table - sine_table 000200 reads words from 000600",
+        "000700 string 12 title_text 000300 renders 000700",
+    ], bed.read("rom.txt")
+    out = bed.run("export-header", "--stdout")
+    for line in ("#define mode_table 0x000400u", "#define mode_table_size 6u",
+                 "#define mode_table_count 3u", "#define sine_table 0x000600u",
+                 "#define title_text_size 12u"):
+        assert line in out, (line, out)
+    assert "sine_table_size" not in out and "title_text_count" not in out, out
+    assert "rom 000600 table size=- sine_table" in bed.run("show", "sine_table")
+    assert "rom 000400 jump-table 3*2 mode_table" in bed.run("list")
+    assert "PASS: names-check" in bed.run("check")
+    assert "rom_symbols=3" in bed.run("stats")
+
+
+def test_add_rom_refusals(bed):
+    bed.run("add-var", "FFE500", "2", "taken_table",
+            "--evidence", "004284 uses it")
+    add_rom(bed, "000600", "table", "4", "first_table",
+            "--evidence", "000200 reads 000600")
+    cases = [
+        (("000800", "table", "4", "no_suffix"), "must end with"),
+        (("000800", "table", "4", "obj_table"), "banned prefix"),
+        (("000800", "data", "4", "blob_size"), "reserved suffix"),
+        (("000800", "kinda", "4", "x_table"), "invalid ROM kind"),
+        (("000100", "table", "4", "entry_table"), "function entry"),
+        (("000104", "table", "2", "inside_table"), "inside the instruction"),
+        (("0000FE", "table", "4", "covers_table"), "contains the decoded"),
+        (("000602", "table", "2", "second_table"), "overlaps"),
+        (("000FFE", "table", "4", "tail_table"), "past the end"),
+        (("400000", "table", "4", "far_table"), "outside the cartridge"),
+        (("000800", "jump-table", "2*2", "lost_table"), "no address or offset"),
+        (("000500", "jump-table", "2*4", "branch_table"), "no address or offset"),
+        (("000400", "jump-table", "4*2", "long_table"), "bounds the table"),
+        (("000400", "jump-table", "3*4", "wide_table"), "entries are 2 bytes"),
+        (("000801", "table", "2*2", "odd_table"), "odd address"),
+        (("000800", "table", "4", "taken_table"), "already used"),
+    ]
+    for args, message in cases:
+        out = add_rom(bed, *args, "--evidence", "000200 reads it", expect=1)
+        assert message in out, (args, out)
+    out = add_rom(bed, "000800", "table", "4", "quiet_table",
+                  "--evidence", "no address here", expect=1)
+    assert "6-digit" in out, out
+    out = bed.run("add-var", "FFE600", "4", "first_table",
+                  "--evidence", "004600 uses it", expect=1)
+    assert "already used" in out or "collides" in out, out
+
+
+def test_check_rejects_bad_rom_file(bed):
+    bed.write("rom.txt", "000700 table - b_table 000200 reads it\n"
+                         "000600 table - a_table 000200 reads it\n")
+    out = bed.run("check", expect=1)
+    assert "not sorted" in out, out
+    bed.write("rom.txt", "000600 table a_table 000200 reads it\n")
+    out = bed.run("check", expect=1)
+    assert "invalid ROM size" in out or "expected" in out, out
+    bed.write("rom.txt", "000100 table - a_table 000200 reads it\n")
+    out = bed.run("check", expect=1)
+    assert "function entry" in out, out
+
+
+def test_rename_keeps_alias(bed):
+    bed.run("add-func", "000100", "script_run",
+            "--evidence", "000200 calls 000100")
+    out = bed.run("rename", "script_run", "sprite_build", "--keep-alias",
+                  "--evidence", "000200 calls 000100, which builds sprites")
+    assert "alias script_run kept" in out, out
+    assert bed.read("functions.txt") == \
+        "000100 sprite_build 000200 calls 000100, which builds sprites\n"
+    assert bed.read("aliases.txt").startswith("script_run sprite_build "), \
+        bed.read("aliases.txt")
+    header = bed.run("export-header", "--stdout")
+    assert "#define script_run sprite_build" in header, header
+    assert "/* deprecated: script_run is the old spelling of sprite_build */" \
+        in header, header
+    assert "#define script_run_addr sprite_build_addr" in header, header
+    assert "PASS: names-check" in bed.run("check")
+    bed.run("rename", "sprite_build", "sprite_table_build")
+    assert bed.read("aliases.txt").startswith("script_run sprite_table_build "), \
+        bed.read("aliases.txt")
+    out = bed.run("add-func", "000200", "script_run",
+                  "--evidence", "000300 calls 000200", expect=1)
+    assert "collides" in out or "already" in out, out
+    out = bed.run("remove", "sprite_table_build", expect=1)
+    assert "alias" in out, out
+    bed.write("aliases.txt", "gone missing_name 000100 was renamed\n")
+    out = bed.run("check", expect=1)
+    assert "not a variable, function, ROM symbol or struct field" in out, out
+
+
+def test_field_accessors(bed):
+    bed.run("add-struct", "slot")
+    bed.run("add-field", "slot", "0x00", "1", "flags",
+            "--evidence", "004284 tests the byte")
+    bed.run("add-field", "slot", "0x1C", "2", "velocity_x",
+            "--evidence", "004284 decays the word")
+    bed.run("add-field", "slot", "0x20", "4", "position",
+            "--evidence", "004284 adds the long")
+    bed.run("add-field", "slot", "0x24", "3", "triple",
+            "--evidence", "004284 copies three bytes")
+    bed.run("add-field", "slot", "0x28", "2*2", "pair",
+            "--evidence", "004284 reads two words")
+    out = bed.run("export-header", "--stdout")
+    for line in (
+        "#define slot_velocity_x 0x1C",
+        "static inline uint8_t slot_flags_read(uint32_t base)",
+        "static inline void slot_flags_write(uint32_t base, uint8_t value)",
+        "  return rd16(base + (uint32_t)slot_velocity_x);",
+        "  wr32(base + (uint32_t)slot_position, value);",
+    ):
+        assert line in out, (line, out)
+    assert "slot_triple_read" not in out and "slot_pair_read" not in out, out
+    assert "field_accessors=3" in bed.run("stats")
+    bed.write("ram.txt", "FFE500 2 slot_flags 004284 uses it\n")
+    out = bed.run("check", expect=1)
+    assert "collides" in out, out
+
+
+def test_rename_field_keeps_alias(bed):
+    bed.run("add-struct", "channel")
+    bed.run("add-field", "channel", "0x0A", "1", "envelope",
+            "--evidence", "004284 masks the byte with 0x7F")
+    out = bed.run("rename", "envelope", "modulation_control", "--keep-alias",
+                  "--evidence", "004284 masks bits 0-6 and tests bit 7")
+    assert "alias channel_envelope kept" in out, out
+    assert bed.read("aliases.txt").startswith(
+        "channel_envelope channel_modulation_control deprecated: field "
+        "channel 0x0A was renamed"), bed.read("aliases.txt")
+    header = bed.run("export-header", "--stdout")
+    for line in ("#define channel_envelope channel_modulation_control",
+                 "#define channel_envelope_read channel_modulation_control_read",
+                 "#define channel_envelope_write channel_modulation_control_write"):
+        assert line in header, (line, header)
+    assert "PASS: names-check" in bed.run("check")
+    bed.run("rename", "channel", "voice")
+    assert bed.read("aliases.txt").startswith(
+        "channel_envelope voice_modulation_control "), bed.read("aliases.txt")
+    assert "PASS: names-check" in bed.run("check")
+    out = bed.run("remove", "modulation_control", expect=1)
+    assert "alias" in out, out
+    out = bed.run("add-field", "voice", "0x0B", "1", "x",
+                  "--evidence", "004284 reads it")
+    bed.run("add-struct", "channel")
+    out = bed.run("add-field", "channel", "0x0A", "1", "envelope",
+                  "--evidence", "004284 reads it", expect=1)
+    assert "collides" in out, out
+
+
+def test_header_write_is_atomic_and_stable(bed):
+    bed.run("add-var", "FFE500", "2", "frame_counter",
+            "--evidence", "004284 increments it")
+    out_path = os.path.join(bed.root, "gen", "names.h")
+    first = bed.run("export-header", "--out", out_path)
+    assert "wrote" in first, first
+    stamp = os.stat(out_path).st_mtime_ns
+    second = bed.run("export-header", "--out", out_path)
+    assert "unchanged" in second, second
+    assert os.stat(out_path).st_mtime_ns == stamp
+    assert os.listdir(os.path.dirname(out_path)) == ["names.h"]
+    assert bed.run("export-header", "--stdout") == \
+        bed.run("export-header", "--stdout")
+
+
 def main():
     tests = [
         ("add-var sorts and shows", test_add_var_sorts_and_shows),
@@ -258,6 +449,14 @@ def main():
         ("check detects overlap and macro collision",
          test_check_detects_overlap_and_macro_collision),
         ("export header", test_export_header),
+        ("add-rom and header", test_add_rom_and_header),
+        ("add-rom refusals", test_add_rom_refusals),
+        ("check rejects a bad rom file", test_check_rejects_bad_rom_file),
+        ("rename keeps an alias", test_rename_keeps_alias),
+        ("field accessors", test_field_accessors),
+        ("rename of a field keeps an alias", test_rename_field_keeps_alias),
+        ("header write is atomic and stable",
+         test_header_write_is_atomic_and_stable),
     ]
     failures = 0
     for name, test in tests:

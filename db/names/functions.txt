@@ -33,7 +33,7 @@
 004E5E vdp_init_register_shadow 000206 calls it; it copies 19 words from the table at 004E7E to FFEA44
 004ECA level_object_update_all walks 64-byte slots from its argument, reads the handler word at (a0) and jsr's the routine from the table at 000590
 004EEA object_update_list 007978 calls it with the list heads at FFDFF4 and FFDFF8; it follows the +0x46 link and calls the handler selected by the word at (node)&0x7FFC through the table at 003B84
-004FCA object_script_run 007944's phase path calls it; it walks the object lists through 005050 and writes 8-byte sprite descriptors at FFEC00, then stores the end cursor at FFE700 and the count at FFE702
+004FCA sprite_table_build_from_objects 007978 and 00E8D4 call it after the object updates; it copies the eight draw-bucket counts at FFA000+n*0x80 to FFE618, walks each bucket's object pointers through 005050, which emits that object's VDP sprite entries at FFEC00, stops at 0x50 entries (005014), clears the bucket counts, stores the end cursor at FFE700 and the count at FFE702 and zeroes the last link byte at 005036; it runs no object script
 005050 object_script_step 005050 reads the script pointer at +8, indexes it with the byte at +3 and interprets one record into +4, +0x28 and +0x2A
 00515A level_state_clear its whole body is lea C000 at 005162 and a 0x7FF iteration loop that clears 0x2000 bytes of the object slots
 005176 object_anim_update 005176 indexes the table in a1 with the word at +6, advances the counters at +0xC/+0xD and writes the frame to +3
@@ -151,6 +151,7 @@
 00EA1C scene_advance_mode 0076C6, 00794C and 007954 call it; it stores the level index in FFE5BE, advances FFEA00 by 4, clears FFEA02/FFEA0C, reinstalls 0043EA at FFEA8C and reloads the register shadow
 00EC22 level_scene_script_f 00EC22 indexes 0EC48 by FFFE98 and tails into 005D3A to render the string
 00F40E level_scene_script_g 00F40E decompresses the scene graphics with 004BBE/0088B6/01430A and writes FFE500/FFEF00/FFA400
+01045A object_blink_update 01035A, 01035E and 010362 call it each frame; it sets bit 1 (0x02, the hidden bit that makes 005050 skip the sprite) of the object flags byte +0x02 when blink_mask +0x18 AND frame_counter FFEA0C is non-zero and clears it otherwise
 01088C intro_banner_start clears FFE59B at 01088C then jumps through the table at 0108A6 indexed by 2*FFE57D at 0108A0
 01090E intro_banner_no_op 01088C indexes the 16-bit table at 0108A6 by 2*FFE57D and jumps at 0108A4; entries 40-51 point at 01090E, a lone rts that serves as the out-of-range intro banner handler
 01100A palette_line_copy 01100A is called from 010934/010C76/010FDC with a0 on a ROM palette table and a1 on an 0x20-byte line of palette_buffer (FFEF00/FFEF20/FFEF60); it copies 8 longwords, one 16-colour CRAM line
