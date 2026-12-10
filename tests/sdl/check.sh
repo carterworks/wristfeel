@@ -8,6 +8,8 @@ rom=$4
 movie=$5
 rundir=$6
 frames=${7:-1400}
+controller=$8
+shipped=$9
 
 export SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-dummy}
 export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-dummy}
@@ -31,7 +33,8 @@ if ! "$headless" --rom "$rom" --movie "$movie" --frames "$frames" \
      --out "$rundir/sdl-input-headless" > /dev/null; then
   fail "headless run failed"
 fi
-if ! SDL_INPUT_MOVIE="$movie" "$sdl" --rom "$rom" --frames "$frames" \
+sessions="$rundir/sdl-input-sessions"
+if ! SDL_INPUT_MOVIE="$movie" "$sdl" --rom "$rom" --frames "$frames" --session-dir "$sessions" \
      --out "$rundir/sdl-input-sdl" > "$rundir/sdl-input-sdl.log"; then
   fail "SDL run failed"
 fi
@@ -54,7 +57,7 @@ echo "hashes: $sdl_frames of $sdl_frames frames equal (fb ram vram cram vsram re
 
 control_frames=$frames
 [ "$control_frames" -le 1400 ] || control_frames=1400
-if ! "$sdl" --rom "$rom" --frames "$control_frames" --out "$rundir/sdl-input-noinput" \
+if ! "$sdl" --rom "$rom" --frames "$control_frames" --session-dir "$sessions" --out "$rundir/sdl-input-noinput" \
      > "$rundir/sdl-input-noinput.log" 2>&1; then
   fail "SDL run without key events failed"
 fi
@@ -76,18 +79,39 @@ if ! "$buttons" > "$rundir/sdl-input-buttons.log" 2>&1; then
 fi
 cat "$rundir/sdl-input-buttons.log"
 
-for kind in escape close quit; do
-  dir="$rundir/sdl-input-$kind"
+quit_case() {
+  local kind=$1 frames_limit=$2 want_frames=$3 want_line=$4 dir="$rundir/sdl-input-$1" n last
 
   rm -rf "$dir"
-  if ! SDL_INPUT_QUIT="$kind@40" "$sdl" --rom "$rom" --frames 0 --out "$dir" \
-       > "$rundir/sdl-input-$kind.log" 2>&1; then
-    cat "$rundir/sdl-input-$kind.log"
+  if ! SDL_INPUT_QUIT="$kind@40" "$sdl" --rom "$rom" --frames "$frames_limit" --session-dir "$sessions" \
+       --out "$dir" > "$rundir/sdl-input-$kind.out" 2> "$rundir/sdl-input-$kind.log"; then
+    cat "$rundir/sdl-input-$kind.out" "$rundir/sdl-input-$kind.log"
     fail "$kind at frame 40 did not exit with status 0"
   fi
   n=$(frame_count "$dir/hashes.txt")
-  [ "$n" = 41 ] || fail "$kind at frame 40 wrote $n frames, expected 41"
-  echo "quit $kind at frame 40: exit status 0, frames=$n"
-done
+  [ "$n" = "$want_frames" ] || fail "$kind at frame 40 wrote $n frames, expected $want_frames"
+  last=$(tail -n 1 "$rundir/sdl-input-$kind.log")
+  [ "$last" = "$want_line" ] || fail "$kind at frame 40: last line '$last', expected '$want_line'"
+  echo "$kind at frame 40: exit status 0, frames=$n, last line: $last"
+}
 
-echo "PASS: sdl-input frames=$frames"
+quit_case escape 80 80 "ristar: exit: reached --frames 80"
+quit_case ctrlq 0 41 "ristar: exit: Ctrl+Q"
+quit_case close 0 41 "ristar: exit: window closed"
+quit_case quit 0 41 "ristar: exit: the desktop asked the game to quit (SDL_QUIT)"
+
+if ! "$controller" "$rundir/sdl-controller.err" > "$rundir/sdl-controller.log" 2>&1; then
+  cat "$rundir/sdl-controller.log"
+  fail "controller test failed (its stderr: $rundir/sdl-controller.err)"
+fi
+cat "$rundir/sdl-controller.log"
+controller_cases=$(sed -n 's/^controller: \([0-9]*\) cases$/\1/p' "$rundir/sdl-controller.log")
+[ -n "$controller_cases" ] || fail "the controller test reported no case count"
+
+virtual_in_test=$(nm -D --undefined-only "$controller" | grep -c 'SDL_JoystickAttachVirtual')
+virtual_in_game=$(nm -D --undefined-only "$shipped" | grep -c 'SDL_JoystickAttachVirtual' || true)
+[ "$virtual_in_test" -gt 0 ] || fail "the controller test does not import SDL_JoystickAttachVirtual*, so the nm check below proves nothing"
+[ "$virtual_in_game" = 0 ] || fail "the shipped $shipped imports SDL_JoystickAttachVirtual*"
+echo "virtual joystick: imported by $(basename "$controller") ($virtual_in_test symbol), not by $(basename "$shipped")"
+
+echo "PASS: sdl-input frames=$frames controller_cases=$controller_cases"

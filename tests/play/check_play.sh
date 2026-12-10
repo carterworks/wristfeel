@@ -21,7 +21,9 @@ command -v unshare >/dev/null || fail "unshare (util-linux) is not on PATH"
 # real /tmp/.X11-unix, and a private network namespace hides the abstract X
 # sockets that libxcb tries before the filesystem ones. Mounting needs root in a
 # user namespace, and the launcher must then run as the real uid again, hence two
-# nested namespaces.
+# nested namespaces. The owner's game controllers are hidden the same way (an
+# empty /dev/input, /dev/null over every hidraw node), so the controller line
+# the game prints does not depend on what is plugged in.
 if [ "${PLAY_CHECK_INSIDE:-}" != 1 ]; then
   if ! make -q --no-print-directory -C "$root" translate || ! make -q --no-print-directory -C "$root" build/ristar; then
     fail "build/ristar is missing or out of date; run ./dev build first (this check starts the game, it does not build it)"
@@ -30,6 +32,11 @@ if [ "${PLAY_CHECK_INSIDE:-}" != 1 ]; then
   rm -rf "${out:?}"/*
   exec unshare --user --map-root-user --mount --net -- sh -c '
     mount -t tmpfs tmpfs /tmp || exit 1
+    mount -t tmpfs tmpfs /dev/input || exit 1
+    for node in /dev/hidraw*; do
+      [ -e "$node" ] || continue
+      mount --bind /dev/null "$node" || exit 1
+    done
     PLAY_CHECK_INSIDE=1 exec unshare --user --map-user="$1" --map-group="$2" -- bash "$3" "$4" "$5" "$6"
   ' sh "$(id -u)" "$(id -g)" "${BASH_SOURCE[0]}" "$launcher" "$weston" "$out"
 fi
@@ -76,7 +83,49 @@ bare_play() {
 play_frames() {
   local name="$1" runtime="$2"
   shift 2
-  bare_play "$name" "$runtime" "$launcher" "$@" -- --frames "$frames" --out "$out/$name.run"
+  bare_play "$name" "$runtime" "$launcher" "$@" -- --frames "$frames" --out "$out/$name.run" \
+    --session-dir "$out/sessions"
+}
+
+expect_last_line() {
+  local name="$1" want="$2" got
+  got="$(tail -n 1 "$out/$name.log")"
+  [ "$got" = "$want" ] || fail "case $name: the last line is '$got', expected '$want'; output in $out/$name.log"
+}
+
+expect_last_line_matches() {
+  local name="$1" pattern="$2" got
+  got="$(tail -n 1 "$out/$name.log")"
+  [[ "$got" =~ $pattern ]] || fail "case $name: the last line is '$got', expected to match '$pattern'"
+}
+
+# The session file name ends in the game's pid, so the kill reaches exactly the
+# game this case started and nothing else on the machine.
+kill_game_case() {
+  local name="$1" runtime="$2" sig="$3" pid session
+  (
+    ulimit -c 0
+    bare_play "$name" "$runtime" "$launcher" -- --frames 0 --session-dir "$out/sessions-$name"
+  ) &
+  pid=$!
+  session=
+  for _ in $(seq 550); do
+    session="$(sed -n 's/^ristar: session: recording inputs to //p' "$out/$name.log" 2>/dev/null)"
+    [ -n "$session" ] && break
+    sleep 0.1
+  done
+  if [ -z "$session" ]; then
+    pkill -KILL -f -- "--session-dir $out/sessions-$name"
+    wait "$pid"
+    fail "case $name: the game never named its session file within 55 s"
+  fi
+  sleep 2
+  game_pid="${session##*-}"
+  game_pid="${game_pid%.movie}"
+  kill "-$sig" "$game_pid" || fail "case $name: no game process $game_pid to signal"
+  wait "$pid"
+  case_status=$?
+  case_session="$session"
 }
 
 expect_status() {
@@ -118,6 +167,12 @@ expect_status a_wayland "$?" 0
 expect_line a_wayland "display: Wayland wayland-3 (found in $rt_wayland"
 expect_frames a_wayland
 pass_case a_wayland
+
+expect_line a_wayland "ristar: no controller seen by SDL (keyboard only)"
+expect_line a_wayland "ristar: session: recording inputs to $out/sessions/"
+expect_no_line a_wayland "play: to report it"
+expect_last_line a_wayland "ristar: exit: reached --frames $frames"
+pass_case a_start_and_exit_lines
 
 python3 "$root/tests/play/keys_match.py" "$root/src/platform/backend_sdl.c" "$out/a_wayland.log" ||
   fail "case keys: the printed key map does not match src/platform/backend_sdl.c"
@@ -208,6 +263,59 @@ expect_line c_explicit_display "display: set by you: DISPLAY=:1"
 expect_no_line c_explicit_display "found in"
 expect_frames c_explicit_display
 pass_case c_explicit_display
+
+# The SIGSEGV of 2026-12-09 22:34 (build/ristar pid 2729214): SDL3 crashes in
+# Wayland_InitMouse when the Wayland socket accepts a connection and closes it
+# without announcing wl_shm. ./play must report it and go on to the next display.
+rt_crash="$(new_runtime_dir)"
+python3 -c '
+import socket, sys
+listener = socket.socket(socket.AF_UNIX)
+listener.bind(sys.argv[1])
+listener.listen(8)
+while True:
+    listener.accept()[0].close()
+' "$rt_crash/wayland-0" &
+weston_pids+=("$!")
+for _ in $(seq 50); do
+  [ -S "$rt_crash/wayland-0" ] && break
+  sleep 0.1
+done
+start_weston "$rt_crash" wayland-1 crash
+(
+  ulimit -c 0
+  play_frames h_sdl_crash_retry "$rt_crash"
+)
+expect_status h_sdl_crash_retry "$?" 0
+expect_line h_sdl_crash_retry "display: Wayland wayland-0 (found in $rt_crash"
+expect_line h_sdl_crash_retry "ristar: exit: signal SIGSEGV during start-up"
+expect_line h_sdl_crash_retry "did not work (SDL crashed while starting the display (ristar: exit: signal SIGSEGV during start-up)); trying Wayland wayland-1"
+expect_frames h_sdl_crash_retry
+expect_last_line h_sdl_crash_retry "ristar: exit: reached --frames $frames"
+pass_case h_sdl_crash_retry
+
+kill_game_case i_sigterm "$rt_wayland" TERM
+[ "$case_status" != 0 ] || fail "case i_sigterm: ./play exited 0 after the game was terminated"
+expect_line i_sigterm "play: the inputs of this session are in $case_session"
+expect_line i_sigterm "play: to report it, send that file"
+expect_last_line_matches i_sigterm "^ristar: exit: signal SIGTERM at frame [0-9]+; inputs recorded in $case_session\$"
+grep -q '^# exit: signal SIGTERM' "$case_session" || fail "case i_sigterm: $case_session has no exit trailer"
+pass_case i_sigterm
+
+kill_game_case i_sigsegv "$rt_wayland" SEGV
+[ "$case_status" != 0 ] || fail "case i_sigsegv: ./play exited 0 after the game crashed"
+expect_line i_sigsegv "play: the inputs of this session are in $case_session"
+expect_last_line_matches i_sigsegv "^ristar: exit: signal SIGSEGV at frame [0-9]+; inputs recorded in $case_session\$"
+expect_no_line i_sigsegv "Segmentation fault"
+expect_no_line h_sdl_crash_retry "Segmentation fault"
+pass_case i_sigsegv
+
+kill_game_case i_sigkill "$rt_wayland" KILL
+[ "$case_status" != 0 ] || fail "case i_sigkill: ./play exited 0 after the game was killed"
+expect_line i_sigkill "play: the inputs of this session are in $case_session"
+expect_last_line i_sigkill "play: the game ended without an exit line: killed by SIGKILL (status 137)"
+[ "$(grep -vc '^#' "$case_session")" -ge 1 ] || fail "case i_sigkill: $case_session holds no input line"
+pass_case i_sigkill
 
 fake_root="$(mktemp -d /tmp/fakeroot.XXXXXX)"
 cp "$launcher" "$fake_root/play"
