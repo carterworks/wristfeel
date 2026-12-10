@@ -286,12 +286,12 @@ What the log cannot see: what happens after the game's queue, in SDL's audio thr
 
 ### The owner's stutter of 2026-12-10 (session 20261210-071019-3435017)
 
-The owner heard one stutter in about 171 s. His session was replayed through the SDL binary on SDL's dummy video and audio drivers, once with the shipped pacing (real time, so the dummy device drains its queue as a sound card would) and once unpaced, with every frame timed.
-In the paced run 3 of his 10,274 frames went over budget (frame 12: 49 ms, frame 1026: 25 ms, frame 1637: 19 ms), there was no refill, and after start-up the queue never fell below 1123 sample frames (23 ms).
+The owner heard one stutter in about 171 s. Their session was replayed through the SDL binary on SDL's dummy video and audio drivers, once with the shipped pacing (real time, so the dummy device drains its queue as a sound card would) and once unpaced, with every frame timed.
+In the paced run 3 of their 10,274 frames went over budget (frame 12: 49 ms, frame 1026: 25 ms, frame 1637: 19 ms), there was no refill, and after start-up the queue never fell below 1123 sample frames (23 ms).
 None of the three repeats in the unpaced run (2.5, 3.2 and 2.3 ms there), and the unpaced run's own slow frames fall elsewhere (frame 3729: 120 ms there, under 4 ms in the paced run). They are the host's scheduling, not the game: other agents were running builds on this machine throughout.
-Taking for every frame the shorter of the two runs, the game's own work never exceeds 5.6 ms (frame 1383, before round 1-1 starts: his inputs walk through the title and menus until frame 1605; the round 1-1 stretch around frames 8100 to 9060 is the busiest second at 4.3 ms on average). Entering the bonus area (frames 10250 to 10274) costs 2.4 ms a frame, nothing special.
-Running on with no input past his last frame (the trap at 0049B2 is fixed since), the paced run met 12 refills between frames 17587 and 50069, each on a frame of 50 to 130 ms that the unpaced run did in about 2.4 ms: the same cause, larger.
-So the likeliest cause of his stutter is the game not getting the CPU for 60 ms or more while other programs ran, or something after the game's queue (PipeWire); the dummy device cannot show the second. His next session's audio log tells the two apart: a refill next to a frame that is "mostly not running" is the first; no refill line at all is the second.
+Taking for every frame the shorter of the two runs, the game's own work never exceeds 5.6 ms (frame 1383, before round 1-1 starts: their inputs walk through the title and menus until frame 1605; the round 1-1 stretch around frames 8100 to 9060 is the busiest second at 4.3 ms on average). Entering the bonus area (frames 10250 to 10274) costs 2.4 ms a frame, nothing special.
+Running on with no input past their last frame (the trap at 0049B2 is fixed since), the paced run met 12 refills between frames 17587 and 50069, each on a frame of 50 to 130 ms that the unpaced run did in about 2.4 ms: the same cause, larger.
+So the likeliest cause of their stutter is the game not getting the CPU for 60 ms or more while other programs ran, or something after the game's queue (PipeWire); the dummy device cannot show the second. Their next session's audio log tells the two apart: a refill next to a frame that is "mostly not running" is the first; no refill line at all is the second.
 
 ### Blocking calls measured (2026-12-10)
 
