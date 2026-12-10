@@ -193,18 +193,24 @@ The production game does not need a deferral hook: a replacement has no `INSN` a
 
 The verifier's reference child runs `orig_X` with this build and the same set. It logs only the non-deferred instructions. The candidate child runs the replacement; its `SYNC` calls are the only sync points it has. A missing `SYNC` in the candidate leaves a reference record unmatched; an extra `SYNC` gives a candidate record with no reference record. The first such difference is the report.
 
-OPEN 1: the rig is specified to skip the trace record at a deferred PC, and the D4 negative self-test needs the game side's trace to depend on the set. But the game side is specified only as "`m68k_sync` returns early at a deferred PC", and the review also says `trace-compare` keeps working unchanged with "`INSN` and `SYNC` both trace". Does the `M68K_DEFER` build skip the `INSN` trace record at a deferred PC? If not, where does `ristar-trace-defer` filter the trace so that two different sets FAIL?
+Decision (D4, resolves OPEN 1): the `M68K_DEFER` build does skip the trace record at a deferred PC. `INSN` and `SYNC` both call the one trace hook, so in that build `m68k_trace` tests its `pc` against the set and returns before writing a record when the address is deferred; a declared sync point is never deferred, so every comparison point keeps its record. `ristar-trace-defer` is built for the same set as the rig (`build/ristar-trace-defer`, selected by `DEFER=` in `oracle/trace.mk`), and the rig's `--defer FILE` filters its instruction hook in the same place. `trace-compare` itself is unchanged: two different sets produce different record streams (different `end` counts, and a different `pc` at the first index where one side skipped a record), which is what makes D4's negative self-test fail.
 
 ### 3.3 In the rig
 
-The rig has a new option `--defer FILE` (D4). At an instruction boundary whose PC is in the file:
+The rig has a new option `--defer FILE` (D4). It reads one six-digit hex instruction address per line, ascending; an empty file is a valid empty set. At an instruction boundary whose PC is in the file:
 
-- it does not call `hw_sync`;
-- it does not call `m68k_set_irq` with a changed level;
-- it does not write a trace record;
-- it still adds the instruction's cycles.
+- it does not call `hw_sync`, even when `cycles >= cycle_end`; `cycle_end` is left where it was, so the next non-deferred instruction processes every overdue event;
+- it does not call `m68k_set_irq`, neither before nor after the instruction; the interrupt line stays at the level last offered at a non-deferred boundary;
+- it does not write a trace record, but it still checks the opcode and counts the instruction;
+- it still charges the instruction: the rig adds the executed cost to `cycles` after every instruction, exactly as the game's `INSN` flushes the previous instruction's `pending` at the next instruction. At the next non-deferred instruction `hw_sync` therefore sees the same accumulated time that the game's `m68k_sync` sees after the replacement's `CHARGE` lump, and the trace record there carries the same time. The rig needs no separate `pending` variable because it charges after execution, not before.
 
-If an instruction makes a bus access to 0xA00000-0xDFFFFF while its PC is deferred, the rig aborts the run and prints the address. A hardware access must see the instruction's start time; inside a lump `c->cycles` is stale, and the event could be delayed past a line start. The verifier enforces the same rule per call.
+The delivery rule for interrupts after a deferred stretch follows from the loop: a level change that would have been computed inside the stretch has no effect until the next non-deferred instruction. There `hw_sync` runs at the accumulated time, processes the overdue events and recomputes `c->irq` from the VDP state at that time; if the level differs from the one last given, the rig calls `m68k_set_irq` and `m68k_execute(1)` accepts the interrupt before executing the instruction, stacking that instruction's own address. That is the game's behaviour at the next `SYNC`: `m68k_sync` calls `hw_sync`, then `m68k_irq(c, pc)` stacks the same address. If `cycles` has not reached `cycle_end` at the next non-deferred instruction, no event was due and no level can have changed, so neither side offers anything. No queue of intermediate levels is kept: only the level `vdp_irq_level()` reports after all overdue events have been processed is delivered, which is the same level the platform computes for a late `hw_sync` in the game.
+
+If an instruction executed at a deferred PC makes a bus access to 0xA00000-0xDFFFFF, the rig aborts the run with `DEFER VIOLATION pc=<pc> address=<address>` and exit code 5, distinct from the trap exit code 4. A hardware access must see the instruction's start time; inside a lump `c->cycles` is stale, and the event could be delayed past a line start. The verifier enforces the same rule per call. The rig also aborts with exit 5 if the core accepts an interrupt while the instruction being executed is deferred (`DEFER VIOLATION pc=<pc> interrupt level=<n>`): a correct set cannot reach that state because an SR write is a sync point, and a raised line is only offered at a sync point.
+
+The rig prints `RIG defer: deferred_instructions=<n> addresses=<m>` on stderr when `--defer` is given, so a gate can prove that the set actually executed. The loader rejects a malformed line, a seven-digit address or a non-ascending file with exit 2.
+
+Limits: the rig checks the set against the instructions it actually executes; it cannot know whether the file is the set the game was built with, so a stale or wrong file is caught by the whole-game `trace-compare` (a different record stream), not by the rig alone. The 1120-clock lump cap is a static check on `build/gen/functions.json` (D6), not a rig check. The hardware rule is enforced only at the Musashi bus callbacks: a platform side effect reached without a bus access would not be seen (there is none today). A set that defers an instruction which writes SR is detected only if the core accepts an interrupt at that boundary, which aborts with exit 5; a set that defers a loop without any sync point is not detected by the rig and shows up as a hang or a divergence, which is why the contract requires a sync in every loop.
 
 ### 3.4 The 1120 limit
 
@@ -375,7 +381,7 @@ The old design also named `record-calls`, `verify-build` and `verify-recheck`. F
 3. Run the headless game for the frame comparison:
    `./dev run-headless MOVIE=idle FRAMES=3000` (exists) writes `build/run/idle`.
 4. Compare the whole game with the rig:
-   `./dev trace-compare MOVIE=idle FRAMES=3000 TRACE_CYCLES=1` (exists; the deferral form is PLANNED, D4)
+   `./dev trace-compare MOVIE=idle FRAMES=3000 TRACE_CYCLES=1` (exists; add `DEFER=build/gen/deferred.txt` when replacements are present, D4)
    must end in `PASS: trace-compare`.
    `./dev trace-compare MOVIE=level1 FRAMES=799 TRACE_CYCLES=1` (exists; level1 stops at frame 799 until `006C6C` is an entry).
 5. Compare frames:
@@ -388,7 +394,14 @@ The old design also named `record-calls`, `verify-build` and `verify-recheck`. F
 
 OPEN 5: D6 gives "integrator seed option" but no option name or syntax. Is it `SEED=<n>`, `--seed N`, or an environment variable?
 
-OPEN 6: the rig option is `--defer FILE` and the game binary is `ristar-trace-defer`, but the review does not say how `./dev trace-compare` selects them. Is there a make variable, a new target, or a default that changes when `build/gen/deferred.txt` exists?
+Decision (D4, resolves OPEN 6): one make variable, `DEFER=FILE`, on the existing targets; no new target and no default that changes when a file exists.
+
+- `./dev rig-run MOVIE=<name> DEFER=FILE` runs the rig with `--defer FILE` and writes `build/rig-defer/<movie>`; `MOVIE` selects one movie (default: every movie) and `compare-rig` follows the same directory.
+- `./dev compare-rig MOVIE=<name> DEFER=FILE` compares `build/ref/<movie>` with `build/rig-defer/<movie>`.
+- `./dev trace-compare MOVIE=<name> FRAMES=<n> TRACE_CYCLES=1 DEFER=FILE` passes `--defer FILE` to the rig and uses `build/ristar-trace-defer` for the game. The game binary is the game-side half's deliverable: it is built for the same set, and `trace-compare` passes no `--defer` to it. The negative self-test is two sides built with different sets, which must FAIL.
+- With `DEFER` empty every command line is byte-for-byte what it was before: no `--defer`, `build/rig/<movie>`, `build/ristar-trace`.
+
+The oracle half's own gate is `./dev check-rig-defer` (`PASS: check-rig-defer`). The combined game-against-rig gate is the `trace-compare` form above, ending in `PASS: trace-compare` (OPEN 7).
 
 ### 6.3 Commands from the first design that are not adopted
 
@@ -430,17 +443,20 @@ The review's order: D1, then D2 and D3 in parallel, then D4, then D5, then D6, t
 - Work: `translate.py` writes the record-all tree in the same run as `build/gen`; `build/gen/functions.json` with each function's instructions, CFG edges, base cost and maximum extra; `build/gen/deferred.txt` from the `sync=` fields; the `replacements.txt` parser in translate and worklist accepts `sync=`; every record-all `orig_X` body is identical to `build/gen`.
 - PASS: `./dev check-translate`, `./dev check-verify-tree` and `./dev check-sync-lists`.
 - Depends on: D1.
-- State: in progress. The work described below is written in the working tree but is
-  not committed yet (integration pass 0021a: `tools/translate.py`, `tools/m68k/program.py`,
-  `tools/worklist.py`, `mk/verify.mk` and `tests/verify/` are all still modified or
-  untracked). `translate.py` writes both trees from one emitted body set; the
-  record wrapper is `m68k_record_enter` / `orig_X` / `m68k_record_leave`; the
-  bodies are checked textually; `functions.json` and `deferred.txt` have the
-  formats decided above; the parser enforces the `sync=` rule; `worklist-next`
-  lists only functions eligible by section 5 and `worklist-summary` prints the
-  `eligible:` line. The wrapper's leave hook brackets the C frame only: finding
-  V9's tail-called functions and resume continuations run inside it, which is
-  why the verifier compares at the C return and again at the next frame end.
+- State: done; the code is in the working tree for the integrator to commit
+  (`tools/translate.py`, `tools/m68k/program.py`, `tools/worklist.py`,
+  `mk/verify.mk`, `tests/verify/`). `./dev check-translate`,
+  `./dev check-verify-tree`, `./dev check-sync-lists`, `./dev check-worklist`
+  and `./dev test` (21 checks) pass, and idle 3000 frames is equal to the rig in
+  all six frame columns. `translate.py` writes both trees from one emitted body
+  set; the record wrapper is `m68k_record_enter` / `orig_X` /
+  `m68k_record_leave`; the bodies are checked textually; `functions.json` and
+  `deferred.txt` have the formats decided above; the parser enforces the
+  `sync=` rule; `worklist-next` lists only functions eligible by section 5 and
+  `worklist-summary` prints the `eligible:` line. The wrapper's leave hook
+  brackets the C frame only: finding V9's tail-called functions and resume
+  continuations run inside it, which is why the verifier compares at the C
+  return and again at the next frame end.
 
 Decision (D3): an in-image replacement must carry the `sync=` field, possibly
 empty (`004E44 name sync=` means the entry is the only sync point), because the
@@ -453,12 +469,65 @@ translated body and no deferral set. The existing line is unchanged and
 
 - Owner: strong worker.
 - World: ORACLE (`oracle/rig/main.c`) plus GAME (`src/platform/m68k_rt.c` under `M68K_DEFER`).
-- Files: `oracle/rig/main.c`; the `M68K_DEFER` variant of `src/platform/m68k_rt.c`; the rule for `ristar-trace-defer`.
-- Work: rig option `--defer FILE`: at a deferred PC no `hw_sync`, no `m68k_set_irq`, no trace record; abort on a hardware access from a deferred PC. Game side: `m68k_sync` returns early at a deferred PC; `ristar-trace-defer` from the translated tree.
-- Gate: with deferral set {004E48, 004E4E, 004E52, 004E56}, `trace-compare` identical over idle 3000 frames and level1 799 frames, frames identical, rig-against-reference numbers recorded. Negative self-test: different sets on the two sides must FAIL. This proves the world model before any hand code.
-- PASS: the review gives the gate but no `PASS:` line or target name (OPEN 7).
+- Files (oracle half): `oracle/rig/main.c`, `oracle/rig.mk`, `oracle/trace.mk`, `tests/rig/check_defer.sh`, `tests/rig/deferred_set.py`; docs in `docs/notes/verifier_design.md` and `docs/notes/trace_format.md`. Game half: the `M68K_DEFER` variant of `src/platform/m68k_rt.c` and `build/ristar-trace-defer`.
+- Work: rig option `--defer FILE`: at a deferred PC no `hw_sync`, no `m68k_set_irq`, no trace record, cost still charged; interrupt levels are recomputed and offered at the next non-deferred instruction; abort with exit 5 on a hardware access from a deferred PC. Game side: `m68k_sync` returns early at a deferred PC; `m68k_trace` writes no record there; `ristar-trace-defer` from the translated tree.
+- Gate (oracle half, as built and measured): `./dev check-rig-defer` runs
+  (a) idle 600 frames with `--defer` on an empty file against no option: `hashes.txt` identical and the trace hash byte-identical (`end 7185457 a1fe2890a96eb084` on both sides);
+  (b) idle 600 frames with the deferral set of the three untouched candidate functions (`02B758`, `015FC8`, `0C8A98`, every instruction except entry and declared sync): exit 0, no trap and no violation, 540 deferred instructions executed; against the undeferred run `fb`, `vram`, `cram`, `vsram` and `regs` are 600/600 equal and `ram` is 583/600 with the first difference at frame 236;
+  (c) a one-address file `004E50` (`vdp_write_register_shadow`'s VDP control write): exit 5 with `DEFER VIOLATION pc=004E50 address=C00004`.
+  The full gate (a) also passes on idle 3000 (`end 34123168 3e8f0b185d41e8dd`) and level1 3600 (`end 41477885 69e9b33136f160a3`), each byte-identical between the two runs. The full gate (b) on the same three movies: idle 3000 4700 deferred instructions, level1 3600 9000, round1_long 14000 38350; every run exited 0 with no trap and no violation; `fb`, `vram`, `cram`, `vsram` and `regs` are equal on every frame of all three movies, and `ram` first differs at frame 236 in all three (idle 2963/3000, level1 2503/3600, round1_long 8216/14000). The difference is the deferral itself, not an interrupt accepted at a deferred PC (the rig would have aborted): in the idle trace the first difference is a 14-master-clock DRAM-refresh charge moving to the next non-deferred instruction, and the refresh deadline re-bases on processing time (V3), so its phase drifts. The deferred-vs-undeferred comparison is a report, not an equality gate; the equality gate is the game against the rig with the same set.
+- Gate (combined, game half): with deferral set {004E48, 004E4E, 004E52, 004E56}, `trace-compare` identical over idle 3000 frames and level1 799 frames, frames identical, rig-against-reference numbers recorded. Negative self-test: different sets on the two sides must FAIL. This is the game-side worker's half plus `./dev trace-compare ... DEFER=build/gen/deferred.txt`.
+- PASS: `./dev check-rig-defer` for the oracle half; the combined gate ends in `PASS: trace-compare` with `DEFER=` set (OPEN 7). `check-rig-defer` is not in `./dev test`; it should be added to `TEST_CHECKS` in `mk/test.mk`, and to `HEAVY_TARGETS` in `dev`, by the integrator.
 - Depends on: D2, D3.
-- State: not started.
+- State: oracle half done. Game half: see "D4 game half" below.
+
+#### D4 game half: decisions
+
+G1. Deferral is a run-time property of a deferral-capable build, not of the translated code. `tools/translate.py` emits the same C for every set (an earlier draft emitted an `INSN_DEFER` macro at deferred addresses; it was discarded because it needs one translated tree and one full compile per set, and it puts the filter outside the trace hook). `src/platform/m68k_rt.c` compiled with `-DM68K_DEFER` links a table `m68k_defer_set[]`/`m68k_defer_len` generated from a set file; `m68k_sync` sets `c->pc = pc` and returns 0 for a deferred PC before its loop (no `hw_sync`, no interrupt, no `cycle_end` change, no unwind), and `m68k_trace` returns before writing anything. `INSN` is unchanged: it still adds `pending` to `cycles`, sets `insn_pc` and stores the cost. Every PC is masked to 24 bits before the binary search. This is the oracle half's list, points 1-5, exactly.
+Why: the shipped game needs no hook. A replaced function has no instruction boundary at a deferred address, so `build/ristar`, `build/ristar-headless` and `build/ristar-trace` contain no deferral code at all, and any set costs one small table and a relink.
+
+G2. What may be deferred (`tools/m68k/deferral.py`, applied by the translator to the derived set and by `deferral.py table` to any set file; a violation fails loudly with the address): an instruction start of exactly one function, not a function-table entry, not in a RAM segment, not a declared sync point, no static hardware operand, no SR write, not RTE/RTR/TRAP/STOP, and not the fall-through successor of an SR write. The last rule is the "interrupt return" case: `m68k_irq_in_insn` stacks that successor, so a handler returns there. The entry rule covers every other resume point: `m68k_jump`, `m68k_resume` and interrupt vectors only reach table entries, and an interrupt at a boundary is only accepted at a non-deferred PC.
+Why: the shipped game has no run-time deferral, so a deferred address that any other path could reach would sync in the game and not in the rig.
+
+G3. The set file is one six-digit uppercase hex address per line, LF, strictly ascending; empty file = empty set. The game side is stricter than the rig's loader (no lower case, blank lines or CR), so a file both accept means the same set on both sides.
+
+G4. Interrupt at a `SYNC` inside a hand-written function: `SYNC` is `m68k_sync_point`, the same path as `INSN`. A handler that returns normally runs nested and the hand-written frame continues. A handler that abandons the interrupted frame makes `m68k_sync` return 1; `SYNC` returns from `hand_XXXXXX`; `fn_XXXXXX` is a `musttail` wrapper, so control is back in the caller's resume loop, which sees its popped slot (review 0004 U2), exactly as for a translated body. The trace build counts, per sync point, interrupts accepted there and abandoned frames (G8), so a movie that exercises either case shows it.
+
+G5. The no-hand build (`./dev nohand`, also built by `./dev build`): `build/nohand/ristar-headless` and `build/nohand/ristar-trace` link the same generated and platform objects as the game, plus `build/nohand/hand_shim.c` (`hand_XXXXXX` is a `musttail` call of the translated body `orig_XXXXXX`), the `-DM68K_DEFER` runtime and the game's own set (`NOHAND_DEFER`, default `build/gen/deferred.txt`). Only those three objects live under `build/nohand` and `build/defer`. It is run (b) of the gate below, and must equal the hand build frame for frame.
+
+G6. Source of truth after acceptance (review 0005 P1). An accepted function is the directory `src/game/hand/fn_XXXXXX/` with `fn_XXXXXX.c`, `meta.txt`, optional `states.txt`, and `accepted.txt` (SHA-256 of each file and the verify-leaf PASS line). The directory has the candidate-directory layout, so `tools/verify_leaf.py verify --candidate src/game/hand/fn_XXXXXX` verifies the shipped bytes in place. `tools/hand_accept.py accept` (`./dev hand-accept FN=XXXXXX [STATES=n] [VERIFY_SEED=s]`) copies the candidate to `build/hand/accept/`, checks the preprocessor rules, runs the leaf verifier on the staged copy, copies exactly those bytes into the game tree, records the hashes and adds or updates the `replacements.txt` line; re-accepting a rewritten candidate replaces the directory. Every game build runs `hand_accept.py check-shipped` first (an order-only prerequisite of the hand objects and the shipped binaries): it fails when a file differs from its recorded hash, a line has no directory, a directory has no line, `meta.txt`'s `sync=` differs from the line, or the source breaks the preprocessor rules: only `#include "m68k.h"`, `"m68k_hand.h"`, `"names.h"` and `#define` of a non-reserved name; no conditional directive, line continuation, trigraph, string literal, `extern`, `asm`, `__` identifier, or attribute other than `musttail`.
+Defines: the leaf verifier compiles with `-DM68K_TRACE`, the game without it and the trace binary with it. Those rules leave the platform headers' trace hook as the only difference, which is the hook the game already has in every translated function.
+
+G7. The symbol is `hand_XXXXXX` (the leaf verifier's candidate convention); the readable name stays in `meta.txt` and the names database. `mk/game.mk` takes the source list from `hand_accept.py list`, which reads `replacements.txt`, never a wildcard.
+
+G8. Execution counts (trace build only): `RISTAR_COUNT_PCS=<set-format file>` and `RISTAR_COUNT_OUT=<file>` make `m68k_rt.c` count, per listed address, trace records, interrupts accepted there and abandoned frames, written at exit. `./dev check-hand` lists every sync point of every hand-written function; calls = records + abandoned frames at the entry. The hook is in `m68k_rt.c`, not `m68k_hand.h`, so the leaf verifier's harness links unchanged.
+
+G9. `build/ristar-trace-defer` is built by `./dev build` for `build/gen/deferred.txt`, or by `./dev trace-defer DEFER=FILE` for another set; `build/ristar-trace-defer.set` is a copy of the set it was built with. `trace-compare` does not rebuild it, so building for set A and comparing with `DEFER=B` is the negative test; whoever builds it for another set rebuilds the default afterwards (`./dev trace-defer`), and `check-hand` refuses to run when the copy differs from `build/gen/deferred.txt`.
+
+G10. OPEN questions tied to D4: OPEN 1, 6 and 7 were resolved by the oracle half and the game half follows them unchanged (filter in the single trace hook; `DEFER=` selects `build/ristar-trace-defer`; the combined gate ends in `PASS: trace-compare`). The planned combined gate named the set {004E48, 004E4E, 004E52, 004E56} of the worked example; that function is not hand-written, so the gates below use the set the game ships, `build/gen/deferred.txt`, derived from the replacement lines.
+
+G11. Which functions are linked. The pilot took 02B758, 015FC8 and 0C8A98. The trace build's per-address counters (G8) over all eight movies show that 02B758 and 015FC8 are executed by no movie; they stay (they pass the leaf verifier and cost nothing), but nothing about the plumbing rests on them. Six more candidates are linked because the movies execute them, chosen among the candidates the verifier-tool worker was not rewriting (it rewrites 01A7D2, 016E6A, 015FC8 and 0C8A98): 004E5E (a sync point beyond the entry, 004E68, inside a loop: 19 iterations per call), 0C9D78, 0C9D4E, 05844A, 0044AE and 0C8DC0 (the most frequent, about 55 000 calls in round1_long). 0C8A98 also has a loop sync point (0C8AA0) and runs in every movie. A seventh, 004C24, passed the leaf verifier, the hand/no-hand gate and the rig gate, and was removed again because of G13.
+Why: a function no movie executes proves nothing about the replacement path, the deferral set or the trace filter; the end-to-end evidence must come from code the movies run.
+
+G12. Review 0005 P3 (a RAM value reused across a `SYNC`), checked by reading until the leaf verifier tests it. Seven of the nine functions have the entry as their only sync point, so every read follows the only `SYNC`. 004E5E reads ROM and RAM only after `SYNC(0x004E68)` in the same iteration; 0C8A98 reads its RAM count before the loop and never again. No function reuses a RAM value across a `SYNC`. Two keep a register in a C local across their loop's `SYNC`: 004E5E keeps d7's count, 0C8A98 keeps d5's multiplier and d1's count. That is the same value only if every interrupt handler restores those registers, which a 68000 handler must do; `./dev check-hand` prints the interrupts accepted at each function's sync points, and a handler that did not restore them would also show up as a hand/no-hand frame difference.
+
+G13. Deferral is not invisible to the game: finding from `./dev check-ref-pictures`. With 004C24 (`decompressor_save_context`) linked as `sync=` (entry only), frames equal to the reference fell from 3599 to 2086 of 3600 in level1, 3199 to 1757 in pause, 5999 to 2115 in random, 13995 to 1812 in round1_long and 3515 to 3512 in attract, while the hand build still equalled the no-hand build and the rig with the same set on every frame. Bisection with deferral-capable no-hand binaries over level1: the pilot set alone and the full set without 004C24's four addresses both give 3599; the full set without any other single function gives 2086. The explanation consistent with both experiments (not traced instruction by instruction): 004C24 saves the decoder context and then sets FFE5BC, the flag the level-6 interrupt handler reads to resume the Enigma decoder at 004C3E. An interrupt that hardware accepts inside the function, before the flag write, sees the flag clear; deferred to after the RTS it sees the flag set, so the decoder runs a frame early and the game's timing moves for good. Making 004C36 (the flag write) a sync point, the full set without that one address, restores level1 to 3599 and pause to 3199. Consequences: (1) 004C24 is not linked until its candidate declares `sync=004C36`; (2) a lump may not move a RAM write that an interrupt handler reads across an interrupt that hardware would accept before it, which the leaf verifier cannot see (no interrupts) and the rig cannot see (it models the same deferral): only the comparison with the reference emulator does, so `check-ref-pictures` is part of `./dev test` and is the gate for every new hand-written function.
+Why this is recorded here: the deferral model's assumption that a lump of at most 1120 clocks only delays interrupts harmlessly is false when the handler and the lump share a flag; review 0005 P3 names the mirror case (a RAM read hoisted across a SYNC).
+
+#### D4 game half: gates as measured (9 hand-written functions, 35-address set)
+
+Measured on the tree with 015FC8, 0C8A98 and 02B758 re-accepted from their rewritten candidate files (`./dev hand-accept`, each `PASS: verify-leaf ... states=20000`); every shipped `.c` is byte-identical to its file in `candidates/`.
+
+- (a) Empty set, no replacement: the committed translator (`git archive HEAD tools`) and the working one, same database and ROM, replacements file with only `FFEA70 ram_FFEA70`: 47 of 47 generated `.c`/`.h` files byte-identical, `deferred.txt` empty (`PASS: gate-a identical=47`). The only other differences are the two new files (`functions.json`, `deferred.txt`) and the report line `deferred instructions: 0`.
+- (b) Deferral on untouched code (`build/nohand/ristar-headless`: translated bodies, the game's set at run time): idle 3000, level1 3600, round1_long 14000 run to the end, exit 0, no trap. The rig with `--defer build/gen/deferred.txt` on the same three: exit 0, no violation, deferred instructions executed 4764, 9090 and 38504.
+- (c) `./dev check-hand`: hand build against no-hand build, all six hash columns equal on every frame of all eight movies (attract 9000, idle 3000, level1 3600, options 3400, pause 3200, random 6000, round1_long 14000, sound_test 1740).
+- (d) `./dev trace-compare ... TRACE_CYCLES=1 DEFER=build/gen/deferred.txt` with the replacements active: idle 3000 (34118407 instructions), level1 3600 (41468814), round1_long 3000 (34792497), identical with time. Negative: the same game against the rig given the empty set fails at record 2195205, against the set without 0C8A9A at record 3000205.
+- (e) Execution counts per movie are printed by `./dev check-hand`; 015FC8 and 02B758 are executed by no movie; 0C8DC0 runs 55585 times in round1_long, 0C8A98 7670 times (loop sync point 0C8AA0), 004E5E 2-4 times per movie (loop sync point 004E68, 19 iterations a call). No movie accepts an interrupt at a hand-written sync point, so the interrupt-at-`SYNC` path is covered only by `./dev check-hand-helpers` (`ok sync-unwind`: a handler that abandons the frame makes `SYNC` return without running the rest of the function).
+- (f) `./dev check-ref-pictures` on the default build: every movie exactly at its floor (attract 3515/9000, idle 2624/3000, level1 3599/3600, options 3399/3400, pause 3199/3200, random 5999/6000, round1_long 13995/14000, sound_test 1739/1740).
+- P1: appending one byte to a shipped `fn_0C8DC0.c` makes `./dev build` fail with `fn_0C8DC0.c differs from the verified bytes`.
+- `./dev test`: `PASS: test 26 checks` in 969 s with a peak of 458 MB for the whole run (`RISTAR_MEM_REPORT=1`); each check prints a `measured: <check> seconds=<s> max_rss=<M>` line. The longest are check-hand (377 s), check-verify-leaf (217 s), check-ref-pictures (204 s) and check-translate (74 s).
+
+G14. `check-translate` translates into its own tree, `build/check-translate/gen`. It used to rewrite the shared `build/gen` without the RAM segment, so the next target translated again and recompiled the whole game in the middle of `./dev test`, and other agents saw a `build/gen` that was not the game's for that time.
 
 ### D5 - fork verifier
 
@@ -486,7 +555,7 @@ translated body and no deferral set. The existing line is unchanged and
 - World: both (the integrator's world).
 - Files: none of its own except the logs; finalises `docs/briefs/decompile-function.md`.
 - Work: re-verify with a hidden seed and the other movie; `./dev build`; `trace-compare` (rig with `build/gen/deferred.txt`) over idle 3000 and level1 to the current stop; frame comparison; rig-against-reference not worse than `docs/STATUS.md` section 7; worklist. Finalise the brief. Wave 1: five functions (004E44, 006402 for calls and a tail call, two RAM-only leaves with branches, one RAM loop); then waves of twenty to one hundred.
-- PASS: the review gives the loop and no single `PASS:` line (OPEN 7).
+- PASS: not one line (OPEN 7 resolved): `./dev test` plus the whole-game checks in section 6.2, each of which prints its own `PASS:`.
 - Depends on: D6.
 - State: not started.
 
@@ -494,13 +563,13 @@ translated body and no deferral set. The existing line is unchanged and
 
 Every `OPEN:` above, in one list:
 
-1. Does the `M68K_DEFER` build skip the `INSN` trace record at a deferred PC? The rig is specified to skip it; the game side is specified only as an early return from `m68k_sync`, and the review also says `trace-compare` keeps working with `INSN` and `SYNC` both tracing. Without a trace that depends on the set, D4's negative self-test cannot FAIL. (Section 3.2.)
+1. Resolved (D4): yes. The `M68K_DEFER` build filters in the single trace hook (`m68k_trace`), so a deferred PC has no record; the rig filters its instruction hook the same way. `trace-compare` needs no new mode. (Section 3.2.)
 2. The `verify-fn` last line after the move to edge coverage. Does `paths=<covered>/<total>` count edges or instructions? What is the exact line? (Section 6.1.)
 3. How real calls are selected for fork replay: all calls, a fixed number, or a sample chosen for edge coverage? The old sampler is cut from the first slice. (Section 4.1.)
 4. Which command builds the verifier binary and the per-worker candidate? Is there still a separate `verify-build` step, or does `./dev build` produce the record-all tree? (Sections 4.1 and 6.1.)
 5. The integrator's hidden-seed option: name and syntax (`SEED=<n>`, `--seed N`, environment variable?). (Section 6.2.)
-6. How `./dev trace-compare` selects `ristar-trace-defer` and passes `--defer FILE` to the rig. (Section 6.2.)
-7. The `PASS:` lines and target names for D4's gate and D7's integrator loop. (Section 7.)
+6. Resolved (D4): `DEFER=FILE` on `rig-run`, `compare-rig` and `trace-compare`; empty leaves every command as before. The rig gets `--defer FILE`, the game is `build/ristar-trace-defer`. (Section 6.2.)
+7. Resolved (D4) for the oracle half: `./dev check-rig-defer` ends in `PASS: check-rig-defer`. The combined world-model gate ends in `PASS: trace-compare` with `DEFER=` set. D7's integrator loop is not one check: its gate is `./dev test` plus the whole-game checks. (Sections 6.2 and 7.)
 8. Resolved (D3): the record-all tree is `build/verify/gen` and is written by
    the same `translate.py` run from the same emitted lines; `--verify-out`
    overrides it. (Section 4.3.)

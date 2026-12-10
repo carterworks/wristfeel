@@ -21,6 +21,7 @@ listed, never counted as decompiled functions.
 
 import argparse
 import datetime
+import json
 import os
 import re
 import shutil
@@ -42,6 +43,12 @@ ORDERS = ("easy", "hot", "size")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CALL_FLOWS = ("call", "callind")
 INDIRECT_FLOWS = ("jumpind", "callind")
+SR_WRITE_OPS = frozenset({
+    "move_to_sr", "ori_sr", "andi_sr", "eori_sr", "rte",
+})
+FORBIDDEN_OPS = frozenset({"rte", "rtr", "trap", "stop"})
+NONRETURNING_OPS = frozenset({"trap", "stop", "reset", "illegal"})
+RETURN_FLOWS = frozenset({"ret", "rte"})
 
 
 class WorklistError(Exception):
@@ -60,7 +67,8 @@ class Claim:
 class Entry:
     __slots__ = (
         "addr", "name", "insns", "bytes", "callers", "calls", "indirect",
-        "hardware", "executed", "executed_insns", "shared",
+        "hardware", "executed", "executed_insns", "shared", "returns",
+        "sr_write", "ram", "forbidden", "eligible",
     )
 
 
@@ -123,12 +131,26 @@ def read_coverage(run_dirs):
     return covered
 
 
+def read_functions(path):
+    if not path:
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    except ValueError as error:
+        raise WorklistError("%s: %s" % (path, error))
+    return {item["address"]: item for item in data.get("functions", ())}
+
+
 class Worklist:
     def __init__(self, analysis, image, replacements, claims, covered,
-                 claims_path):
+                 claims_path, functions=None):
         self.analysis = analysis
         self.image = image
         self.replacements = dict(replacements)
+        self.functions = dict(functions or {})
         self.claims = list(claims)
         self.claims_path = claims_path
         self.covered = covered
@@ -164,6 +186,80 @@ class Worklist:
                     return True
         return False
 
+    def _returns(self, function):
+        """True when every instruction can reach a return or a tail call.
+
+        A tail call or a call whose continuation is another entry is a
+        returning end (the callee is assumed to return); so is an indirect
+        jump with at least one resolved entry target.  Trap, STOP, RESET and
+        an indirect jump with no known target are not.  A loop with no
+        returning exit therefore makes the function ineligible, while a
+        counted loop that can reach its return does not.
+        """
+        insns = function.insns
+        successors = {}
+        returns = set()
+        for addr, insn in insns.items():
+            flow = insn.flow
+            next_addr = addr + insn.length
+            succ = []
+            if insn.op in NONRETURNING_OPS:
+                successors[addr] = succ
+                continue
+            if flow == "next":
+                if next_addr in insns:
+                    succ.append(next_addr)
+                elif self._known_entry(next_addr):
+                    returns.add(addr)
+            elif flow == "cond":
+                if next_addr in insns:
+                    succ.append(next_addr)
+                target = mask(insn.target)
+                if target in insns:
+                    succ.append(target)
+                elif self._known_entry(target):
+                    returns.add(addr)
+            elif flow == "jump":
+                target = mask(insn.target)
+                if target in insns:
+                    succ.append(target)
+                elif self._known_entry(target):
+                    returns.add(addr)
+            elif flow in CALL_FLOWS:
+                if next_addr in insns:
+                    succ.append(next_addr)
+                elif self._known_entry(next_addr):
+                    returns.add(addr)
+            elif flow in RETURN_FLOWS:
+                returns.add(addr)
+            elif flow == "jumpind":
+                targets = self.analysis._indirect_targets(addr, "j")
+                for target in targets:
+                    if target in insns:
+                        succ.append(target)
+                    elif self._known_entry(target):
+                        returns.add(addr)
+            successors[addr] = succ
+        reverse = {addr: [] for addr in insns}
+        for addr, targets in successors.items():
+            for target in targets:
+                reverse.setdefault(target, []).append(addr)
+        can_return = set(returns)
+        stack = list(returns)
+        while stack:
+            node = stack.pop()
+            for source in reverse.get(node, ()):
+                if source not in can_return:
+                    can_return.add(source)
+                    stack.append(source)
+        return set(insns) <= can_return
+
+    def _known_entry(self, addr):
+        return (
+            addr in self.analysis.functions
+            or addr in self.replacements
+        )
+
     def record(self, entry):
         cached = self._records.get(entry)
         if cached is not None:
@@ -179,7 +275,10 @@ class Worklist:
         item.hardware = 0
         item.executed = 0
         item.executed_insns = 0
-        item.shared = 0
+        item.sr_write = 0
+        item.forbidden = ()
+        forbidden = set()
+        others = set()
         for addr, insn in function.insns.items():
             if insn.flow in CALL_FLOWS:
                 item.calls += 1
@@ -187,16 +286,51 @@ class Worklist:
                 item.indirect = 1
             if self._hardware(insn):
                 item.hardware = 1
+            if insn.op in SR_WRITE_OPS:
+                item.sr_write = 1
+            if insn.op in FORBIDDEN_OPS:
+                forbidden.add(insn.op)
             if addr in self.covered:
                 item.executed = 1
                 item.executed_insns += 1
-            if len(self.owners.get(addr, ())) > 1:
-                item.shared += 1
+            for owner in self.owners.get(addr, ()):
+                if owner != entry:
+                    others.add(owner)
+        item.shared = len(others)
+        segment = self.image.segment_of(entry)
+        item.ram = 1 if segment is not None and segment.base != 0 else 0
+        item.returns = 1 if self._returns(function) else 0
+        item.forbidden = tuple(sorted(forbidden))
+        item.eligible = 1 if (
+            item.executed
+            and not item.shared
+            and not item.ram
+            and not item.sr_write
+            and not item.forbidden
+            and item.returns
+        ) else 0
         item.callers = len(
             self.callers.get(entry, set()) | self.tail_callers.get(entry, set())
         )
         self._records[entry] = item
         return item
+
+    def eligibility(self, entry):
+        item = self.record(entry)
+        reasons = []
+        if not item.executed:
+            reasons.append("not executed in a movie")
+        if item.shared:
+            reasons.append("shared by %d other function(s)" % item.shared)
+        if item.ram:
+            reasons.append("in a RAM segment")
+        if item.sr_write:
+            reasons.append("writes SR")
+        for op in item.forbidden:
+            reasons.append("contains %s" % op.upper())
+        if not item.returns:
+            reasons.append("does not return")
+        return bool(item.eligible), reasons
 
     def _format(self, item):
         return (
@@ -231,11 +365,16 @@ class Worklist:
             if claim.addr in self.analysis.functions
             and claim.addr not in self.replacements
         )
+        eligible = sum(
+            1 for entry in self.analysis.functions
+            if self.record(entry).eligible
+        )
         function_share = 100.0 * hand / functions if functions else 0.0
         byte_share = 100.0 * hand_bytes / total_bytes if total_bytes else 0.0
         lines = [
             "functions: total=%d hand_decompiled=%d translated=%d"
             % (functions, hand, functions - hand),
+            "eligible: %d of %d" % (eligible, functions),
             "code bytes: total=%d hand_decompiled=%d translated=%d"
             % (total_bytes, hand_bytes, total_bytes - hand_bytes),
             "hand_decompiled share: functions=%.2f%% bytes=%.2f%%"
@@ -271,6 +410,7 @@ class Worklist:
 
     def next_lines(self, order="easy", limit=20):
         items = [self.record(entry) for entry in self.available()]
+        items = [item for item in items if item.eligible]
         items.sort(key=self._sort_key(order))
         if limit > 0:
             items = items[:limit]
@@ -290,7 +430,12 @@ class Worklist:
         function = self.analysis.functions.get(addr)
         if function is None:
             raise WorklistError("%06X is not a function" % addr)
+        eligible, reasons = self.eligibility(addr)
         lines = [self._format(self.record(addr))]
+        if eligible:
+            lines.append("eligible: yes")
+        else:
+            lines.append("eligible: no (%s)" % ", ".join(reasons))
         lines.append("ranges:")
         for start, end in self._ranges(function):
             lines.append("  %06X-%06X" % (start, end))
@@ -312,6 +457,63 @@ class Worklist:
             lines.append("  %06X %s" % (target, self.analysis.name_for(target)))
         if not function.tail_calls:
             lines.append("  (none)")
+        item = self.functions.get(addr)
+        if item is not None:
+            lines.append("metadata:")
+            lines.append(
+                "  range: %06X-%06X bytes=%d"
+                % (item["address"], item["end"], item["bytes"])
+            )
+            lines.append(
+                "  hardware: %s writes_sr=%s shared=%d ram=%s"
+                % (
+                    item["hardware"],
+                    "yes" if item["writes_sr"] else "no",
+                    item["shared"],
+                    "yes" if item["ram"] else "no",
+                )
+            )
+            lines.append("  instructions:")
+            for instruction in item["instructions"]:
+                detail = "base=%d extra=%s" % (
+                    instruction["cost"],
+                    "yes" if instruction["extra"] else "no",
+                )
+                if instruction["extra"]:
+                    detail += " max=%s" % (
+                        "unbounded"
+                        if instruction["max_extra"] is None
+                        else instruction["max_extra"]
+                    )
+                lines.append("    %06X %s" % (instruction["address"], detail))
+            lines.append("  edges:")
+            for edge in item["edges"]:
+                lines.append(
+                    "    %06X -> %06X %s"
+                    % (edge["from"], edge["to"], edge["kind"])
+                )
+            if not item["edges"]:
+                lines.append("    (none)")
+            lines.append("  calls:")
+            for call in item["calls"]:
+                target = call["target"]
+                if isinstance(target, int):
+                    target = "%06X" % target
+                lines.append(
+                    "    %06X -> %s return=%06X"
+                    % (call["site"], target, call["return"])
+                )
+            if not item["calls"]:
+                lines.append("    (none)")
+            lines.append("  exits:")
+            for exit_item in item["exits"]:
+                target = exit_item.get("target")
+                text = "    %06X %s" % (exit_item["site"], exit_item["kind"])
+                if target is not None:
+                    text += " %06X" % target
+                lines.append(text)
+            if not item["exits"]:
+                lines.append("    (none)")
         if addr in self.replacements:
             lines.append("status: replaced by %s" % self.replacements[addr])
         elif addr in self.claim_at:
@@ -368,8 +570,9 @@ def _add_segments(image, specs):
 
 
 def _worklist_from_image(image, db_dir, replacements_path, claims_path,
-                         coverage_dirs):
-    replacements = read_replacements(replacements_path)
+                         coverage_dirs, functions_path=None):
+    replacements = read_replacements(replacements_path, image)
+    symbols = {addr: item.symbol for addr, item in replacements.items()}
     prepared_db, temp_db = prepare_db(db_dir, image, replacements)
     try:
         analysis = analyze(image, prepared_db)
@@ -377,8 +580,9 @@ def _worklist_from_image(image, db_dir, replacements_path, claims_path,
         if temp_db is not None:
             shutil.rmtree(temp_db, ignore_errors=True)
     return Worklist(
-        analysis, image, replacements, read_claims(claims_path),
+        analysis, image, symbols, read_claims(claims_path),
         read_coverage(coverage_dirs), claims_path,
+        read_functions(functions_path),
     )
 
 
@@ -386,7 +590,8 @@ def load(args):
     image = Image.from_rom(args.rom)
     _add_segments(image, args.segment)
     return _worklist_from_image(
-        image, args.db, args.replacements, args.claims, args.coverage
+        image, args.db, args.replacements, args.claims, args.coverage,
+        args.functions,
     )
 
 
@@ -449,11 +654,11 @@ class _Bed:
             handle.write(text)
         return path
 
-    def coverage(self, name, addresses):
+    def coverage(self, name, addresses, size=0x2000):
         self.count += 1
         directory = os.path.join(self.root, "%02d-run-%s" % (self.count, name))
         os.makedirs(directory)
-        data = bytearray(0x2000)
+        data = bytearray(size)
         for addr in addresses:
             data[addr] = 1
         with open(os.path.join(directory, "coverage.bin"), "wb") as handle:
@@ -488,6 +693,20 @@ def _orders_program():
     })
 
 
+def _eligibility_program():
+    image = _build({
+        0x200: RTS,
+        0x300: b"\x60\xfe",
+        0x400: b"\x46\xc0" + RTS,
+        0x500: b"\x4e\x40" + RTS,
+        0x600: _bra_w(0x600, 0x700),
+        0x606: _bra_w(0x606, 0x700),
+        0x700: MOVEQ_D0 + RTS,
+    })
+    image.add_segment(0xFF9000, RTS, "ram")
+    return image
+
+
 def _self_tests(bed):
     def summary_counts_a_shared_tail_once():
         image = _shared_tail_program()
@@ -497,38 +716,54 @@ def _self_tests(bed):
         first = _worklist_from_image(image, db, empty, claims, [])
         lines = first.summary()
         assert lines[0] == "functions: total=3 hand_decompiled=0 translated=3", lines
-        assert lines[1] == "code bytes: total=14 hand_decompiled=0 translated=14", lines
-        assert lines[2] == "hand_decompiled share: functions=0.00% bytes=0.00%", lines
-        assert lines[3] == "replacements outside the image: 0", lines
-        assert lines[4] == "claimed: 0", lines
+        assert lines[1] == "eligible: 0 of 3", lines
+        assert lines[2] == "code bytes: total=14 hand_decompiled=0 translated=14", lines
+        assert lines[3] == "hand_decompiled share: functions=0.00% bytes=0.00%", lines
+        assert lines[4] == "replacements outside the image: 0", lines
+        assert lines[5] == "claimed: 0", lines
 
-        one = bed.file("rep-one.txt", "000200 fn_000200\n")
+        one = bed.file("rep-one.txt", "000200 fn_000200 sync=\n")
         second = _worklist_from_image(image, db, one, claims, [])
         lines = second.summary()
         assert lines[0] == "functions: total=3 hand_decompiled=1 translated=2", lines
-        assert lines[1] == "code bytes: total=14 hand_decompiled=4 translated=10", lines
-        assert lines[2] == "hand_decompiled share: functions=33.33% bytes=28.57%", lines
+        assert lines[2] == "code bytes: total=14 hand_decompiled=4 translated=10", lines
+        assert lines[3] == "hand_decompiled share: functions=33.33% bytes=28.57%", lines
 
-        both = bed.file("rep-both.txt", "000200 fn_000200\n000300 fn_000300\n")
+        both = bed.file(
+            "rep-both.txt", "000200 fn_000200 sync=\n000300 fn_000300 sync=\n"
+        )
         third = _worklist_from_image(image, db, both, claims, [])
         lines = third.summary()
         assert lines[0] == "functions: total=3 hand_decompiled=2 translated=1", lines
-        assert lines[1] == "code bytes: total=14 hand_decompiled=12 translated=2", lines
-        assert lines[2] == "hand_decompiled share: functions=66.67% bytes=85.71%", lines
+        assert lines[2] == "code bytes: total=14 hand_decompiled=12 translated=2", lines
+        assert lines[3] == "hand_decompiled share: functions=66.67% bytes=85.71%", lines
 
     def replacement_outside_the_image_is_listed():
         image = _shared_tail_program()
         db = bed.db(entries=[(0x300, "second entry")])
         claims = bed.file("claims.txt", "")
         replacements = bed.file(
-            "rep-ram.txt", "FFEA70 ram_FFEA70\n000200 fn_000200\n"
+            "rep-ram.txt",
+            "FFEA70 ram_FFEA70\n000200 fn_000200 sync=\n",
         )
         worklist = _worklist_from_image(image, db, replacements, claims, [])
         lines = worklist.summary()
         assert lines[0] == "functions: total=3 hand_decompiled=1 translated=2", lines
-        assert lines[3] == "replacements outside the image: 1", lines
-        assert lines[4] == "  FFEA70 ram_FFEA70", lines
-        assert lines[5] == "claimed: 0", lines
+        assert lines[4] == "replacements outside the image: 1", lines
+        assert lines[5] == "  FFEA70 ram_FFEA70", lines
+        assert lines[6] == "claimed: 0", lines
+
+    def in_image_replacement_needs_a_sync_field():
+        image = _shared_tail_program()
+        db = bed.db(entries=[(0x300, "second entry")])
+        claims = bed.file("claims.txt", "")
+        replacements = bed.file("rep-bad.txt", "000200 fn_000200\n")
+        try:
+            _worklist_from_image(image, db, replacements, claims, [])
+        except ValueError as error:
+            assert "needs an explicit sync= field" in str(error), str(error)
+        else:
+            raise AssertionError("a two-field in-image replacement was accepted")
 
     def claim_release_round_trip():
         image = _shared_tail_program()
@@ -558,7 +793,7 @@ def _self_tests(bed):
         image = _shared_tail_program()
         db = bed.db(entries=[(0x300, "second entry")])
         claims = bed.file("claims.txt", "")
-        replacements = bed.file("rep-one.txt", "000200 fn_000200\n")
+        replacements = bed.file("rep-one.txt", "000200 fn_000200 sync=\n")
         worklist = _worklist_from_image(image, db, replacements, claims, [])
         for addr, pattern in (
             (0x700, "is not a function"),
@@ -586,15 +821,19 @@ def _self_tests(bed):
         claims = bed.file("claims.txt", "")
         empty = bed.file("rep-empty.txt", "")
         cold = _worklist_from_image(image, db, empty, claims, [])
-        assert [line.split()[0] for line in cold.next_lines("easy", 0)] == [
-            "000100", "000200", "000400", "000600", "000300", "000500",
-        ], cold.next_lines("easy", 0)
+        assert cold.next_lines("easy", 0) == [], cold.next_lines("easy", 0)
 
         run = bed.coverage("warm", [0x300, 0x500, 0x506])
         warm = _worklist_from_image(image, db, empty, claims, [run])
         assert [line.split()[0] for line in warm.next_lines("easy", 3)] == [
-            "000300", "000500", "000100",
+            "000300", "000500",
         ], warm.next_lines("easy", 3)
+
+        run = bed.coverage("all", [0x100, 0x200, 0x300, 0x400, 0x500, 0x506])
+        warm = _worklist_from_image(image, db, empty, claims, [run])
+        assert [line.split()[0] for line in warm.next_lines("easy", 4)] == [
+            "000200", "000400", "000300", "000500",
+        ], warm.next_lines("easy", 4)
 
     def order_hot_follows_executed_instructions():
         image = _orders_program()
@@ -605,9 +844,7 @@ def _self_tests(bed):
         run = bed.coverage("warm", [0x300, 0x500, 0x506])
         worklist = _worklist_from_image(image, db, empty, claims, [run])
         order = [line.split()[0] for line in worklist.next_lines("hot", 0)]
-        assert order == [
-            "000500", "000300", "000100", "000200", "000400", "000600",
-        ], order
+        assert order == ["000500", "000300"], order
 
     def order_size_is_smallest_first():
         image = _orders_program()
@@ -615,12 +852,10 @@ def _self_tests(bed):
                              (0x600, "indirect")])
         claims = bed.file("claims.txt", "")
         empty = bed.file("rep-empty.txt", "")
-        run = bed.coverage("warm", [0x300, 0x500, 0x506])
+        run = bed.coverage("all", [0x100, 0x200, 0x300, 0x400, 0x500, 0x506])
         worklist = _worklist_from_image(image, db, empty, claims, [run])
         order = [line.split()[0] for line in worklist.next_lines("size", 0)]
-        assert order == [
-            "000100", "000200", "000400", "000600", "000300", "000500",
-        ], order
+        assert order == ["000200", "000400", "000300", "000500"], order
         assert len(worklist.next_lines("size", 2)) == 2
 
     def flags_and_counts_are_reported():
@@ -632,9 +867,10 @@ def _self_tests(bed):
         run = bed.coverage("warm", [0x300, 0x500, 0x506])
         worklist = _worklist_from_image(image, db, empty, claims, [run])
         rows = {}
-        for line in worklist.next_lines("size", 0):
-            addr, name, values = _fields(line)
-            rows[addr] = (name, values)
+        for addr in (0x100, 0x200, 0x300, 0x400, 0x500, 0x600):
+            line = worklist._format(worklist.record(addr))
+            row_addr, name, values = _fields(line)
+            rows[row_addr] = (name, values)
         assert rows["000500"] == (
             "fn_000500",
             {"insns": 2, "bytes": 8, "callers": 0, "calls": 0, "indirect": 0,
@@ -654,13 +890,77 @@ def _self_tests(bed):
         db = bed.db(entries=[(0x300, "caller"), (0x500, "hardware"),
                              (0x600, "indirect")])
         claims = bed.file("claims.txt", "")
-        replacements = bed.file("rep-one.txt", "000200 fn_000200\n")
-        worklist = _worklist_from_image(image, db, replacements, claims, [])
+        replacements = bed.file("rep-one.txt", "000200 fn_000200 sync=\n")
+        run = bed.coverage("all", [0x100, 0x200, 0x300, 0x400, 0x500, 0x506])
+        worklist = _worklist_from_image(image, db, replacements, claims, [run])
         worklist.claim(0x300, "alice", "2026-01-02")
         offered = [line.split()[0] for line in worklist.next_lines("size", 0)]
         assert "000200" not in offered, offered
         assert "000300" not in offered, offered
-        assert offered == ["000100", "000400", "000600", "000500"], offered
+        assert offered == ["000400", "000500"], offered
+
+    def eligibility_is_the_design_section_five_rule():
+        image = _eligibility_program()
+        db = bed.db(entries=[
+            (0x200, "leaf"), (0x300, "loop"), (0x400, "sr writer"),
+            (0x500, "trap"), (0x600, "shared a"), (0x606, "shared b"),
+            (0xFF9000, "ram leaf"),
+        ])
+        claims = bed.file("claims.txt", "")
+        empty = bed.file("rep-empty.txt", "")
+        run = bed.coverage("all", [
+            0x200, 0x300, 0x400, 0x500, 0x600, 0x606, 0x700, 0x702, 0xFF9000,
+        ], size=0x1000000)
+        worklist = _worklist_from_image(image, db, empty, claims, [run])
+        expected = {
+            0x200: (True, []),
+            0x300: (False, ["does not return"]),
+            0x400: (False, ["writes SR"]),
+            0x500: (False, ["contains TRAP", "does not return"]),
+            0x600: (False, ["shared by 1 other function(s)"]),
+            0x606: (False, ["shared by 1 other function(s)"]),
+            0xFF9000: (False, ["in a RAM segment"]),
+        }
+        for addr, (eligible, reasons) in expected.items():
+            got_eligible, got_reasons = worklist.eligibility(addr)
+            assert got_eligible == eligible, (addr, got_reasons)
+            assert got_reasons == reasons, (addr, got_reasons)
+        assert worklist.summary()[1] == "eligible: 1 of 8", worklist.summary()
+
+    def show_prints_functions_metadata():
+        image = _orders_program()
+        db = bed.db(entries=[(0x300, "caller"), (0x500, "hardware"),
+                             (0x600, "indirect")])
+        claims = bed.file("claims.txt", "")
+        empty = bed.file("rep-empty.txt", "")
+        metadata = {
+            "functions": [{
+                "address": 0x200,
+                "end": 0x202,
+                "bytes": 2,
+                "instructions": [{
+                    "address": 0x200, "cost": 112, "extra": False,
+                    "max_extra": 0, "hardware": "no", "writes_sr": False,
+                }],
+                "edges": [],
+                "calls": [],
+                "exits": [{"site": 0x200, "kind": "rts"}],
+                "hardware": "no",
+                "writes_sr": False,
+                "shared": 0,
+                "ram": False,
+            }]
+        }
+        path = bed.file("functions.json", json.dumps(metadata))
+        worklist = _worklist_from_image(
+            image, db, empty, claims, [], functions_path=path
+        )
+        lines = worklist.show(0x200)
+        text = "\n".join(lines)
+        assert "metadata:" in text, text
+        assert "  range: 000200-000202 bytes=2" in text, text
+        assert "  000200 base=112 extra=no" in text, text
+        assert "  exits:" in text and "    000200 rts" in text, text
 
     def show_reports_ranges_and_callees_without_a_listing():
         image = _orders_program()
@@ -688,6 +988,8 @@ def _self_tests(bed):
         ("summary counts a shared tail once", summary_counts_a_shared_tail_once),
         ("replacement outside the image is listed",
          replacement_outside_the_image_is_listed),
+        ("in-image replacement needs a sync field",
+         in_image_replacement_needs_a_sync_field),
         ("claim release round trip", claim_release_round_trip),
         ("claim refuses unknown replaced and claimed",
          claim_refuses_unknown_replaced_and_claimed),
@@ -699,8 +1001,11 @@ def _self_tests(bed):
         ("flags and counts are reported", flags_and_counts_are_reported),
         ("translated and claimed functions are not offered",
          translated_and_claimed_functions_are_not_offered),
+        ("eligibility is the design section five rule",
+         eligibility_is_the_design_section_five_rule),
         ("show reports ranges and callees without a listing",
          show_reports_ranges_and_callees_without_a_listing),
+        ("show prints functions metadata", show_prints_functions_metadata),
     ]
 
 
@@ -737,7 +1042,7 @@ def _address(text):
 
 GLOBAL_VALUE_OPTIONS = {
     "--rom", "--db", "--segment", "--replacements", "--claims", "--coverage",
-    "--date",
+    "--date", "--functions",
 }
 
 
@@ -779,6 +1084,7 @@ def main(argv):
     parser.add_argument("--replacements")
     parser.add_argument("--claims", default="db/claims.txt")
     parser.add_argument("--coverage", action="append", default=[])
+    parser.add_argument("--functions", default="build/gen/functions.json")
     parser.add_argument("--date", default=datetime.date.today().isoformat())
     parser.add_argument("--self-test", action="store_true")
     subparsers = parser.add_subparsers(dest="command")
