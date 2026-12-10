@@ -1,12 +1,21 @@
 # Status
 
-State described: commit `e1f44f3` (integration pass 0021j: sound in the game, rule 14). The sections from 1 on still describe commit `1477ea6` ("Log integration checks 0020") unless this top part says otherwise; where they disagree, this top part is newer. "logs/0020" means `logs/0020-unwind.log`.
+State described: commit `9e2b7d1` (integration pass 0021k: exit reasons, Escape ignored, session recording, controller line). Pass 0021j (sound in the game, rule 14) is described below it. The sections from 1 on still describe commit `1477ea6` ("Log integration checks 0020") unless this top part says otherwise; where they disagree, this top part is newer. "logs/0020" means `logs/0020-unwind.log`.
 
 ## Now running / Next / Blocked
 
-- Updated by integration pass 0021j on 2026-12-10 at about 02:40 MST.
-- Now running: the platform task (exit reasons, Escape, session recording, controller line and virtual-joystick tests; then the trap report file and `./dev trap-to-db`); the static-analysis fixes after review 0010 (worktree); the old-database check of round 1-2.
-- Next: integrate the coverage movies and the static indirect-target database together; the 03467C trap; the timing-lead diagnosis with sound on; sound in the browser build; stage-2 step 1 (liveness at the exit in the leaf verifier).
+- Updated by integration pass 0021k on 2026-12-10 at about 04:45 MST.
+- Now running: the trap report file and `./dev trap-to-db` (platform follow-up); the clean-tree build fix (worktree t3-a20c765f-...); merge preparation of the coverage movies, the static indirect-target database and the timing-lead diagnosis (worktree t3-11264ca1-...).
+- Next: integrate those; then the timing fix (approved by the coordinator; after everything the owner can feel; all its rules together or none; held floors must not drop; a fresh review of the game-side change); then stage-2 step 1 (liveness at the exit in the leaf verifier).
+- Decompilation: no hand-written functions beyond the 15 in the hand-charged form until the timing fix and generated charges are in.
+
+#### THE OWNER'S BUG REPORT, PASS 0021k (1f66b5d, fdf638c, 7b7314a, 9e2b7d1)
+
+- (1) "It crashed whenever I hit 'B' on the controller": FIXED. Escape does nothing in play; quit is Ctrl+Q or closing the window; every exit prints one `ristar: exit: <reason>` line and `./play` repeats it last (1f66b5d). Checked by check-play `cases=16`, sdl-input (Escape injected at frame 100 of a 300-frame run: the run ends `ristar: exit: reached --frames 300`), check-session `cases=8`.
+- NEW FINDING: SDL opens the owner's Steam Controller as a real game controller by itself (the game printed `ristar: controller: Steam Controller (GameController mapping) is player 1` on this machine; pad X = Genesis A, A = B, B = C, Start = Start). So on the night of the report the pad worked AND Steam's desktop configuration typed Escape for B at the same time. With Escape ignored, the remaining suspected problem is that Steam may still type Return for the pad's A, which is Start (pause). Unverified; needs the owner. Remedies to try are in docs/notes/play.md ("Steam controllers": add `./play` to Steam as a non-Steam game, take the pad out of the desktop configuration, or `SDL_JOYSTICK_HIDAPI_STEAM=0 ./play`).
+- (2) "Crashed after the first level": still not reproduced. The owner's next session is recorded to build/sessions/ and replays exactly in the headless binary.
+- The SIGSEGV of pid 2729214 (2026-12-09 22:34): explained, SDL and not the game (SDL3 3.4.20's Wayland start-up dereferences NULL on a socket that accepts the connection and then closes it; docs/notes/play.md). `./play` now treats that crash as a display that did not work and retries the next one (check-play case h_sdl_crash_retry).
+- Tests never open the owner's devices (AGENTS.md rule 14): every SDL check runs with an empty /dev/input and /dev/null over /dev/hidraw* (tests/sdl/without_devices.sh, or check-play's own namespace), except check-backend-sdl (mk/backend_sdl.mk runs build/tests/test_backend_sdl, whose plat_init opens controllers, without the wrapper): pass 0021k ran `./dev test` inside the wrapper for that reason. Wrapping check-backend-sdl is a follow-up edit to mk/backend_sdl.mk.
 - Blocked: nothing.
 - Worker limit now: 3 Opus workers plus the integrator. AGENTS.md hard rule 14 (e1f44f3): no system-wide side effects outside the repository and its worktrees (no input devices, nothing under the owner's home outside the repository unless listed, no process left running, no window on the owner's desktop unless the task says so; ask first).
 
@@ -54,6 +63,7 @@ State described: commit `e1f44f3` (integration pass 0021j: sound in the game, ru
   | attract | 3515 / 9000 | 3591 |
 
   What remains is parked: in one CPU-heavy intro cutscene and in the attract demo our run is 1-12 frames ahead of the reference with the same content (docs/notes/frame_differences.md). Side by side with the reference: build/pictures/idle_side_by_side.mp4, build/pictures/level1_side_by_side.mp4, build/pictures/round1_long_side_by_side.mp4; contact sheets build/pictures/*_contact.png (under build/, not committed).
+- `./dev test` (pass 0021k, run inside tests/sdl/without_devices.sh): `PASS: test 32 checks`, wall 1832 s, `dev: memory peak 470M of cap 5G` (logs/0021k-batch.log); new in it: check-sdl-input (`frames=1400 controller_cases=45`) and check-session (`cases=8 replayed_frames=10108`); check-play `cases=16`, check-game-objects `binaries=6 objects=162 symbols=32439`, check-hand `functions=15`, held floors exactly as stored, sound floors exactly at floors_sound.txt.
 - `./dev test` (pass 0021j, sound in, 15 hand-written functions): `PASS: test 30 checks`, wall 1664 s, `dev: memory peak 607M of cap 5G` (logs/0021j-batch.log). New in it: check-play (`cases=11`), check-movies (`movies=8 configs=2`), check-game-sound (`movies=3 writes=1143029 differing=0 min_correlation=0.8789`), check-sdl-audio. Also inside: check-hand `functions=15`, check-game-objects `binaries=6 objects=160 symbols=32323`, check-ref-pictures held at the strict floors and sound at floors_sound.txt. Run separately in 0021j, all PASS: check-sound (`differing=0 ... hash=8f4516cbf7d28939`), check-ym `cases=75`, check-audio `cases=28`, check-z80, web-check (`idle600=equal level1_1400=equal fps=59.9`).
 - Correction: the earlier statement that `./dev test` exceeds the 5 GB cap was wrong. The kill at 12:02 was a machine-wide out-of-memory event caused by another project's agent (scope t3code-claude-87eef25f, 9.5 GB memory plus 14.3 GB swap at peak); `./dev test` peaks at about 0.6 GB (618 MB then, 418 MB in this pass). `dev` now tells a cap kill from an out-of-memory kill outside the command (commit 4d13652, check-heavy-lock).
 
@@ -176,19 +186,23 @@ Pilot 0021i in detail:
 | 0021h | 6 (names tool, leaf verifier MF2-MF5, worklist split, briefs, level extractor, target-shape design and review 0008) | 0 | logs/0021h-batch.log |
 | 0021i | 6 pilot functions, review 0009, `./play` launcher | 4 pilot functions (00460A, 0053FC, 006474, 004A6C) | logs/0021i-batch.log; first integrator stopped by the owner's pause |
 | 0021j | 3 (sound in the game with its checks and docs, the check-play expectation, AGENTS.md rule 14) | 0 | logs/0021j-batch.log |
+| 0021k | 2 (the platform task: exit reasons, Escape ignored, sessions, controller line, 45 virtual-controller cases, the 2729214 retry; three authorised check edits: sdl-input and session in the test list, check-session heavy, SDL audio check hides real input devices) | 0 | logs/0021k-batch.log |
 
 ### Next, in order
 
-Now running: the platform task (exit reasons, Escape does nothing in play, session recording to build/sessions/, controller line and virtual-joystick tests; then the trap report file and `./dev trap-to-db`); the static-analysis fixes after review 0010 (worktree); the old-database check of round 1-2.
+Now running: the trap report file and `./dev trap-to-db` (platform follow-up); the clean-tree build fix (worktree); merge preparation of the coverage movies, the static indirect-target database and the timing-lead diagnosis (worktree).
 
-1. Integrate the coverage movies and the static indirect-target database together (after the platform task).
-2. The 03467C trap (`UNKNOWN TARGET 03469C from 03467C kind j`, idle attract loop at about frame 20,040).
-3. A bounded diagnosis of the timing lead with sound on (the busy-byte poll reached 28-133 master clocks early; divergence from about frame 414).
+1. Integrate those three.
+2. The timing fix (approved by the coordinator): after everything the owner can feel; all its rules together or none; held floors must not drop; a fresh review of the game-side change.
+3. The 03467C trap (`UNKNOWN TARGET 03469C from 03467C kind j`, idle attract loop at about frame 20,040), if the static database does not already cover it.
 4. Sound in the browser build.
 5. Stage-2 step 1: liveness at the exit in the leaf verifier; then verifier must-fix items MF1 and MF6 of review 0006.
+6. Wrap check-backend-sdl in tests/sdl/without_devices.sh (mk/backend_sdl.mk) so that a plain `./dev test` can never open a real controller.
+
+- Decompilation: no hand-written functions beyond the 15 in the hand-charged form until the timing fix and generated charges are in.
 
 - Blocked: nothing.
-- Uncommitted and why (git status --short at the end of pass 0021j, before this file's and the log's commits): `?? candidates/fn_00460A/`, `?? candidates/fn_004A6C/`, `?? candidates/fn_0053FC/`, `?? candidates/fn_006474/`: the four rejected pilot candidates with their REJECTED.txt, left uncommitted by instruction until they are reworked. Outside this checkout, uncommitted in their worktrees: the static indirect-target discovery (t3-7367c545-...) and the coverage movies (t3-67ef0ed3-...), above.
+- Uncommitted and why (git status --short at the end of pass 0021k, before this file's and the log's commits; unchanged since 0021j): `?? candidates/fn_00460A/`, `?? candidates/fn_004A6C/`, `?? candidates/fn_0053FC/`, `?? candidates/fn_006474/`: the four rejected pilot candidates with their REJECTED.txt, left uncommitted by instruction until they are reworked. Outside this checkout, uncommitted or unmerged in their worktrees: the static indirect-target discovery (t3-7367c545-..., branch t3/static-indirect-target-surface), the coverage movies (t3-67ef0ed3-..., t3/ristar-playthrough-trap-fixes), their merge preparation with the timing-lead diagnosis (t3-11264ca1-..., t3/merge-indirect-coverage-timing; t3-8930e842-..., t3/timing-lead-diagnosis), the clean-tree build fix (t3-a20c765f-..., t3/fix-clean-build-generated-headers).
 - Parked: further cycle-exact timing work against the reference emulator (docs/notes/frame_differences.md).
 - To look at or listen to (under build/, not committed): build/sound/round1_long_2min.wav, build/sound/level1.wav (the game's own sound), build/ref-sound/level1/audio.wav (the reference emulator's), build/pictures/level1_side_by_side.mp4, build/pictures/level1_contact.png, build/assets/pcm/*.wav.
 
@@ -197,11 +211,23 @@ Now running: the platform task (exit reasons, Escape does nothing in play, sessi
 - Works: the game boots, renders, and runs all eight recorded input movies to the end, equal to the test rig and, on 6 of 8 movies, equal to the reference emulator on all but at most five frames (above).
 - Works: all 5202 functions are translated ahead of time to C and compiled (`check-translate functions=5202`); 15 are replaced by hand-written C that the leaf verifier accepted, 2 of them one-instruction stubs (above).
 - Works: sound. The translated Z80 driver, FM, PSG and mixer run in the game with SDL audio (pass 0021j); 0 differing sound writes against the reference on three movies. Known open defect: with sound on, the game and the reference become different playthroughs from about frame 414 (above).
-- Does not work yet: B on a Steam-mapped controller quits the game (Escape); fix in progress. A trap after about five and a half minutes idle in the attract loop (03467C). Level clear into round 1-2 is untested.
+- Fixed (0021k): B on a Steam-mapped controller no longer quits (Escape does nothing). Suspected, unverified: Steam may still type Return (Start, pause) for the pad's A. A trap after about five and a half minutes idle in the attract loop (03467C). Level clear into round 1-2 is untested.
 - Does not work yet: no person has confirmed key response, fullscreen or a controller in the real window; `./play` opens it from a bare shell (check-play on a headless compositor), but the window itself is checked by no machine (section 3).
 - Try it: `./play` (it builds first if the tree is stale and may wait minutes for the heavy lock while agents work); fallback `WAYLAND_DISPLAY=wayland-1 ./play`. Without `./play`: `WAYLAND_DISPLAY=wayland-1 ./dev -- build/ristar --rom rom/ristar.md` (a bare `./dev -- build/ristar` from a terminal without DISPLAY or WAYLAND_DISPLAY fails with `SDL_Init failed: No available video device`).
-- Keys (`src/platform/backend_sdl.c`): arrows move, A or Z is pad button A, S or X is B, D or C is C, Return is Start, Escape quits (to change: Escape will do nothing, quit = closing the window or Ctrl+Q), F11 or Alt+Return toggles fullscreen; a game controller also works, but under Steam's desktop configuration its B is Escape.
-- Being worked on next: exit reasons and the Escape fix, the trap report, the coverage and static databases, the 03467C trap, the timing lead with sound (above).
+- Try it, what `./play` prints at start (from check-play):
+  ```
+  Ristar keys: arrows = D-pad    A or Z = A    S or X = B    D or C = C    Return = Start
+               F11 or Alt+Return = fullscreen    Ctrl+Q or closing the window = quit    Escape does nothing
+  Controller:  D-pad or left stick = D-pad    X = A    A = B    B = C    Start = Start
+               (SDL GameController button names; the first controller SDL maps is player 1)
+  ristar: no controller seen by SDL (keyboard only)
+  ristar: session: recording inputs to <repo>/build/sessions/20261210-035020-3186126.movie
+  ```
+  (or `ristar: controller: <name> (GameController mapping) is player 1`).
+- Quit: Ctrl+Q or closing the window. Escape does nothing. The last line is the game's exit line, for example `ristar: exit: Ctrl+Q`.
+- Sessions: every run's inputs are in build/sessions/ (newest 20 kept); replay one with `./dev -- build/ristar-headless --rom rom/ristar.md --movie build/sessions/<file>.movie`.
+- Exit statuses: 0 deliberate (Ctrl+Q, window closed, `--frames` reached), 2 start-up failure, 3 trap, signals 128+n (130 SIGINT, 143 SIGTERM, 139 SIGSEGV with a core). Table: docs/notes/play.md.
+- Being worked on next: the trap report, the clean-tree build fix, the coverage and static databases with the timing-lead diagnosis, then the timing fix (above).
 
 ## 1. What this is
 
