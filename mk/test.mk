@@ -3,7 +3,7 @@ TEST_CHECKS := check-analysis-unit check-db check-cycles check-decode \
   check-hand-helpers \
   check-platform-sched check-platform-vdp-io check-backend-sdl check-play \
   check-vdp-render check-ramcode check-ram-trampoline check-worklist \
-  check-game-objects-selftest check-game-objects analyze check-translate check-indirect-surface check-clean-build \
+  check-game-objects-selftest check-game-objects analyze check-translate check-indirect-surface check-callgraph-tables check-clean-build \
   check-sync-lists check-verify-tree check-verify-leaf check-rig-defer check-hand check-movies \
   check-platform-render check-ref-pictures check-game-sound check-sdl-audio \
   check-sdl-input check-session check-trap-report check-timing-lead check-deferral-empty \
