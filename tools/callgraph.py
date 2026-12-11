@@ -212,7 +212,7 @@ def table_entry_target(reader, record, slot):
             word = signed_word(word)
         return mask(base + word), None
     if encoding == ENCODING_BRANCH:
-        if slot == record["recovered"] - 1 and record.get("trailing"):
+        if slot >= record["recovered"] - int(record.get("trailing") or 0):
             return mask(position), None
         insn = decode(reader.flat, position)
         if insn.length != stride:
@@ -235,11 +235,73 @@ def verify_table_entry(reader, record, slot, target):
     return []
 
 
+SIDECAR_KINDS = {"bra": "branch", "long": "long", "woff": "offset", "uwoff": "offset"}
+CODE_SLOT_BOUNDS = ("ctl", "inline")
+SLOT_EXTENDING_BOUNDS = ("sibling", "peer")
+
+
+class SlotTable:
+    """One table in the image whose slot I holds target I: a scanner table,
+    or one `table`/`list` record of db/indirect_sites.txt.  A site's other
+    reasoned targets (walk, range, const, spec) have no slot.  TRAILING is
+    the number of last slots that are code rather than one branch each."""
+    __slots__ = ("site", "base", "kind", "stride", "targets", "bound", "trailing")
+
+    def __init__(self, site, base, kind, stride, targets, bound, trailing):
+        self.site = site
+        self.base = base
+        self.kind = kind
+        self.stride = stride
+        self.targets = targets
+        self.bound = bound
+        self.trailing = trailing
+
+
+def trailing_code_slots(analysis, record):
+    """The last slots of a bra table that are not one branch of the stride:
+    the code slots a `sibling@` or `peer@` bound added (the gate checked them
+    as code on the original)."""
+    count = 0
+    for slot in range(record.count - 1, -1, -1):
+        insn = analysis.insn_at(record.base + slot * record.stride)
+        if insn.length == record.stride and insn.flow in BRANCH_ENTRY_FLOWS:
+            break
+        count += 1
+    return count
+
+
+def slot_tables(analysis, site):
+    table = analysis.jump_tables.get(site)
+    if table is None:
+        return []
+    site_db = getattr(analysis, "site_db", None)
+    if site_db is None or site not in site_db.record_sites():
+        return [SlotTable(site, table.base, table.kind, table.stride, list(table.targets),
+                          table.bound, table.bound == "trailing code entry")]
+    found = []
+    for record in site_db.tables.get(site, ()):
+        targets = record.targets(analysis.image)
+        trailing = 0
+        if record.kind == "bra" and record.bound in CODE_SLOT_BOUNDS:
+            trailing = 1
+        elif record.kind == "bra" and record.bound in SLOT_EXTENDING_BOUNDS:
+            trailing = trailing_code_slots(analysis, record)
+        found.append(SlotTable(
+            site, record.base, SIDECAR_KINDS[record.kind], record.stride,
+            targets, "%s@%06X" % (record.bound, record.cited[0]), trailing))
+    for record in site_db.lists.get(site, ()):
+        found.append(SlotTable(
+            site, record.base, "long", record.stride, record.targets(analysis.image),
+            "term@%06X" % record.cited[0], False))
+    return found
+
+
 def build_table_records(analysis, names):
-    """One record per recovered table base, ordered by base."""
+    """One record per table base in the image, ordered by base."""
     grouped = {}
-    for table in analysis.jump_tables.values():
-        grouped.setdefault(table.base, []).append(table)
+    for site in analysis.jump_tables:
+        for table in slot_tables(analysis, site):
+            grouped.setdefault(table.base, []).append(table)
     bases = sorted(grouped)
     records = []
     for base in bases:
@@ -284,9 +346,8 @@ def build_table_records(analysis, names):
             # function's; the names database has no table category.
             "name": None if kind == "branch" else names.get(base),
             "suspect": suspect,
-            "trailing": any(table.bound == "trailing code entry"
-                            and len(table.targets) == recovered
-                            for table in tables),
+            "trailing": max((table.trailing for table in tables if len(table.targets) == recovered),
+                            default=0),
             "sites": sites,
         })
     return records
@@ -387,9 +448,17 @@ class Graph:
         table = self.analysis.jump_tables.get(addr)
         if table is None:
             return
-        for slot, target in enumerate(table.targets):
-            self._edge(entry, target, kind, addr, table.base, slot)
-            indirect_targets.add(mask(target))
+        slotted = set()
+        for slots in slot_tables(self.analysis, addr):
+            for slot, target in enumerate(slots.targets):
+                self._edge(entry, target, kind, addr, slots.base, slot)
+                indirect_targets.add(mask(target))
+                slotted.add(mask(target))
+        plain = "call-indirect" if kind == "call-table" else "jump-indirect"
+        for target in table.targets:
+            if mask(target) not in slotted:
+                self._database_edge(entry, target, plain, addr)
+                indirect_targets.add(mask(target))
 
     def table_edges_for(self, source, target, kinds):
         placements = []

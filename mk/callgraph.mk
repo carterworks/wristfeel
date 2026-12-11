@@ -1,7 +1,7 @@
 CALLGRAPH_RAMCODE := $(BUILD)/gen/ramcode_ff9000.bin
 CALLGRAPH_COVERAGE := $(foreach dir,$(wildcard $(BUILD)/ref/idle $(BUILD)/ref/level1),--coverage $(dir))
 CALLGRAPH_IMPL := tools/callgraph.py $(wildcard tools/m68k/*.py)
-CALLGRAPH_DB := db/entries.txt db/indirect.txt db/names.json \
+CALLGRAPH_DB := db/entries.txt db/indirect.txt db/indirect_sites.txt db/names.json \
   db/subsystems.txt $(wildcard db/names/*.txt)
 CALLGRAPH_ARGS := --rom $(ROM) --db db \
   --segment FF9000:$(CALLGRAPH_RAMCODE):ff9000 \

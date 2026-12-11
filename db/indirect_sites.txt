@@ -40,15 +40,11 @@ table 01205E bra 012062 4 10 ctl@012086 -- idiom b; scanner said 'entry runs pas
 spec 01205E 01208A trailing-slot from@012062 -- slot 10 after 10 slots decodes as a routine; no index bound excludes it
 table 01223A bra 01223E 4 6 invalid@012256 -- idiom b; scanner said 'entry is not a branch'
 table 01270C bra 012710 4 2 invalid@012718 -- idiom b; scanner said 'entry is not a branch'
-open 0127FC computed-transfer -- jmp ($0,a0,d0.w): no table or RAM pointer the analysis can follow
-table 012BF6 bra 012BFA 4 4 invalid@012C0A -- idiom b; scanner said 'entry is not a branch'
-spec 012BF6 012C0A trailing-slot from@012BFA -- slot 4 after 4 slots decodes as a routine; no index bound excludes it
 table 012DAA bra 012DB0 4 7 invalid@012DCC -- idiom b; scanner said 'entry is not a branch'
 table 013550 woff 013552 2 5 invalid@01355C -- idiom a; scanner said 'implausible target'
 table 013AF0 bra 013AF6 4 7 invalid@013B12 -- idiom b; scanner said 'entry is not a branch'
 table 01436C bra 014370 4 8 invalid@014390 -- idiom b; scanner said 'entry is not a branch'
-table 014576 bra 01457A 4 52 invalid@01464A -- idiom b; scanner said 'entry is not a branch'
-spec 014576 01464A trailing-slot from@01457A -- slot 52 after 52 slots decodes as a routine; no index bound excludes it
+table 014576 bra 01457A 4 53 sibling@00A148 -- idiom b; scanner said 'entry is not a branch'; slot 52 (01464A) added: 00A148 on the same byte at FFE57D allows index 34
 table 014654 bra 014658 4 18 invalid@0146A0 -- idiom b; scanner said 'entry is not a branch'
 table 014D56 bra 014D62 4 8 invalid@014D82 -- idiom b; scanner said 'entry is not a branch'
 table 014E0E bra 014E40 4 6 invalid@014E58 -- idiom b; scanner said 'entry is not a branch'
@@ -215,7 +211,6 @@ table 02D8A2 bra 02D8B8 4 2 invalid@02D8C0 -- idiom b; scanner said 'entry is no
 table 02D95A bra 02D97E 4 6 invalid@02D996 -- idiom b; scanner said 'entry is not a branch'
 table 02DB82 bra 02DB86 4 31 invalid@02DC02 -- idiom b; scanner said 'entry is not a branch'
 table 02DD94 bra 02DD98 4 2 invalid@02DDA0 -- idiom b; scanner said 'entry is not a branch'
-open 02DE64 computed-transfer -- jmp (a3): no table or RAM pointer the analysis can follow
 table 02E352 bra 02E356 4 4 invalid@02E366 -- idiom b; scanner said 'entry is not a branch'
 table 02E666 bra 02E66A 4 5 invalid@02E67E -- idiom b; scanner said 'entry is not a branch'
 table 02E9C8 bra 02E9CC 4 4 invalid@02E9DC -- idiom b; scanner said 'entry is not a branch'
@@ -261,7 +256,6 @@ table 033EB2 bra 033EB6 4 9 invalid@033EDA -- idiom b; scanner said 'entry is no
 table 0341C8 bra 0341CC 4 7 invalid@0341E8 -- idiom b; scanner said 'entry is not a branch'
 table 0341F8 bra 0341FC 4 6 invalid@034214 -- idiom b; scanner said 'entry is not a branch'
 table 0344D0 bra 0344D4 4 5 invalid@0344E8 -- idiom b; scanner said 'entry is not a branch'
-open 03467C computed-transfer -- jmp ($0,a1,d0.w): no table or RAM pointer the analysis can follow
 table 0347FA bra 0347FE 4 3 invalid@03480A -- idiom b; scanner said 'entry is not a branch'
 table 0348DC bra 0348E0 4 3 invalid@0348EC -- idiom b; scanner said 'entry is not a branch'
 table 0349C2 bra 0349C6 4 4 invalid@0349D6 -- idiom b; scanner said 'entry is not a branch'
@@ -285,7 +279,7 @@ table 036122 bra 036126 4 3 invalid@036132 -- idiom b; scanner said 'entry is no
 table 0361C8 bra 0361CC 4 3 invalid@0361D8 -- idiom b; scanner said 'entry is not a branch'
 table 03622C bra 036230 4 4 invalid@036240 -- idiom b; scanner said 'entry is not a branch'
 table 036312 bra 036316 4 5 invalid@03632A -- idiom b; scanner said 'entry is not a branch'
-table 0364E4 bra 0364E8 4 14 invalid@036520 -- idiom b; scanner said 'entry is not a branch'
+table 0364E4 bra 0364E8 4 15 sibling@0366CE -- idiom b; scanner said 'entry is not a branch'; slot 14 (036520) added: 0366CE on the same word at FFE65E allows index E
 table 036616 bra 03661A 4 2 invalid@036622 -- idiom b; scanner said 'entry is not a branch'
 table 0366CE bra 0366D2 4 15 invalid@03670E -- idiom b; scanner said 'entry is not a branch'
 table 0367AA bra 0367AE 4 4 invalid@0367BE -- idiom b; scanner said 'entry is not a branch'
@@ -318,7 +312,6 @@ table 0385AE bra 0385B2 4 3 invalid@0385BE -- idiom b; scanner said 'entry is no
 table 038674 bra 038678 4 13 invalid@0386AC -- idiom b; scanner said 'entry is not a branch'
 table 03871E bra 038722 4 5 inline@038732 -- idiom b; scanner said 'trailing code entry'
 table 038824 bra 038828 4 3 invalid@038834 -- idiom b; scanner said 'entry is not a branch'
-open 038894 computed-transfer -- jmp ($0,a1,d0.w): no table or RAM pointer the analysis can follow
 table 0388DA bra 0388DE 4 6 invalid@0388F6 -- idiom b; scanner said 'entry is not a branch'
 table 038902 bra 038906 4 4 invalid@038916 -- idiom b; scanner said 'entry is not a branch'
 table 038A9C bra 038AA0 4 4 invalid@038AB0 -- idiom b; scanner said 'entry is not a branch'
@@ -428,6 +421,7 @@ table 045C08 bra 045C0C 4 4 invalid@045C1C -- idiom b; scanner said 'entry is no
 table 045CFC bra 045D00 4 3 invalid@045D0C -- idiom b; scanner said 'entry is not a branch'
 table 045DBE bra 045DC2 4 2 invalid@045DCA -- idiom b; scanner said 'entry is not a branch'
 table 045E2A bra 045E2E 4 3 invalid@045E3A -- idiom b; scanner said 'entry is not a branch'
+table 045F1E bra 045F22 4 10 sibling@01160E -- idiom b; scanner said 'entry is not a branch'; slot 9 (045F46) added: 01160E on the same word at FFE63C allows index 24
 table 0460AE bra 0460B2 4 3 inline@0460BA -- idiom b; scanner said 'trailing code entry'
 table 0460D0 bra 0460D4 4 2 invalid@0460DC -- idiom b; scanner said 'entry is not a branch'
 table 046198 bra 04619C 4 3 invalid@0461A8 -- idiom b; scanner said 'entry is not a branch'
@@ -585,7 +579,7 @@ table 054034 bra 05403E 4 2 invalid@054046 -- idiom b; scanner said 'entry is no
 table 0540CC bra 0540D0 4 5 invalid@0540E4 -- idiom b; scanner said 'entry is not a branch'
 table 054A16 bra 054A1A 4 5 invalid@054A2E -- idiom b; scanner said 'entry is not a branch'
 table 054E66 long 055F26 4 51 next@055FF2 -- idiom c; scanner said 'known code'
-table 054FFE bra 055002 4 10 invalid@05502A -- idiom b; scanner said 'entry is not a branch'
+table 054FFE bra 055002 4 11 sibling@0551D2 -- idiom b; scanner said 'entry is not a branch'; slot 10 (05502A) added: 0551D2 on the same byte at FFE500 allows index A
 table 0551D2 bra 0551D6 4 11 ctl@0551FE -- idiom b; scanner said 'entry runs past its slot'; the slot after the last branch is a single jmp $00004916
 table 0553E4 uwoff 0553E6 2 18 next@05540A -- idiom a; scanner said 'known code'
 table 055658 woff 05565A 2 18 next@05567E -- idiom a; scanner said 'lowest target'
@@ -672,17 +666,710 @@ table 0C8DBC bra 0C8DC0 2 4 invalid@0C8DC8 -- idiom b; scanner said 'entry is no
 table 0C8F90 bra 0C8F94 4 12 invalid@0C8FC4 -- idiom b; scanner said 'entry is not a branch'
 table 0C9CD6 bra 0C9CDA 4 32 inline@0C9D56 -- idiom b; scanner said 'trailing code entry'
 table 0C9D5C bra 0C9D60 4 10 invalid@0C9D88 -- idiom b; scanner said 'entry is not a branch'
+beyond 009028 16 crash domain@FFE57D -- the offset word at 009056: the flow from 00902A: 009042 holds the illegal opcode $08CE; the handler at 000200 loops forever
+beyond 009028 17 crash domain@FFE57D -- the offset word at 009058: 0075E9 is odd (address error; the handler at 000200 loops forever)
+beyond 009028 19 crash domain@FFE57D -- the offset word at 00905C: the flow from 00902A: 009042 holds the illegal opcode $08CE; the handler at 000200 loops forever
+beyond 009028 1A crash domain@FFE57D -- the offset word at 00905E: 00769B is odd (address error; the handler at 000200 loops forever)
+beyond 009028 1C crash domain@FFE57D -- the offset word at 009062: the flow from 00902A: 009042 holds the illegal opcode $08CE; the handler at 000200 loops forever
+beyond 009028 1E 00D422 domain@FFE57D -- the offset word at 009066: 00D422 is an analysed instruction start
+beyond 009028 1F 00765A domain@FFE57D -- the offset word at 009068: 00765A is an analysed instruction start
+beyond 009028 20 01002A domain@FFE57D -- the offset word at 00906A: 01002A is an analysed instruction start
+beyond 009028 25 00D422 domain@FFE57D -- the offset word at 009074: 00D422 is an analysed instruction start
+beyond 009028 27 crash domain@FFE57D -- the offset word at 009078: 00DEE3 is odd (address error; the handler at 000200 loops forever)
+beyond 009028 28 crash domain@FFE57D -- the offset word at 00907A: the flow from 00902A: 009042 holds the illegal opcode $08CE; the handler at 000200 loops forever
+beyond 009028 29 crash domain@FFE57D -- the offset word at 00907C: 00E3A4 holds the illegal opcode $04CA; the handler at 000200 loops forever
+beyond 009028 2C 00CDA6 domain@FFE57D -- the offset word at 009082: 00CDA6 is an analysed instruction start
+beyond 009028 2D crash domain@FFE57D -- the offset word at 009084: the flow from 00902A: 009042 holds the illegal opcode $08CE; the handler at 000200 loops forever
+beyond 009028 2E crash domain@FFE57D -- the offset word at 009086: 009042 holds the illegal opcode $08CE; the handler at 000200 loops forever
+beyond 009028 2F 00D422 domain@FFE57D -- the offset word at 009088: 00D422 is an analysed instruction start
+beyond 009028 31 crash domain@FFE57D -- the offset word at 00908C: the flow from 010E2C: 010E4E holds the illegal opcode $00EC; the handler at 000200 loops forever
+beyond 009028 32 crash domain@FFE57D -- the offset word at 00908E: 00D623 is odd (address error; the handler at 000200 loops forever)
+beyond 009028 33 crash domain@FFE57D -- the offset word at 009090: the flow from 00902A: 009042 holds the illegal opcode $08CE; the handler at 000200 loops forever
+beyond 009028 34 crash sibling@00A148,014576 -- the offset word at 009092: the flow from 002114: 002118 holds the illegal opcode $9D7E; the handler at 000200 loops forever
+beyond 00A1CA 5 00A1E2 sibling@00AC1C,00B45E -- slot 00A1E2: 00A1E2 is an analysed instruction start
+beyond 00A1CA 6 00A1E6 sibling@00AC1C,00B45E -- slot 00A1E6: 00A1E6 is an analysed instruction start
+beyond 00A1CA 8 00A1EE sibling@00AC1C -- slot 00A1EE: 00A1EE is an analysed instruction start
+beyond 00A2FA 5 00A312 sibling@00AC1C,00B45E -- slot 00A312: 00A312 is an analysed instruction start
+beyond 00A2FA 7 00A31A sibling@00AC1C,00B45E -- slot 00A31A: 00A31A is an analysed instruction start
+beyond 00A2FA 8 00A31E sibling@00AC1C -- slot 00A31E: 00A31E is an analysed instruction start
+beyond 00A2FA 9 00A322 writer@0097BE -- slot 00A322: 00A322 is an analysed instruction start
+beyond 00A3FC 4 00A410 writer@00A206,00AC48 -- slot 00A410: 00A410 is an analysed instruction start
+beyond 00A3FC 6 00A418 sibling@00AC1C,00B45E -- slot 00A418: 00A418 is an analysed instruction start
+beyond 00A3FC 7 00A41C sibling@00AC1C,00B45E -- slot 00A41C: 00A41C is an analysed instruction start
+beyond 00A3FC 8 00A420 sibling@00AC1C -- slot 00A420: 00A420 is an analysed instruction start
+beyond 00A4D2 5 00A4EA sibling@00AC1C,00B45E -- slot 00A4EA: 00A4EA is an analysed instruction start
+beyond 00A4D2 7 crash sibling@00AC1C,00B45E -- slot 00A4F2: the flow from 00A4F2: 00A4F4 holds the illegal opcode $000C; the handler at 000200 loops forever
+beyond 00A4D2 8 00A4F6 sibling@00AC1C -- slot 00A4F6: 00A4F6 is an analysed instruction start
+beyond 00A4D2 9 00A4FA writer@0097BE -- slot 00A4FA: 00A4FA is an analysed instruction start
+beyond 00A69A 4 00A6AE writer@00A206,00AC48 -- slot 00A6AE: 00A6AE is an analysed instruction start
+beyond 00A69A 6 00A6B6 sibling@00AC1C,00B45E -- slot 00A6B6: 00A6B6 is an analysed instruction start
+beyond 00A69A 7 00A6BA sibling@00AC1C,00B45E -- slot 00A6BA: 00A6BA is an analysed instruction start
+beyond 00A69A 8 00A6BE sibling@00AC1C -- slot 00A6BE: 00A6BE is an analysed instruction start
+beyond 00AB88 4 00AB9C writer@00A206,00AC48 -- slot 00AB9C: 00AB9C is an analysed instruction start
+beyond 00AB88 6 00ABA4 sibling@00AC1C,00B45E -- slot 00ABA4: 00ABA4 is an analysed instruction start
+beyond 00AB88 7 00ABA8 sibling@00AC1C,00B45E -- slot 00ABA8: 00ABA8 is an analysed instruction start
+beyond 00B06A 4 00B07E writer@00A206,00AC48 -- slot 00B07E: 00B07E is an analysed instruction start
+beyond 00B06A 6 00B086 sibling@00AC1C,00B45E -- slot 00B086: 00B086 is an analysed instruction start
+beyond 00B06A 7 00B08A sibling@00AC1C,00B45E -- slot 00B08A: 00B08A is an analysed instruction start
+beyond 00B06A 8 crash sibling@00AC1C -- slot 00B08E: 00B08E holds the illegal opcode $00FF; the handler at 000200 loops forever
+beyond 00B06A 9 00B092 writer@0097BE -- slot 00B092: 00B092 is an analysed instruction start
+beyond 00B114 5 00B12C sibling@00AC1C,00B45E -- slot 00B12C: 00B12C is an analysed instruction start
+beyond 00B114 7 00B134 sibling@00AC1C,00B45E -- slot 00B134: 00B134 is an analysed instruction start
+beyond 00B114 8 00B138 sibling@00AC1C -- slot 00B138: 00B138 is an analysed instruction start
+beyond 00B114 9 00B13C writer@0097BE -- slot 00B13C: 00B13C is an analysed instruction start
+beyond 00B28A 4 00B29E writer@00A206,00AC48 -- slot 00B29E: 00B29E is an analysed instruction start
+beyond 00B28A 6 00B2A6 sibling@00AC1C,00B45E -- slot 00B2A6: 00B2A6 is an analysed instruction start
+beyond 00B28A 7 00B2AA sibling@00AC1C,00B45E -- slot 00B2AA: 00B2AA is an analysed instruction start
+beyond 00B28A 8 00B2AE sibling@00AC1C -- slot 00B2AE: 00B2AE is an analysed instruction start
+beyond 00B28A 9 00B2B2 writer@0097BE -- slot 00B2B2: 00B2B2 is an analysed instruction start
+beyond 00B45E 8 00B482 sibling@00AC1C -- slot 00B482: 00B482 is an analysed instruction start
+beyond 00B73E 4 00B752 writer@00A206,00AC48 -- slot 00B752: 00B752 is an analysed instruction start
+beyond 00B73E 6 00B75A sibling@00AC1C,00B45E -- slot 00B75A: 00B75A is an analysed instruction start
+beyond 00B73E 7 00B75E sibling@00AC1C,00B45E -- slot 00B75E: 00B75E is an analysed instruction start
+beyond 00B73E 8 00B762 sibling@00AC1C -- slot 00B762: 00B762 is an analysed instruction start
+beyond 0108A4 34 crash sibling@00A148,014576 -- the offset word at 01090E: 01571B is odd (address error; the handler at 000200 loops forever)
+beyond 01160E 3C0 0119D2 writer@03A81C -- slot 0119D2: 0119D2 is an analysed instruction start
+beyond 01186A E crash writer@00FF74 -- slot 01187C: 01187C holds the illegal opcode $00DC; the handler at 000200 loops forever
+beyond 01186A 101 crash writer@02503C -- slot 01196F: 01196F is odd (address error; the handler at 000200 loops forever)
+beyond 01186A 202 crash writer@0250C2,02592E,02596E,0259A4,025C0C,025DF8,025E56,025EA8 -- slot 011A70: 011A70 holds the illegal opcode $003F; the handler at 000200 loops forever
+beyond 01186A 505 crash writer@025C62 -- slot 011D73: 011D73 is odd (address error; the handler at 000200 loops forever)
+beyond 01186A 707 crash writer@02575A -- slot 011F75: 011F75 is odd (address error; the handler at 000200 loops forever)
+beyond 01186A 808 012076 writer@025EF6 -- slot 012076: 012076 is an analysed instruction start
+beyond 01186A 909 crash writer@025AD0 -- slot 012177: 012177 is odd (address error; the handler at 000200 loops forever)
+beyond 01186A A0A 012278 writer@025010 -- slot 012278: 012278 is an analysed instruction start
+beyond 01186A B0B crash writer@025C1C -- slot 012379: 012379 is odd (address error; the handler at 000200 loops forever)
+beyond 01186A C0C crash writer@025EB8 -- slot 01247A: 01247A holds the illegal opcode $E5CE; the handler at 000200 loops forever
+beyond 012DAA 320 crash writer@0258E2 -- slot 013A30: 013A30 holds the illegal opcode $0CC0; the handler at 000200 loops forever
+beyond 013AF0 C 013B26 writer@00AB02 -- slot 013B26: 013B26 is an analysed instruction start
+beyond 014654 12 0146A0 domain@FFE57D -- slot 0146A0: 0146A0 is an analysed instruction start
+beyond 014654 16 0146B0 domain@FFE57D -- slot 0146B0: 0146B0 is an analysed instruction start
+beyond 014654 17 0146B4 domain@FFE57D -- slot 0146B4: 0146B4 is an analysed instruction start
+beyond 014654 1B 0146C4 domain@FFE57D -- slot 0146C4: 0146C4 is an analysed instruction start
+beyond 014654 1C 0146C8 domain@FFE57D -- slot 0146C8: 0146C8 is an analysed instruction start
+beyond 014654 1D crash domain@FFE57D -- slot 0146CC: 0146CC holds the illegal opcode $4906; the handler at 000200 loops forever
+beyond 014654 20 0146D8 domain@FFE57D -- slot 0146D8: 0146D8 is an analysed instruction start
+beyond 014654 21 0146DC domain@FFE57D -- slot 0146DC: 0146DC is an analysed instruction start
+beyond 014654 22 crash domain@FFE57D -- slot 0146E0: 0146E0 holds the illegal opcode $493A; the handler at 000200 loops forever
+beyond 014654 23 crash domain@FFE57D -- slot 0146E4: the flow from 0146E4: 0146EA holds the illegal opcode $495A; the handler at 000200 loops forever
+beyond 014654 25 0146EC domain@FFE57D -- slot 0146EC: 0146EC is an analysed instruction start
+beyond 014654 26 0146F0 domain@FFE57D -- slot 0146F0: 0146F0 is an analysed instruction start
+beyond 014654 28 crash domain@FFE57D -- slot 0146F8: 0146F8 holds the illegal opcode $06BA; the handler at 000200 loops forever
+beyond 014654 2A 014700 domain@FFE57D -- slot 014700: 014700 is an analysed instruction start
+beyond 014654 2B 014704 domain@FFE57D -- slot 014704: 014704 is an analysed instruction start
+beyond 014654 2D crash domain@FFE57D -- slot 01470C: the flow from 01470C: 014710 holds the line-F opcode $F020; the handler at 000200 loops forever
+beyond 014654 2E crash domain@FFE57D -- slot 014710: 014710 holds the line-F opcode $F020; the handler at 000200 loops forever
+beyond 014654 2F 014714 domain@FFE57D -- slot 014714: 014714 is an analysed instruction start
+beyond 014654 30 crash domain@FFE57D -- slot 014718: 014718 holds the illegal opcode $4A3A; the handler at 000200 loops forever
+beyond 014654 31 crash domain@FFE57D -- slot 01471C: the flow from 01471C: 014720 holds the line-F opcode $FF2E; the handler at 000200 loops forever
+beyond 014654 32 crash domain@FFE57D -- slot 014720: 014720 holds the line-F opcode $FF2E; the handler at 000200 loops forever
+beyond 014654 33 crash domain@FFE57D -- slot 014724: 014724 holds the illegal opcode $000E; the handler at 000200 loops forever
+beyond 014654 34 crash sibling@00A148,014576 -- slot 014728: the flow from 014728: 01472C holds the line-F opcode $F0A0; the handler at 000200 loops forever
+beyond 022DCC 1 crash writer@032B80 -- slot 022DD1: 022DD1 is odd (address error; the handler at 000200 loops forever)
+beyond 022DCC 14 022DE4 writer@0332BA,0332D4 -- slot 022DE4: 022DE4 is an analysed instruction start
+beyond 022DCC B4 022E84 writer@0117DE -- slot 022E84: 022E84 is an analysed instruction start
+beyond 022DCC 180 crash writer@011796 -- slot 022F50: 022F50 holds the line-F opcode $FD50; the handler at 000200 loops forever
+beyond 03C772 1 crash writer@00A988 -- slot 03C777: 03C777 is odd (address error; the handler at 000200 loops forever)
+beyond 03C772 7F crash writer@0444B6,044A56 -- slot 03C7F5: 03C7F5 is odd (address error; the handler at 000200 loops forever)
+beyond 03C8EC 1 crash writer@00A864 -- slot 03C8F1: 03C8F1 is odd (address error; the handler at 000200 loops forever)
+beyond 03CA7E FFFF crash writer@03D50E,03D602,03D61A -- slot 03CA81: 03CA81 is odd (address error; the handler at 000200 loops forever)
+beyond 03D85C 3 crash writer@0479C4 -- slot 03D863: 03D863 is odd (address error; the handler at 000200 loops forever)
+beyond 03DB94 3 crash writer@0479C4 -- slot 03DB9B: 03DB9B is odd (address error; the handler at 000200 loops forever)
+beyond 03DD36 2 crash writer@02E2E6 -- slot 03DD3C: the flow from 03DD3C: 03DD48 holds the illegal opcode $00F2; the handler at 000200 loops forever
+beyond 045F1E 320 046242 writer@0358EA,035D5A -- slot 046242: 046242 decodes as code over unanalysed bytes that rejoins analysed code at 046250
+beyond 04E3F8 10 04E40C writer@036772 -- slot 04E40C: 04E40C is an analysed instruction start
+beyond 04E41E 10 04E432 writer@036772 -- slot 04E432: 04E432 is an analysed instruction start
+beyond 04EA5A 10 04EA6E writer@036772 -- slot 04EA6E: 04EA6E is an analysed instruction start
+beyond 04F36A 1 crash writer@035954,035CC8,035D3A,035F5E -- slot 04F36F: 04F36F is odd (address error; the handler at 000200 loops forever)
+beyond 054A16 5 054A2E writer@008680,01358A -- slot 054A2E: 054A2E is an analysed instruction start
+beyond 054A16 6 crash writer@008424,00A3DA,00A5E4,00AA1E,00AFF8,00B1D0,00B658,00B7B6,013970,01C928,03AB24 -- slot 054A32: the flow from 054A32: 054A36 holds the illegal opcode $00C3; the handler at 000200 loops forever
+beyond 054A16 7 crash sibling@007930 -- slot 054A36: 054A36 holds the illegal opcode $00C3; the handler at 000200 loops forever
+beyond 054A16 9 054A3E writer@00EA14,00EAC4 -- slot 054A3E: 054A3E is an analysed instruction start
+beyond 054A16 B 054A46 sibling@007930 -- slot 054A46: 054A46 is an analysed instruction start
+beyond 054A16 D crash sibling@007930 -- slot 054A4E: 054A4E holds the illegal opcode $0008; the handler at 000200 loops forever
+beyond 054A16 E 054A52 writer@007774,0543FA -- slot 054A52: 054A52 is an analysed instruction start
+beyond 054A16 10 crash sibling@007930 -- slot 054A5A: 054A5A accesses the odd address 004EB9 (address error); the handler at 000200 loops forever
+beyond 054FFE 15 055056 writer@00F40E -- slot 055056: 055056 is an analysed instruction start
+beyond 054FFE 29 0550A6 writer@00F4DE -- slot 0550A6: 0550A6 is an analysed instruction start
+beyond 054FFE FC crash writer@0688EA -- slot 0553F2: the flow from 0553F2: 0553F6 holds the illegal opcode $71DA; the handler at 000200 loops forever
+beyond 0551D2 B crash writer@056C58 -- slot 055202: 055202 holds the illegal opcode $4916; the handler at 000200 loops forever
+beyond 0551D2 10 055216 writer@013590 -- slot 055216: 055216 is an analysed instruction start
+beyond 0551D2 29 crash writer@00F4DE -- slot 05527A: 05527A holds the line-F opcode $FFFC; the handler at 000200 loops forever
+beyond 0551D2 FC 0555C6 writer@0688EA -- slot 0555C6: 0555C6 is an analysed instruction start
+beyond 0553E4 12 crash domain@FFE57D -- the offset word at 05540A: the flow from 05C3E6: 05C3EA holds the line-F opcode $F00F; the handler at 000200 loops forever
+beyond 0553E4 13 crash domain@FFE57D -- the offset word at 05540C: the flow from 05641E: 0563D8 accesses the odd address 0563DF (address error); the handler at 000200 loops forever
+beyond 0553E4 14 crash domain@FFE57D -- the offset word at 05540E: 063963 is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 15 crash domain@FFE57D -- the offset word at 055410: 062426 holds the line-F opcode $FFFF; the handler at 000200 loops forever
+beyond 0553E4 16 crash domain@FFE57D -- the offset word at 055412: 062426 holds the line-F opcode $FFFF; the handler at 000200 loops forever
+beyond 0553E4 17 crash domain@FFE57D -- the offset word at 055414: 057621 is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 18 crash domain@FFE57D -- the offset word at 055416: the flow from 0553F4: 0553FA holds the line-A opcode $A744; the handler at 000200 loops forever
+beyond 0553E4 19 05BEEE domain@FFE57D -- the offset word at 055418: 05BEEE is an analysed instruction start
+beyond 0553E4 1A crash domain@FFE57D -- the offset word at 05541A: 057627 is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 1B crash domain@FFE57D -- the offset word at 05541C: 05A2DF is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 1C crash domain@FFE57D -- the offset word at 05541E: the flow from 0553E6: 0553E8 holds the illegal opcode $1FD0; the handler at 000200 loops forever
+beyond 0553E4 1D crash domain@FFE57D -- the offset word at 055420: the flow from 05C076: 05C07A holds the line-F opcode $FF00; the handler at 000200 loops forever
+beyond 0553E4 1E crash domain@FFE57D -- the offset word at 055422: 05A25B is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 1F crash domain@FFE57D -- the offset word at 055424: 0553EB is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 21 crash domain@FFE57D -- the offset word at 055428: 0553EB is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 23 crash domain@FFE57D -- the offset word at 05542C: 0553EB is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 24 crash domain@FFE57D -- the offset word at 05542E: the flow from 05A892: 05A89C holds the line-F opcode $FFFF; the handler at 000200 loops forever
+beyond 0553E4 25 crash domain@FFE57D -- the offset word at 055430: 0553EB is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 27 crash domain@FFE57D -- the offset word at 055434: 0553EB is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 28 crash domain@FFE57D -- the offset word at 055436: the flow from 05A8D2: 05A8EC holds the line-F opcode $FFFF; the handler at 000200 loops forever
+beyond 0553E4 29 crash domain@FFE57D -- the offset word at 055438: 0553EB is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 2A crash domain@FFE57D -- the offset word at 05543A: the flow from 05A8E6: 05A8EC holds the line-F opcode $FFFF; the handler at 000200 loops forever
+beyond 0553E4 2B crash domain@FFE57D -- the offset word at 05543C: 0553EB is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 2D crash domain@FFE57D -- the offset word at 055440: 0553EB is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 2F crash domain@FFE57D -- the offset word at 055444: 0553EB is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 30 crash domain@FFE57D -- the offset word at 055446: the flow from 05A914: 05A92E holds the illegal opcode $004A; the handler at 000200 loops forever
+beyond 0553E4 31 crash domain@FFE57D -- the offset word at 055448: 0553EB is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 32 crash domain@FFE57D -- the offset word at 05544A: 05A91C holds the illegal opcode $00C4; the handler at 000200 loops forever
+beyond 0553E4 33 crash domain@FFE57D -- the offset word at 05544C: 0553EB is odd (address error; the handler at 000200 loops forever)
+beyond 0553E4 34 crash sibling@00A148,014576 -- the offset word at 05544E: 05A924 holds the line-F opcode $FE80; the handler at 000200 loops forever
+beyond 055658 12 05B75A domain@FFE57D -- the offset word at 05567E: 05B75A is an analysed instruction start
+beyond 055658 13 055676 domain@FFE57D -- the offset word at 055680: 055676 decodes as code over unanalysed bytes that rejoins analysed code at 05567E
+beyond 055658 15 0556C8 domain@FFE57D -- the offset word at 055684: 0556C8 is an analysed instruction start
+beyond 055658 18 057AD2 domain@FFE57D -- the offset word at 05568A: 057AD2 is an analysed instruction start
+beyond 055658 19 053D46 domain@FFE57D -- the offset word at 05568C: 053D46 is an analysed instruction start
+beyond 055658 1A crash domain@FFE57D -- the offset word at 05568E: 05CC64 holds the illegal opcode $02C2; the handler at 000200 loops forever
+beyond 055658 1B crash domain@FFE57D -- the offset word at 055690: 05A513 is odd (address error; the handler at 000200 loops forever)
+beyond 055658 1F 0556DE domain@FFE57D -- the offset word at 055698: 0556DE is an analysed instruction start
+beyond 055658 20 05B73C domain@FFE57D -- the offset word at 05569A: 05B73C is an analysed instruction start
+beyond 055658 21 crash domain@FFE57D -- the offset word at 05569C: the flow from 059A52: 059A68 holds the illegal opcode $400A; the handler at 000200 loops forever
+beyond 055658 22 crash domain@FFE57D -- the offset word at 05569E: the flow from 05465A: 054660 holds the illegal opcode $CCCD; the handler at 000200 loops forever
+beyond 055658 23 crash domain@FFE57D -- the offset word at 0556A0: the flow from 055E92: 055E96 holds the illegal opcode $000E; the handler at 000200 loops forever
+beyond 055658 24 crash domain@FFE57D -- the offset word at 0556A2: 05565D is odd (address error; the handler at 000200 loops forever)
+beyond 055658 26 crash domain@FFE57D -- the offset word at 0556A6: the flow from 05BD68: 05BD6A holds the illegal opcode $4741; the handler at 000200 loops forever
+beyond 055658 27 crash domain@FFE57D -- the offset word at 0556A8: 05CA5D is odd (address error; the handler at 000200 loops forever)
+beyond 055658 28 crash domain@FFE57D -- the offset word at 0556AA: the flow from 059C52: 059C56 holds the line-F opcode $FD00; the handler at 000200 loops forever
+beyond 055658 29 crash domain@FFE57D -- the offset word at 0556AC: 05467E holds the line-A opcode $A894; the handler at 000200 loops forever
+beyond 055658 2A crash domain@FFE57D -- the offset word at 0556AE: the flow from 059E52: 059E68 holds the illegal opcode $00FF; the handler at 000200 loops forever
+beyond 055658 2B 053BFE domain@FFE57D -- the offset word at 0556B0: 053BFE is an analysed instruction start
+beyond 055658 2C 05B75A domain@FFE57D -- the offset word at 0556B2: 05B75A is an analysed instruction start
+beyond 055658 2D 055700 domain@FFE57D -- the offset word at 0556B4: 055700 is an analysed instruction start
+beyond 055658 2E crash domain@FFE57D -- the offset word at 0556B6: the flow from 055E92: 055E96 holds the illegal opcode $000E; the handler at 000200 loops forever
+beyond 055658 31 crash domain@FFE57D -- the offset word at 0556BC: the flow from 05BD68: 05BD6A holds the illegal opcode $4741; the handler at 000200 loops forever
+beyond 055658 32 crash domain@FFE57D -- the offset word at 0556BE: the flow from 05CA5E: 05CA60 holds the illegal opcode $408C; the handler at 000200 loops forever
+beyond 055658 33 crash domain@FFE57D -- the offset word at 0556C0: the flow from 059C52: 059C56 holds the line-F opcode $FD00; the handler at 000200 loops forever
+beyond 055658 34 053C02 sibling@00A148,014576 -- the offset word at 0556C2: 053C02 is an analysed instruction start
+beyond 0562AE 12 crash domain@FFE57D -- the offset word at 0562D4: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 13 crash domain@FFE57D -- the offset word at 0562D6: the flow from 0562C0: 0562C6 holds the illegal opcode $0ABA; the handler at 000200 loops forever
+beyond 0562AE 14 crash domain@FFE57D -- the offset word at 0562D8: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 15 crash domain@FFE57D -- the offset word at 0562DA: 0562C8 holds the illegal opcode $0ABA; the handler at 000200 loops forever
+beyond 0562AE 16 crash domain@FFE57D -- the offset word at 0562DC: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 17 crash domain@FFE57D -- the offset word at 0562DE: 0565B0 holds the illegal opcode $00FF; the handler at 000200 loops forever
+beyond 0562AE 18 crash domain@FFE57D -- the offset word at 0562E0: the flow from 0562D0: 056370 holds the illegal opcode $00CC; the handler at 000200 loops forever
+beyond 0562AE 19 crash domain@FFE57D -- the offset word at 0562E2: 0563C0 holds the illegal opcode $35D0; the handler at 000200 loops forever
+beyond 0562AE 1A crash domain@FFE57D -- the offset word at 0562E4: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 1B crash domain@FFE57D -- the offset word at 0562E6: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 1C crash domain@FFE57D -- the offset word at 0562E8: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 1D crash domain@FFE57D -- the offset word at 0562EA: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 1E crash domain@FFE57D -- the offset word at 0562EC: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 1F crash domain@FFE57D -- the offset word at 0562EE: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 20 crash domain@FFE57D -- the offset word at 0562F0: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 21 crash domain@FFE57D -- the offset word at 0562F2: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 22 crash domain@FFE57D -- the offset word at 0562F4: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 23 crash domain@FFE57D -- the offset word at 0562F6: the flow from 0562C0: 0562C6 holds the illegal opcode $0ABA; the handler at 000200 loops forever
+beyond 0562AE 24 crash domain@FFE57D -- the offset word at 0562F8: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 25 crash domain@FFE57D -- the offset word at 0562FA: 0562C8 holds the illegal opcode $0ABA; the handler at 000200 loops forever
+beyond 0562AE 26 crash domain@FFE57D -- the offset word at 0562FC: the flow from 0562D0: 056370 holds the illegal opcode $00CC; the handler at 000200 loops forever
+beyond 0562AE 27 crash domain@FFE57D -- the offset word at 0562FE: the flow from 0563B0: 0563D8 accesses the odd address 0563DF (address error); the handler at 000200 loops forever
+beyond 0562AE 28 crash domain@FFE57D -- the offset word at 056300: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 29 crash domain@FFE57D -- the offset word at 056302: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 2A crash domain@FFE57D -- the offset word at 056304: the flow from 056330: 056370 holds the illegal opcode $00CC; the handler at 000200 loops forever
+beyond 0562AE 2B crash domain@FFE57D -- the offset word at 056306: the flow from 056330: 056370 holds the illegal opcode $00CC; the handler at 000200 loops forever
+beyond 0562AE 2C crash domain@FFE57D -- the offset word at 056308: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 2D crash domain@FFE57D -- the offset word at 05630A: the flow from 0562B0: 0562B4 holds the illegal opcode $03BE; the handler at 000200 loops forever
+beyond 0562AE 2E crash domain@FFE57D -- the offset word at 05630C: the flow from 056310: 056370 holds the illegal opcode $00CC; the handler at 000200 loops forever
+beyond 0562AE 2F crash domain@FFE57D -- the offset word at 05630E: the flow from 0563D0: 0563D8 accesses the odd address 0563DF (address error); the handler at 000200 loops forever
+beyond 0562AE 30 crash domain@FFE57D -- the offset word at 056310: the flow from 056310: 056370 holds the illegal opcode $00CC; the handler at 000200 loops forever
+beyond 0562AE 31 crash domain@FFE57D -- the offset word at 056312: the flow from 0563D0: 0563D8 accesses the odd address 0563DF (address error); the handler at 000200 loops forever
+beyond 0562AE 32 crash domain@FFE57D -- the offset word at 056314: the flow from 056310: 056370 holds the illegal opcode $00CC; the handler at 000200 loops forever
+beyond 0562AE 33 crash domain@FFE57D -- the offset word at 056316: the flow from 0562C0: 0562C6 holds the illegal opcode $0ABA; the handler at 000200 loops forever
+beyond 0562AE 34 crash sibling@00A148,014576 -- the offset word at 056318: the flow from 056310: 056370 holds the illegal opcode $00CC; the handler at 000200 loops forever
+spec 0075D6 0075FA one-past-end from@0075DA -- one past the end of an inline table; the original runs the following code
+spec 00F9B4 00F9C8 one-past-end from@00F9B8 -- one past the end of an inline table; the original runs the following code
+spec 00FBA4 00FBC8 one-past-end from@00FBA8 -- one past the end of an inline table; the original runs the following code
+spec 010352 01036A one-past-end from@010356 -- one past the end of an inline table; the original runs the following code
+spec 01048A 01049A one-past-end from@01048E -- one past the end of an inline table; the original runs the following code
+spec 0106D0 0106F8 one-past-end from@0106D4 -- one past the end of an inline table; the original runs the following code
+spec 010CFC 010D08 one-past-end from@010D00 -- one past the end of an inline table; the original runs the following code
+spec 01270C 012718 one-past-end from@012710 -- one past the end of an inline table; the original runs the following code
+spec 0127FC 012830 one-past-end from@012818 -- one past the end of an inline table; the original runs the following code
+spec 01436C 014390 one-past-end from@014370 -- one past the end of an inline table; the original runs the following code
+spec 014D56 014D82 one-past-end from@014D62 -- one past the end of an inline table; the original runs the following code
+spec 014EC0 014F2E one-past-end from@014F02 -- one past the end of an inline table; the original runs the following code
+spec 014EF0 014F2E one-past-end from@014F02 -- one past the end of an inline table; the original runs the following code
+spec 015BAE 015BCE one-past-end from@015BB2 -- one past the end of an inline table; the original runs the following code
+spec 015C90 015CB0 one-past-end from@015C94 -- one past the end of an inline table; the original runs the following code
+spec 0162E8 0162FC one-past-end from@0162EC -- one past the end of an inline table; the original runs the following code
+spec 0163C8 0163DC one-past-end from@0163CC -- one past the end of an inline table; the original runs the following code
+spec 016414 016448 one-past-end from@016418 -- one past the end of an inline table; the original runs the following code
+spec 016718 016738 one-past-end from@01671C -- one past the end of an inline table; the original runs the following code
+spec 0172D6 01733E one-past-end from@017312 -- one past the end of an inline table; the original runs the following code
+spec 0191E4 019200 one-past-end from@0191E8 -- one past the end of an inline table; the original runs the following code
+spec 01C0FC 01C120 one-past-end from@01C100 -- one past the end of an inline table; the original runs the following code
+spec 01C534 01C580 one-past-end from@01C538 -- one past the end of an inline table; the original runs the following code
+spec 01D4E2 01D4F2 one-past-end from@01D4E6 -- one past the end of an inline table; the original runs the following code
+spec 01D5DC 01D5EC one-past-end from@01D5E0 -- one past the end of an inline table; the original runs the following code
+spec 01DE48 01DE90 one-past-end from@01DE4C -- one past the end of an inline table; the original runs the following code
+spec 01E93C 01E964 one-past-end from@01E948 -- one past the end of an inline table; the original runs the following code
+spec 020600 020624 one-past-end from@020604 -- one past the end of an inline table; the original runs the following code
+spec 02062E 02064E one-past-end from@020632 -- one past the end of an inline table; the original runs the following code
+spec 020768 0207A8 one-past-end from@020790 -- one past the end of an inline table; the original runs the following code
+spec 0208C2 0208E6 one-past-end from@0208C6 -- one past the end of an inline table; the original runs the following code
+spec 0208EC 02090C one-past-end from@0208F0 -- one past the end of an inline table; the original runs the following code
+spec 0209F8 020A3C one-past-end from@020A1C -- one past the end of an inline table; the original runs the following code
+spec 020C36 020C5A one-past-end from@020C3A -- one past the end of an inline table; the original runs the following code
+spec 020C60 020C80 one-past-end from@020C64 -- one past the end of an inline table; the original runs the following code
+spec 020E66 020E86 one-past-end from@020E6A -- one past the end of an inline table; the original runs the following code
+spec 020ECA 020EF2 one-past-end from@020ECE -- one past the end of an inline table; the original runs the following code
+spec 020F56 020F84 one-past-end from@020F60 -- one past the end of an inline table; the original runs the following code
+spec 020FC4 020FE4 one-past-end from@020FC8 -- one past the end of an inline table; the original runs the following code
+spec 021098 0210B8 one-past-end from@02109C -- one past the end of an inline table; the original runs the following code
+spec 0210F4 021114 one-past-end from@0210F8 -- one past the end of an inline table; the original runs the following code
+spec 0212A8 0212C8 one-past-end from@0212AC -- one past the end of an inline table; the original runs the following code
+spec 021448 021468 one-past-end from@02144C -- one past the end of an inline table; the original runs the following code
+spec 0214FA 021522 one-past-end from@0214FE -- one past the end of an inline table; the original runs the following code
+spec 02169A 0216C6 one-past-end from@02169E -- one past the end of an inline table; the original runs the following code
+spec 021938 021958 one-past-end from@02193C -- one past the end of an inline table; the original runs the following code
+spec 021B62 021B9E one-past-end from@021B82 -- one past the end of an inline table; the original runs the following code
+spec 021E2A 021E36 one-past-end from@021E2E -- one past the end of an inline table; the original runs the following code
+spec 021EEE 021F2E one-past-end from@021EF2 -- one past the end of an inline table; the original runs the following code
+spec 0220A0 0220AC one-past-end from@0220A4 -- one past the end of an inline table; the original runs the following code
+spec 022402 02240E one-past-end from@022406 -- one past the end of an inline table; the original runs the following code
+spec 0224A4 0224B0 one-past-end from@0224A8 -- one past the end of an inline table; the original runs the following code
+spec 0226BA 0226DE one-past-end from@0226BE -- one past the end of an inline table; the original runs the following code
+spec 022A3C 022A54 one-past-end from@022A40 -- one past the end of an inline table; the original runs the following code
+spec 022DF0 022E18 one-past-end from@022DF4 -- one past the end of an inline table; the original runs the following code
+spec 0230EA 023118 one-past-end from@0230F4 -- one past the end of an inline table; the original runs the following code
+spec 023432 023476 one-past-end from@023436 -- one past the end of an inline table; the original runs the following code
+spec 023BBE 023BEA one-past-end from@023BC6 -- one past the end of an inline table; the original runs the following code
+spec 023DF4 023E28 one-past-end from@023DF8 -- one past the end of an inline table; the original runs the following code
+spec 024234 024250 one-past-end from@024238 -- one past the end of an inline table; the original runs the following code
+spec 024518 024534 one-past-end from@02451C -- one past the end of an inline table; the original runs the following code
+spec 024786 0247A6 one-past-end from@02478A -- one past the end of an inline table; the original runs the following code
+spec 024A1E 024A42 one-past-end from@024A22 -- one past the end of an inline table; the original runs the following code
+spec 025494 0254B0 one-past-end from@025498 -- one past the end of an inline table; the original runs the following code
+spec 025692 02569E one-past-end from@025696 -- one past the end of an inline table; the original runs the following code
+spec 025878 0258B0 one-past-end from@02587C -- one past the end of an inline table; the original runs the following code
+spec 025B1A 025B2A one-past-end from@025B1E -- one past the end of an inline table; the original runs the following code
+spec 025C98 025CD0 one-past-end from@025C9C -- one past the end of an inline table; the original runs the following code
+spec 025D66 025D9E one-past-end from@025D6A -- one past the end of an inline table; the original runs the following code
+spec 025FAE 025FBE one-past-end from@025FB2 -- one past the end of an inline table; the original runs the following code
+spec 026268 026274 one-past-end from@02626C -- one past the end of an inline table; the original runs the following code
+spec 0262DA 0262E6 one-past-end from@0262DE -- one past the end of an inline table; the original runs the following code
+spec 0263BA 0263C6 one-past-end from@0263BE -- one past the end of an inline table; the original runs the following code
+spec 02650C 02651C one-past-end from@026510 -- one past the end of an inline table; the original runs the following code
+spec 0267B4 0267D8 one-past-end from@0267B8 -- one past the end of an inline table; the original runs the following code
+spec 026920 026948 one-past-end from@026924 -- one past the end of an inline table; the original runs the following code
+spec 026B68 026B98 one-past-end from@026B6C -- one past the end of an inline table; the original runs the following code
+spec 02703C 027064 one-past-end from@027040 -- one past the end of an inline table; the original runs the following code
+spec 027388 0273A4 one-past-end from@02738C -- one past the end of an inline table; the original runs the following code
+spec 0273B0 0273C4 one-past-end from@0273B4 -- one past the end of an inline table; the original runs the following code
+spec 0275FA 02763E one-past-end from@0275FE -- one past the end of an inline table; the original runs the following code
+spec 027A4C 027A78 one-past-end from@027A50 -- one past the end of an inline table; the original runs the following code
+spec 027F14 027F44 one-past-end from@027F18 -- one past the end of an inline table; the original runs the following code
+spec 0281E6 0281FE one-past-end from@0281EA -- one past the end of an inline table; the original runs the following code
+spec 028358 028384 one-past-end from@02835C -- one past the end of an inline table; the original runs the following code
+spec 028408 02843E one-past-end from@02841A -- one past the end of an inline table; the original runs the following code
+spec 0285B6 0285DC one-past-end from@0285C8 -- one past the end of an inline table; the original runs the following code
+spec 0289C0 0289E4 one-past-end from@0289C4 -- one past the end of an inline table; the original runs the following code
+spec 028D24 028D44 one-past-end from@028D38 -- one past the end of an inline table; the original runs the following code
+spec 028E5C 028E80 one-past-end from@028E60 -- one past the end of an inline table; the original runs the following code
+spec 029110 029120 one-past-end from@029114 -- one past the end of an inline table; the original runs the following code
+spec 0292DC 0292E8 one-past-end from@0292E0 -- one past the end of an inline table; the original runs the following code
+spec 029396 0293BA one-past-end from@02939A -- one past the end of an inline table; the original runs the following code
+spec 02962A 029678 one-past-end from@029650 -- one past the end of an inline table; the original runs the following code
+spec 029A56 029A84 one-past-end from@029A5C -- one past the end of an inline table; the original runs the following code
+spec 029E06 029E1A one-past-end from@029E0A -- one past the end of an inline table; the original runs the following code
+spec 029E20 029E34 one-past-end from@029E24 -- one past the end of an inline table; the original runs the following code
+spec 029FDC 029FF4 one-past-end from@029FE0 -- one past the end of an inline table; the original runs the following code
+spec 02A0AA 02A0DE one-past-end from@02A0AE -- one past the end of an inline table; the original runs the following code
+spec 02A5A4 02A5C4 one-past-end from@02A5A8 -- one past the end of an inline table; the original runs the following code
+spec 02A5E0 02A608 one-past-end from@02A5E4 -- one past the end of an inline table; the original runs the following code
+spec 02AA7E 02AACA one-past-end from@02AA82 -- one past the end of an inline table; the original runs the following code
+spec 02AD14 02AD24 one-past-end from@02AD18 -- one past the end of an inline table; the original runs the following code
+spec 02ADBC 02ADCC one-past-end from@02ADC0 -- one past the end of an inline table; the original runs the following code
+spec 02AE62 02AE76 one-past-end from@02AE66 -- one past the end of an inline table; the original runs the following code
+spec 02AF9A 02AFB2 one-past-end from@02AF9E -- one past the end of an inline table; the original runs the following code
+spec 02B09C 02B0B0 one-past-end from@02B0A0 -- one past the end of an inline table; the original runs the following code
+spec 02B1E4 02B1EC one-past-end from@02B1E8 -- one past the end of an inline table; the original runs the following code
+spec 02B282 02B296 one-past-end from@02B286 -- one past the end of an inline table; the original runs the following code
+spec 02B49C 02B4A8 one-past-end from@02B4A0 -- one past the end of an inline table; the original runs the following code
+spec 02B52A 02B53A one-past-end from@02B52E -- one past the end of an inline table; the original runs the following code
+spec 02B5FC 02B608 one-past-end from@02B600 -- one past the end of an inline table; the original runs the following code
+spec 02B714 02B720 one-past-end from@02B718 -- one past the end of an inline table; the original runs the following code
+spec 02BBFE 02BC12 one-past-end from@02BC02 -- one past the end of an inline table; the original runs the following code
+spec 02BDB2 02BDCA one-past-end from@02BDB6 -- one past the end of an inline table; the original runs the following code
+spec 02C0E6 02C0FA one-past-end from@02C0EA -- one past the end of an inline table; the original runs the following code
+spec 02C350 02C360 one-past-end from@02C354 -- one past the end of an inline table; the original runs the following code
+spec 02C544 02C554 one-past-end from@02C548 -- one past the end of an inline table; the original runs the following code
+spec 02C566 02C57E one-past-end from@02C56A -- one past the end of an inline table; the original runs the following code
+spec 02C6B4 02C6D4 one-past-end from@02C6B8 -- one past the end of an inline table; the original runs the following code
+spec 02C920 02C944 one-past-end from@02C924 -- one past the end of an inline table; the original runs the following code
+spec 02C950 02C978 one-past-end from@02C954 -- one past the end of an inline table; the original runs the following code
+spec 02CB9A 02CBAE one-past-end from@02CB9E -- one past the end of an inline table; the original runs the following code
+spec 02CBB4 02CBE0 one-past-end from@02CBC0 -- one past the end of an inline table; the original runs the following code
+spec 02CD1A 02CD3E one-past-end from@02CD1E -- one past the end of an inline table; the original runs the following code
+spec 02D262 02D276 one-past-end from@02D266 -- one past the end of an inline table; the original runs the following code
+spec 02D588 02D5B6 one-past-end from@02D59E -- one past the end of an inline table; the original runs the following code
+spec 02D8A2 02D8C0 one-past-end from@02D8B8 -- one past the end of an inline table; the original runs the following code
+spec 02D95A 02D996 one-past-end from@02D97E -- one past the end of an inline table; the original runs the following code
+spec 02DB82 02DC02 one-past-end from@02DB86 -- one past the end of an inline table; the original runs the following code
+spec 02DD94 02DDA0 one-past-end from@02DD98 -- one past the end of an inline table; the original runs the following code
+spec 02E352 02E366 one-past-end from@02E356 -- one past the end of an inline table; the original runs the following code
+spec 02E666 02E67E one-past-end from@02E66A -- one past the end of an inline table; the original runs the following code
+spec 02E9C8 02E9DC one-past-end from@02E9CC -- one past the end of an inline table; the original runs the following code
+spec 02ECE8 02ECF4 one-past-end from@02ECEC -- one past the end of an inline table; the original runs the following code
+spec 02F862 02F872 one-past-end from@02F866 -- one past the end of an inline table; the original runs the following code
+spec 02FB7A 02FB86 one-past-end from@02FB7E -- one past the end of an inline table; the original runs the following code
+spec 02FFC0 02FFD0 one-past-end from@02FFC4 -- one past the end of an inline table; the original runs the following code
+spec 030162 03017E one-past-end from@030166 -- one past the end of an inline table; the original runs the following code
+spec 0301C2 0301E4 one-past-end from@0301C8 -- one past the end of an inline table; the original runs the following code
+spec 0302FA 03031E one-past-end from@0302FE -- one past the end of an inline table; the original runs the following code
+spec 030398 0303BA one-past-end from@0303AE -- one past the end of an inline table; the original runs the following code
+spec 030552 030572 one-past-end from@030556 -- one past the end of an inline table; the original runs the following code
+spec 030682 03069E one-past-end from@030686 -- one past the end of an inline table; the original runs the following code
+spec 0307EE 030816 one-past-end from@0307F2 -- one past the end of an inline table; the original runs the following code
+spec 030AA2 030ABE one-past-end from@030AA6 -- one past the end of an inline table; the original runs the following code
+spec 030C48 030C60 one-past-end from@030C4C -- one past the end of an inline table; the original runs the following code
+spec 030DFA 030E06 one-past-end from@030DFE -- one past the end of an inline table; the original runs the following code
+spec 030F02 030F32 one-past-end from@030F06 -- one past the end of an inline table; the original runs the following code
+spec 031370 031398 one-past-end from@031374 -- one past the end of an inline table; the original runs the following code
+spec 03173C 031760 one-past-end from@031740 -- one past the end of an inline table; the original runs the following code
+spec 03180A 03181E one-past-end from@03180E -- one past the end of an inline table; the original runs the following code
+spec 031AD4 031AEC one-past-end from@031AD8 -- one past the end of an inline table; the original runs the following code
+spec 031DAC 031E14 one-past-end from@031DB0 -- one past the end of an inline table; the original runs the following code
+spec 032090 0320A0 one-past-end from@032094 -- one past the end of an inline table; the original runs the following code
+spec 0322F6 032302 one-past-end from@0322FA -- one past the end of an inline table; the original runs the following code
+spec 032B10 032B2C one-past-end from@032B14 -- one past the end of an inline table; the original runs the following code
+spec 032C74 032C80 one-past-end from@032C78 -- one past the end of an inline table; the original runs the following code
+spec 032E18 032E2C one-past-end from@032E1C -- one past the end of an inline table; the original runs the following code
+spec 03307C 033088 one-past-end from@033080 -- one past the end of an inline table; the original runs the following code
+spec 0330E8 0330F4 one-past-end from@0330EC -- one past the end of an inline table; the original runs the following code
+spec 033216 03322A one-past-end from@03321A -- one past the end of an inline table; the original runs the following code
+spec 033592 0335A2 one-past-end from@033596 -- one past the end of an inline table; the original runs the following code
+spec 033718 033738 one-past-end from@03371C -- one past the end of an inline table; the original runs the following code
+spec 033870 033890 one-past-end from@033874 -- one past the end of an inline table; the original runs the following code
+spec 033B44 033B50 one-past-end from@033B48 -- one past the end of an inline table; the original runs the following code
+spec 033B58 033B70 one-past-end from@033B5C -- one past the end of an inline table; the original runs the following code
+spec 033BA2 033BC6 one-past-end from@033BA6 -- one past the end of an inline table; the original runs the following code
+spec 033E32 033E3E one-past-end from@033E36 -- one past the end of an inline table; the original runs the following code
+spec 033EB2 033EDA one-past-end from@033EB6 -- one past the end of an inline table; the original runs the following code
+spec 0341C8 0341E8 one-past-end from@0341CC -- one past the end of an inline table; the original runs the following code
+spec 0341F8 034214 one-past-end from@0341FC -- one past the end of an inline table; the original runs the following code
+spec 0344D0 0344E8 one-past-end from@0344D4 -- one past the end of an inline table; the original runs the following code
+spec 0347FA 03480A one-past-end from@0347FE -- one past the end of an inline table; the original runs the following code
+spec 0348DC 0348EC one-past-end from@0348E0 -- one past the end of an inline table; the original runs the following code
+spec 0349C2 0349D6 one-past-end from@0349C6 -- one past the end of an inline table; the original runs the following code
+spec 034C26 034C36 one-past-end from@034C2A -- one past the end of an inline table; the original runs the following code
+spec 034C3C 034C48 one-past-end from@034C40 -- one past the end of an inline table; the original runs the following code
+spec 034C4E 034C6E one-past-end from@034C52 -- one past the end of an inline table; the original runs the following code
+spec 0350D4 0350F0 one-past-end from@0350D8 -- one past the end of an inline table; the original runs the following code
+spec 035342 035372 one-past-end from@035346 -- one past the end of an inline table; the original runs the following code
+spec 035378 035384 one-past-end from@03537C -- one past the end of an inline table; the original runs the following code
+spec 035838 035874 one-past-end from@03583C -- one past the end of an inline table; the original runs the following code
+spec 035AFE 035B12 one-past-end from@035B02 -- one past the end of an inline table; the original runs the following code
+spec 035C54 035C6C one-past-end from@035C58 -- one past the end of an inline table; the original runs the following code
+spec 035E44 035E58 one-past-end from@035E48 -- one past the end of an inline table; the original runs the following code
+spec 035F20 035F2C one-past-end from@035F24 -- one past the end of an inline table; the original runs the following code
+spec 036098 0360D4 one-past-end from@03609C -- one past the end of an inline table; the original runs the following code
+spec 036122 036132 one-past-end from@036126 -- one past the end of an inline table; the original runs the following code
+spec 0361C8 0361D8 one-past-end from@0361CC -- one past the end of an inline table; the original runs the following code
+spec 03622C 036240 one-past-end from@036230 -- one past the end of an inline table; the original runs the following code
+spec 036312 03632A one-past-end from@036316 -- one past the end of an inline table; the original runs the following code
+spec 036616 036622 one-past-end from@03661A -- one past the end of an inline table; the original runs the following code
+spec 0367AA 0367BE one-past-end from@0367AE -- one past the end of an inline table; the original runs the following code
+spec 03694E 036962 one-past-end from@036952 -- one past the end of an inline table; the original runs the following code
+spec 036A6C 036A78 one-past-end from@036A70 -- one past the end of an inline table; the original runs the following code
+spec 036B6A 036B72 one-past-end from@036B6E -- one past the end of an inline table; the original runs the following code
+spec 036BB0 036BC4 one-past-end from@036BB4 -- one past the end of an inline table; the original runs the following code
+spec 036D1E 036D36 one-past-end from@036D22 -- one past the end of an inline table; the original runs the following code
+spec 03714C 03716C one-past-end from@037150 -- one past the end of an inline table; the original runs the following code
+spec 037366 037386 one-past-end from@03736A -- one past the end of an inline table; the original runs the following code
+spec 0374CA 037504 one-past-end from@0374E0 -- one past the end of an inline table; the original runs the following code
+spec 037522 037558 one-past-end from@037538 -- one past the end of an inline table; the original runs the following code
+spec 0375AC 0375C8 one-past-end from@0375B0 -- one past the end of an inline table; the original runs the following code
+spec 037648 03769E one-past-end from@037686 -- one past the end of an inline table; the original runs the following code
+spec 0376CE 037724 one-past-end from@03770C -- one past the end of an inline table; the original runs the following code
+spec 037C1C 037C28 one-past-end from@037C20 -- one past the end of an inline table; the original runs the following code
+spec 037D58 037D6C one-past-end from@037D5C -- one past the end of an inline table; the original runs the following code
+spec 037FBE 037FD2 one-past-end from@037FC2 -- one past the end of an inline table; the original runs the following code
+spec 038106 038112 one-past-end from@03810A -- one past the end of an inline table; the original runs the following code
+spec 0381B2 0381CE one-past-end from@0381B6 -- one past the end of an inline table; the original runs the following code
+spec 038238 038268 one-past-end from@038240 -- one past the end of an inline table; the original runs the following code
+spec 0384FE 03850E one-past-end from@038502 -- one past the end of an inline table; the original runs the following code
+spec 0385AE 0385BE one-past-end from@0385B2 -- one past the end of an inline table; the original runs the following code
+spec 038674 0386AC one-past-end from@038678 -- one past the end of an inline table; the original runs the following code
+spec 03871E 038736 one-past-end from@038722 -- one past the end of an inline table; the original runs the following code
+spec 038824 038834 one-past-end from@038828 -- one past the end of an inline table; the original runs the following code
+spec 0388DA 0388F6 one-past-end from@0388DE -- one past the end of an inline table; the original runs the following code
+spec 038902 038916 one-past-end from@038906 -- one past the end of an inline table; the original runs the following code
+spec 038A9C 038AB0 one-past-end from@038AA0 -- one past the end of an inline table; the original runs the following code
+spec 038DF8 038E20 one-past-end from@038DFC -- one past the end of an inline table; the original runs the following code
+spec 038F64 038F84 one-past-end from@038F6C -- one past the end of an inline table; the original runs the following code
+spec 0391B0 0391DC one-past-end from@0391B4 -- one past the end of an inline table; the original runs the following code
+spec 039576 039582 one-past-end from@03957A -- one past the end of an inline table; the original runs the following code
+spec 039640 0396B0 one-past-end from@039644 -- one past the end of an inline table; the original runs the following code
+spec 03A4EC 03A506 one-past-end from@03A4F6 -- one past the end of an inline table; the original runs the following code
+spec 03A5A6 03A5BE one-past-end from@03A5AA -- one past the end of an inline table; the original runs the following code
+spec 03A75E 03A7AA one-past-end from@03A762 -- one past the end of an inline table; the original runs the following code
+spec 03AA5A 03AA66 one-past-end from@03AA5E -- one past the end of an inline table; the original runs the following code
+spec 03AD66 03AD72 one-past-end from@03AD6A -- one past the end of an inline table; the original runs the following code
+spec 03AE9E 03AEAA one-past-end from@03AEA2 -- one past the end of an inline table; the original runs the following code
+spec 03AF6E 03AF7A one-past-end from@03AF72 -- one past the end of an inline table; the original runs the following code
+spec 03B022 03B032 one-past-end from@03B026 -- one past the end of an inline table; the original runs the following code
+spec 03B17E 03B19E one-past-end from@03B182 -- one past the end of an inline table; the original runs the following code
+spec 03B456 03B462 one-past-end from@03B45A -- one past the end of an inline table; the original runs the following code
+spec 03B638 03B684 one-past-end from@03B63C -- one past the end of an inline table; the original runs the following code
+spec 03B88C 03B8D8 one-past-end from@03B890 -- one past the end of an inline table; the original runs the following code
+spec 03BB28 03BB58 one-past-end from@03BB2C -- one past the end of an inline table; the original runs the following code
+spec 03BEE4 03BF20 one-past-end from@03BEE8 -- one past the end of an inline table; the original runs the following code
+spec 03C0D8 03C0E8 one-past-end from@03C0DC -- one past the end of an inline table; the original runs the following code
+spec 03C3E2 03C3F2 one-past-end from@03C3E6 -- one past the end of an inline table; the original runs the following code
+spec 03C9FE 03CA1A one-past-end from@03CA02 -- one past the end of an inline table; the original runs the following code
+spec 03CAEE 03CAFE one-past-end from@03CAF2 -- one past the end of an inline table; the original runs the following code
+spec 03CC98 03CCA4 one-past-end from@03CC9C -- one past the end of an inline table; the original runs the following code
+spec 03CE12 03CE5A one-past-end from@03CE16 -- one past the end of an inline table; the original runs the following code
+spec 03CF2E 03CF3E one-past-end from@03CF32 -- one past the end of an inline table; the original runs the following code
+spec 03D10C 03D120 one-past-end from@03D110 -- one past the end of an inline table; the original runs the following code
+spec 03D29C 03D2B0 one-past-end from@03D2A0 -- one past the end of an inline table; the original runs the following code
+spec 03D396 03D3A2 one-past-end from@03D39A -- one past the end of an inline table; the original runs the following code
+spec 03D426 03D432 one-past-end from@03D42A -- one past the end of an inline table; the original runs the following code
+spec 03D554 03D560 one-past-end from@03D558 -- one past the end of an inline table; the original runs the following code
+spec 03D654 03D668 one-past-end from@03D658 -- one past the end of an inline table; the original runs the following code
+spec 03DBD6 03DBE6 one-past-end from@03DBDA -- one past the end of an inline table; the original runs the following code
+spec 03DDBE 03DDCE one-past-end from@03DDC2 -- one past the end of an inline table; the original runs the following code
+spec 03DFCA 03DFE6 one-past-end from@03DFCE -- one past the end of an inline table; the original runs the following code
+spec 03E2E0 03E2F4 one-past-end from@03E2E4 -- one past the end of an inline table; the original runs the following code
+spec 03E4E0 03E4FC one-past-end from@03E4E4 -- one past the end of an inline table; the original runs the following code
+spec 03E7F8 03E810 one-past-end from@03E7FC -- one past the end of an inline table; the original runs the following code
+spec 03EB76 03EB8A one-past-end from@03EB7A -- one past the end of an inline table; the original runs the following code
+spec 03EC92 03EC9E one-past-end from@03EC96 -- one past the end of an inline table; the original runs the following code
+spec 03EEDC 03EEF0 one-past-end from@03EEE0 -- one past the end of an inline table; the original runs the following code
+spec 03EFA8 03EFB4 one-past-end from@03EFAC -- one past the end of an inline table; the original runs the following code
+spec 03F056 03F0B6 one-past-end from@03F05A -- one past the end of an inline table; the original runs the following code
+spec 03F556 03F562 one-past-end from@03F55A -- one past the end of an inline table; the original runs the following code
+spec 03F658 03F668 one-past-end from@03F65C -- one past the end of an inline table; the original runs the following code
+spec 03F712 03F71E one-past-end from@03F716 -- one past the end of an inline table; the original runs the following code
+spec 03F89C 03F8A8 one-past-end from@03F8A0 -- one past the end of an inline table; the original runs the following code
+spec 03FABC 03FACC one-past-end from@03FAC0 -- one past the end of an inline table; the original runs the following code
+spec 040124 040134 one-past-end from@040128 -- one past the end of an inline table; the original runs the following code
+spec 040202 040262 one-past-end from@040206 -- one past the end of an inline table; the original runs the following code
+spec 0403CC 0403D8 one-past-end from@0403D0 -- one past the end of an inline table; the original runs the following code
+spec 040442 040452 one-past-end from@040446 -- one past the end of an inline table; the original runs the following code
+spec 0404F8 040558 one-past-end from@0404FC -- one past the end of an inline table; the original runs the following code
+spec 040676 040686 one-past-end from@04067A -- one past the end of an inline table; the original runs the following code
+spec 040988 0409A4 one-past-end from@04098C -- one past the end of an inline table; the original runs the following code
+spec 040C88 040CCC one-past-end from@040C8C -- one past the end of an inline table; the original runs the following code
+spec 041382 041392 one-past-end from@041386 -- one past the end of an inline table; the original runs the following code
+spec 041494 0414A0 one-past-end from@041498 -- one past the end of an inline table; the original runs the following code
+spec 0414EC 041540 one-past-end from@041520 -- one past the end of an inline table; the original runs the following code
+spec 042C12 042C22 one-past-end from@042C16 -- one past the end of an inline table; the original runs the following code
+spec 042D14 042D28 one-past-end from@042D18 -- one past the end of an inline table; the original runs the following code
+spec 042DE0 042DF0 one-past-end from@042DE4 -- one past the end of an inline table; the original runs the following code
+spec 042ED6 042EF6 one-past-end from@042EDA -- one past the end of an inline table; the original runs the following code
+spec 0430B8 0430D0 one-past-end from@0430BC -- one past the end of an inline table; the original runs the following code
+spec 0431EE 043200 one-past-end from@0431F8 -- one past the end of an inline table; the original runs the following code
+spec 0433A8 0433FC one-past-end from@0433D8 -- one past the end of an inline table; the original runs the following code
+spec 04382A 043842 one-past-end from@043832 -- one past the end of an inline table; the original runs the following code
+spec 0438BE 0438D6 one-past-end from@0438C6 -- one past the end of an inline table; the original runs the following code
+spec 043928 043940 one-past-end from@043930 -- one past the end of an inline table; the original runs the following code
+spec 043CDA 043CFE one-past-end from@043CDE -- one past the end of an inline table; the original runs the following code
+spec 0440DC 0440EC one-past-end from@0440E0 -- one past the end of an inline table; the original runs the following code
+spec 044324 04433C one-past-end from@044328 -- one past the end of an inline table; the original runs the following code
+spec 0444C4 0444E8 one-past-end from@0444CC -- one past the end of an inline table; the original runs the following code
+spec 044A64 044A84 one-past-end from@044A6C -- one past the end of an inline table; the original runs the following code
+spec 044D28 044D34 one-past-end from@044D2C -- one past the end of an inline table; the original runs the following code
+spec 044DAE 044DBA one-past-end from@044DB2 -- one past the end of an inline table; the original runs the following code
+spec 044ED6 044EE2 one-past-end from@044EDA -- one past the end of an inline table; the original runs the following code
+spec 044F3E 044F5A one-past-end from@044F42 -- one past the end of an inline table; the original runs the following code
+spec 04520A 04521E one-past-end from@04520E -- one past the end of an inline table; the original runs the following code
+spec 0453C2 0453D6 one-past-end from@0453C6 -- one past the end of an inline table; the original runs the following code
+spec 045592 0455B6 one-past-end from@045596 -- one past the end of an inline table; the original runs the following code
+spec 04569A 0456A8 one-past-end from@0456A0 -- one past the end of an inline table; the original runs the following code
+spec 045B8A 045B96 one-past-end from@045B8E -- one past the end of an inline table; the original runs the following code
+spec 045C08 045C1C one-past-end from@045C0C -- one past the end of an inline table; the original runs the following code
+spec 045CFC 045D0C one-past-end from@045D00 -- one past the end of an inline table; the original runs the following code
+spec 045DBE 045DCA one-past-end from@045DC2 -- one past the end of an inline table; the original runs the following code
+spec 045E2A 045E3A one-past-end from@045E2E -- one past the end of an inline table; the original runs the following code
+spec 0460AE 0460BE one-past-end from@0460B2 -- one past the end of an inline table; the original runs the following code
+spec 0460D0 0460DC one-past-end from@0460D4 -- one past the end of an inline table; the original runs the following code
+spec 046198 0461A8 one-past-end from@04619C -- one past the end of an inline table; the original runs the following code
+spec 046276 0462CC one-past-end from@0462AC -- one past the end of an inline table; the original runs the following code
+spec 0464FC 04650C one-past-end from@046500 -- one past the end of an inline table; the original runs the following code
+spec 046620 04662C one-past-end from@046624 -- one past the end of an inline table; the original runs the following code
+spec 04673C 046758 one-past-end from@046740 -- one past the end of an inline table; the original runs the following code
+spec 04675E 046786 one-past-end from@046762 -- one past the end of an inline table; the original runs the following code
+spec 046B86 046B9A one-past-end from@046B8A -- one past the end of an inline table; the original runs the following code
+spec 046CAA 046CC6 one-past-end from@046CAE -- one past the end of an inline table; the original runs the following code
+spec 046E18 046E28 one-past-end from@046E1C -- one past the end of an inline table; the original runs the following code
+spec 047008 047024 one-past-end from@04700C -- one past the end of an inline table; the original runs the following code
+spec 0471A6 0471C6 one-past-end from@0471AA -- one past the end of an inline table; the original runs the following code
+spec 04726E 047286 one-past-end from@047272 -- one past the end of an inline table; the original runs the following code
+spec 047584 047590 one-past-end from@047588 -- one past the end of an inline table; the original runs the following code
+spec 047754 04776C one-past-end from@047758 -- one past the end of an inline table; the original runs the following code
+spec 04791E 047936 one-past-end from@047922 -- one past the end of an inline table; the original runs the following code
+spec 047A04 047A1C one-past-end from@047A08 -- one past the end of an inline table; the original runs the following code
+spec 047A84 047AA4 one-past-end from@047A88 -- one past the end of an inline table; the original runs the following code
+spec 047AC8 047AE8 one-past-end from@047ACC -- one past the end of an inline table; the original runs the following code
+spec 047B0C 047B2C one-past-end from@047B10 -- one past the end of an inline table; the original runs the following code
+spec 047C68 047C80 one-past-end from@047C6C -- one past the end of an inline table; the original runs the following code
+spec 047CCA 047CDA one-past-end from@047CCE -- one past the end of an inline table; the original runs the following code
+spec 047E1C 047E28 one-past-end from@047E20 -- one past the end of an inline table; the original runs the following code
+spec 047E9E 047EAA one-past-end from@047EA2 -- one past the end of an inline table; the original runs the following code
+spec 04806A 04807E one-past-end from@04806E -- one past the end of an inline table; the original runs the following code
+spec 04830E 04831A one-past-end from@048312 -- one past the end of an inline table; the original runs the following code
+spec 04871A 048726 one-past-end from@04871E -- one past the end of an inline table; the original runs the following code
+spec 04885E 048872 one-past-end from@048862 -- one past the end of an inline table; the original runs the following code
+spec 048AF6 048B02 one-past-end from@048AFA -- one past the end of an inline table; the original runs the following code
+spec 048B76 048B9A one-past-end from@048B7A -- one past the end of an inline table; the original runs the following code
+spec 04912C 049138 one-past-end from@049130 -- one past the end of an inline table; the original runs the following code
+spec 049224 04923C one-past-end from@049228 -- one past the end of an inline table; the original runs the following code
+spec 04932E 04933E one-past-end from@049332 -- one past the end of an inline table; the original runs the following code
+spec 0493C2 0493CE one-past-end from@0493C6 -- one past the end of an inline table; the original runs the following code
+spec 0495DE 0495F6 one-past-end from@0495E2 -- one past the end of an inline table; the original runs the following code
+spec 049784 049794 one-past-end from@049788 -- one past the end of an inline table; the original runs the following code
+spec 049828 049844 one-past-end from@04982C -- one past the end of an inline table; the original runs the following code
+spec 0498BC 0498D0 one-past-end from@0498C0 -- one past the end of an inline table; the original runs the following code
+spec 049B5E 049B6A one-past-end from@049B62 -- one past the end of an inline table; the original runs the following code
+spec 049BEC 049BFC one-past-end from@049BF0 -- one past the end of an inline table; the original runs the following code
+spec 049C80 049CC0 one-past-end from@049C84 -- one past the end of an inline table; the original runs the following code
+spec 04A24C 04A264 one-past-end from@04A250 -- one past the end of an inline table; the original runs the following code
+spec 04A2F4 04A30C one-past-end from@04A2F8 -- one past the end of an inline table; the original runs the following code
+spec 04A454 04A464 one-past-end from@04A458 -- one past the end of an inline table; the original runs the following code
+spec 04A560 04A584 one-past-end from@04A564 -- one past the end of an inline table; the original runs the following code
+spec 04A5CC 04A5F2 one-past-end from@04A5D6 -- one past the end of an inline table; the original runs the following code
+spec 04A640 04A666 one-past-end from@04A64A -- one past the end of an inline table; the original runs the following code
+spec 04AC9C 04ACC0 one-past-end from@04ACA0 -- one past the end of an inline table; the original runs the following code
+spec 04B0D6 04B0E6 one-past-end from@04B0DA -- one past the end of an inline table; the original runs the following code
+spec 04B266 04B276 one-past-end from@04B26A -- one past the end of an inline table; the original runs the following code
+spec 04B438 04B444 one-past-end from@04B43C -- one past the end of an inline table; the original runs the following code
+spec 04B482 04B492 one-past-end from@04B486 -- one past the end of an inline table; the original runs the following code
+spec 04B6EC 04B70C one-past-end from@04B6F0 -- one past the end of an inline table; the original runs the following code
+spec 04BADA 04BAEE one-past-end from@04BADE -- one past the end of an inline table; the original runs the following code
+spec 04BD04 04BD10 one-past-end from@04BD08 -- one past the end of an inline table; the original runs the following code
+spec 04BD78 04BD84 one-past-end from@04BD7C -- one past the end of an inline table; the original runs the following code
+spec 04BDDA 04BDEE one-past-end from@04BDDE -- one past the end of an inline table; the original runs the following code
+spec 04BECE 04BEDE one-past-end from@04BED2 -- one past the end of an inline table; the original runs the following code
+spec 04BFB8 04BFE8 one-past-end from@04BFBC -- one past the end of an inline table; the original runs the following code
+spec 04C278 04C298 one-past-end from@04C27C -- one past the end of an inline table; the original runs the following code
+spec 04C374 04C398 one-past-end from@04C378 -- one past the end of an inline table; the original runs the following code
+spec 04C524 04C538 one-past-end from@04C528 -- one past the end of an inline table; the original runs the following code
+spec 04C640 04C660 one-past-end from@04C644 -- one past the end of an inline table; the original runs the following code
+spec 04C87C 04C888 one-past-end from@04C880 -- one past the end of an inline table; the original runs the following code
+spec 04C8BA 04C8D2 one-past-end from@04C8BE -- one past the end of an inline table; the original runs the following code
+spec 04CB98 04CBB8 one-past-end from@04CB9C -- one past the end of an inline table; the original runs the following code
+spec 04CD3E 04CD4E one-past-end from@04CD42 -- one past the end of an inline table; the original runs the following code
+spec 04CEAC 04CEC0 one-past-end from@04CEB0 -- one past the end of an inline table; the original runs the following code
+spec 04CFC0 04CFCC one-past-end from@04CFC4 -- one past the end of an inline table; the original runs the following code
+spec 04D016 04D022 one-past-end from@04D01A -- one past the end of an inline table; the original runs the following code
+spec 04D234 04D250 one-past-end from@04D238 -- one past the end of an inline table; the original runs the following code
+spec 04D268 04D280 one-past-end from@04D26C -- one past the end of an inline table; the original runs the following code
+spec 04D4A2 04D4B6 one-past-end from@04D4A6 -- one past the end of an inline table; the original runs the following code
+spec 04D614 04D634 one-past-end from@04D618 -- one past the end of an inline table; the original runs the following code
+spec 04D7F6 04D80A one-past-end from@04D7FA -- one past the end of an inline table; the original runs the following code
+spec 04D950 04D99C one-past-end from@04D954 -- one past the end of an inline table; the original runs the following code
+spec 04E08C 04E0B4 one-past-end from@04E090 -- one past the end of an inline table; the original runs the following code
+spec 04E250 04E264 one-past-end from@04E254 -- one past the end of an inline table; the original runs the following code
+spec 04E32A 04E342 one-past-end from@04E32E -- one past the end of an inline table; the original runs the following code
+spec 04E46C 04E488 one-past-end from@04E470 -- one past the end of an inline table; the original runs the following code
+spec 04E64E 04E672 one-past-end from@04E652 -- one past the end of an inline table; the original runs the following code
+spec 04EA18 04EA48 one-past-end from@04EA24 -- one past the end of an inline table; the original runs the following code
+spec 04EAA6 04EACA one-past-end from@04EAAA -- one past the end of an inline table; the original runs the following code
+spec 04EBEA 04EC2E one-past-end from@04EBEE -- one past the end of an inline table; the original runs the following code
+spec 04EEA0 04EEC4 one-past-end from@04EEA4 -- one past the end of an inline table; the original runs the following code
+spec 04EF68 04EF8C one-past-end from@04EF6C -- one past the end of an inline table; the original runs the following code
+spec 04F170 04F190 one-past-end from@04F174 -- one past the end of an inline table; the original runs the following code
+spec 04F4C6 04F4D2 one-past-end from@04F4CA -- one past the end of an inline table; the original runs the following code
+spec 04F548 04F554 one-past-end from@04F54C -- one past the end of an inline table; the original runs the following code
+spec 04F5F2 04F602 one-past-end from@04F5F6 -- one past the end of an inline table; the original runs the following code
+spec 04F698 04F6B4 one-past-end from@04F6A0 -- one past the end of an inline table; the original runs the following code
+spec 04F93A 04F956 one-past-end from@04F93E -- one past the end of an inline table; the original runs the following code
+spec 04FC04 04FC10 one-past-end from@04FC08 -- one past the end of an inline table; the original runs the following code
+spec 04FD68 04FD78 one-past-end from@04FD6C -- one past the end of an inline table; the original runs the following code
+spec 0500F0 050110 one-past-end from@0500F4 -- one past the end of an inline table; the original runs the following code
+spec 0502B0 0502C0 one-past-end from@0502B4 -- one past the end of an inline table; the original runs the following code
+spec 050384 050394 one-past-end from@050388 -- one past the end of an inline table; the original runs the following code
+spec 0505EC 0505F8 one-past-end from@0505F0 -- one past the end of an inline table; the original runs the following code
+spec 05067E 0506A2 one-past-end from@050682 -- one past the end of an inline table; the original runs the following code
+spec 0509C0 0509E0 one-past-end from@0509C4 -- one past the end of an inline table; the original runs the following code
+spec 050CBA 050CD2 one-past-end from@050CBE -- one past the end of an inline table; the original runs the following code
+spec 051138 051150 one-past-end from@05113C -- one past the end of an inline table; the original runs the following code
+spec 051390 0513A4 one-past-end from@051394 -- one past the end of an inline table; the original runs the following code
+spec 0514CC 0514D8 one-past-end from@0514D0 -- one past the end of an inline table; the original runs the following code
+spec 051590 05159C one-past-end from@051594 -- one past the end of an inline table; the original runs the following code
+spec 0517FC 051810 one-past-end from@051800 -- one past the end of an inline table; the original runs the following code
+spec 051954 051960 one-past-end from@051958 -- one past the end of an inline table; the original runs the following code
+spec 0519AA 0519C6 one-past-end from@0519AE -- one past the end of an inline table; the original runs the following code
+spec 051BE8 051C08 one-past-end from@051BEC -- one past the end of an inline table; the original runs the following code
+spec 05209A 0520FE one-past-end from@05209E -- one past the end of an inline table; the original runs the following code
+spec 0534AA 0534B6 one-past-end from@0534AE -- one past the end of an inline table; the original runs the following code
+spec 053570 05357C one-past-end from@053574 -- one past the end of an inline table; the original runs the following code
+spec 053672 053682 one-past-end from@053676 -- one past the end of an inline table; the original runs the following code
+spec 053788 053794 one-past-end from@05378C -- one past the end of an inline table; the original runs the following code
+spec 053876 053882 one-past-end from@05387A -- one past the end of an inline table; the original runs the following code
+spec 05396C 053978 one-past-end from@053970 -- one past the end of an inline table; the original runs the following code
+spec 053C24 053C34 one-past-end from@053C28 -- one past the end of an inline table; the original runs the following code
+spec 053C56 053C62 one-past-end from@053C5A -- one past the end of an inline table; the original runs the following code
+spec 053E70 053E8C one-past-end from@053E74 -- one past the end of an inline table; the original runs the following code
+spec 053EB2 053ECA one-past-end from@053EB6 -- one past the end of an inline table; the original runs the following code
+spec 054034 054046 one-past-end from@05403E -- one past the end of an inline table; the original runs the following code
+spec 0540CC 0540E4 one-past-end from@0540D0 -- one past the end of an inline table; the original runs the following code
+spec 0557AE 05582C one-past-end from@0557B8 -- one past the end of an inline table; the original runs the following code
+spec 055838 055850 one-past-end from@05583C -- one past the end of an inline table; the original runs the following code
+spec 055CB4 055CCA one-past-end from@055CBA -- one past the end of an inline table; the original runs the following code
+spec 057282 057296 one-past-end from@057286 -- one past the end of an inline table; the original runs the following code
+spec 0575DC 0575E8 one-past-end from@0575E0 -- one past the end of an inline table; the original runs the following code
+spec 057646 057652 one-past-end from@05764A -- one past the end of an inline table; the original runs the following code
+spec 057860 05786C one-past-end from@057864 -- one past the end of an inline table; the original runs the following code
+spec 057A26 057A32 one-past-end from@057A2A -- one past the end of an inline table; the original runs the following code
+spec 057B28 057B34 one-past-end from@057B2C -- one past the end of an inline table; the original runs the following code
+spec 057DAC 057DB8 one-past-end from@057DB0 -- one past the end of an inline table; the original runs the following code
+spec 057F56 057F8E one-past-end from@057F5A -- one past the end of an inline table; the original runs the following code
+spec 058182 0581B2 one-past-end from@0581AA -- one past the end of an inline table; the original runs the following code
+spec 058694 0586A4 one-past-end from@058698 -- one past the end of an inline table; the original runs the following code
+spec 0588DC 0588F4 one-past-end from@0588E0 -- one past the end of an inline table; the original runs the following code
+spec 059084 059090 one-past-end from@059088 -- one past the end of an inline table; the original runs the following code
+spec 05B0B6 05B0C6 one-past-end from@05B0BA -- one past the end of an inline table; the original runs the following code
+spec 05B23E 05B252 one-past-end from@05B242 -- one past the end of an inline table; the original runs the following code
+spec 05B41E 05B4A6 one-past-end from@05B48E -- one past the end of an inline table; the original runs the following code
+spec 05B702 05B71E one-past-end from@05B706 -- one past the end of an inline table; the original runs the following code
+spec 05BC42 05BC52 one-past-end from@05BC46 -- one past the end of an inline table; the original runs the following code
+spec 05D10E 05D122 one-past-end from@05D112 -- one past the end of an inline table; the original runs the following code
+spec 05D3C4 05D3E4 one-past-end from@05D3C8 -- one past the end of an inline table; the original runs the following code
+spec 05D536 05D54A one-past-end from@05D53A -- one past the end of an inline table; the original runs the following code
+spec 05DA6C 05DAE0 one-past-end from@05DA70 -- one past the end of an inline table; the original runs the following code
+spec 05E990 05E9A0 one-past-end from@05E994 -- one past the end of an inline table; the original runs the following code
+spec 05ED04 05ED10 one-past-end from@05ED08 -- one past the end of an inline table; the original runs the following code
+spec 05F256 05F262 one-past-end from@05F25A -- one past the end of an inline table; the original runs the following code
+spec 05F81A 05F82A one-past-end from@05F81E -- one past the end of an inline table; the original runs the following code
+spec 05F92E 05F93A one-past-end from@05F932 -- one past the end of an inline table; the original runs the following code
+spec 05FC60 05FC74 one-past-end from@05FC64 -- one past the end of an inline table; the original runs the following code
+spec 05FEBC 05FED4 one-past-end from@05FEC0 -- one past the end of an inline table; the original runs the following code
+spec 060242 06024E one-past-end from@060246 -- one past the end of an inline table; the original runs the following code
+spec 0602BC 0602D8 one-past-end from@0602C0 -- one past the end of an inline table; the original runs the following code
+spec 06075A 06076E one-past-end from@06075E -- one past the end of an inline table; the original runs the following code
+spec 060A9E 060AB2 one-past-end from@060AA2 -- one past the end of an inline table; the original runs the following code
+spec 060BDE 060BEE one-past-end from@060BE2 -- one past the end of an inline table; the original runs the following code
+spec 060D78 060D84 one-past-end from@060D7C -- one past the end of an inline table; the original runs the following code
+spec 060EC8 060EDC one-past-end from@060ECC -- one past the end of an inline table; the original runs the following code
+spec 0C8DBC 0C8DC8 one-past-end from@0C8DC0 -- one past the end of an inline table; the original runs the following code
+spec 0C8F90 0C8FC4 one-past-end from@0C8F94 -- one past the end of an inline table; the original runs the following code
+spec 0C9CD6 0C9D5A one-past-end from@0C9CDA -- one past the end of an inline table; the original runs the following code
+spec 0C9D5C 0C9D88 one-past-end from@0C9D60 -- one past the end of an inline table; the original runs the following code
 # --- hand-written records: derive keeps everything below this line and derives nothing for their sites ---
+table 012BF6 bra 012BFA 4 6 peer@012C6E -- index = byte FFFE90 * 4 (012BEE); 012C6E, in the routine 012C5C that the same stage-9 per-frame routine calls first, reads the music byte table 012C92 with the same byte, six bytes before code: FFFE90 is designed to run 0-5 (0305B0 stores 5); slot 4 is the routine 012C0A, slot 5 (012C0E) the beq inside it, where the original returns
 field 006C8E hand abs:FFE6CE -- 004C28 stores 004C3E; 0042F0 stores the PC an interrupt stacked, and only when 004288 sees FFE5BC negative; FFE5BC goes negative only at 006C84 and is cleared at 004CA2 (its other writers 00430A 004C36 054E34 store 0 or 1), so the stacked PC is an instruction start of 004C3E-004CA6 (the decoder body, no calls) or 006C8E, the instruction after the move to sr at 006C8A that enables the interrupt
 const 006C8E 004C3E writer@004C28
 range 006C8E 004C3E 004CA6 irq@0042F0
 range 006C8E 006C8E 006C8E irq@0042F0 -- an interrupt taken right after move.w (FFE6CC),sr at 006C8A stacks 006C8E; the resume runs jmp (a3) again
-field 0042CE closed abs:FFEA8C -- every writer is a const line or one of the two table reads 008F48/056148 below; both tables rest on the stage byte E57D (docs/notes/indirect_targets.md, E57D bound), so the site is structural
+field 0042CE closed abs:FFEA8C -- every writer is a const line or one of the two table reads 008F48/056148 below; both tables rest on the stage byte E57D, whose bound is not proven (docs/notes/indirect_targets.md section 7, rank 4), so the site is structural
 field FFEA70 closed abs:FFEA72 -- the RAM trampoline jmp at FFEA70 (src/game/ram_trampoline.c) jumps through FFEA72; every writer is a const line or one of the table reads 008F42/05613E; structural for the same E57D bound as 0042CE
 table 0042CE long 008F7C 8 14 bytes@008F50,1,28,8 via@008F48 -- row = byte 008F50[E57D] (40 bytes, one per stage) * 8; second long of each row
-table 0042CE long 05617C 4 8 bytes@056151,2,12,1 via@056148 -- offset = second byte of pair 056150[E57D], 18 pairs, valid for E57D < 18 (the E57D bound)
+table 0042CE long 05617C 4 8 bytes@056151,2,12,1 via@056148 -- offset = second byte of pair 056150[E57D], 18 pairs, valid for E57D < 18, which is not proven (docs/notes/indirect_targets.md section 7, rank 4)
 table FFEA70 long 008F78 8 14 bytes@008F50,1,28,8 via@008F42 -- first long of each row
-table FFEA70 long 056174 4 2 bytes@056150,2,12,1 via@05613E -- offset = first byte of pair 056150[E57D], valid for E57D < 18 (the E57D bound)
+table FFEA70 long 056174 4 2 bytes@056150,2,12,1 via@05613E -- offset = first byte of pair 056150[E57D], valid for E57D < 18, which is not proven (docs/notes/indirect_targets.md section 7, rank 4)
 const 0042CE 0043EA writer@0004B0,006CD8,007AE0,00E4C8,00E76A,00EA32,054A3E,054B24
 const 0042CE 0044AE writer@007B44,00AF98,00ECB2,00F206,013582,054B9A
 const 0042CE 00D1C0 writer@008590
@@ -716,34 +1403,44 @@ walk 0559DC call interp@0557AE M:056364:18,M:056388:18,B:0563E8,B:0564C8,S:05AED
 open 0559DC script-roots-not-closed -- 6 analysed stores of a computed script pointer into +10 are not followed; 2 observed targets (0573C4 05960E) lie in scripts no listed root reaches
 walk 055830 obj:+3C interp@0557AE M:056364:18,M:056388:18,B:0563E8,B:0564C8,S:05AEDA,S:060606 -- the callback stored into +3C by the set-callback opcode when its flag byte is negative
 open 055830 script-roots-not-closed -- same roots as 0559DC; 1 observed callback (057F24) lies in a script no listed root reaches
-field 019908 hand obj:+18 -- a5 = long (18,a4) at 019904; a4 is set on every path into 0198EC: lea 0199BC (0198DA, fall-through from 0198D0/0198D2), lea 0199E0 (0198E6, fall-through from 0198E2), lea 019A04 (0198B8, branch 0198C0 beq), lea 019A28 (0198C4, branch 0198CA bra); no other branch lands in 0198EC-019904 and the function is entered only at 01987C
+field 019908 closed reg:a5 -- the gate computes a5 (RegisterValues); a5 = long (18,a4) at 019904; a4 is set on every path into 0198EC: lea 0199BC (0198DA, fall-through from 0198D0/0198D2), lea 0199E0 (0198E6, fall-through from 0198E2), lea 019A04 (0198B8, branch 0198C0 beq), lea 019A28 (0198C4, branch 0198CA bra); no other branch lands in 0198EC-019904 and the function is entered only at 01987C
 const 019908 01FCEC writer@0198DA+18
 const 019908 01FD3C writer@0198E6+18
 const 019908 01FBBA writer@0198B8+18
 const 019908 01FC3C writer@0198C4+18
-field 01FE4C hand arg:a5 -- a5 is the argument of 01FE2C: its only callers 0171AE, 0174CE, 017504 load it with lea 01FD3C (01718A), 01FCEC (0174B0), 01FD3C (0174E6); 01FE2C and the callees 01FCEC/01FD3C/01FD90/01429C never write a5
+field 01FE4C closed reg:a5 -- the gate computes a5 (RegisterValues); a5 is the argument of 01FE2C: its only callers 0171AE, 0174CE, 017504 load it with lea 01FD3C (01718A), 01FCEC (0174B0), 01FD3C (0174E6); 01FE2C and the callees 01FCEC/01FD3C/01FD90/01429C never write a5
 const 01FE4C 01FCEC writer@0174B0
 const 01FE4C 01FD3C writer@01718A,0174E6
-field 01FE6C hand arg:a5 -- same argument a5 as 01FE4C, preserved across the call at 01FE4C
+field 01FE6C closed reg:a5 -- the gate computes a5 (RegisterValues); same argument a5 as 01FE4C, preserved across the call at 01FE4C
 const 01FE6C 01FCEC writer@0174B0
 const 01FE6C 01FD3C writer@01718A,0174E6
-field 01FE86 hand arg:a5 -- same argument a5 as 01FE4C, preserved across the calls at 01FE4C/01FE6C
+field 01FE86 closed reg:a5 -- the gate computes a5 (RegisterValues); same argument a5 as 01FE4C, preserved across the calls at 01FE4C/01FE6C
 const 01FE86 01FCEC writer@0174B0
 const 01FE86 01FD3C writer@01718A,0174E6
-field 01FEA8 hand arg:a5 -- a5 is the argument of 01FE98: its only callers 019940 and 01998C load it from (1C,a4) at 01993C and (20,a4) at 019988, with a4 one of the four records of 019908 (nothing in 019908-01998C or in the callees 01FCEC 01FD3C 01FBBA 01FC3C 019A4C 01670E writes a4); 01FE98 and its callees never write a5
+field 01FEA8 closed reg:a5 -- the gate computes a5 (RegisterValues); a5 is the argument of 01FE98: its only callers 019940 and 01998C load it from (1C,a4) at 01993C and (20,a4) at 019988, with a4 one of the four records of 019908 (nothing in 019908-01998C or in the callees 01FCEC 01FD3C 01FBBA 01FC3C 019A4C 01670E writes a4); 01FE98 and its callees never write a5
 const 01FEA8 01FC3C writer@0198DA+1C,0198E6+1C
 const 01FEA8 01FBBA writer@0198DA+20,0198E6+20
 const 01FEA8 01FCEC writer@0198B8+1C,0198C4+1C
 const 01FEA8 01FD3C writer@0198B8+20,0198C4+20
-field 01FEC0 hand arg:a5 -- same argument a5 as 01FEA8, preserved across the call at 01FEA8
+field 01FEC0 closed reg:a5 -- the gate computes a5 (RegisterValues); same argument a5 as 01FEA8, preserved across the call at 01FEA8
 const 01FEC0 01FC3C writer@0198DA+1C,0198E6+1C
 const 01FEC0 01FBBA writer@0198DA+20,0198E6+20
 const 01FEC0 01FCEC writer@0198B8+1C,0198C4+1C
 const 01FEC0 01FD3C writer@0198B8+20,0198C4+20
-field 004982 hand arg:a3 -- a3 = lea 0499C (00491A, entry 004916) or lea 049B2 (00492C, entry 004928), plus 0xA when 00493A sees the carry (adda 00493C); nothing between 004932 and 004982 writes a3 (the callees 0049CC 004A4E 004A58 004A68 004A6C never write it)
+field 004982 closed reg:a3 -- the gate computes a3 (RegisterValues); a3 = lea 0499C (00491A, entry 004916) or lea 049B2 (00492C, entry 004928), plus 0xA when 00493A sees the carry (adda 00493C); nothing between 004932 and 004982 writes a3 (the callees 0049CC 004A4E 004A58 004A68 004A6C never write it)
 const 004982 00499C writer@00491A
 const 004982 0049A6 writer@00491A,00493C
 const 004982 0049B2 writer@00492C
 const 004982 0049BC writer@00492C,00493C
 noise 004982 004284 -- the level-6 vector; the reference run logs the interrupt taken right after the jmp as the jmp's edge
-table 045F1E bra 045F22 4 10 inline@045F46 -- index = word FFE63C (the round 2-1 flood state); the tenth index 0x24 runs the code after the nine branch slots, 045F46 (also slot 04's target): 0117F8 stores 0x24 after the third creature wave and 045F1E jumps on it in the same frame (trap at frame 39357, movies/long/trap_round2_1_flood.txt); the other round 2-1 writers are constants 4..0x20 (00A498 01165E 0116C8 0116F4 011700 011720 011752 01178A 0117D8 0117EC), but FFE63C has computed writers in other stages, so the bound is structural, not proven
+table 0127FC bra 012800 4 6 next@012818 -- a0 = lea 012800 (0127D8, then bsr 0127F2) or lea 012818 (0127E6, then bra 0127F2); index ((a3)&$7F)*4 from FFE694/FFE695: two six-slot tables back to back, the second ends at the bset at 012830; the gate checks both bases against the values of a0
+table 0127FC bra 012818 4 6 invalid@012830
+table 038894 bra 038898 4 2 bytes@0388B0,1,18,1 via@038886 -- a1 = lea 038898/0388A0/0388A8, a2 = lea 0388B0/0388B8/0388C0 (the gate checks the a1 bases); d0 = byte (0,a2,d0) with d0 = ((1A,a0)+1)&7, so the index is one of the $18 bytes 0388B0-0388C7 (LEN is hex), all 0 or 4: two slots per base, six slots 038898-0388AC in all
+table 038894 bra 0388A0 4 2 bytes@0388B0,1,18,1 via@038886
+table 038894 bra 0388A8 4 2 bytes@0388B0,1,18,1 via@038886
+table 03467C bra 034680 4 2 invalid@034688 -- a1 = lea 034680/034690/0346A8/0346D6 (the gate checks the bases); each base starts a run of bra.w slots that ends at a byte table (034688, 0346A0, 0346C4, 0346E6); the index is a byte of the a2 table paired with the base ((1B,a0)+1)&7, and the a2 table 0346D4 (paired with 0346A8) holds 14 18 and then the bra slots of 0346D6, so the index is not bounded by the bytes alone: structural
+table 03467C bra 034690 4 4 invalid@0346A0
+table 03467C bra 0346A8 4 7 invalid@0346C4
+table 03467C bra 0346D6 4 4 invalid@0346E6
+table 02DE64 long 02DE86 8 4 next@02DEA6 via@02DE62 -- a3 = long (a2), a2 = lea (02DE86,pc,d1.w), d1 = (byte of 02DE66/02DE76 indexed by EA0C&$F, plus 0 or 2)*8: four 8-byte records (target, x, y) before the code at 02DEA6; their targets are 02DEA6 and 02DED0
+domain FFE57D 0-33 -- the stage byte: constant stores are at most $11; register stores load 007A72 (identity 0-$15) or 007A88 ($13-$15) by stage (00772C 007A14 00EBFE), copy E5BE (054B62, a saved E57D), map a stage through 00F3FC to $28-$33 (00F4F6) and back (-$28, 00F7EC), or store $15+E62A (0135DE), where E62A also indexes the word table 01355C; that last range is assumed to stay below $34 (00A148, 53 slots)

@@ -15,8 +15,12 @@ is.  Every line is `RECORD FIELD... [-- free text]`; `#` starts a comment.
       bytes@TAB,STEP,LEN,SCALE (the index is a byte read from TAB+k*STEP,
       k < LEN, times SCALE; COUNT is the largest such offset / STRIDE + 1),
       ctl@SLOT (the last slot is a single rts or jmp: the table ends inside
-      or after it) or inline@SLOT (the last slot is the start of in-function
-      code that follows the branch slots).  limit and writers are proven;
+      or after it), inline@SLOT (the last slot is the start of in-function
+      code that follows the branch slots) or sibling@OTHER (the table reads
+      the same RAM index as OTHER's and is one slot longer than its branch
+      run so that both allow the same largest index; the extra slot is code)
+      or peer@ADDR (ADDR reads a byte table with the same RAM index, and that
+      table holds COUNT bytes before analysed code).  limit and writers are proven;
       the others are structural (docs/notes/indirect_targets.md).
       via@ADDR names the instruction that reads the table when that is not
       the site itself (a RAM pointer loaded from a table and called later).
@@ -50,8 +54,28 @@ is.  Every line is `RECORD FIELD... [-- free text]`; `#` starts a comment.
       routine.  RULE names the inference and from@ the data or code that
       pointed at it.  The analysis makes it a function-table entry without
       making it a body boundary, so no other function's translation changes.
+      RULE one-past-end: TARGET is the analysed instruction one slot past an
+      inline (bra) table whose index nothing bounds, from@ the table base.
   open SITE WHY
       A site whose target set is known to be incomplete, with the reason.
+  sibling SITE OTHER -- WHY
+      SITE's table allows a smaller largest index than OTHER's, which reads
+      the same RAM variable; WHY says why the larger values never reach SITE.
+      A hand-reviewed argument: the gate checks that both read the same
+      variable and counts the site apart (sibling_excused).
+  beyond SITE VALUE TARGET|crash writer@ADDR,...|domain@VAR|sibling@OTHER
+      An index VALUE past the site's table that SOURCE can produce (a
+      constant writer of the index, the declared value domain of the index
+      variable, or the reach of a sibling table on it).  TARGET: the address
+      the original machine jumps to for VALUE, valid code, added to the
+      site's targets; crash: decoding forward from that address, the
+      original takes a fault whose handler hangs (illegal or line-A/F
+      opcode, TRAP, address error) on the path it must take, so a working
+      game never stores VALUE there.  The gate recomputes both.
+  domain VAR LO-HI[,LO-HI] -- WHY
+      The values the byte or word VAR can hold, where its writers are not
+      constants (register stores from tables); every constant writer must
+      lie inside.
   noise SITE TARGET WHY
       An edge in db/indirect.txt that is not a target of the site: TARGET
       must be an exception-vector routine (an interrupt taken right after the
@@ -64,7 +88,7 @@ from .image import mask
 
 FILE_NAME = "indirect_sites.txt"
 TABLE_KINDS = ("bra", "long", "woff", "uwoff")
-BOUND_KINDS = ("limit", "writers", "next", "invalid", "bytes", "ctl", "inline")
+BOUND_KINDS = ("limit", "writers", "next", "invalid", "bytes", "ctl", "inline", "sibling", "peer")
 PROVEN_BOUNDS = frozenset({"limit", "writers"})
 FIELD_STATES = ("closed", "hand", "open")
 
@@ -116,6 +140,9 @@ class SiteDb:
         self.lists = {}
         self.walks = {}
         self.ranges = {}
+        self.siblings = {}
+        self.beyonds = {}
+        self.domains = {}
         self.notes = {}
 
     def all_sites(self):
@@ -148,6 +175,7 @@ class SiteDb:
         for start, end, _, _ in self.ranges.get(site, ()):
             targets.extend(instruction_starts(image, start, end) or ())
         targets.extend(target for target, _, _ in self.consts.get(site, ()))
+        targets.extend(target for _, target, _, _ in self.beyonds.get(site, ()) if target is not None)
         return sorted(set(targets))
 
     def describe(self, site):
@@ -313,6 +341,35 @@ def parse(text, path=FILE_NAME):
             if len(fields) < 3:
                 raise DbError("%s:%d: open needs SITE WHY" % (path, number))
             db.open[_address(fields[1], path, number)] = (" ".join(fields[2:]), number)
+        elif record == "sibling":
+            if len(fields) != 3 or not note.strip():
+                raise DbError("%s:%d: sibling needs SITE OTHER -- WHY" % (path, number))
+            db.siblings[_address(fields[1], path, number)] = (_address(fields[2], path, number), number)
+        elif record == "beyond":
+            if len(fields) != 5:
+                raise DbError("%s:%d: beyond needs SITE VALUE TARGET|crash writer@ADDR,...|domain@VAR|sibling@OTHER" % (path, number))
+            site = _address(fields[1], path, number)
+            try:
+                value = int(fields[2], 16)
+            except ValueError:
+                raise DbError("%s:%d: VALUE is hex" % (path, number))
+            target = None if fields[3] == "crash" else _address(fields[3], path, number)
+            source_kind = fields[4].split("@", 1)[0]
+            if source_kind not in ("writer", "domain", "sibling"):
+                raise DbError("%s:%d: beyond source is writer@, domain@ or sibling@" % (path, number))
+            source = (source_kind, tuple(_cited(fields[4], source_kind, path, number)))
+            db.beyonds.setdefault(site, []).append((value, target, source, number))
+        elif record == "domain":
+            if len(fields) != 3 or not note.strip():
+                raise DbError("%s:%d: domain needs VAR LO-HI[,LO-HI] -- WHY" % (path, number))
+            values = set()
+            for part in fields[2].split(","):
+                low, _, high = part.partition("-")
+                try:
+                    values.update(range(int(low, 16), int(high or low, 16) + 1))
+                except ValueError:
+                    raise DbError("%s:%d: domain ranges are hex LO-HI" % (path, number))
+            db.domains[_address(fields[1], path, number)] = (frozenset(values), number)
         elif record == "noise":
             if len(fields) < 3 or (len(fields) == 3 and not note.strip()):
                 raise DbError("%s:%d: noise needs SITE TARGET WHY" % (path, number))

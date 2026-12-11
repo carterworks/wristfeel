@@ -21,6 +21,8 @@ Classes (docs/notes/indirect_targets.md):
 """
 
 import argparse
+import shutil
+import tempfile
 import os
 import sys
 
@@ -33,7 +35,7 @@ from m68k.decode import decode, format_insn
 from m68k.image import Image, mask
 
 NOT_WRITES = frozenset({"cmp", "cmpi", "cmpa", "cmpm", "tst", "btst", "chk"})
-CLASSES = ("proven", "structural", "observed", "speculative", "unknown")
+CLASSES = ("proven", "structural", "sibling", "exceeding", "crash", "observed", "speculative", "unknown")
 BARRIERS = frozenset({"jump", "ret", "rte", "trap", "stop", "illegal", "call", "callind", "jumpind"})
 MAX_SPEC_INSNS = 400
 RAM_TRAMPOLINE = 0xFFEA70
@@ -522,6 +524,750 @@ class IndexWalk:
         return reached
 
 
+MAX_VALUES = 64
+
+
+class Unknown(Exception):
+    pass
+
+
+def writes_areg(insn, reg):
+    """Every way an instruction can change address register REG."""
+    for operand in (insn.src, insn.dst):
+        if operand is not None and operand.mode in ("postinc", "predec") and operand.reg == reg:
+            return True
+    dst = insn.dst
+    if dst is not None and dst.mode == "areg" and dst.reg == reg and insn.op not in NOT_WRITES:
+        return True
+    if insn.op == "exg" and insn.src is not None and insn.src.mode == "areg" and insn.src.reg == reg:
+        return True
+    if insn.op == "movem" and not insn.extra.get("to_mem") and reg + 8 in insn.extra.get("regs", ()):
+        return True
+    if insn.op in ("link", "unlk") and any(
+            operand is not None and operand.mode == "areg" and operand.reg == reg for operand in (insn.src, insn.dst)):
+        return True
+    return False
+
+
+class RegisterValues:
+    """The constant addresses an address register can hold when an
+    instruction starts, from every analysed path that reaches it.
+
+    The search runs backwards over the whole analysed program: a predecessor
+    is an instruction that falls through, branches, jumps or calls to the
+    position.  A definition must be `lea`/`movea #` of a constant, `lea
+    (d,aM)`, `movea aM`, `movea (d,aM)` reading a long from the image, or
+    `adda`/`addq`/`suba`/`subq #`; anything else is unknown.  A call on the
+    path is crossed only when no function its callees reach writes the
+    register (a `movem` restore paired with a `movem` save in the same
+    function does not count).  An address that something other than a
+    direct transfer enters (a table or edge target, a db entry, a const
+    target, a vector) is unknown.  Interrupt handlers are assumed to restore
+    every register they change."""
+
+    def __init__(self, analysis, site_db, sites):
+        self.analysis = analysis
+        self.site_db = site_db
+        self.image = analysis.image
+        self.insns = {}
+        for function in _hard_functions(analysis).values():
+            self.insns.update(function.insns)
+        self.preds = {}
+        for addr, insn in self.insns.items():
+            if insn.flow in ("next", "cond", "call", "callind"):
+                self.preds.setdefault(addr + insn.length, []).append(addr)
+            if insn.flow in ("cond", "jump", "call") and insn.target is not None:
+                self.preds.setdefault(mask(insn.target), []).append(addr)
+        explained = set()
+        for addr, site in sites.items():
+            if addr == RAM_TRAMPOLINE or site.insn is None:
+                continue
+            if site.kind == "r":
+                targets = [int(site.where, 16)]
+            else:
+                targets = analysis._indirect_targets(addr, site.kind)
+                targets += [target for target, _, _, _ in site_db.specs.get(addr, ())]
+            for target in set(targets):
+                self.preds.setdefault(target, []).append(addr)
+                explained.add(target)
+        self.entered_indirectly = (set(analysis.static_targets) | set(analysis.db_entries)) - explained
+        for items in analysis.indirect.values():
+            self.entered_indirectly.update(mask(target) for _, target in items if mask(target) not in explained)
+        self.entered_indirectly.update(mask(self.image.read_long(offset)) for offset in range(4, 0x100, 4))
+        self.entered_indirectly.update(analysis._indirect_targets(RAM_TRAMPOLINE, "j"))
+        self.entered_indirectly.add(RAM_TRAMPOLINE)
+        self.memo = {}
+        self.busy = set()
+        self.closure_memo = {}
+
+    def before(self, addr, reg):
+        """The set of values, or raise Unknown."""
+        key = (addr, reg)
+        if key in self.memo:
+            if isinstance(self.memo[key], Unknown):
+                raise self.memo[key]
+            return self.memo[key]
+        if key in self.busy:
+            raise Unknown("the value of a%d at %06X depends on itself" % (reg, addr))
+        self.busy.add(key)
+        try:
+            result = self._search(addr, reg)
+        except Unknown as error:
+            self.memo[key] = error
+            raise
+        finally:
+            self.busy.discard(key)
+        self.memo[key] = result
+        return result
+
+    def _search(self, addr, reg):
+        self.check_register(reg)
+        values = set()
+        stack = [addr]
+        seen = set()
+        while stack:
+            position = stack.pop()
+            if position in seen:
+                continue
+            seen.add(position)
+            if position in self.entered_indirectly:
+                raise Unknown("%06X is entered indirectly" % position)
+            preds = self.preds.get(position, ())
+            if not preds:
+                raise Unknown("nothing analysed reaches %06X" % position)
+            for pred in preds:
+                insn = self.insns[pred]
+                if insn.flow in ("jumpind", "callind", "ret") and pred != position - insn.length:
+                    stack.append(pred)
+                    continue
+                if writes_areg(insn, reg):
+                    values |= self.definition(insn, reg)
+                    continue
+                if insn.flow == "call" and mask(insn.target) != position:
+                    self.check_callee(insn, [mask(insn.target)], reg)
+                elif insn.flow == "callind":
+                    targets = self.analysis._indirect_targets(pred, "c")
+                    if self.site_db.is_open(pred) or not targets:
+                        raise Unknown("the indirect call at %06X has no closed target set" % pred)
+                    self.check_callee(insn, targets, reg)
+                stack.append(pred)
+            if len(values) > MAX_VALUES:
+                raise Unknown("more than %d values" % MAX_VALUES)
+        return values
+
+    def definition(self, insn, reg):
+        src = insn.src
+        where = "%s at %06X" % (format_insn(insn), insn.addr)
+        if insn.op == "lea" and src.mode in ("absw", "absl", "pcdisp"):
+            return {mask(src.value)}
+        if insn.op == "lea" and src.mode in ("ind", "disp"):
+            return {mask(value + (src.disp or 0)) for value in self.before(insn.addr, src.reg)}
+        if insn.op in ("movea", "move") and insn.size == 4 and src.mode == "imm":
+            return {mask(src.value)}
+        if insn.op in ("movea", "move") and insn.size == 4 and src.mode == "areg":
+            return self.before(insn.addr, src.reg)
+        if insn.op in ("movea", "move") and insn.size == 4 and src.mode in ("ind", "disp") and src.reg != reg:
+            found = set()
+            for value in self.before(insn.addr, src.reg):
+                position = mask(value + (src.disp or 0))
+                if position % 2 or position + 4 > 0x400000 or not self.image.contains(position):
+                    raise Unknown("%s reads %06X, not the image" % (where, position))
+                found.add(mask(self.image.read_long(position)))
+            return found
+        if insn.op in ("adda", "addq", "suba", "subq") and src.mode in ("imm", "quick") and insn.dst.mode == "areg":
+            delta = src.value if insn.op in ("adda", "addq") else -src.value
+            if insn.op == "adda" and insn.size == 2 and delta & 0x8000:
+                delta -= 0x10000
+            return {mask(value + delta) for value in self.before(insn.addr, reg)}
+        raise Unknown("a%d is written by %s" % (reg, where))
+
+    def check_register(self, reg):
+        if reg == 7:
+            raise Unknown("a7 changes at every call and return")
+
+    def check_callee(self, insn, entries, reg):
+        for entry in entries:
+            writer = self.closure_writer(entry, reg)
+            if writer is not None:
+                raise Unknown("the call at %06X reaches %s, which writes a%d" % (insn.addr, writer, reg))
+
+    def closure_writer(self, root, reg):
+        key = (root, reg)
+        if key in self.closure_memo:
+            return self.closure_memo[key]
+        functions = _hard_functions(self.analysis)
+        seen = set()
+        stack = [root]
+        found = None
+        while stack and found is None:
+            entry = stack.pop()
+            if entry in seen:
+                continue
+            seen.add(entry)
+            function = functions.get(entry)
+            if function is None:
+                found = "%06X (not analysed)" % entry
+                break
+            saved = any(
+                insn.op == "movem" and insn.extra.get("to_mem") and reg + 8 in insn.extra.get("regs", ())
+                for insn in function.insns.values())
+            for addr in sorted(function.insns):
+                insn = function.insns[addr]
+                if writes_areg(insn, reg) and not (
+                        saved and insn.op == "movem" and insn.src is not None and insn.src.mode == "postinc"
+                        and insn.src.reg == 7):
+                    found = "%06X in %06X" % (addr, entry)
+                    break
+                if insn.flow in ("callind", "jumpind"):
+                    if self.site_db.is_open(addr):
+                        found = "the open site %06X in %06X" % (addr, entry)
+                        break
+                    stack.extend(self.analysis._indirect_targets(addr, "c" if insn.flow == "callind" else "j"))
+            stack.extend(mask(target) for target in function.calls)
+            stack.extend(mask(target) for target in function.tail_calls)
+        self.closure_memo[key] = found
+        return found
+
+
+def register_set(analysis, site_db, sites, site_obj, values=None):
+    """(targets, None) for a `jmp (aN)`/`jsr (aN)` site, or (None, why)."""
+    if site_obj is None or site_obj.insn is None:
+        return None, "no instruction"
+    src = site_obj.insn.src
+    if src is None or src.mode != "ind":
+        return None, "the site is not jmp/jsr (aN)"
+    values = values or RegisterValues(analysis, site_db, sites)
+    try:
+        return sorted(values.before(site_obj.addr, src.reg)), None
+    except Unknown as error:
+        return None, str(error)
+
+
+def path_before(function, addr, limit=32):
+    """The instructions that run before ADDR along its only predecessor
+    chain in FUNCTION, nearest first; stops where a position has more than
+    one predecessor."""
+    preds = {}
+    for position, insn in function.insns.items():
+        if insn.flow in ("next", "cond", "call", "callind"):
+            preds.setdefault(position + insn.length, []).append(position)
+        if insn.flow in ("cond", "jump") and insn.target is not None:
+            preds.setdefault(mask(insn.target), []).append(position)
+    found = []
+    position = addr
+    while len(found) < limit:
+        before = preds.get(position, ())
+        if len(before) != 1:
+            break
+        position = before[0]
+        found.append(function.insns[position])
+    return found
+
+
+def index_storage(site, analysis):
+    """(ADDR, SIZE, SCALE) of the RAM variable a `jmp (d,pc,Dn)` /
+    `jmp (d,An,Dn)` table, or a `jmp (An)` / `jsr (An)` whose An was read
+    by `adda`/`movea (d,Am,Dn)`, is indexed by, or None.  Looser than
+    IndexWalk.source: a conditional branch on the way (`beq` past the jump
+    on index 0) does not hide the load, because the value on the path that
+    reaches the jump is still the loaded one; only the grouping of sibling
+    tables uses it."""
+    src = site.insn.src if site.insn is not None else None
+    if src is None:
+        return None
+    path = path_before(analysis.functions[site.function], site.addr)
+    if src.mode == "ind":
+        for position, insn in enumerate(path):
+            if insn.flow in BARRIERS:
+                return None
+            if not writes_areg(insn, src.reg):
+                continue
+            read = insn.src
+            path = path[position + 1:]
+            if insn.op == "adda" and read is not None and read.mode == "dreg":
+                for inner, load in enumerate(path):
+                    if load.flow in BARRIERS:
+                        return None
+                    if load.op in NOT_WRITES or not jumptables._writes_dreg(load, read.reg):
+                        continue
+                    if load.op != "move" or load.src.mode not in ("pcindex", "index"):
+                        return None
+                    read = load.src
+                    path = path[inner + 1:]
+                    break
+                else:
+                    return None
+            if insn.op not in ("adda", "movea") or read is None or read.mode not in ("pcindex", "index") or read.xareg:
+                return None
+            src = read
+            break
+        else:
+            return None
+    if src.mode not in ("pcindex", "index") or src.xareg:
+        return None
+    reg = src.xreg
+    scale = 1
+    for insn in path:
+        if insn.flow in BARRIERS:
+            return None
+        if insn.flow == "cond" or insn.op in NOT_WRITES or not jumptables._writes_dreg(insn, reg):
+            continue
+        if insn.op == "add" and jumptables._is_dreg(insn.src, reg):
+            scale *= 2
+            continue
+        if insn.op in ("lsl", "asl") and insn.src.mode in ("imm", "quick"):
+            scale <<= insn.src.value
+            continue
+        if insn.op in ("andi", "and", "ext"):
+            continue
+        if insn.op == "move" and insn.size in (1, 2) and insn.src.mode in ("absw", "absl"):
+            return mask(insn.src.value), insn.size, scale
+        return None
+    return None
+
+
+def table_reach(record):
+    """The largest byte offset the record's index may have."""
+    step = 2 if record.kind in ("woff", "uwoff") else record.stride
+    return (record.count - 1) * step
+
+
+def sibling_groups(analysis, site_db, sites):
+    """{(ADDR, SIZE): [(site, largest index value, scale)]} over the table
+    sites indexed by the same RAM variable (one entry per site: the largest
+    of its records)."""
+    groups = {}
+    for site, records in site_db.tables.items():
+        site_obj = sites.get(site)
+        if site_obj is None:
+            continue
+        storage = index_storage(site_obj, analysis)
+        if storage is None:
+            continue
+        addr, size, scale = storage
+        largest = max(table_reach(record) for record in records) // scale
+        groups.setdefault((addr, size), []).append((site, largest, scale))
+    return {key: sorted(items) for key, items in groups.items() if len(items) > 1}
+
+
+def sibling_errors(analysis, site_db, sites, model):
+    """Tables read through the same RAM index must allow the same largest
+    index (045F1E allowed 0x20 where 01160E, on the same word, allowed
+    0x24, and the game stored 0x24), unless the smaller one has a proven
+    bound, every larger value has a `beyond`
+    record, or a `sibling` line says why (counted as sibling_excused)."""
+    errors = []
+    for (addr, size), items in sorted(sibling_groups(analysis, site_db, sites).items()):
+        largest = max(value for _, value, _ in items)
+        widest = [site for site, value, _ in items if value == largest]
+        for site, value, _ in items:
+            if value == largest or model.sibling_excused(site) is not None:
+                continue
+            errors.append("site %06X sibling: its table allows index %X of the %s at %06X, site %06X allows %X; extend the table, record the values past it (beyond) or say why with a sibling line" % (
+                site, value, {1: "byte", 2: "word"}[size], addr, widest[0], largest))
+    return errors
+
+
+NO_ACCESS_OPS = ("lea", "pea", "jmp", "jsr")
+FAULT_VECTORS = {"address error": 0x0C, "illegal": 0x10, "line-A": 0x28, "line-F": 0x2C}
+_HANGS = {}
+
+
+def hang_handler(baseline, vector):
+    """The handler of VECTOR when it is an endless loop (nops and a branch
+    back into them; in this ROM every fault vector points to 000200), else
+    None: a fault whose handler does something else is not a proven hang."""
+    key = (id(baseline), vector)
+    if key not in _HANGS:
+        image = baseline.image
+        handler = mask(image.read_long(vector)) if image.contains(vector + 3) else None
+        found = None
+        addr = handler
+        for _ in range(8):
+            if handler is None or not image.contains(addr):
+                break
+            insn = baseline.insn_at(addr)
+            if insn.op == "nop":
+                addr += insn.length
+                continue
+            if insn.flow == "jump" and insn.target is not None and handler <= mask(insn.target) <= addr:
+                found = handler
+            break
+        _HANGS[key] = found
+    return _HANGS[key]
+
+
+def proven_fault(insn, baseline):
+    """The fault the original takes when it runs INSN, when it is certain
+    from the instruction alone and its vector's handler hangs: an illegal or
+    line-A/F opcode (the decoder matches the reference disassembly over every
+    opcode, check-decode), TRAP #n, a jump or call to an odd address, or a word
+    or long access to an odd absolute or pc-relative address (address
+    error)."""
+    image = baseline.image
+    fault = None
+    if insn.flow == "illegal":
+        word = image.read_word(insn.addr) if image.contains(insn.addr + 1) else 0
+        kind = {0xA: "line-A", 0xF: "line-F"}.get(word >> 12, "illegal")
+        fault = (FAULT_VECTORS[kind], "%06X holds the %s opcode $%04X" % (insn.addr, kind, word))
+    elif insn.flow == "trap":
+        number = insn.extra.get("vector", 0)
+        fault = (0x80 + 4 * number, "%06X is TRAP #%d" % (insn.addr, number))
+    elif insn.flow in ("jump", "call") and insn.target is not None and insn.target % 2:
+        fault = (FAULT_VECTORS["address error"], "%06X jumps to the odd address %06X (address error)" % (insn.addr, mask(insn.target)))
+    elif insn.size in (2, 4) and insn.op not in NO_ACCESS_OPS:
+        for operand in (insn.src, insn.dst):
+            if operand is not None and operand.mode in ("absw", "absl", "pcdisp") and operand.value % 2:
+                fault = (FAULT_VECTORS["address error"], "%06X accesses the odd address %06X (address error)" % (insn.addr, mask(operand.value)))
+                break
+    if fault is None:
+        return None
+    handler = hang_handler(baseline, fault[0])
+    if handler is None:
+        return None
+    return "%s; the handler at %06X loops forever" % (fault[1], handler)
+
+
+class Decoded:
+    """What the original runs from a target: KIND is code, crash or
+    undecided; INSNS (addr -> length) is the decode when it is new code the
+    translation can host as an entry of its own."""
+    __slots__ = ("kind", "why", "insns")
+
+    def __init__(self, kind, why, insns=None):
+        self.kind = kind
+        self.why = why
+        self.insns = insns
+
+
+def decode_outcome(baseline, target):
+    """What the original machine runs at TARGET, judged on the analysis
+    without db/indirect_sites.txt so that no record vouches for its own
+    target.  It decodes forward from TARGET the way the 68000 would:
+
+    - crash: a proven fault (proven_fault, or an odd TARGET) on the path the
+      original must take: before any conditional branch, and not after a
+      call returns (the callee might not return);
+    - code: TARGET is an analysed instruction start, or the decode runs over
+      unanalysed bytes only and every path returns or rejoins analysed code
+      at an instruction start (a new entry the translation can host);
+    - undecided: anything else.  In particular valid code that starts inside
+      an analysed instruction or runs through one before it rejoins (an
+      alternate decoding: the translation has no way to host it), a path
+      that leaves the image, an indirect transfer, STOP, or a fault only
+      after a conditional branch or a call."""
+    image = baseline.image
+    code_map = baseline.code_map
+    if target % 2:
+        handler = hang_handler(baseline, FAULT_VECTORS["address error"])
+        if handler is None:
+            return Decoded("undecided", "%06X is odd, and the address error handler does not hang" % target)
+        return Decoded("crash", "%06X is odd (address error; the handler at %06X loops forever)" % (target, handler))
+    if not image.contains(target):
+        return Decoded("undecided", "%06X is outside the image" % target)
+    if code_map[target] == 1:
+        return Decoded("code", "%06X is an analysed instruction start" % target)
+    stack = [(target, True)]
+    insns = {}
+    overlap = None
+    unknown = None
+    rejoins = set()
+    while stack:
+        addr, certain = stack.pop()
+        if addr in insns:
+            continue
+        if addr % 2:
+            fault = "the flow from %06X reaches the odd address %06X (address error)" % (target, addr)
+            if hang_handler(baseline, FAULT_VECTORS["address error"]) is None:
+                certain = False
+            if certain:
+                return Decoded("crash", fault)
+            unknown = unknown or "after a conditional branch or a call, " + fault
+            continue
+        if not image.contains(addr):
+            unknown = unknown or "the flow from %06X leaves the image at %06X" % (target, addr)
+            continue
+        if code_map[addr] == 1 and addr != target:
+            rejoins.add(addr)
+            continue
+        if len(insns) >= MAX_SPEC_INSNS:
+            return Decoded("undecided", "the flow from %06X is longer than %d instructions" % (target, MAX_SPEC_INSNS))
+        insn = baseline.insn_at(addr)
+        insns[addr] = insn.length
+        fault = proven_fault(insn, baseline)
+        if fault is not None:
+            if certain:
+                return Decoded("crash", fault if addr == target else "the flow from %06X: %s" % (target, fault))
+            unknown = unknown or "after a conditional branch or a call, " + fault
+            continue
+        if overlap is None and any(code_map[addr + offset] for offset in range(insn.length)):
+            covered = next(offset for offset in range(insn.length) if code_map[addr + offset])
+            overlap = addr + covered
+        if insn.flow in ("trap", "stop", "jumpind", "callind"):
+            unknown = unknown or "the flow from %06X reaches %s at %06X" % (target, format_insn(insn), addr)
+            if insn.flow in ("trap", "callind"):
+                stack.append((addr + insn.length, False))
+            continue
+        follow = certain and insn.flow != "cond"
+        if insn.flow in ("next", "cond", "call"):
+            stack.append((addr + insn.length, follow and insn.flow != "call"))
+        if insn.flow in ("cond", "jump", "call") and insn.target is not None:
+            stack.append((mask(insn.target), follow))
+    if unknown is not None:
+        return Decoded("undecided", unknown)
+    ends = "rejoins analysed code at %s" % " ".join("%06X" % addr for addr in sorted(rejoins)[:3]) if rejoins else "returns"
+    if overlap is not None:
+        return Decoded("undecided", "%06X decodes as valid code that %s, but it runs through the analysed instruction bytes at %06X: "
+                       "an alternate decoding the translation cannot host" % (target, ends, overlap))
+    return Decoded("code", "%06X decodes as code over unanalysed bytes that %s" % (target, ends), insns)
+
+
+def original_outcome(baseline, target):
+    decoded = decode_outcome(baseline, target)
+    return (decoded.kind, decoded.why)
+
+
+class IndexModel:
+    """The values each table site's RAM index can take, as far as constant
+    writers, declared domains and wider sibling tables tell, and what the
+    original machine runs for each value past the table."""
+
+    def __init__(self, analysis, baseline, site_db, sites):
+        self.analysis = analysis
+        self.baseline = baseline
+        self.site_db = site_db
+        self.sites = sites
+        self.image = analysis.image
+        self.walk = IndexWalk(analysis)
+        self._decoded = {}
+        self._conflicts = None
+        self.storage = {}
+        self.keep = {}
+        for site in site_db.tables:
+            if site in sites:
+                storage = index_storage(sites[site], analysis)
+                if storage is not None:
+                    self.storage[site] = storage
+                    source = self.walk.source(sites[site]) if sites[site].insn is not None else ("none",)
+                    self.keep[site] = source[5] if source[0] == "abs" and source[1] == storage[0] else 0xFFFF
+        self._writers = {}
+
+    def proven(self, site):
+        return any(record.bound in indirect_db.PROVEN_BOUNDS for record in self.site_db.tables.get(site, ()))
+
+    def reach(self, site):
+        return max(table_reach(record) for record in self.site_db.tables[site]) // self.storage[site][2]
+
+    def writers(self, var, size):
+        key = (var, size)
+        if key not in self._writers:
+            found = []
+            for addr, insn, function, index in self.walk.writers(var, size):
+                kind, value = self.walk.value(insn, function, index, var, size)
+                found.append((addr, kind, value))
+            self._writers[key] = found
+        return self._writers[key]
+
+    def fits(self, site, value):
+        """True when VALUE selects one of the table's own slots."""
+        offset = value * self.storage[site][2]
+        for record in self.site_db.tables[site]:
+            step = 2 if record.kind in ("woff", "uwoff") else record.stride
+            if offset <= table_reach(record) and offset % step == 0:
+                return True
+        return False
+
+    def sources(self, site):
+        """{value: [(kind, ADDR)]} for every index value that a constant
+        writer, a declared domain or a wider sibling produces and that does
+        not select one of the table's slots (past its end, or between two
+        slots)."""
+        if site not in self.storage or self.proven(site):
+            return {}
+        var, size, scale = self.storage[site]
+        reach = self.reach(site)
+        found = {}
+        keep = self.keep.get(site, 0xFFFF)
+        for addr, kind, value in self.writers(var, size):
+            if kind == "const":
+                found.setdefault(value & keep, []).append(("writer", addr))
+        if var in self.site_db.domains:
+            for value in self.site_db.domains[var][0]:
+                found.setdefault(value, []).append(("domain", var))
+        for other, other_reach in self.wider_siblings(site):
+            for value in range(reach + 1, other_reach + 1):
+                if self.fits(other, value):
+                    found.setdefault(value, []).append(("sibling", other))
+        return {value: items for value, items in found.items() if not self.fits(site, value)}
+
+    def wider_siblings(self, site):
+        var, size, _ = self.storage[site]
+        return [(other, self.reach(other)) for other in sorted(self.storage)
+                if other != site and self.storage[other][:2] == (var, size) and self.reach(other) > self.reach(site)]
+
+    def target(self, site, value):
+        """(TARGET or None, WHY): the address the original jumps to when the
+        index holds VALUE."""
+        records = self.site_db.tables[site]
+        if len(records) != 1:
+            return None, "the site has %d table records" % len(records)
+        record = records[0]
+        _, _, scale = self.storage[site]
+        offset = value * scale
+        xlong = self.sites[site].insn is not None and getattr(self.sites[site].insn.src, "xlong", False)
+        if not xlong:
+            offset &= 0xFFFF
+            if offset & 0x8000:
+                offset -= 0x10000
+        slot = mask(record.base + offset)
+        if record.kind == "bra":
+            return slot, "slot %06X" % slot
+        width = 4 if record.kind == "long" else 2
+        if slot % 2 or not self.image.contains(slot) or not self.image.contains(slot + width - 1):
+            return None, "the entry at %06X is outside the image" % slot
+        if record.kind == "long":
+            return mask(self.image.read_long(slot)), "the long at %06X" % slot
+        word = self.image.read_word(slot)
+        if record.kind == "woff" and word & 0x8000:
+            word -= 0x10000
+        return mask(record.base + word), "the offset word at %06X" % slot
+
+    def outcome(self, site, value):
+        target, why = self.target(site, value)
+        if target is None:
+            return None, "undecided", why
+        decoded = self.decoded(target)
+        if decoded.kind == "code" and target in self.conflicts():
+            return target, "undecided", "%s: %s, but its decode and the decode from %06X put different instruction boundaries on the same bytes: an alternate decoding the translation cannot host" % (
+                why, decoded.why, self.conflicts()[target])
+        return target, decoded.kind, "%s: %s" % (why, decoded.why)
+
+    def decoded(self, target):
+        if target not in self._decoded:
+            self._decoded[target] = decode_outcome(self.baseline, target)
+        return self._decoded[target]
+
+    def conflicts(self):
+        """target -> another decoded target whose instructions overlap its own
+        at different boundaries, over every value of every site."""
+        if self._conflicts is None:
+            starts = {}
+            owners = {}
+            for site in sorted(self.storage):
+                for value in self.sources(site):
+                    target = self.target(site, value)[0]
+                    if target is None:
+                        continue
+                    decoded = self.decoded(target)
+                    if decoded.kind != "code" or not decoded.insns:
+                        continue
+                    for start, length in decoded.insns.items():
+                        owners.setdefault(start, set()).add(target)
+                        for byte in range(start, start + length):
+                            starts.setdefault(byte, set()).add(start)
+            self._conflicts = {}
+            for byte, claimed in starts.items():
+                if len(claimed) > 1:
+                    targets = sorted({target for start in claimed for target in owners[start]})
+                    for target in targets:
+                        other = next((t for t in targets if t != target), target)
+                        self._conflicts.setdefault(target, other)
+        return self._conflicts
+
+    def coverage(self, site):
+        """(uncovered values, crash-covered values) of the site."""
+        records = {value: (target, line) for value, target, _, line in self.site_db.beyonds.get(site, ())}
+        uncovered = []
+        crashed = []
+        for value in sorted(self.sources(site)):
+            if value not in records:
+                uncovered.append(value)
+            elif records[value][0] is None:
+                crashed.append(value)
+        return uncovered, crashed
+
+    def sibling_excused(self, site):
+        """Why a smaller sibling table is acceptable, or None.  A value whose
+        outcome is undecided needs no record: it keeps the site exceeding,
+        which the ratchet counts."""
+        if self.proven(site):
+            return "proven"
+        siblings = self.wider_siblings(site) if site in self.storage else []
+        recorded = {value for value, _, _, _ in self.site_db.beyonds.get(site, ())}
+        if siblings and all(value in recorded or self.outcome(site, value)[1] == "undecided"
+                            for other, top in siblings
+                            for value in range(self.reach(site) + 1, top + 1) if self.fits(other, value)):
+            return "beyond"
+        if site in self.site_db.siblings:
+            return "hand"
+        return None
+
+    def verify(self):
+        errors = []
+        for var, (values, line) in sorted(self.site_db.domains.items()):
+            sizes = {storage[1] for storage in self.storage.values() if storage[0] == var}
+            for size in sizes:
+                for addr, kind, value in self.writers(var, size):
+                    if kind == "const" and value not in values:
+                        errors.append("line %d domain %06X: writer %06X stores %X outside the domain" % (line, var, addr, value))
+        for site, items in sorted(self.site_db.beyonds.items()):
+            for value, target, (source_kind, cited), line in items:
+                where = "line %d beyond %06X %X" % (line, site, value)
+                if site not in self.storage:
+                    errors.append("%s: the site's index is not a RAM variable the gate can read" % where)
+                    continue
+                sources = self.sources(site).get(value, [])
+                for addr in cited:
+                    if (source_kind, addr) not in sources:
+                        errors.append("%s: %s@%06X does not produce the value past the table" % (where, source_kind, addr))
+                computed, kind, why = self.outcome(site, value)
+                if target is None and kind != "crash":
+                    errors.append("%s: crash, but %s (%s)" % (where, kind, why))
+                elif target is not None and (kind != "code" or computed != target):
+                    errors.append("%s: the original goes to %s, %s (%s)" % (
+                        where, "%06X" % computed if computed is not None else "nowhere known", kind, why))
+        for site in sorted(self.storage):
+            recorded_values = {value for value, _, _, _ in self.site_db.beyonds.get(site, ())}
+            for value in sorted(self.sources(site)):
+                target, kind, why = self.outcome(site, value)
+                if kind != "undecided" and value not in recorded_values:
+                    errors.append("site %06X: value %X past the table is %s (%s) and has no beyond record" % (site, value, kind, why))
+        expected = {(site, end): base for site, end, base in one_past_end_targets(self, self.baseline)}
+        recorded = set()
+        for site, items in sorted(self.site_db.specs.items()):
+            for target, rule, origin, line in items:
+                if rule != "one-past-end":
+                    continue
+                recorded.add((site, target))
+                if (site, target) not in expected:
+                    errors.append("line %d spec %06X %06X one-past-end: not the analysed instruction one past the end of an "
+                                  "inline table of a site without an enumerated or proven index" % (line, site, target))
+                elif origin != [expected[(site, target)]]:
+                    errors.append("line %d spec %06X %06X one-past-end: from@%s is not the table base %06X" % (
+                        line, site, target, ",".join("%06X" % addr for addr in origin), expected[(site, target)]))
+        for site, end in sorted(set(expected) - recorded):
+            errors.append("site %06X: index COUNT runs the code at %06X, one past the end of its inline table; "
+                          "add its one-past-end spec (derive)" % (site, end))
+        for site, (other, line) in sorted(self.site_db.siblings.items()):
+            if self.sibling_excused(site) not in ("hand", None):
+                errors.append("line %d sibling %06X: not needed, the site is excused by its %s" % (line, site, self.sibling_excused(site)))
+            elif site in self.storage and self.coverage(site)[0]:
+                errors.append("line %d sibling %06X: a sibling line does not excuse the values past the table (%s); record each with beyond" % (
+                    line, site, " ".join("%X" % value for value in self.coverage(site)[0][:6])))
+        return errors
+
+    def table_rows(self):
+        """One row per site with a value past its table: (site, storage,
+        value, sources, target, outcome, why, recorded)."""
+        rows = []
+        for site in sorted(self.storage):
+            for value, sources in sorted(self.sources(site).items()):
+                target, kind, why = self.outcome(site, value)
+                recorded = [record for record in self.site_db.beyonds.get(site, ()) if record[0] == value]
+                rows.append((site, self.storage[site], value, sources, target, kind, why, recorded))
+        return rows
+
+
 def unanalysed_stores(analysis, field, size):
     """Decodable stores to FIELD..FIELD+SIZE-1 by absolute address in code the
     analysis never reached."""
@@ -607,7 +1353,39 @@ class Derivation:
                 self.derive_table(site, self.analysis.jump_tables[addr], bases)
             else:
                 self.derive_pointer(site)
+        self.extend_siblings(sites)
         return self.lines
+
+    def extend_siblings(self, sites):
+        """A bra table one slot shorter than a sibling on the same RAM index
+        gets that slot when it is analysed code (045F1E: nine slots, 01160E
+        on the same word ten, and the game stored the tenth index).  More
+        than one missing slot needs a `sibling` line instead."""
+        parsed = indirect_db.parse("\n".join(self.lines))
+        dropped = set()
+        for (addr, size), items in sorted(sibling_groups(self.analysis, parsed, sites).items()):
+            largest = max(value for _, value, _ in items)
+            widest = [site for site, value, _ in items if value == largest][0]
+            for site, value, scale in items:
+                records = parsed.tables[site]
+                record = records[0]
+                if value == largest or len(records) != 1 or record.kind != "bra" or record.bound in indirect_db.PROVEN_BOUNDS:
+                    continue
+                if (largest - value) * scale != record.stride:
+                    continue
+                slot = record.base + record.count * record.stride
+                if self.analysis.code_map[slot] != 1:
+                    continue
+                line = record.line - 1
+                text, _, note = self.lines[line].partition(" -- ")
+                fields = text.split()
+                fields[5] = str(record.count + 1)
+                fields[6] = "sibling@%06X" % widest
+                self.lines[line] = " ".join(fields) + " -- " + (note + "; " if note else "") + \
+                    "slot %d (%06X) added: %06X on the same %s at %06X allows index %X" % (
+                        record.count, slot, widest, {1: "byte", 2: "word"}[size], addr, largest)
+                dropped.add("spec %06X %06X " % (site, slot))
+        self.lines = [entry for entry in self.lines if not any(entry.startswith(prefix) for prefix in dropped)]
 
     def derive_table(self, site, table, bases):
         kind = {"branch": "bra", "long": "long"}.get(table.kind)
@@ -955,8 +1733,12 @@ def observed_edges(db_dir, sites=None):
     return observed
 
 
-def classify(analysis, sites, site_db, observed):
-    """Per site: (class, reasoned, speculative, observed, note, hand)."""
+def classify(analysis, sites, site_db, observed, model=None):
+    """Per site: (class, reasoned, speculative, observed, note, hand).  With
+    MODEL a structural or proven site whose index has a value past its table
+    without a `beyond` record is `exceeding`; one excused only by a `sibling`
+    line is `sibling`; one whose values past the table all crash the
+    original is `crash`."""
     rows = {}
     image = analysis.image
     for addr in sorted(set(sites) | set(site_db.all_sites())):
@@ -984,9 +1766,19 @@ def classify(analysis, sites, site_db, observed):
             cls = "structural"
         else:
             cls = "proven"
-        if hand and cls == "proven":
+        if model is not None and cls in ("proven", "structural") and addr in model.storage:
+            uncovered, crashed = model.coverage(addr)
+            if uncovered:
+                cls = "exceeding"
+                notes.append("past the table: " + " ".join("%X" % value for value in uncovered[:6]))
+            elif model.wider_siblings(addr) and model.sibling_excused(addr) == "hand":
+                cls = "sibling"
+            elif crashed:
+                cls = "crash"
+        reviewed = hand and cls in ("proven", "structural")
+        if reviewed:
             notes.append("hand")
-        rows[addr] = (cls, reasoned, speculative, seen, " ".join(notes), hand and cls == "proven")
+        rows[addr] = (cls, reasoned, speculative, seen, " ".join(notes), reviewed)
     return rows
 
 
@@ -1001,6 +1793,187 @@ def refutations(rows, site_db):
             found.append("site %06X refuted: observed %s outside its reasoned set of %d" % (
                 addr, " ".join("%06X" % target for target in sorted(outside)), len(reasoned)))
     return found
+
+
+NO_FALLTHROUGH = frozenset({"jump", "ret", "rte", "jumpind"})
+MAX_BLOCK_INSNS = 64
+MAX_DEAD_CHAIN = 16
+
+
+def _dead(analysis, start, end):
+    return all(analysis.code_map[position] == 0 for position in range(start, end))
+
+
+def member_block_end(analysis, start, members):
+    """Where the straight-line code of the member at START stops: after its
+    first instruction without fall-through, or at the next member it falls
+    into; None when the decoding goes wrong first."""
+    addr = start
+    for _ in range(MAX_BLOCK_INSNS):
+        if addr != start and addr in members:
+            return addr
+        if addr % 2 or not analysis.image.contains(addr):
+            return None
+        insn = analysis.insn_at(addr)
+        if insn.flow in ("illegal", "trap", "stop"):
+            return None
+        addr += insn.length
+        if insn.flow in NO_FALLTHROUGH:
+            return addr
+    return None
+
+
+def dead_block_end(analysis, start, members):
+    """The end of a block no analysed code reaches: every byte unanalysed,
+    every instruction legal, no member inside, ended by an instruction
+    without fall-through (code that falls into a member is data or a
+    prologue, not a slot)."""
+    addr = start
+    for _ in range(MAX_BLOCK_INSNS):
+        if addr % 2 or not analysis.image.contains(addr) or (addr != start and addr in members):
+            return None
+        insn = analysis.insn_at(addr)
+        if insn.flow in ("illegal", "trap", "stop") or not _dead(analysis, addr, addr + insn.length):
+            return None
+        addr += insn.length
+        if insn.flow in NO_FALLTHROUGH:
+            return addr
+    return None
+
+
+def dead_slot_before(analysis, first, members, length):
+    """The address of a dead instruction without fall-through that ends
+    exactly at FIRST (of LENGTH bytes when the run is a fixed-stride slot
+    run), or None."""
+    for size in ((length,) if length else (2, 4, 6)):
+        position = first - size
+        if position % 2 or position in members or not analysis.image.contains(position):
+            continue
+        insn = analysis.insn_at(position)
+        if insn.length == size and insn.flow in NO_FALLTHROUGH and _dead(analysis, position, first):
+            return position
+    return None
+
+
+class MemberRun:
+    __slots__ = ("members", "gaps", "before", "after", "stride")
+
+    def __init__(self):
+        self.members = []
+        self.gaps = []
+        self.before = None
+        self.after = None
+        self.stride = None
+
+
+def member_runs(analysis, members):
+    """The site's targets grouped into runs: members whose straight-line
+    blocks follow each other in the image, directly or across dead blocks
+    (code no analysed transfer, fall-through or table reaches).  A dead block
+    between two members of a run is a gap; with two or more members, the dead
+    block right before the first and right after the last are its neighbours.
+    A run whose members are all single instructions of one length is a slot
+    run (a branch table read through a computed base), and its neighbours must
+    be single instructions of that length too."""
+    members = set(members)
+    runs = []
+    done = set()
+    for first in sorted(members):
+        if first in done:
+            continue
+        run = MemberRun()
+        run.members.append(first)
+        done.add(first)
+        lengths = set()
+        position = first
+        dead = []
+        while True:
+            end = member_block_end(analysis, position, members)
+            if end is None:
+                break
+            insn = analysis.insn_at(position)
+            lengths.add(insn.length if end == position + insn.length else None)
+            cursor = end
+            dead = []
+            while cursor not in members and len(dead) < MAX_DEAD_CHAIN:
+                if cursor % 2 or analysis.code_map[cursor] != 0:
+                    break
+                after = dead_block_end(analysis, cursor, members)
+                if after is None:
+                    break
+                dead.append(cursor)
+                cursor = after
+            if cursor in members and cursor not in done:
+                run.gaps.extend(dead)
+                run.members.append(cursor)
+                done.add(cursor)
+                position = cursor
+                dead = []
+                continue
+            break
+        if len(lengths) == 1 and None not in lengths:
+            run.stride = lengths.pop()
+        if len(run.members) >= 2:
+            if dead:
+                tail = dead[0]
+                if run.stride is None or (
+                        analysis.insn_at(tail).length == run.stride
+                        and analysis.insn_at(tail).flow in NO_FALLTHROUGH):
+                    run.after = tail
+            run.before = dead_slot_before(analysis, run.members[0], members, run.stride)
+        runs.append(run)
+    return runs
+
+
+def enumerating_reason(site_db, site):
+    """The machine-checked record that lists the site's targets from the
+    image (a table or a list) or from its verified writers (a closed field);
+    a dead block between two of its targets is then not a member.  Hand,
+    open, walk, range and const-only sites have no such reason."""
+    if site in site_db.tables:
+        record = site_db.tables[site][0]
+        return "table@%06X" % record.base
+    if site in site_db.lists:
+        return "list@%06X" % site_db.lists[site][0].base
+    field = site_db.fields.get(site)
+    if field is not None and field[0] == "closed":
+        return "closed %s" % field[1]
+    return None
+
+
+def gap_sites(analysis, rows, site_db):
+    """[(site, reason, [(kind, missing, context)])] for every site whose
+    target set has a gap or a neighbour slot; REASON is the enumerating record
+    that excuses it, or None (then it is an error)."""
+    found = []
+    for addr in sorted(rows):
+        _, reasoned, _, seen, _, _ = rows[addr]
+        members = set(reasoned) | set(seen)
+        if len(members) < 2:
+            continue
+        holes = []
+        for run in member_runs(analysis, members):
+            span = "run %06X-%06X" % (run.members[0], run.members[-1])
+            for gap in run.gaps:
+                holes.append(("gap", gap, span))
+            if run.before is not None:
+                holes.append(("before", run.before, span))
+            if run.after is not None:
+                holes.append(("after", run.after, span))
+        if holes:
+            found.append((addr, enumerating_reason(site_db, addr), holes))
+    return found
+
+
+def gap_errors(found):
+    errors = []
+    for site, reason, holes in found:
+        if reason is not None:
+            continue
+        for kind, missing, span in holes:
+            errors.append("site %06X gap: %06X (%s %s) is dead code inside or next to its targets and not in the database; bound the table with a reason or add the member" % (
+                site, missing, kind, span))
+    return errors
 
 
 def describe(site):
@@ -1021,12 +1994,28 @@ def counts_of(rows):
 
 
 def summary_line(counts):
-    return "proven=%d structural=%d observed_only=%d speculative=%d unknown=%d hand_reviewed=%d" % (
-        counts["proven"], counts["structural"], counts["observed"], counts["speculative"],
-        counts["unknown"], counts["hand"])
+    return ("proven=%d structural=%d sibling_excused=%d exceeding_writer=%d crash_excused=%d "
+            "observed_only=%d speculative=%d unknown=%d hand_reviewed=%d spec_one_past_end=%d") % (
+        counts["proven"], counts["structural"], counts["sibling"], counts["exceeding"], counts["crash"],
+        counts["observed"], counts["speculative"], counts["unknown"], counts["hand"], counts.get("one_past_end", 0))
 
 
-def verify(analysis, site_db, sites):
+def ratchet_numbers(counts):
+    """The ratcheted numbers: all may only fall, except proven."""
+    surface = counts["observed"] + counts["unknown"]
+    return {
+        "surface": surface,
+        "not_proven": surface + counts["structural"] + counts["sibling"] + counts["exceeding"] + counts["crash"],
+        "sibling_excused": counts["sibling"],
+        "exceeding_writer": counts["exceeding"],
+        "crash_excused": counts["crash"],
+        "spec_one_past_end": counts.get("one_past_end", 0),
+        "hand_reviewed": counts["hand"],
+        "proven": counts["proven"],
+    }
+
+
+def verify(analysis, site_db, sites, baseline=None):
     """Every reason in the database, re-checked against the image."""
     errors = []
     image = analysis.image
@@ -1038,9 +2027,20 @@ def verify(analysis, site_db, sites):
     for site, records in site_db.tables.items():
         for record in records:
             bases.setdefault(record.base, site)
+    registers = RegisterValues(analysis, site_db, sites)
     for site, records in sorted(site_db.tables.items()):
         for record in records:
-            errors.extend(verify_table(analysis, record, sites, bases, hard_code, walker))
+            errors.extend(verify_table(analysis, record, sites, bases, hard_code, walker, site_db.tables, baseline))
+        errors.extend(verify_table_bases(analysis, site_db, sites, site, records, registers))
+        site_obj = sites.get(site)
+        for record in records:
+            if record.via is None or record.via not in hard_code:
+                continue
+            if record.bound == "bytes" and site_obj is not None and site_obj.insn is not None \
+                    and site_obj.insn.src is not None and site_obj.insn.src.mode == "index":
+                errors.extend(verify_byte_index(analysis, record, registers))
+            if record.kind == "long":
+                errors.extend(verify_long_via(analysis, record))
     for site, records in sorted(site_db.lists.items()):
         for record in records:
             where = "line %d list %06X" % (record.line, site)
@@ -1071,8 +2071,18 @@ def verify(analysis, site_db, sites):
         for target, writers, line in items:
             errors.extend(verify_const(analysis, site, sites.get(site), field, target, writers, line))
     for site, (state, where, line) in sorted(site_db.fields.items()):
-        if state == "closed":
+        if state == "closed" and where.startswith("reg:"):
+            errors.extend(verify_register_field(analysis, site_db, sites, site, where, line, registers))
+        elif state == "closed":
             errors.extend(verify_closed_field(analysis, site_db, site, where, line, walker))
+    groups = sibling_groups(analysis, site_db, sites)
+    for site, (other, line) in sorted(site_db.siblings.items()):
+        group = next((items for items in groups.values() if site in {item[0] for item in items}), None)
+        values = {item[0]: item[1] for item in group} if group else {}
+        if other not in values:
+            errors.append("line %d sibling %06X %06X: the two tables do not read the same RAM index" % (line, site, other))
+        elif values[site] >= values[other]:
+            errors.append("line %d sibling %06X %06X: %06X does not allow a larger index" % (line, site, other, other))
     vectors = {mask(image.read_long(offset)) for offset in range(4, 0x100, 4)}
     for site, items in sorted(site_db.noise.items()):
         for target, line in sorted(items.items()):
@@ -1092,7 +2102,50 @@ def verify(analysis, site_db, sites):
     return errors
 
 
-def verify_table(analysis, record, sites, bases, hard_code, walker):
+def peer_length(baseline, table):
+    """The bytes from TABLE up to the first analysed code byte (at most 256)."""
+    for length in range(256):
+        if baseline.code_map[table + length]:
+            return length
+    return None
+
+
+def verify_peer(analysis, record, sites, baseline, where):
+    """peer@ADDR: ADDR reads a byte table with the same RAM index as the
+    site, and that table holds as many bytes as the site has slots."""
+    insn = analysis.insn_at(record.cited[0])
+    src = insn.src
+    if insn.op != "move" or insn.size != 1 or src is None or src.mode != "pcindex" or src.xareg:
+        return ["%s: peer@%06X is not move.b (TABLE,pc,Dn)" % (where, record.cited[0])]
+    site_obj = sites.get(record.site)
+    storage = index_storage(site_obj, analysis) if site_obj is not None else None
+    function = next((analysis.functions[entry] for entry in analysis.functions
+                     if record.cited[0] in analysis.functions[entry].insns), None)
+    loaded = None
+    for before in path_before(function, record.cited[0]) if function is not None else ():
+        if before.flow in BARRIERS:
+            break
+        if before.flow == "cond" or before.op in NOT_WRITES or not jumptables._writes_dreg(before, src.xreg):
+            continue
+        if before.op in ("andi", "and"):
+            continue
+        if before.op == "move" and before.src.mode in ("absw", "absl"):
+            loaded = (mask(before.src.value), before.size)
+        break
+    if storage is None or loaded != storage[:2]:
+        return ["%s: peer@%06X does not read the site's index %s" % (
+            where, record.cited[0], "%06X" % storage[0] if storage else "(none)")]
+    if baseline is None:
+        return []
+    length = peer_length(baseline, mask(src.value))
+    step = 2 if record.kind in ("woff", "uwoff") else record.stride
+    if length is None or (length - 1) * storage[2] // step + 1 != record.count:
+        return ["%s: the byte table at %06X holds %s bytes before code, the table has %d slots" % (
+            where, mask(src.value), length, record.count)]
+    return []
+
+
+def verify_table(analysis, record, sites, bases, hard_code, walker, sibling_records=None, baseline=None):
     errors = []
     image = analysis.image
     site = record.site
@@ -1104,8 +2157,11 @@ def verify_table(analysis, record, sites, bases, hard_code, walker):
             errors.append("%s: entry %d target %06X is not code" % (where, index, target))
         elif record.kind == "bra" and index < record.count - 1:
             insn = analysis.insn_at(target)
-            if insn.flow not in ("jump", "ret", "cond") or insn.length != record.stride:
-                errors.append("%s: slot %d is not one %d-byte branch" % (where, index, record.stride))
+            if insn.flow in ("jump", "ret", "cond") and insn.length == record.stride:
+                continue
+            if record.bound == "peer" and baseline is not None and original_outcome(baseline, target)[0] == "code":
+                continue
+            errors.append("%s: slot %d is not one %d-byte branch" % (where, index, record.stride))
     cited = record.cited
     entry_size = 2 if record.kind in ("woff", "uwoff") else (4 if record.kind == "long" else record.stride)
     packed_end = record.base + (record.count - 1) * record.stride + entry_size
@@ -1142,6 +2198,24 @@ def verify_table(analysis, record, sites, bases, hard_code, walker):
             errors.append("%s: inline@%06X is not the last slot %06X of a bra table" % (where, cited[0], last))
         elif cited[0] not in hard_code or not analysis.is_entry(cited[0]):
             errors.append("%s: the last slot %06X is not an analysed entry" % (where, cited[0]))
+        elif baseline is not None and baseline.code_map[cited[0]] != 1:
+            errors.append("%s: the last slot %06X is code only because a record says so" % (where, cited[0]))
+    elif record.bound == "sibling":
+        other = sites.get(cited[0])
+        mine = sites.get(site)
+        storage = index_storage(mine, analysis) if mine is not None else None
+        other_storage = index_storage(other, analysis) if other is not None else None
+        if record.kind != "bra" or storage is None or other_storage is None or other_storage[:2] != storage[:2]:
+            errors.append("%s: sibling@%06X does not read the same RAM index" % (where, cited[0]))
+        elif last not in hard_code or (baseline is not None and original_outcome(baseline, last)[0] != "code"):
+            errors.append("%s: the added slot %06X is not analysed code" % (where, last))
+        elif sibling_records is not None:
+            reach = max((table_reach(item) for item in sibling_records.get(cited[0], ())), default=-1)
+            if reach // other_storage[2] != table_reach(record) // storage[2]:
+                errors.append("%s: %06X allows index %X, this table %X" % (
+                    where, cited[0], reach // other_storage[2], table_reach(record) // storage[2]))
+    elif record.bound == "peer":
+        errors.extend(verify_peer(analysis, record, sites, baseline, where))
     elif record.bound == "limit":
         insn = analysis.insn_at(cited[0])
         site_obj = sites.get(site)
@@ -1169,6 +2243,102 @@ def verify_table(analysis, record, sites, bases, hard_code, walker):
             elif largest >= record.count:
                 errors.append("%s: a writer gives index %d, the table has %d" % (where, largest, record.count))
     return errors
+
+
+def verify_table_bases(analysis, site_db, sites, site, records, registers):
+    """A bra table read through `jmp (d,An,Dx)`: the bases of the site's
+    table records must be exactly d plus the values An can hold there."""
+    site_obj = sites.get(site)
+    if site_obj is None or site_obj.insn is None:
+        return []
+    src = site_obj.insn.src
+    if src is None or src.mode != "index" or any(record.kind != "bra" for record in records):
+        return []
+    where = "line %d table %06X" % (records[0].line, site)
+    try:
+        values = registers.before(site, src.reg)
+    except Unknown as error:
+        return ["%s: the base register a%d is not closed: %s" % (where, src.reg, error)]
+    expected = {mask(value + (src.disp or 0)) for value in values}
+    listed = {record.base for record in records}
+    errors = []
+    for base in sorted(expected - listed):
+        errors.append("%s: a%d can hold base %06X, which no table record of the site has" % (where, src.reg, base))
+    for base in sorted(listed - expected):
+        errors.append("%s: base %06X is not a value of a%d at the site" % (where, base, src.reg))
+    return errors
+
+
+def straight_line_before(analysis, addr):
+    """The analysed instructions that run straight into ADDR, nearest first,
+    up to a barrier or an instruction another branch lands on."""
+    owners = [function for function in _hard_functions(analysis).values() if addr in function.insns]
+    if not owners:
+        return []
+    function = owners[0]
+    landed = set().union(*(_branch_targets(owner) for owner in owners))
+    addresses = sorted(position for position in function.insns if position < addr)
+    found = []
+    for position in reversed(addresses):
+        insn = function.insns[position]
+        if insn.flow in BARRIERS or insn.flow == "cond" or position + insn.length != (found[-1].addr if found else addr):
+            break
+        found.append(insn)
+        if position in landed:
+            break
+    return found
+
+
+def verify_byte_index(analysis, record, registers):
+    """bytes@ at a `jmp (d,An,Dx)` site: via@ is `move.b (d,aM,dK.w),dX`
+    with dX the site's index register, dK masked by `andi #M` in the
+    straight-line code before it, and every aM value plus d plus 0..M inside
+    the cited bytes TAB..TAB+LEN-1 (STEP 1)."""
+    where = "line %d table %06X" % (record.line, record.site)
+    table, step, length, _ = record.cited
+    insn = analysis.insn_at(record.via)
+    src = insn.src
+    if insn.op != "move" or insn.size != 1 or src is None or src.mode != "index" or src.xareg or step != 1:
+        return ["%s: via@%06X is not move.b (d,aM,dK) reading bytes one apart" % (where, record.via)]
+    mask_value = None
+    for before in straight_line_before(analysis, record.via):
+        if before.op in ("andi", "and") and jumptables._is_dreg(before.dst, src.xreg) and before.src.mode == "imm":
+            mask_value = before.src.value & 0xFFFF
+            break
+        if jumptables._writes_dreg(before, src.xreg):
+            break
+    if mask_value is None:
+        return ["%s: no andi bounds d%d before via@%06X" % (where, src.xreg, record.via)]
+    try:
+        values = registers.before(record.via, src.reg)
+    except Unknown as error:
+        return ["%s: a%d at via@%06X is not closed: %s" % (where, src.reg, record.via, error)]
+    errors = []
+    for value in sorted(values):
+        low = mask(value + (src.disp or 0))
+        if low < table or low + mask_value >= table + length:
+            errors.append("%s: a%d=%06X reads bytes %06X-%06X outside bytes@%06X+%X" % (
+                where, src.reg, value, low, low + mask_value, table, length))
+    return errors
+
+
+def verify_long_via(analysis, record):
+    """A long table read by `movea.l (aM),aN` right before `jmp/jsr (aN)`,
+    aM from `lea (d,pc,dX)`: the lea's base must be the record's base."""
+    where = "line %d table %06X" % (record.line, record.site)
+    insn = analysis.insn_at(record.via)
+    if not (insn.op == "movea" and insn.size == 4 and insn.src.mode == "ind"):
+        return []
+    lea = None
+    for before in straight_line_before(analysis, record.via):
+        if writes_areg(before, insn.src.reg):
+            lea = before
+            break
+    if lea is None or lea.op != "lea" or lea.src.mode != "pcindex":
+        return ["%s: a%d at via@%06X is not set by lea (d,pc,dX) in the code before it" % (where, insn.src.reg, record.via)]
+    if mask(lea.src.value) != record.base:
+        return ["%s: lea at %06X reads from %06X, not %06X" % (where, lea.addr, mask(lea.src.value), record.base)]
+    return []
 
 
 def slot_plausible(analysis, record, position):
@@ -1266,10 +2436,31 @@ def stores_to(analysis, insn, location):
     return False
 
 
+def verify_register_field(analysis, site_db, sites, site, where, line, registers):
+    """`closed reg:aN`: the gate computes the values aN can hold at the
+    site (RegisterValues) and the site's const lines must list exactly them."""
+    site_obj = sites.get(site)
+    prefix = "line %d field %06X closed %s" % (line, site, where)
+    if site_obj is None or site_obj.insn is None or site_obj.insn.src is None or site_obj.insn.src.mode != "ind":
+        return ["%s: the site is not jmp/jsr (aN)" % prefix]
+    if where != "reg:a%d" % site_obj.insn.src.reg:
+        return ["%s: the site transfers through a%d" % (prefix, site_obj.insn.src.reg)]
+    targets, why = register_set(analysis, site_db, sites, site_obj, registers)
+    if targets is None:
+        return ["%s: the register's values are not closed: %s" % (prefix, why)]
+    listed = {target for target, _, _ in site_db.consts.get(site, ())}
+    errors = []
+    for target in sorted(set(targets) - listed):
+        errors.append("%s: a%d can hold %06X, which no const line lists" % (prefix, site_obj.insn.src.reg, target))
+    for target in sorted(listed - set(targets)):
+        errors.append("%s: const %06X is not a value a%d can hold" % (prefix, target, site_obj.insn.src.reg))
+    return errors
+
+
 def verify_closed_field(analysis, site_db, site, where, line, walker):
     errors = []
     if not where.startswith("abs:"):
-        return ["line %d field %06X closed %s: only abs: fields are machine-checked; mark it hand" % (line, site, where)]
+        return ["line %d field %06X closed %s: only abs: and reg: fields are machine-checked; mark it hand" % (line, site, where)]
     field = int(where[4:], 16)
     consts = {target for target, _, _ in site_db.consts.get(site, ())}
     vias = {record.via for record in site_db.tables.get(site, ())} | {record.via for record in site_db.lists.get(site, ())}
@@ -1294,8 +2485,10 @@ def verify_closed_field(analysis, site_db, site, where, line, walker):
     return errors
 
 
-RATCHET = ("surface", "structural", "proven")
-SPEC_RULES = ("trailing-slot", "pushed-return", "field-writer", "raw-store", "interrupted-pc")
+RATCHET = ("surface", "not_proven", "sibling_excused", "exceeding_writer", "crash_excused", "spec_one_past_end",
+           "hand_reviewed", "proven")
+SPEC_RULES = ("trailing-slot", "one-past-end", "pushed-return", "field-writer", "raw-store", "interrupted-pc")
+ONE_PAST_END_WHY = "one past the end of an inline table; the original runs the following code"
 
 
 def reachable_sites(analysis, sites, roots):
@@ -1340,9 +2533,91 @@ def format_rows(rows, sites):
     return lines
 
 
+def beyond_lines(model, hand_sites):
+    """A `beyond` line for every value past a derived table whose target the
+    original runs (code) or crashes on; undecided values get none and leave
+    the site exceeding."""
+    lines = []
+    for site in sorted(model.storage):
+        if site in hand_sites:
+            continue
+        for value, sources in sorted(model.sources(site).items()):
+            target, kind, why = model.outcome(site, value)
+            if kind == "undecided":
+                continue
+            for source_kind in ("writer", "domain", "sibling"):
+                cited = sorted({addr for item_kind, addr in sources if item_kind == source_kind})
+                if cited:
+                    break
+            lines.append("beyond %06X %X %s %s@%s -- %s" % (
+                site, value, "%06X" % target if kind == "code" else "crash", source_kind,
+                ",".join("%06X" % addr for addr in cited), why))
+    return lines
+
+
+def one_past_end_targets(model, baseline):
+    """(site, END, base) for every site whose tables are all bra tables with
+    no proven bound and no enumerated index (IndexModel has no storage for
+    it), where END, the slot one past the last table, is an analysed
+    instruction start of the analysis without the sidecar and not already
+    an entry or a reasoned target: index COUNT runs the code there by the
+    encoding, as at 045F1E."""
+    found = []
+    image = model.image
+    for site, records in sorted(model.site_db.tables.items()):
+        if site in model.storage or not records or any(record.kind != "bra" for record in records):
+            continue
+        if any(record.bound in indirect_db.PROVEN_BOUNDS for record in records):
+            continue
+        last = max(records, key=lambda record: record.base + record.count * record.stride)
+        end = last.base + last.count * last.stride
+        if not image.contains(end) or baseline.code_map[end] != 1 or end in baseline.functions:
+            continue
+        if end in model.site_db.reasoned_targets(site, image):
+            continue
+        found.append((site, end, last.base))
+    return found
+
+
+def derive_beyond(image, db_dir, lines, hand, hand_sites, rounds=4):
+    """Add `beyond` lines to the derived LINES until they stop changing (a
+    new target can bring new code and with it new writers)."""
+    scratch = tempfile.mkdtemp(prefix="indirect-derive-")
+    try:
+        for name in os.listdir(db_dir):
+            if os.path.isfile(os.path.join(db_dir, name)):
+                shutil.copy(os.path.join(db_dir, name), scratch)
+        base = [line for line in lines if not line.startswith("beyond ")]
+        added = []
+        for _ in range(rounds):
+            text = HEADER + "\n".join(base + added) + "\n" + HAND_MARKER + "\n" + hand
+            with open(os.path.join(scratch, indirect_db.FILE_NAME), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+            analysis = run_analysis(image, scratch, True)
+            baseline = run_analysis(image, scratch, False)
+            sites = collect_sites(analysis)
+            model = IndexModel(analysis, baseline, analysis.site_db, sites)
+            found = beyond_lines(model, hand_sites)
+            if found == added:
+                break
+            added = found
+        ends = ["spec %06X %06X one-past-end from@%06X -- %s" % (site, end, base, ONE_PAST_END_WHY)
+                for site, end, base in one_past_end_targets(model, baseline)]
+        covered = set()
+        for line in added:
+            fields = line.split()
+            if fields[3] != "crash":
+                covered.add((fields[1], fields[3]))
+        base = [line for line in base if not (
+            line.startswith("spec ") and (line.split()[1], line.split()[2]) in covered)]
+        return base + added + ends
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="indirect_surface.py")
-    parser.add_argument("command", choices=("derive", "report", "check"))
+    parser.add_argument("command", choices=("derive", "report", "check", "gaps", "beyond"))
     parser.add_argument("--rom", default="rom/ristar.md")
     parser.add_argument("--db", default="db")
     parser.add_argument("--segment", action="append", default=[])
@@ -1365,6 +2640,7 @@ def main(argv):
         hand_sites = set(indirect_db.parse(hand).all_sites())
         derivation = Derivation(analysis, observed_edges(args.db, sites))
         lines = derivation.derive(sites, hand_sites)
+        lines = derive_beyond(image, args.db, lines, hand, hand_sites)
         text = HEADER + "\n".join(lines) + "\n" + HAND_MARKER + "\n" + hand
         with open(out, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
@@ -1387,8 +2663,19 @@ def main(argv):
     site_db = analysis.site_db if not args.without_sidecar else indirect_db.SiteDb()
     sites = collect_sites(analysis)
     observed = observed_edges(args.db, sites)
-    rows = classify(analysis, sites, site_db, observed)
+    baseline = run_analysis(image, args.db, False)
+    model = IndexModel(analysis, baseline, site_db, sites)
+    rows = classify(analysis, sites, site_db, observed, model)
+    if args.command == "beyond":
+        for site, storage, value, sources, target, kind, why, recorded in model.table_rows():
+            print("%06X %06X.%d*%d %3X %-28s %-7s %-9s %s%s" % (
+                site, storage[0], storage[1], storage[2], value,
+                ",".join("%s@%06X" % item for item in sources[:3]) + ("..." if len(sources) > 3 else ""),
+                "%06X" % target if target is not None else "-", kind,
+                "recorded " if recorded else "", why))
+        return 0
     counts = counts_of(rows)
+    counts["one_past_end"] = sum(1 for items in site_db.specs.values() for _, rule, _, _ in items if rule == "one-past-end")
     if args.command == "report":
         if args.reach:
             found, functions = reachable_sites(analysis, sites, [int(text, 16) for text in args.reach])
@@ -1402,8 +2689,20 @@ def main(argv):
         print(summary_line(counts))
         return 0
 
-    errors = verify(analysis, site_db, sites) + refutations(rows, site_db)
-    surface = counts["observed"] + counts["unknown"]
+    gaps = gap_sites(analysis, rows, site_db)
+    if args.command == "gaps":
+        for site, reason, holes in gaps:
+            cls, reasoned, _, seen, _, _ = rows[site]
+            print("%06X %-11s %s targets=%d %s" % (
+                site, cls, describe(sites.get(site))[:30], len(set(reasoned) | set(seen)),
+                ("excused by " + reason) if reason else "NO BOUNDING REASON"))
+            for kind, missing, span in holes:
+                print("    %-6s %06X %s: %s" % (kind, missing, span, format_insn(analysis.insn_at(missing))))
+        print("gap sites=%d unexcused=%d" % (len(gaps), sum(1 for _, reason, _ in gaps if reason is None)))
+        return 0
+    errors = verify(analysis, site_db, sites, baseline) + refutations(rows, site_db) + gap_errors(gaps) \
+        + sibling_errors(analysis, site_db, sites, model) + model.verify()
+    now = ratchet_numbers(counts)
     stored = {}
     try:
         with open(args.stored, "r", encoding="utf-8") as handle:
@@ -1420,20 +2719,21 @@ def main(argv):
         print("error: " + error)
     if len(errors) > 60:
         print("error: ... %d more" % (len(errors) - 60))
-    now = {"surface": surface, "structural": counts["structural"], "proven": counts["proven"]}
-    print("sites=%d %s surface=%d stored=%s" % (
-        len(rows), summary_line(counts), surface, " ".join("%s:%s" % (name, stored.get(name)) for name in RATCHET)))
+    print("sites=%d %s %s stored=%s" % (
+        len(rows), summary_line(counts), " ".join("%s=%d" % (name, now[name]) for name in RATCHET[:2]),
+        " ".join("%s:%s" % (name, stored.get(name)) for name in RATCHET)))
     if errors:
         print("FAIL: check-indirect-surface %d database errors" % len(errors))
         return 1
-    for name in ("surface", "structural"):
+    falling = [name for name in RATCHET if name != "proven"]
+    for name in falling:
         if now[name] > stored[name]:
             print("FAIL: check-indirect-surface %s=%d above stored %d" % (name, now[name], stored[name]))
             return 1
     if now["proven"] < stored["proven"]:
         print("FAIL: check-indirect-surface proven=%d below stored %d" % (now["proven"], stored["proven"]))
         return 1
-    for name in ("surface", "structural"):
+    for name in falling:
         if now[name] < stored[name]:
             print("note: lower the stored %s in %s to %d" % (name, args.stored, now[name]))
     if now["proven"] > stored["proven"]:

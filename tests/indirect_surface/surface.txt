@@ -1,8 +1,18 @@
-# check-indirect-surface fails when observed_only + unknown (surface) or structural rises above its
-# number here, or proven falls below its number: a structural site can only move to proven.
-# Lower surface/structural and raise proven whenever the gate says so; never move them the other way
-# to make the gate pass.
-surface 7
-structural 594
+# check-indirect-surface fails when one of these numbers rises above its value here (proven: falls
+# below).  surface = observed_only + unknown; not_proven = every site that is not proven: no new
+# site may join it and no proven site may leave.  Inside it these are capped on their own:
+# sibling_excused (a free-text `sibling` line),
+# exceeding_writer (a value past a table that is undecided or has no `beyond` record), crash_excused
+# (every value past the table recorded, at least one a proven fault), spec_one_past_end (speculative
+# entries one past an inline table) and hand_reviewed rise only by editing this file.  Lower a
+# number when the gate says so; never raise one to make the gate pass.  exceeding_writer 1 -> 27 and
+# crash_excused 36 -> 10 (new) were set by review 0015 N1: a crash now needs a decoded fault.
+surface 3
+not_proven 601
+sibling_excused 0
+exceeding_writer 27
+crash_excused 10
+spec_one_past_end 472
+hand_reviewed 1
 proven 58
-# counts when stored: proven=58 structural=594 observed_only=7 speculative=0 unknown=0 hand_reviewed=8
+# counts when stored: proven=58 structural=561 sibling_excused=0 exceeding_writer=27 crash_excused=10 observed_only=3 speculative=0 unknown=0 hand_reviewed=1 spec_one_past_end=472
