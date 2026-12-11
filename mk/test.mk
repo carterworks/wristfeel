@@ -7,7 +7,7 @@ TEST_CHECKS := check-analysis-unit check-db check-cycles check-decode \
   check-sync-lists check-verify-tree check-verify-leaf check-rig-defer check-hand check-movies \
   check-platform-render check-ref-pictures check-game-sound check-sdl-audio \
   check-sdl-input check-session check-trap-report check-timing-lead check-deferral-empty \
-  check-timing-vectors check-timing-lead-rig
+  check-timing-vectors check-timing-lead-rig check-clean
 
 .PHONY: test check-difftest
 

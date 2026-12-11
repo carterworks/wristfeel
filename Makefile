@@ -15,7 +15,4 @@ rom-check:
 	  (cd rom && sha1sum -c --quiet SHA1SUMS) || \
 	  (echo "rom/ristar.md is missing or is not the expected dump (see rom/SHA1SUMS)"; exit 1)
 
-clean:
-	rm -rf $(BUILD)
-
 include $(sort $(wildcard mk/*.mk oracle/*.mk))
