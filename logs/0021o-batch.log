@@ -1,0 +1,215 @@
+Pass 0021o integration log (worktree t3-56c0a2b5-c1fbda06dcbef649, branch t3/pass-0021o-verifier-static-followup, base main c367152), 2026-12-10 17:03-19:40 MST.
+Contents: the static follow-up rounds 1-3 (review 0015); the stage-2 and decompiled-build design notes with review 0013; STATUS. NOT landed: the leaf verifier's step 1 (its checks fail on main), review 0014 (quotes a whole translated routine). Scratch logs under build/work/0021o/.
+
+===== DELIVERIES =====
+MAIN/build/work/ no longer exists (0021n's landing ran ./dev clean in MAIN), so the deliveries were taken from the workers' worktrees, copied to build/work/0021o/deliveries/ (sha256):
+  verifier-step1 (worktree t3-e43fc5af-...): step1.patch d00a3ae4..., DELIVERY.md e65597932...
+  static-followup (worktree t3-9dcab67f-..., build/work/static-followup/r3/): tools-5-cumulative.patch c5083977..., edges-4-on-integrator-045F1E.patch e1a08df1..., DELIVERY-tools-5.md 1afcae7d..., DELIVERY-4.md 6a65d38e...
+
+===== STEP 0: BASELINE (c367152) =====
+$ ./dev translate && ./dev build && ./dev oracle (177 s): functions: 5300, untranslated instructions: 0, PASS: hand-shipped functions=2
+$ ./dev check-indirect-surface: PASS: indirect-surface-selftest cases=16 / PASS: check-indirect-surface proven=58 structural=594 observed_only=7 speculative=0 unknown=0 hand_reviewed=8
+generated C (build/gen/gen_*.c, 46 files): 27748059 bytes; build/ristar 37132488 bytes (text 13618695); build/ristar-headless 37061760 bytes
+
+===== PART A: LEAF VERIFIER STEP 1 (NOT LANDED) =====
+git apply step1.patch: clean, offsets only (tools/hand_accept.py +5, tools/verify_leaf.py +1); harness.c and verify_leaf.py keep main's timing-fix lines (refresh_deadline, m68k_refresh_skip). Added: mk/test.mk check-liveness after check-verify-leaf; dev HEAVY_TARGETS 'liveness check-liveness check-liveness-full'; mk/hand.mk $(if $(LIVE),--live) on hand-accept, hand-accept-batch, hand-verify; docs/reviews/0012-verifier-step1.md.
+$ ./dev check-verify-leaf (416 s), rc=2:
+  PASS: liveness functions=5299 dead_flag_bits=53.8%
+  PASS: hand-accept gate-self-test cases=503
+  not ok accepted live_flags_dead_015FC8 015FC8 (code 1): FAIL: verify-leaf FN=015FC8 seed=20351265 flag_x
+    first difference at the return: flag x original=1 candidate=0
+  not ok rejected alias-stack-queue-006474 (code 1, expected one of ['seed=\\d+ register_a1$']): FAIL: verify-leaf FN=006474 seed=20286925 cpu_refresh_deadline
+    first difference at the return: cpu field refresh_deadline original=6901C1DD3C candidate=6901C1D9BC
+  FAIL: check-verify-leaf accepted=14/15 mutants_rejected=77/78 open_attacks=1 failing=live_flags_dead_015FC8,alias-stack-queue-006474
+  build/gen/liveness.txt on main: '015FC8 live=d0,d1,d2,d3,d4,d5,d6,d7,a0,a1,a2,a3,a4,a5,a6,a7,X written=d0,a7,XNZVC ...'; in the worker's tree (base 5c69df3, before 0021m's edges): '015FC8 live=d0,d3,d4,d5,d6,d7,a0,...,a7' (X dead). The fixture's premise does not hold on main.
+$ ./dev check-liveness (157 s), rc=2: PASS: liveness table-bounds control_violations=86 current_violations=0 / PASS: liveness functions=5299 dead_flag_bits=53.8% / FAIL: liveness table-bound control: dropping the first pair of idle gave exit 2 and no trap
+$ ./dev check-liveness-full (33 s), rc=2: FAIL: liveness table-bound control: dropping the first pair of idle gave exit 2 and no trap
+check-hand was stopped (part A out). Each failure needs the verifier worker's decision, so part A was taken out of the tree (git restore, new files removed). The rebased patch (all of the above, 31 files): build/work/0021o/A-step1-on-c367152.patch, sha256 ec4ceb4b...
+Not done either (not in the brief's lists): docs/briefs/decompile-cluster.md 152-156 and docs/briefs/README.md 44-45 "until MF1".
+
+===== PART B: STATIC FOLLOW-UP ROUNDS 1-3 =====
+patch -p1 < tools-5-cumulative.patch: clean except docs/notes/indirect_targets.md hunk 7 'succeeded at 579 with fuzz 2' (main's 0021n paragraph on 045F1E sits after the replaced table; checked by reading: the new table rows replace the old, the paragraph follows the E57D sentence).
+edges-4-on-integrator-045F1E.patch --dry-run on main: 'Hunk #6 FAILED at 421', 'Hunk #9 FAILED at 1403': 0021n put its 045F1E hand record at the END of db/indirect_sites.txt with its own reason, while the patch expects it in place as 'table 045F1E bra 045F22 4 10 inline@045F46 -- idiom b; scanner said ...'. Mechanical resolution: eb8e684's db/indirect_sites.txt with that line in place (the delivery's stated base) + the patch = byte-identical to the worker's worktree db/indirect_sites.txt (cmp); that file was used. db/indirect.txt keeps 'j 045F1E 045F46' (DELIVERY-4: slot 9, inside the reasoned set).
+cmp against the worker's worktree: tools/indirect_surface.py, tools/m68k/indirect_db.py, tools/callgraph.py, mk/callgraph.mk, tests/indirect_surface/{selftest.py,surface.txt}, db/indirect_sites.txt identical; docs/notes/indirect_targets.md differs only by main's 0021n paragraph plus one added sentence (0021o's 045F1E record). docs/reviews/0015-static-followup.md copied (cmp equal).
+mk/test.mk: check-callgraph-tables after check-indirect-surface; dev HEAVY_TARGETS + check-callgraph-tables (it rewrites build/analysis/callgraph.*).
+$ ./dev clean (build/work/0021o parked in rom/ meanwhile), then:
+$ ./dev analyze (38 s): PASS: analyze
+$ ./dev translate (7 s): functions: 5857, instructions: 117198, untranslated instructions: 0
+$ ./dev build (139 s): PASS: hand-shipped functions=2
+$ ./dev oracle (12 s)
+$ ./dev check-indirect-surface (286 s): PASS: indirect-surface-selftest cases=54 / PASS: check-indirect-surface proven=58 structural=561 sibling_excused=0 exceeding_writer=27 crash_excused=10 observed_only=3 speculative=0 unknown=0 hand_reviewed=1 spec_one_past_end=472
+$ ./dev check-callgraph-tables (5 s): PASS: callgraph functions=5856 edges=20154 tables=605 table_edges=5960 / PASS: callgraph-tables-unit tests=29 / PASS: check-callgraph-tables tables=605 table_edges=5960
+$ ./dev check-translate (92 s): PASS: check-translate functions=5856 instructions=117127 untranslated=0
+$ ./dev check-deferral-empty: PASS: check-deferral-empty deferred=0
+$ ./dev check-timing-lead (17 s): PASS: check-timing-lead movie=level1 first_difference frame=159 line=22 pc=004E52 lead=154 polls=710 lead_min=0 lead_median=0 lead_max=0 lead_mean=0.0 nonzero=0
+generated C (50 files): 27748059 -> 30134094 bytes (+2386035, +8.6 %); build/ristar 37132488 -> 40340592 bytes (text 13618695 -> 14812935); build/ristar-headless 37061760 -> 40273960
+012C0E: build/gen/gen_functab.c '{ 0x012C0Eu, fn_012C0E }'; db 'table 012BF6 bra 012BFA 4 6 peer@012C6E' (was '4 4 invalid@012C0A').
+$ ./dev trace-compare MOVIE=<m> FRAMES=<n> TRACE_CYCLES=1 DEFER=build/gen/deferred.txt:
+  idle 3000 (27 s): trace: identical instructions=34113899 (time included) / PASS: trace-compare
+  level1 3600 (31 s): trace: identical instructions=41488909 (time included) / PASS: trace-compare   (0021n: the same count)
+  round1_clear 12600 (130 s): trace: identical instructions=143450779 (time included) / PASS: trace-compare
+  round1_long 14000 (132 s): trace: identical instructions=159558457 (time included) / PASS: trace-compare
+$ ./dev check-ref-pictures (1058 s; every reference capture regenerated from this tree, none copied): the PASS line is byte-identical to 0021n's; every 'equal' and 'within64px' equals its stored floor in both configurations (30 lines, build/work/0021o/logs/B3-floors-new.txt). No floor moved.
+PASS: check-ref-pictures held=attract:3766/9000,boss_rush:5000/5000,grab_b:7000/7000,idle:2597/3000,level1:3600/3600,options:3399/3400,pause:3200/3200,random:6000/6000,round1_clear:12599/12600,round1_long:13998/14000,round_select:4399/4400,sound_test:1740/1740,sound_theater:4400/4400,time_attack:5000/5000,user_round1_clear:19357/20520 sound=attract:9000/9000,boss_rush:5000/5000,grab_b:7000/7000,idle:3000/3000,level1:3600/3600,options:3400/3400,pause:3200/3200,random:6000/6000,round1_clear:12600/12600,round1_long:14000/14000,round_select:4400/4400,sound_test:1740/1740,sound_theater:4400/4400,time_attack:5000/5000,user_round1_clear:20520/20520
+$ ./dev check-movies (122 s): PASS: check-movies movies=15 configs=2
+commits deedd62 (tools, database, notes, review 0015), 6295d5a (test list).
+
+===== PART C: DOCS =====
+From the design worktree t3-1fe878e2-... (untracked there), copied unchanged (cmp): docs/notes/stage2_exact_timing.md, docs/notes/decomp_side_build.md, docs/reviews/0013-stage2-design.md. Read for ROM copies: code blocks are hand-written C sketches of 015FC8 and command lines; no disassembly, no byte dumps.
+LEFT OUT: docs/reviews/0014-decomp-side-build.md: its M4 (lines 183-189) gives "Its whole body:" of fn_006C6C as three lines of translated code (L_006C6C ... L_006C72: rts), a whole-routine listing (rule 1). STATUS lists it as open.
+commit 9ccc6cc.
+
+===== PART D: STATUS =====
+New top part: this pass, the trap picture (what the gate guarantees and what not), part A's failure and recorded condition, open items; 0021n's sections moved under "Pass 0021n (history)"; the predicted 012BF6 trap removed from the open list (fixed). commit 5b5db57.
+
+===== PART E: FULL TEST =====
+All changes committed before the run (tree clean apart from build/).
+$ ./dev test (17:54-18:51, one run): FULLTEST rc=0 seconds=3395
+measured: build seconds=1 max_rss=119M exit=0
+measured: check-analysis-unit seconds=1 max_rss=65M exit=0
+measured: check-db seconds=1 max_rss=20M exit=0
+measured: check-cycles seconds=1 max_rss=20M exit=0
+measured: check-decode seconds=1 max_rss=20M exit=0
+measured: check-difftest-selftest seconds=5 max_rss=96M exit=0
+measured: check-difftest seconds=13 max_rss=250M exit=0
+measured: check-platform-core seconds=1 max_rss=73M exit=0
+measured: check-hand-helpers seconds=25 max_rss=82M exit=0
+measured: check-platform-sched seconds=2 max_rss=89M exit=0
+measured: check-platform-vdp-io seconds=1 max_rss=72M exit=0
+measured: check-backend-sdl seconds=16 max_rss=93M exit=0
+measured: check-play seconds=225 max_rss=239M exit=0
+measured: check-vdp-render seconds=11 max_rss=73M exit=0
+measured: check-ramcode seconds=3 max_rss=20M exit=0
+measured: check-ram-trampoline seconds=0 max_rss=71M exit=0
+measured: check-worklist seconds=1 max_rss=112M exit=0
+measured: check-game-objects-selftest seconds=1 max_rss=63M exit=0
+measured: check-game-objects seconds=4 max_rss=119M exit=0
+measured: analyze seconds=2 max_rss=130M exit=0
+measured: check-translate seconds=80 max_rss=351M exit=0
+measured: check-indirect-surface seconds=237 max_rss=217M exit=0
+measured: check-callgraph-tables seconds=1 max_rss=96M exit=0
+measured: check-clean-build seconds=9 max_rss=338M exit=0
+measured: check-sync-lists seconds=7 max_rss=80M exit=0
+measured: check-verify-tree seconds=57 max_rss=166M exit=0
+measured: check-verify-leaf seconds=363 max_rss=95M exit=0
+measured: check-rig-defer seconds=9 max_rss=118M exit=0
+measured: check-hand seconds=536 max_rss=119M exit=0
+measured: check-movies seconds=110 max_rss=20M exit=0
+measured: check-platform-render seconds=1 max_rss=67M exit=0
+measured: check-ref-pictures seconds=980 max_rss=38M exit=0
+measured: check-game-sound seconds=36 max_rss=74M exit=0
+measured: check-sdl-audio seconds=109 max_rss=91M exit=0
+measured: check-sdl-input seconds=248 max_rss=96M exit=0
+measured: check-session seconds=242 max_rss=69M exit=0
+measured: check-trap-report seconds=28 max_rss=65M exit=0
+measured: check-timing-lead seconds=10 max_rss=947M exit=0
+measured: check-deferral-empty seconds=0 max_rss=20M exit=0
+measured: check-timing-vectors seconds=1 max_rss=76M exit=0
+measured: check-timing-lead-rig seconds=11 max_rss=947M exit=0
+PASS: check-analysis-unit
+PASS: check-db
+PASS: check-cycles
+PASS: check-decode
+PASS: check-difftest-selftest
+PASS: check-difftest
+PASS: check-platform-core
+PASS: hand-helpers
+PASS: hand-helpers
+PASS: check-hand-helpers cases=65 states=2000 seed=20261209
+PASS: check-platform-sched
+PASS: check-platform-vdp-io
+PASS: check-backend-sdl
+PASS: check-play cases=16
+PASS: check-vdp-render exact=180/180
+PASS: check-ramcode size=2218
+PASS: check-ram-trampoline
+PASS: check-worklist
+PASS: check-game-objects-selftest
+PASS: check-game-objects binaries=6 objects=146 symbols=36270
+PASS: analyze
+PASS: check-translate functions=5856 instructions=117127 untranslated=0
+PASS: check-indirect-surface proven=58 structural=561 sibling_excused=0 exceeding_writer=27 crash_excused=10 observed_only=3 speculative=0 unknown=0 hand_reviewed=1 spec_one_past_end=472
+PASS: check-callgraph-tables tables=605 table_edges=5960
+PASS: check-clean-build files=1049 gen=50 objects=141 rev=worktree
+PASS: check-sync-lists cases=9
+PASS: check-verify-tree functions=5857 identical=5856
+PASS: check-verify-leaf accepted=14 mutants_rejected=74/74 open_attacks=1
+PASS: check-rig-defer
+PASS: verify-leaf FN=0044AE states=20000 coverage=1/1 edges=0/0 rarest_edge=0 seed=6087067545780633814 source=5c4aba54ed44c1a8
+PASS: verify-leaf FN=0C8DC0 states=20000 coverage=1/1 edges=0/0 rarest_edge=0 seed=3935448248002812943 source=222980eb7d66b400
+PASS: check-hand functions=2 executed=2 never_executed=0 readability_debt=0
+PASS: check-movies movies=15 configs=2
+PASS: check-platform-render
+PASS: check-ref-pictures held=attract:3766/9000,boss_rush:5000/5000,grab_b:7000/7000,idle:2597/3000,level1:3600/3600,options:3399/3400,pause:3200/3200,random:6000/6000,round1_clear:12599/12600,round1_long:13998/14000,round_select:4399/4400,sound_test:1740/1740,sound_theater:4400/4400,time_attack:5000/5000,user_round1_clear:19357/20520 sound=attract:9000/9000,boss_rush:5000/5000,grab_b:7000/7000,idle:3000/3000,level1:3600/3600,options:3400/3400,pause:3200/3200,random:6000/6000,round1_clear:12600/12600,round1_long:14000/14000,round_select:4400/4400,sound_test:1740/1740,sound_theater:4400/4400,time_attack:5000/5000,user_round1_clear:20520/20520
+PASS: check-game-sound movies=3 writes=1142985 differing=0 min_correlation=0.9620
+PASS: check-sdl-audio no_audio=video-only no_video=explained frames=3600 submitted=2883714 refills_after_start=0 host_stall_refills=0 min_queue=1511 max_queue=2887 growth=244 host_hz=60.5536 interval_mean_ms=16.496 interval_worst_ms=17.593 work_mean_ms=3.352 work_worst_ms=13.027
+PASS: sdl-input frames=1400 controller_cases=67
+PASS: check-session cases=11 replayed_frames=13701
+PASS: check-trap-report checks=7 trap_frame=843 edge='j 006C8E 004C4C'
+PASS: check-timing-lead movie=level1 first_difference frame=159 line=22 pc=004E52 lead=154 polls=710 lead_min=0 lead_median=0 lead_max=0 lead_mean=0.0 nonzero=0
+PASS: check-deferral-empty deferred=0
+PASS: check-timing-vectors vectors=353 time_differences=0 table_differences=0 result_notes=44
+PASS: check-timing-lead-rig movie=level1 first_difference frame=159 line=22 pc=004E52 lead=154 polls=710 lead_min=0 lead_median=0 lead_max=0 lead_mean=0.0 nonzero=0
+PASS: test 40 checks
+
+===== TEST TIME (from tests/infra/measured.py lines of the full run; total 3395 s wall) =====
+per check, slowest first (seconds):
+  check-ref-pictures             980
+  check-hand                     536
+  check-verify-leaf              363
+  check-sdl-input                248
+  check-session                  242
+  check-indirect-surface         237
+  check-play                     225
+  check-movies                   110
+  check-sdl-audio                109
+  check-translate                 80
+  check-verify-tree               57
+  check-game-sound                36
+  check-trap-report               28
+  check-hand-helpers              25
+  check-backend-sdl               16
+  check-difftest                  13
+  check-vdp-render                11
+  check-timing-lead-rig           11
+  check-timing-lead               10
+  check-clean-build                9
+  check-rig-defer                  9
+  check-sync-lists                 7
+  check-difftest-selftest          5
+  check-game-objects               4
+  check-ramcode                    3
+  check-platform-sched             2
+  analyze                          2
+  build                            1
+  check-analysis-unit              1
+  check-db                         1
+  check-cycles                     1
+  check-decode                     1
+  check-platform-core              1
+  check-platform-vdp-io            1
+  check-worklist                   1
+  check-game-objects-selftest      1
+  check-callgraph-tables           1
+  check-platform-render            1
+  check-timing-vectors             1
+  check-ram-trampoline             0
+  check-deferral-empty             0
+  sum of the above              3390
+the five slowest take 2369 s: check-ref-pictures 980, check-hand 536, check-verify-leaf 363, check-sdl-input 248, check-session 242
+
+$ ./dev check-movies-long (after the test, 1646 s): PASS: check-movies-long runs=122 configs=2 frames=859200
+
+===== COMMITS (branch t3/pass-0021o-verifier-static-followup, on c367152) =====
+902e8e1 Docs: STATUS records the full test's time and the re-typed play-ahead movies waiting for the next pass
+5b5db57 Docs: STATUS after pass 0021o
+9ccc6cc Docs: the stage-2 exact-timing design note and the decompiled side build design, with review 0013
+6295d5a Test list: check-callgraph-tables in ./dev test after check-indirect-surface, and a heavy target
+deedd62 Static follow-up rounds 1-3 (review 0015): ...
+(and this log)
+
+===== NOT LANDED =====
+The leaf verifier's step 1 (part A above). Review 0014 (part C above). The play-ahead worker's DELIVERY-6..10 (seven re-typed movies): they arrived after this pass's full test, so they wait for the next pass (orchestrator's item F).
+
+===== LANDING =====
+In MAIN: git status --short must show only the four untracked candidates/fn_* directories; git merge --ff-only; then ./dev clean, build, oracle, check-play, check-deferral-empty, check-timing-lead, check-indirect-surface in MAIN (results in the integrator's report).
