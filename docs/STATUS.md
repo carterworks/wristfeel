@@ -25,6 +25,8 @@ The owner, verbatim: "okay. option C". Two builds from one source tree (docs/DES
   - on the current build (sound and held end at the same place): round 1-2 at x 4300, frame 27,999 of the held_round1_boss inputs (not landed: its boss route is desynced); landed: movies/round1_clear, round 1-1 cleared, round 1-2 to x 320 at frame 12,599, both configurations;
   - on the pre-timing-fix build: sound, round 2-1 flood arena won, frame 39,356 (the trap at 39,357 is fixed by 0021n's edge); held, round 2-1 at the tower, frame 27,999; predicted on the test rig only: round 2-2 at x 1271.
 - `./dev test` on this pass's tree: `PASS: test 40 checks`, 3395 s, one run, nothing rerun (logs/0021o-batch.log).
+- Full test: 3395 s (0021n: 3802 s); being cut by the test-speed task, target under 600 s. The five slowest checks take 2369 s: check-ref-pictures 980, check-hand 536, check-verify-leaf 363, check-sdl-input 248, check-session 242 (per-check table in logs/0021o-batch.log).
+- Waiting for the next pass: the play-ahead worker's re-typed movies on the current build (DELIVERY-6 to DELIVERY-10 in MAIN/build/work/level-end-delivery/, seven movies; reported: bonus area, round 1-2, the round 1 boss, round 2-1 through the flood arena with 045F1E -> 045F46 executed, the continue branches, no trap). Not verified or landed in this pass: they arrived after its full test.
 - POLICY (since 0021m): any indirect edge or entry found by any worker reaches the integrator in the same pass cycle as a database-only change.
 
 #### STATIC FOLLOW-UP ROUNDS 1-3: LANDED (pass 0021o: deedd62, 6295d5a)
