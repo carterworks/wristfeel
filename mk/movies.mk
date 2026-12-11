@@ -39,41 +39,20 @@ check-movies: $(MOVIES_GAME) $(MOVIES_RIG) $(MOVIES_CYCLES)
 	@if [ ! -f "$(MOVIES_DEFER)" ]; then \
 	  echo "FAIL: check-movies missing $(MOVIES_DEFER) - run ./dev build"; exit 1; \
 	fi
-	@set -e; n=0; \
+	@mkdir -p $(MOVIES_RUN); jobs=$(MOVIES_RUN)/check-jobs.txt; : >$$jobs; n=0; \
 	for movie in $(MOVIES_ALL); do \
 	  frames=$$(awk '/^# frames:/ { print $$3; exit }' movies/$$movie.txt); \
 	  if [ -z "$$frames" ]; then frames=3000; fi; \
 	  if [ "$$frames" -gt $(MOVIES_CHECK_FRAMES) ]; then frames=$(MOVIES_CHECK_FRAMES); fi; \
 	  for config in $(MOVIES_CONFIGS); do \
-	    case $$config in held) flag=--z80-held ;; *) flag= ;; esac; \
-	    dir=$(MOVIES_RUN)/$$movie/check-$$config; \
-	    mkdir -p "$$dir/game" "$$dir/rig"; \
-	    if ! "$(MOVIES_GAME)" --rom $(ROM) --movie movies/$$movie.txt --frames $$frames $$flag \
-	        --out "$$dir/game" > "$$dir/game.log" 2>&1; then \
-	      echo "FAIL: check-movies $$movie $$config game stopped early:"; \
-	      tail -5 "$$dir/game.log"; exit 1; \
-	    fi; \
-	    if ! "$(MOVIES_RIG)" --cycles "$(MOVIES_CYCLES)" --defer "$(MOVIES_DEFER)" --rom $(ROM) \
-	        --movie movies/$$movie.txt --frames $$frames $$flag \
-	        --out "$$dir/rig" > "$$dir/rig.log" 2>&1; then \
-	      echo "FAIL: check-movies $$movie $$config rig stopped early:"; \
-	      tail -5 "$$dir/rig.log"; exit 1; \
-	    fi; \
-	    if ! python3 tools/compare_runs.py "$$dir/game" "$$dir/rig" \
-	        --require fb,ram,vram,cram,vsram,regs --name "game-rig-$$movie-$$config" \
-	        > "$$dir/compare.txt" 2>&1; then \
-	      cat "$$dir/compare.txt"; \
-	      echo "FAIL: check-movies $$movie $$config game differs from rig"; exit 1; \
-	    fi; \
-	    if ! awk -v want=$$frames '/^fb:/ { if ($$2 != "compared=" want) exit 1 }' \
-	        "$$dir/compare.txt"; then \
-	      echo "FAIL: check-movies $$movie $$config compared fewer than $$frames frames"; \
-	      cat "$$dir/compare.txt"; exit 1; \
-	    fi; \
-	    echo "check-movies $$movie $$config frames=$$frames equal"; \
+	    echo "$$movie-$$config 128 $$frames -- bash tests/movies/check_movie.sh $$movie $$config $$frames" \
+	      "$(MOVIES_GAME) $(MOVIES_RIG) $(MOVIES_CYCLES) $(MOVIES_DEFER) $(ROM) $(MOVIES_RUN)/$$movie/check-$$config" >>$$jobs; \
 	  done; \
 	  n=$$((n + 1)); \
 	done; \
+	if ! python3 tools/run_jobs.py --log-dir $(MOVIES_RUN)/check-logs $$jobs; then \
+	  echo "FAIL: check-movies (each failed movie is named above with its log)"; exit 1; \
+	fi; \
 	if [ -f "$(MOVIES_COVERAGE)/report.json" ]; then \
 	  python3 tools/movie_coverage.py summary; \
 	else \
