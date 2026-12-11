@@ -1,6 +1,6 @@
 # Status
 
-State described: integration pass 0021o (the static follow-up rounds 1-3 with review 0015; the stage-2 and decompiled-build design notes with review 0013; the leaf verifier's step 1 was NOT landed, see below). The 0021n and older parts below are kept for history; where they disagree, this top part is newer. "Held" means the `--z80-held` test configuration, "sound" the game as played.
+State described: integration pass 0021p (test speed stages 0 and 1; the owner's data moved out of build/ into local/; the seven re-typed play-ahead movies; review 0014). The 0021o and older parts below are kept for history; where they disagree, this top part is newer. "Held" means the `--z80-held` test configuration, "sound" the game as played.
 
 ## The owner's decision of 2026-12-10: two builds
 
@@ -9,11 +9,80 @@ The owner, verbatim: "okay. option C". Two builds from one source tree (docs/DES
 - The DECOMPILED build (`build/ristar-decomp`) is the program made of hand-written C with its own timing. Its standard: per-function equivalence for every function in it; every movie reaches its end with no trap; picture agreement with the exact build measured and reported per movie (a measurement, not a gate).
 - The quiet-call contract (hand-written functions kept frame-exact as a shadow) is shelved, not built; its note (docs/notes/stage2_exact_timing.md, review 0013) stays as a recorded option.
 - Switching `./play` to the decompiled build is the owner's decision, later, on evidence.
-- Decompiled build, per pass (functions, code bytes and executed instructions hand-written; per-movie agreement with the exact build): not built yet; implementation started (design docs/notes/decomp_side_build.md).
+- Decompiled build: not built on main yet; steps 1, 2, 5a, 7, 6a delivered and under review; shadow comparison (translation driving, hand-written function compared on every call) worker-reported identical on 15 movies.
 
 ## Now running / Next / Blocked
 
-- Updated by integration pass 0021o on 2026-12-10 at about 19:00 MST.
+- Updated by integration pass 0021p on 2026-12-10 at about 23:50 MST.
+- The owner's instruction of 2026-12-10, verbatim: "go as far as you can - figure out the level 2 crash, get frame perfect, etc." Priorities, in order:
+  - A. Play-ahead: play on from round 2-2 (the worker is paused there, below).
+  - B. Indirect surface: host the 70 alternate-decoding values (analysis and translator change, sized in docs/notes/indirect_targets.md section 7), most urgent sites first (01160E, 045F1E, 022DCC, then 04E3F8, 04E41E, 04EA5A).
+  - C. Frame-exact: the sound configuration equals the reference emulator on every frame of every default movie. NEW GAP found in this pass: round 2-1 (movie play_round2_1, below); next is the audio sample-stream comparison.
+  - D. Decompilation: the decompiled build (delivered steps under review 0016); the leaf verifier's step 1 is being re-made against e97321a.
+  - E. Browser parity.
+- Furthest point played with no stop, verified on the current build in this pass: round 2-1's flood arena won (about frame 34,852), round 2-1 cleared (about 35,280), round 2-2 at its start, frame 36,399 of movies/play_round2_1 (sound; FFE57D=04 x=40 y=336, no trap). Held runs the same inputs to the end with no trap but is still in round 2-1 there (x 3595). The play-ahead worker reports going further and pausing in round 2-2 in a closed pocket under a rock wall at frame 38,520 (no trap; movie play_round2_2 not delivered, not verified here).
+- Both trap sites found in play are now EXECUTED by landed movies, counted on this pass's trace binary (`ristar-trace` instruction dump, transfers counted by the integrator): the owner's bonus-area trap 004982 -> 0049B2, 368 times in play_bonus_treasure (and in play_round2_1, which starts with the same inputs); the round 2-1 flood trap 045F1E -> 045F46, 249 times in play_round2_1 (frames about 34,600-35,100).
+- `./dev test` on this pass's tree: the run (`./dev test`, 21:49-22:52) passed 34 checks in order and stopped at check-sdl-audio, a real-time check, with `FAIL: check-sdl-audio the back end dropped 28 game frames of audio` (a 177 ms host stall at load 16-18, other agents' test runs); the nine checks after it, never reached, were then run on the same tree as `./dev test TEST_CHECKS="check-sdl-input ... check-test-infra"`: `PASS: test 9 checks` (653 s); check-sdl-audio rerun alone: at load 4.1 `FAIL: check-sdl-audio the queue was empty after a paced frame` (one 80 ms stall at frame 3574), at load 3.0 `PASS: check-sdl-audio ... refills_after_start=0 host_stall_refills=0`. This pass changed nothing that runs per frame in that check (only the session directory chosen at start) (logs/0021p-batch.log).
+- full test: 4457 s (0021o: 3395 s; same machine, shared with other agents, load 12-20 for most of the run). The owner's target is every suite in 5 minutes or less; stage 1 (reference cache, parallel replays) is in, the remaining time is in the serial leaf verifier checks and the real-time paced checks, which stages 2-4 address. This pass also added seven long movies (148,250 frames) to the default list, which every whole-movie check replays (check-ref-pictures, check-hand). The ten slowest checks: check-hand 1469, check-ref-pictures 696, check-verify-leaf 478, check-indirect-surface 391, check-session 308, check-sdl-input 256, check-play 242, check-translate 149, check-sdl-audio 108 (the passing rerun), check-verify-tree 66 (the whole table: logs/0021p-batch.log; baseline: tests/infra/test_times.txt, updated from this run).
+- Next (reviewed or reworked for the next pass, NOT in this one): the leaf verifier's step 1 (being reworked against e97321a); the decompiled build's steps 1, 2, 5a, 7, 6a (delivered, under review 0016); snapshots (in progress); test-speed stages 2-4 (SDL start-up stall, paced checks run together, the machine-wide scheduler, content-keyed coverage).
+- POLICY (since 0021m): any indirect edge or entry found by any worker reaches the integrator in the same pass cycle as a database-only change.
+
+#### WHERE YOUR DATA LIVES (pass 0021p)
+
+- `local/sessions/`: your recorded play (`.movie`), trap reports (`.trap`) and audio logs (`.audio`); `./play` and `build/ristar` write there by default (newest 20 kept).
+- `local/evidence/`: videos and recordings made for you (the game beside the reference emulator, left = game, right = reference; a WAV of the game's own sound; `README.txt` says what each is and for which commit). Remade with `./dev evidence`.
+- `local/deliveries/`: workers' deliveries.
+- No make target touches `local/`: `./dev clean` removes only the compiled and generated products listed in mk/clean.mk, `./dev clean-cache` only the derived caches; `./dev check-local-kept` (in `./dev test`) proves that no target removes anything under `local/` or `build/work/`. `local/` is ignored by git.
+- The sessions and evidence that were under build/ before this pass (build/sessions, build/sound, build/pictures, a status video) were deleted by an earlier `./dev clean`; the evidence set has been regenerated on the current build in `local/evidence/`. Older parts of this file still name build/sessions, build/sound and build/pictures: those are the old places.
+
+#### TEST SPEED STAGES 0 AND 1: LANDED (pass 0021p: 247dfbb, 75af19c)
+
+- Stage 0: `./dev clean` removes an explicit list of products (mk/clean.mk) and names any entry of build/ it does not know instead of deleting it; `./dev clean-cache` removes the caches. `PASS: check-clean`.
+- Stage 1: reference-emulator captures are cached by content (reference binary, ROM, movie, command line) in build/cache/captures and verified on every read; movie replays run in parallel with output in list order; `./dev test` ends with a per-check time table against tests/infra/test_times.txt. `PASS: check-test-infra controls=14`.
+- The cache proven on the real corpus: check-ref-pictures with the cache bypassed (`REFRESH=1`, every reference capture made again: 330 s) and warm (`reference captures: hit=15`: 247 s, at load 15-17) print PASS lines byte-identical to each other and to 0021o's, with all 30 per-movie measurements exactly at their stored floors in both runs. check-movies (`movies=15 configs=2`, 24 s) and check-game-sound (`movies=3 writes=1142985 differing=0 min_correlation=0.9620`, 23 s) print the same lines as in 0021o.
+
+#### THE OWNER'S DATA OUT OF build/: LANDED (pass 0021p: 1c00407)
+
+- Sessions default to `local/sessions/` (src/platform/session.c); `./play` says once if build/sessions/ still holds old files (it moves nothing). `./dev evidence` writes to `local/evidence/` and refuses any path under build/. `check-local-kept` (with its build/work case on) is in `./dev test`.
+- Checks after the change: `PASS: check-local-kept cases=4 targets=clean,clean-cache planted=7 build_work=kept`, `PASS: check-session cases=11 replayed_frames=13699`, `PASS: check-play cases=16`, `PASS: sdl-input frames=1400 controller_cases=67`, `PASS: check-trap-report checks=7 trap_frame=843 edge='j 006C8E 004C4C'`; no core dump recorded (`coredumpctl list --since -3h`: none).
+
+#### THE RE-TYPED PLAY-AHEAD MOVIES: LANDED (pass 0021p: 5b2bd6a)
+
+Typed by the play-ahead worker on the fixed timing; verified here on this pass's build (inputs unchanged; each header now carries a VERIFIED line). Every run reaches its last frame with no trap; the place at the last frame (scene FFE57D, x, y; mode FFEA00, lives FFE578) and the last hash line are exactly as delivered.
+
+| movie (frames) | where it ends (sound) | held | floors sound (equal/within 64 px) | floors held |
+|---|---|---|---|---|
+| play_bonus_treasure (11400) | round 1-2 start: 01, x 48, y 751 | same place | 11400/11400 | 11361/11363 |
+| play_round1_2 (19500) | round 1 boss stage start: 02, x 48, y 959 | same place | 19500/19500 | 19452/19455 |
+| play_round1_boss (25650) | round 2-1 start: 03, x 48, y 719 | same place | 25650/25650 | 23375/23532 |
+| play_round2_1 (36400) | round 2-2 start: 04, x 40, y 336 | still in 2-1, x 3595 | 33163/36397 | 23411/23644 |
+| play_continue_yes (18800) | 1-2 restarted: 01, x 48, mode 000C, lives 4 | same place | 18800/18800 | 18761/18763 |
+| play_continue_no (18000) | GAME OVER: 0E, mode 0054, lives 255 | same place | 18000/18000 | 17961/17963 |
+| play_continue_timeout (18500) | GAME OVER by time-out: 0E, mode 0054, lives 255 | same place | 18500/18500 | 18461/18463 |
+
+- In the default list (movies/), so check-movies, check-ref-pictures and check-hand run them: `PASS: check-movies movies=22 configs=2`.
+- NEW FIDELITY GAP (priority C): play_round2_1 in the sound configuration differs from the reference emulator in the picture on 3,237 frames from frame 25,672 (round 2-1, every other frame at first; worst 132 differing pixels, so 36,397 of 36,400 frames are within 64 px) and in VSRAM on 1,423 frames, while RAM, VRAM, CRAM and the VDP registers are equal on every frame. The game state is the same; what differs is the vertical scroll the picture is drawn with, so the suspect is the timing of mid-frame VSRAM writes in the platform's VDP, not the translation. Its sound floor is stored at the measured value (33163/36397), the only sound floor below full; the comment in tests/ref_pictures/floors_sound.txt says why.
+- The older desynced movies (play_bonus_treasure 12900 etc., trap_round2_1_flood, held_round1_boss) are replaced by these and not landed.
+
+#### REVIEW 0014: LANDED (pass 0021p: 6cfa2fc)
+
+- docs/reviews/0014-decomp-side-build.md, now redacted: its finding M4 describes fn_006C6C (the vertical-blank wait) in words; checked by the integrator: no code block and no routine listing in the file.
+
+#### Open items
+
+- The leaf verifier's step 1: being re-made against e97321a by its worker.
+- docs/briefs/decompile-cluster.md and docs/briefs/README.md still say "until MF1" for the aliasing limit; that changes with the verifier's step 1.
+- Names to correct in the names database: FFAEEC is the player's death state, not "level_end_state"; FFE5AE is the round's end x (bit 15 = cleared), not "hud_vram_offset".
+- For the difftest owner: on DIVU/DIVS overflow the reference sets N=1 and C=0, the oracle core (and so the game) leaves N; 44 timing vectors show it (`result_notes=44`).
+- oracle/rig.mk compiles src/platform objects without header dependencies (same gap mk/game.mk had); a clean oracle build is needed after a `struct cpu` change.
+- mk/ref_pictures.mk's comment still calls floors.txt the strict table.
+- `./dev worklist-summary` prints `eligible: 0 of <functions>` on a fresh build until `./dev movies-measure` has written the coverage.
+- New products of the decompiled build and snapshots (for example build/check-snapshots in a worker's tree) must be added to mk/clean.mk's lists when they land; until then `./dev clean` keeps and names them.
+
+#### Pass 0021o (history)
+
+
+- (0021o's block, superseded by the top part) Updated by integration pass 0021o on 2026-12-10 at about 19:00 MST.
 - The owner's instruction of 2026-12-10, verbatim: "go as far as you can - figure out the level 2 crash, get frame perfect, etc." Priorities, in order:
   - A. Play-ahead: re-type the desynced play-ahead movies on the fixed timing (list below), then play on from round 1-2.
   - B. Indirect surface: host the 70 alternate-decoding values (analysis and translator change, sized in docs/notes/indirect_targets.md section 7), most urgent sites first (below).
