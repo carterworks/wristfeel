@@ -278,7 +278,15 @@ init_error() {
   grep -m1 '^plat_init:' "$log" | sed 's/^plat_init: //' || true
 }
 
+old_sessions="$root/build/sessions"
+note_old_sessions() {
+  local files=("$old_sessions"/*)
+  [ "${#files[@]}" = 0 ] ||
+    say "${#files[@]} file(s) of earlier sessions are still in $old_sessions (not moved: build/ is disposable, copy any you want to keep); new sessions go to $root/local/sessions/"
+}
+
 game_args=("$@")
+note_old_sessions
 check_rom
 ensure_built
 

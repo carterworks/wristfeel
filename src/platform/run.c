@@ -44,7 +44,7 @@ static void usage(void)
           "  --sound-log FILE    write every YM2612 and PSG write with its master-clock time\n"
           "%s%s%s",
           plat_session
-              ? "  --session-dir DIR   record the session's inputs there (default: sessions/ next to the binary)\n"
+              ? "  --session-dir DIR   record the session's inputs there (default: local/sessions/ in the repository)\n"
               : "",
           plat_interactive
               ? "  --keyboard-too      keep the keyboard's game keys after a controller is used\n"

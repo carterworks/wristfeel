@@ -29,15 +29,15 @@ or, equivalently, `nix run` in the repository root (the flake app runs `./play` 
    The game's own lines follow: which controller SDL opened, and which file records the session, for example
    ```
    ristar: no controller seen by SDL (keyboard only)
-   ristar: session: recording inputs to /home/you/ristar/build/sessions/20261210-022626-3068312.movie
+   ristar: session: recording inputs to /home/you/ristar/local/sessions/20261210-022626-3068312.movie
    ```
 6. When the game has stopped, repeats its exit line (below) as the last line on the terminal.
    When the exit status is not 0 it first prints the session file's path and how to report the problem:
    ```
-   ristar: exit: signal SIGSEGV at frame 122; inputs recorded in /…/build/sessions/20261210-022704-3069960.movie
-   play: the inputs of this session are in /…/build/sessions/20261210-022704-3069960.movie
-   play: to report it, send that file and the lines above; it replays exactly with: ./dev -- build/ristar-headless --rom rom/ristar.md --movie /…/build/sessions/20261210-022704-3069960.movie
-   ristar: exit: signal SIGSEGV at frame 122; inputs recorded in /…/build/sessions/20261210-022704-3069960.movie
+   ristar: exit: signal SIGSEGV at frame 122; inputs recorded in /…/local/sessions/20261210-022704-3069960.movie
+   play: the inputs of this session are in /…/local/sessions/20261210-022704-3069960.movie
+   play: to report it, send that file and the lines above; it replays exactly with: ./dev -- build/ristar-headless --rom rom/ristar.md --movie /…/local/sessions/20261210-022704-3069960.movie
+   ristar: exit: signal SIGSEGV at frame 122; inputs recorded in /…/local/sessions/20261210-022704-3069960.movie
    ```
    After a SIGKILL the game cannot say anything; the last line is then `play: the game ended without an exit line: killed by SIGKILL (status 137)`.
    Its exit status is the game's.
@@ -128,7 +128,7 @@ Only the SDL binary (`build/ristar`, `plat_interactive` in its backend) prints a
 What you see: the game's last line, `ristar: exit: <reason>`, which `./play` repeats as the very last line on the terminal (the table above lists every reason and its exit status).
 A quit (window closed, Ctrl+Q, `--frames`) ends there. Any other stop adds where its files are and how to report it.
 
-Two files can describe a stop, both in `build/sessions/` under the same name:
+Two files can describe a stop, both in `local/sessions/` under the same name:
 
 - `<YYYYMMDD-HHMMSS>-<pid>.movie`: the session, every input of player 1 (section "Sessions"); it is written for every run, so it exists after any stop, even after SIGKILL.
 - `<YYYYMMDD-HHMMSS>-<pid>.trap`: the trap report, written only when the game stops at a trap of the 68000 runtime, `TRAP pc=...` or `UNKNOWN TARGET ... from ... kind ...`: the translation met something it does not know (AGENTS.md rule 13). A Z80 trap (`TRAP z80 pc=...`) has no report yet: its runtime has no hook.
@@ -137,12 +137,12 @@ On a trap the exit line names both, and `./play` says what to do with them (the 
 
 ```
 UNKNOWN TARGET 03469C from 03467C kind j
-ristar: exit: TRAP UNKNOWN TARGET 03469C from 03467C kind j; inputs recorded in build/sessions/20261210-060006-3354671.movie; report in build/sessions/20261210-060006-3354671.trap
-play: the inputs of this session are in build/sessions/20261210-060006-3354671.movie
-play: the game stopped at a trap; its report is in build/sessions/20261210-060006-3354671.trap
-play: to report it, send both files and the lines above; the inputs replay exactly with: ./dev -- build/ristar-headless --rom rom/ristar.md --movie build/sessions/20261210-060006-3354671.movie
-play: a developer turns the report into a database fix with: ./dev trap-to-db REPORT=build/sessions/20261210-060006-3354671.trap
-ristar: exit: TRAP UNKNOWN TARGET 03469C from 03467C kind j; inputs recorded in build/sessions/20261210-060006-3354671.movie; report in build/sessions/20261210-060006-3354671.trap
+ristar: exit: TRAP UNKNOWN TARGET 03469C from 03467C kind j; inputs recorded in local/sessions/20261210-060006-3354671.movie; report in local/sessions/20261210-060006-3354671.trap
+play: the inputs of this session are in local/sessions/20261210-060006-3354671.movie
+play: the game stopped at a trap; its report is in local/sessions/20261210-060006-3354671.trap
+play: to report it, send both files and the lines above; the inputs replay exactly with: ./dev -- build/ristar-headless --rom rom/ristar.md --movie local/sessions/20261210-060006-3354671.movie
+play: a developer turns the report into a database fix with: ./dev trap-to-db REPORT=local/sessions/20261210-060006-3354671.trap
+ristar: exit: TRAP UNKNOWN TARGET 03469C from 03467C kind j; inputs recorded in local/sessions/20261210-060006-3354671.movie; report in local/sessions/20261210-060006-3354671.trap
 ```
 
 To report a stop, send the `.movie` file, the `.trap` file if there is one, and the lines the terminal shows.
@@ -158,7 +158,7 @@ site: 03467C
 target: 03469C
 kind: j
 frame: 20050
-session: /home/you/ristar/build/sessions/20261210-060006-3354671.movie
+session: /home/you/ristar/local/sessions/20261210-060006-3354671.movie
 movie kind: inputs recorded by this run
 binary: /home/you/ristar/build/ristar-sdl-input
 build: commit 5c69df3 at build time
@@ -193,8 +193,8 @@ transfers (the last 32 indirect transfers through m68k_jump, oldest first; 14222
 ### From a report to a fix
 
 ```
-./dev trap-to-db REPORT=build/sessions/<name>.trap            # prints, writes nothing
-./dev trap-to-db REPORT=build/sessions/<name>.trap APPLY=1    # adds the edge and the regression movie
+./dev trap-to-db REPORT=local/sessions/<name>.trap            # prints, writes nothing
+./dev trap-to-db REPORT=local/sessions/<name>.trap APPLY=1    # adds the edge and the regression movie
 ```
 
 `tools/trap_to_db.py` reads the report and prints:
@@ -209,14 +209,15 @@ With `APPLY=1` it adds the edge through `tools/db.py add-edge` (which keeps the 
 
 ## Sessions
 
-Every run of `build/ristar` that does not replay a movie (`--movie`) records player 1's pad, exactly as the game latched it at the start of each frame (`run_pad`), in the project's movie format (`src/platform/movie.h`: one line `<frame> <buttons>` per change, buttons from `UDLRABCS` or `.`), to `build/sessions/<YYYYMMDD-HHMMSS>-<pid>.movie` (`sessions/` next to the binary; `--session-dir DIR` puts it elsewhere, which every check does so that checks never touch your sessions).
+Every run of `build/ristar` that does not replay a movie (`--movie`) records player 1's pad, exactly as the game latched it at the start of each frame (`run_pad`), in the project's movie format (`src/platform/movie.h`: one line `<frame> <buttons>` per change, buttons from `UDLRABCS` or `.`), to `local/sessions/<YYYYMMDD-HHMMSS>-<pid>.movie` (`local/sessions/` in the repository, the parent of the binary's directory; `--session-dir DIR` puts it elsewhere, which every check does so that checks never touch your sessions; missing directories are created).
+`local/` is gitignored and no make target removes or writes anything in it (`./dev check-local-kept`), so `./dev clean` keeps your sessions; before 2026-12-10 they went to `build/sessions/`, which a clean deletes. When `build/sessions/` still holds files, `./play` says at start how many and where, and that new sessions go to `local/sessions/`; it moves and deletes nothing.
 Each change is one unbuffered `write`, so a crash, a trap or a kill keeps every change up to the last frame the game ran; the file ends with `# exit: <reason>` and `# frames: N` unless the game was killed with SIGKILL.
 At start the game deletes all but the newest 19 sessions, so with the new one there are at most 20; the same holds for the audio logs beside them (section "Audio").
 
 Replay one exactly:
 
 ```
-./dev -- build/ristar-headless --rom rom/ristar.md --movie build/sessions/20261210-022626-3068312.movie --frames N --out /tmp/replay
+./dev -- build/ristar-headless --rom rom/ristar.md --movie local/sessions/20261210-022626-3068312.movie --frames N --out /tmp/replay
 ```
 
 with `N` from the `# frames:` line; after a SIGKILL any `N` up to the kill is right, because past the last line the pad holds its last state, which is what the game saw.
@@ -279,7 +280,7 @@ Beside every session file the game writes `<same name>.audio` (text, a few lines
   "not running" is time the game's thread did not run outside those calls (wall time minus the thread's CPU time): another program had the CPU, or the system stalled it. Time a measured call spent blocked stays with that call.
 - at the end, the totals (frames timed, refills, frames over budget and the longest, mean frame work, submits dropped on a full queue, session writes and the longest) and `# exit: <reason>`; after a crash signal one short totals line; after SIGKILL none.
 
-When there was at least one refill, the exit line says so and names the file: `ristar: exit: Ctrl+Q; 1 audio refill, see build/sessions/<name>.audio`.
+When there was at least one refill, the exit line says so and names the file: `ristar: exit: Ctrl+Q; 1 audio refill, see local/sessions/<name>.audio`.
 One frame over budget is not a gap by itself: the queue holds about 64 ms, so a gap needs the game to fall behind by that much (one frame of 50 ms or more, or a run of slow frames). `./dev check-session` blocks the game for 300 ms inside SDL's event pumping (case `stall`) and puts its thread to sleep for 300 ms inside its own frame work while the audio thread keeps draining (case `asleep`; a SIGSTOP would stop the audio thread too), and checks the refill line, which part the over-budget line names, and the exit line.
 
 What the log cannot see: what happens after the game's queue, in SDL's audio thread, PipeWire (its quantum and any xrun) and the sound card. A stutter with no refill line in the log is there, not in the game; `pw-top` while playing shows PipeWire's side.

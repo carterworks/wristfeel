@@ -297,6 +297,41 @@ int session_binary_directory(char *dir, size_t size, const char *leaf)
   return snprintf(dir, size, "build/%s", leaf) < (int)size;
 }
 
+/* The repository root is the binary's directory's parent (build/ristar);
+   local/ there is never touched by a make target, unlike build/. */
+static int default_session_directory(char *dir, size_t size)
+{
+  char binary_dir[PATH_MAX];
+  char *slash;
+
+  if (session_binary_directory(binary_dir, sizeof binary_dir, "")) {
+    binary_dir[strlen(binary_dir) - 1] = 0;
+    slash = strrchr(binary_dir, '/');
+    if (slash && slash != binary_dir) {
+      *slash = 0;
+      return snprintf(dir, size, "%s/local/sessions", binary_dir) < (int)size;
+    }
+  }
+  return snprintf(dir, size, "local/sessions") < (int)size;
+}
+
+static int make_directories(const char *dir)
+{
+  char path[PATH_MAX];
+
+  if (snprintf(path, sizeof path, "%s", dir) >= (int)sizeof path) {
+    errno = ENAMETOOLONG;
+    return 0;
+  }
+  for (char *p = path + 1; *p; p++) {
+    if (*p != '/') continue;
+    *p = 0;
+    if (mkdir(path, 0755) != 0 && errno != EEXIST) return 0;
+    *p = '/';
+  }
+  return mkdir(path, 0755) == 0 || errno == EEXIST;
+}
+
 static int is_session_name(const struct dirent *entry)
 {
   const char *name = entry->d_name;
@@ -380,10 +415,10 @@ int session_open(const char *dir)
   struct tm local;
 
   if (!dir) {
-    session_binary_directory(default_dir, sizeof default_dir, "sessions");
+    default_session_directory(default_dir, sizeof default_dir);
     dir = default_dir;
   }
-  if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+  if (!make_directories(dir)) {
     fprintf(stderr, "ristar: session: not recorded: cannot create %s: %s\n", dir, strerror(errno));
     return 0;
   }
