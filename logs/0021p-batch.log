@@ -209,3 +209,29 @@ The tables printed by the runs: build/work/0021p/logs/fulltest-table.txt and ful
 
 ===== LANDING =====
 In MAIN: copy aside build/work, build/sessions (absent), local/ with checksums; git status --short must show only the four candidates/fn_* and local/; git merge --ff-only; read the landed clean rule; ./dev clean, build, oracle; check-play, check-deferral-empty, check-timing-lead, check-indirect-surface, check-local-kept; verify the copies; move build/work deliveries to local/deliveries (copy + MOVED.txt); ./dev evidence. Results in the integrator's report.
+
+===== LANDING, completed 2026-12-14 =====
+The run was stopped by the account's usage limit on 2026-12-10 shortly before midnight, after the merge, the clean rebuild and four of the five landing checks; the rest was completed on 2026-12-14 from build/work/0021p/PROGRESS.md.
+2026-12-10:
+  (a) copied aside to the integrator's worktree build/work/0021p/main-aside/: MAIN/build/work (40 files), MAIN/local (41 files), sha256 lists; MAIN/build/sessions did not exist. MAIN/build/work/verifier-step1 copied to MAIN/local/deliveries/verifier-step1 (DELIVERY.md 0a83e1a9..., step1-on-e97321a.patch 252de211...), checksums equal.
+  (b) git status --short: only ?? candidates/fn_00460A/ fn_004A6C/ fn_0053FC/ fn_006474/ and ?? local/.
+  (c) git merge --ff-only c8232be: Updating e97321a..c8232be, Fast-forward.
+  (d) mk/clean.mk's clean removes the CLEAN_PRODUCTS list and the decomp patterns only, and names unknown entries; read with make -n clean before running it.
+  (e) ./dev clean: rc=0, build/ left with .locks and work only; ./dev build (143 s): functions: 5857, untranslated instructions: 0, PASS: hand-shipped functions=2; ./dev oracle (35 s) rc=0.
+  $ ./dev check-deferral-empty: PASS: check-deferral-empty deferred=0
+  $ ./dev check-timing-lead: PASS: check-timing-lead movie=level1 first_difference frame=159 line=22 pc=004E52 lead=154 polls=710 lead_min=0 lead_median=0 lead_max=0 lead_mean=0.0 nonzero=0
+  $ ./dev check-local-kept: PASS: check-local-kept cases=4 targets=clean,clean-cache planted=7 build_work=kept files_copied=1095 seconds=1.0
+  $ ./dev check-play: PASS: check-play cases=16
+2026-12-14:
+  State: MAIN HEAD c8232be; build/ristar, ristar-headless, ristar-trace, oracle/refemu and oracle/rig from 2026-12-10 23:47; ./dev -- make -q on them: rc=0, no source newer: current, so no second clean or rebuild. No process of this pass running. MAIN/local/sessions does not exist (no session recorded since the landing). The aside copies verify against their lists.
+  (e) $ ./dev check-indirect-surface (361 s): PASS: check-indirect-surface proven=58 structural=561 sibling_excused=0 exceeding_writer=27 crash_excused=10 observed_only=3 speculative=0 unknown=0 hand_reviewed=1 spec_one_past_end=472
+  (f) every file of the aside lists is present and identical in MAIN: build/work 40/40, local 41/41, local/deliveries/verifier-step1 2/2; nothing restored.
+  (g) MAIN/build/work/level-end-delivery (22 files) copied to local/deliveries/level-end-delivery/; MAIN/build/work/decomp-side-build (9 files) copied to local/deliveries/decomp-side-build/from-build-work/ (five of its files differ from the newer versions already in local/deliveries/decomp-side-build/, which were not touched); both verified by sha256; MOVED.txt left in build/work/level-end-delivery, decomp-side-build and verifier-step1; build/work/snapshots already held its MOVED.txt. Not copied: build/work/check-local-kept and build/work/timing-lead/check (the checks' own scratch output, not deliveries). No build/sessions to copy.
+  (h) $ ./dev evidence EVIDENCE_OUT=MAIN/local/evidence/c8232be (beside the worker's set of 2026-12-10, which the tool would otherwise overwrite; 570 s):
+    evidence: idle_side_by_side.mp4: 3000 frames, differing_frames=0, fb hash differences=0, start-up pictures padded to 320x224=1; the file holds 3000 video frames of 644x224
+    evidence: level1_side_by_side.mp4: 3600 frames, differing_frames=0, fb hash differences=0, start-up pictures padded to 320x224=1; the file holds 3600 video frames of 644x224
+    evidence: round1_long_side_by_side.mp4: 14000 frames, differing_frames=0, fb hash differences=0, start-up pictures padded to 320x224=1; the file holds 14000 video frames of 644x224
+    evidence: user_round1_clear_side_by_side.mp4: 20520 frames, differing_frames=0, fb hash differences=0, start-up pictures padded to 320x224=1; the file holds 20520 video frames of 644x224
+    evidence: round1_long_2min.wav: 120.15 s, 48000 Hz, 2 channels, 16 bit, -20.1 dBFS RMS
+    PASS: evidence videos=4 wavs=1 differing_frames=0 out=MAIN/local/evidence/c8232be
+  After (h): the 41 aside files of MAIN/local verify again.
