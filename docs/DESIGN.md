@@ -11,7 +11,7 @@ src/platform/*.c + build/gen/*.c + src/game/*.c --clang--> build/ristar, build/r
 - The game loads the ROM image at run time (`--rom`, default `rom/ristar.md`) because translated code reads its data tables from it.
 
 Two builds from one source tree (the owner's decision of 2026-12-10, "option C"; section 5, "Two builds"):
-- the EXACT build (`build/ristar`, `build/ristar-headless`, `build/ristar-trace`) is the static translation; it is what `./play` runs and what is compared with the reference emulator, frame-identical in the sound configuration. It plays the role a matching ROM plays for other decompilation projects: the proof of fidelity. It stays pure translation.
+- the EXACT build (`build/ristar`, `build/ristar-headless`, `build/ristar-trace`) is the static translation; it is what `./play` runs and what is compared with the reference emulator; its standard is frame-identical in the sound configuration (since pass 0021p met on 21 of the 22 default movies, the exception `play_round2_1` is in docs/STATUS.md). It plays the role a matching ROM plays for other decompilation projects: the proof of fidelity. It stays pure translation.
 - the DECOMPILED build (`build/ristar-decomp`, not built yet; design `docs/notes/decomp_side_build.md`, review 0014) is the program made of hand-written C, with its own timing.
 
 ## 2. Directory layout

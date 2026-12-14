@@ -82,7 +82,7 @@ copied (sha256 564c6f52...), commit 6cfa2fc.
 
 ===== STEP 6: FULL TEST =====
 Everything committed before the run except STATUS, this log and the baseline (tree clean apart from build/).
-$ ./dev test (21:49-22:52, load 14-20 from other agents' runs): FULLTEST rc=2 seconds=3808
+$ ./dev test (21:49-22:52, load 14-20 from other agents' runs): FULLTEST rc=2 seconds=3808 (the wrapper's clock, with the dev shell's start-up; the test target's own total: 'test total: wall=3804 s')
   PASS: check-analysis-unit
   PASS: check-db
   PASS: db-check entries=32 edges=409 functions=0 ram=0
@@ -131,7 +131,7 @@ $ ./dev test (21:49-22:52, load 14-20 from other agents' runs): FULLTEST rc=2 se
   sdl-audio pacing frames=3540 interval_mean_ms=17.079 interval_worst_ms=177.174 work_mean_ms=5.097 work_p99_ms=23.284 work_worst_ms=160.108 over_budget=46 budget_ms=16.688 headroom_mean=69.5%
   FAIL: check-sdl-audio the back end dropped 28 game frames of audio
   FAIL: test check-sdl-audio (the loop stops at the first failure: check-sdl-input ... check-test-infra not run)
-$ ./dev test TEST_CHECKS="check-sdl-input check-session check-trap-report check-timing-lead check-deferral-empty check-timing-vectors check-timing-lead-rig check-clean check-test-infra" (22:53-23:04, load 16->12): CONT rc=0 seconds=653
+$ ./dev test TEST_CHECKS="check-sdl-input check-session check-trap-report check-timing-lead check-deferral-empty check-timing-vectors check-timing-lead-rig check-clean check-test-infra" (22:53-23:04, load 16->12): CONT rc=0 seconds=653 (wrapper; the test target's own total: 'test total: wall=652 s')
   PASS: sdl-input frames=1400 controller_cases=67
   PASS: check-session cases=11 replayed_frames=13700
   PASS: check-trap-report checks=7 trap_frame=843 edge='j 006C8E 004C4C'
@@ -150,7 +150,7 @@ check-sdl-audio alone (the documented real-time rerun), waiting for the load:
 This pass changes nothing that check-sdl-audio runs per frame (src/platform: only the session directory chosen at start).
 
 ===== TEST TIME (tests/infra/measured.py lines: the full run, its continuation, and the passing sdl-audio rerun) =====
-full test: 4457 s wall (3804 s run to check-sdl-audio + 653 s continuation); 0021o 3395 s. Per check, slowest first (seconds wall, cpu; 0021o seconds):
+full test: 4456 s wall = 3804 s (the run to check-sdl-audio, its 'test total: wall=3804 s') + 652 s (the continuation, its 'test total: wall=652 s'); the wrapper around each measured 3808 s and 653 s, dev-shell start-up included; 0021o 3395 s. Per check, slowest first (seconds wall, cpu; 0021o seconds):
   check-hand                       1469  4509.2    536
   check-ref-pictures                696  3436.8    980
   check-verify-leaf                 478   479.6    363
@@ -235,3 +235,7 @@ The run was stopped by the account's usage limit on 2026-12-10 shortly before mi
     evidence: round1_long_2min.wav: 120.15 s, 48000 Hz, 2 channels, 16 bit, -20.1 dBFS RMS
     PASS: evidence videos=4 wavs=1 differing_frames=0 out=MAIN/local/evidence/c8232be
   After (h): the 41 aside files of MAIN/local verify again.
+
+===== CORRECTIONS, 2026-12-14 (an independent audit) =====
+The full test's total was given as 4457 s, the sum of the run's test-target total (3804 s) and the continuation's wrapper time (653 s); both totals now come from the test target's own 'test total: wall=' lines: 3804 + 652 = 4456 s. STATUS said 34 checks passed before check-sdl-audio; the run's '== ' lines show 33 (check-analysis-unit to check-game-sound). STATUS and DESIGN said the exact build is frame-identical in the sound configuration on every default movie; since this pass that holds for 21 of the 22, not play_round2_1. STATUS's Now running / Next / Blocked part is now the stock-take of 2026-12-14 (local/deliveries/status-stocktake.txt), with this pass's results in their own section.
+After the landing, in MAIN at load 2.66 (2026-12-14 14:36): PASS: check-sdl-audio no_audio=video-only no_video=explained frames=3600 submitted=2883714 refills_after_start=0 host_stall_refills=0 min_queue=1560 max_queue=2920 growth=124 host_hz=60.5165 interval_mean_ms=16.507 interval_worst_ms=19.333 work_mean_ms=5.757 work_worst_ms=17.998
