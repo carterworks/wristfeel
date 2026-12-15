@@ -1,8 +1,18 @@
 # Integrator brief
 
+This brief describes landing through the gate that prints `gate_sha256=` in its PASS line and in the landing-log record; that gate is on main since pass-0021q-2.
+
 ## What the integrator is
 
 The integrator lands passes and does nothing else. It only ever receives a pass whose patches already apply and whose manifest is complete. Anything needing judgement (a conflict, a rebase, a failing check) is a worker's job BEFORE the pass. On any mismatch with an expected line the integrator STOPS and reports the raw line; it never diagnoses, never retries, never edits a file. It runs a fixed list of commands, each once, each followed by `; echo "EXIT=$?"`. Only the integrator touches git. One integrator at a time.
+
+- Run ONLY the commands written in this brief, in this order, each exactly once, with only the `<...>` placeholders replaced by the issued values. Every command line ends with `; echo "EXIT=$?"`.
+- Edit no file. Create no file except through these commands. Set no environment variable. Never type `PYTHONPATH`, `export`, `env`, `-c`, `--amend`, `--no-verify`, `--3way`, `--force` or a redirection that is not written in the command.
+- Never run `./dev land`, `./dev landing-gate`, `./dev clean` or any target not written here.
+- After every command, compare its last line and its EXIT line with the expected ones.
+- On any difference, any error text, or a command that has not finished after the time written next to it (up to 60 min for the build and the land command): stop. Report the command and the last 20 lines of its output. Do nothing else: no retry, no fix, no cleanup, no explanation, no kill.
+- If any output line contains `main_moved=yes`, the first line of the report is `MAIN HAS MOVED`.
+- If a message says something is missing (a ROM, `build/gen`, a file), do not create it; stop and report.
 
 ## The standing terms
 
@@ -13,7 +23,7 @@ If the integrator makes a mistake of its own that reaches main, or would have wi
 - Every patch is verified on a temporary index built from the base (`git read-tree <base>`, `git apply --cached`), in the manifest's order.
 - A second patch to a component is always written on the first one's delivered hash, never beside it.
 - The manifest and the gate-hash file are written by a separate manifest writer from the orchestrator's exact text; the orchestrator reads them before issuing.
-- Entry condition: one complete green run of the whole test list on the assembled tree. Until the fast suites are on main this is the whole `./dev test`; afterwards every suite, every group of `test-pictures` included. A manifest that runs less than the whole default list is a defect unless the lead approved it in advance for a named pass.
+- Entry condition: one complete green run of the whole test list on the assembled tree. Until the fast suites are on main this is the whole `./dev test`; afterwards every suite, every group of `test-pictures` included. An entry-condition run that covers less than the whole default list is a defect unless the lead approved it in advance for a named pass. The manifest's own check lines are the checks of the components the pass touches, plus `check-local-kept`, plus `check-play` for any pass that touches the game or the harness.
 - Commit messages are read by eye against the history-words rule before the pass.
 
 ## The manifest
@@ -21,7 +31,7 @@ If the integrator makes a mistake of its own that reaches main, or would have wi
 - `pass <name>`: one word, once.
 - `base <40 hex>`: once.
 - `patch <absolute path> sha256=<64 hex>`: in apply order.
-- `allow <exact path of one file>`: only for a file the pass may carry without a patch; never ending in `/`, never starting with `:`, never a harness path, and no non-ASCII path (C3).
+- `allow <exact path of one file>`: only for a file the pass may carry without a patch; never ending in `/`, never starting with `:`, never a harness path, no path with a space and none starting with a double quote (C3).
 - `harness <exact path>`: one per changed path in `dev`, `play`, `Makefile`, `flake.nix`, `flake.lock`, `.gitignore`, `.gitattributes`, `.gitmodules`, `rom/SHA1SUMS`, `mk/`, `tests/`, `oracle/`, `tools/landing*` and `tools/rom_scan_tree.py`; no more, no fewer.
 - `check <target> expect=^PASS: <target> <exact rest>$ timeout=<1..14400>`: always ending in `$`, no `|`.
 
@@ -49,7 +59,7 @@ The expected text of each check line is the real last line of that check on the 
 
 ## P-NORMAL
 
-Run each command once, in the written order, with only the `<...>` placeholders replaced by the issued values. Compare the last line and the EXIT line with the expected ones; on any difference, error text or timeout, STOP and report the raw output.
+Run each command once, in the written order, with only the `<...>` placeholders replaced by the issued values. `<TAIL_N>` is issued as a number: one more than the number of check lines in the manifest. Compare the last line and the EXIT line with the expected ones; on any difference, error text or timeout, STOP and report the raw output.
 
 1. Start in the clean integrator worktree.
 ```sh
@@ -80,9 +90,14 @@ Expected: only `EXIT=0`; then `ristar.md: OK`, then `EXIT=0`. STOP on anything e
 ```sh
 git -C <WT> apply --index --whitespace=nowarn <PATCH1> ; echo "EXIT=$?"
 git -C <WT> commit -q -m "<MSG1>" ; echo "EXIT=$?"
+```
+Expected: only `EXIT=0` for each apply and each commit. Repeat the apply and commit pair once per patch in the issued order, with `<PATCHi>` and `<MSGi>`; STOP on anything else.
+
+Then run this once, after the last commit:
+```sh
 (cd <WT> && sha256sum -c <GATESUMS>) ; echo "EXIT=$?"
 ```
-Expected: only `EXIT=0` for each apply and each commit; one `: OK` line per listed file, then `EXIT=0`. Repeat the apply and commit pair once per patch with `<PATCHi>` and `<MSGi>`. STOP on anything else.
+Expected: one `: OK` line per listed file, then `EXIT=0`. STOP on anything else.
 
 5. Build in the worktree.
 ```sh
@@ -99,7 +114,7 @@ cp <MAIN>/local/landing-log.txt <ASIDE>/landing-log.before ; echo "EXIT=$?"
 (cd <MAIN> && find local rom -printf '%y %p\n' | sort) > <ASIDE>/ENTRIES-before.txt ; echo "EXIT=$?"
 wc -l < <ASIDE>/SUMS.txt ; echo "EXIT=$?"
 ```
-Expected: only `EXIT=0` for mkdir (it must not exist before), SUMS, the log copy and ENTRIES-before; a number, then `EXIT=0` for wc (report the number). STOP on anything else. If section 7 calls for the full copy, run its commands in the written places.
+Expected: only `EXIT=0` for mkdir (it must not exist before), SUMS, the log copy and ENTRIES-before; a number, then `EXIT=0` for wc (report the number). STOP on anything else. If "The copy-aside of local/ and rom/" calls for the full copy, run its commands in the written places.
 
 7. Check the shell and land.
 ```sh
@@ -122,9 +137,9 @@ Expected: the same 40 hex as `git -C <WT> rev-parse HEAD`, then `EXIT=0`; only `
 (cd <MAIN> && find local rom -printf '%y %p\n' | sort) > <ASIDE>/ENTRIES-after.txt ; echo "EXIT=$?"
 comm -23 <ASIDE>/ENTRIES-before.txt <ASIDE>/ENTRIES-after.txt ; echo "EXIT=$?"
 cmp -n $(stat -c %s <ASIDE>/landing-log.before) <ASIDE>/landing-log.before <MAIN>/local/landing-log.txt ; echo "EXIT=$?"
-tail -n 4 <MAIN>/local/landing-log.txt ; echo "EXIT=$?"
+tail -n <TAIL_N> <MAIN>/local/landing-log.txt ; echo "EXIT=$?"
 ```
-Expected: only `EXIT=0` for sha256sum, ENTRIES-after and comm (nothing that existed before is missing); only `EXIT=0` for cmp (the old log is unchanged; one record was appended); for tail, the new record line contains `manifest_sha256=<MSHA> checks=<number of check lines> bootstrap=no gate_sha256=<GATE_SHA>` with the recorded `  check ...` lines above it, then `EXIT=0`. STOP on anything else.
+Expected: only `EXIT=0` for sha256sum, ENTRIES-after and comm (nothing that existed before is missing); only `EXIT=0` for cmp (the old log is unchanged; one record was appended); for tail, the new record line contains `manifest_sha256=<MSHA> checks=<number of check lines> bootstrap=no gate_sha256=<GATE_SHA>`, and the `  check ...` lines are below it, one per check, in the manifest's order, then `EXIT=0`. STOP on anything else.
 
 10. Build and check play in MAIN.
 ```sh
@@ -138,14 +153,14 @@ Expected: last line `EXIT=0` for build (never clean; up to 60 min); `PASS: check
 ## Conditions
 
 - C2: run the gate only as `python3 -I -B <MAIN>/tools/landing_gate.py`; never use `./dev land` or `./dev landing-gate`. Without `-I`, a `PYTHONPATH` module still runs inside the gate.
-- C3: G0 refuses `allow` values ending in `/` or starting with `:`, and G3 refuses a folder; policy stays: no `allow` line for a harness path and none for a non-ASCII path.
+- C3: G0 refuses `allow` values ending in `/` or starting with `:`, and G3 refuses a folder; policy stays: no `allow` line for a harness path, no path with a space and none starting with a double quote.
 - C5: the gate that judges the pass is MAIN's gate at the base. Before the landing the integrator compares the single hash of MAIN's gate files (step 2, last command) with the issued `<GATE_SHA>`; the `PASS: land` line and the landing-log record must end with the same value. After a pass that changes the gate's own files, the gate files in MAIN are compared with the issued `<GATESUMS>` (step 8).
 - C6: the integrator's shell has no `GIT_*` variable; the check in step 7 must print `0` then `EXIT=1`.
 - C7: the orchestrator checks every commit message for the forbidden words by eye as well.
 
 ## The copy-aside of local/ and rom/
 
-The full copy is done at every pass that changes the gate's own files (`tools/landing_gate.py`, `tools/landing_rules/`, `tools/rom_scan_tree.py`, their self-tests and make files), and at the first pass that is judged by a gate changed in the pass before it. At every other pass only the detection steps of steps 6 and 9 are run. When the full copy is due, run this command after mkdir and before SUMS.txt, and the copy check after ENTRIES-before:
+The orchestrator sets `<FULL_COPY>` to `yes` at every pass that changes the gate's own files (`tools/landing_gate.py`, `tools/landing_rules/`, `tools/rom_scan_tree.py`, their self-tests and make files), and at the first pass that is judged by a gate changed in the pass before it; at every other pass it is `no`. `<FULL_COPY>` is issued as `yes` or `no`. If it is `yes`, run these two commands at the places named; if `no`, do not. When the full copy is due, run this command after mkdir and before SUMS.txt, and the copy check after ENTRIES-before:
 
 ```sh
 cp -a <MAIN>/local <MAIN>/rom <ASIDE>/ ; echo "EXIT=$?"
@@ -155,7 +170,7 @@ Expected for both: only `EXIT=0` (the copy is good). STOP on anything else.
 
 ## After the landing, in <MAIN>
 
-Run `./dev build`, then `./dev check-play` directly after it (step 10). Until the build-id fix is on main, creating any new worktree between that build and `check-play` makes the play binary read as out of date (the branch write bumps the refs directory mtime that `build_id.h` depends on). No two agents ever run `check-play` (or any check that opens the private display) at the same time: it is load-dependent, its cases time out when another runs it, and its time-outs are not to be raised.
+Run `./dev build`, then `./dev check-play` directly after it (step 10). Until the build-id fix is on main, creating any new worktree between that build and `check-play` makes the play binary read as out of date (the branch write bumps the refs directory mtime that `build_id.h` depends on). No two agents ever run `check-play` (or any check that opens the private display) at the same time: it is load-dependent, its cases time out when another runs it, and its time-outs are not to be raised. A `FAIL: land L3 main_moved=no` caused by a `check-play` timing case is retried only on the orchestrator's word.
 
 ## The independent verifier
 
