@@ -1134,6 +1134,42 @@ def case_76():
     )
 
 
+def case_77():
+    repo, base = new_context_repo(
+        "case77", gen_text="\n".join(REALISTIC_GEN_LINES) + "\n"
+    )
+    lines = []
+    for line in REALISTIC_GEN_LINES[:32]:
+        lines.append(line)
+        lines.append("}")
+    (repo / "braced.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tip = commit_all(repo, "tip")
+    result = rules(Context(repo, base, tip))
+    failures = result[0][1]
+    assert (
+        len(failures) == 1
+        and failures[0].startswith("copied translated code: braced.txt lines 1-")
+    ), f"expected one copied-code failure, got {result!r}"
+
+
+def case_78():
+    _check_prefixed_copied_code(
+        "case78", lambda n, line: f"build/gen/gen_007.c:{123 + n}:{line}"
+    )
+
+
+def case_79():
+    repo, base = new_context_repo("case79")
+    lines = [
+        f"word:12: ordinary prose line {i} about the project notes."
+        for i in range(20)
+    ]
+    (repo / "prose.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tip = commit_all(repo, "tip")
+    result = rules(Context(repo, base, tip))
+    assert result == [("G5", [])], f"expected [('G5', [])], got {result!r}"
+
+
 CASES = [
     ("no-hit-random", case_01),
     ("rom-run-inside-random", case_02),
@@ -1211,6 +1247,9 @@ CASES = [
     ("python-bytes-literal-code-not-found", case_74),
     ("little-endian-word-dumps", case_75),
     ("little-endian-word-dumps-not-rom", case_76),
+    ("copied-translated-short-lines-skipped", case_77),
+    ("copied-translated-grep-rn-prefix", case_78),
+    ("copied-translated-grep-rn-prose-not-found", case_79),
 ]
 
 

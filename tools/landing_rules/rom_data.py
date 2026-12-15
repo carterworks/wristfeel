@@ -77,7 +77,7 @@ _OFFSET_COLON_RE = re.compile(r"^[ \t]*[0-9A-Fa-f]{8}:[ \t]*")
 _OFFSET_SPACE_RE = re.compile(r"^[ \t]*[0-9A-Fa-f]{7,8}[ \t]+")
 _TWO_SPACES_RE = re.compile(r"[ \t]{2,}")
 _LINE_PREFIX_RE = re.compile(
-    r"^(?:[ \t]+|[+\-*#|>]|[0-9]+:|[0-9]+\t|[0-9]+ \|)"
+    r"^(?:[ \t]+|[+\-*#|>]|[0-9]+:|[0-9]+\t|[0-9]+ \||[^\s:]+:[0-9]+:)"
 )
 
 
@@ -672,6 +672,8 @@ def _copied_translated_ranges(gen_lines, text):
         if not line.strip():
             continue
         normalised = _normalise_line(line)
+        if len(normalised) < MIN_GEN_LINE_LENGTH:
+            continue
         entries.append((number, normalised, "INSN(0x" in normalised))
     ranges = []
     for index in range(len(entries) - MIN_COPIED_WINDOW + 1):
