@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compare the platform VDP's line-redraw rows with the reference's at test time."""
 
+import os
 import re
 import subprocess
 import sys
@@ -55,7 +56,21 @@ def parse_output(label, binary):
     except subprocess.TimeoutExpired:
         fail(f"driver={label} path={binary} timeout")
     if proc.returncode != 0:
+        for line in proc.stdout.splitlines():
+            if line.startswith("FAIL:"):
+                print(line)
+                sys.exit(1)
         fail(f"driver={label} path={binary} exit={proc.returncode}")
+    assertions = {}
+    for line in proc.stderr.splitlines():
+        if not line.startswith("fb_assertion=passed "):
+            continue
+        fields = dict(token.partition("=")[::2] for token in line.split()[1:])
+        case = fields.get("case")
+        rows_text = fields.get("rows")
+        if not case or not rows_text or not rows_text.isdigit():
+            fail(f"driver={label} malformed_assertion")
+        assertions[case] = int(rows_text)
     rows = {}
     order = []
     for number, line in enumerate(proc.stdout.splitlines(), 1):
@@ -94,7 +109,7 @@ def parse_output(label, binary):
         rows[key] = fields
     if not rows:
         fail(f"driver={label} no_case_rows")
-    return rows, order
+    return rows, order, assertions
 
 
 def diff_pixels(a, b):
@@ -118,8 +133,8 @@ def main():
     if len(sys.argv) != 3:
         fail("usage reference-driver game-driver")
     expected = expected_cases()
-    ref_rows, ref_order = parse_output("reference", sys.argv[1])
-    game_rows, game_order = parse_output("game", sys.argv[2])
+    ref_rows, ref_order, ref_assertions = parse_output("reference", sys.argv[1])
+    game_rows, game_order, game_assertions = parse_output("game", sys.argv[2])
     check_cases("reference", ref_rows, ref_order, expected)
     check_cases("game", game_rows, game_order, expected)
     pairs = expected_pairs()
@@ -131,6 +146,25 @@ def main():
         if left_pixels == right_pixels:
             fail(f"pair={left},{right} reference_rows_equal")
         print(f"pair={left},{right} reference=differs pixels={diff_pixels(left_pixels, right_pixels)}")
+    if os.environ.get("LINE_REDRAW_VERBOSE"):
+        for case in expected:
+            ref_before = ref_rows[(case, "before")]
+            ref_after = ref_rows[(case, "after")]
+            game_before = game_rows[(case, "before")]
+            game_after = game_rows[(case, "after")]
+            before_diff = diff_pixels(ref_before["pixels"], game_before["pixels"])
+            after_diff = diff_pixels(ref_after["pixels"], game_after["pixels"])
+            assertion = (
+                f"fb_assertion=holds rows={game_assertions[case]}"
+                if case in game_assertions
+                else "fb_assertion=none"
+            )
+            print(
+                f"case={case} frame={ref_after['frame']} row={ref_after['row']} "
+                f"before={'matches' if before_diff == 0 else 'differs'} "
+                f"after={'matches' if after_diff == 0 else 'differs'} "
+                f"before_pixels={before_diff} after_pixels={after_diff} {assertion}"
+            )
     mismatches = []
     for case in expected:
         for state in STATES:

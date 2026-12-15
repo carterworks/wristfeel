@@ -4,6 +4,7 @@
 #include "m68k.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 int hw_scanline(void)
@@ -64,23 +65,45 @@ static void setup(const struct lr_case *c)
   write_vram_word(0x0680, 0x2001);
 }
 
+static int shown_row(const struct lr_case *c)
+{
+  return c->row < 224 ? c->row : 223;
+}
+
 static void print_row(const char *state, const struct lr_case *c)
 {
-  const uint32_t *p = vdp.fb + (size_t)c->row * VDP_FB_W;
-  printf("case=%s frame=%d row=%d state=%s pixels=", c->name, c->frame, c->row, state);
+  int row = shown_row(c);
+  const uint32_t *p = vdp.fb + (size_t)row * VDP_FB_W;
+  printf("case=%s frame=%d row=%d state=%s pixels=", c->name, c->frame, row, state);
   for (int x = 0; x < 320; x++) printf("%06x", (unsigned)(p[x] & 0xffffffu));
   printf("\n");
+}
+
+static void check_framebuffer_unchanged(const struct lr_case *c, const uint32_t *before)
+{
+  for (int row = 0; row < VDP_FB_H; row++) {
+    if (memcmp(before + (size_t)row * VDP_FB_W, vdp.fb + (size_t)row * VDP_FB_W,
+               (size_t)VDP_FB_W * sizeof(uint32_t)) != 0) {
+      printf("FAIL: %s framebuffer_row=%d before_after_write_differ\n", c->name, row);
+      fflush(stdout);
+      exit(1);
+    }
+  }
+  fprintf(stderr, "fb_assertion=passed case=%s rows=%d\n", c->name, VDP_FB_H);
 }
 
 static void run_case(const struct lr_case *c)
 {
   int line = c->row;
   int64_t start = LR_START(c->row);
+  uint32_t fb_before[VDP_FB_W * VDP_FB_H];
 
   setup(c);
   vdp.status &= (uint16_t)~8;
+  int row = shown_row(c);
+  g_cpu.cycles = LR_START(row);
+  vdp_render_line(row);
   g_cpu.cycles = start;
-  if (line < 224) vdp_render_line(line);
   print_row("before", c);
   for (int i = 0; i < c->writes; i++) {
     const struct lr_write *w = &c->events[i];
@@ -91,6 +114,8 @@ static void run_case(const struct lr_case *c)
       continue;
     }
     g_cpu.cycles = start + (unsigned)w->offset;
+    int assert_fb = line >= 224 && c->row >= 224 && w->kind != LR_RENDER;
+    if (assert_fb) memcpy(fb_before, vdp.fb, sizeof fb_before);
     if (w->kind == LR_REG) {
       vdp_write_ctrl((uint16_t)(0x8000u | ((w->addr & 0x1Fu) << 8) | (w->value & 0xFFu)));
     } else if (w->kind == LR_RENDER) {
@@ -104,6 +129,7 @@ static void run_case(const struct lr_case *c)
       set_port_addr(0xC000u, w->addr);
       vdp_write_data((uint16_t)(w->value));
     }
+    if (assert_fb) check_framebuffer_unchanged(c, fb_before);
   }
   print_row("after", c);
 }

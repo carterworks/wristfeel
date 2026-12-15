@@ -100,10 +100,16 @@ static void setup(const struct lr_case *c)
   bitmap.viewport.h = 224;
 }
 
+static int shown_row(const struct lr_case *c)
+{
+  return c->row < 224 ? c->row : 223;
+}
+
 static void print_row(const char *state, const struct lr_case *c)
 {
-  uint32_t *p = (uint32_t *)bitmap.data + (c->row + bitmap.viewport.y) * (bitmap.pitch / 4);
-  printf("case=%s frame=%d row=%d state=%s pixels=", c->name, c->frame, c->row, state);
+  int row = shown_row(c);
+  uint32_t *p = (uint32_t *)bitmap.data + (row + bitmap.viewport.y) * (bitmap.pitch / 4);
+  printf("case=%s frame=%d row=%d state=%s pixels=", c->name, c->frame, row, state);
   for (int x = 0; x < 320; x++) printf("%06x", (unsigned)(p[x] & 0xffffffu));
   printf("\n");
 }
@@ -115,10 +121,15 @@ static void run_case(const struct lr_case *c)
 
   setup(c);
   status &= (uint16_t)~8;
+  int row = shown_row(c);
+  int64_t row_start = LR_START(row);
+  v_counter = (uint16_t)row;
+  mcycles_vdp = (uint32_t)row_start;
+  m68k.cycles = row_start;
+  render_line(row);
   v_counter = (uint16_t)line;
   mcycles_vdp = (uint32_t)start;
   m68k.cycles = start;
-  if (line < 224) render_line(line);
   print_row("before", c);
   for (int i = 0; i < c->writes; i++) {
     const struct lr_write *w = &c->events[i];
