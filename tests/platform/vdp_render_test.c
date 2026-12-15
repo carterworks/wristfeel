@@ -1,4 +1,5 @@
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -145,17 +146,61 @@ static void write_ppm(const char *path, int width, int height)
   fclose(f);
 }
 
+static int read_floor(const char *path, long *floor)
+{
+  errno = 0;
+  FILE *f = fopen(path, "rb");
+  if (!f) {
+    printf("FAIL: check-vdp-render floor file %s %s\n", path,
+           errno == ENOENT ? "missing" : "unreadable");
+    return 0;
+  }
+  char buf[256];
+  size_t got = fread(buf, 1, sizeof buf - 1, f);
+  int bad = ferror(f);
+  int extra = 0;
+  if (!bad && got == sizeof buf - 1) {
+    int c;
+    while ((c = fgetc(f)) != EOF)
+      if (c != ' ' && c != '\t' && c != '\r' && c != '\n') extra = 1;
+    if (ferror(f)) bad = 1;
+  }
+  fclose(f);
+  if (bad) {
+    printf("FAIL: check-vdp-render floor file %s unreadable\n", path);
+    return 0;
+  }
+  buf[got] = 0;
+  char *end;
+  errno = 0;
+  long v = strtol(buf, &end, 10);
+  if (extra || end == buf || errno == ERANGE || v < 0) {
+    printf("FAIL: check-vdp-render floor file %s not a number\n", path);
+    return 0;
+  }
+  while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') end++;
+  if (*end) {
+    printf("FAIL: check-vdp-render floor file %s not a number\n", path);
+    return 0;
+  }
+  *floor = v;
+  return 1;
+}
+
 int main(int argc, char **argv)
 {
   if (argc < 2) {
-    fprintf(stderr, "usage: %s DIR [--dump N OUT.ppm]\n", argv[0]);
+    fprintf(stderr, "usage: %s DIR --floor FILE [--dump N OUT.ppm]\n", argv[0]);
     return 2;
   }
   const char *dir = argv[1];
+  const char *floor_path = NULL;
   int dump = -1;
   const char *dump_path = NULL;
   for (int i = 2; i < argc; i++) {
-    if (!strcmp(argv[i], "--dump") && i + 2 < argc) {
+    if (!strcmp(argv[i], "--floor") && i + 1 < argc) {
+      floor_path = argv[++i];
+    } else if (!strcmp(argv[i], "--dump") && i + 2 < argc) {
       dump = atoi(argv[i + 1]);
       dump_path = argv[i + 2];
       i += 2;
@@ -164,6 +209,12 @@ int main(int argc, char **argv)
       return 2;
     }
   }
+  if (!floor_path) {
+    fprintf(stderr, "usage: %s DIR --floor FILE [--dump N OUT.ppm]\n", argv[0]);
+    return 2;
+  }
+  long floor;
+  if (!read_floor(floor_path, &floor)) return 1;
 
   int nstates = 0;
   unsigned *states = find_states(dir, &nstates);
@@ -219,10 +270,12 @@ int main(int argc, char **argv)
     }
   }
   printf("states=%d exact=%d near=%d total_diff_pixels=%ld\n", nstates, exact, near, total_diff);
-  if (nstates > 0 && (long)exact * 10 >= (long)nstates * 9) {
-    printf("PASS: check-vdp-render exact=%d/%d\n", exact, nstates);
+  if ((long)exact >= floor) {
+    if ((long)exact > floor)
+      printf("check-vdp-render: floor can be raised to %d\n", exact);
+    printf("PASS: check-vdp-render exact=%d/%d floor=%ld\n", exact, nstates, floor);
     return 0;
   }
-  printf("FAIL: check-vdp-render exact=%d/%d\n", exact, nstates);
+  printf("FAIL: check-vdp-render exact=%d/%d below floor=%ld\n", exact, nstates, floor);
   return 1;
 }
