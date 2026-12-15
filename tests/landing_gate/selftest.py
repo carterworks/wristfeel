@@ -20,6 +20,15 @@ TOOL = Path(
 ).resolve()
 REAL_RULES = ROOT / "tools" / "landing_rules"
 WORK = ROOT / "build" / "work" / "landing-gate-selftest"
+
+
+def throwaway_local(repo):
+    resolved = Path(repo).resolve()
+    if resolved == WORK or WORK not in resolved.parents:
+        raise ValueError(f"not a throwaway repository under {WORK}: {resolved}")
+    return resolved / "local"
+
+
 DEV_SCRIPT = """#!/bin/sh
 case "${1:-}" in
   check-ok) echo "PASS: check-ok n=1" ;; check-bad) echo "FAIL: check-bad broken"; exit 1 ;; check-liar) echo "PASS: check-liar n=1"; exit 1 ;;
@@ -451,8 +460,8 @@ def case_head_not_tip(case_dir):
 
 def case_private_tracked(case_dir):
     repo, base = make_base_repo(case_dir)
-    (repo / "local").mkdir()
-    (repo / "local" / "note.txt").write_text("private\n", encoding="utf-8")
+    throwaway_local(repo).mkdir()
+    (throwaway_local(repo) / "note.txt").write_text("private\n", encoding="utf-8")
     git(repo, "add", "-f", "local/note.txt")
     git(repo, "commit", "-q", "-m", "Add local note")
     tip = git_out(repo, "rev-parse", "HEAD")
@@ -1011,7 +1020,7 @@ def case_land_clean(case_dir):
     require("checks=1" in result.last, "land line names checks=1", result.last)
     head = git_out(case.main, "rev-parse", "HEAD")
     require(head == case.tip, "main HEAD is tip", f"HEAD {head} tip {case.tip}")
-    log_path = case.main / "local" / "landing-log.txt"
+    log_path = throwaway_local(case.main) / "landing-log.txt"
     require(log_path.is_file(), f"log file {log_path} exists", f"missing {log_path}")
     content = log_path.read_text(encoding="utf-8")
     digest = sha256_file(case.manifest)
@@ -1054,7 +1063,7 @@ def case_land_gate_fails(case_dir):
     )
     head = git_out(case.main, "rev-parse", "HEAD")
     require(head == case.base, "main HEAD is still base", f"HEAD {head}")
-    log_path = case.main / "local" / "landing-log.txt"
+    log_path = throwaway_local(case.main) / "landing-log.txt"
     require(
         not log_path.exists() or log_path.read_text(encoding="utf-8") == "",
         "no landing-log line after L3 failure",
@@ -1073,7 +1082,7 @@ def case_land_main_moved(case_dir):
     head = git_out(case.main, "rev-parse", "HEAD")
     require(head == moved, "main HEAD unchanged", f"HEAD {head} expected {moved}")
     require(
-        not (case.main / "local" / "landing-log.txt").exists(),
+        not (throwaway_local(case.main) / "landing-log.txt").exists(),
         "no landing log when main moved",
         "landing log exists",
     )
@@ -1974,7 +1983,7 @@ def case_g7_versioned_allowed_messages(case_dir):
 
 def case_land_post_merge_log_fail(case_dir):
     case = make_land_case(case_dir, pass_name="landlogfail")
-    owner_local = case.main / "local"
+    owner_local = throwaway_local(case.main)
     owner_local.write_text("owner file\n", encoding="utf-8")
     result = run_land(case.repo, case.main, case.base, case.tip, case.manifest)
     assert_land_fail(result, "L7")
@@ -2034,9 +2043,9 @@ def case_land_main_subdir(case_dir):
         result.last,
     )
     require(
-        not (subdir / "local").exists(),
+        not throwaway_local(subdir).exists(),
         "no local directory created under src",
-        f"found {subdir / 'local'}",
+        f"found {throwaway_local(subdir)}",
     )
     require(
         git_out(case.main, "rev-parse", "HEAD") == case.base,
@@ -2074,10 +2083,10 @@ def case_land_hooks_disabled(case_dir):
 
 def case_land_l4b_local_file(case_dir):
     main, repo, base = init_land_repos(case_dir)
-    owner = main / "local" / "owner-save.dat"
+    owner = throwaway_local(main) / "owner-save.dat"
     owner.parent.mkdir()
     owner.write_text("owner\n", encoding="utf-8")
-    (repo / "local").write_text("tracked local\n", encoding="utf-8")
+    throwaway_local(repo).write_text("tracked local\n", encoding="utf-8")
     git(repo, "add", "local")
     tip, _patch, manifest = finish_land_tip(
         repo, case_dir, "landl4blocal", base
@@ -2721,7 +2730,7 @@ def case_manifest_sha_missing(case_dir):
 
 def case_private_root_file(case_dir):
     repo, base = make_base_repo(case_dir)
-    (repo / "local").write_text("private\n", encoding="utf-8")
+    throwaway_local(repo).write_text("private\n", encoding="utf-8")
     git(repo, "add", "local")
     patch = case_dir / "change.patch"
     patch.write_text(
@@ -2876,7 +2885,7 @@ def case_land_log_sha256(case_dir):
         f"PASS: land line with gate_sha256={expected}",
         f"last line {result.last!r}",
     )
-    log_path = case.main / "local" / "landing-log.txt"
+    log_path = throwaway_local(case.main) / "landing-log.txt"
     log_text = log_path.read_text(encoding="utf-8")
     require(
         f"gate_sha256={expected}" in log_text,
@@ -3350,6 +3359,29 @@ def case_patch_mnemonic_prefix(case_dir):
     assert_pass(result, repo, tip, manifest)
 
 
+def case_throwaway_local_guard(case_dir):
+    for refused in (ROOT, Path("/"), WORK):
+        resolved = Path(refused).resolve()
+        try:
+            throwaway_local(refused)
+        except ValueError as exc:
+            require(
+                str(resolved) in str(exc),
+                f"throwaway_local({resolved}) names the path in its error",
+                str(exc),
+            )
+        else:
+            raise CaseError(
+                f"throwaway_local({resolved}) raises ValueError",
+                "returned a path",
+            )
+    require(
+        throwaway_local(case_dir) == Path(case_dir).resolve() / "local",
+        "throwaway_local(case directory) returns its local directory",
+        throwaway_local(case_dir),
+    )
+
+
 CASES = [
     (1, "clean-pass", case_clean),
     (2, "unlisted-file", case_unlisted_file),
@@ -3458,6 +3490,7 @@ CASES = [
     (105, "harness-rom-scan-tree-missing", case_harness_rom_scan_tree_missing),
     (106, "allow-folder-noslash", case_allow_folder_noslash),
     (107, "allow-non-ascii-path", case_allow_non_ascii_path),
+    (108, "throwaway-local-guard", case_throwaway_local_guard),
 ]
 
 
