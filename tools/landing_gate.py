@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 import argparse
 import hashlib
-import importlib.util
 import os
 import re
 import signal
 import subprocess
 import sys
 import tempfile
+import types
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,18 +19,26 @@ FORBIDDEN_PHRASES = ("co-authored-by", "generated with", "signed-off-by")
 FORBIDDEN_WORDS_RE = re.compile(
     r"noreply@anthropic\.com"
     r"|\U0001F916"
-    r"|\b(?:claude|deepseek|anthropic|openai|chatgpt|codex|copilot|llm)\b"
+    r"|\b(?:claude|deepseek|anthropic|openai|chatgpt|codex|copilot|llm"
+    r"|opus|sonnet|haiku|fable|gemini|grok|llama|mistral)\b"
+    r"|\bo[1-9]\b"
     r"|\bgpt(?:-?\d+)?\b",
-    re.IGNORECASE,
-)
-VERSIONED_WORDS_RE = re.compile(
-    r"\b(opus|sonnet|haiku|fable|gemini)(?=\s*\d)"
-    r"|\bclaude[\s-]+(opus|sonnet|haiku|fable|gemini)\b",
     re.IGNORECASE,
 )
 PRIVATE_PREFIXES = ("rom/", "build/", "local/")
 REQUIRED_RULES = ("G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8")
-HARNESS_EXACT = ("dev", "play", "Makefile", "flake.nix", "flake.lock", ".gitignore")
+HARNESS_EXACT = (
+    "dev",
+    "play",
+    "Makefile",
+    "flake.nix",
+    "flake.lock",
+    ".gitignore",
+    "rom/SHA1SUMS",
+    ".gitattributes",
+    ".gitmodules",
+    "tools/rom_scan_tree.py",
+)
 HARNESS_PREFIXES = ("mk/", "tests/", "oracle/", "tools/landing")
 
 
@@ -74,6 +82,7 @@ class GateResult:
         self.check_count = 0
         self.check_records = []
         self.bootstrap = False
+        self.gate_sha256 = None
 
 
 class Context:
@@ -122,7 +131,13 @@ def git_show_raw(repo, rev, path):
     return proc.stdout
 
 
+_RUNNING_GATE_FILES = None
+
+
 def running_gate_files():
+    global _RUNNING_GATE_FILES
+    if _RUNNING_GATE_FILES is not None:
+        return _RUNNING_GATE_FILES
     gate_file = Path(__file__).resolve()
     files = {"tools/landing_gate.py": gate_file.read_bytes()}
     rules_path = gate_file.parent / "landing_rules"
@@ -130,7 +145,17 @@ def running_gate_files():
         for path in sorted(rules_path.glob("*.py")):
             if path.is_file():
                 files[f"tools/landing_rules/{path.name}"] = path.read_bytes()
+    _RUNNING_GATE_FILES = files
     return files
+
+
+def gate_sha256():
+    files = running_gate_files()
+    text = "".join(
+        f"{path} {hashlib.sha256(files[path]).hexdigest()}\n"
+        for path in sorted(files)
+    )
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def commit_gate_paths(repo, rev):
@@ -304,6 +329,8 @@ def parse_manifest(path):
                 if (
                     any(ch in allowed for ch in "*?[")
                     or allowed.startswith("/")
+                    or allowed.startswith(":")
+                    or allowed.endswith("/")
                     or ".." in allowed
                 ):
                     parsed.errors.append(f"line {lineno}: invalid allow path {allowed!r}")
@@ -467,23 +494,23 @@ def compare_patched_tree(context, index_path):
     for allowed in context.manifest.allow:
         entry = run_git(
             context.repo,
-            ["ls-tree", context.tip, "--", allowed],
+            [
+                "--literal-pathspecs",
+                "ls-tree",
+                "--full-tree",
+                context.tip,
+                "--",
+                allowed,
+            ],
             check=False,
             env=env,
         )
-        if entry.returncode == 0 and entry.stdout.strip():
-            proc = run_git(
-                context.repo,
-                ["update-index", "--index-info"],
-                check=False,
-                env=env,
-                input_text=entry.stdout,
-            )
-            if proc.returncode != 0:
-                detail = (proc.stderr or proc.stdout).strip() or f"exit status {proc.returncode}"
-                failures.append(f"cannot copy allowed path {allowed} from tip: {detail}")
-                return failures
-        else:
+        if entry.returncode != 0:
+            detail = (entry.stderr or entry.stdout).strip() or f"exit status {entry.returncode}"
+            failures.append(f"cannot list allowed path {allowed} from tip: {detail}")
+            return failures
+        entries = [line for line in entry.stdout.splitlines() if line.strip()]
+        if not entries:
             proc = run_git(
                 context.repo,
                 ["update-index", "--remove", "--", allowed],
@@ -494,6 +521,36 @@ def compare_patched_tree(context, index_path):
                 detail = (proc.stderr or proc.stdout).strip() or f"exit status {proc.returncode}"
                 failures.append(f"cannot remove allowed path {allowed}: {detail}")
                 return failures
+            continue
+        if len(entries) != 1:
+            failures.append(
+                f"allowed path {allowed} lists {len(entries)} entries at tip"
+            )
+            return failures
+        meta, sep, listed_path = entries[0].partition("\t")
+        meta_parts = meta.split()
+        if (
+            not sep
+            or len(meta_parts) != 3
+            or meta_parts[1] == "tree"
+            or listed_path != allowed
+        ):
+            failures.append(
+                f"allowed path {allowed} is not exactly one non-tree entry at tip"
+            )
+            return failures
+        index_input = entry.stdout if entry.stdout.endswith("\n") else entry.stdout + "\n"
+        proc = run_git(
+            context.repo,
+            ["update-index", "--index-info"],
+            check=False,
+            env=env,
+            input_text=index_input,
+        )
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip() or f"exit status {proc.returncode}"
+            failures.append(f"cannot copy allowed path {allowed} from tip: {detail}")
+            return failures
     try:
         tree = run_git(context.repo, ["write-tree"], env=env).stdout.strip()
         tip_tree = run_git(
@@ -587,15 +644,21 @@ def rule_g8(context):
     return failures, stale
 
 
+def normalize_phrase_text(text):
+    return " ".join(text.replace("-", " ").split()).lower()
+
+
 def forbidden_phrase_terms(text):
-    collapsed = " ".join(text.split()).lower()
-    return [phrase for phrase in FORBIDDEN_PHRASES if phrase in collapsed]
+    collapsed = normalize_phrase_text(text)
+    terms = []
+    for phrase in FORBIDDEN_PHRASES:
+        if normalize_phrase_text(phrase) in collapsed:
+            terms.append(phrase)
+    return terms
 
 
 def forbidden_word_terms(text):
     terms = [match.group(0).lower() for match in FORBIDDEN_WORDS_RE.finditer(text)]
-    for match in VERSIONED_WORDS_RE.finditer(text):
-        terms.append((match.group(1) or match.group(2)).lower())
     return sorted(set(terms))
 
 
@@ -647,33 +710,29 @@ def rule_g7(context):
     return failures, len(commits)
 
 
-def run_rule_modules(rules_path, context):
+def run_rule_modules(context):
     failures = []
     rule_ids = []
-    directory = Path(rules_path)
+    gate_root = Path(__file__).resolve().parent.parent
+    directory = Path(__file__).resolve().parent / "landing_rules"
     if not directory.is_dir():
         return [("landing_rules", f"rules directory does not exist: {directory}")], rule_ids
-    try:
-        files = sorted(
-            (
-                path
-                for path in directory.iterdir()
-                if path.is_file() and path.suffix == ".py" and path.name != "__init__.py"
-            ),
-            key=lambda path: path.name,
-        )
-    except OSError as exc:
-        return [("landing_rules", f"cannot list rules directory {directory}: {exc}")], rule_ids
-    for index, path in enumerate(files):
-        module_name = path.stem
+    files = running_gate_files()
+    rule_files = sorted(
+        (path, source)
+        for path, source in files.items()
+        if path.startswith("tools/landing_rules/")
+        and path.endswith(".py")
+        and not path.endswith("/__init__.py")
+    )
+    for index, (path, source_bytes) in enumerate(rule_files):
+        module_name = Path(path).stem
+        disk_path = gate_root / path
         try:
-            spec = importlib.util.spec_from_file_location(
-                f"_landing_rule_{index}_{module_name}", path
-            )
-            if spec is None or spec.loader is None:
-                raise ImportError(f"cannot load module from {path}")
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
+            module = types.ModuleType(f"_landing_rule_{index}_{module_name}")
+            module.__file__ = str(disk_path)
+            code = compile(source_bytes, str(disk_path), "exec")
+            exec(code, module.__dict__)
             if not hasattr(module, "rules") or not callable(module.rules):
                 raise AttributeError("module has no callable rules(context)")
             result = module.rules(context)
@@ -715,10 +774,24 @@ def clean_detail(detail):
     return " ".join(str(detail).splitlines())
 
 
+CHECK_ENV_KEYS = (
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+    "TMPDIR",
+    "XDG_RUNTIME_DIR",
+)
+
+
 def check_environment():
-    env = os.environ.copy()
-    for key in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES"):
-        env.pop(key, None)
+    env = {}
+    for key in CHECK_ENV_KEYS:
+        if key in os.environ:
+            env[key] = os.environ[key]
     return env
 
 
@@ -814,8 +887,8 @@ def run_gate(
     repo, base_arg, tip_arg, manifest_path, manifest_sha256=None, bootstrap=False
 ):
     repo = os.path.abspath(repo)
-    rules_path = Path(__file__).resolve().parent / "landing_rules"
     result = GateResult()
+    result.gate_sha256 = gate_sha256()
     parsed = parse_manifest(manifest_path)
     resolved_base, base_error = resolve_commit(repo, base_arg)
     resolved_tip, tip_error = resolve_commit(repo, tip_arg)
@@ -863,7 +936,7 @@ def run_gate(
     for detail in g7_failures:
         failures.append(("G7", detail))
 
-    module_failures, module_ids = run_rule_modules(rules_path, context)
+    module_failures, module_ids = run_rule_modules(context)
     failures.extend(module_failures)
     rule_ids = unique_ids(
         ["G0", "G1", "G2", "G3", "G4", "G6", "G7", "G8", *module_ids]
@@ -908,7 +981,8 @@ def run_gate(
         f"PASS: landing-gate pass={pass_name} base={resolved_base[:12]} "
         f"tip={resolved_tip[:12]} commits={commit_count} files={len(changed_files)} "
         f"rules={','.join(rule_ids)} checks={result.check_count} "
-        f"bootstrap={'yes' if bootstrap else 'no'}"
+        f"bootstrap={'yes' if bootstrap else 'no'} "
+        f"gate_sha256={result.gate_sha256}"
     )
     ok_path = Path(repo) / "build" / "landing" / f"{resolved_tip}.ok"
     ok_lines = [pass_line, parsed.sha256]
@@ -1059,7 +1133,10 @@ def land(args):
     if problem is not None:
         return fail_land("L4", problem)
 
-    prefix = land_l4b_problem(main, base_hash, tip_hash)
+    try:
+        prefix = land_l4b_problem(main, base_hash, tip_hash)
+    except GitError as exc:
+        return fail_land("L4b", str(exc))
     if prefix is not None:
         return fail_land("L4b", f"{prefix} exists in main and is not tracked")
 
@@ -1096,7 +1173,8 @@ def land(args):
     log_lines = [
         f"{timestamp} pass={gate.pass_name} base={base_hash} tip={tip_hash} "
         f"manifest_sha256={gate.manifest_sha256} checks={gate.check_count} "
-        f"bootstrap={'yes' if gate.bootstrap else 'no'}"
+        f"bootstrap={'yes' if gate.bootstrap else 'no'} "
+        f"gate_sha256={gate.gate_sha256}"
     ]
     for target, last in gate.check_records:
         log_lines.append(f"  check {target} {last}")
@@ -1116,7 +1194,8 @@ def land(args):
         f"PASS: land pass={gate.pass_name} main={base_hash[:12]}->{tip_hash[:12]} "
         f"commits={gate.commit_count} checks={gate.check_count} "
         f"manifest_sha256={gate.manifest_sha256} "
-        f"bootstrap={'yes' if gate.bootstrap else 'no'}"
+        f"bootstrap={'yes' if gate.bootstrap else 'no'} "
+        f"gate_sha256={gate.gate_sha256}"
     )
     return 0
 

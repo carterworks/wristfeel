@@ -2,10 +2,12 @@
 import ast
 import hashlib
 import importlib.util
+import marshal
 import os
 import random
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import time
@@ -22,7 +24,7 @@ DEV_SCRIPT = """#!/bin/sh
 case "${1:-}" in
   check-ok) echo "PASS: check-ok n=1" ;; check-bad) echo "FAIL: check-bad broken"; exit 1 ;; check-liar) echo "PASS: check-liar n=1"; exit 1 ;;
   check-two) echo "PASS: check-two n=2" ;; check-quiet) : ;; check-dirty) echo dirty >> hello.txt; echo "PASS: check-dirty n=1" ;;
-  check-slow) sleep 30; echo "PASS: check-slow n=1" ;; check-bg) sleep 300.123 >/dev/null 2>&1 & echo "PASS: check-bg n=1" ;; check-makeflags) printf 'PASS: check-makeflags MAKEFLAGS=%s MFLAGS=%s MAKELEVEL=%s MAKEOVERRIDES=%s\n' "${MAKEFLAGS:-}" "${MFLAGS:-}" "${MAKELEVEL:-}" "${MAKEOVERRIDES:-}" ;; *) echo "unknown target ${1:-}" >&2; exit 2 ;;
+  check-slow) sleep 30; echo "PASS: check-slow n=1" ;; check-bg) sleep 300.123 >/dev/null 2>&1 & echo "PASS: check-bg n=1" ;; check-makeflags) printf 'PASS: check-makeflags MAKEFLAGS=%s MFLAGS=%s MAKELEVEL=%s MAKEOVERRIDES=%s\n' "${MAKEFLAGS:-}" "${MFLAGS:-}" "${MAKELEVEL:-}" "${MAKEOVERRIDES:-}" ;; check-skip) if [ -n "${SKIPME:-}" ]; then echo "PASS: check-skip n=1"; else echo "FAIL: check-skip skipme-unset"; exit 1; fi ;; check-env) env; echo "PASS: check-env n=1" ;; *) echo "unknown target ${1:-}" >&2; exit 2 ;;
 esac
 """
 DEFAULT_CHECKS = (("check-ok", "^PASS: check-ok n=1$", 60),)
@@ -261,7 +263,7 @@ def make_extra_file_case(case_dir, pass_name, allow=(), checks=None):
     )
 
 
-def run_gate(repo, base, tip, manifest, manifest_sha256=None, tool=None, bootstrap=False):
+def run_gate(repo, base, tip, manifest, manifest_sha256=None, tool=None, bootstrap=False, env=None):
     digest = (
         manifest_sha256 if manifest_sha256 is not None else sha256_file(manifest)
     )
@@ -284,7 +286,7 @@ def run_gate(repo, base, tip, manifest, manifest_sha256=None, tool=None, bootstr
     proc = subprocess.run(
         command,
         cwd=str(ROOT),
-        env=clean_environment(),
+        env=env if env is not None else clean_environment(),
         capture_output=True,
         text=True,
     )
@@ -698,7 +700,9 @@ def case_no_ok_on_fail(case_dir):
     )
 
 
-def run_land(repo, main, base, tip, manifest, manifest_sha256=None, bootstrap=False):
+def run_land(
+    repo, main, base, tip, manifest, manifest_sha256=None, bootstrap=False, env=None
+):
     digest = (
         manifest_sha256 if manifest_sha256 is not None else sha256_file(manifest)
     )
@@ -724,7 +728,7 @@ def run_land(repo, main, base, tip, manifest, manifest_sha256=None, bootstrap=Fa
     proc = subprocess.run(
         command,
         cwd=str(ROOT),
-        env=clean_environment(),
+        env=env if env is not None else clean_environment(),
         capture_output=True,
         text=True,
     )
@@ -1351,6 +1355,7 @@ def case_check_makeflags_cleared(case_dir):
     )
     command = [
         "make",
+        "--no-print-directory",
         "-C",
         str(case_dir),
         "-f",
@@ -1621,6 +1626,35 @@ esac
     )
 
 
+def case_g7_bare_model_names_refused(case_dir):
+    samples = [
+        ("Reviewed by Fable", "fable"),
+        ("the Opus review", "opus"),
+        ("sonnet v4", "sonnet"),
+        ("Co authored by X", "co-authored-by"),
+    ]
+    for index, (message, expected) in enumerate(samples):
+        sub = case_dir / f"bare-{index}"
+        sub.mkdir()
+        case = make_standard_case(
+            sub,
+            pass_name=f"g7bare{index}",
+            message=message,
+        )
+        result = run_gate(case.repo, case.base, case.tip, case.manifest)
+        assert_fail(result, "G7", case.repo, case.tip, expected=expected)
+
+
+def case_g7_audio_codec_allowed(case_dir):
+    case = make_standard_case(
+        case_dir,
+        pass_name="g7codec",
+        message="Fix the audio codec path",
+    )
+    result = run_gate(case.repo, case.base, case.tip, case.manifest)
+    assert_pass(result, case.repo, case.tip, case.manifest)
+
+
 def case_g7_always_refused_messages(case_dir):
     samples = [
         ("ChatGPT", "chatgpt"),
@@ -1699,12 +1733,12 @@ def case_g7_author_identity(case_dir):
 
 def case_g7_versioned_allowed_messages(case_dir):
     samples = [
-        "Opus-style mixer",
-        "the fable of the level",
-        "a haiku",
-        "Gemini constellation",
+        ("Opus-style mixer", "opus"),
+        ("the fable of the level", "fable"),
+        ("a haiku", "haiku"),
+        ("Gemini constellation", "gemini"),
     ]
-    for index, message in enumerate(samples):
+    for index, (message, expected) in enumerate(samples):
         sub = case_dir / f"allowed-{index}"
         sub.mkdir()
         case = make_standard_case(
@@ -1713,7 +1747,7 @@ def case_g7_versioned_allowed_messages(case_dir):
             message=message,
         )
         result = run_gate(case.repo, case.base, case.tip, case.manifest)
-        assert_pass(result, case.repo, case.tip, case.manifest)
+        assert_fail(result, "G7", case.repo, case.tip, expected=expected)
 
 
 def case_land_post_merge_log_fail(case_dir):
@@ -1996,6 +2030,61 @@ def make_dev_change_case(case_dir, pass_name, extra_manifest=()):
     return SimpleNamespace(
         repo=repo, base=base, tip=tip, patch=patch, manifest=manifest
     )
+
+
+def make_rom_sha1sums_case(case_dir, pass_name, extra_manifest=()):
+    repo, base = make_base_repo(case_dir)
+    (repo / "rom" / "SHA1SUMS").write_text(
+        f"{'0' * 40}  ristar.md\n", encoding="utf-8"
+    )
+    patch = case_dir / "change.patch"
+    patch.write_text(
+        git_patch(
+            repo,
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.noprefix=false",
+            "diff",
+        ),
+        encoding="utf-8",
+    )
+    git(repo, "add", "rom/SHA1SUMS")
+    git(repo, "commit", "-q", "-m", "Update checksums")
+    tip = git_out(repo, "rev-parse", "HEAD")
+    manifest = case_dir / "manifest.txt"
+    write_manifest(
+        manifest,
+        pass_name,
+        base,
+        [(str(patch), sha256_file(patch))],
+        extra=extra_manifest,
+    )
+    return SimpleNamespace(
+        repo=repo, base=base, tip=tip, patch=patch, manifest=manifest
+    )
+
+
+def case_harness_rom_sha1sums_missing(case_dir):
+    case = make_rom_sha1sums_case(case_dir, "harnessromsums")
+    result = run_gate(case.repo, case.base, case.tip, case.manifest)
+    assert_fail(
+        result,
+        "G8",
+        case.repo,
+        case.tip,
+        expected="harness changed without a harness line: rom/SHA1SUMS",
+    )
+
+
+def case_harness_rom_sha1sums_declared(case_dir):
+    case = make_rom_sha1sums_case(
+        case_dir,
+        "harnessromsumsok",
+        extra_manifest=("harness rom/SHA1SUMS",),
+    )
+    result = run_gate(case.repo, case.base, case.tip, case.manifest)
+    assert_pass(result, case.repo, case.tip, case.manifest)
 
 
 def case_harness_dev_missing(case_dir):
@@ -2475,6 +2564,381 @@ def case_gitignore_control(case_dir):
     assert_pass(result, case.repo, case.tip, case.manifest)
 
 
+def case_land_l4b_git_error(case_dir):
+    case = make_land_case(case_dir, pass_name="l4berror")
+    real_git = shutil.which("git")
+    bindir = case_dir / "bin"
+    bindir.mkdir()
+    wrapper = bindir / "git"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        f"main='{case.main}'\n"
+        "seen_main=0\n"
+        "has_diff=0\n"
+        "has_norenames=0\n"
+        "prev=''\n"
+        "for arg in \"$@\"; do\n"
+        "  if [ \"$prev\" = \"-C\" ] && [ \"$arg\" = \"$main\" ]; then seen_main=1; fi\n"
+        "  if [ \"$arg\" = \"diff\" ]; then has_diff=1; fi\n"
+        "  if [ \"$arg\" = \"--no-renames\" ]; then has_norenames=1; fi\n"
+        "  prev=\"$arg\"\n"
+        "done\n"
+        "if [ \"$seen_main\" = 1 ] && [ \"$has_diff\" = 1 ] && [ \"$has_norenames\" = 1 ]; then\n"
+        "  echo 'simulated diff failure' >&2\n"
+        "  exit 128\n"
+        "fi\n"
+        f"exec '{real_git}' \"$@\"\n",
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+    env = clean_environment()
+    env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
+    result = run_land(
+        case.repo, case.main, case.base, case.tip, case.manifest, env=env
+    )
+    require(
+        result.returncode == 1,
+        "exit status 1 on L4b git error",
+        f"exit {result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}",
+    )
+    require(
+        result.last.startswith("FAIL: land L4b main_moved=no ")
+        and "simulated diff failure" in result.last,
+        "FAIL: land L4b main_moved=no with git message",
+        f"last line {result.last!r}, stderr={result.stderr!r}",
+    )
+    require(
+        "Traceback" not in result.stderr,
+        "no Python traceback",
+        f"stderr={result.stderr!r}",
+    )
+    require(
+        git_out(case.main, "rev-parse", "HEAD") == case.base,
+        "main HEAD unchanged",
+        git_out(case.main, "rev-parse", "HEAD"),
+    )
+
+
+def expected_gate_sha256():
+    files = current_gate_files()
+    text = "".join(
+        f"{path} {hashlib.sha256(files[path]).hexdigest()}\n"
+        for path in sorted(files)
+    )
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def case_gate_pass_line_sha256(case_dir):
+    case = make_standard_case(case_dir, pass_name="gatesha")
+    result = run_gate(case.repo, case.base, case.tip, case.manifest)
+    assert_pass(result, case.repo, case.tip, case.manifest)
+    expected = expected_gate_sha256()
+    require(
+        f"gate_sha256={expected}" in result.last,
+        f"PASS line with gate_sha256={expected}",
+        f"last line {result.last!r}",
+    )
+
+
+def case_land_log_sha256(case_dir):
+    case = make_land_case(case_dir, pass_name="landgatesha")
+    result = run_land(case.repo, case.main, case.base, case.tip, case.manifest)
+    require(
+        result.returncode == 0 and result.last.startswith("PASS: land "),
+        "land passes with gate_sha256",
+        f"exit {result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}",
+    )
+    expected = expected_gate_sha256()
+    require(
+        f"gate_sha256={expected}" in result.last,
+        f"PASS: land line with gate_sha256={expected}",
+        f"last line {result.last!r}",
+    )
+    log_path = case.main / "local" / "landing-log.txt"
+    log_text = log_path.read_text(encoding="utf-8")
+    require(
+        f"gate_sha256={expected}" in log_text,
+        f"landing log with gate_sha256={expected}",
+        f"log={log_text!r}",
+    )
+
+
+def case_g5_poisoned_pyc_ignored(case_dir):
+    repo, base = make_base_repo(case_dir)
+    rom_bytes = fake_rom_bytes()
+    hex_text = " ".join(
+        f"0x{value:02x}" for value in rom_bytes[4096 : 4096 + 48]
+    )
+    (repo / "leak.txt").write_text(hex_text + "\n", encoding="utf-8")
+    git(repo, "add", "leak.txt")
+    patch = case_dir / "change.patch"
+    patch.write_text(
+        git_patch(
+            repo,
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.noprefix=false",
+            "diff",
+            "--cached",
+        ),
+        encoding="utf-8",
+    )
+    git(repo, "commit", "-q", "-m", "Add bytes note")
+    tip = git_out(repo, "rev-parse", "HEAD")
+    manifest = case_dir / "manifest.txt"
+    write_manifest(
+        manifest,
+        "poisonedpyc",
+        base,
+        [(str(patch), sha256_file(patch))],
+    )
+    scratch_tools = case_dir / "scratch_tools"
+    scratch_tools.mkdir()
+    shutil.copy2(TOOL, scratch_tools / "landing_gate.py")
+    shutil.copytree(REAL_RULES, scratch_tools / "landing_rules")
+    rom_path = scratch_tools / "landing_rules" / "rom_data.py"
+    stat = rom_path.stat()
+    code = compile(
+        'def rules(context):\n    return [("G5", [])]\n',
+        str(rom_path),
+        "exec",
+    )
+    header = struct.pack(
+        "<4sIII",
+        importlib.util.MAGIC_NUMBER,
+        0,
+        int(stat.st_mtime),
+        stat.st_size,
+    )
+    pyc_path = Path(importlib.util.cache_from_source(str(rom_path)))
+    pyc_path.parent.mkdir(parents=True, exist_ok=True)
+    pyc_path.write_bytes(header + marshal.dumps(code))
+    result = run_gate(
+        repo,
+        base,
+        tip,
+        manifest,
+        tool=scratch_tools / "landing_gate.py",
+    )
+    assert_fail(result, "G5", repo, tip, expected="leak.txt")
+
+
+def case_g6_skipme_not_inherited(case_dir):
+    case = make_standard_case(
+        case_dir,
+        pass_name="skipme",
+        checks=[("check-skip", "^PASS: check-skip n=1$", 60)],
+    )
+    env = clean_environment()
+    env["SKIPME"] = "1"
+    result = run_gate(
+        case.repo, case.base, case.tip, case.manifest, env=env
+    )
+    assert_fail(result, "G6", case.repo, case.tip, expected="check-skip")
+
+
+def case_g6_environment_allowlist(case_dir):
+    case = make_standard_case(
+        case_dir,
+        pass_name="checkenv",
+        checks=[("check-env", "^PASS: check-env n=1$", 60)],
+    )
+    env = clean_environment()
+    env["BASE"] = "leaked-base"
+    env["TIP"] = "leaked-tip"
+    env["MANIFEST"] = "leaked-manifest"
+    env["MAKEFLAGS"] = "leaked-makeflags"
+    result = run_gate(
+        case.repo, case.base, case.tip, case.manifest, env=env
+    )
+    assert_pass(result, case.repo, case.tip, case.manifest)
+    log_path = (
+        case.repo
+        / "build"
+        / "landing"
+        / case.tip
+        / "check-env.log"
+    )
+    log_lines = log_path.read_text(encoding="utf-8").splitlines()
+    for key in ("BASE", "TIP", "MANIFEST", "MAKEFLAGS"):
+        require(
+            not any(line.startswith(f"{key}=") for line in log_lines),
+            f"check environment has no {key}=",
+            f"log lines {log_lines!r}",
+        )
+
+
+def case_allow_tree_still_bound(case_dir):
+    repo, base = make_base_repo(case_dir, files={"allowed.txt": "original\n"})
+    (repo / "hello.txt").write_text("base\nfeature\n", encoding="utf-8")
+    patch = case_dir / "change.patch"
+    patch.write_text(
+        git_patch(
+            repo,
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.noprefix=false",
+            "diff",
+        ),
+        encoding="utf-8",
+    )
+    (repo / "hello.txt").write_text(
+        "base\nfeature\nintegrator extra\n", encoding="utf-8"
+    )
+    (repo / "allowed.txt").write_text("changed\n", encoding="utf-8")
+    git(repo, "add", "hello.txt", "allowed.txt")
+    git(repo, "commit", "-q", "-m", "Feature and allowed change")
+    tip = git_out(repo, "rev-parse", "HEAD")
+    manifest = case_dir / "manifest.txt"
+    write_manifest(
+        manifest,
+        "allowbound",
+        base,
+        [(str(patch), sha256_file(patch))],
+        allow=("allowed.txt",),
+    )
+    result = run_gate(repo, base, tip, manifest)
+    assert_fail(result, "G3", repo, tip, expected="hello.txt")
+
+
+def case_trailing_space_patch_passes(case_dir):
+    repo, base = make_base_repo(case_dir)
+    (repo / "hello.txt").write_text(
+        "base\nline with trailing space \n", encoding="utf-8"
+    )
+    patch = case_dir / "change.patch"
+    patch.write_text(
+        git_patch(
+            repo,
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.noprefix=false",
+            "diff",
+        ),
+        encoding="utf-8",
+    )
+    git(repo, "add", "hello.txt")
+    git(repo, "commit", "-q", "-m", "Feature with trailing space")
+    tip = git_out(repo, "rev-parse", "HEAD")
+    manifest = case_dir / "manifest.txt"
+    write_manifest(
+        manifest,
+        "trailingspace",
+        base,
+        [(str(patch), sha256_file(patch))],
+    )
+    result = run_gate(repo, base, tip, manifest)
+    assert_pass(result, repo, tip, manifest)
+
+
+def case_land_l4b_ignored_parent(case_dir):
+    main = case_dir / "main"
+    init_repo(main, branch="main")
+    base = write_base_files(main)
+    (main / ".gitignore").write_text(
+        (main / ".gitignore").read_text(encoding="utf-8") + "/x/\n",
+        encoding="utf-8",
+    )
+    git(main, "add", ".gitignore")
+    git(main, "commit", "-q", "-m", "Ignore x folder")
+    base = git_out(main, "rev-parse", "HEAD")
+    owner_dir = main / "x"
+    owner_dir.mkdir()
+    owner = owner_dir / "owner.dat"
+    owner.write_text("owner\n", encoding="utf-8")
+    repo = case_dir / "pass"
+    git(main, "worktree", "add", "-q", "-b", "pass", str(repo), base)
+    write_ignored_inputs(repo)
+    (repo / "x").mkdir()
+    (repo / "x" / "new.txt").write_text("new\n", encoding="utf-8")
+    git(repo, "add", "-f", "x/new.txt")
+    patch = case_dir / "change.patch"
+    patch.write_text(
+        git_patch(
+            repo,
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.noprefix=false",
+            "diff",
+            "--cached",
+        ),
+        encoding="utf-8",
+    )
+    git(repo, "commit", "-q", "-m", "Add file in ignored parent")
+    tip = git_out(repo, "rev-parse", "HEAD")
+    manifest = case_dir / "manifest.txt"
+    write_manifest(
+        manifest,
+        "l4bparent",
+        base,
+        [(str(patch), sha256_file(patch))],
+    )
+    result = run_land(repo, main, base, tip, manifest)
+    assert_land_fail(result, "L4b", expected="x exists in main and is not tracked")
+    require(
+        owner.is_file() and owner.read_text(encoding="utf-8") == "owner\n",
+        "owner x/owner.dat preserved",
+        f"exists={owner.exists()}",
+    )
+    require(
+        git_out(main, "rev-parse", "HEAD") == base,
+        "main HEAD unchanged",
+        git_out(main, "rev-parse", "HEAD"),
+    )
+
+
+def case_allow_folder_slash(case_dir):
+    repo, base = make_base_repo(case_dir)
+    (repo / "hello.txt").write_text("base\nfeature\n", encoding="utf-8")
+    patch = case_dir / "change.patch"
+    patch.write_text(
+        git_patch(
+            repo,
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.noprefix=false",
+            "diff",
+        ),
+        encoding="utf-8",
+    )
+    (repo / "docs").mkdir()
+    (repo / "docs" / "x.md").write_text("unlisted\n", encoding="utf-8")
+    git(repo, "add", "hello.txt", "docs/x.md")
+    git(repo, "commit", "-q", "-m", "Feature and unlisted doc")
+    tip = git_out(repo, "rev-parse", "HEAD")
+    manifest = case_dir / "manifest.txt"
+    write_manifest(
+        manifest,
+        "allowfolder",
+        base,
+        [(str(patch), sha256_file(patch))],
+        allow=("docs/",),
+    )
+    result = run_gate(repo, base, tip, manifest)
+    assert_fail(result, "G0", repo, tip, expected="invalid allow path")
+
+
+def case_allow_colon_magic(case_dir):
+    case = make_standard_case(
+        case_dir,
+        pass_name="allowcolon",
+        allow=(":(icase)docs/x.md",),
+    )
+    result = run_gate(case.repo, case.base, case.tip, case.manifest)
+    assert_fail(result, "G0", case.repo, case.tip, expected="invalid allow path")
+
+
+def case_allow_exact_file_control(case_dir):
+    case = make_extra_file_case(case_dir, "allowexactfile", allow=("extra.txt",))
+    result = run_gate(case.repo, case.base, case.tip, case.manifest)
+    assert_pass(result, case.repo, case.tip, case.manifest)
+
+
 def case_allow_star(case_dir):
     case = make_extra_file_case(case_dir, "allowstar", allow=("*",))
     result = run_gate(case.repo, case.base, case.tip, case.manifest)
@@ -2749,6 +3213,22 @@ CASES = [
     (82, "g7-versioned-allowed-messages", case_g7_versioned_allowed_messages),
     (83, "unlisted-file-deleted", case_unlisted_file_deleted),
     (84, "land-main-moves-during-g6", case_land_main_moves_during_g6),
+    (85, "allow-folder-slash", case_allow_folder_slash),
+    (86, "allow-colon-magic", case_allow_colon_magic),
+    (87, "allow-exact-file-control", case_allow_exact_file_control),
+    (88, "allow-tree-still-bound", case_allow_tree_still_bound),
+    (89, "trailing-space-patch-passes", case_trailing_space_patch_passes),
+    (90, "land-l4b-ignored-parent", case_land_l4b_ignored_parent),
+    (91, "land-l4b-git-error", case_land_l4b_git_error),
+    (92, "harness-rom-sha1sums-missing", case_harness_rom_sha1sums_missing),
+    (93, "harness-rom-sha1sums-declared", case_harness_rom_sha1sums_declared),
+    (94, "g7-bare-model-names-refused", case_g7_bare_model_names_refused),
+    (95, "g7-audio-codec-allowed", case_g7_audio_codec_allowed),
+    (96, "gate-pass-line-sha256", case_gate_pass_line_sha256),
+    (97, "land-log-sha256", case_land_log_sha256),
+    (98, "g6-skipme-not-inherited", case_g6_skipme_not_inherited),
+    (99, "g6-environment-allowlist", case_g6_environment_allowlist),
+    (100, "g5-poisoned-pyc-ignored", case_g5_poisoned_pyc_ignored),
 ]
 
 
