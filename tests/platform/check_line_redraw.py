@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 HEADER = Path(__file__).resolve().parent / "line_redraw_cases.h"
+VDP_HEADER = Path(__file__).resolve().parent.parent.parent / "src" / "platform" / "vdp.h"
 PIXEL_CHARS = 6
 COLUMNS = 320
 STATES = ("before", "after")
@@ -33,6 +34,44 @@ def expected_cases():
         fail(f"cases_header={HEADER.name} duplicate_case")
     return names
 
+
+
+def expected_beyond_active_cases():
+    try:
+        text = HEADER.read_text(encoding="utf-8")
+    except OSError as exc:
+        fail(f"cases_header={HEADER.name} error={type(exc).__name__}")
+    match = re.search(r"static const struct lr_case lr_cases\[\] = \{(.*?)\n\};", text, re.S)
+    if not match:
+        fail(f"cases_header={HEADER.name} table_missing")
+    defines = {
+        name: int(value)
+        for name, value in re.findall(r"^#define\s+(\w+)\s+(-?\d+)\s*$", text, re.M)
+    }
+    rows = {}
+    for entry in re.finditer(r'^\s*\{\s*"([^"]+)",\s*\d+,\s*([^,]+),', match.group(1), re.M):
+        token = entry.group(2).strip()
+        if re.fullmatch(r"-?\d+", token):
+            rows[entry.group(1)] = int(token)
+        elif token in defines:
+            rows[entry.group(1)] = defines[token]
+        else:
+            fail(f"cases_header={HEADER.name} row_unknown={token}")
+    beyond = [case for case in expected_cases() if rows.get(case, -1) >= 224]
+    if not beyond:
+        fail("no_case_beyond_active_lines")
+    return beyond
+
+
+def expected_fb_height():
+    try:
+        text = VDP_HEADER.read_text(encoding="utf-8")
+    except OSError as exc:
+        fail(f"vdp_header={VDP_HEADER.name} error={type(exc).__name__}")
+    match = re.search(r"^#define\s+VDP_FB_H\s+(\d+)\s*$", text, re.M)
+    if not match:
+        fail(f"vdp_header={VDP_HEADER.name} fb_height_missing")
+    return int(match.group(1))
 
 
 def expected_pairs():
@@ -133,10 +172,17 @@ def main():
     if len(sys.argv) != 3:
         fail("usage reference-driver game-driver")
     expected = expected_cases()
+    beyond = expected_beyond_active_cases()
+    fb_height = expected_fb_height()
     ref_rows, ref_order, ref_assertions = parse_output("reference", sys.argv[1])
     game_rows, game_order, game_assertions = parse_output("game", sys.argv[2])
     check_cases("reference", ref_rows, ref_order, expected)
     check_cases("game", game_rows, game_order, expected)
+    for case in beyond:
+        if case not in game_assertions:
+            fail(f"case={case} fb_assertion_missing")
+        if game_assertions[case] != fb_height:
+            fail(f"case={case} fb_assertion_rows={game_assertions[case]} expected={fb_height}")
     pairs = expected_pairs()
     for left, right in pairs:
         if left not in expected or right not in expected:
