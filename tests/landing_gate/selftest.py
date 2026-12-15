@@ -23,10 +23,14 @@ WORK = ROOT / "build" / "work" / "landing-gate-selftest"
 
 
 def throwaway_local(repo):
+    root = Path(__file__).resolve().parents[2] / "build" / "work" / "landing-gate-selftest"
     resolved = Path(repo).resolve()
-    if resolved == WORK or WORK not in resolved.parents:
-        raise ValueError(f"not a throwaway repository under {WORK}: {resolved}")
-    return resolved / "local"
+    if resolved == root or root not in resolved.parents:
+        raise ValueError(f"not a throwaway repository under {root}: {resolved}")
+    target = (resolved / "local").resolve()
+    if target == root or root not in target.parents:
+        raise ValueError(f"local resolves outside throwaway root {root}: {target}")
+    return target
 
 
 DEV_SCRIPT = """#!/bin/sh
@@ -3382,6 +3386,91 @@ def case_throwaway_local_guard(case_dir):
     )
 
 
+def case_throwaway_local_root_rebind(case_dir):
+    lines = Path(__file__).read_text(encoding="utf-8").splitlines()
+    tree = ast.parse("\n".join(lines))
+    node = next(
+        item
+        for item in tree.body
+        if isinstance(item, ast.FunctionDef) and item.name == "throwaway_local"
+    )
+    source = "\n".join(lines[node.lineno - 1 : node.end_lineno]) + "\n"
+    namespace = {
+        "Path": Path,
+        "__file__": str(Path(__file__).resolve()),
+        "WORK": ROOT.parent,
+    }
+    exec(compile(source, "<throwaway_local>", "exec"), namespace)
+    namespace["WORK"] = ROOT.parent
+    try:
+        namespace["throwaway_local"](ROOT)
+    except ValueError:
+        return
+    raise CaseError(
+        "rebinding WORK does not widen throwaway_local",
+        "throwaway_local(ROOT) returned a path",
+    )
+
+
+def case_throwaway_local_symlink_escape(case_dir):
+    outside = ROOT / "build" / "work" / "outside-local-guard"
+    outside.mkdir(parents=True, exist_ok=True)
+    link = case_dir / "local"
+    if link.exists() or link.is_symlink():
+        link.unlink()
+    link.symlink_to(outside, target_is_directory=True)
+    try:
+        try:
+            throwaway_local(case_dir)
+        except ValueError:
+            return
+        raise CaseError(
+            "throwaway_local follows a local symlink outside the scratch root",
+            "returned a path",
+        )
+    finally:
+        link.unlink()
+
+
+def case_g3_git_index_ignored(case_dir):
+    case = make_standard_case(case_dir, pass_name="gitindex")
+    other_index = case_dir / "other-index"
+    env = clean_environment()
+    env["GIT_INDEX_FILE"] = str(other_index)
+    subprocess.run(
+        ["git", "-C", str(case.repo), "read-tree", "--empty"],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    result = run_gate(
+        case.repo, case.base, case.tip, case.manifest, env=env
+    )
+    assert_pass(result, case.repo, case.tip, case.manifest)
+
+
+def case_repo_fsmonitor_ignored(case_dir):
+    case = make_standard_case(case_dir, pass_name="repofsmonitor")
+    marker = case_dir / "repo-fsmonitor-marker"
+    script = case_dir / "repo-fsmonitor.sh"
+    script.write_text(
+        "#!/bin/sh\n"
+        f"echo ran > '{marker}'\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    git(case.repo, "config", "core.fsmonitor", str(script))
+    result = run_gate(case.repo, case.base, case.tip, case.manifest)
+    assert_pass(result, case.repo, case.tip, case.manifest)
+    require(
+        not marker.exists(),
+        "repository-local fsmonitor did not run (no marker)",
+        f"found {marker}",
+    )
+
+
 CASES = [
     (1, "clean-pass", case_clean),
     (2, "unlisted-file", case_unlisted_file),
@@ -3491,6 +3580,10 @@ CASES = [
     (106, "allow-folder-noslash", case_allow_folder_noslash),
     (107, "allow-non-ascii-path", case_allow_non_ascii_path),
     (108, "throwaway-local-guard", case_throwaway_local_guard),
+    (109, "g3-git-index-ignored", case_g3_git_index_ignored),
+    (110, "repo-fsmonitor-ignored", case_repo_fsmonitor_ignored),
+    (111, "throwaway-local-root-rebind", case_throwaway_local_root_rebind),
+    (112, "throwaway-local-symlink-escape", case_throwaway_local_symlink_escape),
 ]
 
 

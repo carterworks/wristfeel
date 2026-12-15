@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import os
 import random
 import shutil
 import subprocess
@@ -1170,6 +1171,50 @@ def case_79():
     assert result == [("G5", [])], f"expected [('G5', [])], got {result!r}"
 
 
+def case_80():
+    repo, base = new_context_repo("case80")
+    (repo / "fixture.txt").write_text("plain text\n", encoding="utf-8")
+    tip = commit_all(repo, "tip")
+
+    def clean_environment():
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("GIT_")
+        }
+        env["GIT_OPTIONAL_LOCKS"] = "0"
+        return env
+
+    class CleanContext(Context):
+        def git(self, *args):
+            return subprocess.run(
+                ["git", "-C", str(self.repo), *args],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=clean_environment(),
+                check=True,
+            ).stdout
+
+    baseline = rules(CleanContext(repo, base, tip))
+    other = WORK / "case80-other"
+    other.mkdir()
+    git(other, "init", "-q")
+    saved = os.environ.get("GIT_DIR")
+    os.environ["GIT_DIR"] = str(other / ".git")
+    try:
+        with_git_dir = rules(CleanContext(repo, base, tip))
+    finally:
+        if saved is None:
+            os.environ.pop("GIT_DIR", None)
+        else:
+            os.environ["GIT_DIR"] = saved
+    assert with_git_dir == baseline, (
+        f"expected same G5 result, baseline={baseline!r} with GIT_DIR={with_git_dir!r}"
+    )
+
+
 CASES = [
     ("no-hit-random", case_01),
     ("rom-run-inside-random", case_02),
@@ -1250,6 +1295,7 @@ CASES = [
     ("copied-translated-short-lines-skipped", case_77),
     ("copied-translated-grep-rn-prefix", case_78),
     ("copied-translated-grep-rn-prose-not-found", case_79),
+    ("git-dir-ignored", case_80),
 ]
 
 

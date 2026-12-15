@@ -373,6 +373,46 @@ def case_13():
     )
 
 
+def case_14():
+    repo = new_repo("case14")
+    (repo / "fixture.txt").write_text("plain text\n", encoding="utf-8")
+    commit_all(repo, "add fixture")
+    cache_a = WORK / "case14-cache-a"
+    cache_b = WORK / "case14-cache-b"
+    for cache in (cache_a, cache_b):
+        if cache.exists():
+            shutil.rmtree(cache)
+    code_a, _out_a, last_a = run_tool(repo, "--cache-dir", str(cache_a))
+    other = WORK / "case14-other"
+    other.mkdir()
+    git(other, "init", "-q")
+    env = os.environ.copy()
+    env["GIT_DIR"] = str(other / ".git")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(TOOL),
+            "--repo",
+            str(repo),
+            "--cache-dir",
+            str(cache_b),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=str(ROOT),
+        env=env,
+    )
+    lines = proc.stdout.strip().splitlines()
+    last_b = lines[-1] if lines else ""
+    assert code_a == proc.returncode, (
+        f"expected same exit, without GIT_DIR={code_a} with GIT_DIR={proc.returncode}: {last_b}"
+    )
+    strip = lambda line: line.split(" seconds=")[0]
+    assert strip(last_a) == strip(last_b), (
+        f"expected same result, without GIT_DIR={last_a!r} with GIT_DIR={last_b!r}"
+    )
+
+
 CASES = [
     ("clean-tree", case_1),
     ("hex-finding-fails", case_2),
@@ -387,6 +427,7 @@ CASES = [
     ("known-malformed-fails", case_11),
     ("changed-tool-misses-cache", case_12),
     ("cache-dir-option-honoured", case_13),
+    ("git-dir-ignored", case_14),
 ]
 
 

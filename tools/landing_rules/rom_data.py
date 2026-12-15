@@ -4,6 +4,7 @@ import base64
 import binascii
 import bisect
 import hashlib
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -572,10 +573,21 @@ def find_listing_runs(added_lines):
     return [start for start, _count in _listing_runs(added_lines)]
 
 
+def _git_environment():
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("GIT_")
+    }
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    return env
+
+
 def _git_show_bytes(repo, commit, path):
     result = subprocess.run(
         ["git", "-C", str(repo), "show", f"{commit}:{path}"],
         capture_output=True,
+        env=_git_environment(),
     )
     if result.returncode != 0:
         return None
@@ -779,6 +791,7 @@ def _run_scan(argv):
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                env=_git_environment(),
             )
             if proc.returncode != 0:
                 detail = (proc.stderr or proc.stdout).strip()

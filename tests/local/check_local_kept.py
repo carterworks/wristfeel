@@ -28,7 +28,7 @@ ALLOWED_WRITERS = {
 PINNED_HELPER = {
     "file": "tests/landing_gate/selftest.py",
     "name": "throwaway_local",
-    "sha256": "f3b7d45d85479dab8e6b92735da878bedd7172e11ee1238cc3ff4131ae154a1e",
+    "sha256": "0aaf5017091fb4f86396491e0d6e61a79f75cc66157be053fe8d85b0e9a20d18",
 }
 
 HELPER_NAME = "throwaway_local"
@@ -43,7 +43,7 @@ EXACT_LINES = [
 ]
 
 GATE_FILE = "tools/landing_gate.py"
-GATE_LOCAL_QUOTE = re.compile(r"""["']/?local/?["']""")
+GATE_LOCAL_QUOTE = re.compile(r"""["']/?local(?:/[^"']*)?["']""")
 # The line scan cannot see a path built on one line and written on another, so the gate's lines naming local are pinned whole.
 GATE_LINES = [
     {
@@ -80,6 +80,7 @@ WRITE_OR_REMOVE = re.compile(
     r"\b(rm|rmdir|mv|cp|rsync|mkdir|touch|tee|install|ln|unlink|truncate|dd)\b"
     r"|>|-delete\b|rmtree|shutil\.|os\.(remove|rename|replace|makedirs|mkdir|unlink)"
     r"|\.(write_text|write_bytes|touch|mkdir|unlink|rmdir|rename|replace)\("
+    r"|symlink_to|hardlink_to|os\.symlink|os\.link"
     r"|open\(|fopen|creat\("
 )
 
@@ -216,6 +217,66 @@ def read_lines(tree, relative):
         return None
 
 
+def binding_problems(parsed, relative, name):
+    found = set()
+
+    def add(node, kind):
+        found.add((getattr(node, "lineno", 1), kind))
+
+    def target_names(node):
+        return [
+            item
+            for item in ast.walk(node)
+            if isinstance(item, ast.Name) and item.id == name
+        ]
+
+    for node in ast.walk(parsed):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                for item in target_names(target):
+                    add(item, "assignment")
+        elif isinstance(node, ast.AnnAssign):
+            for item in target_names(node.target):
+                add(item, "annotated assignment")
+        elif isinstance(node, ast.AugAssign):
+            for item in target_names(node.target):
+                add(item, "augmented assignment")
+        elif isinstance(node, ast.NamedExpr):
+            for item in target_names(node.target):
+                add(item, "walrus")
+        elif isinstance(node, (ast.For, ast.AsyncFor)):
+            for item in target_names(node.target):
+                add(item, "for target")
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                if item.optional_vars is not None:
+                    for target in target_names(item.optional_vars):
+                        add(target, "with target")
+        elif isinstance(node, (ast.Global, ast.Nonlocal)) and name in node.names:
+            add(node, "global/nonlocal")
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                if alias.asname == name:
+                    add(node, "import alias")
+        elif isinstance(node, ast.ClassDef) and node.name == name:
+            add(node, "class")
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            args = node.args
+            for arg in (
+                list(args.posonlyargs)
+                + list(args.args)
+                + list(args.kwonlyargs)
+                + ([args.vararg] if args.vararg else [])
+                + ([args.kwarg] if args.kwarg else [])
+            ):
+                if arg.arg == name:
+                    add(arg, "parameter")
+    return [
+        f"{relative}:{lineno}: binding of {name} ({kind}) other than the pinned def"
+        for lineno, kind in sorted(found)
+    ]
+
+
 def pinned_helper(tree, pinned):
     relative = pinned["file"]
     name = pinned["name"]
@@ -234,7 +295,7 @@ def pinned_helper(tree, pinned):
         node for node in parsed.body
         if isinstance(node, ast.FunctionDef) and node.name == name
     ]
-    problems = []
+    problems = binding_problems(parsed, relative, name)
     if len(module_defs) != 1:
         lineno = module_defs[1].lineno if len(module_defs) > 1 else (definitions[0].lineno if definitions else 1)
         problems.append(f"{relative}:{lineno}: expected exactly one module-level def {name}, found {len(module_defs)}")
@@ -322,7 +383,9 @@ def scan_tree(tree, pinned=PINNED_HELPER, exact=EXACT_LINES):
             for number, line in enumerate(lines, 1):
                 stripped = line.strip()
                 if relative == pinned_file:
-                    if number in helper_lines or HELPER_NAME in line:
+                    if number in helper_lines:
+                        continue
+                    if HELPER_NAME in line and not LOCAL_MENTION.search(line):
                         continue
                 elif HELPER_NAME in line:
                     offenders.append(f"{relative}:{number}: {stripped}")
@@ -527,7 +590,46 @@ def main():
     )
     expect("extra gate name list line", problems, 'extra = ("local/",)')
 
-    control_summary = f"{len(controls)}/15"
+    suffix = '\n\nshutil.rmtree(ROOT / "local", ignore_errors=True)  # not throwaway_local\n'
+    problems, offenders = rewrite_scratch(
+        tree, PINNED_HELPER["file"], lambda text: text + suffix, lambda: scan_tree(tree)
+    )
+    expect("N8 helper-name line with local mention", offenders, 'shutil.rmtree(ROOT / "local"')
+
+    suffix = '\n\nthrowaway_local = lambda repo: Path(repo) / "local"\n'
+    problems, offenders = rewrite_scratch(
+        tree, PINNED_HELPER["file"], lambda text: text + suffix, lambda: scan_tree(tree)
+    )
+    expect("N9 assignment binding", problems, "binding of throwaway_local (assignment)")
+
+    suffix = '\n\nimport os as throwaway_local\n'
+    problems, offenders = rewrite_scratch(
+        tree, PINNED_HELPER["file"], lambda text: text + suffix, lambda: scan_tree(tree)
+    )
+    expect("N9 import alias binding", problems, "binding of throwaway_local (import alias)")
+
+    symlink_control = os.path.join(tree, "tests", "landing_gate", "control_symlink.py")
+    with open(symlink_control, "w", encoding="utf-8") as f:
+        f.write('(case_dir / "local").symlink_to(ROOT / "local")\n')
+    try:
+        problems, offenders = scan_tree(tree)
+        expect("N2/N12 symlink_to under local", offenders, "tests/landing_gate/control_symlink.py:1:")
+    finally:
+        os.remove(symlink_control)
+
+    problems, offenders = rewrite_scratch(
+        tree,
+        GATE_FILE,
+        lambda text: text + '\nside_path = Path(main) / "local/side.txt"\n',
+        lambda: scan_tree(tree),
+    )
+    expect(
+        "N7 gate quoted local/ path",
+        problems,
+        'side_path = Path(main) / "local/side.txt"',
+    )
+
+    control_summary = f"{len(controls)}/20"
     print(f"control: {control_summary} planted writers outside the allow-list reported")
     cases += 1
 

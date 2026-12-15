@@ -23,7 +23,11 @@ class ScanError(Exception):
 
 
 def run_git(repo, args, text=False):
-    env = os.environ.copy()
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("GIT_")
+    }
     env["GIT_OPTIONAL_LOCKS"] = "0"
     proc = subprocess.run(
         ["git", "-C", str(repo), *args],
