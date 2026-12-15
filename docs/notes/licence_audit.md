@@ -215,4 +215,26 @@ Total concerned: **170 lines** out of 1942 lines of platform C.
 
 ## Round 2-1 row recolour (2026-12-15)
 
-The round2-1-spec scratch copy of the platform files with the redraw added, under `build/work/round2-1-spec/fixed/`, and its binary `game_probe_fixed` existed and were deleted on 2026-12-14 at 22:47 and 22:48, with `game_fixed.out` kept. A reference function name reached an earlier platform patch through a paragraph of the specification. The correction that lands is the platform row-recolour patch. An independent reading judged the specification section to describe behaviour. Against the recorded line hashes, kept outside the tracked tree, the landed patch matches 2 of 72 added lines, both generic (a loop header over a row's pixels and a row pointer into the picture buffer), and the earlier patch matches 3 of 60. No filesystem fact can show that a worker did not open another worktree; what can be shown is only that no brief pointed there.
+What existed and was deleted: the specification-side worker, who reads the reference's source,
+made a scratch copy of the platform files with the row recolour added, under
+`build/work/round2-1-spec/fixed/` in its own worktree, and built the binary `game_probe_fixed`
+from it.  Both were deleted on 2026-12-14 at 22:47 and 22:48; the probe's output `game_fixed.out`
+was kept.  Since then the rule for that side is that it never changes platform or game behaviour
+in any file, scratch copies included (docs/briefs/spec-side.md).
+
+An earlier platform patch for the same rule carried a reference function name.  The name reached
+it through a paragraph of the specification and through the brief given to its worker.  That
+patch was discarded: it is not on main and not in this pass.
+
+The correction that lands (the row-recolour patch of this pass) was written by a different
+worker, started with no earlier context.  By the orchestrator's record of the briefs issued, its
+brief pointed at section 11 of docs/hw/platform_spec.md and at the platform files, and named
+neither that paragraph, nor the earlier patch, nor the record of line hashes.  An independent
+reading had judged section 11 to describe behaviour only, with no reference names.
+
+Against the recorded line hashes of the deleted copy, kept outside the tracked tree, the landed
+patch matches 2 of 72 added lines, both generic (a loop header over a row's pixels and a row
+pointer into the picture buffer); the discarded patch matched 3 of 60.
+
+No filesystem fact can show that a worker did not open another worktree; what can be shown is
+only that no brief pointed there.
