@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Compare the platform VDP's line-redraw rows with the reference's at test time."""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HEADER = Path(__file__).resolve().parent / "line_redraw_cases.h"
+PIXEL_CHARS = 6
+COLUMNS = 320
+STATES = ("before", "after")
+
+
+def fail(reason):
+    print(f"FAIL: check-line-redraw {reason}")
+    sys.exit(1)
+
+
+def expected_cases():
+    try:
+        text = HEADER.read_text(encoding="utf-8")
+    except OSError as exc:
+        fail(f"cases_header={HEADER.name} error={type(exc).__name__}")
+    match = re.search(r"static const struct lr_case lr_cases\[\] = \{(.*?)\n\};", text, re.S)
+    if not match:
+        fail(f"cases_header={HEADER.name} table_missing")
+    names = re.findall(r'^\s*\{\s*"([^"]+)"', match.group(1), re.M)
+    if not names:
+        fail(f"cases_header={HEADER.name} no_cases")
+    if len(names) != len(set(names)):
+        fail(f"cases_header={HEADER.name} duplicate_case")
+    return names
+
+
+
+def expected_pairs():
+    try:
+        text = HEADER.read_text(encoding="utf-8")
+    except OSError as exc:
+        fail(f"cases_header={HEADER.name} error={type(exc).__name__}")
+    match = re.search(r"static const struct lr_pair lr_pairs\[\] = \{(.*?)\n\};", text, re.S)
+    if not match:
+        fail(f"cases_header={HEADER.name} pairs_missing")
+    pairs = re.findall(r'^\s*\{\s*"([^"]+)",\s*"([^"]+)"\s*\}', match.group(1), re.M)
+    if not pairs:
+        fail(f"cases_header={HEADER.name} no_pairs")
+    return pairs
+
+def parse_output(label, binary):
+    try:
+        proc = subprocess.run([binary], capture_output=True, text=True, timeout=60)
+    except OSError as exc:
+        fail(f"driver={label} path={binary} missing_or_unrunnable error={type(exc).__name__}")
+    except subprocess.TimeoutExpired:
+        fail(f"driver={label} path={binary} timeout")
+    if proc.returncode != 0:
+        fail(f"driver={label} path={binary} exit={proc.returncode}")
+    rows = {}
+    order = []
+    for number, line in enumerate(proc.stdout.splitlines(), 1):
+        tokens = line.split()
+        if len(tokens) != 5:
+            fail(f"driver={label} malformed_line={number}")
+        fields = {}
+        for token in tokens:
+            key, sep, value = token.partition("=")
+            if not sep or key in fields or not value:
+                fail(f"driver={label} malformed_line={number}")
+            fields[key] = value
+        if set(fields) != {"case", "frame", "row", "state", "pixels"}:
+            fail(f"driver={label} malformed_line={number}")
+        case = fields["case"]
+        state = fields["state"]
+        try:
+            int(fields["frame"])
+            int(fields["row"])
+        except ValueError:
+            fail(f"driver={label} malformed_line={number}")
+        if state not in STATES:
+            fail(f"driver={label} malformed_line={number}")
+        pixels = fields["pixels"]
+        if len(pixels) != COLUMNS * PIXEL_CHARS:
+            fail(f"driver={label} malformed_line={number}")
+        try:
+            int(pixels, 16)
+        except ValueError:
+            fail(f"driver={label} malformed_line={number}")
+        key = (case, state)
+        if key in rows:
+            fail(f"driver={label} case={case} state={state} duplicate_row")
+        if case not in order:
+            order.append(case)
+        rows[key] = fields
+    if not rows:
+        fail(f"driver={label} no_case_rows")
+    return rows, order
+
+
+def diff_pixels(a, b):
+    return sum(1 for i in range(0, len(a), PIXEL_CHARS) if a[i:i + PIXEL_CHARS] != b[i:i + PIXEL_CHARS])
+
+
+def check_cases(label, rows, order, expected):
+    if len(order) != len(expected):
+        fail(f"driver={label} cases={len(order)} expected={len(expected)}")
+    if set(order) != set(expected):
+        fail(f"driver={label} case_set_mismatch")
+    if len(rows) != len(expected) * len(STATES):
+        fail(f"driver={label} rows={len(rows)} expected={len(expected) * len(STATES)}")
+    for case in expected:
+        for state in STATES:
+            if (case, state) not in rows:
+                fail(f"driver={label} case={case} state={state} missing_row")
+
+
+def main():
+    if len(sys.argv) != 3:
+        fail("usage reference-driver game-driver")
+    expected = expected_cases()
+    ref_rows, ref_order = parse_output("reference", sys.argv[1])
+    game_rows, game_order = parse_output("game", sys.argv[2])
+    check_cases("reference", ref_rows, ref_order, expected)
+    check_cases("game", game_rows, game_order, expected)
+    pairs = expected_pairs()
+    for left, right in pairs:
+        if left not in expected or right not in expected:
+            fail(f"pair={left},{right} unknown_case")
+        left_pixels = ref_rows[(left, "after")]["pixels"]
+        right_pixels = ref_rows[(right, "after")]["pixels"]
+        if left_pixels == right_pixels:
+            fail(f"pair={left},{right} reference_rows_equal")
+        print(f"pair={left},{right} reference=differs pixels={diff_pixels(left_pixels, right_pixels)}")
+    mismatches = []
+    for case in expected:
+        for state in STATES:
+            key = (case, state)
+            ref = ref_rows[key]
+            game = game_rows[key]
+            if ref["frame"] != game["frame"] or ref["row"] != game["row"]:
+                fail(f"case={case} state={state} frame_or_row_mismatch")
+            if ref["pixels"] != game["pixels"]:
+                count = diff_pixels(ref["pixels"], game["pixels"])
+                entry = {
+                    "case": case,
+                    "frame": ref["frame"],
+                    "row": ref["row"],
+                    "state": state,
+                    "pixels": count,
+                }
+                mismatches.append(entry)
+                print(
+                    f"mismatch case={case} frame={ref['frame']} row={ref['row']} "
+                    f"state={state} differing_pixels={count} expected=reference got=game"
+                )
+    if mismatches:
+        first = mismatches[0]
+        fail(
+            f"frame={first['frame']} row={first['row']} case={first['case']} "
+            f"state={first['state']} differing_pixels={first['pixels']} "
+            f"expected=reference got=game"
+        )
+    print(f"PASS: check-line-redraw cases={len(expected)} pairs={len(pairs)} reference=refemu")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as exc:
+        fail(f"internal_error={type(exc).__name__}")
