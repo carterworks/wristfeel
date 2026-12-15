@@ -232,6 +232,27 @@ def build_report(analysis, coverage_runs):
     return lines, failures
 
 
+def write_if_changed(path, text):
+    """Write text only when it differs, keeping the time stamp of unchanged files.
+
+    The web check rejects a wasm module when any file under build/gen is newer,
+    so rewriting an identical analysis output would make the module look stale.
+    """
+    try:
+        with open(path, "r", encoding="utf-8", newline="") as handle:
+            if handle.read() == text:
+                return
+    except FileNotFoundError:
+        pass
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    temporary = path + ".tmp"
+    with open(temporary, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+    os.replace(temporary, path)
+
+
 def write_used_ops(analysis, coverage_runs, path):
     static = {}
     for addr in analysis.instruction_starts:
@@ -253,12 +274,10 @@ def write_used_ops(analysis, coverage_runs, path):
         dynamic[op] = dynamic.get(op, 0) + 1
     names = set(static) | set(dynamic)
     order = sorted(names, key=lambda op: (-static.get(op, 0), op))
-    directory = os.path.dirname(path)
-    if directory:
-        os.makedirs(directory, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
-        for op in order:
-            handle.write("%s %d %d\n" % (op, static.get(op, 0), dynamic.get(op, 0)))
+    text = "".join(
+        "%s %d %d\n" % (op, static.get(op, 0), dynamic.get(op, 0)) for op in order
+    )
+    write_if_changed(path, text)
 
 
 RTS = b"\x4e\x75"
@@ -766,7 +785,9 @@ def main(argv):
     lines, failures = build_report(result, args.coverage)
     if args.used_ops:
         write_used_ops(result, args.coverage, args.used_ops)
-    result.save(args.out)
+    write_if_changed(
+        args.out, json.dumps(result.to_json(), separators=(",", ":")) + "\n"
+    )
 
     if failures:
         lines.append("FAIL: analyze " + "; ".join(failures))
@@ -774,11 +795,7 @@ def main(argv):
         lines.append("PASS: analyze")
 
     text = "\n".join(lines) + "\n"
-    directory = os.path.dirname(args.report)
-    if directory:
-        os.makedirs(directory, exist_ok=True)
-    with open(args.report, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
+    write_if_changed(args.report, text)
     sys.stdout.write(text)
     return 0 if not failures else 1
 

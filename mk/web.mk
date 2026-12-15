@@ -55,11 +55,11 @@ $(WEB_OBJDIR)/%.o: %.c $(GAME_HDRS)
 
 $(patsubst %.c,$(WEB_OBJDIR)/%.o,$(GAME_HAND_SRCS)): $(BUILD)/gen/names.h
 
-$(WEB_JS) $(WEB_WASM) &: $(WEB_OBJS)
+$(WEB_JS) $(WEB_WASM) &: $(WEB_OBJS) $(wildcard $(BUILD)/gen/used_ops.txt)
 	@mkdir -p $(dir $@)
 	$(WEB_EMCC) $(WEB_LINK_FLAGS) $(WEB_OBJS) -o $(WEB_JS)
 
-$(WEB_BROWSER_JS) $(WEB_BROWSER_WASM) &: $(WEB_BROWSER_OBJS)
+$(WEB_BROWSER_JS) $(WEB_BROWSER_WASM) &: $(WEB_BROWSER_OBJS) $(wildcard $(BUILD)/gen/used_ops.txt)
 	@mkdir -p $(dir $@)
 	$(WEB_EMCC) $(WEB_BROWSER_LINK_FLAGS) $(WEB_BROWSER_OBJS) -o $(WEB_BROWSER_JS)
 
