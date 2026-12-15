@@ -26,9 +26,11 @@ A task works on one world or the other. Never move or copy code between them.
 13. A trap (`TRAP pc=...`) is the correct result for missing knowledge. Never work around one; fix the analysis database or write the missing piece.
 14. No system-wide side effects outside the repository and its worktrees: never create input devices (uinput, virtual controllers visible to other programs), never read or write under the owner's home directory outside the repository unless the task lists the path, never leave a process running after the task ends, never open a window on the owner's desktop unless the task says so. If a diagnosis needs something outside, describe it in the report and ask first.
 15. Never paste the content of generated files (`build/gen/**`), ROM dumps, hexdumps or memory dumps into a log, a report, a delivery note, a review or any other file that is tracked or may become tracked. Cite the path and the line numbers instead. A transcript that printed such content is cut before it is saved. (Two tracked files have carried ROM-derived content this way; the landing gate's ROM-data rule and `./dev rom-scan-tree` look for it, but the rule is not to write it.)
+16. Never reshape code to get past a check: no line is ever reformatted, split over several lines, renamed or moved so that a scanner or a check stops matching it. When a check flags something that is harmless, the fix is in the open: an exact entry in that check naming the file and the exact line, with one sentence saying why it is harmless, reviewed like any change to a check. A change whose effect is that a scanner stops matching is evasion, even when it is tidy.
 
 ## How work is organised
 - A worker owns one component or one cluster end to end (decisions, code, tests, its check); file ownership between workers is disjoint, and a change needed in another worker's files is reported, not made.
+- A task's final line lists every file the task touched; the reader checks that list against the delivered patch, and a file outside the task's own files is reported under its own heading, never passed over.
 - Every task ends in a check whose last line is `PASS: ...` or `FAIL: ...`.
 - Acceptance rests on the integrator re-running that check, never on the worker's report.
 - Review is done by a fresh agent that did not write the code, at component boundaries.
