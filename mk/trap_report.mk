@@ -1,21 +1,31 @@
 # The trap report names the build: the commit it was built from and the number
-# of edges in db/indirect.txt at build time. The header is rewritten when the
-# database or the checked-out commit changes, never on every make, because
-# ./play asks `make -q build/ristar` whether the game is up to date.
+# of edges in db/indirect.txt at build time. The header is refreshed at make
+# parse time and replaced only when its content differs: a FORCE prerequisite
+# would make `make -q build/ristar` report out of date even when nothing changed.
 TRAP_REPORT_ID := $(BUILD)/trap_report/build_id.h
 TRAP_REPORT_OBJS := $(GAME_OBJDIR)/src/platform/trap_report.o $(GAME_TRACE_OBJDIR)/src/platform/trap_report.o
+
+TRAP_REPORT_ID_UPDATED := $(shell \
+  mkdir -p $(dir $(TRAP_REPORT_ID)); \
+  commit=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown); \
+  tmp=$(TRAP_REPORT_ID).tmp.$$$$; \
+  { echo "#define TRAP_REPORT_BUILD \"commit $$commit at build time\""; \
+    echo "#define TRAP_REPORT_DB_EDGES $$(grep -c . db/indirect.txt)"; } >$$tmp; \
+  if cmp -s $$tmp $(TRAP_REPORT_ID); then rm -f $$tmp; \
+  else mv $$tmp $(TRAP_REPORT_ID); fi)
 
 $(TRAP_REPORT_OBJS) $(TRAP_REPORT_OBJS:.o=.d): $(TRAP_REPORT_ID) $(BUILD)/gen/names.h
 $(TRAP_REPORT_OBJS) $(TRAP_REPORT_OBJS:.o=.d): GAME_CFLAGS += -include $(TRAP_REPORT_ID)
 # The web build compiles it without the build identity; its reports say so.
 $(BUILD)/web-obj/src/platform/trap_report.o: $(BUILD)/gen/names.h
 
-$(TRAP_REPORT_ID): db/indirect.txt $(wildcard .git/HEAD .git/packed-refs .git/refs/heads/*)
+$(TRAP_REPORT_ID): db/indirect.txt
 	@mkdir -p $(dir $@)
 	@commit=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown); \
+	  tmp=$@.tmp.$$$$; \
 	  { echo "#define TRAP_REPORT_BUILD \"commit $$commit at build time\""; \
-	    echo "#define TRAP_REPORT_DB_EDGES $$(grep -c . db/indirect.txt)"; } >$@.tmp
-	@mv $@.tmp $@
+	    echo "#define TRAP_REPORT_DB_EDGES $$(grep -c . db/indirect.txt)"; } >$$tmp; \
+	  if cmp -s $$tmp $@; then rm -f $$tmp; else mv $$tmp $@; fi
 
 .PHONY: trap-to-db
 trap-to-db:
