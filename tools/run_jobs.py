@@ -199,6 +199,9 @@ def main(argv):
     parser.add_argument("jobfile")
     args = parser.parse_args(argv)
     jobs = parse_job_file(args.jobfile)
+    if not jobs:
+        print("run_jobs: FAILED no jobs")
+        return 1
     parallel = 1 if os.environ.get("SERIAL") == "1" else args.parallel
     failed = run_jobs(jobs, args.log_dir, Slots(parallel, args.mem_budget), timings=args.timings)
     return 1 if failed else 0
