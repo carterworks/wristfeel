@@ -1,4 +1,5 @@
 import hashlib
+import os
 import random
 import shutil
 import subprocess
@@ -19,6 +20,12 @@ for _i in range(20):
     INVENTED_GEN_LINES.append(
         f"        uint32_t value{_i} = rd32(0x{0x007B0000 + _i * 8:08X}u);"
     )
+
+
+GEN_FILLER_LINES = [
+    f"        uint32_t pad{_index} = rd16(0x{0x00800000 + _index * 4:08X}u);"
+    for _index in range(10160)
+]
 
 
 def git(repo, *args):
@@ -50,8 +57,13 @@ def new_repo(name, rom_bytes=None):
     )
     gen_dir = repo / "build" / "gen"
     gen_dir.mkdir(parents=True)
+    needed = max(0, 10100 - len(INVENTED_GEN_LINES))
     (gen_dir / "gen_000.c").write_text(
-        "\n".join(INVENTED_GEN_LINES) + "\n", encoding="utf-8"
+        "\n".join(INVENTED_GEN_LINES + GEN_FILLER_LINES[:needed]) + "\n",
+        encoding="utf-8",
+    )
+    (gen_dir / "functions.json").write_text(
+        '{"functions": []}\n', encoding="utf-8"
     )
     rom = FAKE_ROM if rom_bytes is None else rom_bytes
     (repo / "rom").mkdir()
@@ -84,9 +96,9 @@ def known_entry(path, form, first, last, content, who="selftest", what="invented
     )
 
 
-def run_tool(repo, *extra):
+def run_tool_at(tool_path, repo, *extra):
     proc = subprocess.run(
-        [sys.executable, str(TOOL), "--repo", str(repo), *extra],
+        [sys.executable, str(tool_path), "--repo", str(repo), *extra],
         capture_output=True,
         text=True,
         cwd=str(ROOT),
@@ -94,6 +106,10 @@ def run_tool(repo, *extra):
     lines = proc.stdout.strip().splitlines()
     last = lines[-1] if lines else ""
     return proc.returncode, proc.stdout, last
+
+
+def run_tool(repo, *extra):
+    return run_tool_at(TOOL, repo, *extra)
 
 
 def parse_fields(line):
@@ -308,6 +324,55 @@ def case_11():
         )
 
 
+def case_12():
+    repo = new_repo("case12")
+    code0, _out0, last0 = run_tool(repo)
+    assert code0 == 0, f"expected initial PASS, got {last0}"
+    code1, _out1, last1 = run_tool(repo)
+    assert code1 == 0, f"expected warm PASS, got {last1}"
+    fields1 = parse_fields(last1)
+    files = fields1.get("files")
+    assert files is not None and fields1.get("cached") == files, (
+        f"expected warm cache hit, got {last1}"
+    )
+    changed_dir = WORK / "case12_tool"
+    tools_dir = changed_dir / "tools"
+    tools_dir.mkdir(parents=True)
+    changed_tool = tools_dir / "rom_scan_tree.py"
+    changed_tool.write_bytes(TOOL.read_bytes() + b"\n")
+    os.symlink(ROOT / "tools" / "landing_rules", tools_dir / "landing_rules")
+    code2, _out2, last2 = run_tool_at(changed_tool, repo)
+    assert code2 == 0, f"expected changed-tool PASS, got {last2}"
+    fields2 = parse_fields(last2)
+    assert fields2.get("cached") == "0", (
+        f"expected changed tool to miss cache, got {last2}"
+    )
+
+
+def case_13():
+    repo = new_repo("case13")
+    custom = WORK / "case13_cache"
+    if custom.exists():
+        shutil.rmtree(custom)
+    code0, _out0, last0 = run_tool(repo, "--cache-dir", str(custom))
+    assert code0 == 0, f"expected cache-dir PASS, got {last0}"
+    assert custom.is_dir() and any(custom.iterdir()), (
+        f"expected cache-dir to be populated: {custom}"
+    )
+    files = parse_fields(last0).get("files")
+    assert parse_fields(last0).get("cached") == "0", (
+        f"expected cold cache-dir run, got {last0}"
+    )
+    code1, _out1, last1 = run_tool(repo, "--cache-dir", str(custom))
+    assert code1 == 0, f"expected second cache-dir PASS, got {last1}"
+    assert parse_fields(last1).get("cached") == files, (
+        f"expected all files from custom cache, got {last1}"
+    )
+    assert not (repo / "build" / "rom_scan" / "cache").exists(), (
+        "default cache directory should not be created"
+    )
+
+
 CASES = [
     ("clean-tree", case_1),
     ("hex-finding-fails", case_2),
@@ -320,6 +385,8 @@ CASES = [
     ("known-content-changed-stale", case_9),
     ("known-wrong-range-stale", case_10),
     ("known-malformed-fails", case_11),
+    ("changed-tool-misses-cache", case_12),
+    ("cache-dir-option-honoured", case_13),
 ]
 
 

@@ -82,11 +82,9 @@ def load_rom(repo):
 
 
 def load_gen_lines(repo):
-    gen_lines = rom_data._gen_line_set(repo)
-    if gen_lines is None:
-        raise ScanError(
-            "build/gen is missing: cannot scan for copied translated code"
-        )
+    gen_lines, error = rom_data._gen_line_status(repo)
+    if error is not None:
+        raise ScanError(error)
     return gen_lines
 
 
@@ -248,7 +246,17 @@ def git_blob_oid(data):
     return hashlib.sha1(header + data).hexdigest()
 
 
-def worker_scan(item, rom, gen_lines, gen_digest, rom_sha1, rom_data_sha, cache_dir, lock):
+def worker_scan(
+    item,
+    rom,
+    gen_lines,
+    gen_digest,
+    rom_sha1,
+    rom_data_sha,
+    tool_sha,
+    cache_dir,
+    lock,
+):
     path, oid, data_loader = item
     try:
         data = data_loader()
@@ -257,7 +265,7 @@ def worker_scan(item, rom, gen_lines, gen_digest, rom_sha1, rom_data_sha, cache_
     if oid is None:
         oid = git_blob_oid(data)
     material = (
-        f"{oid}\n{rom_data_sha}\n{rom_sha1}\n{gen_digest}\n"
+        f"{oid}\n{rom_data_sha}\n{rom_sha1}\n{gen_digest}\n{tool_sha}\n"
     ).encode("ascii")
     key = hashlib.sha256(material).hexdigest()
     cache_file = cache_dir / f"{key}.json"
@@ -300,7 +308,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="rom_scan_tree.py")
     parser.add_argument("--repo", default=".")
     parser.add_argument("--rev", default="HEAD")
-    parser.add_argument("--cache", default="build/rom_scan/cache")
+    parser.add_argument("--cache", default=None)
+    parser.add_argument("--cache-dir", dest="cache_dir", default=None)
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--known", default=None)
     parser.add_argument("--worktree", action="store_true")
@@ -320,7 +329,9 @@ def main(argv=None):
         gen_digest = gen_lines_digest(gen_lines)
         rom_data_path = Path(rom_data.__file__).resolve()
         rom_data_sha = hashlib.sha256(rom_data_path.read_bytes()).hexdigest()
-        cache_dir = Path(args.cache)
+        tool_sha = hashlib.sha256(Path(__file__).resolve().read_bytes()).hexdigest()
+        cache_value = args.cache_dir or args.cache or "build/rom_scan/cache"
+        cache_dir = Path(cache_value)
         if not cache_dir.is_absolute():
             cache_dir = repo / cache_dir
         if args.known is None:
@@ -366,6 +377,7 @@ def main(argv=None):
                     gen_digest,
                     rom_sha1,
                     rom_data_sha,
+                    tool_sha,
                     cache_dir,
                     lock,
                 )
