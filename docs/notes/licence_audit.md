@@ -212,3 +212,7 @@ Total concerned: **170 lines** out of 1942 lines of platform C.
 - `docs/hw/gpgx_behaviour.md` is a description of the reference's behaviour.  It is a
   specification, not code; the rewrite specification (`docs/hw/platform_spec.md`) uses it for
   facts and cites its sections.
+
+## Round 2-1 row recolour (2026-12-15)
+
+The round2-1-spec scratch copy of the platform files with the redraw added, under `build/work/round2-1-spec/fixed/`, and its binary `game_probe_fixed` existed and were deleted on 2026-12-14 at 22:47 and 22:48, with `game_fixed.out` kept. A reference function name reached an earlier platform patch through a paragraph of the specification. The correction that lands is the platform row-recolour patch. An independent reading judged the specification section to describe behaviour. Against the recorded line hashes, kept outside the tracked tree, the landed patch matches 2 of 72 added lines, both generic (a loop header over a row's pixels and a row pointer into the picture buffer), and the earlier patch matches 3 of 60. No filesystem fact can show that a worker did not open another worktree; what can be shown is only that no brief pointed there.

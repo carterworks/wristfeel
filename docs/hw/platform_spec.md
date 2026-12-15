@@ -1063,6 +1063,7 @@ from section 0.
 5. **Which lines.**  The rule applies to active lines 0..223 of a 224-line display.  A write on
    line 224 or in the vertical blank recolours nothing.  [SEEN: `line0_inside` and
    `line223_inside` recolour; `line224_write` leaves row 224 alone.]
+   The check pins this only jointly with the same-row condition: for a write on line 224 it asserts that no pixel of the whole picture buffer changes, which holds when either condition is present, so each of the two is unpinned alone and only the absence of both is caught.
 
 **Drawn-row state across reset and saved states (platform rule).**  At reset, no row counts as
 drawn: no write recolours a row until a row has been drawn after the reset.  The remembered drawn
