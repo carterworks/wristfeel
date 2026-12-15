@@ -769,3 +769,205 @@ Other additions outside the opcode table:
 * `HALT`/`STOP` make `m68k_run` snap `m68k.cycles` to the end of the current run (m68kcpu.c:269-273;
   `m68k_pulse_halt` sets `STOP_LEVEL_HALT`, m68kcpu.c:400-404), and illegal-area accesses do the same
   via `m68k.cycles = m68k.cycle_end` (mem68k.c:84-134).
+
+---
+
+## 10. Line colour redraw on a VDP write during active display
+
+Scope: Mode 5 on the 68000 side, NTSC, active lines 0..223. Status tags: **SEEN** means observed in
+this run's reference event log for frames 25671..25678 of `play_round2_1` (clocks, line numbers,
+colour-memory addresses and counts only); **READ ONLY** means read in the reference source and not
+exercised by those logs. Source pointers are `core/vdp_ctrl.c`, `core/vdp_render.c` and
+`core/system.c`; the FIFO timing itself is section 2.3-2.5 of `docs/hw/platform_spec.md`.
+
+1. **Trigger: CRAM data-port write that changes the stored word.** A data-port write whose
+   destination code is CRAM enters the colour-redraw path only if the packed 9-bit value differs
+   from the word already stored at that colour-memory address; a write of the same packed value
+   does nothing. When the other conditions below hold, it calls `remap_line`, which rewrites the
+   current line's pixels from the colour table. [SEEN: all 32 redraw events in the 8 frames have
+   the CRAM-write cause; equal-value CRAM writes in the same frames produce no redraw event.
+   READ ONLY: `vdp_bus_w` CRAM branch, core/vdp_ctrl.c:2291-2327, stored-word comparison at 2300,
+   redraw call at 2325.]
+
+2. **Trigger and non-trigger register writes; VRAM writes.** A VDP register 7 (backdrop colour
+   index) write whose border index changes also calls `remap_line` (colour lookup only). VSRAM
+   data-port writes never call `remap_line`: when register 11 bit 2 (2-cell vertical scroll)
+   is set, the line is active, display is enabled and the clock is in the same window, the VSRAM
+   branch calls a full `render_line` from current state instead. Other register writes have their
+   own full-`render_line` paths for registers 0, 2/3/4 and width changes; register 5 reparses
+   sprites without redrawing the line. VRAM data writes do not call `remap_line`. [SEEN: no VRAM
+   write produces a redraw event; all observed redraw events are CRAM writes. READ ONLY:
+   `vdp_reg_w` case 7 at core/vdp_ctrl.c:1996-2026; VSRAM branch at 2340-2353; other register
+   paths in `vdp_reg_w`.]
+
+3. **Clock window: line start through +860 inclusive, +861 exclusive.** The test is the active
+   line and `m68k.cycles <= mcycles_vdp + 860`; the comparison is inclusive, so a write at line
+   offset 860 still redraws and one at 861 does not. `mcycles_vdp` is the nominal line start
+   `F(L) = ((L + 38) mod 262) * 3420` mclk. For line 213 the nominal start is 858420 mclk, so the
+   window is 858420..859280 mclk inclusive. [READ ONLY: core/vdp_ctrl.c:2322 and 2021. SEEN:
+   observed line-213 redraws at 858508, 858774 and 859243 all lie in that window, and CRAM writes
+   later on line 213 above 859280 produce no redraw.] The logged `R` render clock can be later
+   than the nominal line start because a 68000 instruction from the previous line's run can
+   overrun the line boundary before the line is drawn: frame 25672 logs line 213 at 858508, which
+   is nominal start + 88; the window is still measured from the nominal start, not from that
+   logged render clock. [SEEN for the +88 instance; READ ONLY for the overrun mechanism
+   (`system_frame_gen` line loop, core/system.c:637-667).]
+
+4. **FIFO advanced clock.** A port write logged at its raw 68000 clock can be evaluated at a later
+   68000 clock after the VDP data-port handler applies a full-FIFO hold.
+   `docs/hw/platform_spec.md` sections 2.3-2.5 already give the completion slots and the hold:
+   when the FIFO is full, the CPU counter is advanced to the smallest multiple of 7 at or after
+   the oldest pending completion. The redraw comparison uses that post-hold `m68k.cycles`, not
+   the raw port-write clock, and the hold also delays the instructions after the write. [SEEN:
+   frame 25672 on line 213 logs two CRAM port writes at raw clock 858508; the first redraw is
+   logged at 858508, the second at 858774 (line offset 354), after the FIFO hold. READ ONLY:
+   core/vdp_ctrl.c:2478-2534, hold at 2497-2498; `docs/hw/platform_spec.md` 2.3-2.5.]
+
+5. **Per-pixel state remembered; colour lookup only.** `remap_line` does not rerun
+   `render_line`, background/sprite rendering, sprite parsing or scroll/priority selection. It
+   walks the line buffer of pixels already chosen for the line and looks up each pixel's colour
+   table entry in the current palette table. The line-buffer byte keeps the pixel's colour-index
+   state, including the palette line and priority/shadow/highlight selection, not an RGB value;
+   backdrop pixels use palette entry 0, whose colour is supplied from the border colour-memory
+   entry. Consequently only pixels whose chosen entry changes colour change on screen; a changed
+   CRAM entry used by 0 pixels of the row changes 0 pixels. A platform implementation must keep
+   this per-pixel index/palette/priority state (or equivalent) from the first draw and redo only
+   the colour lookup; keeping only output RGB cannot reproduce a backdrop change or a later
+   palette write correctly. [READ ONLY: core/vdp_render.c `remap_line`, 4929-4988, and the
+   line-buffer writers. SEEN: in frame 25672 line 213, the write to colour-memory address 0x001E
+   changed 10 pixels (columns 34-38 and 98-102), while the write to address 0x001C changed 0;
+   in frames 25673, 25674, 25675 and 25677 rows stayed unchanged where the rewritten entries had
+   usage count 0.]
+
+6. **Line number: the line just drawn.** The CRAM branch and register-7 branch pass `v_counter`
+   to `remap_line`: the line currently being executed by the 68000. `system_frame_gen` renders
+   line N before running the 68000 for line N, so a qualifying write later on that line rewrites
+   row N (the row just drawn), with the same line number as that frame's first draw. It is not
+   line N+1 and not a future row. The active-line condition is `v_counter < bitmap.viewport.h`,
+   which is lines 0..223 in this 224-line NTSC mode. [READ ONLY: core/vdp_ctrl.c:2322, 2021;
+   core/system.c:637-667. SEEN: each observed redraw event on line 213 follows the same frame's
+   line-213 draw; rows 212, 214 and 215 keep 0 differing pixels across all 8 frames.]
+
+7. **Several writes on one line.** There is no coalescing: each qualifying write calls
+   `remap_line` separately, and each call uses the palette state as updated by the writes so far.
+   Two writes inside the window both redraw; a later write beyond the window still updates the
+   CRAM/palette for later lines but does not redraw the current row, and a write of the unchanged
+   packed value does not enter the path. [SEEN: lines 213 in frames 25672, 25675, 25676, 25677
+   and 25678 each have two redraw events at different clocks; frame 25672 and 25676 change 10
+   pixels while 25675 and 25677 change 0 where the rewritten entries are unused; later CRAM
+   writes on the line beyond +860 produce no redraw. READ ONLY: core/vdp_ctrl.c:2291-2327.]
+
+8. **Backdrop register and display-disabled condition (READ ONLY).** On the CRAM path the
+   redraw additionally requires `(reg[1] & 0x40) || (written index == current border index)`,
+   i.e. display enabled or the write targets the border/backdrop colour-memory entry; it does not
+   test register 11 bit 2. On the register-7 path the same active-line and +860 window condition
+   applies, with no display-enable test, and the call is made only when the border index changes.
+   In the observed frames display was enabled on every rendered line (`display_enable=1` in all
+   1,792 `R` lines) and no register-7 write occurred on lines 200..223, so neither the
+   display-disabled CRAM branch nor the register-7 redraw was exercised; both statements are READ
+   ONLY from core/vdp_ctrl.c:2322 and 2021-2025. [READ ONLY; SEEN only the absence of such events.]
+
+9. **Worked example (no colour values).** Take frame 25672, line 213. Its nominal start is
+   858420 and its window ends at 859280 inclusive. Two CRAM data-port writes on line 213 are in
+   the window: one at 858508 to colour-memory address 0x001C (entry 14, used by 0 pixels of row
+   213) and one at 858774 to address 0x001E (entry 15, used by 10 pixels). Both address entries
+   change, so the reference redraws line 213 at their clocks; at frame end row 213 differs from
+   its first-drawn copy in exactly 10 pixels, columns 34-38 and 98-102, and no other row
+   differs. In frame 25673 a port write to address 0x001C is logged at raw clock 858522; its FIFO
+   hold advances the 68000 clock to 858774, where the redraw is logged (still inside the
+   window), and the entry is used by 0 pixels of row 213, so row 213 ends unchanged. [SEEN:
+   reference event log for 25671..25678 and the row-difference and pixel-usage counts of that
+   run; no pixel values are listed here.]
+
+10. **Not established.** The display-disabled CRAM branch and the register-7 backdrop redraw are
+    READ ONLY; the active-line VSRAM full-`render_line` path (register 11 bit 2 set) was not
+    exercised because all VSRAM writes in these frames are on blanking line 239; the full
+    `render_line` paths for register 0, register 2/3/4 and width writes were not exercised; no
+    register write on lines 200..223 other than the observed CRAM writes occurred; the scene
+    state that selects the 10 pixels using entry 15 in some frames and 0 in others was not
+    investigated; and whether a changed CRAM entry that maps to the same output colour hides a
+    pixel change was not observed. No claims are made here for lines outside 200..223, other
+    modes, PAL, 240-line height or other register combinations. [READ ONLY unless a SEEN pointer
+    is given above.]
+
+### 10.1 Extensions and corrections from the behaviour review
+
+- The stored-colour comparison uses only the nine colour bits of the 16-bit data word: bits
+  1-3 red, 5-7 green, 9-11 blue; bits 0, 4, 8 and 12-15 do not take part. This is the packing in
+  `vdp_bus_w`, core/vdp_ctrl.c:2296-2300. [SEEN: the ignored-bit and changed-bit cases in the
+  corrected test; READ ONLY: the exact source packing.]
+- If a full-FIFO hold advances the 68000 clock past the end of the line in which the write was
+  issued, the redraw test is still against that line's start and the current line number is
+  still that line, so the clock is past +860 and no row is recoloured; the next line is drawn
+  normally later. [READ ONLY: core/vdp_ctrl.c:2478-2534 and 2313-2326. No chronological public
+  write sequence in this run produced such a crossing.]
+- Register 7 uses bits 0-5 as the border index and bits 6-7 do not participate; a write that
+  changes only bits 6-7 recolours nothing. The register path has no display-enable test and no
+  FIFO hold (control-port writes are not data-port FIFO entries); the clock is the 68000 clock
+  at the write, compared with the same active-line and +860 window. [SEEN: reg7 bit, display-off
+  and +860 cases; READ ONLY: core/vdp_ctrl.c:1996-2026.]
+- The drawn line buffer keeps 0x40 for a normal backdrop pixel, and left-column blanking and a
+  display-disabled line both fill the visible line with that backdrop value; therefore those
+  pixels are backdrop at normal brightness for a later recolour. The line buffer also keeps the
+  brightness selection for non-backdrop pixels. [SEEN: left-blank and display-off row cases;
+  READ ONLY: core/vdp_render.c:4880-4916 and 4929-4988.]
+- A write after the nominal start of line N+1 but before row N+1 is drawn is made with the
+  current line still N: it recolours no row, and row N+1 is later drawn with the new colour.
+  [READ ONLY: core/system.c:622-682; no straddling case.]
+- A 68000-to-colour-memory DMA word goes through the same bus-write path and recolours once for
+  each word that changes the stored colour; a fill whose destination is colour memory updates
+  the colour memory directly without calling the row recolour. [SEEN: the DMA-word case; READ
+  ONLY: core/vdp_ctrl.c:3091-3150 and 3279-3319 for the fill.]
+- The rule covers active lines 0..223; a write on line 224 or in vertical blank has
+  `v_counter` outside that range and recolours nothing. [SEEN: line 0, line 223 and line 224
+  cases; READ ONLY: core/vdp_ctrl.c:2322 and 2021.]
+- A display-width change on active line 3..223 is applied on the next frame, so a later
+  recolour on that line in the same frame uses the width the row was drawn with. A width change
+  on lines 0..2 redraws rows 0..current with the new width, and a change in blanking takes effect
+  on the next frame; the recolour then uses the width the row currently has. [READ ONLY:
+  core/vdp_ctrl.c:2172-2195; no separate width-change case.]
+- Mode 4 is outside this rule. [READ ONLY: the CRAM branch's active condition is in the Mode 5
+  data-port path; no Mode 4 claim is made here.]
+
+### 10.2 Line-redraw answers from the reference source
+
+- **240-line height.** The active-line range follows the viewport height selected from register
+  1 bit 3: Mode 5 is 240 active lines when it is set and 224 when it is clear. The frame loop
+  renders lines 0..height-1, and both recolour branches test the current line against that
+  height, so in a 240-line display a qualifying write on lines 0..239 recolours that line's
+  framebuffer row. [READ ONLY: core/system.c:410-425, 625-682; core/vdp_ctrl.c:2021, 2322;
+  core/vdp_render.c:4929-4938. No movie and no test sets the 240-line height.]
+- **Reset drawn-row state.** The reference has no separate drawn-row record. Reset clears the
+  line buffer and framebuffer in `render_reset` (unless `reset_do_not_clear_buffers` is set),
+  and `vdp_reset` sets the viewport height to 192 and leaves `v_counter` at the viewport height,
+  outside active lines. Normal frame order renders a line before the 68000 runs for that line,
+  so no active-line write precedes a row draw. If an active `v_counter` is paired with an
+  unrendered row, `remap_line` remaps the cleared line buffer into that row. [READ ONLY:
+  core/vdp_render.c:4836-4851; core/vdp_ctrl.c:328-332; core/system.c:345-353, 625-641.]
+- **Saved state.** `vdp_context_save` stores SAT, VRAM, CRAM, VSRAM, registers, address and
+  code state, status, FIFO, counters and DMA state, not the line buffer or per-pixel redraw
+  metadata. `state_load` resets the system first, clearing the line buffer through
+  `render_reset` when fast savestates are off, and then loads VDP state without restoring the
+  line buffer. A restored state has no drawn row until a line is rendered. [READ ONLY:
+  core/vdp_ctrl.c:480-505; core/state.c:63-66, 118; core/vdp_render.c:4836-4851.]
+- **Lifetime of the remembered row.** One active pixel row buffer exists (`linebuf[0]`);
+  `render_line` overwrites it on every row draw and nothing clears it at a frame boundary.
+  Writes during vertical blanking fail the active-line test, and the next active-line draw
+  overwrites the buffer. `remap_line` always reads that buffer and writes to the framebuffer row
+  of its line argument, and neither recolour branch checks that the most recently drawn row's
+  line equals the line argument (`v_counter`). Thus a qualifying write on active line L
+  recolours row L from the most recently drawn row's pixels even when row L was not the row
+  drawn last; in normal frame order the two lines coincide. [READ ONLY:
+  core/vdp_render.c:584, 4862-4926, 4929-4938; core/vdp_ctrl.c:2021-2024, 2322-2325;
+  core/system.c:625-641. No case draws a different active row before a write.]
+- **Stored value compared.** The CRAM branch packs the 16-bit bus word into nine bits and
+  compares that packed value with the nine-bit word stored at the CRAM address before writing;
+  bits 0, 4, 8 and 12-15 are dropped by the packing and the stored word is the packed value, so
+  only the nine colour bits take part on either side. [SEEN: `ignored_colour_bits` versus
+  `changed_colour_bit`; READ ONLY: core/vdp_ctrl.c:2294-2300, 2306.]
+- **Order of store and recolour.** The CRAM branch writes the packed colour to CRAM and updates
+  the palette entry (and the backdrop entry when the index is the border) before the
+  active-line/window check calls `remap_line`. The register-7 branch stores the register,
+  updates the border index and updates the backdrop palette entry before calling `remap_line`.
+  The row lookup therefore sees the new colour and the row shows it. [SEEN: `inside_used` and
+  `inside_border`; READ ONLY: core/vdp_ctrl.c:1998-2024, 2296-2325.]

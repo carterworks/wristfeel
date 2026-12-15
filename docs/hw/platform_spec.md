@@ -90,6 +90,9 @@ At each `F(L)`:
 
 1. A DMA update is performed (one line of budget).
 2. The line is rendered from the register and VRAM state left by the previous line's CPU time.
+   A later colour-memory write or register 7 write in the first 860 mclk of the line may
+   recolour the row already drawn, without redrawing its planes, sprites or scrolling; see
+   section 11.
 3. The H-interrupt counter is ticked once.
 4. The CPU runs for the line.
 
@@ -924,6 +927,36 @@ The same facts can be measured without reading any source:
 
 - The renderer (sprite limits, priority, shadow/highlight, plane scrolling) is not on the
   rewrite list and is described only by the existing tests.  It sets no status bits 5/6.
+- The following renderer paths are described and not implemented, not exercised by any movie:
+  - a register 0 write on an active line, with display enabled (register 1 bit 6 = 1) and the
+    clock within the first 860 mclk, redraws the whole row from the current register and VRAM
+    state; the conditions for its other bits are not claimed here;
+  - a register 2, 3 or 4 write on an active line, with display enabled and the clock within the
+    first 860 mclk, redraws the whole row from the current register and VRAM state;
+  - a register 5 write on an active line, with display enabled and the clock within the first
+    860 mclk, leaves the current row as drawn; the next row drawn uses sprites from the new
+    table;
+  - a vertical-scroll write with register 11 bit 2 set on an active line, with display enabled
+    and the clock within the first 860 mclk, redraws the whole row from the current register and
+    VRAM state; whether the value must change and what happens to out-of-range addresses are not
+    claimed here.
+- The following is the platform's behaviour here, not exercised by any movie:
+  - a FIFO hold that carries the clock past the end of the line in which the write was issued:
+    no row is recoloured by that write;
+  - a write after the nominal start of the next line but before that next row is drawn: no row
+    is recoloured by that write, and the next row is drawn with the new colour;
+  - a word transferred by DMA into colour memory, and a word written by a fill into colour
+    memory: neither recolours a row; the data-port word that starts a fill follows the data-port
+    rule in section 11;
+  - a display-width change: a recolour uses the width the row was drawn with; the separate
+    full-row width-change redraw is not implemented and not exercised by any movie;
+  - a Mode 4 row: the colour-write rule applies only to Mode 5 CPU data-port writes, so a Mode 4
+    row is not recoloured by it;
+  - a register 7 write while register 1 bit 2 is 0 (Mode 4): no row is recoloured.
+  - a 240-line display: the platform applies the colour-write rule to lines 0..223 whatever the
+    frame height (section 1.4); the reference applies it to lines 0..239, its active range for a
+    240-line display.  [READ ONLY: reference source; differs from the platform, and no movie
+    exercises it.]
 - PAL, interlace, Mode 4 rendering, the 6-button pad, the YM2612 and the Z80 program are not
   modelled.  The I/O section specifies only what the current port returns for those areas.
 - The exact instruction costs and the interrupt entry cost are the translator's contract
@@ -956,3 +989,86 @@ Section 9 leaves the renderer to its tests; this one rule is pinned because a mo
 - Not measured: an h-flipped crossing sprite.  The implementation clips in screen space (the
   leftmost pixels stay), which is what the unflipped measurement shows.
 - Test: `tests/platform/test_render_sprites.c` (`./dev check-platform-render`).
+
+## 11. Renderer: recolouring a drawn row after a colour-memory write (MEASURED)
+
+This section applies to a 224-line NTSC Mode 5 display and its active lines 0..223.  A
+240-line display is covered in section 9.  The frame-relative line start used below is `F(L)`
+from section 0.
+
+1. **Which write changes a stored colour, and the display condition.**  For a CPU data-port
+   write whose destination is colour memory, the written 16-bit word contributes only its colour
+   bits: bits 1-3 are the three red bits, bits 5-7 the three green bits, and bits 9-11 the three
+   blue bits.  Bits 0, 4, 8 and 12-15 are ignored.  Only those nine colour bits are compared on
+   both sides: bits 0, 4, 8 and 12-15 of the stored entry and of the written word take no part,
+   so a write that differs from the stored entry only in those bits changes no stored colour and
+   recolours no row.  [SEEN: `ignored_colour_bits` versus `changed_colour_bit`.]  The stored
+   colour is unchanged, and no row is recoloured, when those nine bits are already stored.  A
+   changed write recolours the drawn row only when the clock is from that line's nominal start
+   through 860 mclk inclusive; 861 mclk does nothing.  For this comparison, the clock is the CPU
+   master-clock counter after any full-FIFO hold of section 2.5, not the clock at which the write
+   is issued; the line is the one containing the clock at which the write is issued, and that
+   line's row is recoloured only if it has already been drawn.  The platform remembers only the
+   most recently drawn row, recolours only when that remembered row is the line containing the
+   clock at which the write is issued, and clears nothing extra at the frame boundary.  The
+   reference keeps one stored pixel row that every row draw overwrites and has no line-identity
+   test: a qualifying write on an active line recolours that line's row from the most recently
+   drawn row's pixels even when that row is a different line, and it also clears nothing at the
+   frame boundary.  [READ ONLY: the reference stores no line identity and no case draws a
+   different active row before a write; differs from the platform.]  If the display is enabled
+   at the write, any changed entry recolours; if the display is disabled at the write, only a
+   write to the entry register 7 selects at that moment recolours, and a write to any other
+   entry does not.  [SEEN: `ignored_colour_bits` and
+   `changed_colour_bit`; `last_clock_inside` and `first_clock_outside`; `display_off_border`,
+   `display_off_nonborder` and `display_off_border_after_on`.]
+   The platform and the reference agree whenever rows are drawn in frame order, because the row
+   drawn last is the row of the line the write is issued on; they can differ only when a row
+   other than the write's line was drawn last, which the frame order does not produce.  This
+   claim is argued from the frame order (section 1.4), is not exercised by any case of the
+   line-redraw test, and the whole-corpus picture comparison (every frame of every movie against
+   the reference) is the evidence that would show it false; if a movie ever differs from the
+   reference on a row that has a qualifying colour write, this rule is the first place to look.
+   [READ ONLY: argued from the frame order, no case.]
+
+2. **Register 7 writes.**  The border index is bits 0-5 of register 7.  A write that changes
+   only bits 6-7 leaves the border index unchanged and recolours no row.  A write that changes
+   bits 0-5 recolours the drawn row under the same line and +860 window rule; unlike a colour
+   write it has no display-enabled condition, so it also recolours a display-disabled row.  The
+   control port has no FIFO hold, so the clock judged is the clock at the write itself.  [SEEN:
+   `reg7_bits_high` versus `reg7_bits_low`; `reg7_at_860` versus `reg7_outside`;
+   `reg7_display_off_inside` versus `reg7_display_off_outside`.]
+
+3. **What each pixel keeps.**  Every pixel of the drawn row keeps the colour entry it was drawn
+   from, or keeps "backdrop", and keeps the brightness state it was drawn with (normal, shadow
+   or highlight).  A recolour only looks those sources up in the current colour memory; it does
+   not look again at planes, sprites, scrolling or priority.  A pixel drawn as backdrop shows,
+   after a recolour, the colour of the entry register 7 selects at that moment, with the
+   backdrop brightness state it was drawn with.  Pixels blanked by register 0 bit 5 count as
+   backdrop.  A row drawn while the display is disabled has every pixel as backdrop with normal
+   brightness.  [SEEN: `shadow_inside` keeps shadow brightness; `left_blank_border` includes the
+   left blank columns in the recolour; `display_off_row` recolours the whole display-off row as
+   backdrop; `display_off_border` and `reg7_display_off_inside` exercise the display-off
+   backdrop path.]
+
+4. **The recolour is at the write, with no coalescing.**  Each qualifying write recolours the
+   row immediately.  For a colour-memory write the new colour is stored before the row is
+   recoloured, and the recolour looks up colour memory as it stands after the store, so the row
+   shows the new colour.  [SEEN: `inside_used` and `inside_border`.]  A later write outside the
+   window to the same entry leaves the row alone, even though it changes the colour used by
+   later lines.  Two qualifying writes inside the window each recolour, so the row ends with the
+   second write's colour.  [SEEN: `late_write` keeps the first inside-window colour after a later
+   outside-window write; `two_writes` and `equal_value` show the immediate and non-coalesced
+   behaviour.]
+
+5. **Which lines.**  The rule applies to active lines 0..223 of a 224-line display.  A write on
+   line 224 or in the vertical blank recolours nothing.  [SEEN: `line0_inside` and
+   `line223_inside` recolour; `line224_write` leaves row 224 alone.]
+
+**Drawn-row state across reset and saved states (platform rule).**  At reset, no row counts as
+drawn: no write recolours a row until a row has been drawn after the reset.  The remembered drawn
+row and the per-pixel source and brightness it keeps are not part of a saved state, and after a
+saved state is restored no row counts as drawn until the next row is drawn.
+
+Test: `tests/platform/check_line_redraw.py`, against the reference at test time.  The
+paired-control list also requires each row that must stay unchanged to differ from a sibling
+case that differs only in the one condition.
