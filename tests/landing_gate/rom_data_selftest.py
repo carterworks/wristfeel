@@ -38,6 +38,44 @@ for _i in range(20):
             f"        if (!c->z) goto L_{0x007A0000 + ((_i + 3) % 20) * 4:06X};"
         )
 
+REALISTIC_GEN_LINES = []
+for _i in range(5):
+    for _j in range(8):
+        _line_index = _i * 8 + _j
+        _address = 0x007D0000 + _line_index * 4
+        if _j == 0:
+            REALISTIC_GEN_LINES.append(
+                f"    L_{_address:06X}: INSN(0x{_address:08X}, {28 + (_line_index % 5)}) {{"
+            )
+        elif _j == 1:
+            REALISTIC_GEN_LINES.append(
+                f"        uint32_t value{_line_index} = rd32(0x{0x007E0000 + _line_index * 4:08X}u);"
+            )
+        elif _j == 2:
+            REALISTIC_GEN_LINES.append(
+                f"        c->d[{_line_index % 8}] = (uint32_t)(value{_line_index} + {_line_index}u);"
+            )
+        elif _j == 3:
+            REALISTIC_GEN_LINES.append(
+                f"        c->n = (uint8_t)(((uint32_t)(value{_line_index}) >> 31) & 1);"
+            )
+        elif _j == 4:
+            REALISTIC_GEN_LINES.append(
+                f"        c->z = (uint8_t)((((uint32_t)(value{_line_index}) & 0xFFFFFFFFu) == 0));"
+            )
+        elif _j == 5:
+            REALISTIC_GEN_LINES.append(
+                f"        if (!c->z) goto L_{0x007D0000 + ((_line_index + 8) % 40) * 4:06X};"
+            )
+        elif _j == 6:
+            REALISTIC_GEN_LINES.append(
+                f"        c->pending += ((c->z) ? 0 : -{2 + (_line_index % 3)}) * 7;"
+            )
+        else:
+            REALISTIC_GEN_LINES.append(
+                f"        wr32((c->a[1] + 0x{0x007F0000 + _line_index * 4:06X}u), value{_line_index});"
+            )
+
 NON_GEN_LINES = []
 for _i in range(10):
     _address = 0x006B0000 + _i * 4
@@ -76,6 +114,12 @@ def git(repo, *args):
     ).stdout
 
 
+GEN_FILLER_LINES = [
+    f"        uint32_t pad{_index} = rd16(0x{0x00800000 + _index * 4:08X}u);"
+    for _index in range(10200)
+]
+
+
 def new_context_repo(
     name,
     with_rom=True,
@@ -84,6 +128,7 @@ def new_context_repo(
     with_sha1sums=True,
     sha1sums_text=None,
     with_gen=True,
+    gen_text=None,
 ):
     repo = WORK / name
     repo.mkdir(parents=True)
@@ -108,8 +153,16 @@ def new_context_repo(
     if with_gen:
         gen_dir = repo / "build" / "gen"
         gen_dir.mkdir(parents=True)
-        (gen_dir / "gen_000.c").write_text(
-            "\n".join(INVENTED_GEN_LINES) + "\n", encoding="utf-8"
+        base_lines = (
+            list(INVENTED_GEN_LINES)
+            if gen_text is None
+            else gen_text.splitlines()
+        )
+        needed = max(0, 10100 - len(base_lines))
+        contents = "\n".join(base_lines + GEN_FILLER_LINES[:needed]) + "\n"
+        (gen_dir / "gen_000.c").write_text(contents, encoding="utf-8")
+        (gen_dir / "functions.json").write_text(
+            '{"functions": []}\n', encoding="utf-8"
         )
     for rel, content in (base_files or {}).items():
         target = repo / rel
@@ -894,6 +947,193 @@ def case_63():
     assert "B1" in found, f"expected B1, got {found!r}"
 
 
+def case_64():
+    repo, base = new_context_repo(
+        "case64", gen_text="\n".join(REALISTIC_GEN_LINES) + "\n"
+    )
+    (repo / "copied.txt").write_text(
+        "\n".join(REALISTIC_GEN_LINES[:30]) + "\n", encoding="utf-8"
+    )
+    tip = commit_all(repo, "tip")
+    result = rules(Context(repo, base, tip))
+    failures = result[0][1]
+    assert (
+        len(failures) == 1
+        and failures[0].startswith("copied translated code: copied.txt lines 1-")
+    ), f"expected one copied-code failure, got {result!r}"
+
+
+def _check_prefixed_copied_code(name, prefixer):
+    repo, base = new_context_repo(
+        name, gen_text="\n".join(REALISTIC_GEN_LINES) + "\n"
+    )
+    lines = [prefixer(index, line) for index, line in enumerate(REALISTIC_GEN_LINES[:30], start=1)]
+    (repo / "copied.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tip = commit_all(repo, "tip")
+    result = rules(Context(repo, base, tip))
+    failures = result[0][1]
+    assert (
+        len(failures) == 1
+        and failures[0].startswith("copied translated code: copied.txt lines 1-")
+    ), f"expected one copied-code failure, got {result!r}"
+
+
+def case_65():
+    _check_prefixed_copied_code("case65", lambda n, line: f"{n}:{line}")
+
+
+def case_66():
+    _check_prefixed_copied_code("case66", lambda n, line: f"{n}\t{line}")
+
+
+def case_67():
+    _check_prefixed_copied_code("case67", lambda n, line: "+" + line)
+
+
+def case_68():
+    _check_prefixed_copied_code("case68", lambda n, line: "-" + line)
+
+
+def case_69():
+    _check_prefixed_copied_code("case69", lambda n, line: "> " + line)
+
+
+def case_70():
+    repo, base = new_context_repo("case70", with_gen=False)
+    gen_dir = repo / "build" / "gen"
+    gen_dir.mkdir(parents=True)
+    (gen_dir / "gen_000.c").write_text(
+        "    L_7D0000: INSN(0x007D0000, 28) {\n", encoding="utf-8"
+    )
+    (repo / "readme.txt").write_text("plain text\n", encoding="utf-8")
+    tip = commit_all(repo, "tip")
+    result = rules(Context(repo, base, tip))
+    failures = result[0][1]
+    assert len(failures) == 1 and "functions.json" in failures[0], (
+        f"expected missing functions.json failure, got {result!r}"
+    )
+    (gen_dir / "functions.json").write_text(
+        '{"functions": []}\n', encoding="utf-8"
+    )
+    result2 = rules(Context(repo, base, tip))
+    failures2 = result2[0][1]
+    assert len(failures2) == 1 and "10000" in failures2[0], (
+        f"expected too-few-lines failure, got {result2!r}"
+    )
+
+
+def case_71():
+    data = FAKE_ROM[19000:19048]
+    rows = _hex_byte_lines(data)
+    block_text = "\n".join(line + " /* 0100 */" for line in rows) + "\n"
+    assert "B1" in _scan_encoded(FAKE_ROM, block_text), f"block comments missed: {_scan_encoded(FAKE_ROM, block_text)!r}"
+    hash_text = "\n".join(line + " # row" for line in rows) + "\n"
+    assert "B1" in _scan_encoded(FAKE_ROM, hash_text), f"hash comments missed: {_scan_encoded(FAKE_ROM, hash_text)!r}"
+    tokens = [f"${b:02X}" for b in data]
+    dc_rows = [
+        "dc.b " + ",".join(tokens[i:i + 16]) + " ; row"
+        for i in range(0, len(tokens), 16)
+    ]
+    dc_text = "\n".join(dc_rows) + "\n"
+    assert "B1" in _scan_encoded(FAKE_ROM, dc_text), f"semicolon comments missed: {_scan_encoded(FAKE_ROM, dc_text)!r}"
+    comment_text = "\n".join("// " + line for line in rows) + "\n"
+    assert "B1" in _scan_encoded(FAKE_ROM, comment_text), f"commented-out array missed: {_scan_encoded(FAKE_ROM, comment_text)!r}"
+
+
+def case_72():
+    text = "\n".join([
+        "/* ordinary prose and code example */",
+        "# note about move and add values",
+        "// comment mentioning 0x12 and words",
+        "; assembly-style note only",
+        "def helper(value):",
+        "    return value + 1",
+        "int total = count + 7;",
+    ]) + "\n"
+    found = _scan_encoded(FAKE_ROM, text)
+    assert found == {}, f"expected no finding, got {found!r}"
+    assert find_listing_runs(text.splitlines()) == [], (
+        f"expected no listing, got {find_listing_runs(text.splitlines())!r}"
+    )
+
+
+def _python_bytes_repr(data, quote):
+    parts = []
+    for byte in data:
+        char = chr(byte)
+        if 32 <= byte < 127 and char not in ("\\", quote):
+            parts.append(char)
+        else:
+            parts.append(f"\\x{byte:02X}")
+    return "b" + quote + "".join(parts) + quote
+
+
+def case_73():
+    data1 = FAKE_ROM[19100:19148]
+    data2 = FAKE_ROM[19160:19208]
+    text = (
+        "log_data = " + _python_bytes_repr(data1, "'") + "\n"
+        "buffer = bytearray(" + _python_bytes_repr(data2, '"') + ")\n"
+    )
+    found = _scan_encoded(FAKE_ROM, text)
+    assert "PYB" in found, f"expected PYB, got {found!r}"
+
+
+def case_74():
+    text = (
+        'payload = b"ordinary text with no game bytes"\n'
+        'buf = bytearray(b"another invented string 12345")\n'
+    )
+    found = _scan_encoded(FAKE_ROM, text)
+    assert found == {}, f"expected no finding, got {found!r}"
+    assert find_listing_runs(text.splitlines()) == [], (
+        f"expected no listing, got {find_listing_runs(text.splitlines())!r}"
+    )
+
+
+def _little_endian_word_dump(data):
+    lines = []
+    for offset in range(0, len(data), 16):
+        chunk = data[offset:offset + 16]
+        words = [
+            f"{chunk[i + 1]:02x}{chunk[i]:02x}"
+            for i in range(0, len(chunk), 2)
+        ]
+        lines.append(f"{offset:07x} " + " ".join(words))
+    return "\n".join(lines) + "\n"
+
+
+def case_75():
+    data1 = FAKE_ROM[19200:19248]
+    data2 = FAKE_ROM[19264:19312]
+    hexdump_text = _little_endian_word_dump(data1)
+    od_text = _little_endian_word_dump(data2)
+    found1 = _scan_encoded(FAKE_ROM, hexdump_text)
+    assert "B2" in found1, f"expected B2 for hexdump, got {found1!r}"
+    found2 = _scan_encoded(FAKE_ROM, od_text)
+    assert "B2" in found2, f"expected B2 for od -x, got {found2!r}"
+
+
+def case_76():
+    other = random.Random(20261220).randbytes(48)
+    dump_text = _little_endian_word_dump(other)
+    assert _scan_encoded(FAKE_ROM, dump_text) == {}, (
+        f"expected no finding for other words, got {_scan_encoded(FAKE_ROM, dump_text)!r}"
+    )
+    prose = "\n".join([
+        "ordinary prose with 1234 5678 words",
+        "int total = first + second;",
+        "def helper(value):",
+        "    return value * 3",
+    ]) + "\n"
+    assert _scan_encoded(FAKE_ROM, prose) == {}, (
+        f"expected no finding in prose, got {_scan_encoded(FAKE_ROM, prose)!r}"
+    )
+    assert find_listing_runs(prose.splitlines()) == [], (
+        f"expected no listing, got {find_listing_runs(prose.splitlines())!r}"
+    )
+
+
 CASES = [
     ("no-hit-random", case_01),
     ("rom-run-inside-random", case_02),
@@ -958,6 +1198,19 @@ CASES = [
     ("line-prefix-markdown-code-fence", case_61),
     ("line-prefix-nested-quote", case_62),
     ("line-prefix-grep-tab", case_63),
+    ("copied-translated-realistic-density", case_64),
+    ("copied-translated-grep-n-prefix", case_65),
+    ("copied-translated-cat-n-prefix", case_66),
+    ("copied-translated-diff-plus-prefix", case_67),
+    ("copied-translated-diff-minus-prefix", case_68),
+    ("copied-translated-quote-prefix", case_69),
+    ("build-gen-too-small-fails-closed", case_70),
+    ("comment-gap-arrays", case_71),
+    ("comment-gap-ordinary-code-not-found", case_72),
+    ("python-bytes-literal", case_73),
+    ("python-bytes-literal-code-not-found", case_74),
+    ("little-endian-word-dumps", case_75),
+    ("little-endian-word-dumps-not-rom", case_76),
 ]
 
 

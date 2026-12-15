@@ -14,8 +14,9 @@ MIN_LISTING_LINES = 12
 MIN_OPERAND_LINES = 8
 MIN_COPIED_WINDOW = 16
 MIN_COPIED_MATCHES = 12
-MIN_COPIED_INSNS = 6
+MIN_COPIED_INSNS = 1
 MIN_GEN_LINE_LENGTH = 12
+MIN_GEN_TOTAL_LINES = 10000
 
 _MNEMONICS = set((
     "move movea moveq movem movep lea pea jsr jmp bsr bra rts rte rtr "
@@ -69,8 +70,11 @@ _TOKEN_ESC = re.compile(r"\\x([0-9A-Fa-f]{2})")
 _GAP_ESC = re.compile("[ \t\r\n\"']*")
 _TOKEN_HEX = re.compile(r"(?<![0-9A-Za-z_])[0-9A-Fa-f]{2,}(?![0-9A-Za-z_])")
 _GAP_HEX = re.compile(r"(?:\r?\n)+")
+_PY_BYTES_RE = re.compile(
+    r"(?<![0-9A-Za-z_])(?:bytearray[ \t]*\([ \t]*)?[bB](['\"])"
+)
 _OFFSET_COLON_RE = re.compile(r"^[ \t]*[0-9A-Fa-f]{8}:[ \t]*")
-_OFFSET_SPACE_RE = re.compile(r"^[ \t]*[0-9A-Fa-f]{8}[ \t]+")
+_OFFSET_SPACE_RE = re.compile(r"^[ \t]*[0-9A-Fa-f]{7,8}[ \t]+")
 _TWO_SPACES_RE = re.compile(r"[ \t]{2,}")
 _LINE_PREFIX_RE = re.compile(
     r"^(?:[ \t]+|[+\-*#|>]|[0-9]+:|[0-9]+\t|[0-9]+ \|)"
@@ -85,11 +89,16 @@ def _window_offsets(length):
 
 def _scan_bytes(rom, data, base_contains):
     hits = []
+    window_cache = {}
     for off in _window_offsets(len(data)):
         window = data[off:off + WINDOW]
         if len(set(window)) < MIN_DISTINCT:
             continue
-        rom_off = rom.find(window)
+        if window in window_cache:
+            rom_off = window_cache[window]
+        else:
+            rom_off = rom.find(window)
+            window_cache[window] = rom_off
         if rom_off == -1:
             continue
         if base_contains(window):
@@ -108,7 +117,52 @@ def _line_numbers(text):
     return lambda pos: bisect.bisect_left(newlines, pos) + 1
 
 
-def _build_runs(text, token_re, gap_re, convert, min_tokens):
+def _strip_gap_comments(segment):
+    output = []
+    index = 0
+    length = len(segment)
+    while index < length:
+        char = segment[index]
+        if char == "/" and index + 1 < length and segment[index + 1] == "/":
+            newline = segment.find("\n", index + 2)
+            if newline == -1:
+                break
+            index = newline
+            continue
+        if char in "#;":
+            newline = segment.find("\n", index + 1)
+            if newline == -1:
+                break
+            index = newline
+            continue
+        if char == "/" and index + 1 < length and segment[index + 1] == "*":
+            end = segment.find("*/", index + 2)
+            if end == -1:
+                break
+            index = end + 2
+            output.append(" ")
+            continue
+        if char == "*" and index + 1 < length and segment[index + 1] == "/":
+            index += 2
+            output.append(" ")
+            continue
+        output.append(char)
+        index += 1
+    return "".join(output)
+
+
+def _gap_matches(segment, gap_re, allow_comments):
+    if gap_re.fullmatch(segment) is not None:
+        return True
+    if not allow_comments:
+        return False
+    if not any(marker in segment for marker in ("/*", "*/", "//", "#", ";")):
+        return False
+    cleaned = _strip_gap_comments(segment)
+    return gap_re.fullmatch(cleaned) is not None
+
+
+def _build_runs(text, token_re, gap_re, convert, min_tokens, allow_comments=False):
     runs = []
     tokens = []
     prev_end = None
@@ -125,7 +179,9 @@ def _build_runs(text, token_re, gap_re, convert, min_tokens):
         runs.append((bytes(data), lines))
 
     for match in token_re.finditer(text):
-        if prev_end is not None and gap_re.fullmatch(text[prev_end:match.start()]) is None:
+        if prev_end is not None and not _gap_matches(
+            text[prev_end:match.start()], gap_re, allow_comments
+        ):
             finish()
             tokens = []
         line = line_at(match.start())
@@ -225,7 +281,7 @@ def _hex_runs(text):
     return runs
 
 
-def _layout_hex_tokens(rest):
+def _layout_hex_tokens(rest, swap_words=False):
     tokens = []
     for token in rest.split():
         if (
@@ -233,11 +289,13 @@ def _layout_hex_tokens(rest):
             and len(token) % 2 == 0
             and _HEX_GROUP_RE.fullmatch(token) is not None
         ):
+            if swap_words and len(token) == 4:
+                token = token[2:4] + token[0:2]
             tokens.append("0x" + token)
     return " ".join(tokens)
 
 
-def _strip_hex_layout_line(content):
+def _strip_hex_layout_line(content, swap_words=False):
     match = _OFFSET_COLON_RE.match(content)
     if match is not None:
         rest = content[match.end():]
@@ -251,16 +309,16 @@ def _strip_hex_layout_line(content):
         pipe = rest.find("|")
         if pipe != -1:
             rest = rest[:pipe]
-        return _layout_hex_tokens(rest)
+        return _layout_hex_tokens(rest, swap_words)
     return content
 
 
-def _strip_hex_layout(text):
+def _strip_hex_layout(text, swap_words=False):
     output = []
     for line in text.splitlines(keepends=True):
         content = line.rstrip("\r\n")
         ending = line[len(content):]
-        output.append(_strip_hex_layout_line(content) + ending)
+        output.append(_strip_hex_layout_line(content, swap_words) + ending)
     return "".join(output)
 
 
@@ -283,9 +341,27 @@ def _is_xxd_offset_content(content):
     )
 
 
+def _hash_starts_comment(content):
+    rest = content[1:].lstrip(" \t")
+    if not rest:
+        return True
+    if rest.startswith(
+        (
+            "0x", "0X", "$", "\\x", '"', "'", "dc.", "db ", ".byte",
+            "b'", 'b"', "B'", 'B"', "bytearray",
+        )
+    ):
+        return False
+    if rest[0].isdigit() and "," in rest:
+        return False
+    return True
+
+
 def _strip_line_prefix(content):
     while content:
         if _is_xxd_offset_content(content):
+            break
+        if content.startswith("#") and _hash_starts_comment(content):
             break
         match = _LINE_PREFIX_RE.match(content)
         if match is None or match.end() == 0:
@@ -303,21 +379,98 @@ def _strip_line_prefixes(text):
     return "".join(output)
 
 
+def _python_bytes_runs(text):
+    runs = []
+    line_at = _line_numbers(text)
+    for match in _PY_BYTES_RE.finditer(text):
+        quote = match.group(1)
+        index = match.end()
+        data = bytearray()
+        lines = []
+        complete = False
+        while index < len(text):
+            char = text[index]
+            if char == quote:
+                complete = True
+                index += 1
+                break
+            if char == "\n":
+                break
+            if char == "\\":
+                if index + 1 >= len(text):
+                    break
+                escape = text[index + 1]
+                if (
+                    escape == "x"
+                    and index + 3 < len(text)
+                    and _HEX_GROUP_RE.fullmatch(text[index + 2:index + 4]) is not None
+                ):
+                    data.append(int(text[index + 2:index + 4], 16))
+                    lines.append(line_at(index))
+                    index += 4
+                    continue
+                named = {
+                    "n": 10, "r": 13, "t": 9, "\\": 92, "'": 39, '"': 34,
+                    "a": 7, "b": 8, "f": 12, "v": 11, "0": 0,
+                }
+                if escape in named:
+                    data.append(named[escape])
+                    lines.append(line_at(index))
+                    index += 2
+                    continue
+                if escape == "\n":
+                    index += 2
+                    continue
+                data.append(ord("\\"))
+                lines.append(line_at(index))
+                data.append(ord(escape) & 0xFF)
+                lines.append(line_at(index + 1))
+                index += 2
+                continue
+            data.append(ord(char) & 0xFF)
+            lines.append(line_at(index))
+            index += 1
+        if complete and len(data) >= 24:
+            runs.append((bytes(data), lines))
+    return runs
+
+
 def _runs_for_kind(text, kind):
     prefixed = _strip_line_prefixes(text)
     if kind == "B1":
         masked = _mask_b1_directives(_strip_hex_layout(prefixed))
-        return _build_runs(masked, _TOKEN_B1, _GAP_B1, _convert_b1, 24)
-    if kind == "B2":
         return _build_runs(
-            _strip_hex_layout(prefixed), _TOKEN_B2, _GAP_B2, _convert_b2, 12
+            masked, _TOKEN_B1, _GAP_B1, _convert_b1, 24, allow_comments=True
         )
+    if kind == "B2":
+        plain = _strip_hex_layout(prefixed)
+        runs = _build_runs(
+            plain,
+            _TOKEN_B2,
+            _GAP_B2,
+            _convert_b2,
+            12,
+            allow_comments=True,
+        )
+        swapped = _strip_hex_layout(prefixed, swap_words=True)
+        if swapped != plain:
+            runs += _build_runs(
+                swapped,
+                _TOKEN_B2,
+                _GAP_B2,
+                _convert_b2,
+                12,
+                allow_comments=True,
+            )
+        return runs
     if kind == "B3":
         return _build_runs(prefixed, _TOKEN_B3, _GAP_B3, _convert_b3, 24)
     if kind == "ESC":
         return _escape_runs(prefixed)
     if kind == "HEX":
         return _hex_runs(prefixed)
+    if kind == "PYB":
+        return _python_bytes_runs(prefixed)
     runs = []
     line_at = _line_numbers(text)
     for match in _TOKEN_B4.finditer(text):
@@ -334,7 +487,7 @@ def _runs_for_kind(text, kind):
 
 def _scan_encoded(rom, text, base_text=""):
     found = {}
-    for kind in ("B1", "B2", "B3", "B4", "ESC", "HEX"):
+    for kind in ("B1", "B2", "B3", "B4", "ESC", "HEX", "PYB"):
         runs = _runs_for_kind(text, kind)
         base_runs = _runs_for_kind(base_text, kind) if base_text else []
         base_blobs = [blob for blob, _lines in base_runs]
@@ -473,27 +626,49 @@ def _normalise_line(line):
     return " ".join(line.split())
 
 
-def _gen_line_set(repo):
+def _gen_line_status(repo):
     gen_dir = Path(repo) / "build" / "gen"
     files = sorted(gen_dir.glob("gen_*.c")) if gen_dir.is_dir() else []
     if not files:
-        return None
+        return None, "build/gen is missing: cannot scan for copied translated code"
+    functions = gen_dir / "functions.json"
+    if not functions.is_file():
+        return (
+            None,
+            "build/gen/functions.json is missing: cannot scan for copied translated code",
+        )
     lines = set()
+    total = 0
     for path in files:
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
         for line in text.splitlines():
+            total += 1
             normalised = _normalise_line(line)
             if len(normalised) >= MIN_GEN_LINE_LENGTH:
                 lines.add(normalised)
+    if total < MIN_GEN_TOTAL_LINES:
+        return (
+            None,
+            f"build/gen has fewer than {MIN_GEN_TOTAL_LINES} generated lines: "
+            "cannot scan for copied translated code",
+        )
+    return lines, None
+
+
+def _gen_line_set(repo):
+    lines, error = _gen_line_status(repo)
+    if error is not None:
+        return None
     return lines
 
 
 def _copied_translated_ranges(gen_lines, text):
     entries = []
-    for number, line in enumerate(text.splitlines(), start=1):
+    prefixed = _strip_line_prefixes(text)
+    for number, line in enumerate(prefixed.splitlines(), start=1):
         if not line.strip():
             continue
         normalised = _normalise_line(line)
@@ -526,12 +701,9 @@ def rules(context):
         return [("G5", ["rom/ristar.md is not the expected ROM"])]
     if hashlib.sha1(rom).hexdigest() != expected:
         return [("G5", ["rom/ristar.md is not the expected ROM"])]
-    gen_lines = _gen_line_set(context.repo)
-    if gen_lines is None:
-        return [(
-            "G5",
-            ["build/gen is missing: cannot scan for copied translated code"],
-        )]
+    gen_lines, gen_error = _gen_line_status(context.repo)
+    if gen_error is not None:
+        return [("G5", [gen_error])]
 
     failures = []
     for path in _changed_paths(context):
