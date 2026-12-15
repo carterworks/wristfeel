@@ -155,6 +155,26 @@ static void cpu_hold_until(int64_t time)
   if (hold > g_cpu.cycles) g_cpu.cycles = hold;
 }
 
+static int frame_line_at(int64_t time)
+{
+  int index = (int)(time / MCLK_PER_LINE) % LINES_PER_FRAME;
+  if (index < 0) index += LINES_PER_FRAME;
+  return (index + VDP_FRAME_START_LINE) % LINES_PER_FRAME;
+}
+
+static void recolour_drawn_row(int64_t issued_clock, int64_t window_clock)
+{
+  int line = frame_line_at(issued_clock);
+  int64_t line_start;
+
+  if (line >= VDP_ACTIVE_LINE_COUNT) return;
+  if (vdp.drawn_row != line) return;
+  line_start = issued_clock - issued_clock % MCLK_PER_LINE;
+  if (window_clock < line_start) return;
+  if (window_clock > line_start + VDP_RECOLOUR_WINDOW_MCLK) return;
+  vdp_recolour_row(line);
+}
+
 static int64_t fifo_write_start(int64_t now, int64_t newest)
 {
   return now < newest ? newest : now;
@@ -255,6 +275,7 @@ static void vdp_bus_w(uint16_t data)
 static void vdp_reg_write(unsigned index, uint8_t value)
 {
   int old_level;
+  int recolour_border = 0;
 
   if (index > 23) return;
 
@@ -285,8 +306,14 @@ static void vdp_reg_write(unsigned index, uint8_t value)
       }
     }
   } else {
+    if (index == 7 && (vdp.reg[1] & VDP_MODE5_MASK) &&
+        ((value ^ vdp.reg[7]) & VDP_BORDER_INDEX_MASK))
+      recolour_border = 1;
     vdp.reg[index] = value;
   }
+
+  if (recolour_border)
+    recolour_drawn_row(g_cpu.cycles, g_cpu.cycles);
 
   if (vdp_irq_level() != old_level) hw_update_irq();
 }
@@ -560,11 +587,27 @@ void vdp_write_ctrl(uint16_t value)
 void vdp_write_data(uint16_t value)
 {
   int64_t now = g_cpu.cycles;
+  int recolour_colour = 0;
+  unsigned cram_index = 0;
+  uint16_t colour = (uint16_t)(value & VDP_COLOUR_BITS_MASK);
+
+  if ((vdp.code & VDP_CODE_DEST_MASK) == VDP_CODE_CRAM &&
+      (vdp.reg[1] & VDP_MODE5_MASK)) {
+    cram_index = (unsigned)((vdp.addr & 0x7E) >> 1);
+    if ((vdp.cram[cram_index] & VDP_COLOUR_BITS_MASK) != colour) {
+      if ((vdp.reg[1] & VDP_DISPLAY_ENABLE_MASK) ||
+          cram_index == (unsigned)(vdp.reg[7] & VDP_BORDER_INDEX_MASK))
+        recolour_colour = 1;
+    }
+  }
 
   vdp.cmd_pending = 0;
   fifo_frame_update(now);
   fifo_schedule_write(now);
   vdp_bus_w(value);
+
+  if (recolour_colour)
+    recolour_drawn_row(now, g_cpu.cycles);
 
   if (vdp.dma_fill_pending) {
     dma_length = dma_length_from_regs();
@@ -624,4 +667,5 @@ void vdp_reset(void)
   memset(fifo_cycles, 0, sizeof fifo_cycles);
   vdp.hv_latched = 0;
   vdp.hv_latch_value = 0;
+  vdp.drawn_row = VDP_NO_DRAWN_ROW;
 }
