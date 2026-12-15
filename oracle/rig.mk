@@ -5,6 +5,8 @@ RIG_PLATFORM_SRCS := bus.c sched.c io.c run.c vdp_io.c vdp_render.c backend_head
   sound.c ym2612.c psg.c audio.c z80_rt.c
 RIG_PLATFORM_OBJS := $(addprefix $(RIG_OBJDIR)/,$(RIG_PLATFORM_SRCS:.c=.o)) \
   $(GAME_OBJDIR)/gen/z80/z80_driver.o
+RIG_DEPS := $(patsubst %.o,%.d,$(filter $(RIG_OBJDIR)/%,$(RIG_PLATFORM_OBJS))) \
+  $(RIG_OBJDIR)/main.o.d
 
 # Musashi's m68k.h has the same name as the game's, so the absolute path is passed in.
 # -include forces our 68000-only m68kconf.h, which the quoted #include in m68k.h would
@@ -16,15 +18,19 @@ RIG_MAIN_FLAGS := -O2 -g -Isrc/platform -DMUSASHI_HEADER='"$(MUSASHI_SRC)/m68k.h
 
 $(RIG_OBJDIR)/%.o: src/platform/%.c
 	@mkdir -p $(dir $@)
-	$(CC) -O2 -g -Isrc/platform -c $< -o $@
+	$(CC) -O2 -g -Isrc/platform -MMD -MF $(@:.o=.d) -c $< -o $@
 
 $(RIG_OBJDIR)/main.o: oracle/rig/main.c oracle/rig/rules.h oracle/m68k/timing.h src/platform/m68k.h src/platform/bus.h \
     src/platform/hw.h src/platform/run.h src/platform/trace.h
 	@mkdir -p $(dir $@)
-	$(CC) $(RIG_MAIN_FLAGS) -c $< -o $@
+	$(CC) $(RIG_MAIN_FLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
 
 $(RIG): $(RIG_PLATFORM_OBJS) $(RIG_OBJDIR)/main.o $$(MUSASHI_OBJS)
 	$(CC) $^ -lm -o $@
+
+# The pattern rule names no headers; the compiler's -MMD files list every header an object
+# actually read, so a header change rebuilds every rig object compiled against it.
+-include $(wildcard $(sort $(RIG_DEPS)))
 
 oracle: $(RIG)
 
