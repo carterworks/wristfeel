@@ -132,6 +132,25 @@ def current_gate_files():
     return files
 
 
+_GENERATED_FILLER_PATH = None
+
+
+def generated_filler_path():
+    global _GENERATED_FILLER_PATH
+    if _GENERATED_FILLER_PATH is None:
+        WORK.mkdir(parents=True, exist_ok=True)
+        _GENERATED_FILLER_PATH = WORK / "gen_001_filler.c"
+        _GENERATED_FILLER_PATH.write_text(
+            "\n".join(
+                f"static const unsigned gen_001_value_{index:05d} = {index}u;"
+                for index in range(10100)
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    return _GENERATED_FILLER_PATH
+
+
 def write_ignored_inputs(repo):
     rom_dir = repo / "rom"
     rom_dir.mkdir(parents=True, exist_ok=True)
@@ -139,6 +158,8 @@ def write_ignored_inputs(repo):
     gen_dir = repo / "build" / "gen"
     gen_dir.mkdir(parents=True, exist_ok=True)
     (gen_dir / "gen_000.c").write_text(fake_generated_c(), encoding="utf-8")
+    shutil.copyfile(generated_filler_path(), gen_dir / "gen_001.c")
+    (gen_dir / "functions.json").write_text("{}\n", encoding="utf-8")
 
 
 def write_base_files(
@@ -1624,6 +1645,207 @@ esac
         "tip is not merged into main",
         f"tip {tip} is ancestor of main HEAD {head}",
     )
+
+
+def case_git_environment_dropped(case_dir):
+    case = make_standard_case(case_dir, pass_name="gitenv")
+    marker = case_dir / "fsmonitor-marker"
+    script = case_dir / "fsmonitor.sh"
+    script.write_text(
+        "#!/bin/sh\n"
+        f"echo ran > '{marker}'\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    env = clean_environment()
+    env["GIT_CONFIG_PARAMETERS"] = f"'core.fsmonitor={script}'"
+    result = run_gate(
+        case.repo, case.base, case.tip, case.manifest, env=env
+    )
+    assert_pass(result, case.repo, case.tip, case.manifest)
+    require(
+        not marker.exists(),
+        "fsmonitor program did not run (no marker)",
+        f"found {marker}",
+    )
+
+
+def case_allow_non_ascii_path(case_dir):
+    repo, base = make_base_repo(case_dir)
+    docs = repo / "docs"
+    docs.mkdir()
+    (docs / "é.md").write_text("accented\n", encoding="utf-8")
+    git(repo, "add", "docs/é.md")
+    patch = case_dir / "change.patch"
+    patch.write_text(
+        git_patch(
+            repo,
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.noprefix=false",
+            "diff",
+            "--cached",
+        ),
+        encoding="utf-8",
+    )
+    git(repo, "commit", "-q", "-m", "Add accented doc")
+    tip = git_out(repo, "rev-parse", "HEAD")
+    manifest = case_dir / "manifest.txt"
+    write_manifest(
+        manifest,
+        "allownonascii",
+        base,
+        [(str(patch), sha256_file(patch))],
+        allow=("docs/é.md",),
+    )
+    result = run_gate(repo, base, tip, manifest)
+    assert_pass(result, repo, tip, manifest)
+
+
+def case_harness_gitattributes_missing(case_dir):
+    repo, base = make_base_repo(
+        case_dir, files={".gitattributes": "*.c text\n"}
+    )
+    (repo / ".gitattributes").write_text(
+        "*.c text eol=lf\n", encoding="utf-8"
+    )
+    patch = case_dir / "change.patch"
+    patch.write_text(
+        git_patch(
+            repo,
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.noprefix=false",
+            "diff",
+        ),
+        encoding="utf-8",
+    )
+    git(repo, "add", ".gitattributes")
+    git(repo, "commit", "-q", "-m", "Change attributes")
+    tip = git_out(repo, "rev-parse", "HEAD")
+    manifest = case_dir / "manifest.txt"
+    write_manifest(
+        manifest,
+        "harnessgitattributes",
+        base,
+        [(str(patch), sha256_file(patch))],
+    )
+    result = run_gate(repo, base, tip, manifest)
+    assert_fail(
+        result,
+        "G8",
+        repo,
+        tip,
+        expected="harness changed without a harness line: .gitattributes",
+    )
+
+
+def case_harness_rom_scan_tree_missing(case_dir):
+    repo, base = make_base_repo(
+        case_dir, files={"tools/rom_scan_tree.py": "print('old')\n"}
+    )
+    (repo / "tools" / "rom_scan_tree.py").write_text(
+        "print('new')\n", encoding="utf-8"
+    )
+    patch = case_dir / "change.patch"
+    patch.write_text(
+        git_patch(
+            repo,
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.noprefix=false",
+            "diff",
+        ),
+        encoding="utf-8",
+    )
+    git(repo, "add", "tools/rom_scan_tree.py")
+    git(repo, "commit", "-q", "-m", "Change scan tool")
+    tip = git_out(repo, "rev-parse", "HEAD")
+    manifest = case_dir / "manifest.txt"
+    write_manifest(
+        manifest,
+        "harnessromscantree",
+        base,
+        [(str(patch), sha256_file(patch))],
+    )
+    result = run_gate(repo, base, tip, manifest)
+    assert_fail(
+        result,
+        "G8",
+        repo,
+        tip,
+        expected="harness changed without a harness line: tools/rom_scan_tree.py",
+    )
+
+
+def case_allow_folder_noslash(case_dir):
+    repo, base = make_base_repo(case_dir)
+    (repo / "hello.txt").write_text("base\nfeature\n", encoding="utf-8")
+    patch = case_dir / "change.patch"
+    patch.write_text(
+        git_patch(
+            repo,
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.noprefix=false",
+            "diff",
+        ),
+        encoding="utf-8",
+    )
+    (repo / "docs").mkdir()
+    (repo / "docs" / "x.md").write_text("unlisted\n", encoding="utf-8")
+    git(repo, "add", "hello.txt", "docs/x.md")
+    git(repo, "commit", "-q", "-m", "Feature and unlisted doc")
+    tip = git_out(repo, "rev-parse", "HEAD")
+    manifest = case_dir / "manifest.txt"
+    write_manifest(
+        manifest,
+        "allowfoldernoslash",
+        base,
+        [(str(patch), sha256_file(patch))],
+        allow=("docs",),
+    )
+    result = run_gate(repo, base, tip, manifest)
+    assert_fail(
+        result,
+        "G3",
+        repo,
+        tip,
+        expected="not exactly one non-tree entry",
+    )
+
+
+def case_g7_name_digit_refused(case_dir):
+    samples = [
+        ("Reviewed by Opus4.5", "opus"),
+        ("Sonnet4.5", "sonnet"),
+        ("gemini2 mixer", "gemini"),
+    ]
+    for index, (message, expected) in enumerate(samples):
+        sub = case_dir / f"digit-{index}"
+        sub.mkdir()
+        case = make_standard_case(
+            sub,
+            pass_name=f"g7digit{index}",
+            message=message,
+        )
+        result = run_gate(case.repo, case.base, case.tip, case.manifest)
+        assert_fail(result, "G7", case.repo, case.tip, expected=expected)
+
+
+def case_g7_plural_name_allowed(case_dir):
+    case = make_standard_case(
+        case_dir,
+        pass_name="g7plural",
+        message="fables",
+    )
+    result = run_gate(case.repo, case.base, case.tip, case.manifest)
+    assert_pass(result, case.repo, case.tip, case.manifest)
 
 
 def case_g7_bare_model_names_refused(case_dir):
@@ -3229,6 +3451,13 @@ CASES = [
     (98, "g6-skipme-not-inherited", case_g6_skipme_not_inherited),
     (99, "g6-environment-allowlist", case_g6_environment_allowlist),
     (100, "g5-poisoned-pyc-ignored", case_g5_poisoned_pyc_ignored),
+    (101, "g7-name-digit-refused", case_g7_name_digit_refused),
+    (102, "g7-plural-name-allowed", case_g7_plural_name_allowed),
+    (103, "git-environment-dropped", case_git_environment_dropped),
+    (104, "harness-gitattributes-missing", case_harness_gitattributes_missing),
+    (105, "harness-rom-scan-tree-missing", case_harness_rom_scan_tree_missing),
+    (106, "allow-folder-noslash", case_allow_folder_noslash),
+    (107, "allow-non-ascii-path", case_allow_non_ascii_path),
 ]
 
 

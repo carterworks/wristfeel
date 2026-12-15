@@ -20,7 +20,7 @@ FORBIDDEN_WORDS_RE = re.compile(
     r"noreply@anthropic\.com"
     r"|\U0001F916"
     r"|\b(?:claude|deepseek|anthropic|openai|chatgpt|codex|copilot|llm"
-    r"|opus|sonnet|haiku|fable|gemini|grok|llama|mistral)\b"
+    r"|opus|sonnet|haiku|fable|gemini|grok|llama|mistral)(?![a-z])"
     r"|\bo[1-9]\b"
     r"|\bgpt(?:-?\d+)?\b",
     re.IGNORECASE,
@@ -97,7 +97,11 @@ class Context:
 
 
 def git_environment():
-    env = os.environ.copy()
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("GIT_")
+    }
     env["GIT_OPTIONAL_LOCKS"] = "0"
     return env
 
@@ -106,7 +110,7 @@ def run_git(repo, args, check=True, env=None, input_text=None):
     if env is None:
         env = git_environment()
     proc = subprocess.run(
-        ["git", "-C", str(repo), *args],
+        ["git", "-C", str(repo), "-c", "core.fsmonitor=false", *args],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -497,6 +501,7 @@ def compare_patched_tree(context, index_path):
             [
                 "--literal-pathspecs",
                 "ls-tree",
+                "-z",
                 "--full-tree",
                 context.tip,
                 "--",
@@ -509,7 +514,7 @@ def compare_patched_tree(context, index_path):
             detail = (entry.stderr or entry.stdout).strip() or f"exit status {entry.returncode}"
             failures.append(f"cannot list allowed path {allowed} from tip: {detail}")
             return failures
-        entries = [line for line in entry.stdout.splitlines() if line.strip()]
+        entries = [item for item in entry.stdout.split("\0") if item]
         if not entries:
             proc = run_git(
                 context.repo,
@@ -539,7 +544,7 @@ def compare_patched_tree(context, index_path):
                 f"allowed path {allowed} is not exactly one non-tree entry at tip"
             )
             return failures
-        index_input = entry.stdout if entry.stdout.endswith("\n") else entry.stdout + "\n"
+        index_input = "\n".join(entries) + "\n"
         proc = run_git(
             context.repo,
             ["update-index", "--index-info"],
