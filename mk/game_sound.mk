@@ -30,3 +30,11 @@ $(SDL_AUDIO_PROBE_BIN): $(SDL_OBJS) tests/game_sound/sdl_audio_probe.c $(GAME_HD
 check-sdl-audio: $(ROM) $(SDL_AUDIO_PROBE_BIN) $(SDL_BIN)
 	@bash tests/game_sound/check_sdl_audio.sh "$(SDL_AUDIO_PROBE_BIN)" "$(SDL_BIN)" "$(ROM)" movies/$(SDL_AUDIO_MOVIE).txt \
 	  "$(SDL_AUDIO_FRAMES)" "$(GAME_SOUND_WORK)"
+
+.PHONY: probe-sdl-audio-timing check-sdl-audio-split
+probe-sdl-audio-timing: $(ROM) $(SDL_AUDIO_PROBE_BIN) $(SDL_BIN)
+	@STRICT="$(STRICT)" bash tests/game_sound/probe_sdl_audio_timing.sh "$(SDL_AUDIO_PROBE_BIN)" "$(SDL_BIN)" "$(ROM)" \
+	  movies/$(SDL_AUDIO_MOVIE).txt "$(SDL_AUDIO_FRAMES)" "$(GAME_SOUND_WORK)"
+
+check-sdl-audio-split: $(ROM) $(SDL_AUDIO_PROBE_BIN) $(SDL_BIN)
+	@bash tests/game_sound/sdl_audio_split_selftest.sh

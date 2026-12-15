@@ -5,6 +5,7 @@ probe=$1 game=$2 rom=$3 movie=$4 frames=$5 work=$6
 
 fail() { echo "FAIL: check-sdl-audio $*"; exit 1; }
 without_devices="$(dirname "${BASH_SOURCE[0]}")/../sdl/without_devices.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/sdl_audio_assert.sh"
 
 mkdir -p "$work"
 
@@ -30,32 +31,9 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$without_devices" "$probe" --rom "$
   --frames "$frames" > "$report" 2> "$work/sdl-audio.err" || fail "the game exited with status $?: $(tail -n 1 "$work/sdl-audio.err")"
 grep '^sdl-audio' "$report"
 
-field() { grep -o "\b$1=[-0-9.]*" "$report" | head -n 1 | cut -d= -f2; }
-
-ran=$(field frames)
-[ -n "$ran" ] || fail "the probe printed no report"
-[ "$ran" = "$frames" ] || fail "ran $ran frames, wanted $frames"
-[ "$(field submitted)" = "$(field expected)" ] ||
-  fail "the game submitted $(field submitted) audio frames, the 48 kHz clock gives $(field expected)"
-[ "$(field bad_sizes)" = 0 ] || fail "$(field bad_sizes) game frames did not submit 801 or 802 audio frames"
-[ "$(field dropped_frames)" = 0 ] || fail "the back end dropped $(field dropped_frames) game frames of audio"
-refills=$(field refills_after_start) stalls=$(field host_stall_refills)
-[ "$refills" = "$stalls" ] ||
-  fail "the queue ran dry $refills times after start-up, $((refills - stalls)) of them without a host stall longer than the queue"
-min=$(field min) max=$(field max) growth=$(field growth) cap=$(field cap)
-[ "$min" -gt 0 ] || fail "the queue was empty after a paced frame"
-[ "$max" -lt "$cap" ] || fail "the queue reached the drop cap ($max >= $cap)"
-# One device buffer: the queue level is sampled against a device that drains
-# 1024 frames at a time, so a smaller drift is sampling, not growth.
-awk -v g="$growth" 'BEGIN { exit !(g > -1024 && g < 1024) }' ||
-  fail "the queue level moved by $growth frames between the first and last ten seconds"
-
-spread=
-if grep -q '^sdl-audio minute=' "$report"; then
-  spread=$(grep '^sdl-audio minute=' "$report" | grep -o 'queue_mean=[0-9]*' | cut -d= -f2 |
-    sort -n | awk 'NR == 1 { lo = $1 } { hi = $1 } END { print hi - lo }')
-  [ "$spread" -lt 1024 ] || fail "the per-minute mean queue level spread over $spread frames"
+if ! content_failure=$(sdl_audio_content_assertions "$report" "$frames"); then
+  fail "$content_failure"
 fi
-pacing() { grep '^sdl-audio pacing' "$report" | grep -o "\b$1=[-0-9.]*" | cut -d= -f2; }
-
-echo "PASS: check-sdl-audio no_audio=video-only no_video=explained frames=$ran submitted=$(field submitted) refills_after_start=$refills host_stall_refills=$stalls min_queue=$min max_queue=$max growth=$growth${spread:+ minute_mean_spread=$spread} host_hz=$(field host_hz) interval_mean_ms=$(pacing interval_mean_ms) interval_worst_ms=$(pacing interval_worst_ms) work_mean_ms=$(pacing work_mean_ms) work_worst_ms=$(pacing work_worst_ms)"
+field() { grep -o "\b$1=[-0-9.]*" "$report" | head -n 1 | cut -d= -f2; }
+ran=$(field frames)
+echo "PASS: check-sdl-audio no_audio=video-only no_video=explained frames=$ran submitted=$(field submitted) expected=$(field expected) bad_sizes=0 timing=not-checked-here(see probe-sdl-audio-timing)"
