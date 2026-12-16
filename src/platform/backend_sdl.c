@@ -303,6 +303,8 @@ static void fill_audio_want(SDL_AudioSpec *want)
 }
 
 #ifdef __linux__
+enum probe_answer { ANSWER_NONE, ANSWER_OK, ANSWER_NODRIVER, ANSWER_FAIL, ANSWER_NOEXEC };
+
 static int64_t mono_ms(void)
 {
   struct timespec now;
@@ -379,7 +381,10 @@ static void probe_process(long parent_pid)
 {
   SDL_AudioSpec want, have;
   const char *driver, *error;
+  sigset_t empty;
 
+  sigemptyset(&empty);
+  sigprocmask(SIG_SETMASK, &empty, NULL);
   prctl(PR_SET_PDEATHSIG, SIGKILL);
   if ((long)getppid() != parent_pid) _exit(0);
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
@@ -407,7 +412,7 @@ static void probe_process(long parent_pid)
   _exit(0);
 }
 
-static void reap_probe(pid_t pid)
+static int reap_probe(pid_t pid, int *status_out)
 {
   int64_t deadline = mono_ms() + 100;
 
@@ -415,9 +420,45 @@ static void reap_probe(pid_t pid)
     int status;
     pid_t result = waitpid(pid, &status, WNOHANG);
 
-    if (result == pid || (result < 0 && errno == ECHILD)) return;
-    if (mono_ms() >= deadline) return;
+    if (result == pid) {
+      if (status_out) *status_out = status;
+      return 1;
+    }
+    if (result < 0 && errno == ECHILD) return 0;
+    if (result < 0 && errno != EINTR) return 0;
+    if (mono_ms() >= deadline) return 0;
     sleep_ms_step(1);
+  }
+}
+
+static void probe_take_lines(char *buffer, size_t *used, int *init_seen, int *answer,
+                             char *driver, size_t driver_size, char *why, size_t why_size)
+{
+  char *newline;
+
+  while ((newline = memchr(buffer, '\n', *used)) != NULL) {
+    size_t line_length = (size_t)(newline - buffer);
+    size_t rest;
+
+    *newline = 0;
+    if (!strncmp(buffer, "init ", 5)) {
+      *init_seen = 1;
+      snprintf(driver, driver_size, "%s", buffer + 5);
+    } else if (!strcmp(buffer, "ok")) {
+      *answer = ANSWER_OK;
+    } else if (!strncmp(buffer, "nodriver", 8)) {
+      *answer = ANSWER_NODRIVER;
+      snprintf(why, why_size, "%s", buffer[8] == ' ' ? buffer + 9 : "");
+    } else if (!strncmp(buffer, "fail ", 5)) {
+      *answer = ANSWER_FAIL;
+      snprintf(why, why_size, "%s", buffer + 5);
+    } else if (!strcmp(buffer, "noexec")) {
+      *answer = ANSWER_NOEXEC;
+    }
+    rest = *used - line_length - 1;
+    memmove(buffer, newline + 1, rest);
+    *used = rest;
+    if (*answer != ANSWER_NONE) break;
   }
 }
 
@@ -435,7 +476,6 @@ static int probe_deadline_wait_reap(pid_t pid, int64_t deadline)
 
 static int audio_probe_before_open(char *driver, size_t driver_size, char *why, size_t why_size)
 {
-  enum { ANSWER_NONE, ANSWER_OK, ANSWER_NODRIVER, ANSWER_FAIL, ANSWER_NOEXEC };
   char exe_arg[32], option_arg[32], fd_arg[8], pid_arg[32];
   char *args[5];
   int pipe_fds[2];
@@ -446,6 +486,8 @@ static int audio_probe_before_open(char *driver, size_t driver_size, char *why, 
   size_t used = 0;
   int answer = ANSWER_NONE;
   int init_seen = 0, eof = 0, timed_out = 0;
+  int probe_status = 0;
+  sigset_t block_mask, saved_mask;
 
   driver[0] = 0;
   why[0] = 0;
@@ -461,20 +503,24 @@ static int audio_probe_before_open(char *driver, size_t driver_size, char *why, 
   args[4] = NULL;
   if (pipe2(pipe_fds, O_CLOEXEC) != 0) return 1;
   deadline = mono_ms() + AUDIO_PROBE_DEADLINE_MS;
+  sigfillset(&block_mask);
+  if (sigprocmask(SIG_BLOCK, &block_mask, &saved_mask) != 0) {
+    close(pipe_fds[0]);
+    close(pipe_fds[1]);
+    return 1;
+  }
   pid = fork();
   if (pid < 0) {
+    sigprocmask(SIG_SETMASK, &saved_mask, NULL);
     close(pipe_fds[0]);
     close(pipe_fds[1]);
     return 1;
   }
   if (pid == 0) {
-    sigset_t empty;
     int null_fd;
 
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     if (getppid() != parent_pid) _exit(0);
-    sigemptyset(&empty);
-    sigprocmask(SIG_SETMASK, &empty, NULL);
     if (pipe_fds[1] != 3) {
       if (dup2(pipe_fds[1], 3) < 0) _exit(127);
     }
@@ -491,6 +537,7 @@ static int audio_probe_before_open(char *driver, size_t driver_size, char *why, 
     (void)!write(3, "noexec\n", 7);
     _exit(127);
   }
+  sigprocmask(SIG_SETMASK, &saved_mask, NULL);
   close(pipe_fds[1]);
   read_fd = pipe_fds[0];
   for (;;) {
@@ -498,11 +545,32 @@ static int audio_probe_before_open(char *driver, size_t driver_size, char *why, 
     struct pollfd pfd;
     int ready;
     ssize_t n;
-    char *newline;
 
     if (answer != ANSWER_NONE || eof) break;
     now = mono_ms();
     if (now >= deadline) {
+      struct pollfd deadline_pfd;
+
+      deadline_pfd.fd = read_fd;
+      deadline_pfd.events = POLLIN;
+      deadline_pfd.revents = 0;
+      ready = poll(&deadline_pfd, 1, 0);
+      if (ready < 0 && errno == EINTR) continue;
+      if (ready > 0 && (deadline_pfd.revents & (POLLIN | POLLHUP | POLLERR))) {
+        if (used >= sizeof buffer - 1) used = 0;
+        n = read(read_fd, buffer + used, sizeof buffer - 1 - used);
+        if (n < 0) {
+          if (errno == EINTR) continue;
+          eof = 1;
+        } else if (n == 0) {
+          eof = 1;
+        } else {
+          used += (size_t)n;
+          buffer[used] = 0;
+          probe_take_lines(buffer, &used, &init_seen, &answer, driver, driver_size, why, why_size);
+        }
+      }
+      if (answer != ANSWER_NONE || eof) break;
       timed_out = 1;
       break;
     }
@@ -530,30 +598,7 @@ static int audio_probe_before_open(char *driver, size_t driver_size, char *why, 
     }
     used += (size_t)n;
     buffer[used] = 0;
-    while ((newline = memchr(buffer, '\n', used)) != NULL) {
-      size_t line_length = (size_t)(newline - buffer);
-      size_t rest;
-
-      *newline = 0;
-      if (!strncmp(buffer, "init ", 5)) {
-        init_seen = 1;
-        snprintf(driver, driver_size, "%s", buffer + 5);
-      } else if (!strcmp(buffer, "ok")) {
-        answer = ANSWER_OK;
-      } else if (!strncmp(buffer, "nodriver", 8)) {
-        answer = ANSWER_NODRIVER;
-        snprintf(why, why_size, "%s", buffer[8] == ' ' ? buffer + 9 : "");
-      } else if (!strncmp(buffer, "fail ", 5)) {
-        answer = ANSWER_FAIL;
-        snprintf(why, why_size, "%s", buffer + 5);
-      } else if (!strcmp(buffer, "noexec")) {
-        answer = ANSWER_NOEXEC;
-      }
-      rest = used - line_length - 1;
-      memmove(buffer, newline + 1, rest);
-      used = rest;
-      if (answer != ANSWER_NONE) break;
-    }
+    probe_take_lines(buffer, &used, &init_seen, &answer, driver, driver_size, why, why_size);
   }
   if (answer == ANSWER_OK) {
     int reached_eof = 0, killed = 0;
@@ -594,22 +639,22 @@ static int audio_probe_before_open(char *driver, size_t driver_size, char *why, 
     close(read_fd);
     if (killed || !probe_deadline_wait_reap(pid, deadline)) {
       if (!killed) kill(pid, SIGKILL);
-      reap_probe(pid);
+      reap_probe(pid, NULL);
     }
     return 1;
   }
   close(read_fd);
   if (answer == ANSWER_NOEXEC) {
-    reap_probe(pid);
+    reap_probe(pid, NULL);
     return 1;
   }
   if (answer == ANSWER_NODRIVER || answer == ANSWER_FAIL) {
-    reap_probe(pid);
+    reap_probe(pid, NULL);
     return 0;
   }
   if (timed_out) {
     kill(pid, SIGKILL);
-    reap_probe(pid);
+    reap_probe(pid, NULL);
     if (init_seen)
       snprintf(why, why_size, "opening the audio device did not return in time (%d s)",
                AUDIO_PROBE_DEADLINE_MS / 1000);
@@ -618,8 +663,8 @@ static int audio_probe_before_open(char *driver, size_t driver_size, char *why, 
                AUDIO_PROBE_DEADLINE_MS / 1000);
     return 0;
   }
+  if (reap_probe(pid, &probe_status) && WIFEXITED(probe_status)) return 1;
   snprintf(why, why_size, "the audio probe ended without an answer");
-  reap_probe(pid);
   return 0;
 }
 #endif

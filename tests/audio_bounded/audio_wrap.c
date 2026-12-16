@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -10,9 +11,21 @@
 #include <time.h>
 #include <unistd.h>
 
-enum wrap_mode { MODE_PASS, MODE_NEVER_INIT, MODE_NEVER_OPEN, MODE_LATE_INIT, MODE_LATE_OPEN };
+enum wrap_mode {
+  MODE_PASS,
+  MODE_NEVER_INIT,
+  MODE_NEVER_OPEN,
+  MODE_LATE_INIT,
+  MODE_LATE_OPEN,
+  MODE_DELAY_READ,
+  MODE_EXEC_OTHER,
+  MODE_EXEC_FAIL,
+  MODE_PROBE_KILL
+};
 
 int __real_SDL_InitSubSystem(Uint32 flags);
+int __real_execv(const char *path, char *const argv[]);
+pid_t __real_fork(void);
 SDL_AudioDeviceID __real_SDL_OpenAudioDevice(const char *name, int iscapture,
                                              const SDL_AudioSpec *desired,
                                              SDL_AudioSpec *obtained, int allowed_changes);
@@ -44,8 +57,44 @@ static void load_mode(void)
   else if (value && !strcmp(value, "never_open")) mode = MODE_NEVER_OPEN;
   else if (value && !strcmp(value, "late_init")) mode = MODE_LATE_INIT;
   else if (value && (!strcmp(value, "late_open") || !strcmp(value, "late"))) mode = MODE_LATE_OPEN;
+  else if (value && !strcmp(value, "delay_read")) mode = MODE_DELAY_READ;
+  else if (value && !strcmp(value, "exec_other")) mode = MODE_EXEC_OTHER;
+  else if (value && !strcmp(value, "exec_fail")) mode = MODE_EXEC_FAIL;
+  else if (value && !strcmp(value, "probe_kill")) mode = MODE_PROBE_KILL;
   else mode = MODE_PASS;
   if (delay && *delay) delay_ms = (unsigned)strtoul(delay, NULL, 10);
+}
+
+static int is_probe_process(void)
+{
+  static const char needle[] = "--internal-audio-probe";
+  size_t needle_length = sizeof needle - 1;
+  char data[4096];
+  int fd;
+  ssize_t n;
+
+  fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return 0;
+  n = read(fd, data, sizeof data);
+  close(fd);
+  if (n <= 0) return 0;
+  for (ssize_t i = 0; i + (ssize_t)needle_length <= n; i++) {
+    if ((i == 0 || data[i - 1] == 0) && !memcmp(data + i, needle, needle_length) &&
+        (i + (ssize_t)needle_length == n || data[i + needle_length] == 0))
+      return 1;
+  }
+  return 0;
+}
+
+static void write_ready(const char *path)
+{
+  int fd;
+
+  if (!path || !*path) return;
+  fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  if (fd < 0) return;
+  (void)!write(fd, "ready\n", 6);
+  close(fd);
 }
 
 static void wrap_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -104,6 +153,10 @@ int __wrap_SDL_InitSubSystem(Uint32 flags)
   if (!(flags & SDL_INIT_AUDIO)) return __real_SDL_InitSubSystem(flags);
   wrap_log("call=SDL_InitSubSystem flags=0x%x at=%llu", (unsigned)flags,
            (unsigned long long)now_ms());
+  if (mode == MODE_PROBE_KILL && is_probe_process()) {
+    kill(getpid(), SIGKILL);
+    return -1;
+  }
   if (mode == MODE_NEVER_INIT) {
     block_forever();
     return -1;
@@ -169,4 +222,44 @@ Uint32 __wrap_SDL_GetQueuedAudioSize(SDL_AudioDeviceID device)
   wrap_log("call=SDL_GetQueuedAudioSize device=%u at=%llu", (unsigned)device,
            (unsigned long long)now_ms());
   return __real_SDL_GetQueuedAudioSize(device);
+}
+
+int __wrap_execv(const char *path, char *const argv[])
+{
+  load_mode();
+  if (mode == MODE_EXEC_OTHER) {
+    char *other_args[3];
+
+    wrap_log("event=exec_other");
+    other_args[0] = argv[0];
+    other_args[1] = "--w8-unknown-option";
+    other_args[2] = NULL;
+    return __real_execv(path, other_args);
+  }
+  if (mode == MODE_EXEC_FAIL) {
+    wrap_log("event=exec_fail");
+    errno = ENOENT;
+    return -1;
+  }
+  return __real_execv(path, argv);
+}
+
+pid_t __wrap_fork(void)
+{
+  pid_t pid;
+
+  load_mode();
+  pid = __real_fork();
+  if (pid > 0 && mode == MODE_DELAY_READ) {
+    const char *gate = getenv("AUDIO_WRAP_GATE");
+    const char *ready = getenv("AUDIO_WRAP_READY");
+
+    write_ready(ready);
+    if (gate && *gate) {
+      while (access(gate, F_OK) != 0) sleep_ms(5);
+    } else if (delay_ms) {
+      sleep_ms(delay_ms);
+    }
+  }
+  return pid;
 }
