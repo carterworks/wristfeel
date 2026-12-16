@@ -59,6 +59,7 @@ timeline_append_now() {
 scan_log_timestamps() {
   local name="$1" log="$out/$1.log" file="$out/$1.timeline" now=
   [ -f "$file" ] || return 0
+  grep -q '^finalized=1$' "$file" 2>/dev/null && return 0
   if ! grep -q '^t3=' "$file" 2>/dev/null && grep -q '^ristar:' "$log" 2>/dev/null; then
     now="$(date +%s%3N)"
     printf 't3=%s\n' "$now" >>"$file"
@@ -79,6 +80,7 @@ watch_log_timestamps() {
   while :; do
     scan_log_timestamps "$name"
     grep -q '^t4=' "$out/$name.timeline" 2>/dev/null && exit 0
+    grep -q '^finalized=1$' "$out/$name.timeline" 2>/dev/null && exit 0
     sleep 0.05
   done
 }
@@ -104,6 +106,8 @@ timeline_finalize() {
     printf 'dev_shell=%s\n' "$(timeline_delta "$t1" "$t2")"
     printf 'game_first_line=%s\n' "$(timeline_delta "$t2" "$t3")"
     printf 'session_line=%s\n' "$(timeline_delta "$t3" "$t4")"
+    printf 'wrapper_pid=%s\n' "$(timeline_raw_value "$file" wrapper_pid)"
+    printf 't2_pid=%s\n' "$(timeline_raw_value "$file" t2_pid)"
     printf 'finalized=1\n'
   } >"$tmp"
   mv "$tmp" "$file"
@@ -141,6 +145,384 @@ print_timeline_line() {
 print_timeline_line_missing() {
   local name="$1"
   printf 'check-play timeline case=%s launcher=never dev_shell=never game_first_line=never session_line=never stuck_in=launcher\n' "$name"
+}
+
+print_stuck_table() {
+  local name="$1" timeline="$2"
+  local phase1 records kind a b c d scpath raw sc
+  phase1="$(python3 - "$name" "$timeline" "$root/build/ristar" <<'PYSTUCK1'
+import errno
+import os
+import posixpath
+import sys
+
+case_name, timeline, game_bin = sys.argv[1], sys.argv[2], sys.argv[3]
+marker = ("PLAY_CHECK_TIMELINE=" + timeline).encode()
+
+def ureason(exc):
+    code = getattr(exc, "errno", None)
+    return "unreadable:" + errno.errorcode.get(code, str(code) if code else "error")
+
+def read_bytes(path):
+    try:
+        with open(path, "rb") as handle:
+            return True, handle.read()
+    except OSError as exc:
+        return False, ureason(exc)
+
+def read_text(path):
+    ok, data = read_bytes(path)
+    if not ok:
+        return None, data
+    return data.decode("utf-8", "replace"), None
+
+def parse_stat(path):
+    ok, data = read_bytes(path)
+    if not ok:
+        return {"state": data, "ppid": data, "threads": data, "starttime": None}
+    text = data.decode("utf-8", "replace")
+    left = text.find("(")
+    right = text.rfind(")")
+    if left < 0 or right < 0:
+        bad = "unreadable:malformed"
+        return {"state": bad, "ppid": bad, "threads": bad, "starttime": None}
+    rest = text[right + 1:].split()
+    try:
+        state = rest[0]
+        ppid = int(rest[1])
+        threads = int(rest[17])
+        starttime = int(rest[19])
+    except (IndexError, ValueError):
+        bad = "unreadable:malformed"
+        return {"state": bad, "ppid": bad, "threads": bad, "starttime": None}
+    return {"state": state, "ppid": ppid, "threads": threads, "starttime": starttime}
+
+def proc_name(pid):
+    try:
+        target = os.readlink("/proc/%d/exe" % pid)
+        return os.path.basename(target)
+    except OSError as exc:
+        return ureason(exc)
+
+def proc_comm(pid, tid=None):
+    path = "/proc/%d/comm" % pid if tid is None else "/proc/%d/task/%d/comm" % (pid, tid)
+    text, err = read_text(path)
+    if err:
+        return err
+    return text.strip().replace("\n", " ")
+
+try:
+    uptime = float(open("/proc/uptime").read().split()[0])
+    hz = os.sysconf("SC_CLK_TCK")
+except Exception:
+    uptime = None
+    hz = None
+
+pids = []
+for entry in os.listdir("/proc"):
+    if entry.isdigit():
+        pids.append(int(entry))
+stats = {}
+children = {}
+for pid in pids:
+    info = parse_stat("/proc/%d/stat" % pid)
+    stats[pid] = info
+    ppid = info.get("ppid")
+    if isinstance(ppid, int):
+        children.setdefault(ppid, []).append(pid)
+
+selected = set()
+for pid in pids:
+    ok, data = read_bytes("/proc/%d/environ" % pid)
+    if ok and marker in data.split(b"\0"):
+        selected.add(pid)
+
+extra_seeds = set()
+wrapper_hint = None
+t2_hint = None
+try:
+    for line in open(timeline, "r", errors="replace"):
+        if "=" in line:
+            k, v = line.strip().split("=", 1)
+            if k in ("wrapper_pid", "t2_pid") and v.isdigit():
+                extra_seeds.add(int(v))
+                if k == "wrapper_pid":
+                    wrapper_hint = int(v)
+                else:
+                    t2_hint = int(v)
+except OSError:
+    pass
+for seed in extra_seeds:
+    cur = seed
+    seen = set()
+    while cur > 1 and cur in stats and cur not in seen:
+        seen.add(cur)
+        ok, cmd = read_bytes("/proc/%d/cmdline" % cur)
+        args = [a.decode("utf-8", "replace") for a in cmd.split(b"\0") if a] if ok else []
+        if any("check_play.sh" in a for a in args):
+            break
+        selected.add(cur)
+        if args and posixpath.basename(args[0]) in ("timeout", "gtimeout"):
+            break
+        ppid = stats[cur].get("ppid")
+        if not isinstance(ppid, int) or ppid == cur:
+            break
+        cur = ppid
+
+expanded = set(selected)
+queue = list(selected)
+while queue:
+    parent = queue.pop()
+    for child in children.get(parent, []):
+        if child not in expanded:
+            expanded.add(child)
+            queue.append(child)
+selected = expanded
+
+if not selected:
+    print("GAME\tcheck-play stuck: case=%s game_process=none" % case_name)
+    raise SystemExit(0)
+
+ordered = sorted(selected)[:64]
+
+def depth_of(pid):
+    depth = 0
+    seen = set()
+    cur = pid
+    while cur not in seen:
+        seen.add(cur)
+        info = stats.get(cur)
+        if not info:
+            break
+        ppid = info.get("ppid")
+        if not isinstance(ppid, int) or ppid not in selected:
+            break
+        if ppid == cur:
+            break
+        depth += 1
+        cur = ppid
+    return depth
+
+game_pid = None
+game_candidates = []
+game_base = os.path.basename(game_bin)
+for pid in ordered:
+    name = proc_name(pid)
+    comm = proc_comm(pid)
+    if name == game_base or comm == game_base:
+        game_candidates.append(pid)
+if game_candidates:
+    game_pid = max(game_candidates, key=lambda p: (depth_of(p), p))
+
+for pid in ordered:
+    info = stats.get(pid, {})
+    ppid = info.get("ppid", "unreadable:missing")
+    state = info.get("state", "unreadable:missing")
+    threads = info.get("threads", "unreadable:missing")
+    starttime = info.get("starttime")
+    if isinstance(starttime, int) and uptime is not None and hz:
+        age = max(0, int(uptime - starttime / float(hz)))
+    else:
+        age = "unreadable:missing"
+    print("PROC\tcheck-play stuck-proc: case=%s pid=%d ppid=%s exe=%s comm=%s state=%s threads=%s age_s=%s" % (
+        case_name, pid, ppid, proc_name(pid), proc_comm(pid), state, threads, age))
+
+if game_pid is not None:
+    target = game_pid
+elif t2_hint is not None and t2_hint in selected:
+    target = t2_hint
+elif wrapper_hint is not None and wrapper_hint in selected:
+    target = wrapper_hint
+else:
+    target = max(ordered, key=lambda p: (depth_of(p), p))
+
+try:
+    tids = sorted(int(x) for x in os.listdir("/proc/%d/task" % target) if x.isdigit())
+except OSError as exc:
+    tids = []
+    failed_task = ureason(exc)
+else:
+    failed_task = None
+
+if failed_task:
+    bad_state = stats.get(target, {}).get("state", failed_task)
+    print("THREAD\t%d\t%d\t%s\t%s" % (target, target, failed_task, bad_state))
+else:
+    for tid in tids[:24]:
+        tstat = parse_stat("/proc/%d/task/%d/stat" % (target, tid))
+        tstate = tstat.get("state", "unreadable:missing")
+        comm = proc_comm(target, tid)
+        print("THREAD\t%d\t%d\t%s\t%s" % (target, tid, comm, tstate))
+
+fd_dir = "/proc/%d/fd" % target
+fd_entries = []
+try:
+    fd_entries = sorted(int(x) for x in os.listdir(fd_dir) if x.isdigit())
+except OSError as exc:
+    fd_error = ureason(exc)
+else:
+    fd_error = None
+
+kinds = {}
+devices = set()
+if fd_error:
+    print("FD\tcheck-play stuck-fds: pid=%d count=%s kinds=%s devices=%s" % (
+        target, fd_error, fd_error, fd_error))
+else:
+    import stat as statmod
+    for fd in fd_entries:
+        path = "%s/%d" % (fd_dir, fd)
+        try:
+            link = os.readlink(path)
+        except OSError:
+            link = None
+        if link and link.startswith("/dev/"):
+            devices.add(link)
+        kind = "other"
+        try:
+            mode = os.stat(path).st_mode
+            if statmod.S_ISSOCK(mode):
+                kind = "socket"
+            elif statmod.S_ISFIFO(mode):
+                kind = "fifo"
+            elif statmod.S_ISCHR(mode):
+                kind = "chr"
+            elif statmod.S_ISBLK(mode):
+                kind = "blk"
+            elif statmod.S_ISREG(mode):
+                kind = "reg"
+            elif statmod.S_ISDIR(mode):
+                kind = "dir"
+        except OSError:
+            if link:
+                if link.startswith("socket:"):
+                    kind = "socket"
+                elif link.startswith("pipe:"):
+                    kind = "pipe"
+                elif link.startswith("/dev/"):
+                    kind = "chr"
+        kinds[kind] = kinds.get(kind, 0) + 1
+    kind_text = ",".join("%s:%d" % (k, kinds[k]) for k in sorted(kinds)) or "none"
+    device_list = sorted(devices)[:12]
+    device_text = ",".join(device_list) if device_list else "none"
+    print("FD\tcheck-play stuck-fds: pid=%d count=%d kinds=%s devices=%s" % (
+        target, len(fd_entries), kind_text, device_text))
+
+if game_pid is None:
+    print("GAME\tcheck-play stuck: case=%s game_process=none" % case_name)
+PYSTUCK1
+  )"
+  records=
+  while IFS=$'\t' read -r kind a b c d; do
+    case "$kind" in
+      PROC|FD|GAME)
+        records+="${kind}"$'\t'"$a"$'\n' ;;
+      THREAD)
+        scpath="/proc/$a/task/$b/syscall"
+        raw=
+        if [ ! -e "$scpath" ]; then
+          sc="unreadable:ENOENT"
+        elif IFS= read -r raw <"$scpath" 2>/dev/null; then
+          if [ -n "$raw" ]; then
+            sc=ok
+          else
+            sc="unreadable:empty"
+          fi
+        else
+          sc="unreadable:EPERM"
+        fi
+        records+="THREAD"$'\t'"$a"$'\t'"$b"$'\t'"$c"$'\t'"$d"$'\t'"$sc"$'\t'"$raw"$'\n' ;;
+    esac
+  done <<<"$phase1"
+  printf '%s' "$records" | python3 -c '
+import errno
+import os
+import sys
+
+NAME = {
+    0: "read", 1: "write", 2: "open", 3: "close", 4: "stat", 5: "fstat",
+    7: "poll", 8: "lseek", 9: "mmap", 10: "mprotect", 11: "munmap",
+    12: "brk", 16: "ioctl", 19: "readv", 20: "writev", 21: "access",
+    23: "select", 35: "nanosleep", 39: "getpid", 41: "socket", 42: "connect",
+    43: "accept", 44: "sendto", 45: "recvfrom", 49: "bind", 50: "listen",
+    53: "socketpair", 54: "setsockopt", 55: "getsockopt", 56: "clone",
+    59: "execve", 61: "wait4", 62: "kill", 72: "fcntl", 73: "flock",
+    74: "fsync", 78: "getdents", 89: "readlink", 202: "futex",
+    218: "set_tid_address", 219: "restart_syscall", 230: "clock_nanosleep",
+    231: "exit_group", 232: "epoll_wait", 233: "epoll_ctl", 234: "tgkill",
+    247: "waitid", 257: "openat", 262: "newfstatat", 270: "pselect6",
+    271: "ppoll", 281: "epoll_pwait", 288: "accept4", 291: "epoll_create1",
+    293: "pipe2", 318: "getrandom", 332: "statx", 435: "clone3",
+    441: "epoll_pwait2",
+}
+
+def ureason(exc):
+    code = getattr(exc, "errno", None)
+    return "unreadable:" + errno.errorcode.get(code, str(code) if code else "error")
+
+for line in sys.stdin:
+    parts = line.rstrip("\n").split("\t")
+    if len(parts) < 2:
+        continue
+    kind = parts[0]
+    if kind in ("PROC", "FD", "GAME"):
+        print(parts[1])
+    elif kind == "THREAD":
+        if len(parts) < 7:
+            continue
+        pid, tid, comm, state, status, raw = parts[1:7]
+        sc = "-"
+        fd_value = "-"
+        if status == "ok":
+            stripped = raw.strip()
+            if stripped == "running" or stripped.startswith("running"):
+                sc = "running"
+            else:
+                fields = stripped.split()
+                if not fields:
+                    sc = "unreadable:empty"
+                else:
+                    try:
+                        number = int(fields[0])
+                        sc = NAME.get(number, str(number))
+                    except ValueError:
+                        sc = "unreadable:" + fields[0]
+                    if len(fields) > 1:
+                        try:
+                            arg0 = int(fields[1], 0)
+                        except ValueError:
+                            arg0 = None
+                        if arg0 is not None and 0 <= arg0 < 4096:
+                            fd_path = "/proc/%s/fd/%d" % (pid, arg0)
+                            if os.path.exists(fd_path) or os.path.islink(fd_path):
+                                try:
+                                    fd_value = os.readlink(fd_path)
+                                except OSError as exc:
+                                    fd_value = ureason(exc)
+        else:
+            sc = status
+        print("check-play stuck-thread: pid=%s tid=%s comm=%s state=%s syscall=%s fd=%s" % (
+            pid, tid, comm, state, sc, fd_value))
+
+' 2>/dev/null || true
+}
+
+report_stuck_case() {
+  local name="$1" timeline="$2" precaptured_file="${3:-}"
+  timeline_finalize "$name"
+  print_timeline_line "$name"
+  if [ -n "$precaptured_file" ] && [ -f "$precaptured_file" ]; then
+    cat "$precaptured_file"
+    rm -f "$precaptured_file"
+  else
+    print_stuck_table "$name" "$timeline"
+  fi
+}
+
+report_missing_timeline_and_stuck() {
+  local name="$1"
+  print_timeline_line_missing "$name"
+  print_stuck_table "$name" "$out/$name.timeline"
 }
 
 [ -x "$launcher" ] || fail "no launcher at $launcher"
@@ -194,7 +576,7 @@ start_weston() {
     [ -S "$runtime/$socket" ] && return 0
     sleep 0.1
   done
-  print_timeline_line_missing "weston-$name"
+  report_missing_timeline_and_stuck "weston-$name"
   fail "weston ($name) did not create $runtime/$socket; see $out/weston-$name.log"
 }
 
@@ -248,23 +630,29 @@ expect_last_line_matches() {
 # cases cause away from the system's crash handler; ulimit -c 0 cannot, because
 # this machine's core_pattern pipes to systemd-coredump.
 kill_game_case() {
-  local name="$1" runtime="$2" sig="$3" pid session
+  local name="$1" runtime="$2" sig="$3" pid session precaptured_file=
   (
     bare_play "$name" "$runtime" "$launcher" LD_PRELOAD="$no_core_dump" -- --frames 0 --session-dir "$out/sessions-$name"
   ) &
   pid=$!
   session=
+  local wait_started=$SECONDS
   for _ in $(seq 550); do
     session="$(sed -n 's/^ristar: session: recording inputs to //p' "$out/$name.log" 2>/dev/null)"
     [ -n "$session" ] && break
+    if [ -z "$precaptured_file" ] && [ $((SECONDS - wait_started)) -ge 55 ]; then
+      precaptured_file="$out/$name.stuck.precapture"
+      print_stuck_table "$name" "$out/$name.timeline" >"$precaptured_file"
+    fi
     sleep 0.1
   done
   if [ -z "$session" ]; then
+    report_stuck_case "$name" "$out/$name.timeline" "$precaptured_file"
     pkill -KILL -f -- "--session-dir $out/sessions-$name"
     wait "$pid"
-    print_timeline_line "$name"
     fail "case $name: the game never named its session file within 55 s"
   fi
+  rm -f "$out/$name.stuck.precapture"
   sleep 2
   game_pid="${session##*-}"
   game_pid="${game_pid%.movie}"
@@ -283,7 +671,7 @@ kill_game_case() {
 expect_status() {
   local name="$1" got="$2" want="$3"
   if [ "$got" = 124 ] && [ "$got" != "$want" ]; then
-    print_timeline_line "$name"
+    report_stuck_case "$name" "$out/$name.timeline"
   fi
   [ "$got" = "$want" ] || fail "case $name: exit status $got, expected $want; output in $out/$name.log:
 $(tail -25 "$out/$name.log")"
@@ -392,7 +780,7 @@ for _ in $(seq 100); do
   sleep 0.1
 done
 if [ ! -S /tmp/.X11-unix/X1 ]; then
-  print_timeline_line_missing xwayland
+  report_missing_timeline_and_stuck xwayland
   fail "weston did not create the Xwayland socket /tmp/.X11-unix/X1"
 fi
 rt_x_only="$(new_runtime_dir)"

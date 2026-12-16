@@ -316,6 +316,14 @@ else
 fi
 choose_audio
 
+for arg in "${game_args[@]}"; do
+  case "$arg" in
+    -h|--help)
+      printf 'play: PLAY_CHECK_TIMELINE=<file> is a timing switch used only by the check-play test, not by a player\n'
+      break ;;
+  esac
+done
+
 print_keys
 if [ -n "$explicit_display" ]; then
   display_line="$explicit_display"
