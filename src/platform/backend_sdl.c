@@ -321,31 +321,28 @@ static void sleep_ms_step(int ms)
   }
 }
 
-static void probe_write_all(int fd, const char *text, size_t length)
-{
-  while (length) {
-    ssize_t n = write(fd, text, length);
-    if (n < 0) {
-      if (errno == EINTR) continue;
-      return;
-    }
-    text += n;
-    length -= (size_t)n;
-  }
-}
-
-static void probe_write_text(int fd, const char *text)
-{
-  probe_write_all(fd, text, strlen(text));
-}
-
-static void probe_write_error(int fd, const char *error)
+static size_t probe_error_length(const char *error)
 {
   size_t length = 0;
 
   if (error)
     while (error[length] && error[length] != '\n' && length < 300) length++;
-  probe_write_all(fd, error ? error : "", length);
+  return length;
+}
+
+static int probe_write_line(int fd, const char *prefix, const char *detail, size_t detail_length)
+{
+  char line[512];
+  size_t prefix_length = strlen(prefix);
+  size_t room = sizeof line - 1 - prefix_length;
+  size_t length;
+
+  if (detail_length > room) detail_length = room;
+  memcpy(line, prefix, prefix_length);
+  if (detail_length) memcpy(line + prefix_length, detail, detail_length);
+  length = prefix_length + detail_length;
+  line[length++] = '\n';
+  return write(fd, line, length) == (ssize_t)length;
 }
 
 static int parse_decimal_pid(const char *text, long *out)
@@ -387,27 +384,22 @@ static void probe_process(long parent_pid)
   sigprocmask(SIG_SETMASK, &empty, NULL);
   prctl(PR_SET_PDEATHSIG, SIGKILL);
   if ((long)getppid() != parent_pid) _exit(0);
+  if (!probe_write_line(3, "probe", "", 0)) _exit(127);
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
   if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
     error = SDL_GetError();
-    probe_write_text(3, "nodriver ");
-    probe_write_error(3, error);
-    probe_write_all(3, "\n", 1);
+    probe_write_line(3, "nodriver ", error, probe_error_length(error));
     _exit(0);
   }
   driver = SDL_GetCurrentAudioDriver();
-  probe_write_text(3, "init ");
-  if (driver) probe_write_text(3, driver);
-  probe_write_all(3, "\n", 1);
+  probe_write_line(3, "init ", driver, driver ? strlen(driver) : 0);
   fill_audio_want(&want);
   SDL_zero(have);
   if (SDL_OpenAudioDevice(NULL, 0, &want, &have, 0) == 0) {
     error = SDL_GetError();
-    probe_write_text(3, "fail ");
-    probe_write_error(3, error);
-    probe_write_all(3, "\n", 1);
+    probe_write_line(3, "fail ", error, probe_error_length(error));
   } else {
-    probe_write_all(3, "ok\n", 3);
+    probe_write_line(3, "ok", "", 0);
   }
   _exit(0);
 }
@@ -431,8 +423,8 @@ static int reap_probe(pid_t pid, int *status_out)
   }
 }
 
-static void probe_take_lines(char *buffer, size_t *used, int *init_seen, int *answer,
-                             char *driver, size_t driver_size, char *why, size_t why_size)
+static void probe_take_lines(char *buffer, size_t *used, int *identity_seen, int *init_seen,
+                             int *answer, char *driver, size_t driver_size, char *why, size_t why_size)
 {
   char *newline;
 
@@ -441,7 +433,9 @@ static void probe_take_lines(char *buffer, size_t *used, int *init_seen, int *an
     size_t rest;
 
     *newline = 0;
-    if (!strncmp(buffer, "init ", 5)) {
+    if (!strcmp(buffer, "probe")) {
+      *identity_seen = 1;
+    } else if (!strncmp(buffer, "init ", 5)) {
       *init_seen = 1;
       snprintf(driver, driver_size, "%s", buffer + 5);
     } else if (!strcmp(buffer, "ok")) {
@@ -485,7 +479,7 @@ static int audio_probe_before_open(char *driver, size_t driver_size, char *why, 
   char buffer[1024];
   size_t used = 0;
   int answer = ANSWER_NONE;
-  int init_seen = 0, eof = 0, timed_out = 0;
+  int identity_seen = 0, init_seen = 0, eof = 0, timed_out = 0;
   int probe_status = 0;
   sigset_t block_mask, saved_mask;
 
@@ -567,7 +561,8 @@ static int audio_probe_before_open(char *driver, size_t driver_size, char *why, 
         } else {
           used += (size_t)n;
           buffer[used] = 0;
-          probe_take_lines(buffer, &used, &init_seen, &answer, driver, driver_size, why, why_size);
+          probe_take_lines(buffer, &used, &identity_seen, &init_seen, &answer, driver, driver_size,
+                           why, why_size);
         }
       }
       if (answer != ANSWER_NONE || eof) break;
@@ -598,7 +593,8 @@ static int audio_probe_before_open(char *driver, size_t driver_size, char *why, 
     }
     used += (size_t)n;
     buffer[used] = 0;
-    probe_take_lines(buffer, &used, &init_seen, &answer, driver, driver_size, why, why_size);
+    probe_take_lines(buffer, &used, &identity_seen, &init_seen, &answer, driver, driver_size, why,
+                     why_size);
   }
   if (answer == ANSWER_OK) {
     int reached_eof = 0, killed = 0;
@@ -663,7 +659,7 @@ static int audio_probe_before_open(char *driver, size_t driver_size, char *why, 
                AUDIO_PROBE_DEADLINE_MS / 1000);
     return 0;
   }
-  if (reap_probe(pid, &probe_status) && WIFEXITED(probe_status)) return 1;
+  if (!identity_seen && reap_probe(pid, &probe_status) && WIFEXITED(probe_status)) return 1;
   snprintf(why, why_size, "the audio probe ended without an answer");
   return 0;
 }

@@ -8,6 +8,7 @@ rom="$4"
 work="$5"
 no_core_dump="$6"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+foreign_false="$(type -P false || true)"
 deadline_ms="$(sed -n 's/.*AUDIO_PROBE_DEADLINE_MS[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' \
   "$root/src/platform/backend_sdl.c" | head -n 1)"
 if [ -z "$deadline_ms" ]; then
@@ -667,17 +668,19 @@ run_stopped() {
 }
 
 run_open_today() {
-  local name="$1" wrap_mode="$2"
+  local name="$1" wrap_mode="$2" foreign="${3:-}"
   local rt="$work/rt-$name" log="$work/$name.log" calls="$work/$name.calls"
   local out="$work/$name.run" sessions="$work/sessions-$name"
   local started pid status now limit game_pid count
+  local -a foreign_env=()
+  if [ -n "$foreign" ]; then foreign_env=(AUDIO_WRAP_FOREIGN="$foreign"); fi
   make_runtime "$rt"
   rm -rf "$out" "$sessions" "$calls"
   mkdir -p "$out" "$sessions"
   started="$(now_ms)"
   first_at= unavailable_at= session_at=
   launch_bg "$log" XDG_RUNTIME_DIR="$rt" SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
-    AUDIO_WRAP_MODE="$wrap_mode" AUDIO_WRAP_LOG="$calls" -- \
+    AUDIO_WRAP_MODE="$wrap_mode" AUDIO_WRAP_LOG="$calls" "${foreign_env[@]}" -- \
     "$wrapped" --rom "$rom" --movie "$root/movies/idle.txt" --frames 30 --out "$out" \
     --session-dir "$sessions"
   pid="$launch_pid"
@@ -721,6 +724,53 @@ run_probe_killed() {
   first_at= unavailable_at= session_at=
   launch_bg "$log" XDG_RUNTIME_DIR="$rt" SDL_VIDEODRIVER=dummy \
     AUDIO_WRAP_MODE=probe_kill AUDIO_WRAP_LOG="$calls" -- \
+    "$wrapped" --rom "$rom" --frames 5 --out "$out" --session-dir "$sessions"
+  pid="$launch_pid"
+  game_pid="$pid"
+  limit=$((started + deadline_ms + 6000))
+  while alive "$pid"; do
+    now="$(now_ms)"
+    consider_log "$log" "$now"
+    if [ "$now" -ge "$limit" ]; then
+      kill_tree "$pid"
+      wait "$pid" 2>/dev/null || true
+      fail "$name: did not exit within $((deadline_ms + 6000)) ms"
+    fi
+    sleep 0.02
+  done
+  wait "$pid"
+  status=$?
+  exit_at="$(now_ms)"
+  consider_log "$log" "$exit_at"
+  [ "$status" = 0 ] || fail "$name: exit status $status, expected 0"
+  grep -Fxq 'ristar: exit: reached --frames 5' "$log" ||
+    fail "$name: missing exit line 'ristar: exit: reached --frames 5'; see $log"
+  count="$(grep -vc '^#' "$out/hashes.txt" 2>/dev/null || true)"
+  [ "${count:-0}" = 5 ] || fail "$name: wrote ${count:-0} frames, expected 5"
+  [ "$(grep -c '^ristar: audio unavailable: ' "$log" || true)" = 1 ] ||
+    fail "$name: expected exactly one audio unavailable line; see $log"
+  grep -Fxq "$no_answer_line" "$log" ||
+    fail "$name: audio unavailable line is '$(grep '^ristar: audio unavailable: ' "$log" | head -n 1)', expected '$no_answer_line'; see $log"
+  [ "$(game_call_count "$calls" "$game_pid")" = 0 ] ||
+    fail "$name: the game process made audio calls; see $calls"
+  [ -f "$calls" ] && grep -Eq '^audio-wrap: pid=[0-9]+ call=SDL_InitSubSystem ' "$calls" ||
+    fail "$name: the probe never entered the wrapped init; see $calls"
+  require_probe_gone "$name" "$game_pid" "$unavailable_at"
+  rm -rf "$rt"
+}
+
+run_probe_exited() {
+  local name="$1" wrap_mode="$2"
+  local rt="$work/rt-$name" log="$work/$name.log"
+  local calls="$work/$name.calls" out="$work/$name.run"
+  local sessions="$work/sessions-$name" started pid status now limit game_pid count
+  make_runtime "$rt"
+  rm -rf "$out" "$sessions" "$calls"
+  mkdir -p "$out" "$sessions"
+  started="$(now_ms)"
+  first_at= unavailable_at= session_at=
+  launch_bg "$log" XDG_RUNTIME_DIR="$rt" SDL_VIDEODRIVER=dummy \
+    AUDIO_WRAP_MODE="$wrap_mode" AUDIO_WRAP_LOG="$calls" -- \
     "$wrapped" --rom "$rom" --frames 5 --out "$out" --session-dir "$sessions"
   pid="$launch_pid"
   game_pid="$pid"
@@ -951,6 +1001,8 @@ run_plant_group() {
 [ -f "$rom" ] || fail "no ROM at $rom"
 [ -f "$no_core_dump" ] || fail "no no-core-dump library at $no_core_dump"
 [ -f "$root/movies/idle.txt" ] || fail "no idle movie at $root/movies/idle.txt"
+[ -n "$foreign_false" ] && [ -x "$foreign_false" ] ||
+  fail "no executable false at '${foreign_false:-}' for the foreign-image case"
 
 never_cases=()
 for mode in init open; do
@@ -973,7 +1025,10 @@ run_refused
 run_stopped
 run_open_today open_other exec_other
 run_open_today open_fail exec_fail
+run_open_today open_false exec_false "$foreign_false"
 run_probe_killed
+run_probe_exited probe_exit0 probe_exit0
+run_probe_exited probe_exit1 probe_exit1
 run_plant_control
 run_plant_timeout
 run_plant_signal TERM
@@ -984,4 +1039,4 @@ run_plant_group
 never_expected="${#never_cases[@]}"
 [ "$exits_ok" = "$never_expected" ] || fail "exits $exits_ok/$never_expected"
 echo "check-audio-bounded exits=$exits_ok/$never_expected exit_worst_ms=$exit_worst_ms deadline_ms=$deadline_ms"
-echo "PASS: check-audio-bounded deadline_ms=$deadline_ms never_exits=$exits_ok/$never_expected late=ok in_time=ok fail_in_time=ok refused=ok w7=ok w8=ok w9=ok w10=ok plant=p0,p1,p2,p3,p4,p5 exit_worst_ms=$exit_worst_ms"
+echo "PASS: check-audio-bounded deadline_ms=$deadline_ms never_exits=$exits_ok/$never_expected late=ok in_time=ok fail_in_time=ok refused=ok w7=ok w8=ok w9=ok w10=ok w11=ok w12=ok w13=ok plant=p0,p1,p2,p3,p4,p5 exit_worst_ms=$exit_worst_ms"

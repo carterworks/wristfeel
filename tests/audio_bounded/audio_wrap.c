@@ -20,7 +20,10 @@ enum wrap_mode {
   MODE_DELAY_READ,
   MODE_EXEC_OTHER,
   MODE_EXEC_FAIL,
-  MODE_PROBE_KILL
+  MODE_EXEC_FALSE,
+  MODE_PROBE_KILL,
+  MODE_PROBE_EXIT0,
+  MODE_PROBE_EXIT1
 };
 
 int __real_SDL_InitSubSystem(Uint32 flags);
@@ -60,7 +63,10 @@ static void load_mode(void)
   else if (value && !strcmp(value, "delay_read")) mode = MODE_DELAY_READ;
   else if (value && !strcmp(value, "exec_other")) mode = MODE_EXEC_OTHER;
   else if (value && !strcmp(value, "exec_fail")) mode = MODE_EXEC_FAIL;
+  else if (value && !strcmp(value, "exec_false")) mode = MODE_EXEC_FALSE;
   else if (value && !strcmp(value, "probe_kill")) mode = MODE_PROBE_KILL;
+  else if (value && !strcmp(value, "probe_exit0")) mode = MODE_PROBE_EXIT0;
+  else if (value && !strcmp(value, "probe_exit1")) mode = MODE_PROBE_EXIT1;
   else mode = MODE_PASS;
   if (delay && *delay) delay_ms = (unsigned)strtoul(delay, NULL, 10);
 }
@@ -157,6 +163,8 @@ int __wrap_SDL_InitSubSystem(Uint32 flags)
     kill(getpid(), SIGKILL);
     return -1;
   }
+  if (mode == MODE_PROBE_EXIT0 && is_probe_process()) exit(0);
+  if (mode == MODE_PROBE_EXIT1 && is_probe_process()) exit(1);
   if (mode == MODE_NEVER_INIT) {
     block_forever();
     return -1;
@@ -240,6 +248,20 @@ int __wrap_execv(const char *path, char *const argv[])
     wrap_log("event=exec_fail");
     errno = ENOENT;
     return -1;
+  }
+  if (mode == MODE_EXEC_FALSE) {
+    const char *foreign = getenv("AUDIO_WRAP_FOREIGN");
+    char *foreign_args[2];
+
+    if (!foreign || !*foreign) {
+      wrap_log("event=exec_false_missing");
+      errno = ENOENT;
+      return -1;
+    }
+    wrap_log("event=exec_false");
+    foreign_args[0] = (char *)foreign;
+    foreign_args[1] = NULL;
+    return __real_execv(foreign, foreign_args);
   }
   return __real_execv(path, argv);
 }
