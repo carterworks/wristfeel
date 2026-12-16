@@ -1,5 +1,6 @@
 #include "bus.h"
 #include "m68k.h"
+#include "platform.h"
 #include "run.h"
 #include "session.h"
 #include "trap_report.h"
@@ -26,6 +27,7 @@ int main(int argc, char **argv)
 {
   struct run_options options;
 
+  if (plat_audio_probe_entry) plat_audio_probe_entry(argc, argv);
   if (plat_interactive) {
     plat_session = &session_hooks;
     session_guard();

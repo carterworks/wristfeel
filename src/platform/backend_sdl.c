@@ -1,3 +1,7 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include "platform.h"
 #include "audio.h"
 #include "hw.h"
@@ -5,9 +9,20 @@
 #include "run.h"
 
 #include <SDL.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 
 const int plat_test_configurations = 0;
 const int plat_interactive = 1;
@@ -21,6 +36,7 @@ enum {
   AUDIO_DEVICE_FRAMES = 1024,
   AUDIO_TARGET_FRAMES = 3 * AUDIO_DEVICE_FRAMES,
   AUDIO_MAX_QUEUED_FRAMES = AUDIO_FREQ / 4,
+  AUDIO_PROBE_DEADLINE_MS = 3000,
   STICK_THRESHOLD = 13107,
 };
 
@@ -66,6 +82,7 @@ static double pace_queue_level = AUDIO_TARGET_FRAMES;
 static uint64_t pace_next;
 static int keyboard_too, keyboard_ignored, steam_line_printed;
 static int audio_filled_once;
+static int audio_probe_entry_offered;
 static struct plat_frame_notes notes;
 
 static unsigned key_button_mask(SDL_Keycode sym)
@@ -256,35 +273,395 @@ static void pump_events(void)
 }
 
 /* One line; ./play keys on "audio unavailable: " and shows what follows. */
-static void report_sound_off(const char *why)
+static void report_sound_off_driver(const char *driver, const char *why)
 {
   const char *asked = getenv("SDL_AUDIODRIVER");
-  const char *current = SDL_GetCurrentAudioDriver();
 
   if (asked && *asked)
     fprintf(stderr, "ristar: audio unavailable: audio driver '%s' (SDL_AUDIODRIVER) failed: %s; "
                     "sound is off, video only\n", asked, why);
-  else if (current)
+  else if (driver && *driver)
     fprintf(stderr, "ristar: audio unavailable: audio driver '%s' failed: %s; sound is off, video only\n",
-            current, why);
+            driver, why);
   else
     fprintf(stderr, "ristar: audio unavailable: no audio driver could start: %s; sound is off, video only\n",
             why);
+}
+
+static void report_sound_off(const char *why)
+{
+  report_sound_off_driver(SDL_GetCurrentAudioDriver(), why);
+}
+
+static void fill_audio_want(SDL_AudioSpec *want)
+{
+  SDL_zero(*want);
+  want->freq = AUDIO_FREQ;
+  want->format = AUDIO_S16SYS;
+  want->channels = AUDIO_CHANNELS;
+  want->samples = AUDIO_DEVICE_FRAMES;
+}
+
+#ifdef __linux__
+static int64_t mono_ms(void)
+{
+  struct timespec now;
+
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (int64_t)now.tv_sec * 1000 + (int64_t)now.tv_nsec / 1000000;
+}
+
+static void sleep_ms_step(int ms)
+{
+  struct timespec delay = { .tv_sec = 0, .tv_nsec = (long)ms * 1000000L };
+
+  while (nanosleep(&delay, &delay) != 0 && errno == EINTR) {
+  }
+}
+
+static void probe_write_all(int fd, const char *text, size_t length)
+{
+  while (length) {
+    ssize_t n = write(fd, text, length);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      return;
+    }
+    text += n;
+    length -= (size_t)n;
+  }
+}
+
+static void probe_write_text(int fd, const char *text)
+{
+  probe_write_all(fd, text, strlen(text));
+}
+
+static void probe_write_error(int fd, const char *error)
+{
+  size_t length = 0;
+
+  if (error)
+    while (error[length] && error[length] != '\n' && length < 300) length++;
+  probe_write_all(fd, error ? error : "", length);
+}
+
+static int parse_decimal_pid(const char *text, long *out)
+{
+  long value = 0;
+
+  if (!text || !*text) return 0;
+  for (const char *p = text; *p; p++) {
+    if (*p < '0' || *p > '9') return 0;
+    if (value > 214748364L) return 0;
+    value = value * 10 + (*p - '0');
+  }
+  if (value > 2147483647L) return 0;
+  *out = value;
+  return 1;
+}
+
+static int audio_probe_requested(int argc, char **argv)
+{
+  struct stat status;
+  long parent;
+
+  if (argc != 4) return 0;
+  if (strcmp(argv[1], "--internal-audio-probe")) return 0;
+  if (strcmp(argv[2], "3")) return 0;
+  if (!parse_decimal_pid(argv[3], &parent)) return 0;
+  if (parent != (long)getppid()) return 0;
+  if (fstat(3, &status) != 0 || !S_ISFIFO(status.st_mode)) return 0;
+  return 1;
+}
+
+static void probe_process(long parent_pid)
+{
+  SDL_AudioSpec want, have;
+  const char *driver, *error;
+
+  prctl(PR_SET_PDEATHSIG, SIGKILL);
+  if ((long)getppid() != parent_pid) _exit(0);
+  SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+  if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+    error = SDL_GetError();
+    probe_write_text(3, "nodriver ");
+    probe_write_error(3, error);
+    probe_write_all(3, "\n", 1);
+    _exit(0);
+  }
+  driver = SDL_GetCurrentAudioDriver();
+  probe_write_text(3, "init ");
+  if (driver) probe_write_text(3, driver);
+  probe_write_all(3, "\n", 1);
+  fill_audio_want(&want);
+  SDL_zero(have);
+  if (SDL_OpenAudioDevice(NULL, 0, &want, &have, 0) == 0) {
+    error = SDL_GetError();
+    probe_write_text(3, "fail ");
+    probe_write_error(3, error);
+    probe_write_all(3, "\n", 1);
+  } else {
+    probe_write_all(3, "ok\n", 3);
+  }
+  _exit(0);
+}
+
+static void reap_probe(pid_t pid)
+{
+  int64_t deadline = mono_ms() + 100;
+
+  for (;;) {
+    int status;
+    pid_t result = waitpid(pid, &status, WNOHANG);
+
+    if (result == pid || (result < 0 && errno == ECHILD)) return;
+    if (mono_ms() >= deadline) return;
+    sleep_ms_step(1);
+  }
+}
+
+static int probe_deadline_wait_reap(pid_t pid, int64_t deadline)
+{
+  for (;;) {
+    int status;
+    pid_t result = waitpid(pid, &status, WNOHANG);
+
+    if (result == pid || (result < 0 && errno == ECHILD)) return 1;
+    if (mono_ms() >= deadline) return 0;
+    sleep_ms_step(1);
+  }
+}
+
+static int audio_probe_before_open(char *driver, size_t driver_size, char *why, size_t why_size)
+{
+  enum { ANSWER_NONE, ANSWER_OK, ANSWER_NODRIVER, ANSWER_FAIL, ANSWER_NOEXEC };
+  char exe_arg[32], option_arg[32], fd_arg[8], pid_arg[32];
+  char *args[5];
+  int pipe_fds[2];
+  pid_t parent_pid, pid;
+  int64_t deadline;
+  int read_fd;
+  char buffer[1024];
+  size_t used = 0;
+  int answer = ANSWER_NONE;
+  int init_seen = 0, eof = 0, timed_out = 0;
+
+  driver[0] = 0;
+  why[0] = 0;
+  parent_pid = getpid();
+  snprintf(exe_arg, sizeof exe_arg, "/proc/self/exe");
+  snprintf(option_arg, sizeof option_arg, "--internal-audio-probe");
+  snprintf(fd_arg, sizeof fd_arg, "3");
+  snprintf(pid_arg, sizeof pid_arg, "%ld", (long)parent_pid);
+  args[0] = exe_arg;
+  args[1] = option_arg;
+  args[2] = fd_arg;
+  args[3] = pid_arg;
+  args[4] = NULL;
+  if (pipe2(pipe_fds, O_CLOEXEC) != 0) return 1;
+  deadline = mono_ms() + AUDIO_PROBE_DEADLINE_MS;
+  pid = fork();
+  if (pid < 0) {
+    close(pipe_fds[0]);
+    close(pipe_fds[1]);
+    return 1;
+  }
+  if (pid == 0) {
+    sigset_t empty;
+    int null_fd;
+
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+    if (getppid() != parent_pid) _exit(0);
+    sigemptyset(&empty);
+    sigprocmask(SIG_SETMASK, &empty, NULL);
+    if (pipe_fds[1] != 3) {
+      if (dup2(pipe_fds[1], 3) < 0) _exit(127);
+    }
+    fcntl(3, F_SETFD, 0);
+    null_fd = open("/dev/null", O_RDWR);
+    if (null_fd < 0) _exit(127);
+    if (dup2(null_fd, STDIN_FILENO) < 0 || dup2(null_fd, STDOUT_FILENO) < 0 ||
+        dup2(null_fd, STDERR_FILENO) < 0)
+      _exit(127);
+    if (close_range(4, ~0U, 0) != 0) {
+      for (int fd = 4; fd < 1024; fd++) close(fd);
+    }
+    execv("/proc/self/exe", args);
+    (void)!write(3, "noexec\n", 7);
+    _exit(127);
+  }
+  close(pipe_fds[1]);
+  read_fd = pipe_fds[0];
+  for (;;) {
+    int64_t now;
+    struct pollfd pfd;
+    int ready;
+    ssize_t n;
+    char *newline;
+
+    if (answer != ANSWER_NONE || eof) break;
+    now = mono_ms();
+    if (now >= deadline) {
+      timed_out = 1;
+      break;
+    }
+    pfd.fd = read_fd;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    ready = poll(&pfd, 1, (int)(deadline - now));
+    if (ready < 0) {
+      if (errno == EINTR) continue;
+      eof = 1;
+      break;
+    }
+    if (ready == 0) continue;
+    if (!(pfd.revents & (POLLIN | POLLHUP | POLLERR))) continue;
+    if (used >= sizeof buffer - 1) used = 0;
+    n = read(read_fd, buffer + used, sizeof buffer - 1 - used);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      eof = 1;
+      break;
+    }
+    if (n == 0) {
+      eof = 1;
+      break;
+    }
+    used += (size_t)n;
+    buffer[used] = 0;
+    while ((newline = memchr(buffer, '\n', used)) != NULL) {
+      size_t line_length = (size_t)(newline - buffer);
+      size_t rest;
+
+      *newline = 0;
+      if (!strncmp(buffer, "init ", 5)) {
+        init_seen = 1;
+        snprintf(driver, driver_size, "%s", buffer + 5);
+      } else if (!strcmp(buffer, "ok")) {
+        answer = ANSWER_OK;
+      } else if (!strncmp(buffer, "nodriver", 8)) {
+        answer = ANSWER_NODRIVER;
+        snprintf(why, why_size, "%s", buffer[8] == ' ' ? buffer + 9 : "");
+      } else if (!strncmp(buffer, "fail ", 5)) {
+        answer = ANSWER_FAIL;
+        snprintf(why, why_size, "%s", buffer + 5);
+      } else if (!strcmp(buffer, "noexec")) {
+        answer = ANSWER_NOEXEC;
+      }
+      rest = used - line_length - 1;
+      memmove(buffer, newline + 1, rest);
+      used = rest;
+      if (answer != ANSWER_NONE) break;
+    }
+  }
+  if (answer == ANSWER_OK) {
+    int reached_eof = 0, killed = 0;
+
+    while (!reached_eof) {
+      int64_t now = mono_ms();
+      struct pollfd pfd;
+      int ready;
+      ssize_t n;
+
+      if (now >= deadline) {
+        killed = 1;
+        kill(pid, SIGKILL);
+        break;
+      }
+      pfd.fd = read_fd;
+      pfd.events = POLLIN;
+      pfd.revents = 0;
+      ready = poll(&pfd, 1, (int)(deadline - now));
+      if (ready < 0) {
+        if (errno == EINTR) continue;
+        reached_eof = 1;
+        break;
+      }
+      if (ready == 0) continue;
+      if (!(pfd.revents & (POLLIN | POLLHUP | POLLERR))) continue;
+      n = read(read_fd, buffer, sizeof buffer);
+      if (n == 0) {
+        reached_eof = 1;
+        break;
+      }
+      if (n < 0) {
+        if (errno == EINTR) continue;
+        reached_eof = 1;
+        break;
+      }
+    }
+    close(read_fd);
+    if (killed || !probe_deadline_wait_reap(pid, deadline)) {
+      if (!killed) kill(pid, SIGKILL);
+      reap_probe(pid);
+    }
+    return 1;
+  }
+  close(read_fd);
+  if (answer == ANSWER_NOEXEC) {
+    reap_probe(pid);
+    return 1;
+  }
+  if (answer == ANSWER_NODRIVER || answer == ANSWER_FAIL) {
+    reap_probe(pid);
+    return 0;
+  }
+  if (timed_out) {
+    kill(pid, SIGKILL);
+    reap_probe(pid);
+    if (init_seen)
+      snprintf(why, why_size, "opening the audio device did not return in time (%d s)",
+               AUDIO_PROBE_DEADLINE_MS / 1000);
+    else
+      snprintf(why, why_size, "starting the audio driver did not return in time (%d s)",
+               AUDIO_PROBE_DEADLINE_MS / 1000);
+    return 0;
+  }
+  snprintf(why, why_size, "the audio probe ended without an answer");
+  reap_probe(pid);
+  return 0;
+}
+#endif
+
+void plat_audio_probe_entry(int argc, char **argv)
+{
+  audio_probe_entry_offered = 1;
+#ifdef __linux__
+  if (audio_probe_requested(argc, argv)) {
+    long parent;
+
+    parse_decimal_pid(argv[3], &parent);
+    probe_process(parent);
+  }
+#else
+  (void)argc;
+  (void)argv;
+#endif
 }
 
 static void open_audio(void)
 {
   SDL_AudioSpec want, have;
 
+  /* The audio open can stall for ever inside the sound library when no sound
+     server answers, and a stall in another process can be killed. */
+  if (audio_probe_entry_offered) {
+#ifdef __linux__
+    char driver[256], why[512];
+
+    if (!audio_probe_before_open(driver, sizeof driver, why, sizeof why)) {
+      report_sound_off_driver(driver, why);
+      return;
+    }
+#endif
+  }
   if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
     report_sound_off(SDL_GetError());
     return;
   }
-  SDL_zero(want);
-  want.freq = AUDIO_FREQ;
-  want.format = AUDIO_S16SYS;
-  want.channels = AUDIO_CHANNELS;
-  want.samples = AUDIO_DEVICE_FRAMES;
+  fill_audio_want(&want);
+  SDL_zero(have);
   audio_device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
   if (audio_device == 0) {
     report_sound_off(SDL_GetError());
