@@ -265,6 +265,15 @@ When nothing usable is found it prints which variables it checked, which socket 
 - Nothing found: the line says so; SDL then tries ALSA.
 
 The game keeps running without sound when SDL cannot open an audio device (`plat_init: audio unavailable: ...`); `./play` then adds `play: no sound: the game could not open audio (...); it runs with video only`.
+If audio start-up times out, the reason printed is `starting the audio driver did not return in time (3 s)` when no driver had started, or `opening the audio device did not return in time (3 s)` once the driver had started (`audio_probe_before_open` in `src/platform/backend_sdl.c`), in the same `ristar: audio unavailable: ...` line, for example:
+```
+ristar: audio unavailable: audio driver 'alsa' failed: opening the audio device did not return in time (3 s); sound is off, video only
+```
+or `ristar: audio unavailable: no audio driver could start: starting the audio driver did not return in time (3 s); sound is off, video only`, or the `(SDL_AUDIODRIVER)` form when that variable is set (`report_sound_off_driver` in `src/platform/backend_sdl.c`). `./play` relays any line containing `audio unavailable` (`relay_game_stderr` in `play`), so for the first example it adds:
+```
+play: no sound: the game could not open audio (audio driver 'alsa' failed: opening the audio device did not return in time (3 s); sound is off, video only); it runs with video only
+```
+For `ristar: audio unavailable: no audio driver could start: starting the audio driver did not return in time (3 s); sound is off, video only`, it adds `play: no sound: the game could not open audio (no audio driver could start: starting the audio driver did not return in time (3 s); sound is off, video only); it runs with video only`.
 When audio fails so early that SDL itself does not start (`SDL_Init` fails, for example with a wrong `SDL_AUDIODRIVER`), the current backend exits; `./play` then restarts the game once with `SDL_AUDIODRIVER=dummy` and prints `play: no sound: SDL could not start audio (...); starting again with video only`.
 The backend change that would make this restart unnecessary: in `src/platform/backend_sdl.c`, `plat_init` should call `SDL_Init` without `SDL_INIT_AUDIO` and have `open_audio` call `SDL_InitSubSystem(SDL_INIT_AUDIO)` itself, warning and continuing when it fails, as it already does when `SDL_OpenAudioDevice` fails.
 

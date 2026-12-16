@@ -5,6 +5,22 @@ State described: integration pass 0021p (test speed stages 0 and 1; the owner's 
 functions entered by the movies: 2037 of 5856
 entered by the movies plus the 42 round-select probes (not in the corpus, not compared with the reference): 3183
 
+## Bounded audio start-up (2026-12-15)
+
+- Start-up stall, closed: when no sound server could be reached, the game sometimes waited for ever inside the sound library's device open (driver `alsa`, through the PipeWire plug-in), before it printed its first line. Caught stalls and starts of the hunt: 11 in 1,475; with audio off 0 in 300 (audio dummy 0 in 300; headless 0 in 300); by load (B5): 2 stalls in 85 starts below load 2, 4 in 196 at load 2 to 4, 1 in 919 above 4 (local/deliveries/play-timeline/PLAY-STUCK.md lines 152-212).
+- The five earlier whole-check failures of check-play are of the "same timeline shape, cause inferred from eleven captured stalls"; they were not captured at thread level themselves (PLAY-STUCK.md lines 152-212).
+- Cure: before its own audio start-up the game runs a copy of itself as a probe that tries the same start-up and answers within 3 s; no answer: the probe is killed, the game prints the `ristar: audio unavailable: ...` line with a reason that says the open did not return in time, and runs without sound for that session. The two loops: author 300 starts, 0 stalls, 288 failed in time, 12 timed out; non-author 300 starts, 0 stalls, 287 failed in time, 13 timed out; all time-outs came after the driver had started. Interleaved measurement: unpatched 9 stalls in 300, patched 8 time-outs in 300, none hung; the probe is not shown to hang more or less often than the game's own open did (9 of 300 against 8 of 300 in the same minutes). In the same measurement every unpatched start either printed its first line within 0.26 s or hung past the 30 s watchdog; none was merely slow. Added start-up time: about 6 to 9 ms; 3.2 s on a timed-out start (local/deliveries/audio-bounded/AUDIO-PROBE-1.md; AUDIO-PROBE-1-ACCEPT.md and REVIEW-AUDIO-PROBE-1.md).
+- Not covered: "When the sound server cannot be reached or does not answer, audio start-up gives up after 3 s; if the probe opened the device successfully, or the probe could not be started at all, the game's own open is not time-limited." Shown once by a planted blocking open: the game then hung until a watchdog (AUDIO-PROBE-1.md M6).
+- Not measured: a start with a live sound server (PipeWire or PulseAudio). No measurement was made on the owner's desktop.
+- To the owner: "On your desktop, sound should start as before; if a start ever prints `audio unavailable` with a time-out reason while your sound works elsewhere, tell us."
+- To the owner: "The game now opens and closes the sound device once just before it opens it for real; if you hear a click at start that was not there before, tell us."
+- A behaviour that changed only when audio fails: after a failure reported in time, the game process itself no longer makes the audio start-up calls (the line it prints is the same text as before, driver name included).
+- Decided behaviours, as of the follow-up patch `audio-probe-2`: if the probe cannot be started, cannot execute, or ends normally without any answer (what was executed was not the game's probe, for example a start through the dynamic loader), the game opens audio as before, with no time limit; if the probe is killed by a signal without an answer, the game prints the unavailable line and runs without sound.
+
+### The owner's session of 2026-12-15
+
+The owner reports playing with `./play` from the start into round 2-2, and says "everything looks great". From the coordinator's reading of the session files: session `local/sessions/20261215-195538-2056187.movie`, 90,273 frames (about 25 minutes), exit line "window closed" (no crash, no trap); audio log: 0 audio refills; 59 frames over the frame budget, the longest 26.46 ms at frame 707; mean frame work 6.21 ms. The earlier owner reports (a crash after level 1; audio stutter; pad A pausing) did not recur in this session; that is confirmed by the owner only in general ("everything looks great"), not item by item.
+
 ## The owner's decision of 2026-12-10: two builds
 
 The owner, verbatim: "okay. option C". Two builds from one source tree (docs/DESIGN.md, "Two builds"):
@@ -83,6 +99,11 @@ Gate work has stopped by decision after S6-S8. Text scans do not converge agains
 - 12 of the 76 compile rules under `mk/` and `oracle/` have no header prerequisites: `mk/game_sound.mk:6`, `mk/play.mk:4`, `oracle/dasm_tool.mk:3`, `oracle/m68k.mk:18`, `oracle/m68k.mk:45`, `oracle/m68k.mk:49`, `oracle/m68k.mk:56`, `oracle/oracle.mk:32`, `oracle/timing.mk:16`, `oracle/timing.mk:22`, `oracle/z80difftest.mk:37`, `oracle/z80difftest.mk:41` (RERUN-3 table).
 - A restored snapshot state must leave no row counting as drawn, or the first colour write after a restore could recolour a row from stale data.
 - For a write on line 224 `check-line-redraw` pins the two conditions only together.
+- While the game process is stopped (SIGSTOP) during the probe wait, the probe stays and the deadline is handled when the game continues (non-author case R2c, local/deliveries/audio-bounded/AUDIO-PROBE-1-ACCEPT.md).
+- The check's make variables that point it at other binaries are removed in the follow-up patch `audio-probe-2`.
+- `fork` runs other libraries' fork handlers in the child before the probe is executed; at worst that gives a false time-out, never a hang of the game (REVIEW-AUDIO-PROBE-1.md finding 4).
+- The error text of a failed probe is cut at its first newline and at 300 bytes, so a very long or multi-line sound-library error is shortened in the printed line (REVIEW-AUDIO-PROBE-1.md finding 6).
+- The check's time bounds depend on machine load (REVIEW-AUDIO-PROBE-1.md finding 7).
 
 #### PASS 0021p: RESULTS ON THE CURRENT BUILD
 

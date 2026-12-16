@@ -144,6 +144,8 @@ The trace binaries accept `--trace-cycles` (`src/platform/main.c`): the dump app
 | main.c | command line, start-up |
 Sound: until the Z80 sound driver is statically translated the game is silent. No Z80 interpreter is allowed in the game.
 
+The SDL binary's audio start-up first runs a copy of itself as a probe: an internal start-up step of the SDL game binary, not a test hook. `main` calls the weak `plat_audio_probe_entry` (`src/platform/platform.h:15`, `src/platform/main.c:30`), which only the SDL back end defines (`plat_audio_probe_entry` in `src/platform/backend_sdl.c`; the headless and browser builds have none). The option `--internal-audio-probe` is accepted only when the game itself started the process: `argv[1]` is that option, `argv[2]` is `3`, `argv[3]` is the parent's pid (`getppid`), and descriptor 3 is a pipe (FIFO) (`audio_probe_requested` in `src/platform/backend_sdl.c`); otherwise it is rejected like any unknown option, and it is not in the usage text (`src/platform/run.c:28-55`). The probe process runs no game code: it only tries audio start-up, writes its answer through descriptor 3, and leaves by `_exit` (`probe_process` in `src/platform/backend_sdl.c`).
+
 ## 8. Run directories and comparison
 `refemu`, `rig` and `ristar-headless` all write the same layout to their `--out DIR`:
 `hashes.txt` (one line per frame: `frame fb ram vram cram vsram regs`, CRC32 each), `frames/NNNNNN.ppm`, `state/NNNNNN.bin` (ram 65536, vram 65536, cram 128, vsram 80, vdp regs 24, cpu 18*4 bytes).
