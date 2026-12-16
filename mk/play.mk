@@ -5,6 +5,9 @@ $(NO_CORE_DUMP_LIB): tests/sdl/no_core_dump.c
 	@mkdir -p $(dir $@)
 	$(CC) -O2 -Wall -Wextra -Werror -shared -fPIC -o $@ $<
 
-.PHONY: check-play
+.PHONY: check-play check-play-timeline-control
 check-play: $(NO_CORE_DUMP_LIB)
 	@bash tests/play/check_play.sh "$(PLAY_LAUNCHER)" "$(RISTAR_WESTON)" "$(CURDIR)/$(BUILD)/play-check" "$(CURDIR)/$(NO_CORE_DUMP_LIB)"
+
+check-play-timeline-control: $(NO_CORE_DUMP_LIB)
+	@bash tests/play/check_play_timeline_control.sh "$(PLAY_LAUNCHER)" "$(RISTAR_WESTON)" "$(CURDIR)" "$(CURDIR)/$(NO_CORE_DUMP_LIB)"

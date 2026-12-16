@@ -14,6 +14,135 @@ fail() {
   exit 1
 }
 
+timeline_raw_value() {
+  local file="$1" key="$2" value
+  [ -f "$file" ] || { echo never; return; }
+  value="$(sed -n "s/^$key=//p" "$file" 2>/dev/null | head -n 1)"
+  [ -n "$value" ] || value=never
+  printf '%s\n' "$value"
+}
+
+timeline_elapsed() {
+  local base="$1" value="$2" diff
+  if [ "$base" = never ] || [ "$value" = never ]; then
+    echo never
+    return
+  fi
+  diff=$((value - base))
+  printf '%d.%03d\n' $((diff / 1000)) $((diff % 1000))
+}
+
+timeline_delta() {
+  local from="$1" to="$2" diff
+  if [ "$from" = never ] || [ "$to" = never ]; then
+    echo never
+    return
+  fi
+  diff=$((to - from))
+  printf '%d.%03ds\n' $((diff / 1000)) $((diff % 1000))
+}
+
+timeline_init() {
+  local name="$1" file="$out/$1.timeline"
+  : >"$file"
+  printf 'case=%s\n' "$name" >>"$file"
+}
+
+timeline_append_now() {
+  local file="$1" key="$2"
+  if grep -q "^$key=" "$file" 2>/dev/null; then
+    return 0
+  fi
+  printf '%s=%s\n' "$key" "$(date +%s%3N)" >>"$file"
+}
+
+scan_log_timestamps() {
+  local name="$1" log="$out/$1.log" file="$out/$1.timeline" now=
+  [ -f "$file" ] || return 0
+  if ! grep -q '^t3=' "$file" 2>/dev/null && grep -q '^ristar:' "$log" 2>/dev/null; then
+    now="$(date +%s%3N)"
+    printf 't3=%s\n' "$now" >>"$file"
+  fi
+  if ! grep -q '^t4=' "$file" 2>/dev/null && grep -q '^ristar: session: recording inputs to ' "$log" 2>/dev/null; then
+    if ! grep -q '^t3=' "$file" 2>/dev/null; then
+      [ -n "$now" ] || now="$(date +%s%3N)"
+      printf 't3=%s\n' "$now" >>"$file"
+    fi
+    [ -n "$now" ] || now="$(date +%s%3N)"
+    printf 't4=%s\n' "$now" >>"$file"
+  fi
+}
+
+watch_log_timestamps() {
+  local name="$1"
+  trap 'scan_log_timestamps "$name"; exit 0' TERM
+  while :; do
+    scan_log_timestamps "$name"
+    grep -q '^t4=' "$out/$name.timeline" 2>/dev/null && exit 0
+    sleep 0.05
+  done
+}
+
+timeline_finalize() {
+  local name="$1" file="$out/$1.timeline" tmp="$out/$1.timeline.tmp"
+  [ -f "$file" ] || return 0
+  grep -q '^finalized=1$' "$file" 2>/dev/null && return 0
+  local t0 t1 t2 t3 t4
+  t0="$(timeline_raw_value "$file" t0)"
+  t1="$(timeline_raw_value "$file" t1)"
+  t2="$(timeline_raw_value "$file" t2)"
+  t3="$(timeline_raw_value "$file" t3)"
+  t4="$(timeline_raw_value "$file" t4)"
+  {
+    printf 'case=%s\n' "$name"
+    printf 't0=%s\n' "$(timeline_elapsed "$t0" "$t0")"
+    printf 't1=%s\n' "$(timeline_elapsed "$t0" "$t1")"
+    printf 't2=%s\n' "$(timeline_elapsed "$t0" "$t2")"
+    printf 't3=%s\n' "$(timeline_elapsed "$t0" "$t3")"
+    printf 't4=%s\n' "$(timeline_elapsed "$t0" "$t4")"
+    printf 'launcher=%s\n' "$(timeline_delta "$t0" "$t1")"
+    printf 'dev_shell=%s\n' "$(timeline_delta "$t1" "$t2")"
+    printf 'game_first_line=%s\n' "$(timeline_delta "$t2" "$t3")"
+    printf 'session_line=%s\n' "$(timeline_delta "$t3" "$t4")"
+    printf 'finalized=1\n'
+  } >"$tmp"
+  mv "$tmp" "$file"
+}
+
+timeline_field() {
+  local name="$1" key="$2" file="$out/$1.timeline" value
+  value="$(sed -n "s/^$key=//p" "$file" 2>/dev/null | head -n 1)"
+  printf '%s' "${value:-never}"
+}
+
+print_timeline_line() {
+  local name="$1" launcher dev_shell game_first_line session_line t1 t2 t3 stuck_in
+  timeline_finalize "$name"
+  launcher="$(timeline_field "$name" launcher)"
+  dev_shell="$(timeline_field "$name" dev_shell)"
+  game_first_line="$(timeline_field "$name" game_first_line)"
+  session_line="$(timeline_field "$name" session_line)"
+  t1="$(timeline_field "$name" t1)"
+  t2="$(timeline_field "$name" t2)"
+  t3="$(timeline_field "$name" t3)"
+  if [ "$t1" = never ]; then
+    stuck_in=launcher
+  elif [ "$t2" = never ]; then
+    stuck_in=dev_shell
+  elif [ "$t3" = never ]; then
+    stuck_in=game_start
+  else
+    stuck_in=game_after_first_line
+  fi
+  printf 'check-play timeline case=%s launcher=%s dev_shell=%s game_first_line=%s session_line=%s stuck_in=%s\n' \
+    "$name" "$launcher" "$dev_shell" "$game_first_line" "$session_line" "$stuck_in"
+}
+
+print_timeline_line_missing() {
+  local name="$1"
+  printf 'check-play timeline case=%s launcher=never dev_shell=never game_first_line=never session_line=never stuck_in=launcher\n' "$name"
+}
+
 [ -x "$launcher" ] || fail "no launcher at $launcher"
 [ -f "$no_core_dump" ] || fail "no library at $no_core_dump"
 [ -x "$weston" ] || fail "no weston at $weston (RISTAR_WESTON comes from the dev shell in flake.nix)"
@@ -65,21 +194,33 @@ start_weston() {
     [ -S "$runtime/$socket" ] && return 0
     sleep 0.1
   done
+  print_timeline_line_missing "weston-$name"
   fail "weston ($name) did not create $runtime/$socket; see $out/weston-$name.log"
 }
 
 bare_play() {
   local name="$1" runtime="$2" program="$3"
   shift 3
-  local assignments=()
+  local assignments=() watcher rc=0
+  : >"$out/$name.log"
+  timeline_init "$name"
+  assignments+=("PLAY_CHECK_TIMELINE=$out/$name.timeline")
+  [ -z "${PLAY_CHECK_TIMELINE_CONTROL:-}" ] || assignments+=("PLAY_CHECK_TIMELINE_CONTROL=$PLAY_CHECK_TIMELINE_CONTROL")
   [ -z "${RISTAR_HEAVY_LOCK_HELD:-}" ] || assignments+=("RISTAR_HEAVY_LOCK_HELD=$RISTAR_HEAVY_LOCK_HELD")
   while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
     assignments+=("$1")
     shift
   done
   [ "$#" = 0 ] || shift
+  watch_log_timestamps "$name" &
+  watcher=$!
+  timeline_append_now "$out/$name.timeline" t0
   env -i HOME="$HOME" PATH="$PATH" XDG_RUNTIME_DIR="$runtime" "${assignments[@]}" \
-    timeout 60 "$program" "$@" >"$out/$name.log" 2>&1
+    timeout 60 "$program" "$@" >"$out/$name.log" 2>&1 || rc=$?
+  kill "$watcher" 2>/dev/null || true
+  wait "$watcher" 2>/dev/null || true
+  timeline_finalize "$name"
+  return "$rc"
 }
 
 play_frames() {
@@ -121,6 +262,7 @@ kill_game_case() {
   if [ -z "$session" ]; then
     pkill -KILL -f -- "--session-dir $out/sessions-$name"
     wait "$pid"
+    print_timeline_line "$name"
     fail "case $name: the game never named its session file within 55 s"
   fi
   sleep 2
@@ -140,6 +282,9 @@ kill_game_case() {
 
 expect_status() {
   local name="$1" got="$2" want="$3"
+  if [ "$got" = 124 ] && [ "$got" != "$want" ]; then
+    print_timeline_line "$name"
+  fi
   [ "$got" = "$want" ] || fail "case $name: exit status $got, expected $want; output in $out/$name.log:
 $(tail -25 "$out/$name.log")"
 }
@@ -246,7 +391,10 @@ for _ in $(seq 100); do
   [ -S /tmp/.X11-unix/X1 ] && break
   sleep 0.1
 done
-[ -S /tmp/.X11-unix/X1 ] || fail "weston did not create the Xwayland socket /tmp/.X11-unix/X1"
+if [ ! -S /tmp/.X11-unix/X1 ]; then
+  print_timeline_line_missing xwayland
+  fail "weston did not create the Xwayland socket /tmp/.X11-unix/X1"
+fi
 rt_x_only="$(new_runtime_dir)"
 
 play_frames g_retry_next "$rt_x_only"
@@ -341,4 +489,29 @@ expect_line f_rom_wrong "is not the expected ROM"
 expect_line f_rom_wrong "its SHA-1 is      $(sha1sum "$fake_root/rom/ristar.md" | cut -d' ' -f1)"
 pass_case f_rom_wrong
 
+slowest="$(awk -F= '
+  FNR == 1 && NR > 1 { submit() }
+  $1 == "case" { case_name = $2 }
+  $1 == "dev_shell" { ds = $2 }
+  $1 == "game_first_line" { gf = $2 }
+  END { if (NR > 0) submit(); if (seen) print best_case, best_ds, best_gf }
+  function submit() {
+    if (case_name == "" || ds == "" || gf == "") return
+    if (ds ~ /never/ || gf ~ /never/) return
+    sub(/s$/, "", ds)
+    sub(/s$/, "", gf)
+    total = ds + gf
+    if (!seen || total > best) {
+      seen = 1
+      best = total
+      best_case = case_name
+      best_ds = ds
+      best_gf = gf
+    }
+  }
+' "$out"/*.timeline 2>/dev/null)"
+if [ -n "$slowest" ]; then
+  IFS=' ' read -r slow_case slow_ds slow_gf <<<"$slowest"
+  echo "check-play timeline slowest: case=$slow_case dev_shell=${slow_ds}s game_first_line=${slow_gf}s"
+fi
 echo "PASS: check-play cases=$cases"

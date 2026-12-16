@@ -216,11 +216,22 @@ relay_game_stderr() {
 # The shell's own notice about a game that died of a signal ("line N: Segmentation
 # fault (core dumped) env ...") goes to /dev/null: the game's exit line and
 # finish() say it better. The game's stderr still reaches the terminal via fd 4.
+timeline_mark() {
+  local key="$1" file="${PLAY_CHECK_TIMELINE:-}"
+  [ -n "$file" ] || return 0
+  grep -q "^$key=" "$file" 2>/dev/null && return 0
+  printf '%s=%s\n' "$key" "$(date +%s%3N)" >>"$file"
+}
+
 run_game() {
-  local status
+  local status game_argv=("$game")
   : >"$log"
+  if [ -n "${PLAY_CHECK_TIMELINE:-}" ]; then
+    timeline_mark t1
+    game_argv=("$root/tests/play/timeline_exec.sh" "$game")
+  fi
   {
-    env "$@" "$root/dev" -- "$game" --rom "$rom" "${game_args[@]}" 2>&1 1>&3 3>&- 4>&- | relay_game_stderr 3>&-
+    env "$@" "$root/dev" -- "${game_argv[@]}" --rom "$rom" "${game_args[@]}" 2>&1 1>&3 3>&- 4>&- | relay_game_stderr 3>&-
     status="${PIPESTATUS[0]}"
   } 3>&1 4>&2 2>/dev/null
   return "$status"
