@@ -356,13 +356,14 @@ The time is not corrected for load; the line prints the load average at the star
 | `platform` | build 1.3, check-platform-core 0.8, check-platform-sched 3.0, check-platform-vdp-io 0.9, check-vdp-render 15.5, check-vdp-render-control 1, check-platform-render 0.3, check-ram-trampoline 0.8, check-timing-vectors 1.6, check-rig-defer 9.5, check-backend-sdl 11.5 (all older/B1) | 46.2 (older) |
 | `play` | build 1.3 (older), check-backend-sdl 11.5 (older), check-play 49 (B2) | 61.8 (older + B2) |
 | `play-audio` | check-sdl-audio 108.5 (older), check-build-id 8 (older, B1), check-trap-report 29.2 (older) | 145.7 (older) |
-| `play-input` | check-sdl-input 255.7 (older), check-sdl-audio-split 1 (older, B1) | 256.7 (older) |
+| `play-input` | check-play-timeline-control-dev-shell 106 (speed-3e, FULL=1, load 0.49), check-sdl-input 121 (speed-3e, FULL=1; about 16 s of work after waiting for the exclusive dev-shell part), check-sdl-audio-split 0 (speed-3e) | 123.9 (speed-3e, FULL=1; exclusive checks run one after another) |
 | `play-session` | check-session-playback 49 (B3, load 2.13), check-session-pacing 38 (B3, load 1.37), check-session-exit 10 (B3, load 1.31), check-session-signals 25 (B3, load 1.41) | 122.0 (B3, sum; exclusive checks run one after another) |
+| `play-timeline` | check-play-timeline-control-game-start 171 (speed-3e, FULL=1, load 1.00) | 172.6 (speed-3e, FULL=1) |
 | `repro` | check-reproducible-build 236, check-reproducible-build-control 0 (this checkout, FULL=1) | 237 (this checkout, FULL=1; 2 checks ran; an earlier try was 244) |
 | `translate` | build 1.3, analyze 16.0, check-analysis-unit 0.7, check-db 1.7, check-cycles 1.3, check-decode 1.6, check-difftest-selftest 5.8, check-difftest 16.1, check-translate 148.6, check-callgraph-tables 3.6, check-clean-build 8.7, check-verify-tree 65.6, check-ramcode 3.5, check-deferral-empty 0.2, check-game-objects-selftest 2.3, check-game-objects 7.8 (all older) | 284.8 (older) |
 | `translate-surface` | check-indirect-surface-low 19 (B3, load 1.16), check-indirect-surface-mid 12 (B3, load 1.62), check-indirect-surface-high 22 (B3, load 2.90), check-indirect-surface-top 21 (B3, load 4.16) | 74.0 (B3, sum of parts; suite not run) |
 | `web` | web-check 163.4 (B3, load 4.14) | 163.4 (B3) |
-| `soak` | check-session 308.2 (older), check-indirect-surface 391.3 (older), check-movies-long, check-movies-long-floor 440 (this checkout), check-ref-pictures-corpus, check-hand-corpus, check-core-coverage, check-pin-controls, check-stamp-inputs | over by design (exempt) |
+| `soak` | check-session 308.2 (older), check-play-timeline-control 272.4 (speed-3e), check-indirect-surface 391.3 (older), check-movies-long, check-movies-long-floor 440 (this checkout), check-ref-pictures-corpus, check-hand-corpus, check-core-coverage, check-pin-controls, check-stamp-inputs | over by design (exempt) |
 
 What you touched -> which suite to run before you report (`test-fast` always):
 
@@ -370,7 +371,7 @@ What you touched -> which suite to run before you report (`test-fast` always):
 |---|---|
 | `tools/translate.py`, `tools/m68k/`, `db/` | `test-translate`, `test-fast` |
 | `src/platform/` (not SDL) | `test-platform`, `test-fast`, and the `exact` and `exact-smoke-*` suites (the core parts and the sample) |
-| `src/platform/backend_sdl.c`, `play`, `tests/sdl/`, `tests/session/`, `tests/play/` | `test-play`, `test-play-input`, `test-play-session`, `test-play-audio` |
+| `src/platform/backend_sdl.c`, `play`, `tests/sdl/`, `tests/session/`, `tests/play/` | `test-play`, `test-play-input`, `test-play-timeline`, `test-play-session`, `test-play-audio` |
 | `src/game/hand/`, `candidates/`, `tools/verify_leaf.py`, `tools/hand_accept.py` | `test-decomp`, `test-decomp-hand`, `test-exact-hand` |
 | `web/`, `src/platform/backend_web.c`, `mk/web.mk` | `test-web` |
 | `movies/`, `tests/ref_pictures/` floors | the `exact` and `exact-smoke-*` suites (the core parts and the sample); the whole corpus at landing with `./dev suites-record WHOLE_CORPUS=1` |
@@ -382,7 +383,7 @@ A new check gets a line in `tests/infra/checks.txt` with its measured cost and i
 and if it still does not fit it is made parallel (section 1a), cached (section 2), stamped
 (section 7) or sampled (section 8).
 
-All 21 suites except `soak` are at or under 300 s by the stored figures above; the run of
+All 22 suites except `soak` are at or under 300 s by the stored figures above; the run of
 record must replace every figure in this table that is not marked B3 (and re-measure the
 B3 ones) with its own `build/test-times/suites-record.txt` numbers.  `decomp` and `repro`
 are split by area; the held suite is split into two frame-range checks in two suites:
@@ -493,6 +494,25 @@ only `check-core-selection` (225 s B2) and its summary line says
   the union of the four lists is the same 11 names with an empty `diff` and no name in
   two parts; cases sum 2+3+2+4=11 and replayed_frames 6,200+1,900+1,602+3,999=13,701.
   The original whole target `check-session` is unchanged and registered in `soak`.
+- **check-play-timeline-control / play-input, play-timeline (speed-3e).** In the entry
+  run of pass 0024 `play-input` took 295.2 s of its 300 s: `check-play-timeline-control`
+  (278 s; it runs check-play's cases once per planted stall, and each planted case
+  waits the full 55 s on purpose) and `check-sdl-input` (about 16 s of work) are both
+  exclusive, so the second waited for the first.  `tests/play/check_play_timeline_control.sh`
+  (its 5th argument names the part, `game-start` or `dev-shell`; without it the script
+  runs both, as before) and `mk/play.mk` split it by planted case: `check-play-timeline-control-game-start`
+  (planted `game_start:i_sigsegv`, then the whole check's 60 s wait; 12 `case` lines;
+  169 s alone at load 0.81) in the new suite `play-timeline`, and
+  `check-play-timeline-control-dev-shell` (planted `dev_shell:i_sigterm`; 11 `case`
+  lines; 114 s alone at load 1.12) in `play-input`.  Both parts keep the whole check's
+  `exclusive` mark; they sit in two suites, which the record runs one after another, so
+  they never wait for each other inside one timed suite.  The whole check's 23 `case`
+  lines are the parts' 12+11, the same lines in the same order; the script's assertions
+  are 15 before and after.  `tests/infra/check_control_timeline_parts.py` (control 37 of
+  `check-test-suite-controls`) fails when a planted case of the whole check is run by
+  no part or by two; it catches a planted script whose dev-shell part runs nothing and
+  one whose game-start part also runs the dev_shell plant.
+  The original whole target `check-play-timeline-control` is unchanged and registered in `soak`.
 - **check-indirect-surface / translate-surface.** `tests/indirect_surface/selftest.py`,
   `tests/indirect_surface/check_part.py` and `tools/indirect_surface.py` split it into
   four registered checks by site address range, each verifying the whole database and

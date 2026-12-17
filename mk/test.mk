@@ -1,6 +1,6 @@
 # Which checks run in which suite, their memory weight and how they run:
 # tests/infra/checks.txt, the one list (docs/notes/test_speed.md).
-TEST_SUITES := test-translate test-translate-surface test-platform test-exact test-exact-smoke-menu test-exact-smoke-round1 test-exact-smoke-round2-held test-exact-smoke-round2-held-late test-exact-smoke-round2-sound test-exact-other test-exact-hand test-play test-play-input test-play-session test-play-audio test-decomp test-decomp-hand test-repro test-web test-fast test-pictures
+TEST_SUITES := test-translate test-translate-surface test-platform test-exact test-exact-smoke-menu test-exact-smoke-round1 test-exact-smoke-round2-held test-exact-smoke-round2-held-late test-exact-smoke-round2-sound test-exact-other test-exact-hand test-play test-play-input test-play-timeline test-play-session test-play-audio test-decomp test-decomp-hand test-repro test-web test-fast test-pictures
 TEST_BUDGET ?= 300
 TEST_FAST_BUDGET ?= 120
 

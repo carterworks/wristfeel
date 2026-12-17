@@ -5,6 +5,14 @@ launcher="$1"
 weston="$2"
 root="$3"
 no_core_dump="$4"
+part="${5:-all}"
+
+case "$part" in
+  all) label=check-play-timeline-control ;;
+  game-start) label=check-play-timeline-control-game-start ;;
+  dev-shell) label=check-play-timeline-control-dev-shell ;;
+  *) echo "FAIL: check-play-timeline-control unknown part $part"; exit 2 ;;
+esac
 
 control_dir="$root/build/play-check-control"
 out="$control_dir/out"
@@ -48,19 +56,30 @@ run_plant() {
     stuck_thread_ok=yes
   fi
   if [ "$rc" != 0 ] && [ -n "$reported" ] && [ "$fail_line" = "$expected_fail" ] && [ "$stuck_proc_ok" = yes ] && [ "$stuck_thread_ok" = yes ]; then
-    echo "PASS: check-play-timeline-control planted=$mode reported=$reported fail_line_unchanged=yes"
+    echo "PASS: $label planted=$mode reported=$reported fail_line_unchanged=yes"
     return 0
   fi
   local fail_ok=no
   [ "$fail_line" = "$expected_fail" ] && fail_ok=yes
-  echo "FAIL: check-play-timeline-control planted=$mode rc=$rc reported=${reported:-none} fail_line_unchanged=$fail_ok stuck_proc=$stuck_proc_ok stuck_thread=$stuck_thread_ok"
+  echo "FAIL: $label planted=$mode rc=$rc reported=${reported:-none} fail_line_unchanged=$fail_ok stuck_proc=$stuck_proc_ok stuck_thread=$stuck_thread_ok"
   return 1
 }
 
+run_game_start_part() {
+  run_plant game_start i_sigsegv "game_start:i_sigsegv:$standin" \
+    "FAIL: check-play case i_sigsegv: the game never named its session file within 55 s" || status=1
+  sleep 60
+}
+
+run_dev_shell_part() {
+  run_plant dev_shell i_sigterm "dev_shell:i_sigterm" \
+    "FAIL: check-play case i_sigterm: the game never named its session file within 55 s" || status=1
+}
+
 status=0
-run_plant game_start i_sigsegv "game_start:i_sigsegv:$standin" \
-  "FAIL: check-play case i_sigsegv: the game never named its session file within 55 s" || status=1
-sleep 60
-run_plant dev_shell i_sigterm "dev_shell:i_sigterm" \
-  "FAIL: check-play case i_sigterm: the game never named its session file within 55 s" || status=1
+case "$part" in
+  all) run_game_start_part; run_dev_shell_part ;;
+  game-start) run_game_start_part ;;
+  dev-shell) run_dev_shell_part ;;
+esac
 exit "$status"

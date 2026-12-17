@@ -607,4 +607,8 @@ control=36
 run_helper_control "check-movies-long-floor prints its own PASS name and catches a missing label" \
   python3 "$root/tests/infra/check_control_floor_name.py" --root "$root"
 
+control=37
+run_helper_control "every planted case of check-play-timeline-control runs in exactly one exclusive part, the whole check in soak only" \
+  python3 "$root/tests/infra/check_control_timeline_parts.py" --root "$root"
+
 echo "PASS: check-test-suite-controls controls=$controls"
