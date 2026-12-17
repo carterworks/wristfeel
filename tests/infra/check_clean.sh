@@ -13,7 +13,8 @@ rm -rf "$scratch"
 plant() { mkdir -p "$(dirname "$tree/$1")"; printf 'planted\n' >"$tree/$1"; }
 products="game-obj/src/platform/bus.o gen/gen_000.c ristar-headless oracle/refemu tests/no_core_dump.so
 movies/runs/level1/check-sound/game/hashes.txt movies/long/idle-sound.log check-ref-pictures/level1/ref/hashes.txt
-decomp-obj/fn.o gen-decomp/gen_000.c ristar-decomp-headless test-times/test.txt"
+decomp-obj/fn.o gen-decomp/gen_000.c gen-decomp-verify/gen/gen_000.c ristar-decomp-headless test-times/test.txt
+ristar.objs ristar-headless.objs ristar-trace.objs ristar-trace-defer.objs"
 caches="cache/captures/ab/abcd/MANIFEST ref/level1/hashes.txt ref-sound/level1/capture.stamp
 movies/coverage/level1/coverage.bin snapshots/level1/000600.snap"
 kept="work/test-speed/DELIVERY-0.md work/0021o/notes.txt sessions/2026-12-10-1200.movie.txt

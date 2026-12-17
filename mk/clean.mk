@@ -14,6 +14,7 @@ CLEAN_PRODUCTS := analysis assets check-game-objects-selftest check-hand check-r
   check-rig-defer check-translate check-verify-leaf defer game-obj game-obj-trace game-sound gen hand liveness \
   movies/long movies/runs names names.lock nohand oracle pictures play-check rig rig-defer \
   ristar ristar-headless ristar-trace ristar-trace-defer ristar-trace-defer.set \
+  ristar.objs ristar-headless.objs ristar-trace.objs ristar-trace-defer.objs \
   ristar-sdl-buttons ristar-sdl-controller ristar-sdl-input ristar-sdl-session run \
   session-check test-logs test-stamps test-times tests trace trap-report-check trap_report verify web web-obj web-run \
   ym_vectors z80 z80difftest

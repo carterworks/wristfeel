@@ -77,6 +77,30 @@ TRACE_DEFER_BIN := $(BUILD)/ristar-trace-defer
 TRACE_DEFER_OBJS = $(filter-out $(GAME_TRACE_OBJDIR)/src/platform/m68k_rt.o,$(TRACE_OBJS)) \
   $(DEFER_RT_TRACE_OBJ) $(TRACE_DEFER_TABLE:.c=.o)
 
+# Each binary has its link record rewritten only when its object list changes;
+# a FORCE prerequisite or an always-running rule would make `make -q build/ristar`
+# report out of date after every build. The decompiled records are created only
+# once build/gen-decomp exists, so a plain ./dev build creates no decompiled path.
+LINK_RECORDS_UPDATED := $(shell \
+  write_record() { \
+    record=$$1; shift; \
+    mkdir -p $$(dirname "$$record"); \
+    tmp="$$record.tmp.$$$$"; \
+    : > "$$tmp"; \
+    for object in "$$@"; do printf '%s\n' "$$object" >> "$$tmp"; done; \
+    if cmp -s "$$tmp" "$$record"; then rm -f "$$tmp"; else mv "$$tmp" "$$record"; fi; \
+  }; \
+  write_record $(HEADLESS_BIN).objs $(HEADLESS_OBJS); \
+  write_record $(SDL_BIN).objs $(SDL_OBJS); \
+  write_record $(TRACE_BIN).objs $(TRACE_OBJS); \
+  write_record $(TRACE_DEFER_BIN).objs $(TRACE_DEFER_OBJS); \
+  if [ -d $(BUILD)/gen-decomp ]; then \
+    write_record $(DECOMP_HEADLESS_BIN).objs $(DECOMP_HEADLESS_OBJS); \
+    write_record $(DECOMP_SDL_BIN).objs $(DECOMP_SDL_OBJS); \
+    write_record $(DECOMP_TRACE_BIN).objs $(DECOMP_TRACE_OBJS); \
+    write_record $(DECOMP_TRACE_DEFER_BIN).objs $(DECOMP_TRACE_DEFER_OBJS); \
+  fi)
+
 # The no-hand build is the all-translated game for comparison: each hand_XXXXXX
 # is a guaranteed tail call to the translated body orig_XXXXXX, and the game's
 # deferral set is applied at run time, so it must equal the hand build frame for
@@ -149,16 +173,16 @@ $(GAME_TRACE_OBJDIR)/%.d: %.c $(GAME_HDRS)
 
 # ld unlinks its output file before writing it, so a failed link would destroy the
 # binary other workers are using; link to a temporary name and rename on success.
-$(HEADLESS_BIN): $(HEADLESS_OBJS)
-	$(CC) -g $^ -lm -o $@.tmp
+$(HEADLESS_BIN): $(HEADLESS_OBJS) $(HEADLESS_BIN).objs
+	$(CC) -g $(filter %.o,$^) -lm -o $@.tmp
 	@mv $@.tmp $@
 
-$(SDL_BIN): $(SDL_OBJS)
-	$(CC) -g $^ $(SDL2_LIBS) -lm -o $@.tmp
+$(SDL_BIN): $(SDL_OBJS) $(SDL_BIN).objs
+	$(CC) -g $(filter %.o,$^) $(SDL2_LIBS) -lm -o $@.tmp
 	@mv $@.tmp $@
 
-$(TRACE_BIN): $(TRACE_OBJS)
-	$(CC) -g $^ -lm -o $@.tmp
+$(TRACE_BIN): $(TRACE_OBJS) $(TRACE_BIN).objs
+	$(CC) -g $(filter %.o,$^) -lm -o $@.tmp
 	@mv $@.tmp $@
 
 $(HEADLESS_BIN) $(SDL_BIN) $(TRACE_BIN) $(HAND_OBJS): | $(HAND_SHIPPED_STAMP)
@@ -205,8 +229,8 @@ $(NOHAND_ROOT)/%.o: $(NOHAND_ROOT)/%.c $(BUILD)/gen/gen.h
 	@mkdir -p $(dir $@)
 	$(CC) $(GAME_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
 
-$(TRACE_DEFER_BIN): $(TRACE_DEFER_OBJS)
-	$(CC) -g $^ -lm -o $@.tmp
+$(TRACE_DEFER_BIN): $(TRACE_DEFER_OBJS) $(TRACE_DEFER_BIN).objs
+	$(CC) -g $(filter %.o,$^) -lm -o $@.tmp
 	@mv $@.tmp $@
 
 $(NOHAND_HEADLESS_BIN): $(NOHAND_HEADLESS_OBJS)
