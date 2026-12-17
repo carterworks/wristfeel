@@ -16,7 +16,7 @@ from pathlib import Path
 PYTHON = re.compile(r"^(?:python|pypy)(?:\d+(?:\.\d+)*)?$")
 SHELLS = {"sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "busybox"}
 SUITE_MODES = {
-    "test", "suites-record", "soak",
+    "test", "suites-record", "landing-record", "soak",
     "translate", "translate-surface", "platform", "exact", "exact-smoke-menu",
     "exact-smoke-round1", "exact-smoke-round2-held", "exact-smoke-round2-held-late",
     "exact-smoke-round2-sound",

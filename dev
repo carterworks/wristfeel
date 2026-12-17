@@ -38,7 +38,7 @@ IFS=$' \t' read -r -a heavy_list <<<"${HEAVY_TARGETS//$'\n'/ }"
 is_heavy() {
   local t
   case "$1" in
-    check-difftest* | web-* | test-* | suites-record | soak) return 0 ;;
+    check-difftest* | web-* | test-* | suites-record | landing-record | soak) return 0 ;;
   esac
   for t in "${heavy_list[@]}"; do
     if [ "$t" = "$1" ]; then
@@ -159,7 +159,7 @@ take_verify_slot() {
 suite_cap=5G
 for target in "$@"; do
   case "$target" in
-    test | test-* | suites-record | soak) suite_cap="$(( ${RISTAR_MEM_BUDGET_MB:-6144} + 2048 ))M" ;;
+    test | test-* | suites-record | landing-record | soak) suite_cap="$(( ${RISTAR_MEM_BUDGET_MB:-6144} + 2048 ))M" ;;
   esac
 done
 mem_max="${RISTAR_MEM_MAX:-$suite_cap}"
@@ -303,7 +303,7 @@ if [ "$want_lock" = 1 ] && [ -z "${RISTAR_POOL_INHERITED:-}" ]; then
   if [ "$mode" = make ]; then
     for target in "$@"; do
       case "$target" in
-        test | test-* | suites-record | soak)
+        test | test-* | suites-record | landing-record | soak)
           if [ "$target" != test-warm ]; then pool_cpu=0; break; fi ;;
       esac
       row="$(awk -v t="$target" '$1 == t && NF >= 5 {

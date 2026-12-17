@@ -266,12 +266,12 @@ def record_state(root):
 
 
 def record_line(ok, suites, checks, distinct, executed, listed, over, failed, unchanged,
-                whole, hand, total, captures=0):
+                whole, hand, total, captures=0, name="suites-record"):
     if ok:
-        return (f"PASS: suites-record suites={suites} checks={checks} distinct={distinct} "
+        return (f"PASS: {name} suites={suites} checks={checks} distinct={distinct} "
                 f"executed={executed} listed={listed} budget=300 over_300=none unchanged={unchanged} "
                 f"whole_corpus={whole} hand_corpus={hand} total_s={total:.0f} captures_made={captures}")
-    return (f"FAIL: suites-record suites={suites} checks={checks} distinct={distinct} "
+    return (f"FAIL: {name} suites={suites} checks={checks} distinct={distinct} "
             f"executed={executed} listed={listed} budget=300 over_300={over} failed={failed} "
             f"unchanged={unchanged} whole_corpus={whole} hand_corpus={hand} total_s={total:.0f} "
             f"captures_made={captures}")
@@ -311,8 +311,8 @@ def failure_causes(suite, last, over_budget):
     return causes
 
 
-def record_main(argv):
-    parser = argparse.ArgumentParser(prog="test_suite.py suites-record")
+def record_main(argv, name="suites-record", force_corpora=False):
+    parser = argparse.ArgumentParser(prog=f"test_suite.py {name}")
     parser.add_argument("--table", default=str(ROOT / "tests" / "infra" / "checks.txt"))
     parser.add_argument("--inputs", default=str(stamp_inputs.INPUTS))
     parser.add_argument("--root", default=str(ROOT))
@@ -322,6 +322,9 @@ def record_main(argv):
     parser.add_argument("--whole-corpus", nargs="?", const="1", default="")
     parser.add_argument("--hand-corpus", nargs="?", const="1", default="")
     args = parser.parse_args(argv)
+    if force_corpora:
+        args.whole_corpus = "1"
+        args.hand_corpus = "1"
     root = Path(args.root).resolve()
     table = load_table(args.table)
     suites = sorted({suite for check in table for suite in check["suites"] if suite != "soak"})
@@ -333,22 +336,22 @@ def record_main(argv):
     shutil.rmtree(root / "build" / "test-stamps", ignore_errors=True)
     bad_args = []
     if args.budget != 300:
-        print(f"suites-record: budget {args.budget:g} asked; the record judges against 300 fixed",
+        print(f"{name}: budget {args.budget:g} asked; the record judges against 300 fixed",
               flush=True)
         bad_args.append("budget")
     whole_bad = args.whole_corpus not in ("", "1")
     hand_bad = args.hand_corpus not in ("", "1")
     if whole_bad:
-        print(f"suites-record: WHOLE_CORPUS must be 1 or empty, got '{args.whole_corpus}'", flush=True)
+        print(f"{name}: WHOLE_CORPUS must be 1 or empty, got '{args.whole_corpus}'", flush=True)
     if hand_bad:
-        print(f"suites-record: HAND_CORPUS must be 1 or empty, got '{args.hand_corpus}'", flush=True)
+        print(f"{name}: HAND_CORPUS must be 1 or empty, got '{args.hand_corpus}'", flush=True)
     if whole_bad or hand_bad:
         failed_args = [name for name, bad in (("WHOLE_CORPUS", whole_bad), ("HAND_CORPUS", hand_bad))
                        if bad]
         print(record_line(False, len(suites), listed, distinct, 0, listed, "none",
                           ",".join(failed_args), 0,
                           "FAIL" if whole_bad else "not_run",
-                          "FAIL" if hand_bad else "not_run", 0.0, 0))
+                          "FAIL" if hand_bad else "not_run", 0.0, 0, name=name))
         return 1
     whole_wanted = args.whole_corpus == "1"
     hand_wanted = args.hand_corpus == "1"
@@ -447,19 +450,21 @@ def record_main(argv):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
     sys.stdout.write(text)
-    print(f"suites-record: table written to {out}")
+    print(f"{name}: table written to {out}")
     if bad_args:
         failed.extend(bad_args)
     ok = (bool(suites) and not over and not failed and unchanged_total == 0
           and executed == listed and whole_status != "FAIL" and hand_status != "FAIL")
     print(record_line(ok, len(suites), listed, distinct, executed, listed,
                       ",".join(over) or "none", ",".join(failed) or "none",
-                      unchanged_total, whole_status, hand_status, total_s, total_captures))
+                      unchanged_total, whole_status, hand_status, total_s, total_captures,
+                      name=name))
     return 0 if ok else 1
 
 def main(argv):
-    if argv and argv[0] == "suites-record":
-        return record_main(argv[1:])
+    if argv and argv[0] in ("suites-record", "landing-record"):
+        name = argv[0]
+        return record_main(argv[1:], name=name, force_corpora=(name == "landing-record"))
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("suite")
     parser.add_argument("--table", default=str(ROOT / "tests" / "infra" / "checks.txt"))

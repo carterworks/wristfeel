@@ -77,6 +77,7 @@ def parse_args():
     parser.add_argument("--no-cache", action="store_true")
     parser.add_argument("--plan", help="replay only these prefixes, with these floors")
     parser.add_argument("--equal-map", help="write <movie>-<config>.txt per-frame results here")
+    parser.add_argument("--label", help="label in the PASS/FAIL line (default check-ref-pictures)")
     return parser.parse_args()
 
 
@@ -545,7 +546,8 @@ def main():
         print("reference captures: " + " ".join(f"{kind}={count}" for kind, count in sorted(events.items())),
               file=sys.stderr, flush=True)
     suffix = sample_suffix(plan_meta)
-    label = plan_meta.get("target", "check-ref-pictures") if plan_meta else "check-ref-pictures"
+    default_label = args.label or "check-ref-pictures"
+    label = plan_meta.get("target", default_label) if plan_meta else default_label
     if failures:
         detail = "; ".join(one_line(failure) for failure in failures)
         append_sample(plan_meta, False, detail)

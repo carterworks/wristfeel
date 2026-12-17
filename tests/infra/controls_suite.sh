@@ -599,4 +599,12 @@ grep -q '^bb-suite 2 1 .*FAIL failures=build,not_run:build_failed ' \
   fail "build-failed table row lacks not_run:build_failed: $(cat "$work/c34b/build/test-times/suites-record.txt")"
 ok "suites-record continues past failures, prints the whole table naming checks and causes, still runs the whole corpus, and marks a build-failed suite not_run:build_failed"
 
+control=35
+run_helper_control "landing-record forces both corpora, same stand-ins and fields, and catches ignoring them" \
+  python3 "$root/tests/infra/check_control_landing_record.py" --root "$root"
+
+control=36
+run_helper_control "check-movies-long-floor prints its own PASS name and catches a missing label" \
+  python3 "$root/tests/infra/check_control_floor_name.py" --root "$root"
+
 echo "PASS: check-test-suite-controls controls=$controls"

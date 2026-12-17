@@ -29,7 +29,8 @@ def main(argv):
     (sb / "dev").chmod((sb / "dev").stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     (sb / "Makefile").write_text(
         "suites-record:\n\t@echo ran-suites-record; cat build/.locks/heavy.info 2>/dev/null || true\n"
-        "test-fast:\n\t@echo ran-test-fast; cat build/.locks/heavy.info 2>/dev/null || true\n")
+        "test-fast:\n\t@echo ran-test-fast; cat build/.locks/heavy.info 2>/dev/null || true\n"
+        "landing-record:\n\t@echo ran-landing-record; cat build/.locks/heavy.info 2>/dev/null || true\n")
     log = work / "systemd-run.log"
     fake_systemd = fake / "systemd-run"
     fake_systemd.write_text(
@@ -49,7 +50,7 @@ def main(argv):
                 "FAKE_SYSTEMD_LOG": str(log), "PATH": f"{fake}:{os.environ.get('PATH', '')}"})
     failures = []
     caps = {}
-    for target in ("test-fast", "suites-record"):
+    for target in ("test-fast", "suites-record", "landing-record"):
         shutil.rmtree(sb / "build", ignore_errors=True)
         log.write_text("")
         result = subprocess.run([str(sb / "dev"), target], cwd=sb, env=env,
@@ -70,11 +71,15 @@ def main(argv):
         failures.append(f"suites-record memory cap is not 8192M: {caps.get('suites-record')}")
     if caps.get("suites-record") != caps.get("test-fast"):
         failures.append(f"suites-record cap differs from test-fast: {caps}")
+    if caps.get("landing-record") != "MemoryMax=8192M":
+        failures.append(f"landing-record memory cap is not 8192M: {caps.get('landing-record')}")
+    if caps.get("landing-record") != caps.get("suites-record"):
+        failures.append(f"landing-record cap differs from suites-record: {caps}")
     if failures:
         for failure in failures:
             print(f"FAIL: {failure}")
         return 1
-    print(f"PASS: control-dev suites-record heavy_lock=yes cap=8192M same_as_test-fast=yes")
+    print(f"PASS: control-dev suites-record heavy_lock=yes cap=8192M same_as_test-fast=yes landing_record=yes")
     return 0
 
 

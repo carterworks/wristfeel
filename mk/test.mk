@@ -10,7 +10,7 @@ TEST_FAST_BUDGET ?= 120
 # landed pass's, written only by the integrator:
 #   ./dev -- python3 tools/test_times.py baseline build/test-times/test.txt > tests/infra/test_times.txt
 
-.PHONY: test soak suites-record $(TEST_SUITES) check-difftest check-test-infra check-stamp-inputs quiet-machine
+.PHONY: test soak suites-record landing-record $(TEST_SUITES) check-difftest check-test-infra check-stamp-inputs quiet-machine
 
 check-test-infra:
 	@bash tests/infra/check_test_infra.sh
@@ -42,6 +42,9 @@ suites-record:
 	@python3 tools/test_suite.py suites-record --budget $(TEST_BUDGET) \
 	  --whole-corpus "$(WHOLE_CORPUS)" --hand-corpus "$(HAND_CORPUS)"
 
+landing-record:
+	@python3 tools/test_suite.py landing-record
+
 test-fast:
 	+@python3 tools/test_suite.py fast --budget $(TEST_FAST_BUDGET)
 
@@ -52,6 +55,7 @@ check-movies-long-floor: $(HEADLESS_BIN) $(ORACLE)/refemu
 	@python3 tools/ref_pictures.py --game $(HEADLESS_BIN) --reference $(ORACLE)/refemu \
 	  --rom $(ROM) --floors sound=tests/ref_pictures/floors_long_sound.txt \
 	  --floors held=tests/ref_pictures/floors_long.txt --config sound \
+	  --label check-movies-long-floor \
 	  --cache $(BUILD)/cache/captures --work $(BUILD)/check-movies-long-floor
 
 soak:
