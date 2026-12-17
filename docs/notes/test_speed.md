@@ -242,6 +242,26 @@ fails, `SERIAL=1` and parallel suites print the same checks' output; 18. the mac
 pool: six processes on two slots never hold more than two, a SIGKILLed holder's share
 returns.
 
+The display-lock control (`tests/infra/control_display_lock.sh`, ok 19 of the 22 controls
+in `./dev check-test-infra`) runs on a private slot pool and never reads real memory in
+its pair and holder cases: it sets `RISTAR_POOL_MEMORY_MB_FILE` to a private 5000 MB
+reading and `RISTAR_POOL_WAIT_SECONDS=0.1`.  Four cases run, each printing its seconds:
+`heavy-first` and `light-first` start a heavy and a non-heavy exclusive target one second
+apart, `dead-holder` kills an exclusive holder and expects both waiters' shares back, and
+`memory-gate` writes a private 1000 MB reading, waits for `MemAvailable=1000 MB below
+3000 MB; waiting` with the job not started, raises the same file to 5000 MB, and expects
+the job to start and print `; running`.  The memory hook and the poll interval are read
+only when `RISTAR_SLOT_POOL` names a pool other than the checkout's shared pool
+(`<git-common-dir>/ristar-slots`, fallback `build/.slots`): `tools/slot_pool.py`'s
+`available_mb()` and `wait_poll_seconds()` always use `/proc/meminfo` and 20 s for the
+shared pool or an unset pool, and `./dev` never sets either hook.  `tests/infra/check_control_display_lock.py`
+(control 31 of `./dev check-test-suite-controls`) proves the private fake reading is read
+while the shared-pool path with a fake 99999999 MB file still reads real `/proc/meminfo`.
+Two planted faults run through the same control as ok 20 and 21: an outer-share dev whose
+two exclusive waiters block each other fails `heavy-first`, and a pool that keeps a killed
+holder's share fails `dead-holder`; each prints its `FAIL: control-display-lock` line and
+is reported `planted fault caught`.
+
 `./dev check-test-suite-controls` runs the runner's own controls on fake checks under
 `build/work/controls_suite`: narrowed runs, random checks, declared nonzero counts, `FULL`
 values, the `pictures` suite, the last line's counts, flake inputs, the load line and the
@@ -275,6 +295,12 @@ under an `flock`. `./dev` sets `RISTAR_SLOT_POOL` to it.
   the whole pool is admitted when the pool is empty. A holder that died (SIGKILL, OOM)
   is noticed by pid and start time and its share returned.
 - `./dev -- python3 tools/slot_pool.py show` prints the holders and waiters.
+- Only a private pool may replace the memory reading: `RISTAR_POOL_MEMORY_MB_FILE`
+  (integer MB) and `RISTAR_POOL_WAIT_SECONDS` (positive poll interval) are honoured only
+  when `RISTAR_SLOT_POOL` names a directory other than the checkout's shared pool
+  (`<git-common-dir>/ristar-slots`, fallback `build/.slots`).  The shared pool and an
+  unset pool always read `/proc/meminfo` and keep the 20 s poll; `./dev` never sets either
+  variable.
 - Within one checkout the heavy lock still serialises commands that write its build tree;
   a suite takes it once for all its checks.
 - A suite runs every check except the paced ones at `nice 10`: a paced game must wake on

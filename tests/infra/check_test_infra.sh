@@ -17,7 +17,10 @@ ok() { controls=$((controls + 1)); echo "ok $controls $*"; }
 rm -rf "$work"
 mkdir -p "$sb/movies" "$sb/bin"
 export RISTAR_SLOT_POOL=$work/pool
-unset RISTAR_POOL_INHERITED FULL SERIAL SAMPLE_SEED
+unset RISTAR_POOL_INHERITED FULL SERIAL SAMPLE_SEED \
+  RISTAR_POOL_MEMORY_MB_FILE RISTAR_POOL_WAIT_SECONDS \
+  RISTAR_DISPLAY_PAIR_LIMIT RISTAR_DISPLAY_DEAD_LIMIT RISTAR_DISPLAY_HOLDER_LIMIT \
+  RISTAR_DISPLAY_HEAVY_SLEEP RISTAR_DEV_SRC RISTAR_POOL_SRC RISTAR_DISPLAY_WORK
 cp "$root/tests/infra/fake_capture.py" "$sb/bin/fake-ref"
 cp "$root/tests/infra/fake_capture.py" "$sb/bin/fake-game"
 chmod +x "$sb/bin/fake-ref" "$sb/bin/fake-game"
@@ -246,9 +249,46 @@ python3 "$root/tests/infra/pool_control.py" "$root/tools" "$work/pool-test" ||
 ok "machine-wide pool: six processes on two slots never run more than two at once; a killed holder's share returns within 5 s; a small job starts beside a waiting large one until the large one has waited the backfill bound"
 
 if ! lock_out=$(bash "$root/tests/infra/control_display_lock.sh" 2>&1); then
-  fail "display lock control: $(printf '%s\n' "$lock_out" | tail -n 8 | tr '\n' ' ')"
+  printf '%s\n' "$lock_out"
+  fail "display lock control failed: $(printf '%s\n' "$lock_out" | tail -n 1)"
 fi
+printf '%s\n' "$lock_out"
 ok "display lock deadlock control: $(printf '%s\n' "$lock_out" | tail -n 1)"
+
+planted=$work/planted
+mkdir -p "$planted"
+python3 "$root/tests/infra/planted_variants.py" display-lock-dev "$planted/dev"
+if planted_out=$(RISTAR_DEV_SRC="$planted/dev" \
+    RISTAR_DISPLAY_WORK="$work/control-display-lock-planted-display" \
+    RISTAR_DISPLAY_PAIR_LIMIT=2 RISTAR_DISPLAY_DEAD_LIMIT=2 RISTAR_DISPLAY_HOLDER_LIMIT=3 \
+    RISTAR_DISPLAY_HEAVY_SLEEP=1 \
+    bash "$root/tests/infra/control_display_lock.sh" 2>&1); then
+  fail "planted display-lock outer-share fault passed control 19"
+fi
+grep -q '^FAIL: control-display-lock ' <<<"$planted_out" ||
+  fail "planted display-lock fault did not make control 19 print FAIL: $(printf '%s\n' "$planted_out" | tail -n 3 | tr '\n' ' ')"
+case "$planted_out" in
+  *"heavy_first=fail"*) ;;
+  *) fail "planted display-lock fault did not fail heavy-first: $(printf '%s\n' "$planted_out" | tail -n 1)" ;;
+esac
+ok "planted fault caught display-lock: $(printf '%s\n' "$planted_out" | tail -n 1)"
+
+python3 "$root/tests/infra/planted_variants.py" pool-keeps-dead-share \
+  "$root/tools/slot_pool.py" "$planted/slot_pool.py"
+if planted_out=$(RISTAR_POOL_SRC="$planted/slot_pool.py" \
+    RISTAR_DISPLAY_WORK="$work/control-display-lock-planted-pool" \
+    RISTAR_DISPLAY_PAIR_LIMIT=5 RISTAR_DISPLAY_DEAD_LIMIT=2 RISTAR_DISPLAY_HOLDER_LIMIT=3 \
+    RISTAR_DISPLAY_HEAVY_SLEEP=1 \
+    bash "$root/tests/infra/control_display_lock.sh" 2>&1); then
+  fail "planted pool dead-share fault passed control 19"
+fi
+grep -q '^FAIL: control-display-lock ' <<<"$planted_out" ||
+  fail "planted pool dead-share fault did not make control 19 print FAIL: $(printf '%s\n' "$planted_out" | tail -n 3 | tr '\n' ' ')"
+case "$planted_out" in
+  *"dead_holder=fail"*) ;;
+  *) fail "planted pool dead-share fault did not fail dead-holder: $(printf '%s\n' "$planted_out" | tail -n 1)" ;;
+esac
+ok "planted fault caught pool-dead-share: $(printf '%s\n' "$planted_out" | tail -n 1)"
 
 if ! nested_out=$(python3 "$root/tests/infra/control_pool_deadlock.py" --work "$work/pool-deadlock" 2>&1); then
   fail "pool holder-with-child control: $(printf '%s\n' "$nested_out" | tail -n 4 | tr '\n' ' ')"

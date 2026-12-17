@@ -22,6 +22,7 @@ pid and start time and its share returned.
 """
 
 import fcntl
+import functools
 import itertools
 import os
 import signal
@@ -35,6 +36,8 @@ DEFAULT_CPUS = 10
 DEFAULT_BUDGET_MB = 6144
 POLL_SECONDS = 0.2
 BACKFILL_SECONDS = 5.0
+MEMORY_HOOK_ENV = "RISTAR_POOL_MEMORY_MB_FILE"
+WAIT_HOOK_ENV = "RISTAR_POOL_WAIT_SECONDS"
 _tickets = itertools.count(1)
 _ticket_lock = threading.Lock()
 
@@ -190,11 +193,60 @@ def pool_from_env():
     return Pool(directory) if directory else None
 
 
+@functools.lru_cache(maxsize=1)
+def shared_pool_dir():
+    root = Path(__file__).resolve().parent.parent
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=5)
+        if result.returncode == 0 and result.stdout.strip():
+            return Path(result.stdout.strip()) / "ristar-slots"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return root / "build" / ".slots"
+
+
+def private_pool_hook_allowed():
+    directory = os.environ.get("RISTAR_SLOT_POOL")
+    if not directory:
+        return False
+    return os.path.realpath(directory) != os.path.realpath(shared_pool_dir())
+
+
+def hook_memory_mb():
+    if not private_pool_hook_allowed():
+        return None
+    path = os.environ.get(MEMORY_HOOK_ENV)
+    if not path:
+        return None
+    try:
+        return int(Path(path).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
 def available_mb():
+    hooked = hook_memory_mb()
+    if hooked is not None:
+        return hooked
     for line in Path("/proc/meminfo").read_text().splitlines():
         if line.startswith("MemAvailable:"):
             return int(line.split()[1]) // 1024
     return 0
+
+
+def wait_poll_seconds():
+    if private_pool_hook_allowed():
+        raw = os.environ.get(WAIT_HOOK_ENV)
+        if raw:
+            try:
+                value = float(raw)
+            except ValueError:
+                value = 0
+            if value > 0:
+                return value
+    return 20
 
 
 def own_ticket_share(pool):
@@ -213,12 +265,14 @@ def exclusive(label, command):
         print(f"display lock: {label}: inherited pool share; run ./dev <target> instead of nesting an exclusive check under a hold or --heavy",
               flush=True)
 
+    poll_seconds = wait_poll_seconds()
+
     def wait_for_memory():
         avail = available_mb()
         while avail < threshold_mb:
             print(f"display lock: {label}: MemAvailable={avail} MB below {threshold_mb} MB; waiting",
                   flush=True)
-            time.sleep(20)
+            time.sleep(poll_seconds)
             avail = available_mb()
         return avail
 
