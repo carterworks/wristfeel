@@ -225,6 +225,7 @@ $(NOHAND_TRACE_BIN): $(NOHAND_TRACE_OBJS)
 build: rom-check
 	+@$(MAKE) --no-print-directory translate
 	+@$(MAKE) --no-print-directory -j$(JOBS) game-binaries
+	@echo "PASS: build"
 
 game-binaries: $(GAME_BINARIES)
 

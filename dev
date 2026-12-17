@@ -20,7 +20,7 @@ HEAVY_TARGETS="
   oracle-z80 oracle-z80-table check-z80-oracle
   ym-vectors check-ym-oracle check-sdl-input check-verify-tree
   check-verify-leaf check-rig-defer check-hand hand-verify hand-accept hand-accept-batch
-  check-ref-pictures check-sound check-movies movies-measure pictures check-game-sound
+  check-ref-pictures check-ref-pictures-corpus check-hand-corpus check-core-coverage core-measure core-select check-sound check-movies movies-measure pictures check-game-sound
   ref-sound check-ref-sound ym-compare check-ym check-audio
   check-platform-render check-assets-levels z80-difftest check-z80-difftest-selftest check-session
   check-clean-build check-trap-report
@@ -28,13 +28,14 @@ HEAVY_TARGETS="
   check-deferral-empty check-timing-vectors check-timing-lead-rig timing-lead-rig-expect
   ${RISTAR_HEAVY_TARGETS:-}
 "
-# check-difftest* is one target per difftest family; web-* is every Emscripten build.
+# check-difftest* is one target per difftest family; web-* is every Emscripten build;
+# test-* is every suite.
 IFS=$' \t' read -r -a heavy_list <<<"${HEAVY_TARGETS//$'\n'/ }"
 
 is_heavy() {
   local t
   case "$1" in
-    check-difftest* | web-*) return 0 ;;
+    check-difftest* | web-* | test-* | suites-record | soak) return 0 ;;
   esac
   for t in "${heavy_list[@]}"; do
     if [ "$t" = "$1" ]; then
@@ -149,7 +150,16 @@ take_verify_slot() {
   done
 }
 
-mem_max="${RISTAR_MEM_MAX:-5G}"
+# A suite runs its checks side by side up to the scheduler's memory budget
+# (RISTAR_MEM_BUDGET_MB, tests/infra/checks.txt), so its cap is that plus room for
+# the suite's own processes.
+suite_cap=5G
+for target in "$@"; do
+  case "$target" in
+    test | test-* | suites-record | soak) suite_cap="$(( ${RISTAR_MEM_BUDGET_MB:-6144} + 2048 ))M" ;;
+  esac
+done
+mem_max="${RISTAR_MEM_MAX:-$suite_cap}"
 swap_max="${RISTAR_MEM_SWAP_MAX:-1G}"
 
 # One runaway job (a test accumulating data, a long comparison) has taken the
@@ -198,6 +208,17 @@ run_capped() {
   exit "$rc"
 }
 
+# Every checkout of the repository shares one pool of CPU slots and memory
+# (tools/slot_pool.py); its state lives in the git directory they all share, the
+# only place inside the repository that every worktree sees.
+common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+if [ -z "${RISTAR_SLOT_POOL:-}" ]; then
+  if [ -n "$common" ] && [ -d "$common" ]; then
+    export RISTAR_SLOT_POOL="$common/ristar-slots"
+  else
+    export RISTAR_SLOT_POOL="$root/build/.slots"
+  fi
+fi
 if [ -n "${RISTAR_DEV_SHELL:-}" ]; then
   in_shell=1
 else
@@ -268,8 +289,41 @@ elif [ "$want_slot" = 1 ] && [ -z "${RISTAR_HEAVY_LOCK_HELD:-}" ] &&
   take_verify_slot
 fi
 
+# A heavy command holds its share of the machine-wide pool while it runs (CPU
+# slots and memory from tests/infra/checks.txt); a suite takes shares per check
+# instead, an exclusive target takes the whole pool itself (an outer share would
+# deadlock it behind its own waiter), and a nested command already runs inside
+# its parent's share.
+pool_cpu=0
+if [ "$want_lock" = 1 ] && [ -z "${RISTAR_POOL_INHERITED:-}" ]; then
+  pool_cpu=1 pool_mem=1000
+  if [ "$mode" = make ]; then
+    for target in "$@"; do
+      case "$target" in
+        test | test-* | suites-record | soak) pool_cpu=0; break ;;
+      esac
+      row="$(awk -v t="$target" '$1 == t && NF >= 5 {
+        ex = 0
+        for (i = 6; i <= NF; i++) if ($i == "exclusive") ex = 1
+        print $2, $3, ex
+        exit
+      }' "$root/tests/infra/checks.txt" 2>/dev/null || true)"
+      if [ -n "$row" ]; then
+        read -r pool_cpu pool_mem exclusive <<<"$row"
+        if [ "$exclusive" = 1 ]; then
+          pool_cpu=0
+        fi
+        break
+      fi
+    done
+  fi
+fi
+
 if [ "$mode" = make ]; then
   set -- make --no-print-directory -C "$root" "$@"
+fi
+if [ "$pool_cpu" != 0 ]; then
+  set -- python3 "$root/tools/slot_pool.py" hold "$pool_cpu" "$pool_mem" "$label" -- "$@"
 fi
 if [ "$in_shell" = 0 ]; then
   set -- nix develop "$root$shell" --command "$@"

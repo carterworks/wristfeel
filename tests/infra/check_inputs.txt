@@ -1,0 +1,47 @@
+# The inputs of each stamped check (tools/stamp_inputs.py, docs/notes/test_speed.md,
+# "Stamps"): a file, a directory (all below it) or a glob, relative to the repository.
+# A suite skips a check whose inputs hash to the stamp of its last PASS; FULL=1
+# runs everything.  A check without a line here always runs.  Lists are generous on
+# purpose: an extra input costs a rerun, a missing one a skipped check that should
+# have failed; `./dev check-stamp-inputs` runs the stamped checks under strace and
+# fails on any repository file a check reads that its list does not cover.
+# Every check also reads the build rules, the tools and src/game/replacements.txt
+# (the Makefile reads it with $(shell)), and every line lists flake.nix and
+# flake.lock so a compiler change through the flake invalidates every stamp.  A
+# generated tree a check rewrites only where
+# its content changed (tools/translate.py write_text) is read before it is written, so
+# it is listed too: it costs one extra run after a change, never a missed one.
+check-hand-helpers      Makefile mk/ tools/ db/ rom/ src/game/replacements.txt src/platform/ src/game/ tests/hand/ build/tests/hand/ flake.nix flake.lock
+check-indirect-surface  Makefile mk/ tools/ db/ rom/ src/game/replacements.txt tests/indirect_surface/ build/gen/ramcode_ff9000.bin flake.nix flake.lock
+check-indirect-surface-low  Makefile mk/ tools/ db/ rom/ src/game/replacements.txt tests/indirect_surface/ build/gen/ramcode_ff9000.bin flake.nix flake.lock
+check-indirect-surface-mid  Makefile mk/ tools/ db/ rom/ src/game/replacements.txt tests/indirect_surface/ build/gen/ramcode_ff9000.bin flake.nix flake.lock
+check-indirect-surface-high  Makefile mk/ tools/ db/ rom/ src/game/replacements.txt tests/indirect_surface/ build/gen/ramcode_ff9000.bin flake.nix flake.lock
+check-indirect-surface-top  Makefile mk/ tools/ db/ rom/ src/game/replacements.txt tests/indirect_surface/ build/gen/ramcode_ff9000.bin flake.nix flake.lock
+check-verify-tree       Makefile mk/ tools/ db/ rom/ src/game/replacements.txt tests/verify/ build/gen/ build/verify/gen/ src/ flake.nix flake.lock
+check-translate         Makefile mk/ tools/ db/ rom/ src/game/replacements.txt tests/translate/ src/ build/gen/ build/check-translate/ flake.nix flake.lock
+check-cycles            Makefile mk/ tools/ db/ rom/ src/game/replacements.txt oracle/ build/oracle/ flake.nix flake.lock
+check-decode            Makefile mk/ tools/ db/ rom/ src/game/replacements.txt oracle/ build/oracle/ flake.nix flake.lock
+check-db                Makefile mk/ tools/ db/ rom/ src/game/replacements.txt tests/test_db.py flake.nix flake.lock
+check-analysis-unit     Makefile mk/ tools/ db/ rom/ src/game/replacements.txt flake.nix flake.lock
+check-worklist          Makefile mk/ tools/ db/ rom/ src/game/replacements.txt src/game/ build/gen/ build/movies/coverage/ flake.nix flake.lock
+check-callgraph-tables  Makefile mk/ tools/ db/ rom/ src/game/replacements.txt tests/callgraph/ build/gen/ build/analysis/ build/ref/idle/ build/ref/level1/ oracle/ movies/ flake.nix flake.lock
+check-capture-cache-controls Makefile mk/ tools/ tests/infra/controls_cache.sh tests/infra/controls_pin.sh tests/infra/equal_frames.txt tests/infra/pinned.txt tests/verify/check_hand.py db/ rom/ movies/ flake.nix flake.lock src/ oracle/
+check-ref-pictures-smoke-menu Makefile mk/ tools/ tests/infra/core_segments_smoke_menu.txt tests/infra/pinned.txt tests/infra/equal_frames.txt db/ rom/ flake.nix flake.lock src/ movies/ oracle/ tests/ref_pictures/
+check-ref-pictures-smoke-rush Makefile mk/ tools/ tests/infra/core_segments_smoke_rush.txt tests/infra/pinned.txt tests/infra/equal_frames.txt db/ rom/ flake.nix flake.lock src/ movies/ oracle/ tests/ref_pictures/
+check-ref-pictures-smoke-round1 Makefile mk/ tools/ tests/infra/core_segments_smoke_round1.txt tests/infra/pinned.txt tests/infra/equal_frames.txt db/ rom/ flake.nix flake.lock src/ movies/ oracle/ tests/ref_pictures/
+check-ref-pictures-smoke-time Makefile mk/ tools/ tests/infra/core_segments_smoke_time.txt tests/infra/pinned.txt tests/infra/equal_frames.txt db/ rom/ flake.nix flake.lock src/ movies/ oracle/ tests/ref_pictures/
+check-ref-pictures-smoke-continue Makefile mk/ tools/ tests/infra/core_segments_smoke_continue.txt tests/infra/pinned.txt tests/infra/equal_frames.txt db/ rom/ flake.nix flake.lock src/ movies/ oracle/ tests/ref_pictures/
+check-ref-pictures-smoke-continue_yes Makefile mk/ tools/ tests/infra/core_segments_smoke_continue_yes.txt tests/infra/pinned.txt tests/infra/equal_frames.txt db/ rom/ flake.nix flake.lock src/ movies/ oracle/ tests/ref_pictures/
+check-ref-pictures-smoke-round2_held Makefile mk/ tools/ tests/infra/core_segments_smoke_round2_held.txt tests/infra/pinned.txt tests/infra/equal_frames.txt db/ rom/ flake.nix flake.lock src/ movies/ oracle/ tests/ref_pictures/
+check-ref-pictures-smoke-round2_sound Makefile mk/ tools/ tests/infra/core_segments_smoke_round2_sound.txt tests/infra/pinned.txt tests/infra/equal_frames.txt db/ rom/ flake.nix flake.lock src/ movies/ oracle/ tests/ref_pictures/
+check-ref-pictures-smoke-owner Makefile mk/ tools/ tests/infra/core_segments_smoke_owner.txt tests/infra/pinned.txt tests/infra/equal_frames.txt db/ rom/ flake.nix flake.lock src/ movies/ oracle/ tests/ref_pictures/
+check-pin-controls      Makefile mk/ tools/ db/ rom/ movies/ src/ tests/infra/controls_pin.sh tests/infra/pinned.txt flake.nix flake.lock
+check-landing-gate      Makefile mk/ tools/ tests/landing_gate/ docs/briefs/integrator.md flake.nix flake.lock
+check-landing-gate-rom  Makefile mk/ tools/landing_rules/ tests/landing_gate/ rom/ flake.nix flake.lock
+check-rom-scan-tree     Makefile mk/ tools/ tests/rom_scan_tree/ flake.nix flake.lock
+check-build-id          Makefile mk/ tools/ tests/trap_report/ src/platform/ db/ flake.nix flake.lock
+check-game-sound-control Makefile mk/ tools/ tests/game_sound/ db/ rom/ oracle/ movies/ src/ flake.nix flake.lock
+check-vdp-render-control Makefile mk/ tools/ tests/platform/ src/platform/ rom/ movies/ oracle/ flake.nix flake.lock
+check-line-redraw       Makefile mk/ tools/ tests/platform/ src/platform/ oracle/ flake.nix flake.lock
+check-sdl-audio-split   Makefile mk/ tools/ tests/game_sound/ db/ rom/ src/platform/ src/ flake.nix flake.lock
+check-play-timeline-control Makefile mk/ tools/ db/ rom/ dev play src/game/replacements.txt src/ tests/play/ tests/play/timeline_exec.sh tests/sdl/ build/play-check/ build/play-check-control/ flake.nix flake.lock

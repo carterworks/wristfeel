@@ -118,7 +118,7 @@ class CaptureCache:
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
-    def open(self, key):
+    def open(self, key, on_damaged=None):
         """The verified entry, or None on a miss.  Call inside locked(key)."""
         if refresh_requested():
             return None
@@ -129,11 +129,19 @@ class CaptureCache:
             return None
         try:
             entry = Entry(path, _parse_manifest(text))
+            try:
+                stored_key_text = (path / "key.txt").read_bytes()
+            except FileNotFoundError:
+                raise CacheCorrupt(f"{path.name}/key.txt: missing") from None
+            if hashlib.sha256(stored_key_text).hexdigest() != key:
+                raise CacheCorrupt(f"{path.name}/key.txt: does not match the requested key")
             for name in entry.rows:
                 if not (path / "data" / (name + ".z")).is_file():
                     raise CacheCorrupt(f"{path.name}/{name}: missing")
         except CacheCorrupt as error:
             print(f"capture-cache: damaged entry {path.name}: {error}; capturing again", flush=True)
+            if on_damaged is not None:
+                on_damaged(error)
             self.drop(key)
             return None
         os.utime(path / "MANIFEST")

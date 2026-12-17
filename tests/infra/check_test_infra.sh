@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # check-test-infra: negative controls for the test-speed machinery
-# (docs/notes/test_speed.md): the reference-capture cache, the parallel runner.
-# Runs tools/ref_pictures.py on fake binaries (tests/infra/fake_capture.py) and
-# three tiny movies in a sandbox under build/work/test-infra, so it takes seconds.
+# (docs/notes/test_speed.md section 4): the reference-capture cache, the parallel
+# runner, planned prefixes, stamps, the suite budget and the machine-wide pool.
+# Runs tools/ref_pictures.py and tools/test_suite.py on fake binaries
+# (tests/infra/fake_capture.py), three tiny movies and a demo Makefile in a sandbox
+# under build/work/test-infra with a private slot pool, so it takes seconds.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 work=$root/build/work/test-infra
@@ -14,6 +16,8 @@ ok() { controls=$((controls + 1)); echo "ok $controls $*"; }
 
 rm -rf "$work"
 mkdir -p "$sb/movies" "$sb/bin"
+export RISTAR_SLOT_POOL=$work/pool
+unset RISTAR_POOL_INHERITED FULL SERIAL SAMPLE_SEED
 cp "$root/tests/infra/fake_capture.py" "$sb/bin/fake-ref"
 cp "$root/tests/infra/fake_capture.py" "$sb/bin/fake-game"
 chmod +x "$sb/bin/fake-ref" "$sb/bin/fake-game"
@@ -184,5 +188,71 @@ run_jobs: FAILED broken exit=3 log=$work/jobs-par/broken.log"
 [ "$(cat "$work/jobs-par.out")" = "$expected" ] || fail "run_jobs output: $(cat "$work/jobs-par.out")"
 cmp -s "$work/jobs-par.out" "$work/jobs-ser.out" || fail "run_jobs SERIAL=1 output differs"
 ok "(g) run_jobs prints in list order whatever the finishing order, names the failed job and its log, SERIAL=1 identical"
+
+printf 'm1 held 20 20 20\n' >"$work/plan.txt"
+pictures "$sb" --plan "$work/plan.txt" --config held >"$work/plan-clean.out" 2>/dev/null ||
+  fail "a plan prefix with its floors failed on the unchanged game: $(tail -n 1 "$work/plan-clean.out")"
+grep -q '^m1 held: frames=20 equal=20 ' "$work/plan-clean.out" || fail "the plan did not replay m1 for 20 frames: $(cat "$work/plan-clean.out")"
+FAKE_DIFF=3 pictures "$sb" --plan "$work/plan.txt" --config held >"$work/plan-inside.out" 2>/dev/null &&
+  fail "a game change inside a planned prefix passed"
+FAKE_DIFF=30 pictures "$sb" --plan "$work/plan.txt" --config held >"$work/plan-outside.out" 2>/dev/null ||
+  fail "a game change past the planned prefix failed the prefix"
+ok "plan: a prefix replays only its frames against its floors; a change inside it fails ($(tail -n 1 "$work/plan-inside.out")), one past its end is not seen (what the sample and ./dev soak are for)"
+
+suite=$work/suite
+mkdir -p "$suite"
+printf 'check-a:\n\t@cat a.txt; if grep -qx "ok.*" a.txt; then echo "PASS: check-a"; else echo "FAIL: check-a"; exit 1; fi\ncheck-b:\n\t@sleep 0.5; echo "PASS: check-b"\n' >"$suite/Makefile"
+printf 'check-a 1 10 demo plain\ncheck-b 1 10 demo plain\n' >"$suite/checks.txt"
+printf 'check-a a.txt tools/\n' >"$suite/inputs.txt"
+printf 'ok\n' >"$suite/a.txt"
+mkdir -p "$suite/tools"
+printf 'tracked = 1\n' >"$suite/tools/tracked.py"
+demo() {
+  python3 "$root/tools/test_suite.py" demo --root "$suite" --table "$suite/checks.txt" --inputs "$suite/inputs.txt" \
+    --times-dir "$suite/times" --baseline "$suite/none.txt" "$@"
+}
+demo >"$work/demo1.out" || fail "demo suite: $(tail -n 3 "$work/demo1.out")"
+mkdir -p "$suite/tools/__pycache__"
+printf 'cache\n' >"$suite/tools/__pycache__/x.pyc"
+demo >"$work/demo2.out" || fail "demo suite, second run: $(tail -n 3 "$work/demo2.out")"
+grep -q '^check-a: inputs unchanged since its last PASS' "$work/demo2.out" || fail "an unchanged check ran again or a Python cache file changed the stamp: $(cat "$work/demo2.out")"
+grep -q '^check-b: inputs unchanged' "$work/demo2.out" && fail "a check without declared inputs was skipped"
+printf 'tracked = 2\n' >"$suite/tools/tracked.py"
+demo >"$work/demo-tools.out" || fail "demo suite after a tracked tools .py change failed"
+grep -q 'inputs unchanged' "$work/demo-tools.out" && fail "a changed tracked .py under tools/ did not run its check: $(cat "$work/demo-tools.out")"
+FULL=1 demo >"$work/demo3.out" || fail "FULL=1 demo suite failed"
+grep -q 'inputs unchanged' "$work/demo3.out" && fail "FULL=1 skipped a stamped check"
+printf 'ok2\n' >"$suite/a.txt"
+demo >"$work/demo4.out" || fail "demo suite after an input change failed"
+grep -q 'inputs unchanged' "$work/demo4.out" && fail "a changed input did not run its check"
+printf 'bad\n' >"$suite/a.txt"
+demo >"$work/demo5.out" && fail "a failing check passed its suite"
+grep -q '^FAIL: demo check-a' "$work/demo5.out" || fail "the suite did not name the failing check: $(tail -n 2 "$work/demo5.out")"
+printf 'ok2\n' >"$suite/a.txt"
+demo >"$work/demo6.out" || fail "demo suite after the fix failed"
+grep -q 'inputs unchanged' "$work/demo6.out" && fail "a FAIL left a stamp: the rerun after a failure was skipped"
+ok "stamps: an unchanged check is skipped with its last output, Python cache files are ignored, a changed tracked .py or other input runs it, FULL=1 runs it, a FAIL leaves no stamp"
+
+demo --budget 0.001 >"$work/demo-budget.out" && fail "a suite over its budget passed"
+grep -q '^FAIL: demo budget [0-9]* > 0 ' "$work/demo-budget.out" || fail "no budget line: $(tail -n 2 "$work/demo-budget.out")"
+FULL=1 SERIAL=1 demo >"$work/demo-serial.out" || fail "SERIAL=1 demo suite failed"
+FULL=1 demo >"$work/demo-par.out" || fail "parallel demo suite failed"
+sections() { sed -n '/^== check-a$/,/^== demo:/p' "$1" | grep -v '^== demo:' | grep -v '^measured: '; }
+[ "$(sections "$work/demo-serial.out")" = "$(sections "$work/demo-par.out")" ] || fail "SERIAL=1 and parallel suite output differ"
+ok "suite budget: '$(grep '^FAIL: demo budget' "$work/demo-budget.out")'; SERIAL=1 and parallel print the same checks' output"
+
+python3 "$root/tests/infra/pool_control.py" "$root/tools" "$work/pool-test" ||
+  fail "the machine-wide pool admitted more than its slots, kept a dead holder's share, or broke the backfill rule"
+ok "machine-wide pool: six processes on two slots never run more than two at once; a killed holder's share returns within 5 s; a small job starts beside a waiting large one until the large one has waited the backfill bound"
+
+if ! lock_out=$(bash "$root/tests/infra/control_display_lock.sh" 2>&1); then
+  fail "display lock control: $(printf '%s\n' "$lock_out" | tail -n 8 | tr '\n' ' ')"
+fi
+ok "display lock deadlock control: $(printf '%s\n' "$lock_out" | tail -n 1)"
+
+if ! nested_out=$(python3 "$root/tests/infra/control_pool_deadlock.py" --work "$work/pool-deadlock" 2>&1); then
+  fail "pool holder-with-child control: $(printf '%s\n' "$nested_out" | tail -n 4 | tr '\n' ' ')"
+fi
+ok "pool holder-with-child deadlock control: $(printf '%s\n' "$nested_out" | tail -n 1)"
 
 echo "PASS: check-test-infra controls=$controls"

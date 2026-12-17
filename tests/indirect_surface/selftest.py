@@ -13,6 +13,7 @@ pre-fix 045F1E (m6), each false beyond/domain/peer claim, a beyond record
 removed, an inline@ slot that is code only because the record says so (S6),
 and every ratchet key moved the wrong way by one."""
 
+import concurrent.futures
 import os
 import shutil
 import subprocess
@@ -22,6 +23,8 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TOOL = os.path.join(ROOT, "tools", "indirect_surface.py")
 SIDECAR = "indirect_sites.txt"
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from run_jobs import Slots  # noqa: E402
 
 
 def option(argv, name):
@@ -224,62 +227,121 @@ PASS_CASES = [
 ]
 
 
+RECORD_CASES = [
+    ("table without a reason", lambda d: edit(d, strip_reason)),
+    ("speculative entry without provenance", lambda d: edit(d, strip_provenance)),
+    ("site without a record", lambda d: edit(d, drop_site)),
+    ("observed edge outside its table", observed_outside_table),
+] + CASES
+RATCHET_CASES_ALL = [
+    ("ratchet: %s moved by %d in the stored file" % (key, delta), ("ratchet", key, delta),
+     "check-indirect-surface %s=" % key, "FAIL") for key, delta in RATCHET_CASES
+]
+PARTS = ("low", "mid", "high", "top")
+
+
+def cases_for(part):
+    records = [(name, mutate, None, "FAIL") for name, mutate in RECORD_CASES]
+    ratchet = list(RATCHET_CASES_ALL)
+    gaps = [(name, mutate, expect, "FAIL") for name, mutate, expect in GAP_CASES]
+    passed = [(name, mutate, absent, "PASS") for name, mutate, absent in PASS_CASES]
+    if part is None:
+        return records + ratchet + gaps + passed
+    if part == "low":
+        return records
+    if part == "mid":
+        return ratchet + passed
+    if part == "high":
+        return gaps[:16]
+    if part == "top":
+        return gaps[16:]
+    raise SystemExit("selftest: unknown part %r" % part)
+
+
 def main(argv):
+    argv = list(argv)
+    part = None
+    list_cases = False
+    rest = []
+    index = 0
+    while index < len(argv):
+        if argv[index] == "--part" and index + 1 < len(argv):
+            part = argv[index + 1]
+            index += 2
+        elif argv[index] == "--list-cases":
+            list_cases = True
+            index += 1
+        else:
+            rest.append(argv[index])
+            index += 1
+    if part is not None and part not in PARTS:
+        print("FAIL: indirect-surface-selftest unknown part %s" % part)
+        return 1
+    if list_cases:
+        for case in cases_for(part):
+            print(case[0])
+        return 0
+    argv = rest
     db = option(argv, "--db")
     stored = option(argv, "--stored")
     if not os.path.exists(stored):
         print("FAIL: indirect-surface-selftest no stored surface")
         return 1
-    cases = [
-        ("table without a reason", lambda d: edit(d, strip_reason)),
-        ("speculative entry without provenance", lambda d: edit(d, strip_provenance)),
-        ("site without a record", lambda d: edit(d, drop_site)),
-        ("observed edge outside its table", observed_outside_table),
-    ] + CASES
-    cases = [(name, mutate, None, "FAIL") for name, mutate in cases]
-    cases += [("ratchet: %s moved by %d in the stored file" % (key, delta), ("ratchet", key, delta),
-               "check-indirect-surface %s=" % key, "FAIL") for key, delta in RATCHET_CASES]
-    cases += [(name, mutate, expect, "FAIL") for name, mutate, expect in GAP_CASES]
-    cases += [(name, mutate, absent, "PASS") for name, mutate, absent in PASS_CASES]
-    failures = []
-    for name, mutate, expect, outcome in cases:
-        scratch = tempfile.mkdtemp(prefix="indirect-selftest-")
-        try:
-            copy = os.path.join(scratch, "db")
-            shutil.copytree(db, copy)
-            args = list(argv)
-            if isinstance(mutate, tuple):
-                _, key, delta = mutate
-                lowered = os.path.join(scratch, "surface.txt")
-                with open(stored, "r", encoding="utf-8") as source, open(lowered, "w", encoding="utf-8") as target:
-                    for line in source:
-                        fields = line.split()
-                        if len(fields) == 2 and fields[0] == key:
-                            line = "%s %d\n" % (key, int(fields[1]) + delta)
-                        target.write(line)
-                args[args.index("--stored") + 1] = lowered
-            else:
-                mutate(copy)
-            code, last, first_error, errors = run_check(args, copy)
-            errors = errors + [last]
-        finally:
-            shutil.rmtree(scratch, ignore_errors=True)
+    cases = cases_for(part)
+    slots = Slots()
+
+    def run_case(case):
+        name, mutate, expect, outcome = case
+        with slots.hold(250, label="indirect-selftest"):
+            scratch = tempfile.mkdtemp(prefix="indirect-selftest-")
+            try:
+                copy = os.path.join(scratch, "db")
+                shutil.copytree(db, copy)
+                args = list(argv)
+                if isinstance(mutate, tuple):
+                    _, key, delta = mutate
+                    lowered = os.path.join(scratch, "surface.txt")
+                    with open(stored, "r", encoding="utf-8") as source, open(lowered, "w", encoding="utf-8") as target:
+                        for line in source:
+                            fields = line.split()
+                            if len(fields) == 2 and fields[0] == key:
+                                line = "%s %d\n" % (key, int(fields[1]) + delta)
+                            target.write(line)
+                    args[args.index("--stored") + 1] = lowered
+                else:
+                    mutate(copy)
+                code, last, first_error, errors = run_check(args, copy)
+                errors = errors + [last]
+            finally:
+                shutil.rmtree(scratch, ignore_errors=True)
+        failure = None
         if outcome == "PASS":
             if code != 0 or not last.startswith("PASS:") or any(expect in error for error in errors):
-                failures.append(name)
+                failure = name
         elif code == 0 or not last.startswith("FAIL:"):
-            failures.append(name)
+            failure = name
         elif expect is not None and not any(expect in error for error in errors):
-            failures.append(name + " (no error naming %r)" % expect.strip())
+            failure = name + " (no error naming %r)" % expect.strip()
         if expect is not None and outcome == "FAIL":
             first_error = next((error for error in errors if expect in error), first_error)
-        print("selftest %-42s -> rc=%d %s" % (name, code, last))
+        lines = ["selftest %-42s -> rc=%d %s" % (name, code, last)]
         if first_error:
-            print("    " + first_error[:200])
+            lines.append("    " + first_error[:200])
+        return failure, lines
+
+    failures = []
+    with concurrent.futures.ThreadPoolExecutor(slots.parallel) as pool:
+        for failure, lines in pool.map(run_case, cases):
+            if failure:
+                failures.append(failure)
+            print("\n".join(lines), flush=True)
     if failures:
         print("FAIL: indirect-surface-selftest wrong outcome: " + ", ".join(failures))
         return 1
-    print("PASS: indirect-surface-selftest cases=%d" % len(cases))
+    if part is None:
+        print("PASS: indirect-surface-selftest cases=%d" % len(cases))
+    else:
+        print("PASS: indirect-surface-selftest part=%s cases=%d" % (part, len(cases)))
     return 0
 
 

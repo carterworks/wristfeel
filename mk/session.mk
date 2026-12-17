@@ -17,7 +17,25 @@ $(SESSION_GAME_SLEEP_OBJ): tests/session/game_sleep.c $(GAME_HDRS)
 $(SESSION_PACED_BIN): $(SDL_OBJS) $(SDL_INPUT_SCRIPT_OBJ) $(SESSION_GAME_SLEEP_OBJ)
 	$(CC) -g $^ $(SDL2_LIBS) -lm -Wl,--wrap=SDL_PollEvent -Wl,--wrap=sound_frame_end -o $@
 
-.PHONY: check-session
-check-session: $(ROM) $(HEADLESS_BIN) $(SDL_INPUT_BIN) $(SESSION_PACED_BIN) $(NO_CORE_DUMP_LIB)
-	@tests/sdl/without_devices.sh bash tests/session/check_session.sh "$(HEADLESS_BIN)" "$(SDL_INPUT_BIN)" "$(SESSION_PACED_BIN)" \
-	  "$(ROM)" "$(SESSION_MOVIE)" "$(SESSION_WORK)" "$(SESSION_LONG_FRAMES)" "$(SESSION_PACED_FRAMES)" "$(NO_CORE_DUMP_LIB)"
+SESSION_DEPS := $(ROM) $(HEADLESS_BIN) $(SDL_INPUT_BIN) $(SESSION_PACED_BIN) $(NO_CORE_DUMP_LIB)
+
+.PHONY: check-session check-session-playback check-session-pacing check-session-exit check-session-signals
+check-session: $(SESSION_DEPS)
+	@python3 tools/slot_pool.py exclusive check-session -- tests/sdl/without_devices.sh bash tests/session/check_session.sh "$(HEADLESS_BIN)" "$(SDL_INPUT_BIN)" "$(SESSION_PACED_BIN)" \
+	  "$(ROM)" "$(SESSION_MOVIE)" "$(SESSION_WORK)" "$(SESSION_LONG_FRAMES)" "$(SESSION_PACED_FRAMES)" "$(NO_CORE_DUMP_LIB)" all
+
+check-session-playback: $(SESSION_DEPS)
+	@python3 tools/slot_pool.py exclusive check-session-playback -- tests/sdl/without_devices.sh bash tests/session/check_session.sh "$(HEADLESS_BIN)" "$(SDL_INPUT_BIN)" "$(SESSION_PACED_BIN)" \
+	  "$(ROM)" "$(SESSION_MOVIE)" "$(SESSION_WORK)/playback" "$(SESSION_LONG_FRAMES)" "$(SESSION_PACED_FRAMES)" "$(NO_CORE_DUMP_LIB)" playback
+
+check-session-pacing: $(SESSION_DEPS)
+	@python3 tools/slot_pool.py exclusive check-session-pacing -- tests/sdl/without_devices.sh bash tests/session/check_session.sh "$(HEADLESS_BIN)" "$(SDL_INPUT_BIN)" "$(SESSION_PACED_BIN)" \
+	  "$(ROM)" "$(SESSION_MOVIE)" "$(SESSION_WORK)/pacing" "$(SESSION_LONG_FRAMES)" "$(SESSION_PACED_FRAMES)" "$(NO_CORE_DUMP_LIB)" pacing
+
+check-session-exit: $(SESSION_DEPS)
+	@python3 tools/slot_pool.py exclusive check-session-exit -- tests/sdl/without_devices.sh bash tests/session/check_session.sh "$(HEADLESS_BIN)" "$(SDL_INPUT_BIN)" "$(SESSION_PACED_BIN)" \
+	  "$(ROM)" "$(SESSION_MOVIE)" "$(SESSION_WORK)/exit" "$(SESSION_LONG_FRAMES)" "$(SESSION_PACED_FRAMES)" "$(NO_CORE_DUMP_LIB)" exit
+
+check-session-signals: $(SESSION_DEPS)
+	@python3 tools/slot_pool.py exclusive check-session-signals -- tests/sdl/without_devices.sh bash tests/session/check_session.sh "$(HEADLESS_BIN)" "$(SDL_INPUT_BIN)" "$(SESSION_PACED_BIN)" \
+	  "$(ROM)" "$(SESSION_MOVIE)" "$(SESSION_WORK)/signals" "$(SESSION_LONG_FRAMES)" "$(SESSION_PACED_FRAMES)" "$(NO_CORE_DUMP_LIB)" signals

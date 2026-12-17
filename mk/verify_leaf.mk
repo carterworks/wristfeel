@@ -34,4 +34,4 @@ verify-leaf-lumps: $(ROM)
 	  $(if $(LABEL),--label "$(LABEL)")
 
 check-verify-leaf: $(ROM)
-	@python3 tools/verify_leaf.py check $(if $(ONLY),--only "$(ONLY)")
+	@python3 tests/verify/check_verify_leaf_jobs.py $(if $(ONLY),--only "$(ONLY)")

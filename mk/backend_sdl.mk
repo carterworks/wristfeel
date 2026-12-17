@@ -10,4 +10,5 @@ $(TEST_BACKEND_SDL): tests/platform/test_backend_sdl.c src/platform/backend_sdl.
 
 .PHONY: check-backend-sdl
 check-backend-sdl: $(TEST_BACKEND_SDL)
-	@SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy tests/sdl/without_devices.sh $(TEST_BACKEND_SDL)
+	@SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python3 tools/slot_pool.py exclusive check-backend-sdl -- \
+	  tests/sdl/without_devices.sh $(TEST_BACKEND_SDL)

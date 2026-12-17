@@ -7,10 +7,13 @@ Run by `./dev check-hand` after `build`, inside the heavy lock:
    check-shipped) and the leaf verifier passes on the shipped directory;
 2. ristar-trace-defer and the no-hand build use the game's own deferral set;
 3. the hand build and the no-hand build (translated bodies, run-time deferral
-   of the same set) write identical hashes.txt on every movie under movies/;
+   of the same set) write identical hashes.txt on every movie under movies/,
+   or, with --plan, on the prefixes the plan lists (tools/core_plan.py: those
+   covering everything the corpus executes inside the shipped functions plus a
+   seeded stratified sample; `./dev soak` runs every movie whole);
 4. the game traced against the rig with that set is equal record for record,
    with time, on idle and level1;
-5. the trace build counts, per movie, how often each function ran, how many
+5. the trace build counts, per movie (or planned prefix), how often each function ran, how many
    interrupts were accepted at its sync points and how many abandoned its
    frame; the no-hand trace build must give the same counts.
 
@@ -23,6 +26,7 @@ verifier as evidence; it is named.
 
 import argparse
 import concurrent.futures
+import datetime
 import os
 import re
 import shutil
@@ -33,6 +37,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import hand_accept  # noqa: E402
+from run_jobs import Slots  # noqa: E402
 
 BUILD = os.path.join(ROOT, "build")
 ROM = os.path.join(ROOT, "rom", "ristar.md")
@@ -43,19 +48,56 @@ NOHAND_HEADLESS = os.path.join(BUILD, "nohand", "ristar-headless")
 HAND_TRACE = os.path.join(BUILD, "ristar-trace")
 NOHAND_TRACE = os.path.join(BUILD, "nohand", "ristar-trace")
 TRACE_MOVIES = (("idle", 3000), ("level1", 3600))
-JOBS = 4
+SLOTS = Slots()
+PLAN = {}
+PLAN_META = {}
 
 
 class CheckError(Exception):
     pass
 
 
+def one_line(text):
+    return "; ".join(line.strip() for line in str(text).splitlines() if line.strip())
+
+
+def sample_suffix(meta):
+    keys = ("target", "seed", "replayed", "corpus_frames", "worst_window")
+    if not meta or any(key not in meta for key in keys):
+        return ""
+    return (" seed={seed} replayed={replayed} of {corpus_frames} "
+            "worst_window={worst_window} "
+            'replay="SAMPLE_SEED={seed} ./dev {target}"').format(**meta)
+
+
+def append_sample(meta, passed, detail=""):
+    keys = ("target", "seed", "replayed", "corpus_frames")
+    if not meta or any(key not in meta for key in keys):
+        return
+    line = ("%s %s seed=%s replayed=%s of %s " % (
+        datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        meta["target"], meta["seed"], meta["replayed"], meta["corpus_frames"]))
+    line += "PASS" if passed else "FAIL " + one_line(detail)
+    path = os.path.join(ROOT, "build", "test-times", "samples.txt")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+
+
 def fail(reason):
-    print("FAIL: check-hand %s" % reason)
+    detail = one_line(reason)
+    append_sample(PLAN_META, False, detail)
+    print("FAIL: check-hand %s%s" % (detail, sample_suffix(PLAN_META)))
     return 1
 
 
 def movie_frames(name):
+    if name in PLAN:
+        return PLAN[name]
+    return whole_frames(name)
+
+
+def whole_frames(name):
     with open(os.path.join(ROOT, "movies", name + ".txt"), "r",
               encoding="utf-8") as handle:
         for line in handle:
@@ -68,6 +110,38 @@ def movie_frames(name):
 def all_movies():
     return sorted(name[:-4] for name in os.listdir(os.path.join(ROOT, "movies"))
                   if name.endswith(".txt") and not name.endswith(".script.txt"))
+
+
+def load_plan(path):
+    """{movie: frames} of the sound configuration from a tools/core_plan.py plan."""
+    plan = {}
+    with open(path, "r", encoding="utf-8") as handle:
+        for line in handle:
+            if line.startswith("#"):
+                if not line.startswith("# meta:"):
+                    print(line.strip("# \n"))
+                continue
+            fields = line.split("#", 1)[0].split()
+            if fields and fields[1] == "sound":
+                plan[fields[0]] = int(fields[2])
+    return plan
+
+
+def load_plan_meta(path):
+    meta = {}
+    with open(path, "r", encoding="utf-8") as handle:
+        for line in handle:
+            if line.startswith("# meta:"):
+                for token in line[len("# meta:"):].split():
+                    key, sep, value = token.partition("=")
+                    if sep:
+                        meta[key] = value
+            elif line.startswith("# ") and " plan: seed=" in line and "target" not in meta:
+                meta["target"] = line[2:].split(" plan: seed=", 1)[0]
+    for key in ("seed", "replayed", "corpus_frames"):
+        if key in meta:
+            meta[key] = int(meta[key])
+    return meta
 
 
 def read_text(path):
@@ -99,11 +173,26 @@ def run_game(binary, movie, out, env=None):
     return result.returncode, last
 
 
+def longest_first(function, items, frames):
+    """function over items, the longest started first, the results in items' order."""
+    with concurrent.futures.ThreadPoolExecutor(SLOTS.parallel) as pool:
+        futures = {index: pool.submit(function, items[index])
+                   for index in sorted(range(len(items)), key=lambda i: -frames(items[i]))}
+        return [futures[index].result() for index in range(len(items))]
+
+
+def run_held(binary, movie, out, env=None):
+    with SLOTS.hold(150, movie_frames(movie), "check-hand:%s" % os.path.relpath(out, WORK)):
+        return run_game(binary, movie, out, env)
+
+
 def compare_movie(movie):
     hand_out = os.path.join(WORK, "runs", movie, "hand")
     nohand_out = os.path.join(WORK, "runs", movie, "nohand")
-    hand = run_game(HAND_HEADLESS, movie, hand_out)
-    nohand = run_game(NOHAND_HEADLESS, movie, nohand_out)
+    with concurrent.futures.ThreadPoolExecutor(2) as pair:
+        hand_run = pair.submit(run_held, HAND_HEADLESS, movie, hand_out)
+        nohand_run = pair.submit(run_held, NOHAND_HEADLESS, movie, nohand_out)
+        hand, nohand = hand_run.result(), nohand_run.result()
     hand_lines = read_text(os.path.join(hand_out, "hashes.txt")).splitlines()
     nohand_lines = read_text(os.path.join(nohand_out, "hashes.txt")).splitlines()
     frames = len(hand_lines) - 1
@@ -118,8 +207,9 @@ def compare_movie(movie):
         return movie, False, "frame counts differ: %d vs %d" % (
             len(hand_lines) - 1, len(nohand_lines) - 1)
     trap = "" if hand[0] == 0 else " exit=%d (%s)" % hand
-    return movie, True, "frames=%d/%d equal in all six columns%s" % (
-        frames, movie_frames(movie), trap)
+    prefix = "" if movie_frames(movie) == whole_frames(movie) else " (planned prefix of %d)" % whole_frames(movie)
+    return movie, True, "frames=%d/%d equal in all six columns%s%s" % (
+        frames, movie_frames(movie), prefix, trap)
 
 
 def trace_compare_with(movie, frames, defer):
@@ -139,12 +229,17 @@ def trace_compare(movie, frames):
     return trace_compare_with(movie, frames, GAME_SET)
 
 
+def trace_compare_held(movie, frames):
+    with SLOTS.hold(400, frames, "check-hand:trace-%s" % movie, cpu=2):
+        return trace_compare(movie, frames)
+
+
 def count_run(binary, movie, points_file, tag):
     out = os.path.join(WORK, "counts", movie, tag)
     counts_path = out + ".counts"
     env = dict(os.environ, RISTAR_COUNT_PCS=points_file,
                RISTAR_COUNT_OUT=counts_path)
-    code, last = run_game(binary, movie, out, env)
+    code, last = run_held(binary, movie, out, env)
     counts = {}
     if os.path.exists(counts_path):
         for line in read_text(counts_path).splitlines():
@@ -156,8 +251,12 @@ def count_run(binary, movie, points_file, tag):
 def main(argv):
     parser = argparse.ArgumentParser()
     parser.add_argument("--movies", help="space-separated subset of movies/")
+    parser.add_argument("--plan", help="tools/core_plan.py plan: replay only its sound prefixes")
     args = parser.parse_args(argv)
-    movies = args.movies.split() if args.movies else all_movies()
+    if args.plan:
+        PLAN.update(load_plan(args.plan))
+        PLAN_META.update(load_plan_meta(args.plan))
+    movies = args.movies.split() if args.movies else sorted(PLAN) if args.plan else all_movies()
     os.makedirs(WORK, exist_ok=True)
 
     try:
@@ -182,12 +281,20 @@ def main(argv):
         print("readability debt: %06X breaks %s (%s)"
               % (address, ",".join(rules),
                  hand_accept.relative(hand_accept.READABILITY_DEBT)))
-    for address in sorted(lines):
-        try:
-            print(hand_accept.run_verify_leaf(
-                address, hand_accept.function_dir(address), "check-hand"))
-        except hand_accept.AcceptError as error:
-            return fail(str(error).splitlines()[0])
+    def verify_one(address):
+        with SLOTS.hold(200, label="check-hand:verify-%06X" % address):
+            try:
+                return hand_accept.run_verify_leaf(
+                    address, hand_accept.function_dir(address), "check-hand"), None
+            except hand_accept.AcceptError as error:
+                return None, str(error).splitlines()[0]
+
+    with concurrent.futures.ThreadPoolExecutor(SLOTS.parallel) as pool:
+        verdicts = list(pool.map(verify_one, sorted(lines)))
+    for verdict, error in verdicts:
+        if error is not None:
+            return fail(error)
+        print(verdict)
 
     try:
         deferred = check_sets()
@@ -196,8 +303,11 @@ def main(argv):
     print("deferral set: build/gen/deferred.txt, %d addresses, used by "
           "ristar-trace-defer and the no-hand build" % deferred)
 
-    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
-        results = list(pool.map(compare_movie, movies))
+    # The rig traces write build/trace/<movie>, apart from the compare runs, so they
+    # start now and are reported in their place below.
+    traces = concurrent.futures.ThreadPoolExecutor(len(TRACE_MOVIES))
+    trace_runs = [traces.submit(trace_compare_held, movie, frames) for movie, frames in TRACE_MOVIES]
+    results = longest_first(compare_movie, movies, movie_frames)
     for movie, ok, detail in results:
         print("hand vs no-hand %s: %s" % (movie, detail))
     bad = [movie for movie, ok, _ in results if not ok]
@@ -205,8 +315,8 @@ def main(argv):
         return fail("hand build differs from the no-hand build on %s"
                     % " ".join(bad))
 
-    for movie, frames in TRACE_MOVIES:
-        code, last, detail = trace_compare(movie, frames)
+    for (movie, frames), run in zip(TRACE_MOVIES, trace_runs):
+        code, last, detail = run.result()
         for line in detail:
             print("trace %s: %s" % (movie, line))
         print("trace %s %d frames DEFER=build/gen/deferred.txt: %s"
@@ -241,9 +351,8 @@ def main(argv):
         handle.write("".join("%06X\n" % point for point in sorted(points)))
     jobs = [(binary, movie, tag) for movie in movies
             for binary, tag in ((HAND_TRACE, "hand"), (NOHAND_TRACE, "nohand"))]
-    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
-        runs = list(pool.map(lambda job: count_run(job[0], job[1], points_file,
-                                                   job[2]), jobs))
+    runs = longest_first(lambda job: count_run(job[0], job[1], points_file, job[2]),
+                         jobs, lambda job: movie_frames(job[1]))
     by_run = {(movie, tag): counts for movie, tag, _, _, counts in runs}
     exits = {(movie, tag): (code, last) for movie, tag, code, last, _ in runs}
     for movie, tag, code, last, counts in runs:
@@ -283,9 +392,10 @@ def main(argv):
     for address in never:
         print("never executed: %06X (the leaf verifier is its only evidence)"
               % address)
+    append_sample(PLAN_META, True)
     print("PASS: check-hand functions=%d executed=%d never_executed=%d "
-          "readability_debt=%d" % (len(lines), len(executed), len(never),
-                                   len(debt)))
+          "readability_debt=%d%s" % (len(lines), len(executed), len(never),
+                                     len(debt), sample_suffix(PLAN_META)))
     return 0
 
 

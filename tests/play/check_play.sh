@@ -535,7 +535,8 @@ command -v unshare >/dev/null || fail "unshare (util-linux) is not on PATH"
 # sockets that libxcb tries before the filesystem ones. Mounting needs root in a
 # user namespace, and the launcher must then run as the real uid again, hence two
 # nested namespaces. The owner's game controllers are hidden the same way (an
-# empty /dev/input, /dev/null over every hidraw node), so the controller line
+# empty /dev/input, /dev/null over every hidraw node, empty USB device trees,
+# whose enumeration wakes sleeping hubs for seconds), so the controller line
 # the game prints does not depend on what is plugged in.
 if [ "${PLAY_CHECK_INSIDE:-}" != 1 ]; then
   if ! make -q --no-print-directory -C "$root" translate || ! make -q --no-print-directory -C "$root" build/ristar; then
@@ -549,6 +550,10 @@ if [ "${PLAY_CHECK_INSIDE:-}" != 1 ]; then
     for node in /dev/hidraw*; do
       [ -e "$node" ] || continue
       mount --bind /dev/null "$node" || exit 1
+    done
+    for tree in /sys/bus/usb/devices /dev/bus/usb; do
+      [ -d "$tree" ] || continue
+      mount -t tmpfs tmpfs "$tree" || exit 1
     done
     PLAY_CHECK_INSIDE=1 exec unshare --user --map-user="$1" --map-group="$2" -- bash "$3" "$4" "$5" "$6" "$7"
   ' sh "$(id -u)" "$(id -g)" "${BASH_SOURCE[0]}" "$launcher" "$weston" "$out" "$no_core_dump"

@@ -11,11 +11,9 @@ A check is flagged SLOWER when it took more than 10% and more than 5 s longer
 than in the baseline (tests/infra/test_times.txt, written by the integrator from
 the landing run's table).
 
-The budget is judged on the suite's wall time corrected for other work on the
-machine: from /proc/stat the other processes' CPU time during the run is known,
-so when the machine was oversubscribed the wall time is divided by the factor
-(this run's cores + others' cores) / cores, never by more.  The correction can
-only excuse load that was measured; on a quiet machine adjusted = wall.
+The budget is judged on the suite's wall time.  The time is not corrected for load;
+the total line prints the load average at the start and at the end (/proc/loadavg),
+and only a run with nothing else running is a number of record.
 """
 
 import argparse
@@ -35,9 +33,13 @@ def cpu_counters():
     return sum(ticks[:8]) - idle
 
 
+def load_average():
+    return Path("/proc/loadavg").read_text().split()[0]
+
+
 def start(path):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(f"{time.time():.3f} {cpu_counters()} {os.getloadavg()[0]:.2f}\n")
+    Path(path).write_text(f"{time.time():.3f} {cpu_counters()} {load_average()}\n")
     return 0
 
 
@@ -64,8 +66,6 @@ def report(args):
     own_cpu = sum(row[2] or 0 for row in rows)
     others_cpu = max(0.0, machine_cpu - own_cpu)
     cores = os.cpu_count() or 1
-    factor = max(1.0, (own_cpu + others_cpu) / (wall * cores)) if wall > 0 else 1.0
-    adjusted = wall / factor
 
     lines = [f"== {args.suite}: time per check (seconds wall, cpu; peak MiB of the largest process; "
              f"baseline {args.baseline or 'none'})",
@@ -82,9 +82,9 @@ def report(args):
                 slower.append(label)
         lines.append(f"{label:32} {seconds:8.0f} {cpu if cpu is not None else 0:8.0f} "
                      f"{rss if rss is not None else 0:8d} {base_text:>9}  {note}".rstrip())
-    load_after = os.getloadavg()[0]
+    load_after = load_average()
     lines.append(f"{args.suite} total: wall={wall:.0f} s cpu={own_cpu:.0f} s others_cpu={others_cpu:.0f} s "
-                 f"cores={cores} load={float(load_before):.1f}->{load_after:.1f} adjusted={adjusted:.0f} s"
+                 f"cores={cores} load_start={float(load_before):.2f} load_end={float(load_after):.2f}"
                  + (f" budget={args.budget:.0f} s" if args.budget else ""))
     if slower:
         lines.append(f"{args.suite}: SLOWER than the baseline: {' '.join(slower)}")
@@ -95,9 +95,9 @@ def report(args):
         Path(args.out).write_text(text + "".join(
             f"{label} {seconds:.1f} {cpu if cpu is not None else '-'} {rss if rss is not None else '-'} {code}\n"
             for label, seconds, cpu, rss, code in rows))
-    if args.budget and adjusted > args.budget:
-        print(f"FAIL: {args.suite} budget {adjusted:.0f} > {args.budget:.0f} "
-              f"(wall {wall:.0f} s, others' load corrected by {factor:.2f})")
+    if args.budget and wall > args.budget:
+        print(f"FAIL: {args.suite} budget {wall:.0f} > {args.budget:.0f} "
+              f"(wall {wall:.0f} s, load_start={float(load_before):.2f} load_end={float(load_after):.2f})")
         return 1
     return 0
 

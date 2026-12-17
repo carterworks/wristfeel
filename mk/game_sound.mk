@@ -28,7 +28,8 @@ $(SDL_AUDIO_PROBE_BIN): $(SDL_OBJS) tests/game_sound/sdl_audio_probe.c $(GAME_HD
 
 .PHONY: check-sdl-audio
 check-sdl-audio: $(ROM) $(SDL_AUDIO_PROBE_BIN) $(SDL_BIN)
-	@bash tests/game_sound/check_sdl_audio.sh "$(SDL_AUDIO_PROBE_BIN)" "$(SDL_BIN)" "$(ROM)" movies/$(SDL_AUDIO_MOVIE).txt \
+	@python3 tools/slot_pool.py exclusive check-sdl-audio -- \
+	  bash tests/game_sound/check_sdl_audio.sh "$(SDL_AUDIO_PROBE_BIN)" "$(SDL_BIN)" "$(ROM)" movies/$(SDL_AUDIO_MOVIE).txt \
 	  "$(SDL_AUDIO_FRAMES)" "$(GAME_SOUND_WORK)"
 
 .PHONY: probe-sdl-audio-timing check-sdl-audio-split

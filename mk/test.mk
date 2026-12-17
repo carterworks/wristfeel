@@ -1,44 +1,52 @@
-TEST_CHECKS := check-analysis-unit check-db check-cycles check-decode \
-  check-difftest-selftest check-difftest check-platform-core \
-  check-hand-helpers \
-  check-platform-sched check-platform-vdp-io check-backend-sdl check-audio-bounded check-play check-local-kept \
-  check-vdp-render check-line-redraw check-ramcode check-ram-trampoline check-worklist \
-  check-game-objects-selftest check-game-objects analyze check-translate check-indirect-surface check-callgraph-tables check-clean-build \
-  check-sync-lists check-verify-tree check-verify-leaf check-rig-defer check-hand check-movies \
-  check-platform-render check-ref-pictures check-game-sound check-sdl-audio \
-  check-sdl-input check-session check-trap-report check-timing-lead check-deferral-empty \
-  check-timing-vectors check-timing-lead-rig check-clean check-test-infra
+# Which checks run in which suite, their memory weight and how they run:
+# tests/infra/checks.txt, the one list (docs/notes/test_speed.md).
+TEST_SUITES := test-translate test-translate-surface test-platform test-exact test-exact-smoke-menu test-exact-smoke-round1 test-exact-smoke-round2-held test-exact-smoke-round2-sound test-exact-other test-exact-hand test-play test-play-input test-play-session test-play-audio test-decomp test-decomp-hand test-web test-fast test-pictures
+TEST_BUDGET ?= 300
+TEST_FAST_BUDGET ?= 120
 
-# The per-check time table of the last run (the integrator copies it into the
-# pass log); TEST_TIMES_BASELINE holds the last landed pass's, written only by the
-# integrator with `tools/test_times.py baseline $(TEST_TIMES_RUN) > $(TEST_TIMES_BASELINE)`.
-TEST_TIMES_DIR := $(BUILD)/test-times
-TEST_TIMES_RUN := $(TEST_TIMES_DIR)/test.txt
-TEST_TIMES_TABLE := $(TEST_TIMES_DIR)/test-table.txt
-TEST_TIMES_BASELINE := tests/infra/test_times.txt
+# Every suite writes its per-check times to build/test-times/<suite>.txt and its
+# table to build/test-times/<suite>-table.txt (the integrator copies the table of
+# `test` into the pass log).  The baseline tests/infra/test_times.txt is the last
+# landed pass's, written only by the integrator:
+#   ./dev -- python3 tools/test_times.py baseline build/test-times/test.txt > tests/infra/test_times.txt
 
-.PHONY: test check-difftest check-test-infra
+.PHONY: test soak suites-record $(TEST_SUITES) check-difftest check-test-infra check-stamp-inputs quiet-machine
 
 check-test-infra:
 	@bash tests/infra/check_test_infra.sh
+
+# Every stamped check (tests/infra/check_inputs.txt) run under strace: FAIL when one
+# reads a repository file its inputs do not cover.  Slow (each check runs whole);
+# part of ./dev soak.
+check-stamp-inputs:
+	@python3 tools/stamp_inputs.py trace $$(awk '!/^#/ && NF { print $$1 }' tests/infra/check_inputs.txt | sort -u)
 
 check-difftest:
 	+@$(MAKE) --no-print-directory difftest FAMILY=all CYCLES=1 ACCESS=1 ODD=1 IMASK=1
 	@echo "PASS: check-difftest"
 
+quiet-machine:
+	@python3 tools/quiet_machine.py
+
+# Runs every check at once with no total budget: the per-suite budgets belong to
+# ./dev test-<suite> and the run of record, and ./dev test's measured time is recorded
+# in docs/notes/test_speed.md.
 test:
-	@mkdir -p $(TEST_TIMES_DIR); : >$(TEST_TIMES_RUN); \
-	python3 tools/test_times.py start $(TEST_TIMES_DIR)/test.start
-	+@python3 tests/infra/measured.py build --times $(TEST_TIMES_RUN) -- $(MAKE) --no-print-directory build
-	@set -e; n=0; failed=; \
-	for t in $(TEST_CHECKS); do \
-	  echo "== $$t"; \
-	  if ! python3 tests/infra/measured.py $$t --times $(TEST_TIMES_RUN) -- $(MAKE) --no-print-directory $$t; then \
-	    failed=$$t; break; \
-	  fi; \
-	  n=$$((n+1)); \
-	done; \
-	python3 tools/test_times.py report $(TEST_TIMES_RUN) --start $(TEST_TIMES_DIR)/test.start \
-	  --suite test --baseline $(TEST_TIMES_BASELINE) --out $(TEST_TIMES_TABLE); \
-	if [ -n "$$failed" ]; then echo "FAIL: test $$failed"; exit 1; fi; \
-	echo "PASS: test $$n checks"
+	@python3 tools/test_suite.py test --budget 0
+
+# One suite after another, every suite but soak; WHOLE_CORPUS=1 adds the exact
+# whole-corpus picture check after them and HAND_CORPUS=1 the hand-corpus check;
+# any value other than 1 or empty is an error.  It writes its table under build/
+# and ends with PASS/FAIL: suites-record (docs/notes/test_speed.md).
+suites-record:
+	@python3 tools/test_suite.py suites-record --budget $(TEST_BUDGET) \
+	  --whole-corpus "$(WHOLE_CORPUS)" --hand-corpus "$(HAND_CORPUS)"
+
+test-fast:
+	+@python3 tools/test_suite.py fast --budget $(TEST_FAST_BUDGET)
+
+$(filter-out test-fast,$(TEST_SUITES)):
+	@python3 tools/test_suite.py $(patsubst test-%,%,$@) --budget $(TEST_BUDGET)
+
+soak:
+	+@python3 tools/test_suite.py soak --budget 0

@@ -63,7 +63,7 @@ $(BUILD)/trap-report-check/without_%/ristar-sdl-input: $(BUILD)/trap-report-chec
 
 .PHONY: check-trap-report
 check-trap-report: $(ROM) $(HEADLESS_BIN) $(TRAP_CHECK_HEADLESS) $(TRAP_CHECK_SDL)
-	@SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy tests/sdl/without_devices.sh \
-	  bash tests/trap_report/check.sh "$(TRAP_CHECK_HEADLESS)" "$(TRAP_CHECK_SDL)" "$(HEADLESS_BIN)" \
+	@SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python3 tools/slot_pool.py exclusive check-trap-report -- \
+	  tests/sdl/without_devices.sh bash tests/trap_report/check.sh "$(TRAP_CHECK_HEADLESS)" "$(TRAP_CHECK_SDL)" "$(HEADLESS_BIN)" \
 	  "$(ROM)" "$(TRAP_CHECK_MOVIE)" "$(TRAP_CHECK_DIR)/work" db "$(if $(TRAP_TO_DB),$(TRAP_TO_DB),tools/trap_to_db.py)" \
 	  $(TRAP_CHECK_EDGE)

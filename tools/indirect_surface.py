@@ -2629,6 +2629,8 @@ def main(argv):
                         help="derive: print the index-writer walk outcome of every bra table")
     parser.add_argument("--without-sidecar", action="store_true",
                         help="classify the database as if db/indirect_sites.txt were empty")
+    parser.add_argument("--site-range", help="hex LO:HI: report this part's sites and figures (the whole database is still verified)")
+    parser.add_argument("--part", help="part name in the PASS line of a --site-range run")
     args = parser.parse_args(argv)
     image = load_image(args.rom, args.segment)
 
@@ -2738,6 +2740,18 @@ def main(argv):
             print("note: lower the stored %s in %s to %d" % (name, args.stored, now[name]))
     if now["proven"] > stored["proven"]:
         print("note: raise the stored proven in %s to %d" % (args.stored, now["proven"]))
+    if args.site_range:
+        lo_text, _, hi_text = args.site_range.partition(":")
+        lo, hi = int(lo_text, 16), int(hi_text, 16)
+        selected = {addr: row for addr, row in rows.items() if lo <= addr < hi}
+        part_counts = counts_of(selected)
+        part_counts["one_past_end"] = sum(
+            1 for site, items in site_db.specs.items()
+            if ((site is None and lo == 0) or (site is not None and lo <= site < hi))
+            for _, rule, _, _ in items if rule == "one-past-end")
+        label = "check-indirect-surface" + ("-" + args.part if args.part else "")
+        print("PASS: %s sites=%d %s" % (label, len(selected), summary_line(part_counts)))
+        return 0
     print("PASS: check-indirect-surface " + summary_line(counts))
     return 0
 

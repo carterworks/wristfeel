@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run independent jobs in parallel and report them in a fixed order.
 
-    python3 tools/run_jobs.py [--parallel N] [--mem-budget MB] --log-dir DIR JOBFILE
+    python3 tools/run_jobs.py [--parallel N] [--mem-budget MB] [--timings FILE]
+                              [--scratch DIR] [--label PREFIX] --log-dir DIR JOBFILE
 
 JOBFILE has one job per line, `NAME WEIGHT_MB COST -- SHELL COMMAND`; blank lines
 and lines starting with `#` are skipped.  NAME must be unique and is the log's
@@ -15,6 +16,9 @@ line `run_jobs: FAILED NAME exit=N log=PATH`; the exit status is 1 if any failed
 Parallelism: --parallel, else RISTAR_JOBS, else min(8, cpus - 4); SERIAL=1 forces
 one.  A job starts only while the running jobs' weights plus its own fit the
 budget (--mem-budget, else RISTAR_MEM_BUDGET_MB, else 6144), or when nothing runs.
+With RISTAR_SLOT_POOL set (`./dev` sets it) every job also holds one slot of the
+machine-wide pool (tools/slot_pool.py).  Every job sees $JOB_NAME, and with
+--scratch an empty private directory $JOB_SCRATCH (= SCRATCH/NAME).
 Callers in Python use `Slots` and `run_jobs` directly (docs/notes/test_speed.md).
 """
 
@@ -26,6 +30,9 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from slot_pool import pool_from_env  # noqa: E402
 
 DEFAULT_BUDGET_MB = 6144
 BASH = shutil.which("bash") or "/bin/sh"
@@ -47,11 +54,19 @@ def default_budget_mb():
 
 class Slots:
     """Admits work while both the count and the summed weight fit; among waiters
-    the highest priority goes first (ties in arrival order)."""
+    the highest priority goes first (ties in arrival order).
 
-    def __init__(self, parallel=None, budget_mb=None):
+    With a machine-wide pool (RISTAR_SLOT_POOL, tools/slot_pool.py) each admitted
+    unit of work also takes one CPU slot and its weight from the pool, except the
+    slots this process inherited from the job that started it
+    (RISTAR_POOL_INHERITED): a check that holds one pool slot can always run one
+    of its own jobs in it, so nested runners never wait on each other."""
+
+    def __init__(self, parallel=None, budget_mb=None, pool=None):
         self.parallel = parallel or default_parallel()
         self.budget_mb = budget_mb or default_budget_mb()
+        self.pool = pool if pool is not None else pool_from_env()
+        self.inherited = int(os.environ.get("RISTAR_POOL_INHERITED") or 0) if self.pool else 0
         self.running = 0
         self.weight = 0
         self.waiting = []
@@ -63,7 +78,8 @@ class Slots:
             return True
         return self.running < self.parallel and self.weight + weight_mb <= self.budget_mb
 
-    def acquire(self, weight_mb=0, priority=0):
+    def acquire(self, weight_mb=0, priority=0, label="job", cpu=1):
+        """Waits for room; returns the token release() wants."""
         with self.cond:
             self.arrivals += 1
             ticket = (-priority, self.arrivals)
@@ -73,28 +89,61 @@ class Slots:
             self.waiting.remove(ticket)
             self.running += 1
             self.weight += weight_mb
+            inherited = self.inherited > 0
+            if inherited:
+                self.inherited -= 1
             self.cond.notify_all()
+        if inherited:
+            return ("inherited", None)
+        if self.pool:
+            # The inherited slot is freed by our own jobs while this one may still be
+            # queued machine-wide; it takes that slot then rather than leave it idle.
+            take = self._take_inherited if cpu <= 1 else None
+            ticket = self.pool.acquire(cpu, weight_mb, label, cancel=take)
+            return ("inherited", None) if ticket is None else ("pool", ticket)
+        return ("local", None)
 
-    def release(self, weight_mb=0):
+    def _take_inherited(self):
         with self.cond:
+            if self.inherited > 0:
+                self.inherited -= 1
+                return True
+            return False
+
+    def release(self, weight_mb=0, token=None):
+        kind, ticket = token or ("local", None)
+        if kind == "pool":
+            self.pool.release(ticket)
+        with self.cond:
+            if kind == "inherited":
+                self.inherited += 1
             self.running -= 1
             self.weight -= weight_mb
             self.cond.notify_all()
 
-    def hold(self, weight_mb=0, priority=0):
-        return _Held(self, weight_mb, priority)
+    def child_env(self, token, env=None):
+        """The environment for a command run under token: it holds one pool slot."""
+        env = dict(os.environ if env is None else env)
+        if self.pool:
+            env["RISTAR_POOL_INHERITED"] = "1"
+        return env
+
+    def hold(self, weight_mb=0, priority=0, label="job", cpu=1):
+        return _Held(self, weight_mb, priority, label, cpu)
 
 
 class _Held:
-    def __init__(self, slots, weight_mb, priority):
-        self.slots, self.weight_mb, self.priority = slots, weight_mb, priority
+    def __init__(self, slots, weight_mb, priority, label, cpu=1):
+        self.slots, self.weight_mb, self.priority, self.label = slots, weight_mb, priority, label
+        self.cpu = cpu
+        self.token = None
 
     def __enter__(self):
-        self.slots.acquire(self.weight_mb, self.priority)
+        self.token = self.slots.acquire(self.weight_mb, self.priority, self.label, self.cpu)
         return self
 
     def __exit__(self, *exc):
-        self.slots.release(self.weight_mb)
+        self.slots.release(self.weight_mb, self.token)
         return False
 
 
@@ -109,15 +158,20 @@ class Job:
     cpu_seconds: float = 0.0
     max_rss_mb: int = 0
     log: Path = None
+    scratch: Path = None
     done: threading.Event = field(default_factory=threading.Event)
 
 
 def run_one(job, env=None):
     job.log.parent.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ if env is None else env, JOB_NAME=job.name)
+    if job.scratch:
+        shutil.rmtree(job.scratch, ignore_errors=True)
+        job.scratch.mkdir(parents=True)
+        env["JOB_SCRATCH"] = str(job.scratch)
     start = time.monotonic()
     with open(job.log, "wb") as log:
-        pid = os.posix_spawn(BASH, ["bash", "-c", job.command],
-                             os.environ if env is None else env,
+        pid = os.posix_spawn(BASH, ["bash", "-c", job.command], env,
                              file_actions=[(os.POSIX_SPAWN_DUP2, log.fileno(), 1),
                                            (os.POSIX_SPAWN_DUP2, log.fileno(), 2),
                                            (os.POSIX_SPAWN_OPEN, 0, "/dev/null", os.O_RDONLY, 0)])
@@ -128,8 +182,11 @@ def run_one(job, env=None):
     job.returncode = os.waitstatus_to_exitcode(status)
 
 
-def run_jobs(jobs, log_dir, slots=None, out=None, timings=None):
-    """Runs every job, prints each log in list order, returns the failed jobs."""
+def run_jobs(jobs, log_dir, slots=None, out=None, timings=None, scratch_dir=None, label=""):
+    """Runs every job, prints each log in list order, returns the failed jobs.
+
+    With scratch_dir each job gets an empty directory scratch_dir/NAME, named by
+    $JOB_SCRATCH in its environment; $JOB_NAME is always set."""
     slots = slots or Slots()
     out = out or sys.stdout
     names = [job.name for job in jobs]
@@ -137,23 +194,25 @@ def run_jobs(jobs, log_dir, slots=None, out=None, timings=None):
         raise SystemExit("run_jobs: duplicate job names")
     for job in jobs:
         job.log = Path(log_dir) / f"{job.name}.log"
+        if scratch_dir:
+            job.scratch = Path(scratch_dir) / job.name
     order = sorted(range(len(jobs)), key=lambda i: -jobs[i].cost)
 
-    def worker(job):
+    def worker(job, token):
         try:
-            run_one(job)
+            run_one(job, slots.child_env(token))
         except OSError as error:
             job.returncode = 127
             job.log.write_text(f"run_jobs: cannot start: {error}\n")
         finally:
-            slots.release(job.weight_mb)
+            slots.release(job.weight_mb, token)
             job.done.set()
 
     def starter():
         for index in order:
             job = jobs[index]
-            slots.acquire(job.weight_mb, job.cost)
-            threading.Thread(target=worker, args=(job,), daemon=True).start()
+            token = slots.acquire(job.weight_mb, job.cost, f"{label}{job.name}")
+            threading.Thread(target=worker, args=(job, token), daemon=True).start()
 
     threading.Thread(target=starter, daemon=True).start()
     failed = []
@@ -196,6 +255,8 @@ def main(argv):
     parser.add_argument("--mem-budget", type=int, metavar="MB")
     parser.add_argument("--log-dir", required=True)
     parser.add_argument("--timings", help="write each job's exit, seconds, CPU seconds and peak RSS here")
+    parser.add_argument("--scratch", help="give each job an empty directory SCRATCH/NAME as $JOB_SCRATCH")
+    parser.add_argument("--label", default="", help="prefix of the jobs' names in the machine-wide pool")
     parser.add_argument("jobfile")
     args = parser.parse_args(argv)
     jobs = parse_job_file(args.jobfile)
@@ -203,7 +264,8 @@ def main(argv):
         print("run_jobs: FAILED no jobs")
         return 1
     parallel = 1 if os.environ.get("SERIAL") == "1" else args.parallel
-    failed = run_jobs(jobs, args.log_dir, Slots(parallel, args.mem_budget), timings=args.timings)
+    failed = run_jobs(jobs, args.log_dir, Slots(parallel, args.mem_budget), timings=args.timings,
+                      scratch_dir=args.scratch, label=args.label)
     return 1 if failed else 0
 
 

@@ -1,0 +1,109 @@
+# The checks of ./dev test: the one place that says which suites run a check, how
+# much memory it may take at once, and how it runs (tools/test_suite.py,
+# docs/notes/test_speed.md); `./dev` reads it too, for the share of the
+# machine-wide pool a heavy command holds (targets not listed: 1 slot, 1000 MB).
+# A new check gets a line here with its measured weight, in the suite of the
+# component it guards; a heavy target that is not a check gets SUITES `-`.
+#
+# NAME  CPU  WEIGHT_MB  SUITES  MODE  [random]  [nonzero=FIELD,...]
+#   CPU        slots of the machine-wide pool it holds while it runs (compiles: 4)
+#   WEIGHT_MB  peak memory of the check at once (all its processes), measured with
+#              RISTAR_MEM_REPORT=1 and rounded up; the scheduler admits checks while
+#              the running weights fit the machine-wide budget (6 GB).
+#   SUITES     comma-separated: translate platform exact play decomp web fast soak pictures.
+#              `./dev test` runs every check in any suite but soak, web and pictures.
+#   MODE       first  runs alone before the others (it rewrites files they read)
+#              self   runs its own jobs through tools/run_jobs.py (one inherited slot)
+#              paced  waits on real time (SDL pacing), light on CPU
+#              plain  one slot
+#              web    runs in the web (Emscripten) dev shell
+#   random     marks a check whose result draws random numbers: it is never stamped.
+#   nonzero=   count fields of its PASS line that must be present and greater than zero;
+#              for a field of the form a/b the denominator b must be greater than zero.
+#   exclusive  the check takes the whole pool through slot_pool.py exclusive; the suite
+#              does not hold a pool share for it (its own recipe acquires the exclusive one).
+build                         4  2000  translate,platform,exact,play,decomp,fast first
+analyze                       1   200  translate                first
+check-analysis-unit           1   100  translate,fast           plain
+check-db                      1   100  translate,fast           plain    nonzero=entries,edges
+check-cycles                  1   100  translate,fast           plain
+check-decode                  1   100  translate                plain
+check-difftest-selftest       1   100  translate                plain
+check-difftest                1   300  translate                plain
+check-translate               4  1400  translate                plain    nonzero=functions,instructions
+check-indirect-surface        1   200  soak                     self     nonzero=proven
+check-indirect-surface-low    1   200  translate-surface        self     nonzero=sites,cases
+check-indirect-surface-mid    1   200  translate-surface        self     nonzero=sites,cases
+check-indirect-surface-high   1   200  translate-surface        self     nonzero=sites,cases
+check-indirect-surface-top    1   200  translate-surface        self     nonzero=sites,cases
+check-callgraph-tables        1   300  translate                plain    nonzero=tables,table_edges
+check-clean-build             4   500  translate                plain    nonzero=files,gen,objects
+check-verify-tree             1   300  translate                plain    nonzero=functions,identical
+check-ramcode                 1   100  translate                plain    nonzero=size
+check-deferral-empty          1    50  translate,exact,fast     plain
+check-game-objects-selftest   1   100  translate,fast           plain
+check-game-objects            1   200  translate,fast           plain    nonzero=binaries,objects,symbols
+check-platform-core           1   100  platform,fast            plain
+check-platform-sched          1   100  platform,fast            plain
+check-platform-vdp-io         1   100  platform,fast            plain
+check-vdp-render              1   100  platform                 plain    nonzero=exact
+check-line-redraw             1   100  platform                 plain    nonzero=cases,pairs
+check-vdp-render-control      1   100  platform                 plain
+check-platform-render         1   100  platform,fast            plain
+check-ram-trampoline          1   100  platform,fast            plain
+check-timing-vectors          1   100  platform                 plain    nonzero=vectors
+check-rig-defer               1   200  platform                 plain
+check-backend-sdl             1   100  platform,play            plain    exclusive
+check-movies                  1   128  exact-other              self     nonzero=movies
+check-ref-pictures-smoke-menu 1   128  exact-smoke-menu         self     nonzero=held
+check-ref-pictures-smoke-rush 1   128  exact-smoke-menu         self     nonzero=held,sound
+check-ref-pictures-smoke-round1 1 128  exact-smoke-round1       self     nonzero=held
+check-ref-pictures-smoke-time 1   128  exact-smoke-menu         self     nonzero=held
+check-ref-pictures-smoke-continue 1 128 exact                    self     nonzero=held
+check-ref-pictures-smoke-continue_yes 1 128 exact-smoke-round1  self     nonzero=held
+check-ref-pictures-smoke-round2_held 1 128 exact-smoke-round2-held self  nonzero=held
+check-ref-pictures-smoke-round2_sound 1 128 exact-smoke-round2-sound self nonzero=sound
+check-ref-pictures-smoke-owner 1   128  exact-smoke-round1       self     nonzero=held
+check-ref-pictures-smoke-sample 1  128  exact                    self     random nonzero=held,sound
+check-core-selection          1   800  pictures                 plain    nonzero=segments,frames
+check-capture-cache-controls  1   200  exact-other              plain    nonzero=controls
+check-game-sound              1   128  exact-other              self     nonzero=movies
+check-game-sound-control      1   100  exact-other              self
+check-timing-lead             1  1000  exact-other              plain    nonzero=polls
+check-timing-lead-rig         1  1000  exact-other              plain    nonzero=polls
+check-play                    1   300  play                     paced    nonzero=cases exclusive
+check-play-timeline-control   1   300  play-input               paced    exclusive
+check-sdl-input               1   300  play-input               paced    nonzero=frames,controller_cases exclusive
+check-session                 1   300  soak                     paced    nonzero=cases,replayed_frames exclusive
+check-session-playback        1   300  play-session             paced    nonzero=cases,replayed_frames exclusive
+check-session-pacing          1   300  play-session             paced    nonzero=cases,replayed_frames exclusive
+check-session-exit            1   300  play-session             paced    nonzero=cases,replayed_frames exclusive
+check-session-signals         1   300  play-session             paced    nonzero=cases,replayed_frames exclusive
+check-sdl-audio               1   200  play-audio               paced    nonzero=frames,submitted exclusive
+check-sdl-audio-split         1   100  play-input               plain
+check-build-id                1   100  play-audio               plain
+check-trap-report             1   200  play-audio               plain    nonzero=checks exclusive
+check-hand-helpers            1   100  decomp                   plain    nonzero=cases,states
+check-sync-lists              1   100  decomp,fast              plain    nonzero=cases
+check-worklist                1   150  decomp,fast              plain
+check-verify-leaf             1   200  decomp                   self     random nonzero=accepted,mutants_rejected,parts,cases
+check-hand                    1   200  decomp-hand,exact-hand   self     nonzero=functions
+check-clean                   1    50  fast                     plain
+check-local-kept              1   100  fast                     plain    nonzero=cases,planted
+check-test-infra              1   200  fast                     plain    nonzero=controls
+check-landing-gate            1   100  fast                     plain
+check-landing-gate-rom        1   100  fast                     plain
+check-rom-scan-tree           1   100  fast                     plain
+web-check                     1  1500  web                      web      nonzero=fps
+check-movies-long             1   128  soak                     self     nonzero=runs,frames
+check-ref-pictures-corpus     1   128  soak                     self     nonzero=held,sound
+check-hand-corpus             1   200  soak                     self     nonzero=functions
+check-core-coverage           1  1800  soak                     self     nonzero=segments,frames
+check-pin-controls            4  2000  soak                     plain
+check-stamp-inputs            1   500  soak                     plain    nonzero=checks
+translate                     4  2000  -                        -
+oracle                        4  2000  -                        -
+game-binaries                 4  2000  -                        -
+nohand                        4  2000  -                        -
+trace-defer                   4  2000  -                        -
+check-test-suite-controls 1    50  fast                     plain    nonzero=controls
