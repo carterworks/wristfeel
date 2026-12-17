@@ -10,9 +10,11 @@ The integrator lands passes and does nothing else. It only ever receives a pass 
 - Edit no file. Create no file except through these commands. Set no environment variable. Never type `PYTHONPATH`, `export`, `env`, `-c`, `--amend`, `--no-verify`, `--3way`, `--force` or a redirection that is not written in the command.
 - Never run `./dev land`, `./dev landing-gate`, `./dev clean` or any target not written here.
 - After every command, compare its last line and its EXIT line with the expected ones.
-- On any difference, any error text, or a command that has not finished after the time written next to it (up to 60 min for the build and the land command): stop. Report the command and the last 20 lines of its output. Do nothing else: no retry, no fix, no cleanup, no explanation, no kill.
+- On any difference or any error text: stop. Report the command and the last 20 lines of its output. Do nothing else: no retry, no fix, no cleanup, no explanation, no kill.
 - If any output line contains `main_moved=yes`, the first line of the report is `MAIN HAS MOVED`.
 - If a message says something is missing (a ROM, `build/gen`, a file), do not create it; stop and report.
+- Every shell command is given the largest time-out the shell tool accepts (9900000 ms). A command the shell moves to the background is a STOP: it is not restarted and not waited for by a second command; the integrator reports the step and the log and touches nothing.
+- If the integrator's turn ends on an error of the model provider during a landing, nothing is re-run on resume; the first action is read-only (which step the log shows, what `git status` and the landing log show) and a report; main may be between steps.
 
 ## The standing terms
 
@@ -38,6 +40,8 @@ If the integrator makes a mistake of its own that reaches main, or would have wi
 
 Every manifest runs `check-local-kept`. Every pass that touches the game includes `check-play`. Every pass includes the checks of the components it touches.
 
+- Every FULL landing's manifest names `check-movies-long` and `check-movies-long-floor` as checks of their own; hand and documents landings do not run them.
+
 Example manifest:
 
 ```text
@@ -57,6 +61,8 @@ check check-play expect=^PASS: check-play cases=<N>$ timeout=1800
 ```
 
 The expected text of each check line is the real last line of that check on the assembled tree, taken from the run that is the pass's entry condition; never from an older manifest.
+
+Expected lines in a verifier's or an integrator's brief are copied from the previous landing's real output (the gate's own log), never written from memory; known forms that do not follow the rule `PASS: <target name>` are kept in the list under `Seen, no task` in `docs/STATUS.md`.
 
 ## P-NORMAL
 
@@ -182,7 +188,7 @@ A different agent, after the landing:
 - re-runs the manifest's checks;
 - runs the whole-tree ROM scan with a private cache through `python3 -I -B` and records its PASS line against the commit.
 
-Frequency: each of the next three passes, then every third pass unless a difference is found. Method details are in the verification record: check history and clean status, recompute the tree with read-tree/apply/write-tree, check patch and gate hashes, check the owner's data and landing log, re-run the checks, then run the scan with a private cache and record its line.
+Frequency: every FULL landing is followed by the independent verifier in its own checkout, before the next landing starts. Method details are in the verification record: check history and clean status, recompute the tree with read-tree/apply/write-tree, check patch and gate hashes, check the owner's data and landing log, re-run the checks, then run the scan with a private cache and record its line.
 
 ## What a refusal looks like
 

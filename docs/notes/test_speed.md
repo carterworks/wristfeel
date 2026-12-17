@@ -394,14 +394,16 @@ check 195 s wall; the tail check fails on a planted difference in its last range
 (frame 29274: equal 1 < floor 2).
 
 The long-movie floor is sound-only: `tests/ref_pictures/floors_long_sound.txt` holds
-`long/owner_round2_20261215 90273 90273` (all 90,273 frames equal and within 64 pixels of
+`long/owner_round2_20261215 90273 90273` (90,273 of 90,273 frames equal and within 64 pixels of
 the reference), while `tests/ref_pictures/floors_long.txt` has no held floor for it
-because the held configuration first differs at frame 17,296.  `check-movies-long` and
-`check-movies-long-floor` are both in `soak` only: `./dev test` excludes soak and
-`suites-record` runs every suite except soak, so neither runs in the full record today.
-The floor row takes 440 s; adding it to the full record would put a 440 s row in a timed
-suite (over the 300 s budget) and cannot be split by this task, so point 3 is STOPPED for
-the coordinator and the row is recorded here, not left silently in soak.
+because the held configuration first differs at frame 17,296 and is parked.  Until this landing
+no landing replayed any long movie: `check-movies-long` ran only in `./dev soak`, which neither
+`./dev test` nor `suites-record` runs (`tools/test_suite.py:327` leaves `soak` out of
+`suites-record`, and `tools/test_suite.py:492` leaves it out of `test`).  `check-movies-long-floor`
+checks the owner movie in about 440 s.  Both long-movie checks stay in `soak`, outside the 300 s
+budget of the timed suites, and the manifest of every FULL landing names `check-movies-long` and
+`check-movies-long-floor` as checks of their own, starting with this landing; hand and documents
+landings do not run them; the movie is never trimmed.
 
 ### The run of record: `./dev suites-record`
 
