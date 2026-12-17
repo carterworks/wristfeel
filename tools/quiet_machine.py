@@ -18,9 +18,10 @@ SHELLS = {"sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "busybox"}
 SUITE_MODES = {
     "test", "suites-record", "soak",
     "translate", "translate-surface", "platform", "exact", "exact-smoke-menu",
-    "exact-smoke-round1", "exact-smoke-round2-held", "exact-smoke-round2-sound",
+    "exact-smoke-round1", "exact-smoke-round2-held", "exact-smoke-round2-held-late",
+    "exact-smoke-round2-sound",
     "exact-other", "exact-hand", "play", "play-input", "play-session", "play-audio",
-    "decomp", "decomp-hand", "web", "fast", "pictures",
+    "decomp", "decomp-hand", "repro", "web", "fast", "pictures",
 }
 MAKE_OPTIONS_WITH_ARG = {
     "-C", "-f", "-o", "-W", "-I", "-l",

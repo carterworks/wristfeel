@@ -119,8 +119,8 @@ def load_strata(path=STRATA):
     return {(m, c, int(w)): scene for m, c, w, scene in table(path, 4)}
 
 
-def floors(marks, frames):
-    inside = marks[:frames]
+def floors(marks, frames, start=0):
+    inside = marks[start:frames]
     return inside.count("e"), inside.count("e") + inside.count("w")
 
 
@@ -172,6 +172,7 @@ def plan_stats(args, corpus, base_prefix, windows):
         repr(sorted(corpus.items())).encode(),
         str(args.sample_frames).encode(),
         args.configs.encode(),
+        str(getattr(args, "frame_range", None)).encode(),
     ])
     key = hashlib.sha256(key_material).hexdigest()
     cache_dir = ROOT / "build" / "cache"
@@ -220,10 +221,26 @@ def plan(args):
     marks = load_equal()
     strata = load_strata()
     configs = args.configs.split(",")
+    frame_range = None
+    if getattr(args, "frame_range", None):
+        start_text, sep, end_text = args.frame_range.partition(":")
+        try:
+            frame_start, frame_end = int(start_text), int(end_text)
+        except ValueError:
+            print(f"FAIL: core_plan bad --range {args.frame_range}: want START:END", file=sys.stderr)
+            return 1
+        if not sep or frame_start < 0 or frame_end <= frame_start:
+            print(f"FAIL: core_plan bad --range {args.frame_range}: want 0 <= START < END", file=sys.stderr)
+            return 1
+        if args.sample_frames != 0 or args.pinned != "none":
+            print("FAIL: core_plan --range is for a plan with --sample-frames 0 --pinned none", file=sys.stderr)
+            return 1
+        frame_range = (frame_start, frame_end)
     corpus = {(m, c): movie_frames(m) for m, c in marks if c in configs}
     prefix = {}
     reasons = {}
     requires = {}
+    core_starts = {}
 
     def want(movie, config, frames, why, exempt=False):
         key = (movie, config)
@@ -234,8 +251,21 @@ def plan(args):
         reasons.setdefault(key, []).append(why)
 
     core = table(args.core, 3)
+    ranged_core = []
     for movie, config, frames in core:
-        want(movie, config, int(frames), "core")
+        end = int(frames)
+        start = 0
+        if frame_range:
+            start, range_end = frame_range
+            if range_end > end:
+                print(f"FAIL: core_plan --range {frame_range[0]}:{frame_range[1]} exceeds "
+                      f"core segment {movie} {config} {frames}", file=sys.stderr)
+                return 1
+            end = range_end
+            core_starts[(movie, config)] = start
+        ranged_core.append((movie, config, end))
+        want(movie, config, end, "core")
+    core = ranged_core
     pins = [] if args.pinned == "none" else table(args.pinned, 4)
     pin_failures = []
     for movie, config, frames, why in pins:
@@ -299,7 +329,7 @@ def plan(args):
     strata_count = len({w[3] for w in windows})
     n = len(sampled)
     corpus_frames = sum(corpus.values())
-    core_frames = sum(int(f) for _, _, f in core)
+    core_frames = sum(int(f) - core_starts.get((m, c), 0) for m, c, f in core)
     planned = sum(prefix.values())
     stats = plan_stats(args, corpus, base_prefix, windows)
     worst = stats["worst"]
@@ -312,8 +342,12 @@ def plan(args):
              "# MOVIE CONFIG FRAMES EQUAL_FLOOR WITHIN_FLOOR  # why"]
     for (movie, config), frames in sorted(prefix.items()):
         known = marks.get((movie, config), "")
-        equal, within = floors(known, frames)
-        lines.append(f"{movie} {config} {frames} {equal} {within}  # {', '.join(reasons[(movie, config)])}")
+        start = core_starts.get((movie, config), 0)
+        equal, within = floors(known, frames, start)
+        fields = f"{movie} {config} {frames} {equal} {within}"
+        if start:
+            fields += f" {start}"
+        lines.append(f"{fields}  # {', '.join(reasons[(movie, config)])}")
     text = "\n".join(lines) + "\n"
     if args.out:
         Path(args.out).write_text(text)
@@ -400,6 +434,7 @@ def main(argv):
     p_plan.add_argument("--outside-core", action="append", default=[])
     p_plan.add_argument("--pinned", default=str(PINNED))
     p_plan.add_argument("--configs", default=",".join(CONFIGS))
+    p_plan.add_argument("--range", dest="frame_range", help="START:END frame range for core")
     p_plan.add_argument("--title", default="check-ref-pictures")
     p_merge = sub.add_parser("merge-map")
     p_merge.add_argument("directory")

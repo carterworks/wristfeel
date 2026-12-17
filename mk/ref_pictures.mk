@@ -14,6 +14,7 @@ SMOKE_PARTS := menu rush round1 time continue continue_yes round2_held round2_so
 SMOKE_TARGETS := $(addprefix check-ref-pictures-smoke-,$(SMOKE_PARTS))
 SMOKE_CORE_PARTS := $(filter-out sample,$(SMOKE_PARTS))
 SMOKE_CORE_FILES := $(addprefix tests/infra/core_segments_smoke_,$(addsuffix .txt,$(SMOKE_CORE_PARTS)))
+SMOKE_RANGES_round2_held := 0:29000
 
 .PHONY: $(SMOKE_TARGETS) check-platform-render
 
@@ -24,11 +25,25 @@ check-ref-pictures-smoke-$(1): $(HEADLESS_BIN) $(ORACLE)/refemu $(REF_PICTURES_F
 	@mkdir -p $(BUILD)/check-ref-pictures/$(1)
 	@python3 tools/core_plan.py plan --title check-ref-pictures-smoke-$(1) \
 	  --core tests/infra/core_segments_smoke_$(1).txt --sample-frames 0 --pinned none \
+	  $(if $(SMOKE_RANGES_$(1)),--range $(SMOKE_RANGES_$(1))) \
 	  --out $(BUILD)/check-ref-pictures/$(1)/plan.txt
 	@python3 tools/ref_pictures.py $(REF_PICTURES_ARGS) \
 	  --work $(BUILD)/check-ref-pictures/$(1) --plan $(BUILD)/check-ref-pictures/$(1)/plan.txt
 endef
 $(foreach part,$(SMOKE_CORE_PARTS),$(eval $(call SMOKE_CORE_RULE,$(part))))
+
+.PHONY: check-ref-pictures-smoke-round2_held_tail
+check-ref-pictures-smoke-round2_held_tail: $(HEADLESS_BIN) $(ORACLE)/refemu \
+    $(REF_PICTURES_FLOORS) $(REF_PICTURES_FLOORS_SOUND) \
+    tests/infra/core_segments_smoke_round2_held.txt tests/infra/pinned.txt \
+    tests/infra/equal_frames.txt
+	@mkdir -p $(BUILD)/check-ref-pictures/round2_held_tail
+	@python3 tools/core_plan.py plan --title check-ref-pictures-smoke-round2_held_tail \
+	  --core tests/infra/core_segments_smoke_round2_held.txt --sample-frames 0 --pinned none \
+	  --range 29000:35400 --out $(BUILD)/check-ref-pictures/round2_held_tail/plan.txt
+	@python3 tools/ref_pictures.py $(REF_PICTURES_ARGS) \
+	  --work $(BUILD)/check-ref-pictures/round2_held_tail \
+	  --plan $(BUILD)/check-ref-pictures/round2_held_tail/plan.txt
 
 .PHONY: check-ref-pictures-smoke-sample check-ref-pictures-corpus check-core-selection check-core-coverage core-measure core-select check-platform-render test-warm
 check-ref-pictures-smoke-sample: $(HEADLESS_BIN) $(ORACLE)/refemu $(REF_PICTURES_FLOORS) \

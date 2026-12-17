@@ -93,12 +93,16 @@ def load_plan(path):
         if not line:
             continue
         fields = line.split()
-        if len(fields) != 5 or fields[1] not in CONFIG_GAME_ARGS:
+        if len(fields) not in (5, 6) or fields[1] not in CONFIG_GAME_ARGS:
             raise SystemExit(one_line(
-                f"FAIL: check-ref-pictures {path}:{number}: want MOVIE CONFIG FRAMES EQUAL WITHIN"))
-        movie, config, frames, equal, within = fields
+                f"FAIL: check-ref-pictures {path}:{number}: want MOVIE CONFIG FRAMES EQUAL WITHIN [START]"))
+        movie, config, frames, equal, within = fields[:5]
+        start = int(fields[5]) if len(fields) == 6 else 0
+        if start < 0 or start >= int(frames):
+            raise SystemExit(one_line(
+                f"FAIL: check-ref-pictures {path}:{number}: bad START {start} for FRAMES {frames}"))
         beyond = "trap-only-beyond" in comment.split()
-        plan.setdefault(config, {})[movie] = (int(frames), int(equal), int(within), beyond)
+        plan.setdefault(config, {})[movie] = (int(frames), int(equal), int(within), beyond, start)
     return plan
 
 
@@ -223,19 +227,19 @@ def run(command, movie, frames, out):
     return process.returncode, process.stderr.decode(errors="replace")[-400:]
 
 
-def differing_frames(game_dir, ref_dir, frames):
+def differing_frames(game_dir, ref_dir, start, end):
     game = load_hashes(game_dir)
     ref = load_hashes(ref_dir)
-    return [frame for frame in range(frames) if game[frame][FB_COLUMN] != ref[frame][FB_COLUMN]]
+    return [frame for frame in range(start, end) if game[frame][FB_COLUMN] != ref[frame][FB_COLUMN]]
 
 
-def measure(game_dir, ref_dir, frames, tolerance):
+def measure(game_dir, ref_dir, start, end, tolerance):
     game = load_hashes(game_dir)
     ref = load_hashes(ref_dir)
     equal = near = 0
     worst = 0
     marks = []
-    for frame in range(frames):
+    for frame in range(start, end):
         if game[frame][FB_COLUMN] == ref[frame][FB_COLUMN]:
             equal += 1
             marks.append("e")
@@ -279,8 +283,23 @@ class Reference:
             raise RuntimeError(f"{self.movie}: reference run failed: {err}")
         self.ran = True
 
-    def prepare(self):
-        """Makes ref_dir/hashes.txt; runs the reference on a miss."""
+    def has_frame_in_range(self, start, end):
+        if self.entry is None:
+            return False
+        for name in self.entry.rows:
+            if not name.startswith("frames/") or not name.endswith(".ppm"):
+                continue
+            try:
+                frame = int(name[len("frames/"):-len(".ppm")])
+            except ValueError:
+                continue
+            if start <= frame < end:
+                return True
+        return False
+
+    def prepare(self, ranges=()):
+        """Makes ref_dir/hashes.txt; runs the reference on a miss or a range
+        whose differing frames the cached hashes entry does not carry."""
         if self.cache is None:
             self.capture()
             return
@@ -293,6 +312,12 @@ class Reference:
                 (self.ref_dir / "frames").mkdir(parents=True)
                 try:
                     self.entry.extract("hashes.txt", self.ref_dir / "hashes.txt")
+                    if any(start > 0 and not self.has_frame_in_range(start, end)
+                           for start, end in ranges):
+                        self.events.append("frames-missing-range")
+                        self.capture()
+                        self.events.append("captured")
+                        return
                     self.events.append("hit")
                     return
                 except CacheCorrupt as error:
@@ -353,8 +378,8 @@ def process_movie(args, configs, cache, slots, pool, movie):
         return lines, failures, results, []
     config_frames = {name: configs[name][movie][0] for name in wanted}
     own_frames = movie_frames(movie)
-    measure_frames = {
-        name: own_frames if configs[name][movie][3] else config_frames[name]
+    measure_ranges = {
+        name: (configs[name][movie][4], own_frames if configs[name][movie][3] else config_frames[name])
         for name in wanted
     }
     # The reference always captures the whole movie and no more, so a planned prefix
@@ -381,7 +406,7 @@ def process_movie(args, configs, cache, slots, pool, movie):
         thread.start()
     prepare_started = time.monotonic()
     try:
-        reference.prepare()
+        reference.prepare([measure_ranges[name] for name in wanted])
     finally:
         for thread in threads:
             thread.join()
@@ -391,7 +416,7 @@ def process_movie(args, configs, cache, slots, pool, movie):
 
     differed_started = time.monotonic()
     needed = sorted(set().union(*(differing_frames(work / f"game-{name}", reference.ref_dir,
-                                                   measure_frames[name])
+                                                   *measure_ranges[name])
                                   for name in wanted)))
     timing(movie, "differing-frames", time.monotonic() - differed_started)
     provide_started = time.monotonic()
@@ -400,11 +425,13 @@ def process_movie(args, configs, cache, slots, pool, movie):
     for name in wanted:
         game_dir = work / f"game-{name}"
         length = config_frames[name]
-        measure_length = measure_frames[name]
+        measure_start, measure_end = measure_ranges[name]
+        measure_length = measure_end - measure_start
         measure_started = time.monotonic()
         with slots.hold(16, length + 2):
             equal, within, worst, marks = pool.submit(measure, game_dir, reference.ref_dir,
-                                                      measure_length, args.tolerance).result()
+                                                      measure_start, measure_end,
+                                                      args.tolerance).result()
         timing(movie, f"measure-{name}", time.monotonic() - measure_started)
         cleanup_started = time.monotonic()
         if not args.keep_frames:
@@ -414,13 +441,14 @@ def process_movie(args, configs, cache, slots, pool, movie):
             Path(args.equal_map).mkdir(parents=True, exist_ok=True)
             (Path(args.equal_map) / f"{movie}-{name}.txt").write_text(
                 f"{movie} {name} {measure_length} {marks}\n")
-        _, equal_floor, within_floor, beyond = configs[name][movie]
+        _, equal_floor, within_floor, beyond, _ = configs[name][movie]
         if beyond:
             lines.append(f"{movie} {name}: movie={measure_length} equal={equal} (floor {equal_floor}) "
-                         f"beyond={length - measure_length} no_trap=yes")
+                         f"beyond={length - measure_end} no_trap=yes")
         else:
-            lines.append(f"{movie} {name}: frames={length} equal={equal} (floor {equal_floor}) "
-                         f"within{args.tolerance}px={within} (floor {within_floor}) worst={worst}px")
+            range_note = f" range={measure_start}-{measure_end}" if measure_start else ""
+            lines.append(f"{movie} {name}: frames={measure_length} equal={equal} (floor {equal_floor}) "
+                         f"within{args.tolerance}px={within} (floor {within_floor}) worst={worst}px{range_note}")
         results[name] = f"{movie}:{equal}/{measure_length}"
         if equal < equal_floor:
             failures.append(f"{name} {movie} equal {equal} < {equal_floor}")
@@ -448,7 +476,7 @@ def failing_pins(failures, configs):
             config = rest.split(")", 1)[0]
         if not movie or movie not in configs.get(config, {}):
             continue
-        frames, _, _, beyond = configs[config][movie]
+        frames, _, _, beyond, _ = configs[config][movie]
         why = text
         if beyond and "trap-only-beyond" not in why.split():
             why += " (trap-only-beyond)"
@@ -473,7 +501,7 @@ def main():
         configs = {name: entries for name, entries in plan.items()
                    if not args.config or name in args.config}
     else:
-        configs = {name: {movie: (movie_frames(movie), equal, within, False)
+        configs = {name: {movie: (movie_frames(movie), equal, within, False, 0)
                           for movie, (equal, within) in entries.items()}
                    for name, entries in floors.items()}
     movies = args.movie or sorted(set().union(*(set(f) for f in configs.values())))

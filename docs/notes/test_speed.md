@@ -169,7 +169,7 @@ always runs the reference and builds the key for the whole movie length (`N = mo
 frames`), whichever prefix or past-the-end pin a plan asks the game to replay. A planned
 prefix is therefore served from the longer whole-movie entry (its needed frames are a
 subset of the whole entry's differing frames) and gets the same result line as a fresh
-prefix capture; control 32 of `./dev check-capture-cache-controls` checks that.
+prefix capture; control 32 of `./dev check-capture-cache-controls` checks that; control 33 checks `core_plan.py --range` floors and that a tail range missing its frames from a cached hashes entry captures in parallel and then hits.
 Because every tool file the capture path imports is part of the key, editing one of them
 (`tools/ref_pictures.py`, `tools/frame_pictures.py`, `tools/capture_cache.py`,
 `tools/run_jobs.py`, `tools/slot_pool.py`) invalidates the reference entries and a warm
@@ -341,14 +341,15 @@ The time is not corrected for load; the line prints the load average at the star
 
 | suite | checks (seconds, source) | seconds (source) |
 |---|---|---|
-| `decomp` | build 1, check-hand-helpers 28, check-decomp-build 6, check-decomp-build-control 4, check-decomp-control 7, check-exact-pure 154, check-sync-lists 8, check-worklist 2, check-verify-leaf 117, check-reproducible-build 293 (all this checkout, FULL=1) | 298 (this checkout, FULL=1; all 10 ran; 269+ warm in `test-repro`) |
+| `decomp` | build 1, prerequisites 114 (cold `decomp`), check-hand-helpers 30, check-decomp-build 7, check-decomp-build-control 5, check-decomp-control 8, check-exact-pure 141, check-sync-lists 11, check-worklist 2, check-verify-leaf 121 (all this checkout, FULL=1, cold) | 257 (this checkout, FULL=1, 9 checks ran; cold prerequisites inside the 300 s) |
 | `decomp-hand` | check-hand 78.1 (older P3), check-deferral-empty 0.2 (older) | 78.1 (older) |
 | `exact` | build 1.3 (older), check-deferral-empty 0.2 (older), check-ref-pictures-smoke-continue 92 (B2), check-ref-pictures-smoke-sample 114 (B2) | 207.5 (older + B2) |
 | `exact-hand` | check-hand 78.1 (older P3) | 78.1 (older) |
 | `exact-other` | check-movies 38.3 (older), check-capture-cache-controls 75.5 (older, P2), check-game-sound 14.2 (older), check-game-sound-control 16 (older, B1), check-timing-lead 20.0 (older), check-timing-lead-rig 23.2 (older) | 187.2 (older) |
 | `exact-smoke-menu` | check-ref-pictures-smoke-menu 131 (B2), check-ref-pictures-smoke-rush 24 (B2), check-ref-pictures-smoke-time 23 (B2) | 178.0 (B2) |
 | `exact-smoke-round1` | check-ref-pictures-smoke-round1 67 (B2), check-ref-pictures-smoke-continue_yes 82 (B2), check-ref-pictures-smoke-owner 99 (B2) | 248.0 (B2) |
-| `exact-smoke-round2-held` | check-ref-pictures-smoke-round2_held 296 (B2; 358 at higher load) | 296.0 (B2) |
+| `exact-smoke-round2-held` | check-ref-pictures-smoke-round2_held 165 (range 0-29000, this checkout) | 166 (this checkout, cold) |
+| `exact-smoke-round2-held-late` | check-ref-pictures-smoke-round2_held_tail 195 (range 29000-35400, this checkout) | 195 (this checkout, partial-cache capture) |
 | `exact-smoke-round2-sound` | check-ref-pictures-smoke-round2_sound 210 (B2) | 210.0 (B2) |
 | `fast` | build 1.3, check-analysis-unit 0.7, check-db 1.7, check-cycles 1.3, check-deferral-empty 0.2, check-game-objects-selftest 2.3, check-game-objects 7.8, check-platform-core 0.8, check-platform-sched 3.0, check-platform-vdp-io 0.9, check-platform-render 0.3, check-ram-trampoline 0.8, check-sync-lists 6.4, check-worklist 2.5, check-clean 0.7, check-local-kept 2.0, check-test-infra 11.7, check-landing-gate 33, check-landing-gate-rom 2, check-rom-scan-tree 3 (all older/B1), check-test-suite-controls 8.1 (B3) | 90.5 (older/B1 + B3) |
 | `pictures` | check-core-selection 225 (B2; includes cached core-measure prerequisite) | 225.0 (B2) |
@@ -357,6 +358,7 @@ The time is not corrected for load; the line prints the load average at the star
 | `play-audio` | check-sdl-audio 108.5 (older), check-build-id 8 (older, B1), check-trap-report 29.2 (older) | 145.7 (older) |
 | `play-input` | check-sdl-input 255.7 (older), check-sdl-audio-split 1 (older, B1) | 256.7 (older) |
 | `play-session` | check-session-playback 49 (B3, load 2.13), check-session-pacing 38 (B3, load 1.37), check-session-exit 10 (B3, load 1.31), check-session-signals 25 (B3, load 1.41) | 122.0 (B3, sum; exclusive checks run one after another) |
+| `repro` | check-reproducible-build 236, check-reproducible-build-control 0 (this checkout, FULL=1) | 237 (this checkout, FULL=1; 2 checks ran; an earlier try was 244) |
 | `translate` | build 1.3, analyze 16.0, check-analysis-unit 0.7, check-db 1.7, check-cycles 1.3, check-decode 1.6, check-difftest-selftest 5.8, check-difftest 16.1, check-translate 148.6, check-callgraph-tables 3.6, check-clean-build 8.7, check-verify-tree 65.6, check-ramcode 3.5, check-deferral-empty 0.2, check-game-objects-selftest 2.3, check-game-objects 7.8 (all older) | 284.8 (older) |
 | `translate-surface` | check-indirect-surface-low 19 (B3, load 1.16), check-indirect-surface-mid 12 (B3, load 1.62), check-indirect-surface-high 22 (B3, load 2.90), check-indirect-surface-top 21 (B3, load 4.16) | 74.0 (B3, sum of parts; suite not run) |
 | `web` | web-check 163.4 (B3, load 4.14) | 163.4 (B3) |
@@ -380,23 +382,26 @@ A new check gets a line in `tests/infra/checks.txt` with its measured cost and i
 and if it still does not fit it is made parallel (section 1a), cached (section 2), stamped
 (section 7) or sampled (section 8).
 
-All 19 suites except `soak` and `exact-smoke-round2-held` (338.1 s in
-`RUN-OF-RECORD-1.md`) are at or under 300 s by the stored figures above; the run of record
-must replace every figure in this table that is not marked B3 (and re-measure the B3 ones)
-with its own `build/test-times/suites-record.txt` numbers.  Splitting
-`exact-smoke-round2-held` without losing its held coverage needs a snapshot/restore or a
-`core-select` partition in the test tools; that is outside this part's files (Needed, not
-mine in `SPEED-3.md`).  `check-reproducible-build` stays in `decomp`; the full suite
-(FULL=1, all 10 checks) took 298 s wall on this checkout, under the 300 s budget, with the
-warm prerequisites already present.
+All 21 suites except `soak` are at or under 300 s by the stored figures above; the run of
+record must replace every figure in this table that is not marked B3 (and re-measure the
+B3 ones) with its own `build/test-times/suites-record.txt` numbers.  `decomp` and `repro`
+are split by area; the held suite is split into two frame-range checks in two suites:
+`0-29000` and `29000-35400`, frames 29000+6400=35400, equal floors 23409+2=23411,
+within-64 floors 23620+24=23644, matching the old line's 35400 frames and floors
+23411/23644; the tail check replays the earlier frames to reach its range and its suite
+stays under 300 s.  With a cold capture, the early check took 166 s wall and the tail
+check 195 s wall; the tail check fails on a planted difference in its last range
+(frame 29274: equal 1 < floor 2).
 
 The long-movie floor is sound-only: `tests/ref_pictures/floors_long_sound.txt` holds
 `long/owner_round2_20261215 90273 90273` (all 90,273 frames equal and within 64 pixels of
 the reference), while `tests/ref_pictures/floors_long.txt` has no held floor for it
-because the held configuration first differs at frame 17,296.  `check-movies-long-floor`
-runs that sound floor in `soak` only (never in `./dev test` or `suites-record`; soak rows
-are exempt from the 300 s suite budget); on this checkout it took 440 s, and `./dev soak`
-keeps that optional long row, no acceptance rests on it.
+because the held configuration first differs at frame 17,296.  `check-movies-long` and
+`check-movies-long-floor` are both in `soak` only: `./dev test` excludes soak and
+`suites-record` runs every suite except soak, so neither runs in the full record today.
+The floor row takes 440 s; adding it to the full record would put a 440 s row in a timed
+suite (over the 300 s budget) and cannot be split by this task, so point 3 is STOPPED for
+the coordinator and the row is recorded here, not left silently in soak.
 
 ### The run of record: `./dev suites-record`
 
@@ -499,11 +504,21 @@ only `check-core-selection` (225 s B2) and its summary line says
   2+6+1+1=10, observed_only=3, speculative=0, unknown=0, hand_reviewed=1,
   spec_one_past_end 138+130+134+70=472; cases 15+8+16+15=54. The original whole target
   `check-indirect-surface` is unchanged and registered in `soak`.
-- **exact-smoke-round2-held.** It holds one segment:
-  `tests/infra/core_segments_smoke_round2_held.txt` line 1 is
-  `play_round2_1 held 35400`; it is not split. A split would need `core-select` to
-  partition the 35,400-frame `play_round2_1 held` prefix into two independent segments
-  with their own checks and floors.
+- **exact-smoke-round2-held.** It was split by frame range into two checks in two
+  suites, keeping `tests/infra/core_segments_smoke_round2_held.txt` line 1 as
+  `play_round2_1 held 35400`: `exact-smoke-round2-held` runs `0-29000` (frames 29000,
+  equal floor 23409, within-64 floor 23620) and `exact-smoke-round2-held-late` runs
+  `29000-35400` (range 29000-35400, frames 6400, equal floor 2, within-64 floor 24);
+  frames sum to 35400 and floors to 23411/23644, the old check's counts.  `core_plan.py
+  --range START:END` emits a sixth plan field START; `ref_pictures.py` compares only
+  `[START,END)`, reports `range=START-END` and range sums, and on a partial cached
+  reference capture treats a missing frame range as a capture miss in parallel with the
+  game.  The record's suite clock starts at `tools/test_suite.py:365-376` before its
+  subprocess; inside `test_suite.py` the clock starts at `:505-532` before the first build
+  check and prerequisites, so `./dev build` (`tests/infra/checks.txt:25`) and the cold
+  `./dev decomp` prerequisite of `check-decomp-build` (`mk/decomp.mk:150-158`) are inside
+  `decomp`'s 300 s, while `repro`'s checks have no make prerequisites
+  (`mk/reproducible.mk:3-7`).
 - **Private displays / window stand-ins (10/10 locked).** Every registered check that
   opens a private display or a window stand-in now runs through
   `python3 tools/slot_pool.py exclusive <label> -- ...` (which waits for

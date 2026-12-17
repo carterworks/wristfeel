@@ -1042,6 +1042,81 @@ record 32 prefix_from_longer_whole_capture "$passed" \
   "prefix hit=1 captured=0, same result line as fresh prefix capture, key frames=20" \
   "rc=$whole_rc/$prefix_rc/$cold_rc result=\"$prefix_result\" vs \"$cold_result\" ${prefix_captures:-no-prefix-line} ${cold_captures:-no-cold-line} key=\"$key_args\""
 
+# Control 33: core_plan --range splits a floor by frame range and ref_pictures
+# compares only that range; a tail range whose needed frames are missing from a
+# cached whole-movie hashes entry captures in parallel, and a repeat is a hit.
+dir=$work/c33
+tree=$dir/tree
+copy_tools "$tree/tools"
+mkdir -p "$dir/bin" "$tree/movies" "$tree/tests/ref_pictures" "$dir/plan-tree/tools" "$dir/plan-tree/tests/infra" "$dir/plan-tree/tests/ref_pictures" "$dir/plan-tree/movies"
+cp "$root/tests/infra/fake_capture.py" "$dir/bin/fake-ref"
+cp "$root/tests/infra/fake_capture.py" "$dir/bin/fake-game"
+chmod +x "$dir/bin/fake-ref" "$dir/bin/fake-game"
+printf 'fake rom\n' >"$dir/rom.bin"
+printf '# frames: 20\n0 .\n' >"$tree/movies/m1.txt"
+printf 'm1 0 0\n' >"$tree/tests/ref_pictures/floors.txt"
+printf 'm1 0 0\n' >"$tree/tests/ref_pictures/floors_sound.txt"
+printf 'm1 held 10 8 8\n' >"$dir/early-plan.txt"
+printf 'm1 held 20 9 10 10\n' >"$dir/late-plan.txt"
+(
+  cd "$tree" || exit 1
+  FAKE_DIFF=3,7 python3 tools/ref_pictures.py --game "$dir/bin/fake-game" \
+    --reference "$dir/bin/fake-ref" --rom "$dir/rom.bin" \
+    --floors held=tests/ref_pictures/floors.txt --floors sound=tests/ref_pictures/floors_sound.txt \
+    --work "$dir/work-early" --cache "$dir/cache" --config held --plan "$dir/early-plan.txt"
+) >"$dir/early.out" 2>"$dir/early.err"
+early_rc=$?
+(
+  cd "$tree" || exit 1
+  FAKE_DIFF=3,7,15 python3 tools/ref_pictures.py --game "$dir/bin/fake-game" \
+    --reference "$dir/bin/fake-ref" --rom "$dir/rom.bin" \
+    --floors held=tests/ref_pictures/floors.txt --floors sound=tests/ref_pictures/floors_sound.txt \
+    --work "$dir/work-late1" --cache "$dir/cache" --config held --plan "$dir/late-plan.txt"
+) >"$dir/late1.out" 2>"$dir/late1.err"
+late1_rc=$?
+(
+  cd "$tree" || exit 1
+  FAKE_DIFF=3,7,15 python3 tools/ref_pictures.py --game "$dir/bin/fake-game" \
+    --reference "$dir/bin/fake-ref" --rom "$dir/rom.bin" \
+    --floors held=tests/ref_pictures/floors.txt --floors sound=tests/ref_pictures/floors_sound.txt \
+    --work "$dir/work-late2" --cache "$dir/cache" --config held --plan "$dir/late-plan.txt"
+) >"$dir/late2.out" 2>"$dir/late2.err"
+late2_rc=$?
+cp "$root/tools/core_plan.py" "$dir/plan-tree/tools/core_plan.py"
+printf '# frames: 20\n0 .\n' >"$dir/plan-tree/movies/known.txt"
+printf 'known held 20 e8 w2 e10\n' >"$dir/plan-tree/tests/infra/equal_frames.txt"
+printf '# none\n' >"$dir/plan-tree/tests/ref_pictures/floors.txt"
+printf '# none\n' >"$dir/plan-tree/tests/ref_pictures/floors_sound.txt"
+printf 'known held 20\n' >"$dir/core.txt"
+(cd "$dir/plan-tree" && python3 tools/core_plan.py plan --seed 1 --core "$dir/core.txt" \
+  --pinned none --sample-frames 0 --configs held --range 0:10 --out "$dir/early-plan.txt") \
+  >"$dir/early-plan.out" 2>&1
+plan_early_rc=$?
+(cd "$dir/plan-tree" && python3 tools/core_plan.py plan --seed 1 --core "$dir/core.txt" \
+  --pinned none --sample-frames 0 --configs held --range 10:20 --out "$dir/late-plan.txt") \
+  >"$dir/late-plan.out" 2>&1
+plan_late_rc=$?
+early_line=$(grep '^m1 held: ' "$dir/late1.out" | head -n 1)
+late2_same=1
+cmp -s "$dir/late1.out" "$dir/late2.out" && late2_same=0
+plan_early_line=$(grep '^known ' "$dir/early-plan.txt" | head -n 1 | awk '{print $1,$2,$3,$4,$5}')
+plan_late_line=$(grep '^known ' "$dir/late-plan.txt" | head -n 1 | awk '{print $1,$2,$3,$4,$5,$6}')
+passed=0
+if [ "$early_rc" -eq 0 ] && [ "$late1_rc" -eq 0 ] && [ "$late2_rc" -eq 0 ] &&
+  [ "$late2_same" -eq 0 ] && grep -q 'captured=1' "$dir/late1.err" &&
+  grep -q 'frames-missing-range=1' "$dir/late1.err" &&
+  grep -q 'hit=1' "$dir/late2.err" && ! grep -q 'captured=' "$dir/late2.err" &&
+  grep -q 'PASS: check-ref-pictures held=m1:9/10' "$dir/late1.out" &&
+  grep -q 'range=10-20' "$dir/late1.out" &&
+  [ "$plan_early_rc" -eq 0 ] && [ "$plan_late_rc" -eq 0 ] &&
+  [ "$plan_early_line" = "known held 10 8 10" ] &&
+  [ "$plan_late_line" = "known held 20 10 10 10" ]; then
+  passed=1
+fi
+record 33 range_plan_partial_capture "$passed" \
+  "ranges plan 8/10 + 10/10, partial capture then hit, result 9/10" \
+  "rc=$early_rc/$late1_rc/$late2_rc result=\"$early_line\" plans=\"$plan_early_line\" / \"$plan_late_line\""
+
 if [ "$failed" -gt 0 ]; then
   echo "FAIL: check-capture-cache-controls controls=$controls failed=$failed"
   exit 1
