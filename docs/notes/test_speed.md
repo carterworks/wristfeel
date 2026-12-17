@@ -398,8 +398,8 @@ The long-movie floor is sound-only: `tests/ref_pictures/floors_long_sound.txt` h
 the reference), while `tests/ref_pictures/floors_long.txt` has no held floor for it
 because the held configuration first differs at frame 17,296 and is parked.  Until this landing
 no landing replayed any long movie: `check-movies-long` ran only in `./dev soak`, which neither
-`./dev test` nor `suites-record` runs (`tools/test_suite.py:327` leaves `soak` out of
-`suites-record`, and `tools/test_suite.py:492` leaves it out of `test`).  `check-movies-long-floor`
+`./dev test` nor `suites-record` runs (`tools/test_suite.py:330` leaves `soak` out of
+`suites-record`, and `tools/test_suite.py:497` leaves it out of `test`).  `check-movies-long-floor`
 checks the owner movie in about 440 s.  Both long-movie checks stay in `soak`, outside the 300 s
 budget of the timed suites, and the manifest of every FULL landing names `check-movies-long` and
 `check-movies-long-floor` as checks of their own, starting with this landing; hand and documents
@@ -854,3 +854,4 @@ A PASS line never comes from work that did not run. The run of record and every 
 - Its final line has this shape:
   `PASS: suites-record suites=<n> checks=<n> distinct=<n> executed=<n> listed=<n> budget=300 over_300=none unchanged=0 whole_corpus=<PASS|not_run> hand_corpus=<PASS|not_run> total_s=<n> captures_made=<n>`
   and a failing record prints `FAIL: suites-record suites=<n> checks=<n> distinct=<n> executed=<n> listed=<n> budget=300 over_300=<list|none> failed=<list|none> unchanged=<n> whole_corpus=<PASS|FAIL|not_run> hand_corpus=<PASS|FAIL|not_run> total_s=<n> captures_made=<n>`.
+- `./dev landing-record` is the manifest check for the same record: it forces `WHOLE_CORPUS=1 HAND_CORPUS=1`, runs the same code path and table, and prints the same final line with `landing-record` in place of `suites-record`: `PASS: landing-record suites=<n> checks=<n> distinct=<n> executed=<n> listed=<n> budget=300 over_300=none unchanged=0 whole_corpus=PASS hand_corpus=PASS total_s=<n> captures_made=<n>` (or the matching `FAIL: landing-record ...`).
