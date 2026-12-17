@@ -65,6 +65,7 @@ check-ref-pictures-smoke-sample: $(HEADLESS_BIN) $(ORACLE)/refemu $(REF_PICTURES
 # holds the reference hashes and differing frames every planned prefix can ask for.
 test-warm:
 	@$(MAKE) --no-print-directory build
+	@$(MAKE) --no-print-directory decomp
 	@$(MAKE) --no-print-directory core-measure
 	@$(MAKE) --no-print-directory check-ref-pictures-corpus
 	@echo "PASS: test-warm"

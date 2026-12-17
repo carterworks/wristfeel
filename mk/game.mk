@@ -22,12 +22,13 @@ GAME_PLATFORM_SRCS := \
 GAME_SHARED_SRCS = $(filter-out src/platform/backend_headless.c,$(GAME_PLATFORM_SRCS))
 # The same rule holds for hand-written functions: their sources come from the
 # replacement lines in src/game/replacements.txt, never from a wildcard, so a
-# directory under src/game/hand that no line names is not linked.
+# directory under src/game/hand that no line names is not linked.  They are
+# linked into the decompiled build only.
 GAME_HAND_SRCS := $(shell python3 tools/hand_accept.py list)
 ifneq ($(.SHELLSTATUS),0)
 $(error tools/hand_accept.py list failed: $(GAME_HAND_SRCS))
 endif
-GAME_GAME_SRCS := src/game/ram_trampoline.c $(GAME_HAND_SRCS)
+GAME_GAME_SRCS := src/game/ram_trampoline.c
 GAME_HDRS = $(wildcard src/platform/*.h) $(wildcard src/game/*.h) $(BUILD)/gen/gen.h
 
 GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
@@ -58,8 +59,6 @@ SDL_BIN := $(BUILD)/ristar
 TRACE_BIN := $(BUILD)/ristar-trace
 GAME_LIBS := $(SDL2_LIBS)
 
-HAND_OBJS = $(patsubst %.c,$(GAME_OBJDIR)/%.o,$(GAME_HAND_SRCS)) \
-  $(patsubst %.c,$(GAME_TRACE_OBJDIR)/%.o,$(GAME_HAND_SRCS))
 HAND_SHIPPED_STAMP := $(BUILD)/hand/shipped.stamp
 
 # Deferral-capable builds (-DM68K_DEFER) link the deferral set as a generated
@@ -101,28 +100,7 @@ LINK_RECORDS_UPDATED := $(shell \
     write_record $(DECOMP_TRACE_DEFER_BIN).objs $(DECOMP_TRACE_DEFER_OBJS); \
   fi)
 
-# The no-hand build is the all-translated game for comparison: each hand_XXXXXX
-# is a guaranteed tail call to the translated body orig_XXXXXX, and the game's
-# deferral set is applied at run time, so it must equal the hand build frame for
-# frame. Only the objects that differ live under build/nohand.
-NOHAND_ROOT := $(BUILD)/nohand
-NOHAND_DEFER ?= $(BUILD)/gen/deferred.txt
-NOHAND_SHIM := $(NOHAND_ROOT)/hand_shim.c
-NOHAND_TABLE := $(NOHAND_ROOT)/defer_set.c
-NOHAND_EXTRA_OBJS = $(NOHAND_SHIM:.c=.o) $(NOHAND_TABLE:.c=.o)
-NOHAND_HEADLESS_BIN := $(NOHAND_ROOT)/ristar-headless
-NOHAND_TRACE_BIN := $(NOHAND_ROOT)/ristar-trace
-NOHAND_HEADLESS_OBJS = $(GAME_GEN_OBJS) \
-  $(filter-out $(GAME_OBJDIR)/src/platform/m68k_rt.o,$(GAME_SHARED_OBJS)) \
-  $(DEFER_RT_OBJ) $(GAME_OBJDIR)/src/game/ram_trampoline.o \
-  $(HEADLESS_BACKEND_OBJ) $(NOHAND_EXTRA_OBJS)
-NOHAND_TRACE_OBJS = $(TRACE_GEN_OBJS) \
-  $(filter-out $(GAME_TRACE_OBJDIR)/src/platform/m68k_rt.o,$(TRACE_SHARED_OBJS)) \
-  $(DEFER_RT_TRACE_OBJ) $(GAME_TRACE_OBJDIR)/src/game/ram_trampoline.o \
-  $(TRACE_BACKEND_OBJ) $(NOHAND_EXTRA_OBJS)
-
-GAME_BINARIES := $(HEADLESS_BIN) $(SDL_BIN) $(TRACE_BIN) $(TRACE_DEFER_BIN) \
-  $(NOHAND_HEADLESS_BIN) $(NOHAND_TRACE_BIN)
+GAME_BINARIES := $(HEADLESS_BIN) $(SDL_BIN) $(TRACE_BIN) $(TRACE_DEFER_BIN)
 
 $(GAME_OBJDIR)/gen/%.o: $(BUILD)/gen/%.c $(BUILD)/gen/gen.h
 	@mkdir -p $(dir $@)
@@ -185,11 +163,9 @@ $(TRACE_BIN): $(TRACE_OBJS) $(TRACE_BIN).objs
 	$(CC) -g $(filter %.o,$^) -lm -o $@.tmp
 	@mv $@.tmp $@
 
-$(HEADLESS_BIN) $(SDL_BIN) $(TRACE_BIN) $(HAND_OBJS): | $(HAND_SHIPPED_STAMP)
-$(HAND_OBJS) $(HAND_OBJS:.o=.d): $(BUILD)/gen/names.h
-
 # A shipped hand-written file must be byte for byte the file the leaf verifier
 # passed (review 0005 P1); tools/hand_accept.py records the hashes at acceptance.
+# The stamp gates the decompiled targets only.
 $(HAND_SHIPPED_STAMP): src/game/replacements.txt tools/hand_accept.py \
     $(wildcard src/game/hand/*/*)
 	@python3 tools/hand_accept.py check-shipped
@@ -212,20 +188,7 @@ $(TRACE_DEFER_TABLE): defer-table-always $(BUILD)/gen/functions.json
 	  --replacements src/game/replacements.txt --set $(GAME_DEFER_SET) \
 	  --out $@ --copy $(TRACE_DEFER_BIN).set
 
-$(NOHAND_TABLE): defer-table-always $(BUILD)/gen/functions.json
-	@python3 tools/m68k/deferral.py table --functions $(BUILD)/gen/functions.json \
-	  --replacements src/game/replacements.txt --set $(NOHAND_DEFER) \
-	  --out $@ --copy $(NOHAND_ROOT)/deferred.txt
-
-$(NOHAND_SHIM): src/game/replacements.txt tools/hand_accept.py
-	@mkdir -p $(dir $@)
-	@python3 tools/hand_accept.py shim --out $@
-
 $(DEFER_ROOT)/%.o: $(DEFER_ROOT)/%.c $(BUILD)/gen/gen.h
-	@mkdir -p $(dir $@)
-	$(CC) $(GAME_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
-
-$(NOHAND_ROOT)/%.o: $(NOHAND_ROOT)/%.c $(BUILD)/gen/gen.h
 	@mkdir -p $(dir $@)
 	$(CC) $(GAME_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
 
@@ -233,16 +196,8 @@ $(TRACE_DEFER_BIN): $(TRACE_DEFER_OBJS) $(TRACE_DEFER_BIN).objs
 	$(CC) -g $(filter %.o,$^) -lm -o $@.tmp
 	@mv $@.tmp $@
 
-$(NOHAND_HEADLESS_BIN): $(NOHAND_HEADLESS_OBJS)
-	$(CC) -g $^ -lm -o $@.tmp
-	@mv $@.tmp $@
-
-$(NOHAND_TRACE_BIN): $(NOHAND_TRACE_OBJS)
-	$(CC) -g $^ -lm -o $@.tmp
-	@mv $@.tmp $@
-
 .PHONY: build game-binaries run-headless check-game-objects check-game-objects-final \
-  trace-defer nohand
+  trace-defer
 
 # Generated function files are not known until translate has run, so the
 # binary lists are rebuilt by a sub-make that parses the tree again.
@@ -256,10 +211,6 @@ game-binaries: $(GAME_BINARIES)
 trace-defer: rom-check
 	+@$(MAKE) --no-print-directory translate
 	+@$(MAKE) --no-print-directory -j$(JOBS) $(TRACE_DEFER_BIN)
-
-nohand: rom-check
-	+@$(MAKE) --no-print-directory translate
-	+@$(MAKE) --no-print-directory -j$(JOBS) $(NOHAND_HEADLESS_BIN) $(NOHAND_TRACE_BIN)
 
 run-headless: build
 	@test -n "$(MOVIE)" || { echo "FAIL: run-headless needs MOVIE=<name>"; exit 1; }
@@ -304,8 +255,6 @@ check-game-objects-final: $(GAME_DEPS)
 	  --binary $(SDL_BIN) $(SDL_OBJS) \
 	  --binary $(TRACE_BIN) $(TRACE_OBJS) \
 	  --binary $(TRACE_DEFER_BIN) $(TRACE_DEFER_OBJS) \
-	  --binary $(NOHAND_HEADLESS_BIN) $(NOHAND_HEADLESS_OBJS) \
-	  --binary $(NOHAND_TRACE_BIN) $(NOHAND_TRACE_OBJS) \
 	  --object-root $(GAME_OBJDIR)/gen/=$(BUILD)/gen/ \
 	  --object-root $(GAME_OBJDIR)/= \
 	  --object-root $(GAME_TRACE_OBJDIR)/gen/=$(BUILD)/gen/ \
@@ -313,11 +262,9 @@ check-game-objects-final: $(GAME_DEPS)
 	  --object-root $(DEFER_ROOT)/rt/=src/platform/ \
 	  --object-root $(DEFER_ROOT)/rt-trace/=src/platform/ \
 	  --object-root $(DEFER_ROOT)/=$(DEFER_ROOT)/ \
-	  --object-root $(NOHAND_ROOT)/=$(NOHAND_ROOT)/ \
 	  --source-tree src \
 	  --source-tree $(BUILD)/gen \
 	  --source-tree $(DEFER_ROOT) \
-	  --source-tree $(NOHAND_ROOT) \
 	  $(foreach symbol,$(GAME_CRT_SYMBOLS),--allow-symbol $(symbol)) \
 	  $(foreach symbol,$(GAME_SHARED_SYMBOLS),--shared-symbol $(symbol)) \
 	  $(foreach object,$(GAME_ORACLE_CORE_OBJS),--oracle-object $(object)) \
@@ -334,5 +281,4 @@ check-game-objects-selftest:
 # The pattern rules name only gen.h or GAME_HDRS; the compiler's -MMD files list
 # every header an object really read, so a struct or header change rebuilds every
 # object compiled against it (a translated object whose gen_NNN.c is unchanged too).
--include $(wildcard $(GAME_DEPS) $(HAND_OBJS:.o=.d) $(TRACE_DEFER_OBJS:.o=.d) \
-  $(NOHAND_HEADLESS_OBJS:.o=.d) $(NOHAND_TRACE_OBJS:.o=.d))
+-include $(wildcard $(GAME_DEPS) $(TRACE_DEFER_OBJS:.o=.d))

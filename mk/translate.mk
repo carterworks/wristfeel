@@ -14,7 +14,7 @@ $(TRANSLATE_STAMP): $(TRANSLATE_INPUTS) $$(wildcard $(BUILD)/gen/gen_*.c)
 	@mkdir -p $(BUILD)/gen
 	python3 tools/translate.py --rom $(ROM) --db db --out $(BUILD)/gen \
 	  --segment FF9000:$(TRANSLATE_RAMCODE):ff9000 \
-	  --replacements src/game/replacements.txt
+	  --replacements src/game/replacements.txt --no-hand
 	@touch $@
 
 translate: $(TRANSLATE_STAMP)

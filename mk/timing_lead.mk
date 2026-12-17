@@ -26,11 +26,11 @@ timing-lead-expect: $(TL_REF)
 	@python3 tests/timing_lead/check_timing_lead.py $(TL_ARGS) --write-expect
 
 # Refresh inside a hand-written function's deferred region is not modelled (notes section 12),
-# so the game stays frame-exact only while the generated deferral set is empty.
-DEFERRED_SET := $(BUILD)/gen/deferred.txt
+# so the decompiled build stays frame-exact only while its deferral set is empty.
+DEFERRED_SET := $(BUILD)/gen-decomp/deferred.txt
 
 .PHONY: check-deferral-empty
-check-deferral-empty: translate
+check-deferral-empty: $(BUILD)/gen-decomp/.translate-stamp
 	@n=$$(wc -l < $(DEFERRED_SET)); \
 	if [ "$$n" -ne 0 ]; then \
 	  echo "FAIL: check-deferral-empty deferred=$$n in $(DEFERRED_SET): hand-written functions with deferred addresses cannot ship until the new timing contract exists (docs/notes/timing_lead.md section 12)"; \

@@ -69,7 +69,7 @@ EOF
     --out-dir "$build_rel/gen" &&
     python3 tools/translate.py --rom rom/ristar.md --db "$db" --out "$build/gen" \
       --segment "FF9000:$build_rel/gen/ramcode_ff9000.bin:ff9000" \
-      --replacements src/game/replacements.txt) >"$dir/translate.log" 2>&1 ||
+      --replacements src/game/replacements.txt --no-hand) >"$dir/translate.log" 2>&1 ||
     fail_control "$movie $config translation failed: $(tail -n 2 "$dir/translate.log" | tr '\n' ' ')"
   translate_seconds=$(( $(date +%s) - started ))
   started=$(date +%s)

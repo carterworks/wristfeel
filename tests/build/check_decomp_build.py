@@ -8,6 +8,7 @@ wrong record to fail.
 """
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -23,6 +24,22 @@ BINARIES = [
     ("build/ristar-decomp-trace", "build/ristar-decomp-trace.objs"),
     ("build/ristar-decomp-trace-defer", "build/ristar-decomp-trace-defer.objs"),
 ]
+
+EXACT_BINARIES = [
+    ("build/ristar-headless", "build/ristar-headless.objs"),
+    ("build/ristar", "build/ristar.objs"),
+    ("build/ristar-trace", "build/ristar-trace.objs"),
+    ("build/ristar-trace-defer", "build/ristar-trace-defer.objs"),
+]
+
+DECOMP_FOR_EXACT = {
+    "build/ristar-headless": "build/ristar-decomp-headless",
+    "build/ristar": "build/ristar-decomp",
+    "build/ristar-trace": "build/ristar-decomp-trace",
+    "build/ristar-trace-defer": "build/ristar-decomp-trace-defer",
+}
+
+GUARD_STRINGS = ("ristar-decomp", "decomp-obj", "gen-decomp", "src/game/hand")
 
 OBJECT_ROOTS = ("build/decomp-obj/", "build/decomp-obj-trace/")
 Z80_DRIVER_OBJECTS = {
@@ -184,6 +201,40 @@ def scan_binary(root, binary_rel, record_rel, accepted, check_symbols=True):
     return problems, stats
 
 
+def scan_exact_binary(root, binary_rel, record_rel, accepted, check_symbols=True):
+    problems = []
+    stats = {"objects": 0, "hand_objects": 0, "symbols": 0, "hand_symbols": 0}
+    binary_path = root / binary_rel
+    entries, error = read_record(root, record_rel)
+    if not binary_path.is_file():
+        problems.append("missing binary %s" % binary_rel)
+    if error:
+        problems.append(error)
+    if entries is None:
+        return problems, stats
+    stats["objects"] = len(entries)
+    for obj in entries:
+        if HAND_MARKER in obj:
+            stats["hand_objects"] += 1
+            problems.append("record %s has hand object %s" % (record_rel, obj))
+        for guard in GUARD_STRINGS:
+            if guard in obj:
+                problems.append("record %s holds guard string %s in %s"
+                                % (record_rel, guard, obj))
+                break
+    if check_symbols and binary_path.is_file():
+        symbols, error = defined_symbols(root, binary_rel)
+        if error:
+            problems.append(error)
+        else:
+            stats["symbols"] = len(symbols)
+            for symbol in sorted(symbols):
+                if symbol.startswith(("hand_", "orig_")):
+                    stats["hand_symbols"] += 1
+                    problems.append("%s defines forbidden symbol %s" % (binary_rel, symbol))
+    return problems, stats
+
+
 def oracle_objects(root):
     found = []
     for directory in ("build/oracle/musashi", "build/oracle/refemu-obj",
@@ -232,9 +283,11 @@ def run_oracle_check(root, records):
 def scan_build(root, binaries, accepted):
     problems = []
     totals = {"objects": 0, "hand_objects": 0, "symbols_found": 0, "symbols_required": 0}
+    counts = {}
     records = []
     for binary_rel, record_rel in binaries:
         entries, _ = read_record(root, record_rel)
+        counts[binary_rel] = None if entries is None else len(entries)
         if entries is not None:
             records.append((binary_rel, entries))
         found, stats = scan_binary(root, binary_rel, record_rel, accepted)
@@ -245,7 +298,37 @@ def scan_build(root, binaries, accepted):
         ok, error = run_oracle_check(root, records)
         if not ok:
             problems.append(error)
-    return problems, totals
+    return problems, totals, counts
+
+
+def scan_exact_build(root, accepted):
+    problems = []
+    totals = {"objects": 0, "hand_objects": 0, "symbols": 0, "hand_symbols": 0}
+    counts = {}
+    for binary_rel, record_rel in EXACT_BINARIES:
+        entries, _ = read_record(root, record_rel)
+        counts[binary_rel] = None if entries is None else len(entries)
+        found, stats = scan_exact_binary(root, binary_rel, record_rel, accepted)
+        problems.extend(found)
+        for key in totals:
+            totals[key] += stats[key]
+    return problems, totals, counts
+
+
+def check_count_relations(problems, exact_counts, decomp_counts, exact_totals, accepted):
+    if exact_totals["hand_objects"] != 0:
+        problems.append("exact records hold %d hand object(s), want 0"
+                        % exact_totals["hand_objects"])
+    for exact_rel, decomp_rel in sorted(DECOMP_FOR_EXACT.items()):
+        exact_count = exact_counts.get(exact_rel)
+        decomp_count = decomp_counts.get(decomp_rel)
+        if exact_count is None or decomp_count is None:
+            continue
+        if decomp_count != exact_count + len(accepted):
+            problems.append("record %s.objs has %d objects and record %s.objs has %d; "
+                            "want exact + accepted = %d"
+                            % (exact_rel, exact_count, decomp_rel, decomp_count,
+                               exact_count + len(accepted)))
 
 
 def exact_counterpart(obj):
@@ -293,6 +376,7 @@ def control_main():
         return path.relative_to(root).as_posix()
 
     cases = []
+    exact_cases = []
 
     case = "exact-in-decomp-role"
     directory = work / case
@@ -350,6 +434,58 @@ def control_main():
     record_rel = write_record(directory, lines)
     cases.append((case, binary_rel, record_rel, "for unaccepted fn_%s" % candidate))
 
+    case = "decomp-in-exact-role"
+    directory = work / case
+    directory.mkdir(parents=True)
+    binary_rel = (directory / "ristar").relative_to(root).as_posix()
+    shutil.copyfile(root / decomp_binary, root / binary_rel)
+    record_rel = (directory / "ristar.objs").relative_to(root).as_posix()
+    shutil.copyfile(root / decomp_record, root / record_rel)
+    exact_cases.append((case, binary_rel, record_rel, "holds guard string"))
+
+    case = "exact-hand-object-added"
+    directory = work / case
+    directory.mkdir(parents=True)
+    binary_rel = (directory / "ristar").relative_to(root).as_posix()
+    shutil.copyfile(root / exact_binary, root / binary_rel)
+    exact_lines = (root / exact_record).read_text(encoding="utf-8").splitlines()
+    exact_lines.append("build/game-obj/src/game/hand/fn_%s/fn_%s.o"
+                       % (accepted[0], accepted[0]))
+    record_rel = (directory / "ristar.objs").relative_to(root).as_posix()
+    (root / record_rel).write_text("\n".join(exact_lines) + "\n", encoding="utf-8")
+    exact_cases.append((case, binary_rel, record_rel, "has hand object"))
+
+    case = "missing-exact-record"
+    directory = work / case
+    directory.mkdir(parents=True)
+    binary_rel = (directory / "ristar").relative_to(root).as_posix()
+    shutil.copyfile(root / exact_binary, root / binary_rel)
+    record_rel = (directory / "ristar.objs").relative_to(root).as_posix()
+    exact_cases.append((case, binary_rel, record_rel, "missing link record"))
+
+    case = "exact-objects-in-decomp-role"
+    directory = work / case
+    directory.mkdir(parents=True)
+    binary_rel = (directory / "ristar-decomp-headless").relative_to(root).as_posix()
+    record_rel = (directory / "ristar-decomp-headless.objs").relative_to(root).as_posix()
+    shutil.copyfile(root / "build/ristar-decomp-headless.objs", root / record_rel)
+    exact_entries, exact_error = read_record(root, "build/ristar-headless.objs")
+    if exact_error or exact_entries is None:
+        print("FAIL: check-decomp-build-control %s" % (exact_error or "no exact objects"))
+        return 1
+    temporary = root / (binary_rel + ".tmp")
+    link = subprocess.run(
+        [os.environ.get("CC", "clang"), "-g"]
+        + [str(root / obj) for obj in exact_entries] + ["-lm", "-o", str(temporary)],
+        cwd=root, capture_output=True, text=True)
+    if link.returncode != 0:
+        detail = link.stderr.strip().splitlines()
+        print("FAIL: check-decomp-build-control could not link exact objects: %s"
+              % (detail[-1] if detail else "exit %d" % link.returncode))
+        return 1
+    os.replace(temporary, root / binary_rel)
+    cases.append((case, binary_rel, record_rel, "does not define hand_"))
+
     failed_as_expected = 0
     for case, binary_rel, record_rel, expected in cases:
         problems, _ = scan_binary(root, binary_rel, record_rel, accepted)
@@ -363,8 +499,20 @@ def control_main():
             return 1
         failed_as_expected += 1
         print("ok %s failed: %s" % (case, matched[0]))
+    for case, binary_rel, record_rel, expected in exact_cases:
+        problems, _ = scan_exact_binary(root, binary_rel, record_rel, accepted)
+        if not problems:
+            print("FAIL: check-decomp-build-control case %s passed" % case)
+            return 1
+        matched = [problem for problem in problems if expected in problem]
+        if not matched:
+            print("FAIL: check-decomp-build-control case %s failed for another reason: %s"
+                  % (case, problems[0]))
+            return 1
+        failed_as_expected += 1
+        print("ok %s failed: %s" % (case, matched[0]))
     print("PASS: check-decomp-build-control cases=%d failed_as_expected=%d"
-          % (len(cases), failed_as_expected))
+          % (len(cases) + len(exact_cases), failed_as_expected))
     return 0
 
 
@@ -374,16 +522,22 @@ def check_main():
     if error:
         print("FAIL: check-decomp-build %s" % error)
         return 1
-    problems, totals = scan_build(root, BINARIES, accepted)
+    problems, totals, counts = scan_build(root, BINARIES, accepted)
+    exact_problems, exact_totals, exact_counts = scan_exact_build(root, accepted)
+    problems.extend(exact_problems)
+    check_count_relations(problems, exact_counts, counts, exact_totals, accepted)
     if problems:
         for problem in problems:
             print("error: %s" % problem)
         print("FAIL: check-decomp-build %s" % problems[0])
         return 1
     print("PASS: check-decomp-build accepted=%d binaries=%d records=%d objects=%d "
-          "hand_objects=%d symbols=%d/%d oracle_objects=0"
+          "hand_objects=%d symbols=%d/%d oracle_objects=0 exact_binaries=%d "
+          "exact_records=%d exact_objects=%d exact_hand_objects=%d exact_hand_symbols=%d"
           % (len(accepted), len(BINARIES), len(BINARIES), totals["objects"],
-             totals["hand_objects"], totals["symbols_found"], totals["symbols_required"]))
+             totals["hand_objects"], totals["symbols_found"], totals["symbols_required"],
+             len(EXACT_BINARIES), len(EXACT_BINARIES), exact_totals["objects"],
+             exact_totals["hand_objects"], exact_totals["hand_symbols"]))
     return 0
 
 

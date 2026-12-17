@@ -34,6 +34,20 @@ WEB_BROWSER_BACKEND_SRC := src/platform/backend_web.c
 WEB_BROWSER_SRCS := $(GAME_SHARED_SRCS) $(GAME_GAME_SRCS) $(WEB_BROWSER_BACKEND_SRC)
 WEB_BROWSER_OBJS := $(WEB_GEN_OBJS) $(patsubst %.c,$(WEB_OBJDIR)/%.o,$(WEB_BROWSER_SRCS))
 
+WEB_RECORDS_UPDATED := $(shell \
+  write_record() { \
+    record=$$1; shift; \
+    mkdir -p $$(dirname "$$record"); \
+    tmp="$$record.tmp.$$$$"; \
+    : > "$$tmp"; \
+    for object in "$$@"; do printf '%s\n' "$$object" >> "$$tmp"; done; \
+    if cmp -s "$$tmp" "$$record"; then rm -f "$$tmp"; else mv "$$tmp" "$$record"; fi; \
+  }; \
+  if [ -d $(BUILD)/gen ]; then \
+    write_record $(WEB_JS).objs $(WEB_OBJS); \
+    write_record $(WEB_BROWSER_JS).objs $(WEB_BROWSER_OBJS); \
+  fi)
+
 WEB_SITE_FILES := index.html style.css shared.js main.js worker.js
 WEB_SITE := $(addprefix $(WEB_OUTDIR)/,$(WEB_SITE_FILES))
 WEB_PORT ?= 8123
@@ -53,21 +67,20 @@ $(WEB_OBJDIR)/%.o: %.c $(GAME_HDRS)
 	@mkdir -p $(dir $@)
 	$(WEB_EMCC) $(WEB_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
 
-$(patsubst %.c,$(WEB_OBJDIR)/%.o,$(GAME_HAND_SRCS)): $(BUILD)/gen/names.h
-
-$(WEB_JS) $(WEB_WASM) &: $(WEB_OBJS) $(wildcard $(BUILD)/gen/used_ops.txt)
+$(WEB_JS) $(WEB_WASM) &: $(WEB_OBJS) $(WEB_JS).objs $(wildcard $(BUILD)/gen/used_ops.txt)
 	@mkdir -p $(dir $@)
-	$(WEB_EMCC) $(WEB_LINK_FLAGS) $(WEB_OBJS) -o $(WEB_JS)
+	$(WEB_EMCC) $(WEB_LINK_FLAGS) $(filter %.o,$^) -o $(WEB_JS)
 
-$(WEB_BROWSER_JS) $(WEB_BROWSER_WASM) &: $(WEB_BROWSER_OBJS) $(wildcard $(BUILD)/gen/used_ops.txt)
+$(WEB_BROWSER_JS) $(WEB_BROWSER_WASM) &: $(WEB_BROWSER_OBJS) $(WEB_BROWSER_JS).objs $(wildcard $(BUILD)/gen/used_ops.txt)
 	@mkdir -p $(dir $@)
-	$(WEB_EMCC) $(WEB_BROWSER_LINK_FLAGS) $(WEB_BROWSER_OBJS) -o $(WEB_BROWSER_JS)
+	$(WEB_EMCC) $(WEB_BROWSER_LINK_FLAGS) $(filter %.o,$^) -o $(WEB_BROWSER_JS)
 
 $(WEB_SITE): $(WEB_OUTDIR)/%: web/%
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-.PHONY: web-build web-binaries web-smoke web-check web-check-objects web-serve
+.PHONY: web-build web-binaries web-smoke web-check web-check-objects web-serve \
+  check-web-exact check-web-exact-control
 
 web-build: rom-check
 	@test -n "$(GAME_TRANSLATED_SRCS)" || \
@@ -113,3 +126,9 @@ web-check-objects: web-build
 # Same reason as the -include at the end of mk/game.mk: the -MMD files list every header an
 # object really read, so a struct cpu layout change rebuilds the web objects compiled against it.
 -include $(wildcard $(sort $(WEB_OBJS:.o=.d) $(WEB_BROWSER_OBJS:.o=.d)))
+
+check-web-exact: web-build
+	@python3 tests/web/check_web_exact.py
+
+check-web-exact-control: web-build
+	@python3 tests/web/check_web_exact.py --control

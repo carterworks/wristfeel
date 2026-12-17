@@ -23,7 +23,7 @@ DECOMP_GAME_HDRS = $(filter-out $(BUILD)/gen/gen.h,$(GAME_HDRS)) \
 
 DECOMP_GEN_OBJS = $(patsubst $(BUILD)/gen/%.c,$(DECOMP_OBJDIR)/gen/%.o,$(GAME_GEN_SRCS))
 DECOMP_SHARED_OBJS = $(patsubst %.c,$(DECOMP_OBJDIR)/%.o,$(GAME_SHARED_SRCS))
-DECOMP_GAME_OBJS = $(patsubst %.c,$(DECOMP_OBJDIR)/%.o,$(GAME_GAME_SRCS))
+DECOMP_GAME_OBJS = $(patsubst %.c,$(DECOMP_OBJDIR)/%.o,$(GAME_GAME_SRCS) $(GAME_HAND_SRCS))
 DECOMP_HEADLESS_BACKEND_OBJ = $(DECOMP_OBJDIR)/src/platform/backend_headless.o
 DECOMP_SDL_BACKEND_OBJ = $(DECOMP_OBJDIR)/src/platform/backend_sdl.o
 DECOMP_HEADLESS_OBJS = $(DECOMP_GEN_OBJS) $(DECOMP_SHARED_OBJS) \
@@ -33,7 +33,7 @@ DECOMP_SDL_OBJS = $(DECOMP_GEN_OBJS) $(DECOMP_SHARED_OBJS) \
 
 DECOMP_TRACE_GEN_OBJS = $(patsubst $(BUILD)/gen/%.c,$(DECOMP_TRACE_OBJDIR)/gen/%.o,$(GAME_GEN_SRCS))
 DECOMP_TRACE_SHARED_OBJS = $(patsubst %.c,$(DECOMP_TRACE_OBJDIR)/%.o,$(GAME_SHARED_SRCS))
-DECOMP_TRACE_GAME_OBJS = $(patsubst %.c,$(DECOMP_TRACE_OBJDIR)/%.o,$(GAME_GAME_SRCS))
+DECOMP_TRACE_GAME_OBJS = $(patsubst %.c,$(DECOMP_TRACE_OBJDIR)/%.o,$(GAME_GAME_SRCS) $(GAME_HAND_SRCS))
 DECOMP_TRACE_BACKEND_OBJ = $(DECOMP_TRACE_OBJDIR)/src/platform/backend_headless.o
 DECOMP_TRACE_OBJS = $(DECOMP_TRACE_GEN_OBJS) $(DECOMP_TRACE_SHARED_OBJS) \
   $(DECOMP_TRACE_GAME_OBJS) $(DECOMP_TRACE_BACKEND_OBJ)
@@ -43,8 +43,11 @@ DECOMP_TRACE_DEFER_TABLE = $(DECOMP_TRACE_OBJDIR)/defer/table/defer_set.c
 DECOMP_TRACE_DEFER_OBJS = $(filter-out $(DECOMP_TRACE_OBJDIR)/src/platform/m68k_rt.o,$(DECOMP_TRACE_OBJS)) \
   $(DECOMP_DEFER_RT_TRACE_OBJ) $(DECOMP_TRACE_DEFER_TABLE:.c=.o)
 
+PLANT_DIR := $(BUILD)/work/side-build/plant
+
 .PHONY: decomp decomp-binaries decomp-defer-table-always \
-  check-decomp-build check-decomp-build-control
+  check-decomp-build check-decomp-build-control check-decomp-control \
+  check-exact-pure check-play-exact
 
 $(DECOMP_TRANSLATE_STAMP): $(BUILD)/gen/.translate-stamp $$(TRANSLATE_INPUTS)
 	@mkdir -p $(BUILD)/gen-decomp
@@ -140,8 +143,21 @@ decomp: rom-check
 decomp-binaries: $(DECOMP_HEADLESS_BIN) $(DECOMP_SDL_BIN) $(DECOMP_TRACE_BIN) \
     $(DECOMP_TRACE_DEFER_BIN)
 
-check-decomp-build: decomp
+$(PLANT_DIR)/%.o: $(PLANT_DIR)/%.c $$(DECOMP_GAME_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(DECOMP_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
+
+check-decomp-build: build decomp
 	@python3 tests/build/check_decomp_build.py
 
-check-decomp-build-control: decomp
+check-decomp-build-control: build decomp
 	@python3 tests/build/check_decomp_build.py --control
+
+check-decomp-control: decomp
+	@python3 tests/build/check_decomp_control.py
+
+check-exact-pure: build
+	@python3 tests/build/check_exact_pure.py
+
+check-play-exact: build
+	@python3 tests/play/check_play_exact.py

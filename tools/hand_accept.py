@@ -5,7 +5,6 @@
     python3 tools/hand_accept.py list
     python3 tools/hand_accept.py check-shipped
     python3 tools/hand_accept.py verify 02B758 [--states N] [--seed S]
-    python3 tools/hand_accept.py shim --out FILE
     python3 tools/hand_accept.py sync-points
 
 An accepted function lives in `src/game/hand/fn_XXXXXX/`: `fn_XXXXXX.c`,
@@ -25,8 +24,7 @@ files, then copies exactly those bytes into the game tree, writes
 already accepted function replaces it (a rewritten candidate is re-accepted
 the same way).
 
-`list` prints the source of every in-image replacement for mk/game.mk; `shim`
-writes the no-hand build's `hand_XXXXXX` -> `orig_XXXXXX` tail calls;
+`list` prints the source of every in-image replacement for mk/game.mk;
 `sync-points` prints every declared sync point (entries included) in the
 deferral-file format for the trace build's per-address counters.
 """
@@ -808,24 +806,6 @@ def verify_shipped(address, states=None, seed=None, header=NAMES_HEADER):
                           seed))
 
 
-def write_shim(out):
-    lines = read_replacements()
-    text = ['#include "gen.h"', ""]
-    for address in sorted(lines):
-        text.append("void hand_%06X(struct cpu *c) "
-                    "{ __attribute__((musttail)) return orig_%06X(c); }"
-                    % (address, address))
-    body = "\n".join(text) + "\n"
-    try:
-        with open(out, "r", encoding="utf-8") as handle:
-            if handle.read() == body:
-                return
-    except FileNotFoundError:
-        pass
-    with open(out, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(body)
-
-
 def sync_points():
     points = set()
     for line in read_replacements().values():
@@ -857,8 +837,6 @@ def main(argv):
     sub.add_parser("list")
     sub.add_parser("check-shipped")
     sub.add_parser("sync-points")
-    shim = sub.add_parser("shim")
-    shim.add_argument("--out", required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "list":
@@ -869,8 +847,6 @@ def main(argv):
             check_shipped()
         elif args.command == "sync-points":
             sync_points()
-        elif args.command == "shim":
-            write_shim(args.out)
         elif args.command == "batch":
             accept_batch(args.list, args.fns, args.states, args.seed,
                          args.dest)

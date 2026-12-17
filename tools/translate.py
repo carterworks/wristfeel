@@ -75,7 +75,7 @@ def _parse_sync(path, number, field):
     return tuple(points)
 
 
-def read_replacements(path, image=None):
+def read_replacements(path, image=None, no_hand=False):
     table = {}
     if not path:
         return table
@@ -93,6 +93,8 @@ def read_replacements(path, image=None):
             raise ValueError(
                 "%s:%d: expected ADDRESS SYMBOL [sync=A,B,...]" % (path, number)
             )
+        if no_hand and len(fields) == 3:
+            continue
         try:
             addr = mask(int(fields[0], 16))
         except ValueError:
@@ -588,7 +590,7 @@ def sync_points_of(replacements):
 
 
 def translate(rom, db_dir, out_dir, segments=(), replacements_path=None,
-              verify_out=None):
+              verify_out=None, no_hand=False):
     image = Image.from_rom(rom)
     explicit_highs = {}
     for spec in segments:
@@ -603,7 +605,7 @@ def translate(rom, db_dir, out_dir, segments=(), replacements_path=None,
         if len(fields) == 4:
             explicit_highs[base & 0xFFFFFF] = int(fields[3], 16) & 0xFF
 
-    replacements = read_replacements(replacements_path, image)
+    replacements = read_replacements(replacements_path, image, no_hand)
     prepared_db, temp_db = prepare_db(db_dir, image, replacements)
     try:
         analysis = analyze(image, prepared_db)
@@ -651,6 +653,7 @@ def main(argv):
     parser.add_argument("--verify-out")
     parser.add_argument("--segment", action="append", default=[])
     parser.add_argument("--replacements")
+    parser.add_argument("--no-hand", action="store_true")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
 
@@ -658,7 +661,7 @@ def main(argv):
     try:
         program, files, report = translate(
             args.rom, args.db, args.out, args.segment, args.replacements,
-            args.verify_out,
+            args.verify_out, args.no_hand,
         )
     except Exception as error:
         print("FAIL: translate %s: %s" % (type(error).__name__, error))

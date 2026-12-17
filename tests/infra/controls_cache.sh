@@ -644,7 +644,7 @@ make_hand_tree() {
   local dir=$1 tree=$1/tree
   mkdir -p "$tree/tools" "$tree/tests/verify" "$tree/tests/infra" \
     "$tree/tests/ref_pictures" "$tree/movies" "$tree/rom" "$tree/build/gen" \
-    "$tree/build/nohand" "$dir/bin"
+    "$tree/build/gen-decomp" "$dir/bin"
   cp "$root/tools/core_plan.py" "$tree/tools/core_plan.py"
   cp "$root/tools/run_jobs.py" "$tree/tools/run_jobs.py"
   cp "$root/tools/slot_pool.py" "$tree/tools/slot_pool.py"
@@ -672,13 +672,14 @@ EOF
   cp "$root/tests/infra/fake_capture.py" "$dir/bin/ristar-headless"
   chmod +x "$dir/bin/ristar-headless"
   cp "$dir/bin/ristar-headless" "$tree/build/ristar-headless"
-  cp "$dir/bin/ristar-headless" "$tree/build/nohand/ristar-headless"
+  cp "$dir/bin/ristar-headless" "$tree/build/ristar-decomp-headless"
   printf '#!/bin/sh\nexit 0\n' >"$tree/build/ristar-trace"
   chmod +x "$tree/build/ristar-trace"
-  cp "$tree/build/ristar-trace" "$tree/build/nohand/ristar-trace"
+  cp "$tree/build/ristar-trace" "$tree/build/ristar-decomp-trace"
   : >"$tree/build/gen/deferred.txt"
   : >"$tree/build/ristar-trace-defer.set"
-  : >"$tree/build/nohand/deferred.txt"
+  : >"$tree/build/gen-decomp/deferred.txt"
+  : >"$tree/build/ristar-decomp-trace-defer.set"
   printf 'trace-compare:\n\t@echo "trace: identical"\n\t@echo "PASS: trace-compare"\n' \
     >"$tree/Makefile"
   printf 'dummy rom\n' >"$tree/rom/ristar.md"

@@ -27,14 +27,14 @@ hand-verify: $(ROM)
 	  $(VERIFY_SEED_ARG)
 
 # The deferral set is always the game's own: DEFER on the command line would
-# rebuild ristar-trace-defer for another set, which check_hand.py refuses.
+# rebuild ristar-decomp-trace-defer for another set, which check_hand.py refuses.
 # check-hand replays the prefixes that execute everything the corpus executes inside
 # the shipped functions, plus a seeded stratified sample (SAMPLE_SEED repeats one);
 # MOVIES=... replays those movies whole, check-hand-corpus (in ./dev soak) all of them.
 HAND_FUNCTIONS = $(patsubst fn_%,%,$(notdir $(wildcard src/game/hand/fn_*)))
 HAND_SAMPLE_FRAMES ?= 12000
 .PHONY: check-hand-corpus
-check-hand: build $(RIG) $(BUILD)/oracle/musashi_cycles.bin core-measure
+check-hand: build decomp $(RIG) $(BUILD)/oracle/musashi_cycles.bin core-measure
 	@mkdir -p $(BUILD)/check-hand
 	@$(if $(MOVIES),true,python3 tools/segment_coverage.py cover $(HAND_FUNCTIONS) --configs sound \
 	  --out $(BUILD)/check-hand/core.txt && python3 tools/core_plan.py plan --title check-hand \
@@ -42,5 +42,5 @@ check-hand: build $(RIG) $(BUILD)/oracle/musashi_cycles.bin core-measure
 	  --sample-frames $(HAND_SAMPLE_FRAMES) --out $(BUILD)/check-hand/plan.txt)
 	@python3 tests/verify/check_hand.py $(if $(MOVIES),--movies "$(MOVIES)",--plan $(BUILD)/check-hand/plan.txt)
 
-check-hand-corpus: build $(RIG) $(BUILD)/oracle/musashi_cycles.bin
+check-hand-corpus: build decomp $(RIG) $(BUILD)/oracle/musashi_cycles.bin
 	@python3 tests/verify/check_hand.py

@@ -40,7 +40,6 @@ check-callgraph-tables        1   300  translate                plain    nonzero
 check-clean-build             4   500  translate                plain    nonzero=files,gen,objects
 check-verify-tree             1   300  translate                plain    nonzero=functions,identical
 check-ramcode                 1   100  translate                plain    nonzero=size
-check-deferral-empty          1    50  translate,exact,fast     plain
 check-game-objects-selftest   1   100  translate,fast           plain
 check-game-objects            1   200  translate,fast           plain    nonzero=binaries,objects,symbols
 check-platform-core           1   100  platform,fast            plain
@@ -72,6 +71,7 @@ check-game-sound-control      1   100  exact-other              self
 check-timing-lead             1  1000  exact-other              plain    nonzero=polls
 check-timing-lead-rig         1  1000  exact-other              plain    nonzero=polls
 check-play                    1   300  play                     paced    nonzero=cases exclusive
+check-play-exact              1   150  fast                     plain    nonzero=controls
 check-play-timeline-control   1   300  play-input               paced    exclusive
 check-sdl-input               1   300  play-input               paced    nonzero=frames,controller_cases exclusive
 check-session                 1   300  soak                     paced    nonzero=cases,replayed_frames exclusive
@@ -84,12 +84,15 @@ check-sdl-audio-split         1   100  play-input               plain
 check-build-id                1   100  play-audio               plain
 check-trap-report             1   200  play-audio               plain    nonzero=checks exclusive
 check-hand-helpers            1   100  decomp                   plain    nonzero=cases,states
-check-decomp-build            1   200  decomp                   plain    nonzero=accepted
+check-decomp-build            1   200  decomp                   plain    nonzero=accepted,exact_records
 check-decomp-build-control    1   200  decomp                   plain    nonzero=cases,failed_as_expected
+check-decomp-control          1   200  decomp                   plain    nonzero=entered
+check-exact-pure              4   500  decomp                   plain    nonzero=compared,equal
 check-sync-lists              1   100  decomp,fast              plain    nonzero=cases
 check-worklist                1   150  decomp,fast              plain
 check-verify-leaf             1   200  decomp                   self     random nonzero=accepted,mutants_rejected,parts,cases
 check-hand                    1   200  decomp-hand,exact-hand   self     nonzero=functions
+check-deferral-empty          1    50  decomp-hand              plain
 check-clean                   1    50  fast                     plain
 check-local-kept              1   100  fast                     plain    nonzero=cases,planted
 check-test-infra              1   200  fast                     plain    nonzero=controls
@@ -97,6 +100,8 @@ check-landing-gate            1   100  fast                     plain
 check-landing-gate-rom        1   100  fast                     plain
 check-rom-scan-tree           1   100  fast                     plain
 web-check                     1  1500  web                      web      nonzero=fps
+check-web-exact               1   600  web                      web      nonzero=records,files
+check-web-exact-control       1   600  web                      web      nonzero=cases,failed_as_expected
 check-movies-long             1   128  soak                     self     nonzero=runs,frames
 check-ref-pictures-corpus     1   128  soak                     self     nonzero=held,sound
 check-hand-corpus             1   200  soak                     self     nonzero=functions
@@ -106,7 +111,6 @@ check-stamp-inputs            1   500  soak                     plain    nonzero
 translate                     4  2000  -                        -
 oracle                        4  2000  -                        -
 game-binaries                 4  2000  -                        -
-nohand                        4  2000  -                        -
 trace-defer                   4  2000  -                        -
 check-test-suite-controls 1    50  fast                     plain    nonzero=controls
 check-reproducible-build   1   100  fast                     plain    nonzero=binaries,objects_scanned

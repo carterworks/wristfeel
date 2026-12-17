@@ -53,6 +53,7 @@ from run_jobs import Slots, default_parallel  # noqa: E402
 TRACE_BIN = ROOT / "build" / "ristar-trace"
 ROM = ROOT / "rom" / "ristar.md"
 FUNCTIONS = ROOT / "build" / "gen" / "functions.json"
+DECOMP_FUNCTIONS = ROOT / "build" / "gen-decomp" / "functions.json"
 CACHE = ROOT / "build" / "cache" / "captures"
 DEFAULT_LATEST = ROOT / "build" / "cache" / "coverage-latest"
 
@@ -474,6 +475,7 @@ def main(argv):
     if args.command == "which":
         return which(args)
     if args.command == "cover":
+        globals()["FUNCTIONS"] = DECOMP_FUNCTIONS
         return cover(args)
     if args.command == "check":
         program, results, stale = gather_latest(args)

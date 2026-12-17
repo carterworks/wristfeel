@@ -5,17 +5,18 @@ Run by `./dev check-hand` after `build`, inside the heavy lock:
 
 1. every shipped file is byte for byte the verified one (hand_accept.py
    check-shipped) and the leaf verifier passes on the shipped directory;
-2. ristar-trace-defer and the no-hand build use the game's own deferral set;
-3. the hand build and the no-hand build (translated bodies, run-time deferral
-   of the same set) write identical hashes.txt on every movie under movies/,
-   or, with --plan, on the prefixes the plan lists (tools/core_plan.py: those
-   covering everything the corpus executes inside the shipped functions plus a
-   seeded stratified sample; `./dev soak` runs every movie whole);
-4. the game traced against the rig with that set is equal record for record,
-   with time, on idle and level1;
+2. ristar-decomp-trace-defer and the exact ristar-trace-defer use their
+   translations' own deferral sets;
+3. the decompiled build and the exact build (pure translation) write identical
+   hashes.txt on every movie under movies/, or, with --plan, on the prefixes
+   the plan lists (tools/core_plan.py: those covering everything the corpus
+   executes inside the shipped functions plus a seeded stratified sample;
+   `./dev soak` runs every movie whole);
+4. the decompiled trace build traced against the rig with the decompiled
+   deferral set is equal record for record, with time, on idle and level1;
 5. the trace build counts, per movie (or planned prefix), how often each function ran, how many
    interrupts were accepted at its sync points and how many abandoned its
-   frame; the no-hand trace build must give the same counts.
+   frame; the exact trace build must give the same counts.
 
 The last line is `PASS: check-hand functions=<n> executed=<n>
 never_executed=<n> readability_debt=<n>`; the debt is the number of shipped
@@ -42,11 +43,12 @@ from run_jobs import Slots  # noqa: E402
 BUILD = os.path.join(ROOT, "build")
 ROM = os.path.join(ROOT, "rom", "ristar.md")
 WORK = os.path.join(BUILD, "check-hand")
+DECOMP_SET = os.path.join(BUILD, "gen-decomp", "deferred.txt")
 GAME_SET = os.path.join(BUILD, "gen", "deferred.txt")
-HAND_HEADLESS = os.path.join(BUILD, "ristar-headless")
-NOHAND_HEADLESS = os.path.join(BUILD, "nohand", "ristar-headless")
-HAND_TRACE = os.path.join(BUILD, "ristar-trace")
-NOHAND_TRACE = os.path.join(BUILD, "nohand", "ristar-trace")
+HAND_HEADLESS = os.path.join(BUILD, "ristar-decomp-headless")
+NOHAND_HEADLESS = os.path.join(BUILD, "ristar-headless")
+HAND_TRACE = os.path.join(BUILD, "ristar-decomp-trace")
+NOHAND_TRACE = os.path.join(BUILD, "ristar-trace")
 TRACE_MOVIES = (("idle", 3000), ("level1", 3600))
 SLOTS = Slots()
 PLAN = {}
@@ -150,14 +152,17 @@ def read_text(path):
 
 
 def check_sets():
-    game = read_text(GAME_SET)
-    for path in (os.path.join(BUILD, "ristar-trace-defer.set"),
-                 os.path.join(BUILD, "nohand", "deferred.txt")):
-        if read_text(path) != game:
-            raise CheckError("%s is not build/gen/deferred.txt; rebuild "
-                             "without DEFER/NOHAND_DEFER"
-                             % os.path.relpath(path, ROOT))
-    return game.count("\n")
+    decomp = read_text(DECOMP_SET)
+    exact = read_text(GAME_SET)
+    for path, expected, source in (
+            (os.path.join(BUILD, "ristar-decomp-trace-defer.set"), decomp,
+             "build/gen-decomp/deferred.txt"),
+            (os.path.join(BUILD, "ristar-trace-defer.set"), exact,
+             "build/gen/deferred.txt")):
+        if read_text(path) != expected:
+            raise CheckError("%s is not %s; rebuild without DEFER"
+                             % (os.path.relpath(path, ROOT), source))
+    return decomp.count("\n")
 
 
 def run_game(binary, movie, out, env=None):
@@ -213,16 +218,17 @@ def compare_movie(movie):
 
 
 def trace_compare_with(movie, frames, defer):
-    result = subprocess.run(
-        ["make", "--no-print-directory", "trace-compare", "MOVIE=" + movie,
-         "FRAMES=%d" % frames, "TRACE_CYCLES=1", "DEFER=" + defer],
-        cwd=ROOT, capture_output=True, text=True)
+    trace_game = "build/ristar-decomp-trace-defer" if defer else "build/ristar-decomp-trace"
+    command = ["make", "--no-print-directory", "trace-compare", "MOVIE=" + movie,
+               "FRAMES=%d" % frames, "TRACE_CYCLES=1", "DEFER=" + defer,
+               "TRACE_GAME=" + trace_game]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
     lines = [line for line in (result.stdout + result.stderr).splitlines()
              if line.strip() and not line.startswith("make")]
     detail = [line for line in lines if line.startswith("trace:")]
     verdict = [line for line in lines if line.startswith(("PASS:", "FAIL:"))]
     last = verdict[-1] if verdict else (lines[-1] if lines else "")
-    return result.returncode, last, detail
+    return result.returncode, last, detail, " ".join(command)
 
 
 def trace_compare(movie, frames):
@@ -300,8 +306,8 @@ def main(argv):
         deferred = check_sets()
     except (OSError, CheckError) as error:
         return fail(str(error))
-    print("deferral set: build/gen/deferred.txt, %d addresses, used by "
-          "ristar-trace-defer and the no-hand build" % deferred)
+    print("deferral set: build/gen-decomp/deferred.txt, %d addresses, used by "
+          "ristar-decomp-trace-defer; exact set build/gen/deferred.txt" % deferred)
 
     # The rig traces write build/trace/<movie>, apart from the compare runs, so they
     # start now and are reported in their place below.
@@ -309,14 +315,15 @@ def main(argv):
     trace_runs = [traces.submit(trace_compare_held, movie, frames) for movie, frames in TRACE_MOVIES]
     results = longest_first(compare_movie, movies, movie_frames)
     for movie, ok, detail in results:
-        print("hand vs no-hand %s: %s" % (movie, detail))
+        print("decomp vs exact %s: %s" % (movie, detail))
     bad = [movie for movie, ok, _ in results if not ok]
     if bad:
-        return fail("hand build differs from the no-hand build on %s"
+        return fail("decompiled build differs from the exact build on %s"
                     % " ".join(bad))
 
     for (movie, frames), run in zip(TRACE_MOVIES, trace_runs):
-        code, last, detail = run.result()
+        code, last, detail, command_text = run.result()
+        print("trace %s command: %s" % (movie, command_text))
         for line in detail:
             print("trace %s: %s" % (movie, line))
         print("trace %s %d frames DEFER=build/gen/deferred.txt: %s"
@@ -329,7 +336,7 @@ def main(argv):
         open(empty, "w").close()
         verdict = None
         for movie, frames in (("idle", 600),) + TRACE_MOVIES[1:]:
-            code, last, _ = trace_compare_with(movie, frames, empty)
+            code, last, _, _ = trace_compare_with(movie, frames, empty)
             if code != 0 and "FAIL: trace-compare" in last:
                 verdict = "FAIL as required (%s %d frames: %s)" % (movie, frames, last)
                 break
@@ -360,12 +367,12 @@ def main(argv):
             print("trace build %s %s exit=%d %s" % (tag, movie, code, last))
     for movie in movies:
         if exits[(movie, "hand")] != exits[(movie, "nohand")]:
-            return fail("the hand and the no-hand trace build end differently "
+            return fail("the decompiled and exact trace builds end differently "
                         "on %s: %r vs %r" % (movie, exits[(movie, "hand")],
                                              exits[(movie, "nohand")]))
         if by_run[(movie, "hand")] != by_run[(movie, "nohand")]:
-            return fail("sync-point counts differ between the hand and the "
-                        "no-hand trace build on %s" % movie)
+            return fail("sync-point counts differ between the decompiled and "
+                        "exact trace builds on %s" % movie)
 
     executed = []
     never = []
