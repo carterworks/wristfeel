@@ -882,7 +882,7 @@ functions of step 7.
 
 ### 5.5 Pass criteria (fixed now)
 
-- **P1.** `PASS: check-deferral-empty deferred=0`.
+- **P1.** `PASS: check-deferral-empty deferred=0 file=build/gen-decomp/deferred.txt`.
 - **P2.** `check-timing-lead`: `lead_min=0 lead_max=0 nonzero=0` over 710 polls, `first_difference` frame 159 as
   now.
 - **P3.** Every default movie, both configurations: the hand build equals the pure build on every frame in all

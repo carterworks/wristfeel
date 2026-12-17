@@ -681,7 +681,7 @@ Deferred addresses per shipped function, from `build/gen/functions.json` and `bu
 4. build from clean.
 
 Shipped in the decompiled build only (side-build T2): `fn_0044AE` and `fn_0C8DC0`, one instruction each. `build/gen-decomp/deferred.txt` is empty, so the decompiled build is the pure translation plus two exact one-instruction replacements; the exact build is the pure translation and links no hand-written function. `./dev check-deferral-empty` (`mk/timing_lead.mk`) reads `build/gen-decomp/deferred.txt` and fails when it has a line.
-- On the decompiled tree it prints `PASS: check-deferral-empty deferred=0`.
+- On the decompiled tree it prints `PASS: check-deferral-empty deferred=0 file=build/gen-decomp/deferred.txt`.
 - With `DEFERRED_SET=` set to a two-line file it prints `FAIL: check-deferral-empty deferred=2 ...: hand-written functions with deferred addresses cannot ship until the new timing contract exists`.
 
 Results (clean build):

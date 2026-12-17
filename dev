@@ -240,7 +240,7 @@ fi
 
 shell=
 case "${1:-}" in
-  web*) shell="#web" ;;
+  web* | check-web-*) shell="#web" ;;
 esac
 
 case "${1:-}" in
@@ -302,7 +302,8 @@ if [ "$want_lock" = 1 ] && [ -z "${RISTAR_POOL_INHERITED:-}" ]; then
   if [ "$mode" = make ]; then
     for target in "$@"; do
       case "$target" in
-        test | test-* | suites-record | soak) pool_cpu=0; break ;;
+        test | test-* | suites-record | soak)
+          if [ "$target" != test-warm ]; then pool_cpu=0; break; fi ;;
       esac
       row="$(awk -v t="$target" '$1 == t && NF >= 5 {
         ex = 0

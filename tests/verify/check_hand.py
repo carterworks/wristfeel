@@ -232,7 +232,7 @@ def trace_compare_with(movie, frames, defer):
 
 
 def trace_compare(movie, frames):
-    return trace_compare_with(movie, frames, GAME_SET)
+    return trace_compare_with(movie, frames, DECOMP_SET)
 
 
 def trace_compare_held(movie, frames):
@@ -326,7 +326,7 @@ def main(argv):
         print("trace %s command: %s" % (movie, command_text))
         for line in detail:
             print("trace %s: %s" % (movie, line))
-        print("trace %s %d frames DEFER=build/gen/deferred.txt: %s"
+        print("trace %s %d frames DEFER=build/gen-decomp/deferred.txt: %s"
               % (movie, frames, last))
         if code != 0 or not last.startswith("PASS: trace-compare"):
             return fail("trace-compare %s against the rig: %s" % (movie, last))

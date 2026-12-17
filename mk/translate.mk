@@ -10,7 +10,7 @@ TRANSLATE_INPUTS = $(ROM) $(filter-out db/claims.txt,$(wildcard db/*)) \
 
 # The generated .c files are prerequisites of their own stamp, so a tree
 # rewritten by anything else is translated again.
-$(TRANSLATE_STAMP): $(TRANSLATE_INPUTS) $$(wildcard $(BUILD)/gen/gen_*.c)
+$(TRANSLATE_STAMP): mk/translate.mk $(TRANSLATE_INPUTS) $$(wildcard $(BUILD)/gen/gen_*.c)
 	@mkdir -p $(BUILD)/gen
 	python3 tools/translate.py --rom $(ROM) --db db --out $(BUILD)/gen \
 	  --segment FF9000:$(TRANSLATE_RAMCODE):ff9000 \

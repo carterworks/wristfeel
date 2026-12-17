@@ -33,7 +33,7 @@ DEFERRED_SET := $(BUILD)/gen-decomp/deferred.txt
 check-deferral-empty: $(BUILD)/gen-decomp/.translate-stamp
 	@n=$$(wc -l < $(DEFERRED_SET)); \
 	if [ "$$n" -ne 0 ]; then \
-	  echo "FAIL: check-deferral-empty deferred=$$n in $(DEFERRED_SET): hand-written functions with deferred addresses cannot ship until the new timing contract exists (docs/notes/timing_lead.md section 12)"; \
+	  echo "FAIL: check-deferral-empty deferred=$$n file=$(DEFERRED_SET): hand-written functions with deferred addresses cannot ship until the new timing contract exists (docs/notes/timing_lead.md section 12)"; \
 	  exit 1; \
 	fi; \
-	echo "PASS: check-deferral-empty deferred=0"
+	echo "PASS: check-deferral-empty deferred=0 file=$(DEFERRED_SET)"

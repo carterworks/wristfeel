@@ -49,7 +49,7 @@ PLANT_DIR := $(BUILD)/work/side-build/plant
   check-decomp-build check-decomp-build-control check-decomp-control \
   check-exact-pure check-play-exact
 
-$(DECOMP_TRANSLATE_STAMP): $(BUILD)/gen/.translate-stamp $$(TRANSLATE_INPUTS)
+$(DECOMP_TRANSLATE_STAMP): mk/decomp.mk $(BUILD)/gen/.translate-stamp $$(TRANSLATE_INPUTS)
 	@mkdir -p $(BUILD)/gen-decomp
 	python3 tools/translate.py --rom $(ROM) --db db --out $(BUILD)/gen-decomp \
 	  --verify-out $(BUILD)/gen-decomp-verify/gen \
