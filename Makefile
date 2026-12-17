@@ -9,6 +9,10 @@ ROM := rom/ristar.md
 CC := clang
 JOBS ?= 4
 
+REPRO_ROOT := $(CURDIR)
+export NIX_CFLAGS_COMPILE := $(NIX_CFLAGS_COMPILE) -ffile-prefix-map=$(REPRO_ROOT)=.
+export NIX_LDFLAGS := $(filter-out -rpath $(REPRO_ROOT)/outputs/out/lib,$(NIX_LDFLAGS))
+
 .PHONY: build rom-check clean
 rom-check:
 	@sha1sum -c --quiet rom/SHA1SUMS 2>/dev/null >/dev/null || \
