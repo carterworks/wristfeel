@@ -48,5 +48,11 @@ test-fast:
 $(filter-out test-fast,$(TEST_SUITES)):
 	@python3 tools/test_suite.py $(patsubst test-%,%,$@) --budget $(TEST_BUDGET)
 
+check-movies-long-floor: $(HEADLESS_BIN) $(ORACLE)/refemu
+	@python3 tools/ref_pictures.py --game $(HEADLESS_BIN) --reference $(ORACLE)/refemu \
+	  --rom $(ROM) --floors sound=tests/ref_pictures/floors_long_sound.txt \
+	  --floors held=tests/ref_pictures/floors_long.txt --config sound \
+	  --cache $(BUILD)/cache/captures --work $(BUILD)/check-movies-long-floor
+
 soak:
 	+@python3 tools/test_suite.py soak --budget 0

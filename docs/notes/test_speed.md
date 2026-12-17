@@ -341,8 +341,8 @@ The time is not corrected for load; the line prints the load average at the star
 
 | suite | checks (seconds, source) | seconds (source) |
 |---|---|---|
-| `decomp` | build 1.3 (older), check-hand-helpers 27.9 (older), check-sync-lists 6.4 (older), check-worklist 2.5 (older), check-verify-leaf 94 (B2) | 132.1 (older + B2) |
-| `decomp-hand` | check-hand 78.1 (older P3) | 78.1 (older) |
+| `decomp` | build 1, check-hand-helpers 28, check-decomp-build 6, check-decomp-build-control 4, check-decomp-control 7, check-exact-pure 154, check-sync-lists 8, check-worklist 2, check-verify-leaf 117, check-reproducible-build 293 (all this checkout, FULL=1) | 298 (this checkout, FULL=1; all 10 ran; 269+ warm in `test-repro`) |
+| `decomp-hand` | check-hand 78.1 (older P3), check-deferral-empty 0.2 (older) | 78.1 (older) |
 | `exact` | build 1.3 (older), check-deferral-empty 0.2 (older), check-ref-pictures-smoke-continue 92 (B2), check-ref-pictures-smoke-sample 114 (B2) | 207.5 (older + B2) |
 | `exact-hand` | check-hand 78.1 (older P3) | 78.1 (older) |
 | `exact-other` | check-movies 38.3 (older), check-capture-cache-controls 75.5 (older, P2), check-game-sound 14.2 (older), check-game-sound-control 16 (older, B1), check-timing-lead 20.0 (older), check-timing-lead-rig 23.2 (older) | 187.2 (older) |
@@ -360,7 +360,7 @@ The time is not corrected for load; the line prints the load average at the star
 | `translate` | build 1.3, analyze 16.0, check-analysis-unit 0.7, check-db 1.7, check-cycles 1.3, check-decode 1.6, check-difftest-selftest 5.8, check-difftest 16.1, check-translate 148.6, check-callgraph-tables 3.6, check-clean-build 8.7, check-verify-tree 65.6, check-ramcode 3.5, check-deferral-empty 0.2, check-game-objects-selftest 2.3, check-game-objects 7.8 (all older) | 284.8 (older) |
 | `translate-surface` | check-indirect-surface-low 19 (B3, load 1.16), check-indirect-surface-mid 12 (B3, load 1.62), check-indirect-surface-high 22 (B3, load 2.90), check-indirect-surface-top 21 (B3, load 4.16) | 74.0 (B3, sum of parts; suite not run) |
 | `web` | web-check 163.4 (B3, load 4.14) | 163.4 (B3) |
-| `soak` | check-session 308.2 (older), check-indirect-surface 391.3 (older), check-movies-long, check-ref-pictures-corpus, check-hand-corpus, check-core-coverage, check-pin-controls, check-stamp-inputs | over by design (exempt) |
+| `soak` | check-session 308.2 (older), check-indirect-surface 391.3 (older), check-movies-long, check-movies-long-floor 440 (this checkout), check-ref-pictures-corpus, check-hand-corpus, check-core-coverage, check-pin-controls, check-stamp-inputs | over by design (exempt) |
 
 What you touched -> which suite to run before you report (`test-fast` always):
 
@@ -380,7 +380,23 @@ A new check gets a line in `tests/infra/checks.txt` with its measured cost and i
 and if it still does not fit it is made parallel (section 1a), cached (section 2), stamped
 (section 7) or sampled (section 8).
 
-All 19 suites except `soak` are at or under 300 s by the stored figures above; the run of record must replace every figure in this table that is not marked B3 (and re-measure the B3 ones) with its own `build/test-times/suites-record.txt` numbers.
+All 19 suites except `soak` and `exact-smoke-round2-held` (338.1 s in
+`RUN-OF-RECORD-1.md`) are at or under 300 s by the stored figures above; the run of record
+must replace every figure in this table that is not marked B3 (and re-measure the B3 ones)
+with its own `build/test-times/suites-record.txt` numbers.  Splitting
+`exact-smoke-round2-held` without losing its held coverage needs a snapshot/restore or a
+`core-select` partition in the test tools; that is outside this part's files (Needed, not
+mine in `SPEED-3.md`).  `check-reproducible-build` stays in `decomp`; the full suite
+(FULL=1, all 10 checks) took 298 s wall on this checkout, under the 300 s budget, with the
+warm prerequisites already present.
+
+The long-movie floor is sound-only: `tests/ref_pictures/floors_long_sound.txt` holds
+`long/owner_round2_20261215 90273 90273` (all 90,273 frames equal and within 64 pixels of
+the reference), while `tests/ref_pictures/floors_long.txt` has no held floor for it
+because the held configuration first differs at frame 17,296.  `check-movies-long-floor`
+runs that sound floor in `soak` only (never in `./dev test` or `suites-record`; soak rows
+are exempt from the 300 s suite budget); on this checkout it took 440 s, and `./dev soak`
+keeps that optional long row, no acceptance rests on it.
 
 ### The run of record: `./dev suites-record`
 

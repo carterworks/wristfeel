@@ -10,7 +10,7 @@
 #   WEIGHT_MB  peak memory of the check at once (all its processes), measured with
 #              RISTAR_MEM_REPORT=1 and rounded up; the scheduler admits checks while
 #              the running weights fit the machine-wide budget (6 GB).
-#   SUITES     comma-separated: translate platform exact play decomp web fast soak pictures.
+#   SUITES     comma-separated: translate platform exact play decomp repro web fast soak pictures.
 #              `./dev test` runs every check in any suite but soak, web and pictures.
 #   MODE       first  runs alone before the others (it rewrites files they read)
 #              self   runs its own jobs through tools/run_jobs.py (one inherited slot)
@@ -104,6 +104,7 @@ web-check                     1  1500  web                      web      nonzero
 check-web-exact               1   600  web                      web      nonzero=records,files
 check-web-exact-control       1   600  web                      web      nonzero=cases,failed_as_expected
 check-movies-long             1   128  soak                     self     nonzero=runs,frames
+check-movies-long-floor       1   128  soak                     self     nonzero=sound
 check-ref-pictures-corpus     1   128  soak                     self     nonzero=held,sound
 check-hand-corpus             1   200  soak                     self     nonzero=functions
 check-core-coverage           1  1800  soak                     self     nonzero=segments,frames
