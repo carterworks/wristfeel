@@ -93,9 +93,9 @@ $(DECOMP_OBJDIR)/src/platform/backend_sdl.o: src/platform/backend_sdl.c \
 	$(CC) $(DECOMP_CFLAGS) $(SDL2_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
 
 $(DECOMP_OBJDIR)/src/platform/trap_report.o \
-    $(DECOMP_TRACE_OBJDIR)/src/platform/trap_report.o: $(BUILD)/trap_report/build_id.h
+    $(DECOMP_TRACE_OBJDIR)/src/platform/trap_report.o: db/indirect.txt
 $(DECOMP_OBJDIR)/src/platform/trap_report.o \
-    $(DECOMP_TRACE_OBJDIR)/src/platform/trap_report.o: DECOMP_CFLAGS += -include $(BUILD)/trap_report/build_id.h
+    $(DECOMP_TRACE_OBJDIR)/src/platform/trap_report.o: DECOMP_CFLAGS += -DTRAP_REPORT_DB_EDGES=$(TRAP_REPORT_DB_EDGES)
 
 $(DECOMP_DEFER_RT_TRACE_OBJ): src/platform/m68k_rt.c \
     $$(DECOMP_GAME_HDRS) | $(BUILD)/hand/shipped.stamp

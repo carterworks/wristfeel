@@ -15,7 +15,7 @@ fail() { echo "FAIL: check-trap-report $*"; exit 1; }
 ok() { checks=$((checks + 1)); echo "ok $*"; }
 field() { sed -n "s/^$1: //p" "$2" | head -n 1; }
 
-rm -rf "$work/db" "$work/sessions" "$work/movies" "$work/replay" "$work/replay.trap" \
+rm -rf "$work/db" "$work/sessions" "$work/no-side" "$work/movies" "$work/replay" "$work/replay.trap" \
   "$work/regression" "$work/regression.trap" "$work/real" "$work/traps" "$work"/*.out "$work"/*.err
 mkdir -p "$work/db" "$work/movies"
 cp "$db"/* "$work/db/" 2>/dev/null
@@ -49,8 +49,12 @@ recorded=$(sed -n 's/^# frames: //p' "$session")
 [ -n "$frame" ] && [ "$frame" = "$recorded" ] ||
   fail "report frame '$frame' is not the session's completed frame count '$recorded'"
 [ "$(field session "$report")" = "$(realpath "$session")" ] || fail "report session: $(field session "$report")"
+side="$(dirname "$sdl")/build-id.txt"
+[ -f "$side" ] || fail "no build-id.txt beside $sdl"
+side_line=$(head -n 1 "$side")
+[ -n "$side_line" ] || fail "empty side file $side"
 build=$(field build "$report")
-case "$build" in ''|unknown*) fail "report build identity: '$build'" ;; esac
+[ "$build" = "$side_line" ] || fail "report build identity: '$build', side file '$side_line'"
 functions=$(field functions "$report")
 [ "$functions" -gt 1000 ] 2>/dev/null || fail "report functions: '$functions'"
 [ "$(field 'db edges' "$report")" = "$(grep -c . "$db/indirect.txt")" ] ||
@@ -66,6 +70,22 @@ transfers=$(sed -n '/^transfers/,$p' "$report" | tail -n +2)
 [ "$(printf '%s\n' "$transfers" | tail -n 1)" = "  $edge_kind $edge_site -> $edge_target" ] ||
   fail "the last transfer is '$(printf '%s\n' "$transfers" | tail -n 1)', expected the trapping one"
 ok "report: trap, site, target, kind, frame $frame = session frames, session, build '$build', functions $functions, db edges, scene, registers, stack, 32 transfers ending with the trap"
+
+# 2b. Without the side file the report names the unknown fallback and the game still writes the report.
+mv "$side" "$side.away"
+SDL_INPUT_MOVIE="$movie" "$sdl" --rom "$rom" --session-dir "$work/no-side" --frames 0 \
+  >"$work/noside.out" 2>"$work/noside.err"
+status=$?
+mv "$side.away" "$side"
+[ "$status" = 3 ] || fail "the run without side file exited $status, expected 3: $(tail -n 3 "$work/noside.err")"
+nosession=$(ls "$work/no-side"/*.movie 2>/dev/null | head -n 1)
+[ -n "$nosession" ] || fail "no session file in $work/no-side"
+noreport="${nosession%.movie}.trap"
+[ -f "$noreport" ] || fail "the game wrote no report without the side file"
+unknown="unknown (no build-id.txt beside the binary)"
+nobuild=$(field build "$noreport")
+[ "$nobuild" = "$unknown" ] || fail "report build without side file: '$nobuild', expected '$unknown'"
+ok "moved side file: report build '$unknown' and the game still wrote the report"
 
 # 3. The headless replay of the session traps in the same frame with the same state; its report is next to --out.
 "$headless" --rom "$rom" --movie "$session" --frames $((frame + 100)) --out "$work/replay" \

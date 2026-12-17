@@ -82,7 +82,7 @@ check-session-signals         1   300  play-session             paced    nonzero
 check-sdl-audio               1   200  play-audio               paced    nonzero=frames,submitted exclusive
 check-audio-bounded           1   200  play-audio               paced    nonzero=deadline_ms,never_exits exclusive
 check-sdl-audio-split         1   100  play-input               plain
-check-build-id                1   100  play-audio               plain
+check-build-id                1   100  play-audio               plain    nonzero=cases
 check-trap-report             1   200  play-audio               plain    nonzero=checks exclusive
 check-hand-helpers            1   100  decomp                   plain    nonzero=cases,states
 check-decomp-build            1   200  decomp                   plain    nonzero=accepted,exact_records
@@ -114,5 +114,5 @@ oracle                        4  2000  -                        -
 game-binaries                 4  2000  -                        -
 trace-defer                   4  2000  -                        -
 check-test-suite-controls 1    50  fast                     plain    nonzero=controls
-check-reproducible-build   1   100  fast                     plain    nonzero=binaries,objects_scanned
+check-reproducible-build   4  2000  decomp                   plain    nonzero=binaries,objects_scanned,two_commits_equal
 check-reproducible-build-control  1   100  fast                     plain    nonzero=binaries

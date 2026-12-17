@@ -1,3 +1,3 @@
 .PHONY: check-build-id
 check-build-id:
-	@bash tests/trap_report/check_build_id.sh
+	@bash tests/trap_report/check_side_id.sh

@@ -171,7 +171,7 @@ Expected for both: only `EXIT=0` (the copy is good). STOP on anything else.
 
 ## After the landing, in <MAIN>
 
-Run `./dev build`, then `./dev check-play` directly after it (step 10). Until the build-id fix is on main, creating any new worktree between that build and `check-play` makes the play binary read as out of date (the branch write bumps the refs directory mtime that `build_id.h` depends on). No two agents ever run `check-play` (or any check that opens the private display) at the same time: it is load-dependent, its cases time out when another runs it, and its time-outs are not to be raised. A `FAIL: land L3 main_moved=no` caused by a `check-play` timing case is retried only on the orchestrator's word.
+Run `./dev build`, then `./dev check-play` directly after it (step 10). The build identity is the side file `build/build-id.txt` beside the binaries, written at make parse time and an input of no compile or link rule, so creating a worktree between that build and `check-play` no longer makes the play binary read as out of date. No two agents ever run `check-play` (or any check that opens the private display) at the same time: it is load-dependent, its cases time out when another runs it, and its time-outs are not to be raised. A `FAIL: land L3 main_moved=no` caused by a `check-play` timing case is retried only on the orchestrator's word.
 
 ## The independent verifier
 
