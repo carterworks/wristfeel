@@ -57,7 +57,7 @@ native headless link, so the two builds cannot disagree about what is game code:
 - generated translation: `GAME_GEN_SRCS` (`build/gen/gen_*.c`)
 - shared platform: `GAME_SHARED_SRCS` (all of `src/platform/*.c` except
   `backend_sdl.c` and `backend_headless.c`)
-- hand-written game code: `GAME_GAME_SRCS` (`src/game/*.c`)
+- game code: `GAME_GAME_SRCS` (`src/game/ram_trampoline.c`; no hand-written function: the browser build is the exact, pure translation)
 - headless backend: derived from `HEADLESS_BACKEND_OBJ`, i.e. `src/platform/backend_headless.c`
 
 Objects go to `build/web-obj/` with the same relative layout as

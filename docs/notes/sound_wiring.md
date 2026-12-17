@@ -36,7 +36,7 @@ The game has exactly two configurations.  Do not mistake one for the other.
 |---|---|---|
 | what runs | the Z80 runs the translated sound driver; YM2612, PSG and mixer make the audio | the Z80 is held: the 68000's bus-request and reset lines never reach `sound.c`, so no driver code runs; the 68000's own Z80-RAM, YM2612 and PSG accesses still reach `sound.c` |
 | how it is selected | the default, always | `--z80-held` on the command line |
-| where it exists | every binary: `build/ristar` (SDL), the browser build, `build/ristar-headless`, `build/ristar-trace*`, `build/nohand/*`, the rig | only binaries linked with `backend_headless.c`: `build/ristar-headless`, `build/ristar-trace`, `build/ristar-trace-defer`, `build/nohand/*`, the rig (`build/oracle/rig`), the node module of `web-check` |
+| where it exists | every binary: `build/ristar` (SDL), the browser build, `build/ristar-headless`, `build/ristar-trace*`, `build/ristar-decomp*`, the rig | only binaries linked with `backend_headless.c`: `build/ristar-headless`, `build/ristar-trace`, `build/ristar-trace-defer`, `build/ristar-decomp-headless`, `build/ristar-decomp-trace`, `build/ristar-decomp-trace-defer`, the rig (`build/oracle/rig`), the node module of `web-check` |
 | where it is refused | - | `build/ristar` and the browser build: `backend_sdl.c` and `backend_web.c` define `plat_test_configurations = 0`, so `run_parse_args` rejects the option (`--z80-held is a test configuration, available only in the headless and trace binaries`, exit status 2) and their usage text does not list it |
 | what it equals | against the reference emulator, a different playthrough from about frame 414 (a known, open defect, `frame_differences.md` section 0) | the pre-sound game: every frame, all six hash columns, `hashes.txt` byte-identical on all eight movies at full length (**MEASURED**, 7.4) |
 | floors in `check-ref-pictures` | `tests/ref_pictures/floors_sound.txt` | `tests/ref_pictures/floors.txt` (the strict table, unchanged) |
@@ -64,7 +64,7 @@ Which configuration each check runs:
 |---|---|---|
 | `check-ref-pictures` | both, one floor file each; the last line names both (`held=... sound=...`) | strict floors on the translation, sound floors on the game as played |
 | `check-movies` (game = rig, six columns, first 600 frames of every movie) | both; game and rig always in the same one, the rig with the game's deferral set | the rig shares `io.c`/`sound.c`, so the comparison isolates the 68000 translation in each |
-| `check-hand` (hand build = no-hand build on every movie; game = rig with time on idle and level1) | sound (the default of every binary involved) | the configuration that matters; the game, the no-hand build and the rig all run it |
+| `check-hand` (decompiled build = exact build on the planned prefixes; game = rig with time on idle and level1) | sound (the default of every binary involved) | the configuration that matters; the game, the decompiled and exact builds and the rig all run it |
 | `check-game-sound`, `check-sdl-audio`, `check-sdl-input`, `web-check` | sound (the SDL and browser builds have no other) | they test what a player gets |
 | `check-platform-sched`, `check-sound` | the sound subsystem itself, no configuration switch | |
 | other checks that run the game (`check-assets*`, `trace-compare`) | sound (the default) | |
@@ -694,8 +694,8 @@ Results in 4.4.
    belongs to 68000 timing (closing the 28-133 mclk gap at these polls), not to
    `sound.c`.
 2. **Game vs rig RAM 583/600 (resolved, not a defect).**  That comparison ran the rig
-   without the game's deferral set: the shipped game has no instruction boundary
-   inside a hand-written function, so an interrupt falling inside one is taken at its
+   without the game's deferral set: the hand-written functions then in the game
+   deferred their inner addresses, so an interrupt falling inside one was taken at its
    end, while the rig took it inside.  The only differing byte is a stale interrupt
    return address just below the stack pointer (frame 236, `FFFDFB`).  With
    `--defer build/gen/deferred.txt` the rig equals the game on all six columns of the

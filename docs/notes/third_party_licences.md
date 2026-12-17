@@ -10,7 +10,8 @@ from the makefiles.
 
 - `GAME_PLATFORM_SRCS` = every `src/platform/*.c` except `backend_sdl.c`;
 - `GAME_SHARED_SRCS` = that list minus `backend_headless.c`;
-- `GAME_GAME_SRCS` = `src/game/*.c`, `GAME_GEN_SRCS` = `build/gen/gen_*.c` (this project's
+- `GAME_GAME_SRCS` = `src/game/ram_trampoline.c` (the hand-written functions in `src/game/hand/`
+  are linked into the decompiled build only), `GAME_GEN_SRCS` = `build/gen/gen_*.c` (this project's
   translated game);
 - `GAME_GAME_OBJS` + `GAME_SHARED_OBJS` + `GAME_GEN_OBJS` plus `HEADLESS_BACKEND_OBJ`
   (`build/ristar-headless`), `SDL_BACKEND_OBJ` (`build/ristar`) or `TRACE_BACKEND_OBJ` +

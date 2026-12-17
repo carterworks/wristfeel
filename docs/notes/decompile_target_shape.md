@@ -281,7 +281,7 @@ that, or for functions that poll, a `sync_point()` call in the source. Coordinat
 
 | option | per-function oracle | whole-game oracle |
 |---|---|---|
-| (a) generated constants + shadows, exact time | unchanged | trace identity with the rig kept; frames equal to the no-hand build |
+| (a) generated constants + shadows, exact time | unchanged | trace identity with the rig kept; frames equal to the exact build |
 | (b) frame-level only, approximate time | unchanged in the check build | trace identity lost for the shipped game; frames differ from the rig and the reference within seconds (E2), so no whole-game oracle remains for the shipped binary |
 | (c) hybrid as asked | as (b) for pure-RAM functions | as (b): pure-RAM timing matters |
 

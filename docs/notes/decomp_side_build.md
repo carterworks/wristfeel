@@ -1,5 +1,7 @@
 # The decompiled side build (`build/ristar-decomp`)
 
+Superseded by `docs/notes/side_build.md`: this note assumes typed functions under `src/game/decomp/` and tools that are not in the tree; the decompiled build as delivered keeps hand-written functions under `src/game/hand/` and links them only into `build/ristar-decomp*` (`docs/notes/side_build.md`). Nothing else in this note changes.
+
 Status: design note, revision 1d, 2026-12-10. Revised after review 0014 (`docs/reviews/0014-decomp-side-build.md`,
 ADOPT WITH CHANGES): its 4 must-fix and 10 should-fix findings are folded in; section 10 maps them. Reading and
 light read-only scripts only; nothing was built for it. The implementation follows it, starting from main after

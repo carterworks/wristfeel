@@ -6,7 +6,7 @@ This project turns the Sega Genesis game Ristar (Motorola 68000 + Z80) into a na
 Read docs/DESIGN.md for the architecture and docs/STATUS.md for the current state.
 
 ## Two worlds - never mix them
-- GAME = `src/` + generated C in `build/gen/`. Native code only. Binaries: `build/ristar` (SDL), `build/ristar-headless` and `build/ristar-trace` (the game with an instruction trace hook, used by `./dev trace-compare`).
+- GAME = `src/` + generated C in `build/gen/`. Native code only. Binaries: `build/ristar` (SDL), `build/ristar-headless` and `build/ristar-trace` (the game with an instruction trace hook, used by `./dev trace-compare`). The decompiled build (`build/ristar-decomp`, `build/ristar-decomp-headless`, `build/ristar-decomp-trace`, `build/ristar-decomp-trace-defer`; built by `./dev decomp`) is also GAME and holds the accepted hand-written functions; the exact binaries above do not.
 - ORACLE = `oracle/`. A reference emulator and a 68000 core used ONLY by tests and tools. Never linked into the game, never included from `src/`. `./dev check-game-objects` fails the build if the game links any oracle object.
 A task works on one world or the other. Never move or copy code between them.
 

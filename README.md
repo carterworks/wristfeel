@@ -1,7 +1,7 @@
 # Ristar (Sega Genesis) as a native program
 
 The game's 68000 machine code is statically translated ahead of time to C and compiled with clang.
-Translated functions are replaced one by one with readable hand-written C; each replacement is checked against the translated version.
+In the decompiled build, translated functions are replaced one by one with readable hand-written C; each replacement is checked against the translated version, and the exact build is the pure translation.
 The game contains no interpreter of game code.
 The only emulator in the repository is a test oracle under `oracle/`; it is never linked into the game.
 

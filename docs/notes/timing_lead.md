@@ -568,7 +568,7 @@ Making them equal needs one of two changes, and both are outside this fix:
 
 ### 11.2 Measured without deferral
 
-`./dev nohand NOHAND_DEFER=<empty file>` translates every function, so there are no deferred addresses. Results:
+`./dev nohand NOHAND_DEFER=<empty file>` (the no-hand build, since retired) translated every function, so there were no deferred addresses. Results:
 
 - **level1, 416 frames**: all 710 polls lead 0.
 - **level1, 1000 frames** (`check_timing_lead.py --frames 1000`): 11,937,002 aligned instructions, 1:1 except the frame-159 FIFO loop. Every lead is 0 or exactly one frame (see the artefact below), so lead is zero through frame 999.
@@ -629,7 +629,7 @@ Speed: level1, 3600 frames, `ristar-headless`, alternating runs at load average 
 1. delete their five lines from `src/game/replacements.txt`;
 2. delete `004E5E R3,R5` from `src/game/hand/readability_debt.txt`, because `check-shipped` refuses debt for a function that is not shipped;
 3. delete `src/game/hand/fn_{0C8A98,004E5E,01045A,00661E,004D10}/`;
-4. build from clean. The deferral set `build/gen/deferred.txt` (70 -> 39 addresses), the no-hand shim and the shipped stamp are generated from `replacements.txt`.
+4. build from clean. The deferral set `build/gen/deferred.txt` (70 -> 39 addresses), the no-hand shim (since retired) and the shipped stamp were generated from `replacements.txt`.
 
 `PASS: hand-shipped functions=10`.
 
@@ -643,7 +643,7 @@ PASS: check-verify-leaf accepted=14 mutants_rejected=74/74 open_attacks=1
 
 `first_difference` is the frame-159 FIFO wait loop (10.2), not a poll. The expectation now holds lead 0 on all 710 polls.
 
-Build graph (11.3): `mk/game.mk` now ends with `-include` of the `.d` files of every game, trace, defer and no-hand object.
+Build graph (11.3): `mk/game.mk` then ended with `-include` of the `.d` files of every game, trace, defer and no-hand object.
 
 The proof:
 - `make -n` after touching `m68k.h` lists 90 translated objects to recompile; with the old file it lists 0.
@@ -680,8 +680,8 @@ Deferred addresses per shipped function, from `build/gen/functions.json` and `bu
 3. delete `src/game/hand/fn_{02B758,015FC8,0C9D78,0C9D4E,05844A,006A7E,041F34,008F32}/` (each `.c` is byte-identical to `candidates/fn_*/`);
 4. build from clean.
 
-Shipped now: `fn_0044AE` and `fn_0C8DC0`, one instruction each. `build/gen/deferred.txt` is empty, so the game is the pure translation plus two exact one-instruction replacements. `./dev check-deferral-empty` (`mk/timing_lead.mk`) fails when the deferral set has a line.
-- On this tree it prints `PASS: check-deferral-empty deferred=0`.
+Shipped in the decompiled build only (side-build T2): `fn_0044AE` and `fn_0C8DC0`, one instruction each. `build/gen-decomp/deferred.txt` is empty, so the decompiled build is the pure translation plus two exact one-instruction replacements; the exact build is the pure translation and links no hand-written function. `./dev check-deferral-empty` (`mk/timing_lead.mk`) reads `build/gen-decomp/deferred.txt` and fails when it has a line.
+- On the decompiled tree it prints `PASS: check-deferral-empty deferred=0`.
 - With `DEFERRED_SET=` set to a two-line file it prints `FAIL: check-deferral-empty deferred=2 ...: hand-written functions with deferred addresses cannot ship until the new timing contract exists`.
 
 Results (clean build):

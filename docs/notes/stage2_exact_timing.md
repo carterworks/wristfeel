@@ -257,7 +257,7 @@ A 68000-to-VDP DMA or a FIFO hold moves the 68000 clock, and only inside a hardw
 - `m68k_rts` (`:259-264`).
 
 The function's other addresses go into the deferral set (`tools/m68k/deferral.py`; written by
-`tools/translate.py:574`). The no-hand build, the trace build, the rig and the verifier's reference run apply it
+`tools/translate.py:574`). At that time the no-hand build, the trace build, the rig and the verifier's reference run applied it
 (`mk/game.mk:64-90` (TF)). The reference emulator does not.
 
 The leaf verifier's reference side replaces `INSN` with a macro that never syncs (`tools/verify_leaf.py:2165-2183`

@@ -624,7 +624,7 @@ functions>` gives the prefixes that execute everything the corpus executes insid
 shipped functions (instructions, branch directions, hardware accesses, indirect
 transfers out of and into them; today attract frames 0-600 cover both), then
 `core_plan.py plan --core <that> --pinned none --configs sound` adds a seeded sample of
-12,000 frames. The hand build and the no-hand build are compared on those prefixes only,
+12,000 frames. The decompiled build and the exact build are compared on those prefixes only,
 and the trace counts are taken on them; the rig trace-compare on idle 3000 and level1
 3600 is unchanged. `./dev check-hand-corpus` (in soak) compares every movie whole, as
 check-hand did before; `MOVIES="a b"` still replays those movies whole.
@@ -654,7 +654,7 @@ replays a per-candidate gate needs.
 - A fault that changes RAM, VRAM or sound state but no picture, after frame 600 of every
   movie and outside the idle 3000 / level1 3600 rig trace: check-ref-pictures compares
   pictures only, check-movies compares every column for 600 frames only (unchanged from
-  before), and check-hand compares the hand build with the no-hand build, which share
+  before), and check-hand compares the decompiled build with the exact build, which share
   the platform.
 - check-hand is reduced to a sample: the shipped functions' cover plus a 12,000-frame
   sample instead of every movie whole.
@@ -672,7 +672,7 @@ These are checked less by ./dev test than before; soak and the whole-corpus land
    200,300 frames and the sample plans its own prefixes from frame 0; its PASS line is not
    counted as sampled with an unused seed. The whole corpus runs as `check-ref-pictures-corpus`
    in soak and at landing with `WHOLE_CORPUS=1`.
-2. **check-hand.** Hand against no-hand on every movie whole becomes the shipped functions'
+2. **check-hand.** Decompiled against exact on every movie whole becomes the shipped functions'
    cover (attract 0–600) plus a 12,000-frame sample. The executions table is counted over
    the planned prefixes. The whole corpus runs as `check-hand-corpus` in soak and at landing
    with `HAND_CORPUS=1` when the pass changes `src/game/hand/` or the hand-comparison tools.

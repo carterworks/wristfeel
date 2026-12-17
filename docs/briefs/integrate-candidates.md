@@ -102,6 +102,7 @@ It copies the verified staged bytes to `src/game/hand/fn_<ADDR>/` with `accepted
 `names_sha256` and `names_used` (every `names.h` name the source uses, with its value), the second-seed
 `PASS` line when there was one, and the `PASS` line with `seed=(hidden seed)`; and it adds the line to
 `src/game/replacements.txt`. (`./dev hand-accept FN=<ADDR>` does the same for one function with one seed.)
+A newly accepted function is linked into the decompiled build only (`build/ristar-decomp*`); the exact build is the pure translation and links no hand-written function (`docs/notes/side_build.md`). No shim is written or needed: `tools/hand_accept.py` has no `shim` sub-command since side-build T2.
 Then run once for the whole batch:
 
 ```
@@ -110,7 +111,7 @@ Then run once for the whole batch:
 
 It re-checks every shipped function: bytes equal to `accepted.txt`, every used name's value unchanged in
 `build/gen/names.h` (`names changed: <name> old=<v> new=<v>` otherwise), the leaf verifier on the shipped
-directory, the hand build against the no-hand build on every movie, trace-compare and sync-point counts. Its
+directory, the decompiled build against the exact build on the planned prefixes, trace-compare and sync-point counts. Its
 last line is `PASS: check-hand functions=<n> executed=<n> never_executed=<n> readability_debt=<n>`; it needs a
 current `./dev build` first and holds the heavy lock for several minutes (measure it in the log).
 `readability_debt` counts the shipped functions on `src/game/hand/readability_debt.txt`: the four shipped
