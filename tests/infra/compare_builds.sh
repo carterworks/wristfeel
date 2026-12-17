@@ -52,8 +52,9 @@ if [ "${#diff_paths[@]}" -gt 0 ]; then
 fi
 
 binaries=(build/ristar build/ristar-headless build/ristar-trace build/ristar-trace-defer \
-  build/ristar-decomp build/ristar-decomp-headless build/ristar-decomp-trace build/ristar-decomp-trace-defer)
-names=(ristar ristar-headless ristar-trace ristar-trace-defer ristar-decomp ristar-decomp-headless ristar-decomp-trace ristar-decomp-trace-defer)
+  build/ristar-decomp build/ristar-decomp-headless build/ristar-decomp-trace build/ristar-decomp-trace-defer \
+  build/oracle/refemu build/oracle/rig)
+names=(ristar ristar-headless ristar-trace ristar-trace-defer ristar-decomp ristar-decomp-headless ristar-decomp-trace ristar-decomp-trace-defer refemu rig)
 equal=0
 differing=()
 for i in "${!binaries[@]}"; do
@@ -85,9 +86,9 @@ for i in "${!binaries[@]}"; do
   echo "$name size_self=$left_size sha256_self=$left_sha size_other=$right_size sha256_other=$right_sha $verdict"
 done
 
-if [ "$equal" -eq 8 ]; then
-  echo "PASS: compare-builds same_tree=yes equal=8/8"
+if [ "$equal" -eq 10 ]; then
+  echo "PASS: compare-builds same_tree=yes equal=10/10"
   exit 0
 fi
-echo "FAIL: compare-builds same_tree=yes equal=$equal/8 differs=$(IFS=,; printf '%s' "${differing[*]}")"
+echo "FAIL: compare-builds same_tree=yes equal=$equal/10 differs=$(IFS=,; printf '%s' "${differing[*]}")"
 exit 1

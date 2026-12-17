@@ -10,7 +10,7 @@
 #     they move to local/), build/movies/bin/ (frozen binaries no target rebuilds).
 # An entry in no list is kept and named by `clean`, so a new product is added here
 # rather than deleted by a wildcard.
-CLEAN_PRODUCTS := analysis assets check-game-objects-selftest check-hand check-ref-pictures check-ref-pictures-corpus \
+CLEAN_PRODUCTS := analysis assets build-id.txt check-game-objects-selftest check-hand check-ref-pictures check-ref-pictures-corpus \
   check-rig-defer check-translate check-verify-leaf defer game-obj game-obj-trace game-sound gen hand liveness \
   movies/long movies/runs names names.lock nohand oracle pictures play-check rig rig-defer \
   ristar ristar-headless ristar-trace ristar-trace-defer ristar-trace-defer.set \
