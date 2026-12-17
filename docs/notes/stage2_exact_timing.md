@@ -800,7 +800,7 @@ sanitizer builds, exact mode. It also uses aliased-operand states once they land
 |---|---|---|
 | `build/gen/gen_quiet.c`: `orig_X_after_entry`, `quiet_X`, adapter `fn_X` | `tools/translate.py` via `tools/m68k/program.py` and a new `tools/m68k/quiet.py`, from `contract=quiet` lines | no |
 | `build/gen/gen_pure.c`: plain `fn_X` for the pure build (section 5.3) | same | no |
-| `build/gen/gen_*.c`: `orig_X` | as today | no |
+| `build/gen/gen_*.c`: `orig_X` (parked proposal only; this tree's exact `build/gen` has plain `fn_X`; `orig_X` is in `build/gen-decomp`) | as today | no |
 | `deferred.txt` | as today | must stay empty |
 | `accepted.txt` (digests of the hand file, `orig_X`, `quiet_X`, `names_used`, verifier lines) | `tools/hand_accept.py` | yes |
 | `src/platform/m68k_quiet.h`, `hw_next_event_time`, A1, A2 | written once by hand | yes |

@@ -50,7 +50,7 @@ This design does not prove the C stack depth. A tail call turned into a normal c
 
 A replacement is one function. It follows these rules. The numbers are used by the worker brief and by the verifier's reports.
 
-1. Write one function `void <name>(struct cpu *c)` in `src/game/<name>.c`, named for what it does (never `fn_` or `orig_`), and add one line `<ADDR> <name> sync=<A>,<B>,...` to `src/game/replacements.txt` listing every `SYNC` address except the entry (`sync=` empty when there is none).
+1. Write one function `void hand_<ADDR>(struct cpu *c)` in `src/game/hand/fn_<ADDR>/fn_<ADDR>.c`, named for what it does in `meta.txt` (never `fn_` or `orig_`), and add one line `<ADDR> hand_<ADDR> sync=<A>,<B>,...` to `src/game/replacements.txt` listing every `SYNC` address except the entry (`sync=` empty when there is none).
    Why: the translator needs the symbol to build the wrapper, and the verifier and the rig need the declared sync points to derive the deferral set; the name must not collide with a generated symbol.
 
 2. The first statement is `SYNC(0x<ADDR>);`, and the only ways to touch time are `SYNC(pc)` and `CHARGE(n)`: never write `c->cycles`, `c->pending` or `c->cycle_end`. `SYNC` and the call helpers contain a `return`, so they may appear only in the replacement's own `void` function body, never in a helper function: a helper that needs a sync point or a call returns a status, and the caller writes `if (helper(c)) return;` / `if (!helper(c)) return;`.
@@ -113,10 +113,10 @@ Sync points: the entry 004E44 and 004E50 (hardware write; loop head). Deferred: 
 `src/game/replacements.txt` line:
 
 ```
-004E44 vdp_write_register_shadow sync=004E50
+004E44 hand_004E44 sync=004E50
 ```
 
-`src/game/vdp_write_register_shadow.c`:
+`src/game/hand/fn_004E44/fn_004E44.c`:
 
 ```c
 #include "m68k.h"
@@ -127,7 +127,7 @@ Sync points: the entry 004E44 and 004E50 (hardware write; loop head). Deferred: 
 #define RAM_VDP_REGISTER_SHADOW 0xFFFFEA44u
 #define VDP_REGISTER_COUNT 19
 
-void vdp_write_register_shadow(struct cpu *c)
+void hand_004E44(struct cpu *c)
 {
   SYNC(0x004E44);
   c->a[6] = VDP_CONTROL_PORT;
@@ -171,7 +171,7 @@ Deferral is the part that makes the sync-point contract exact. Without it, a lum
 
 ### 3.1 The set
 
-For every replaced function, the sync points are the entry plus the addresses in its `sync=` field. Every other instruction address of that body is deferred. The decompiled translation derives the set with `tools/translate.py` from `src/game/replacements.txt` and writes it to `build/gen-decomp/deferred.txt`; the exact translation (with `--no-hand`) writes the empty `build/gen/deferred.txt` (D3). The verifier and the rig read the same file.
+For every replaced function, the sync points are the entry plus the addresses in its `sync=` field. Every other instruction address of that body is deferred. The decompiled translation derives the set with `tools/translate.py` from `src/game/replacements.txt` and writes it to `build/gen-decomp/deferred.txt`; the exact translation (with `--no-hand`) writes the empty `build/gen/deferred.txt` (D3). The rig reads `build/gen-decomp/deferred.txt` with `--defer` in `check-hand`'s trace compare (`tests/verify/check_hand.py:222-224,234-235`); the leaf verifier reads no deferral file (its harness compares declared sync points and never syncs other addresses).
 
 A deferred address changes three things:
 
@@ -359,8 +359,8 @@ Commands that exist today are marked "exists". Commands that do not exist yet ar
    `./dev -- python3 tools/worklist.py show <ADDR>` (exists)
    prints the ranges, callers, callees, tail calls and, as its last line, `status: claimed by <WORKER> on <DATE>`.
    `./dev worklist-next` (exists) lists the next candidates; `./dev worklist-summary` (exists) prints the progress lines. Neither is a check and neither prints `PASS:`.
-4. Write `src/game/<name>.c` and add one line to `src/game/replacements.txt`:
-   `<ADDR> <name> sync=<A>,<B>,...`
+4. Write `src/game/hand/fn_<ADDR>/fn_<ADDR>.c` and add one line to `src/game/replacements.txt`:
+   `<ADDR> hand_<ADDR> sync=<A>,<B>,...`
 5. Verify:
    `./dev verify-fn FN=<ADDR>` (PLANNED, D5)
    must end in `PASS: verify-fn FN=<ADDR> calls=<n> paths=<covered>/<total>` (the old design's line; OPEN 2).
@@ -493,9 +493,9 @@ G3. The set file is one six-digit uppercase hex address per line, LF, strictly a
 
 G4. Interrupt at a `SYNC` inside a hand-written function: `SYNC` is `m68k_sync_point`, the same path as `INSN`. A handler that returns normally runs nested and the hand-written frame continues. A handler that abandons the interrupted frame makes `m68k_sync` return 1; `SYNC` returns from `hand_XXXXXX`; `fn_XXXXXX` is a `musttail` wrapper, so control is back in the caller's resume loop, which sees its popped slot (review 0004 U2), exactly as for a translated body. The trace build counts, per sync point, interrupts accepted there and abandoned frames (G8), so a movie that exercises either case shows it.
 
-G5. The no-hand build is retired by side-build T2: `./dev nohand`, `build/nohand/*` and `hand_shim.c` no longer exist. Until T2 it linked the same generated and platform objects as the game, plus `hand_shim.c` (`hand_XXXXXX` was a `musttail` call of the translated body `orig_XXXXXX`), the `-DM68K_DEFER` runtime and the game's own set (`NOHAND_DEFER`, default `build/gen/deferred.txt`), and it was run (b) of the gate below and had to equal the hand build frame for frame. Since T2 the exact build is the pure translation with no hand-written function, and the accepted hand-written functions are linked into the decompiled build only (`mk/game.mk:23-31`, `mk/decomp.mk:26,36`).
+G5. The no-hand build is retired by side-build T2: `./dev nohand`, the `build/nohand/*` rules and `hand_shim.c` source no longer exist (stale pre-T2 artifacts under `build/nohand/` are removed by `./dev clean`). Until T2 it linked the same generated and platform objects as the game, plus `hand_shim.c` (`hand_XXXXXX` was a `musttail` call of the translated body `orig_XXXXXX`), the `-DM68K_DEFER` runtime and the game's own set (`NOHAND_DEFER`, default `build/gen/deferred.txt`), and it was run (b) of the gate below and had to equal the hand build frame for frame. Since T2 the exact build is the pure translation with no hand-written function, and the accepted hand-written functions are linked into the decompiled build only (`mk/game.mk:23-31`, `mk/decomp.mk:26,36`).
 
-G6. Source of truth after acceptance (review 0005 P1). An accepted function is the directory `src/game/hand/fn_XXXXXX/` with `fn_XXXXXX.c`, `meta.txt`, optional `states.txt`, and `accepted.txt` (SHA-256 of each file and the verify-leaf PASS line). The directory has the candidate-directory layout, so `tools/verify_leaf.py verify --candidate src/game/hand/fn_XXXXXX` verifies the shipped bytes in place. `tools/hand_accept.py accept` (`./dev hand-accept FN=XXXXXX [STATES=n] [VERIFY_SEED=s]`) copies the candidate to `build/hand/accept/`, checks the preprocessor rules, runs the leaf verifier on the staged copy, copies exactly those bytes into `src/game/hand/fn_XXXXXX/`, records the hashes and adds or updates the `replacements.txt` line; re-accepting a rewritten candidate replaces the directory. Every build of the decompiled objects and binaries runs `hand_accept.py check-shipped` first (the stamp is an order-only prerequisite of those targets only, `mk/game.mk:168`, `mk/decomp.mk:63,68,82,86,118-133`): it fails when a file differs from its recorded hash, a line has no directory, a directory has no line, `meta.txt`'s `sync=` differs from the line, or the source breaks the preprocessor rules: only `#include "m68k.h"`, `"m68k_hand.h"`, `"names.h"` and `#define` of a non-reserved name; no conditional directive, line continuation, trigraph, string literal, `extern`, `asm`, `__` identifier, or attribute other than `musttail`.
+G6. Source of truth after acceptance (review 0005 P1). An accepted function is the directory `src/game/hand/fn_XXXXXX/` with `fn_XXXXXX.c`, `meta.txt`, optional `states.txt`, and `accepted.txt` (SHA-256 of each file and the verify-leaf PASS line). The directory has the candidate-directory layout, so `tools/verify_leaf.py verify --candidate src/game/hand/fn_XXXXXX` verifies the shipped bytes in place. `tools/hand_accept.py accept` (`./dev hand-accept FN=XXXXXX [STATES=n] [VERIFY_SEED=s]`) copies the candidate to `build/hand/accept/`, checks the preprocessor rules, runs the leaf verifier on the staged copy, copies exactly those bytes into `src/game/hand/fn_XXXXXX/`, records the hashes and adds or updates the `replacements.txt` line; re-accepting a rewritten candidate replaces the directory. Every build of the decompiled objects and binaries runs `hand_accept.py check-shipped` first (the stamp is an order-only prerequisite of those targets only, `mk/game.mk:166-173`, `mk/decomp.mk:63,68,73,78,82,86,91,101,113,118,123,128,133`; the stamp recipe runs `check-shipped` when the stamp is out of date, `mk/game.mk:169-173`): it fails when a file differs from its recorded hash, a line has no directory, a directory has no line, `meta.txt`'s `sync=` differs from the line, or the source breaks the preprocessor rules: only `#include "m68k.h"`, `"m68k_hand.h"`, `"names.h"` and `#define` of a non-reserved name; no conditional directive, line continuation, trigraph, string literal, `extern`, `asm`, `__` identifier, or attribute other than `musttail`.
 Defines: the leaf verifier compiles with `-DM68K_TRACE`, the game without it and the trace binary with it. Those rules leave the platform headers' trace hook as the only difference, which is the hook the game already has in every translated function.
 
 G7. The symbol is `hand_XXXXXX` (the leaf verifier's candidate convention); the readable name stays in `meta.txt` and the names database. `mk/game.mk` defines `GAME_HAND_SRCS` from `hand_accept.py list`, which reads `replacements.txt`, never a wildcard; only `mk/decomp.mk` links those sources (`mk/game.mk:23-31`, `mk/decomp.mk:26,36`).
@@ -599,7 +599,7 @@ The first version of this note required a replacement to keep the translation's 
 | V5 unsound | instruction coverage misses a branch direction and data-dependent mistakes | edge coverage (both ways of every branch, both DBcc outcomes, every jump-table target) plus perturbation |
 | V6 will not scale | with no perturbation, rare branches never pass; the remedy "add a movie" is expensive per branch | perturbed entry states reach most edges; a function whose edges stay unreached waits |
 | V7 will not scale | transcript format, sampler, size limits, the delicate `hw_sync` fields, non-returning functions | fork replay against the live platform; no capture file; continue to the next frame end |
-| V8 hygiene | `build/gen` already has `orig_X`; a second, separately built tree can drift | record-all tree in the same `translate.py` run as `build/gen`; body-identity check |
+| V8 hygiene | `build/verify/gen` has `orig_X`; a second, separately built tree can drift | record-all tree in the same `translate.py` run as `build/gen`; body-identity check |
 | V9 unsound | "end of call = C return" includes tail-called functions and continuations that run in the same C frame | compare at the C return and at the next frame end; coverage counts only the function's own addresses |
 | V10 unsound | `m68k_call` by address, no continuation after a call, no `SYNC`/`CHARGE`/flag helpers | function-pointer helper, `musttail` continuation, `m68k_hand.h` helpers (D2) |
 | V11 unsound | no rule against moving a RAM read across a sync point or call | contract rule 7; time-shift perturbation |

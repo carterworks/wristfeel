@@ -8,7 +8,10 @@
   `tools/translate.py` with `--replacements src/game/replacements.txt --no-hand`
   (`mk/translate.mk:15-17`); `--no-hand` drops the three-field accepted replacement
   lines when the file is read (`tools/translate.py:78,96,593,608,656`), so the exact
-  generated C has translated bodies only. The exact game source list is
+  generated C has translated bodies only. Editing `mk/translate.mk` retranslates:
+  it is a prerequisite of `build/gen/.translate-stamp` (`mk/translate.mk:13`), and
+  `mk/decomp.mk` is a prerequisite of `build/gen-decomp/.translate-stamp`
+  (`mk/decomp.mk:52`). The exact game source list is
   `GAME_GAME_SRCS := src/game/ram_trampoline.c` (`mk/game.mk:31`), and
   `GAME_HAND_SRCS` is not in the exact object lists (`mk/game.mk:23-31,45-66`).
 - **Decompiled build** (`build/ristar-decomp`, `build/ristar-decomp-headless`,
@@ -28,7 +31,7 @@
   `GAME_HAND_SRCS` comes from `tools/hand_accept.py list` (`mk/game.mk:23-31`) and is
   linked by `mk/decomp.mk:26,36` only; the exact build links none of it. The
   `check-shipped` stamp is a prerequisite of the decompiled objects and binaries only
-  (`mk/game.mk:166-173`; `mk/decomp.mk:63,68,82,86,118-133`).
+  (`mk/game.mk:166-173`; `mk/decomp.mk:63,68,73,78,82,86,91,101,113,118,123,128,133`).
 
 ## What the player runs
 
@@ -48,8 +51,9 @@
     `mk/web.mk` or `tools/web_serve.py`, and `build/ristar.objs` holds no hand object;
     its two controls fail on a scratch `play` naming `build/ristar-decomp` and on one
     with a fallback binary.
-  - `check-web-exact` (`mk/web.mk:130-134`, `tests/web/check_web_exact.py:2-6,19-34,61-72,75-125`):
-    every web link record (`build/web/ristar-headless.js.objs`,
+  - `check-web-exact` (`mk/web.mk:130-134`, `tests/web/check_web_exact.py:2-6,19-34,61-72,75-125`;
+    `./dev check-web-exact` runs in the web shell directly because `dev:243` routes
+    `web*` and `check-web-*` to `#web`): every web link record (`build/web/ristar-headless.js.objs`,
     `build/web/ristar-web.js.objs`; `mk/web.mk:37-49,70-76`) exists and holds no guard
     string, and no path under `build/web/` has a guard string in its name; its control
     fails on a web record with a hand object added and on a missing web record.
@@ -63,8 +67,9 @@
 
 ## Which checks compare what
 
-- `check-decomp-build` (`mk/decomp.mk:150-151`) checks both roles from the link
-  records, dependency files, object paths and defined symbols, and calls
+- `check-decomp-build` (`mk/decomp.mk:150-151`) checks the decompiled role from
+  link records, dependency files, object paths and defined symbols, and the exact
+  role from link-record guard/hand strings and binary symbols; it also calls
   `tools/check_game_objects.sh` on the four decompiled binaries
   (`tests/build/check_decomp_build.py:163-279,304-333`). Its output line is
   `PASS: check-decomp-build accepted=... exact_hand_symbols=0 ...`
@@ -91,13 +96,19 @@
   compares `build/ristar-decomp-headless` against `build/ristar-headless` on the
   planned prefixes, checks the leaf verifier on every shipped directory, checks both
   deferral-set copies (`build/gen-decomp/deferred.txt` and `build/gen/deferred.txt`),
-  runs the rig trace-compare with `TRACE_GAME=build/ristar-decomp-trace-defer`, and
-  takes execution counts on both trace builds. `check-hand` depends on `decomp`
+  runs the rig trace-compare with `TRACE_GAME=build/ristar-decomp-trace-defer` and
+  `DEFER=build/gen-decomp/deferred.txt` (the decompiled set; corrected in T4,
+  `tests/verify/check_hand.py:220-224,234-235,329`; both files are currently empty),
+  and takes execution counts on both trace builds. `check-hand` passes with
+  `never_executed=1` for a function its replayed prefixes do not enter and does not
+  validate plan freshness (`tests/verify/check_hand.py:359-405`). `check-hand` depends on `decomp`
   (`mk/hand.mk:37`); `check-hand-corpus` in `soak` runs every movie whole
   (`mk/hand.mk:45-46`). The planner's `cover` command reads
   `build/gen-decomp/functions.json` (`tools/segment_coverage.py:55-56,477-479`).
 - `check-deferral-empty` (`mk/timing_lead.mk:28-39`) reads
-  `build/gen-decomp/deferred.txt` (`mk/timing_lead.mk:30,33-34`), is in suite
+  `build/gen-decomp/deferred.txt` (`mk/timing_lead.mk:30,33-34`), prints
+  `deferred=0 file=build/gen-decomp/deferred.txt` (`mk/timing_lead.mk:36,39`) and
+  lets `DEFERRED_SET` point at another file; it is in suite
   `decomp-hand` and not `fast` (`tests/infra/checks.txt:95`). **The
   decompiled-equals-exact comparison holds only while this guard passes**, because
   nothing applies a deferral set to the exact build any more (T2 note
@@ -124,6 +135,10 @@ T2, that binary is refused by the symbol test: a decompiled binary must define
 (`tests/build/check_decomp_build.py:466-487`) requires a binary linked from the exact headless record's objects in a
 decompiled role to fail (`SIDE-BUILD-T2-1.md:233-252`, "Addition A").
 
+The check still proves records, paths, mtimes and symbol names, not binary bytes
+from the objects; a hand-relink using decompiled objects carrying the same
+symbols would not be distinguished.
+
 ## Measured costs
 
 Sources: `local/deliveries/side-build/SIDE-BUILD-T1-1.md` (T1),
@@ -138,23 +153,31 @@ Sources: `local/deliveries/side-build/SIDE-BUILD-T1-1.md` (T1),
 | `check-decomp-build` alone | 4 s (T1); 5-6 s (T2) | T1 note `:147-149`; T2 note `:303` |
 | `check-decomp-build-control` alone | 2 s (T1); 3-4 s (T2) | T1 note `:150-152`; T2 note `:304` |
 | `check-decomp-control` alone | 6-7 s | T2 note `:305` |
-| `check-exact-pure` alone | 119 s (152 s in the decomp suite) | T2 note `:306` |
+| `check-exact-pure` alone | 120 s direct in T2 acceptance (119 s in T2 note/T4 restore; 152 s in the decomp suite) | T2 acceptance `:102`; T2 note `:306`; T4 note `:135` |
 | `check-play-exact` alone | 1 s (2 s in the fast suite) | T2 note `:307` |
 | `check-web-exact` alone | 1-2 s (29 s with a web relink) | T2 note `:308` |
-| `check-web-exact-control` alone | 1 s (30 s with a web relink) | T2 note `:309` |
+| `check-web-exact-control` alone | 2 s direct in T2 acceptance (1 s in T2 note/T4; 30 s with a web relink) | T2 acceptance `:109`; T2 note `:309`; T4 note `:139` |
 | `check-deferral-empty` | 0-1 s | T2 note `:302` |
-| `check-hand`, warm and sampled, per landing | 81 s (decomp-hand), 84 s (exact-hand); 78.1 s before T2 | T2 note `:224-229,300,312-314`; `T2-CHECK-HAND-TIME-1.md:27-29` |
+| `check-hand`, warm and sampled, per landing | 85 s (decomp-hand), 83 s (exact-hand) in T2 acceptance; T2 note 81/84, T4 suites 89/85; 78.1 s before T2 | T2 acceptance `:160-161`; T2 note `:224-229,300,312-314`; T4 note `:150-151`; `T2-CHECK-HAND-TIME-1.md:27-29` |
 | `check-hand`, cold | 4,681 s, measured once on a loaded machine | T2 note `:288-296`; `T2-CHECK-HAND-TIME-1.md:3-16` |
+| `./dev test-warm`, cold | 5,076 s = about 4,510 s coverage measurement + 564 s `check-ref-pictures-corpus`, after quiet wait | T2 acceptance `:119-150` |
 
-The cold `check-hand` cost is paid after any change of the exact trace binary or of
-the coverage planner: the coverage measurement is repeated, 44 instruction-dump
-trace runs for 22 movies in 2 configurations (`T2-CHECK-HAND-TIME-1.md:8-16`;
-`mk/ref_pictures.mk:95-96`, `mk/hand.mk:37`). That cost is paid in
-`./dev test-warm`, which runs `build`, `decomp`, `core-measure`,
-`check-ref-pictures-corpus` (`mk/ref_pictures.mk:66-71`; T2 note `:41-42`).
+The cold cost is paid after any change of the exact trace binary or (through
+`core-measure`) of the coverage planner: 44 instruction-dump trace runs for 22
+movies in 2 configurations (`T2-CHECK-HAND-TIME-1.md:8-16`;
+`mk/ref_pictures.mk:95-96`, `mk/hand.mk:37`). The same coverage measurement is
+paid by `./dev test-warm`, which runs `build`, `decomp`, `core-measure` and
+`check-ref-pictures-corpus` (`mk/ref_pictures.mk:66-71`), not `check-hand`.
+`./dev check-hand` cold took 4,681 s once on a loaded machine
+(`T2-CHECK-HAND-TIME-1.md:3-16`); `./dev test-warm` cold took 5,076 s in T2
+acceptance (about 4,510 s `core-measure` + 564 s `check-ref-pictures-corpus`;
+`SIDE-BUILD-T2-1-ACCEPT.md:119-150`). `./dev test-warm` takes the heavy lock
+(via `test-*`, `dev:40`) and a 1 CPU-slot, 1000 MB shared-pool share
+(`dev:305-306,328-329`; T4 note `:39-45`, warm run 574 s at `:53-54`).
 
 ## Open
 
-- The cold `check-hand` cost is not yet split and has not been re-measured on a
-  quiet machine; the 4,681 s figure is one run on a loaded machine
-  (`T2-CHECK-HAND-TIME-1.md:3-16`).
+- `check-hand` itself has not been cold-run again on a quiet machine; 4,681 s is
+  one loaded-machine `./dev check-hand` run. Its shared coverage measurement was
+  measured at about 4,510 s inside a quiet-wait cold `./dev test-warm`, total
+  5,076 s including 564 s of reference pictures (`SIDE-BUILD-T2-1-ACCEPT.md:119-150`).

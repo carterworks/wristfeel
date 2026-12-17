@@ -6,10 +6,11 @@ files from one translation to the next, so the make file cannot name the files.
 This script reads the runner, finds every fn_XXXXXX it calls, follows the calls
 of the translated bodies, and prints the files that define them.
 
-A hand-replaced function is translated as orig_XXXXXX plus a one-line fn_XXXXXX
-shim that tail-calls hand_XXXXXX.  The runner must exercise the translation,
-not the hand-written code, so the stub file maps each such hand_XXXXXX back to
-its orig_XXXXXX."""
+On this tree the exact translation in build/gen has plain fn_XXXXXX bodies and
+no orig_ or hand_ wrapper.  The decompiled translation in build/gen-decomp
+(after ./dev decomp) has orig_XXXXXX plus a one-line fn_XXXXXX shim that
+tail-calls hand_XXXXXX; when a generated tree has them, the stub file maps each
+hand_XXXXXX back to orig_XXXXXX so the runner exercises the translation."""
 import argparse
 import glob
 import os

@@ -47,9 +47,11 @@ other candidates and other workers' scratch. A problem in a tool is reported, ne
    It prints every instruction with its base cost and its extra cost, and a `suggest SYNC=` line that must be
    empty for this tier (if it is not, stop with BLOCKED).
 3. Read the translated body, the C the translator wrote:
-   `grep -n "orig_<ADDR>\|void fn_<ADDR>" build/gen/gen_*.c`
-   then open that file at that line. If the function is already shipped, `fn_<ADDR>` is a one-line shim and
-   the body is `orig_<ADDR>`. Read it to learn what the function reads, writes and computes; never copy it.
+   `grep -n "void fn_<ADDR>" build/gen/gen_*.c`
+   then open that file at that line (the exact translation's `fn_<ADDR>` is the translated body). If the function is
+   already shipped, run `./dev decomp` if needed and read its `fn_<ADDR>` one-line shim and `orig_<ADDR>` body in
+   `build/gen-decomp/gen_*.c` (`grep -n "orig_<ADDR>\|void fn_<ADDR>" build/gen-decomp/gen_*.c`). Read it to learn
+   what the function reads, writes and computes; never copy it.
 4. Find the names (section 5) in `build/gen/names.h`: `grep -n "<address or field offset>" build/gen/names.h`
    and `./dev -- python3 tools/names.py show <ADDR or RAM address>`.
 5. Who calls it, so you know what it is for: the `<- CALLER call` rows of `build/analysis/callgraph.txt` for

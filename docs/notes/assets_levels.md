@@ -18,10 +18,11 @@ that define the routines it calls.  The translator moves functions between
 `gen_NNN.c` files, so `tests/assets_levels/gen_sources.py` finds those files at
 make time: it collects the runner's `fn_XXXXXX` calls, follows the calls of the
 translated bodies, and fails with `FAIL: check-assets-levels function fn_XXXXXX
-not found in build/gen` when one is missing.  A hand-replaced function is
-linked through its translated body `orig_XXXXXX` (a generated stub maps the
-shim's `hand_XXXXXX` back to it), so the runner always exercises the
-translation.  `./dev check-assets-levels LEVELS_REQUIRE=0DEAD0` shows the
+not found in build/gen` when one is missing.  On the exact translation a hand-replaced function has no wrapper: its
+`fn_XXXXXX` in `build/gen/` is the translated body. The `orig_XXXXXX` body and
+the `hand_XXXXXX` wrapper are in the decompiled translation `build/gen-decomp/`
+after `./dev decomp` (`docs/notes/side_build.md`). The runner always exercises
+the translation.  `./dev check-assets-levels LEVELS_REQUIRE=0DEAD0` shows the
 failure.  The runner is the game's own code: it has the game's bus, RAM and
 register setup.
 

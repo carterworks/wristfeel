@@ -6,8 +6,8 @@ run time.  This document is the design, the runtime contract, and the measured
 facts about the driver image.
 
 Status: the translator, the runtime header and the unit tests exist and pass
-(`./dev check-z80`).  The runtime is **not linked into the game yet**; wiring
-the bus, the YM2612 and the DAC is a later task.
+(`./dev check-z80`).  The runtime is linked into the game (`mk/game.mk:16,21`);
+sound is in `docs/notes/sound_wiring.md`.
 
 ## 1. The image
 

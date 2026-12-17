@@ -187,7 +187,7 @@ need internal sync points with the 1120 cap (87 because of loops); see 2.5.
 
 ### 2.3 Prototype, end to end, on the unchanged verifier
 
-- `tools/shadow_gen.py 015FC8` emits `machine_shadow_015FC8` from `orig_015FC8` in `build/gen` (labels that no
+- Proposal only (neither `tools/shadow_gen.py` nor `orig_015FC8` in exact `build/gen` exists on this tree): `tools/shadow_gen.py 015FC8` would emit `machine_shadow_015FC8` from `orig_015FC8` in the record-all tree (labels that no
   `goto` uses dropped, `INSN(pc, n)` -> `clocks += n;`, the RTS block -> `return clocks;`).
 - `e4/combine.sh` assembles the one file today's `verify-leaf` takes: stage 2 + shadow + adapter; one copy of each
   allowed include, `stage2.h` replaced by the typedef, the stage-2 function made `static` and renamed `_native`

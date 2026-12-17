@@ -598,7 +598,7 @@ The rig reads the same file with `--defer`.
 
 The translator does not emit anything different at a deferred address: the
 generated code is the same for every deferral set. Deferral happens in two
-places only. In the shipped game, a replaced function's hand-written body
+places only. In the decompiled build, a replaced function's hand-written body
 simply has no sync point there. In a deferral-capable build
 (`-DM68K_DEFER`, `src/platform/m68k_rt.c`), `m68k_sync` and `m68k_trace`
 look the PC up in a table generated from a set file and return at once
