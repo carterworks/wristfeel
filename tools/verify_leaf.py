@@ -2661,6 +2661,13 @@ REGISTER_NAME_RE = re.compile(r"[ad][0-7]")
 FLAG_FIELDS = frozenset("xnzvc")
 FLAG_READ_CALLS = ("m68k_cc_", "m68k_get_ccr", "m68k_get_sr")
 ADDRESS_MASKS = frozenset({0xFFFFFFFF, 0xFFFF0000, 0xFFFFFF00})
+
+
+def looks_like_ram_address(number):
+    """The 68000 drives 24 address lines, so a RAM address literal is
+    0xE00000-0xFFFFFF or that range sign-extended; a larger value with any
+    other top byte is data (a packed velocity pair, a fixed-point long)."""
+    return RAM_BASE <= number <= 0xFFFFFF or number >= 0xFF000000 | RAM_BASE
 NAMES_DEFINE_VALUE_RE = re.compile(
     r"^#define\s+([A-Za-z_]\w*)\s+(0x[0-9A-Fa-f]+|\d+)[uU]?\s*$", re.M)
 
@@ -2842,7 +2849,7 @@ def readability_findings(source, insn_count, names):
                 % (line, name, name.lower()))
             continue
         number = literal_value(value)
-        if number is None or number < RAM_BASE or number in ADDRESS_MASKS:
+        if number is None or not looks_like_ram_address(number) or number in ADDRESS_MASKS:
             continue
         known = names.addresses.get(number & 0xFFFFFF)
         if known:
