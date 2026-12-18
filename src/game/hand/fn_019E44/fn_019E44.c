@@ -12,7 +12,9 @@ void hand_019E44(struct cpu *c)
   m68k_flags_cmp16(c, limit, y, (uint16_t)(y - limit));
 
   /* The bls lands on the rts either way; only its timing depends on the comparison. */
-  int y_at_most_limit = y <= limit;
-  CHARGE(84 + 84 + (y_at_most_limit ? 70 : 84) + 112);
+  if (y <= limit)
+    CHARGE(84 + 84 + 70 + 112);
+  else
+    CHARGE(84 + 84 + 84 + 112);
   m68k_rts(c);
 }

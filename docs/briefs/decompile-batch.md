@@ -45,6 +45,27 @@ limits (size, loops, sync points, adding names).
    variable.
    A ROM address stored as a value (a script, table or routine pointer written into an object) is a ROM
    symbol (`add-rom ADDR script|table|data ...`) used by its name, never a local `#define` of the number.
+   The first review sent back nine functions, almost all for names; these are its rules:
+   - Check a name's meaning before you use it. Read the variable's evidence (`names.py show`): it lists
+     examples, not every user. If your code uses the RAM with the meaning the evidence describes, use the name.
+     If it uses it for something else, the RAM is shared: add an overlay, or report the conflict. Never add a
+     `_layout` struct over a scalar just to name one byte of it.
+   - A field that no instruction in the translation reads is named `unread_<n>` in its type's layout (<n>
+     counts that layout's unread fields from 1, in offset order), with evidence "written by <addr> (<value>);
+     no reader in the translation".
+   - A layout for one state of an object (`player_run_sequence_layout`) is allowed, named for the state.
+   - Big-endian: offset +1 of a word is its low byte, offset +0 its high byte (`random_value_layout` is right).
+   - `object_slot` holds only what the generic object routines use (005050, 0053FC, 00537A and their kind).
+     A field that one object type uses goes in that type's layout; if two layouts already cover the code you
+     read, use the one its other functions use.
+   - A name never carries the encoding: no constants, register names, ROM addresses, region labels
+     (`gameplay_a` ... `gameplay_g`) or copy numbers (`_1`, `_2`, `_b`). Name copies by their table slot or
+     their caller.
+   - Evidence says what the code does with the thing, at the addresses that show it ("subtracts 0x80 at
+     01A0F2 and stores to the slot's Y"). "N readers and M writers, so X names the X" repeats the profile and is
+     refused in review. Check the direction: "adds" where the code subtracts is a send-back.
+   - `btst`/`bset`/`bclr` set Z from the bit's old value. Write it as `c->z = (uint8_t)((old & MASK) == 0);` on its
+     own line, with `old` read before the set or clear, so every function reads the same.
 6. `candidates/fn_<ADDR>/meta.txt`: `name=<the function's name>` and `sync=<the suggest SYNC= list, exactly>`
    (empty when the suggestion is empty). Your C calls `SYNC(0x<addr>)` at each of those addresses and at the
    entry, nowhere else. Extra `meta.txt` lines (as in `candidates/fn_004E5E/meta.txt`) only when the verifier's
@@ -54,6 +75,18 @@ limits (size, loops, sync points, adding names).
    a time. On `PASS` run it once more (a new random seed, a new `<n>`). On `FAIL` fix what the output says; after
    six failed attempts, or for any reason in section 8 of the one-function brief, write `FAILED.txt` with the
    last run's output (never the content of generated files) and go on to the next function.
+
+Traps that writers have hit, each a failed run:
+- The harness may change RAM at a sync point, so a value read before a `SYNC` is read again after it.
+- `move`, `clr` and `moveq` set N and Z (and clear V and C) too: a flag test after one of them sees its value,
+  not the earlier `cmp`.
+- Two writes to the same address stay two writes, even when the second makes the first look pointless.
+- A ROM table ends where the code after it starts; size it from the addresses, not from the index range.
+- The harness changes RAM at a sync point but never the flags, so a branch right after a `SYNC` uses the
+  comparison made before it.
+
+Your list keeps copies of one routine together (the same instructions at different addresses): write the first,
+then make the others the same C with the same struct choices, differing only where the code differs.
 
 A function that is one `rts`, or a branch to one, is `SYNC`, one `CHARGE`, `m68k_rts`: write it and move on; its
 name still needs evidence (who reaches it).

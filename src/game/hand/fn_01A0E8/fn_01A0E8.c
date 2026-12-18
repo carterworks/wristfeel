@@ -12,7 +12,8 @@ void hand_01A0E8(struct cpu *c)
   m68k_flags_cmp16(c, shared, y, (uint16_t)(y - shared));
 
   /* The bls lands on the rts either way; only its not-taken time differs. */
-  int at_or_below = y <= shared;
-  CHARGE(84 + 84 + 70 + 112 + (at_or_below ? 0 : 14));
+  CHARGE(84 + 84 + 70 + 112);
+  if (y > shared)
+    CHARGE(14);
   m68k_rts(c);
 }
