@@ -37,9 +37,14 @@ limits (size, loops, sync points, adding names).
    analysis does not support; if it refuses, read why, and if you cannot satisfy it leave the function
    (`FAILED.txt`) rather than work around it. A name says what the thing is for; when the evidence only shows
    what it does, name it for that (`..._no_op`, `..._clear`, `..._copy`), never a guess at a purpose.
-   Never add a field at or past a structure's current `<struct>_size` in `build/gen/names.h`: the size is
-   derived from the last field and shipped functions step through slots by it. A field outside the structure
-   means it is the wrong structure; find the right one or add a new one.
+   A structure's `<struct>_size` is derived from its last field, and some C steps through slots by it. Before
+   adding a field at or past the current size, run `grep -rlw <struct>_size src/game/hand candidates`: if any
+   file uses it, the field belongs to another structure (find it, or add a new one); if none does, the
+   structure may grow. Work RAM that different code uses for different data gets an overlay name
+   (`add-overlay`, `docs/notes/naming.md` section "Overlay names"), never a second meaning forced onto a
+   variable.
+   A ROM address stored as a value (a script, table or routine pointer written into an object) is a ROM
+   symbol (`add-rom ADDR script|table|data ...`) used by its name, never a local `#define` of the number.
 6. `candidates/fn_<ADDR>/meta.txt`: `name=<the function's name>` and `sync=<the suggest SYNC= list, exactly>`
    (empty when the suggestion is empty). Your C calls `SYNC(0x<addr>)` at each of those addresses and at the
    entry, nowhere else. Extra `meta.txt` lines (as in `candidates/fn_004E5E/meta.txt`) only when the verifier's

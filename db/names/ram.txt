@@ -184,6 +184,7 @@ FFE691 1 sprite_list3_phase 00CA3E reads it at 00CA58 and rewrites it at 00CA6E,
 FFE693 1 sprite_list1_phase_timer 00C9D6 read-modify-writes it at 00C9DA and 009790 clears it at 009856 [size forced: the word FFE692, of which this is the low byte, is scratch shared between scenes: 00BB0A clears it at 00BB4C, 00BC2A steps it 0-6 at 00BCC6-00BCD6 and 00BC2A/00BCDC AND it with FFEA1E at 00BCAE/00BD2A (the 00BAA2 effect), 012804/01281C load 0x5A at 012850 and 012808/012820 count it down at 01286C-012872; 009790 and 056C2C clear FFE692 and FFE693 with separate byte writes, and 00C9D6 uses this byte alone as the sprite list 1 timer]
 FFE694 1 sprite_list2_phase_timer 00CA0A decrements it at 00CA0E and reloads it at 00CA1E; 01200E reloads it at 01201A
 FFE695 1 sprite_list3_phase_timer 00CA3E decrements it at 00CA42 and reloads it at 00CA54
+FFE698 4 anchor_x_fixed 03D0C8 adds a velocity shifted left 8 to this 16.16 long, 03D9FE adds its integer word to the offset word it reads from a table, 03CECC sets it to 0x270 and 03D72E clamps it at 0x270; 03CE02 and 03ECC0 read the word
 FFE69C 4 sprite_entry_flags 047926 clears the long at FFE69C at 0479F4; 047A90 writes 2 into its first five bytes at 047BCE; 00CC5A reads the byte at 00CC68
 FFE6A0 4 object_pointer_pair 03D506 copies the 32-bit pointer pair at FFE6B4 into FFE6A0 and 03D848 reads the low byte
 FFE6A6 4 object_pair_position 03D71C stores (a0)+0x20 in the high word and 03D724 stores (a0)+0x24, the object position pair
