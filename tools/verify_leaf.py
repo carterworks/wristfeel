@@ -345,11 +345,30 @@ class FunctionInfo:
             seen.add(pair)
             self.edges.append(pair)
         self.edges.sort()
+        successors = {}
         for source, target in self.edges:
-            if target <= source:
+            successors.setdefault(source, []).append(target)
+        for source, target in self.edges:
+            if target <= source and reaches(successors, target, source):
                 self.loops.append((target, source))
         self.branch_edges = len(self.edges)
         self.ok = not self.reasons
+
+
+def reaches(successors, start, goal):
+    """A backward branch is a loop only if its target can run back to it; a
+    jump down to a shared exit or a tail block is not."""
+    seen = {start}
+    stack = [start]
+    while stack:
+        node = stack.pop()
+        if node == goal:
+            return True
+        for target in successors.get(node, ()):
+            if target not in seen:
+                seen.add(target)
+                stack.append(target)
+    return False
 
 
 def cycle_without_sync(info, sync):
@@ -2661,6 +2680,26 @@ REGISTER_NAME_RE = re.compile(r"[ad][0-7]")
 FLAG_FIELDS = frozenset("xnzvc")
 FLAG_READ_CALLS = ("m68k_cc_", "m68k_get_ccr", "m68k_get_sr")
 ADDRESS_MASKS = frozenset({0xFFFFFFFF, 0xFFFF0000, 0xFFFFFF00})
+R4_DATA_DEFINES = os.path.join(ROOT, "tests", "verify_leaf",
+                               "r4_data_defines.txt")
+
+
+def r4_data_defines(fn):
+    """The (name, value) #defines of fn that R4 must not flag: values in the
+    RAM range that are data, each listed with its reason (AGENTS rule 16)."""
+    allowed = set()
+    with open(R4_DATA_DEFINES, "r", encoding="utf-8") as handle:
+        for number, text in enumerate(handle, 1):
+            text = text.split("#", 1)[0].strip()
+            if not text:
+                continue
+            fields = text.split()
+            if len(fields) != 3:
+                raise VerifyError("%s:%d: expected ADDR NAME VALUE"
+                                  % (R4_DATA_DEFINES, number))
+            if int(fields[0], 16) == fn:
+                allowed.add((fields[1], int(fields[2], 16)))
+    return frozenset(allowed)
 
 
 def looks_like_ram_address(number):
@@ -2818,7 +2857,7 @@ def condition_spans(tokens):
     return spans
 
 
-def readability_findings(source, insn_count, names):
+def readability_findings(source, insn_count, names, data_defines=frozenset()):
     """Review 0006 C2: (rule, 'error'|'warning', detail) for a source."""
     tokens = lex_c(source, strict=False)
     directives = directive_lines(tokens)
@@ -2850,6 +2889,8 @@ def readability_findings(source, insn_count, names):
             continue
         number = literal_value(value)
         if number is None or not looks_like_ram_address(number) or number in ADDRESS_MASKS:
+            continue
+        if (name, number) in data_defines:
             continue
         known = names.addresses.get(number & 0xFFFFFF)
         if known:
@@ -3096,7 +3137,7 @@ def verify(args):
                   encoding="utf-8") as handle:
             findings = readability_findings(
                 candidate.source, len(info.addresses),
-                NamesView(handle.read()))
+                NamesView(handle.read()), r4_data_defines(fn))
         readability = readability_verdict(fn, candidate, findings)
         lines.extend(readability["lines"])
         lines.extend(object_lines)
