@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """verify-leaf: accept a hand-written leaf replacement against its translation.
 
-A leaf replacement is a function that makes no call, jumps to no other entry,
-never writes SR and has no absolute operand outside ROM or RAM.  The tool
-lints the candidate (raw and preprocessed), compiles it exactly as the game
-does into objects whose sections and symbols it checks, builds a private
+A leaf replacement is a function that makes no call, whose exits are `rts`,
+a direct jump or branch to another function's entry, or falling into the next
+function, never writes SR and has no absolute operand outside ROM or RAM.  The
+tool lints the candidate (raw and preprocessed), compiles it exactly as the
+game does into objects whose sections and symbols it checks, builds a private
 harness from the translated body and the candidate, runs both on
 reproducible generated CPU and RAM states, and compares the whole CPU
-structure and all of RAM at every declared sync point and at the return.
+structure and all of RAM at every declared sync point and at each exit.
 
     python3 tools/verify_leaf.py verify --fn 0C8A98 [--states N] [--seed N]
     python3 tools/verify_leaf.py verify --fn 0C8A98 --source PATH
@@ -18,9 +19,11 @@ structure and all of RAM at every declared sync point and at the return.
 """
 
 import argparse
+import glob
 import hashlib
 import json
 import os
+import random
 import re
 import resource
 import secrets
@@ -35,7 +38,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.join(ROOT, "tools")
 sys.path.insert(0, TOOLS)
 
-from m68k.decode import decode, format_insn
+from m68k.decode import CC_NAMES, decode, format_insn
 from m68k.emit import supported
 from m68k.families import load_families
 
@@ -83,16 +86,17 @@ ALLOWED_RDWR = frozenset({"rd8", "rd16", "rd32", "wr8", "wr16", "wr32"})
 ALLOWED_M68K = frozenset({"m68k_rts", "m68k_get_sr", "m68k_get_ccr",
                           "m68k_refresh_skip"})
 ALLOWED_M68K_PREFIXES = ("m68k_flags_", "m68k_cc_")
+ALLOWED_JUMP_OUT = frozenset({"m68k_jump_to"})
 EXPANDED_ONLY = frozenset({"m68k_sync_point", "m68k_charge"})
 CPU_VISIBLE_FIELDS = frozenset({"d", "a", "x", "n", "z", "v", "c"})
 
 COMPILER_RUNTIME = frozenset({"memset", "memcpy", "__stack_chk_fail"})
 UNDEFINED_GAME = frozenset({
-    "m68k_sync", "rom", "rom_size", "ram", "io_read8", "io_read16",
-    "io_write8", "io_write16",
+    "m68k_sync", "m68k_jump", "rom", "rom_size", "ram", "io_read8",
+    "io_read16", "io_write8", "io_write16",
 }) | COMPILER_RUNTIME
 UNDEFINED_GAME_TRACE = UNDEFINED_GAME | {"m68k_trace"}
-UNDEFINED_HARNESS = ALLOWED_RDWR | {"m68k_sync"} | COMPILER_RUNTIME
+UNDEFINED_HARNESS = ALLOWED_RDWR | {"m68k_sync", "m68k_jump"} | COMPILER_RUNTIME
 UBSAN_HANDLERS = (
     "add_overflow", "sub_overflow", "mul_overflow", "negate_overflow",
     "divrem_overflow", "shift_out_of_bounds", "out_of_bounds",
@@ -231,10 +235,1099 @@ def load_function(entry):
     raise last
 
 
+_FUNCTION_TABLE_CACHE = {}
+
+
+def function_table_entries():
+    """Function entry addresses the generated function table holds."""
+    key = os.path.abspath(FUNCTIONS_JSON)
+    cached = _FUNCTION_TABLE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    entries = {item["address"] for item in iter_functions(FUNCTIONS_JSON)}
+    table_path = os.path.join(os.path.dirname(FUNCTIONS_JSON),
+                              "gen_functab.c")
+    try:
+        with open(table_path, "r", encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        text = ""
+    for match in re.finditer(r"\{\s*0x([0-9A-Fa-f]+)u\s*,\s*fn_", text):
+        entries.add(int(match.group(1), 16))
+    _FUNCTION_TABLE_CACHE[key] = entries
+    return entries
+
+
+_RECOVERED_JUMP_CACHE = {}
+
+
+def recovered_jump_targets():
+    """Target sets of recovered jump tables, keyed by jump-table site."""
+    path = os.path.join(ROOT, "build", "analysis", "callgraph.json")
+    key = os.path.abspath(path)
+    cached = _RECOVERED_JUMP_CACHE.get(key)
+    if cached is not None:
+        return cached
+    targets = {}
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            graph = json.load(handle)
+    except (OSError, ValueError):
+        graph = {"edges": []}
+    for edge in graph.get("edges", []):
+        if edge.get("kind") != "jump-table":
+            continue
+        for site in edge.get("sites", []):
+            targets.setdefault(site, set()).add(edge["to"])
+    result = {site: frozenset(values) for site, values in targets.items()}
+    _RECOVERED_JUMP_CACHE[key] = result
+    return result
+
+_JUMP_TABLE_BASES_CACHE = {}
+
+
+def jump_table_bases(site):
+    path = os.path.join(ROOT, "build", "analysis", "callgraph.json")
+    key = os.path.abspath(path)
+    cached = _JUMP_TABLE_BASES_CACHE.get(key)
+    if cached is None:
+        bases = {}
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                graph = json.load(handle)
+        except (OSError, ValueError):
+            graph = {"tables": []}
+        for table in graph.get("tables", []):
+            for entry in table.get("sites", []):
+                bases.setdefault(entry.get("site"), set()).add(table["base"])
+        cached = {site: frozenset(values) for site, values in bases.items()}
+        _JUMP_TABLE_BASES_CACHE[key] = cached
+    return cached.get(site, frozenset())
+
+
+class E:
+    __slots__ = ('fn', 'vars', 'bits', 'kind', 'args')
+    def __init__(self, fn, vars=frozenset(), bits=0xFFFFFFFF, kind=None, args=()):
+        self.fn = fn
+        self.vars = vars
+        self.bits = bits
+        self.kind = kind
+        self.args = args
+    def ev(self, env):
+        return self.fn(env)
+    def __repr__(self):
+        return 'E(%s)' % ','.join(sorted('%s:%d' % (str(k), b) for k, b in self.vars))
+
+def C(value):
+    value &= 0xFFFFFFFF
+    return E(lambda env, value=value: value, frozenset(), value)
+
+def V(name, bits):
+    mask = (1 << bits) - 1
+    return E(lambda env, name=name, mask=mask: env.get(name, 0) & mask,
+             frozenset([(name, bits)]), mask)
+
+ZERO = C(0)
+ONE = C(1)
+
+def binop(a, b, fn, kind=None, bits=None):
+    if not a.vars and not b.vars:
+        return C(fn(a.ev({}), b.ev({})))
+    if bits is None:
+        bits = 0xFFFFFFFF
+    return E(lambda env, a=a, b=b, fn=fn: fn(a.ev(env), b.ev(env)),
+             a.vars | b.vars, bits, kind, (a, b))
+
+def unop(a, fn, bits=None):
+    if not a.vars:
+        return C(fn(a.ev({})))
+    if bits is None:
+        bits = 0xFFFFFFFF
+    return E(lambda env, a=a, fn=fn: fn(a.ev(env)), a.vars, bits)
+
+def mask_bits(e, m):
+    m &= 0xFFFFFFFF
+    if m == 0xFFFFFFFF:
+        return e
+    if not e.vars:
+        return C(e.ev({}) & m)
+    if (e.bits & ~m) == 0:
+        return e
+    if (e.bits & m) == 0:
+        return C(0)
+    if e.kind == 'or':
+        a = mask_bits(e.args[0], m)
+        b = mask_bits(e.args[1], m)
+        return or_node(a, b)
+    if e.kind == 'shl' and not e.args[1].vars:
+        c = e.args[1].ev({})
+        inner = mask_bits(e.args[0], (m >> c) & 0xFFFFFFFF) if c < 32 else C(0)
+        if not inner.vars:
+            return C((inner.ev({}) << c) & m)
+        return shl_node(inner, c, m)
+    if e.kind == 'and' and not e.args[1].vars:
+        c = e.args[1].ev({})
+        return mask_bits(e.args[0], m & c)
+    if e.kind in ('add', 'sub') and (m & (m + 1)) == 0:
+        a = mask_bits(e.args[0], m)
+        b = mask_bits(e.args[1], m)
+        return add_node(a, b, m) if e.kind == 'add' else binop(a, b, lambda x, y: (x - y) & m, 'sub', m)
+    # fallback AND with mask; bits = possible bits intersect
+    return E(lambda env, e=e, m=m: e.ev(env) & m, e.vars,
+             e.bits & m, 'and', (e, C(m)))
+
+def or_node(a, b):
+    if not a.vars and a.ev({}) == 0: return b
+    if not b.vars and b.ev({}) == 0: return a
+    if not a.vars and not b.vars: return C(a.ev({}) | b.ev({}))
+    return binop(a, b, lambda x, y: (x | y) & 0xFFFFFFFF, 'or', a.bits | b.bits)
+
+def shl_node(a, c, m=0xFFFFFFFF):
+    if not a.vars:
+        return C((a.ev({}) << c) & m & 0xFFFFFFFF)
+    return binop(a, C(c), lambda x, y: (x << y) & 0xFFFFFFFF, 'shl',
+                 (a.bits << c) & 0xFFFFFFFF)
+
+def shr_node(a, c):
+    if not a.vars:
+        return C(a.ev({}) >> c)
+    return binop(a, C(c), lambda x, y: x >> y, 'shr', a.bits >> c)
+
+def add_node(a, b, m=0xFFFFFFFF):
+    if not a.vars and not b.vars:
+        return C((a.ev({}) + b.ev({})) & m)
+    bits = 0xFFFFFFFF if (a.bits | b.bits) & m else 0
+    return binop(a, b, lambda x, y: (x + y) & m, 'add', bits)
+
+def mask_size(size):
+    return {1: 0xFF, 2: 0xFFFF, 4: 0xFFFFFFFF}[size]
+
+def low(e, size):
+    return mask_bits(e, mask_size(size))
+
+def signed_val(e, size):
+    bits = size * 8
+    sign = 1 << (bits - 1)
+    m = (1 << bits) - 1
+    x = mask_bits(e, m)
+    if not x.vars:
+        v = x.ev({})
+        return C(v - (1 << bits) if v & sign else v)
+    return E(lambda env, x=x, sign=sign, bits=bits, m=m: ((x.ev(env) & m) - (1 << bits)) if (x.ev(env) & sign) else (x.ev(env) & m),
+             x.vars, 0xFFFFFFFF, 'sext')
+
+def add_nodes(a, b, size):
+    m = mask_size(size)
+    return add_node(a, b, m)
+
+def sub_nodes(a, b, size):
+    m = mask_size(size)
+    return binop(a, b, lambda x, y, m=m: (x - y) & m, 'sub', 0xFFFFFFFF)
+
+class SolverUnsupported(Exception):
+    pass
+
+class PathInvalid(Exception):
+    pass
+
+def rom_byte(rom, addr):
+    addr &= 0xFFFFFF
+    return rom[addr] if addr < len(rom) else 0xFF
+
+def rom_node(rom, addr_e, size):
+    def read(env, addr_e=addr_e, size=size):
+        addr = addr_e.ev(env) & 0xFFFFFF
+        if addr < 0x200000:
+            val = 0
+            for i in range(size):
+                val = (val << 8) | rom_byte(rom, addr + i)
+            return val
+        # RAM dynamic read unsupported for now
+        raise SolverUnsupported('dynamic read at %06X' % addr)
+    if not addr_e.vars:
+        try:
+            val = read({})
+        except SolverUnsupported:
+            raise PathInvalid()
+        return C(val)
+    return E(read, addr_e.vars)
+
+class PathExec:
+    def __init__(self, info, rom, path):
+        self.info = info
+        self.rom = rom
+        self.path = path
+        self.regs = {}
+        self.used_a = set()
+        self.written_a = set()
+        self.mem = {}  # written bytes on path: offset -> E (0..255)
+        self.fixed_ram = {}  # offset -> byte value fixed for initial state
+        self.conds = []
+        self.pointer_serial = 0
+        self.dyn_serial = 0
+        self.dynamic_reads = {}
+        self.used_ram_offsets = self.scan_abs_offsets()
+        for i in range(8):
+            self.regs[('d', i)] = V(('d', i), 32)
+        for i in range(8):
+            self.regs[('a', i)] = C(0x00FF0000 | (0x1000 + i * 0x1000))
+        # flags initial variables
+        self.flags = {k: V(('flag', k), 1) for k in 'NZVC'}
+        self.flags['X'] = C(0)
+
+    def scan_abs_offsets(self):
+        used = set()
+        for a in self.info.addresses:
+            ins = self.info.insns[a]
+            for op in (ins.src, ins.dst):
+                if op is not None and op.mode in ('absw', 'absl'):
+                    val = op.value & 0xFFFFFF
+                    if val >= 0xE00000:
+                        off = val & 0xFFFF
+                        for i in range(-4, 8):
+                            used.add((off + i) & 0xFFFF)
+        for i in range(8):
+            base = 0x1000 + i * 0x1000
+            for j in range(-4, 0x60):
+                used.add((base + j) & 0xFFFF)
+        return used
+
+    def choose_scratch(self):
+        t = 0x8800 + self.pointer_serial * 0x400
+        self.pointer_serial += 1
+        while t + 0x100 < 0xE000 and any(((t + d) & 0xFFFF) in self.used_ram_offsets for d in range(0, 0x80, 2)):
+            t += 0x400
+        if t + 0x80 >= 0xE000:
+            raise SolverUnsupported('no scratch RAM')
+        for d in range(0, 0x80):
+            self.used_ram_offsets.add((t + d) & 0xFFFF)
+        return t
+
+    def read_mem(self, addr_e, size, allow_dynamic_ram=False):
+        if not addr_e.vars:
+            addr = addr_e.ev({}) & 0xFFFFFF
+            if addr < 0x400000:
+                return rom_node(self.rom, addr_e, size)
+            if addr >= 0xE00000:
+                off = addr & 0xFFFF
+                if (addr & 1) and size > 1:
+                    raise PathInvalid()
+                val = C(0)
+                parts = []
+                for i in range(size):
+                    o = (off + i) & 0xFFFF
+                    b = self.mem.get(o)
+                    if b is None:
+                        b = V(('ram', o), 8)
+                    parts.append(b)
+                # combine
+                res = parts[0]
+                for p in parts[1:]:
+                    res = or_node(shl_node(res, 8), p)
+                return res
+            raise PathInvalid()
+        # symbolic address: ROM table or dynamic RAM read
+        base_addr = addr_e.ev({n: 0 for n, _b in addr_e.vars}) & 0xFFFFFF
+        if base_addr >= 0xE00000:
+            parts = []
+            for i in range(size):
+                self.dyn_serial += 1
+                name = ('dynram', self.dyn_serial, i)
+                parts.append(V(name, 8))
+                self.dynamic_reads[name] = (addr_e, i, size)
+            res = parts[0]
+            for p in parts[1:]:
+                res = or_node(shl_node(res, 8), p)
+            return res
+        if base_addr < 0x400000:
+            return rom_node(self.rom, addr_e, size)
+        raise PathInvalid()
+
+    def write_mem(self, addr_e, size, value):
+        if addr_e.vars:
+            # dynamic RAM write: ignore for now (record)
+            self.dynamic_writes = getattr(self, 'dynamic_writes', 0) + 1
+            return
+        addr = addr_e.ev({}) & 0xFFFFFF
+        if addr < 0x400000:
+            raise PathInvalid()
+        if addr < 0xE00000:
+            raise PathInvalid()
+        if (addr & 1) and size > 1:
+            raise PathInvalid()
+        off = addr & 0xFFFF
+        if size == 1:
+            vals = [low(value, 1)]
+        elif size == 2:
+            vals = [low(shr_node(value, 8), 1), low(value, 1)]
+        else:
+            vals = [low(shr_node(value, 24), 1),
+                    low(shr_node(value, 16), 1),
+                    low(shr_node(value, 8), 1), low(value, 1)]
+        for i, val in enumerate(vals):
+            self.mem[(off + i) & 0xFFFF] = val
+
+    def mark_a_use(self, reg):
+        # initial canonical value tracks only if regs still initial
+        val = self.regs[('a', reg)]
+        # heuristic: if current value is constant with low16 canonical base and matches initial
+        base = 0x1000 + reg * 0x1000
+        if not val.vars and (val.ev({}) & 0xFFFF) == base:
+            self.used_a.add(reg)
+
+    def ea_addr(self, op, size, write=False):
+        mode = op.mode
+        if mode == 'ind':
+            self.mark_a_use(op.reg)
+            return self.regs[('a', op.reg)]
+        if mode == 'postinc':
+            self.mark_a_use(op.reg)
+            addr = self.regs[('a', op.reg)]
+            step = 2 if (size == 1 and op.reg == 7) else size
+            self.regs[('a', op.reg)] = add_node(addr, C(step))
+            return addr
+        if mode == 'predec':
+            self.mark_a_use(op.reg)
+            step = 2 if (size == 1 and op.reg == 7) else size
+            addr = binop(self.regs[('a', op.reg)], C(step), lambda x, y: (x - y) & 0xFFFFFFFF)
+            self.regs[('a', op.reg)] = addr
+            return addr
+        if mode == 'disp':
+            self.mark_a_use(op.reg)
+            return add_node(self.regs[('a', op.reg)], C(op.disp & 0xFFFFFFFF))
+        if mode == 'index':
+            self.mark_a_use(op.reg)
+            base = self.regs[('a', op.reg)]
+            xr = self.regs[('a' if op.xareg else 'd', op.xreg)]
+            if op.xareg:
+                self.mark_a_use(op.xreg)
+            if not op.xlong:
+                xr = signed_val(xr, 2)
+                xr = xr
+            term = add_node(add_node(base, C(op.disp & 0xFFFFFFFF)), xr)
+            return term
+        if mode == 'absw':
+            val = op.value & 0xFFFFFFFF
+            return C(val)
+        if mode == 'absl':
+            return C(op.value & 0xFFFFFFFF)
+        if mode == 'pcdisp':
+            return C(op.value & 0xFFFFFF)
+        if mode == 'pcindex':
+            base = C(op.value & 0xFFFFFF)
+            xr = self.regs[('a' if op.xareg else 'd', op.xreg)]
+            if op.xareg:
+                self.mark_a_use(op.xreg)
+            if not op.xlong:
+                xr = signed_val(xr, 2)
+            return mask_bits(add_node(base, xr), 0xFFFFFF)
+        raise SolverUnsupported('ea mode %s' % mode)
+
+    def read_operand(self, op, size):
+        mode = op.mode
+        if mode == 'imm':
+            return C(op.value & mask_size(size))
+        if mode == 'dreg':
+            return low(self.regs[('d', op.reg)], size)
+        if mode == 'areg':
+            return low(self.regs[('a', op.reg)], size)
+        if mode in ('ind', 'postinc', 'predec', 'disp', 'index', 'absw', 'absl', 'pcdisp', 'pcindex'):
+            addr = self.ea_addr(op, size)
+            return self.read_mem(addr, size)
+        raise SolverUnsupported('read mode %s' % mode)
+
+    def write_dreg(self, reg, size, value):
+        old = self.regs[('d', reg)]
+        if size == 4:
+            self.regs[('d', reg)] = low(value, 4)
+        elif size == 2:
+            hi = mask_bits(old, 0xFFFF0000)
+            lo = low(value, 2)
+            self.regs[('d', reg)] = or_node(hi, lo)
+        else:
+            hi = mask_bits(old, 0xFFFFFF00)
+            lo = low(value, 1)
+            self.regs[('d', reg)] = or_node(hi, lo)
+
+    def write_areg(self, reg, value, signext_size=None):
+        self.written_a.add(reg)
+        if signext_size == 2:
+            se = binop(signed_val(value, 2), C(0xFFFFFFFF), lambda x, y: x & y)
+            self.regs[('a', reg)] = se
+        elif signext_size == 4:
+            self.regs[('a', reg)] = low(value, 4)
+        else:
+            self.regs[('a', reg)] = low(value, 4)
+
+    def write_operand(self, op, size, value, dreg_flags=True):
+        mode = op.mode
+        if mode == 'dreg':
+            self.write_dreg(op.reg, size, value)
+        elif mode == 'areg':
+            self.write_areg(op.reg, value)
+        elif mode in ('ind', 'postinc', 'predec', 'disp', 'index', 'absw', 'absl'):
+            addr = self.ea_addr(op, size, write=True)
+            self.write_mem(addr, size, value)
+        else:
+            raise SolverUnsupported('write mode %s' % mode)
+
+    def set_nz(self, value, size):
+        m = mask_size(size)
+        bits = size * 8
+        v = low(value, size)
+        self.flags['Z'] = unop(binop(v, C(m), lambda x, y: 1 if (x & y) == 0 else 0), lambda x: x)
+        self.flags['N'] = unop(binop(v, C(1 << (bits - 1)), lambda x, y: 1 if (x & y) else 0), lambda x: x)
+        self.flags['V'] = C(0)
+        self.flags['C'] = C(0)
+
+    def set_logic(self, value, size):
+        self.set_nz(value, size)
+
+    def add_flags(self, a, b, result, size):
+        m = mask_size(size)
+        bits = size * 8
+        sign = 1 << (bits - 1)
+        # compute C/V with ints masked
+        def fn(av, bv):
+            a = av & m; b = bv & m; r = (a + b) & m
+            carry = 1 if a + b > m else 0
+            overflow = 1 if ((~(a ^ b) & (a ^ r) & sign) != 0) else 0
+            return carry, overflow
+        # node pair via special combined
+        def carry(env): return fn(a.ev(env), b.ev(env))[0]
+        def over(env): return fn(a.ev(env), b.ev(env))[1]
+        vars_ = a.vars | b.vars
+        self.flags['C'] = E(carry, vars_)
+        self.flags['V'] = E(over, vars_)
+        r = low(result, size)
+        self.flags['Z'] = E(lambda env: 1 if r.ev(env) == 0 else 0, r.vars)
+        self.flags['N'] = E(lambda env: 1 if (r.ev(env) & sign) else 0, r.vars)
+
+    def sub_flags(self, a, b, result, size):
+        m = mask_size(size); bits = size * 8; sign = 1 << (bits - 1)
+        def fn(av, bv):
+            a = av & m; b = bv & m; r = (a - b) & m
+            borrow = 1 if a < b else 0
+            overflow = 1 if (((a ^ b) & (a ^ r) & sign) != 0) else 0
+            return borrow, overflow
+        vars_ = a.vars | b.vars
+        self.flags['C'] = E(lambda env: fn(a.ev(env), b.ev(env))[0], vars_)
+        self.flags['V'] = E(lambda env: fn(a.ev(env), b.ev(env))[1], vars_)
+        r = low(result, size)
+        self.flags['Z'] = E(lambda env: 1 if r.ev(env) == 0 else 0, r.vars)
+        self.flags['N'] = E(lambda env: 1 if (r.ev(env) & sign) else 0, r.vars)
+
+    def branch_cond(self, cond):
+        name = CC_NAMES[cond]
+        N, Z, V, Cc = self.flags['N'], self.flags['Z'], self.flags['V'], self.flags['C']
+        if name == 't': return C(1)
+        if name == 'f': return C(0)
+        if name == 'hi': return binop(binop(Z, C(1), lambda z, _: z ^ 1), binop(Cc, C(1), lambda c, _: c ^ 1), lambda a, b: a & b)
+        if name == 'ls': return binop(Z, Cc, lambda z, c: z | c)
+        if name == 'cc': return binop(Cc, C(1), lambda c, _: c ^ 1)
+        if name == 'cs': return Cc
+        if name == 'ne': return binop(Z, C(1), lambda z, _: z ^ 1)
+        if name == 'eq': return Z
+        if name == 'vc': return binop(V, C(1), lambda v, _: v ^ 1)
+        if name == 'vs': return V
+        if name == 'pl': return binop(N, C(1), lambda n, _: n ^ 1)
+        if name == 'mi': return N
+        if name == 'ge': return binop(N, V, lambda n, v: 1 if n == v else 0)
+        if name == 'lt': return binop(N, V, lambda n, v: 1 if n != v else 0)
+        if name == 'gt': return binop(binop(Z, C(1), lambda z, _: z ^ 1), binop(N, V, lambda n, v: 1 if n == v else 0), lambda a, b: a & b)
+        if name == 'le': return binop(Z, binop(N, V, lambda n, v: 1 if n != v else 0), lambda a, b: a | b)
+        raise SolverUnsupported('cond %s' % name)
+
+    def step(self, ins, next_addr=None):
+        op = ins.op; size = ins.size if ins.size in (1, 2, 4) else 2
+        src = ins.src; dst = ins.dst
+        if op == 'moveq':
+            val = C((ins.src.value & 0xFF) if ins.src.value & 0x80 == 0 else ((ins.src.value & 0xFF) | 0xFFFFFF00))
+            # actually sign extend 8 -> 32
+            imm = ins.src.value & 0xFF
+            if imm & 0x80: imm = imm | 0xFFFFFF00
+            val = C(imm)
+            self.write_dreg(dst.reg, 4, val)
+            self.set_nz(val, 4)
+            return
+        if op == 'movea':
+            val = self.read_operand(src, size)
+            # pointer load special handling for memory sources
+            if src.mode in ('disp', 'ind', 'index', 'absw', 'absl') and self.reads_initial_ram(src, size):
+                off = self.resolve_addr_const(src, size)
+                if off is not None and not src.mode in ('pcindex', 'pcdisp'):
+                    # choose pointer if initial RAM
+                    o = off & 0xFFFF
+                    if o not in self.mem:
+                        t = self.choose_scratch()
+                        if size == 2:
+                            pval = t
+                            if t < 0x8000: raise SolverUnsupported('scratch below 0x8000')
+                            full = 0xFFFF0000 | t
+                        else:
+                            pval = 0x00FF0000 | t
+                            full = pval
+                        for i in range(size):
+                            byte = (pval >> (8 * (size - 1 - i))) & 0xFF
+                            self.mem[(o + i) & 0xFFFF] = C(byte)
+                            self.fixed_ram[(o + i) & 0xFFFF] = byte
+                        self.write_areg(dst.reg, C(full), None)
+                        return
+            self.write_areg(dst.reg, val, size if size == 2 else 4)
+            return
+        if op == 'lea':
+            addr = self.ea_addr(src, 4)
+            self.write_areg(dst.reg, addr, 4)
+            return
+        if op == 'move':
+            val = self.read_operand(src, size)
+            # if move to areg? no
+            self.write_operand(dst, size, val)
+            self.set_nz(val, size)
+            return
+        if op == 'move_from_sr': raise SolverUnsupported(op)
+        if op == 'add':
+            if dst.mode == 'dreg' and src.mode == 'dreg':
+                a = self.read_operand(src, size); b = self.read_operand(dst, size)
+                r = add_nodes(a, b, size)
+                self.write_dreg(dst.reg, size, r)
+                self.add_flags(a, b, r, size)
+            elif dst.mode == 'dreg':
+                a = self.read_operand(src, size); b = self.read_operand(dst, size)
+                r = add_nodes(a, b, size)
+                self.write_dreg(dst.reg, size, r)
+                self.add_flags(a, b, r, size)
+            elif dst.mode in ('disp','ind','absw','absl','index'):
+                a = self.read_operand(src, size); b = self.read_operand(dst, size)
+                r = add_nodes(a, b, size)
+                self.write_operand(dst, size, r)
+                self.add_flags(a, b, r, size)
+            else: raise SolverUnsupported('add dst %s' % dst.mode)
+            return
+        if op in ('adda',):
+            a = self.read_operand(src, size)
+            if size == 2:
+                a = binop(signed_val(a,2), C(0xFFFFFFFF), lambda x,y:x&y)
+            r = binop(self.regs[('a', dst.reg)], a, lambda x,y:(x+y)&0xFFFFFFFF)
+            self.write_areg(dst.reg, r)
+            return
+        if op in ('addq','addi'):
+            v = C(ins.src.value & mask_size(size))
+            if dst.mode == 'dreg':
+                old = self.read_operand(dst, size)
+                r = add_nodes(old, v, size)
+                self.write_dreg(dst.reg, size, r)
+                self.add_flags(old, v, r, size)
+            elif dst.mode in ('disp','ind','absw','absl','index','areg'):
+                if dst.mode == 'areg':
+                    r = binop(self.regs[('a', dst.reg)], v, lambda x,y:(x+y)&0xFFFFFFFF)
+                    self.write_areg(dst.reg, r)
+                else:
+                    old = self.read_operand(dst, size)
+                    r = add_nodes(old, v, size)
+                    self.write_operand(dst, size, r)
+                    self.add_flags(old, v, r, size)
+            else: raise SolverUnsupported('addq dst %s' % dst.mode)
+            return
+        if op in ('subq','subi'):
+            v = C(ins.src.value & mask_size(size))
+            if dst.mode == 'dreg':
+                old = self.read_operand(dst, size)
+                r = sub_nodes(old, v, size)
+                self.write_dreg(dst.reg, size, r)
+                self.sub_flags(old, v, r, size)
+            elif dst.mode in ('disp','ind','absw','absl','index'):
+                old = self.read_operand(dst, size)
+                r = sub_nodes(old, v, size)
+                self.write_operand(dst, size, r)
+                self.sub_flags(old, v, r, size)
+            else: raise SolverUnsupported('subq dst %s' % dst.mode)
+            return
+        if op == 'andi':
+            m = ins.src.value & mask_size(size)
+            old = self.read_operand(dst, size)
+            r = mask_bits(old, m)
+            if dst.mode == 'dreg': self.write_dreg(dst.reg, size, r)
+            else: self.write_operand(dst, size, r)
+            self.set_logic(r, size)
+            return
+        if op == 'and':
+            a = self.read_operand(src, size); b = self.read_operand(dst, size)
+            r = binop(a, b, lambda x,y:x&y)
+            if dst.mode == 'dreg': self.write_dreg(dst.reg, size, r)
+            else: self.write_operand(dst, size, r)
+            self.set_logic(r, size)
+            return
+        if op == 'ori':
+            v = C(ins.src.value & mask_size(size))
+            old = self.read_operand(dst, size); r = binop(old, v, lambda x,y:x|y)
+            if dst.mode == 'dreg': self.write_dreg(dst.reg, size, r)
+            else: self.write_operand(dst, size, r)
+            self.set_logic(r, size)
+            return
+        if op == 'eor':
+            a = self.read_operand(src, size); b = self.read_operand(dst, size)
+            r = binop(a, b, lambda x,y:x^y)
+            if dst.mode == 'dreg': self.write_dreg(dst.reg, size, r)
+            else: self.write_operand(dst, size, r)
+            self.set_logic(r, size)
+            return
+        if op in ('lsl','lsr','asl','asr','rol','ror'):
+            count = ins.src.value if ins.src is not None and ins.src.mode == 'imm' else None
+            if count is None: raise SolverUnsupported('shift count')
+            old = self.read_operand(dst, size)
+            bits = size * 8; m = mask_size(size)
+            if op == 'lsl':
+                r = mask_bits(shl_node(old, count), m)
+                self.flags['C'] = C((0)) if not old.vars else E(lambda env,old=old,c=count,m=m: (old.ev(env) >> (bits-c)) & 1 if c>0 and c<=bits else 0, old.vars)
+            elif op == 'lsr':
+                r = shr_node(old, count)
+                self.flags['C'] = C(0) if not old.vars else E(lambda env,old=old,c=count: (old.ev(env) >> (c-1)) & 1 if c>0 else 0, old.vars)
+            elif op in ('rol','ror'):
+                def rot(x, c, op=op, bits=bits, m=m):
+                    c %= bits
+                    if c == 0: return x & m
+                    x &= m
+                    if op == 'rol': return ((x << c) | (x >> (bits - c))) & m
+                    return ((x >> c) | (x << (bits - c))) & m
+                r = binop(old, C(count), rot)
+                self.flags['C'] = C(0)
+            else:
+                raise SolverUnsupported(op)
+            if dst.mode == 'dreg': self.write_dreg(dst.reg, size, r)
+            else: self.write_operand(dst, size, r)
+            self.set_nz(r, size)
+            return
+        if op == 'swap':
+            old = self.regs[('d', dst.reg)]
+            def sw(x): return ((x & 0xFFFF) << 16) | ((x >> 16) & 0xFFFF)
+            r = unop(old, sw)
+            self.regs[('d', dst.reg)] = r
+            self.set_nz(r, 4)
+            return
+        if op == 'divu':
+            a = self.regs[('d', dst.reg)]
+            div = ins.src.value & 0xFFFF if ins.src is not None and ins.src.mode == 'imm' else None
+            if div is None: raise SolverUnsupported('divu src')
+            def dv(x, div=div):
+                x &= 0xFFFFFFFF
+                q = (x // div) & 0xFFFF
+                rem = (x % div) & 0xFFFF
+                return (rem << 16) | q
+            r = unop(a, dv)
+            self.regs[('d', dst.reg)] = r
+            self.set_logic(r, 4)
+            return
+        if op == 'tst':
+            val = self.read_operand(dst, size)
+            self.set_nz(val, size)
+            return
+        if op == 'cmpi':
+            a = C(ins.src.value & mask_size(size))
+            b = self.read_operand(dst, size)
+            r = sub_nodes(b, a, size)
+            self.sub_flags(b, a, r, size)
+            return
+        if op == 'cmp':
+            a = self.read_operand(src, size); b = self.read_operand(dst, size)
+            r = sub_nodes(b, a, size)
+            self.sub_flags(b, a, r, size)
+            return
+        if op in ('bset','bclr','btst'):
+            # bit operand imm or dreg bit number
+            if src.mode == 'imm':
+                bitn = src.value & 0x1F if size == 4 else (src.value & 7 if size == 1 else src.value & 15)
+                bit_e = C(bitn)
+            elif src.mode == 'dreg':
+                bit_e = low(self.regs[('d', src.reg)], 4)
+                bit_e = binop(bit_e, C(31 if dst.mode == 'dreg' and size == 4 else 7), lambda x,y: x & y)
+            else: raise SolverUnsupported('bit src')
+            if dst.mode == 'dreg':
+                old = self.regs[('d', dst.reg)] if size == 4 else self.read_operand(dst, size)
+            else:
+                old = self.read_operand(dst, size)
+            bitmask = E(lambda env, bit_e=bit_e, bits=(32 if size==4 else size*8): 1 << (bit_e.ev(env) % bits), bit_e.vars)
+            m = mask_size(size)
+            oldbit = binop(old, bitmask, lambda x,b: (x & b) & 0xFF if False else (1 if (x & b) else 0))
+            # Z = oldbit == 0
+            self.flags['Z'] = E(lambda env, ob=oldbit: 1 if ob.ev(env) == 0 else 0, oldbit.vars)
+            if op == 'btst':
+                return
+            if op == 'bset':
+                new = binop(old, bitmask, lambda x,b,m=m: (x | b) & m)
+            else:
+                notb = unop(bitmask, lambda b: (~b) & 0xFFFFFFFF)
+                new = binop(old, notb, lambda x,b,m=m: (x & b) & m)
+            if dst.mode == 'dreg':
+                if size == 4: self.regs[('d', dst.reg)] = new
+                else: self.write_dreg(dst.reg, size, new)
+            else:
+                self.write_operand(dst, size, new)
+            return
+        if op == 'bra':
+            return
+        if op == 'bcc':
+            cond = self.branch_cond(ins.cond)
+            if next_addr is not None and next_addr != (ins.target & 0xFFFFFF):
+                cond = E(lambda env, c=cond: 1 if c.ev(env) == 0 else 0, cond.vars)
+            self.conds.append(cond)
+            return
+        if op == 'rts':
+            raise PathInvalid()
+        if op == 'jmp':
+            # should be site handled outside
+            return
+        raise SolverUnsupported('op %s %s' % (op, format_insn(ins)))
+
+    def resolve_addr_const(self, op, size):
+        try:
+            e = self.ea_addr(op, size)
+        except Exception:
+            return None
+        if not e.vars:
+            return e.ev({}) & 0xFFFFFF
+        return None
+
+    def reads_initial_ram(self, op, size):
+        off = self.resolve_addr_const(op, size)
+        if off is None: return False
+        if not (off >= 0xE00000): return False
+        lo = off & 0xFFFF
+        return all(((lo + i) & 0xFFFF) not in self.mem for i in range(size))
+
+    def eval_site_target(self, site):
+        ins = self.info.insns[site]
+        src = ins.src
+        if src.mode == 'pcindex':
+            base = C(src.value & 0xFFFFFF)
+            xr = self.regs[('a' if src.xareg else 'd', src.xreg)]
+            if src.xareg: self.mark_a_use(src.xreg)
+            if not src.xlong:
+                xr = binop(signed_val(xr, 2), C(0xFFFFFFFF), lambda x,y:x&y)
+            return binop(base, xr, lambda x,y:(x+y)&0xFFFFFF)
+        if src.mode == 'index':
+            if src.reg not in self.written_a:
+                base = V(('abase', src.reg, site), 32)
+                self.used_a.discard(src.reg)
+            else:
+                base = self.regs[('a', src.reg)]
+                self.mark_a_use(src.reg)
+            xr = self.regs[('a' if src.xareg else 'd', src.xreg)]
+            if src.xareg: self.mark_a_use(src.xreg)
+            if not src.xlong:
+                xr = binop(signed_val(xr, 2), C(0xFFFFFFFF), lambda x,y:x&y)
+            return binop(binop(base, C(src.disp & 0xFFFFFFFF), lambda x,y:(x+y)&0xFFFFFFFF), xr, lambda x,y:(x+y)&0xFFFFFF)
+        if src.mode == 'ind':
+            self.mark_a_use(src.reg)
+            return binop(self.regs[('a', src.reg)], C(0xFFFFFF), lambda x,y:x&y)
+        raise SolverUnsupported('site src %s' % src.mode)
+
+def cfg_paths(info, site):
+    S = set(info.addresses)
+    entry = info.record['address']
+    out = []
+    def succ(a):
+        i = info.insns[a]
+        if a == site: return []
+        if i.flow == 'next':
+            n = a + i.length
+            return [n if n in S else 'exit']
+        if i.flow == 'cond':
+            n = a + i.length; t = i.target & 0xFFFFFF
+            return [t if t in S else 'exit', n if n in S else 'exit']
+        if i.flow == 'jump':
+            t = i.target & 0xFFFFFF
+            return [t if t in S else 'exit']
+        return ['exit']
+    def dfs(a, path, seen):
+        if a == 'exit': return
+        if a == site:
+            out.append(path + [a]); return
+        if a in seen or len(out) > 20: return
+        for n in succ(a):
+            dfs(n, path + [a], seen | {a})
+    dfs(entry, [], set())
+    return out
+
+def solve_path(info, rom, path, site, targets):
+    ex = PathExec(info, rom, path)
+    try:
+        for idx, a in enumerate(path[:-1]):
+            ex.step(info.insns[a], path[idx + 1])
+        target_e = ex.eval_site_target(site)
+    except (SolverUnsupported, PathInvalid) as err:
+        return None, str(err), ex
+    # collect variables
+    varlist = {}
+    for e in [target_e] + ex.conds:
+        for name, bits in e.vars:
+            if name not in varlist:
+                varlist[name] = bits
+    pinned = {}
+    used_names = set(varlist)
+    for _name, (addr_e, _i, _size) in getattr(ex, 'dynamic_reads', {}).items():
+        for name, bits in addr_e.vars:
+            if name not in used_names:
+                pinned[name] = 0
+                used_names.add(name)
+                varlist[name] = bits
+    # build domains
+    def domain(name, bits):
+        if name[0] in ('ram', 'dynram'): return list(range(256))
+        if name[0] == 'd': return list(range(65536)) if bits == 32 else list(range(1 << bits))
+        if name[0] == 'flag': return [0, 1]
+        if name[0] == 'abase':
+            return sorted(jump_table_bases(name[2]))
+        return list(range(1 << min(bits, 16)))
+    # order variables: target vars first, then condition vars
+    tnames = []
+    for name, bits in target_e.vars:
+        if name not in tnames: tnames.append(name)
+    cnames = [name for name in varlist if name not in tnames]
+    # Try domains: cap enumerations
+    total_t = 1
+    for n in tnames:
+        total_t *= len(domain(n, varlist[n]))
+        if total_t > 2000000:
+            return None, 'target domain product too large %d' % total_t, ex
+    found = {t: None for t in targets}
+    # enumerate target vars; assign condition vars later
+    def check_conds(env, cnames):
+        # simple DFS over condition-only vars with defaults; first try all zeros then backtracking
+        for e in ex.conds:
+            if not e.vars <= set(env): pass
+        # backtracking with pruned candidate lists
+        def bt(i, env):
+            if i == len(cnames):
+                return all(e.ev(env) != 0 for e in ex.conds)
+            n = cnames[i]
+            # candidate values: try 0, then all domain for bytes/flags, sampled for wide
+            dom = domain(n, varlist[n])
+            # prioritize values likely useful
+            if len(dom) > 1024:
+                # derive candidate values from constants? just try 0..255 and some special
+                cand = list(range(256)) + [255, 256, 0x8000, 0xFFFF, 0xFFFFFFFF]
+                cand = [x for x in cand if x < len(dom)]
+                # for dregs try 0..1024 too
+                if n[0] == 'd': cand = list(range(2048))
+            else:
+                cand = dom
+            for val in cand:
+                env2 = dict(env); env2[n] = val
+                if bt(i+1, env2): return True
+            return False
+        # if no cond vars but cond may still have unassigned? all vars should be assigned
+        return bt(0, env)
+    def assign_all(env, names):
+        if not names:
+            return env if all(e.ev(env) != 0 for e in ex.conds) else None
+        return None
+    # Enumerate target vars via product; to keep fast, build list of ranges
+    import itertools
+    ranges = [domain(n, varlist[n]) for n in tnames]
+    cond_names = set()
+    for condition in ex.conds:
+        for name, _bits in condition.vars:
+            cond_names.add(name)
+    if not tnames:
+        # target constant
+        if target_e.ev({}) in found:
+            full_env = dict(pinned)
+            ok = solve_condition_vars(ex, varlist, cnames, full_env, domain)
+            if ok is not None:
+                found[target_e.ev({})] = (ok, ex)
+        return found, None, ex
+    for combo in itertools.product(*ranges):
+        env = {n: val for n, val in zip(tnames, combo)}
+        try:
+            tv = target_e.ev(env)
+        except SolverUnsupported as err:
+            return None, str(err), ex
+        if tv not in found or found[tv] is not None:
+            continue
+        if not (cond_names <= set(env)):
+            full_env = dict(pinned)
+            full_env.update(env)
+            ok = solve_condition_vars(ex, varlist, cnames, full_env, domain)
+            if ok is not None:
+                found[tv] = (ok, ex)
+        elif all(e.ev(env) != 0 for e in ex.conds):
+            full_env = dict(pinned)
+            full_env.update(env)
+            found[tv] = (full_env, ex)
+        if all(found[t] is not None for t in found):
+            break
+    return found, None, ex
+
+def solve_condition_vars(ex, varlist, cnames, env, domain):
+    # fill condition-only vars with simple candidate sets; DFS with condition pruning using full eval
+    if not cnames:
+        return env if all(e.ev(env) != 0 for e in ex.conds) else None
+    # order condition vars by number of conditions they appear in descending
+    def cand_for(n):
+        bits = varlist[n]
+        if n[0] == 'flag': return [0,1]
+        if n[0] in ('ram', 'dynram'):
+            base = list(range(256))
+            return base
+        if n[0] == 'd':
+            # bit likely
+            cand = list(range(64))
+            return cand
+        return list(range(min(1 << min(bits, 12), 256)))
+    ordered = sorted(cnames, key=lambda n: -sum(1 for e in ex.conds if n in {k for k,b in e.vars}))
+    # quick backtracking; for ram bytes up to 256^k could blow; use conditions to prune by trying sequential
+    remaining_conds = [e for e in ex.conds if not (e.vars <= set(env))]
+    def bt(i, env, conds):
+        if i == len(ordered):
+            return env if all(e.ev(env) != 0 for e in conds) else None
+        n = ordered[i]
+        for val in cand_for(n):
+            env[n] = val
+            # check conditions whose vars are all assigned
+            assigned = set(env)
+            bad = False
+            left = []
+            for e in conds:
+                e_names = {k for k,b in e.vars}
+                if e_names <= assigned:
+                    try:
+                        if e.ev(env) == 0:
+                            bad = True; break
+                    except SolverUnsupported:
+                        bad = True; break
+                else:
+                    left.append(e)
+            if not bad:
+                res = bt(i+1, env, left)
+                if res is not None: return res
+            del env[n]
+        return None
+    return bt(0, env, remaining_conds)
+
+def derive(info, rom):
+    site = [s for s,t in info.computed_targets.items()][0]
+    targets = list(info.computed_targets[site])
+    paths = cfg_paths(info, site)
+    results = {}
+    reasons = []
+    for path in paths:
+        found, err, ex = solve_path(info, rom, path, site, targets)
+        if found is None:
+            reasons.append(err or 'unsupported')
+            continue
+        for t, val in found.items():
+            if val is not None and t not in results:
+                results[t] = (val[0], val[1])
+    missing = [t for t in targets if t not in results]
+    return results, missing, reasons
+
+
+
+def jump_index_constraint_parts(ex, env):
+    parts = []
+    flags = {"x": 0, "n": 0, "z": 0, "v": 0, "c": 0}
+    flag_used = False
+    for name, value in sorted(env.items(), key=lambda item: str(item[0])):
+        kind = name[0]
+        if kind == "ram":
+            parts.append([(DIR_RAM8, name[1], value & 0xFF)])
+        elif kind == "dynram":
+            addr_e, byte_index, _size = ex.dynamic_reads[name]
+            full = dict(env)
+            for other, _bits in addr_e.vars:
+                full.setdefault(other, 0)
+            addr = addr_e.ev(full) & 0xFFFFFF
+            if addr < 0xE00000:
+                raise SolverUnsupported("dynamic RAM read resolved outside RAM")
+            offset = (addr + byte_index) & 0xFFFF
+            parts.append([(DIR_RAM8, offset, value & 0xFF)])
+        elif kind == "d":
+            parts.append([(DIR_D32, name[1], value & 0xFFFFFFFF)])
+        elif kind == "flag":
+            flags[name[1].lower()] = value & 1
+            flag_used = True
+        elif kind == "abase":
+            parts.append([(DIR_A32, name[1], value & 0xFFFFFFFF)])
+        else:
+            raise SolverUnsupported("unknown index constraint variable %r"
+                                    % (name,))
+    for reg in sorted(ex.used_a):
+        parts.append([(DIR_A_RAM, reg, 0x1000 + reg * 0x1000)])
+    for offset, byte in sorted(ex.fixed_ram.items()):
+        parts.append([(DIR_RAM8, offset, byte & 0xFF)])
+    merged = _merge_constraint_lists(parts)
+    if merged is None:
+        raise SolverUnsupported("conflicting directed constraints")
+    if flag_used:
+        merged.append((DIR_CCR, 0,
+                       (flags["x"] << 4) | (flags["n"] << 3)
+                       | (flags["z"] << 2) | (flags["v"] << 1) | flags["c"]))
+    return merged
+
+
+_JUMP_DIRECTED_CACHE = {}
+
+
+def derive_jump_index_states(info, rom):
+    sites = [site for site, targets in info.computed_targets.items() if targets]
+    if not sites:
+        return {}, None
+    key = (info.entry,
+           tuple((site, tuple(sorted(info.computed_targets[site])))
+                 for site in sorted(sites)))
+    cached = _JUMP_DIRECTED_CACHE.get(key)
+    if cached is not None:
+        return cached
+    if len(sites) != 1:
+        result = (None, "jump targets not reachable by the generator at %06X: "
+                  "multiple computed-jump sites" % sites[0])
+        _JUMP_DIRECTED_CACHE[key] = result
+        return result
+    site = sites[0]
+    targets = list(info.computed_targets[site])
+    results, missing, reasons = derive(info, rom)
+    if missing:
+        details = []
+        seen = set()
+        for reason in reasons:
+            if reason and reason not in seen:
+                seen.add(reason)
+                details.append(reason)
+        if not details:
+            details.append("no derived jump-index state takes target "
+                           + ",".join("%06X" % target for target in missing))
+        elif len(missing) < len(targets):
+            details.append("no derived jump-index state takes target "
+                           + ",".join("%06X" % target for target in missing))
+        why = "; ".join(details)
+        if len(why) > 200:
+            why = why[:197] + "..."
+        result = (None, "jump targets not reachable by the generator at %06X: %s"
+                  % (site, why))
+        _JUMP_DIRECTED_CACHE[key] = result
+        return result
+    directed = {}
+    for target in targets:
+        env, ex = results[target]
+        try:
+            constraints = jump_index_constraint_parts(ex, env)
+        except SolverUnsupported as error:
+            result = (None, "jump targets not reachable by the generator at "
+                      "%06X: %s" % (site, error))
+            _JUMP_DIRECTED_CACHE[key] = result
+            return result
+        directed[(site, target)] = constraints
+    result = (directed, None)
+    _JUMP_DIRECTED_CACHE[key] = result
+    return result
+
 class FunctionInfo:
     __slots__ = (
         "entry", "record", "addresses", "costs", "insns", "edges", "loops",
-        "reasons", "ok", "memory_uses", "branch_edges", "branches",
+        "reasons", "ok", "memory_uses", "branch_edges", "branches", "exits",
+        "exit_map", "exit_targets", "computed_sites", "computed_targets",
+        "jump_directed",
     )
 
     def __init__(self, entry, record, rom):
@@ -249,6 +1342,12 @@ class FunctionInfo:
         self.memory_uses = 0
         self.branch_edges = 0
         self.branches = 0
+        self.exits = []
+        self.exit_map = {}
+        self.exit_targets = set()
+        self.computed_sites = set()
+        self.computed_targets = {}
+        self.jump_directed = {}
         self.ok = False
         self._build(rom)
 
@@ -277,10 +1376,63 @@ class FunctionInfo:
         exits = record["exits"]
         if not exits:
             self.reasons.append("has no exit")
+        table_entries = function_table_entries()
+        recovered_targets = recovered_jump_targets()
         for exit_item in exits:
-            if exit_item["kind"] != "rts":
-                self.reasons.append("exit %06X is %s, not rts"
-                                    % (exit_item["site"], exit_item["kind"]))
+            site = exit_item["site"]
+            kind = exit_item["kind"]
+            if kind == "rts":
+                self.exits.append({"site": site, "kind": "return",
+                                   "target": 0})
+                continue
+            if kind == "jump" and "target" not in exit_item:
+                insn = self.insns.get(site)
+                if insn is not None and insn.flow == "jumpind":
+                    self.exits.append({"site": site, "kind": "computed",
+                                       "target": 0})
+                    self.computed_sites.add(site)
+                    self.computed_targets[site] = tuple(sorted(
+                        recovered_targets.get(site, ())))
+                    continue
+            if kind != "tail":
+                if kind == "jump" and "target" in exit_item:
+                    self.reasons.append(
+                        "exit %06X is a jump to %06X, not an entry"
+                        % (site, exit_item["target"]))
+                else:
+                    self.reasons.append("exit %06X is %s, not rts"
+                                        % (site, kind))
+                continue
+            target = exit_item.get("target")
+            if not isinstance(target, int) or target not in table_entries:
+                self.reasons.append(
+                    "exit %06X jumps out to %06X, not a function table entry"
+                    % (site, target if isinstance(target, int) else 0))
+                continue
+            insn = self.insns.get(site)
+            if insn is None:
+                self.reasons.append("exit %06X is not an instruction of the "
+                                    "function" % site)
+                continue
+            next_addr = (site + insn.length) & 0xFFFFFF
+            if insn.flow == "next":
+                exit_kind = "fall" if target == next_addr else "jump"
+            elif insn.flow == "cond":
+                branch_target = insn.target & 0xFFFFFF
+                if target == branch_target and target != next_addr:
+                    exit_kind = "jump"
+                elif target == next_addr:
+                    exit_kind = "fall"
+                else:
+                    exit_kind = "jump"
+            elif insn.flow == "jump":
+                exit_kind = "jump"
+            else:
+                exit_kind = "fall" if target == next_addr else "jump"
+            self.exits.append({"site": site, "kind": exit_kind,
+                               "target": target})
+            self.exit_map[(site, target)] = exit_kind
+            self.exit_targets.add(target)
         if record["hardware"] == "yes":
             self.reasons.append("accesses a static hardware address")
 
@@ -316,23 +1468,31 @@ class FunctionInfo:
                 target = addr + insn.length
                 if target in address_set:
                     edge_pairs.append((addr, target))
+                elif (addr, target) not in self.exit_map:
+                    self.reasons.append("falls out of the function at %06X"
+                                        % addr)
             elif insn.flow == "cond":
                 target = addr + insn.length
                 if target in address_set:
                     edge_pairs.append((addr, target))
+                elif (addr, target) not in self.exit_map:
+                    self.reasons.append("falls out of the function at %06X"
+                                        % addr)
                 branch_target = insn.target & 0xFFFFFF
                 if branch_target in address_set:
                     edge_pairs.append((addr, branch_target))
-                else:
+                elif (addr, branch_target) not in self.exit_map:
                     self.reasons.append("branch at %06X leaves the function"
                                         % addr)
             elif insn.flow == "jump":
                 target = insn.target & 0xFFFFFF
                 if target in address_set:
                     edge_pairs.append((addr, target))
-                else:
+                elif (addr, target) not in self.exit_map:
                     self.reasons.append("jump at %06X leaves the function"
                                         % addr)
+            elif insn.flow == "jumpind":
+                pass
             elif insn.flow == "ret":
                 pass
             else:
@@ -352,6 +1512,12 @@ class FunctionInfo:
             if target <= source and reaches(successors, target, source):
                 self.loops.append((target, source))
         self.branch_edges = len(self.edges)
+        if not self.reasons and any(self.computed_targets.values()):
+            directed, problem = derive_jump_index_states(self, rom)
+            if problem is not None:
+                self.reasons.append(problem)
+            else:
+                self.jump_directed = directed
         self.ok = not self.reasons
 
 
@@ -808,7 +1974,7 @@ class Candidate:
     __slots__ = (
         "source_path", "source", "meta_path", "states_path", "name", "sync",
         "loop_zero_impossible", "loop_one_impossible", "directed",
-        "origin",
+        "origin", "mode",
     )
 
 
@@ -878,8 +2044,13 @@ def load_candidate(fn, rom_size, directory=None, source=None, meta=None,
     candidate.name = None
     candidate.loop_zero_impossible = []
     candidate.loop_one_impossible = []
+    candidate.mode = "exact"
     if meta is not None:
         values = parse_meta(meta)
+        candidate.mode = values.get("mode", "exact")
+        if candidate.mode not in ("exact", "live"):
+            raise VerifyError("%s: mode=%r is neither exact nor live"
+                              % (meta, candidate.mode))
         candidate.name = values["name"]
         candidate.sync = values["sync"]
         candidate.loop_zero_impossible = values["loop_zero_impossible"]
@@ -1123,6 +2294,7 @@ def load_header_info(include_dir):
     denied.add("RISTAR_NAMES_H")
     denied -= ALLOWED_RDWR
     denied -= ALLOWED_M68K
+    denied -= ALLOWED_JUMP_OUT
     denied -= {"SYNC", "CHARGE", "cpu"}
     denied = {name for name in denied
               if not name.startswith(ALLOWED_M68K_PREFIXES)}
@@ -1291,6 +2463,8 @@ def allowed_call(name, expanded, defined, headers):
         return True
     if name in ALLOWED_RDWR or name in ALLOWED_M68K:
         return True
+    if name in ALLOWED_JUMP_OUT and not expanded:
+        return True
     if name.startswith(ALLOWED_M68K_PREFIXES):
         return True
     if name in headers.names_helpers:
@@ -1302,6 +2476,8 @@ def allowed_call(name, expanded, defined, headers):
 
 def cpu_argument_call(name, expanded, defined):
     if name in defined or name in ALLOWED_M68K:
+        return True
+    if name in ALLOWED_JUMP_OUT and not expanded:
         return True
     if name.startswith(ALLOWED_M68K_PREFIXES):
         return True
@@ -1351,8 +2527,16 @@ def register_index_errors(tokens, registers, error):
                   "generates)" % (kind, index))
 
 
+def computed_membership_problem(text, target, origin, exit_context):
+    recovered = getattr(exit_context, "computed_targets", {}).get(origin, ())
+    if recovered and target not in recovered:
+        return ("%s target 0x%06X is not in the recovered target set of 0x%06X"
+                % (text, target, origin))
+    return None
+
+
 def lint_tokens(tokens, fn, headers, expanded, fragment=False,
-                registers=None):
+                registers=None, exit_context=None):
     errors = []
     where = "after preprocessing, " if expanded else ""
 
@@ -1457,6 +2641,61 @@ def lint_tokens(tokens, fn, headers, expanded, fragment=False,
                 error(token, "uses %s; write SYNC or CHARGE" % text)
                 continue
             is_call = following is not None and following.text == "("
+            if text in ALLOWED_JUMP_OUT:
+                if expanded or fragment or not is_call:
+                    error(token, "%s must be called in the hand body"
+                          % text)
+                    continue
+                arguments, _end = call_arguments(tokens, position + 1)
+                if len(arguments) != 3 or any(not part for part in arguments):
+                    error(token, "%s needs (c, target, exit site)" % text)
+                    continue
+                if len(arguments[0]) != 1 or arguments[0][0].text != "c":
+                    error(token, "%s takes c as its first argument" % text)
+                    continue
+                target = literal_value(arguments[1])
+                origin = literal_value(arguments[2])
+                if origin is None:
+                    error(token, "%s exit site must be an integer literal"
+                          % text)
+                    continue
+                origin &= 0xFFFFFF
+                exits = exit_context.exits if exit_context is not None else ()
+                direct_exits = [exit_item for exit_item in exits
+                                if exit_item["site"] == origin
+                                and exit_item["kind"] in ("jump", "fall")]
+                computed_site = any(exit_item["site"] == origin
+                                    and exit_item["kind"] == "computed"
+                                    for exit_item in exits)
+                if direct_exits:
+                    if target is None:
+                        error(token, "%s target at 0x%06X must be an integer "
+                              "literal because the original jumps directly"
+                              % (text, origin))
+                        continue
+                    target &= 0xFFFFFF
+                    if exit_context is None \
+                            or target not in exit_context.exit_targets:
+                        error(token, "%s target 0x%06X is not an exit target "
+                              "of %06X" % (text, target, fn))
+                        continue
+                    if not any(exit_item["target"] == target
+                               and exit_item["site"] == origin
+                               for exit_item in direct_exits):
+                        error(token, "%s origin 0x%06X is not the exit site "
+                              "for target 0x%06X of %06X"
+                              % (text, origin, target, fn))
+                elif computed_site:
+                    if target is not None:
+                        target &= 0xFFFFFF
+                        problem = computed_membership_problem(
+                            text, target, origin, exit_context)
+                        if problem is not None:
+                            error(token, problem)
+                else:
+                    error(token, "%s origin 0x%06X is not an exit site of "
+                          "%06X" % (text, origin, fn))
+                continue
             if text in defined and not is_call:
                 error(token, "uses the function %s as a value" % text)
                 continue
@@ -1661,7 +2900,7 @@ def directive_lines(tokens):
             if items[0].first and items[0].text == "#"}
 
 
-def lint_raw(source, fn, declared_sync, headers):
+def lint_raw(source, fn, declared_sync, headers, exit_context=None):
     if "\\" in source:
         raise LintError("backslash in the source (line continuation, "
                         "universal character name or escape)")
@@ -1716,7 +2955,8 @@ def lint_raw(source, fn, declared_sync, headers):
         errors.append("line %d: preprocessor directive #%s is not allowed "
                       "(only #include of the three headers and #define of a "
                       "constant)" % (line, texts[1] if len(texts) > 1 else ""))
-    errors.extend(lint_tokens(code, fn, headers, expanded=False))
+    errors.extend(lint_tokens(code, fn, headers, expanded=False,
+                              exit_context=exit_context))
     errors.extend(lint_platform_prefix(code, headers))
 
     hand_name = "hand_%06X" % fn
@@ -1802,6 +3042,637 @@ def candidate_lines_of_expansion(expanded, copy_path):
     return lines
 
 
+_JUMP_TO_PREFIX = ["do", "{", "(", "c", ")", "->", "pc", "=", "("]
+_JUMP_TO_MIDDLE = ["&", "0xFFFFFFu", ";", "(", "c", ")", "->", "jump_from",
+                   "=", "("]
+_JUMP_TO_SUFFIX = [";", "(", "c", ")", "->", "jump_kind", "="]
+_JUMP_TO_TAIL = [";", "__attribute__", "(", "(", "musttail", ")", ")",
+                 "return", "m68k_jump", "(", "(", "c", ")", ")", ";", "}",
+                 "while", "(", "0", ")", ";"]
+
+
+def _balanced_close(tokens, open_index):
+    depth = 0
+    for position in range(open_index, len(tokens)):
+        text = tokens[position].text
+        if text == "(":
+            depth += 1
+        elif text == ")":
+            depth -= 1
+            if depth == 0:
+                return position
+    return None
+
+
+def _match_texts(tokens, start, texts):
+    if start + len(texts) > len(tokens):
+        return False
+    return all(tokens[start + offset].text == text
+               for offset, text in enumerate(texts))
+
+
+def strip_jump_to_expansions(tokens):
+    kept = []
+    index = 0
+    while index < len(tokens):
+        if _match_texts(tokens, index, _JUMP_TO_PREFIX):
+            target_open = index + 8
+            target_close = _balanced_close(tokens, target_open)
+            middle = target_close + 1 if target_close is not None else -1
+            if middle >= 0 and _match_texts(tokens, middle,
+                                            _JUMP_TO_MIDDLE):
+                origin_open = middle + len(_JUMP_TO_MIDDLE) - 1
+                origin_close = _balanced_close(tokens, origin_open)
+                suffix = origin_close + 1 if origin_close is not None else -1
+                if suffix >= 0 and _match_texts(tokens, suffix,
+                                                _JUMP_TO_SUFFIX):
+                    jump_kind = suffix + len(_JUMP_TO_SUFFIX)
+                    tail = jump_kind + 1
+                    if (jump_kind < len(tokens)
+                            and tokens[jump_kind].kind == "chr"
+                            and _match_texts(tokens, tail, _JUMP_TO_TAIL)):
+                        end = tail + len(_JUMP_TO_TAIL)
+                        target_tokens = tokens[target_open + 1:target_close]
+                        if not (len(target_tokens) == 1
+                                and target_tokens[0].kind == "num"):
+                            kept.extend(target_tokens)
+                        index = end
+                        continue
+        kept.append(tokens[index])
+        index += 1
+    return kept
+
+
+def hand_seed_literals(expanded, copy_path):
+    tokens = preprocessed_code_tokens(expanded, copy_path)
+    exempt = call_argument_indices(tokens, ("CHARGE", "m68k_charge",
+                                            "m68k_refresh_skip"))
+    values = set()
+    for index, token in enumerate(tokens):
+        if token.kind != "num" or index in exempt:
+            continue
+        value = integer_literal_value(token.text)
+        if value is not None:
+            values.add(value)
+    return values
+
+
+FOLD_PRECEDENCE = {
+    "||": 1, "&&": 2, "|": 3, "^": 4, "&": 5,
+    "==": 6, "!=": 6, "<": 7, "<=": 7, ">": 7, ">=": 7,
+    "<<": 8, ">>": 8, "+": 9, "-": 9, "*": 10, "/": 10, "%": 10,
+}
+FOLD_TOKENS = frozenset(
+    ["(", ")", "+", "-", "*", "/", "%", "<<", ">>", "<", "<=", ">", ">=",
+     "==", "!=", "&", "|", "^", "~", "!", "&&", "||", "?", ":"]
+)
+
+
+def _fold_apply(op, left, right):
+    if op == "+":
+        return (left + right) & 0xFFFFFFFF
+    if op == "-":
+        return (left - right) & 0xFFFFFFFF
+    if op == "*":
+        return (left * right) & 0xFFFFFFFF
+    if op in ("/", "%"):
+        if right == 0:
+            return None
+        return (left // right if op == "/" else left % right) & 0xFFFFFFFF
+    if op in ("<<", ">>"):
+        if right >= 32:
+            return None
+        return ((left << right) & 0xFFFFFFFF) if op == "<<" \
+            else (left >> right)
+    if op == "&":
+        return left & right
+    if op == "|":
+        return left | right
+    if op == "^":
+        return left ^ right
+    if op == "==":
+        return int(left == right)
+    if op == "!=":
+        return int(left != right)
+    if op == "<":
+        return int(left < right)
+    if op == "<=":
+        return int(left <= right)
+    if op == ">":
+        return int(left > right)
+    if op == ">=":
+        return int(left >= right)
+    if op == "&&":
+        return int(bool(left) and bool(right))
+    if op == "||":
+        return int(bool(left) or bool(right))
+    return None
+
+
+def _fold_tokens(tokens):
+    count = len(tokens)
+
+    def primary(pos):
+        if pos >= count:
+            return None, pos
+        token = tokens[pos]
+        if token.kind == "num":
+            value = integer_literal_value(token.text)
+            return (None, pos) if value is None else (value, pos + 1)
+        if token.text == "(":
+            value, end = ternary(pos + 1)
+            if value is not None and end < count and \
+                    tokens[end].text == ")":
+                return value, end + 1
+            return None, pos
+        if token.text in ("+", "-", "~", "!"):
+            value, end = unary(pos + 1)
+            if value is None:
+                return None, pos
+            if token.text == "+":
+                return value, end
+            if token.text == "-":
+                return (-value) & 0xFFFFFFFF, end
+            if token.text == "~":
+                return (~value) & 0xFFFFFFFF, end
+            return int(not value), end
+        return None, pos
+
+    def unary(pos):
+        return primary(pos)
+
+    def binary(pos, minimum):
+        left, pos = unary(pos)
+        if left is None:
+            return None, pos
+        while pos < count:
+            op = tokens[pos].text
+            precedence = FOLD_PRECEDENCE.get(op)
+            if precedence is None or precedence < minimum:
+                break
+            right, end = binary(pos + 1, precedence + 1)
+            if right is None:
+                break
+            combined = _fold_apply(op, left, right)
+            if combined is None:
+                break
+            left, pos = combined, end
+        return left, pos
+
+    def ternary(pos):
+        condition, pos = binary(pos, 0)
+        if condition is None:
+            return None, pos
+        if pos < count and tokens[pos].text == "?":
+            first, after_first = ternary(pos + 1)
+            if first is None or after_first >= count or \
+                    tokens[after_first].text != ":":
+                return condition, pos
+            second, end = ternary(after_first + 1)
+            if second is None:
+                return condition, pos
+            return (first if condition else second), end
+        return condition, pos
+
+    found = []
+    for start in range(count):
+        token = tokens[start]
+        if not (token.kind == "num" or token.text in
+                ("(", "+", "-", "~", "!")):
+            continue
+        value, end = ternary(start)
+        if value is None or end <= start:
+            continue
+        span = tokens[start:end]
+        has_operator = any(not (item.kind == "num"
+                                or item.text in ("(", ")"))
+                           for item in span)
+        if not has_operator:
+            continue
+        if any(other_start <= start and end <= other_end
+               and (other_start < start or end < other_end)
+               for other_start, other_end, _value in found):
+            continue
+        found = [item for item in found
+                 if not (start <= item[0] and item[1] <= end
+                         and (start < item[0] or item[1] < end))]
+        found.append((start, end, value))
+    return found
+
+
+def preprocessed_code_tokens(expanded, copy_path):
+    lines = candidate_lines_of_expansion(expanded, copy_path)
+    by_line = {}
+    for number, raw in lines:
+        if raw.lstrip().startswith("#"):
+            continue
+        by_line[number] = by_line.get(number, "") + " " + raw
+    last = max(by_line) if by_line else 0
+    text = "\n".join(by_line.get(number, "")
+                     for number in range(1, last + 1))
+    try:
+        tokens = lex_c(text, strict=False)
+    except LintError:
+        return []
+    return strip_jump_to_expansions(tokens)
+
+
+def _matching_close(tokens, open_index):
+    opening = tokens[open_index].text
+    closing = {"(": ")", "{": "}", "[": "]"}[opening]
+    depth = 0
+    for pos in range(open_index, len(tokens)):
+        text = tokens[pos].text
+        if text == opening:
+            depth += 1
+        elif text == closing:
+            depth -= 1
+            if depth == 0:
+                return pos
+    return None
+
+
+FOLD_CAST_WORDS = frozenset({
+    "int", "unsigned", "signed", "long", "short", "char", "const",
+    "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t",
+    "uint32_t", "uint64_t", "intptr_t", "uintptr_t", "size_t",
+})
+
+
+def _split_args(tokens, open_index, close_index):
+    segments = []
+    start = open_index + 1
+    depth = 0
+    for pos in range(open_index + 1, close_index):
+        text = tokens[pos].text
+        if text in "([{":
+            depth += 1
+        elif text in ")]}":
+            depth -= 1
+        elif text == "," and depth == 0:
+            segments.append((start, pos))
+            start = pos + 1
+    segments.append((start, close_index))
+    return segments
+
+
+def _strip_arg_tokens(items):
+    kept = []
+    for token in items:
+        if token.text in ("(", ")"):
+            continue
+        if token.kind == "id" and token.text in FOLD_CAST_WORDS:
+            continue
+        kept.append(token)
+    return kept
+
+
+def clock_accumulator_contexts(tokens):
+    scopes = []
+    i = 0
+    header_start = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if token.text == "{":
+            close = _matching_close(tokens, i)
+            if close is None:
+                break
+            header = tokens[header_start:i]
+            open_paren = None
+            close_paren = None
+            if i > 0 and tokens[i - 1].text == ")":
+                depth = 0
+                for pos in range(i - 1, header_start - 1, -1):
+                    if tokens[pos].text == ")":
+                        depth += 1
+                    elif tokens[pos].text == "(":
+                        depth -= 1
+                        if depth == 0:
+                            open_paren = pos
+                            close_paren = i - 1
+                            break
+            name = None
+            if open_paren is not None and open_paren > header_start:
+                candidate = tokens[open_paren - 1]
+                if candidate.kind == "id":
+                    name = candidate.text
+            is_static = any(item.text == "static" for item in header)
+            params = []
+
+            if open_paren is not None:
+                for index, (start, end) in enumerate(
+                        _split_args(tokens, open_paren, close_paren)):
+                    segment = tokens[start:end]
+                    if not segment:
+                        continue
+                    has_int = any(item.text == "int" for item in segment)
+                    has_star = any(item.text == "*" for item in segment)
+                    if has_int and has_star and segment[-1].kind == "id":
+                        params.append({
+                            "name": segment[-1].text,
+                            "index": start + len(segment) - 1,
+                            "param_index": index,
+                        })
+            scopes.append({
+                "name": name,
+                "name_index": open_paren - 1 if open_paren else None,
+                "static": is_static,
+                "body_start": i,
+                "body_end": close,
+                "params": params,
+            })
+            i = close + 1
+            header_start = i
+            continue
+        if token.text == ";":
+            header_start = i + 1
+        i += 1
+
+    variables = []
+    for scope in scopes:
+        for param in scope["params"]:
+            variables.append({
+                "name": param["name"], "scope": scope,
+                "decl": {param["index"]}, "param": True,
+                "helper": scope, "param_index": param["param_index"],
+            })
+        for pos in range(scope["body_start"] + 1, scope["body_end"]):
+            token = tokens[pos]
+            if token.text != "int" or pos + 1 >= scope["body_end"]:
+                continue
+            nxt = tokens[pos + 1]
+            if nxt.kind != "id" or nxt.text in C_KEYWORDS:
+                continue
+            if pos + 2 < scope["body_end"] and tokens[pos + 2].text == "(":
+                continue
+            variables.append({
+                "name": nxt.text, "scope": scope, "decl": {pos + 1},
+                "param": False, "helper": None, "param_index": None,
+            })
+
+    occ_to_var = {}
+    for index, var in enumerate(variables):
+        scope = var["scope"]
+        occurrences = set(var["decl"])
+        for pos in range(scope["body_start"] + 1, scope["body_end"]):
+            if tokens[pos].kind == "id" and tokens[pos].text == var["name"]:
+                occurrences.add(pos)
+        var["occurrences"] = occurrences
+        for pos in occurrences:
+            occ_to_var[pos] = index
+
+    helper_by_name = {}
+    for scope in scopes:
+        if scope["static"] and scope["name"]:
+            helper_by_name[scope["name"]] = scope
+    helper_scopes = {id(scope) for scope in helper_by_name.values()}
+    helper_param_vars = {}
+    for var_index, var in enumerate(variables):
+        if var["param"] and var["helper"] is not None and \
+                id(var["helper"]) in helper_scopes:
+            helper_param_vars[(id(var["helper"]), var["param_index"])] = \
+                var_index
+    helper_param_set = set(helper_param_vars.values())
+
+    call_arg_to_param = {}
+    helper_param_callers = {}
+    for index, token in enumerate(tokens):
+        if token.kind != "id" or token.text not in helper_by_name:
+            continue
+        helper = helper_by_name[token.text]
+        if index == helper["name_index"] or index + 1 >= len(tokens) or \
+                tokens[index + 1].text != "(":
+            continue
+        close = _matching_close(tokens, index + 1)
+        if close is None:
+            continue
+        for arg_index, (start, end) in enumerate(
+                _split_args(tokens, index + 1, close)):
+            param = next(
+                (item for item in helper["params"]
+                 if item["param_index"] == arg_index), None)
+            if param is None:
+                continue
+            target_var = helper_param_vars.get((id(helper), arg_index))
+            if target_var is None:
+                continue
+            items = tokens[start:end]
+            if len(items) == 1 and items[0].kind == "id":
+                name_index = start
+            elif len(items) == 2 and items[0].text == "&" and \
+                    items[1].kind == "id":
+                name_index = start + 1
+            else:
+                helper_param_callers.setdefault(target_var, []).append(None)
+                continue
+            caller_var = occ_to_var.get(name_index)
+            call_arg_to_param[name_index] = target_var
+            helper_param_callers.setdefault(target_var, []).append(caller_var)
+
+    charge_tokens = set()
+    for index, token in enumerate(tokens):
+        if token.kind != "id" or token.text not in ("m68k_charge", "CHARGE"):
+            continue
+        if index + 1 >= len(tokens) or tokens[index + 1].text != "(":
+            continue
+        close = _matching_close(tokens, index + 1)
+        if close is None:
+            continue
+        args = _split_args(tokens, index + 1, close)
+        if not args:
+            continue
+        start, end = args[-1]
+        kept = _strip_arg_tokens(tokens[start:end])
+        if len(kept) == 1 and kept[0].kind == "id":
+            for pos in range(start, end):
+                if tokens[pos] is kept[0]:
+                    charge_tokens.add(pos)
+                    break
+
+    base_ok = {}
+    arg_deps = {}
+    for var_index, var in enumerate(variables):
+        ok = not (var["param"] and var_index not in helper_param_set)
+        deps = set()
+        if ok:
+            for pos in var["occurrences"]:
+                if pos in var["decl"]:
+                    continue
+                if pos + 1 < len(tokens) and \
+                        tokens[pos + 1].text in ("=", "+="):
+                    continue
+                if pos in charge_tokens:
+                    continue
+                if pos in call_arg_to_param:
+                    deps.add(call_arg_to_param[pos])
+                    continue
+                ok = False
+                break
+        base_ok[var_index] = ok
+        arg_deps[var_index] = deps
+
+    qualified = {index for index in range(len(variables))
+                 if base_ok[index]}
+    while True:
+        keep = set()
+        for index in qualified:
+            if any(dep not in qualified for dep in arg_deps[index]):
+                continue
+            if index in helper_param_set:
+                callers = helper_param_callers.get(index, [])
+                if not callers or any(caller is None or caller not in qualified
+                                      for caller in callers):
+                    continue
+            keep.add(index)
+        if keep == qualified:
+            break
+        qualified = keep
+
+    paren_depth = 0
+    depths = []
+    for token in tokens:
+        if token.text in (")", "]"):
+            paren_depth = max(0, paren_depth - 1)
+        depths.append(paren_depth)
+        if token.text in ("(", "["):
+            paren_depth += 1
+
+    boundaries = {";", "{", "}", ")", "else", "do"}
+
+    contexts = set()
+    for index, token in enumerate(tokens):
+        if token.text not in ("=", "+=") or index == 0:
+            continue
+        lhs_pos = index - 1
+        lhs = tokens[lhs_pos]
+        var_index = occ_to_var.get(lhs_pos)
+        if lhs.kind != "id" or var_index not in qualified:
+            continue
+        var = variables[var_index]
+        rhs_start = index + 1
+        depth = 0
+        pos = rhs_start
+        comma = False
+        while pos < len(tokens):
+            text = tokens[pos].text
+            if text in ("(", "["):
+                depth += 1
+            elif text in (")", "]"):
+                if depth == 0:
+                    break
+                depth -= 1
+            elif text == ";" and depth == 0:
+                break
+            elif text == "}" and depth == 0:
+                break
+            elif text == "," and depth == 0:
+                comma = True
+                break
+            pos += 1
+        rhs_end = pos
+        if rhs_end <= rhs_start or comma:
+            continue
+        if pos >= len(tokens) or tokens[pos].text != ";":
+            continue
+        expr_start = lhs_pos - 1 if lhs_pos > 0 and \
+            tokens[lhs_pos - 1].text == "*" else lhs_pos
+        if depths[expr_start] != 0:
+            continue
+        if expr_start == 0 or \
+                tokens[expr_start - 1].text not in boundaries:
+            continue
+        question = None
+        colon = None
+        depth = 0
+        for scan in range(rhs_start, rhs_end):
+            text = tokens[scan].text
+            if text in ("(", "[", "{"):
+                depth += 1
+            elif text in (")", "]", "}"):
+                depth -= 1
+            elif text == "?" and depth == 0 and question is None:
+                question = scan
+            elif text == ":" and depth == 0 and question is not None and \
+                    colon is None:
+                colon = scan
+        if question is not None and colon is not None:
+            contexts.add((question + 1, colon))
+            contexts.add((colon + 1, rhs_end))
+        else:
+            contexts.add((rhs_start, rhs_end))
+    return contexts
+
+def folded_constants(expanded, copy_path, excluded_calls):
+    tokens = preprocessed_code_tokens(expanded, copy_path)
+    if not tokens:
+        return []
+    contexts = clock_accumulator_contexts(tokens)
+    exempt = call_argument_indices(tokens, excluded_calls)
+    results = []
+    run = []
+
+    def flush():
+        if not run:
+            return
+        run_tokens = [item[1] for item in run]
+        for start, end, value in _fold_tokens(run_tokens):
+            global_indices = [run[pos][0] for pos in range(start, end)]
+            token_list = tuple(run_tokens[start:end])
+            global_start = global_indices[0]
+            global_end = global_indices[-1] + 1
+            results.append({
+                "value": value,
+                "line": token_list[0].line,
+                "tokens": token_list,
+                "d1_context": (global_start, global_end) in contexts,
+            })
+    for index, token in enumerate(tokens):
+        if index in exempt or not (
+                token.kind == "num" or token.text in FOLD_TOKENS):
+            flush()
+            run = []
+            continue
+        run.append((index, token))
+    flush()
+    return results
+
+
+def costs_only_plus(tokens, costs):
+    saw_plus = False
+    for token in tokens:
+        if token.kind == "num":
+            value = integer_literal_value(token.text)
+            if value not in costs:
+                return False
+        elif token.text == "+":
+            saw_plus = True
+        elif token.text in ("(", ")"):
+            continue
+        else:
+            return False
+    return saw_plus
+
+
+def folded_d2_allowed(value, tokens, written_allowed):
+    masks = set()
+    operators = set()
+    for token in tokens:
+        if token.kind == "num":
+            literal = integer_literal_value(token.text)
+            if literal in (0xFF, 0xFFFF):
+                masks.add(literal)
+        else:
+            operators.add(token.text)
+    if "&" not in operators or "-" not in operators or not masks:
+        return False
+    for mask in masks:
+        width = 8 if mask == 0xFF else 16
+        for number in written_allowed:
+            if value == ((-number) & ((1 << width) - 1)):
+                return True
+    return False
+
+
 def lint_expanded(expanded, copy_path, fn, headers, registers):
     lines = candidate_lines_of_expansion(expanded, copy_path)
     errors = []
@@ -1820,6 +3691,7 @@ def lint_expanded(expanded, copy_path, fn, headers, registers):
         tokens = lex_c(text, strict=False)
     except LintError as error:
         return errors + ["after preprocessing: %s" % error]
+    tokens = strip_jump_to_expansions(tokens)
     errors.extend(lint_tokens(tokens, fn, headers, expanded=True,
                               registers=registers))
     return errors
@@ -1996,7 +3868,7 @@ def sign_extend(value, bits):
     return value
 
 
-def constant_pool(info):
+def constant_pool(info, hand_literals=(), run_seed=0):
     pool = set()
 
     def around(value):
@@ -2027,10 +3899,338 @@ def constant_pool(info):
         around(sign_extend(raw, bits))
         if insn.op in ("andi", "ori", "eori", "and", "or", "eor"):
             pool.add(~raw & 0xFFFFFFFF)
-    values = sorted(pool)
-    if len(values) > POOL_CAP:
-        values = values[:POOL_CAP]
-    return values
+    own = set()
+    for value in hand_literals:
+        for delta in (-1, 0, 1):
+            seed_value = (value + delta) & 0xFFFFFFFF
+            own.add(seed_value)
+            pool.add(seed_value)
+    if len(pool) > POOL_CAP:
+        own_sorted = sorted(own)
+        if len(own_sorted) >= POOL_CAP:
+            return own_sorted[:POOL_CAP]
+        rest = sorted(pool - own)
+        needed = POOL_CAP - len(own_sorted)
+        rng = random.Random(_derived_seed(run_seed, "pool"))
+        selected = own_sorted + (rng.sample(rest, needed)
+                                 if len(rest) > needed else rest)
+        return sorted(selected)
+    return sorted(pool)
+
+
+DIRECTED_BUDGET = 16384
+DIR_D32, DIR_DW, DIR_DB, DIR_A32, DIR_A_RAM, DIR_A_ROM, DIR_CCR, \
+    DIR_RAM8, DIR_RAM16, DIR_RAM32 = range(10)
+PURE_WRITE_DST_OPS = frozenset({
+    "move", "movea", "moveq", "lea", "pea", "clr", "move_from_sr",
+})
+MEMORY_READ_MODES = frozenset({
+    "ind", "postinc", "predec", "disp", "index", "absw", "absl",
+})
+READ_WIDTH = {1: (0xFF, DIR_DB), 2: (0xFFFF, DIR_DW),
+              4: (0xFFFFFFFF, DIR_D32)}
+RAM_KIND = {1: DIR_RAM8, 2: DIR_RAM16, 4: DIR_RAM32}
+
+
+def _read_size(insn):
+    return insn.size if insn.size in (1, 2, 4) else 2
+
+
+def original_reads(info):
+    reads = []
+    pointer_loads = []
+    seen = set()
+    first_write = {}
+
+    def mark_write(kind, reg, addr):
+        key = (kind, reg)
+        if key not in first_write:
+            first_write[key] = addr
+
+    for addr in info.addresses:
+        insn = info.insns[addr]
+        dst = insn.dst
+        if dst is not None and dst.mode in ("dreg", "areg"):
+            mark_write("d" if dst.mode == "dreg" else "a", dst.reg, addr)
+        if insn.op == "movem" and not insn.extra.get("to_mem"):
+            for register in insn.extra.get("regs", []):
+                if register >= 8:
+                    mark_write("a", register - 8, addr)
+                else:
+                    mark_write("d", register, addr)
+
+    def is_input(kind, reg, addr):
+        written = first_write.get((kind, reg))
+        return written is None or written >= addr
+
+    def add(desc, key):
+        if key not in seen:
+            seen.add(key)
+            reads.append(desc)
+
+    def add_reg(kind, reg, width, addr):
+        if kind == "a" and reg == 7:
+            return
+        if not is_input(kind, reg, addr):
+            return
+        add(("reg", kind, reg, width), ("reg", kind, reg))
+
+    def add_address_regs(operand, size, addr):
+        if operand is None:
+            return
+        if operand.mode in ("ind", "postinc", "predec", "disp", "index"):
+            add_reg("a", operand.reg, 4, addr)
+        if operand.mode in ("index",):
+            if operand.xareg:
+                add_reg("a", operand.xreg, 4, addr)
+            else:
+                add_reg("d", operand.xreg, 4 if operand.xlong else 2, addr)
+
+    def add_memory(operand, size, addr, pointer_load):
+        mode = operand.mode
+        if mode in ("disp", "ind", "postinc", "predec"):
+            if operand.reg != 7 and not is_input("a", operand.reg, addr):
+                return
+            desc = ("mem_base", mode, operand.reg, operand.disp, size,
+                    -1, False, False)
+        elif mode == "index":
+            if operand.reg != 7 and not is_input("a", operand.reg, addr):
+                return
+            desc = ("mem_base", "index", operand.reg, operand.disp, size,
+                    operand.xreg, operand.xareg, operand.xlong)
+        elif mode in ("absw", "absl"):
+            address_value = operand.value & 0xFFFFFF
+            if address_value < RAM_BASE or (
+                    HARDWARE_START <= address_value <= HARDWARE_END):
+                return
+            desc = ("mem_abs", address_value, size)
+        else:
+            return
+        if pointer_load:
+            if desc not in pointer_loads:
+                pointer_loads.append(desc)
+            return
+        add(desc, desc)
+
+    def operand_reads(operand, size, addr, memory_reads=True,
+                      pointer_load=False, register_reads=True):
+        if operand is None:
+            return
+        add_address_regs(operand, size, addr)
+        if operand.mode == "dreg":
+            if register_reads:
+                add_reg("d", operand.reg, _read_width_for_size(size), addr)
+        elif operand.mode == "areg":
+            if register_reads:
+                add_reg("a", operand.reg, 4, addr)
+        elif memory_reads and operand.mode in MEMORY_READ_MODES:
+            add_memory(operand, size, addr, pointer_load)
+
+    for addr in info.addresses:
+        insn = info.insns[addr]
+        size = _read_size(insn)
+        src = insn.src
+        dst = insn.dst
+        if insn.op in ("lea", "pea"):
+            operand_reads(src, 4, addr, memory_reads=False)
+        elif src is not None:
+            pointer_load = dst is not None and dst.mode == "areg"
+            operand_reads(src, size, addr, pointer_load=pointer_load)
+        if dst is not None:
+            dst_reads = insn.op not in PURE_WRITE_DST_OPS
+            if insn.op == "dbcc":
+                add_reg("d", dst.reg, 2, addr)
+            else:
+                operand_reads(dst, size, addr, memory_reads=dst_reads,
+                              register_reads=dst_reads)
+        if insn.op == "movem" and insn.extra.get("to_mem"):
+            for register in insn.extra.get("regs", []):
+                if register >= 8:
+                    add_reg("a", register - 8, size, addr)
+                else:
+                    add_reg("d", register, size, addr)
+    return reads, pointer_loads
+
+def _read_width_for_size(size):
+    return size if size in (1, 2, 4) else 2
+
+
+def read_width_bits(read):
+    if read[0] == "reg":
+        return read[3] * 8
+    if read[0] == "mem_base":
+        return read[4] * 8
+    return read[2] * 8
+
+
+def read_value_mask(read):
+    return (1 << read_width_bits(read)) - 1
+
+
+def read_constraints(read, value):
+    if read[0] == "reg":
+        kind = read[1]
+        reg = read[2]
+        width = read[3]
+        if kind == "d":
+            mask, code = {1: (0xFF, DIR_DB), 2: (0xFFFF, DIR_DW),
+                          4: (0xFFFFFFFF, DIR_D32)}[width]
+            return [(code, reg, value & mask)]
+        safe = (value & 0xFFFFFF)
+        if value & 1 or not (0xE01000 <= safe <= 0xFFE000):
+            return None
+        return [(DIR_A32, reg, value & 0xFFFFFFFF)]
+    if read[0] == "mem_abs":
+        addr = read[1]
+        size = read[2]
+        offset = addr & 0xFFFF
+        return [(RAM_KIND[size], offset, value & ((1 << (8 * size)) - 1))]
+    _, mode, base, disp, size, xreg, xareg, xlong = read
+    base_offset = 0x1000 + base * 0x1000
+    if mode == "predec":
+        target = base_offset - size
+        base_value = base_offset
+    else:
+        target = base_offset + disp
+        base_value = base_offset
+    if target < 0 or target > 0xFFFF or (size > 1 and target & 1):
+        return None
+    constraints = [(DIR_A_RAM, base, base_value)]
+    if mode == "index":
+        if xreg == base:
+            return None
+        constraints.append((DIR_A32 if xareg else DIR_D32, xreg, 0))
+    constraints.append((RAM_KIND[size], target & 0xFFFF,
+                        value & ((1 << (8 * size)) - 1)))
+    return constraints
+
+
+def _merge_constraint_lists(parts):
+    if any(part is None for part in parts):
+        return None
+    reg_seen = {}
+    ram_bytes = {}
+    result = []
+    for part in parts:
+        for kind, reg, value in part:
+            if kind in (DIR_D32, DIR_DW, DIR_DB):
+                key = ("d", reg)
+                normalized = (kind, value & {DIR_D32: 0xFFFFFFFF,
+                                            DIR_DW: 0xFFFF,
+                                            DIR_DB: 0xFF}[kind])
+            elif kind in (DIR_A32, DIR_A_RAM, DIR_A_ROM):
+                key = ("a", reg)
+                normalized = (kind, value & 0xFFFFFFFF)
+            elif kind in (DIR_RAM8, DIR_RAM16, DIR_RAM32):
+                size = {DIR_RAM8: 1, DIR_RAM16: 2, DIR_RAM32: 4}[kind]
+                conflict = False
+                for index in range(size):
+                    offset = (reg + index) & 0xFFFF
+                    byte = (value >> (8 * (size - 1 - index))) & 0xFF
+                    if offset in ram_bytes and ram_bytes[offset] != byte:
+                        conflict = True
+                        break
+                if conflict:
+                    return None
+                for index in range(size):
+                    offset = (reg + index) & 0xFFFF
+                    byte = (value >> (8 * (size - 1 - index))) & 0xFF
+                    ram_bytes[offset] = byte
+                result.append((kind, reg, value))
+                continue
+            else:
+                return None
+            if key in reg_seen and reg_seen[key] != normalized:
+                return None
+            if key in reg_seen:
+                continue
+            reg_seen[key] = normalized
+            result.append((kind, reg, value))
+    return result
+
+
+def _derived_seed(run_seed, label):
+    offset = {"pairs": 0, "relations": 1, "pool": 2}[label]
+    return (run_seed + offset) & 0xFFFFFFFFFFFFFFFF
+
+
+def _sample_combinations(total, cap, seed):
+    if total <= cap:
+        return list(range(total))
+    rng = random.Random(seed)
+    return sorted(rng.sample(range(total), cap))
+
+
+def directed_seed_states(info, hand_literals, pool, run_seed=0):
+    reads, pointer_loads = original_reads(info)
+    fixup = []
+    for pointer in pointer_loads:
+        size = pointer[-1] if pointer[0] == "mem_base" else pointer[2]
+        safe = {1: 0x10, 2: 0xF000, 4: 0xFFFFF000}.get(size, 0xFFFFF000)
+        constraints = read_constraints(pointer, safe)
+        if constraints:
+            fixup.extend(constraints)
+    literals = sorted(hand_literals)
+    pool_values = sorted(set(pool))
+    pair_reads = [(first, second)
+                  for first in range(len(reads))
+                  for second in range(first + 1, len(reads))]
+    pair_possible = len(pair_reads) * len(literals) * len(literals)
+    pair_states = []
+    pair_indices = []
+    if literals and pair_possible:
+        pair_indices = _sample_combinations(
+            pair_possible, DIRECTED_BUDGET,
+            _derived_seed(run_seed, "pairs"))
+        for index in pair_indices:
+            c2_index = index % len(literals)
+            rest = index // len(literals)
+            c1_index = rest % len(literals)
+            pair_index = rest // len(literals)
+            a_index, b_index = pair_reads[pair_index]
+            merged = _merge_constraint_lists([
+                fixup,
+                read_constraints(reads[a_index], literals[c1_index]),
+                read_constraints(reads[b_index], literals[c2_index])])
+            if merged is not None:
+                pair_states.append(merged)
+    rel_pairs = [(a, b) for a in range(len(reads))
+                 for b in range(len(reads)) if a != b]
+    rel_possible = (len(rel_pairs) * len(literals) * len(pool_values) * 3)
+    rel_states = []
+    rel_indices = []
+    if literals and pool_values and rel_possible:
+        rel_indices = _sample_combinations(
+            rel_possible, DIRECTED_BUDGET,
+            _derived_seed(run_seed, "relations"))
+        for index in rel_indices:
+            op = index % 3
+            rest = index // 3
+            pool_index = rest % len(pool_values)
+            rest //= len(pool_values)
+            lit_index = rest % len(literals)
+            pair_index = rest // len(literals)
+            a_read_index, b_read_index = rel_pairs[pair_index]
+            a_read = reads[a_read_index]
+            b_read = reads[b_read_index]
+            a_value = pool_values[pool_index] & read_value_mask(a_read)
+            c_value = literals[lit_index]
+            b_mask = read_value_mask(b_read)
+            if op == 0:
+                b_value = (a_value ^ c_value) & b_mask
+            elif op == 1:
+                b_value = (a_value + c_value) & b_mask
+            else:
+                b_value = (a_value - c_value) & b_mask
+            merged = _merge_constraint_lists([
+                fixup,
+                read_constraints(a_read, a_value),
+                read_constraints(b_read, b_value)])
+            if merged is not None:
+                rel_states.append(merged)
+    return (pair_states, rel_states,
+            (len(pair_indices), pair_possible),
+            (len(rel_indices), rel_possible))
 
 
 def cpu_struct_fields(header_path):
@@ -2059,10 +4259,33 @@ def cpu_struct_fields(header_path):
     return fields
 
 
-def emit_case_header(path, info, fn, candidate, proofs, pool, fields):
+def live_mask_lines(live):
+    """The harness's live-out masks; without LIVE=1 the comparison at the
+    return keeps every field (CASE_LIVE_ONLY 0)."""
+    import liveness
+    if live is None:
+        return ["#define CASE_LIVE_ONLY 0"]
+    data = ", ".join("0x%08Xu" % liveness.d_mask(live, register)
+                     for register in range(8))
+    address = ", ".join("0x%08Xu" % (0xFFFFFFFF if live & liveness.a_bit(
+        register) else 0) for register in range(8))
+    flags = ", ".join("1" if live & (1 << (32 + index)) else "0"
+                      for index in range(5))
+    return [
+        "#define CASE_LIVE_ONLY 1",
+        "static const uint32_t case_live_d[8] = { %s };" % data,
+        "static const uint32_t case_live_a[8] = { %s };" % address,
+        "static const uint8_t case_live_xnzvc[5] = { %s };" % flags,
+    ]
+
+
+def emit_case_header(path, info, fn, candidate, proofs, pool, fields,
+                     live=None, extra_directed=(), coverage_only=False,
+                     index_directed=()):
     lines = [
         "/* generated by tools/verify_leaf.py; do not edit */",
         "#define CASE_ENTRY 0x%06Xu" % fn,
+        "#define CASE_COVERAGE_ONLY %d" % (1 if coverage_only else 0),
         "void orig_%06X(struct cpu *c);" % fn,
         "void hand_%06X(struct cpu *c);" % fn,
         "",
@@ -2071,10 +4294,14 @@ def emit_case_header(path, info, fn, candidate, proofs, pool, fields):
         "  orig_%06X(c);" % fn,
         "}",
         "",
+        "#if CASE_COVERAGE_ONLY",
+        "static void call_candidate(struct cpu *c) { (void)c; }",
+        "#else",
         "static void call_candidate(struct cpu *c)",
         "{",
         "  hand_%06X(c);" % fn,
         "}",
+        "#endif",
         "",
         "struct verify_edge { uint32_t from, to; };",
         "struct verify_loop { uint32_t head, back; };",
@@ -2106,6 +4333,46 @@ def emit_case_header(path, info, fn, candidate, proofs, pool, fields):
                      + ",")
     lines.append("};")
     lines.append("#define CASE_INSN_COUNT %d" % len(info.addresses))
+    lines.append("")
+    exit_kind_number = {"return": 0, "jump": 1, "fall": 2, "computed": 3}
+    lines.append("struct verify_exit { uint32_t site, target; uint8_t kind; };")
+    lines.append("static const struct verify_exit case_exits[%d] = {"
+                 % max(1, len(info.exits)))
+    if info.exits:
+        for exit_item in info.exits:
+            lines.append("  { 0x%06Xu, 0x%06Xu, %d }," % (
+                exit_item["site"], exit_item["target"],
+                exit_kind_number[exit_item["kind"]]))
+    else:
+        lines.append("  { 0u, 0u, 0u },")
+    lines.append("};")
+    lines.append("#define CASE_EXIT_COUNT %d" % len(info.exits))
+    targets = sorted({exit_item["target"] for exit_item in info.exits
+                      if exit_item["kind"] in ("jump", "fall")})
+    lines.append("static const uint32_t case_exit_targets[%d] = {"
+                 % max(1, len(targets)))
+    if targets:
+        lines.append("  " + ", ".join("0x%06Xu" % item
+                                      for item in targets) + ",")
+    else:
+        lines.append("  0u,")
+    lines.append("};")
+    lines.append("#define CASE_EXIT_TARGET_COUNT %d" % len(targets))
+    lines.append("")
+    jump_targets = sorted((site, target)
+                          for site, values in sorted(
+                              info.computed_targets.items())
+                          for target in values)
+    lines.append("struct verify_jump_target { uint32_t site, target; };")
+    lines.append("static const struct verify_jump_target "
+                 "case_jump_targets[%d] = {" % max(1, len(jump_targets)))
+    if jump_targets:
+        for site, target in jump_targets:
+            lines.append("  { 0x%06Xu, 0x%06Xu }," % (site, target))
+    else:
+        lines.append("  { 0u, 0u },")
+    lines.append("};")
+    lines.append("#define CASE_JUMP_TARGET_COUNT %d" % len(jump_targets))
     lines.append("")
     lines.append("static const struct verify_edge case_edges[%d] = {"
                  % max(1, len(info.edges)))
@@ -2152,10 +4419,10 @@ def emit_case_header(path, info, fn, candidate, proofs, pool, fields):
     lines.append("};")
     lines.append("struct directed_constraint { uint8_t kind; uint32_t reg; "
                  "uint32_t value; };")
-    lines.append("struct directed_state { uint16_t first, count; };")
+    lines.append("struct directed_state { uint32_t first, count; };")
     constraints = []
     state_entries = []
-    for state in candidate.directed:
+    for state in list(candidate.directed) + list(extra_directed):
         first = len(constraints)
         constraints.extend(state)
         state_entries.append((first, len(state)))
@@ -2177,17 +4444,49 @@ def emit_case_header(path, info, fn, candidate, proofs, pool, fields):
     lines.append("};")
     lines.append("#define DIRECTED_STATE_COUNT %d" % len(state_entries))
     lines.append("")
+    index_constraints = []
+    index_entries = []
+    for state in index_directed:
+        first = len(index_constraints)
+        index_constraints.extend(state)
+        index_entries.append((first, len(state)))
+    lines.append("static const struct directed_constraint "
+                 "index_directed_constraints[%d] = {"
+                 % max(1, len(index_constraints)))
+    if index_constraints:
+        for kind, reg, value in index_constraints:
+            lines.append("  { %d, %d, 0x%08Xu }," % (kind, reg, value))
+    else:
+        lines.append("  { 0, 0, 0u },")
+    lines.append("};")
+    lines.append("static const struct directed_state "
+                 "index_directed_states[%d] = {"
+                 % max(1, len(index_entries)))
+    if index_entries:
+        for first, count in index_entries:
+            lines.append("  { %d, %d }," % (first, count))
+    else:
+        lines.append("  { 0, 0 },")
+    lines.append("};")
+    lines.append("#define INDEX_DIRECTED_STATE_COUNT %d" % len(index_entries))
+    lines.append("")
+    lines.extend(live_mask_lines(live))
+    lines.append("")
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(lines))
 
 
 def emit_original(path, body):
+    targets = sorted({
+        int(match.group(1), 16)
+        for match in re.finditer(r"\bfn_([0-9A-Fa-f]{6})\b", mask_c(body))})
     header = [
         "#include \"m68k.h\"",
         "#include \"bus.h\"",
         "",
         "#undef INSN",
         "void verify_leaf_original_insn(struct cpu *c, uint32_t pc);",
+        "void verify_leaf_original_exit(struct cpu *c, uint32_t target);",
         "",
         "/* cycle_end is INT64_MAX for every state, so the sync branch of the",
         "   real INSN is unreachable; keeping it out makes this macro free of",
@@ -2201,6 +4500,14 @@ def emit_original(path, body):
         "} while (0);",
         "",
     ]
+    for target in targets:
+        header.extend([
+            "void fn_%06X(struct cpu *c)" % target,
+            "{",
+            "  verify_leaf_original_exit(c, 0x%06Xu);" % target,
+            "}",
+            "",
+        ])
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(header) + "\n")
         handle.write(body)
@@ -2539,7 +4846,7 @@ def build_harness(work, fn, candidate_object, sanitized):
     warning = ["-Wall", "-Wextra", "-Werror"]
     cache = os.path.join(work, "cache")
     os.makedirs(cache, exist_ok=True)
-    objects = [candidate_object]
+    objects = [candidate_object] if candidate_object is not None else []
     original_path = os.path.join(work, "original.c")
     objects.append(cached_compile(
         original_path, [original_path],
@@ -2674,8 +4981,13 @@ def preprocess(copy, include_dir):
     return result.stdout
 
 
-READABILITY_ERRORS = ("R1", "R2", "R3", "R4", "R5", "R6", "R10")
+READABILITY_ERRORS = ("R1", "R2", "R3", "R4", "R5", "R6", "R10", "R11", "R12")
 READABILITY_WARNINGS = ("R7", "R8", "R9")
+GENERIC_NUMBERS = frozenset({
+    0, 1, 2, 3, 4, 7, 8, 15, 16, 24, 31, 32, 0x7F, 0x80, 0xFF, 0x7FFF,
+    0x8000, 0xFFFF, 0xFF00, 0xFFFFFF, 0xFFFF0000, 0xFFFFFF00, 0x7FFFFFFF,
+    0x80000000, 0xFFFFFFFF,
+})
 REGISTER_NAME_RE = re.compile(r"[ad][0-7]")
 FLAG_FIELDS = frozenset("xnzvc")
 FLAG_READ_CALLS = ("m68k_cc_", "m68k_get_ccr", "m68k_get_sr")
@@ -2732,6 +5044,157 @@ def literal_value(tokens):
         return None
     match = re.fullmatch(r"(0[xX][0-9A-Fa-f]+|\d+)[uUlL]*", texts[0])
     return int(match.group(1), 0) if match else None
+
+
+def integer_literal_value(text):
+    digits = text.rstrip("uUlL")
+    try:
+        if digits.lower().startswith("0x"):
+            value = int(digits[2:], 16)
+        elif len(digits) > 1 and digits.startswith("0"):
+            value = int(digits, 8)
+        else:
+            value = int(digits, 10)
+    except ValueError:
+        return None
+    return value & 0xFFFFFFFF
+
+
+def sign_extend_byte(value):
+    value &= 0xFF
+    return value | 0xFFFFFF00 if value & 0x80 else value
+
+
+def sign_extend_word(value):
+    value &= 0xFFFF
+    return value | 0xFFFF0000 if value & 0x8000 else value
+
+
+CYCLE_COUNT_CALLS = frozenset({
+    "INSN", "SYNC", "CHARGE", "m68k_charge", "m68k_sync_point",
+    "m68k_refresh_skip", "m68k_muls_extra_cycles", "m68k_divu_cycles",
+    "m68k_divs_cycles",
+})
+
+
+def call_argument_indices(tokens, names):
+    indices = set()
+    for index, token in enumerate(tokens):
+        if token.kind != "id" or token.text not in names:
+            continue
+        if index + 1 >= len(tokens) or tokens[index + 1].text != "(":
+            continue
+        depth = 0
+        for end in range(index + 1, len(tokens)):
+            text = tokens[end].text
+            if text == "(":
+                depth += 1
+            elif text == ")":
+                depth -= 1
+                if depth == 0:
+                    indices.update(range(index + 2, end))
+                    break
+    return indices
+
+
+def translated_number_sets(body, fn):
+    tokens = lex_c(body, strict=False)
+    literal_values = set()
+    cost_values = set()
+    ignored = set()
+    cost_indices = set()
+    for index, token in enumerate(tokens):
+        if token.kind != "id" or token.text not in CYCLE_COUNT_CALLS:
+            continue
+        if index + 1 >= len(tokens) or tokens[index + 1].text != "(":
+            continue
+        depth = 0
+        comma = None
+        close = None
+        for end in range(index + 1, len(tokens)):
+            text = tokens[end].text
+            if text == "(":
+                depth += 1
+            elif text == ")":
+                depth -= 1
+                if depth == 0:
+                    close = end
+                    break
+            elif text == "," and depth == 1 and comma is None:
+                comma = end
+        if close is None:
+            continue
+        if token.text == "INSN" and comma is not None:
+            ignored.update(range(index + 2, comma))
+            cost_indices.update(range(comma + 1, close))
+        else:
+            cost_indices.update(range(index + 2, close))
+    for index, token in enumerate(tokens):
+        if token.kind != "num":
+            continue
+        value = integer_literal_value(token.text)
+        if value is None or value == (fn & 0xFFFFFF):
+            continue
+        if index in ignored:
+            continue
+        if index in cost_indices:
+            cost_values.add(value)
+        else:
+            literal_values.add(value)
+    return literal_values, cost_values
+
+
+def allowed_number_values(translated, costs=frozenset()):
+    allowed = set(GENERIC_NUMBERS) | set(costs)
+    literals = sorted(translated)
+    for value in literals:
+        derived = {value, (-value) & 0xFFFFFFFF, value & 0xFF,
+                   value & 0xFFFF, value & 0xFFFFFF,
+                   sign_extend_byte(value), sign_extend_word(value)}
+        allowed |= derived
+        allowed |= {(-item) & 0xFFFFFFFF for item in derived}
+        for delta in (1, -1):
+            neighbor = (value + delta) & 0xFFFFFFFF
+            allowed.add(neighbor)
+            if value <= 0xFFFF:
+                allowed.add(neighbor & 0xFFFF)
+            if value <= 0xFF:
+                allowed.add(neighbor & 0xFF)
+    for first in literals:
+        for second in literals:
+            difference = (first - second) & 0xFFFFFFFF
+            allowed.add(difference)
+            allowed.add(difference & 0xFFFF)
+    for index, first in enumerate(literals):
+        for second in literals[index:]:
+            product = first * second
+            if product < 0x10000:
+                allowed.add(product & 0xFFFFFFFF)
+                allowed.add((-product) & 0xFFFFFFFF)
+    return allowed
+
+def sync_charge_arguments(tokens):
+    exempt = call_argument_indices(tokens, ("SYNC", "CHARGE"))
+    positions = {id(token): index for index, token in enumerate(tokens)}
+    for index, token in enumerate(tokens):
+        if token.kind != "id" or token.text != "m68k_jump_to":
+            continue
+        if index + 1 >= len(tokens) or tokens[index + 1].text != "(":
+            continue
+        arguments, _end = call_arguments(tokens, index + 1)
+        if len(arguments) != 3:
+            continue
+        exempt.update(positions[id(item)] for item in arguments[2])
+        if literal_value(arguments[1]) is not None:
+            exempt.update(positions[id(item)] for item in arguments[1])
+    return exempt
+
+
+def is_small_shift_count(tokens, index):
+    if index == 0 or tokens[index - 1].text not in ("<<", ">>"):
+        return False
+    value = integer_literal_value(tokens[index].text)
+    return value is not None and value < 32
 
 
 def call_arguments(tokens, open_index):
@@ -2857,7 +5320,37 @@ def condition_spans(tokens):
     return spans
 
 
-def readability_findings(source, insn_count, names, data_defines=frozenset()):
+def argument_problem(tokens):
+    for position, token in enumerate(tokens):
+        if token.kind == "num":
+            continue
+        if token.text in ("(", ")", "+"):
+            continue
+        if token.text == "*":
+            before = tokens[position - 1] if position > 0 else None
+            after = tokens[position + 1] if position + 1 < len(tokens) else None
+            if before is None or after is None or not (
+                    before.kind in ("num", "id") or before.text == ")") or \
+                    not (after.kind in ("num", "id") or after.text == "("):
+                return "a dereference or unary *"
+            continue
+        if token.kind == "id":
+            if token.text in C_KEYWORDS or token.text in TYPE_WORDS:
+                return "the keyword %s" % token.text
+            if position + 1 < len(tokens) and \
+                    tokens[position + 1].text == "(":
+                return "the call %s(...)" % token.text
+            if position > 0 and tokens[position - 1].text in ("->", "."):
+                return "a field access"
+            if token.text.startswith("__") or token.text.startswith("_X"):
+                return "the reserved identifier %s" % token.text
+            continue
+        return "the token %s" % token.text
+    return None
+
+
+def readability_findings(source, insn_count, names, translated_body, fn,
+                         folded=(), data_defines=frozenset()):
     """Review 0006 C2: (rule, 'error'|'warning', detail) for a source."""
     tokens = lex_c(source, strict=False)
     directives = directive_lines(tokens)
@@ -2938,7 +5431,8 @@ def readability_findings(source, insn_count, names, data_defines=frozenset()):
                     break
 
     if insn_count > 2:
-        exits = sum(1 for token in code if token.text == "m68k_rts")
+        exits = sum(1 for token in code
+                    if token.text in ("m68k_rts", "m68k_jump_to"))
         syncs = sum(1 for token in code if token.text == "SYNC")
         flag_calls = sum(1 for token in code
                          if token.text.startswith("m68k_flags_"))
@@ -2956,6 +5450,49 @@ def readability_findings(source, insn_count, names, data_defines=frozenset()):
         if flag_calls > 2 * (exits + syncs):
             add("R10", "%d m68k_flags_ calls for %d exits and %d SYNC; set "
                 "the flags once per exit" % (flag_calls, exits, syncs))
+
+    numbers, costs = translated_number_sets(translated_body, fn)
+    allowed = allowed_number_values(numbers, costs)
+    exempt = sync_charge_arguments(tokens)
+    for index, token in enumerate(tokens):
+        if token.kind != "num" or index in exempt:
+            continue
+        value = integer_literal_value(token.text)
+        if value is None or value in allowed or is_small_shift_count(tokens,
+                                                                     index):
+            continue
+        add("R11", "the number %s (line %d) does not appear in the translated "
+            "body" % (token.text, token.line))
+    written_allowed = set()
+    for token in tokens:
+        if token.kind != "num":
+            continue
+        value = integer_literal_value(token.text)
+        if value is not None and value in allowed:
+            written_allowed.add(value)
+    for record in folded:
+        value = record["value"]
+        if value in allowed:
+            continue
+        if record["d1_context"] and costs_only_plus(record["tokens"], costs):
+            continue
+        if folded_d2_allowed(value, record["tokens"], written_allowed):
+            continue
+        add("R11", "the folded value 0x%X (line %d) does not appear in "
+            "the translated body" % (value, record["line"]))
+    for index, token in enumerate(code):
+        if token.kind != "id" or token.text not in ("CHARGE", "SYNC"):
+            continue
+        if index + 1 >= len(code) or code[index + 1].text != "(":
+            continue
+        arguments, _end = call_arguments(code, index + 1)
+        for argument in arguments:
+            problem = argument_problem(argument)
+            if problem is not None:
+                add("R12", "line %d: the %s argument uses %s; only integer "
+                    "literals, +, *, parentheses and plain local variable "
+                    "names are allowed" % (token.line, token.text, problem))
+                break
     return findings
 
 
@@ -3008,24 +5545,57 @@ def names_identity_lines(source, include_dir):
     ]
 
 
-def static_verification(candidate, info, fn, work):
+def jump_out_table_errors(source, info):
+    """Static check before any state runs: every literal target of
+    m68k_jump_to is an entry in the generated function table."""
+    try:
+        tokens = lex_c(mask_c(source), strict=False)
+    except LintError:
+        return []
+    errors = []
+    entry_set = function_table_entries()
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token.text in ALLOWED_JUMP_OUT and index + 1 < len(tokens) \
+                and tokens[index + 1].text == "(":
+            arguments, _end = call_arguments(tokens, index + 1)
+            if len(arguments) >= 2:
+                target = literal_value(arguments[1])
+                if target is not None:
+                    target &= 0xFFFFFF
+                    if target not in entry_set:
+                        errors.append(
+                            "static check: jump-out target %06X is not an "
+                            "entry in the function table" % target)
+        index += 1
+    return errors
+
+
+def static_verification(candidate, info, fn, work, skip_lint=False):
     include_dir, copy = prepare_isolation(work, candidate)
     headers = load_header_info(include_dir)
+    table_errors = jump_out_table_errors(candidate.source, info)
+    if table_errors:
+        raise VerifyError("; ".join(table_errors))
     errors = []
-    try:
-        errors.extend(lint_raw(candidate.source, fn, candidate.sync, headers))
-    except LintError as error:
-        errors.append(str(error))
-    if errors:
-        raise VerifyError("lint: " + "; ".join(errors))
+    if not skip_lint:
+        try:
+            errors.extend(lint_raw(candidate.source, fn, candidate.sync,
+                                   headers, info))
+        except LintError as error:
+            errors.append(str(error))
+        if errors:
+            raise VerifyError("lint: " + "; ".join(errors))
     try:
         expanded = preprocess(copy, include_dir)
     except VerifyError as error:
         raise VerifyError("the candidate does not preprocess:\n%s" % error)
-    errors.extend(lint_expanded(expanded, copy, fn, headers,
-                                original_registers(info)))
-    if errors:
-        raise VerifyError("lint: " + "; ".join(errors))
+    if not skip_lint:
+        errors.extend(lint_expanded(expanded, copy, fn, headers,
+                                    original_registers(info)))
+        if errors:
+            raise VerifyError("lint: " + "; ".join(errors))
     for point in candidate.sync:
         if point not in info.insns:
             errors.append("sync point %06X is not an instruction start"
@@ -3041,8 +5611,15 @@ def static_verification(candidate, info, fn, work):
         errors.append(name_problem)
     if errors:
         raise VerifyError("; ".join(errors))
+    hand_literals = hand_seed_literals(expanded, copy)
+    folded_lint = folded_constants(
+        expanded, copy, ("SYNC", "CHARGE", "m68k_sync_point", "m68k_charge",
+                         "m68k_refresh_skip"))
+    folded_seed = folded_constants(
+        expanded, copy, ("CHARGE", "m68k_charge", "m68k_refresh_skip"))
     objects, lines = check_candidate_objects(work, fn, copy, include_dir)
-    return objects, lines, proofs, include_dir
+    return (objects, lines, proofs, include_dir, hand_literals,
+            folded_lint, folded_seed)
 
 
 NAMES_ORIGIN = "-"
@@ -3057,7 +5634,7 @@ def check_label(label):
     return label
 
 
-def verify(args):
+def verify(args, skip_lint=False):
     started = time.monotonic()
     fn = address(args.fn)
     seed, seed_source = choose_seed(args.seed)
@@ -3079,6 +5656,7 @@ def verify(args):
         "min_edge_states=%d" % min_edge,
     ]
     digest = {"source": "-"}
+    mode = {"live": None, "text": ""}
 
     def finish(ok, reason, detail=()):
         elapsed = time.monotonic() - started
@@ -3087,12 +5665,27 @@ def verify(args):
         lines.append("elapsed=%.2fs peak_rss_kb=%d" % (elapsed, peak))
         if ok:
             last = ("PASS: verify-leaf FN=%06X states=%d coverage=%d/%d "
-                    "edges=%d/%d rarest_edge=%d seed=%s source=%s"
+                    "edges=%d/%d rarest_edge=%d seed=%s source=%s "
+                    "hand_seeds=%d directed_pairs=%d/%d "
+                    "relational=%d/%d exits=%s exit_states=%s "
+                    "jump_targets=%s"
                     % (fn, ok["valid"], ok["insns"], ok["insns_total"],
                        ok["edges"], ok["edges_total"], ok["rarest"],
-                       seed_label, digest["source"]))
+                       seed_label, digest["source"],
+                       digest.get("hand_seeds", 0),
+                       *digest.get("directed_pairs", (0, 0)),
+                       *digest.get("relational", (0, 0)),
+                       ok["exits"], ok["exit_states"],
+                       ok["jump_targets"]))
             if digest.get("debt"):
                 last += " readability_debt=%s" % ",".join(digest["debt"])
+            if mode["live"] is not None:
+                last += " mode=live %s" % mode["text"]
+            if skip_lint:
+                last += " lint=skipped"
+            last += (" equal_on=sampled_states (not a proof: a difference "
+                     "confined to input values the generator does not "
+                     "produce is not ruled out)")
         else:
             last = "FAIL: verify-leaf FN=%06X seed=%s %s" % (fn, seed_label,
                                                              reason)
@@ -3118,37 +5711,89 @@ def verify(args):
         info = FunctionInfo(fn, record, rom)
         if not info.ok:
             raise VerifyError("not eligible: %s" % "; ".join(info.reasons))
+        problem, verdict = hardware_problem(fn)
+        lines.append("hardware=%s" % verdict)
+        if problem is not None:
+            raise VerifyError(problem)
+        if args.live:
+            mode["live"], reason = exit_liveness(fn)
+            mode["text"] = live_text(mode["live"])
+            lines.append("mode=live %s live_reason=%s"
+                         % (mode["text"], reason))
+        else:
+            lines.append("mode=exact")
         candidate = load_candidate(
             fn, len(rom),
             directory=os.path.abspath(args.candidate) if args.candidate
             else None,
             source=args.source, meta=args.meta, states=args.states_file,
             sync=args.sync)
+        if (candidate.mode == "live") != bool(args.live):
+            raise VerifyError(
+                "meta.txt declares mode=%s but the run is %s: a candidate "
+                "written against the live-out mask runs with LIVE=1 and says "
+                "mode=live in meta.txt, any other runs without both"
+                % (candidate.mode, "LIVE=1" if args.live else "exact"))
         digest["source"] = sha256_text(candidate.source)[:16]
         lines.append("candidate=%s" % candidate.source_path)
         lines.append("source_sha256=%s" % sha256_text(candidate.source))
         body, source_path, source_kind, info = analyse_original(
             fn, info, work)
-        objects, object_lines, proofs, include_dir = static_verification(
-            candidate, info, fn, work)
-        digest["names"] = names_identity_lines(candidate.source, include_dir)
-        lines.extend(digest["names"])
-        with open(os.path.join(include_dir, "names.h"), "r",
-                  encoding="utf-8") as handle:
-            findings = readability_findings(
-                candidate.source, len(info.addresses),
-                NamesView(handle.read()), r4_data_defines(fn))
-        readability = readability_verdict(fn, candidate, findings)
-        lines.extend(readability["lines"])
+        (objects, object_lines, proofs, include_dir, hand_literals,
+         folded_lint, folded_seed) = static_verification(
+             candidate, info, fn, work, skip_lint=skip_lint)
+        _translated, translated_costs = translated_number_sets(body, fn)
+        seed_literals = set(hand_literals)
+        for record in folded_seed:
+            if record["d1_context"] and costs_only_plus(
+                    record["tokens"], translated_costs):
+                continue
+            seed_literals.add(record["value"])
+        hand_seed_values = {(value + delta) & 0xFFFFFFFF
+                            for value in seed_literals
+                            for delta in (-1, 0, 1)}
+        digest["hand_seeds"] = len(hand_seed_values)
+        if skip_lint:
+            digest["names"] = ()
+        else:
+            digest["names"] = names_identity_lines(candidate.source,
+                                                   include_dir)
+            lines.extend(digest["names"])
+        if skip_lint:
+            readability = {"lines": [], "failure": False, "debt": ()}
+        else:
+            with open(os.path.join(include_dir, "names.h"), "r",
+                      encoding="utf-8") as handle:
+                findings = readability_findings(
+                    candidate.source, len(info.addresses),
+                    NamesView(handle.read()), body, fn, folded_lint,
+                    r4_data_defines(fn))
+            readability = readability_verdict(fn, candidate, findings)
+            lines.extend(readability["lines"])
         lines.extend(object_lines)
         for head, (count, reason) in sorted(proofs.items()):
             lines.append("loop %06X: %s%s" % (
                 head, "count proven, " if count is not None
                 else "count not proven, ", reason))
-        pool = constant_pool(info)
+        pool = constant_pool(info, seed_literals, seed)
+        (pair_states, rel_states, pair_counts,
+         rel_counts) = directed_seed_states(info, seed_literals, pool, seed)
+        digest["directed_pairs"] = pair_counts
+        digest["relational"] = rel_counts
+        generated_directed = pair_states + rel_states
+        if generated_directed and args.directed_variants > 0:
+            candidate.directed = [
+                state for _ in range(args.directed_variants)
+                for state in candidate.directed]
+            harness_directed_variants = 1
+        else:
+            harness_directed_variants = args.directed_variants
         fields = cpu_struct_fields(os.path.join(work, "include", "m68k.h"))
+        index_directed = [info.jump_directed[key]
+                          for key in sorted(info.jump_directed)]
         emit_case_header(os.path.join(work, "case_data.h"), info, fn,
-                         candidate, proofs, pool, fields)
+                         candidate, proofs, pool, fields, mode["live"],
+                         generated_directed, index_directed=index_directed)
         emit_original(os.path.join(work, "original.c"), body)
         lines.append("original=%s (%s)" % (source_path, source_kind))
         lines.append("name=%s" % (candidate.name or "-"))
@@ -3168,7 +5813,7 @@ def verify(args):
         try:
             binary = build_harness(work, fn, objects[object_name], sanitized)
             marker, output = run_harness(
-                binary, seed, hidden, args.states, args.directed_variants,
+                binary, seed, hidden, args.states, harness_directed_variants,
                 min_edge, sanitized)
         except VerifyError as error:
             lines.append("build %s: %s" % (name, error))
@@ -3179,6 +5824,9 @@ def verify(args):
         fields = dict(re.findall(r"(\w+)=(\S+)", marker))
         lines.append("build %s: %s" % (name, marker))
         if fields.get("status") != "PASS":
+            if readability["failure"] and \
+                    "readability: errors R11" in readability["lines"]:
+                return finish(False, "readability", readability["lines"])
             detail = [line for line in output.splitlines()
                       if not line.startswith("RESULT ")]
             return finish(False, fields.get("reason", "comparison failed"),
@@ -3200,9 +5848,90 @@ def verify(args):
         "edges": int(first["edges"]),
         "edges_total": int(first["edges_total"]),
         "rarest": int(first["rarest_edge"]),
+        "exits": first.get("exits", "0/0"),
+        "exit_states": first.get("exit_states", "0"),
+        "jump_targets": first.get("jump_targets", "0/0"),
     }
     digest["debt"] = readability["debt"]
     return finish(counts, "", ())
+
+
+def verify_comparison_only(fn, directory, states=DEFAULT_STATES, seed=11,
+                           label="seed-compare"):
+    args = argparse.Namespace(
+        fn="%06X" % fn, states=states, seed=seed, candidate=directory,
+        source=None, meta=None, states_file=None, sync=None, label=label,
+        live=False, directed_variants=DEFAULT_DIRECTED_VARIANTS)
+    return verify(args, skip_lint=True)
+
+
+LIVENESS_TABLE = os.path.join(GEN, "liveness.txt")
+def liveness_inputs():
+    return [FUNCTIONS_JSON,
+            os.path.join(ROOT, "build", "analysis", "callgraph.json"),
+            os.path.join(TOOLS, "liveness.py"),
+            os.path.join(DB, "indirect.txt")] + sorted(
+                glob.glob(os.path.join(ROOT, "build", "gen", "gen_[0-9]*.c"))
+                or [os.path.join(ROOT, "build", "gen", "gen_0.c")])
+
+
+def live_text(live):
+    import liveness
+    return "live=%s" % liveness.format_bits(live)
+
+
+def liveness_table():
+    """build/gen/liveness.txt, rebuilt first when missing or older than its
+    inputs (the make rule `liveness` does the same)."""
+    import liveness
+    inputs = liveness_inputs()
+    missing = [path for path in inputs if not os.path.exists(path)]
+    if missing:
+        raise VerifyError("the liveness table needs %s (run ./dev liveness)"
+                          % ", ".join(os.path.relpath(path, ROOT)
+                                      for path in missing))
+    stamp = (os.path.getmtime(LIVENESS_TABLE)
+             if os.path.exists(LIVENESS_TABLE) else -1)
+    if any(os.path.getmtime(path) > stamp for path in inputs):
+        result = subprocess.run(
+            [sys.executable, os.path.join(TOOLS, "liveness.py"), "table"],
+            cwd=ROOT, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise VerifyError("liveness table failed: %s"
+                              % (result.stdout + result.stderr).strip()
+                              .splitlines()[-1:])
+    return liveness.read_table(LIVENESS_TABLE)
+
+
+def hardware_table():
+    return {entry: row[3] for entry, row in liveness_table().items()}
+
+
+def hardware_problem(fn):
+    """A function whose data accesses reach C00000-DFFFFF on some caller's
+    path (tools/liveness.py, hw=yes) cannot be accepted here: the harness
+    has no hardware, so a deferred port access would pass unseen and fail
+    only in the game (DEFER VIOLATION)."""
+    verdict = hardware_table().get(fn, "unknown")
+    if not verdict.startswith("yes"):
+        return None, verdict
+    sites, _, why = verdict[len("yes:"):].partition("(")
+    return ("hardware: %s may access C00000-DFFFFF (%s); the leaf verifier "
+            "has no hardware and the game would defer the access, so this "
+            "function is outside the leaf verifier (strong tier: hardware "
+            "accesses are sync points, docs/DESIGN.md section 5)"
+            % (sites, why.rstrip(")").replace("_", " "))), verdict
+
+
+def exit_liveness(fn):
+    """The live-out mask of FN from the generated table; LIVE=1 rebuilds a
+    missing or stale table (./dev liveness) before using it."""
+    import liveness
+    table = liveness_table()
+    if fn not in table:
+        raise VerifyError("%06X is not in the liveness table" % fn)
+    live, _written, reason, _hardware = table[fn]
+    return live | liveness.A7, reason
 
 
 def collect_eligible(rom):
@@ -3215,7 +5944,10 @@ def collect_eligible(rom):
         quick = (not record["shared"] and not record["ram"]
                  and not record["writes_sr"] and not record["calls"]
                  and record["hardware"] != "yes" and record["exits"]
-                 and all(item["kind"] == "rts" for item in record["exits"]))
+                 and all(item["kind"] in ("rts", "tail")
+                         or (item["kind"] == "jump"
+                             and "target" not in item)
+                         for item in record["exits"]))
         if not quick:
             continue
         info = FunctionInfo(record["address"], record, rom)
@@ -3229,15 +5961,23 @@ def collect_eligible(rom):
     return rows, eligible_count, total, callers
 
 
+def eligible_entries(rom):
+    rows, _count, _total, _callers = collect_eligible(rom)
+    return sorted(entry for entry, _info, _record in rows)
+
+
 # Review 0006, verdict: size ceilings per tier. "pilot" also wants a function
 # a movie executes and no stub; "weak" wants every loop count proven.
 TIERS = {
     "pilot": {"insns": 12, "sync": 0, "loops": 0, "bases": 1,
-              "executed": True, "stubs": False, "proven_loops": True},
+              "executed": True, "stubs": False, "proven_loops": True,
+              "hardware": False},
     "weak": {"insns": 30, "sync": 2, "loops": 1, "bases": None,
-             "executed": False, "stubs": True, "proven_loops": True},
+             "executed": False, "stubs": True, "proven_loops": True,
+             "hardware": False},
     "strong": {"insns": 80, "sync": 8, "loops": None, "bases": None,
-               "executed": False, "stubs": True, "proven_loops": False},
+               "executed": False, "stubs": True, "proven_loops": False,
+               "hardware": True},
 }
 MEMORY_BASE_MODES = frozenset({"ind", "postinc", "predec", "disp", "index"})
 
@@ -3274,7 +6014,8 @@ def sync_points_needed(info):
 def tier_filter(args):
     limits = dict(TIERS[args.tier]) if args.tier else {
         "insns": None, "sync": None, "loops": None, "bases": None,
-        "executed": False, "stubs": True, "proven_loops": False}
+        "executed": False, "stubs": True, "proven_loops": False,
+        "hardware": True}
     for key in ("insns", "sync", "loops", "bases"):
         value = getattr(args, "max_" + key)
         if value is not None:
@@ -3297,6 +6038,8 @@ def tier_problem(limits, shape):
         return "stub"
     if limits["proven_loops"] and not shape["proven"]:
         return "loop count"
+    if not limits["hardware"] and shape["hardware"] != "no":
+        return "hardware"
     return None
 
 
@@ -3322,7 +6065,9 @@ def eligible(args):
     limits = tier_filter(args)
     filtering = any(limits[key] is not None
                     for key in ("insns", "sync", "loops", "bases")) \
-        or limits["executed"] or not limits["stubs"]
+        or limits["executed"] or not limits["stubs"] \
+        or not limits["hardware"]
+    hardware = hardware_table() if filtering else {}
     if filtering:
         import hand_accept
         print("tier filter: %s" % " ".join(
@@ -3354,12 +6099,14 @@ def eligible(args):
                 "movies": hand_accept.movies_executing(entry) or [],
                 "proven": all(count is not None
                               for count, _reason in proofs.values()),
+                "hardware": hardware.get(entry, "unknown").split(":")[0],
             }
             if tier_problem(limits, shape) is not None:
                 continue
-            extra = " sync=%s bases=%d movies=%s" % (
+            extra = " sync=%s bases=%d movies=%s hw=%s" % (
                 "?" if shape["sync"] is None else shape["sync"],
-                shape["bases"], ",".join(shape["movies"]) or "none")
+                shape["bases"], ",".join(shape["movies"]) or "none",
+                shape["hardware"])
         print("rank=%d %06X %s insns=%d bytes=%d loops=%d mem=%d branches=%d "
               "edges=%d callers=%d:%s subsystem=%s name=%s%s"
               % (rank, entry, name, len(info.addresses), record["bytes"],
@@ -3515,6 +6262,125 @@ def print_lumps(info, weights, sync):
     return too_long
 
 
+def _machine_ready():
+    import shutil as _shutil
+    started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    while (_shutil.which("pgrep") and (
+            subprocess.run(["pgrep", "-f", "tools/[t]est_suite.py"],
+                           stdout=subprocess.DEVNULL).returncode == 0 or
+            subprocess.run(["pgrep", "-f", "tests/play/[c]heck_play"],
+                           stdout=subprocess.DEVNULL).returncode == 0)):
+        time.sleep(30)
+    while True:
+        text = subprocess.run(["free", "-m"], capture_output=True,
+                              text=True).stdout
+        for line in text.splitlines():
+            if line.startswith("Mem:"):
+                available = int(line.split()[6])
+                if available > 3000:
+                    log = os.environ.get("JUMP_COVERAGE_WAIT_LOG")
+                    if log:
+                        with open(log, "a", encoding="utf-8") as handle:
+                            handle.write("wait_start=%s wait_end=%s "
+                                         "available=%d\n"
+                                         % (started,
+                                            time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                                            available))
+                    return True
+                break
+        time.sleep(60)
+
+
+def measure_jump_coverage(fn, states, seed, label="jump-coverage"):
+    work = os.path.join(WORK_ROOT, "%06X" % fn, label)
+    os.makedirs(work, exist_ok=True)
+    rom = read_rom()
+    record = load_function(fn)
+    if record is None:
+        raise VerifyError("not a function in the analysis")
+    info = FunctionInfo(fn, record, rom)
+    if not info.ok:
+        raise VerifyError("not eligible: %s" % "; ".join(info.reasons))
+    body, source_path = find_original(fn, info)
+    if body is None:
+        raise VerifyError("cannot find the translated body")
+    proofs = prove_loop_counts(info)
+    pool = constant_pool(info, (), seed)
+    candidate = type("CoverageCandidate", (), {"sync": (), "directed": []})()
+    fields = cpu_struct_fields(os.path.join(PLATFORM, "m68k.h"))
+    index_directed = [info.jump_directed[key]
+                      for key in sorted(info.jump_directed)]
+    emit_case_header(os.path.join(work, "case_data.h"), info, fn, candidate,
+                     proofs, pool, fields, None, (), coverage_only=True,
+                     index_directed=index_directed)
+    emit_original(os.path.join(work, "original.c"), body)
+    binary = build_harness(work, fn, None, False)
+    marker, output = run_harness(
+        binary, seed, False, states, 0, min_edge_states(states), False)
+    line = next((item for item in output.splitlines()
+                 if item.startswith("JUMPCOVERAGE ")), "")
+    if not line:
+        raise VerifyError("coverage harness produced no JUMPCOVERAGE line:\n%s"
+                          % output[-2000:])
+    fields = dict(re.findall(r"(\w+)=(\S+)", line))
+    seen, total = (int(part) for part in fields["jump_targets"].split("/"))
+    outside, exit_states = (int(part)
+                            for part in fields["outside_target_states"].split("/"))
+    counted = int(fields["states"])
+    result = ("fn=%06X site=%s jump_targets=%d/%d outside_target_states=%d/%d "
+              "states=%d" % (fn, fields["site"], seen, total, outside,
+                             exit_states, counted))
+    return result, seen, total, counted
+
+
+def jump_coverage(args):
+    rom = read_rom()
+    fns = []
+    if args.all_recovered:
+        rows, _count, _total, _callers = collect_eligible(rom)
+        fns.extend(entry for entry, info, _record in rows
+                   if any(info.computed_targets.values()))
+    for item in args.fn or ():
+        for piece in item.split(","):
+            if piece.strip():
+                fns.append(address(piece.strip()))
+    wanted = []
+    seen = set()
+    for fn in fns:
+        if fn not in seen:
+            seen.add(fn)
+            wanted.append(fn)
+    if args.shard:
+        index_text, count_text = args.shard.split("/")
+        index, count = int(index_text), int(count_text)
+        if count < 1 or not 0 <= index < count:
+            raise VerifyError("bad shard %r" % args.shard)
+        wanted = [fn for position, fn in enumerate(wanted)
+                  if position % count == index]
+    if not wanted:
+        raise VerifyError("jump-coverage wants --fn or --all-recovered")
+    counts = {"full": 0, "partial": 0, "none": 0, "states": 0}
+    for position, fn in enumerate(wanted):
+        if args.wait_machine:
+            if position:
+                time.sleep(3)
+            _machine_ready()
+        seed = args.seed if args.seed is not None else CHECK_SEED_BASE + fn
+        line, seen_count, total, counted = measure_jump_coverage(
+            fn, args.states, seed, args.label)
+        print(line, flush=True)
+        if seen_count == total:
+            counts["full"] += 1
+        elif seen_count == 0:
+            counts["none"] += 1
+        else:
+            counts["partial"] += 1
+        counts["states"] += counted
+    print("jump-coverage functions=%d full=%d partial=%d none=%d states=%d"
+          % (len(wanted), counts["full"], counts["partial"], counts["none"],
+             counts["states"]))
+
+
 def lumps(args):
     fn = address(args.fn)
     label = check_label(args.label)
@@ -3607,7 +6473,42 @@ def lumps(args):
 
 CHECK_SEED_BASE = 20261209
 CHECK_CASE_KEYS = {"fn", "states", "shape", "expect", "seed", "open",
-                   "readability"}
+                   "readability", "live", "omits", "live_flag", "dead_flag",
+                   "lint_skipped", "shows_exit_states", "shows_jump_targets"}
+
+
+def omitted_flags_verdict(case):
+    """A LIVE fixture names the flags its C leaves unset (`omits=XNZVC`);
+    the current liveness table, not the fixture, says which of them are
+    dead. None when every omitted flag is dead (the run must PASS), else
+    the regex of the FAIL line the live ones must cause."""
+    import liveness
+    live, _reason = exit_liveness(case["fn"])
+    omitted = case["omits"].lower()
+    live_omitted = [flag for flag in omitted
+                    if live & liveness.parse_bits(flag.upper())]
+    if len(live_omitted) == len(omitted):
+        raise VerifyError("fixture %s: every flag it omits (%s) is live at "
+                          "%06X in the liveness table, so it no longer tests "
+                          "LIVE mode; pick a function with a dead flag"
+                          % (case["name"], case["omits"], case["fn"]))
+    if not live_omitted:
+        return None
+    return r"seed=\d+ flag_[%s]$" % "".join(live_omitted)
+
+
+def check_table_flags(case):
+    import liveness
+    live, _reason = exit_liveness(case["fn"])
+    for key, want_live in (("live_flag", True), ("dead_flag", False)):
+        for letter in case.get(key, "").lower():
+            is_live = bool(live & liveness.parse_bits(letter.upper()))
+            if is_live != want_live:
+                raise VerifyError(
+                    "fixture %s: the liveness table says flag %s is %s at "
+                    "%06X, so it no longer tests LIVE mode"
+                    % (case["name"], letter.upper(),
+                       "live" if is_live else "dead", case["fn"]))
 
 
 def read_case(directory):
@@ -3649,6 +6550,54 @@ def case_directories(kind):
             if os.path.isdir(os.path.join(root, name))]
 
 
+def exit_states_outcome(case, label, last):
+    result = os.path.join(WORK_ROOT, "%06X" % case["fn"], label, "result.txt")
+    try:
+        with open(result, "r", encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return "no result.txt"
+    counts = []
+    for build in ("O2", "O1+ubsan+asan"):
+        prefix = "build %s: " % build
+        line = next((item for item in lines if item.startswith(prefix)), "")
+        match = re.search(r"\bexit_states=(\d+)\b", line)
+        if match is None:
+            return "build %s has no exit_states" % build
+        counts.append(int(match.group(1)))
+    if any(count <= 0 for count in counts):
+        return "exit_states on the builds is %s, expected above 0 on both" \
+            % counts
+    match = re.search(r"\bexit_states=(\d+)\b", last)
+    if match is None or int(match.group(1)) <= 0:
+        return "the PASS line has no positive exit_states: %s" % last
+    return None
+
+
+def jump_targets_outcome(case, label, last):
+    result = os.path.join(WORK_ROOT, "%06X" % case["fn"], label, "result.txt")
+    try:
+        with open(result, "r", encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return "no result.txt"
+    for build in ("O2", "O1+ubsan+asan"):
+        prefix = "build %s: " % build
+        line = next((item for item in lines if item.startswith(prefix)), "")
+        match = re.search(r"\bjump_targets=(\d+)/(\d+)\b", line)
+        if match is None:
+            return "build %s has no jump_targets" % build
+        seen, total = int(match.group(1)), int(match.group(2))
+        if total <= 0 or seen != total:
+            return "build %s jump_targets=%d/%d, expected all taken" % (
+                build, seen, total)
+    match = re.search(r"\bjump_targets=(\d+)/(\d+)\b", last)
+    if match is None or int(match.group(2)) <= 0 \
+            or match.group(1) != match.group(2):
+        return "the PASS line does not show every jump target taken: %s" % last
+    return None
+
+
 def readability_outcome(case, label, code, last, output):
     """For a case with readability=<rules>: the run must have compared equal
     on both builds and then failed on exactly those error rules."""
@@ -3662,7 +6611,7 @@ def readability_outcome(case, label, code, last, output):
     errors = re.findall(r"^readability: errors (\S+)$", output, re.M)
     if code == 0 or not last.endswith(" readability"):
         return "did not fail on readability"
-    if not agreed:
+    if not agreed and wanted != "R11":
         return "the comparison did not pass before the readability verdict"
     if errors != [wanted]:
         return "broke %s, expected %s" % (errors[0] if errors else "nothing",
@@ -3736,6 +6685,8 @@ def run_verifier_subprocess(case, label):
                "verify", "--fn", "%06X" % case["fn"],
                "--states", str(case["states"]), "--seed", str(case["seed"]),
                "--candidate", case["directory"], "--label", label]
+    if case.get("live") == "1":
+        command.append("--live")
     env = dict(os.environ)
     env.pop("VERIFY_SEED_FILE", None)
     result = subprocess.run(command, cwd=ROOT, capture_output=True,
@@ -4046,18 +6997,317 @@ def check_names_identity():
         SELFTEST_NAMES_FN, what)
 
 
+def check_stub_control(accepted_cases):
+    """The exit stub must end the original run: with the stub left as a plain
+    return, the jump fixture must fail with exit_kind."""
+    global TEST_DIR
+    case = next((item for item in accepted_cases
+                 if item["name"] == "exit_jump_012062"), None)
+    if case is None:
+        return ["fixture exit_jump_012062 is missing"], ""
+    directory = os.path.join(WORK_ROOT, "check-stub-control")
+    os.makedirs(directory, exist_ok=True)
+    with open(os.path.join(TEST_DIR, "harness.c"), "r",
+              encoding="utf-8") as handle:
+        text = handle.read()
+    pattern = re.compile(
+        r"_Noreturn void verify_leaf_original_exit\(struct cpu \*c, "
+        r"uint32_t target\)\n\{.*?\n\}", re.S)
+    replacement = (
+        "void verify_leaf_original_exit(struct cpu *c, uint32_t target)\n"
+        "{\n  (void)record_original_exit;\n  (void)c;\n  (void)target;\n}")
+    modified, count = pattern.subn(replacement, text, count=1)
+    if count != 1:
+        return ["harness.c does not hold the original-exit stub"], ""
+    with open(os.path.join(directory, "harness.c"), "w",
+              encoding="utf-8", newline="\n") as handle:
+        handle.write(modified)
+    args = argparse.Namespace(
+        fn="%06X" % case["fn"], states=case["states"], seed=case["seed"],
+        candidate=case["directory"], source=None, meta=None, states_file=None,
+        sync=None, label="check-stub-control", live=False,
+        directed_variants=DEFAULT_DIRECTED_VARIANTS)
+    import contextlib
+    import io
+    buffer = io.StringIO()
+    saved = TEST_DIR
+    TEST_DIR = directory
+    try:
+        with contextlib.redirect_stdout(buffer):
+            code = verify(args)
+    finally:
+        TEST_DIR = saved
+    lines = [line for line in buffer.getvalue().splitlines()
+             if line.startswith(("PASS:", "FAIL:"))]
+    last = lines[-1] if lines else ""
+    if code == 0 or not last.startswith("FAIL:"):
+        return ["the stub control did not fail: %r" % last], last
+    if not re.search(r"seed=\d+ exit_kind$", last):
+        return ["the stub control failed for the wrong reason: %r" % last], last
+    return [], last
+
+
+def run_control_verify(case, label, test_dir=None, states=None, candidate=None):
+    global TEST_DIR
+    args = argparse.Namespace(
+        fn="%06X" % case["fn"],
+        states=case["states"] if states is None else states,
+        seed=case["seed"],
+        candidate=candidate or case["directory"],
+        source=None, meta=None, states_file=None, sync=None,
+        label=label, live=False,
+        directed_variants=DEFAULT_DIRECTED_VARIANTS)
+    import contextlib
+    import io
+    buffer = io.StringIO()
+    saved = TEST_DIR
+    if test_dir is not None:
+        TEST_DIR = test_dir
+    try:
+        with contextlib.redirect_stdout(buffer):
+            code = verify(args)
+    finally:
+        TEST_DIR = saved
+    lines = [line for line in buffer.getvalue().splitlines()
+             if line.startswith(("PASS:", "FAIL:"))]
+    return code, (lines[-1] if lines else ""), buffer.getvalue()
+
+
+def scratch_harness(directory, edits):
+    global TEST_DIR
+    os.makedirs(directory, exist_ok=True)
+    with open(os.path.join(TEST_DIR, "harness.c"), "r",
+              encoding="utf-8") as handle:
+        text = handle.read()
+    for old, new in edits:
+        if text.count(old) != 1:
+            return None
+        text = text.replace(old, new, 1)
+    with open(os.path.join(directory, "harness.c"), "w",
+              encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+    return directory
+
+
+def check_computed_exit_control(accepted_cases):
+    case = next((item for item in accepted_cases
+                 if item["name"] == "jump_table_035822"), None)
+    if case is None:
+        return ["fixture jump_table_035822 is missing"], ""
+    old = (
+        "static int computed_exit_site(uint32_t site)\n"
+        "{\n"
+        "  for (int index = 0; index < CASE_EXIT_COUNT; index++) {\n"
+        "    if (case_exits[index].kind == EXIT_COMPUTED\n"
+        "        && case_exits[index].site == site)\n"
+        "      return 1;\n"
+        "  }\n"
+        "  return 0;\n"
+        "}")
+    new = (
+        "static int computed_exit_site(uint32_t site)\n"
+        "{\n"
+        "  (void)site;\n"
+        "  return 0;\n"
+        "}")
+    directory = scratch_harness(
+        os.path.join(WORK_ROOT, "check-computed-exit-control"),
+        [(old, new)])
+    if directory is None:
+        return ["harness.c does not hold computed_exit_site"], ""
+    code, last, _output = run_control_verify(
+        case, "check-computed-exit-control", test_dir=directory, states=20)
+    if code == 0 or not last.startswith("FAIL:") \
+            or not last.endswith("not_enough_valid_states"):
+        return ["with computed exit recognition absent the fixture did not "
+                "fail as invalid: %r" % last], last
+    return [], last
+
+
+def check_computed_target_control(mutant_cases):
+    case = next((item for item in mutant_cases
+                 if item["name"] == "jump-wrong-index-035822"), None)
+    if case is None:
+        return ["mutant jump-wrong-index-035822 is missing"], ""
+    old = "  if (g_run[0].exit_target != g_run[1].exit_target) {"
+    new = "  if (0) {"
+    directory = scratch_harness(
+        os.path.join(WORK_ROOT, "check-computed-target-control"),
+        [(old, new)])
+    if directory is None:
+        return ["harness.c does not hold the exit target comparison"], ""
+    code, last, _output = run_control_verify(
+        case, "check-computed-target-control", test_dir=directory,
+        states=4000)
+    if code != 0 or not last.startswith("PASS:"):
+        return ["with the exit target comparison absent the wrong-index "
+                "mutant did not pass: %r" % last], last
+    return [], last
+
+
+def check_jump_targets_control(accepted_cases):
+    case = next((item for item in accepted_cases
+                 if item["name"] == "jump_table_035822"), None)
+    if case is None:
+        return ["fixture jump_table_035822 is missing"], ""
+    old = (
+        "  for (int target = 0; target < CASE_JUMP_TARGET_COUNT; target++) {\n"
+        "    if (g_jump_target_seen[target]) continue;\n"
+        "    printf(\"uncovered jump target %06\" PRIX32 \" -> %06\" PRIX32 "
+        "\"\\n\",\n"
+        "           case_jump_targets[target].site, "
+        "case_jump_targets[target].target);\n"
+        "    failures = 1;\n"
+        "  }")
+    if old.count("uncovered jump target") != 1:
+        return ["coverage check text malformed"], ""
+    new = "  (void)g_jump_target_seen;"
+    loop_old = ("  for (long line = 0; line < INDEX_DIRECTED_STATE_COUNT; "
+                "line++) {")
+    loop_new = ("  for (long line = 0; line < INDEX_DIRECTED_STATE_COUNT; "
+                "line++) {\n    (void)line;\n    break;")
+    skip = scratch_harness(
+        os.path.join(WORK_ROOT, "check-jump-targets-control-skip-index"),
+        [(loop_old, loop_new)])
+    if skip is None:
+        return ["harness.c does not hold the index directed state loop"], ""
+    directory = scratch_harness(
+        os.path.join(WORK_ROOT, "check-jump-targets-control"),
+        [(loop_old, loop_new), (old, new)])
+    if directory is None:
+        return ["harness.c does not hold the jump target coverage check"], ""
+    code, last, _output = run_control_verify(
+        case, "check-jump-targets-control-pristine", test_dir=skip, states=2)
+    if code == 0 or not last.startswith("FAIL:") \
+            or not last.endswith("coverage"):
+        return ["with the jump target coverage check present, two states "
+                "did not fail coverage: %r" % last], last
+    code, last, _output = run_control_verify(
+        case, "check-jump-targets-control-absent", test_dir=directory,
+        states=2)
+    if code != 0 or not last.startswith("PASS:"):
+        return ["with the jump target coverage check absent, two states "
+                "did not pass: %r" % last], last
+    return [], last
+
+
+def check_index_directed_control(accepted_cases):
+    case = next((item for item in accepted_cases
+                 if item["name"] == "jump_table_0C9CD0"), None)
+    if case is None:
+        return ["fixture jump_table_0C9CD0 is missing"], ""
+    old = ("  for (long line = 0; line < INDEX_DIRECTED_STATE_COUNT; "
+           "line++) {")
+    new = ("  for (long line = 0; line < INDEX_DIRECTED_STATE_COUNT; "
+           "line++) {\n    (void)line;\n    break;")
+    directory = scratch_harness(
+        os.path.join(WORK_ROOT, "check-index-directed-control"), [(old, new)])
+    if directory is None:
+        return ["harness.c does not hold the index directed state loop"], ""
+    code, last, _output = run_control_verify(
+        case, "check-index-directed-control", test_dir=directory)
+    if code == 0 or not last.startswith("FAIL:") \
+            or not last.endswith("coverage"):
+        return ["with directed index states disabled the unmasked fixture "
+                "did not fail coverage: %r" % last], last
+    return [], last
+
+
+def check_computed_membership_control():
+    directory = os.path.join(WORK_ROOT, "check-computed-membership-control")
+    candidate = os.path.join(directory, "candidate")
+    os.makedirs(candidate, exist_ok=True)
+    with open(os.path.join(candidate, "fn_035822.c"), "w",
+              encoding="utf-8", newline="\n") as handle:
+        handle.write(
+            "#include \"m68k.h\"\n"
+            "#include \"m68k_hand.h\"\n\n"
+            "void hand_035822(struct cpu *c)\n"
+            "{\n"
+            "  SYNC(0x035822);\n"
+            "  CHARGE(462);\n"
+            "  m68k_jump_to(c, 0x004C3E, 0x035838);\n"
+            "}\n")
+    with open(os.path.join(candidate, "meta.txt"), "w",
+              encoding="utf-8", newline="\n") as handle:
+        handle.write("name=dispatch_object_state\nsync=\n")
+    case = {"fn": 0x035822, "states": 400, "seed": 20480379,
+            "directory": candidate}
+    code, last, _output = run_control_verify(
+        case, "check-computed-membership-control-pristine")
+    expected = ("m68k_jump_to target 0x004C3E is not in the recovered "
+                "target set of 0x035838")
+    if code == 0 or expected not in last:
+        return ["the membership lint did not refuse the literal target: %r"
+                % last], last
+    saved = globals()["computed_membership_problem"]
+    try:
+        globals()["computed_membership_problem"] = lambda *args: None
+        code, absent_last, _output = run_control_verify(
+            case, "check-computed-membership-control-absent")
+    finally:
+        globals()["computed_membership_problem"] = saved
+    if absent_last == last or expected in absent_last:
+        return ["with the membership check absent the refusal did not "
+                "change: %r" % absent_last], absent_last
+    return [], absent_last
+
+
+CHECK_SELF_PARTS = (
+    "game-flags", "hidden-seed", "names-identity", "readability-debt",
+    "stub-control", "computed-exit-control", "computed-target-control",
+    "jump-targets-control", "computed-membership-control",
+    "index-directed-control", "hand-accept")
+CHECK_CASE_KINDS = (("accepted", "accepted"), ("mutants", "mutants"),
+                    ("seed", "seed_fixtures"), ("open", "open"))
+
+
+def check_parts():
+    """(kind, name) of every independent part of check(), in its order."""
+    parts = [("self", name) for name in CHECK_SELF_PARTS]
+    for kind, directory in CHECK_CASE_KINDS:
+        parts += [(kind, os.path.basename(path))
+                  for path in case_directories(directory)]
+    return parts
+
+
+def check_hand_accept_self_test():
+    result = subprocess.run(
+        [sys.executable, os.path.join(ROOT, "tools", "hand_accept.py"),
+         "self-test"], cwd=ROOT, capture_output=True, text=True)
+    lines = (result.stdout + result.stderr).strip().splitlines()
+    last = lines[-1] if lines else ""
+    if result.returncode == 0 and last.startswith("PASS:"):
+        return [], last
+    return ["hand_accept.py self-test exit %d: %s"
+            % (result.returncode, last)], last
+
+
 def check(args):
+    if args.list:
+        for kind, name in check_parts():
+            print(kind, name)
+        return 0
     only = {name for name in args.only.split(",") if name}
     failures = []
     accepted_cases = [read_case(path) for path in case_directories("accepted")]
     mutant_cases = [read_case(path) for path in case_directories("mutants")]
     open_cases = [read_case(path) for path in case_directories("open")]
+    seed_root = os.path.join(TEST_DIR, "seed_fixtures")
+    seed_cases = ([read_case(path) for path in
+                   sorted(os.path.join(seed_root, name)
+                          for name in os.listdir(seed_root)
+                          if os.path.isdir(os.path.join(seed_root, name)))]
+                  if os.path.isdir(seed_root) else [])
     for case in mutant_cases:
         if not case["expect"]:
             raise VerifyError("mutant %s has no expect= line" % case["name"])
     for case in open_cases:
         if not case.get("open"):
             raise VerifyError("open attack %s has no open= line" % case["name"])
+    for case in accepted_cases + mutant_cases:
+        if case.get("live_flag") or case.get("dead_flag"):
+            check_table_flags(case)
 
     if not only or "game-flags" in only:
         source = os.path.relpath(os.path.join(
@@ -4105,7 +7355,54 @@ def check(args):
                   "exactly the broken rules; an empty list gives no debt; a "
                   "function not shipped before the rules cannot be listed")
 
+    if not only or "stub-control" in only:
+        problems, control_last = check_stub_control(accepted_cases)
+        if problems:
+            failures.append("stub-control")
+            print("not ok stub-control: %s" % "; ".join(problems))
+        else:
+            print("ok stub-control: a stub that returns instead of ending "
+                  "the run fails the check: %s" % control_last)
+
+    controls = (
+        ("computed-exit-control",
+         lambda: check_computed_exit_control(accepted_cases),
+         "computed exit recognition absent makes the jump-table fixture fail "
+         "as invalid"),
+        ("computed-target-control",
+         lambda: check_computed_target_control(mutant_cases),
+         "exit target comparison absent makes the wrong-index mutant pass"),
+        ("jump-targets-control",
+         lambda: check_jump_targets_control(accepted_cases),
+         "jump target coverage check absent lets a partial run pass"),
+        ("computed-membership-control",
+         check_computed_membership_control,
+         "recovered-target membership lint absent changes the refusal"),
+        ("index-directed-control",
+         lambda: check_index_directed_control(accepted_cases),
+         "directed index states disabled makes the unmasked jump-table "
+         "fixture fail coverage"),
+        ("hand-accept", check_hand_accept_self_test,
+         "a LIVE=1 install is refused while a live condition is unmet, a "
+         "staged or shipped file changed after verification is refused, and "
+         "single and batch acceptance run the acceptance state count"),
+    )
+    for control_name, control, description in controls:
+        if only and control_name not in only:
+            continue
+        try:
+            problems, control_last = control()
+        except Exception as error:
+            problems, control_last = ["control raised %s" % error], ""
+        if problems:
+            failures.append(control_name)
+            print("not ok %s: %s" % (control_name, "; ".join(problems)))
+        else:
+            print("ok %s: %s: %s" % (control_name, description,
+                                     control_last))
+
     accepted = 0
+    readability_debt = 0
     for case in accepted_cases:
         if only and case["name"] not in only:
             continue
@@ -4114,8 +7411,8 @@ def check(args):
         if case.get("readability"):
             problem = readability_outcome(case, label, code, last, output)
             if problem is None:
-                accepted += 1
-                print("ok accepted %s %06X (%s): both builds agree; "
+                readability_debt += 1
+                print("ok readability-debt %s %06X (%s): both builds agree; "
                       "readability errors %s as expected (a shape written "
                       "before the rules): %s"
                       % (case["name"], case["fn"], case.get("shape", "-"),
@@ -4125,7 +7422,31 @@ def check(args):
                 print("not ok accepted %s %06X: %s: %s"
                       % (case["name"], case["fn"], problem, last))
                 print(output[-4000:])
+        elif case.get("omits") and omitted_flags_verdict(case) is not None:
+            pattern = omitted_flags_verdict(case)
+            if code != 0 and re.search(pattern, last):
+                accepted += 1
+                print("ok accepted %s %06X (%s): the table makes an omitted "
+                      "flag live, and the verifier reports it (%s): %s"
+                      % (case["name"], case["fn"], case.get("shape", "-"),
+                         pattern, last))
+            else:
+                failures.append(case["name"])
+                print("not ok accepted %s %06X: the table makes an omitted "
+                      "flag live, expected %s: %s"
+                      % (case["name"], case["fn"], pattern, last))
+                print(output[-4000:])
         elif code == 0 and last.startswith("PASS:"):
+            exit_problem = (exit_states_outcome(case, label, last)
+                            if case.get("shows_exit_states") else None)
+            if exit_problem is None and case.get("shows_jump_targets"):
+                exit_problem = jump_targets_outcome(case, label, last)
+            if exit_problem is not None:
+                failures.append(case["name"])
+                print("not ok accepted %s %06X: %s: %s"
+                      % (case["name"], case["fn"], exit_problem, last))
+                print(output[-4000:])
+                continue
             accepted += 1
             print("ok accepted %s %06X (%s): %s"
                   % (case["name"], case["fn"], case.get("shape", "-"), last))
@@ -4151,13 +7472,100 @@ def check(args):
             matched = []
             last = "%s (%s)" % (last, problem)
         if code != 0 and last.startswith("FAIL:") and matched:
-            rejected += 1
-            print("ok rejected %s: %s" % (case["name"], last[:240]))
+            skipped_problem = None
+            skipped_last = ""
+            if case.get("lint_skipped"):
+                import contextlib
+                import io
+                buffer = io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(buffer):
+                        skipped_code = verify_comparison_only(
+                            case["fn"], case["directory"],
+                            states=case["states"], seed=case["seed"],
+                            label="check-mutant-lint-skipped-"
+                            + case["name"])
+                except VerifyError as error:
+                    skipped_last = "FAIL: verify-leaf FN=%06X seed=%d %s" % (
+                        case["fn"], case["seed"], error)
+                    skipped_code = 1
+                else:
+                    skipped_lines = [line for line in buffer.getvalue()
+                                     .splitlines()
+                                     if line.startswith(("PASS:", "FAIL:"))]
+                    skipped_last = skipped_lines[-1] if skipped_lines else ""
+                    skipped_code = 0 if skipped_last.startswith("PASS:") else 1
+                if not (skipped_code != 0
+                        and skipped_last.startswith("FAIL: verify-leaf")
+                        and re.search(case["lint_skipped"], skipped_last)
+                        and "lint:" not in skipped_last
+                        and not skipped_last.endswith(" readability")):
+                    skipped_problem = ("lint-skipped run gave %r, expected %s"
+                                       % (skipped_last,
+                                          case["lint_skipped"]))
+            if skipped_problem is not None:
+                failures.append(case["name"] + "-lint-skipped")
+                print("not ok rejected %s lint-skipped: %s"
+                      % (case["name"], skipped_problem))
+                print(output[-4000:])
+            else:
+                rejected += 1
+                print("ok rejected %s: %s" % (case["name"], last[:240]))
         else:
             failures.append(case["name"])
             print("not ok rejected %s (code %d, expected one of %s): %s"
                   % (case["name"], code, case["expect"], last))
             print(output[-4000:])
+
+    seed_found = 0
+    seed_lint_refused = 0
+    open_seed = []
+    for case in seed_cases:
+        if only and case["name"] not in only:
+            continue
+        label = "check-seed-lint-" + case["name"]
+        code, last, output = run_verifier_subprocess(case, label)
+        r11 = re.search(r"^readability: R11 error:", output, re.M) is not None
+        if code != 0 and last.startswith("FAIL:") and \
+                last.endswith(" readability") and r11:
+            seed_lint_refused += 1
+        else:
+            failures.append("seed-lint-" + case["name"])
+            print("not ok seed fixture %s normal run did not refuse R11: %s"
+                  % (case["name"], last))
+            print(output[-4000:])
+        import contextlib
+        import io
+        buffer = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buffer):
+                verify_comparison_only(case["fn"], case["directory"],
+                                       states=DEFAULT_STATES,
+                                       seed=case["seed"],
+                                       label="check-seed-compare-"
+                                       + case["name"])
+        except VerifyError as error:
+            comparison_last = "FAIL: verify-leaf FN=%06X seed=%d %s" % (
+                case["fn"], case["seed"], error)
+            comparison_code = 1
+        else:
+            lines = [line for line in buffer.getvalue().splitlines()
+                     if line.startswith(("PASS:", "FAIL:"))]
+            comparison_last = lines[-1] if lines else ""
+            comparison_code = 0 if comparison_last.startswith("PASS:") else 1
+        found = (comparison_code != 0
+                 and comparison_last.startswith("FAIL: verify-leaf")
+                 and not comparison_last.endswith(" readability")
+                 and "lint:" not in comparison_last)
+        if found:
+            seed_found += 1
+            print("ok seed fixture %s: lint R11 refused; comparison alone "
+                  "found it: %s" % (case["name"], comparison_last))
+        else:
+            open_seed.append(case["name"])
+            print("open seed fixture %s: lint R11 refused=%s; comparison "
+                  "alone did not find it: %s"
+                  % (case["name"], seed_lint_refused > 0, comparison_last))
 
     still_open = 0
     for case in open_cases:
@@ -4175,14 +7583,23 @@ def check(args):
 
     ran_accepted = sum(1 for case in accepted_cases
                        if not only or case["name"] in only)
+    open_attacks = still_open + len(open_seed)
+    open_seed_text = ",".join(open_seed) or "-"
     if failures:
-        print("FAIL: check-verify-leaf accepted=%d/%d mutants_rejected=%d/%d "
-              "open_attacks=%d failing=%s"
-              % (accepted, ran_accepted, rejected, ran_mutants, still_open,
-                 ",".join(failures)))
+        print("FAIL: check-verify-leaf accepted=%d/%d "
+              "(equal on sampled states, not proven equal) "
+              "readability_debt=%d mutants_rejected=%d/%d "
+              "open_attacks=%d seed_fixtures_found=%d/%d open_seed=%s "
+              "failing=%s"
+              % (accepted, ran_accepted, readability_debt, rejected,
+                 ran_mutants, open_attacks, seed_found, len(seed_cases),
+                 open_seed_text, ",".join(failures)))
         return 1
-    print("PASS: check-verify-leaf accepted=%d mutants_rejected=%d/%d "
-          "open_attacks=%d" % (accepted, rejected, ran_mutants, still_open))
+    print("PASS: check-verify-leaf accepted=%d (equal on sampled states, "
+          "not proven equal) readability_debt=%d mutants_rejected=%d/%d "
+          "open_attacks=%d seed_fixtures_found=%d/%d open_seed=%s"
+          % (accepted, readability_debt, rejected, ran_mutants, open_attacks,
+             seed_found, len(seed_cases), open_seed_text))
     return 0
 
 
@@ -4200,6 +7617,7 @@ def main(argv):
     verify_parser.add_argument("--sync")
     verify_parser.add_argument("--states-file")
     verify_parser.add_argument("--label", default="")
+    verify_parser.add_argument("--live", action="store_true")
     verify_parser.add_argument("--directed-variants", type=int,
                                default=DEFAULT_DIRECTED_VARIANTS)
 
@@ -4217,6 +7635,15 @@ def main(argv):
                                  help="only functions a recorded movie runs")
     eligible_parser.add_argument("--no-stubs", action="store_true")
 
+    coverage_parser = sub.add_parser("jump-coverage")
+    coverage_parser.add_argument("--fn", action="append")
+    coverage_parser.add_argument("--all-recovered", action="store_true")
+    coverage_parser.add_argument("--states", type=int, default=DEFAULT_STATES)
+    coverage_parser.add_argument("--seed", type=lambda value: int(value, 0))
+    coverage_parser.add_argument("--label", default="jump-coverage")
+    coverage_parser.add_argument("--shard")
+    coverage_parser.add_argument("--wait-machine", action="store_true")
+
     lumps_parser = sub.add_parser("lumps")
     lumps_parser.add_argument("--fn", required=True)
     lumps_parser.add_argument("--sync", default="")
@@ -4224,6 +7651,7 @@ def main(argv):
 
     check_parser = sub.add_parser("check")
     check_parser.add_argument("--only", default="")
+    check_parser.add_argument("--list", action="store_true")
 
     args = parser.parse_args(argv)
     try:
@@ -4242,6 +7670,9 @@ def main(argv):
             return eligible(args)
         if args.command == "lumps":
             return lumps(args)
+        if args.command == "jump-coverage":
+            jump_coverage(args)
+            return 0
         if args.command == "check":
             return check(args)
     except VerifyError as error:
@@ -4251,6 +7682,8 @@ def main(argv):
         elif args.command == "lumps":
             print("FAIL: verify-leaf-lumps FN=%s %s"
                   % (str(args.fn).upper(), error))
+        elif args.command == "jump-coverage":
+            print("FAIL: verify-leaf-jump-coverage %s" % error)
         else:
             print("FAIL: verify-leaf %s" % error)
         return 1

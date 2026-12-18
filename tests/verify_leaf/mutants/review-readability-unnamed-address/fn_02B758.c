@@ -2,7 +2,7 @@
 #include "m68k_hand.h"
 #include "names.h"
 
-#define SPARE_FLAGS 0xFFFFE6A8u
+#define SPARE_FLAGS 0xFFFF0001u
 
 void hand_02B758(struct cpu *c)
 {

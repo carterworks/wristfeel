@@ -13,6 +13,9 @@
 #include "bus.h"
 
 #include "case_data.h"
+#ifndef CASE_COVERAGE_ONLY
+#define CASE_COVERAGE_ONLY 0
+#endif
 
 #define SYNC_CAP (1u << 20)
 #define INSN_BUDGET 4000000
@@ -21,6 +24,17 @@
 #define DIRECTED_ATTEMPT_FACTOR 8
 #define READ_LOG_CAP 4096
 #define MAX_REPAIRS 8
+#define ACCESS_LOG_CAP 256
+/* MF1 (review 0009 m2): one generated state in ALIAS_SHARE moves one memory
+   operand of the original so that its bytes overlap another's, through the
+   base register that forms it or through the RAM value that indexes it.
+   Independent random registers almost never alias. A state counts as aliased
+   only when the re-run original takes the same number of accesses and the
+   two chosen ones overlap. It cannot move an absolute operand, an index held
+   in a data register, an index whose +1 moves the operand by other than 1, 2
+   or 4 bytes, an access outside work RAM, or the 257th access onwards. */
+#define ALIAS_SHARE 4u
+#define ALIAS_ATTEMPTS 6
 #define MUTATION_ROUNDS 3
 #define PARENTS_PER_EDGE 8
 #define FOCUS_ATTEMPT_FACTOR 64
@@ -33,8 +47,16 @@ enum {
   JMP_TRAP,
   JMP_BUDGET,
   JMP_LEFT,
+  JMP_EXIT,
   JMP_CAPTURE,
   JMP_ALARM,
+};
+
+enum {
+  EXIT_RETURN = 0,
+  EXIT_JUMP = 1,
+  EXIT_FALL = 2,
+  EXIT_COMPUTED = 3,
 };
 
 enum {
@@ -73,6 +95,8 @@ enum {
   FAIL_CANDIDATE_TIMEOUT,
   FAIL_LEFT_FUNCTION,
   FAIL_EXTRA_READ,
+  FAIL_EXIT_KIND,
+  FAIL_EXIT_TARGET,
 };
 
 enum { KIND_GENERATED = 0, KIND_DIRECTED = 1, KINDS = 2, KIND_FOCUSED = 2 };
@@ -101,6 +125,9 @@ struct side_run {
   uint32_t fault_addr;
   uint32_t trap_pc;
   uint32_t left_pc;
+  int exit_kind;
+  uint32_t exit_target;
+  uint32_t exit_site;
   int budget_kind;
   int extra_read;
   uint32_t extra_read_addr;
@@ -127,6 +154,12 @@ struct read_entry {
   uint32_t addr;
   uint32_t value;
   uint8_t size;
+};
+
+struct access_entry {
+  uint32_t addr;
+  uint8_t size;
+  uint8_t write;
 };
 
 struct cpu g_cpu;
@@ -164,6 +197,10 @@ static uint8_t g_capture_ram[0x10000];
 
 static int g_logging;
 static int g_in_wide_read;
+static int g_in_wide_write;
+static struct access_entry g_access[ACCESS_LOG_CAP];
+static int g_access_count;
+static int g_state_aliased;
 static struct read_entry g_reads[READ_LOG_CAP];
 static int g_read_count;
 static uint32_t g_read_stamp[0x10000];
@@ -183,6 +220,12 @@ static int g_state_boundary;
 static int g_state_perturbed;
 static int g_state_repairs;
 static int g_state_mutation_rounds;
+
+static unsigned int g_exit_kinds_seen;
+static unsigned long long g_exit_states;
+static unsigned long long
+    g_jump_target_seen[CASE_JUMP_TARGET_COUNT ? CASE_JUMP_TARGET_COUNT : 1];
+static unsigned long long g_outside_target_states;
 
 static unsigned long long g_insn_states[KINDS][CASE_INSN_COUNT];
 static unsigned long long g_edge_states[KINDS][CASE_EDGE_COUNT ? CASE_EDGE_COUNT : 1];
@@ -206,6 +249,7 @@ static uint32_t g_mark_serial[0x10000];
 static uint32_t g_mark_generation;
 
 #define DIRECTED_TAG 0xD000000000000000ull
+#define INDEX_DIRECTED_TAG 0xC000000000000000ull
 #define FOCUS_TAG 0xE000000000000000ull
 
 static void alarm_handler(int signal_number)
@@ -318,6 +362,17 @@ static void memory_fault(int kind, uint32_t addr)
   siglongjmp(g_jmp, JMP_FAULT);
 }
 
+static void log_access(uint32_t addr, unsigned size, int write)
+{
+  if (!g_logging || g_side != 0 || g_access_count >= ACCESS_LOG_CAP) return;
+  uint32_t target = addr & 0xFFFFFFu;
+  if (target < 0xE00000u) return;
+  g_access[g_access_count].addr = target;
+  g_access[g_access_count].size = (uint8_t)size;
+  g_access[g_access_count].write = (uint8_t)write;
+  g_access_count++;
+}
+
 static void log_read(uint32_t addr, uint32_t value, unsigned size)
 {
   if (!g_logging || g_side != 0 || g_in_wide_read) return;
@@ -386,6 +441,7 @@ uint8_t rd8(uint32_t addr)
   uint8_t value = raw_rd8(addr);
   track_ram_read(addr, 1);
   log_read(addr, value, 1);
+  log_access(addr, 1, 0);
   return value;
 }
 
@@ -394,6 +450,7 @@ uint16_t rd16(uint32_t addr)
   uint16_t value = raw_rd16(addr);
   track_ram_read(addr, 2);
   log_read(addr, value, 2);
+  if (!g_in_wide_read) log_access(addr, 2, 0);
   return value;
 }
 
@@ -403,11 +460,13 @@ uint32_t rd32(uint32_t addr)
   uint32_t value = ((uint32_t)raw_rd16(addr) << 16) | raw_rd16(addr + 2u);
   track_ram_read(addr, 4);
   log_read(addr, value, 4);
+  log_access(addr, 4, 0);
   return value;
 }
 
 void wr8(uint32_t addr, uint8_t value)
 {
+  log_access(addr, 1, 1);
   uint32_t target = addr & 0xFFFFFFu;
   if (target < 0x400000u) memory_fault(FAULT_ROM_WRITE, addr);
   if (target >= 0xE00000u) {
@@ -419,6 +478,7 @@ void wr8(uint32_t addr, uint8_t value)
 
 void wr16(uint32_t addr, uint16_t value)
 {
+  if (!g_in_wide_write) log_access(addr, 2, 1);
   if (addr & 1u) memory_fault(FAULT_ODD, addr);
   uint32_t target = addr & 0xFFFFFFu;
   if (target < 0x400000u) memory_fault(FAULT_ROM_WRITE, addr);
@@ -433,9 +493,12 @@ void wr16(uint32_t addr, uint16_t value)
 
 void wr32(uint32_t addr, uint32_t value)
 {
+  log_access(addr, 4, 1);
   if (addr & 1u) memory_fault(FAULT_ODD, addr);
+  g_in_wide_write = 1;
   wr16(addr, (uint16_t)(value >> 16));
   wr16(addr + 2u, (uint16_t)value);
+  g_in_wide_write = 0;
 }
 
 static uint32_t pool_value(uint64_t *rng)
@@ -514,9 +577,73 @@ _Noreturn void m68k_trap_unknown(struct cpu *c)
   siglongjmp(g_jmp, JMP_TRAP);
 }
 
+static int computed_exit_site(uint32_t site)
+{
+  for (int index = 0; index < CASE_EXIT_COUNT; index++) {
+    if (case_exits[index].kind == EXIT_COMPUTED
+        && case_exits[index].site == site)
+      return 1;
+  }
+  return 0;
+}
+
+static int direct_exit_kind_for(uint32_t site, uint32_t target)
+{
+  for (int index = 0; index < CASE_EXIT_COUNT; index++) {
+    if ((case_exits[index].kind == EXIT_JUMP
+         || case_exits[index].kind == EXIT_FALL)
+        && case_exits[index].site == site
+        && case_exits[index].target == target)
+      return case_exits[index].kind;
+  }
+  for (int index = 0; index < CASE_EXIT_COUNT; index++) {
+    if ((case_exits[index].kind == EXIT_JUMP
+         || case_exits[index].kind == EXIT_FALL)
+        && case_exits[index].target == target)
+      return case_exits[index].kind;
+  }
+  return -1;
+}
+
+static void record_original_exit(struct cpu *c, uint32_t target)
+{
+  struct side_run *run = &g_run[0];
+  uint32_t site = c->insn_pc & 0xFFFFFFu;
+  int kind = direct_exit_kind_for(site, target & 0xFFFFFFu);
+  if (kind < 0)
+    die("original tail exit to an address not in the exit table");
+  run->exit_kind = kind;
+  run->exit_target = target & 0xFFFFFFu;
+  run->exit_site = site;
+}
+
+_Noreturn void verify_leaf_original_exit(struct cpu *c, uint32_t target)
+{
+  record_original_exit(c, target);
+  siglongjmp(g_jmp, JMP_EXIT);
+}
+
 _Noreturn void m68k_jump(struct cpu *c)
 {
-  g_run[g_side].left_pc = c->pc;
+  struct side_run *run = &g_run[g_side];
+  run->left_pc = c->pc;
+  uint32_t target = c->pc & 0xFFFFFFu;
+  uint32_t site = c->jump_from & 0xFFFFFFu;
+  if (computed_exit_site(site)) {
+    run->exit_kind = EXIT_COMPUTED;
+    run->exit_target = target;
+    run->exit_site = site;
+    siglongjmp(g_jmp, JMP_EXIT);
+  }
+  if (g_side == 1) {
+    int kind = direct_exit_kind_for(site, target);
+    if (kind >= 0) {
+      run->exit_kind = kind;
+      run->exit_target = target;
+      run->exit_site = site;
+      siglongjmp(g_jmp, JMP_EXIT);
+    }
+  }
   siglongjmp(g_jmp, JMP_LEFT);
 }
 
@@ -669,14 +796,17 @@ static uint32_t biased_address(uint64_t *state)
   return (uint32_t)rnd_next(state) & 0x00FFFFFEu;
 }
 
-static void apply_directed(uint64_t token)
+static void apply_directed_table(uint64_t token,
+                                 const struct directed_state *states,
+                                 unsigned count,
+                                 const struct directed_constraint *constraints)
 {
   uint32_t line = (uint32_t)((token >> 32) & 0xFFFFu);
-  if (line >= DIRECTED_STATE_COUNT) return;
-  const struct directed_state *state = &directed_states[line];
+  if (line >= count) return;
+  const struct directed_state *state = &states[line];
   for (unsigned index = 0; index < state->count; index++) {
     const struct directed_constraint *item =
-        &directed_constraints[state->first + index];
+        &constraints[state->first + index];
     switch (item->kind) {
     case DIR_D32:
       g_cpu.d[item->reg] = item->value;
@@ -725,6 +855,19 @@ static void apply_directed(uint64_t token)
   }
 }
 
+static void apply_directed(uint64_t token)
+{
+  apply_directed_table(token, directed_states, DIRECTED_STATE_COUNT,
+                       directed_constraints);
+}
+
+static void apply_index_directed(uint64_t token)
+{
+  apply_directed_table(token, index_directed_states,
+                       INDEX_DIRECTED_STATE_COUNT,
+                       index_directed_constraints);
+}
+
 static void randomise_time(struct cpu *cpu, uint64_t *state)
 {
   cpu->cycles = (int64_t)(rnd_next(state) & 0xFFFFFFFFFFull);
@@ -771,6 +914,8 @@ static void build_state(uint64_t token)
   ram_hash_reset();
   if ((token & 0xFF00000000000000ull) == DIRECTED_TAG)
     apply_directed(token);
+  else if ((token & 0xFF00000000000000ull) == INDEX_DIRECTED_TAG)
+    apply_index_directed(token);
 
   memcpy(&g_start_cpu, &g_cpu, sizeof g_start_cpu);
   memcpy(g_start_ram, ram, sizeof g_start_ram);
@@ -795,6 +940,9 @@ static void reset_side(int side)
   run->fault_addr = 0;
   run->trap_pc = 0;
   run->left_pc = 0;
+  run->exit_kind = EXIT_RETURN;
+  run->exit_target = 0;
+  run->exit_site = 0;
   run->budget_kind = 0;
   run->extra_read = 0;
   run->extra_read_addr = 0;
@@ -816,6 +964,11 @@ static void clear_address_flags(void)
   for (int index = 0; index < g_flagged_count; index++)
     g_addr_flags[g_flagged[index]] = 0;
   g_flagged_count = 0;
+}
+
+static int valid_original_code(int code)
+{
+  return code == 0 || code == JMP_EXIT;
 }
 
 static int invalid_from_jump(int code)
@@ -853,7 +1006,9 @@ static int probe_original(void)
 {
   g_logging = 1;
   g_in_wide_read = 0;
+  g_in_wide_write = 0;
   g_read_count = 0;
+  g_access_count = 0;
   g_probe_generation++;
   int saved_perturb = g_perturb_active;
   g_perturb_active = 0;
@@ -1007,13 +1162,129 @@ static void mutate_neighbour(uint64_t *rng)
 
 static int prepare_state(uint64_t token, int kind);
 
+static int alias_wanted(uint64_t token)
+{
+  return splitmix64(token ^ 0xA11A5EEDull) % ALIAS_SHARE == 0u;
+}
+
+static int32_t ram_delta(uint32_t to, uint32_t from)
+{
+  return (int32_t)(int16_t)(uint16_t)((to - from) & 0xFFFFu);
+}
+
+/* The base is the RAM address register nearest the operand: displacements
+   are small, and a far register that happens to be in range is a bystander. */
+static int alias_by_register(uint32_t moved, uint32_t target)
+{
+  int best = -1;
+  int32_t best_gap = 0x8000;
+  for (int reg = 0; reg < 8; reg++) {
+    int32_t gap = ram_delta(moved, g_start_cpu.a[reg]);
+    if (gap < 0) gap = -gap;
+    if ((g_start_cpu.a[reg] & 0xFFFFFFu) >= 0xE00000u && gap < best_gap) {
+      best = reg;
+      best_gap = gap;
+    }
+  }
+  if (best < 0) return 0;
+  g_start_cpu.a[best] += (uint32_t)ram_delta(target, moved);
+  return 1;
+}
+
+/* An index read from RAM (a queue count, an array position): change it by one,
+   see how far the moved operand travels, and solve for the target. */
+static int alias_by_index(uint64_t *rng, int moved_index,
+                          const struct access_entry *saved, int saved_count,
+                          const struct read_entry *reads, int read_count,
+                          uint32_t target)
+{
+  if (read_count == 0) return 0;
+  const struct read_entry *read = &reads[rnd_next(rng) % (unsigned)read_count];
+  if (read->size == 4 || (g_addr_flags[read->addr] & ADDR_REPAIRED)) return 0;
+  uint32_t mask = read->size == 1 ? 0xFFu : 0xFFFFu;
+  uint32_t value = start_get_sized(read->addr, read->size);
+  start_put_sized(read->addr, (value + 1u) & mask, read->size);
+  int code = probe_original();
+  int32_t step = 0;
+  if (valid_original_code(code) && g_access_count == saved_count)
+    step = ram_delta(g_access[moved_index].addr, saved[moved_index].addr);
+  start_put_sized(read->addr, value, read->size);
+  if (step != 1 && step != 2 && step != 4) return 0;
+  int32_t distance = ram_delta(target, saved[moved_index].addr);
+  if (distance % step != 0) return 0;
+  start_put_sized(read->addr, (value + (uint32_t)(distance / step)) & mask,
+                  read->size);
+  return 1;
+}
+
+static int accesses_overlap(const struct access_entry *a,
+                            const struct access_entry *b)
+{
+  int32_t gap = ram_delta(b->addr, a->addr);
+  return gap < (int32_t)a->size && -gap < (int32_t)b->size;
+}
+
+static int alias_state(uint64_t token)
+{
+  static struct access_entry saved[ACCESS_LOG_CAP];
+  static struct read_entry reads[READ_LOG_CAP];
+  static uint8_t backup_ram[0x10000];
+  int saved_count = g_access_count;
+  int read_count = g_read_count;
+  if (saved_count < 2) return 0;
+  memcpy(saved, g_access, (size_t)saved_count * sizeof saved[0]);
+  memcpy(reads, g_reads, (size_t)read_count * sizeof reads[0]);
+  struct cpu backup_cpu = g_start_cpu;
+  memcpy(backup_ram, g_start_ram, sizeof backup_ram);
+  uint64_t backup_hash = g_start_hash;
+  uint64_t backup_hash2 = g_start_hash2;
+  uint64_t rng = splitmix64(g_seed ^ splitmix64(token ^ 0xA11A5ED2ull));
+  int writes[ACCESS_LOG_CAP];
+  int write_count = 0;
+  for (int index = 0; index < saved_count; index++)
+    if (saved[index].write) writes[write_count++] = index;
+  if (write_count == 0) return 0;
+  for (int attempt = 0; attempt < ALIAS_ATTEMPTS; attempt++) {
+    /* Two reads that alias change nothing; every pair has a write in it. */
+    int store = writes[rnd_next(&rng) % (unsigned)write_count];
+    int other = (int)(rnd_next(&rng) % (unsigned)saved_count);
+    if (accesses_overlap(&saved[store], &saved[other])) continue;
+    int store_moves = (int)(rnd_next(&rng) & 1u);
+    int moved = store_moves ? store : other;
+    int onto = store_moves ? other : store;
+    int32_t span = saved[moved].size + saved[onto].size - 1;
+    int32_t offset = (rnd_next(&rng) & 1u)
+        ? 0 : (int32_t)(rnd_next(&rng) % (uint64_t)span)
+              - (saved[moved].size - 1);
+    uint32_t target = saved[onto].addr + (uint32_t)offset;
+    if (saved[moved].size > 1) target &= ~1u;
+    int changed = (rnd_next(&rng) & 1u)
+        ? alias_by_register(saved[moved].addr, target)
+          || alias_by_index(&rng, moved, saved, saved_count, reads,
+                            read_count, target)
+        : alias_by_index(&rng, moved, saved, saved_count, reads, read_count,
+                         target)
+          || alias_by_register(saved[moved].addr, target);
+    if (changed && valid_original_code(probe_original())
+        && g_access_count == saved_count
+        && accesses_overlap(&g_access[moved], &g_access[onto]))
+      return 1;
+    g_start_cpu = backup_cpu;
+    memcpy(g_start_ram, backup_ram, sizeof backup_ram);
+    g_start_hash = backup_hash;
+    g_start_hash2 = backup_hash2;
+  }
+  probe_original();
+  return 0;
+}
+
 static int prepare_focus_state(uint64_t token)
 {
   if (!prepare_state(focus_parent(token), KIND_GENERATED)) return 0;
   uint64_t rng = splitmix64(g_seed ^ splitmix64(token ^ 0xF0C05EEDu));
   mutate_neighbour(&rng);
   int code = probe_original();
-  if (code != 0) {
+  if (!valid_original_code(code)) {
     g_invalid_reason = invalid_from_jump(code);
     return 0;
   }
@@ -1029,6 +1300,8 @@ static int prepare_state(uint64_t token, int kind)
   clear_address_flags();
   g_state_repairs = 0;
   g_state_mutation_rounds = 0;
+  g_state_aliased = 0;
+  int alias_tried = !(kind == KIND_GENERATED && alias_wanted(token));
   uint64_t rng = splitmix64(g_seed ^ splitmix64(token ^ 0xB0D4A11Eu));
   if (g_state_boundary) mutate_registers(&rng);
   for (;;) {
@@ -1039,7 +1312,7 @@ static int prepare_state(uint64_t token, int kind)
       g_state_repairs++;
       continue;
     }
-    if (code != 0) {
+    if (!valid_original_code(code)) {
       g_invalid_reason = invalid_from_jump(code);
       return 0;
     }
@@ -1047,6 +1320,10 @@ static int prepare_state(uint64_t token, int kind)
         && mutate_reads(&rng)) {
       g_state_mutation_rounds++;
       continue;
+    }
+    if (!alias_tried) {
+      alias_tried = 1;
+      g_state_aliased = alias_state(token);
     }
     break;
   }
@@ -1235,12 +1512,52 @@ static int compare_final_ram(struct failure *failure)
   return 1;
 }
 
-static int compare_return(struct failure *failure)
+#if CASE_LIVE_ONLY
+/* LIVE=1: registers and flags that no caller reads after the return
+   (tools/liveness.py) are cleared on both sides before the comparison. */
+static void clear_dead_outputs(struct cpu *cpu)
 {
+  for (int index = 0; index < 8; index++) {
+    cpu->d[index] &= case_live_d[index];
+    cpu->a[index] &= case_live_a[index];
+  }
+  if (!case_live_xnzvc[0]) cpu->x = 0;
+  if (!case_live_xnzvc[1]) cpu->n = 0;
+  if (!case_live_xnzvc[2]) cpu->z = 0;
+  if (!case_live_xnzvc[3]) cpu->v = 0;
+  if (!case_live_xnzvc[4]) cpu->c = 0;
+}
+#endif
+
+static int compare_exit(struct failure *failure)
+{
+  if (g_run[0].exit_kind != g_run[1].exit_kind) {
+    failure->kind = FAIL_EXIT_KIND;
+    failure->index = SIZE_MAX;
+    return 0;
+  }
+  if (g_run[0].exit_target != g_run[1].exit_target) {
+    failure->kind = FAIL_EXIT_TARGET;
+    failure->index = SIZE_MAX;
+    return 0;
+  }
   struct cpu original;
   struct cpu candidate;
   normalise_cpu(&original, &g_run[0].final_cpu);
   normalise_cpu(&candidate, &g_run[1].final_cpu);
+  if (g_run[0].exit_kind != EXIT_RETURN) {
+    original.pc = 0;
+    original.jump_from = 0;
+    original.jump_kind = 0;
+    candidate.pc = 0;
+    candidate.jump_from = 0;
+    candidate.jump_kind = 0;
+  } else {
+#if CASE_LIVE_ONLY
+    clear_dead_outputs(&original);
+    clear_dead_outputs(&candidate);
+#endif
+  }
   failure->index = SIZE_MAX;
   return compare_cpus(&original, &candidate, compare_final_ram, failure);
 }
@@ -1270,7 +1587,7 @@ static int run_one(uint64_t token, int kind, struct failure *failure)
 
   g_run_serial++;
   int code = run_original_side();
-  if (code != 0) {
+  if (!valid_original_code(code)) {
     g_invalid_reason = g_perturb_active ? INVALID_PERTURBED_FAULT
                                         : invalid_from_jump(code);
     g_perturb_active = 0;
@@ -1279,6 +1596,10 @@ static int run_one(uint64_t token, int kind, struct failure *failure)
   memcpy(&g_run[0].final_cpu, &g_cpu, sizeof g_cpu);
   memcpy(g_run[0].final_ram, ram, sizeof g_run[0].final_ram);
 
+#if CASE_COVERAGE_ONLY
+  g_perturb_active = 0;
+  return 1;
+#endif
   if (!check_lumps(failure)) {
     g_perturb_active = 0;
     return -1;
@@ -1293,6 +1614,8 @@ static int run_one(uint64_t token, int kind, struct failure *failure)
   if (code == 0) {
     alarm(STATE_ALARM_SECONDS);
     call_candidate(&g_cpu);
+    alarm(0);
+  } else if (code == JMP_EXIT) {
     alarm(0);
   } else {
     alarm(0);
@@ -1310,7 +1633,7 @@ static int run_one(uint64_t token, int kind, struct failure *failure)
   memcpy(g_run[1].final_ram, ram, sizeof g_run[1].final_ram);
 
   if (!compare_sync_prefix(failure)) return -1;
-  if (!compare_return(failure)) return -1;
+  if (!compare_exit(failure)) return -1;
   if (g_run[1].extra_read) {
     failure->kind = FAIL_EXTRA_READ;
     failure->index = SIZE_MAX;
@@ -1382,8 +1705,9 @@ static void print_registers_before(void)
          g_start_cpu.x, g_start_cpu.n, g_start_cpu.z, g_start_cpu.v,
          g_start_cpu.c);
   printf("  state: boundary=%d perturbed=%d pointer_repairs=%d "
-         "mutation_rounds=%d\n", g_state_boundary, g_state_perturbed,
-         g_state_repairs, g_state_mutation_rounds);
+         "mutation_rounds=%d aliased=%d\n", g_state_boundary,
+         g_state_perturbed, g_state_repairs, g_state_mutation_rounds,
+         g_state_aliased);
   printf("  RAM the original read (offset=value before the call):");
   int shown = 0;
   for (int index = 0; index < g_perturb_count && shown < 24; index++, shown++) {
@@ -1424,6 +1748,19 @@ static const char *failure_name(int kind)
   case FAIL_CANDIDATE_TIMEOUT: return "candidate_timeout";
   case FAIL_LEFT_FUNCTION: return "left_function";
   case FAIL_EXTRA_READ: return "extra_read";
+  case FAIL_EXIT_KIND: return "exit_kind";
+  case FAIL_EXIT_TARGET: return "exit_target";
+  default: return "unknown";
+  }
+}
+
+static const char *exit_kind_name(int kind)
+{
+  switch (kind) {
+  case EXIT_RETURN: return "return";
+  case EXIT_JUMP: return "jump";
+  case EXIT_FALL: return "fall";
+  case EXIT_COMPUTED: return "computed";
   default: return "unknown";
   }
 }
@@ -1455,7 +1792,9 @@ static void print_failure(const struct failure *failure, int kind)
     printf("  parent generated state token=%" PRIu64 "\n",
            focus_parent(g_current_token));
   print_registers_before();
-  const char *where = failure->index == SIZE_MAX ? "the return"
+  const char *where = failure->index == SIZE_MAX
+                      ? (g_run[0].exit_kind == EXIT_RETURN ? "the return"
+                                                            : "the exit")
                       : "this sync point";
   switch (failure->kind) {
   case FAIL_SYNC_PC:
@@ -1548,6 +1887,13 @@ static void print_failure(const struct failure *failure, int kind)
            "not read in this state; read only what the original reads\n",
            failure->ram_address);
     break;
+  case FAIL_EXIT_KIND:
+  case FAIL_EXIT_TARGET:
+    printf("  exit differs: original kind=%s target=%06" PRIX32
+           " candidate kind=%s target=%06" PRIX32 "\n",
+           exit_kind_name(g_run[0].exit_kind), g_run[0].exit_target,
+           exit_kind_name(g_run[1].exit_kind), g_run[1].exit_target);
+    break;
   default:
     printf("  comparison failed\n");
     break;
@@ -1575,6 +1921,64 @@ static void commit_coverage(int run_kind, uint64_t token)
     else if (count == 1) g_loop_one[kind][loop]++;
     else g_loop_many[kind][loop]++;
   }
+}
+
+static void note_exit_state(int run_kind)
+{
+  if (run_kind == KIND_DIRECTED) return;
+  int kind = g_run[0].exit_kind;
+  if (kind < EXIT_RETURN || kind > EXIT_COMPUTED) return;
+  g_exit_kinds_seen |= 1u << kind;
+  if (kind != EXIT_RETURN) g_exit_states++;
+  if (kind == EXIT_COMPUTED) {
+    int matched = 0;
+    for (int index = 0; index < CASE_JUMP_TARGET_COUNT; index++) {
+      if (case_jump_targets[index].site == g_run[0].exit_site
+          && case_jump_targets[index].target == g_run[0].exit_target) {
+        g_jump_target_seen[index]++;
+        matched = 1;
+      }
+    }
+    if (!matched) g_outside_target_states++;
+  }
+}
+
+static void note_index_exit_state(void)
+{
+  if (g_run[0].exit_kind != EXIT_COMPUTED) return;
+  for (int index = 0; index < CASE_JUMP_TARGET_COUNT; index++) {
+    if (case_jump_targets[index].site == g_run[0].exit_site
+        && case_jump_targets[index].target == g_run[0].exit_target)
+      g_jump_target_seen[index]++;
+  }
+}
+
+static unsigned jump_targets_seen(void)
+{
+  unsigned seen = 0;
+  for (int index = 0; index < CASE_JUMP_TARGET_COUNT; index++)
+    if (g_jump_target_seen[index]) seen++;
+  return seen;
+}
+
+static unsigned exit_kinds_total(void)
+{
+  unsigned bits = 0;
+  for (int index = 0; index < CASE_EXIT_COUNT; index++) {
+    if (case_exits[index].kind <= EXIT_COMPUTED)
+      bits |= 1u << case_exits[index].kind;
+  }
+  return bits;
+}
+
+static unsigned count_bits(unsigned value)
+{
+  unsigned count = 0;
+  while (value) {
+    count += value & 1u;
+    value >>= 1;
+  }
+  return count;
 }
 
 static int coverage_failure(unsigned long long min_edge_states,
@@ -1609,6 +2013,12 @@ static int coverage_failure(unsigned long long min_edge_states,
     printf("uncovered edge %06" PRIX32 " -> %06" PRIX32 ": %llu generated "
            "states, minimum %llu\n", case_edges[edge].from, case_edges[edge].to,
            generated, min_edge_states);
+    failures = 1;
+  }
+  for (int target = 0; target < CASE_JUMP_TARGET_COUNT; target++) {
+    if (g_jump_target_seen[target]) continue;
+    printf("uncovered jump target %06" PRIX32 " -> %06" PRIX32 "\n",
+           case_jump_targets[target].site, case_jump_targets[target].target);
     failures = 1;
   }
   for (int loop = 0; loop < CASE_LOOP_COUNT; loop++) {
@@ -1821,6 +2231,7 @@ int main(int argc, char **argv)
   unsigned long long boundary_states = 0;
   unsigned long long perturbed_states = 0;
   unsigned long long repaired_states = 0;
+  unsigned long long aliased_states = 0;
   struct failure failure;
 
   for (long line = 0; line < DIRECTED_STATE_COUNT; line++) {
@@ -1871,7 +2282,9 @@ int main(int argc, char **argv)
     if (g_state_boundary) boundary_states++;
     if (g_state_perturbed) perturbed_states++;
     if (g_state_repairs) repaired_states++;
+    if (g_state_aliased) aliased_states++;
     commit_coverage(KIND_GENERATED, token);
+    note_exit_state(KIND_GENERATED);
   }
 
   unsigned long long focused_valid = 0;
@@ -1899,6 +2312,7 @@ int main(int argc, char **argv)
       }
       focused_valid++;
       commit_coverage(KIND_FOCUSED, token);
+      note_exit_state(KIND_FOCUSED);
     }
   }
 
@@ -1910,30 +2324,82 @@ int main(int argc, char **argv)
            g_invalid_counts[reason]);
   printf(")\n");
   printf("generated: boundary=%llu perturbed_at_sync=%llu pointer_repaired=%llu "
-         "pool=%d focused=%llu focus_attempts=%ld\n", boundary_states,
-         perturbed_states, repaired_states, CASE_POOL_COUNT, focused_valid,
-         focus_attempts);
+         "aliased=%llu pool=%d focused=%llu focus_attempts=%ld\n",
+         boundary_states, perturbed_states, repaired_states, aliased_states,
+         CASE_POOL_COUNT, focused_valid, focus_attempts);
+#if !CASE_COVERAGE_ONLY
   if (random_valid < states) {
     printf("only %ld valid generated states after %ld attempts (cap %d per "
            "wanted state)\n", random_valid, attempts, MAX_ATTEMPT_FACTOR);
     printf("RESULT FAIL status=FAIL reason=not_enough_valid_states\n");
     return 1;
   }
+#endif
+
+  for (long line = 0; line < INDEX_DIRECTED_STATE_COUNT; line++) {
+    long got = 0;
+    long attempts = 0;
+    while (got < 1 && attempts < DIRECTED_ATTEMPT_FACTOR) {
+      uint64_t token = INDEX_DIRECTED_TAG
+                       | ((uint64_t)(unsigned)line << 32)
+                       | (uint64_t)(unsigned)attempts;
+      attempts++;
+      memset(&failure, 0, sizeof failure);
+      int outcome = run_one(token, KIND_DIRECTED, &failure);
+      if (outcome < 0)
+        return report_comparison_failure(&failure, KIND_DIRECTED, line);
+      if (outcome == 0) {
+        invalid++;
+        g_invalid_counts[g_invalid_reason]++;
+        continue;
+      }
+      valid[KIND_DIRECTED]++;
+      got++;
+      commit_coverage(KIND_DIRECTED, token);
+      note_index_exit_state();
+    }
+    if (got == 0 && INDEX_DIRECTED_STATE_COUNT > 0) {
+      printf("index directed state line %ld never produced a valid state\n",
+             line);
+      printf("RESULT FAIL status=FAIL reason=directed_state_invalid\n");
+      return 1;
+    }
+  }
 
   unsigned seen = 0;
   unsigned edges = 0;
   unsigned long long rarest = 0;
+#if CASE_COVERAGE_ONLY
+  coverage_failure(min_edge_states, &seen, &edges, &rarest);
+  uint32_t jump_site = 0;
+  for (int index = 0; index < CASE_EXIT_COUNT; index++) {
+    if (case_exits[index].kind == EXIT_COMPUTED) {
+      jump_site = case_exits[index].site;
+      break;
+    }
+  }
+  printf("JUMPCOVERAGE site=%06" PRIX32 " jump_targets=%u/%d "
+         "outside_target_states=%llu/%llu states=%llu\n",
+         jump_site, jump_targets_seen(), CASE_JUMP_TARGET_COUNT,
+         g_outside_target_states, g_exit_states, valid[KIND_GENERATED]);
+  return 0;
+#else
   if (coverage_failure(min_edge_states, &seen, &edges, &rarest)) {
     printf("RESULT FAIL status=FAIL reason=coverage\n");
     return 1;
   }
+#endif
 
   printf("RESULT PASS status=PASS valid=%llu focused=%llu directed=%llu invalid=%llu "
          "insns=%u insns_total=%d edges=%u edges_total=%d loops=%d "
-         "rarest_edge=%llu min_edge=%llu max_lump=%" PRId64
+         "rarest_edge=%llu min_edge=%llu exits=%u/%u exit_states=%llu "
+         "jump_targets=%u/%d max_lump=%" PRId64
          " max_lump_from=%06" PRIX32 " max_lump_to=%06" PRIX32 "\n",
          valid[KIND_GENERATED], focused_valid, valid[KIND_DIRECTED], invalid, seen,
          CASE_INSN_COUNT, edges, CASE_EDGE_COUNT, CASE_LOOP_COUNT, rarest,
-         min_edge_states, g_max_lump, g_max_lump_from, g_max_lump_to);
+         min_edge_states, count_bits(g_exit_kinds_seen),
+         count_bits(exit_kinds_total()), g_exit_states,
+         jump_targets_seen(), CASE_JUMP_TARGET_COUNT,
+         g_max_lump, g_max_lump_from, g_max_lump_to);
   return 0;
 }

@@ -5,7 +5,7 @@
 
 `tools/verify_leaf.py check --only NAME` runs exactly one of the checker's
 independent parts: a named self-check (game-flags, hidden-seed, ...) or one
-accepted, mutant or open case.  This wrapper runs every part as its own job
+accepted, mutant, seed-fixture or open case.  This wrapper runs every part as its own job
 (tools/run_jobs.py), prints each part's lines in the checker's own order, and ends
 with the checker's summary line, counted over all parts.  Neighbouring cheap parts
 share one job (`--only a,b,c`), because each checker process spends about 3 CPU
@@ -13,7 +13,7 @@ seconds starting; the slow self-checks get a job each.  The verifier is not
 changed: its parts already write under per-label directories.
 
 The parts come from `verify_leaf.py check --list` (lines `KIND NAME`, KIND one of
-self, accepted, mutants, open) when the checker offers it, else
+self, accepted, mutants, seed, open) when the checker offers it, else
 from the case directories under tests/verify_leaf/ and the `"<name>" in only`
 blocks of verify_leaf.py's check().
 """
@@ -33,7 +33,7 @@ from run_jobs import Job, Slots, run_jobs  # noqa: E402
 VERIFY_LEAF = ROOT / "tools" / "verify_leaf.py"
 CASES = ROOT / "tests" / "verify_leaf"
 WEIGHT_MB = 200
-KINDS = ("self", "accepted", "mutants", "open")
+KINDS = ("self", "accepted", "mutants", "seed", "open")
 SUMMARY = re.compile(r"^(PASS|FAIL): check-verify-leaf\b")
 SLOW_PARTS = {"hidden-seed": 50, "names-identity": 20, "readability-debt": 20}
 BATCHES = 32
@@ -69,8 +69,10 @@ class Summary:
     """Counts the per-part lines exactly as check() counts them."""
 
     def __init__(self):
-        self.accepted = self.rejected = self.still_open = 0
-        self.ran_accepted = self.ran_mutants = 0
+        self.accepted = self.readability_debt = self.rejected = self.still_open = 0
+        self.ran_accepted = self.ran_mutants = self.ran_seed = 0
+        self.seed_found = 0
+        self.open_seed = []
         self.cases = 0
         self.failing = []
 
@@ -81,6 +83,9 @@ class Summary:
                 self.ran_accepted += 1
             if kind == "mutants":
                 self.ran_mutants += 1
+            if kind == "seed":
+                self.ran_seed += 1
+        accepted_names = {name for name, kind in batch if kind == "accepted"}
         self_patterns = [re.compile(r"^(?:not )?ok %s(?:[ :]|$)" % re.escape(name))
                          for name, kind in batch if kind == "self"]
         summary = None
@@ -89,6 +94,16 @@ class Summary:
                 summary = line
             elif line.startswith("ok accepted "):
                 self.accepted += 1
+                self.cases += 1
+            elif line.startswith("ok readability-debt ") and \
+                    line.split()[2] in accepted_names:
+                self.readability_debt += 1
+                self.cases += 1
+            elif line.startswith("ok seed fixture "):
+                self.seed_found += 1
+                self.cases += 1
+            elif line.startswith("open seed fixture "):
+                self.open_seed.append(line.split()[3].rstrip(":"))
                 self.cases += 1
             elif line.startswith("not ok accepted "):
                 self.cases += 1
@@ -117,27 +132,34 @@ class Summary:
         problems = []
         if self.cases != parts:
             problems.append(f"cases={self.cases}!=parts={parts}")
-        if self.accepted != self.ran_accepted:
-            problems.append(f"accepted={self.accepted}!=ran_accepted={self.ran_accepted}")
+        if self.accepted + self.readability_debt != self.ran_accepted:
+            problems.append(f"accepted={self.accepted}+readability_debt={self.readability_debt}"
+                            f"!=ran_accepted={self.ran_accepted}")
+        if self.seed_found + len(self.open_seed) != self.ran_seed:
+            problems.append(f"seed_fixtures={self.seed_found}+{len(self.open_seed)}"
+                            f"!=ran_seed={self.ran_seed}")
         if self.rejected != self.ran_mutants:
             problems.append(f"rejected={self.rejected}!=ran_mutants={self.ran_mutants}")
         return problems
 
     def line(self, parts):
         mismatches = self.mismatches(parts)
+        open_attacks = self.still_open + len(self.open_seed)
+        seed = "seed_fixtures_found=%d/%d open_seed=%s" % (
+            self.seed_found, self.ran_seed, ",".join(self.open_seed) or "-")
         if self.failing or mismatches:
-            line = ("FAIL: check-verify-leaf accepted=%d/%d mutants_rejected=%d/%d "
-                    "open_attacks=%d failing=%s parts=%d cases=%d"
-                    % (self.accepted, self.ran_accepted, self.rejected,
-                       self.ran_mutants, self.still_open, ",".join(self.failing) or "none",
+            line = ("FAIL: check-verify-leaf accepted=%d/%d readability_debt=%d "
+                    "mutants_rejected=%d/%d open_attacks=%d %s failing=%s parts=%d cases=%d"
+                    % (self.accepted, self.ran_accepted, self.readability_debt, self.rejected,
+                       self.ran_mutants, open_attacks, seed, ",".join(self.failing) or "none",
                        parts, self.cases))
             if mismatches:
                 line += " mismatch=" + ";".join(mismatches)
             return line
-        return ("PASS: check-verify-leaf accepted=%d mutants_rejected=%d/%d open_attacks=%d "
-                "parts=%d cases=%d"
-                % (self.accepted, self.rejected, self.ran_mutants, self.still_open,
-                   parts, self.cases))
+        return ("PASS: check-verify-leaf accepted=%d readability_debt=%d mutants_rejected=%d/%d "
+                "open_attacks=%d %s parts=%d cases=%d"
+                % (self.accepted, self.readability_debt, self.rejected, self.ran_mutants,
+                   open_attacks, seed, parts, self.cases))
 
 
 def cost(name):
@@ -196,7 +218,7 @@ def main(argv):
                                                 ",".join(name for name, _ in batch)),
                 WEIGHT_MB, sum(cost(name) for name, _ in batch))
             for index, batch in enumerate(batches)]
-    run_jobs(jobs, work / "logs", Slots(parallel=4), out=WithoutSummaries(sys.stdout),
+    run_jobs(jobs, work / "logs", Slots(parallel=8), out=WithoutSummaries(sys.stdout),
              timings=work / "timings.txt", label="verify-leaf:")
     summary = Summary()
     for job, batch in zip(jobs, batches):

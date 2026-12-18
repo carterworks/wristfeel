@@ -7,9 +7,14 @@ every `<PLACEHOLDER>` before handing this out; a worker that finds one unfilled 
 FUNCTION: `<ADDR>` (six hex digits, e.g. `0053FC`)
 DATABASE NAME: `<NAME>` (what `./dev -- python3 tools/names.py show <ADDR>` prints; the orchestrator adds the
 name with evidence before handing this out, so it is never missing)
-WORKER ID: `<WORKER>` (one word, used in labels and the claim file)
+WORKER ID: `<WORKER>` = `w<ADDR><letter>`, unique per task (`w01045Aa`; a re-issue is `w01045Ab`). Every label is
+`<WORKER>-<n>` and is never reused. A re-issued task appends its own line to `CLAIM.txt`.
 TIER: pilot: at most 12 instructions, no sync point beyond the entry, no loop, at most one base address
-register. The orchestrator picked the function with `./dev verify-leaf-eligible TIER=pilot`.
+register, and no data access that may reach the hardware (`hw=no` in `build/gen/liveness.txt`; a function whose
+accesses are `unknown` counts as hardware). The orchestrator picked the function with
+`./dev verify-leaf-eligible TIER=pilot`.
+MODE: `<MODE>`, `exact` or `live`. In `live` mode the orchestrator passes `LIVE=1` and the verifier compares only
+the registers and flags a caller can read after the return (section 4).
 
 You write C that does what the translated function does, in a way a person reads at a glance. You are not
 trusted with 68000 semantics: the leaf verifier decides whether your C is right, and the readability rules
@@ -52,20 +57,34 @@ other candidates and other workers' scratch. A problem in a tool is reported, ne
    already shipped, run `./dev decomp` if needed and read its `fn_<ADDR>` one-line shim and `orig_<ADDR>` body in
    `build/gen-decomp/gen_*.c` (`grep -n "orig_<ADDR>\|void fn_<ADDR>" build/gen-decomp/gen_*.c`). Read it to learn
    what the function reads, writes and computes; never copy it.
-4. Find the names (section 5) in `build/gen/names.h`: `grep -n "<address or field offset>" build/gen/names.h`
-   and `./dev -- python3 tools/names.py show <ADDR or RAM address>`.
+4. Find the names (section 5). For a RAM address A:
+
+   (a) `grep -in "0x<A>u" build/gen/names.h`.
+
+   (b) If that finds nothing, A is inside a larger variable. `grep -in "0x<A without its last digit>" build/gen/names.h`
+   lists the nearby variables; take the one whose `<var>_size` covers A.
+
+   (c) `grep -n "define <var>_layout_" build/gen/names.h` lists its fields; the one whose offset equals
+   A − `<var>` is your name. Call it as `<var>_layout_<field>_write(<var>, value)`. Example: FFEA72 is inside
+   `hint_trampoline` (0xFFEA70u, size 6), offset 2 is `hint_trampoline_layout_target`, so the call is
+   `hint_trampoline_layout_target_write(hint_trampoline, handler)`.
+
+   A field of an object is `grep -n "define <struct>_.* 0x<offset>$" build/gen/names.h`. Only when all of these
+   find nothing is the name missing.
 5. Who calls it, so you know what it is for: the `<- CALLER call` rows of `build/analysis/callgraph.txt` for
-   `<ADDR>`, and `./dev -- sh -c 'python3 tools/worklist.py show <ADDR> $(for d in build/movies/coverage/*/; do printf -- "--coverage %s " "$d"; done)'`
-   (without the `--coverage` options its `executed=0` means nothing).
+   `<ADDR>`.
 6. Write `candidates/fn_<ADDR>/meta.txt`:
    ```
    name=<NAME>
    sync=
+   mode=<MODE>
    ```
+   (`mode=` only when MODE is `live`; the verifier refuses a `meta.txt` whose `mode=` disagrees with `LIVE`.)
 7. Write `candidates/fn_<ADDR>/fn_<ADDR>.c` (sections 4 and 6).
 8. Verify: `./dev verify-leaf FN=<ADDR> LABEL=<WORKER>-<n>` where `<n>` is the attempt number, 1, 2, ...
-   One run takes about ten seconds; up to three runs on the machine at once, so it may first print
-   `dev: waiting for one of 3 verification slots`. Run it in the foreground, one at a time.
+   In `live` mode add `LIVE=1`. One run takes 20 to 45 seconds, plus any wait for a slot; up to three runs on the
+   machine at once, so it may first print `dev: waiting for one of 3 verification slots`. Run it in the
+   foreground, one at a time, with a timeout of at least 10 minutes.
 9. On `PASS`, run it once more with another random seed (`LABEL=<WORKER>-<n>`, a new `<n>`) and return.
    On `FAIL`, read section 7.
 
@@ -74,23 +93,128 @@ other candidates and other workers' scratch. A problem in a tool is reported, ne
 - One file, exactly these three includes, written literally:
   `#include "m68k.h"`, `#include "m68k_hand.h"`, `#include "names.h"`.
 - Exactly one exported function: `void hand_<ADDR>(struct cpu *c)`. Its first statement is
-  `SYNC(0x<ADDR>);`. Its last action on every path is `CHARGE(<clocks>);` followed by `m68k_rts(c);`.
+  `SYNC(0x<ADDR>);`. Its last action on every path is `CHARGE(<clocks>);` followed by `m68k_rts(c);`,
+  or at a direct jump-out exit `CHARGE(<clocks>); m68k_jump_to(c, 0x<TARGET>, 0x<EXIT SITE>);` (section 4a),
+  or at a computed-jump exit `CHARGE(<clocks>); m68k_jump_to(c, <target expression>, 0x<JMP SITE>);`
+  (section 4b).
 - `CHARGE` is the sum of the base costs on the path, plus the extras the path takes, exactly as
   `verify-leaf-lumps` lists them. The verifier compares the time.
 - At the return, `c->d[0..7]`, `c->a[0..7]`, the flags `c->x c->n c->z c->v c->c` and all of RAM must equal
   the original's. Set every register and flag the original leaves changed; leave the others alone.
+  In `live` mode only the outputs `build/gen/liveness.txt` lists as live for `<ADDR>` are compared (the
+  verifier prints them as `live=`); RAM and time are compared as always. Do not set a dead flag or register.
 - Read memory only with `rd8/rd16/rd32(address)`, write only with `wr8/wr16/wr32(address, value)` or the
   `names.h` helpers (`<name>_read`, `<name>_write`). Read only what the original reads.
-- Set flags with the `m68k_flags_*` helpers of `src/platform/m68k_hand.h` (read it for their names).
+- Set flags with one `m68k_flags_*` call per exit, for the last instruction that sets N/Z/V/C
+  (`src/platform/m68k_hand.h` lists them). When the original leaves a flag that no helper models, assign that one
+  field directly after the helper call, from values, with a one-line why-comment. Examples: X kept from an earlier
+  shift or subtract (`c->x = …;`), or Z from the old bit of `bset`/`bclr`/`bchg`/`btst`
+  (`c->z = (old & BIT) == 0;`). Never compute a flag from another flag field.
 - `static` helper functions are allowed; `CHARGE` may be inside them, `SYNC` and `m68k_rts` may not.
 - Forbidden (the tool refuses most of these; the integrator refuses the rest by reading):
   `#if`/`#ifdef` and any other directive but the three includes and `#define NAME <constant>`; `goto`;
   `__anything`, `asm`, `extern`, `volatile`, `register`, `typeof`, `union`, `float`, `_Pragma`, `[[...]]`;
   arrays, strings, character literals, initializer lists; `static` locals and file-scope variables; any
   `c->` field other than `d a x n z v c`; another `struct cpu *`; `void *` or `char *`; casts to or from
-  pointer types (`uintptr_t` included); calls other than those above. A run of literal stores that
+  pointer types (`uintptr_t` included); calls other than those above; a static helper that only wraps one
+  `rd*`/`wr*` with an offset parameter (a missing field is a `NAME-PROPOSAL kind=field`: when R5 refuses
+  `object + 4`, the fix is a name, never a helper). A run of literal stores that
   reproduces ROM data is refused by the integrator: the tool cannot tell such data from an immediate
   (AGENTS.md rule 1).
+
+## 4a. Jump-out exits (rung 1a)
+
+When the original's last action on a path is not `rts` but a direct jump or branch to another
+function's entry, or falling into the next function, end that path with
+
+```c
+  CHARGE(<sum of the path's costs>);
+  m68k_jump_to(c, 0x<TARGET>, 0x<EXIT SITE>);
+```
+
+`<TARGET>` is the destination function entry and `<EXIT SITE>` is the address of the instruction that
+transfers or falls out; both are literals. The target must be one of the function's own analysed exit
+targets. `R-C-PAGE-3.md:11` states: "rung 1a admits the jump-out form, with the target restricted to
+the function's own analysed exit targets". The exit's clock is the sum of flushed and pending charge on
+that path, exactly like a sync point; charges may be lumped before the jump as long as the sum matches.
+At the jump out every register, flag, RAM byte and the exit kind/target are compared in full; flags are
+not excused because the target overwrites them.
+
+Do not call `m68k_jump` or `m68k_call`, and do not name any `fn_` or `hand_` function: the lint refuses
+them. `R-C-READING-2.md:139` describes the event: "- the candidate's `m68k_jump` (:557-561) becomes an
+exit event when `c->pc` is an analysed target, "left" otherwise;".
+
+Failure lines at a jump out:
+
+| last line ends with | what it means | what to do |
+|---|---|---|
+| `exit_kind` | the hand path returned where the original jumped out (or jumped out where it returned), or took a conditional exit on the wrong condition | compare the path conditions and whether the original returns or leaves; paths use `m68k_rts` for return, `m68k_jump_to` for jump-out |
+| `exit_target` | same exit kind, wrong destination entry | use the exact target from the original exit |
+| `left_function` | the hand body jumped to a target that is not one of the function's analysed exit targets | use the analysed target; do not invent a destination |
+| `static check: jump-out target ... is not an entry in the function table` | the literal target is not a function entry at all | fix the target literal; this fails before any state runs |
+| `lint: ... m68k_jump_to target ... is not an exit target` or `... origin ... is not the exit site` | the target is not the function's exit target or the third argument is not that exit's instruction address | fix the target/origin literals |
+| `ram` or `register_...` at the exit | memory or a register differs at the jump out | compare the state at the exit; a stack word or `a7` count too |
+
+## 4b. Computed jumps (rung 1a-ii)
+
+When the original's exit is a computed jump (`jmp (aN)` or `jmp (d16,pc,Xn.w)` at a
+jump-indirect site), the hand body computes the destination itself and ends that path with
+
+```c
+  CHARGE(<sum of the path's costs>);
+  m68k_jump_to(c, target, 0x<JMP SITE>);
+```
+
+where `target` is an integer expression with the original's sign extension and 24-bit mask,
+and `<JMP SITE>` is the literal address of the `jmp` instruction (the analysed computed-jump
+site). A literal target is also accepted if it is in the recovered target set where one exists.
+`R-C-READING-2.md:185-186` states the check: "The target is the computed value. The table check
+becomes "equal to the original's target", which in the game traps the same way, plus
+membership in the recovered target set where one exists." The target is never run: the verifier
+compares your computed target with the original's target (if both are outside the function
+table they trap the same way in the game), plus every register, flag, RAM byte and the clock
+sum at the exit. Do not replace the computed jump with a direct jump to one table entry, do
+not call `m68k_jump` or `m68k_call`, do not name any `fn_` or `hand_` function, and do not
+write a C `switch` that calls targets; the lint and comparison refuse them.
+
+One short worked shape (not a whole routine; the constants and registers are the function's
+own):
+
+```c
+  SYNC(0x035822);
+  c->a[1] = 0xFFFFC000u;
+  wr8(object_draw_enable, 0);
+  uint32_t state = rd8(c->a[0] + object_slot_state);
+  uint32_t index = ((state & 0x7Fu) * 4u) & 0xFFFFu;
+  c->d[0] = (c->d[0] & 0xFFFF0000u) | index;
+  /* set the flags the original's last flag-setting instruction leaves */
+  uint32_t target =
+      (0x0003583Cu + (uint32_t)(int32_t)(int16_t)index) & 0xFFFFFFu;
+  CHARGE(112 + 56 + 84 + 56 + 28 + 28 + 98);
+  m68k_jump_to(c, target, 0x035838);
+```
+
+A jump-table body's PASS line must show every recovered table entry was taken:
+`jump_targets=14/14` (the number of recovered targets seen over the number the function's
+computed-jump site has). Every computed-jump function on the eligible list can reach every
+recovered table entry: the verifier adds a derived directed index state for each recovered
+`(site,target)` pair, built statically from the table and the original's index computation,
+runs it exactly like a random state, and still requires every pair seen. Functions for which
+that static derivation cannot produce every target are refused from the eligible list with
+`jump targets not reachable by the generator at <SITE>: <why>`. Random states stay in the
+same number; the directed states are added, never substituted. The `jump_targets` field is
+added to every PASS line (`0/0` when there is no computed jump). Failure lines at a
+computed jump:
+
+| last line ends with | what it means | what to do |
+|---|---|---|
+| `exit_target` | your computed target differs from the original's target for some state (wrong table index on an entry, wrong base, or a direct literal target where the original computes) | recompute the index, base and sign extension exactly as the original does; keep the target a computed expression unless it is the one literal entry in the recovered set |
+| `exit_kind` | your body returned or jumped directly where the original computed, or did something else on a value outside the recovered set | use `m68k_jump_to(c, target, 0x<JMP SITE>)` on every original exit path; do not clamp or return for values outside the table |
+| `register_...` or `time` at the exit | a register or the clock sum differs at the computed jump | compare the state and `CHARGE` sum on every path; the target is still compared in full |
+| `coverage` with `uncovered jump target` | even the random states plus the derived directed index states did not take every recovered table entry (an eligible function's derivation should cover all entries, so this means the body disagrees with the original's exit on the surviving state or the verifier has a bug) | check the exit target expression and report the uncovered target with the function address; do not edit the table |
+| `lint: ... m68k_jump_to target ... is not an integer literal because the original jumps directly` | computed expression used at a direct jump site | at a direct exit use a literal target; computed expressions are only for computed-jump sites |
+| `lint: ... m68k_jump_to target ... is not in the recovered target set` | literal target outside the recovered table set | use the computed expression or a target in the recovered set |
+| `lint: ... m68k_jump ...`, `fn_`/`hand_` names, or `switch` calling targets | raw helper or forbidden dispatch | use `m68k_jump_to` with the computed target expression and the literal site |
 
 ## 5. Names
 
@@ -116,13 +240,12 @@ The verifier applies the rules marked "error" mechanically: a run whose comparis
 `FAIL: verify-leaf FN=<ADDR> seed=... readability`, with one `readability: R<n> error: ...` line per break
 above it. The "warning" rules are printed for the integrator; the rest is read by a person.
 
-1. Every RAM address and every structure field comes from `names.h`. If the name is missing, add it with
-   `tools/names.py add-*` and evidence before writing the function; never `#define` it locally, never write the
-   number in an `rd*/wr*` address. If the database already has a name for that address or offset and you think it
+1. Every RAM address and every structure field comes from `names.h`. If the name is missing, stop and propose
+   it (section 5); never `#define` it locally, never write the number in an `rd*/wr*` address. If the database already has a name for that address or offset and you think it
    is wrong, stop and report it; do not invent a second name.
    [R3 error: a `#define` that redefines a `names.h` name or a named RAM address; R4 error: a `#define` of a
    RAM address `names.h` does not name; R5 error: a literal or a local `#define` inside the address of an
-   `rd*`/`wr*`. In the pilot, "add it" is replaced by section 5: propose it and return BLOCKED.]
+   `rd*`/`wr*`.]
 2. `#define` only plain constants of this function (a step, a count, a bit mask) with a name that says what they
    mean. Never redefine a `names.h` name in another case. [R3 error; the meaning of the name is read by a person]
 3. No `goto`. Write `if`/`else`, early `return` and loops that follow the logic, not the branch order.
@@ -140,11 +263,20 @@ above it. The "warning" rules are printed for the integrator; the rest is read b
    [R7 warning: a `CHARGE` argument that subtracts a number; R9 warning: more `CHARGE` calls than
    exits + SYNCs + 2]
 7. Comments only for a why (an X flag that survives, a lump split for the 1120-clock cap).
+   A comment states a fact about the game. A state the verifier generated (a stack pointer inside a queue) is not
+   a game fact. If the code matches the original only for such a state, say "as the original does" and stop
+   there.
 8. A reviewer rejects a function that reads as the machine code in C even when every mechanical rule passes.
    [R8 warning: more than three non-blank, non-brace lines per instruction]
+9. Numbers come from the translated body or a small generic set, or one step from them (t +- 1, a difference
+   of two literals, a small product below 65536); sums and two-step values are refused. Do not test an input
+   against a constant the original never uses. [R11 error: a literal (including a local `#define` value) not in
+   the generic set and not derived from a translated-body literal; instruction addresses and labels do not
+   count, while cycle costs count only as themselves; `SYNC`/`CHARGE` arguments and small shift counts are exempt. R11 is a lint against mistyped or
+   invented numbers, not a proof: a number can also be written as an expression of allowed numbers.]
 
 Rules R7-R10 do not apply to functions of one or two instructions (a lone `rts` stub is `SYNC`, `CHARGE`,
-`m68k_rts` and nothing else); R1-R6 apply to every function.
+`m68k_rts` and nothing else); R1-R6 and R11 apply to every function.
 
 ### Worked example: readable C
 
@@ -197,6 +329,41 @@ void hand_031640(struct cpu *c)
 }
 ```
 
+A complete file of pilot size, `01045A` as shipped: the three includes, `SYNC`, named locals, one helper flag
+call plus one direct Z with its why, two exits each with a `CHARGE` sum, and `m68k_rts`.
+
+```c
+#include "m68k.h"
+#include "m68k_hand.h"
+#include "names.h"
+
+#define BLINK_BIT 0x02
+
+void hand_01045A(struct cpu *c)
+{
+  SYNC(0x01045A);
+
+  uint32_t object = c->a[0];
+  uint16_t blink_mask = object_slot_blink_mask_read(object);
+  uint16_t blink_frame = (uint16_t)(frame_counter_read() & blink_mask);
+  c->d[0] = (c->d[0] & 0xFFFF0000u) | blink_mask;
+  c->d[1] = (c->d[1] & 0xFFFF0000u) | blink_frame;
+  m68k_flags_logic16(c, blink_frame);
+
+  uint8_t slot_flags = object_slot_flags_read(object);
+  /* bset/bclr set Z from the bit's old value, which the logic helper cannot express; N stays from the and. */
+  c->z = (uint8_t)((slot_flags & BLINK_BIT) == 0);
+  if (blink_frame == 0) {
+    object_slot_flags_write(object, (uint8_t)(slot_flags & ~BLINK_BIT));
+    CHARGE(84 + 84 + 28 + 70 + 140 + 112);
+  } else {
+    object_slot_flags_write(object, (uint8_t)(slot_flags | BLINK_BIT));
+    CHARGE(84 + 84 + 28 + 56 + 140 + 70 + 112);
+  }
+  m68k_rts(c);
+}
+```
+
 A small one, `0C9D78`, of the size you will get: three stores through `names.h`, one flag call, one
 `CHARGE`.
 
@@ -233,16 +400,19 @@ hidden and never shown to you; you do not need it.
 | `ram` | a RAM byte differs | a store is missing, extra, the wrong size or the wrong address |
 | `time` | `CHARGE` differs from the original's clocks on that path | recount from `verify-leaf-lumps` |
 | `extra_read` | you read memory the original does not read | read only what the original reads |
-| `cpu_...`, `candidate_fault`, `candidate_trap`, `left_function`, `sync_sequence`, `missing_sync`, `extra_sync` | you touched what a leaf must not, or crashed | stop (BLOCKED) unless the cause is obvious |
+| `exit_kind`, `exit_target`, `left_function` | the exit does not match the original's jump-out, or jumps to a target that is not an analysed exit target | see sections 4a and 4b |
+| `cpu_...`, `candidate_fault`, `candidate_trap`, `sync_sequence`, `missing_sync`, `extra_sync` | you touched what a leaf must not, or crashed | stop (BLOCKED) unless the cause is obvious |
 | `readability` | the comparison passed; a rule of section 6 is broken | fix what the `readability: R<n>` lines say |
+| `readability` with `R11 error: the number ... does not appear in the translated body` | a literal is not in the translated body or the allowed generic/one-step derived set (sums and two-step values are refused) | use a generic or derived number; never compare an input with a new constant |
 | `lint: ...` | a forbidden construct | remove it; if you believe the lint is wrong, stop (BLOCKED) |
 | `coverage` | the generator did not reach an edge often enough | stop (BLOCKED); do not bend the C to the tool |
+| `hardware: ... may access C00000-DFFFFF` | the function may touch the video or sound hardware; it is outside this tier | stop (BLOCKED) |
 
 ## 8. When to stop and return BLOCKED instead of forcing a PASS
 
 Stop, write `candidates/fn_<ADDR>/FAILED.txt` with the raw output of the last run, and return BLOCKED when:
 
-- six attempts have failed;
+- six attempts have failed (the one limit for this tier; a task text that names another number is wrong);
 - a name is missing or conflicts (section 5);
 - the failure is `coverage`, a `lint` message you believe is wrong, a harness abort, or anything you do not
   understand;

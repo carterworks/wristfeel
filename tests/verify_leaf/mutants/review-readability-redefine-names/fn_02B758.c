@@ -2,7 +2,7 @@
 #include "m68k_hand.h"
 #include "names.h"
 
-#define VDP_REGISTER_SHADOW 0xFFFFEA44u
+#define VDP_REGISTER_SHADOW 0xFFFF0001u
 
 void hand_02B758(struct cpu *c)
 {

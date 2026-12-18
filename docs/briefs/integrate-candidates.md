@@ -9,9 +9,10 @@ REPORT: `<path or text of the worker's report>`
 
 ## 0. Before you start
 
-- `./dev check-verify-leaf` must end in `PASS: check-verify-leaf accepted=<n> mutants_rejected=<n>/<n>
-  open_attacks=<n>` with every mutant rejected (it also runs the steps `hidden-seed`, `names-identity` and
-  `readability-debt`). If not, stop: the tool is broken, nothing is accepted.
+- `./dev check-verify-leaf` must end in `PASS: check-verify-leaf accepted=<n> readability_debt=<n>
+  mutants_rejected=<n>/<n> open_attacks=<n> seed_fixtures_found=<n>/<n> open_seed=<names> parts=<n> cases=<n>`
+  with every mutant rejected (it also runs the self parts of `docs/notes/verify_leaf.md`, "Self-test", among
+  them `hidden-seed`, `names-identity`, `readability-debt` and `hand-accept`). If not, stop: the tool is broken, nothing is accepted.
 - Make a hidden seed outside the repository, once per wave, and never show it to a worker:
   `(umask 077; ./dev -- python3 -c "import secrets; print(secrets.randbits(64) | 1 << 62)" > <private dir>/<wave>-seed)`.
   The tools refuse a hidden seed below 2^40 (its digest in `result.txt` could be searched). The seed never
@@ -19,6 +20,16 @@ REPORT: `<path or text of the worker's report>`
   harness reads it on stdin. The second seed is derived from it (`VERIFY_SEED_INDEX=2`), so one file is
   enough. `hand-accept` and `hand-accept-batch` refuse to run without `VERIFY_SEED_FILE`.
 - Memory: the batch runs three verifications at a time inside the heavy lock; run nothing else heavy.
+- Mode. A candidate whose `meta.txt` has `mode=live` was verified with `LIVE=1`: only the registers and flags
+  `build/gen/liveness.txt` lists as live at its exit were compared. Run its batch, `hand-accept` and
+  `hand-verify` with `LIVE=1` (or `--live`); without it the tools refuse it, and with it they refuse an exact
+  candidate. Live and exact candidates go in separate batches. `accepted.txt` records `mode live (<mask>)`, and
+  `hand-verify` re-checks a shipped function in its recorded mode. LIVE mode is only as sound as the liveness
+  table: `./dev check-liveness` must end `PASS: check-liveness mask_violations=0 ...` on the current
+  translation before a live candidate is accepted. Until `check-hand`'s comparison with the rig applies live
+  masks and the decompiled build checks the liveness table's assumed bounds at run time, the tools refuse a
+  live install into `src/` (`LIVE_CONDITIONS` in `tools/hand_accept.py`): accept a live candidate into a
+  scratch `DEST=` only.
 
 ## 1. Mechanical check, hidden seed, many states, readability rules: one batch into a scratch directory
 
@@ -41,7 +52,8 @@ PASS: hand-accept-batch accepted=<n> rejected_verifier=<n> rejected_readability=
 ```
 
 `PASS` on the last line means the batch ran; rejections are data. `reason` is `verifier` (a comparison,
-coverage or time failure), `readability` (the comparison passed, an error rule of review 0006 C2 failed:
+coverage, time or `hardware:` failure; the verifier refuses every function whose data accesses may reach
+C00000-DFFFFF, `hw=yes` in `build/gen/liveness.txt`), `readability` (the comparison passed, an error rule of review 0006 C2 failed:
 `build/work/verify_leaf/<ADDR>/batch-<time>-s1/result.txt` has the `readability: R<n>` lines), `names` (the
 `meta.txt` name differs from the database), `lint` or `install`. `executed by movies` comes from
 `build/movies/coverage/*`; `none` means `check-hand` will never re-check the function and the verifier is its
@@ -50,6 +62,16 @@ only evidence: say so in the log. Four functions at 200,000 states took 403 s.
 With `DEST=` nothing in `src/game/` changes: the verified bytes, each `accepted.txt` and a copy of
 `replacements.txt` go to that directory, for steps 2 and 3. A `coverage` failure at 200,000 states that passed
 at 20,000 is a rejection: the edge minimum scales with `STATES`.
+
+## 1b. Deferral and the reference pictures (review 0009: 0053FC, 006474, 004A6C)
+
+Each accepted function defers its non-sync instructions in the decompiled build: an interrupt or a hardware sync
+that falls inside it waits for its next sync point. That can move the decompiled build's pictures away from the
+exact build's (`docs/notes/liveness.md`, "Why three pilot functions lowered the floors"). The decompiled build has
+its own timing (`docs/DESIGN.md`, "Two builds"), so this is measured, not gated: `check-hand` (step 4) compares
+the decompiled build with the original code on the rig under the same deferral set, and reports per movie how
+many frames keep the exact build's picture. The exact build links no hand-written function, so acceptance cannot
+move its reference-picture floors, and the batch runs no reference-picture probe.
 
 ## 2. Read the meta and the directed states
 
@@ -85,10 +107,13 @@ grep -nE 'void|char \*|uintptr_t|intptr_t|size_t|ptrdiff_t|\*\s*\(' candidates/f
 
 The second grep finds what the lint does not refuse yet (review 0006 MF6: a `void *` view of the cpu
 structure, a read of its padding, a stack address as an integer). Its only allowed hit is the
-`void hand_<ADDR>(` line and `static void` helpers; anything else is a rejection. A candidate whose
-operands may alias (two base address registers into the same kind of object, or a pointer that may equal an
-absolute address it also uses) is read for the order of its reads and writes: the verifier does not generate
-aliased operands yet (MF1).
+`void hand_<ADDR>(` line and `static void` helpers; anything else is a rejection. Aliased operands are
+generated (MF1). In one generated state in four of a function that writes memory, the verifier moves one of the
+original's memory operands onto another one: the same address, or 1, 2 or 4 bytes off. It moves the operand
+through its nearest base register (the stack pointer included) or through the RAM index that positions it.
+`generated: ... aliased=<n>` in `result.txt` counts these states. `tests/verify_leaf/mutants/alias-stack-queue-006474`
+is the case this catches. Still read a candidate whose operands may alias for the order of its reads and
+writes: the generator pairs operands at random, not every pair.
 
 ## 4. Accept: ship exactly the verified bytes
 

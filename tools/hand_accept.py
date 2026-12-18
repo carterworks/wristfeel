@@ -6,6 +6,7 @@
     python3 tools/hand_accept.py check-shipped
     python3 tools/hand_accept.py verify 02B758 [--states N] [--seed S]
     python3 tools/hand_accept.py sync-points
+    python3 tools/hand_accept.py self-test
 
 An accepted function lives in `src/game/hand/fn_XXXXXX/`: `fn_XXXXXX.c`,
 `meta.txt`, optionally `states.txt`, and `accepted.txt`.  That directory is a
@@ -336,10 +337,23 @@ def names_check(lines, header=NAMES_HEADER):
     return problems
 
 
+LIVE_MARK = " mode=live "
+
+
+def live_requested(flag):
+    return bool(flag) or os.environ.get("LIVE", "") not in ("", "0")
+
+
+def verify_line_live(line):
+    return LIVE_MARK in line + " "
+
+
 def run_verify_leaf(address, directory, label, states=None, seed=None,
-                    seed_index=1):
+                    seed_index=1, live=False):
     command = [sys.executable, VERIFY_LEAF, "verify", "--fn", "%06X" % address,
                "--candidate", directory, "--label", label]
+    if live:
+        command.append("--live")
     if states:
         command += ["--states", str(states)]
     if seed is not None:
@@ -355,26 +369,44 @@ def run_verify_leaf(address, directory, label, states=None, seed=None,
         raise AcceptError("verify-leaf FN=%06X on %s did not pass (exit %d):\n%s"
                           % (address, relative(directory), result.returncode,
                              detail))
+    if verify_line_live(last) != live:
+        raise AcceptError("verify-leaf FN=%06X passed in %s mode but "
+                          "hand-accept was %s: %s"
+                          % (address, "live" if verify_line_live(last)
+                             else "exact", "given LIVE=1" if live
+                             else "not given LIVE=1", last))
     return last
 
 
 def run_verify_leaf_names(address, directory, label, states=None, seed=None,
-                          seed_index=1):
-    """run_verify_leaf, plus the names identity the verifier compiled with."""
+                          seed_index=1, live=False):
+    """run_verify_leaf, plus the names and staged bytes the verifier saw."""
+    before = {name: sha256(os.path.join(directory, name))
+              for name in shipped_names(directory, address)}
     command_last = run_verify_leaf(address, directory, label, states, seed,
-                                   seed_index)
+                                   seed_index, live)
+    after = {name: sha256(os.path.join(directory, name))
+             for name in shipped_names(directory, address)}
+    if before != after:
+        raise AcceptError("staged files changed while verify-leaf ran: %s"
+                          % relative(directory))
     result = os.path.join(ROOT, "build", "work", "verify_leaf",
                           "%06X" % address, label, "result.txt")
     identity = {}
     with open(result, "r", encoding="utf-8") as handle:
         for text in handle:
             key, _, value = text.rstrip("\n").partition("=")
-            if key in ("names_sha256", "names_used"):
+            if key in ("names_sha256", "names_used", "source_sha256"):
                 identity[key] = value
-    if set(identity) != {"names_sha256", "names_used"} or \
+    if set(identity) != {"names_sha256", "names_used", "source_sha256"} or \
             text.rstrip("\n") != command_last:
         raise AcceptError("%s does not hold this run's names identity"
                           % relative(result))
+    source = source_name(address)
+    if after.get(source) != identity["source_sha256"]:
+        raise AcceptError("staged %s does not match source_sha256 from the "
+                          "verify run" % source)
+    identity["file_hashes"] = after
     return command_last, identity
 
 
@@ -408,6 +440,9 @@ def write_record(directory, address, hashes, verify_line, identity,
     lines.append("names_used %s" % identity["names_used"])
     if second_line is not None:
         lines.append("verify-leaf-second-seed %s" % second_line)
+    if verify_line_live(verify_line):
+        lines.append("mode live (registers and flags compared at the return "
+                     "only where tools/liveness.py finds them live)")
     lines.append("verify-leaf %s" % verify_line)
     with open(os.path.join(directory, RECORD), "w", encoding="utf-8",
               newline="\n") as handle:
@@ -434,7 +469,7 @@ def read_record(directory):
 
 
 NAMES_RECORD_KEYS = ("names_sha256 ", "names_used ",
-                     "verify-leaf-second-seed ")
+                     "verify-leaf-second-seed ", "mode ")
 
 
 def read_names_record(directory):
@@ -536,8 +571,24 @@ def install(address, staged, sync, verify_line, identity, second_line=None,
     problem = record_seed_problem(verify_line)
     if problem is not None:
         raise AcceptError(problem)
-    hashes = {name: sha256(os.path.join(staged, name))
-              for name in shipped_names(staged, address)}
+    expected = identity.get("file_hashes")
+    if not expected:
+        raise AcceptError("the verify run recorded no staged file hashes")
+    present = shipped_names(staged, address)
+    if set(present) != set(expected):
+        raise AcceptError("staged files %s do not match the verified files %s"
+                          % (sorted(present), sorted(expected)))
+    hashes = {name: sha256(os.path.join(staged, name)) for name in present}
+    for name in sorted(hashes):
+        if hashes[name] != expected[name]:
+            raise AcceptError("staged %s changed after verification: sha256 "
+                              "%s, verified %s"
+                              % (name, hashes[name][:16],
+                                 expected[name][:16]))
+    source = source_name(address)
+    if hashes.get(source) != identity.get("source_sha256"):
+        raise AcceptError("staged %s does not match the verify run's "
+                          "source_sha256" % source)
     target = os.path.join(hand_dir or HAND_DIR, "fn_%06X" % address)
     if os.path.isdir(target):
         shutil.rmtree(target)
@@ -551,11 +602,59 @@ def install(address, staged, sync, verify_line, identity, second_line=None,
     return target
 
 
-def accept(address, states=None, seed=None):
+LIVE_CONDITIONS = (
+    ("trace-compare",
+     "a LIVE=1 result leaves dead flags that differ from the translation, "
+     "which check-hand's comparison with the rig reports until trace-compare "
+     "applies live masks"),
+    ("table-bound",
+     "the decompiled build does not check every assumed liveness table bound at "
+     "run time (gate G1: no LIVE install before the run-time table check)"),
+)
+LIVE_CONDITIONS_MET = {"trace-compare": False, "table-bound": False}
+
+
+def unmet_live_conditions(conditions_met=None):
+    met = LIVE_CONDITIONS_MET if conditions_met is None else conditions_met
+    return [name for name, _reason in LIVE_CONDITIONS
+            if not met.get(name, False)]
+
+
+def live_refusal_text(conditions_met=None):
+    unmet = unmet_live_conditions(conditions_met)
+    if not unmet:
+        return None
+    reasons = dict(LIVE_CONDITIONS)
+    return ("a LIVE=1 install is refused while %s; accept it into a scratch "
+            "directory with hand-accept-batch DEST=<dir>"
+            % "; ".join("%s: %s" % (name, reasons[name]) for name in unmet))
+
+
+LIVE_REFUSAL = live_refusal_text()
+
+
+def refuse_live_install(conditions_met=None):
+    text = live_refusal_text(conditions_met)
+    if text is not None:
+        raise AcceptError(text)
+
+
+def destination_inside_src(dest):
+    if not dest:
+        return True
+    source_root = os.path.realpath(os.path.join(ROOT, "src"))
+    resolved = os.path.realpath(os.path.abspath(dest))
+    return resolved == source_root or resolved.startswith(source_root + os.sep)
+
+
+def accept(address, states=None, seed=None, live=False):
+    if live:
+        refuse_live_install()
     require_hidden_seed(seed)
     staged, sync = stage_and_lint(address)
+    states = ACCEPTANCE_STATES if states is None else states
     verify_line, identity = run_verify_leaf_names(address, staged, "accept",
-                                                  states, seed)
+                                                  states, seed, live=live)
     target = install(address, staged, sync, verify_line, identity)
     print(verify_line)
     print("accepted %06X hand_%06X %s sync=%s"
@@ -564,7 +663,7 @@ def accept(address, states=None, seed=None):
 
 
 MOVIE_COVERAGE = os.path.join(ROOT, "build", "movies", "coverage")
-BATCH_STATES = 200000
+ACCEPTANCE_STATES = 200000
 BATCH_JOBS = 3
 
 
@@ -643,7 +742,7 @@ def function_shape(address):
     return len(info.addresses), info.branches + len(info.loops)
 
 
-def batch_verify(address, candidate, states, stamp, shape):
+def batch_verify(address, candidate, states, stamp, shape, live=False):
     """Stage, lint and verify one function; never raises."""
     insns, branching = shape
     row = {"address": address, "insns": "-" if insns is None else insns,
@@ -653,13 +752,13 @@ def batch_verify(address, candidate, states, stamp, shape):
         row["staged"], row["sync"] = staged, sync
         label = "batch-%s-s1" % stamp
         row["line"], row["identity"] = run_verify_leaf_names(
-            address, staged, label, states)
+            address, staged, label, states, live=live)
         row["second"] = None
         if branching:
             row["seeds"] = 2
             row["second"], _identity = run_verify_leaf_names(
                 address, staged, "batch-%s-s2" % stamp, states,
-                seed_index=2)
+                seed_index=2, live=live)
         row["ok"] = True
     except (AcceptError, OSError, ValueError) as error:
         row["ok"] = False
@@ -669,15 +768,199 @@ def batch_verify(address, candidate, states, stamp, shape):
     return row
 
 
-def accept_batch(list_path, fns, states=None, seed=None, dest=None):
+def self_test_live_refusal():
+    if "trace-compare" not in LIVE_REFUSAL or "table-bound" not in LIVE_REFUSAL:
+        raise AcceptError("LIVE_REFUSAL does not name both conditions: %s"
+                          % LIVE_REFUSAL)
+    only_trace = {"trace-compare": True, "table-bound": False}
+    text = live_refusal_text(only_trace)
+    if text is None or "table-bound" not in text:
+        raise AcceptError("only trace-compare marked met: refusal does not "
+                          "name table-bound: %r" % text)
+    try:
+        refuse_live_install(only_trace)
+    except AcceptError as error:
+        if "table-bound" not in str(error):
+            raise AcceptError("only trace-compare marked met: refusal does "
+                              "not name table-bound: %s" % error)
+    else:
+        raise AcceptError("only trace-compare marked met: LIVE install was "
+                          "not refused")
+    both = {"trace-compare": True, "table-bound": True}
+    if live_refusal_text(both) is not None:
+        raise AcceptError("both LIVE conditions met still refuses: %s"
+                          % live_refusal_text(both))
+    refuse_live_install(both)
+    for dest in ("./src/game/hand", "src/../src/game/hand",
+                 os.path.join(ROOT, "src", "game", "hand")):
+        try:
+            accept_batch(None, "", dest=dest, live=True)
+        except AcceptError as error:
+            text = str(error)
+            if "trace-compare" not in text or "table-bound" not in text:
+                raise AcceptError("LIVE batch with DEST=%s refused for the "
+                                  "wrong reason: %s" % (dest, text))
+        else:
+            raise AcceptError("LIVE batch with DEST=%s was not refused" % dest)
+
+
+def self_test_tampered_stage(scratch, fixture, meta):
+    staged = os.path.join(scratch, "staged")
+    os.makedirs(staged)
+    shutil.copyfile(fixture, os.path.join(staged, "fn_02B758.c"))
+    shutil.copyfile(meta, os.path.join(staged, "meta.txt"))
+    verified = {name: sha256(os.path.join(staged, name))
+                for name in ("fn_02B758.c", "meta.txt")}
+    verify_line = ("PASS: verify-leaf FN=02B758 seed=(hidden seed) source="
+                   + verified["fn_02B758.c"][:16])
+    identity = {"names_sha256": "0" * 64, "names_used": "",
+                "source_sha256": verified["fn_02B758.c"],
+                "file_hashes": verified}
+    with open(os.path.join(staged, "fn_02B758.c"), "a",
+              encoding="utf-8") as handle:
+        handle.write("\n/* second writer */\n")
+    hand_dir = os.path.join(scratch, "hand")
+    replacements = os.path.join(scratch, "replacements.txt")
+    with open(replacements, "w", encoding="utf-8") as handle:
+        handle.write("")
+    try:
+        install(0x02B758, staged, [], verify_line, identity,
+                hand_dir=hand_dir, replacements=replacements)
+    except AcceptError as error:
+        if "changed after verification" not in str(error):
+            raise AcceptError("tampered stage refused for the wrong reason: "
+                              "%s" % error)
+    else:
+        raise AcceptError("tampered staged file was installed")
+    if os.path.exists(os.path.join(hand_dir, "fn_02B758")):
+        raise AcceptError("tampered staged file left an installed dir")
+
+
+def self_test_changed_shipped_source(scratch, fixture, meta):
+    shipped_hand = os.path.join(scratch, "shipped_hand")
+    shipped_dir = os.path.join(shipped_hand, "fn_02B758")
+    os.makedirs(shipped_dir)
+    shutil.copyfile(fixture, os.path.join(shipped_dir, "fn_02B758.c"))
+    shutil.copyfile(meta, os.path.join(shipped_dir, "meta.txt"))
+    hashes = {name: sha256(os.path.join(shipped_dir, name))
+              for name in ("fn_02B758.c", "meta.txt")}
+    verify_line = ("PASS: verify-leaf FN=02B758 seed=(hidden seed) source="
+                   + hashes["fn_02B758.c"][:16])
+    write_record(shipped_dir, 0x02B758, hashes, verify_line,
+                 {"names_sha256": "0" * 64, "names_used": ""})
+    replacements = os.path.join(scratch, "shipped_replacements.txt")
+    with open(replacements, "w", encoding="utf-8") as handle:
+        handle.write("02B758 hand_02B758 sync=\n")
+    saved = (HAND_DIR, REPLACEMENTS, READABILITY_DEBT)
+    try:
+        globals()["HAND_DIR"] = shipped_hand
+        globals()["REPLACEMENTS"] = replacements
+        globals()["READABILITY_DEBT"] = os.path.join(scratch, "no_debt")
+        check_shipped(quiet=True)
+        with open(os.path.join(shipped_dir, "fn_02B758.c"), "a",
+                  encoding="utf-8") as handle:
+            handle.write("\n/* changed after acceptance */\n")
+        try:
+            check_shipped(quiet=True)
+        except AcceptError as error:
+            if "source= digest" not in str(error):
+                raise AcceptError("changed shipped source failed for the "
+                                  "wrong reason: %s" % error)
+        else:
+            raise AcceptError("changed shipped source passed check-shipped")
+    finally:
+        globals()["HAND_DIR"], globals()["REPLACEMENTS"], \
+            globals()["READABILITY_DEBT"] = saved
+
+
+def self_test_acceptance_states(scratch):
+    import contextlib
+    import io
+    capture = {}
+
+    def fake_require_hidden_seed(seed):
+        return None
+
+    def fake_stage_and_lint(address, candidate=None):
+        staged = os.path.join(scratch, "single-stage")
+        os.makedirs(staged, exist_ok=True)
+        return staged, []
+
+    def fake_run_verify(address, staged, label, states=None, seed=None,
+                        seed_index=1, live=False):
+        capture["states"] = states
+        return ("PASS: verify-leaf FN=%06X seed=(hidden seed) source=%s"
+                % (address, "0" * 16)), {"names_sha256": "0" * 64,
+                                         "names_used": ""}
+
+    def fake_install(address, staged, sync, verify_line, identity,
+                     second_line=None, hand_dir=None, replacements=None):
+        return staged
+
+    fakes = {"require_hidden_seed": fake_require_hidden_seed,
+             "stage_and_lint": fake_stage_and_lint,
+             "run_verify_leaf_names": fake_run_verify,
+             "install": fake_install}
+    saved = {name: globals()[name] for name in fakes}
+    try:
+        globals().update(fakes)
+        with contextlib.redirect_stdout(io.StringIO()):
+            accept(0x02B758)
+        if capture.get("states") != ACCEPTANCE_STATES:
+            raise AcceptError("single accept hands states=%r to verify-leaf, "
+                              "expected %d" % (capture.get("states"),
+                                               ACCEPTANCE_STATES))
+        capture.clear()
+        batch_candidate = os.path.join(scratch, "fn_02B758")
+        os.makedirs(batch_candidate, exist_ok=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            accept_batch(None, batch_candidate, states=0,
+                         dest=os.path.join(scratch, "batch-dest"))
+        if capture.get("states") != ACCEPTANCE_STATES:
+            raise AcceptError("batch accept with states 0 hands states=%r to "
+                              "verify-leaf, expected %d"
+                              % (capture.get("states"), ACCEPTANCE_STATES))
+    finally:
+        globals().update(saved)
+
+
+def self_test():
+    """The acceptance rules that need no verifier run, on scratch copies of
+    the straight_line fixture under build/work."""
+    import tempfile
+    self_test_live_refusal()
+    cases = 1
+    os.makedirs(os.path.join(ROOT, "build", "work"), exist_ok=True)
+    scratch = tempfile.mkdtemp(prefix="hand-accept-self-test-",
+                               dir=os.path.join(ROOT, "build", "work"))
+    fixture_dir = os.path.join(ROOT, "tests", "verify_leaf", "accepted",
+                               "straight_line")
+    fixture = os.path.join(fixture_dir, "fn_02B758.c")
+    meta = os.path.join(fixture_dir, "meta.txt")
+    try:
+        self_test_tampered_stage(scratch, fixture, meta)
+        cases += 1
+        self_test_changed_shipped_source(scratch, fixture, meta)
+        cases += 1
+        self_test_acceptance_states(scratch)
+        cases += 1
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    print("PASS: hand-accept self-test cases=%d" % cases)
+
+
+def accept_batch(list_path, fns, states=None, seed=None, dest=None,
+                 live=False):
     """Verify each listed candidate with the hidden seed (a second hidden
     seed when it branches), then accept every one that passes; a rejection
     is a row of the table, never the end of the batch."""
     import concurrent.futures
     import time
+    if live and destination_inside_src(dest):
+        refuse_live_install()
     require_hidden_seed(seed)
     items = batch_items(list_path, fns)
-    states = states or BATCH_STATES
+    states = states or ACCEPTANCE_STATES
     hand_dir = replacements = None
     if dest:
         hand_dir = os.path.abspath(dest)
@@ -695,7 +978,7 @@ def accept_batch(list_path, fns, states=None, seed=None, dest=None):
             shapes[address] = (None, True)
     with concurrent.futures.ThreadPoolExecutor(BATCH_JOBS) as pool:
         rows = list(pool.map(lambda item: batch_verify(
-            item[0], item[1], states, stamp, shapes[item[0]]), items))
+            item[0], item[1], states, stamp, shapes[item[0]], live), items))
     for row in rows:
         if not row["ok"]:
             continue
@@ -753,6 +1036,17 @@ def check_shipped(quiet=False):
         seed_problem = record_seed_problem(verify_line)
         if seed_problem is not None:
             problems.append("%06X: %s" % (address, seed_problem))
+        match = re.search(r"(?:^|\s)source=([0-9a-f]+)(?:\s|$)",
+                          verify_line)
+        source_path = os.path.join(directory, source_name(address))
+        if match is None:
+            problems.append("%06X: its verify-leaf line has no source= "
+                            "digest" % address)
+        elif sha256(source_path)[:len(match.group(1))] != match.group(1):
+            problems.append("%06X: %s differs from the source= digest of its "
+                            "recorded verify-leaf line (re-accept it with "
+                            "./dev hand-accept FN=%06X)"
+                            % (address, source_name(address), address))
         present = set(os.listdir(directory)) - {RECORD}
         if present != set(hashes):
             problems.append("%06X: files %s, accepted %s"
@@ -802,8 +1096,9 @@ def verify_shipped(address, states=None, seed=None, header=NAMES_HEADER):
     problems = names_check([address], header)
     if problems:
         raise AcceptError("; ".join(problems))
+    _hashes, recorded = read_record(function_dir(address))
     print(run_verify_leaf(address, function_dir(address), "shipped", states,
-                          seed))
+                          seed, live=verify_line_live(recorded)))
 
 
 def sync_points():
@@ -817,7 +1112,8 @@ def sync_points():
 
 def main(argv):
     if len(argv) == 1 and argv[0] not in ("list", "check-shipped", "batch",
-                                          "sync-points", "-h", "--help"):
+                                          "sync-points", "self-test",
+                                          "-h", "--help"):
         argv = ["accept"] + argv
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -826,6 +1122,7 @@ def main(argv):
         item.add_argument("fn")
         item.add_argument("--states", type=int)
         item.add_argument("--seed")
+        item.add_argument("--live", action="store_true")
         if name == "verify":
             item.add_argument("--names-header", default=NAMES_HEADER)
     batch = sub.add_parser("batch")
@@ -834,9 +1131,11 @@ def main(argv):
     batch.add_argument("--states", type=int)
     batch.add_argument("--seed")
     batch.add_argument("--dest")
+    batch.add_argument("--live", action="store_true")
     sub.add_parser("list")
     sub.add_parser("check-shipped")
     sub.add_parser("sync-points")
+    sub.add_parser("self-test")
     args = parser.parse_args(argv)
     try:
         if args.command == "list":
@@ -847,14 +1146,17 @@ def main(argv):
             check_shipped()
         elif args.command == "sync-points":
             sync_points()
+        elif args.command == "self-test":
+            self_test()
         elif args.command == "batch":
             accept_batch(args.list, args.fns, args.states, args.seed,
-                         args.dest)
+                         args.dest, live_requested(args.live))
         elif args.command == "verify":
             verify_shipped(parse_address(args.fn), args.states, args.seed,
                            args.names_header)
         else:
-            accept(parse_address(args.fn), args.states, args.seed)
+            accept(parse_address(args.fn), args.states, args.seed,
+                   live_requested(args.live))
     except (AcceptError, OSError, ValueError) as error:
         print("FAIL: hand-%s %s" % ("accept-batch" if args.command == "batch"
                                     else args.command, error))

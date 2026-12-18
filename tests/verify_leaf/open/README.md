@@ -1,0 +1,1 @@
+`tests/verify_leaf/open/` holds attack candidates that the verifier still accepts, which `check-verify-leaf` reports as open attacks without failing. The folder may hold no case; this tracked README keeps the directory present in the tree when there are none.

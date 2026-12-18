@@ -114,11 +114,11 @@ jobs and recomputes its summary line.
 - `check-verify-leaf` now goes through `tests/verify/check_verify_leaf_jobs.py`, which
   runs `tools/verify_leaf.py check --only <part>` once per part. It took 316 s serially
   and 82 s this way, with identical lines.
-- To make the part list exact, add `check --list` printing one `KIND NAME` line per part,
-  KIND one of `self accepted mutants open`, in the order check() runs them.
-  - Without it, the wrapper reads the case directories plus the `"<name>" in only` blocks
-    of check(). A new self-check written in that `if not only or "<name>" in only:` form
-    is found automatically.
+- The part list comes from `verify_leaf.py check --list`: one `KIND NAME` line per part,
+  KIND one of `self accepted mutants seed open`, in the order check() runs them. A new
+  self-check is a name in `CHECK_SELF_PARTS`. When `--list` fails, the wrapper falls back to
+  the `accepted`, `mutants` and `open` case directories plus the `"<name>" in only` blocks
+  of check(), which miss the seed fixtures and the controls run from a table.
 - Each `check --only` process spends about 3.4 CPU-s starting up, roughly double the
   CPU of the serial run (638 against 323 CPU-s). If start-up can be made cheaper, say by
   loading less before the selected part, everything gets faster.
