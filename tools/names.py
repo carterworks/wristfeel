@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Name database for RAM variables, functions, structures, struct fields,
-ROM data symbols and deprecated aliases.
+"""Name database for RAM variables, overlay RAM names, functions, structures,
+struct fields, ROM data symbols and deprecated aliases.
 
-The database is five line-oriented files under db/names/.  Every write goes
+The database is six line-oriented files under db/names/.  Every write goes
 through this tool so names, addresses, overlap rules and sorting stay valid;
 parallel naming workers are serialised by an flock under build/.
 
     python3 tools/names.py add-var FFE5BC 1 decoder_save_flag \
         --evidence "004284 tests it and 00430A sets it to 1"
+    python3 tools/names.py add-overlay gameplay_e_scratch FFE638 4 \
+        e_record_pointer --evidence "<function> loads the pointer from FFE638"
     python3 tools/names.py add-rom 015F18 table - object_hotspot_table \
         --evidence "015ED6 loads it into a1 and indexes it by the frame"
     python3 tools/names.py check
@@ -221,6 +223,21 @@ class RamVar:
         self.evidence = evidence
 
 
+class Overlay:
+    __slots__ = ("group", "addr", "size", "size_text", "name", "evidence")
+
+    def __init__(self, group, addr, size, size_text, name, evidence):
+        self.group = group
+        self.addr = addr
+        self.size = size
+        self.size_text = size_text
+        self.name = name
+        self.evidence = evidence
+
+    def key(self):
+        return (self.group, self.addr)
+
+
 class FuncName:
     __slots__ = ("addr", "name", "evidence")
 
@@ -268,6 +285,7 @@ class Alias:
 class Names:
     def __init__(self):
         self.vars = {}
+        self.overlays = {}
         self.funcs = {}
         self.structs = {}
         self.fields = {}
@@ -277,6 +295,7 @@ class Names:
     def copy(self):
         result = Names()
         result.vars = dict(self.vars)
+        result.overlays = dict(self.overlays)
         result.funcs = dict(self.funcs)
         result.structs = dict(self.structs)
         result.fields = dict(self.fields)
@@ -288,11 +307,33 @@ class Names:
 def paths(db):
     return {
         "ram": os.path.join(db, "ram.txt"),
+        "overlays": os.path.join(db, "overlays.txt"),
         "functions": os.path.join(db, "functions.txt"),
         "structs": os.path.join(db, "structs.txt"),
         "rom": os.path.join(db, "rom.txt"),
         "aliases": os.path.join(db, "aliases.txt"),
     }
+
+
+def validate_group(group):
+    if not NAME_RE.match(group):
+        raise NamesError("invalid overlay group '%s': use lower_snake_case, "
+                         "starting with a letter" % group)
+    return group
+
+
+def parse_overlay_declaration(group, address, size_text, name, evidence):
+    validate_group(group)
+    addr = parse_address(address, "overlay")
+    size, size_text = parse_size(size_text)
+    validate_name(name, "overlay")
+    evidence = validate_evidence(evidence, "overlay")
+    if addr < RAM_START or addr > RAM_END:
+        raise NamesError("overlay address %s is outside the work RAM"
+                         % hex6(addr))
+    if addr + size > ADDRESS_SPACE:
+        raise NamesError("overlay %s runs past the address space" % hex6(addr))
+    return Overlay(group, addr, size, size_text, name, evidence)
 
 
 def read_names(db, strict=True):
@@ -339,6 +380,32 @@ def read_names(db, strict=True):
             continue
         previous_ram = addr
         names.vars[addr] = RamVar(addr, size, size_text, fields[2], evidence)
+
+    overlay_path = paths(db)["overlays"]
+    previous_overlay = None
+    for number, line in enumerate(split_lines(read_text(overlay_path)), 1):
+        if not line.strip():
+            fail(overlay_path, number, "blank line")
+            continue
+        fields = line.split(None, 4)
+        if len(fields) != 5:
+            fail(overlay_path, number, "expected GROUP ADDR SIZE NAME EVIDENCE")
+            continue
+        try:
+            overlay = parse_overlay_declaration(*fields)
+        except NamesError as error:
+            fail(overlay_path, number, str(error))
+            continue
+        if overlay.key() in names.overlays:
+            fail(overlay_path, number, "duplicate overlay %s %s"
+                 % (overlay.group, hex6(overlay.addr)))
+            continue
+        if previous_overlay is not None and overlay.key() < previous_overlay:
+            fail(overlay_path, number,
+                 "overlay entries not sorted by group and address")
+            continue
+        previous_overlay = overlay.key()
+        names.overlays[overlay.key()] = overlay
 
     func_path = paths(db)["functions"]
     previous_function = None
@@ -505,6 +572,10 @@ def format_names(names):
     ram_lines = ["%s %s %s %s\n" % (
         hex6(var.addr), var.size_text, var.name, var.evidence
     ) for var in sorted(names.vars.values(), key=lambda item: item.addr)]
+    overlay_lines = ["%s %s %s %s %s\n" % (
+        overlay.group, hex6(overlay.addr), overlay.size_text, overlay.name,
+        overlay.evidence
+    ) for overlay in sorted(names.overlays.values(), key=Overlay.key)]
     func_lines = ["%s %s %s\n" % (
         hex6(func.addr), func.name, func.evidence
     ) for func in sorted(names.funcs.values(), key=lambda item: item.addr)]
@@ -521,11 +592,12 @@ def format_names(names):
                    for alias in sorted(names.aliases.values(),
                                        key=lambda item: item.old)]
     return (ram_lines, func_lines, struct_lines + field_lines, rom_lines,
-            alias_lines)
+            alias_lines, overlay_lines)
 
 
 def save_names(db, names):
-    ram_text, func_text, struct_text, rom_text, alias_text = format_names(names)
+    (ram_text, func_text, struct_text, rom_text, alias_text,
+     overlay_text) = format_names(names)
     write_text(paths(db)["ram"], "".join(ram_text))
     write_text(paths(db)["functions"], "".join(func_text))
     write_text(paths(db)["structs"], "".join(struct_text))
@@ -533,6 +605,8 @@ def save_names(db, names):
         write_text(paths(db)["rom"], "".join(rom_text))
     if alias_text or os.path.exists(paths(db)["aliases"]):
         write_text(paths(db)["aliases"], "".join(alias_text))
+    if overlay_text or os.path.exists(paths(db)["overlays"]):
+        write_text(paths(db)["overlays"], "".join(overlay_text))
 
 
 class Lock:
@@ -644,6 +718,9 @@ def entry_by_name(names, name):
     for var in names.vars.values():
         if var.name == name:
             return "ram", var
+    for overlay in names.overlays.values():
+        if overlay.name == name:
+            return "overlay", overlay
     for func in names.funcs.values():
         if func.name == name:
             return "function", func
@@ -656,12 +733,20 @@ def entry_by_name(names, name):
     return None, None
 
 
+def overlay_owner(overlay):
+    return "overlay %s %s" % (overlay.group, hex6(overlay.addr))
+
+
+def ranges_overlap(addr, size, other):
+    return addr < other.addr + other.size and other.addr < addr + size
+
+
 def field_identifier(field, name=None):
     return "%s_%s" % (field.struct, field.name if name is None else name)
 
 
 def entry_suffixes(kind, item):
-    if kind == "ram":
+    if kind in ("ram", "overlay"):
         return var_suffixes(item)
     if kind == "function":
         return ["", "_addr"]
@@ -677,6 +762,10 @@ def exported_identifiers(names):
     for var in names.vars.values():
         owner = "ram %s" % hex6(var.addr)
         result.extend((var.name + suffix, owner) for suffix in var_suffixes(var))
+    for overlay in names.overlays.values():
+        owner = overlay_owner(overlay)
+        result.extend((overlay.name + suffix, owner)
+                      for suffix in var_suffixes(overlay))
     for func in names.funcs.values():
         owner = "function %s" % hex6(func.addr)
         result.extend((func.name + suffix, owner) for suffix in ("", "_addr"))
@@ -832,6 +921,18 @@ def check_names(names, entries, profile, analysis=None):
                               % (hex6(var.addr), hex6(other.addr)))
                 break
 
+    ordered_overlays = sorted(names.overlays.values(), key=Overlay.key)
+    for overlay in ordered_overlays:
+        claim(overlay.name, overlay_owner(overlay))
+        for other in ordered_overlays:
+            if other is overlay or other.group != overlay.group:
+                continue
+            if ranges_overlap(overlay.addr, overlay.size, other):
+                errors.append("overlays %s and %s of group %s overlap"
+                              % (hex6(overlay.addr), hex6(other.addr),
+                                 overlay.group))
+                break
+
     for func in sorted(names.funcs.values(), key=lambda item: item.addr):
         claim(func.name, "function %s" % hex6(func.addr))
         if func.addr not in entries:
@@ -883,8 +984,36 @@ def check_names(names, entries, profile, analysis=None):
                     % (hex6(var.addr), var.name, var.size_text,
                        "; ".join(conflicts[:4]))
                 )
+        for overlay in names.overlays.values():
+            conflicts = profile_conflicts(profile, overlay.addr, overlay.size)
+            if conflicts and "[size forced:" not in overlay.evidence:
+                errors.append(
+                    "%s %s size %s contradicts static access: %s"
+                    % (overlay_owner(overlay), overlay.name, overlay.size_text,
+                       "; ".join(conflicts[:4]))
+                )
 
     return errors
+
+
+def checked_size_evidence(args, addr, size, size_text, evidence):
+    profile = load_profile(args.profile)
+    conflicts = profile_conflicts(profile, addr, size)
+    if not conflicts:
+        return evidence
+    if not args.force_size:
+        raise NamesError(
+            "size %s contradicts the static accesses (%s); pass "
+            "--force-size REASON if the declaration is still right"
+            % (size_text, "; ".join(conflicts[:4]))
+        )
+    reason = args.force_size.strip()
+    if not reason:
+        raise NamesError("--force-size needs a reason")
+    print("warning: size %s forced at %s: %s"
+          % (size_text, hex6(addr), "; ".join(conflicts[:4])),
+          file=sys.stderr)
+    return evidence + " [size forced: %s]" % " ".join(reason.split())
 
 
 def cmd_add_var(args):
@@ -912,26 +1041,40 @@ def cmd_add_var(args):
         for name in names.structs:
             if name == args.name:
                 raise NamesError("struct name '%s' is already used" % args.name)
-        profile = load_profile(args.profile)
-        conflicts = profile_conflicts(profile, addr, size)
-        if conflicts:
-            if not args.force_size:
-                raise NamesError(
-                    "size %s contradicts the static accesses (%s); pass "
-                    "--force-size REASON if the declaration is still right"
-                    % (size_text, "; ".join(conflicts[:4]))
-                )
-            reason = args.force_size.strip()
-            if not reason:
-                raise NamesError("--force-size needs a reason")
-            evidence += " [size forced: %s]" % " ".join(reason.split())
-            print("warning: size %s forced at %s: %s"
-                  % (size_text, hex6(addr), "; ".join(conflicts[:4])),
-                  file=sys.stderr)
+        evidence = checked_size_evidence(args, addr, size, size_text, evidence)
         names.vars[addr] = RamVar(addr, size, size_text, args.name, evidence)
         refuse_collisions(names, before)
         save_names(args.db, names)
     print("added ram %s %s %s" % (hex6(addr), size_text, args.name))
+    return 0
+
+
+def cmd_add_overlay(args):
+    overlay = parse_overlay_declaration(args.group, args.address, args.size,
+                                        args.name, args.evidence)
+    with Lock(args.lock):
+        names = read_names(args.db, strict=False)
+        before = collision_errors(names) + alias_errors(names)
+        taken = [kind for kind, _item in find_named(names, overlay.name)
+                 if kind != "field"]
+        if taken:
+            raise NamesError("name '%s' is already used by a %s"
+                             % (overlay.name, taken[0]))
+        for other in names.overlays.values():
+            if other.group != overlay.group:
+                continue
+            if ranges_overlap(overlay.addr, overlay.size, other):
+                raise NamesError("%s overlaps %s (%s) in group %s"
+                                 % (hex6(overlay.addr), hex6(other.addr),
+                                    other.name, other.group))
+        overlay.evidence = checked_size_evidence(
+            args, overlay.addr, overlay.size, overlay.size_text,
+            overlay.evidence)
+        names.overlays[overlay.key()] = overlay
+        refuse_collisions(names, before)
+        save_names(args.db, names)
+    print("added overlay %s %s %s %s" % (overlay.group, hex6(overlay.addr),
+                                         overlay.size_text, overlay.name))
     return 0
 
 
@@ -1036,6 +1179,9 @@ def find_named(names, text):
     for var in names.vars.values():
         if var.name == text:
             matches.append(("ram", var))
+    for overlay in names.overlays.values():
+        if overlay.name == text:
+            matches.append(("overlay", overlay))
     for func in names.funcs.values():
         if func.name == text:
             matches.append(("function", func))
@@ -1126,9 +1272,11 @@ def cmd_rename(args):
                 args.old, ", ".join(kind for kind, _ in matches)
             ))
         kind, item = matches[0]
-        if args.keep_alias and kind not in ("ram", "function", "rom", "field"):
-            raise NamesError("--keep-alias works for variables, functions, "
-                             "ROM symbols and fields, not a %s" % kind)
+        if args.keep_alias and kind not in ("ram", "overlay", "function", "rom",
+                                            "field"):
+            raise NamesError("--keep-alias works for variables, overlays, "
+                             "functions, ROM symbols and fields, not a %s"
+                             % kind)
         if evidence is not None and kind == "struct":
             raise NamesError("a struct has no evidence; rename its fields")
         if kind == "rom":
@@ -1171,6 +1319,9 @@ def cmd_rename(args):
                 why = ("deprecated: field %s 0x%02X was renamed to %s: %s"
                        % (item.struct, item.offset, new_identifier,
                           item.evidence))
+            elif kind == "overlay":
+                why = ("deprecated: overlay %s %s was renamed to %s"
+                       % (item.group, hex6(item.addr), new_identifier))
             else:
                 why = ("deprecated: %s %s was renamed to %s"
                        % (kind, hex6(item.addr), new_identifier))
@@ -1200,6 +1351,18 @@ def cmd_remove(args):
             elif addr in names.roms:
                 removed = "rom %s %s" % (hex6(addr), names.roms[addr].name)
                 names.roms.pop(addr)
+            else:
+                starting = sorted((overlay for overlay in names.overlays.values()
+                                   if overlay.addr == addr), key=Overlay.key)
+                if len(starting) > 1:
+                    raise NamesError("%s starts overlays of several groups "
+                                     "(%s); remove one by name" % (
+                                         hex6(addr), ", ".join(
+                                             overlay.name for overlay in starting)))
+                if starting:
+                    removed = "%s %s" % (overlay_owner(starting[0]),
+                                         starting[0].name)
+                    names.overlays.pop(starting[0].key())
         if removed is None:
             matches = find_named(names, target)
             if len(matches) > 1:
@@ -1222,6 +1385,9 @@ def cmd_remove(args):
                 elif kind == "rom":
                     names.roms.pop(item.addr)
                     removed = "rom %s %s" % (hex6(item.addr), item.name)
+                elif kind == "overlay":
+                    names.overlays.pop(item.key())
+                    removed = "%s %s" % (overlay_owner(item), item.name)
                 elif kind == "alias":
                     names.aliases.pop(item.old)
                     removed = "alias %s" % item.old
@@ -1261,10 +1427,20 @@ def cmd_show(args):
     target = args.target
     if ADDR_RE.match(target):
         addr = parse_address(target, "show")
-        if addr in names.vars:
-            var = names.vars[addr]
-            print("ram %s size=%s %s" % (hex6(var.addr), var.size_text, var.name))
-            print("  evidence: %s" % var.evidence)
+        covering = sorted((overlay for overlay in names.overlays.values()
+                           if overlay.addr <= addr < overlay.addr + overlay.size),
+                          key=Overlay.key)
+        if addr in names.vars or covering:
+            if addr in names.vars:
+                var = names.vars[addr]
+                print("ram %s size=%s %s"
+                      % (hex6(var.addr), var.size_text, var.name))
+                print("  evidence: %s" % var.evidence)
+            for overlay in covering:
+                print("overlay %s %s size=%s %s"
+                      % (overlay.group, hex6(overlay.addr), overlay.size_text,
+                         overlay.name))
+                print("  evidence: %s" % overlay.evidence)
             summary = static_summary(profile, addr)
             if summary:
                 print("  %s" % summary)
@@ -1298,7 +1474,7 @@ def cmd_show(args):
             target, ", ".join(kind for kind, _ in matches)
         ))
     kind, item = matches[0]
-    if kind == "ram":
+    if kind in ("ram", "overlay"):
         return cmd_show(argparse.Namespace(db=args.db, profile=args.profile,
                                           target=hex6(item.addr)))
     if kind in ("function", "rom"):
@@ -1337,6 +1513,9 @@ def cmd_list(args):
     names = read_names(args.db, strict=False)
     for var in sorted(names.vars.values(), key=lambda item: item.addr):
         print("ram %s %s %s" % (hex6(var.addr), var.size_text, var.name))
+    for overlay in sorted(names.overlays.values(), key=Overlay.key):
+        print("overlay %s %s %s %s" % (overlay.group, hex6(overlay.addr),
+                                       overlay.size_text, overlay.name))
     for func in sorted(names.funcs.values(), key=lambda item: item.addr):
         print("func %s %s" % (hex6(func.addr), func.name))
     for name in sorted(names.structs):
@@ -1375,12 +1554,12 @@ def cmd_check(args):
 
 def stats_text(names):
     return ("vars=%d funcs=%d structs=%d fields=%d field_accessors=%d "
-            "rom_symbols=%d aliases=%d"
+            "rom_symbols=%d aliases=%d overlays=%d"
             % (len(names.vars), len(names.funcs), len(names.structs),
                len(names.fields),
                sum(1 for field in names.fields.values()
                    if field_has_accessor(field)),
-               len(names.roms), len(names.aliases)))
+               len(names.roms), len(names.aliases), len(names.overlays)))
 
 
 def cmd_stats(args):
@@ -1396,6 +1575,24 @@ HEADER_ACCESS = {
 }
 
 
+def variable_header_lines(var):
+    lines = ["#define %s 0x%06Xu" % (var.name, var.addr),
+             "#define %s_size %du" % (var.name, var.size)]
+    if var.size in HEADER_ACCESS:
+        ctype, reader, writer = HEADER_ACCESS[var.size]
+        lines.append("static inline %s %s_read(void)" % (ctype, var.name))
+        lines.append("{")
+        lines.append("  return %s((uint32_t)%s);" % (reader, var.name))
+        lines.append("}")
+        lines.append("static inline void %s_write(%s value)"
+                     % (var.name, ctype))
+        lines.append("{")
+        lines.append("  %s((uint32_t)%s, value);" % (writer, var.name))
+        lines.append("}")
+    lines.append("")
+    return lines
+
+
 def render_header(names):
     lines = [
         "/* generated by tools/names.py from db/names; do not edit */",
@@ -1408,20 +1605,9 @@ def render_header(names):
         "",
     ]
     for var in sorted(names.vars.values(), key=lambda item: item.addr):
-        lines.append("#define %s 0x%06Xu" % (var.name, var.addr))
-        lines.append("#define %s_size %du" % (var.name, var.size))
-        if var.size in HEADER_ACCESS:
-            ctype, reader, writer = HEADER_ACCESS[var.size]
-            lines.append("static inline %s %s_read(void)" % (ctype, var.name))
-            lines.append("{")
-            lines.append("  return %s((uint32_t)%s);" % (reader, var.name))
-            lines.append("}")
-            lines.append("static inline void %s_write(%s value)"
-                         % (var.name, ctype))
-            lines.append("{")
-            lines.append("  %s((uint32_t)%s, value);" % (writer, var.name))
-            lines.append("}")
-        lines.append("")
+        lines.extend(variable_header_lines(var))
+    for overlay in sorted(names.overlays.values(), key=Overlay.key):
+        lines.extend(variable_header_lines(overlay))
     for func in sorted(names.funcs.values(), key=lambda item: item.addr):
         lines.append("void fn_%s(struct cpu *c);" % hex6(func.addr))
         lines.append("#define %s fn_%s" % (func.name, hex6(func.addr)))
@@ -1521,6 +1707,15 @@ def main(argv):
     var_parser.add_argument("--evidence", required=True)
     var_parser.add_argument("--force-size", metavar="REASON")
 
+    overlay_parser = subparsers.add_parser("add-overlay")
+    add_common(overlay_parser)
+    overlay_parser.add_argument("group")
+    overlay_parser.add_argument("address")
+    overlay_parser.add_argument("size")
+    overlay_parser.add_argument("name")
+    overlay_parser.add_argument("--evidence", required=True)
+    overlay_parser.add_argument("--force-size", metavar="REASON")
+
     func_parser = subparsers.add_parser("add-func")
     add_common(func_parser)
     func_parser.add_argument("address")
@@ -1590,6 +1785,8 @@ def main(argv):
     try:
         if args.command == "add-var":
             return cmd_add_var(args)
+        if args.command == "add-overlay":
+            return cmd_add_overlay(args)
         if args.command == "add-func":
             return cmd_add_func(args)
         if args.command == "add-struct":

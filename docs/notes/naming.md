@@ -7,12 +7,13 @@ static analysis of the translated ROM, never the oracle.
 
 ## 1. The database
 
-Names live in five committed files under `db/names/` and are edited only
+Names live in six committed files under `db/names/` and are edited only
 through `tools/names.py`.  The files are line-oriented so a diff shows one name
 per line and the tool can sort them:
 
 ```
 db/names/ram.txt        ADDR SIZE NAME EVIDENCE
+db/names/overlays.txt   GROUP ADDR SIZE NAME EVIDENCE
 db/names/functions.txt  ADDR NAME EVIDENCE
 db/names/structs.txt    struct NAME
                         field STRUCT 0xOFFSET SIZE FIELD EVIDENCE
@@ -23,7 +24,8 @@ db/names/aliases.txt    OLD NEW EVIDENCE
 `ADDR` is six upper-case hex digits, `SIZE` is bytes as `N` or `N*K` (N
 elements of K bytes), `OFFSET` is C hex (`0x10`), and `EVIDENCE` is one line.
 `tools/names.py export-header` turns the database into `build/gen/names.h`:
-address macros, typed `read`/`write` accessors for scalar variables, function
+address macros, typed `read`/`write` accessors for scalar variables and
+overlays, function
 aliases, struct field offsets and sizes, field accessors, ROM symbols and
 deprecated aliases.  The header is replaced atomically and only when its text
 changes, because other workers' compiles read it while it is being written.
@@ -77,6 +79,37 @@ OLD NEW --evidence ...` records an alias for a name that was retired without
 committed (names only).  `check-names` fails if the generated header stops
 defining one of them; regenerate the list only when the integrator commits a
 header change that is meant to remove a name.
+
+### Overlay names (`overlays.txt`)
+
+`ram.txt` holds one meaning per address and refuses overlapping variables.  The
+game reuses some work RAM for different data in different scenes or
+subsystems: `FFE638-FFE65F` and `FFE67A-FFE69F` are named scalars for one
+subsystem and record arrays or pointer tables for another.  An overlay gives
+such RAM a second name for the code that uses the second meaning.
+
+- Use one when the evidence shows the same RAM holding different data for
+  different code: cite the functions that use this meaning, as for a variable.
+- Do not use one when the existing name is merely wrong: rename it (`rename
+  --keep-alias`).  An overlay is not a way around a disputed name.
+- `GROUP` is a lower_snake_case word naming the user of that meaning
+  (`gameplay_e_scratch`).  Overlays of one group never overlap; they may
+  overlap variables and overlays of other groups.  The file is sorted by group,
+  then address.
+- The name shares the one namespace with variables, functions, structs, field
+  identifiers, ROM symbols, aliases and other overlays.  The size check and
+  `--force-size` work as for `add-var`.
+- The header emits an overlay exactly like a variable (`NAME`, `NAME_size`,
+  `NAME_read`/`NAME_write` for 1, 2 and 4 bytes), after the variables, so C
+  uses it like a variable name.  `show ADDR` lists the variable, then every
+  overlay covering the address with its group; `remove` and `rename
+  --keep-alias` work as for variables (`remove ADDR` refuses when overlays of
+  several groups start there: remove by name).
+
+```
+python3 tools/names.py add-overlay gameplay_e_scratch FFE638 4 e_record_pointer \
+  --evidence "<function> loads the record pointer from FFE638 ..."
+```
 
 ### Field accessors and big-endian game memory
 
@@ -133,7 +166,7 @@ fields (a `move.l` over two word fields).
   no reasonable existing one.
 - Reserved: names starting `fn_` or `ram_`, and names ending `_read`,
   `_write`, `_addr` or `_size` (the exporter derives such macros).
-- Variable, function and struct names share one namespace.  A field name is
+- Variable, overlay, function and struct names share one namespace.  A field name is
   unique inside its struct and the exporter always emits it as
   `<struct>_<field>`, so two structs may both have a `state` field.
   `tools/names.py check` rejects every macro collision instead of letting the C
@@ -172,6 +205,8 @@ python3 tools/names.py show 004284
 python3 tools/names.py list
 python3 tools/names.py add-var FFE5BC 1 decoder_save_flag \
   --evidence "004284 tests bit 7, 00430A sets 1 after saving and 006C84 sets 0xFF while resuming"
+python3 tools/names.py add-overlay gameplay_e_scratch FFE638 4 e_record_pointer \
+  --evidence "<function> ..."                   # second meaning of reused RAM
 python3 tools/names.py add-func 004284 vint_handler \
   --evidence "level-6 autovector 0x78 points at 004284; it calls the FFEA8C callback"
 python3 tools/names.py add-struct decoder_context
@@ -299,8 +334,8 @@ this table.
    (`./dev worklist-summary`, `show`, or the generated C).  Cluster addresses
    that the same function writes as one structure or one state block.
 4. Add the names with one evidence line each; use `show` to check what you
-   added.  If two subsystems reuse an address, either leave it unnamed or use
-   `--force-size` with the reuse window in the reason.
+   added.  If two subsystems reuse an address, name the second meaning with
+   `add-overlay` (section 1), or leave it unnamed when the evidence is thin.
 5. Run `./dev check-names`; it must end with the `PASS:` line.
 6. Report the names, the evidence and any address you deliberately left
    unnamed because the evidence did not support a name.

@@ -435,6 +435,172 @@ def test_header_write_is_atomic_and_stable(bed):
         bed.run("export-header", "--stdout")
 
 
+def test_add_overlay(bed):
+    bed.run("add-var", "FFE700", "2", "level_timer",
+            "--evidence", "004284 counts it down")
+    out = bed.run("add-overlay", "menu_scratch", "FFE702", "2", "menu_cursor",
+                  "--evidence", "004600 moves the cursor")
+    assert "added overlay menu_scratch FFE702 2 menu_cursor" in out, out
+    bed.run("add-overlay", "gameplay_e_scratch", "FFE700", "4", "e_record",
+            "--evidence", "03583C reads the record pointer")
+    bed.run("add-overlay", "gameplay_e_scratch", "FFE704", "2*4", "e_targets",
+            "--evidence", "035848 fills the targets")
+    assert bed.read("overlays.txt").splitlines() == [
+        "gameplay_e_scratch FFE700 4 e_record 03583C reads the record pointer",
+        "gameplay_e_scratch FFE704 2*4 e_targets 035848 fills the targets",
+        "menu_scratch FFE702 2 menu_cursor 004600 moves the cursor",
+    ], bed.read("overlays.txt")
+    assert bed.read("ram.txt") == "FFE700 2 level_timer 004284 counts it down\n"
+    shown = bed.run("show", "FFE702")
+    assert shown.splitlines() == [
+        "overlay gameplay_e_scratch FFE700 size=4 e_record",
+        "  evidence: 03583C reads the record pointer",
+        "overlay menu_scratch FFE702 size=2 menu_cursor",
+        "  evidence: 004600 moves the cursor",
+        "  static: no absolute access",
+    ], shown
+    shown = bed.run("show", "FFE700").splitlines()
+    assert shown[0] == "ram FFE700 size=2 level_timer", shown
+    assert shown[2] == "overlay gameplay_e_scratch FFE700 size=4 e_record", shown
+    assert "overlay gameplay_e_scratch FFE704 size=2*4 e_targets" \
+        in bed.run("show", "e_targets")
+    assert "overlay menu_scratch FFE702 2 menu_cursor" in bed.run("list")
+    assert "overlays=3" in bed.run("stats")
+    assert "PASS: names-check" in bed.run("check")
+
+
+def test_overlay_refusals(bed):
+    bed.run("add-overlay", "gameplay_e_scratch", "FFE700", "4", "e_record",
+            "--evidence", "03583C reads the record pointer")
+    out = bed.run("add-overlay", "gameplay_e_scratch", "FFE702", "2", "e_low",
+                  "--evidence", "03583C reads it", expect=1)
+    assert "overlaps FFE700 (e_record) in group gameplay_e_scratch" in out, out
+    bed.run("add-var", "FFE710", "2", "level_timer",
+            "--evidence", "004284 counts it down")
+    bed.run("add-func", "000100", "first_function",
+            "--evidence", "000200 calls 000100")
+    bed.run("add-struct", "context")
+    bed.run("add-field", "context", "0x00", "2", "value",
+            "--evidence", "004284 reads the value")
+    for taken in ("level_timer", "first_function", "context_value", "context",
+                  "e_record"):
+        out = bed.run("add-overlay", "menu_scratch", "FFE720", "2", taken,
+                      "--evidence", "004600 uses it", expect=1)
+        assert "already used" in out or "collides" in out, (taken, out)
+    for args, message in (
+        (("Menu", "FFE720", "2", "menu_value"), "invalid overlay group"),
+        (("menu_scratch", "FE0000", "2", "menu_value"), "outside the work RAM"),
+        (("menu_scratch", "FFE720", "2", "menu_size"), "reserved suffix"),
+    ):
+        out = bed.run("add-overlay", *args, "--evidence", "004600 uses it",
+                      expect=1)
+        assert message in out, (args, out)
+    out = bed.run("add-overlay", "menu_scratch", "FFE720", "2", "menu_value",
+                  "--evidence", "the menu uses it", expect=1)
+    assert "6-digit" in out, out
+    out = bed.run("add-overlay", "menu_scratch", "FFE500", "1", "menu_flag",
+                  "--evidence", "004284 reads it", expect=1)
+    assert "contradicts" in out and "--force-size" in out, out
+    bed.run("add-overlay", "menu_scratch", "FFE500", "1", "menu_flag",
+            "--evidence", "004284 reads it",
+            "--force-size", "the menu uses only the high byte")
+    assert "[size forced: the menu uses only the high byte]" \
+        in bed.read("overlays.txt")
+    out = bed.run("add-var", "FFE730", "2", "e_record",
+                  "--evidence", "004284 uses it", expect=1)
+    assert "collides" in out, out
+    out = bed.run("add-alias", "e_record", "level_timer",
+                  "--evidence", "004284 uses it", expect=1)
+    assert "live name" in out, out
+    assert "PASS: names-check" in bed.run("check")
+
+
+def test_check_rejects_bad_overlay_file(bed):
+    bed.write("overlays.txt",
+              "menu_scratch FFE700 2 menu_cursor 004600 moves it\n"
+              "menu_scratch FFE702 two menu_row 004600 moves it\n")
+    out = bed.run("check", expect=1)
+    assert "overlays.txt:2: invalid size 'two'" in out, out
+    bed.write("overlays.txt",
+              "menu_scratch FFE700 4 menu_cursor 004600 moves it\n"
+              "menu_scratch FFE702 2 menu_row 004600 moves it\n")
+    out = bed.run("check", expect=1)
+    assert "overlays FFE700 and FFE702 of group menu_scratch overlap" in out, out
+    bed.write("overlays.txt",
+              "menu_scratch FFE700 4 menu_cursor 004600 moves it\n"
+              "other_scratch FFE702 2 menu_cursor 004600 moves it\n")
+    out = bed.run("check", expect=1)
+    assert "name 'menu_cursor' is used by both" in out, out
+    bed.write("overlays.txt",
+              "other_scratch FFE702 2 other_row 004600 moves it\n"
+              "menu_scratch FFE700 4 menu_cursor 004600 moves it\n")
+    out = bed.run("check", expect=1)
+    assert "overlays.txt:2: overlay entries not sorted" in out, out
+    bed.write("overlays.txt",
+              "menu_scratch FFE700 4 menu_cursor 004600 moves it\n"
+              "other_scratch FFE702 2 other_row 004600 moves it\n")
+    bed.write("ram.txt", "FFE700 2 level_timer 004284 counts it\n")
+    assert "PASS: names-check" in bed.run("check")
+
+
+def test_overlay_header(bed):
+    bed.run("add-var", "FFE700", "2", "level_timer",
+            "--evidence", "004284 counts it down")
+    bed.run("add-overlay", "gameplay_e_scratch", "FFE700", "4", "e_record",
+            "--evidence", "03583C reads the record pointer")
+    bed.run("add-overlay", "gameplay_e_scratch", "FFE704", "2*4", "e_targets",
+            "--evidence", "035848 fills the targets")
+    out = bed.run("export-header", "--stdout")
+    for line in ("#define e_record 0xFFE700u", "#define e_record_size 4u",
+                 "static inline uint32_t e_record_read(void)",
+                 "  return rd32((uint32_t)e_record);",
+                 "static inline void e_record_write(uint32_t value)",
+                 "  wr32((uint32_t)e_record, value);",
+                 "#define e_targets 0xFFE704u", "#define e_targets_size 8u",
+                 "#define level_timer 0xFFE700u"):
+        assert line in out, (line, out)
+    assert "e_targets_read" not in out, out
+    assert out.index("level_timer_write") < out.index("#define e_record ")
+
+
+def test_overlay_rename_and_remove(bed):
+    bed.run("add-var", "FFE700", "2", "level_timer",
+            "--evidence", "004284 counts it down")
+    bed.run("add-overlay", "gameplay_e_scratch", "FFE700", "2", "e_count",
+            "--evidence", "03583C counts it")
+    bed.run("add-overlay", "menu_scratch", "FFE700", "2", "menu_count",
+            "--evidence", "004600 counts it")
+    out = bed.run("rename", "e_count", "e_remaining", "--keep-alias")
+    assert "alias e_count kept" in out, out
+    assert "gameplay_e_scratch FFE700 2 e_remaining 03583C counts it" \
+        in bed.read("overlays.txt"), bed.read("overlays.txt")
+    assert bed.read("aliases.txt") == ("e_count e_remaining deprecated: overlay "
+                                       "gameplay_e_scratch FFE700 was renamed "
+                                       "to e_remaining\n"), bed.read("aliases.txt")
+    header = bed.run("export-header", "--stdout")
+    for line in ("#define e_count e_remaining", "#define e_count_size e_remaining_size",
+                 "#define e_count_read e_remaining_read",
+                 "#define e_count_write e_remaining_write"):
+        assert line in header, (line, header)
+    assert "PASS: names-check" in bed.run("check")
+    out = bed.run("remove", "e_remaining", expect=1)
+    assert "alias" in out, out
+    bed.run("remove", "e_count")
+    out = bed.run("remove", "e_remaining")
+    assert "removed overlay gameplay_e_scratch FFE700 e_remaining" in out, out
+    out = bed.run("remove", "FFE700")
+    assert "removed ram FFE700 level_timer" in out, out
+    out = bed.run("remove", "FFE700")
+    assert "removed overlay menu_scratch FFE700 menu_count" in out, out
+    assert bed.read("overlays.txt") == "" and bed.read("ram.txt") == ""
+    bed.run("add-overlay", "a_scratch", "FFE700", "2", "a_count",
+            "--evidence", "03583C counts it")
+    bed.run("add-overlay", "b_scratch", "FFE700", "2", "b_count",
+            "--evidence", "004600 counts it")
+    out = bed.run("remove", "FFE700", expect=1)
+    assert "several groups" in out, out
+
+
 def main():
     tests = [
         ("add-var sorts and shows", test_add_var_sorts_and_shows),
@@ -457,6 +623,11 @@ def main():
         ("rename of a field keeps an alias", test_rename_field_keeps_alias),
         ("header write is atomic and stable",
          test_header_write_is_atomic_and_stable),
+        ("add-overlay", test_add_overlay),
+        ("overlay refusals", test_overlay_refusals),
+        ("check rejects a bad overlay file", test_check_rejects_bad_overlay_file),
+        ("overlay header", test_overlay_header),
+        ("overlay rename and remove", test_overlay_rename_and_remove),
     ]
     failures = 0
     for name, test in tests:
