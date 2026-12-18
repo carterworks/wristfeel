@@ -11,6 +11,7 @@
 0044F2 read_pads 004314 calls it; it points a1 at A10003 and reads A10005 after addq.w #2
 00450A read_pad_port 0044F2 calls it once per port; it toggles TH on A10003 or A10005 and stores the state at (a0)+
 00454E pad_decode_extra_buttons 00450A calls 00454E, which indexes the 004568 table with FFFE01 and merges the extra buttons into d1
+004568 pad_extra_buttons_copy 004568 is the second entry of the 004568 table indexed by pad_decode_extra_buttons 00454E at 00455A; it copies the word in d1 to d6 at 004570 and returns
 0045BE vram_clear_planes 0045BE calls 0048B6 for the fill and clears FFF600, FFF500 and FFEC00 at 0045D6/0045E6/0045F6
 004608 vdp_set_vram_address_tiles 004608 shifts d0 left 5 and tails into 00460A, so callers pass a tile index; 006C98 calls it from an upload script
 00460A vdp_set_vram_address_word 00460A forms d0&3FFF|4000, swaps it and writes the VDP command long to (a6) at 00461C
@@ -101,6 +102,7 @@
 0076C6 scene_prepare game-mode table 003B24 entry 0x08 points at it; it reads FFE57D from the table at 007A72 and sets FFE5A2 and FFE5A0
 007870 game_mode_slot_14_no_op the longword at 003B5C is slot 14 (offset 0x38) of the mode table 003B24 and holds 007870, a lone rts; 000528 shared_no_op covers the other empty slots of that table
 007872 level_frame 007872 is mode 0x0C: handles pause, the FFE596 music toggle and the 18-entry FFEA02 phase table at 007930
+007950 scene_phase_advance 007950 branches to 007AA8, adds 1 to scene_phase at FFEA02 at 007AA8 and returns
 00796C scene_load clamps FFE57D, copies it to FFE5BE and clears FFE5C2-FFE5CE at 00ED96-00EDF8 before calling 00F40E
 007978 object_frame_pipeline 007978 runs 004EEA on the F4/F8 lists, 0087C6, 0087FC and 004FCA, then 054754
 007B44 level_init clears FFE580-FFE5CE and sets FFE590=0xE0, FFE5A0=6 and FFE500 from FFE57D at 007C40; the table at 000E75C points at it
@@ -129,7 +131,10 @@
 009C3A hud_text_reserve_vram 009C3A is a jump-table object spawn selected through 008FE8; like 00919A and 009402 it adds 0x80 to the HUD VRAM allocator FFE5AE, and it clears the three per-object bytes FFE68E/FFE692/FFE696 that the same object family uses at 009790/0095B2/012A6A
 00A1B8 dispatch_level_script 00A1C2 reads FFE628, 00A1C6/00A1C8 double it twice and 00A1CA jumps to 00A1CE plus the value
 00A1D2 vram_addr_swap saves FFE502 in FFE5AA at 00A228, sets FFE504=0x1490 and FFE502=0x15B0 and FFE5B9=1 at 00A210-00A232
+00A832 gameplay_a_apply_camera_limits 00A832 writes object_limit_x_max FFE504, object_limit_x_min FFE502 and player_action_state FFE670=3; the 00A7EE tail dispatch sets a1=FFF000 so its a1+0/+4 writes are camera_max_x/camera_min_x
 00B908 camera_update_player the 00A1B8 level path calls it after the player moves; it reads the scroll words at FFC020/FFC024, writes the dead-zone words FFEA7C..FFEA88 and calls 006FAC and 0070C4
+00BA68 gameplay_a_level_effect_clear 00BA68 stores 0 into level_effect_state at FFE680 at 00BA68, level_effect_y_velocity at FFE682 at 00BA6E and level_effect_counter at FFE684 at 00BA74, then returns
+00BD70 level_scroll_effect_no_op 00BD70 is a one-instruction rts stub reached from the 00BB0A, 00BB80, 00BC1A, 00BC2A and 00BCDC dispatch paths
 00BDFA hint_effect_start 00BDFA writes VDP register 0x0A=7 at 00BE00 and installs 00BE14 in FFEA72
 00BE14 step_scroll_effect 00BE1E loads FFE688 and 00BE2C adds 8 to FFE68A and writes it to VSRAM through C00004
 00BE9A hint_effect_end 00BE9A is a lone rte that ends the 00BDFA effect
@@ -146,6 +151,7 @@
 00E30E hint_cram_upload_24 level-4 handler reached through the FFEA72 trampoline; it returns unless FFEA92 is set, then clears it and copies 24 longwords from ROM 0000E3DE to CRAM
 00E6AA level_scene_script_a 00E6AA clears VRAM with 0045BE, builds the object pool with 005348, queues sound and calls 00E754/00E8D4
 00E754 level_scene_script_b 00E754 calls 007B44, 008ECE and the 05561E loader before running the object pipeline
+00E8BA level_scene_script_no_op 00E8BA is a one-instruction rts stub reached from 00E754 and the 00E8A2..00E8AA script entries
 00E8D4 level_scene_script_c 00E8D4 runs the frame pipeline 0087C6/00E958/004EEA/0087FC/004FCA and 054754 when scene 0x0C
 00E958 level_scene_script_d 00E958 adds 4 to FFF020, calls 01456C and clears 0xEF words of FFF600
 00EA1C scene_advance_mode 0076C6, 00794C and 007954 call it; it stores the level index in FFE5BE, advances FFEA00 by 4, clears FFEA02/FFEA0C, reinstalls 0043EA at FFEA8C and reloads the register shadow
@@ -156,8 +162,16 @@
 01090E intro_banner_no_op 01088C indexes the 16-bit table at 0108A6 by 2*FFE57D and jumps at 0108A4; entries 40-51 point at 01090E, a lone rts that serves as the out-of-range intro banner handler
 01100A palette_line_copy 01100A is called from 010934/010C76/010FDC with a0 on a ROM palette table and a1 on an 0x20-byte line of palette_buffer (FFEF00/FFEF20/FFEF60); it copies 8 longwords, one 16-colour CRAM line
 011612 object_dispatch_slot_0_no_op 01160A reads FFE63C and jumps to 011612+offset at 01160E; offset 0 lands on 011612, a bra.w over the alternate entry 011616 to the rts at 011638
+011636 object_dispatch_no_op 011636 is a one-instruction rts stub reached from 01160A
+011896 gameplay_b_no_op 011896 is a one-instruction rts stub reached from 011866, 01186E, 011872, 01187A, 011882, 01188A and 011892
+011E42 gameplay_b_set_effect_x_260 011E42 branches to 011E78, stores 0x260 into gameplay_shared_value at FFE580 at 011E78 and 0x02600000 into effect_x_fixed at FFE662 at 011E7E, then returns
+011E46 gameplay_b_effect_x_step 011E46 adds 0x4000 to effect_x_fixed FFE662 and moves gameplay_shared_value FFE580
+011E4E gameplay_b_set_effect_x_150 011E4E branches to 011ED2, stores 0x150 into gameplay_shared_value at FFE580 at 011ED2 and 0x01500000 into effect_x_fixed at FFE662 at 011ED8, then returns
 011F4A tile_anim_step decrements FFE5CE at 011F52, increments FFE5D0 at 011F5E and copies the 0x12-byte tile block selected by FFE5D0 to FFFFEF02
 012062 sprite_dispatch_slot_0_no_op 012046 compares the sprite entry count at FFE67C with FFE67D and jumps to 012062+offset at 01205E; offset 0 lands on 012062, a bra.w over the alternate entry 012066 to the rts at 012086
+012278 gameplay_b_set_phase_5 012278 writes 5 to gameplay_b_phase at FFE58E at 012278 and returns
+012BFA gameplay_b_set_object_limit_x_min_2a8 012BFA branches to 012C20, stores 0x2A8 into object_limit_x_min at FFE502 at 012C20 and returns
+012C02 gameplay_b_set_object_limit_x_min_ea8 012C02 branches to 012C3E, stores 0xEA8 into object_limit_x_min at FFE502 at 012C3E and returns
 0131BA intro_banner_slot_14_no_op 01088C indexes the 16-bit table at 0108A6 by 2*FFE57D and jumps at 0108A4; entry 14 points at 0131BA, whose body is a lone rts
 013392 tile_anim_update advances FFE5CE, FFE5D0, FFE5D2, FFE5D4, FFE5D6, FFE5D8 and FFE5DA at 0133AC-01346C
 013984 level_script_slot_4_no_op 013538 indexes the 16-bit table at 013552 by 2*FFE62C (level_script_timer) and jumps at 013550; entry 4 points at 013984, a lone rts
@@ -188,6 +202,9 @@
 01FE98 object_probe_pair probes the offset point and the point below it and hands both to 01FDE8
 01FF1C terrain_cell_probe maps d1/d2 to a tile through 01429C, stores the cell at FFAE90 and the cell word at FFAEF6
 02001C object_probe_forward probes the point 32(a0)/36(a0) plus a direction offset from the table at 02005E
+022A48 gameplay_d_decrement_counter0_38_clear_y_high 022A48 branches to 022A62, subtracts 0x38 from gameplay_shared_counter_0 at FFE632 at 022A62, writes 0 to the byte at a5+1 inside object_y_fixed at 022A68 and returns
+022A4C gameplay_d_decrement_counter1_40_clear_y_high 022A4C branches to 022A70, subtracts 0x40 from gameplay_shared_counter_1 at FFE634 at 022A70, writes 0 to the byte at a5+1 inside object_y_fixed at 022A76 and returns
+022A50 gameplay_d_increment_counter1_40_set_y_high_7e 022A50 branches to 022A7E, adds 0x40 to gameplay_shared_counter_1 at FFE634 at 022A7E, writes 0x7E to the byte at a5+1 inside object_y_fixed at 022A84 and returns
 02B758 object_save_position 02B758 copies the integer words of position_x 32(a0) and position_y 36(a0) into 28(a0) and 30(a0); 02ABFE, 02AC5E, 02B070, 02B18E and 02B1FA call it right after setting state 3 in 22(a0) of the 02AA86 object
 02D26E object_pair_store_right 02D422 stores a0 into the word at FFE6B4 when the state bit is set for the first time
 02D272 object_pair_store_left 02D316 stores a0 into the word at FFE6B6, the second object pointer read as a long from FFE6B4
@@ -210,9 +227,12 @@
 0425FE level_object_spawn_state_reset clears 1000 bytes at FFC200 and copies the record word 22(a3) into each 4-byte entry
 042626 vdp_script_run_static 042626 jumps into 006C90 with the fixed upload script at 042632
 04266A vdp_script_run_scene 04266A selects the upload script from the 04268C table by FFE57D and jumps into 006C90
+045F32 gameplay_f_clear_effect_step_bytes 045F32 branches to 045FF6, stores 0 as a long into effect_step_bytes at FFE65A at 045FF6 and returns
+045F3A gameplay_f_set_effect_step_bytes_02020200 045F3A branches to 046004, stores 0x02020200 as a long into effect_step_bytes at FFE65A at 046004 and returns
 047926 clear_sprite_entries 0479E0 clears FFE6A6, 0479E4/0479E8 clear FFE6AA and FFE6AE and 0479EC clears FFE6A4
 047A90 mark_sprite_entries 047BCA loops 5 times over FFE6A6 and FFE69C and 047BCE writes 2 into FFE69C for every set byte at FFE6A6
 04D954 hud_object_reset initialises FFE5EE=0, FFE5F0=2, FFE5F2=0, FFE5F6=0, FFE5F8=2, FFE5FA=0 and FFE5FC=0 at 04D99C-04D9C0
+050EE6 player_action_state_set_high_ff 050EE6 writes 0xFF to the high byte at FFE671 inside player_action_state at 050EE6 and returns
 053540 object_routine_slot_56_no_op 003B84 object routine table slot 56 (offset 0xE0) holds the longword 053540; 004EEA calls the longword at 003B84+offset at 04EFE and 053540 is a lone rts
 053542 object_routine_slot_57_no_op 003B84 object routine table slot 57 (offset 0xE4) holds the longword 053542; 004EEA calls the longword at 003B84+offset at 04EFE and 053542 is a lone rts
 053544 object_routine_slot_58_no_op 003B84 object routine table slot 58 (offset 0xE8) holds the longword 053544; 004EEA calls the longword at 003B84+offset at 04EFE and 053544 is a lone rts
@@ -227,9 +247,20 @@
 054EB2 level_decompress_graphics 054EB2 decompresses the level graphics with 004BBE and the 054F5E/054F84/054FEA/05518E loaders and expands the mapping with 01430A
 05666C level_scene_slot_1_no_op 05619C indexes the 16-bit table at 0562B0 by 2*FFE57D and jumps at 0562AE; entry 1 points at 05666C, whose body is a lone rts
 056C2C clear_level_state 056C36 clears 21 longs from FFE62A and 056C58 then loads the level graphics
+057004 level_stream_counts_reset 057004 stores 0 into level_stream_count_0 at FF3A00 at 057004 and 0x144 into level_stream_count_1 at FF3C00 at 05700C, then returns
+057258 level_hud_tile_row_update 057258 sets hud_tile_row FFE5F2 from hud_tile_coord FFE5EE with the 0x100/0x1000 tests
+0573B6 level_scene_phase_2_if_flag_1 0573B6 tests the byte at FFE6A8 inside object_pair_position at 0573B6, returns if zero, else stores 2 into scene_phase at FFEA02 at 0573BC and returns; slot 1 of table 0553E6
+05784C level_scene_phase_2_if_flag_2 05784C tests the byte at FFE6A8 inside object_pair_position at 05784C, returns if zero, else stores 2 into scene_phase at FFEA02 at 057852 and returns; slot 2 of table 0553E6
 05844A level_object_set_a_y_high_byte 057F72 jumps through the four-byte table at 058442 indexed by 4*((a2)+0x24-1); 05844A stores 2 in the high byte at FFE6A8 of the object_a_position y word whose low word 03D724 writes from (a0)+0x24
+0596F8 level_spawn_state_clear 0596F8 writes 0 to level_spawn_state at FFE68D at 0596F8 and returns
+05A96C level_scene_phase_2_if_flag_3 05A96C tests the byte at FFE6A8 inside object_pair_position at 05A96C, returns if zero, else stores 2 into scene_phase at FFEA02 at 05A972 and returns; slot 4 of table 0553E6
 05B318 text_object_from_descriptor 0x5B318 reads a 20-byte text descriptor through a4, spawns the text object with 0058EE and the string in a2, then copies the descriptor fields to object +0, +5, +0x18, +0x3A, +0x42, +0x20 and +0x24
+05B49E level_zero_d4 05B49E branches to 05B60E, sets d4 to 0 at 05B60E and returns
+05B4A2 level_load_score_d4 05B4A2 branches to 05B612, loads the long score at FFE574 into d4 at 05B612 and returns
 05C3F6 level_object_slot_36_no_op 054E52 masks the object word with 0x7FFC and calls the longword at 055F26+offset at 054E66; slot 36 (offset 0x90) holds 05C3F6, whose body is a lone rts
+05C5C0 level_scene_phase_2_if_flag_4 05C5C0 tests the byte at FFE6A8 inside object_pair_position at 05C5C0, returns if zero, else stores 2 into scene_phase at FFEA02 at 05C5C6 and returns; slot 8 of table 0553E6
+05E85E level_scene_phase_2_if_flag_5 05E85E tests the byte at FFE6A8 inside object_pair_position at 05E85E, returns if zero, else stores 2 into scene_phase at FFEA02 at 05E864 and returns; slot 6 of table 0553E6
+05FB2A level_scene_phase_2_if_flag_6 05FB2A tests the byte at FFE6A8 inside object_pair_position at 05FB2A, returns if zero, else stores 2 into scene_phase at FFEA02 at 05FB30 and returns; slot 10 of table 0553E6
 061602 upload_hint_dma 061602 tests FFE6D2 and 061634 DMAs the FFE6AC block to VRAM through the VDP data port
 06166C vint_scroll_split 004284 calls it after the FFEA8C callback; when FFF040 is nonzero it programs VDP register 0x0A with 0x8A00|(FFF040-camera_y) so the H-interrupt fires at that scanline and writes FFF064+FFF024 for the lower band, then calls 004314
 06173E hint_scroll_vram 06173E writes VSRAM from FFF024 at 06174A and sets VDP register 0x0A=0xFF

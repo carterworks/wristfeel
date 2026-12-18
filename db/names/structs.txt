@@ -2,9 +2,13 @@ struct decompressor_context
 struct dma_queue_entry
 struct hint_trampoline_layout
 struct level_object
+struct level_object_slots_layout
 struct object_list_heads_layout
+struct object_pair_position_layout
 struct object_slot
+struct object_y_fixed_layout
 struct pad_port_state
+struct player_action_state_layout
 struct player_object_layout
 struct sound_channel
 struct sound_state_layout
@@ -38,7 +42,9 @@ field level_object 0x28 2 screen_x 005416 stores x minus the camera here with mo
 field level_object 0x2A 2 screen_y 005416 stores y minus the camera here with the same movem.w at 005462 and 0058C6 tests this word
 field level_object 0x2D 1 slot_row 015AFC stores 0 and 1 in the two rows of slots at 015B04 and 015B1C
 field level_object 0x3F 1 phase 00537A clears this byte whenever it allocates a slot and 04175A adds it to terrain*16 before indexing the slope table
+field level_object_slots_layout 0x80 4 upper_slots 015AFC starts at the level_object_slots base FFC080 and uses FFC100 (+0x80) as the base of the upper four 0x40-byte slots
 field object_list_heads_layout 0x0A 2 free 005348 stores the pool head FFC600 at FFDFFA and 00537A pops the first node of that list, so the sixth slot is the free list
+field object_pair_position_layout 0x02 1 flag 0573B6 tests the byte at FFE6A8 and stores 2 into scene_phase at FFEA02 when it is nonzero; 05784C, 05A96C, 05C5C0, 05E85E and 05FB2A test the same byte; 05844A stores 2 into the byte at FFE6A8
 field object_slot 0x00 2 routine 004EEA masks the word at (a0) with 7FFC and calls the long from the 003B84 table
 field object_slot 0x02 1 flags 005050 returns at once when bit 0 or bit 1 is set and 005176 sets bit 2 when an animation ends
 field object_slot 0x03 1 frame 005176 writes the animation frame index here and 04248C compares it with the record byte at +0x0E
@@ -66,9 +72,11 @@ field object_slot 0x3E 1 timer 042026 returns while this byte is zero and decrem
 field object_slot 0x3F 1 terrain_offset 00537A clears this byte and 04175A adds it to terrain*16 before indexing the slope table
 field object_slot 0x46 2 next 00537A and 0053B4 relink this word as the forward list link and 004EEA follows it
 field object_slot 0x48 2 previous 00537A and 0053B4 relink this word as the backward list link
+field object_y_fixed_layout 0x01 1 high_byte 022A48 writes 0 to the byte at a5+1 (a5 is object_y_fixed) at 022A68; 022A4C writes 0 and 022A50 writes 0x7E to the same byte at 022A76/022A84; names.h names object_y_fixed (FFE640, size 4) but no field at offset 1
 field pad_port_state 0x00 2 state 00450A stores the held buttons in the high byte at (a0) and 0044F2 reads the word
 field pad_port_state 0x02 1 previous 00450A keeps the previous held state at 2(a0) for edge detection
 field pad_port_state 0x03 1 pressed 00450A keeps the newly pressed bits at 3(a0)
+field player_action_state_layout 0x01 1 high 050EE6 writes 0xFF to byte FFE671, the high byte of the 2-byte player_action_state at FFE670, and returns; no other memory access
 field player_object_layout 0x00 2 routine 04166C reads the word at (a0) and dispatches through 003B84; FFC000 is the player object that 006FAC and 04166C use
 field player_object_layout 0x04 1 enabled 04167C returns at once when it is zero and 039A64 sets it to 1 before the interaction call
 field player_object_layout 0x16 1 state 035822 masks the low 7 bits of 22(a0) and dispatches and 035874 sets bit 7 of the player state

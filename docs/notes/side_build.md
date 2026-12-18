@@ -105,15 +105,15 @@
   (`mk/hand.mk:37`); `check-hand-corpus` in `soak` runs every movie whole
   (`mk/hand.mk:45-46`). The planner's `cover` command reads
   `build/gen-decomp/functions.json` (`tools/segment_coverage.py:55-56,477-479`).
-- `check-deferral-empty` (`mk/timing_lead.mk:28-39`) reads
-  `build/gen-decomp/deferred.txt` (`mk/timing_lead.mk:30,33-34`), prints
-  `deferred=0 file=build/gen-decomp/deferred.txt` (`mk/timing_lead.mk:36,39`) and
-  lets `DEFERRED_SET` point at another file; it is in suite
-  `decomp-hand` and not `fast` (`tests/infra/checks.txt:95`). **The
-  decompiled-equals-exact comparison holds only while this guard passes**, because
-  nothing applies a deferral set to the exact build any more (T2 note
-  `local/deliveries/side-build/SIDE-BUILD-T2-1.md:202-204`; `check-hand` compares the
-  exact and decompiled headless runs at `tests/verify/check_hand.py:194-217,316-322`).
+- Since 2026-12-18 the decompiled build is not compared for equality with the exact
+  build: `check-deferral-empty` is gone and the decompiled deferral set is not empty.
+  `check-hand` gates on the decompiled trace build against the rig under
+  `build/gen-decomp/deferred.txt` (record for record with time, and the same
+  `hashes.txt`), on every movie reaching its last frame with exit 0, and reports the
+  frames whose picture equals the exact build's as a measurement
+  (`tests/verify/check_hand.py`, steps 3 and 4). The lines above that describe a
+  comparison of the two headless runs or counts taken on both trace builds describe
+  the check before that date.
 - The `check-shipped` stamp runs `tools/hand_accept.py check-shipped` and gates the
   decompiled targets only (`mk/game.mk:166-173`).
 
@@ -157,7 +157,6 @@ Sources: `local/deliveries/side-build/SIDE-BUILD-T1-1.md` (T1),
 | `check-play-exact` alone | 1 s (2 s in the fast suite) | T2 note `:307` |
 | `check-web-exact` alone | 1-2 s (29 s with a web relink) | T2 note `:308` |
 | `check-web-exact-control` alone | 2 s direct in T2 acceptance (1 s in T2 note/T4; 30 s with a web relink) | T2 acceptance `:109`; T2 note `:309`; T4 note `:139` |
-| `check-deferral-empty` | 0-1 s | T2 note `:302` |
 | `check-hand`, warm and sampled, per landing | 85 s (decomp-hand), 83 s (exact-hand) in T2 acceptance; T2 note 81/84, T4 suites 89/85; 78.1 s before T2 | T2 acceptance `:160-161`; T2 note `:224-229,300,312-314`; T4 note `:150-151`; `T2-CHECK-HAND-TIME-1.md:27-29` |
 | `check-hand`, cold | 4,681 s, measured once on a loaded machine | T2 note `:288-296`; `T2-CHECK-HAND-TIME-1.md:3-16` |
 | `./dev test-warm`, cold | 5,076 s = about 4,510 s coverage measurement + 564 s `check-ref-pictures-corpus`, after quiet wait | T2 acceptance `:119-150` |

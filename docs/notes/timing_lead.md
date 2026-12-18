@@ -706,6 +706,8 @@ Build graph, web: `mk/web.mk` now ends with the same `-include` of its objects' 
 
 ## 12. Dead end: the lump-charged deferred hand function (2026-12-10)
 
+Note of 2026-12-18: this section stands for exact timing. The decompiled build does not aim at it (docs/DESIGN.md, "Two builds"): hand-written functions with deferred addresses ship there, `check-deferral-empty` is retired, and `check-hand` gates the decompiled build against the rig under its own deferral set.
+
 The current hand-function contract (DESIGN.md section 4) has three parts:
 - A replacement syncs only at its entry and its `sync=` points.
 - It adds the original cost as `CHARGE(sum)`, often at the end.

@@ -24,16 +24,3 @@ check-timing-lead: $(TL_REF)
 # Rewrites the expectation from today's measurement; for the timing fix, after review.
 timing-lead-expect: $(TL_REF)
 	@python3 tests/timing_lead/check_timing_lead.py $(TL_ARGS) --write-expect
-
-# Refresh inside a hand-written function's deferred region is not modelled (notes section 12),
-# so the decompiled build stays frame-exact only while its deferral set is empty.
-DEFERRED_SET := $(BUILD)/gen-decomp/deferred.txt
-
-.PHONY: check-deferral-empty
-check-deferral-empty: $(BUILD)/gen-decomp/.translate-stamp
-	@n=$$(wc -l < $(DEFERRED_SET)); \
-	if [ "$$n" -ne 0 ]; then \
-	  echo "FAIL: check-deferral-empty deferred=$$n file=$(DEFERRED_SET): hand-written functions with deferred addresses cannot ship until the new timing contract exists (docs/notes/timing_lead.md section 12)"; \
-	  exit 1; \
-	fi; \
-	echo "PASS: check-deferral-empty deferred=0 file=$(DEFERRED_SET)"

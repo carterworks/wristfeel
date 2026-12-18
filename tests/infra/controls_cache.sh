@@ -680,7 +680,7 @@ EOF
   : >"$tree/build/ristar-trace-defer.set"
   : >"$tree/build/gen-decomp/deferred.txt"
   : >"$tree/build/ristar-decomp-trace-defer.set"
-  printf 'trace-compare:\n\t@echo "trace: identical"\n\t@echo "PASS: trace-compare"\n' \
+  printf 'trace-compare:\n\t@mkdir -p build/trace/$(MOVIE)-defer/rig build/trace/$(MOVIE)-defer/game\n\t@printf "h\\n0 0\\n" | tee build/trace/$(MOVIE)-defer/rig/hashes.txt >build/trace/$(MOVIE)-defer/game/hashes.txt\n\t@echo "trace: identical"\n\t@echo "PASS: trace-compare"\n' \
     >"$tree/Makefile"
   printf 'dummy rom\n' >"$tree/rom/ristar.md"
   printf '# no core\n' >"$dir/hand-core.txt"

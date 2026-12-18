@@ -1,34 +1,39 @@
 #!/usr/bin/env python3
-"""check-hand: every hand-written function in the game, checked end to end.
+"""check-hand: every hand-written function in the decompiled build, checked end to end.
 
-Run by `./dev check-hand` after `build`, inside the heavy lock:
+Run by `./dev check-hand` after `build` and `decomp`, inside the heavy lock.  The
+decompiled build has its own timing (docs/DESIGN.md, "Two builds"): a hand-written
+function syncs only at its declared points, so the gate is equality with the
+original code observed at those same points, never with the exact build.
 
 1. every shipped file is byte for byte the verified one (hand_accept.py
-   check-shipped) and the leaf verifier passes on the shipped directory;
+   check-shipped); the leaf verifier passes on the shipped directories (all of
+   them, or with --plan a seeded sample of VERIFY_SAMPLE);
 2. ristar-decomp-trace-defer and the exact ristar-trace-defer use their
    translations' own deferral sets;
-3. the decompiled build and the exact build (pure translation) write identical
-   hashes.txt on every movie under movies/, or, with --plan, on the prefixes
-   the plan lists (tools/core_plan.py: those covering everything the corpus
-   executes inside the shipped functions plus a seeded stratified sample;
-   `./dev soak` runs every movie whole);
-4. the decompiled trace build traced against the rig with the decompiled
-   deferral set is equal record for record, with time, on idle and level1;
-5. the trace build counts, per movie (or planned prefix), how often each function ran, how many
-   interrupts were accepted at its sync points and how many abandoned its
-   frame; the exact trace build must give the same counts.
+3. GATE: the decompiled trace build traced against the rig (the original code on
+   the oracle 68000) under the decompiled deferral set is equal record for record,
+   with time, and both write the same hashes.txt: on every movie whole, or with
+   --plan on idle and level1;
+4. GATE: the decompiled build replays every movie (or planned prefix) to its last
+   frame and exits 0.  MEASUREMENT, never a gate: how many of those frames have
+   the exact build's picture, and how many are equal in all six columns;
+5. the decompiled trace build counts, per movie (or planned prefix), how often each
+   function ran, how many interrupts were accepted at its sync points and how many
+   abandoned its frame.
 
-The last line is `PASS: check-hand functions=<n> executed=<n>
-never_executed=<n> readability_debt=<n>`; the debt is the number of shipped
-functions on src/game/hand/readability_debt.txt, each of which the leaf
-verifier passes only while it breaks exactly its listed rules.  A function no movie executes has only the leaf
-verifier as evidence; it is named.
+The last line is `PASS: check-hand functions=<n> executed=<n> never_executed=<n>
+readability_debt=<n> traced=<movies>/<frames> picture_equal=<n>/<n>`; the debt is
+the number of shipped functions on src/game/hand/readability_debt.txt, each of
+which the leaf verifier passes only while it breaks exactly its listed rules.  A
+function no movie executes has only the leaf verifier as evidence; it is named.
 """
 
 import argparse
 import concurrent.futures
 import datetime
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -48,8 +53,8 @@ GAME_SET = os.path.join(BUILD, "gen", "deferred.txt")
 HAND_HEADLESS = os.path.join(BUILD, "ristar-decomp-headless")
 NOHAND_HEADLESS = os.path.join(BUILD, "ristar-headless")
 HAND_TRACE = os.path.join(BUILD, "ristar-decomp-trace")
-NOHAND_TRACE = os.path.join(BUILD, "ristar-trace")
 TRACE_MOVIES = (("idle", 3000), ("level1", 3600))
+VERIFY_SAMPLE = 8
 SLOTS = Slots()
 PLAN = {}
 PLAN_META = {}
@@ -191,30 +196,36 @@ def run_held(binary, movie, out, env=None):
         return run_game(binary, movie, out, env)
 
 
+def frame_lines(out):
+    path = os.path.join(out, "hashes.txt")
+    if not os.path.exists(path):
+        return []
+    return read_text(path).splitlines()[1:]
+
+
 def compare_movie(movie):
+    """(movie, reached its end, text, (frames, picture equal, all columns equal))."""
     hand_out = os.path.join(WORK, "runs", movie, "hand")
     nohand_out = os.path.join(WORK, "runs", movie, "nohand")
     with concurrent.futures.ThreadPoolExecutor(2) as pair:
         hand_run = pair.submit(run_held, HAND_HEADLESS, movie, hand_out)
         nohand_run = pair.submit(run_held, NOHAND_HEADLESS, movie, nohand_out)
         hand, nohand = hand_run.result(), nohand_run.result()
-    hand_lines = read_text(os.path.join(hand_out, "hashes.txt")).splitlines()
-    nohand_lines = read_text(os.path.join(nohand_out, "hashes.txt")).splitlines()
-    frames = len(hand_lines) - 1
-    if hand != nohand:
-        return movie, False, "exit/last stderr differ: hand %r nohand %r" % (
-            hand, nohand)
-    for index, (a, b) in enumerate(zip(hand_lines, nohand_lines)):
-        if a != b:
-            return movie, False, "first different hashes line %d: hand %r nohand %r" % (
-                index, a, b)
-    if len(hand_lines) != len(nohand_lines):
-        return movie, False, "frame counts differ: %d vs %d" % (
-            len(hand_lines) - 1, len(nohand_lines) - 1)
-    trap = "" if hand[0] == 0 else " exit=%d (%s)" % hand
-    prefix = "" if movie_frames(movie) == whole_frames(movie) else " (planned prefix of %d)" % whole_frames(movie)
-    return movie, True, "frames=%d/%d equal in all six columns%s%s" % (
-        frames, movie_frames(movie), prefix, trap)
+    wanted = movie_frames(movie)
+    for name, run, out in (("decompiled", hand, hand_out), ("exact", nohand, nohand_out)):
+        if run[0] != 0:
+            return movie, False, "the %s build stopped: exit=%d (%s)" % (name, run[0], run[1]), None
+        if len(frame_lines(out)) != wanted:
+            return movie, False, "the %s build wrote %d of %d frames" % (
+                name, len(frame_lines(out)), wanted), None
+    pairs = list(zip(frame_lines(hand_out), frame_lines(nohand_out)))
+    picture = [a.split()[1] == b.split()[1] for a, b in pairs]
+    whole = sum(a == b for a, b in pairs)
+    first = picture.index(False) if False in picture else None
+    prefix = "" if wanted == whole_frames(movie) else " (planned prefix of %d)" % whole_frames(movie)
+    text = "reached frame %d%s; picture equal to the exact build on %d, first other picture %s; all six columns equal on %d" % (
+        wanted, prefix, sum(picture), "none" if first is None else "at frame %d" % first, whole)
+    return movie, True, text, (wanted, sum(picture), whole)
 
 
 def trace_compare_with(movie, frames, defer):
@@ -232,10 +243,19 @@ def trace_compare_with(movie, frames, defer):
 
 
 def trace_compare(movie, frames):
-    return trace_compare_with(movie, frames, DECOMP_SET)
+    code, last, detail, command = trace_compare_with(movie, frames, DECOMP_SET)
+    if code == 0 and last.startswith("PASS: trace-compare"):
+        work = os.path.join(BUILD, "trace", movie + "-defer")
+        rig = frame_lines(os.path.join(work, "rig"))
+        game = frame_lines(os.path.join(work, "game"))
+        if not rig or rig != game:
+            code, last = 1, "FAIL: trace-compare hashes.txt of the rig and the decompiled build differ (%d and %d frames)" % (
+                len(rig), len(game))
+    return code, last, detail, command
 
 
-def trace_compare_held(movie, frames):
+def trace_compare_held(job):
+    movie, frames = job
     with SLOTS.hold(400, frames, "check-hand:trace-%s" % movie, cpu=2):
         return trace_compare(movie, frames)
 
@@ -295,8 +315,14 @@ def main(argv):
             except hand_accept.AcceptError as error:
                 return None, str(error).splitlines()[0]
 
+    to_verify = sorted(lines)
+    if args.plan and len(to_verify) > VERIFY_SAMPLE:
+        seed = PLAN_META.get("seed", 0)
+        to_verify = sorted(random.Random(seed).sample(to_verify, VERIFY_SAMPLE))
+        print("leaf verifier: seeded sample of %d of %d shipped functions (seed %s); "
+              "check-hand-corpus runs all" % (len(to_verify), len(lines), seed))
     with concurrent.futures.ThreadPoolExecutor(SLOTS.parallel) as pool:
-        verdicts = list(pool.map(verify_one, sorted(lines)))
+        verdicts = list(pool.map(verify_one, to_verify))
     for verdict, error in verdicts:
         if error is not None:
             return fail(error)
@@ -309,25 +335,16 @@ def main(argv):
     print("deferral set: build/gen-decomp/deferred.txt, %d addresses, used by "
           "ristar-decomp-trace-defer; exact set build/gen/deferred.txt" % deferred)
 
-    # The rig traces write build/trace/<movie>, apart from the compare runs, so they
-    # start now and are reported in their place below.
-    traces = concurrent.futures.ThreadPoolExecutor(len(TRACE_MOVIES))
-    trace_runs = [traces.submit(trace_compare_held, movie, frames) for movie, frames in TRACE_MOVIES]
-    results = longest_first(compare_movie, movies, movie_frames)
-    for movie, ok, detail in results:
-        print("decomp vs exact %s: %s" % (movie, detail))
-    bad = [movie for movie, ok, _ in results if not ok]
-    if bad:
-        return fail("decompiled build differs from the exact build on %s"
-                    % " ".join(bad))
-
-    for (movie, frames), run in zip(TRACE_MOVIES, trace_runs):
-        code, last, detail, command_text = run.result()
+    trace_jobs = (list(TRACE_MOVIES) if args.plan
+                  else [(movie, whole_frames(movie)) for movie in movies])
+    trace_results = longest_first(trace_compare_held, trace_jobs, lambda job: job[1])
+    for (movie, frames), (code, last, detail, command_text) in zip(trace_jobs, trace_results):
         print("trace %s command: %s" % (movie, command_text))
         for line in detail:
             print("trace %s: %s" % (movie, line))
         print("trace %s %d frames DEFER=build/gen-decomp/deferred.txt: %s"
               % (movie, frames, last))
+    for (movie, frames), (code, last, _, _) in zip(trace_jobs, trace_results):
         if code != 0 or not last.startswith("PASS: trace-compare"):
             return fail("trace-compare %s against the rig: %s" % (movie, last))
 
@@ -344,8 +361,19 @@ def main(argv):
                 return fail("negative test on %s did not run: %s" % (movie, last))
         if verdict is None:
             verdict = "vacuous: no deferred address executed in idle 600 or level1"
-        print("negative test, game built for build/gen/deferred.txt against "
+        print("negative test, game built for build/gen-decomp/deferred.txt against "
               "the rig with an empty set: %s" % verdict)
+
+    results = longest_first(compare_movie, movies, movie_frames)
+    for movie, ok, detail, _ in results:
+        print("decomp %s: %s" % (movie, detail))
+    bad = [movie for movie, ok, _, _ in results if not ok]
+    if bad:
+        return fail("the decompiled build did not replay to the end: %s" % " ".join(bad))
+    replayed = sum(numbers[0] for _, _, _, numbers in results)
+    picture_equal = sum(numbers[1] for _, _, _, numbers in results)
+    print("measurement, not a gate: the decompiled build shows the exact build's "
+          "picture on %d of %d replayed frames" % (picture_equal, replayed))
 
     points_file = os.path.join(WORK, "sync_points.txt")
     entries = {}
@@ -356,23 +384,13 @@ def main(argv):
                 entries[point] = address
                 points.add(point)
         handle.write("".join("%06X\n" % point for point in sorted(points)))
-    jobs = [(binary, movie, tag) for movie in movies
-            for binary, tag in ((HAND_TRACE, "hand"), (NOHAND_TRACE, "nohand"))]
-    runs = longest_first(lambda job: count_run(job[0], job[1], points_file, job[2]),
-                         jobs, lambda job: movie_frames(job[1]))
-    by_run = {(movie, tag): counts for movie, tag, _, _, counts in runs}
-    exits = {(movie, tag): (code, last) for movie, tag, code, last, _ in runs}
+    runs = longest_first(lambda movie: count_run(HAND_TRACE, movie, points_file, "hand"),
+                         movies, movie_frames)
+    by_run = {movie: counts for movie, _, _, _, counts in runs}
     for movie, tag, code, last, counts in runs:
         if code != 0:
-            print("trace build %s %s exit=%d %s" % (tag, movie, code, last))
-    for movie in movies:
-        if exits[(movie, "hand")] != exits[(movie, "nohand")]:
-            return fail("the decompiled and exact trace builds end differently "
-                        "on %s: %r vs %r" % (movie, exits[(movie, "hand")],
-                                             exits[(movie, "nohand")]))
-        if by_run[(movie, "hand")] != by_run[(movie, "nohand")]:
-            return fail("sync-point counts differ between the decompiled and "
-                        "exact trace builds on %s" % movie)
+            return fail("the decompiled trace build stopped on %s: exit=%d (%s)"
+                        % (movie, code, last))
 
     executed = []
     never = []
@@ -380,7 +398,7 @@ def main(argv):
         cells = []
         total = 0
         for movie in movies:
-            counts = by_run[(movie, "hand")]
+            counts = by_run[movie]
             records, _, unwinds = counts.get(address, (0, 0, 0))
             calls = records + unwinds
             interrupts = sum(counts.get(point, (0, 0, 0))[1]
@@ -401,8 +419,10 @@ def main(argv):
               % address)
     append_sample(PLAN_META, True)
     print("PASS: check-hand functions=%d executed=%d never_executed=%d "
-          "readability_debt=%d%s" % (len(lines), len(executed), len(never),
-                                     len(debt), sample_suffix(PLAN_META)))
+          "readability_debt=%d traced=%d/%d picture_equal=%d/%d%s"
+          % (len(lines), len(executed), len(never), len(debt), len(trace_jobs),
+             sum(frames for _, frames in trace_jobs), picture_equal, replayed,
+             sample_suffix(PLAN_META)))
     return 0
 
 

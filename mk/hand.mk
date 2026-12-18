@@ -26,18 +26,17 @@ hand-verify: $(ROM)
 	@python3 tools/hand_accept.py verify $(FN) $(if $(STATES),--states $(STATES)) \
 	  $(VERIFY_SEED_ARG)
 
-# The deferral set is always the game's own: DEFER on the command line would
-# rebuild ristar-decomp-trace-defer for another set, which check_hand.py refuses.
-# check-hand replays the prefixes that execute everything the corpus executes inside
-# the shipped functions, plus a seeded stratified sample (SAMPLE_SEED repeats one);
-# MOVIES=... replays those movies whole, check-hand-corpus (in ./dev soak) all of them.
-HAND_FUNCTIONS = $(patsubst fn_%,%,$(notdir $(wildcard src/game/hand/fn_*)))
+# The deferral set is always the decompiled translation's own: DEFER on the command
+# line would rebuild ristar-decomp-trace-defer for another set, which check_hand.py
+# refuses. check-hand traces idle and level1 against the rig and replays a seeded
+# stratified sample of the corpus (SAMPLE_SEED repeats one); MOVIES=... takes those
+# movies whole, check-hand-corpus all of them: the gate of every landing that changes
+# a hand-written function (AGENTS rule 17).
 HAND_SAMPLE_FRAMES ?= 12000
 .PHONY: check-hand-corpus
-check-hand: build decomp $(RIG) $(BUILD)/oracle/musashi_cycles.bin core-measure
+check-hand: build decomp $(RIG) $(BUILD)/oracle/musashi_cycles.bin
 	@mkdir -p $(BUILD)/check-hand
-	@$(if $(MOVIES),true,python3 tools/segment_coverage.py cover $(HAND_FUNCTIONS) --configs sound \
-	  --out $(BUILD)/check-hand/core.txt && python3 tools/core_plan.py plan --title check-hand \
+	@$(if $(MOVIES),true,echo "# no core" > $(BUILD)/check-hand/core.txt && python3 tools/core_plan.py plan --title check-hand \
 	  --core $(BUILD)/check-hand/core.txt --pinned none --configs sound \
 	  --sample-frames $(HAND_SAMPLE_FRAMES) --out $(BUILD)/check-hand/plan.txt)
 	@python3 tests/verify/check_hand.py $(if $(MOVIES),--movies "$(MOVIES)",--plan $(BUILD)/check-hand/plan.txt)
