@@ -80,25 +80,32 @@ TRACE_DEFER_OBJS = $(filter-out $(GAME_TRACE_OBJDIR)/src/platform/m68k_rt.o,$(TR
 # a FORCE prerequisite or an always-running rule would make `make -q build/ristar`
 # report out of date after every build. The decompiled records are created only
 # once build/gen-decomp exists, so a plain ./dev build creates no decompiled path.
-LINK_RECORDS_UPDATED := $(shell \
-  write_record() { \
-    record=$$1; shift; \
-    mkdir -p $$(dirname "$$record"); \
-    tmp="$$record.tmp.$$$$"; \
-    : > "$$tmp"; \
-    for object in "$$@"; do printf '%s\n' "$$object" >> "$$tmp"; done; \
-    if cmp -s "$$tmp" "$$record"; then rm -f "$$tmp"; else mv "$$tmp" "$$record"; fi; \
-  }; \
-  write_record $(HEADLESS_BIN).objs $(HEADLESS_OBJS); \
-  write_record $(SDL_BIN).objs $(SDL_OBJS); \
-  write_record $(TRACE_BIN).objs $(TRACE_OBJS); \
-  write_record $(TRACE_DEFER_BIN).objs $(TRACE_DEFER_OBJS); \
-  if [ -d $(BUILD)/gen-decomp ]; then \
-    write_record $(DECOMP_HEADLESS_BIN).objs $(DECOMP_HEADLESS_OBJS); \
-    write_record $(DECOMP_SDL_BIN).objs $(DECOMP_SDL_OBJS); \
-    write_record $(DECOMP_TRACE_BIN).objs $(DECOMP_TRACE_OBJS); \
-    write_record $(DECOMP_TRACE_DEFER_BIN).objs $(DECOMP_TRACE_DEFER_OBJS); \
-  fi)
+# The object lists are written with $(file) because a decompiled build with a few
+# hundred hand objects makes one `sh -c` script longer than the kernel's limit for
+# a single argument (MAX_ARG_STRLEN, 128 KiB), and the shell then never runs.
+define write_link_record
+$(shell mkdir -p $(dir $(1)))
+$(file >$(1).tmp,$(subst $(space),$(newline),$(strip $(2))))
+$(shell if cmp -s $(1).tmp $(1); then rm -f $(1).tmp; else mv $(1).tmp $(1); fi)
+endef
+
+define newline
+
+
+endef
+empty :=
+space := $(empty) $(empty)
+
+$(eval $(call write_link_record,$(HEADLESS_BIN).objs,$(HEADLESS_OBJS)))
+$(eval $(call write_link_record,$(SDL_BIN).objs,$(SDL_OBJS)))
+$(eval $(call write_link_record,$(TRACE_BIN).objs,$(TRACE_OBJS)))
+$(eval $(call write_link_record,$(TRACE_DEFER_BIN).objs,$(TRACE_DEFER_OBJS)))
+ifneq ($(wildcard $(BUILD)/gen-decomp),)
+$(eval $(call write_link_record,$(DECOMP_HEADLESS_BIN).objs,$(DECOMP_HEADLESS_OBJS)))
+$(eval $(call write_link_record,$(DECOMP_SDL_BIN).objs,$(DECOMP_SDL_OBJS)))
+$(eval $(call write_link_record,$(DECOMP_TRACE_BIN).objs,$(DECOMP_TRACE_OBJS)))
+$(eval $(call write_link_record,$(DECOMP_TRACE_DEFER_BIN).objs,$(DECOMP_TRACE_DEFER_OBJS)))
+endif
 
 GAME_BINARIES := $(HEADLESS_BIN) $(SDL_BIN) $(TRACE_BIN) $(TRACE_DEFER_BIN)
 
