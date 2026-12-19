@@ -10,8 +10,8 @@
 #   WEIGHT_MB  peak memory of the check at once (all its processes), measured with
 #              RISTAR_MEM_REPORT=1 and rounded up; the scheduler admits checks while
 #              the running weights fit the machine-wide budget (6 GB).
-#   SUITES     comma-separated: translate translator platform exact play decomp repro web web-module
-#              web-emit fast soak pictures.
+#   SUITES     comma-separated: translate translator platform exact play decomp decomp-verifier repro web
+#              web-module web-emit fast soak pictures.
 #              `./dev test` runs every check in any suite but soak, the web ones and pictures.
 #   MODE       first  runs alone before the others (it rewrites files they read)
 #              self   runs its own jobs through tools/run_jobs.py (one inherited slot)
@@ -108,7 +108,12 @@ check-decomp-control          1   200  decomp                   plain    nonzero
 check-exact-pure              4   500  decomp                   plain    nonzero=compared,equal
 check-sync-lists              1   100  decomp,fast              plain    nonzero=cases
 check-worklist                1   150  decomp,fast              plain
-check-verify-leaf             1   200  decomp                   self     random nonzero=accepted,mutants_rejected,parts,cases
+# check-verify-leaf is split by area (AGENTS rule 17); alone, cases 65 s wall 421 CPU-s and
+# mutants 129 s wall 931 CPU-s, peak 1636 and 1653 MB with all their jobs (RISTAR_MEM_REPORT=1,
+# load 2-8); WEIGHT_MB is one job's share, each job takes its own (mode self).
+check-verify-leaf             1   200  -                        -
+check-verify-leaf-cases       1   200  decomp                   self     random nonzero=accepted,parts,cases
+check-verify-leaf-mutants     1   200  decomp-verifier          self     random nonzero=mutants_rejected,parts,cases
 check-hand                    1   200  decomp-hand,exact-hand   self     nonzero=functions
 check-clean                   1    50  fast                     plain
 check-local-kept              1   100  fast                     plain    nonzero=cases,planted

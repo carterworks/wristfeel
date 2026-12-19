@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """check-verify-leaf through the parallel runner: the same checks, one job each.
 
-    python3 tests/verify/check_verify_leaf_jobs.py [--only NAME,...]
+    python3 tests/verify/check_verify_leaf_jobs.py [--area cases|mutants] [--only NAME,...]
 
 `tools/verify_leaf.py check --only NAME` runs exactly one of the checker's
 independent parts: a named self-check (game-flags, hidden-seed, ...) or one
@@ -16,6 +16,12 @@ The parts come from `verify_leaf.py check --list` (lines `KIND NAME`, KIND one o
 self, accepted, mutants, seed, open) when the checker offers it, else
 from the case directories under tests/verify_leaf/ and the `"<name>" in only`
 blocks of verify_leaf.py's check().
+
+`--area` runs one half, so each fits its suite's 300 s budget (AGENTS rule 17):
+`cases` (check-verify-leaf-cases, suite decomp) is the accepted, seed-fixture
+and open cases and the self-checks that are not controls; `mutants`
+(check-verify-leaf-mutants, suite decomp-verifier) is the mutants and the
+`*-control` self-checks.  The last line names the half.
 """
 
 import argparse
@@ -37,6 +43,16 @@ KINDS = ("self", "accepted", "mutants", "seed", "open")
 SUMMARY = re.compile(r"^(PASS|FAIL): check-verify-leaf\b")
 SLOW_PARTS = {"hidden-seed": 50, "names-identity": 20, "readability-debt": 20}
 BATCHES = 32
+AREAS = {"cases": ("accepted", "seed", "open"), "mutants": ("mutants",)}
+
+
+def in_area(part, area):
+    name, kind = part
+    if area is None:
+        return True
+    if kind == "self":
+        return (area == "mutants") == name.endswith("-control")
+    return kind in AREAS[area]
 
 
 def listed_parts():
@@ -68,7 +84,8 @@ def discovered_parts():
 class Summary:
     """Counts the per-part lines exactly as check() counts them."""
 
-    def __init__(self):
+    def __init__(self, name="check-verify-leaf"):
+        self.name = name
         self.accepted = self.readability_debt = self.rejected = self.still_open = 0
         self.ran_accepted = self.ran_mutants = self.ran_seed = 0
         self.seed_found = 0
@@ -148,17 +165,17 @@ class Summary:
         seed = "seed_fixtures_found=%d/%d open_seed=%s" % (
             self.seed_found, self.ran_seed, ",".join(self.open_seed) or "-")
         if self.failing or mismatches:
-            line = ("FAIL: check-verify-leaf accepted=%d/%d readability_debt=%d "
+            line = ("FAIL: %s accepted=%d/%d readability_debt=%d "
                     "mutants_rejected=%d/%d open_attacks=%d %s failing=%s parts=%d cases=%d"
-                    % (self.accepted, self.ran_accepted, self.readability_debt, self.rejected,
+                    % (self.name, self.accepted, self.ran_accepted, self.readability_debt, self.rejected,
                        self.ran_mutants, open_attacks, seed, ",".join(self.failing) or "none",
                        parts, self.cases))
             if mismatches:
                 line += " mismatch=" + ";".join(mismatches)
             return line
-        return ("PASS: check-verify-leaf accepted=%d readability_debt=%d mutants_rejected=%d/%d "
+        return ("PASS: %s accepted=%d readability_debt=%d mutants_rejected=%d/%d "
                 "open_attacks=%d %s parts=%d cases=%d"
-                % (self.accepted, self.readability_debt, self.rejected, self.ran_mutants,
+                % (self.name, self.accepted, self.readability_debt, self.rejected, self.ran_mutants,
                    open_attacks, seed, parts, self.cases))
 
 
@@ -199,19 +216,22 @@ class WithoutSummaries(io.TextIOBase):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--only", default="")
+    parser.add_argument("--area", choices=sorted(AREAS))
     args = parser.parse_args(argv)
-    all_parts = listed_parts() or discovered_parts()
+    label = "check-verify-leaf" + ("-" + args.area if args.area else "")
+    all_parts = [part for part in listed_parts() or discovered_parts()
+                 if in_area(part, args.area)]
     only = {name for name in args.only.split(",") if name}
     unknown = sorted(name for name in only if not any(part[0] == name for part in all_parts))
     if unknown:
-        print("FAIL: check-verify-leaf checked nothing (parts=0 cases=0) "
-              "ONLY=%s matches no part" % ",".join(unknown))
+        print("FAIL: %s checked nothing (parts=0 cases=0) "
+              "ONLY=%s matches no part" % (label, ",".join(unknown)))
         return 1
     parts = [part for part in all_parts if not only or part[0] in only]
     if not parts:
-        print("FAIL: check-verify-leaf checked nothing (parts=0 cases=0)")
+        print("FAIL: %s checked nothing (parts=0 cases=0)" % label)
         return 1
-    work = ROOT / "build" / "check-verify-leaf"
+    work = ROOT / "build" / label
     batches = contiguous_batches(parts)
     jobs = [Job("%03d-%s" % (index, batch[0][0]),
                 "exec %s %s check --only %s" % (sys.executable, VERIFY_LEAF,
@@ -220,14 +240,14 @@ def main(argv):
             for index, batch in enumerate(batches)]
     run_jobs(jobs, work / "logs", Slots(parallel=8), out=WithoutSummaries(sys.stdout),
              timings=work / "timings.txt", label="verify-leaf:")
-    summary = Summary()
+    summary = Summary(label)
     for job, batch in zip(jobs, batches):
         if not job.log.is_file():
             summary.failing += [name for name, _ in batch]
             continue
         summary.add(batch, job.log.read_text(errors="replace"), job.returncode)
     if summary.cases == 0:
-        print("FAIL: check-verify-leaf checked nothing (parts=%d cases=0)" % len(parts))
+        print("FAIL: %s checked nothing (parts=%d cases=0)" % (label, len(parts)))
         return 1
     print(summary.line(len(parts)))
     return 1 if summary.failing or summary.mismatches(len(parts)) else 0

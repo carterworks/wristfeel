@@ -21,7 +21,7 @@ SUITE_MODES = {
     "exact-smoke-round1", "exact-smoke-round2-held", "exact-smoke-round2-held-late",
     "exact-smoke-round2-sound",
     "exact-other", "exact-hand", "play", "play-input", "play-timeline", "play-session", "play-audio",
-    "decomp", "decomp-hand", "repro", "web", "fast", "pictures",
+    "decomp", "decomp-verifier", "decomp-hand", "repro", "web", "fast", "pictures",
 }
 MAKE_OPTIONS_WITH_ARG = {
     "-C", "-f", "-o", "-W", "-I", "-l",

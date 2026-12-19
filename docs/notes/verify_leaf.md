@@ -18,6 +18,7 @@ live platform, with deferral and fork replay.
 ./dev verify-leaf-eligible [SUBSYSTEM=name] [FROM=rank] [TO=rank] [LIMIT=n]
                            [TIER=pilot|weak|strong] [MAX_INSNS= MAX_SYNC= MAX_LOOPS= MAX_BASES=] [EXECUTED=1] [NO_STUBS=1]
 ./dev check-verify-leaf [ONLY=name,name]                         self-test: steps, accepted, mutants, open attacks
+./dev check-verify-leaf-cases | check-verify-leaf-mutants [ONLY=...] its two halves, one per suite
 VERIFY_SEED_FILE=<file> ./dev hand-accept-batch FNS="..." | LIST=<file> [STATES=200000] [DEST=<dir>]
 ```
 
@@ -62,9 +63,22 @@ For one leaf function `fn_XXXXXX` and one candidate `hand_XXXXXX`:
 - **Coverage from tool-generated states only.** Every instruction, every CFG
   edge and, for every loop, zero, one and several back-edge traversals must be
   reached by states the tool generated; directed lines from `states.txt` are
-  run and compared but never count (review P2). Each edge must be taken by at
-  least `max(2, STATES/1000)` generated states (20 at the default, 200 at the
-  integrator's `STATES=200000`); the report prints every edge's count.
+  run and compared but never count (review P2), though a writer's line can
+  be the parent of focused states, which do (step 4 below). Each edge must be
+  taken by at least `max(2, STATES/1000)` generated states (20 at the
+  default, 200 at the integrator's `STATES=200000`), and those states must
+  come from at least `min(4, that minimum)` independent roots: a generated
+  state is its own root, a focused state's root is its parent. Writer lines
+  may supply at most half of the roots counted (2 of 4), because a writer
+  chooses them and they may share whatever makes a wrong copy look right:
+  every edge needs two generated states of its own at the default (one
+  below `STATES=3000`). The report prints every edge's count and its roots
+  as `roots=<generated>+<writer lines>`; an edge short of either fails
+  `coverage` (`uncovered edge ...: N generated states from R independent
+  roots ...`). A rare edge that random states reach only a few times in
+  20,000 may need `STATES=200000` (the count acceptance runs) to collect its
+  roots: a `coverage` failure at 20,000 on a new candidate is not a defect
+  in it. Run it again at 200,000 before changing the code.
 - **Lumps**: every measured lump between consecutive sync points, and from the
   last sync point to the exit, is at most 1120 master clocks.
 - **Both builds agree**: `-O2` (the game flags) and `-O1` with
@@ -92,7 +106,9 @@ The hand form is `m68k_jump_to(c, 0x<TARGET>, 0x<EXIT SITE>)`; it expands to `m6
 1. **Random**: data registers random; address registers 85% RAM (in one of the
    three forms the game uses, `00FFxxxx`, `FFFFxxxx` or `00E0xxxx`), 10% ROM,
    5% arbitrary even; a7 in RAM with 2 KiB below; flags, s, imask, irq, usp,
-   time random; all RAM random.
+   time random; all RAM random. A writer's `aN=ram+...` takes its form from
+   a hash of the whole state token, so the replicas of one line differ in it
+   (before round 8 every replica was `FFFFxxxx`).
 2. **Boundary** (half of the generated states): the original is probed, and
    the data registers and every RAM location it read are re-drawn from the
    function's own constant pool: each immediate `c` of the function (at its
@@ -106,15 +122,68 @@ The hand form is `m68k_jump_to(c, 0x<TARGET>, 0x<EXIT SITE>)`; it expands to `m6
    pointer (a word sign-extends into `FFFF8000-FFFFFFFF`), up to eight times
    per state. `candidates/fn_031640` (a target object through a word pointer)
    passes without the old invalid-ratio override.
-4. **Focused** neighbours: after the random phase, an edge with fewer than the
-   minimum count but at least one hit gets neighbours of the generated states
-   that hit it: the same addresses, each byte the original read kept or
-   bit-flipped or re-drawn from the pool, every other RAM byte re-randomised,
-   data registers partly re-randomised, flags and time re-drawn. Neighbours
-   are tool-generated, so they count; an edge no generated state reaches stays
-   uncovered. Budget: 64 x the minimum per edge, `STATES/2 + 1000` overall.
+4. **Focused** neighbours: after the random phase, an edge short of the
+   minimum count or of independent roots gets neighbours of the states that
+   hit it: up to eight generated states and up to eight compared replicas of
+   the writer's `states.txt` lines, taken in turn (only writer lines once the
+   count is met and a writer root is still wanted). A focused state is a
+   fresh draw from the generator, like a random state, except for what the
+   parent's branch conditions read on its way to the edge:
+   - **the slice**: the parent is run once more with a trace of its
+     instructions and of every RAM read and write up to the step that takes
+     the edge. From that step back to the start, every branch condition
+     (`Bcc` flags, a `DBcc`'s counter, a computed jump's registers, a
+     divisor, `CHK`) needs the locations it reads, and an instruction that
+     defines a needed location needs what it was computed from (a table per
+     instruction from `tools/verify_leaf.py`, `flow_groups`: register bytes,
+     flags, the instruction's reads and writes; a location an instruction
+     may leave as it was counts as a source too). A needed RAM byte that no
+     earlier write defined was read from the start state, and is pinned by
+     its place in the sequence of reads; a byte read from ROM is fixed by
+     its address, so that address's registers are pinned instead. What is
+     needed at the start is pinned: register bytes and flags at their values,
+     RAM bytes at the read that took them;
+   - **the draw**: every register, every flag, `sr`, time and all RAM are
+     drawn again from the generator, the pinned register bytes and flags are
+     set to the parent's values, caller counters are capped as in a random
+     state, and the original is probed: each pinned
+     read is followed to the address this state reads it from, the parent's
+     byte is put there, and the probe repeats (16 rounds at most, pointer
+     repair as for a random state) until the pinned reads hold their
+     values. It stops at the first read that is not the parent's (another
+     instruction, ROM, a byte the run wrote first, or one another pin wants
+     different): the reads after it no longer correspond.
+   An address register that only reaches a byte is not pinned, so its high
+   word, its form, its distance from the other registers and whether it is
+   in RAM at all are as random as in a random state; so are data the
+   conditions never read. On `0188B8` a parent pins no register byte and
+   about 7 read bytes. A parent whose unperturbed run does not take the
+   edge, or whose path to it is longer than the trace (2^21 instructions,
+   2^20 reads or writes), gives no focused states; the log prints
+   `focus parents usable=U without an unperturbed traced path to the
+   edge=N; pinned per usable parent: register bytes=R of 64, read bytes=B`.
+   Neighbours are tool-generated, so they count, under their parent's root;
+   the writer's line itself never does. A neighbour that no longer reaches
+   the edge simply does not count for it. Only a directed state that was
+   valid and compared is a parent (it is recorded where coverage is
+   committed, after the comparison); its preparation depends on its token
+   alone, and a parent that no longer prepares stops the harness. Tool lines
+   and caller value lines are not parents. An edge short of roots fails
+   `coverage` whatever its neighbours do, but its whole focus budget is
+   still spent, so a wrong copy on it fails on a counterexample first. The
+   log prints `focused states from writer parents=N of F`. Before round 7,
+   neighbours kept the parent's addresses: a wrong `0188B8` and a wrong
+   `0156E6` that misbehave on their rare edge only when bit 12 of `a0` is
+   clear passed at 20,000 states on three seeds of five, their edge covered
+   by neighbours of one random state or of the writer's lines (all
+   `a0=ram+0x9000`). They are the mutants `neighbour-address-0188B8` and
+   `neighbour-address-0156E6`. Round 7 moved the parent's objects instead,
+   which never changed an address's high word or form: a wrong `0188B8`
+   that misbehaves only when `a0` is the `00E0xxxx` mirror passed at seeds
+   11 and 17 (`neighbour-form-0188B8`; `neighbour-sample-control`). Budget:
+   64 x the minimum per edge, `STATES/2 + 1000` overall.
 5. **Directed** (`states.txt`): run and compared, 64 variants per line, never
-   counted for coverage.
+   counted for coverage; their compared replicas are focus parents (step 4).
 
 A state on which the original faults (odd address, write to ROM, access
 outside ROM/RAM) or traps is discarded: such a path ends the program in the
@@ -329,14 +398,17 @@ as follows:
   valid fill fails the run with `caller_counter_uncovered`; a valid fill
   never valid perturbed fails it with `counter_line_unperturbed`. When a
   caller loads the counter above 0xFF, each `dbf` loop of the counter must
-  also run above 0xFF **by itself** on some caller-value line above 0xFF,
-  in both the unperturbed pass and the complete perturbed pass of the same
-  fill: the harness reads the original's back-edge count of each loop
-  after each pass. Such a line keeps trying fills while a loop is missing;
+  also run above 0xFF **in total, in one run** (the loop's back edges over
+  the whole call) on some caller-value line above 0xFF, in both the
+  unperturbed pass and the complete perturbed pass of the same fill: the
+  harness reads the original's back-edge count of each loop after each
+  pass. Each such line keeps trying fills until every loop of the counter
+  has run above 0xFF on that line itself (not only on an earlier line), or
+  until its fills run out;
   a loop still missing after every line fails the run with
   `caller_counter_loop_uncovered` (`counter dN: a caller loads it above
-  0xFF, but no caller value line ran the dbf loop(s) ... above 0xFF by
-  itself`). When every caller value is at most 0xFF the capped states
+  0xFF, but no caller value line ran the dbf loop(s) ... above 0xFF in
+  total in one run`). When every caller value is at most 0xFF the capped states
   already cover what the callers pass, and nothing more is required. The
   log prints `counter line N (dN.w=...): compared unperturbed and perturbed
   at every sync point on the same fill (attempt K); loops of dN above 0xFF
@@ -585,7 +657,7 @@ agree` is in `result.txt` above it. Warnings never fail.
 | R8 | warning | non-blank lines that are not only braces, directives excluded, more than 3 x instructions |
 | R9 | warning | `CHARGE` calls more than exits (`m68k_rts` or `m68k_jump_to`) + `SYNC`s + 2 |
 | R10 | error | `m68k_flags_*` calls more than 2 x (exits + `SYNC`s); exits are `m68k_rts` and `m68k_jump_to` |
-| R11 | error | any integer literal in the file, including a local `#define` value, except literals inside `SYNC(...)`/`CHARGE(...)` arguments, literal targets and exit sites of `m68k_jump_to(...)`, and small `<<`/`>>` shift counts, whose value mod 2^32 is neither generic (`0`-`4`, `7`, `8`, `15`, `16`, `24`, `31`, `32`, `7F`, `80`, `FF`, `7FFF`, `8000`, `FFFF`, `FF00`, `FFFFFF`, `FFFF0000`, `FFFFFF00`, `7FFFFFFF`, `80000000`, `FFFFFFFF`) nor derived from a literal `t` of the translated body (instruction addresses and labels do not count as its numbers; cycle costs (the second argument of `INSN(addr, cost)` and cycle-count call arguments) count only as themselves, with no one-step derivations: a hand-written body may keep a cycle cost in a variable before charging it, and cost values are small and few; an instruction address is never a number of the program's logic): `t`, `-t`, `t&FF`, `t&FFFF`, `t&FFFFFF` (the machine's address bus is 24 bits, so hand-written code legitimately writes a RAM address as `0xFFxxxx` where the translation has `0xFFFFxxxx`), sign extension to 32 bits of `t&FF`/`t&FFFF` (small signed immediates), and the negation mod 2^32 of any of those (negative values); `t+1`, `t-1` (32-bit wrap, and their low 16/8 bits when `t` fits 16/8 bits: a loop that runs count +- 1 times); `t1-t2` for every ordered pair of literals (32-bit wrap) and its low 16 bits (a structure offset is the difference of two absolute addresses); `t1*t2` for every unordered pair of literals and its negation (32-bit wrap) only when the absolute value of the product is below 65536 (a small product the worker multiplied out). Sums of two translation literals and two-step values are not themselves derivations (some sums also match another listed derivation and pass); applies to every function. Folded integer constant expressions in the preprocessed body are evaluated, their values are linted by R11 as written numbers and added to the seed pool; a call's result is never a constant, so a fold stops at a call's parentheses (`rd8(0xFFEA3Au) & 0x0F` folds nothing). Two narrow definitions exempt computed values only: a `+` sum of cost numbers on the whole right side of `=`/`+=` to a qualifying clock accumulator (a local `int`, or an `int *` parameter of a static helper, whose every occurrence is a declaration, the target of `=` or `+=` as `name` or `*name`, `&name`/`name` passed as a call argument in an `int *` clock-parameter position, or the whole `CHARGE` argument), or a whole arm of a `?:` that is the whole right side (not its condition), is exempt from R11 and is not seeded only when all four hold: (1) its assignment is a whole expression statement; (2) the target of the assignment is a qualifying clock accumulator; (3) every variable passed to a clock parameter of a helper itself qualifies (a helper's `int *` parameter does not qualify by what happens inside the helper alone: the caller's argument must qualify too); and (4) the value of the assignment is not used (it is not inside a comparison or a condition, not the right side of another assignment, not an argument); a sum that fails any of the four is linted by R11 and seeded like any other folded value; a folded value is allowed when it equals the 8-bit or 16-bit two's-complement negation, masked with `0xFF` or `0xFFFF` in the expression, of a number R11 allows as written in that function (always seeded; a 32-bit negation is not allowed, and a written literal of the same value stays refused); these two definitions apply to computed values only; a written number is judged as before. R11 exists to catch a number a worker typed wrongly or invented; these one-step forms keep legitimate readable code without admitting a mistyped or invented number. R11 is a lint against mistyped or invented numbers, not a proof: a number can also be written as an expression of allowed numbers. The state generator is seeded with the hand body's own numbers, and pairs and relations are fully enumerated up to a budget of 16,384 combinations and sampled with a seed derived from the run's seed above it; a wrong body whose trigger is none of these and is not a literal is not found by either mechanism. A `dbf` counter from the caller is capped at 255 in those states, so above 0xFF only the callers' own values and writer lines reach it; a counter whose caller value the tool cannot read is refused (`caller_counter_unknown`, see "Counters from the caller"). |
+| R11 | error | any integer literal in the file, including a local `#define` value, except literals inside `SYNC(...)`/`CHARGE(...)` arguments, literal targets and exit sites of `m68k_jump_to(...)`, and small `<<`/`>>` shift counts, whose value mod 2^32 is neither generic (`0`-`4`, `7`, `8`, `15`, `16`, `24`, `31`, `32`, `7F`, `80`, `FF`, `7FFF`, `8000`, `FFFF`, `FF00`, `FFFFFF`, `FFFF0000`, `FFFFFF00`, `7FFFFFFF`, `80000000`, `FFFFFFFF`) nor derived from a literal `t` of the translated body (instruction addresses and labels do not count as its numbers; cycle costs (the second argument of `INSN(addr, cost)` and cycle-count call arguments) count only as themselves, with no one-step derivations: a hand-written body may keep a cycle cost in a variable before charging it, and cost values are small and few; an instruction address is never a number of the program's logic): `t`, `-t`, `t&FF`, `t&FFFF`, `t&FFFFFF` (the machine's address bus is 24 bits, so hand-written code legitimately writes a RAM address as `0xFFxxxx` where the translation has `0xFFFFxxxx`), sign extension to 32 bits of `t&FF`/`t&FFFF` (small signed immediates), and the negation mod 2^32 of any of those (negative values); `t+1`, `t-1` (32-bit wrap, and their low 16/8 bits when `t` fits 16/8 bits: a loop that runs count +- 1 times); `t1-t2` for every ordered pair of literals (32-bit wrap) and its low 16 bits (a structure offset is the difference of two absolute addresses); `t1*t2` for every unordered pair of literals and its negation (32-bit wrap) only when the absolute value of the product is below 65536 (a small product the worker multiplied out). Sums of two translation literals and two-step values are not themselves derivations (some sums also match another listed derivation and pass); applies to every function. Folded integer constant expressions in the preprocessed body are evaluated, their values are linted by R11 as written numbers and added to the seed pool; a call's result is never a constant, so a fold stops at a call's parentheses (`rd8(0xFFEA3Au) & 0x0F` folds nothing), and the body is parsed with C's precedence and associativity, so a fold is what C itself computes once: every largest constant subexpression, through casts (`(uint32_t)0x80 * 0x7F` folds 0x3F80, `(uint8_t)(0x100 + 0xFF)` folds 0xFF; a cast of one literal is that literal at another width, as a names.h address cast to its word form is, linted as written; a fold under outer casts also passes when the value under the casts is allowed, as a cast narrows like `t&FF`: `(uint8_t)~(0x10 | 0x20)` folds 0xCF and passes when 0xFFFFFFCF is allowed) and unary operators, and every run of constant operands of `+`/`-`, `*`, `&`, `|` or `^` that follows another operand, which C computes once whatever the order (`x + 0x7F + 0x80` folds 0xFF, `x - 0x7F - 0x80` folds -0xFF, `x ^ 0x8000 ^ 0x7F` folds 0x807F; `sizeof` and a subscript are such operands). An operator binds only what its precedence gives it: `266 + 2 * ones * 7` folds nothing (not 266 + 2, and not 2 * 7, which `ones` separates) and `x * 2 + 0x80` folds nothing (not 0x82), while `x + 2 * 7` folds 0xE. Round 7 read precedence but refused every fold after a cast or after another operand of the same operator, so two wrong copies of `01100A` that zero a colour when it equals `(uint32_t)0x80 * 0x7F` or when `(colour ^ 0x8000 ^ 0x7F) == 0` passed at 200,000 states (`r11-cast-fold-01100A`, `r11-chain-fold-01100A`). Two narrow definitions exempt computed values only: a `+` sum of cost numbers on the whole right side of `=`/`+=` to a qualifying clock accumulator (a local `int`, or an `int *` parameter of a static helper, whose every occurrence is a declaration, the target of `=` or `+=` as `name` or `*name`, `&name`/`name` passed as a call argument in an `int *` clock-parameter position, or the whole `CHARGE` argument), or a whole arm of a `?:` that is the whole right side (not its condition), is exempt from R11 and is not seeded only when all four hold: (1) its assignment is a whole expression statement; (2) the target of the assignment is a qualifying clock accumulator; (3) every variable passed to a clock parameter of a helper itself qualifies (a helper's `int *` parameter does not qualify by what happens inside the helper alone: the caller's argument must qualify too); and (4) the value of the assignment is not used (it is not inside a comparison or a condition, not the right side of another assignment, not an argument); a sum that fails any of the four is linted by R11 and seeded like any other folded value; a folded value is allowed when it equals the 8-bit or 16-bit two's-complement negation, masked with `0xFF` or `0xFFFF` in the expression, of a number R11 allows as written in that function (always seeded; a 32-bit negation is not allowed, and a written literal of the same value stays refused); these two definitions apply to computed values only; a written number is judged as before. R11 exists to catch a number a worker typed wrongly or invented; these one-step forms keep legitimate readable code without admitting a mistyped or invented number. R11 is a lint against mistyped or invented numbers, not a proof: a number can also be written as an expression of allowed numbers. The state generator is seeded with the hand body's own numbers, and pairs and relations are fully enumerated up to a budget of 16,384 combinations and sampled with a seed derived from the run's seed above it; a wrong body whose trigger is none of these and is not a literal is not found by either mechanism. A `dbf` counter from the caller is capped at 255 in those states, so above 0xFF only the callers' own values and writer lines reach it; a counter whose caller value the tool cannot read is refused (`caller_counter_unknown`, see "Counters from the caller"). |
 | R12 | error | a `CHARGE(...)` or `SYNC(...)` argument may contain only integer literals, `+`, `*`, parentheses and plain local variable names; no comparison, `?:`, assignment, `&&`/`||`, call, shift, bit operation or dereference |
 
 R7-R10 apply only above two instructions, as in the review; a one-instruction
@@ -733,6 +805,9 @@ rejected_verifier=<n> rejected_readability=<n> rejected_other=<n>`. Dry run of
 |---|---|
 | random valid states (default) | 20,000 |
 | minimum generated states per edge | max(2, STATES/1000) |
+| minimum independent roots per edge | min(4, that minimum); writer lines count for at most half |
+| focus trace per parent | 2^21 instructions, 2^20 reads and 2^20 writes |
+| rounds placing a focused state's pinned reads | 16 |
 | attempts for the random phase | 8 x STATES |
 | focused attempts | 64 x the minimum per edge, STATES/2 + 1000 in all |
 | directed variants per line | 64 |
@@ -811,7 +886,11 @@ takes 11 s at 20,000 states and 83 s at 200,000; peak child RSS 93 MiB.
 `./dev check-verify-leaf` runs every part below as its own job
 (`tests/verify/check_verify_leaf_jobs.py` through `tools/run_jobs.py`; the
 part list is `tools/verify_leaf.py check --list`) and sums their lines into
-one last line:
+one last line. The suites run it in two halves, each under 300 s:
+`check-verify-leaf-cases` (suite `decomp`: the accepted, seed-fixture and
+open cases and the self-checks that are not controls) and
+`check-verify-leaf-mutants` (suite `decomp-verifier`: the mutants and every
+`*-control`); each ends in the same last line under its own name.
 
 - `game-flags`: verify-leaf's flags equal `make -n` of the game and trace
   rules for a source under `tests/`;
@@ -862,6 +941,15 @@ one last line:
   one that takes no complete writer replica as running through a counted
   loop must make it, with a writer line `d7.w=0x0010`, fail
   `writer_line_unperturbed`;
+- `neighbour-sample-control`: a scratch harness whose focused states keep
+  every register of their parent must make `neighbour-address-0188B8` and
+  `neighbour-address-0156E6` fail `coverage` (their roots are short), one
+  that also drops the root count must let `neighbour-address-0156E6` pass,
+  one that takes no writer line as a focus parent must make
+  `neighbour-address-0188B8` fail `coverage`, and `neighbour-form-0188B8`
+  must pass when focused states keep every register and the writer's lines
+  all take the form `token >> 48` gave them, and fail `ram` with either
+  change alone;
 - `hand-accept`: `tools/hand_accept.py self-test`: a `LIVE=1` install is
   refused while either live condition (`trace-compare`, `table-bound`;
   `docs/notes/liveness.md`, "In the leaf verifier") is unmet, also for a
@@ -871,7 +959,16 @@ one last line:
   200,000 states;
 - `verifier-fixes-units`: the static facts on real functions: R11 stops a
   fold at a call's parentheses (`01A26C`; the control removes the stop and
-  the case must fail), the division lint accepts a guarded and refuses an
+  the case must fail) and folds only what precedence groups (`266 + 2 *
+  ones * 7` from `054562` and `x * 2 + 0x80` from `0065D8` fold nothing,
+  `x + 2 * 7 - (1 + 4) * x` folds 0xE and 5, `2 * x * 7` does not fold 14)
+  and folds through casts and runs of one operator (each of review 6's
+  shapes: `(uint32_t)0x80 * 0x7F`, `x + 0x7F + 0x80`, `x - 0x7F - 0x80`,
+  `x * 0x80 * 0x7F`, `x | 0x80 | 0x7F00`, `x & 0xFF00 & 0x7FFF`,
+  `x ^ 0x8000 ^ 0x7F`, `p[1] + ...`, `sizeof(int) * ...`), the slice's table
+  gives `move.b (a0),d1` its low byte only, a `dbf` its counter word as a
+  condition, an indexed read's registers as its address only, and a shift
+  by a register X as a source, the division lint accepts a guarded and refuses an
   unguarded `/`, the flag-decided edge of `02AC70` is infeasible and only a
   decided edge is, the divisor of `055D84` is not proven nonzero and that of
   `055D98` is, the abstract loop classes of `057404` (one), `053614` and

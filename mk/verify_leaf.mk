@@ -1,4 +1,5 @@
-.PHONY: verify-leaf verify-leaf-eligible verify-leaf-lumps check-verify-leaf
+.PHONY: verify-leaf verify-leaf-eligible verify-leaf-lumps check-verify-leaf \
+  check-verify-leaf-cases check-verify-leaf-mutants
 
 VERIFY_SEED_ARG = $(if $(VERIFY_SEED),--seed $(VERIFY_SEED),$(if $(filter command line,$(origin SEED)),$(if $(SEED),--seed $(SEED))))
 
@@ -36,3 +37,8 @@ verify-leaf-lumps: $(ROM)
 
 check-verify-leaf: $(ROM) $(LIVENESS_TABLE)
 	@python3 tests/verify/check_verify_leaf_jobs.py $(if $(ONLY),--only "$(ONLY)")
+
+# The two halves of check-verify-leaf, one per suite (AGENTS rule 17).
+check-verify-leaf-cases check-verify-leaf-mutants: $(ROM) $(LIVENESS_TABLE)
+	@python3 tests/verify/check_verify_leaf_jobs.py --area $(patsubst check-verify-leaf-%,%,$@) \
+	  $(if $(ONLY),--only "$(ONLY)")

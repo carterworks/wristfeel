@@ -3626,54 +3626,340 @@ def clock_accumulator_contexts(tokens):
             contexts.add((rhs_start, rhs_end))
     return contexts
 
+FOLD_BINARY = {
+    "||": 4, "&&": 5, "|": 6, "^": 7, "&": 8,
+    "==": 9, "!=": 9, "<": 10, "<=": 10, ">": 10, ">=": 10,
+    "<<": 11, ">>": 11, "+": 12, "-": 12, "*": 13, "/": 13, "%": 13,
+}
+FOLD_ASSIGNMENTS = frozenset({"=", "+=", "-=", "*=", "/=", "%=", "<<=",
+                              ">>=", "&=", "^=", "|="})
+FOLD_CONDITIONAL = 3
+FOLD_ASSIGNMENT = 2
+FOLD_ASSOCIATIVE = frozenset({"*", "&", "|", "^"})
+FOLD_CONTROL_HEADS = frozenset({"if", "while", "switch", "for"})
+
+
+class FoldNode:
+    """A parsed C expression: VALUE is its value when C folds it to a
+    constant (None otherwise), START and END its token span."""
+    __slots__ = ("kind", "op", "children", "value", "start", "end",
+                 "compound")
+
+    def __init__(self, kind, start, end, value=None, op=None, children=(),
+                 compound=False):
+        self.kind = kind
+        self.op = op
+        self.children = children
+        self.value = value
+        self.start = start
+        self.end = end
+        self.compound = compound
+
+
+def _cast_value(words, value):
+    bits = 32
+    if "char" in words or "int8_t" in words or "uint8_t" in words:
+        bits = 8
+    elif "short" in words or "int16_t" in words or "uint16_t" in words:
+        bits = 16
+    unsigned = "unsigned" in words or any(
+        word.startswith("uint") or word == "size_t" for word in words)
+    value &= (1 << bits) - 1
+    if not unsigned and bits < 32 and value & (1 << (bits - 1)):
+        value -= 1 << bits
+    return value & 0xFFFFFFFF
+
+
+class FoldParser:
+    """C expressions with C's precedence and associativity, tolerant of
+    whatever else a function body holds: what it cannot parse ends the
+    expression there."""
+
+    def __init__(self, tokens):
+        self.tokens = tokens
+
+    def text(self, pos, limit):
+        return self.tokens[pos].text if pos < limit else None
+
+    def matching(self, open_pos, limit):
+        depth = 0
+        for pos in range(open_pos, limit):
+            text = self.tokens[pos].text
+            if text in ("(", "["):
+                depth += 1
+            elif text in (")", "]"):
+                depth -= 1
+                if depth == 0:
+                    return pos
+        return None
+
+    def cast_words(self, pos, limit):
+        """The type words of a cast `( words )` at POS, or None."""
+        close = None
+        words = []
+        for cursor in range(pos + 1, limit):
+            token = self.tokens[cursor]
+            if token.text == ")":
+                close = cursor
+                break
+            if token.text == "*" or (token.kind == "id" and (
+                    token.text in FOLD_CAST_WORDS or token.text == "struct"
+                    or (words and words[-1] == "struct"))):
+                words.append(token.text)
+                continue
+            return None
+        if close is None or not words or words == ["struct"]:
+            return None
+        return words, close
+
+    def primary(self, pos, limit):
+        if pos >= limit:
+            return None
+        token = self.tokens[pos]
+        if token.kind == "num":
+            value = integer_literal_value(token.text)
+            return FoldNode("num", pos, pos + 1, value)
+        if token.kind == "id" and token.text not in C_KEYWORDS:
+            return FoldNode("name", pos, pos + 1)
+        if token.kind in ("str", "chr"):
+            return FoldNode("name", pos, pos + 1)
+        if token.text == "(":
+            inner = self.expression(pos + 1, limit, 0)
+            if inner is None or self.text(inner.end, limit) != ")":
+                return None
+            return FoldNode("paren", pos, inner.end + 1, inner.value,
+                            children=(inner,), compound=inner.compound)
+        return None
+
+    def postfix(self, node, limit):
+        while node is not None:
+            text = self.text(node.end, limit)
+            if text in ("(", "["):
+                close = self.matching(node.end, limit)
+                if close is None:
+                    return node
+                arguments = []
+                start = node.end + 1
+                while start < close:
+                    argument = self.expression(start, close, FOLD_ASSIGNMENT)
+                    if argument is None:
+                        break
+                    arguments.append(argument)
+                    if self.text(argument.end, close) != ",":
+                        break
+                    start = argument.end + 1
+                node = FoldNode("call", node.start, close + 1,
+                                children=(node,) + tuple(arguments))
+            elif text in (".", "->") and node.end + 1 < limit \
+                    and self.tokens[node.end + 1].kind == "id":
+                node = FoldNode("member", node.start, node.end + 2,
+                                children=(node,))
+            elif text in ("++", "--"):
+                node = FoldNode("update", node.start, node.end + 1,
+                                children=(node,))
+            else:
+                return node
+        return node
+
+    def unary(self, pos, limit):
+        text = self.text(pos, limit)
+        if text is None:
+            return None
+        if text == "sizeof":
+            if self.text(pos + 1, limit) == "(":
+                close = self.matching(pos + 1, limit)
+                if close is None:
+                    return None
+                return FoldNode("name", pos, close + 1)
+            operand = self.unary(pos + 1, limit)
+            return None if operand is None else FoldNode(
+                "name", pos, operand.end, children=(operand,))
+        if text == "(":
+            cast = self.cast_words(pos, limit)
+            if cast is not None:
+                words, close = cast
+                operand = self.unary(close + 1, limit)
+                if operand is None:
+                    return None
+                value = None
+                if operand.value is not None and "*" not in words:
+                    value = _cast_value(words, operand.value)
+                # A cast of one literal is that literal at another width, as
+                # a names.h address cast to its word form is; the literal is
+                # linted as written and the cast only folds inside a larger
+                # constant expression.
+                return FoldNode("cast", pos, operand.end, value,
+                                children=(operand,),
+                                compound=operand.compound)
+        if text in ("+", "-", "~", "!", "*", "&", "++", "--"):
+            operand = self.unary(pos + 1, limit)
+            if operand is None:
+                return None
+            value = None
+            if operand.value is not None:
+                value = {"+": operand.value,
+                         "-": (-operand.value) & 0xFFFFFFFF,
+                         "~": (~operand.value) & 0xFFFFFFFF,
+                         "!": int(not operand.value)}.get(text)
+            return FoldNode("unary", pos, operand.end, value, op=text,
+                            children=(operand,), compound=True)
+        return self.postfix(self.primary(pos, limit), limit)
+
+    def expression(self, pos, limit, minimum):
+        left = self.unary(pos, limit)
+        while left is not None:
+            text = self.text(left.end, limit)
+            if text in FOLD_ASSIGNMENTS and minimum <= FOLD_ASSIGNMENT:
+                right = self.expression(left.end + 1, limit, FOLD_ASSIGNMENT)
+                if right is None:
+                    return left
+                left = FoldNode("assign", left.start, right.end, op=text,
+                                children=(left, right))
+                continue
+            if text == "?" and minimum <= FOLD_CONDITIONAL:
+                first = self.expression(left.end + 1, limit, 0)
+                if first is None or self.text(first.end, limit) != ":":
+                    return left
+                second = self.expression(first.end + 1, limit,
+                                         FOLD_CONDITIONAL)
+                if second is None:
+                    return left
+                value = None
+                if None not in (left.value, first.value, second.value):
+                    value = first.value if left.value else second.value
+                left = FoldNode("conditional", left.start, second.end, value,
+                                children=(left, first, second), compound=True)
+                continue
+            precedence = FOLD_BINARY.get(text)
+            if precedence is None or precedence < minimum:
+                return left
+            right = self.expression(left.end + 1, limit, precedence + 1)
+            if right is None:
+                return left
+            value = None
+            if left.value is not None and right.value is not None:
+                value = _fold_apply(text, left.value, right.value)
+            left = FoldNode("binary", left.start, right.end, value, op=text,
+                            children=(left, right), compound=True)
+        return left
+
+    def statements(self):
+        """Every outermost expression of the token list."""
+        found = []
+        pos = 0
+        count = len(self.tokens)
+        while pos < count:
+            text = self.tokens[pos].text
+            if text in FOLD_CONTROL_HEADS and pos + 1 < count \
+                    and self.tokens[pos + 1].text == "(":
+                close = self.matching(pos + 1, count)
+                if close is not None:
+                    start = pos + 2
+                    while start < close:
+                        node = self.expression(start, close, 0)
+                        if node is None:
+                            start += 1
+                            continue
+                        found.append(node)
+                        start = node.end
+                    pos = close + 1
+                    continue
+            node = self.expression(pos, count, 0)
+            if node is None:
+                pos += 1
+                continue
+            found.append(node)
+            pos = node.end
+        return found
+
+
+def _chain_operands(node, family):
+    """The operands of a run of one associative operator (or of + and -),
+    left to right, each with its sign."""
+    if node.kind == "binary" and (
+            node.op == family or (family == "+" and node.op in ("+", "-"))):
+        left = _chain_operands(node.children[0], family)
+        right = _chain_operands(node.children[1], family)
+        if node.op == "-":
+            right = [(-sign, operand) for sign, operand in right]
+        return left + right
+    return [(1, node)]
+
+
+def fold_records(node, found):
+    """(start, end, value, wide) of every constant C folds: each largest
+    constant subexpression, and each run of constant operands of + - * & | ^
+    that follows another operand, which C computes once whatever the order
+    (x + A + B is x + (A + B) for unsigned values). An operator binds what
+    its precedence gives it and nothing more. WIDE is the value under a
+    fold's outer casts, None when it has none."""
+    if node.value is not None:
+        if node.compound:
+            wide = None
+            inner = node
+            while inner.kind == "cast":
+                inner = inner.children[0]
+            if inner is not node:
+                wide = inner.value & 0xFFFFFFFF
+            found.append((node.start, node.end, node.value, wide))
+        return
+    family = None
+    if node.kind == "binary" and node.op in ("+", "-"):
+        family = "+"
+    elif node.kind == "binary" and node.op in FOLD_ASSOCIATIVE:
+        family = node.op
+    if family is None:
+        for child in node.children:
+            fold_records(child, found)
+        return
+    operands = _chain_operands(node, family)
+    index = 0
+    while index < len(operands):
+        if operands[index][1].value is None:
+            fold_records(operands[index][1], found)
+            index += 1
+            continue
+        last = index
+        while last + 1 < len(operands) and \
+                operands[last + 1][1].value is not None:
+            last += 1
+        if last == index:
+            fold_records(operands[index][1], found)
+        else:
+            run = operands[index:last + 1]
+            if family == "+":
+                value = sum(sign * operand.value for sign, operand in run)
+            else:
+                value = run[0][1].value
+                for _sign, operand in run[1:]:
+                    value = _fold_apply(family, value, operand.value)
+            found.append((run[0][1].start, run[-1][1].end,
+                          value & 0xFFFFFFFF, None))
+        index = last + 1
+
+
 def folded_constants(expanded, copy_path, excluded_calls):
     tokens = preprocessed_code_tokens(expanded, copy_path)
     if not tokens:
         return []
     contexts = clock_accumulator_contexts(tokens)
     exempt = call_argument_indices(tokens, excluded_calls)
-    call_parens = call_parenthesis_indices(tokens)
+    found = []
+    for node in FoldParser(tokens).statements():
+        fold_records(node, found)
     results = []
-    run = []
-
-    def flush():
-        if not run:
-            return
-        run_tokens = [item[1] for item in run]
-        for start, end, value in _fold_tokens(run_tokens):
-            global_indices = [run[pos][0] for pos in range(start, end)]
-            token_list = tuple(run_tokens[start:end])
-            global_start = global_indices[0]
-            global_end = global_indices[-1] + 1
-            results.append({
-                "value": value,
-                "line": token_list[0].line,
-                "tokens": token_list,
-                "d1_context": (global_start, global_end) in contexts,
-            })
-    for index, token in enumerate(tokens):
-        if index in exempt or index in call_parens or not (
-                token.kind == "num" or token.text in FOLD_TOKENS):
-            flush()
-            run = []
+    for start, end, value, wide in found:
+        if start in exempt:
             continue
-        run.append((index, token))
-    flush()
+        token_list = tuple(tokens[start:end])
+        results.append({
+            "value": value,
+            "wide": wide,
+            "line": token_list[0].line,
+            "tokens": token_list,
+            "d1_context": (start, end) in contexts,
+        })
     return results
-
-
-def call_parenthesis_indices(tokens):
-    indices = set()
-    for index in range(1, len(tokens)):
-        previous = tokens[index - 1]
-        if tokens[index].text != "(" or previous.kind != "id" or \
-                previous.text in C_KEYWORDS:
-            continue
-        close = _matching_close(tokens, index)
-        indices.add(index)
-        if close is not None:
-            indices.add(close)
-    return indices
 
 
 def costs_only_plus(tokens, costs):
@@ -4938,8 +5224,8 @@ def static_fact_lines(facts):
                              register, ",".join("0x%X" % value
                                                 for value in values),
                              ", and each of its dbf loops must run above "
-                             "0x%X by itself on one of them, unperturbed and "
-                             "perturbed in full" % COUNTER_CAP
+                             "0x%X in total in one run on one of them, "
+                             "unperturbed and perturbed in full" % COUNTER_CAP
                              if max(values) > COUNTER_CAP else ""))
         for reason in unknown:
             lines.append("counter d%d: a caller's value is not known (%s); "
@@ -5351,6 +5637,302 @@ def directed_seed_states(info, hand_literals, pool, run_seed=0):
             (len(rel_indices), rel_possible))
 
 
+FLOW_X, FLOW_N, FLOW_Z, FLOW_V, FLOW_C = 1, 2, 4, 8, 16
+FLOW_NZVC = FLOW_N | FLOW_Z | FLOW_V | FLOW_C
+FLOW_FLAGS = FLOW_X | FLOW_NZVC
+FLOW_ALL_EVENTS = 0xFF
+FLOW_ALL_REGS = (1 << 64) - 1
+FLOW_CONDITION_FLAGS = {
+    "t": 0, "f": 0, "hi": FLOW_C | FLOW_Z, "ls": FLOW_C | FLOW_Z,
+    "cc": FLOW_C, "cs": FLOW_C, "ne": FLOW_Z, "eq": FLOW_Z,
+    "vc": FLOW_V, "vs": FLOW_V, "pl": FLOW_N, "mi": FLOW_N,
+    "ge": FLOW_N | FLOW_V, "lt": FLOW_N | FLOW_V,
+    "gt": FLOW_N | FLOW_V | FLOW_Z, "le": FLOW_N | FLOW_V | FLOW_Z,
+}
+FLOW_SHIFTS = frozenset({"asl", "asr", "lsl", "lsr", "rol", "ror",
+                         "roxl", "roxr"})
+FLOW_MEMORY_MODES = MEMORY_READ_MODES | {"pcdisp", "pcindex"}
+
+
+def flow_d(register, size):
+    return ((1 << min(size, 4)) - 1) << (4 * register)
+
+
+def flow_a(register, size=4):
+    return ((1 << min(size, 4)) - 1) << (32 + 4 * register)
+
+
+def flow_index_register(operand):
+    width = 4 if operand.xlong else 2
+    return (flow_a(operand.xreg, width) if operand.xareg
+            else flow_d(operand.xreg, width))
+
+
+def flow_address_registers(operand):
+    """Registers an operand's address is computed from."""
+    if operand is None:
+        return 0
+    if operand.mode in ("ind", "postinc", "predec", "disp"):
+        return flow_a(operand.reg)
+    if operand.mode == "index":
+        return flow_a(operand.reg) | flow_index_register(operand)
+    if operand.mode == "pcindex":
+        return flow_index_register(operand)
+    return 0
+
+
+def flow_use(operand, size):
+    """(registers, reads memory) of an operand's value."""
+    if operand is None or operand.mode == "imm":
+        return 0, False
+    if operand.mode == "dreg":
+        return flow_d(operand.reg, size), False
+    if operand.mode == "areg":
+        return flow_a(operand.reg, max(size, 2)), False
+    if operand.mode == "pcindex":
+        return flow_index_register(operand), True
+    return 0, operand.mode in FLOW_MEMORY_MODES
+
+
+def flow_def(operand, size):
+    """(registers, writes memory) of an operand written."""
+    if operand is None:
+        return 0, False
+    if operand.mode == "dreg":
+        return flow_d(operand.reg, size), False
+    if operand.mode == "areg":
+        return flow_a(operand.reg), False
+    return 0, operand.mode in MEMORY_READ_MODES
+
+
+def flow_groups(insn):
+    """How one instruction moves values, for the harness's backward slice.
+
+    Each group is (defined registers, defined flags, used registers, used
+    flags, read events, write events): every location the group defines
+    takes its value from every location it uses. Registers are bytes
+    (d0..d7 then a0..a7, four bytes each, low byte first); read and write
+    events are 0 (none), FLOW_ALL_EVENTS (every event of the instruction) or
+    1 + the index of one event. A location an instruction may leave as it
+    was is also among its uses, so that the slice never loses a source.
+    Returns (groups, condition registers, condition flags, address
+    registers, expected reads, expected writes)."""
+    op = insn.op
+    size = insn.size if insn.size in (1, 2, 4) else 2
+    src = insn.src
+    dst = insn.dst
+    groups = []
+    cond_regs = 0
+    cond_flags = 0
+
+    def group(def_regs, def_flags, use_regs, use_flags, reads=False,
+              writes=False):
+        groups.append((def_regs, def_flags, use_regs, use_flags,
+                       FLOW_ALL_EVENTS if reads is True else (reads or 0),
+                       FLOW_ALL_EVENTS if writes is True else (writes or 0)))
+
+    def updates(*operands):
+        for operand in operands:
+            if operand is not None and operand.mode in ("postinc", "predec"):
+                group(flow_a(operand.reg), 0, flow_a(operand.reg), 0)
+
+    src_regs, src_reads = flow_use(src, size)
+    dst_regs, dst_reads = flow_use(dst, size)
+    def_regs, def_writes = flow_def(dst, size)
+    reads_either = src_reads or dst_reads
+    expected_reads = 0
+    expected_writes = 0
+    if op == "move":
+        group(def_regs, 0, src_regs, 0, src_reads, def_writes)
+        group(0, FLOW_NZVC, src_regs, 0, src_reads)
+        updates(src, dst)
+    elif op == "movea":
+        group(flow_a(dst.reg), 0, src_regs, 0, src_reads)
+        updates(src)
+    elif op == "moveq":
+        group(flow_d(dst.reg, 4), FLOW_NZVC, 0, 0)
+    elif op == "lea":
+        group(flow_a(dst.reg), 0, flow_address_registers(src), 0)
+    elif op == "pea":
+        group(0, 0, flow_address_registers(src), 0, False, True)
+        group(flow_a(7), 0, flow_a(7), 0)
+    elif op == "clr":
+        group(def_regs, FLOW_NZVC, 0, 0, False, def_writes)
+        updates(dst)
+    elif op in ("add", "sub", "addi", "subi", "addq", "subq", "adda",
+                "suba"):
+        if op in ("adda", "suba") or dst.mode == "areg":
+            group(flow_a(dst.reg), 0, src_regs | flow_a(dst.reg), 0,
+                  src_reads)
+        else:
+            group(def_regs, FLOW_FLAGS, src_regs | dst_regs, 0,
+                  reads_either, def_writes)
+        updates(src, dst)
+    elif op in ("and", "or", "eor", "andi", "ori", "eori"):
+        group(def_regs, FLOW_NZVC, src_regs | dst_regs, 0, reads_either,
+              def_writes)
+        updates(src, dst)
+    elif op in ("cmp", "cmpi", "cmpa", "cmpm"):
+        if op == "cmpa":
+            dst_regs = flow_a(dst.reg)
+        group(0, FLOW_NZVC, src_regs | dst_regs, 0, reads_either)
+        updates(src, dst)
+    elif op == "tst":
+        group(0, FLOW_NZVC, dst_regs, 0, dst_reads)
+        updates(dst)
+    elif op == "btst":
+        group(0, FLOW_Z, src_regs | dst_regs, 0, reads_either)
+        updates(dst)
+    elif op in ("bchg", "bclr", "bset"):
+        group(def_regs, 0, src_regs | dst_regs, 0, reads_either, def_writes)
+        group(0, FLOW_Z, src_regs | dst_regs, 0, reads_either)
+        updates(dst)
+    elif op in ("neg", "not"):
+        flags = FLOW_FLAGS if op == "neg" else FLOW_NZVC
+        group(def_regs, flags, dst_regs, 0, dst_reads, def_writes)
+        updates(dst)
+    elif op in ("negx", "nbcd"):
+        group(def_regs, FLOW_FLAGS, dst_regs, FLOW_X | FLOW_Z, dst_reads,
+              def_writes)
+        updates(dst)
+    elif op in ("addx", "subx", "abcd", "sbcd"):
+        group(def_regs, FLOW_FLAGS, src_regs | dst_regs, FLOW_X | FLOW_Z,
+              reads_either, def_writes)
+        updates(src, dst)
+    elif op == "ext":
+        group(flow_d(dst.reg, size), FLOW_NZVC, flow_d(dst.reg, size), 0)
+    elif op == "swap":
+        group(flow_d(dst.reg, 4), FLOW_NZVC, flow_d(dst.reg, 4), 0)
+    elif op == "exg":
+        first = flow_use(src, 4)[0]
+        second = flow_use(dst, 4)[0]
+        group(first, 0, second, 0)
+        group(second, 0, first, 0)
+    elif op in FLOW_SHIFTS:
+        rotate_x = FLOW_X if op in ("roxl", "roxr") else 0
+        if dst.mode == "dreg":
+            count = flow_d(src.reg, 1) if src.mode == "dreg" else 0
+            kept = FLOW_X if src.mode == "dreg" else 0
+            group(flow_d(dst.reg, size), FLOW_FLAGS,
+                  flow_d(dst.reg, size) | count, rotate_x | kept)
+        else:
+            group(0, FLOW_FLAGS, 0, rotate_x, True, True)
+            updates(dst)
+    elif op in ("mulu", "muls"):
+        group(flow_d(dst.reg, 4), FLOW_NZVC, src_regs | flow_d(dst.reg, 2),
+              0, src_reads)
+        updates(src)
+    elif op in ("divu", "divs"):
+        group(flow_d(dst.reg, 4), FLOW_NZVC, src_regs | flow_d(dst.reg, 4),
+              0, src_reads)
+        cond_regs = src_regs
+        updates(src)
+    elif op == "scc":
+        group(def_regs, 0, 0, FLOW_CONDITION_FLAGS[CC_NAMES[insn.cond]],
+              False, def_writes)
+        updates(dst)
+    elif op == "dbcc":
+        group(flow_d(dst.reg, 2), 0, flow_d(dst.reg, 2), 0)
+        cond_regs = flow_d(dst.reg, 2)
+        cond_flags = FLOW_CONDITION_FLAGS[CC_NAMES[insn.cond]]
+    elif op == "bcc":
+        cond_flags = FLOW_CONDITION_FLAGS[CC_NAMES[insn.cond]]
+    elif op in ("bra", "nop", "rts") or (op == "jmp" and insn.flow == "jump"):
+        pass
+    elif op == "jmp":
+        cond_regs = flow_address_registers(src)
+    elif op == "chk":
+        both = src_regs | flow_d(dst.reg, 2)
+        group(0, FLOW_N, both, FLOW_N, src_reads)
+        cond_regs = both
+        updates(src)
+    elif op == "tas":
+        group(def_regs, FLOW_NZVC, dst_regs, 0, dst_reads, def_writes)
+        updates(dst)
+    elif op == "link":
+        group(0, 0, flow_a(src.reg), 0, False, True)
+        group(flow_a(src.reg), 0, flow_a(7), 0)
+        group(flow_a(7), 0, flow_a(7), 0)
+    elif op == "unlk":
+        group(flow_a(7), 0, flow_a(src.reg), 0)
+        group(flow_a(src.reg), 0, 0, 0, True)
+    elif op == "move_to_ccr":
+        group(0, FLOW_FLAGS, src_regs, 0, src_reads)
+        updates(src)
+    elif op in ("andi_ccr", "ori_ccr", "eori_ccr"):
+        group(0, FLOW_FLAGS, 0, FLOW_FLAGS)
+    elif op == "move_from_sr":
+        group(def_regs, 0, 0, FLOW_FLAGS, False, def_writes)
+        updates(dst)
+    elif op == "move_usp":
+        if not insn.extra.get("to_usp"):
+            group(flow_a(dst.reg), 0, 0, 0)
+    elif op == "movep":
+        if insn.extra.get("to_mem"):
+            group(0, 0, src_regs, 0, False, True)
+        else:
+            group(def_regs, 0, 0, 0, True)
+    elif op == "movem":
+        registers = insn.extra.get("regs", [])
+        indexed = len(registers) < FLOW_ALL_EVENTS - 1
+        for number, register in enumerate(registers):
+            location = (flow_a(register - 8) if register >= 8
+                        else flow_d(register, 4))
+            event = number + 1 if indexed else True
+            if insn.extra.get("to_mem"):
+                used = (flow_a(register - 8, size) if register >= 8
+                        else flow_d(register, size))
+                group(0, 0, used, 0, False, event)
+            else:
+                group(location, 0, 0, 0, event)
+        if indexed:
+            if insn.extra.get("to_mem"):
+                expected_writes = len(registers)
+            else:
+                expected_reads = len(registers)
+        updates(src, dst)
+    else:
+        group(FLOW_ALL_REGS, FLOW_FLAGS, FLOW_ALL_REGS, FLOW_FLAGS, True,
+              True)
+        cond_regs = FLOW_ALL_REGS
+        cond_flags = FLOW_FLAGS
+    address_regs = flow_address_registers(src) | flow_address_registers(dst)
+    return (groups, cond_regs, cond_flags, address_regs, expected_reads,
+            expected_writes)
+
+
+def emit_flow_table(lines, info):
+    groups = []
+    entries = []
+    for addr in info.addresses:
+        (insn_groups, cond_regs, cond_flags, address_regs, reads,
+         writes) = flow_groups(info.insns[addr])
+        entries.append((len(groups), len(insn_groups), cond_regs, cond_flags,
+                        address_regs, reads, writes))
+        groups.extend(insn_groups)
+    lines.append("struct flow_group { uint64_t def_regs, use_regs; "
+                 "uint8_t def_flags, use_flags, reads, writes; };")
+    lines.append("struct flow_insn { uint64_t cond_regs, address_regs; "
+                 "uint16_t first, count; uint8_t cond_flags, reads, "
+                 "writes; };")
+    lines.append("static const struct flow_group case_flow_groups[%d] = {"
+                 % max(1, len(groups)))
+    for def_regs, def_flags, use_regs, use_flags, reads, writes in (
+            groups or [(0, 0, 0, 0, 0, 0)]):
+        lines.append("  { 0x%016Xull, 0x%016Xull, %d, %d, %d, %d }," % (
+            def_regs, use_regs, def_flags, use_flags, reads, writes))
+    lines.append("};")
+    lines.append("static const struct flow_insn case_flow[%d] = {"
+                 % max(1, len(entries)))
+    for (first, count, cond_regs, cond_flags, address_regs, reads,
+         writes) in entries or [(0, 0, 0, 0, 0, 0, 0)]:
+        lines.append("  { 0x%016Xull, 0x%016Xull, %d, %d, %d, %d, %d }," % (
+            cond_regs, address_regs, first, count, cond_flags, reads,
+            writes))
+    lines.append("};")
+    lines.append("")
+
+
 def cpu_struct_fields(header_path):
     with open(header_path, "r", encoding="utf-8") as handle:
         text = handle.read()
@@ -5452,6 +6034,7 @@ def emit_case_header(path, info, fn, candidate, proofs, pool, fields,
     lines.append("};")
     lines.append("#define CASE_INSN_COUNT %d" % len(info.addresses))
     lines.append("")
+    emit_flow_table(lines, info)
     exit_kind_number = {"return": 0, "jump": 1, "fall": 2, "computed": 3}
     lines.append("struct verify_exit { uint32_t site, target; uint8_t kind; };")
     lines.append("static const struct verify_exit case_exits[%d] = {"
@@ -6651,6 +7234,10 @@ def readability_findings(source, insn_count, names, translated_body, fn,
     for record in folded:
         value = record["value"]
         if value in allowed:
+            continue
+        # A cast narrows the value it is given, as `t & 0xFF` narrows a
+        # written number: `(uint8_t)~(A | B)` is judged by ~(A | B).
+        if record["wide"] is not None and record["wide"] in allowed:
             continue
         if record["d1_context"] and costs_only_plus(record["tokens"], costs):
             continue
@@ -8476,8 +9063,8 @@ def perturb_cut_edits(uncapped):
 
 def run_planted_controls(accepted_cases, runs, states_lines=None):
     """Each run: a scratch harness with EDITS must make fixture NAME fail
-    REASON. With STATES_LINES the fixture runs from a scratch copy whose
-    states.txt holds those lines."""
+    REASON, or pass when REASON is None. With STATES_LINES the fixture runs
+    from a scratch copy whose states.txt holds those lines."""
     cases = {item["name"]: item for item in accepted_cases}
     results = []
     for name, label, edits, reason, why in runs:
@@ -8500,7 +9087,11 @@ def run_planted_controls(accepted_cases, runs, states_lines=None):
                                                  test_dir=directory,
                                                  states=2000,
                                                  candidate=candidate)
-        if code == 0 or not last.endswith(reason):
+        if reason is None:
+            if code != 0 or not last.startswith("PASS:"):
+                return ["with %s, %s did not pass: %r" % (why, name, last)], \
+                    last
+        elif code == 0 or not last.endswith(reason):
             return ["with %s, %s did not fail %s: %r"
                     % (why, name, reason, last)], last
         results.append(last)
@@ -8542,6 +9133,52 @@ def check_caller_loop_coverage_control(accepted_cases):
          "no complete writer replica taken as running through a counted "
          "loop"),), states_lines=["d7.w=0x0010"])
     return more, last + " / " + more_last
+
+
+NEIGHBOUR_PIN_ALL = (
+    "    if (!(pins->regs & (1ull << bit))) continue;\n",
+    "    if (0 && !(pins->regs & (1ull << bit))) continue;\n")
+WRITER_FORM_FIXED = (
+    "ram_form_bases[splitmix64(token ^ 0x6A09E667ull) % 3u]",
+    "ram_form_bases[(token >> 48) % 3u]")
+EDGE_ROOTS_OFF = (
+    "  return g_edge_root_count[edge][0] + writer;\n",
+    "  return g_min_edge_roots;\n")
+
+
+def check_neighbour_sample_control(cases):
+    """The bit-12 copies are wrong only when bit 12 of a0 is clear and the
+    form copy only when a0 is the 00E0 mirror; the writer's lines all hold
+    the right a0. A focused state that keeps every register of its parent
+    leaves the bit-12 copies to fail only coverage, and without the count
+    of independent roots as well they pass; the form copy passes only when
+    focused states keep the parent's registers and the writer's lines all
+    take one form, and fails ram with either defence alone."""
+    return run_planted_controls(cases, (
+        ("neighbour-address-0188B8", "check-neighbour-pin-control",
+         [NEIGHBOUR_PIN_ALL], "coverage",
+         "focused states that keep every register of the parent"),
+        ("neighbour-address-0156E6", "check-neighbour-pin-control-2",
+         [NEIGHBOUR_PIN_ALL], "coverage",
+         "focused states that keep every register of the parent"),
+        ("neighbour-address-0156E6", "check-edge-roots-control",
+         [NEIGHBOUR_PIN_ALL, EDGE_ROOTS_OFF], None,
+         "focused states that keep every register and no count of "
+         "independent roots"),
+        ("neighbour-address-0188B8", "check-writer-focus-parent-control",
+         [("    if (run_kind == KIND_DIRECTED && is_writer_token(token)\n",
+           "    if (0 && run_kind == KIND_DIRECTED && is_writer_token(token)\n")],
+         "coverage", "no writer line taken as a focus parent"),
+        ("neighbour-form-0188B8", "check-neighbour-form-control",
+         [NEIGHBOUR_PIN_ALL, WRITER_FORM_FIXED], None,
+         "focused states that keep every register and writer lines of one "
+         "address form"),
+        ("neighbour-form-0188B8", "check-neighbour-form-control-pins",
+         [NEIGHBOUR_PIN_ALL], "ram",
+         "focused states that keep every register (writer forms drawn)"),
+        ("neighbour-form-0188B8", "check-neighbour-form-control-writer",
+         [WRITER_FORM_FIXED], "ram",
+         "writer lines of one address form (focused states drawn)")))
 
 
 def check_perturb_read_set_control(accepted_cases):
@@ -8622,7 +9259,8 @@ CHECK_SELF_PARTS = (
     "index-directed-control", "divide-proof-control",
     "perturbed-lines-control", "perturb-floor-control",
     "perturb-lines-budget-control", "perturb-read-set-control",
-    "caller-loop-coverage-control", "hand-accept",
+    "caller-loop-coverage-control", "neighbour-sample-control",
+    "hand-accept",
     "verifier-fixes-units")
 CHECK_CASE_KINDS = (("accepted", "accepted"), ("mutants", "mutants"),
                     ("seed", "seed_fixtures"), ("open", "open"))
@@ -8662,6 +9300,83 @@ def check_verifier_fixes_units():
            "a call's result & 0x0F folded to %s" % sorted(call))
     expect("r11-plain-fold", 0xA in plain,
            "(0xFFEA3A) & 0x0F no longer folds: %s" % sorted(plain))
+    product = unit_folds(
+        "void f(unsigned ones) { unsigned x = 266 + 2 * ones * 7; }")
+    expect("r11-precedence-product-right", 268 not in product,
+           "266 + 2 * ones * 7 folded to %s" % sorted(product))
+    sum_after = unit_folds(
+        "void f(unsigned x) { unsigned y = x * 2 + 0x80; }")
+    expect("r11-precedence-product-left", 0x82 not in sum_after,
+           "x * 2 + 0x80 folded to %s" % sorted(sum_after))
+    grouped = unit_folds(
+        "void f(unsigned x) { unsigned y = x + 2 * 7 - (1 + 4) * x; }")
+    expect("r11-precedence-grouped", {14, 5} <= grouped,
+           "x + 2 * 7 - (1 + 4) * x folds to %s, not 0xE and 5"
+           % sorted(grouped))
+    for name, expression, value in (
+            ("r11-fold-cast", "(uint32_t)0x80 * 0x7F", 0x3F80),
+            ("r11-fold-cast-unsigned", "(unsigned)0x80 * 0x7F + x", 0x3F80),
+            ("r11-fold-cast-truncates", "(uint8_t)(0x100 + 0xFF) + x", 0xFF),
+            ("r11-fold-sum-run", "x + 0x7F + 0x80", 0xFF),
+            ("r11-fold-difference-run", "x - 0x7F - 0x80", 0xFFFFFF01),
+            ("r11-fold-product-run", "x * 0x80 * 0x7F", 0x3F80),
+            ("r11-fold-or-run", "x | 0x80 | 0x7F00", 0x7F80),
+            ("r11-fold-and-run", "x & 0xFF00 & 0x7FFF", 0x7F00),
+            ("r11-fold-xor-run", "(x ^ 0x8000 ^ 0x7F) == 0", 0x807F),
+            ("r11-fold-subscript-run", "p[1] + 0x7F + 0x80", 0xFF),
+            ("r11-fold-sizeof-run", "sizeof(int) * 0x80 * 0x7F", 0x3F80),
+            ("r11-fold-negated", "-0x80 * 0x7F", 0xFFFFC080),
+            ("r11-fold-leading", "0x80 * 0x7F * x", 0x3F80),
+            ("r11-fold-compared", "x == 0x7F + 0x80", 0xFF)):
+        folds = unit_folds("void f(unsigned x, uint8_t *p) { unsigned y = "
+                           "%s; }" % expression)
+        expect(name, value in folds, "%s folds to %s, not 0x%X"
+               % (expression, sorted(folds), value))
+    kept = unit_folds("void f(void) { unsigned y = "
+                      "(uint32_t)(int32_t)(int16_t)0xFFE650u; }")
+    expect("r11-fold-cast-of-literal", not kept,
+           "a cast of one literal (a names.h address in word form) folded to "
+           "%s" % sorted(kept))
+    path = os.path.join(ROOT, "unit_fold.c")
+    narrowed = [(record["value"], record["wide"]) for record in
+                folded_constants('# 1 "%s"\nvoid f(uint8_t s) { s &= '
+                                 '(uint8_t)~(0x10 | 0x20); }\n' % path,
+                                 path, ())]
+    expect("r11-fold-cast-wide", narrowed == [(0xCF, 0xFFFFFFCF)],
+           "(uint8_t)~(0x10 | 0x20) folded to %s, not 0xCF under the cast "
+           "and 0xFFFFFFCF above it" % narrowed)
+    apart = unit_folds("void f(unsigned x) { unsigned y = 2 * x * 7; }")
+    expect("r11-fold-apart", 14 not in apart,
+           "2 * x * 7 folded the 2 and the 7 that x separates: %s"
+           % sorted(apart))
+    rom = bytes(16)
+
+    def flow_of(words):
+        data = b"".join(word.to_bytes(2, "big") for word in words)
+        return flow_groups(decode(data + rom, 0))
+
+    groups, cond_regs, _flags, address_regs, _reads, _writes = flow_of(
+        (0x1210,))
+    expect("flow-move-byte", groups[0] == (flow_d(1, 1), 0, 0, 0,
+                                           FLOW_ALL_EVENTS, 0)
+           and address_regs == flow_a(0),
+           "move.b (a0),d1 gives %r, address %X" % (groups, address_regs))
+    groups, cond_regs, cond_flags, _address, _reads, _writes = flow_of(
+        (0x51C8, 0xFFFE))
+    expect("flow-dbcc-counter", cond_regs == flow_d(0, 2) and cond_flags == 0
+           and groups == [(flow_d(0, 2), 0, flow_d(0, 2), 0, 0, 0)],
+           "dbf d0 gives %r, condition %X/%X" % (groups, cond_regs,
+                                                 cond_flags))
+    groups, _cond, _flags, address_regs, _reads, _writes = flow_of(
+        (0x1430, 0x1000))
+    expect("flow-index-address", groups[0][2] == 0
+           and address_regs == flow_a(0) | flow_d(1, 2),
+           "move.b 0(a0,d1.w),d2 uses %X, address %X"
+           % (groups[0][2], address_regs))
+    groups, _cond, _flags, _address, _reads, _writes = flow_of((0xE368,))
+    expect("flow-shift-count-keeps-x", groups[0][3] & FLOW_X
+           and groups[0][2] == flow_d(0, 2) | flow_d(1, 1),
+           "lsl.w d1,d0 gives %r: a zero count keeps X" % (groups,))
     guarded = unit_division(
         "void f(struct cpu *c) { uint16_t d = c->d[1]; if (d == 0) "
         "m68k_divide_by_zero(c, 0x1234); c->d[0] = c->d[0] / d; }")
@@ -8904,6 +9619,15 @@ def check(args):
          "the caller value fixture fail caller_counter_loop_uncovered, and "
          "a writer line whose complete replicas skip the counted loop fails "
          "writer_line_unperturbed"),
+        ("neighbour-sample-control",
+         lambda: check_neighbour_sample_control(accepted_cases
+                                                + mutant_cases),
+         "focused states that keep every register of their parent let the "
+         "two bit-12 mutants fail only coverage, without the independent-"
+         "root count as well they pass, without writer parents the 0188B8 "
+         "mutant fails coverage, and the 00E0-form mutant passes only when "
+         "focused states keep the registers and writer lines share one "
+         "form"),
         ("perturb-read-set-control",
          lambda: check_perturb_read_set_control(accepted_cases),
          "a read set past the perturbation set makes the caller value "

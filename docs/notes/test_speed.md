@@ -341,7 +341,8 @@ The time is not corrected for load; the line prints the load average at the star
 
 | suite | checks (seconds, source) | seconds (source) |
 |---|---|---|
-| `decomp` | build 1, prerequisites 114 (cold `decomp`), check-hand-helpers 30, check-decomp-build 7, check-decomp-build-control 5, check-decomp-control 8, check-exact-pure 141, check-sync-lists 11, check-worklist 2, check-verify-leaf 121 (all this checkout, FULL=1, cold) | 257 (this checkout, FULL=1, 9 checks ran; cold prerequisites inside the 300 s) |
+| `decomp` | build 1, prerequisites 2 (warm), check-hand-helpers 34, check-decomp-build 29, check-decomp-build-control 5, check-decomp-control 9, check-exact-pure 153, check-sync-lists 9, check-worklist 2, check-verify-leaf-cases 108 (CPU 484 s; all verifier-fixes-8, this checkout, FULL=1, load 7.6-8.8) | 161 (verifier-fixes-8, FULL=1, 9 checks ran; a cold `decomp` prerequisite adds about 155 s and took the suite to 320 s once, at load 4.8-7.6) |
+| `decomp-verifier` | check-verify-leaf-mutants 126 (CPU 969 s; alone 144 s, CPU 1059 s, peak 1807 MB with its jobs; verifier-fixes-8, FULL=1, load 7.3-8.8) | 128 (verifier-fixes-8, FULL=1) |
 | `decomp-hand` | check-hand 78.1 (older P3), check-deferral-empty 0.2 (older) | 78.1 (older) |
 | `exact` | build 1.3 (older), check-deferral-empty 0.2 (older), check-ref-pictures-smoke-continue 92 (B2), check-ref-pictures-smoke-sample 114 (B2) | 207.5 (older + B2) |
 | `exact-hand` | check-hand 78.1 (older P3) | 78.1 (older) |
@@ -374,7 +375,7 @@ What you touched -> which suite to run before you report (`test-fast` always):
 | `tools/translate.py`, `tools/m68k/`, `db/` | `test-translate`, `test-fast` |
 | `src/platform/` (not SDL) | `test-platform`, `test-fast`, and the `exact` and `exact-smoke-*` suites (the core parts and the sample) |
 | `src/platform/backend_sdl.c`, `play`, `tests/sdl/`, `tests/session/`, `tests/play/` | `test-play`, `test-play-input`, `test-play-timeline`, `test-play-session`, `test-play-audio` |
-| `src/game/hand/`, `candidates/`, `tools/verify_leaf.py`, `tools/hand_accept.py` | `test-decomp`, `test-decomp-hand`, `test-exact-hand` |
+| `src/game/hand/`, `candidates/`, `tools/verify_leaf.py`, `tools/hand_accept.py`, `tests/verify_leaf/` | `test-decomp`, `test-decomp-verifier`, `test-decomp-hand`, `test-exact-hand` |
 | `web/`, `src/platform/backend_web.c`, `mk/web.mk` | `test-web` |
 | `translator/` | `test-translator`, `test-web-module`, `test-web-emit`, `test-fast` |
 | `mk/wasm_side*.mk`, `mk/web_translator.mk`, `tests/web/` | `test-web-module` |
@@ -387,10 +388,12 @@ A new check gets a line in `tests/infra/checks.txt` with its measured cost and i
 and if it still does not fit it is made parallel (section 1a), cached (section 2), stamped
 (section 7) or sampled (section 8).
 
-All 22 suites except `soak` are at or under 300 s by the stored figures above; the run of
+All 23 suites except `soak` are at or under 300 s by the stored figures above; the run of
 record must replace every figure in this table that is not marked B3 (and re-measure the
 B3 ones) with its own `build/test-times/suites-record.txt` numbers.  `decomp` and `repro`
-are split by area; the held suite is split into two frame-range checks in two suites:
+are split by area, and so is `check-verify-leaf` (accepted, seed and open cases and the
+self-checks in `decomp`; mutants and controls in `decomp-verifier`, after the landing of
+739c669 ran `decomp` at 298 s with check-verify-leaf 295 s of it); the held suite is split into two frame-range checks in two suites:
 `0-29000` and `29000-35400`, frames 29000+6400=35400, equal floors 23409+2=23411,
 within-64 floors 23620+24=23644, matching the old line's 35400 frames and floors
 23411/23644; the tail check replays the earlier frames to reach its range and its suite

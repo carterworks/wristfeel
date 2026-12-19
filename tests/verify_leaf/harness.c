@@ -40,6 +40,10 @@
 #define MUTATION_ROUNDS 3
 #define PARENTS_PER_EDGE 8
 #define FOCUS_ATTEMPT_FACTOR 64
+#define MIN_EDGE_ROOTS 4
+#define TRACE_STEP_CAP (1u << 21)
+#define TRACE_EVENT_CAP (1u << 20)
+#define ALIGN_ROUNDS 16
 #define INTERRUPT_FRAME_BYTES 32
 /* Every per-state bound that decides what is compared counts work
    (instructions, sync points, perturbation steps), so a result does not
@@ -302,6 +306,13 @@ static unsigned long long g_perturbed_truncated;
 
 static uint64_t g_edge_parent[CASE_EDGE_COUNT ? CASE_EDGE_COUNT : 1][PARENTS_PER_EDGE];
 static unsigned g_edge_parent_count[CASE_EDGE_COUNT ? CASE_EDGE_COUNT : 1];
+static uint64_t g_edge_writer_parent[CASE_EDGE_COUNT ? CASE_EDGE_COUNT : 1][PARENTS_PER_EDGE];
+static unsigned g_edge_writer_parent_count[CASE_EDGE_COUNT ? CASE_EDGE_COUNT : 1];
+/* The independent samples behind an edge's states: a generated state is its
+   own root, a focused state's root is its parent; [1] holds writer lines. */
+static uint64_t g_edge_root[CASE_EDGE_COUNT ? CASE_EDGE_COUNT : 1][2][MIN_EDGE_ROOTS];
+static unsigned g_edge_root_count[CASE_EDGE_COUNT ? CASE_EDGE_COUNT : 1][2];
+static unsigned g_min_edge_roots = MIN_EDGE_ROOTS;
 static unsigned long long g_edge_focused[CASE_EDGE_COUNT ? CASE_EDGE_COUNT : 1];
 
 static uint32_t g_original_read_serial[0x10000];
@@ -312,6 +323,10 @@ static uint32_t g_mark_generation;
 #define DIRECTED_TAG 0xD000000000000000ull
 #define INDEX_DIRECTED_TAG 0xC000000000000000ull
 #define FOCUS_TAG 0xE000000000000000ull
+/* A focused state whose parent is a writer's directed state: the parent's
+   64-bit token does not fit, so the token holds its slot in
+   g_edge_writer_parent (edge * PARENTS_PER_EDGE + index). */
+#define FOCUS_WRITER_TAG 0xF000000000000000ull
 
 static void alarm_handler(int signal_number)
 {
@@ -500,9 +515,13 @@ static uint16_t raw_rd16(uint32_t addr)
   return 0;
 }
 
+static void trace_read(uint32_t addr, unsigned size);
+static void trace_write(uint32_t addr, unsigned size);
+
 uint8_t rd8(uint32_t addr)
 {
   uint8_t value = raw_rd8(addr);
+  trace_read(addr, 1);
   track_ram_read(addr, 1);
   log_read(addr, value, 1);
   log_access(addr, 1, 0);
@@ -512,6 +531,7 @@ uint8_t rd8(uint32_t addr)
 uint16_t rd16(uint32_t addr)
 {
   uint16_t value = raw_rd16(addr);
+  trace_read(addr, 2);
   track_ram_read(addr, 2);
   log_read(addr, value, 2);
   if (!g_in_wide_read) log_access(addr, 2, 0);
@@ -522,6 +542,7 @@ uint32_t rd32(uint32_t addr)
 {
   if (addr & 1u) memory_fault(FAULT_ODD, addr);
   uint32_t value = ((uint32_t)raw_rd16(addr) << 16) | raw_rd16(addr + 2u);
+  trace_read(addr, 4);
   track_ram_read(addr, 4);
   log_read(addr, value, 4);
   log_access(addr, 4, 0);
@@ -534,6 +555,7 @@ void wr8(uint32_t addr, uint8_t value)
   uint32_t target = addr & 0xFFFFFFu;
   if (target < 0x400000u) memory_fault(FAULT_ROM_WRITE, addr);
   if (target >= 0xE00000u) {
+    trace_write(addr, 1);
     ram_put(target & 0xFFFFu, value);
     return;
   }
@@ -547,6 +569,7 @@ void wr16(uint32_t addr, uint16_t value)
   uint32_t target = addr & 0xFFFFFFu;
   if (target < 0x400000u) memory_fault(FAULT_ROM_WRITE, addr);
   if (target >= 0xE00000u) {
+    if (!g_in_wide_write) trace_write(addr, 2);
     uint32_t offset = target & 0xFFFFu;
     ram_put(offset, (uint8_t)(value >> 8));
     ram_put((offset + 1u) & 0xFFFFu, (uint8_t)value);
@@ -559,6 +582,7 @@ void wr32(uint32_t addr, uint32_t value)
 {
   log_access(addr, 4, 1);
   if (addr & 1u) memory_fault(FAULT_ODD, addr);
+  if ((addr & 0xFFFFFFu) >= 0xE00000u) trace_write(addr, 4);
   g_in_wide_write = 1;
   wr16(addr, (uint16_t)(value >> 16));
   wr16(addr + 2u, (uint16_t)value);
@@ -892,6 +916,9 @@ static void check_cycle(const struct cpu *c, uint32_t head)
   }
 }
 
+static void trace_transition(void);
+static void trace_step(int slot);
+
 void verify_leaf_original_insn(struct cpu *c, uint32_t pc)
 {
   struct side_run *run = &g_run[0];
@@ -907,6 +934,8 @@ void verify_leaf_original_insn(struct cpu *c, uint32_t pc)
   }
   if (g_previous_slot >= 0 && record_transition(run, g_previous_slot, slot))
     check_cycle(c, pc);
+  trace_transition();
+  trace_step(slot);
   g_previous_slot = slot;
   run->insn_seen[slot] = 1;
   int divide = g_divide_slot[slot];
@@ -970,7 +999,9 @@ static void apply_directed_table(uint64_t token,
       g_cpu.a[item->reg] = item->value;
       break;
     case DIR_A_RAM:
-      g_cpu.a[item->reg] = ram_form_bases[(token >> 48) % 3u]
+      /* The whole token picks the form, so that replicas of one writer line
+         differ in it: token >> 48 is the same for every line. */
+      g_cpu.a[item->reg] = ram_form_bases[splitmix64(token ^ 0x6A09E667ull) % 3u]
                            | (item->value & 0xFFFEu);
       break;
     case DIR_A_ROM:
@@ -1292,74 +1323,331 @@ static void mutate_registers(uint64_t *rng)
 
 static uint64_t focus_parent(uint64_t token)
 {
-  return (token >> 24) & 0xFFFFFFFFull;
+  uint64_t field = (token >> 24) & 0xFFFFFFFFull;
+  if ((token & 0xFF00000000000000ull) != FOCUS_WRITER_TAG) return field;
+  return g_edge_writer_parent[field / PARENTS_PER_EDGE][field % PARENTS_PER_EDGE];
 }
 
-/* A neighbour keeps the parent's addresses and most of the bytes and
-   registers its path depends on, and re-randomises everything else, so a
-   rare edge the independent sample reached is exercised on varied data. */
-static void mutate_neighbour(uint64_t *rng)
+static int focus_parent_is_writer(uint64_t token)
 {
-  g_mark_generation++;
-  for (int index = 0; index < g_read_count; index++)
-    for (unsigned byte = 0; byte < g_reads[index].size; byte++)
-      g_mark_serial[(g_reads[index].addr + byte) & 0xFFFFu] = g_mark_generation;
-  for (uint32_t offset = 0; offset < 0x10000u; offset += 8u) {
-    uint64_t value = rnd_next(rng);
-    for (unsigned index = 0; index < 8; index++)
-      if (g_mark_serial[offset + index] != g_mark_generation)
-        start_put(offset + index, (uint8_t)(value >> (8 * index)));
-  }
-  for (int index = 0; index < g_read_count; index++) {
-    const struct read_entry *read = &g_reads[index];
-    uint64_t choice = rnd_next(rng);
-    uint32_t current = start_get_sized(read->addr, read->size);
-    uint32_t value = current;
-    if (g_addr_flags[read->addr] & ADDR_REPAIRED) {
-      if ((choice & 3u) == 0) value ^= ((uint32_t)(choice >> 8) & 0x7Fu) << 1;
-    } else if ((choice & 7u) < 2u) {
-      value ^= 1u << ((choice >> 8) % (8u * read->size));
-    } else if ((choice & 7u) == 2u) {
-      value = pool_value(rng);
-    }
-    if (value != current) start_put_sized(read->addr, value, read->size);
-  }
-  for (int index = 0; index < 8; index++) {
-    uint64_t choice = rnd_next(rng);
-    uint32_t random = (uint32_t)rnd_next(rng);
-    switch (choice % 6u) {
-    case 0:
-      g_start_cpu.d[index] ^= 1u << ((choice >> 8) & 31u);
-      break;
-    case 1:
-      g_start_cpu.d[index] = (random & 0xFFFFFF00u)
-                             | (g_start_cpu.d[index] & 0xFFu);
-      break;
-    case 2:
-      g_start_cpu.d[index] = (random & 0xFFFF0000u)
-                             | (g_start_cpu.d[index] & 0xFFFFu);
-      break;
-    default:
-      break;
-    }
-  }
-  if (rnd_next(rng) & 1u) {
-    uint64_t flags = rnd_next(rng);
-    g_start_cpu.x = (uint8_t)(flags & 1u);
-    g_start_cpu.n = (uint8_t)((flags >> 1) & 1u);
-    g_start_cpu.z = (uint8_t)((flags >> 2) & 1u);
-    g_start_cpu.v = (uint8_t)((flags >> 3) & 1u);
-    g_start_cpu.c = (uint8_t)((flags >> 4) & 1u);
-  }
-  uint64_t other = rnd_next(rng);
-  g_start_cpu.s = (uint8_t)(other & 1u);
-  g_start_cpu.imask = (uint8_t)((other >> 1) & 7u);
-  g_start_cpu.irq = (uint8_t)((other >> 4) & 7u);
-  g_start_cpu.usp = (uint32_t)(other >> 32);
-  randomise_time(&g_start_cpu, rng);
+  return (token & 0xFF00000000000000ull) == FOCUS_WRITER_TAG;
+}
+
+static int is_writer_token(uint64_t token)
+{
+  return (token & 0xFF00000000000000ull) == DIRECTED_TAG
+         && (long)((token >> 32) & 0xFFFFFFu) < DIRECTED_WRITER_STATE_COUNT;
 }
 
 static int prepare_state(uint64_t token, int kind);
+static void choose_state_flags(uint64_t token, int kind);
+
+struct trace_event {
+  uint32_t step;
+  uint32_t addr;
+  uint16_t slot;
+  uint8_t size;
+  uint8_t from_start;
+};
+
+struct pin_byte {
+  uint32_t event;
+  uint16_t slot;
+  uint8_t offset;
+  uint8_t value;
+};
+
+/* What a focused state keeps of its parent: the register bytes and flags
+   the parent's branch conditions read up to the edge, and the RAM bytes
+   they read, by their place in the sequence of reads (an address register
+   that only reaches the byte is drawn again, and the byte follows it). */
+struct focus_pins {
+  int state;
+  uint64_t regs;
+  uint8_t flags;
+  struct cpu cpu;
+  unsigned count;
+  struct pin_byte *bytes;
+};
+
+enum { TRACE_OFF = 0, TRACE_FULL, TRACE_READS };
+
+static int g_tracing;
+static uint16_t *g_trace_slot;
+static uint32_t g_trace_steps;
+static struct trace_event *g_trace_reads;
+static uint32_t g_trace_read_count;
+static uint32_t g_trace_read_limit;
+static struct trace_event *g_trace_writes;
+static uint32_t g_trace_write_count;
+static uint8_t *g_trace_pinned;
+static int g_trace_overflow;
+static int g_trace_edge = -1;
+static int64_t g_trace_edge_step;
+static uint32_t g_write_stamp[0x10000];
+static uint32_t g_trace_serial;
+static uint8_t g_pin_value[0x10000];
+static struct focus_pins g_pins[CASE_EDGE_COUNT ? CASE_EDGE_COUNT : 1]
+                               [2 * PARENTS_PER_EDGE];
+static struct focus_pins *g_focus_pins;
+static unsigned long long g_focus_parents_usable;
+static unsigned long long g_focus_parents_unusable;
+static unsigned long long g_focus_pinned_reg_bytes;
+static unsigned long long g_focus_pinned_ram_bytes;
+
+static void allocate_trace(void)
+{
+  g_trace_slot = malloc(TRACE_STEP_CAP * sizeof *g_trace_slot);
+  g_trace_reads = malloc(TRACE_EVENT_CAP * sizeof *g_trace_reads);
+  g_trace_writes = malloc(TRACE_EVENT_CAP * sizeof *g_trace_writes);
+  g_trace_pinned = malloc(TRACE_EVENT_CAP);
+  if (!g_trace_slot || !g_trace_reads || !g_trace_writes || !g_trace_pinned)
+    die("out of memory for the focus trace");
+}
+
+static void trace_read(uint32_t addr, unsigned size)
+{
+  if (g_tracing == TRACE_OFF || g_side != 0) return;
+  if (g_trace_read_count >= g_trace_read_limit) return;
+  if (g_trace_read_count >= TRACE_EVENT_CAP) {
+    g_trace_overflow = 1;
+    return;
+  }
+  uint32_t target = addr & 0xFFFFFFu;
+  uint8_t from_start = 0;
+  if (target >= 0xE00000u)
+    for (unsigned index = 0; index < size; index++)
+      if (g_write_stamp[(target + index) & 0xFFFFu] != g_trace_serial)
+        from_start |= (uint8_t)(1u << index);
+  g_trace_reads[g_trace_read_count++] = (struct trace_event){
+      g_trace_steps ? g_trace_steps - 1u : 0u, target, (uint16_t)g_previous_slot,
+      (uint8_t)size, from_start};
+}
+
+static void trace_write(uint32_t addr, unsigned size)
+{
+  if (g_tracing == TRACE_OFF || g_side != 0) return;
+  uint32_t target = addr & 0xFFFFFFu;
+  for (unsigned index = 0; index < size; index++)
+    g_write_stamp[(target + index) & 0xFFFFu] = g_trace_serial;
+  if (g_tracing != TRACE_FULL) return;
+  if (g_trace_write_count >= TRACE_EVENT_CAP) {
+    g_trace_overflow = 1;
+    return;
+  }
+  g_trace_writes[g_trace_write_count++] = (struct trace_event){
+      g_trace_steps ? g_trace_steps - 1u : 0u, target, (uint16_t)g_previous_slot,
+      (uint8_t)size, 0};
+}
+
+static void trace_step(int slot)
+{
+  if (g_tracing != TRACE_FULL) return;
+  if (g_trace_steps >= TRACE_STEP_CAP) {
+    g_trace_overflow = 1;
+    g_tracing = TRACE_OFF;
+    return;
+  }
+  g_trace_slot[g_trace_steps++] = (uint16_t)slot;
+}
+
+/* Once the edge is taken the rest of the run decides nothing about it. */
+static void trace_transition(void)
+{
+  if (g_tracing != TRACE_FULL || g_trace_edge < 0 || g_trace_edge_step >= 0)
+    return;
+  if (!g_run[0].edge_seen[g_trace_edge]) return;
+  g_trace_edge_step = (int64_t)g_trace_steps - 1;
+  g_tracing = TRACE_OFF;
+}
+
+static void start_trace(int mode, uint32_t read_limit)
+{
+  g_tracing = mode;
+  g_trace_steps = 0;
+  g_trace_read_count = 0;
+  g_trace_write_count = 0;
+  g_trace_read_limit = read_limit;
+  g_trace_overflow = 0;
+  g_trace_edge_step = -1;
+  g_trace_serial++;
+}
+
+static int flow_selected(uint8_t selector, uint8_t expected, uint32_t first,
+                         uint32_t count, uint32_t *from, uint32_t *to)
+{
+  if (selector == 0 || count == 0) return 0;
+  if (selector != 0xFFu && expected == count && selector <= count) {
+    *from = first + selector - 1u;
+    *to = *from + 1u;
+  } else {
+    *from = first;
+    *to = first + count;
+  }
+  return 1;
+}
+
+static int writes_needed(const struct flow_group *group,
+                         const struct flow_insn *flow, uint32_t first,
+                         uint32_t count, uint32_t generation)
+{
+  uint32_t from, to;
+  if (!flow_selected(group->writes, flow->writes, first, count, &from, &to))
+    return 0;
+  for (uint32_t event = from; event < to; event++)
+    for (unsigned byte = 0; byte < g_trace_writes[event].size; byte++)
+      if (g_mark_serial[(g_trace_writes[event].addr + byte) & 0xFFFFu]
+          == generation)
+        return 1;
+  return 0;
+}
+
+static void add_pin(struct focus_pins *pins, unsigned *capacity,
+                    uint32_t event, unsigned offset, uint8_t value)
+{
+  if (g_trace_pinned[event] & (1u << offset)) return;
+  g_trace_pinned[event] |= (uint8_t)(1u << offset);
+  if (pins->count == *capacity) {
+    *capacity = *capacity ? *capacity * 2u : 64u;
+    pins->bytes = realloc(pins->bytes, *capacity * sizeof *pins->bytes);
+    if (pins->bytes == NULL) die("out of memory for focus pins");
+  }
+  pins->bytes[pins->count++] = (struct pin_byte){
+      event, g_trace_reads[event].slot, (uint8_t)offset, value};
+}
+
+/* The backward slice of the parent's run from the edge: every branch
+   condition (a Bcc, a DBcc's counter, a computed jump, a divisor, CHK) on
+   the way to the edge needs the locations it reads, an instruction that
+   defines a needed location needs what it was computed from, and a needed
+   byte that no earlier write defined was read from the start state.  A
+   byte read from ROM is fixed by its address, so that address's registers
+   are needed instead. */
+static void slice_parent(struct focus_pins *pins)
+{
+  uint64_t regs = 0;
+  uint8_t flags = 0;
+  uint32_t generation = ++g_mark_generation;
+  unsigned capacity = 0;
+  memset(g_trace_pinned, 0, g_trace_read_count);
+  int64_t read_index = (int64_t)g_trace_read_count - 1;
+  int64_t write_index = (int64_t)g_trace_write_count - 1;
+  uint8_t active[256];
+  for (int64_t step = g_trace_edge_step; step >= 0; step--) {
+    const struct flow_insn *flow = &case_flow[g_trace_slot[step]];
+    while (read_index >= 0 && g_trace_reads[read_index].step > (uint32_t)step)
+      read_index--;
+    uint32_t read_last = (uint32_t)(read_index + 1);
+    while (read_index >= 0 && g_trace_reads[read_index].step == (uint32_t)step)
+      read_index--;
+    uint32_t read_first = (uint32_t)(read_index + 1);
+    while (write_index >= 0
+           && g_trace_writes[write_index].step > (uint32_t)step)
+      write_index--;
+    uint32_t write_last = (uint32_t)(write_index + 1);
+    while (write_index >= 0
+           && g_trace_writes[write_index].step == (uint32_t)step)
+      write_index--;
+    uint32_t write_first = (uint32_t)(write_index + 1);
+    uint32_t reads = read_last - read_first;
+    uint32_t writes = write_last - write_first;
+    unsigned count = flow->count < 256 ? flow->count : 256;
+    for (unsigned index = 0; index < count; index++) {
+      const struct flow_group *group = &case_flow_groups[flow->first + index];
+      active[index] = (group->def_regs & regs) || (group->def_flags & flags)
+                      || writes_needed(group, flow, write_first, writes,
+                                       generation);
+    }
+    uint64_t use_regs = 0;
+    uint8_t use_flags = 0;
+    for (unsigned index = 0; index < count; index++) {
+      if (!active[index]) continue;
+      const struct flow_group *group = &case_flow_groups[flow->first + index];
+      regs &= ~group->def_regs;
+      flags &= (uint8_t)~group->def_flags;
+      uint32_t from, to;
+      if (flow_selected(group->writes, flow->writes, write_first, writes,
+                        &from, &to))
+        for (uint32_t event = from; event < to; event++)
+          for (unsigned byte = 0; byte < g_trace_writes[event].size; byte++)
+            g_mark_serial[(g_trace_writes[event].addr + byte) & 0xFFFFu] = 0;
+    }
+    for (unsigned index = 0; index < count; index++) {
+      if (!active[index]) continue;
+      const struct flow_group *group = &case_flow_groups[flow->first + index];
+      use_regs |= group->use_regs;
+      use_flags |= group->use_flags;
+      uint32_t from, to;
+      if (!flow_selected(group->reads, flow->reads, read_first, reads, &from,
+                         &to))
+        continue;
+      for (uint32_t event = from; event < to; event++) {
+        const struct trace_event *read = &g_trace_reads[event];
+        if (read->addr < 0xE00000u) {
+          use_regs |= flow->address_regs;
+          continue;
+        }
+        for (unsigned byte = 0; byte < read->size; byte++) {
+          uint32_t offset = (read->addr + byte) & 0xFFFFu;
+          if (read->from_start & (1u << byte))
+            add_pin(pins, &capacity, event, byte, g_start_ram[offset]);
+          else
+            g_mark_serial[offset] = generation;
+        }
+      }
+    }
+    regs |= use_regs | flow->cond_regs;
+    flags |= use_flags | flow->cond_flags;
+  }
+  pins->regs = regs;
+  pins->flags = flags;
+  for (unsigned low = 0, high = pins->count; low + 1u < high; low++, high--) {
+    struct pin_byte swap = pins->bytes[low];
+    pins->bytes[low] = pins->bytes[high - 1u];
+    pins->bytes[high - 1u] = swap;
+  }
+}
+
+/* A parent that reaches the edge only when perturbed, or whose path to it
+   is longer than the trace holds, gives no focused states. */
+static struct focus_pins *focus_pins_for(int edge, unsigned pick,
+                                         unsigned generated_parents)
+{
+  int writer = pick >= generated_parents;
+  unsigned slot = writer ? PARENTS_PER_EDGE + (pick - generated_parents) : pick;
+  struct focus_pins *pins = &g_pins[edge][slot];
+  if (pins->state != 0) return pins->state > 0 ? pins : NULL;
+  uint64_t parent = writer
+      ? g_edge_writer_parent[edge][pick - generated_parents]
+      : g_edge_parent[edge][pick];
+  choose_state_flags(parent, writer ? KIND_DIRECTED : KIND_GENERATED);
+  if (!prepare_state(parent, writer ? KIND_DIRECTED : KIND_GENERATED)) {
+    /* A parent is only ever a state that was valid and compared, and its
+       preparation is a function of its token alone. */
+    die("a focus parent is no longer valid");
+  }
+  g_trace_edge = edge;
+  start_trace(TRACE_FULL, TRACE_EVENT_CAP);
+  int code = probe_original();
+  g_tracing = TRACE_OFF;
+  g_trace_edge = -1;
+  if (!valid_original_code(code) || g_trace_overflow
+      || g_trace_edge_step < 0) {
+    pins->state = -1;
+    g_focus_parents_unusable++;
+    return NULL;
+  }
+  pins->cpu = g_start_cpu;
+  slice_parent(pins);
+  pins->state = 1;
+  g_focus_parents_usable++;
+  for (int bit = 0; bit < 64; bit++)
+    if (pins->regs & (1ull << bit)) g_focus_pinned_reg_bytes++;
+  g_focus_pinned_ram_bytes += pins->count;
+  return pins;
+}
+
+
 
 static int alias_wanted(uint64_t token)
 {
@@ -1552,13 +1840,91 @@ static void cap_counters(uint64_t token)
   }
 }
 
+/* Puts each pinned byte where the neighbour's own run reads it; stops at
+   the first read that is not the parent's (another instruction, ROM, a byte
+   the run wrote first, or one another pin wants different), since the
+   reads after it no longer correspond. */
+static int apply_pins(const struct focus_pins *pins)
+{
+  int changed = 0;
+  uint32_t generation = ++g_mark_generation;
+  for (unsigned index = 0; index < pins->count; index++) {
+    const struct pin_byte *pin = &pins->bytes[index];
+    if (pin->event >= g_trace_read_count) break;
+    const struct trace_event *read = &g_trace_reads[pin->event];
+    if (read->slot != pin->slot || read->addr < 0xE00000u
+        || !(read->from_start & (1u << pin->offset)))
+      break;
+    uint32_t offset = (read->addr + pin->offset) & 0xFFFFu;
+    if (g_mark_serial[offset] == generation && g_pin_value[offset] != pin->value)
+      break;
+    g_mark_serial[offset] = generation;
+    g_pin_value[offset] = pin->value;
+    flag_address(offset, ADDR_DIRECTED);
+    if (g_start_ram[offset] != pin->value) {
+      start_put(offset, pin->value);
+      changed = 1;
+    }
+  }
+  return changed;
+}
+
+/* A focused state is a fresh draw from the generator, like a generated
+   state, except for what its parent's branch conditions read on the way to
+   the edge (focus_pins_for): those keep the parent's values, so the state
+   takes the edge as often as the parent's decisions allow and is otherwise
+   as independent of the parent as a random state.  Pointer repair runs as
+   for a generated state. */
 static int prepare_focus_state(uint64_t token)
 {
-  if (!prepare_state(focus_parent(token), KIND_GENERATED)) return 0;
+  const struct focus_pins *pins = g_focus_pins;
+  if (pins == NULL) die("a focused state without a parent");
   uint64_t rng = splitmix64(g_seed ^ splitmix64(token ^ 0xF0C05EEDu));
-  mutate_neighbour(&rng);
+  randomise_cpu(&rng);
+  for (uint32_t offset = 0; offset < 0x10000u; offset += 8u) {
+    uint64_t value = rnd_next(&rng);
+    for (unsigned index = 0; index < 8; index++)
+      ram[offset + index] = (uint8_t)(value >> (8 * index));
+  }
+  ram_hash_reset();
+  for (int bit = 0; bit < 64; bit++) {
+    if (!(pins->regs & (1ull << bit))) continue;
+    int reg = (bit >> 2) & 7;
+    uint32_t mask = 0xFFu << (8 * (bit & 3));
+    uint32_t *to = bit < 32 ? &g_cpu.d[reg] : &g_cpu.a[reg];
+    uint32_t from = bit < 32 ? pins->cpu.d[reg] : pins->cpu.a[reg];
+    *to = (*to & ~mask) | (from & mask);
+  }
+  if (pins->flags & 1u) g_cpu.x = pins->cpu.x;
+  if (pins->flags & 2u) g_cpu.n = pins->cpu.n;
+  if (pins->flags & 4u) g_cpu.z = pins->cpu.z;
+  if (pins->flags & 8u) g_cpu.v = pins->cpu.v;
+  if (pins->flags & 16u) g_cpu.c = pins->cpu.c;
+  memcpy(&g_start_cpu, &g_cpu, sizeof g_start_cpu);
+  memcpy(g_start_ram, ram, sizeof g_start_ram);
+  g_start_hash = g_ram_hash;
+  g_start_hash2 = g_ram_hash2;
+  clear_address_flags();
+  g_state_repairs = 0;
+  g_state_mutation_rounds = 0;
+  g_state_aliased = 0;
+  g_state_divide_seeded = 0;
+  g_state_capped = 0;
   cap_counters(token);
-  int code = probe_original();
+  uint32_t last_event = pins->count ? pins->bytes[pins->count - 1u].event : 0;
+  uint64_t repair_rng = splitmix64(g_seed ^ splitmix64(token ^ 0xA1167EEDu));
+  int code;
+  for (int round = 0;; round++) {
+    start_trace(TRACE_READS, last_event + 1u);
+    code = probe_original();
+    g_tracing = TRACE_OFF;
+    if (code == JMP_FAULT && g_state_repairs < MAX_REPAIRS
+        && repair_pointer(g_probe_fault_addr, &repair_rng)) {
+      g_state_repairs++;
+      continue;
+    }
+    if (round >= ALIGN_ROUNDS || !apply_pins(pins)) break;
+  }
   if (!valid_original_code(code)) {
     g_invalid_reason = invalid_from_jump(code);
     return 0;
@@ -1928,7 +2294,8 @@ static void choose_state_flags(uint64_t token, int kind)
     g_state_perturbed = g_directed_perturb >= 0 ? g_directed_perturb
                                                 : (int)(token & 1u);
   } else if (kind == KIND_FOCUSED) {
-    g_state_boundary = (int)(focus_parent(token) & 1u);
+    g_state_boundary = focus_parent_is_writer(token)
+                           ? 0 : (int)(focus_parent(token) & 1u);
     g_state_perturbed = (int)(token & 1u);
   } else {
     g_state_boundary = (int)(token & 1u);
@@ -2159,10 +2526,12 @@ static void print_failure(const struct failure *failure, int kind)
   printf("state token=%" PRIu64 " (seed=%s) %s\n",
          g_current_token, seed_text,
          kind == KIND_DIRECTED ? "directed"
-         : kind == KIND_FOCUSED ? "focused (a neighbour of a generated state)"
+         : kind == KIND_FOCUSED ? "focused (a neighbour of a generated or writer state)"
          : "generated");
   if (kind == KIND_FOCUSED)
-    printf("  parent generated state token=%" PRIu64 "\n",
+    printf("  parent %s state token=%" PRIu64 "\n",
+           focus_parent_is_writer(g_current_token) ? "writer directed"
+                                                   : "generated",
            focus_parent(g_current_token));
   print_registers_before();
   const char *where = failure->index == SIZE_MAX
@@ -2282,6 +2651,53 @@ static void print_failure(const struct failure *failure, int kind)
   }
 }
 
+/* A writer token's line field is replica * lines + line. */
+static uint64_t writer_line(uint64_t token)
+{
+  return ((token >> 32) & 0xFFFFFFu)
+         % (DIRECTED_WRITER_LINE_COUNT ? DIRECTED_WRITER_LINE_COUNT : 1);
+}
+
+/* The replicas of one writer line are one sample the writer chose, so an
+   edge takes one parent per line and counts one root per line. */
+static int writer_line_is_parent(int edge, uint64_t token)
+{
+  for (unsigned index = 0; index < g_edge_writer_parent_count[edge]; index++)
+    if (writer_line(g_edge_writer_parent[edge][index]) == writer_line(token))
+      return 1;
+  return 0;
+}
+
+static void note_edge_root(int edge, int run_kind, uint64_t token)
+{
+  int writer = run_kind == KIND_FOCUSED && focus_parent_is_writer(token);
+  uint64_t root = run_kind != KIND_FOCUSED ? token
+                  : writer ? writer_line(focus_parent(token))
+                           : focus_parent(token);
+  unsigned *count = &g_edge_root_count[edge][writer];
+  for (unsigned index = 0; index < *count; index++)
+    if (g_edge_root[edge][writer][index] == root) return;
+  if (*count < MIN_EDGE_ROOTS) g_edge_root[edge][writer][(*count)++] = root;
+}
+
+/* A writer chooses its lines, so they may share whatever makes a wrong copy
+   look right; at most half the independent samples an edge needs may be
+   writer lines, the rest are generated states. */
+static unsigned edge_roots(int edge)
+{
+  unsigned writer = g_edge_root_count[edge][1];
+  if (writer > g_min_edge_roots / 2) writer = g_min_edge_roots / 2;
+  return g_edge_root_count[edge][0] + writer;
+}
+
+static int writer_root_wanted(int edge)
+{
+  unsigned writer = g_edge_root_count[edge][1];
+  return edge_roots(edge) < g_min_edge_roots
+         && writer < g_min_edge_roots / 2
+         && writer < g_edge_writer_parent_count[edge];
+}
+
 static void commit_coverage(int run_kind, uint64_t token)
 {
   /* Focused states count as generated ones, so every proof check below and
@@ -2311,9 +2727,14 @@ static void commit_coverage(int run_kind, uint64_t token)
     if (!g_run[0].edge_seen[edge]) continue;
     g_edge_states[kind][edge]++;
     if (run_kind == KIND_FOCUSED) g_edge_focused[edge]++;
+    if (run_kind != KIND_DIRECTED) note_edge_root(edge, run_kind, token);
     if (run_kind == KIND_GENERATED
         && g_edge_parent_count[edge] < PARENTS_PER_EDGE)
       g_edge_parent[edge][g_edge_parent_count[edge]++] = token;
+    if (run_kind == KIND_DIRECTED && is_writer_token(token)
+        && g_edge_writer_parent_count[edge] < PARENTS_PER_EDGE
+        && !writer_line_is_parent(edge, token))
+      g_edge_writer_parent[edge][g_edge_writer_parent_count[edge]++] = token;
   }
   for (int loop = 0; loop < CASE_LOOP_COUNT; loop++) {
     if (!g_run[0].insn_seen[g_loop_head_slot[loop]]) continue;
@@ -2443,9 +2864,10 @@ static int coverage_failure(unsigned long long min_edge_states,
   for (int edge = 0; edge < CASE_EDGE_COUNT; edge++) {
     unsigned long long generated = g_edge_states[KIND_GENERATED][edge];
     printf("edge %06" PRIX32 " -> %06" PRIX32 " generated=%llu (focused=%llu) "
-           "directed=%llu\n", case_edges[edge].from, case_edges[edge].to,
-           generated, g_edge_focused[edge],
-           g_edge_states[KIND_DIRECTED][edge]);
+           "directed=%llu roots=%u+%u\n", case_edges[edge].from,
+           case_edges[edge].to, generated, g_edge_focused[edge],
+           g_edge_states[KIND_DIRECTED][edge], g_edge_root_count[edge][0],
+           g_edge_root_count[edge][1]);
     if (case_edge_dead[edge]) {
       printf("edge %06" PRIX32 " -> %06" PRIX32 " infeasible (proven), not "
              "required\n", case_edges[edge].from, case_edges[edge].to);
@@ -2455,13 +2877,17 @@ static int coverage_failure(unsigned long long min_edge_states,
       continue;
     }
     if (generated < rarest) rarest = generated;
-    if (generated >= min_edge_states) {
+    if (generated >= min_edge_states && edge_roots(edge) >= g_min_edge_roots) {
       edges++;
       continue;
     }
     printf("uncovered edge %06" PRIX32 " -> %06" PRIX32 ": %llu generated "
-           "states, minimum %llu\n", case_edges[edge].from, case_edges[edge].to,
-           generated, min_edge_states);
+           "states from %u independent roots (%u generated, %u writer lines, "
+           "at most %u of them counted), minimum %llu states from %u roots\n",
+           case_edges[edge].from, case_edges[edge].to, generated,
+           edge_roots(edge), g_edge_root_count[edge][0],
+           g_edge_root_count[edge][1], g_min_edge_roots / 2, min_edge_states,
+           g_min_edge_roots);
     failures = 1;
   }
   for (int target = 0; target < CASE_JUMP_TARGET_COUNT; target++) {
@@ -2543,9 +2969,9 @@ static int coverage_failure(unsigned long long min_edge_states,
     failures = 2;
   }
   printf("coverage insns=%u/%d edges=%u/%d min_edge_states=%llu "
-         "rarest_edge_states=%llu (generated states only)\n", seen,
-         CASE_INSN_COUNT, edges, CASE_EDGE_COUNT, min_edge_states,
-         CASE_EDGE_COUNT ? rarest : 0ull);
+         "min_edge_roots=%u rarest_edge_states=%llu (generated states "
+         "only)\n", seen, CASE_INSN_COUNT, edges, CASE_EDGE_COUNT,
+         min_edge_states, g_min_edge_roots, CASE_EDGE_COUNT ? rarest : 0ull);
   *insns_out = seen;
   *edges_out = edges;
   *rarest_out = CASE_EDGE_COUNT ? rarest : 0ull;
@@ -2790,8 +3216,10 @@ enum {
    each fill that is valid unperturbed is run again perturbed, so the
    perturbed variant tests the same input. A dbf loop of the counter counts
    as run above the cap only on a fill where it took more than COUNTER_CAP
-   back edges by itself in both passes; a line above the cap keeps trying
-   fills while a loop of its counter is still missing. Returns -1 on a
+   back edges in total, in one run, in both passes; a line above the cap
+   keeps trying fills while a loop of its counter has not yet run above the
+   cap on that line, so each caller value is compared on every loop it
+   reaches, not only the first value that reached it. Returns -1 on a
    comparison failure, else a COUNTER_LINE_ outcome (FAILED after printing
    a RESULT FAIL). */
 static int run_counter_line(long line, long counter_line,
@@ -2804,12 +3232,13 @@ static int run_counter_line(long line, long counter_line,
   int index = counter_index((unsigned)item->reg);
   uint64_t wanted = index >= 0 && (item->value & 0xFFFFu) > COUNTER_CAP
                         ? case_counters[index].loops : 0;
+  uint64_t line_above = 0;
   long plain = 0, perturbed = 0, attempts = 0, perturbed_attempt = 0;
   int cut_short = 0;
   int last_reason = INVALID_NONE;
   uint32_t last_fault_pc = 0;
   for (; attempts < COUNTER_LINE_ATTEMPTS && !cut_short
-         && (!perturbed || (wanted & ~above_cap[index]));
+         && (!perturbed || (wanted & ~line_above));
        attempts++) {
     uint64_t token = DIRECTED_TAG | ((uint64_t)(unsigned)line << 32)
                      | (uint64_t)(unsigned)attempts;
@@ -2838,6 +3267,7 @@ static int run_counter_line(long line, long counter_line,
       } else {
         if (!perturbed) perturbed_attempt = attempts + 1;
         perturbed++;
+        line_above |= plain_above & above;
         if (index >= 0) above_cap[index] |= plain_above & above;
       }
     }
@@ -2888,6 +3318,8 @@ int main(int argc, char **argv)
   unsigned long long min_edge_states = parse_number(argv[5]);
   if (states < 1 || directed_variants < 0 || min_edge_states < 1)
     die("invalid state or limit argument");
+  if (min_edge_states < MIN_EDGE_ROOTS)
+    g_min_edge_roots = (unsigned)min_edge_states;
 
   /* sigaction, not signal: under _POSIX_C_SOURCE glibc's signal() resets
      the handler after one delivery, and the next alarm kills the process. */
@@ -2900,6 +3332,7 @@ int main(int argc, char **argv)
   check_cpu_layout();
   build_tables();
   allocate_runs();
+  allocate_trace();
   init_salt();
 
   unsigned long long valid[KINDS] = { 0, 0 };
@@ -3045,7 +3478,8 @@ int main(int argc, char **argv)
            "line ran the dbf loop(s) ", (unsigned)case_counters[index].reg,
            COUNTER_CAP);
     print_loop_heads(missing);
-    printf(" above 0x%X by itself, unperturbed and perturbed in full\n",
+    printf(" above 0x%X in total in one run, unperturbed and perturbed in "
+           "full\n",
            COUNTER_CAP);
     printf("RESULT FAIL status=FAIL reason=caller_counter_loop_uncovered\n");
     return 1;
@@ -3077,18 +3511,37 @@ int main(int argc, char **argv)
   }
 
   unsigned long long focused_valid = 0;
+  unsigned long long focused_from_writer = 0;
   long focus_attempts = 0;
   long focus_budget = states / 2 + 1000;
   for (int edge = 0; edge < CASE_EDGE_COUNT && random_valid >= states; edge++) {
     long tries = 0;
     long cap = (long)min_edge_states * FOCUS_ATTEMPT_FACTOR;
-    while (g_edge_states[KIND_GENERATED][edge] < min_edge_states
-           && g_edge_parent_count[edge] > 0 && tries < cap
+    /* A writer's states.txt line that reaches the edge is a parent too: its
+       neighbours are tool-generated and count, the line itself never does. */
+    unsigned generated_parents = g_edge_parent_count[edge];
+    unsigned writer_parents = g_edge_writer_parent_count[edge];
+    unsigned parents = generated_parents + writer_parents;
+    /* An edge short of independent roots fails coverage whatever happens
+       here, but its whole focus budget is still spent: a wrong copy on the
+       edge then fails on a counterexample, not only on coverage. */
+    while ((g_edge_states[KIND_GENERATED][edge] < min_edge_states
+            || edge_roots(edge) < g_min_edge_roots)
+           && parents > 0 && tries < cap
            && focus_attempts < focus_budget) {
-      uint64_t parent = g_edge_parent[edge][tries % g_edge_parent_count[edge]];
-      uint64_t token = FOCUS_TAG | (parent << 24)
-                       | ((uint64_t)focus_attempts & 0xFFFFFFu);
+      unsigned pick = g_edge_states[KIND_GENERATED][edge] >= min_edge_states
+                              && writer_root_wanted(edge)
+                      ? generated_parents + (unsigned)(tries % writer_parents)
+                      : (unsigned)(tries % parents);
+      uint64_t token = pick < generated_parents
+          ? FOCUS_TAG | (g_edge_parent[edge][pick] << 24)
+          : FOCUS_WRITER_TAG
+                | ((uint64_t)(edge * PARENTS_PER_EDGE
+                              + (pick - generated_parents)) << 24);
+      token |= (uint64_t)focus_attempts & 0xFFFFFFu;
       tries++;
+      g_focus_pins = focus_pins_for(edge, pick, generated_parents);
+      if (g_focus_pins == NULL) continue;
       focus_attempts++;
       memset(&failure, 0, sizeof failure);
       int outcome = run_one(token, KIND_FOCUSED, &failure);
@@ -3100,11 +3553,25 @@ int main(int argc, char **argv)
         continue;
       }
       focused_valid++;
+      if (focus_parent_is_writer(token)) focused_from_writer++;
       commit_coverage(KIND_FOCUSED, token);
       note_exit_state(KIND_FOCUSED);
     }
   }
 
+  unsigned long long writer_slots = 0;
+  for (int edge = 0; edge < CASE_EDGE_COUNT; edge++)
+    writer_slots += g_edge_writer_parent_count[edge];
+  printf("focused states from writer parents=%llu of %llu (writer parent "
+         "slots over the edges: %llu)\n", focused_from_writer, focused_valid,
+         writer_slots);
+  printf("focus parents usable=%llu without an unperturbed traced path to "
+         "the edge=%llu; pinned per usable parent: register bytes=%.1f of 64, "
+         "read bytes=%.1f\n", g_focus_parents_usable, g_focus_parents_unusable,
+         g_focus_parents_usable
+             ? (double)g_focus_pinned_reg_bytes / g_focus_parents_usable : 0.0,
+         g_focus_parents_usable
+             ? (double)g_focus_pinned_ram_bytes / g_focus_parents_usable : 0.0);
   printf("states generated_valid=%llu directed_valid=%llu invalid=%llu "
          "attempts=%ld (", valid[KIND_GENERATED], valid[KIND_DIRECTED],
          invalid, attempts);
