@@ -256,6 +256,23 @@ static inline int m68k_cc_le(const struct cpu *c)
   return c->z || (c->n ^ c->v);
 }
 
+/* MULU's extra clocks are two per set bit of the source word; the translator
+   spells the same count as an inline popcount. */
+static inline unsigned m68k_mulu_extra_cycles(uint16_t source)
+{
+  return 2u * (unsigned)__builtin_popcount(source);
+}
+
+/* DIVU/DIVS by zero: the translated instruction stops the program here with
+   this report, so a replacement stops it with the same one. The trap report
+   names c->insn_pc as the site, which INSN() has set to the divide in the
+   translation but is the last sync point in a hand-written body. */
+static inline _Noreturn void m68k_divide_by_zero(struct cpu *c, uint32_t pc)
+{
+  c->insn_pc = pc;
+  m68k_trap(c, pc, "division by zero");
+}
+
 static inline void m68k_rts(struct cpu *c)
 {
   uint32_t return_address = rd32(c->a[7]);

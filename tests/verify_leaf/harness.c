@@ -22,6 +22,8 @@
 #define LUMP_LIMIT 1120
 #define MAX_ATTEMPT_FACTOR 8
 #define DIRECTED_ATTEMPT_FACTOR 8
+#define TOOL_DIRECTED_ATTEMPTS 8
+#define INFEASIBLE_LINES_SHOWN 20
 #define READ_LOG_CAP 4096
 #define MAX_REPAIRS 8
 #define ACCESS_LOG_CAP 256
@@ -39,8 +41,29 @@
 #define PARENTS_PER_EDGE 8
 #define FOCUS_ATTEMPT_FACTOR 64
 #define INTERRUPT_FRAME_BYTES 32
-#define STATE_ALARM_SECONDS 3
+/* Every per-state bound that decides what is compared counts work
+   (instructions, sync points, perturbation steps), so a result does not
+   depend on machine load. The alarm is only a guard against a hang the
+   counts cannot see (a candidate looping in C without a sync point); it
+   fails the run, and an honest state stays far below it even under ASan. */
+#define STATE_ALARM_SECONDS 60
+/* A perturbed sync point rewrites every address the probe read, so a
+   state's perturbation work is sync points times read addresses. Past this
+   many steps a state's later sync points are no longer perturbed, on both
+   sides alike, and the state is still compared but counts as cut short. A
+   caller value line or a writer line far above the counter cap is what
+   reaches it. */
+#define PERTURB_WORK_BUDGET (1ull << 24)
+/* Perturbation is the only check of contract rule 7. An ordinary (capped)
+   state cut short, by the budget or by a read set past READ_LOG_CAP, is
+   tolerated up to one in this many; an uncapped writer or counter line has
+   no such share, because it is the only state that runs its long count. */
+#define PERTURB_TRUNCATED_SHARE 8u
+#define COUNTER_LINE_ATTEMPTS 32
 #define CANDIDATE_BLOCK_BUDGET 4000000
+#define DIVIDE_SEED_SHARE 8u
+#define DIVIDE_SEED_TRIES 6
+#define NO_RETURN_SHOWN 10
 
 enum {
   JMP_FAULT = 1,
@@ -57,6 +80,7 @@ enum {
   EXIT_JUMP = 1,
   EXIT_FALL = 2,
   EXIT_COMPUTED = 3,
+  EXIT_DIVIDE = 4,
 };
 
 enum {
@@ -75,6 +99,7 @@ enum {
   INVALID_OTHER,
   INVALID_TIMEOUT,
   INVALID_PERTURBED_FAULT,
+  INVALID_NO_RETURN,
   INVALID_REASONS,
 };
 
@@ -93,6 +118,7 @@ enum {
   FAIL_CANDIDATE_TRAP,
   FAIL_CANDIDATE_BUDGET,
   FAIL_CANDIDATE_TIMEOUT,
+  FAIL_ORIGINAL_TIMEOUT,
   FAIL_LEFT_FUNCTION,
   FAIL_EXTRA_READ,
   FAIL_EXIT_KIND,
@@ -104,6 +130,7 @@ enum { KIND_GENERATED = 0, KIND_DIRECTED = 1, KINDS = 2, KIND_FOCUSED = 2 };
 enum {
   ADDR_MUTATED = 1,
   ADDR_REPAIRED = 2,
+  ADDR_DIRECTED = 4,
 };
 
 struct sync_record {
@@ -121,6 +148,8 @@ struct side_run {
   uint8_t *edge_seen;
   uint32_t *loop_count;
   int64_t insns;
+  uint64_t perturb_work;
+  int perturb_truncated;
   int fault_kind;
   uint32_t fault_addr;
   uint32_t trap_pc;
@@ -183,6 +212,27 @@ static int *g_edge_head;
 static int *g_edge_next;
 static int *g_edge_loop;
 static int *g_loop_head_slot;
+static int *g_loop_back_edge;
+static int *g_divide_slot;
+
+static uint8_t g_divide_reached[CASE_DIVIDE_COUNT ? CASE_DIVIDE_COUNT : 1];
+static uint16_t g_divide_value[CASE_DIVIDE_COUNT ? CASE_DIVIDE_COUNT : 1];
+static unsigned long long
+    g_divide_zero_states[CASE_DIVIDE_COUNT ? CASE_DIVIDE_COUNT : 1];
+static unsigned long long g_divide_seeded_states;
+static int g_state_divide_seeded;
+
+/* Brent's cycle finder over the original's back edges: the snapshot taken
+   at the 1st, 2nd, 4th, ... traversal is compared with every later one. */
+static uint64_t g_cycle_steps;
+static uint64_t g_cycle_mark;
+static uint32_t g_cycle_head;
+static struct cpu g_cycle_cpu;
+static uint64_t g_cycle_hash;
+static uint64_t g_cycle_hash2;
+static uint8_t g_cycle_ram[0x10000];
+static uint32_t g_no_return_pc;
+static uint64_t g_no_return_steps;
 
 static struct cpu g_start_cpu;
 static uint8_t g_start_ram[0x10000];
@@ -203,6 +253,7 @@ static int g_access_count;
 static int g_state_aliased;
 static struct read_entry g_reads[READ_LOG_CAP];
 static int g_read_count;
+static int g_read_overflow;
 static uint32_t g_read_stamp[0x10000];
 static uint32_t g_probe_generation;
 static uint8_t g_addr_flags[0x10000];
@@ -215,6 +266,7 @@ static int g_perturb_active;
 static uint64_t g_perturb_token;
 static struct read_entry g_perturb_set[READ_LOG_CAP];
 static int g_perturb_count;
+static int g_perturb_overflow;
 
 static int g_state_boundary;
 static int g_state_perturbed;
@@ -238,6 +290,15 @@ static uint32_t g_max_lump_from;
 static uint32_t g_max_lump_to;
 
 static int g_invalid_reason;
+static int g_proof_contradicted;
+static int g_original_timed_out;
+enum { CASE_COUNTER_TOOL_SHIFT = 8 };
+static int g_state_capped;
+static unsigned long long g_counter_capped[CASE_COUNTER_COUNT ? CASE_COUNTER_COUNT : 1];
+static unsigned long long g_counter_tool_capped[CASE_COUNTER_COUNT ? CASE_COUNTER_COUNT : 1];
+static unsigned long long g_divide_proven_hits[CASE_DIVIDE_COUNT ? CASE_DIVIDE_COUNT : 1];
+static unsigned long long g_perturbed_compared;
+static unsigned long long g_perturbed_truncated;
 
 static uint64_t g_edge_parent[CASE_EDGE_COUNT ? CASE_EDGE_COUNT : 1][PARENTS_PER_EDGE];
 static unsigned g_edge_parent_count[CASE_EDGE_COUNT ? CASE_EDGE_COUNT : 1];
@@ -381,7 +442,10 @@ static void log_read(uint32_t addr, uint32_t value, unsigned size)
   uint32_t offset = target & 0xFFFFu;
   if (g_read_stamp[offset] == g_probe_generation) return;
   g_read_stamp[offset] = g_probe_generation;
-  if (g_read_count >= READ_LOG_CAP) return;
+  if (g_read_count >= READ_LOG_CAP) {
+    g_read_overflow = 1;
+    return;
+  }
   g_reads[g_read_count].addr = offset;
   g_reads[g_read_count].value = value;
   g_reads[g_read_count].size = (uint8_t)size;
@@ -518,9 +582,16 @@ static void normalise_cpu(struct cpu *out, const struct cpu *in)
   out->insn_pc = 0;
 }
 
-static void perturb_at_sync(size_t index, uint32_t stack_pointer)
+static void perturb_at_sync(struct side_run *run, size_t index,
+                            uint32_t stack_pointer)
 {
   if (!g_perturb_active || index == 0) return;
+  uint64_t step = (uint64_t)g_perturb_count + INTERRUPT_FRAME_BYTES;
+  if (run->perturb_work + step > PERTURB_WORK_BUDGET) {
+    run->perturb_truncated = 1;
+    return;
+  }
+  run->perturb_work += step;
   uint64_t rng = splitmix64(g_seed ^ splitmix64(g_perturb_token
                                                 ^ (0x632BE59BD9B4E019ull
                                                    * (uint64_t)(index + 1u))));
@@ -563,11 +634,28 @@ void m68k_hand_count(uint32_t pc)
   (void)pc;
 }
 
+static int divide_index(uint32_t site)
+{
+  for (int index = 0; index < CASE_DIVIDE_COUNT; index++)
+    if (case_divides[index].site == site) return index;
+  return -1;
+}
+
+/* A divide by zero stops the game: m68k_trap reports the site and exits.
+   That report is an outside event, the exit of such a state, and a
+   candidate must stop with the same one; any other trap is invalid. */
 _Noreturn void m68k_trap(struct cpu *c, uint32_t pc, const char *reason)
 {
   (void)c;
-  (void)reason;
-  g_run[g_side].trap_pc = pc;
+  struct side_run *run = &g_run[g_side];
+  run->trap_pc = pc;
+  if (strcmp(reason, "division by zero") == 0
+      && divide_index(pc & 0xFFFFFFu) >= 0) {
+    run->exit_kind = EXIT_DIVIDE;
+    run->exit_target = pc & 0xFFFFFFu;
+    run->exit_site = pc & 0xFFFFFFu;
+    siglongjmp(g_jmp, JMP_EXIT);
+  }
   siglongjmp(g_jmp, JMP_TRAP);
 }
 
@@ -724,7 +812,7 @@ static void append_sync(int side, struct cpu *c, uint32_t pc)
     siglongjmp(g_jmp, JMP_CAPTURE);
   }
   run->count++;
-  perturb_at_sync(run->count - 1u, c->a[7]);
+  perturb_at_sync(run, run->count - 1u, c->a[7]);
 }
 
 int m68k_sync(struct cpu *c, uint32_t pc)
@@ -734,22 +822,73 @@ int m68k_sync(struct cpu *c, uint32_t pc)
   return 0;
 }
 
-static void record_transition(struct side_run *run, int from_slot,
-                              int to_slot)
+static int record_transition(struct side_run *run, int from_slot,
+                             int to_slot)
 {
   uint32_t target = case_insns[to_slot];
   int found = 0;
+  int back = 0;
   for (int edge = g_edge_head[from_slot]; edge >= 0;
        edge = g_edge_next[edge]) {
     if (case_edges[edge].to != target) continue;
     run->edge_seen[edge] = 1;
-    if (g_edge_loop[edge] >= 0)
+    if (g_edge_loop[edge] >= 0) {
       run->loop_count[g_edge_loop[edge]]++;
+      back = 1;
+    }
     found = 1;
   }
   if (!found) {
     run->left_pc = case_insns[from_slot];
     siglongjmp(g_jmp, JMP_LEFT);
+  }
+  return back;
+}
+
+/* Time is left out: in the original it only counts and never steers. */
+static void cycle_view(struct cpu *out, const struct cpu *in)
+{
+  memset(out, 0, sizeof *out);
+  memcpy(out->d, in->d, sizeof out->d);
+  memcpy(out->a, in->a, sizeof out->a);
+  out->pc = in->pc;
+  out->usp = in->usp;
+  out->x = in->x;
+  out->n = in->n;
+  out->z = in->z;
+  out->v = in->v;
+  out->c = in->c;
+  out->imask = in->imask;
+  out->s = in->s;
+  out->irq = in->irq;
+  out->jump_from = in->jump_from;
+  out->jump_kind = in->jump_kind;
+}
+
+/* Without perturbation the original reads only ROM and RAM, so a loop head
+   reached twice with the same registers, flags and RAM repeats forever. */
+static void check_cycle(const struct cpu *c, uint32_t head)
+{
+  if (g_perturb_active) return;
+  struct cpu now;
+  cycle_view(&now, c);
+  if (g_cycle_steps > 0 && head == g_cycle_head
+      && g_ram_hash == g_cycle_hash && g_ram_hash2 == g_cycle_hash2
+      && memcmp(&now, &g_cycle_cpu, sizeof now) == 0
+      && memcmp(ram, g_cycle_ram, sizeof g_cycle_ram) == 0) {
+    g_no_return_pc = head;
+    g_no_return_steps = g_cycle_steps;
+    g_run[0].budget_kind = 3;
+    siglongjmp(g_jmp, JMP_BUDGET);
+  }
+  g_cycle_steps++;
+  if (g_cycle_steps == g_cycle_mark) {
+    g_cycle_head = head;
+    g_cycle_cpu = now;
+    g_cycle_hash = g_ram_hash;
+    g_cycle_hash2 = g_ram_hash2;
+    memcpy(g_cycle_ram, ram, sizeof g_cycle_ram);
+    g_cycle_mark *= 2;
   }
 }
 
@@ -766,9 +905,17 @@ void verify_leaf_original_insn(struct cpu *c, uint32_t pc)
     run->left_pc = pc;
     siglongjmp(g_jmp, JMP_LEFT);
   }
-  if (g_previous_slot >= 0) record_transition(run, g_previous_slot, slot);
+  if (g_previous_slot >= 0 && record_transition(run, g_previous_slot, slot))
+    check_cycle(c, pc);
   g_previous_slot = slot;
   run->insn_seen[slot] = 1;
+  int divide = g_divide_slot[slot];
+  if (g_logging && divide >= 0 && !g_divide_reached[divide]
+      && case_divides[divide].source >= 0) {
+    g_divide_reached[divide] = 1;
+    g_divide_value[divide] =
+        (uint16_t)c->d[case_divides[divide].source];
+  }
   if (g_sync_slot[slot]) append_sync(0, c, pc);
 }
 
@@ -855,6 +1002,40 @@ static void apply_directed_table(uint64_t token,
   }
 }
 
+static void flag_address(uint32_t offset, uint8_t flag);
+
+/* A directed state's own RAM values are what it tests: pointer repair may
+   fix the random bytes around them, never them. */
+static void mark_directed_table(uint64_t token,
+                                const struct directed_state *states,
+                                unsigned count,
+                                const struct directed_constraint *constraints)
+{
+  uint32_t line = (uint32_t)((token >> 32) & 0xFFFFu);
+  if (line >= count) return;
+  const struct directed_state *state = &states[line];
+  for (unsigned index = 0; index < state->count; index++) {
+    const struct directed_constraint *item =
+        &constraints[state->first + index];
+    unsigned size = item->kind == DIR_RAM8 ? 1u
+                    : item->kind == DIR_RAM16 ? 2u
+                    : item->kind == DIR_RAM32 ? 4u : 0u;
+    for (unsigned byte = 0; byte < size; byte++)
+      flag_address(item->reg + byte, ADDR_DIRECTED);
+  }
+}
+
+static void mark_directed_bytes(uint64_t token)
+{
+  if ((token & 0xFF00000000000000ull) == DIRECTED_TAG)
+    mark_directed_table(token, directed_states, DIRECTED_STATE_COUNT,
+                        directed_constraints);
+  else if ((token & 0xFF00000000000000ull) == INDEX_DIRECTED_TAG)
+    mark_directed_table(token, index_directed_states,
+                        INDEX_DIRECTED_STATE_COUNT,
+                        index_directed_constraints);
+}
+
 static void apply_directed(uint64_t token)
 {
   apply_directed_table(token, directed_states, DIRECTED_STATE_COUNT,
@@ -936,6 +1117,8 @@ static void reset_side(int side)
   struct side_run *run = &g_run[side];
   run->count = 0;
   run->insns = 0;
+  run->perturb_work = 0;
+  run->perturb_truncated = 0;
   run->fault_kind = FAULT_NONE;
   run->fault_addr = 0;
   run->trap_pc = 0;
@@ -945,6 +1128,10 @@ static void reset_side(int side)
   run->exit_site = 0;
   run->budget_kind = 0;
   run->extra_read = 0;
+  if (side == 0) {
+    g_cycle_steps = 0;
+    g_cycle_mark = 1;
+  }
   run->extra_read_addr = 0;
   memset(run->insn_seen, 0, CASE_INSN_COUNT);
   memset(run->edge_seen, 0, CASE_EDGE_COUNT ? CASE_EDGE_COUNT : 1);
@@ -976,7 +1163,8 @@ static int invalid_from_jump(int code)
   switch (code) {
   case JMP_FAULT: return INVALID_FAULT;
   case JMP_TRAP: return INVALID_TRAP;
-  case JMP_BUDGET: return INVALID_BUDGET;
+  case JMP_BUDGET:
+    return g_run[0].budget_kind == 3 ? INVALID_NO_RETURN : INVALID_BUDGET;
   case JMP_LEFT: return INVALID_LEFT;
   case JMP_ALARM: return INVALID_TIMEOUT;
   default: return INVALID_OTHER;
@@ -999,6 +1187,7 @@ static int run_original_side(void)
     return 0;
   }
   alarm(0);
+  if (code == JMP_ALARM) g_original_timed_out = 1;
   return code;
 }
 
@@ -1008,8 +1197,10 @@ static int probe_original(void)
   g_in_wide_read = 0;
   g_in_wide_write = 0;
   g_read_count = 0;
+  g_read_overflow = 0;
   g_access_count = 0;
   g_probe_generation++;
+  memset(g_divide_reached, 0, sizeof g_divide_reached);
   int saved_perturb = g_perturb_active;
   g_perturb_active = 0;
   int code = run_original_side();
@@ -1020,12 +1211,20 @@ static int probe_original(void)
   return code;
 }
 
+static int read_is_directed(const struct read_entry *read)
+{
+  for (unsigned byte = 0; byte < read->size; byte++)
+    if (g_addr_flags[(read->addr + byte) & 0xFFFFu] & ADDR_DIRECTED) return 1;
+  return 0;
+}
+
 static int repair_pointer(uint32_t fault_addr, uint64_t *rng)
 {
   for (int index = g_read_count - 1; index >= 0; index--) {
     const struct read_entry *read = &g_reads[index];
     if (read->size == 1) continue;
     if (g_addr_flags[read->addr] & ADDR_REPAIRED) continue;
+    if (read_is_directed(read)) continue;
     uint32_t loaded = read->size == 2
                       ? (uint32_t)(int32_t)(int16_t)read->value : read->value;
     int64_t delta = (int64_t)(int32_t)(fault_addr - loaded);
@@ -1278,19 +1477,160 @@ static int alias_state(uint64_t token)
   return 0;
 }
 
+static int directed_line_sets_word(uint64_t token, int reg)
+{
+  const struct directed_state *states;
+  const struct directed_constraint *constraints;
+  unsigned count;
+  uint64_t tag = token & 0xFF00000000000000ull;
+  if (tag == DIRECTED_TAG) {
+    states = directed_states;
+    constraints = directed_constraints;
+    count = DIRECTED_STATE_COUNT;
+  } else if (tag == INDEX_DIRECTED_TAG) {
+    states = index_directed_states;
+    constraints = index_directed_constraints;
+    count = INDEX_DIRECTED_STATE_COUNT;
+  } else {
+    return 0;
+  }
+  uint32_t line = (uint32_t)((token >> 32) & 0xFFFFu);
+  if (line >= count) return 0;
+  for (unsigned index = 0; index < states[line].count; index++) {
+    const struct directed_constraint *item =
+        &constraints[states[line].first + index];
+    if ((item->kind == DIR_D32 || item->kind == DIR_DW) && item->reg == (uint32_t)reg)
+      return 1;
+  }
+  return 0;
+}
+
+static int is_caller_counter_line(uint64_t token)
+{
+  long line = (long)((token >> 32) & 0xFFFFFFu) - DIRECTED_WRITER_STATE_COUNT;
+  return (token & 0xFF00000000000000ull) == DIRECTED_TAG && line >= 0
+         && line < COUNTER_LINE_COUNT;
+}
+
+static int is_uncapped_line(uint64_t token)
+{
+  long line = (long)((token >> 32) & 0xFFFFFFu) - DIRECTED_WRITER_STATE_COUNT;
+  return (token & 0xFF00000000000000ull) == DIRECTED_TAG
+         && line < COUNTER_LINE_COUNT;
+}
+
+/* Whether the state just run was perturbed at fewer than all its sync points
+   or at fewer than all the addresses it read. */
+static int perturb_incomplete(void)
+{
+  return g_state_perturbed && (g_run[0].perturb_truncated || g_perturb_overflow);
+}
+
+static const char *perturb_incomplete_why(void)
+{
+  return g_run[0].perturb_truncated
+             ? "its later sync points were past the perturbation budget"
+             : "it read more addresses than the perturbation set holds";
+}
+
+/* The caller's values and the writer's lines run uncapped; a tool line keeps
+   its other constraints but a counter it drew above the cap is rewritten,
+   because thousands of 65,536-iteration lines cost minutes per run, and the
+   rewrite is counted apart so it is never silent. A byte-wide line keeps its
+   byte under the cap. */
+static void cap_counters(uint64_t token)
+{
+  if (is_caller_counter_line(token)) return;
+  for (int index = 0; index < CASE_COUNTER_COUNT; index++) {
+    int reg = case_counters[index].reg;
+    uint32_t *value = &g_start_cpu.d[reg];
+    if ((*value & 0xFFFFu) <= COUNTER_CAP) continue;
+    *value = (*value & 0xFFFF0000u) | ((*value & 0xFFFFu) % (COUNTER_CAP + 1u));
+    g_state_capped |= 1 << index;
+    if (directed_line_sets_word(token, reg))
+      g_state_capped |= 1 << (index + CASE_COUNTER_TOOL_SHIFT);
+  }
+}
+
 static int prepare_focus_state(uint64_t token)
 {
   if (!prepare_state(focus_parent(token), KIND_GENERATED)) return 0;
   uint64_t rng = splitmix64(g_seed ^ splitmix64(token ^ 0xF0C05EEDu));
   mutate_neighbour(&rng);
+  cap_counters(token);
   int code = probe_original();
   if (!valid_original_code(code)) {
     g_invalid_reason = invalid_from_jump(code);
     return 0;
   }
   g_perturb_count = g_read_count;
+  g_perturb_overflow = g_read_overflow;
   memcpy(g_perturb_set, g_reads, (size_t)g_read_count * sizeof g_reads[0]);
   return 1;
+}
+
+struct divisor_home {
+  int reg;
+  uint32_t addr;
+  unsigned size;
+  uint32_t old;
+};
+
+static int trapped_at(uint32_t site)
+{
+  return g_run[0].exit_kind == EXIT_DIVIDE && g_run[0].exit_site == site;
+}
+
+/* A random divisor is almost never zero, so one generated state in
+   DIVIDE_SEED_SHARE that reaches a divide the tool cannot prove nonzero
+   clears the start register or the RAM read whose value the divisor held
+   and keeps the change when the original then traps at that divide. */
+static void seed_zero_divisor(uint64_t *rng)
+{
+  int sites[CASE_DIVIDE_COUNT ? CASE_DIVIDE_COUNT : 1];
+  int site_count = 0;
+  for (int index = 0; index < CASE_DIVIDE_COUNT; index++)
+    if (g_divide_reached[index] && !case_divides[index].proven)
+      sites[site_count++] = index;
+  if (site_count == 0) return;
+  int divide = sites[rnd_next(rng) % (unsigned)site_count];
+  uint32_t site = case_divides[divide].site;
+  uint16_t value = g_divide_value[divide];
+  if (value == 0) return;
+  struct divisor_home homes[DIVIDE_SEED_TRIES];
+  int count = 0;
+  for (int reg = 0; reg < 8 && count < DIVIDE_SEED_TRIES; reg++)
+    if ((uint16_t)g_start_cpu.d[reg] == value)
+      homes[count++] = (struct divisor_home){reg, 0, 0, g_start_cpu.d[reg]};
+  for (int index = 0; index < g_read_count && count < DIVIDE_SEED_TRIES;
+       index++) {
+    const struct read_entry *read = &g_reads[index];
+    uint32_t addr = read->addr;
+    unsigned size = read->size;
+    if (size == 4) {
+      addr += 2u;
+      size = 2;
+    }
+    if (start_get_sized(addr, size) != value) continue;
+    homes[count++] = (struct divisor_home){-1, addr, size,
+                                           start_get_sized(addr, size)};
+  }
+  for (int index = 0; index < count; index++) {
+    const struct divisor_home *home = &homes[index];
+    if (home->reg >= 0)
+      g_start_cpu.d[home->reg] &= 0xFFFF0000u;
+    else
+      start_put_sized(home->addr, 0, home->size);
+    if (probe_original() == JMP_EXIT && trapped_at(site)) {
+      g_state_divide_seeded = 1;
+      return;
+    }
+    if (home->reg >= 0)
+      g_start_cpu.d[home->reg] = home->old;
+    else
+      start_put_sized(home->addr, home->old, home->size);
+  }
+  if (count > 0) probe_original();
 }
 
 static int prepare_state(uint64_t token, int kind)
@@ -1298,15 +1638,22 @@ static int prepare_state(uint64_t token, int kind)
   if (kind == KIND_FOCUSED) return prepare_focus_state(token);
   build_state(token);
   clear_address_flags();
+  if (kind == KIND_DIRECTED) mark_directed_bytes(token);
   g_state_repairs = 0;
   g_state_mutation_rounds = 0;
   g_state_aliased = 0;
+  g_state_divide_seeded = 0;
+  g_state_capped = 0;
   int alias_tried = !(kind == KIND_GENERATED && alias_wanted(token));
   uint64_t rng = splitmix64(g_seed ^ splitmix64(token ^ 0xB0D4A11Eu));
   if (g_state_boundary) mutate_registers(&rng);
+  if (kind == KIND_GENERATED
+      || (token & 0xFF00000000000000ull) == INDEX_DIRECTED_TAG
+      || (long)((token >> 32) & 0xFFFFFFu) >= DIRECTED_WRITER_STATE_COUNT)
+    cap_counters(token);
   for (;;) {
     int code = probe_original();
-    if (code == JMP_FAULT && kind == KIND_GENERATED
+    if (code == JMP_FAULT && kind != KIND_FOCUSED
         && g_state_repairs < MAX_REPAIRS
         && repair_pointer(g_probe_fault_addr, &rng)) {
       g_state_repairs++;
@@ -1327,7 +1674,11 @@ static int prepare_state(uint64_t token, int kind)
     }
     break;
   }
+  if (kind == KIND_GENERATED && CASE_DIVIDE_COUNT > 0
+      && (token >> 2) % DIVIDE_SEED_SHARE == 0)
+    seed_zero_divisor(&rng);
   g_perturb_count = g_read_count;
+  g_perturb_overflow = g_read_overflow;
   memcpy(g_perturb_set, g_reads, (size_t)g_read_count * sizeof g_reads[0]);
   return 1;
 }
@@ -1481,6 +1832,9 @@ static int check_lumps(struct failure *failure)
       g_max_lump_to = g_run[0].log[index].pc;
     }
   }
+  /* The game ends at a divide trap: no interrupt can wait on the time
+     after the last sync. */
+  if (g_run[0].exit_kind == EXIT_DIVIDE) return 1;
   int64_t final_time = cpu_time(&g_run[0].final_cpu);
   int64_t lump = final_time - g_run[0].log[g_run[0].count - 1].cpu.cycles;
   if (lump < 0 || lump > LUMP_LIMIT) {
@@ -1541,6 +1895,9 @@ static int compare_exit(struct failure *failure)
     failure->index = SIZE_MAX;
     return 0;
   }
+  /* m68k_trap ends the game with the site's report, so registers, flags,
+     time and RAM after it are never observed; the syncs before it are. */
+  if (g_run[0].exit_kind == EXIT_DIVIDE) return 1;
   struct cpu original;
   struct cpu candidate;
   normalise_cpu(&original, &g_run[0].final_cpu);
@@ -1562,11 +1919,14 @@ static int compare_exit(struct failure *failure)
   return compare_cpus(&original, &candidate, compare_final_ram, failure);
 }
 
+static int g_directed_perturb = -1;
+
 static void choose_state_flags(uint64_t token, int kind)
 {
   if (kind == KIND_DIRECTED) {
     g_state_boundary = 0;
-    g_state_perturbed = (int)(token & 1u);
+    g_state_perturbed = g_directed_perturb >= 0 ? g_directed_perturb
+                                                : (int)(token & 1u);
   } else if (kind == KIND_FOCUSED) {
     g_state_boundary = (int)(focus_parent(token) & 1u);
     g_state_perturbed = (int)(token & 1u);
@@ -1579,14 +1939,25 @@ static void choose_state_flags(uint64_t token, int kind)
 static int run_one(uint64_t token, int kind, struct failure *failure)
 {
   g_current_token = token;
+  g_original_timed_out = 0;
   choose_state_flags(token, kind);
   g_perturb_active = 0;
-  if (!prepare_state(token, kind)) return 0;
+  int prepared = prepare_state(token, kind);
+  if (g_original_timed_out) {
+    failure->kind = FAIL_ORIGINAL_TIMEOUT;
+    return -1;
+  }
+  if (!prepared) return 0;
   g_perturb_active = g_state_perturbed;
   g_perturb_token = token;
 
   g_run_serial++;
   int code = run_original_side();
+  if (g_original_timed_out) {
+    g_perturb_active = 0;
+    failure->kind = FAIL_ORIGINAL_TIMEOUT;
+    return -1;
+  }
   if (!valid_original_code(code)) {
     g_invalid_reason = g_perturb_active ? INVALID_PERTURBED_FAULT
                                         : invalid_from_jump(code);
@@ -1746,6 +2117,7 @@ static const char *failure_name(int kind)
   case FAIL_CANDIDATE_TRAP: return "candidate_trap";
   case FAIL_CANDIDATE_BUDGET: return "candidate_budget";
   case FAIL_CANDIDATE_TIMEOUT: return "candidate_timeout";
+  case FAIL_ORIGINAL_TIMEOUT: return "original_timeout";
   case FAIL_LEFT_FUNCTION: return "left_function";
   case FAIL_EXTRA_READ: return "extra_read";
   case FAIL_EXIT_KIND: return "exit_kind";
@@ -1761,6 +2133,7 @@ static const char *exit_kind_name(int kind)
   case EXIT_JUMP: return "jump";
   case EXIT_FALL: return "fall";
   case EXIT_COMPUTED: return "computed";
+  case EXIT_DIVIDE: return "divide_by_zero";
   default: return "unknown";
   }
 }
@@ -1873,11 +2246,20 @@ static void print_failure(const struct failure *failure, int kind)
     printf("  candidate trapped at %06" PRIX32 "\n", g_run[1].trap_pc);
     break;
   case FAIL_CANDIDATE_BUDGET:
-    printf("  candidate exceeded the instruction or sync budget\n");
+    printf("  candidate exceeded the instruction, sync or perturbation "
+           "budget (the original stayed within them)\n");
     break;
   case FAIL_CANDIDATE_TIMEOUT:
     printf("  candidate did not terminate within %d seconds\n",
            STATE_ALARM_SECONDS);
+    break;
+  case FAIL_ORIGINAL_TIMEOUT:
+    printf("  the original was still running after %d s of wall time, "
+           "inside its instruction and sync budgets (it had run %" PRId64
+           " instructions and %zu sync points); what is compared may not "
+           "depend on machine load, so the run stops instead of discarding "
+           "the state\n", STATE_ALARM_SECONDS, g_run[0].insns,
+           g_run[0].count);
     break;
   case FAIL_LEFT_FUNCTION:
     printf("  candidate left the function\n");
@@ -1902,7 +2284,27 @@ static void print_failure(const struct failure *failure, int kind)
 
 static void commit_coverage(int run_kind, uint64_t token)
 {
+  /* Focused states count as generated ones, so every proof check below and
+     in coverage_failure sees them too. */
   int kind = run_kind == KIND_DIRECTED ? KIND_DIRECTED : KIND_GENERATED;
+  if (g_state_perturbed && !is_uncapped_line(token)) {
+    g_perturbed_compared++;
+    if (perturb_incomplete() && ++g_perturbed_truncated <= NO_RETURN_SHOWN)
+      printf("perturbed state %" PRIu64 ": %s; compared, counted as cut "
+             "short\n", token, perturb_incomplete_why());
+  }
+  for (int index = 0; index < CASE_COUNTER_COUNT; index++) {
+    if (g_state_capped & (1 << index)) g_counter_capped[index]++;
+    if (g_state_capped & (1 << (index + CASE_COUNTER_TOOL_SHIFT)))
+      g_counter_tool_capped[index]++;
+  }
+  if (g_run[0].exit_kind == EXIT_DIVIDE) {
+    int divide = divide_index(g_run[0].exit_site);
+    if (divide >= 0 && case_divides[divide].proven) {
+      g_divide_proven_hits[divide]++;
+      g_proof_contradicted = 1;
+    }
+  }
   for (int slot = 0; slot < CASE_INSN_COUNT; slot++)
     if (g_run[0].insn_seen[slot]) g_insn_states[kind][slot]++;
   for (int edge = 0; edge < CASE_EDGE_COUNT; edge++) {
@@ -1927,6 +2329,12 @@ static void note_exit_state(int run_kind)
 {
   if (run_kind == KIND_DIRECTED) return;
   int kind = g_run[0].exit_kind;
+  if (kind == EXIT_DIVIDE) {
+    int divide = divide_index(g_run[0].exit_site);
+    if (divide >= 0) g_divide_zero_states[divide]++;
+    if (g_state_divide_seeded) g_divide_seeded_states++;
+    return;
+  }
   if (kind < EXIT_RETURN || kind > EXIT_COMPUTED) return;
   g_exit_kinds_seen |= 1u << kind;
   if (kind != EXIT_RETURN) g_exit_states++;
@@ -1971,6 +2379,30 @@ static unsigned exit_kinds_total(void)
   return bits;
 }
 
+static unsigned zero_divisor_sites(void)
+{
+  unsigned seen = 0;
+  for (int index = 0; index < CASE_DIVIDE_COUNT; index++)
+    if (!case_divides[index].proven && g_divide_zero_states[index]) seen++;
+  return seen;
+}
+
+static unsigned unproven_divides(void)
+{
+  unsigned count = 0;
+  for (int index = 0; index < CASE_DIVIDE_COUNT; index++)
+    if (!case_divides[index].proven) count++;
+  return count;
+}
+
+static unsigned unreachable_count(void)
+{
+  unsigned count = 0;
+  for (int edge = 0; edge < CASE_EDGE_COUNT; edge++)
+    if (case_edge_dead[edge]) count++;
+  return count;
+}
+
 static unsigned count_bits(unsigned value)
 {
   unsigned count = 0;
@@ -1990,6 +2422,15 @@ static int coverage_failure(unsigned long long min_edge_states,
   unsigned edges = 0;
   unsigned long long rarest = ~0ull;
   for (int slot = 0; slot < CASE_INSN_COUNT; slot++) {
+    if (case_insn_dead[slot]) {
+      unsigned long long reached = g_insn_states[KIND_GENERATED][slot]
+                                   + g_insn_states[KIND_DIRECTED][slot];
+      printf("instruction %06" PRIX32 " unreachable (proven), states "
+             "reaching it=%llu\n", case_insns[slot], reached);
+      if (reached) g_proof_contradicted = 1;
+      seen++;
+      continue;
+    }
     if (g_insn_states[KIND_GENERATED][slot]) {
       seen++;
       continue;
@@ -2005,6 +2446,14 @@ static int coverage_failure(unsigned long long min_edge_states,
            "directed=%llu\n", case_edges[edge].from, case_edges[edge].to,
            generated, g_edge_focused[edge],
            g_edge_states[KIND_DIRECTED][edge]);
+    if (case_edge_dead[edge]) {
+      printf("edge %06" PRIX32 " -> %06" PRIX32 " infeasible (proven), not "
+             "required\n", case_edges[edge].from, case_edges[edge].to);
+      if (generated || g_edge_states[KIND_DIRECTED][edge])
+        g_proof_contradicted = 1;
+      edges++;
+      continue;
+    }
     if (generated < rarest) rarest = generated;
     if (generated >= min_edge_states) {
       edges++;
@@ -2023,13 +2472,34 @@ static int coverage_failure(unsigned long long min_edge_states,
   }
   for (int loop = 0; loop < CASE_LOOP_COUNT; loop++) {
     printf("loop %06" PRIX32 " back %06" PRIX32 " generated entered=%llu "
-           "zero=%llu one=%llu many=%llu directed entered=%llu%s%s\n",
+           "zero=%llu one=%llu many=%llu directed entered=%llu%s%s%s\n",
            case_loops[loop].head, case_loops[loop].back,
            g_loop_entered[KIND_GENERATED][loop], g_loop_zero[KIND_GENERATED][loop],
            g_loop_one[KIND_GENERATED][loop], g_loop_many[KIND_GENERATED][loop],
            g_loop_entered[KIND_DIRECTED][loop],
            case_loop_proven_zero[loop] ? " zero=impossible(proven)" : "",
-           case_loop_proven_one[loop] ? " one=impossible(proven)" : "");
+           case_loop_proven_one[loop] ? " one=impossible(proven)" : "",
+           case_loop_proven_many[loop] ? " many=impossible(proven)" : "");
+    if ((case_loop_proven_zero[loop]
+         && (g_loop_zero[KIND_GENERATED][loop]
+             || g_loop_zero[KIND_DIRECTED][loop]))
+        || (case_loop_proven_one[loop]
+            && (g_loop_one[KIND_GENERATED][loop]
+                || g_loop_one[KIND_DIRECTED][loop]))
+        || (case_loop_proven_many[loop]
+            && (g_loop_many[KIND_GENERATED][loop]
+                || g_loop_many[KIND_DIRECTED][loop]))) {
+      printf("loop %06" PRIX32 ": a state reached a count the tool proved "
+             "impossible\n", case_loops[loop].head);
+      g_proof_contradicted = 1;
+    }
+    if (case_insn_dead[g_loop_head_slot[loop]]
+        || (g_loop_back_edge[loop] >= 0
+            && case_edge_dead[g_loop_back_edge[loop]])) {
+      printf("loop %06" PRIX32 " unreachable or never repeated (proven), "
+             "not required\n", case_loops[loop].head);
+      continue;
+    }
     if (g_loop_entered[KIND_GENERATED][loop] == 0) {
       printf("uncovered loop %06" PRIX32 ": never entered\n",
              case_loops[loop].head);
@@ -2045,11 +2515,32 @@ static int coverage_failure(unsigned long long min_edge_states,
              case_loops[loop].head);
       failures = 1;
     }
-    if (g_loop_many[KIND_GENERATED][loop] == 0) {
+    if (!case_loop_proven_many[loop] && g_loop_many[KIND_GENERATED][loop] == 0) {
       printf("uncovered loop %06" PRIX32 ": no many-iteration state\n",
              case_loops[loop].head);
       failures = 1;
     }
+  }
+  for (int index = 0; index < CASE_DIVIDE_COUNT; index++) {
+    printf("divide %06" PRIX32 " zero_divisor_states=%llu%s\n",
+           case_divides[index].site, g_divide_zero_states[index],
+           case_divides[index].proven ? " (divisor proven nonzero)" : "");
+    if (g_divide_proven_hits[index])
+      printf("divide %06" PRIX32 ": %llu state(s) divided by zero where the "
+             "tool proved the divisor nonzero\n", case_divides[index].site,
+             g_divide_proven_hits[index]);
+    if (!case_divides[index].proven && g_divide_zero_states[index] == 0) {
+      printf("uncovered divide %06" PRIX32 ": no generated state divides by "
+             "zero there, and the tool cannot prove the divisor nonzero\n",
+             case_divides[index].site);
+      failures = 1;
+    }
+  }
+  if (g_proof_contradicted) {
+    printf("a state (generated, focused or directed) reached an edge, "
+           "instruction, loop count or zero divisor the tool proved "
+           "impossible: the proof is wrong\n");
+    failures = 2;
   }
   printf("coverage insns=%u/%d edges=%u/%d min_edge_states=%llu "
          "rarest_edge_states=%llu (generated states only)\n", seen,
@@ -2090,11 +2581,23 @@ static void build_tables(void)
                        * sizeof *g_edge_loop);
   g_loop_head_slot = malloc((CASE_LOOP_COUNT ? CASE_LOOP_COUNT : 1)
                             * sizeof *g_loop_head_slot);
+  g_loop_back_edge = malloc((CASE_LOOP_COUNT ? CASE_LOOP_COUNT : 1)
+                            * sizeof *g_loop_back_edge);
+  g_divide_slot = malloc((CASE_INSN_COUNT ? CASE_INSN_COUNT : 1)
+                         * sizeof *g_divide_slot);
   if (g_sync_slot == NULL || g_edge_head == NULL || g_edge_next == NULL
-      || g_edge_loop == NULL || g_loop_head_slot == NULL)
+      || g_edge_loop == NULL || g_loop_head_slot == NULL
+      || g_loop_back_edge == NULL || g_divide_slot == NULL)
     die("out of memory for the static tables");
-  for (int slot = 0; slot < CASE_INSN_COUNT; slot++)
+  for (int slot = 0; slot < CASE_INSN_COUNT; slot++) {
     g_edge_head[slot] = -1;
+    g_divide_slot[slot] = -1;
+  }
+  for (int index = 0; index < CASE_DIVIDE_COUNT; index++) {
+    int slot = find_slot(case_divides[index].site);
+    if (slot < 0) die("a divide site is not an instruction");
+    g_divide_slot[slot] = index;
+  }
   for (int edge = 0; edge < CASE_EDGE_COUNT; edge++) {
     int slot = find_slot(case_edges[edge].from);
     if (slot < 0) die("an edge starts at an instruction not in case_insns");
@@ -2111,10 +2614,12 @@ static void build_tables(void)
     int head = find_slot(case_loops[loop].head);
     if (head < 0) die("a loop head is not an instruction");
     g_loop_head_slot[loop] = head;
+    g_loop_back_edge[loop] = -1;
     for (int edge = 0; edge < CASE_EDGE_COUNT; edge++) {
       if (case_edges[edge].from == case_loops[loop].back
           && case_edges[edge].to == case_loops[loop].head) {
         g_edge_loop[edge] = loop;
+        g_loop_back_edge[loop] = edge;
         break;
       }
     }
@@ -2184,10 +2689,40 @@ void __sanitizer_cov_trace_pc_guard(uint32_t *guard)
 
 static const char *invalid_names[INVALID_REASONS] = {
   "none", "faults", "traps", "budget", "left", "other", "timeout",
-  "perturbed_faults",
+  "perturbed_faults", "no_return",
 };
 
 static unsigned long long g_invalid_counts[INVALID_REASONS];
+
+static unsigned long long g_no_return_shown;
+
+/* The original that does not return within INSN_BUDGET instructions, or
+   provably never returns, gives no outcome to compare: the state is
+   discarded and the candidate is not run on it. */
+static void count_invalid(uint64_t token)
+{
+  g_invalid_counts[g_invalid_reason]++;
+  if (g_invalid_reason != INVALID_NO_RETURN
+      && g_invalid_reason != INVALID_BUDGET)
+    return;
+  if (++g_no_return_shown > NO_RETURN_SHOWN) return;
+  if (g_invalid_reason == INVALID_NO_RETURN)
+    printf("original does not return (state %" PRIu64 "): loop head %06"
+           PRIX32 " came back with the same registers, flags and RAM after "
+           "%" PRIu64 " back edges; discarded, not compared\n", token,
+           g_no_return_pc, g_no_return_steps);
+  else if (g_invalid_reason == INVALID_BUDGET && g_run[0].budget_kind == 2)
+    printf("original does not return (state %" PRIu64 ") within %u sync "
+           "points; discarded, not compared\n", token, SYNC_CAP);
+  else
+    printf("original does not return (state %" PRIu64 ") within %d "
+           "instructions; discarded, not compared\n", token, g_insn_budget);
+}
+
+static unsigned long long original_no_return(void)
+{
+  return g_invalid_counts[INVALID_NO_RETURN] + g_invalid_counts[INVALID_BUDGET];
+}
 
 static int report_comparison_failure(const struct failure *failure, int kind,
                                      long line)
@@ -2200,6 +2735,140 @@ static int report_comparison_failure(const struct failure *failure, int kind,
   else
     printf("RESULT FAIL status=FAIL reason=%s\n", reason);
   return 1;
+}
+
+static int counter_index(unsigned reg)
+{
+  for (int index = 0; index < CASE_COUNTER_COUNT; index++)
+    if (case_counters[index].reg == reg) return index;
+  return -1;
+}
+
+/* Bit mask of the counter's dbf loops that took more than COUNTER_CAP back
+   edges, each on its own, in the original run just made. */
+static uint64_t counter_loops_above_cap(int index)
+{
+  uint64_t above = 0;
+  for (int loop = 0; loop < CASE_LOOP_COUNT && loop < 64; loop++)
+    if (((case_counters[index].loops >> loop) & 1u)
+        && g_run[0].loop_count[loop] > COUNTER_CAP)
+      above |= 1ull << loop;
+  return above;
+}
+
+/* Bit mask of every counter's dbf loops whose head the original run just
+   made reached. */
+static uint64_t counter_loops_entered(void)
+{
+  uint64_t entered = 0;
+  for (int index = 0; index < CASE_COUNTER_COUNT; index++)
+    for (int loop = 0; loop < CASE_LOOP_COUNT && loop < 64; loop++)
+      if (((case_counters[index].loops >> loop) & 1u)
+          && g_run[0].insn_seen[g_loop_head_slot[loop]])
+        entered |= 1ull << loop;
+  return entered;
+}
+
+static void print_loop_heads(uint64_t mask)
+{
+  const char *separator = "";
+  for (int loop = 0; loop < CASE_LOOP_COUNT && loop < 64; loop++) {
+    if (!((mask >> loop) & 1u)) continue;
+    printf("%s%06" PRIX32, separator, case_loops[loop].head);
+    separator = ",";
+  }
+}
+
+enum {
+  COUNTER_LINE_COVERED,
+  COUNTER_LINE_FAILED,
+  COUNTER_LINE_BUDGET
+};
+
+/* A caller-value line runs uncapped and needs a compared state both
+   unperturbed and perturbed at every sync point and every address it read:
+   each fill that is valid unperturbed is run again perturbed, so the
+   perturbed variant tests the same input. A dbf loop of the counter counts
+   as run above the cap only on a fill where it took more than COUNTER_CAP
+   back edges by itself in both passes; a line above the cap keeps trying
+   fills while a loop of its counter is still missing. Returns -1 on a
+   comparison failure, else a COUNTER_LINE_ outcome (FAILED after printing
+   a RESULT FAIL). */
+static int run_counter_line(long line, long counter_line,
+                            unsigned long long valid[KINDS],
+                            unsigned long long *invalid,
+                            struct failure *failure, uint64_t *above_cap)
+{
+  const struct directed_constraint *item =
+      &directed_constraints[directed_states[line].first];
+  int index = counter_index((unsigned)item->reg);
+  uint64_t wanted = index >= 0 && (item->value & 0xFFFFu) > COUNTER_CAP
+                        ? case_counters[index].loops : 0;
+  long plain = 0, perturbed = 0, attempts = 0, perturbed_attempt = 0;
+  int cut_short = 0;
+  int last_reason = INVALID_NONE;
+  uint32_t last_fault_pc = 0;
+  for (; attempts < COUNTER_LINE_ATTEMPTS && !cut_short
+         && (!perturbed || (wanted & ~above_cap[index]));
+       attempts++) {
+    uint64_t token = DIRECTED_TAG | ((uint64_t)(unsigned)line << 32)
+                     | (uint64_t)(unsigned)attempts;
+    uint64_t plain_above = 0;
+    for (int pass = 0; pass < 2; pass++) {
+      g_directed_perturb = pass;
+      memset(failure, 0, sizeof *failure);
+      int outcome = run_one(token, KIND_DIRECTED, failure);
+      g_directed_perturb = -1;
+      if (outcome < 0) return -1;
+      if (outcome == 0) {
+        (*invalid)++;
+        count_invalid(token);
+        last_reason = g_invalid_reason;
+        last_fault_pc = g_cpu.insn_pc & 0xFFFFFFu;
+        break;
+      }
+      valid[KIND_DIRECTED]++;
+      commit_coverage(KIND_DIRECTED, token);
+      uint64_t above = index >= 0 ? counter_loops_above_cap(index) : 0;
+      if (pass == 0) {
+        plain++;
+        plain_above = above;
+      } else if (perturb_incomplete()) {
+        cut_short = 1;
+      } else {
+        if (!perturbed) perturbed_attempt = attempts + 1;
+        perturbed++;
+        if (index >= 0) above_cap[index] |= plain_above & above;
+      }
+    }
+  }
+  if (perturbed) {
+    printf("counter line %ld (d%u.w=0x%04X): compared unperturbed and "
+           "perturbed at every sync point on the same fill (attempt %ld); "
+           "loops of d%u above 0x%X in both passes so far: ", counter_line,
+           (unsigned)item->reg, (unsigned)item->value, perturbed_attempt,
+           (unsigned)item->reg, COUNTER_CAP);
+    if (index >= 0 && above_cap[index]) print_loop_heads(above_cap[index]);
+    else printf("none");
+    printf("\n");
+    return COUNTER_LINE_COVERED;
+  }
+  if (cut_short) {
+    printf("counter line %ld (d%u.w=0x%04X): the perturbed variant was cut "
+           "short (%s), so its later reads were never checked against stale "
+           "values\n", counter_line, (unsigned)item->reg,
+           (unsigned)item->value, perturb_incomplete_why());
+    return COUNTER_LINE_BUDGET;
+  }
+  printf("counter line %ld (d%u.w=0x%04X, a value a caller loads): %s in %ld "
+         "attempts (last: %s at pc=%06" PRIX32 ")\n", counter_line,
+         (unsigned)item->reg, (unsigned)item->value,
+         plain ? "no fill valid unperturbed was also valid perturbed"
+               : "no valid state", attempts, invalid_names[last_reason],
+         last_fault_pc);
+  printf("RESULT FAIL status=FAIL reason=%s\n",
+         plain ? "counter_line_unperturbed" : "caller_counter_uncovered");
+  return COUNTER_LINE_FAILED;
 }
 
 int main(int argc, char **argv)
@@ -2220,7 +2889,14 @@ int main(int argc, char **argv)
   if (states < 1 || directed_variants < 0 || min_edge_states < 1)
     die("invalid state or limit argument");
 
-  signal(SIGALRM, alarm_handler);
+  /* sigaction, not signal: under _POSIX_C_SOURCE glibc's signal() resets
+     the handler after one delivery, and the next alarm kills the process. */
+  struct sigaction alarm_action;
+  memset(&alarm_action, 0, sizeof alarm_action);
+  alarm_action.sa_handler = alarm_handler;
+  sigemptyset(&alarm_action.sa_mask);
+  if (sigaction(SIGALRM, &alarm_action, NULL) != 0)
+    die("cannot install the SIGALRM handler");
   check_cpu_layout();
   build_tables();
   allocate_runs();
@@ -2234,13 +2910,51 @@ int main(int argc, char **argv)
   unsigned long long aliased_states = 0;
   struct failure failure;
 
+  long infeasible_lines = 0;
+  unsigned long long writer_perturbed[DIRECTED_WRITER_LINE_COUNT
+                                      ? DIRECTED_WRITER_LINE_COUNT : 1];
+  unsigned long long writer_cut_short[DIRECTED_WRITER_LINE_COUNT
+                                      ? DIRECTED_WRITER_LINE_COUNT : 1];
+  uint64_t writer_entered[DIRECTED_WRITER_LINE_COUNT
+                          ? DIRECTED_WRITER_LINE_COUNT : 1];
+  uint64_t writer_entered_full[DIRECTED_WRITER_LINE_COUNT
+                               ? DIRECTED_WRITER_LINE_COUNT : 1];
+  memset(writer_perturbed, 0, sizeof writer_perturbed);
+  memset(writer_cut_short, 0, sizeof writer_cut_short);
+  memset(writer_entered, 0, sizeof writer_entered);
+  memset(writer_entered_full, 0, sizeof writer_entered_full);
+  long counter_lines_cut_short = 0;
+  uint64_t counter_above_cap[CASE_COUNTER_COUNT ? CASE_COUNTER_COUNT : 1];
+  memset(counter_above_cap, 0, sizeof counter_above_cap);
   for (long line = 0; line < DIRECTED_STATE_COUNT; line++) {
     long got = 0;
     long attempts = 0;
-    while (got < directed_variants
-           && attempts < directed_variants * DIRECTED_ATTEMPT_FACTOR) {
-      uint64_t token = DIRECTED_TAG | ((uint64_t)(unsigned)line << 32)
-                       | (uint64_t)(unsigned)attempts;
+    long counter_line = line - DIRECTED_WRITER_STATE_COUNT;
+    int is_writer_line = counter_line < 0;
+    int is_counter_line = counter_line >= 0 && counter_line < COUNTER_LINE_COUNT;
+    int tool_line = counter_line >= COUNTER_LINE_COUNT;
+    long attempt_cap = tool_line ? TOOL_DIRECTED_ATTEMPTS
+                                 : directed_variants * DIRECTED_ATTEMPT_FACTOR;
+    int last_reason = INVALID_NONE;
+    uint32_t last_fault_pc = 0, last_fault_addr = 0;
+    if (is_counter_line) {
+      int outcome = run_counter_line(line, counter_line, valid, &invalid,
+                                     &failure, counter_above_cap);
+      if (outcome < 0)
+        return report_comparison_failure(&failure, KIND_DIRECTED, line);
+      if (outcome == COUNTER_LINE_FAILED) return 1;
+      if (outcome == COUNTER_LINE_BUDGET) counter_lines_cut_short++;
+      continue;
+    }
+    while (got < directed_variants && attempts < attempt_cap) {
+      /* A writer's replicas (replica * lines + line) alternate which
+         variant they try first, so each line, above the cap or not, is also
+         checked against stale reads. */
+      uint64_t low = (uint64_t)(unsigned)attempts;
+      if (is_writer_line)
+        low ^= (uint64_t)((line / (DIRECTED_WRITER_LINE_COUNT
+                                   ? DIRECTED_WRITER_LINE_COUNT : 1)) & 1);
+      uint64_t token = DIRECTED_TAG | ((uint64_t)(unsigned)line << 32) | low;
       attempts++;
       memset(&failure, 0, sizeof failure);
       int outcome = run_one(token, KIND_DIRECTED, &failure);
@@ -2248,18 +2962,93 @@ int main(int argc, char **argv)
         return report_comparison_failure(&failure, KIND_DIRECTED, line);
       if (outcome == 0) {
         invalid++;
-        g_invalid_counts[g_invalid_reason]++;
+        count_invalid(token);
+        last_reason = g_invalid_reason;
+        last_fault_pc = g_cpu.insn_pc & 0xFFFFFFu;
+        last_fault_addr = g_run[0].fault_addr;
         continue;
       }
       valid[KIND_DIRECTED]++;
       got++;
+      if (is_writer_line) {
+        long writer = line % (DIRECTED_WRITER_LINE_COUNT
+                              ? DIRECTED_WRITER_LINE_COUNT : 1);
+        uint64_t entered = counter_loops_entered();
+        writer_entered[writer] |= entered;
+        if (g_state_perturbed && perturb_incomplete())
+          writer_cut_short[writer]++;
+        else if (g_state_perturbed) {
+          writer_perturbed[writer]++;
+          writer_entered_full[writer] |= entered;
+        }
+      }
       commit_coverage(KIND_DIRECTED, token);
     }
     if (got == 0 && directed_variants > 0) {
+      /* A pair or relation the tool drew can fix input values the original
+         cannot run on (an odd word index, a pointer of 1, an index past a
+         ROM table): no state with those values exists, in the game either.
+         A writer's states.txt line states a real input and must run. */
+      if (tool_line) {
+        if (++infeasible_lines <= INFEASIBLE_LINES_SHOWN)
+          printf("directed tool line %ld infeasible: the original is "
+                 "invalid in all %ld attempts (last: %s at pc=%06" PRIX32
+                 " address=%08" PRIX32 "), not compared\n",
+                 counter_line - COUNTER_LINE_COUNT, attempts,
+                 invalid_names[last_reason], last_fault_pc,
+                 last_fault_addr);
+        continue;
+      }
       printf("directed state line %ld never produced a valid state\n", line);
       printf("RESULT FAIL status=FAIL reason=directed_state_invalid\n");
       return 1;
     }
+  }
+  printf("directed tool lines=%ld infeasible=%ld caller_counter_lines=%d\n",
+         (long)DIRECTED_STATE_COUNT - DIRECTED_WRITER_STATE_COUNT
+             - COUNTER_LINE_COUNT,
+         infeasible_lines, COUNTER_LINE_COUNT);
+  for (int writer = 0; writer < DIRECTED_WRITER_LINE_COUNT; writer++) {
+    printf("writer line %d: perturbed replicas compared in full=%llu, cut "
+           "short=%llu\n", writer + 1, writer_perturbed[writer],
+           writer_cut_short[writer]);
+    /* A complete replica that skipped a counted loop the line reaches says
+       nothing about stale reads in that loop. */
+    uint64_t missing = writer_entered[writer] & ~writer_entered_full[writer];
+    if ((writer_perturbed[writer] && !missing) || directed_variants == 0)
+      continue;
+    if (missing) {
+      printf("writer line %d: no replica perturbed in full ran through the "
+             "counted loop(s) ", writer + 1);
+      print_loop_heads(missing);
+      printf(" that its other replicas reach\n");
+    } else {
+      printf("writer line %d: no perturbed variant was compared in full\n",
+             writer + 1);
+    }
+    printf("RESULT FAIL status=FAIL reason=%s\n",
+           writer_cut_short[writer] ? "writer_line_perturb_budget"
+                                    : "writer_line_unperturbed");
+    return 1;
+  }
+  if (counter_lines_cut_short) {
+    printf("%ld caller value line(s) could not be perturbed at every sync "
+           "point and address; the function is refused rather than tested "
+           "without it\n", counter_lines_cut_short);
+    printf("RESULT FAIL status=FAIL reason=counter_line_perturb_budget\n");
+    return 1;
+  }
+  for (int index = 0; index < CASE_COUNTER_COUNT; index++) {
+    uint64_t missing = case_counters[index].loops & ~counter_above_cap[index];
+    if (!case_counters[index].above_cap || !missing) continue;
+    printf("counter d%u: a caller loads it above 0x%X, but no caller value "
+           "line ran the dbf loop(s) ", (unsigned)case_counters[index].reg,
+           COUNTER_CAP);
+    print_loop_heads(missing);
+    printf(" above 0x%X by itself, unperturbed and perturbed in full\n",
+           COUNTER_CAP);
+    printf("RESULT FAIL status=FAIL reason=caller_counter_loop_uncovered\n");
+    return 1;
   }
 
   long random_valid = 0;
@@ -2274,7 +3063,7 @@ int main(int argc, char **argv)
       return report_comparison_failure(&failure, KIND_GENERATED, -1);
     if (outcome == 0) {
       invalid++;
-      g_invalid_counts[g_invalid_reason]++;
+      count_invalid(token);
       continue;
     }
     valid[KIND_GENERATED]++;
@@ -2307,7 +3096,7 @@ int main(int argc, char **argv)
         return report_comparison_failure(&failure, KIND_FOCUSED, -1);
       if (outcome == 0) {
         invalid++;
-        g_invalid_counts[g_invalid_reason]++;
+        count_invalid(token);
         continue;
       }
       focused_valid++;
@@ -2350,7 +3139,7 @@ int main(int argc, char **argv)
         return report_comparison_failure(&failure, KIND_DIRECTED, line);
       if (outcome == 0) {
         invalid++;
-        g_invalid_counts[g_invalid_reason]++;
+        count_invalid(token);
         continue;
       }
       valid[KIND_DIRECTED]++;
@@ -2384,9 +3173,27 @@ int main(int argc, char **argv)
          g_outside_target_states, g_exit_states, valid[KIND_GENERATED]);
   return 0;
 #else
-  if (coverage_failure(min_edge_states, &seen, &edges, &rarest)) {
-    printf("RESULT FAIL status=FAIL reason=coverage\n");
+  int coverage = coverage_failure(min_edge_states, &seen, &edges, &rarest);
+  if (coverage) {
+    printf("RESULT FAIL status=FAIL reason=%s\n",
+           coverage == 2 ? "proof_contradicted" : "coverage");
     return 1;
+  }
+  printf("perturbed compared ordinary states=%llu, cut short by the "
+         "perturbation budget or read set=%llu (at most 1 in %u)\n",
+         g_perturbed_compared, g_perturbed_truncated, PERTURB_TRUNCATED_SHARE);
+  if (g_perturbed_truncated * PERTURB_TRUNCATED_SHARE > g_perturbed_compared) {
+    printf("RESULT FAIL status=FAIL reason=perturb_truncated\n");
+    return 1;
+  }
+  for (int index = 0; index < CASE_COUNTER_COUNT; index++) {
+    const struct verify_counter *counter = &case_counters[index];
+    printf("counter d%u: the cap rewrote its low word to below 0x%X in %llu "
+           "compared states (%llu of them tool directed lines that drew it "
+           "above 0x%X); %u caller value(s) ran uncapped\n",
+           (unsigned)counter->reg, COUNTER_CAP + 1u, g_counter_capped[index],
+           g_counter_tool_capped[index], COUNTER_CAP,
+           (unsigned)counter->values);
   }
 #endif
 
@@ -2394,12 +3201,16 @@ int main(int argc, char **argv)
          "insns=%u insns_total=%d edges=%u edges_total=%d loops=%d "
          "rarest_edge=%llu min_edge=%llu exits=%u/%u exit_states=%llu "
          "jump_targets=%u/%d max_lump=%" PRId64
-         " max_lump_from=%06" PRIX32 " max_lump_to=%06" PRIX32 "\n",
+         " max_lump_from=%06" PRIX32 " max_lump_to=%06" PRIX32
+         " zero_divisors=%u/%u divide_seeded=%llu unreachable=%u"
+         " original_no_return=%llu perturbed=%llu perturb_truncated=%llu\n",
          valid[KIND_GENERATED], focused_valid, valid[KIND_DIRECTED], invalid, seen,
          CASE_INSN_COUNT, edges, CASE_EDGE_COUNT, CASE_LOOP_COUNT, rarest,
          min_edge_states, count_bits(g_exit_kinds_seen),
          count_bits(exit_kinds_total()), g_exit_states,
          jump_targets_seen(), CASE_JUMP_TARGET_COUNT,
-         g_max_lump, g_max_lump_from, g_max_lump_to);
+         g_max_lump, g_max_lump_from, g_max_lump_to, zero_divisor_sites(),
+         unproven_divides(), g_divide_seeded_states, unreachable_count(),
+         original_no_return(), g_perturbed_compared, g_perturbed_truncated);
   return 0;
 }

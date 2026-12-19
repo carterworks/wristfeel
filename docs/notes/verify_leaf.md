@@ -136,6 +136,240 @@ smallest `n`. Anything else (`0C8A98`'s counter is a RAM byte; `022D38` leaves
 its loop early) is refused with the reason, and the generator must reach the
 counts. The verify log prints each loop's proof or the reason there is none.
 
+A second proof needs no override: `tools/verify_loops.py` executes the
+original abstractly from unknown registers and unknown RAM (immediates and
+ROM are known; a register is a value with a mask of known bits, a flag is 0,
+1 or unknown), follows both edges of every branch its known flags do not
+decide, and carries each loop's per-run class (zero, one, many back-edge
+traversals once the head ran, as the harness counts them) in its state.
+States at one instruction with the same classes are kept apart up to eight
+and then joined, so it ends. A class no completed path reaches is impossible
+in every run of the original, and the harness does not ask for it
+(`many=impossible(proven)` and so on in the loop line); the log prints
+`loop HEAD: per-run count X impossible (proven: ...)`. It claims nothing for
+a function with an instruction other than a branch that continues inside the
+function (`012956`'s `jmp` at `01296C` to `00631A`: `... continues inside the
+function at 00631A; a path through it is not followed, so no count is
+claimed`), and neither proof claims a count at a head with more than one back
+edge (`0049CC` head `0049D8`, `0073B6` head `0073F4`: `the back edges at ...
+share the head; ... no count is claimed`), because each counts one edge's
+traversals while the harness counts the head's. This covers a counter
+from an immediate stepped by a constant to a constant exit (`053614`: d0 from
+0 by 1 to 4; `0044B2`: 8 shifted right to 0), a `dbf` whose count comes from
+ROM (`00B6C6` walks a fixed ROM table), and a count of 1 that makes "many"
+impossible (`057404`, `05B492`, `006BEC`). An instruction it does not model
+makes its operands or everything unknown, which only loses proofs. Every
+proven-impossible class, from either proof, is also checked against every
+state: a generated or directed state that reaches one fails the run with
+`proof_contradicted`.
+
+## Outside events, unreachable code, and states that never return
+
+**Division by zero.** The translated `divu`/`divs` calls
+`m68k_trap(c, SITE, "division by zero")`, which in the game prints the site
+and ends the program. In the harness that trap at a divide site of the
+function is an exit of kind `divide_by_zero` whose target is the site; the
+candidate must end the same state with `m68k_divide_by_zero(c, SITE)`
+(`src/platform/m68k_hand.h`; the lint requires a literal `divu`/`divs`
+address of the function). Kind, site and the syncs before it are compared;
+registers, flags, time and RAM after it are not, because the game has
+stopped. The game's trap report does show them (`src/platform/trap_report.c`
+writes every register and the words at `a7`), so a candidate that keeps
+values in C locals reports different registers there; that report is for
+diagnosis and is excluded from what is compared. Its `site:` line is
+`c->insn_pc`, which in hand code is the last `SYNC` address, so
+`m68k_divide_by_zero` sets `c->insn_pc` to the divide's address before it
+traps, as `INSN` has in the exact build. `check-hand-helpers` requires that
+site: its `divu.w-site` and `divs.w-site` cases put a `nop` before the divide,
+so the last `SYNC` is not the divide, and the trap's `trap site=` line must
+name the divide in both modes (without the assignment the hand side names
+the entry and the check fails). For every divide whose divisor is not an immediate the tool tries to
+prove it nonzero from the straight-line chain before it (for example `055D98`
+in `055CC6`: the divide at `055D84` already trapped on zero); one generated
+state in eight that reaches an unproven divide clears the start register or
+RAM word whose value the divisor held, and keeps that change when the
+original then traps there. Coverage needs a zero-divisor state at every
+unproven divide (`divide SITE zero_divisor_states=N`, `uncovered divide` when
+0), and the PASS line says `zero_divisors=<sites reached>/<unproven sites>
+divide_seeded=<states seeded with a zero divisor that trapped>`. A proven
+divisor is checked against the states too: a compared state of any kind that
+traps at a divide proven nonzero fails the run with `proof_contradicted`
+(`divide SITE: N state(s) divided by zero where the tool proved the divisor
+nonzero`; `divide-proof-control` in the self-test).
+A divisor from memory is not seeded; such a function needs its states or is
+refused by coverage. The lint refuses a C `/` or `%` by anything but a
+nonzero constant or a local (or parameter) tested against zero first in the
+same function: `if (v != 0) { ... v ... }`, `if (v == 0) ... else { ... }`,
+or an earlier `if (v == 0) ...;` in the same block whose last statement is
+`return` or `m68k_divide_by_zero(...)`; C division by zero is undefined where
+the 68000 traps.
+
+**Edges the flags decide.** For each conditional branch the tool walks the
+chain of single-predecessor instructions before it, tracking the values a
+data register's low word can hold and the flags N Z V C can take. When every
+reachable flag combination takes the branch (or none does), the other edge is
+infeasible: `edge FROM -> TO infeasible (proven: ...)` and every instruction
+only that edge reaches is unreachable. Those are not required for coverage,
+and a state that reaches one fails the run with `proof_contradicted`; this
+holds for generated, focused and directed states alike (focused states count
+as generated ones in every proof check)
+(`02AC70`: `cmpi.b #$80` then `bge` is always taken; `0057BA`: `bmi` after an
+untaken `bpl`).
+
+**Originals that do not return.** On the original side, without the
+sync-point perturbation, a loop head reached again with the same registers,
+flags and RAM repeats forever (the original reads only ROM and RAM): Brent's
+cycle finder over back-edge traversals stops such a state at once. Such a
+state, and one whose original is still running after 4,000,000 instructions
+or 1,048,576 sync points, is discarded, counted in `no_return` / `budget` and
+in the PASS field `original_no_return` (always printed), and its first ten are
+printed (`original does not return (state N): ...; discarded, not compared`).
+The candidate is not run on it, so nothing is required of the candidate there
+and nothing is checked: a candidate that returns where the original loops
+forever is not caught (`020794`, `024C20`).
+
+**Perturbation work.** A perturbed state rewrites RAM the original read at
+every sync point, so its cost grows with sync points times read addresses.
+Once a state has spent 2^24 such steps, its later sync points are not
+perturbed, on both sides alike (each side counts its own steps, and the
+count per sync point is the same on both), and the state is still compared
+but counts as cut short. A state that read more than 4,096 distinct
+addresses (the read log's size) counts as cut short too: the addresses past
+the log are never perturbed. Perturbation is the only check of contract
+rule 7 (RAM read again after a sync point), so:
+
+- an ordinary state (generated, focused, or a tool line, all with counters
+  capped) cut short is tolerated up to one in eight, counted over ordinary
+  states only; past that the run fails `perturb_truncated`. The first ten
+  are printed (`perturbed state N: ...; compared, counted as cut short`),
+  then `perturbed compared ordinary states=N, cut short by the perturbation
+  budget or read set=T (at most 1 in 8)`, and the PASS line
+  `perturbed=N perturb_truncated=T` counts the same ordinary states;
+- an uncapped line (a writer `states.txt` line or a caller value) is the
+  only state that runs its long count, so it has no such share: its
+  perturbed variant counts only if it was perturbed at every sync point and
+  every address it read. A caller-value line whose perturbed variant is cut
+  short stops retrying and, after every directed line has run, fails
+  `counter_line_perturb_budget`; a writer line whose perturbed variants
+  were all cut short fails `writer_line_perturb_budget`. The function is
+  refused, not tested without the check, and stays translated. The log
+  prints `writer line N: perturbed replicas compared in full=F, cut
+  short=T` for each writer line.
+
+Before the budget, a perturbed state of `062186`'s correct copy on a
+directed line was still running after 3 s under the sanitizer on a quiet
+machine (182,909 instructions, 60,202 sync points), and the wall alarm, not
+the function, decided whether it was compared; today its caller lines are
+perturbed in full (1,407 and 2,815 back edges, nothing cut short).
+
+**No wall clock decides a state.** Every discard above is a count of
+instructions or sync points or the cycle proof, and the perturbation stops on
+a count of steps, so the states compared are
+the same on a loaded and an idle machine. The alarm per side per state (60 s)
+is only a hang guard, set far above any run the budgets allow: when it fires
+on the original the run fails with `original_timeout` (with the instructions
+and sync points run so far), and on the candidate with `candidate_timeout`;
+neither discards the state. The SIGALRM handler is installed with
+`sigaction`: under `_POSIX_C_SOURCE` glibc's `signal()` resets it after one
+delivery, and the next alarm killed the harness (`exit -14`).
+
+**Counters from the caller.** A `dbf` counter whose value at the loop is the
+caller's (walking back from the loop's entry edges reaches the function entry
+through no write of it but `dbf`, `addq` and `subq` steps) runs up to 65,536
+iterations on a random word. Generated and focused states and tool pair and
+relation lines keep its low word at most 255 (modulo 256). A tool line that
+drew it above 255 keeps its other constraints, and the rewrite is counted
+apart: the tool draws thousands of such lines, many at the `dbf` boundary
+0xFFFF, and running them uncapped took more than eight minutes of the
+sanitizer build for `014F22` alone. Writer `states.txt` lines and the
+caller values below are never capped. Above the cap, the counter is tested
+as follows:
+
+- For each caller (an edge into the entry from `build/analysis/callgraph.json`,
+  or a fall into it) the tool walks back from the call to an immediate load of
+  the register (`moveq`, `move.w/.l #n`, `clr.w/.l`). The walk follows a
+  call's fall-through too: a path that meets a call is unknown (the
+  liveness table's `written=` lists a function's own writes, not its
+  callees'), and so is a path that ends anywhere but the caller's entry
+  (`004FCA`'s d6 at the `jsr $005050` inside its loop). Any reference to
+  the function that lies in no analysed instruction makes every caller value
+  unknown, so a caller the analysis cannot see is never silently left out.
+  The ROM is searched for the entry as a 32-bit word anywhere (`jsr`, `jmp`,
+  `pea`, `lea`, `move` of an absolute long, and pointer tables), for `jsr`,
+  `jmp`, `pea` and `lea` abs.w when the entry is below 0x8000, and for every
+  8- and 16-bit pc-relative `bra`, `bsr`, `bcc`, `dbcc` and `jsr`, `jmp`,
+  `pea`, `lea` d16(pc) whose target is the entry (`005416`: the long word of
+  `jsr $005416` at `00BDAA`). A hit in data only makes the values unknown,
+  which refuses the function, never accepts more. Three forms are not
+  searched: a table of offsets relative to a base outside the analysis; for
+  an entry below 0x8000, a bare 16-bit word (`dc.w fn`, `movea.w #fn,An`,
+  `move.w #fn,...`), since every such word in the ROM would refuse most low
+  entries; and a reference inside an analysed instruction that is not a
+  call (`lea fn(pc),An`, `lea fn,An`, `pea`, `move.l #fn`) followed by an
+  indirect call the call graph may not resolve. For the seven eligible
+  counter functions every analysed reference is a `jsr`, `jmp` or `bsr`
+  (and `005F64`'s own `dbf`). Each value found is a required directed line
+  `dN.w=value` (`062186`: d7 = 0x057F, 0x0AFF; `005F64`: d7 = 0xF, 0x1F;
+  `055608`: d7 = 0x1F), counted as `caller_counter_lines=N` on the PASS
+  line.
+- When any caller's value is unknown (`014F1E`, `014F22`, `014F26`, whose
+  table callers compute d5 with `subq`; `005416` for the long word at
+  `00BDAA`), the function is refused with `caller_counter_unknown` before
+  any state runs, whatever writer `states.txt` lines it has; the reasons
+  are printed (`counter dN: ...`). No seed can change this: the reasons
+  come from the call graph and the ROM, not from the states. Such
+  functions stay translated, and a writer of hand-written functions should
+  not pick them. An earlier round tested such counters on range lines
+  (values across 0x0100..0xFFFF); each fix let another wrong copy through
+  on some seed (the last one: a wrong `005416` whose first dbf loop, chosen
+  by a RAM mode byte on about one fill in 256, never ran above 0xFF), so
+  they were removed.
+- Every caller-value line must give a compared state twice: the same fill
+  unperturbed and perturbed in full (above; up to 32 fills are tried). No
+  valid fill fails the run with `caller_counter_uncovered`; a valid fill
+  never valid perturbed fails it with `counter_line_unperturbed`. When a
+  caller loads the counter above 0xFF, each `dbf` loop of the counter must
+  also run above 0xFF **by itself** on some caller-value line above 0xFF,
+  in both the unperturbed pass and the complete perturbed pass of the same
+  fill: the harness reads the original's back-edge count of each loop
+  after each pass. Such a line keeps trying fills while a loop is missing;
+  a loop still missing after every line fails the run with
+  `caller_counter_loop_uncovered` (`counter dN: a caller loads it above
+  0xFF, but no caller value line ran the dbf loop(s) ... above 0xFF by
+  itself`). When every caller value is at most 0xFF the capped states
+  already cover what the callers pass, and nothing more is required. The
+  log prints `counter line N (dN.w=...): compared unperturbed and perturbed
+  at every sync point on the same fill (attempt K); loops of dN above 0xFF
+  in both passes so far: <heads>`. `caller-loop-coverage-control` in the
+  self-test raises the threshold out of reach and requires that failure.
+- Writer lines may set the counter above 0xFF as extra states, but they
+  unlock nothing. They are run in 64 replicas, which alternate whether
+  they try a perturbed or an unperturbed variant first; a writer line with
+  no perturbed variant compared in full fails the run with
+  `writer_line_unperturbed`. A complete replica counts only for the
+  counted loops it ran through: when the line's replicas reach a caller
+  counter's `dbf` loop and no replica perturbed in full did, the run fails
+  the same way (`writer line N: no replica perturbed in full ran through
+  the counted loop(s) ...`). `perturbed-lines-control` removes the
+  replicas' alternation and `caller-loop-coverage-control` drops the loops
+  a complete replica ran through; each requires its failure.
+
+The log prints `counter dN (dbf at ...) comes from the caller: ...`, the
+caller values or the reason each is unknown, and after the run what the cap
+did: `counter dN: the cap rewrote its low word to below 0x100 in K compared
+states (T of them tool directed lines that drew it above 0xFF); V caller
+value(s) ran uncapped`.
+
+**Tool directed lines the original cannot run.** A pair or relation the tool
+draws can fix input values on which the original faults in every variant (an
+odd word index, a pointer of 1, an index past a ROM table). Such a tool line
+is reported (`directed tool line N infeasible: ...`) and counted
+(`directed_infeasible=<n>/<tool lines>` on the PASS line), never compared; a
+writer's `states.txt` line that never runs still fails with
+`directed_state_invalid`. Directed states now get pointer repair, which never
+rewrites a byte the line fixes, and a pair is never drawn for a read whose
+index register is not an input.
+
 ## The lint (source rules)
 
 The candidate source is lexed twice: as written (no line splices, no
@@ -153,8 +387,9 @@ that come from the candidate file). Refused:
 | string and character literals, initializer lists with more than four numbers, any subscript other than `c->d[]`/`c->a[]`, integer literals wider than 32 bits, octal literals, floating literals | a copied ROM table in any shape (review x4, AGENTS.md rule 1) |
 | `&` except `&local` as a whole argument of the candidate's own static function, on a local declared with an initializer; casts to pointer types; `&&label`, computed `goto` | stack-address probes, pointer walks, uninitialised out-parameters |
 | file-scope objects or prototypes, `static` locals, non-static helpers | state across calls, symbols |
-| calls to anything but `rd*`/`wr*`, `m68k_flags_*`, `m68k_cc_*`, `m68k_rts`, `m68k_get_sr`, `m68k_get_ccr`, `names.h` `static inline` helpers and the candidate's own static functions; `c` passed to anything else; direct `m68k_jump`, `m68k_call`, or a `fn_`/`hand_` name | platform calls, SR writes, raw `m68k_sync_point`, calls outside this rung |
+| calls to anything but `rd*`/`wr*`, `m68k_flags_*`, `m68k_cc_*`, `m68k_rts`, `m68k_get_sr`, `m68k_get_ccr`, the cycle helpers `m68k_mulu_extra_cycles`, `m68k_muls_extra_cycles`, `m68k_divu_cycles`, `m68k_divs_cycles` and `m68k_refresh_skip` (the translation's own; `check-hand-helpers` proves the first against the translator's inline popcount), `m68k_divide_by_zero(c, literal divu/divs address of the function)`, `names.h` `static inline` helpers and the candidate's own static functions; `c` passed to anything else; direct `m68k_jump`, `m68k_call`, or a `fn_`/`hand_` name | platform calls, SR writes, raw `m68k_sync_point`, calls outside this rung |
 | `m68k_jump_to` except as `(c, target, literal exit site)`: at a direct exit the target is a literal in the analysed exit-target set; at a computed-jump site the target is an expression (or a literal in the recovered target set where one exists); the origin is that exit's site | a jump to any other address is not a leaf exit |
+| a `/` or `%` by anything but a nonzero constant or a local tested against zero first (see "Division by zero") | C division by zero is undefined behaviour |
 | `SYNC` or `m68k_rts` outside `hand_XXXXXX`; the first statement not `SYNC(0xENTRY)`; a `SYNC` address not in `sync=` or a declared one missing | contract rules 1-2 |
 
 `CHARGE` is allowed in static helpers: it is `c->pending += n` with no
@@ -168,15 +403,20 @@ Each of the four objects is read as ELF (review P6):
   mergeable compiler constant pools, at most 64 bytes in total (no candidate
   in `candidates/` needs more than 16; clang emits them for vector stores);
   `.rodata` only as a switch jump table (every entry a relocation to `.text`,
-  no other byte); nothing writable or thread-local;
+  no other byte); `.rodata.str1.N` only as mergeable strings holding exactly
+  `division by zero\0` (the report `m68k_divide_by_zero` passes); nothing
+  writable or thread-local;
 - symbols: exactly one global, `hand_XXXXXX` in `.text`; no data object, not
-  even a local one (`.Lswitch.table.*` is refused);
-- undefined symbols, one explicit list per build: game `m68k_sync m68k_jump rom
-  rom_size ram io_read8 io_read16 io_write8 io_write16 memset memcpy
-  __stack_chk_fail`; trace the same plus `m68k_trace`; harness `-O2` `rd8 rd16
-  rd32 wr8 wr16 wr32 m68k_sync m68k_jump memset memcpy __stack_chk_fail`;
-  sanitizer the harness list plus the named `__ubsan_handle_*_abort`,
-  `__asan_*` and `__sanitizer_cov_trace_pc_guard*` entry points.
+  even a local one (`.Lswitch.table.*` is refused), except clang's `.L.str`
+  label of that string;
+- undefined symbols, one explicit list per build: game `m68k_sync m68k_jump
+  m68k_trap rom rom_size ram io_read8 io_read16 io_write8 io_write16 memset
+  memcpy __stack_chk_fail`; trace the same plus `m68k_trace`; harness `-O2`
+  `rd8 rd16 rd32 wr8 wr16 wr32 m68k_sync m68k_jump m68k_trap memset memcpy
+  __stack_chk_fail`; sanitizer the harness list plus the named
+  `__ubsan_handle_*_abort`, `__ubsan_handle_builtin_unreachable` (the check
+  that the `_Noreturn` trap does not return), `__asan_*` and
+  `__sanitizer_cov_trace_pc_guard*` entry points.
 
 ## Eligibility
 
@@ -300,12 +540,20 @@ choose points on boundaries of the logic and check them with `SYNC=`.
 The last line is `PASS: verify-leaf FN=... states= coverage=insns/insns
 edges=e/e rarest_edge=n seed=s source=<sha256 prefix of the source>
 hand_seeds=h directed_pairs=u/p relational=u/p exits=k/k exit_states=n
-jump_targets=k/k [lint=skipped] equal_on=sampled_states (not a proof: a
+jump_targets=k/k [zero_divisors=z/z divide_seeded=n]
+[caller_counter_lines=n] original_no_return=n
+perturbed=n perturb_truncated=n
+[lint=skipped] equal_on=sampled_states (not a proof: a
 difference confined to input values the generator does not produce is not
 ruled out)` or `FAIL: verify-leaf FN=... seed=s <reason>`. Reasons: a lint or
 object message; `register_dN`, `flag_x`, `time`, `ram`, `cpu_<field>`,
 `sync_sequence`, `extra_sync`, `missing_sync`, `extra_read`, `lump`,
 `candidate_fault`, `candidate_trap`, `candidate_budget`, `candidate_timeout`,
+`original_timeout`, `proof_contradicted`, `caller_counter_unknown`,
+`caller_counter_uncovered`, `caller_counter_loop_uncovered`,
+`counter_line_unperturbed`, `counter_line_perturb_budget`,
+`writer_line_unperturbed`, `writer_line_perturb_budget`,
+`perturb_truncated`,
 `left_function`, `exit_kind`, `exit_target`, `coverage` (including an
 uncovered recovered jump target), `not_enough_valid_states`,
 `directed_state_invalid`, or `static check: jump-out target <ADDR> is not an
@@ -337,7 +585,7 @@ agree` is in `result.txt` above it. Warnings never fail.
 | R8 | warning | non-blank lines that are not only braces, directives excluded, more than 3 x instructions |
 | R9 | warning | `CHARGE` calls more than exits (`m68k_rts` or `m68k_jump_to`) + `SYNC`s + 2 |
 | R10 | error | `m68k_flags_*` calls more than 2 x (exits + `SYNC`s); exits are `m68k_rts` and `m68k_jump_to` |
-| R11 | error | any integer literal in the file, including a local `#define` value, except literals inside `SYNC(...)`/`CHARGE(...)` arguments, literal targets and exit sites of `m68k_jump_to(...)`, and small `<<`/`>>` shift counts, whose value mod 2^32 is neither generic (`0`-`4`, `7`, `8`, `15`, `16`, `24`, `31`, `32`, `7F`, `80`, `FF`, `7FFF`, `8000`, `FFFF`, `FF00`, `FFFFFF`, `FFFF0000`, `FFFFFF00`, `7FFFFFFF`, `80000000`, `FFFFFFFF`) nor derived from a literal `t` of the translated body (instruction addresses and labels do not count as its numbers; cycle costs (the second argument of `INSN(addr, cost)` and cycle-count call arguments) count only as themselves, with no one-step derivations: a hand-written body may keep a cycle cost in a variable before charging it, and cost values are small and few; an instruction address is never a number of the program's logic): `t`, `-t`, `t&FF`, `t&FFFF`, `t&FFFFFF` (the machine's address bus is 24 bits, so hand-written code legitimately writes a RAM address as `0xFFxxxx` where the translation has `0xFFFFxxxx`), sign extension to 32 bits of `t&FF`/`t&FFFF` (small signed immediates), and the negation mod 2^32 of any of those (negative values); `t+1`, `t-1` (32-bit wrap, and their low 16/8 bits when `t` fits 16/8 bits: a loop that runs count +- 1 times); `t1-t2` for every ordered pair of literals (32-bit wrap) and its low 16 bits (a structure offset is the difference of two absolute addresses); `t1*t2` for every unordered pair of literals and its negation (32-bit wrap) only when the absolute value of the product is below 65536 (a small product the worker multiplied out). Sums of two translation literals and two-step values are not themselves derivations (some sums also match another listed derivation and pass); applies to every function. Folded integer constant expressions in the preprocessed body are evaluated, their values are linted by R11 as written numbers and added to the seed pool. Two narrow definitions exempt computed values only: a `+` sum of cost numbers on the whole right side of `=`/`+=` to a qualifying clock accumulator (a local `int`, or an `int *` parameter of a static helper, whose every occurrence is a declaration, the target of `=` or `+=` as `name` or `*name`, `&name`/`name` passed as a call argument in an `int *` clock-parameter position, or the whole `CHARGE` argument), or a whole arm of a `?:` that is the whole right side (not its condition), is exempt from R11 and is not seeded only when all four hold: (1) its assignment is a whole expression statement; (2) the target of the assignment is a qualifying clock accumulator; (3) every variable passed to a clock parameter of a helper itself qualifies (a helper's `int *` parameter does not qualify by what happens inside the helper alone: the caller's argument must qualify too); and (4) the value of the assignment is not used (it is not inside a comparison or a condition, not the right side of another assignment, not an argument); a sum that fails any of the four is linted by R11 and seeded like any other folded value; a folded value is allowed when it equals the 8-bit or 16-bit two's-complement negation, masked with `0xFF` or `0xFFFF` in the expression, of a number R11 allows as written in that function (always seeded; a 32-bit negation is not allowed, and a written literal of the same value stays refused); these two definitions apply to computed values only; a written number is judged as before. R11 exists to catch a number a worker typed wrongly or invented; these one-step forms keep legitimate readable code without admitting a mistyped or invented number. R11 is a lint against mistyped or invented numbers, not a proof: a number can also be written as an expression of allowed numbers. The state generator is seeded with the hand body's own numbers, and pairs and relations are fully enumerated up to a budget of 16,384 combinations and sampled with a seed derived from the run's seed above it; a wrong body whose trigger is none of these and is not a literal is not found by either mechanism. |
+| R11 | error | any integer literal in the file, including a local `#define` value, except literals inside `SYNC(...)`/`CHARGE(...)` arguments, literal targets and exit sites of `m68k_jump_to(...)`, and small `<<`/`>>` shift counts, whose value mod 2^32 is neither generic (`0`-`4`, `7`, `8`, `15`, `16`, `24`, `31`, `32`, `7F`, `80`, `FF`, `7FFF`, `8000`, `FFFF`, `FF00`, `FFFFFF`, `FFFF0000`, `FFFFFF00`, `7FFFFFFF`, `80000000`, `FFFFFFFF`) nor derived from a literal `t` of the translated body (instruction addresses and labels do not count as its numbers; cycle costs (the second argument of `INSN(addr, cost)` and cycle-count call arguments) count only as themselves, with no one-step derivations: a hand-written body may keep a cycle cost in a variable before charging it, and cost values are small and few; an instruction address is never a number of the program's logic): `t`, `-t`, `t&FF`, `t&FFFF`, `t&FFFFFF` (the machine's address bus is 24 bits, so hand-written code legitimately writes a RAM address as `0xFFxxxx` where the translation has `0xFFFFxxxx`), sign extension to 32 bits of `t&FF`/`t&FFFF` (small signed immediates), and the negation mod 2^32 of any of those (negative values); `t+1`, `t-1` (32-bit wrap, and their low 16/8 bits when `t` fits 16/8 bits: a loop that runs count +- 1 times); `t1-t2` for every ordered pair of literals (32-bit wrap) and its low 16 bits (a structure offset is the difference of two absolute addresses); `t1*t2` for every unordered pair of literals and its negation (32-bit wrap) only when the absolute value of the product is below 65536 (a small product the worker multiplied out). Sums of two translation literals and two-step values are not themselves derivations (some sums also match another listed derivation and pass); applies to every function. Folded integer constant expressions in the preprocessed body are evaluated, their values are linted by R11 as written numbers and added to the seed pool; a call's result is never a constant, so a fold stops at a call's parentheses (`rd8(0xFFEA3Au) & 0x0F` folds nothing). Two narrow definitions exempt computed values only: a `+` sum of cost numbers on the whole right side of `=`/`+=` to a qualifying clock accumulator (a local `int`, or an `int *` parameter of a static helper, whose every occurrence is a declaration, the target of `=` or `+=` as `name` or `*name`, `&name`/`name` passed as a call argument in an `int *` clock-parameter position, or the whole `CHARGE` argument), or a whole arm of a `?:` that is the whole right side (not its condition), is exempt from R11 and is not seeded only when all four hold: (1) its assignment is a whole expression statement; (2) the target of the assignment is a qualifying clock accumulator; (3) every variable passed to a clock parameter of a helper itself qualifies (a helper's `int *` parameter does not qualify by what happens inside the helper alone: the caller's argument must qualify too); and (4) the value of the assignment is not used (it is not inside a comparison or a condition, not the right side of another assignment, not an argument); a sum that fails any of the four is linted by R11 and seeded like any other folded value; a folded value is allowed when it equals the 8-bit or 16-bit two's-complement negation, masked with `0xFF` or `0xFFFF` in the expression, of a number R11 allows as written in that function (always seeded; a 32-bit negation is not allowed, and a written literal of the same value stays refused); these two definitions apply to computed values only; a written number is judged as before. R11 exists to catch a number a worker typed wrongly or invented; these one-step forms keep legitimate readable code without admitting a mistyped or invented number. R11 is a lint against mistyped or invented numbers, not a proof: a number can also be written as an expression of allowed numbers. The state generator is seeded with the hand body's own numbers, and pairs and relations are fully enumerated up to a budget of 16,384 combinations and sampled with a seed derived from the run's seed above it; a wrong body whose trigger is none of these and is not a literal is not found by either mechanism. A `dbf` counter from the caller is capped at 255 in those states, so above 0xFF only the callers' own values and writer lines reach it; a counter whose caller value the tool cannot read is refused (`caller_counter_unknown`, see "Counters from the caller"). |
 | R12 | error | a `CHARGE(...)` or `SYNC(...)` argument may contain only integer literals, `+`, `*`, parentheses and plain local variable names; no comparison, `?:`, assignment, `&&`/`||`, call, shift, bit operation or dereference |
 
 R7-R10 apply only above two instructions, as in the review; a one-instruction
@@ -490,9 +738,19 @@ rejected_verifier=<n> rejected_readability=<n> rejected_other=<n>`. Dry run of
 | directed variants per line | 64 |
 | boundary rounds / pointer repairs per state | 3 / 8 |
 | RAM perturbed at a sync point | about half the locations the original read, plus 32 bytes below a7 |
-| instructions per side per state | 4,000,000 |
+| instructions per side per state | 4,000,000 (original: a repeated loop state stops it at once) |
+| sync points per side per state | 1,048,576 |
+| perturbation steps (sync points x read addresses) per perturbed state | 2^24, then its later sync points are not perturbed |
+| read addresses perturbed per state | 4,096; a state that read more counts as cut short |
+| ordinary perturbed compared states cut short | at most 1 in 8 |
+| uncapped (writer, caller-value) lines cut short | none: the function is refused |
+| caller-supplied `dbf` counter in generated states | low word at most 255; caller immediates and writer lines uncapped |
+| caller-supplied counter with an unknown caller value | refused (`caller_counter_unknown`) |
+| fills tried per caller-value line | 32 (each valid one run again perturbed) |
+| generated states seeded with a zero divisor | 1 in 8 of those reaching an unproven divide |
+| tool directed line attempts | 8 |
 | candidate basic blocks per state | 4,000,000 |
-| wall alarm per side per state | 3 s |
+| wall alarm per side per state (hang guard; fails the run, never discards) | 60 s |
 | lump cap | 1120 master clocks (measured on the original) |
 | compiler constant pool | 64 bytes |
 
@@ -582,6 +840,28 @@ one last line:
   jump-target coverage check, the recovered-target membership lint and the
   derived directed index states (by a scratch harness loop break), and require
   the expected fixture result to change;
+- `divide-proof-control`: a scratch harness that takes every divisor as
+  proven nonzero must make `divide_by_zero_055CC6` fail with
+  `proof_contradicted`, so the run-time check of a divisor proof is live;
+- `perturbed-lines-control`: without the perturbed pass of a counter line,
+  `caller_counter_values_062186` must fail `counter_line_unperturbed`, and
+  without the writer replicas' alternation `counted_loop` must fail
+  `writer_line_unperturbed`;
+- `perturb-floor-control`: a scratch harness that cuts short only the
+  ordinary perturbed states must make `counted_loop` fail
+  `perturb_truncated`;
+- `perturb-lines-budget-control`: a scratch harness that cuts short only
+  the uncapped lines must make `caller_counter_values_062186` fail
+  `counter_line_perturb_budget` and `counted_loop` fail
+  `writer_line_perturb_budget`, so neither is passed by the ordinary floor;
+- `perturb-read-set-control`: a read log of one address must make
+  `caller_counter_values_062186` fail `counter_line_perturb_budget`;
+- `caller-loop-coverage-control`: a scratch harness that counts a loop as
+  above the cap only past 0xFF00 back edges must make
+  `caller_counter_values_062186` fail `caller_counter_loop_uncovered`, and
+  one that takes no complete writer replica as running through a counted
+  loop must make it, with a writer line `d7.w=0x0010`, fail
+  `writer_line_unperturbed`;
 - `hand-accept`: `tools/hand_accept.py self-test`: a `LIVE=1` install is
   refused while either live condition (`trace-compare`, `table-bound`;
   `docs/notes/liveness.md`, "In the leaf verifier") is unmet, also for a
@@ -589,6 +869,21 @@ one last line:
   verification is not installed; a shipped source changed after acceptance
   fails `check-shipped`; single and batch acceptance hand the verifier
   200,000 states;
+- `verifier-fixes-units`: the static facts on real functions: R11 stops a
+  fold at a call's parentheses (`01A26C`; the control removes the stop and
+  the case must fail), the division lint accepts a guarded and refuses an
+  unguarded `/`, the flag-decided edge of `02AC70` is infeasible and only a
+  decided edge is, the divisor of `055D84` is not proven nonzero and that of
+  `055D98` is, the abstract loop classes of `057404` (one), `053614` and
+  `0044B2` (many) and `0C8A98` (all three), `012956` (a `jmp` inside the
+  function) gets no class claim, the shared heads of `0049CC` and `0073B6` get
+  no claim from either proof, `014F1E` counts `d5` from the caller while
+  `057404` does not, the caller values of `062186` are d7 = 0x057F,
+  0x0AFF while `014F22`'s d5 is unknown, `004FCA`'s d6 at `005010` is
+  unknown because a path back meets the call there, `005416`'s unanalysed
+  reference at `00BDAA` is a reason, and a `bsr.w`, `bsr.s`, `beq.w`,
+  `dbf`, `jsr` d16(pc), `lea` d16(pc) and a pointer-table long word planted
+  outside the analysis are each found;
 - `tests/verify_leaf/accepted/*`: correct candidates that must PASS
   (straight line, branches, boundaries, a counted loop with a sync point, a
   dbf loop with a proven count, seven sync points, a status-register read, a
@@ -600,7 +895,16 @@ one last line:
   the computed jump-table bodies `jump_table_035822` whose PASS line must show
   `jump_targets=14/14` and the unmasked 16-bit input-index body
   `jump_table_0C9CD0` (`channel_command`) whose PASS line must show
-  `jump_targets=32/32`). A case with `readability=<rules>` in `expect.txt`
+  `jump_targets=32/32`; the outside events and proofs: tool directed lines
+  that cannot run reported and not compared `directed_tool_lines_0053B4`, a
+  zero divisor that traps through `m68k_divide_by_zero`
+  `divide_by_zero_055CC6` (`zero_divisors=1/1`), the divu cycle helper
+  `divide_cycles_04D98C`, an edge the flags decide `infeasible_edge_02AC70`,
+  a dbf from `moveq #1` whose many-iteration class is impossible
+  `loop_count_one_057404`, an original that loops forever on some states
+  `no_return_024C20`, a counter the callers load as immediates run uncapped
+  `caller_counter_values_062186` (`caller_counter_lines=2`, its one dbf loop
+  above 0xFF in both passes on both lines); each failed before its fix). A case with `readability=<rules>` in `expect.txt`
   (five shapes written before the rules) must compare equal on both builds
   and then fail on exactly those rules;
 - `tests/verify_leaf/mutants/*`: wrong or forbidden candidates that must FAIL
@@ -628,7 +932,27 @@ one last line:
   R1, `-register-local` R2, `-redefine-names` R3, `-unnamed-address` R4,
   `-local-field` R5, `-branch-on-flag` (the old `031640`) R5,R6,R10,
   `-flag-copy` and `-cc-call` R6, `-flag-scatter` R10): each is correct and
-  must fail on exactly its rules;
+  must fail on exactly its rules; and one mutant per outside event or proof
+  (`directed-writer-line-invalid-0053B4` a writer's `states.txt` line that
+  cannot run is still `directed_state_invalid`;
+  `divide-cycles-divs-for-divu-04D98C` time; `divide-missing-trap-055CC6`
+  extra sync; `divide-unguarded-055CC6` the division lint;
+  `infeasible-edge-wrong-countdown-02AC70` register;
+  `loop-count-one-wrong-copy-057404` RAM; `no-return-wrong-bound-024C20` a
+  state that returns is still compared; `caller-counter-byte-width-062186`,
+  the review's copy that counts d7's low byte, passed under the cap alone and
+  is now `register_d7` on a caller's value; and seven copies whose counter
+  the tool cannot see, each now `caller_counter_unknown` at every seed:
+  `caller-counter-unknown-writer-line-014F22`, a correct copy with a writer
+  line at d5.w = 0x130 (writer lines unlock nothing);
+  `caller-counter-byte-width-014F22`, a byte counter;
+  `caller-counter-range-014F1E`, the review's copy that masks d5 with the
+  body's own 0x1FF; `caller-counter-range-literal-014F1E`, wrong only for
+  d5.w = 0x200; `caller-counter-late-reread-014F1E`, which reads the copy
+  source before the sync point after 8,192 entries; and
+  `caller-counter-unknown-005416`, the fourth review's copy that skips the x
+  write from the 257th slot of the mode-0 loop, which passed at seeds 6455,
+  7810 and 15042 while range lines existed);
 - `tests/verify_leaf/seed_fixtures/*`: wrong bodies whose trigger R11
   refuses; each must be refused by R11 in a normal run, and the comparison
   alone (lint skipped) either finds it (counted in `seed_fixtures_found`) or

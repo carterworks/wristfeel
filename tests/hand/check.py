@@ -90,6 +90,7 @@ def jsr_abs_code(target):
 
 
 RTS = words(0x4E75)
+NOP = 0x4E71
 JSR_A0 = words(0x4E90)
 JMP_A0 = words(0x4ED0)
 
@@ -234,15 +235,21 @@ def logic_body(op, size):
     return body
 
 
-def add_simple(builder, name, code, body_fn, op, size=None, cond=None):
+def add_simple(builder, name, code, body_fn, op, size=None, cond=None,
+               lead=b""):
     entry = builder.alloc_simple()
-    builder.rom.put(entry, code + RTS)
-    builder.check_insn(entry, op=op, size=size, cond=cond)
-    cost = builder.cost(entry)
-    rts_addr = entry + len(code)
+    site = entry + len(lead)
+    builder.rom.put(entry, lead + code + RTS)
+    builder.check_insn(site, op=op, size=size, cond=cond)
+    cost = builder.cost(site)
+    rts_addr = site + len(code)
     builder.check_insn(rts_addr, op="rts")
-    body = ["SYNC(0x%08X);" % entry, "CHARGE(%d);" % cost]
-    body += body_fn(entry, cost)
+    body = ["SYNC(0x%08X);" % entry]
+    if lead:
+        builder.check_insn(entry, op="nop")
+        body.append("CHARGE(%d);" % builder.cost(entry))
+    body.append("CHARGE(%d);" % cost)
+    body += body_fn(site, cost)
     body += [
         "SYNC(0x%08X);" % rts_addr,
         "CHARGE(%d);" % builder.cost(rts_addr),
@@ -251,6 +258,113 @@ def add_simple(builder, name, code, body_fn, op, size=None, cond=None):
     ]
     builder.entry(entry, name)
     builder.add(HandCase(name, entry, "\n".join(body)))
+
+
+def multiply_body(signed):
+    def body(entry, cost):
+        if signed:
+            return [
+                "{",
+                "  uint32_t source = c->d[1] & 0x0000FFFFu;",
+                "  CHARGE(7 * m68k_muls_extra_cycles((uint16_t)source));",
+                "  uint32_t result = (uint32_t)((int32_t)(int16_t)source",
+                "                    * (int32_t)(int16_t)(c->d[0] & 0x0000FFFFu));",
+                "  c->d[0] = result;",
+                "  m68k_flags_logic32(c, result);",
+                "}",
+            ]
+        return [
+            "{",
+            "  uint32_t source = c->d[1] & 0x0000FFFFu;",
+            "  CHARGE(7 * m68k_mulu_extra_cycles((uint16_t)source));",
+            "  uint32_t result = source * (c->d[0] & 0x0000FFFFu);",
+            "  c->d[0] = result;",
+            "  m68k_flags_logic32(c, result);",
+            "}",
+        ]
+    return body
+
+
+def divide_body(signed):
+    def body(entry, cost):
+        lines = [
+            "{",
+            "  uint32_t divisor = c->d[1] & 0x0000FFFFu;",
+            "  if (divisor == 0) m68k_divide_by_zero(c, 0x%08Xu);" % entry,
+            "  uint32_t dividend = c->d[0];",
+        ]
+        if signed:
+            lines += [
+                "  unsigned cycles = m68k_divs_cycles(dividend, (uint16_t)divisor);",
+                "  CHARGE(7 * cycles);",
+                "  if (dividend == 0x80000000u && divisor == 0x0000FFFFu) {",
+                "    c->d[0] = 0;",
+                "    m68k_flags_logic16(c, 0);",
+                "  } else {",
+                "    int32_t quotient = (int32_t)dividend / (int16_t)divisor;",
+                "    int32_t remainder = (int32_t)dividend % (int16_t)divisor;",
+                "    if (quotient < -32768 || quotient > 32767) {",
+                "      c->v = 1;",
+                "    } else {",
+                "      c->d[0] = (uint32_t)(uint16_t)quotient",
+                "                | ((uint32_t)remainder << 16);",
+                "      m68k_flags_logic16(c, (uint32_t)quotient);",
+                "    }",
+                "  }",
+                "  m68k_refresh_skip(c, 7 * (int64_t)cycles);",
+                "}",
+            ]
+        else:
+            lines += [
+                "  unsigned cycles = m68k_divu_cycles(dividend, (uint16_t)divisor);",
+                "  CHARGE(7 * cycles);",
+                "  uint32_t quotient = dividend / divisor;",
+                "  if (quotient > 0x0000FFFFu) {",
+                "    c->v = 1;",
+                "  } else {",
+                "    c->d[0] = quotient | ((dividend % divisor) << 16);",
+                "    m68k_flags_logic16(c, quotient);",
+                "    m68k_refresh_skip(c, 7 * (int64_t)cycles);",
+                "  }",
+                "}",
+            ]
+        return lines
+    return body
+
+
+DIVIDE_SETUP = (
+    "static void setup_divide(struct cpu *c)\n{\n"
+    "  if ((c->d[1] & 0x0000FFFFu) == 0) c->d[1] |= 1u;\n"
+    "  c->d[0] = (uint32_t)((int32_t)c->d[0] >> (c->d[2] & 31u));\n"
+    "  if (((c->d[2] >> 8) & 63u) == 0) {\n"
+    "    c->d[0] = 0x80000000u;\n"
+    "    c->d[1] |= 0x0000FFFFu;\n"
+    "  }\n}"
+)
+
+
+def add_muldiv_cases(builder):
+    for name, opcode, op, body_fn in (
+            ("mulu.w", 0xC0C1, "mulu", multiply_body(False)),
+            ("muls.w", 0xC1C1, "muls", multiply_body(True)),
+            ("divu.w", 0x80C1, "divu", divide_body(False)),
+            ("divs.w", 0x81C1, "divs", divide_body(True))):
+        add_simple(builder, name, words(opcode), body_fn, op, size=2)
+        if not op.startswith("div"):
+            continue
+        builder.named[name].setup = "setup_divide"
+        # A nop first puts the divide past the entry's SYNC, so the trap site
+        # check sees whether m68k_divide_by_zero names the divide itself. The
+        # hand side charges the nop in the same lump, so these cases keep the
+        # refresh deadline past the case; the cases above test the timing.
+        add_simple(builder, name + "-site", words(opcode), body_fn, op,
+                   size=2, lead=words(NOP))
+        builder.named[name + "-site"].setup = "setup_divide_site"
+    builder.setup["setup_divide"] = DIVIDE_SETUP
+    builder.setup["setup_divide_site"] = (
+        "static void setup_divide_site(struct cpu *c)\n{\n"
+        "  setup_divide(c);\n"
+        "  c->refresh_deadline = c->cycles + ((int64_t)1 << 40);\n}")
 
 
 def add_scc(builder, cond):
@@ -695,6 +809,7 @@ def build(builder):
         add_scc(builder, cond)
     for cond in range(2, 16):
         add_bcc(builder, cond)
+    add_muldiv_cases(builder)
     add_rts(builder)
     add_call_cases(builder)
     add_segment_call_case(builder)
@@ -736,6 +851,22 @@ def write_hand_cases(builder):
         '#include "m68k_hand.h"',
         "",
         '#include "hand_cases.h"',
+        '#include "trap_log.h"',
+        "",
+        "#include <stdio.h>",
+        "",
+        "/* The game's trap report names c->insn_pc as the site; printing it",
+        "   puts it in the stderr the trap checks compare. */",
+        "static void print_trap_site(struct cpu *c, const char *line)",
+        "{",
+        "  (void)line;",
+        '  fprintf(stderr, "trap site=%06X\\n", c->insn_pc & 0xFFFFFFu);',
+        "}",
+        "",
+        "__attribute__((constructor)) static void install_trap_site_hook(void)",
+        "{",
+        "  m68k_trap_hook = print_trap_site;",
+        "}",
         "",
     ]
     for case in builder.cases:
@@ -838,11 +969,17 @@ def run_program(binary, arguments, env=None):
     return result
 
 
-def trap_checks(binary):
+def trap_checks(binary, builder):
     environment = dict(os.environ)
     environment.pop("RISTAR_UNKNOWN_LOG", None)
     failures = 0
-    for name in ("jsr-a0", "jmp-a0"):
+    expectations = [("jsr-a0", "UNKNOWN TARGET DEAD00"),
+                    ("jmp-a0", "UNKNOWN TARGET DEAD00")]
+    for name in ("divu.w-site", "divs.w-site"):
+        site = builder.named[name].entry + len(words(NOP))
+        expectations.append((name, "TRAP pc=%06X: division by zero\ntrap site=%06X"
+                             % (site, site)))
+    for name, expected in expectations:
         outcomes = []
         for mode in ("translated", "hand"):
             result = subprocess.run(
@@ -853,7 +990,7 @@ def trap_checks(binary):
         translated, hand = outcomes
         if (translated.returncode != 3 or hand.returncode != 3
                 or translated.stderr != hand.stderr
-                or "UNKNOWN TARGET DEAD00" not in translated.stderr):
+                or expected not in translated.stderr):
             print("not ok traps-%s: translated exit=%d stderr=%r hand exit=%d stderr=%r"
                   % (name, translated.returncode, translated.stderr.strip(),
                      hand.returncode, hand.stderr.strip()))
@@ -911,7 +1048,7 @@ def run():
         result = run_program(binary, ["--seed", str(args.seed)])
         if result.returncode != 0:
             failures += 1
-    failures += trap_checks(binaries[0])
+    failures += trap_checks(binaries[0], builder)
     if failures:
         print("FAIL: check-hand-helpers %d run(s) failed" % failures)
         return 1

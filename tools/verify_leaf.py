@@ -41,6 +41,7 @@ sys.path.insert(0, TOOLS)
 from m68k.decode import CC_NAMES, decode, format_insn
 from m68k.emit import supported
 from m68k.families import load_families
+import verify_loops
 
 load_families()
 
@@ -83,8 +84,11 @@ ALLOWED_INCLUDES = ("m68k.h", "m68k_hand.h", "names.h")
 PLATFORM_PREFIXES = ("hw_", "vdp_", "io_", "plat_", "run_", "sched_",
                      "bus_", "trace_", "snapshot_")
 ALLOWED_RDWR = frozenset({"rd8", "rd16", "rd32", "wr8", "wr16", "wr32"})
+ALLOWED_DIVIDE_TRAP = frozenset({"m68k_divide_by_zero"})
 ALLOWED_M68K = frozenset({"m68k_rts", "m68k_get_sr", "m68k_get_ccr",
-                          "m68k_refresh_skip"})
+                          "m68k_refresh_skip", "m68k_muls_extra_cycles",
+                          "m68k_mulu_extra_cycles", "m68k_divu_cycles",
+                          "m68k_divs_cycles"}) | ALLOWED_DIVIDE_TRAP
 ALLOWED_M68K_PREFIXES = ("m68k_flags_", "m68k_cc_")
 ALLOWED_JUMP_OUT = frozenset({"m68k_jump_to"})
 EXPANDED_ONLY = frozenset({"m68k_sync_point", "m68k_charge"})
@@ -92,11 +96,12 @@ CPU_VISIBLE_FIELDS = frozenset({"d", "a", "x", "n", "z", "v", "c"})
 
 COMPILER_RUNTIME = frozenset({"memset", "memcpy", "__stack_chk_fail"})
 UNDEFINED_GAME = frozenset({
-    "m68k_sync", "m68k_jump", "rom", "rom_size", "ram", "io_read8",
-    "io_read16", "io_write8", "io_write16",
+    "m68k_sync", "m68k_jump", "m68k_trap", "rom", "rom_size", "ram",
+    "io_read8", "io_read16", "io_write8", "io_write16",
 }) | COMPILER_RUNTIME
 UNDEFINED_GAME_TRACE = UNDEFINED_GAME | {"m68k_trace"}
-UNDEFINED_HARNESS = ALLOWED_RDWR | {"m68k_sync", "m68k_jump"} | COMPILER_RUNTIME
+UNDEFINED_HARNESS = ALLOWED_RDWR | {"m68k_sync", "m68k_jump", "m68k_trap"} \
+    | COMPILER_RUNTIME
 UBSAN_HANDLERS = (
     "add_overflow", "sub_overflow", "mul_overflow", "negate_overflow",
     "divrem_overflow", "shift_out_of_bounds", "out_of_bounds",
@@ -119,6 +124,9 @@ UNDEFINED_SANITIZER = UNDEFINED_HARNESS | {
     "__asan_report_load_n", "__asan_report_store_n",
     "__asan_loadN", "__asan_storeN",
     "__sanitizer_cov_trace_pc_guard", "__sanitizer_cov_trace_pc_guard_init",
+    # ubsan's check that the _Noreturn m68k_trap does not return; it has no
+    # _abort variant.
+    "__ubsan_handle_builtin_unreachable",
 } | {
     "__asan_report_%s%d" % (kind, size)
     for kind in ("load", "store") for size in (1, 2, 4, 8, 16)
@@ -1327,12 +1335,13 @@ class FunctionInfo:
         "entry", "record", "addresses", "costs", "insns", "edges", "loops",
         "reasons", "ok", "memory_uses", "branch_edges", "branches", "exits",
         "exit_map", "exit_targets", "computed_sites", "computed_targets",
-        "jump_directed",
+        "jump_directed", "rom",
     )
 
     def __init__(self, entry, record, rom):
         self.entry = entry
         self.record = record
+        self.rom = rom
         self.addresses = []
         self.costs = []
         self.insns = {}
@@ -1974,7 +1983,7 @@ class Candidate:
     __slots__ = (
         "source_path", "source", "meta_path", "states_path", "name", "sync",
         "loop_zero_impossible", "loop_one_impossible", "directed",
-        "origin", "mode",
+        "origin", "mode", "writer_lines",
     )
 
 
@@ -2641,6 +2650,21 @@ def lint_tokens(tokens, fn, headers, expanded, fragment=False,
                 error(token, "uses %s; write SYNC or CHARGE" % text)
                 continue
             is_call = following is not None and following.text == "("
+            if text in ALLOWED_DIVIDE_TRAP and not expanded and is_call:
+                arguments, _end = call_arguments(tokens, position + 1)
+                site = literal_value(arguments[1]) \
+                    if len(arguments) == 2 else None
+                if len(arguments) != 2 or len(arguments[0]) != 1 \
+                        or arguments[0][0].text != "c" or site is None:
+                    error(token, "%s needs (c, the literal address of a "
+                          "divu or divs of %06X)" % (text, fn))
+                    continue
+                divide = getattr(exit_context, "insns", {}).get(
+                    site & 0xFFFFFF)
+                if divide is None or divide.op not in ("divu", "divs"):
+                    error(token, "%s site 0x%06X is not a divu or divs of "
+                          "%06X" % (text, site & 0xFFFFFF, fn))
+                continue
             if text in ALLOWED_JUMP_OUT:
                 if expanded or fragment or not is_call:
                     error(token, "%s must be called in the hand body"
@@ -3608,6 +3632,7 @@ def folded_constants(expanded, copy_path, excluded_calls):
         return []
     contexts = clock_accumulator_contexts(tokens)
     exempt = call_argument_indices(tokens, excluded_calls)
+    call_parens = call_parenthesis_indices(tokens)
     results = []
     run = []
 
@@ -3627,7 +3652,7 @@ def folded_constants(expanded, copy_path, excluded_calls):
                 "d1_context": (global_start, global_end) in contexts,
             })
     for index, token in enumerate(tokens):
-        if index in exempt or not (
+        if index in exempt or index in call_parens or not (
                 token.kind == "num" or token.text in FOLD_TOKENS):
             flush()
             run = []
@@ -3635,6 +3660,20 @@ def folded_constants(expanded, copy_path, excluded_calls):
         run.append((index, token))
     flush()
     return results
+
+
+def call_parenthesis_indices(tokens):
+    indices = set()
+    for index in range(1, len(tokens)):
+        previous = tokens[index - 1]
+        if tokens[index].text != "(" or previous.kind != "id" or \
+                previous.text in C_KEYWORDS:
+            continue
+        close = _matching_close(tokens, index)
+        indices.add(index)
+        if close is not None:
+            indices.add(close)
+    return indices
 
 
 def costs_only_plus(tokens, costs):
@@ -3694,6 +3733,323 @@ def lint_expanded(expanded, copy_path, fn, headers, registers):
     tokens = strip_jump_to_expansions(tokens)
     errors.extend(lint_tokens(tokens, fn, headers, expanded=True,
                               registers=registers))
+    try:
+        errors.extend("after preprocessing, " + problem
+                      for problem in division_errors(tokens))
+    except LintError as error:
+        errors.append("after preprocessing: %s" % error)
+    return errors
+
+
+DIVISION_OPERATORS = frozenset({"/", "%", "/=", "%="})
+INTEGER_TYPE_BITS = {
+    "char": 8, "int8_t": 8, "uint8_t": 8, "_Bool": 1,
+    "short": 16, "int16_t": 16, "uint16_t": 16,
+    "int": 32, "unsigned": 32, "signed": 32, "int32_t": 32, "uint32_t": 32,
+    "long": 64, "int64_t": 64, "uint64_t": 64, "size_t": 64,
+    "intptr_t": 64, "uintptr_t": 64,
+}
+DIVIDE_EXITS = frozenset({"return", "m68k_divide_by_zero"})
+
+
+def statement_end(tokens, start):
+    """Index of the last token of the C statement that begins at start."""
+    text = tokens[start].text
+    if text == "{":
+        return matching_token(tokens, start)
+    if text == "if":
+        end = statement_end(tokens, matching_token(tokens, start + 1) + 1)
+        if end + 1 < len(tokens) and tokens[end + 1].text == "else":
+            end = statement_end(tokens, end + 2)
+        return end
+    if text in ("for", "while", "switch"):
+        return statement_end(tokens, matching_token(tokens, start + 1) + 1)
+    if text == "do":
+        body_end = statement_end(tokens, start + 1)
+        close = matching_token(tokens, body_end + 2)
+        return close + 1
+    depth = 0
+    for position in range(start, len(tokens)):
+        item = tokens[position].text
+        if item in ("(", "[", "{"):
+            depth += 1
+        elif item in (")", "]", "}"):
+            depth -= 1
+        elif item == ";" and depth == 0:
+            return position
+    return len(tokens) - 1
+
+
+def division_operand(tokens, start, compound=False):
+    """The token range [start, end) of the divisor after / or % (the whole
+    right side after /= or %=)."""
+    if compound:
+        depth = 0
+        for position in range(start, len(tokens)):
+            text = tokens[position].text
+            if text in ("(", "[", "{"):
+                depth += 1
+            elif text in (")", "]", "}"):
+                if depth == 0:
+                    return start, position
+                depth -= 1
+            elif text in (";", ",") and depth == 0:
+                return start, position
+        return start, len(tokens)
+    position = start
+    while position < len(tokens):
+        text = tokens[position].text
+        if text in ("-", "+", "~", "!"):
+            position += 1
+            continue
+        if text == "(":
+            close = matching_token(tokens, position)
+            inner = tokens[position + 1:close]
+            if inner and all(item.kind == "id" and (
+                    item.text in INTEGER_TYPE_BITS or item.text == "const")
+                    for item in inner):
+                position = close + 1
+                continue
+            return start, close + 1
+        break
+    if position >= len(tokens):
+        return start, position
+    position += 1
+    while position < len(tokens):
+        text = tokens[position].text
+        if text in ("(", "["):
+            position = matching_token(tokens, position) + 1
+        elif text in ("->", "."):
+            position += 2
+        elif text in ("++", "--"):
+            position += 1
+        else:
+            break
+    return start, position
+
+
+def constant_value(items):
+    kept = []
+    position = 0
+    while position < len(items):
+        if items[position].text == "(":
+            close = matching_token(items, position)
+            if close > position + 1 and all(
+                    item.text in INTEGER_TYPE_BITS or item.text == "const"
+                    for item in items[position + 1:close]):
+                position = close + 1
+                continue
+        kept.append(items[position])
+        position += 1
+    if len(kept) == 1:
+        return integer_literal_value(kept[0].text)
+    for first, last, value in _fold_tokens(kept):
+        if first == 0 and last == len(kept):
+            return value
+    return None
+
+
+def strip_outer_parentheses(items):
+    while len(items) >= 2 and items[0].text == "(" and \
+            matching_token(items, 0) == len(items) - 1:
+        items = items[1:-1]
+    return items
+
+
+def guarded_variable(items, declared_bits):
+    """The variable a divisor or a guard tests, when it is a plain local
+    under casts that keep every bit of it (so zero stays zero), else None."""
+    items = strip_outer_parentheses(list(items))
+    cast_bits = []
+    while items and items[0].text == "(":
+        close = matching_token(items, 0)
+        inner = [item.text for item in items[1:close] if item.text != "const"]
+        bits = [INTEGER_TYPE_BITS.get(word) for word in inner]
+        if not inner or None in bits:
+            return None
+        cast_bits.append(max(bits))
+        items = strip_outer_parentheses(items[close + 1:])
+    if len(items) != 1 or items[0].kind != "id":
+        return None
+    name = items[0].text
+    width = declared_bits.get(name)
+    if width is None or any(bits < width for bits in cast_bits):
+        return None
+    return name
+
+
+def zero_test(condition, declared_bits):
+    """(variable, True) for `v == 0`/`!v`, (variable, False) for `v != 0`/`v`."""
+    condition = strip_outer_parentheses(list(condition))
+    texts = [item.text for item in condition]
+    for operator, equal in (("==", True), ("!=", False)):
+        if texts.count(operator) == 1 and "&&" not in texts \
+                and "||" not in texts and "?" not in texts:
+            split = texts.index(operator)
+            left, right = condition[:split], condition[split + 1:]
+            if literal_value(right) == 0:
+                name = guarded_variable(left, declared_bits)
+            elif literal_value(left) == 0:
+                name = guarded_variable(right, declared_bits)
+            else:
+                return None
+            return (name, equal) if name else None
+    if texts and texts[0] == "!":
+        name = guarded_variable(condition[1:], declared_bits)
+        return (name, True) if name else None
+    name = guarded_variable(condition, declared_bits)
+    return (name, False) if name else None
+
+
+def single_assignment_locals(tokens, body_start, body_end, parameters):
+    """Locals and parameters of one function written only where declared,
+    with the bit width of their declared integer type."""
+    declared = dict(parameters)
+    writes = {}
+    for position in range(body_start, body_end):
+        token = tokens[position]
+        if token.kind != "id":
+            continue
+        previous = tokens[position - 1].text
+        following = tokens[position + 1].text if position + 1 < body_end \
+            else ""
+        if previous in INTEGER_TYPE_BITS and following in ("=", ";", ","):
+            bits = INTEGER_TYPE_BITS[previous]
+            declared[token.text] = None if token.text in declared else bits
+            continue
+        if previous in ("&", "++", "--") or following in (
+                "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
+                "<<=", ">>=") or (following == "=" and previous != "->"):
+            if previous == "&" and position >= 2 and operand_end(
+                    tokens[position - 2]):
+                continue
+            writes[token.text] = writes.get(token.text, 0) + 1
+    return {name: bits for name, bits in declared.items()
+            if bits is not None and not writes.get(name)}
+
+
+def function_spans(tokens):
+    """(body '{', body '}', {parameter: bits}) of every function defined."""
+    spans = []
+    depth = 0
+    for position, token in enumerate(tokens):
+        if token.text == "{":
+            if depth == 0 and position > 0 and tokens[position - 1].text == ")":
+                close = matching_token(tokens, position)
+                open_paren = position - 1
+                level = 0
+                while open_paren >= 0:
+                    text = tokens[open_paren].text
+                    if text == ")":
+                        level += 1
+                    elif text == "(":
+                        level -= 1
+                        if level == 0:
+                            break
+                    open_paren -= 1
+                parameters = {}
+                for index in range(open_paren + 1, position - 1):
+                    item = tokens[index]
+                    if item.kind == "id" and index > 0 and \
+                            tokens[index - 1].text in INTEGER_TYPE_BITS and \
+                            tokens[index + 1].text in (",", ")"):
+                        parameters[item.text] = INTEGER_TYPE_BITS[
+                            tokens[index - 1].text]
+                spans.append((position, close, parameters))
+            depth += 1
+        elif token.text == "}":
+            depth -= 1
+    return spans
+
+
+def last_statement(tokens, start, end):
+    if tokens[start].text != "{":
+        return start
+    last = start
+    position = start + 1
+    while position < end:
+        last = position
+        position = statement_end(tokens, position) + 1
+    return last
+
+
+def innermost_block(tokens, inside, body_start, body_end):
+    best = None
+    for position in range(body_start, inside):
+        if tokens[position].text != "{":
+            continue
+        close = matching_token(tokens, position)
+        if close > inside and (best is None or position > best[0]):
+            best = (position, close)
+    return best
+
+
+def division_guarded(tokens, position, name, body_start, body_end,
+                     declared_bits):
+    for start in range(body_start + 1, position):
+        if tokens[start].text != "if":
+            continue
+        close = matching_token(tokens, start + 1)
+        test = zero_test(tokens[start + 2:close], declared_bits)
+        if test is None or test[0] != name:
+            continue
+        then_start = close + 1
+        then_end = statement_end(tokens, then_start)
+        else_start = else_end = None
+        if then_end + 1 < len(tokens) and tokens[then_end + 1].text == "else":
+            else_start = then_end + 2
+            else_end = statement_end(tokens, else_start)
+        is_zero = test[1]
+        if not is_zero and then_start <= position <= then_end:
+            return True
+        if is_zero and else_start is not None and \
+                else_start <= position <= else_end:
+            return True
+        whole_end = else_end if else_end is not None else then_end
+        if not is_zero or position <= whole_end:
+            continue
+        if tokens[last_statement(tokens, then_start, then_end)].text \
+                not in DIVIDE_EXITS:
+            continue
+        block = innermost_block(tokens, start, body_start, body_end)
+        if block is not None and block[0] < position < block[1]:
+            return True
+    return False
+
+
+def division_errors(tokens):
+    """A C division by zero is undefined behaviour where the 68000 traps:
+    a divisor must be a nonzero constant or a local tested against zero."""
+    errors = []
+    for body_start, body_end, parameters in function_spans(tokens):
+        declared_bits = single_assignment_locals(tokens, body_start, body_end,
+                                                 parameters)
+        for position in range(body_start, body_end):
+            token = tokens[position]
+            if token.text not in DIVISION_OPERATORS:
+                continue
+            start, end = division_operand(tokens, position + 1,
+                                          token.text in ("/=", "%="))
+            operand = tokens[start:end]
+            if operand and all(item.kind == "num" or item.text in FOLD_TOKENS
+                               or item.text in INTEGER_TYPE_BITS
+                               for item in operand):
+                if constant_value(operand) == 0:
+                    errors.append("line %d: %s by the constant zero"
+                                  % (token.line, token.text))
+                continue
+            name = guarded_variable(operand, declared_bits)
+            if name is not None and division_guarded(
+                    tokens, position, name, body_start, body_end,
+                    declared_bits):
+                continue
+            errors.append(
+                "line %d: %s by %s, which is not a nonzero constant or a "
+                "local tested against zero first (a C division by zero is "
+                "undefined behaviour where the 68000 traps: test the divisor "
+                "and call m68k_divide_by_zero(c, <divide site>))"
+                % (token.line, token.text,
+                   " ".join(item.text for item in operand) or "nothing"))
     return errors
 
 
@@ -3795,7 +4151,14 @@ def loop_shape_problem(info, head, back, body):
 
 def prove_loop_counts(info):
     proofs = {}
+    shared = verify_loops.shared_heads(info)
     for head, back in info.loops:
+        if head in shared:
+            proofs[head] = (None, "the back edges at %s share the head; a "
+                            "count of one says nothing about the other, so "
+                            "no count is claimed"
+                            % ",".join("%06X" % item for item in shared[head]))
+            continue
         insn = info.insns[back]
         if insn.op != "dbcc" or insn.cond != 1:
             proofs[head] = (None, "the back edge at %06X is %s, not dbf; "
@@ -3840,6 +4203,758 @@ def prove_loop_counts(info):
                                               for value in sorted(values)),
                            count))
     return proofs
+
+
+# Static facts from the straight-line chain before an instruction: the
+# chain walks back through instructions that have exactly one predecessor
+# and starts from "anything"; every transfer below over-approximates the
+# values a data register's low word can hold and the flags N Z V C can
+# take, so a branch outcome or a nonzero divisor it finds holds in every
+# run of the original.
+CHAIN_LIMIT = 48
+ALL_FLAGS = frozenset((n, z, v, c) for n in (0, 1) for z in (0, 1)
+                      for v in (0, 1) for c in (0, 1))
+CONDITION_TESTS = (
+    lambda n, z, v, c: True, lambda n, z, v, c: False,
+    lambda n, z, v, c: not c and not z, lambda n, z, v, c: bool(c or z),
+    lambda n, z, v, c: not c, lambda n, z, v, c: bool(c),
+    lambda n, z, v, c: not z, lambda n, z, v, c: bool(z),
+    lambda n, z, v, c: not v, lambda n, z, v, c: bool(v),
+    lambda n, z, v, c: not n, lambda n, z, v, c: bool(n),
+    lambda n, z, v, c: n == v, lambda n, z, v, c: n != v,
+    lambda n, z, v, c: not z and n == v, lambda n, z, v, c: bool(z or n != v),
+)
+FLAGS_KEPT_OPS = frozenset({
+    "movea", "lea", "pea", "bra", "bcc", "dbcc", "jmp", "exg", "movem",
+    "adda", "suba", "nop",
+})
+WORD_VALUES = range(0x10000)
+BYTE_VALUES = range(0x100)
+
+
+def condition_holds(cond, flags):
+    return bool(CONDITION_TESTS[cond](*flags))
+
+
+def logic_flags(value, bits):
+    return ((value >> (bits - 1)) & 1, int(value & ((1 << bits) - 1) == 0),
+            0, 0)
+
+
+def arithmetic_flags(source, destination, result, bits, subtract):
+    mask = (1 << bits) - 1
+    source &= mask
+    destination &= mask
+    result &= mask
+    if subtract:
+        carry = int(destination < source)
+        overflow = (((source ^ destination) & (result ^ destination))
+                    >> (bits - 1)) & 1
+    else:
+        carry = int(source + destination > mask)
+        overflow = (((source ^ result) & (destination ^ result))
+                    >> (bits - 1)) & 1
+    return ((result >> (bits - 1)) & 1, int(result == 0), overflow, carry)
+
+
+class ChainState:
+    def __init__(self):
+        self.words = [None] * 8
+        self.flags = ALL_FLAGS
+        self.flag_source = None
+
+    def word_set(self, register):
+        known = self.words[register]
+        return WORD_VALUES if known is None else known
+
+    def write(self, register, values):
+        self.words[register] = None if values is None else frozenset(values)
+        if self.flag_source is not None and self.flag_source[0] == register:
+            self.flag_source = None
+
+    def set_flags(self, register, operand_values, flag_of):
+        """Flags as a function of one operand value; when that operand is a
+        data register still unchanged at the branch, the branch outcome also
+        narrows the register."""
+        self.flags = frozenset(flag_of(value) for value in operand_values)
+        self.flag_source = None if register is None else (register, flag_of)
+
+    def branch(self, cond, taken):
+        self.flags = frozenset(flags for flags in self.flags
+                               if condition_holds(cond, flags) == taken)
+        if self.flag_source is not None:
+            register, flag_of = self.flag_source
+            self.words[register] = frozenset(
+                value for value in self.word_set(register)
+                if condition_holds(cond, flag_of(value)) == taken)
+
+
+def size_bits(size):
+    return {1: 8, 2: 16, 4: 32}.get(size, 16)
+
+
+def merged_low(old, new, bits):
+    if bits >= 16:
+        return new & 0xFFFF
+    return (old & 0xFF00) | (new & 0xFF)
+
+
+def rom_operand_values(state, operand, size, rom):
+    """Values a ROM operand can read, or None when not a constant ROM read."""
+    if size not in (1, 2):
+        return None
+    if operand.mode in ("absw", "absl", "pcdisp"):
+        addresses = [operand.value & 0xFFFFFF]
+    elif operand.mode == "pcindex" and not operand.xareg \
+            and not operand.xlong and state.words[operand.xreg] is not None:
+        addresses = [(operand.value + sign_extend(index, 16)) & 0xFFFFFF
+                     for index in state.words[operand.xreg]]
+    else:
+        return None
+    values = set()
+    for address in addresses:
+        if address + size > len(rom) or (size == 2 and address & 1):
+            return None
+        values.add(rom[address] if size == 1
+                   else (rom[address] << 8) | rom[address + 1])
+    return values
+
+
+def chain_transfer(state, insn, rom):
+    op = insn.op
+    bits = size_bits(insn.size)
+    mask = (1 << min(bits, 16)) - 1
+    destination = insn.dst
+    register = destination.reg if destination is not None \
+        and destination.mode == "dreg" else None
+    source = insn.src
+    if op in ("tst", "cmpi", "cmp") and bits <= 16:
+        operand = destination if op != "tst" else (destination or source)
+        if op == "cmp" and source is not None and source.mode != "imm":
+            operand = None
+        if operand is not None:
+            if operand.mode == "dreg":
+                values = {value & mask for value in
+                          state.word_set(operand.reg)}
+                tracked = operand.reg
+            else:
+                values = WORD_VALUES if bits == 16 else BYTE_VALUES
+                tracked = None
+            if op == "tst":
+                state.set_flags(tracked, values,
+                                lambda value: logic_flags(value, bits))
+            else:
+                immediate = source.value & mask
+                state.set_flags(tracked, values, lambda value:
+                                arithmetic_flags(immediate, value,
+                                                 value - immediate, bits,
+                                                 True))
+            return
+    if op in ("tst", "cmpi", "cmp", "cmpa", "btst"):
+        state.flags = ALL_FLAGS
+        state.flag_source = None
+        return
+    if op in ("divu", "divs") and source is not None \
+            and source.mode == "dreg":
+        survivors = {value for value in state.word_set(source.reg) if value}
+        for index in range(8):
+            if writes_data_register(insn, index):
+                state.write(index, None)
+        if not writes_data_register(insn, source.reg):
+            state.write(source.reg, survivors)
+        state.flags = ALL_FLAGS
+        state.flag_source = None
+        return
+    if op == "moveq" and register is not None:
+        value = sign_extend(source.value & 0xFF, 8) & 0xFFFFFFFF
+        state.write(register, {value & 0xFFFF})
+        state.flags = frozenset({logic_flags(value, 32)})
+        state.flag_source = None
+        return
+    if op in ("move", "clr") and register is not None and \
+            insn.size in (1, 2, 4):
+        if op == "clr":
+            news = {0}
+        elif source.mode == "imm":
+            news = {source.value & ((1 << bits) - 1)}
+        elif source.mode == "dreg" and bits <= 16:
+            news = {value & mask for value in state.word_set(source.reg)}
+        else:
+            news = rom_operand_values(state, source, insn.size, rom)
+        if news is None:
+            state.write(register, None if bits >= 16 else
+                        {(old & 0xFF00) | byte
+                         for old in state.word_set(register)
+                         for byte in BYTE_VALUES}
+                        if state.words[register] is not None
+                        and len(state.words[register]) <= 64 else None)
+            state.flags = ALL_FLAGS
+            state.flag_source = None
+            return
+        olds = state.word_set(register) if bits < 16 else (0,)
+        if bits < 16 and len(olds) * len(news) > 0x40000:
+            state.write(register, None)
+        else:
+            state.write(register, {merged_low(old, new, bits)
+                                   for old in olds for new in news})
+        if bits <= 16:
+            state.set_flags(register, state.word_set(register),
+                            lambda value: logic_flags(value & mask, bits))
+        elif len(news) == 1 and source.mode == "imm":
+            state.flags = frozenset({logic_flags(next(iter(news)), 32)})
+            state.flag_source = None
+        else:
+            state.flags = ALL_FLAGS
+            state.flag_source = None
+        return
+    if op in ("addq", "subq", "addi", "subi", "andi") and \
+            register is not None and source.mode == "imm":
+        immediate = source.value & 0xFFFFFFFF
+        subtract = op in ("subq", "subi")
+        olds = state.word_set(register)
+        if op == "andi":
+            keep = 0xFF00 if bits == 8 else 0
+            results = {(old & keep) | (old & immediate & mask)
+                       for old in olds}
+        elif subtract:
+            results = {merged_low(old, (old & mask) - immediate, bits)
+                       for old in olds}
+        else:
+            results = {merged_low(old, (old & mask) + immediate, bits)
+                       for old in olds}
+        state.write(register, results)
+        if bits <= 16:
+            if op == "andi":
+                state.set_flags(register, results, lambda value:
+                                logic_flags(value & mask, bits))
+            else:
+                state.flags = frozenset(
+                    arithmetic_flags(immediate, old,
+                                     old - immediate if subtract
+                                     else old + immediate, bits, subtract)
+                    for old in {value & mask for value in olds})
+                state.flag_source = None
+        else:
+            state.flags = ALL_FLAGS
+            state.flag_source = None
+        return
+    for index in range(8):
+        if writes_data_register(insn, index) or (
+                op in ("swap", "ext") and destination is not None
+                and destination.mode == "dreg" and destination.reg == index):
+            state.write(index, None)
+    if op not in FLAGS_KEPT_OPS and not (
+            op in ("addq", "subq") and destination is not None
+            and destination.mode == "areg"):
+        state.flags = ALL_FLAGS
+        state.flag_source = None
+
+
+def chain_before(info, addr):
+    """[(instruction, taken or None)] executed on every path that reaches
+    addr through single-predecessor instructions, oldest first."""
+    preds = predecessors(info)
+    chain = []
+    current = addr
+    seen = {addr}
+    while len(chain) < CHAIN_LIMIT and current != info.entry:
+        sources = preds.get(current, [])
+        if len(sources) != 1:
+            break
+        source = sources[0]
+        if source in seen:
+            break
+        seen.add(source)
+        insn = info.insns[source]
+        taken = None
+        if insn.op in ("bcc", "dbcc"):
+            fall = source + insn.length
+            branch = insn.target & 0xFFFFFF
+            if branch == fall:
+                taken = None
+            elif current == branch:
+                taken = True
+            else:
+                taken = False
+        chain.append((source, taken))
+        current = source
+    chain.reverse()
+    return chain
+
+
+def chain_state(info, rom, addr):
+    state = ChainState()
+    for source, taken in chain_before(info, addr):
+        insn = info.insns[source]
+        chain_transfer(state, insn, rom)
+        if insn.op == "bcc" and taken is not None:
+            state.branch(insn.cond, taken)
+    return state
+
+
+def infeasible_branch_edges(info, rom):
+    """{(from, to): reason} for the edges of conditional branches whose
+    condition the chain before them decides."""
+    found = {}
+    for addr in info.addresses:
+        insn = info.insns[addr]
+        if insn.op != "bcc":
+            continue
+        fall = addr + insn.length
+        branch = insn.target & 0xFFFFFF
+        if branch == fall:
+            continue
+        state = chain_state(info, rom, addr)
+        outcomes = {condition_holds(insn.cond, flags)
+                    for flags in state.flags}
+        if len(outcomes) != 1:
+            continue
+        always = outcomes.pop()
+        dead = fall if always else branch
+        if (addr, dead) not in info.edges:
+            continue
+        found[(addr, dead)] = (
+            "b%s at %06X is always %s: the flags that reach it are %s"
+            % (CC_NAMES[insn.cond], addr, "taken" if always else "not taken",
+               ",".join("NZVC=%d%d%d%d" % flags
+                        for flags in sorted(state.flags)) or "none"))
+    return found
+
+
+def unreachable_parts(info, infeasible):
+    """Instructions and edges no run can reach once the infeasible edges
+    are removed."""
+    successors = {}
+    for source, target in info.edges:
+        if (source, target) not in infeasible:
+            successors.setdefault(source, []).append(target)
+    live = set()
+    stack = [info.entry]
+    while stack:
+        node = stack.pop()
+        if node in live:
+            continue
+        live.add(node)
+        stack.extend(successors.get(node, ()))
+    dead_insns = {addr for addr in info.addresses if addr not in live}
+    dead_edges = {edge for edge in info.edges
+                  if edge in infeasible or edge[0] in dead_insns}
+    return dead_insns, dead_edges
+
+
+def divide_sites(info, rom):
+    """[(site, source register or -1, proof or None)] of every divu/divs
+    whose divisor is not an immediate; proof says why it is never zero."""
+    sites = []
+    for addr in info.addresses:
+        insn = info.insns[addr]
+        if insn.op not in ("divu", "divs") or insn.src is None:
+            continue
+        if insn.src.mode == "imm":
+            if insn.src.value & 0xFFFF == 0:
+                sites.append((addr, -1, None))
+            continue
+        if insn.src.mode != "dreg":
+            sites.append((addr, -1, None))
+            continue
+        state = chain_state(info, rom, addr)
+        values = state.words[insn.src.reg]
+        proof = None
+        if values is not None and 0 not in values:
+            proof = ("d%d.w before %06X is one of %d values, none zero"
+                     % (insn.src.reg, addr, len(values)))
+        sites.append((addr, insn.src.reg, proof))
+    return sites
+
+
+# A dbf counter the caller passes runs up to 65536 iterations on a random
+# word; generated states keep its low word at or below this, so that a run
+# ends in reasonable time. Writer states.txt lines are not capped.
+COUNTER_CAP = 0xFF
+
+
+def caller_counters(info):
+    """{register: [dbf addresses]} for dbf counters whose value at the loop
+    is the caller's: walking back from the loop's entry edges reaches the
+    function entry through no write of the register but dbf, addq and subq
+    steps."""
+    preds = predecessors(info)
+    counters = {}
+    for head, back in info.loops:
+        insn = info.insns[back]
+        if insn.op != "dbcc":
+            continue
+        register = insn.dst.reg
+        body = natural_loop(info, head, back)
+        stack = [source for source in preds[head] if source not in body]
+        if head == info.entry:
+            stack.append(head)
+        seen = set()
+        from_caller = bool(stack)
+        reaches_entry = False
+        while stack and from_caller:
+            node = stack.pop()
+            if node in seen:
+                continue
+            seen.add(node)
+            step = info.insns[node]
+            if writes_data_register(step, register) and not (
+                    step.op in ("dbcc", "addq", "subq")
+                    and step.dst is not None and step.dst.mode == "dreg"):
+                from_caller = False
+                break
+            if node == info.entry:
+                reaches_entry = True
+            stack.extend(preds[node])
+        if from_caller and reaches_entry:
+            counters.setdefault(register, []).append(back)
+    return counters
+
+
+CALLER_VALUE_LIMIT = 16
+_ENTRY_POINTS_CACHE = {}
+_ANALYSED_INSNS = {}
+
+
+def analysed_instructions():
+    """Every instruction address some function of functions.json holds."""
+    key = os.path.abspath(FUNCTIONS_JSON)
+    cached = _ANALYSED_INSNS.get(key)
+    if cached is None:
+        cached = {insn["address"] for item in iter_functions(FUNCTIONS_JSON)
+                  for insn in item["instructions"] or ()}
+        _ANALYSED_INSNS[key] = cached
+    return cached
+
+
+_UNANALYSED_REFS = {}
+PC_RELATIVE_OPCODES = (0x4EBA, 0x4EFA, 0x487A) + tuple(
+    0x41FA | an << 9 for an in range(8))
+
+
+def unanalysed_references(fn, rom):
+    """[(offset, form)] of every reference to FN that lies in no analysed
+    instruction: code or data the call graph cannot see, whose register
+    values the walk back therefore cannot read. Searched: FN as a 32-bit
+    word anywhere (abs.l jsr, jmp, pea, lea, move and pointer tables), abs.w
+    jsr, jmp, pea and lea when FN is below 0x8000, and every 8- and 16-bit
+    pc-relative bra, bsr, bcc and dbcc and d16(pc) jsr, jmp, pea and lea
+    whose target is FN. A hit in data is a false alarm that only refuses the
+    caller values, never accepts more."""
+    key = (os.path.abspath(FUNCTIONS_JSON), fn, hashlib.sha256(rom).digest())
+    cached = _UNANALYSED_REFS.get(key)
+    if cached is not None:
+        return cached
+    known = analysed_instructions()
+
+    def analysed(offset):
+        return offset in known or any(
+            offset - back in known
+            and decode(rom, offset - back).length > back
+            for back in (2, 4, 6, 8))
+
+    found = set()
+    long_word = fn.to_bytes(4, "big")
+    offset = rom.find(long_word)
+    while offset >= 0:
+        if offset % 2 == 0 and not analysed(offset):
+            found.add((offset, "a 32-bit word"))
+        offset = rom.find(long_word, offset + 1)
+    if fn < 0x8000:
+        for opcode in (0x4EB8, 0x4EF8, 0x4878) + tuple(
+                0x41F8 | an << 9 for an in range(8)):
+            pattern = opcode.to_bytes(2, "big") + fn.to_bytes(2, "big")
+            offset = rom.find(pattern)
+            while offset >= 0:
+                if offset % 2 == 0 and not analysed(offset):
+                    found.add((offset, "an abs.w reference"))
+                offset = rom.find(pattern, offset + 1)
+    low = max(0, fn - 0x8000) & ~1
+    high = min(len(rom) - 4, fn + 0x8000)
+    for offset in range(low, high, 2):
+        word = (rom[offset] << 8) | rom[offset + 1]
+        target = None
+        if word & 0xF000 == 0x6000:
+            disp = word & 0xFF
+            if disp == 0:
+                disp = (rom[offset + 2] << 8) | rom[offset + 3]
+                target = offset + 2 + sign_extend(disp, 16)
+            elif disp != 0xFF:
+                target = offset + 2 + sign_extend(disp, 8)
+        elif word & 0xF0F8 == 0x50C8 or word in PC_RELATIVE_OPCODES:
+            disp = (rom[offset + 2] << 8) | rom[offset + 3]
+            target = offset + 2 + sign_extend(disp, 16)
+        if target == fn and not analysed(offset):
+            found.add((offset, "a pc-relative reference"))
+    result = sorted(found)
+    _UNANALYSED_REFS[key] = result
+    return result
+
+
+def entry_points(fn):
+    """(function, address) pairs after whose instructions control is at FN's
+    entry: every call, tail, table and indirect site the call graph records
+    in another function (FN's own back edge to its entry is not a caller),
+    and FN's entry itself inside another function's body (a fall or branch
+    into it)."""
+    key = (os.path.abspath(FUNCTIONS_JSON), fn)
+    cached = _ENTRY_POINTS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    path = os.path.join(ROOT, "build", "analysis", "callgraph.json")
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            graph = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise VerifyError("cannot read %s: %s" % (path, error))
+    points = set()
+    for edge in graph.get("edges", []):
+        if edge.get("to") == fn and edge.get("from") != fn:
+            for site in edge.get("sites", []):
+                points.add((edge["from"], site))
+    for item in iter_functions(FUNCTIONS_JSON):
+        if item["address"] == fn:
+            continue
+        if any(insn["address"] == fn for insn in item["instructions"] or ()):
+            points.add((item["address"], fn))
+    result = sorted(points)
+    _ENTRY_POINTS_CACHE[key] = result
+    return result
+
+
+def immediate_load(insn, register):
+    """The low word INSN loads into d<REGISTER> from an immediate, or None."""
+    dst = insn.dst
+    if dst is None or dst.mode != "dreg" or dst.reg != register:
+        return None
+    if insn.op == "moveq" and insn.src is not None:
+        return sign_extend(insn.src.value, 8) & 0xFFFF
+    if (insn.op == "move" and insn.size in (2, 4) and insn.src is not None
+            and insn.src.mode == "imm"):
+        return insn.src.value & 0xFFFF
+    if insn.op == "clr" and insn.size in (2, 4):
+        return 0
+    return None
+
+
+def walk_predecessors(caller):
+    """The caller's predecessors plus the fall from each call to the
+    instruction after it, which the CFG leaves out: a walk back must meet
+    the call, not stop short of it."""
+    preds = {addr: list(sources)
+             for addr, sources in predecessors(caller).items()}
+    for addr in caller.addresses:
+        insn = caller.insns[addr]
+        if insn.flow in ("call", "callind"):
+            after = addr + insn.length
+            if after in preds and addr not in preds[after]:
+                preds[after].append(addr)
+    return preds
+
+
+def values_before(caller, point, register):
+    """(low words d<REGISTER> can hold when CALLER reaches POINT, reasons it
+    can hold others): every path back from POINT must reach an immediate
+    load of the register; a path that meets a call, another write or a
+    dead end gives a reason."""
+    preds = walk_predecessors(caller)
+    if point not in preds:
+        return set(), ["%06X is not an instruction of %06X"
+                       % (point, caller.entry)]
+    values = set()
+    unknown = []
+    stack = list(preds[point])
+    if not stack:
+        unknown.append("nothing in %06X runs before %06X, so d%d is its "
+                       "caller's" % (caller.entry, point, register))
+    seen = set()
+    while stack:
+        node = stack.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        insn = caller.insns[node]
+        value = immediate_load(insn, register)
+        if value is not None:
+            values.add(value)
+            continue
+        if writes_data_register(insn, register):
+            unknown.append("%06X writes d%d with %s" % (node, register,
+                                                         insn.op))
+            continue
+        if insn.flow in ("call", "callind"):
+            unknown.append("a path back from %06X meets the call at %06X, "
+                           "which may change d%d" % (point, node, register))
+            continue
+        if node == caller.entry:
+            unknown.append("d%d at %06X is the caller's of %06X"
+                           % (register, point, caller.entry))
+        elif not preds[node]:
+            unknown.append("a path back from %06X ends at %06X, which "
+                           "nothing in %06X is known to reach"
+                           % (point, node, caller.entry))
+        stack.extend(preds[node])
+    return values, unknown
+
+
+def counter_values(info, counters):
+    """{register: (sorted known low words, [reasons the value is not
+    known])} for the caller-passed counters."""
+    result = {}
+    for register in sorted(counters):
+        values = set()
+        unknown = []
+        points = entry_points(info.entry)
+        if not points:
+            unknown.append("the call graph records no caller of %06X"
+                           % info.entry)
+        for site, form in unanalysed_references(info.entry, info.rom):
+            unknown.append("%s naming %06X at %06X lies outside every "
+                           "analysed function, so the caller set is not "
+                           "complete and d%d is not known"
+                           % (form, info.entry, site, register))
+        for caller_entry, point in points:
+            try:
+                caller = FunctionInfo(caller_entry,
+                                      load_function(caller_entry), info.rom)
+            except (VerifyError, KeyError, TypeError) as error:
+                unknown.append("caller %06X cannot be decoded (%s)"
+                               % (caller_entry, error))
+                continue
+            found, why = values_before(caller, point, register)
+            values |= found
+            unknown.extend(why)
+        if len(values) > CALLER_VALUE_LIMIT:
+            unknown.append("the callers load %d values, more than %d"
+                           % (len(values), CALLER_VALUE_LIMIT))
+            values = set(sorted(values)[:CALLER_VALUE_LIMIT])
+        result[register] = (sorted(values), unknown)
+    return result
+
+
+def counter_lines(counter_facts):
+    """One uncapped directed line per known caller value of each
+    caller-passed counter."""
+    return [[(1, register, value)]
+            for register, (values, _unknown) in sorted(counter_facts.items())
+            for value in values]
+
+
+def counter_loop_masks(info, facts):
+    """{register: bit mask of info.loops closed by the counter's dbf}; a
+    counter loop past the 64th cannot be tracked, so the function is
+    refused."""
+    masks = {}
+    for register, backs in sorted(facts["counters"].items()):
+        mask = 0
+        for index, (head, back) in enumerate(info.loops):
+            if back not in backs:
+                continue
+            if index >= 64:
+                raise VerifyError(
+                    "caller_counter_loop_uncovered: d%d's loop at %06X is "
+                    "loop %d, past the 64 the harness tracks"
+                    % (register, head, index))
+            mask |= 1 << index
+        masks[register] = mask
+    return masks
+
+
+def caller_counter_unknown(facts):
+    """Lines naming each caller-passed counter whose caller value the tool
+    cannot read; any one refuses the function."""
+    return ["counter d%d: %s" % (register, reason)
+            for register, (_values, unknown)
+            in sorted(facts["counter_values"].items())
+            for reason in unknown]
+
+
+def static_facts(info):
+    infeasible = infeasible_branch_edges(info, info.rom)
+    dead_insns, dead_edges = unreachable_parts(info, infeasible)
+    classes, why = verify_loops.loop_classes(info, info.rom)
+    counters = caller_counters(info)
+    return {"infeasible": infeasible, "dead_insns": dead_insns,
+            "dead_edges": dead_edges,
+            "divides": divide_sites(info, info.rom),
+            "counters": counters,
+            "counter_values": counter_values(info, counters),
+            "loop_classes": classes, "loop_classes_why": why}
+
+
+def impossible_loop_counts(info, proofs, facts):
+    """{head: set of per-run counts ("zero", "one", "many") no run of the
+    original reaches}: the dbf proof's, and the abstract execution's."""
+    impossible = {}
+    for head, _back in info.loops:
+        found = set()
+        count, _reason = proofs.get(head, (None, ""))
+        if count is not None and count >= 1:
+            found.add("zero")
+        if count is not None and count >= 2:
+            found.add("one")
+        classes = (facts["loop_classes"] or {}).get(head)
+        if classes is not None:
+            found |= set(verify_loops.CLASS_NAMES) - classes
+        impossible[head] = found
+    return impossible
+
+
+def static_fact_lines(facts):
+    lines = []
+    for (source, target), reason in sorted(facts["infeasible"].items()):
+        lines.append("edge %06X -> %06X infeasible (proven: %s)"
+                     % (source, target, reason))
+    for addr in sorted(facts["dead_insns"]):
+        lines.append("instruction %06X unreachable (proven: only the "
+                     "infeasible edges lead to it)" % addr)
+    if facts["loop_classes"] is None:
+        lines.append("loop counts: no abstract execution proof (%s)"
+                     % facts["loop_classes_why"])
+    else:
+        for head, classes in sorted(facts["loop_classes"].items()):
+            missing = [name for name in verify_loops.CLASS_NAMES
+                       if name not in classes]
+            if missing:
+                lines.append(
+                    "loop %06X: per-run count %s impossible (proven: the "
+                    "abstract execution of the original from unknown "
+                    "registers and RAM reaches only %s)"
+                    % (head, "/".join(missing),
+                       "/".join(name for name in verify_loops.CLASS_NAMES
+                                if name in classes)))
+    for register, backs in sorted(facts["counters"].items()):
+        values, unknown = facts["counter_values"][register]
+        lines.append("counter d%d (dbf at %s) comes from the caller: generated "
+                     "and focused states and the tool's pair and relation "
+                     "lines cap its low word at %d (0x%X); a tool line that "
+                     "drew it above is rewritten and counted"
+                     % (register, ",".join("%06X" % back for back in backs),
+                        COUNTER_CAP, COUNTER_CAP))
+        if values:
+            lines.append("counter d%d: the callers load %s; one uncapped "
+                         "directed line per value must produce a compared "
+                         "state%s" % (
+                             register, ",".join("0x%X" % value
+                                                for value in values),
+                             ", and each of its dbf loops must run above "
+                             "0x%X by itself on one of them, unperturbed and "
+                             "perturbed in full" % COUNTER_CAP
+                             if max(values) > COUNTER_CAP else ""))
+        for reason in unknown:
+            lines.append("counter d%d: a caller's value is not known (%s); "
+                         "the function is refused (caller_counter_unknown)"
+                         % (register, reason))
+    for site, source, proof in facts["divides"]:
+        if proof is not None:
+            lines.append("divide %06X: divisor proven nonzero (%s)"
+                         % (site, proof))
+        else:
+            lines.append("divide %06X: divisor %s not proven nonzero; a "
+                         "state with a zero divisor is required"
+                         % (site, "d%d" % source if source >= 0
+                            else "from memory"))
+    return lines
 
 
 def loop_override_errors(candidate, info, proofs):
@@ -3995,6 +5110,9 @@ def original_reads(info):
                     -1, False, False)
         elif mode == "index":
             if operand.reg != 7 and not is_input("a", operand.reg, addr):
+                return
+            if not is_input("a" if operand.xareg else "d", operand.xreg,
+                            addr):
                 return
             desc = ("mem_base", "index", operand.reg, operand.disp, size,
                     operand.xreg, operand.xareg, operand.xlong)
@@ -4393,16 +5511,47 @@ def emit_case_header(path, info, fn, candidate, proofs, pool, fields,
         lines.append("  { 0u, 0u },")
     lines.append("};")
     lines.append("#define CASE_LOOP_COUNT %d" % len(info.loops))
-    zero = []
-    one = []
-    for head, _back in info.loops:
-        count, _reason = proofs.get(head, (None, ""))
-        zero.append("1" if count is not None and count >= 1 else "0")
-        one.append("1" if count is not None and count >= 2 else "0")
-    lines.append("static const uint8_t case_loop_proven_zero[%d] = { %s };"
-                 % (max(1, len(zero)), ", ".join(zero) or "0"))
-    lines.append("static const uint8_t case_loop_proven_one[%d] = { %s };"
-                 % (max(1, len(one)), ", ".join(one) or "0"))
+    facts = static_facts(info)
+    impossible = impossible_loop_counts(info, proofs, facts)
+    for name in verify_loops.CLASS_NAMES:
+        flags = ["1" if name in impossible.get(head, ()) else "0"
+                 for head, _back in info.loops]
+        lines.append("static const uint8_t case_loop_proven_%s[%d] = { %s };"
+                     % (name, max(1, len(flags)), ", ".join(flags) or "0"))
+    lines.append("")
+    lines.append("struct verify_divide { uint32_t site; int8_t source; "
+                 "uint8_t proven; };")
+    lines.append("#define CASE_DIVIDE_COUNT %d" % len(facts["divides"]))
+    lines.append("static const struct verify_divide case_divides[%d] = {"
+                 % max(1, len(facts["divides"])))
+    for site, source, proof in facts["divides"] or [(0, -1, None)]:
+        lines.append("  { 0x%06Xu, %d, %d }," % (site, source,
+                                                  1 if proof else 0))
+    lines.append("};")
+    counter_facts = facts["counter_values"]
+    lines.append("#define COUNTER_CAP 0x%Xu" % COUNTER_CAP)
+    lines.append("struct verify_counter { uint8_t reg; uint8_t values; "
+                 "uint8_t above_cap; uint64_t loops; };")
+    lines.append("#define CASE_COUNTER_COUNT %d" % len(counter_facts))
+    lines.append("static const struct verify_counter case_counters[%d] = {"
+                 % max(1, len(counter_facts)))
+    masks = counter_loop_masks(info, facts)
+    for register, (values, _unknown) in sorted(counter_facts.items()):
+        lines.append("  { %d, %d, %d, 0x%Xull }," % (
+            register, len(values),
+            1 if values and max(values) > COUNTER_CAP else 0,
+            masks[register]))
+    if not counter_facts:
+        lines.append("  { 0, 0, 0, 0ull },")
+    lines.append("};")
+    lines.append("static const uint8_t case_edge_dead[%d] = { %s };"
+                 % (max(1, len(info.edges)),
+                    ", ".join("1" if edge in facts["dead_edges"] else "0"
+                              for edge in info.edges) or "0"))
+    lines.append("static const uint8_t case_insn_dead[%d] = { %s };"
+                 % (max(1, len(info.addresses)),
+                    ", ".join("1" if addr in facts["dead_insns"] else "0"
+                              for addr in info.addresses) or "0"))
     lines.append("")
     lines.append("#define CASE_POOL_COUNT %d" % len(pool))
     lines.append("static const uint32_t case_pool[%d] = {" % max(1, len(pool)))
@@ -4422,7 +5571,9 @@ def emit_case_header(path, info, fn, candidate, proofs, pool, fields,
     lines.append("struct directed_state { uint32_t first, count; };")
     constraints = []
     state_entries = []
-    for state in list(candidate.directed) + list(extra_directed):
+    required_counters = counter_lines(counter_facts)
+    for state in (list(candidate.directed) + required_counters
+                  + list(extra_directed)):
         first = len(constraints)
         constraints.extend(state)
         state_entries.append((first, len(state)))
@@ -4443,6 +5594,12 @@ def emit_case_header(path, info, fn, candidate, proofs, pool, fields,
         lines.append("  { 0, 0 },")
     lines.append("};")
     lines.append("#define DIRECTED_STATE_COUNT %d" % len(state_entries))
+    lines.append("#define DIRECTED_WRITER_STATE_COUNT %d"
+                 % len(candidate.directed))
+    lines.append("#define COUNTER_LINE_COUNT %d" % len(required_counters))
+    lines.append("#define DIRECTED_WRITER_LINE_COUNT %d"
+                 % getattr(candidate, "writer_lines",
+                           len(candidate.directed)))
     lines.append("")
     index_constraints = []
     index_entries = []
@@ -4516,6 +5673,9 @@ def emit_original(path, body):
 
 SHF_WRITE = 0x1
 SHF_MERGE = 0x10
+SHF_STRINGS = 0x20
+# m68k_divide_by_zero passes the translator's own report to m68k_trap.
+DIVIDE_TRAP_STRING = b"division by zero\0"
 SHF_TLS = 0x400
 SHT_SYMTAB = 2
 SHT_RELA = 4
@@ -4642,6 +5802,13 @@ def object_errors(path, fn, allowed_undefined, instrumented):
                                   "pool" % name)
                 constant_bytes += section.size
                 continue
+            if re.fullmatch(r"\.rodata\.str1\.\d+", name):
+                if section.flags & (SHF_MERGE | SHF_STRINGS) != \
+                        SHF_MERGE | SHF_STRINGS \
+                        or section.data != DIVIDE_TRAP_STRING:
+                    errors.append("section %s holds strings other than the "
+                                  "division-by-zero report" % name)
+                continue
             if name == ".rodata":
                 problem = jump_table_error(section, sections, symbols,
                                            relocations)
@@ -4693,6 +5860,9 @@ def object_errors(path, fn, allowed_undefined, instrumented):
         if symbol.type in (STT_SECTION, STT_FILE):
             continue
         if symbol.type == STT_FUNC and section_name == ".text":
+            continue
+        if symbol.type == STT_OBJECT and name.startswith(".L") \
+                and re.fullmatch(r"\.rodata\.str1\.\d+", section_name):
             continue
         if symbol.type == STT_OBJECT:
             errors.append("defines data object %s in %s" % (name,
@@ -5187,6 +6357,14 @@ def sync_charge_arguments(tokens):
         exempt.update(positions[id(item)] for item in arguments[2])
         if literal_value(arguments[1]) is not None:
             exempt.update(positions[id(item)] for item in arguments[1])
+    for index, token in enumerate(tokens):
+        if token.kind != "id" or token.text not in ALLOWED_DIVIDE_TRAP:
+            continue
+        if index + 1 >= len(tokens) or tokens[index + 1].text != "(":
+            continue
+        arguments, _end = call_arguments(tokens, index + 1)
+        if len(arguments) == 2 and literal_value(arguments[1]) is not None:
+            exempt.update(positions[id(item)] for item in arguments[1])
     return exempt
 
 
@@ -5667,16 +6845,27 @@ def verify(args, skip_lint=False):
             last = ("PASS: verify-leaf FN=%06X states=%d coverage=%d/%d "
                     "edges=%d/%d rarest_edge=%d seed=%s source=%s "
                     "hand_seeds=%d directed_pairs=%d/%d "
-                    "relational=%d/%d exits=%s exit_states=%s "
-                    "jump_targets=%s"
+                    "relational=%d/%d directed_infeasible=%d/%d "
+                    "exits=%s exit_states=%s jump_targets=%s"
                     % (fn, ok["valid"], ok["insns"], ok["insns_total"],
                        ok["edges"], ok["edges_total"], ok["rarest"],
                        seed_label, digest["source"],
                        digest.get("hand_seeds", 0),
                        *digest.get("directed_pairs", (0, 0)),
                        *digest.get("relational", (0, 0)),
+                       *digest.get("infeasible", (0, 0)),
                        ok["exits"], ok["exit_states"],
                        ok["jump_targets"]))
+            if ok["zero_divisors"] != "0/0":
+                last += " zero_divisors=%s divide_seeded=%s" % (
+                    ok["zero_divisors"], ok["divide_seeded"])
+            if digest.get("counter_lines"):
+                last += " caller_counter_lines=%d" % digest["counter_lines"]
+            last += " original_no_return=%s" % ok["original_no_return"]
+            last += " perturbed=%s perturb_truncated=%s" % (
+                ok["perturbed"], ok["perturb_truncated"])
+            if ok["unreachable"]:
+                last += " proven_infeasible_edges=%d" % ok["unreachable"]
             if digest.get("debt"):
                 last += " readability_debt=%s" % ",".join(digest["debt"])
             if mode["live"] is not None:
@@ -5771,6 +6960,7 @@ def verify(args, skip_lint=False):
             readability = readability_verdict(fn, candidate, findings)
             lines.extend(readability["lines"])
         lines.extend(object_lines)
+        lines.extend(static_fact_lines(static_facts(info)))
         for head, (count, reason) in sorted(proofs.items()):
             lines.append("loop %06X: %s%s" % (
                 head, "count proven, " if count is not None
@@ -5781,6 +6971,10 @@ def verify(args, skip_lint=False):
         digest["directed_pairs"] = pair_counts
         digest["relational"] = rel_counts
         generated_directed = pair_states + rel_states
+        candidate.writer_lines = len(candidate.directed)
+        unknown_counters = caller_counter_unknown(static_facts(info))
+        if unknown_counters:
+            return finish(False, "caller_counter_unknown", unknown_counters)
         if generated_directed and args.directed_variants > 0:
             candidate.directed = [
                 state for _ in range(args.directed_variants)
@@ -5834,6 +7028,14 @@ def verify(args, skip_lint=False):
         if not summaries:
             lines.extend(line for line in output.splitlines()
                          if not line.startswith("RESULT "))
+            tool_lines = re.search(
+                r"^directed tool lines=(\d+) infeasible=(\d+) "
+                r"caller_counter_lines=(\d+)$",
+                output, re.M)
+            if tool_lines:
+                digest["counter_lines"] = int(tool_lines.group(3))
+                digest["infeasible"] = (int(tool_lines.group(2)),
+                                        int(tool_lines.group(1)))
         summaries.append(fields)
 
     first = summaries[0]
@@ -5851,6 +7053,12 @@ def verify(args, skip_lint=False):
         "exits": first.get("exits", "0/0"),
         "exit_states": first.get("exit_states", "0"),
         "jump_targets": first.get("jump_targets", "0/0"),
+        "zero_divisors": first.get("zero_divisors", "0/0"),
+        "divide_seeded": first.get("divide_seeded", "0"),
+        "original_no_return": first.get("original_no_return", "0"),
+        "perturbed": first.get("perturbed", "0"),
+        "perturb_truncated": first.get("perturb_truncated", "0"),
+        "unreachable": int(first.get("unreachable", "0")),
     }
     digest["debt"] = readability["debt"]
     return finish(counts, "", ())
@@ -7191,6 +8399,160 @@ def check_jump_targets_control(accepted_cases):
     return [], last
 
 
+def check_divide_proof_control(accepted_cases):
+    case = next((item for item in accepted_cases
+                 if item["name"] == "divide_by_zero_055CC6"), None)
+    if case is None:
+        return ["fixture divide_by_zero_055CC6 is missing"], ""
+    old = "    if (divide >= 0 && case_divides[divide].proven) {"
+    new = "    if (divide >= 0) {"
+    directory = scratch_harness(
+        os.path.join(WORK_ROOT, "check-divide-proof-control"), [(old, new)])
+    if directory is None:
+        return ["harness.c does not hold the proven-divisor check"], ""
+    code, last, _output = run_control_verify(
+        case, "check-divide-proof-control", test_dir=directory, states=2000)
+    if code == 0 or not last.startswith("FAIL:") \
+            or not last.endswith("proof_contradicted"):
+        return ["with every divisor taken as proven nonzero, the zero-divisor "
+                "states of 055CC6 did not fail proof_contradicted: %r"
+                % last], last
+    return [], last
+
+
+def check_perturbed_lines_control(accepted_cases):
+    """Without the perturbed pass a counter line fails, and without the
+    replicas' alternation a writer line fails: both checks are live."""
+    cases = {item["name"]: item for item in accepted_cases}
+    counter_case = cases.get("caller_counter_values_062186")
+    writer_case = cases.get("counted_loop")
+    if counter_case is None or writer_case is None:
+        return ["fixture caller_counter_values_062186 or counted_loop is "
+                "missing"], ""
+    results = []
+    for case, label, old, new, reason in (
+            (counter_case, "check-perturbed-lines-control-counter",
+             "    for (int pass = 0; pass < 2; pass++) {",
+             "    for (int pass = 0; pass < 1; pass++) {",
+             "counter_line_unperturbed"),
+            (writer_case, "check-perturbed-lines-control-writer",
+             "      if (is_writer_line)\n"
+             "        low ^= (uint64_t)((line / (DIRECTED_WRITER_LINE_COUNT\n"
+             "                                   ? DIRECTED_WRITER_LINE_COUNT "
+             ": 1)) & 1);",
+             "      (void)is_writer_line;",
+             "writer_line_unperturbed")):
+        directory = scratch_harness(os.path.join(WORK_ROOT, label),
+                                    [(old, new)])
+        if directory is None:
+            return ["harness.c does not hold %r" % old.strip()], ""
+        code, last, _output = run_control_verify(case, label,
+                                                 test_dir=directory)
+        if code == 0 or not last.endswith(reason):
+            return ["with %r removed, %s did not fail %s: %r"
+                    % (old.strip(), case["name"], reason, last)], last
+        results.append(last)
+    return [], " / ".join(results)
+
+
+PERTURB_BUDGET_TEST = (
+    "  if (run->perturb_work + step > PERTURB_WORK_BUDGET) {")
+PERTURB_CONTROL_PROTOTYPE = (
+    "static int is_uncapped_line(uint64_t token);\n"
+    "static void perturb_at_sync(struct side_run *run, size_t index,")
+
+
+def perturb_cut_edits(uncapped):
+    """Harness edits that cut short the perturbation of only the uncapped
+    lines (UNCAPPED) or of only the ordinary states, at their first
+    perturbed sync point."""
+    return [("static void perturb_at_sync(struct side_run *run, size_t index,",
+             PERTURB_CONTROL_PROTOTYPE),
+            (PERTURB_BUDGET_TEST,
+             "  if (%sis_uncapped_line(g_perturb_token)\n"
+             "      || run->perturb_work + step > PERTURB_WORK_BUDGET) {"
+             % ("" if uncapped else "!"))]
+
+
+def run_planted_controls(accepted_cases, runs, states_lines=None):
+    """Each run: a scratch harness with EDITS must make fixture NAME fail
+    REASON. With STATES_LINES the fixture runs from a scratch copy whose
+    states.txt holds those lines."""
+    cases = {item["name"]: item for item in accepted_cases}
+    results = []
+    for name, label, edits, reason, why in runs:
+        case = cases.get(name)
+        if case is None:
+            return ["fixture %s is missing" % name], ""
+        directory = scratch_harness(os.path.join(WORK_ROOT, label), edits)
+        if directory is None:
+            return ["harness.c does not hold the text %s edits" % label], ""
+        candidate = None
+        if states_lines is not None:
+            candidate = os.path.join(WORK_ROOT, label, "candidate")
+            if os.path.isdir(candidate):
+                shutil.rmtree(candidate)
+            shutil.copytree(case["directory"], candidate)
+            with open(os.path.join(candidate, "states.txt"), "w",
+                      encoding="utf-8", newline="\n") as handle:
+                handle.write("".join(line + "\n" for line in states_lines))
+        code, last, _output = run_control_verify(case, label,
+                                                 test_dir=directory,
+                                                 states=2000,
+                                                 candidate=candidate)
+        if code == 0 or not last.endswith(reason):
+            return ["with %s, %s did not fail %s: %r"
+                    % (why, name, reason, last)], last
+        results.append(last)
+    return [], " / ".join(results)
+
+
+def check_perturb_floor_control(accepted_cases):
+    return run_planted_controls(accepted_cases, (
+        ("counted_loop", "check-perturb-floor-control",
+         perturb_cut_edits(uncapped=False), "perturb_truncated",
+         "every ordinary perturbed state cut short"),))
+
+
+def check_perturb_lines_budget_control(accepted_cases):
+    return run_planted_controls(accepted_cases, (
+        ("caller_counter_values_062186",
+         "check-perturb-lines-budget-control-counter",
+         perturb_cut_edits(uncapped=True), "counter_line_perturb_budget",
+         "only the caller value lines cut short"),
+        ("counted_loop", "check-perturb-lines-budget-control-writer",
+         perturb_cut_edits(uncapped=True), "writer_line_perturb_budget",
+         "only the writer lines cut short")))
+
+
+def check_caller_loop_coverage_control(accepted_cases):
+    errors, last = run_planted_controls(accepted_cases, (
+        ("caller_counter_values_062186", "check-caller-loop-coverage-control",
+         [("        && g_run[0].loop_count[loop] > COUNTER_CAP)",
+           "        && g_run[0].loop_count[loop] > COUNTER_CAP * 0x100u)")],
+         "caller_counter_loop_uncovered",
+         "a loop counted above the cap only past 0xFF00 back edges"),))
+    if errors:
+        return errors, last
+    more, more_last = run_planted_controls(accepted_cases, (
+        ("caller_counter_values_062186", "check-writer-loop-control",
+         [("          writer_entered_full[writer] |= entered;",
+           "          writer_entered_full[writer] |= 0;")],
+         "writer_line_unperturbed",
+         "no complete writer replica taken as running through a counted "
+         "loop"),), states_lines=["d7.w=0x0010"])
+    return more, last + " / " + more_last
+
+
+def check_perturb_read_set_control(accepted_cases):
+    return run_planted_controls(accepted_cases, (
+        ("caller_counter_values_062186", "check-perturb-read-set-control",
+         [("  if (g_read_count >= READ_LOG_CAP) {",
+           "  if (g_read_count >= 1) {")],
+         "counter_line_perturb_budget",
+         "a perturbation set of one address"),))
+
+
 def check_index_directed_control(accepted_cases):
     case = next((item for item in accepted_cases
                  if item["name"] == "jump_table_0C9CD0"), None)
@@ -7257,9 +8619,150 @@ CHECK_SELF_PARTS = (
     "game-flags", "hidden-seed", "names-identity", "readability-debt",
     "stub-control", "computed-exit-control", "computed-target-control",
     "jump-targets-control", "computed-membership-control",
-    "index-directed-control", "hand-accept")
+    "index-directed-control", "divide-proof-control",
+    "perturbed-lines-control", "perturb-floor-control",
+    "perturb-lines-budget-control", "perturb-read-set-control",
+    "caller-loop-coverage-control", "hand-accept",
+    "verifier-fixes-units")
 CHECK_CASE_KINDS = (("accepted", "accepted"), ("mutants", "mutants"),
                     ("seed", "seed_fixtures"), ("open", "open"))
+
+
+def unit_folds(code):
+    path = os.path.join(ROOT, "unit_fold.c")
+    expanded = '# 1 "%s"\n%s\n' % (path, code)
+    return {record["value"] for record in folded_constants(expanded, path, ())}
+
+
+def unit_division(code):
+    return division_errors(lex_c(code, strict=False))
+
+
+def unit_info(fn, rom):
+    record = load_function(fn)
+    if record is None:
+        raise VerifyError("%06X is not in the analysis" % fn)
+    return FunctionInfo(fn, record, rom)
+
+
+def check_verifier_fixes_units():
+    """Each static part of verifier-fixes-1 on a case it must accept and a
+    neighbour it must still refuse."""
+    problems = []
+    seen = []
+
+    def expect(name, condition, detail):
+        seen.append(name)
+        if not condition:
+            problems.append("%s: %s" % (name, detail))
+
+    call = unit_folds("void f(void) { unsigned x = rd8(0xFFEA3Au) & 0x0F; }")
+    plain = unit_folds("void f(void) { unsigned x = (0xFFEA3Au) & 0x0F; }")
+    expect("r11-call-result", 0xA not in call,
+           "a call's result & 0x0F folded to %s" % sorted(call))
+    expect("r11-plain-fold", 0xA in plain,
+           "(0xFFEA3A) & 0x0F no longer folds: %s" % sorted(plain))
+    guarded = unit_division(
+        "void f(struct cpu *c) { uint16_t d = c->d[1]; if (d == 0) "
+        "m68k_divide_by_zero(c, 0x1234); c->d[0] = c->d[0] / d; }")
+    bare = unit_division(
+        "void f(struct cpu *c) { uint16_t d = c->d[1]; "
+        "c->d[0] = c->d[0] / d; }")
+    expect("division-guarded", not guarded, "; ".join(guarded))
+    expect("division-unguarded", bool(bare), "an unguarded / passed")
+    rom = read_rom()
+    try:
+        facts = static_facts(unit_info(0x02AC70, rom))
+        expect("infeasible-edge", (0x02AC8E, 0x02AC90) in facts["infeasible"],
+               "02AC8E -> 02AC90 not proven infeasible: %s"
+               % sorted(facts["infeasible"]))
+        expect("infeasible-only-decided", len(facts["infeasible"]) == 1,
+               "more edges than the decided bge: %s"
+               % sorted(facts["infeasible"]))
+        divides = {site: proof for site, _source, proof
+                   in static_facts(unit_info(0x055CC6, rom))["divides"]}
+        expect("divisor-unproven", divides.get(0x055D84, "x") is None,
+               "055D84's divisor (a RAM word) was proven nonzero")
+        expect("divisor-proven", divides.get(0x055D98) is not None,
+               "055D98's divisor, nonzero after the divide at 055D84, was "
+               "not proven")
+        for fn, head, wanted in ((0x057404, 0x057432, {"one"}),
+                                 (0x053614, 0x05361A, {"many"}),
+                                 (0x0044B2, 0x0044C2, {"many"}),
+                                 (0x0C8A98, 0x0C8A9E,
+                                  {"zero", "one", "many"})):
+            classes, why = verify_loops.loop_classes(unit_info(fn, rom), rom)
+            got = set((classes or {}).get(head, ())) or why
+            expect("loop-classes-%06X" % fn, got == wanted,
+                   "loop %06X reaches %s, expected %s" % (head, got, wanted))
+        classes, why = verify_loops.loop_classes(unit_info(0x012956, rom),
+                                                 rom)
+        expect("loop-classes-jmp-inside", classes is None
+               and "01296C: jmp continues inside the function" in (why or ""),
+               "012956's jmp at 01296C into 00631A gave %s / %s"
+               % (classes, why))
+        for fn, head in ((0x0049CC, 0x0049D8), (0x0073B6, 0x0073F4)):
+            info = unit_info(fn, rom)
+            classes, _why = verify_loops.loop_classes(info, rom)
+            count, reason = prove_loop_counts(info).get(head, (0, ""))
+            expect("shared-head-%06X" % fn,
+                   head in verify_loops.shared_heads(info)
+                   and head not in (classes or {}) and count is None
+                   and "share the head" in reason,
+                   "%06X's shared head %06X: classes %s, dbf %s (%s)"
+                   % (fn, head, (classes or {}).get(head), count, reason))
+        counters = caller_counters(unit_info(0x014F1E, rom))
+        expect("counter-from-caller", set(counters) == {5},
+               "014F1E's dbf d5 counters: %s" % counters)
+        expect("counter-from-immediate",
+               not caller_counters(unit_info(0x057404, rom)),
+               "057404's moveq #1 counter was taken as the caller's")
+        caller = FunctionInfo(0x004FCA, load_function(0x004FCA), rom)
+        _found, why = values_before(caller, 0x005010, 6)
+        expect("caller-walk-call", any("meets the call at 005010" in item
+                                       for item in why),
+               "004FCA's d6 at the jsr 005050 inside its loop: %s" % why)
+        _values, reasons = counter_values(
+            unit_info(0x005416, rom), {7: ()}).get(7, ([], []))
+        expect("caller-outside-analysis", any("at 00BDAA" in item
+                                              for item in reasons),
+               "005416's jsr at 00BDA8 outside the analysis: %s" % reasons)
+        known = analysed_instructions()
+        spare = next(offset for offset in range(0x062186 - 0x200, 0, -2)
+                     if not any(offset + step - back in known
+                                for step in range(0, 6, 2)
+                                for back in range(0, 10, 2)))
+        target = spare + 0x40
+        disp = target - (spare + 2)
+        for form, planted in (("bsr.w", (0x6100, disp)),
+                              ("bsr.s", (0x6100 | disp,)),
+                              ("beq.w", (0x6700, disp)),
+                              ("dbf", (0x51C9, disp)),
+                              ("jsr-pc", (0x4EBA, disp)),
+                              ("lea-pc", (0x43FA, disp)),
+                              ("table", (target >> 16, target & 0xFFFF))):
+            patched = bytearray(rom)
+            for index, word in enumerate(planted):
+                patched[spare + 2 * index:spare + 2 * index + 2] = (
+                    word.to_bytes(2, "big"))
+            found = unanalysed_references(target, bytes(patched))
+            expect("caller-reference-%s" % form,
+                   any(offset == spare for offset, _form in found),
+                   "a %s to %06X planted at %06X outside the analysis was "
+                   "not found: %s" % (form, target, spare, found))
+        for fn, register, wanted, unknown in ((0x062186, 7, [0x57F, 0xAFF],
+                                               False),
+                                              (0x014F22, 5, [], True)):
+            info = unit_info(fn, rom)
+            values, reasons = counter_values(
+                info, caller_counters(info)).get(register, ([], []))
+            expect("caller-values-%06X" % fn,
+                   values == wanted and bool(reasons) == unknown,
+                   "%06X's d%d caller values %s, unknown %s"
+                   % (fn, register, values, reasons))
+    except VerifyError as error:
+        problems.append(str(error))
+    return problems, "%d checks (%s)" % (len(seen), ",".join(seen))
 
 
 def check_parts():
@@ -7382,6 +8885,37 @@ def check(args):
          lambda: check_index_directed_control(accepted_cases),
          "directed index states disabled makes the unmasked jump-table "
          "fixture fail coverage"),
+        ("perturbed-lines-control",
+         lambda: check_perturbed_lines_control(accepted_cases),
+         "without the perturbed pass a caller value line fails, and "
+         "without the replicas' alternation a writer line fails"),
+        ("perturb-floor-control",
+         lambda: check_perturb_floor_control(accepted_cases),
+         "every ordinary perturbed state cut short makes the sync-point "
+         "loop fixture fail perturb_truncated"),
+        ("perturb-lines-budget-control",
+         lambda: check_perturb_lines_budget_control(accepted_cases),
+         "only the uncapped lines cut short makes the caller value fixture "
+         "fail counter_line_perturb_budget and the writer fixture "
+         "writer_line_perturb_budget"),
+        ("caller-loop-coverage-control",
+         lambda: check_caller_loop_coverage_control(accepted_cases),
+         "a dbf loop of a caller counter never counted above the cap makes "
+         "the caller value fixture fail caller_counter_loop_uncovered, and "
+         "a writer line whose complete replicas skip the counted loop fails "
+         "writer_line_unperturbed"),
+        ("perturb-read-set-control",
+         lambda: check_perturb_read_set_control(accepted_cases),
+         "a read set past the perturbation set makes the caller value "
+         "fixture fail counter_line_perturb_budget"),
+        ("divide-proof-control",
+         lambda: check_divide_proof_control(accepted_cases),
+         "a divisor wrongly taken as proven nonzero makes the zero-divisor "
+         "states of the divide fixture fail proof_contradicted"),
+        ("verifier-fixes-units", check_verifier_fixes_units,
+         "R11 call results, the division lint, infeasible edges, nonzero "
+         "divisors, loop classes and caller counters accept their case and "
+         "refuse the neighbour"),
         ("hand-accept", check_hand_accept_self_test,
          "a LIVE=1 install is refused while a live condition is unmet, a "
          "staged or shipped file changed after verification is refused, and "
