@@ -1,120 +1,156 @@
+//! The instruction families (`tools/m68k/families/`): one module per family,
+//! each holding the emitters of its operations, and the registry that maps an
+//! operation to its family and emitter.
+
 use m68k_core::{Insn, Op};
 
 use crate::emit::{Ctx, EmitError, Flow};
 
-pub mod arith;
-pub mod bcd;
-pub mod bit;
-pub mod flow;
-pub mod logic;
-pub mod misc;
-pub mod r#move;
-pub mod muldiv;
-pub mod shift;
-pub mod system;
+mod arith;
+mod bcd;
+mod bit;
+mod flow;
+mod logic;
+mod misc;
+mod r#move;
+mod muldiv;
+mod shift;
+mod system;
 
+#[cfg(test)]
+mod test_support;
+
+/// The emitter of one operation: appends the instruction's C lines to the
+/// context, using the flow for control transfers.
 pub type Emitter = fn(&mut Ctx<'_>, &mut dyn Flow, &Insn) -> Result<(), EmitError>;
 
-pub const FAMILY_NAMES: [&str; 10] = [
-    "move", "arith", "flow", "logic", "shift", "bit", "muldiv", "bcd", "system", "misc",
-];
-
-pub const FAMILY_OF: &[(&str, &str)] = &[
-    ("move", "move"),
-    ("movea", "move"),
-    ("moveq", "move"),
-    ("lea", "move"),
-    ("pea", "move"),
-    ("clr", "move"),
-    ("tst", "move"),
-    ("add", "arith"),
-    ("adda", "arith"),
-    ("addi", "arith"),
-    ("addq", "arith"),
-    ("addx", "arith"),
-    ("sub", "arith"),
-    ("suba", "arith"),
-    ("subi", "arith"),
-    ("subq", "arith"),
-    ("subx", "arith"),
-    ("cmp", "arith"),
-    ("cmpa", "arith"),
-    ("cmpi", "arith"),
-    ("cmpm", "arith"),
-    ("neg", "arith"),
-    ("negx", "arith"),
-    ("bra", "flow"),
-    ("bcc", "flow"),
-    ("bsr", "flow"),
-    ("dbcc", "flow"),
-    ("scc", "flow"),
-    ("jmp", "flow"),
-    ("jsr", "flow"),
-    ("rts", "flow"),
-    ("nop", "flow"),
-    ("and", "logic"),
-    ("andi", "logic"),
-    ("or", "logic"),
-    ("ori", "logic"),
-    ("eor", "logic"),
-    ("eori", "logic"),
-    ("not", "logic"),
-    ("asl", "shift"),
-    ("asr", "shift"),
-    ("lsl", "shift"),
-    ("lsr", "shift"),
-    ("rol", "shift"),
-    ("ror", "shift"),
-    ("roxl", "shift"),
-    ("roxr", "shift"),
-    ("btst", "bit"),
-    ("bchg", "bit"),
-    ("bclr", "bit"),
-    ("bset", "bit"),
-    ("mulu", "muldiv"),
-    ("muls", "muldiv"),
-    ("divu", "muldiv"),
-    ("divs", "muldiv"),
-    ("abcd", "bcd"),
-    ("sbcd", "bcd"),
-    ("nbcd", "bcd"),
-    ("movem", "misc"),
-    ("movep", "misc"),
-    ("link", "misc"),
-    ("unlk", "misc"),
-    ("swap", "misc"),
-    ("ext", "misc"),
-    ("exg", "misc"),
-    ("tas", "misc"),
-    ("move_from_sr", "system"),
-    ("move_to_sr", "system"),
-    ("move_to_ccr", "system"),
-    ("move_usp", "system"),
-    ("ori_ccr", "system"),
-    ("ori_sr", "system"),
-    ("andi_ccr", "system"),
-    ("andi_sr", "system"),
-    ("eori_ccr", "system"),
-    ("eori_sr", "system"),
-    ("rte", "system"),
-    ("rtr", "system"),
-    ("trap", "system"),
-    ("trapv", "system"),
-    ("chk", "system"),
-    ("stop", "system"),
-    ("reset", "system"),
-    ("illegal", "system"),
-];
-
-pub fn family_of(op_name: &str) -> Option<&'static str> {
-    FAMILY_OF
-        .iter()
-        .find(|(name, _)| *name == op_name)
-        .map(|&(_, family)| family)
+/// An instruction family (Python `FAMILY_NAMES`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Family {
+    /// The `move` family.
+    Move,
+    /// The `arith` family.
+    Arith,
+    /// The `flow` family.
+    Flow,
+    /// The `logic` family.
+    Logic,
+    /// The `shift` family.
+    Shift,
+    /// The `bit` family.
+    Bit,
+    /// The `muldiv` family.
+    MulDiv,
+    /// The `bcd` family.
+    Bcd,
+    /// The `system` family.
+    System,
+    /// The `misc` family.
+    Misc,
 }
 
-pub fn emitter(op: Op) -> Option<Emitter> {
-    Some(match op {
+impl Family {
+    /// Every family, in the order of Python's `FAMILY_NAMES`.
+    pub const ALL: [Family; 10] = [
+        Family::Move,
+        Family::Arith,
+        Family::Flow,
+        Family::Logic,
+        Family::Shift,
+        Family::Bit,
+        Family::MulDiv,
+        Family::Bcd,
+        Family::System,
+        Family::Misc,
+    ];
+
+    /// Returns the family's Python name, such as `"muldiv"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Family::Move => "move",
+            Family::Arith => "arith",
+            Family::Flow => "flow",
+            Family::Logic => "logic",
+            Family::Shift => "shift",
+            Family::Bit => "bit",
+            Family::MulDiv => "muldiv",
+            Family::Bcd => "bcd",
+            Family::System => "system",
+            Family::Misc => "misc",
+        }
+    }
+
+    /// Returns the family of `op` (Python `FAMILY_OF`).
+    pub fn of(op: Op) -> Family {
+        match op {
+            Op::Move | Op::Movea | Op::Moveq | Op::Lea | Op::Pea | Op::Clr | Op::Tst => {
+                Family::Move
+            }
+            Op::Add
+            | Op::Adda
+            | Op::Addi
+            | Op::Addq
+            | Op::Addx
+            | Op::Sub
+            | Op::Suba
+            | Op::Subi
+            | Op::Subq
+            | Op::Subx
+            | Op::Cmp
+            | Op::Cmpa
+            | Op::Cmpi
+            | Op::Cmpm
+            | Op::Neg
+            | Op::Negx => Family::Arith,
+            Op::Bra
+            | Op::Bcc
+            | Op::Bsr
+            | Op::Dbcc
+            | Op::Scc
+            | Op::Jmp
+            | Op::Jsr
+            | Op::Rts
+            | Op::Nop => Family::Flow,
+            Op::And | Op::Andi | Op::Or | Op::Ori | Op::Eor | Op::Eori | Op::Not => Family::Logic,
+            Op::Asl | Op::Asr | Op::Lsl | Op::Lsr | Op::Rol | Op::Ror | Op::Roxl | Op::Roxr => {
+                Family::Shift
+            }
+            Op::Btst | Op::Bchg | Op::Bclr | Op::Bset => Family::Bit,
+            Op::Mulu | Op::Muls | Op::Divu | Op::Divs => Family::MulDiv,
+            Op::Abcd | Op::Sbcd | Op::Nbcd => Family::Bcd,
+            Op::MoveFromSr
+            | Op::MoveToSr
+            | Op::MoveToCcr
+            | Op::MoveUsp
+            | Op::OriCcr
+            | Op::OriSr
+            | Op::AndiCcr
+            | Op::AndiSr
+            | Op::EoriCcr
+            | Op::EoriSr
+            | Op::Rte
+            | Op::Rtr
+            | Op::Trap
+            | Op::Trapv
+            | Op::Chk
+            | Op::Stop
+            | Op::Reset
+            | Op::Illegal => Family::System,
+            Op::Movem
+            | Op::Movep
+            | Op::Link
+            | Op::Unlk
+            | Op::Swap
+            | Op::Ext
+            | Op::Exg
+            | Op::Tas => Family::Misc,
+        }
+    }
+}
+
+/// Returns the emitter of `op`; every operation the decoder produces has one.
+pub fn emitter(op: Op) -> Emitter {
+    match op {
         Op::Move => r#move::emit_move,
         Op::Movea => r#move::emit_movea,
         Op::Moveq => r#move::emit_moveq,
@@ -199,5 +235,45 @@ pub fn emitter(op: Op) -> Option<Emitter> {
         Op::Stop => system::emit_stop,
         Op::Reset => system::emit_reset,
         Op::Illegal => system::emit_illegal,
-    })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn families_keep_the_python_order_and_names() {
+        let names: Vec<&str> = Family::ALL.iter().map(|family| family.name()).collect();
+        assert_eq!(
+            names,
+            [
+                "move", "arith", "flow", "logic", "shift", "bit", "muldiv", "bcd", "system", "misc"
+            ]
+        );
+    }
+
+    #[test]
+    fn family_of_sorts_operations() {
+        assert_eq!(Family::of(Op::Moveq), Family::Move);
+        assert_eq!(Family::of(Op::Cmpm), Family::Arith);
+        assert_eq!(Family::of(Op::Dbcc), Family::Flow);
+        assert_eq!(Family::of(Op::Roxr), Family::Shift);
+        assert_eq!(Family::of(Op::Divs), Family::MulDiv);
+        assert_eq!(Family::of(Op::Illegal), Family::System);
+        assert_eq!(Family::of(Op::Tas), Family::Misc);
+    }
+
+    #[test]
+    fn emitter_runs_the_operation_s_emitter() {
+        let nop = Insn::new(0, 2, Op::Nop);
+        let mut ctx = Ctx::for_insn(&nop);
+        emitter(Op::Nop)(&mut ctx, &mut crate::emit::TestFlow, &nop).expect("nop emits");
+        assert!(ctx.lines().is_empty());
+
+        let rts = Insn::new(0, 2, Op::Rts);
+        let mut ctx = Ctx::for_insn(&rts);
+        emitter(Op::Rts)(&mut ctx, &mut crate::emit::TestFlow, &rts).expect("rts emits");
+        assert_eq!(ctx.lines()[0], "uint32_t ret0 = rd32(c->a[7]);");
+    }
 }

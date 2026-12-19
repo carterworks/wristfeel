@@ -1,53 +1,66 @@
+//! Shifts and rotates (`families/shift.py`): ASL, ASR, LSL, LSR, ROL, ROR,
+//! ROXL and ROXR, by an immediate count, by a register count, or by one on a
+//! memory word.
+
 use m68k_core::{Insn, Mode};
 
 use crate::emit::{
-    Ctx, EmitError, Flow, dst, ea_read_modify, ea_write, mask_literal, mask_result, materialize,
-    materialize_expression, set_nz, src as source_operand, u32_literal,
+    CValue, Ctx, EmitError, Flow, Operand, Size, dst, ea_read_modify, ea_write, mask_literal,
+    mask_result, materialize, materialize_expression, set_nz, size, src, u32_literal,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+/// The arithmetic and logical shifts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShiftKind {
     Asl,
     Asr,
     Lsl,
     Lsr,
+}
+
+/// The rotates, through X (ROXL, ROXR) or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RotateKind {
     Rol,
     Ror,
     Roxl,
     Roxr,
 }
 
-fn bits_of(size: u8) -> u32 {
-    u32::from(size) * 8
+/// One of the eight operations (Python's `kind` string).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Shift(ShiftKind),
+    Rotate(RotateKind),
 }
 
-fn top_bits(size: u8, count: u32) -> u64 {
-    let bits = bits_of(size);
-    let all = (1u64 << bits) - 1;
-    if count >= bits {
-        return all;
+impl Kind {
+    fn through_extend(self) -> bool {
+        matches!(self, Kind::Rotate(RotateKind::Roxl | RotateKind::Roxr))
     }
-    all ^ ((1u64 << (bits - count)) - 1)
 }
 
-fn top_bits_expression(size: u8, count: &str) -> String {
-    let bits = bits_of(size);
+/// The bits a shift by `count` moves out of the top of a `size` value; all
+/// bits once `count` reaches the width.
+fn top_bits(size: Size, count: u32) -> u64 {
+    let bits = size.bits();
+    if count >= bits {
+        return size.mask();
+    }
+    size.mask() ^ ((1u64 << (bits - count)) - 1)
+}
+
+/// [`top_bits`] for a count only known at run time, the C expression `count`.
+fn top_bits_expression(size: Size, count: &str) -> String {
     format!(
-        "({} ^ ((1u << ({bits} - {count})) - 1u))",
-        mask_literal(size)
+        "({} ^ ((1u << ({} - {count})) - 1u))",
+        mask_literal(size),
+        size.bits()
     )
 }
 
-fn nested(
-    ctx: &mut Ctx<'_>,
-    body: impl FnOnce(&mut Ctx<'_>) -> Result<(), EmitError>,
-) -> Result<(), EmitError> {
-    let start = ctx.lines.len();
-    body(ctx)?;
-    for line in &mut ctx.lines[start..] {
-        line.insert_str(0, "  ");
-    }
-    Ok(())
+fn sign_literal(size: Size) -> String {
+    u32_literal(1i64 << (size.bits() - 1))
 }
 
 fn set_cx(ctx: &mut Ctx<'_>, expression: &str) {
@@ -62,8 +75,8 @@ fn clear_v(ctx: &mut Ctx<'_>) {
     ctx.emit("c->v = 0;");
 }
 
-fn zero_count(ctx: &mut Ctx<'_>, kind: Kind, size: u8, src: &str) {
-    if matches!(kind, Kind::Roxl | Kind::Roxr) {
+fn zero_count(ctx: &mut Ctx<'_>, kind: Kind, size: Size, src: &str) {
+    if kind.through_extend() {
         ctx.emit("c->c = c->x;");
     } else {
         ctx.emit("c->c = 0;");
@@ -72,8 +85,30 @@ fn zero_count(ctx: &mut Ctx<'_>, kind: Kind, size: u8, src: &str) {
     set_nz(ctx, src, size, false);
 }
 
-fn wide_rotate(ctx: &mut Ctx<'_>, left: bool, size: u8, count: u32, src: &str) -> String {
-    let bits = bits_of(size);
+/// A shift or rotate of the value `src` by `count`, the shared operands of
+/// the per-count-kind helpers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Shift<'a, K> {
+    kind: K,
+    size: Size,
+    count: u32,
+    src: &'a str,
+}
+
+/// Like [`Shift`], with the count a C expression known only at run time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RegisterShift<'a, K> {
+    kind: K,
+    size: Size,
+    count: &'a str,
+    src: &'a str,
+}
+
+fn wide_rotate(ctx: &mut Ctx<'_>, left: bool, shift: Shift<'_, RotateKind>) -> String {
+    let Shift {
+        size, count, src, ..
+    } = shift;
+    let bits = size.bits();
     let wide_mask = (1u64 << (bits + 1)) - 1;
     let x = materialize_expression(ctx, "c->x", "x");
     let wide = ctx.new_local("wide");
@@ -98,16 +133,20 @@ fn wide_rotate(ctx: &mut Ctx<'_>, left: bool, size: u8, count: u32, src: &str) -
     res
 }
 
-fn operation(ctx: &mut Ctx<'_>, kind: Kind, size: u8, count: u32, src: &str) -> String {
-    let bits = bits_of(size);
-    let sign = u32_literal(1i64 << (bits - 1));
+fn shift_operation(ctx: &mut Ctx<'_>, shift: Shift<'_, ShiftKind>) -> String {
+    let Shift {
+        kind,
+        size,
+        count,
+        src,
+    } = shift;
+    let bits = size.bits();
+    let out_of_top = i64::from(bits) - i64::from(count);
+    let below = i64::from(count) - 1;
     let res = match kind {
-        Kind::Asl => {
+        ShiftKind::Asl => {
             let res = mask_result(ctx, &format!("{src} << {count}"), size, "res");
-            set_cx(
-                ctx,
-                &format!("({src} >> {}) & 1u", i64::from(bits) - i64::from(count)),
-            );
+            set_cx(ctx, &format!("({src} >> {out_of_top}) & 1u"));
             let top = u32_literal(top_bits(size, count + 1) as i64);
             if count >= bits {
                 ctx.emit(format!("c->v = (uint8_t)(({src} & {top}) != 0);"));
@@ -118,68 +157,92 @@ fn operation(ctx: &mut Ctx<'_>, kind: Kind, size: u8, count: u32, src: &str) -> 
             }
             res
         }
-        Kind::Asr => {
+        ShiftKind::Asr => {
             let fill = u32_literal(top_bits(size, count) as i64);
+            let sign = sign_literal(size);
             let res = mask_result(
                 ctx,
                 &format!("({src} >> {count}) | (({src} & {sign}) ? {fill} : 0u)"),
                 size,
                 "res",
             );
-            set_cx(ctx, &format!("({src} >> {}) & 1u", i64::from(count) - 1));
+            set_cx(ctx, &format!("({src} >> {below}) & 1u"));
             clear_v(ctx);
             res
         }
-        Kind::Lsr => {
+        ShiftKind::Lsr => {
             let res = mask_result(ctx, &format!("{src} >> {count}"), size, "res");
-            set_cx(ctx, &format!("({src} >> {}) & 1u", i64::from(count) - 1));
+            set_cx(ctx, &format!("({src} >> {below}) & 1u"));
             clear_v(ctx);
             res
         }
-        Kind::Lsl => {
+        ShiftKind::Lsl => {
             let res = mask_result(ctx, &format!("{src} << {count}"), size, "res");
-            set_cx(
-                ctx,
-                &format!("({src} >> {}) & 1u", i64::from(bits) - i64::from(count)),
-            );
+            set_cx(ctx, &format!("({src} >> {out_of_top}) & 1u"));
             clear_v(ctx);
             res
         }
-        Kind::Rol | Kind::Ror => {
-            let shift = count % bits;
-            let res = if shift == 0 {
-                src.to_string()
-            } else if kind == Kind::Rol {
-                mask_result(
-                    ctx,
-                    &format!("({src} << {shift}) | ({src} >> {})", bits - shift),
-                    size,
-                    "res",
-                )
-            } else {
-                mask_result(
-                    ctx,
-                    &format!("({src} >> {shift}) | ({src} << {})", bits - shift),
-                    size,
-                    "res",
-                )
-            };
-            if kind == Kind::Rol {
-                set_c(
-                    ctx,
-                    &format!("({src} >> {}) & 1u", i64::from(bits) - i64::from(count)),
-                );
-            } else {
-                set_c(ctx, &format!("({src} >> {}) & 1u", i64::from(count) - 1));
-            }
-            clear_v(ctx);
-            res
-        }
-        Kind::Roxl => return wide_rotate(ctx, true, size, count, src),
-        Kind::Roxr => return wide_rotate(ctx, false, size, count, src),
     };
     set_nz(ctx, &res, size, false);
     res
+}
+
+fn rotate_operation(ctx: &mut Ctx<'_>, shift: Shift<'_, RotateKind>) -> String {
+    let Shift {
+        kind,
+        size,
+        count,
+        src,
+    } = shift;
+    let bits = size.bits();
+    let left = match kind {
+        RotateKind::Roxl => return wide_rotate(ctx, true, shift),
+        RotateKind::Roxr => return wide_rotate(ctx, false, shift),
+        RotateKind::Rol => true,
+        RotateKind::Ror => false,
+    };
+    let amount = count % bits;
+    let res = if amount == 0 {
+        src.to_string()
+    } else if left {
+        let expression = format!("({src} << {amount}) | ({src} >> {})", bits - amount);
+        mask_result(ctx, &expression, size, "res")
+    } else {
+        let expression = format!("({src} >> {amount}) | ({src} << {})", bits - amount);
+        mask_result(ctx, &expression, size, "res")
+    };
+    let carry_bit = if left {
+        i64::from(bits) - i64::from(count)
+    } else {
+        i64::from(count) - 1
+    };
+    set_c(ctx, &format!("({src} >> {carry_bit}) & 1u"));
+    clear_v(ctx);
+    set_nz(ctx, &res, size, false);
+    res
+}
+
+fn operation(ctx: &mut Ctx<'_>, kind: Kind, size: Size, count: u32, src: &str) -> String {
+    match kind {
+        Kind::Shift(kind) => shift_operation(
+            ctx,
+            Shift {
+                kind,
+                size,
+                count,
+                src,
+            },
+        ),
+        Kind::Rotate(kind) => rotate_operation(
+            ctx,
+            Shift {
+                kind,
+                size,
+                count,
+                src,
+            },
+        ),
+    }
 }
 
 fn immediate(
@@ -189,12 +252,12 @@ fn immediate(
     kind: Kind,
     count: u32,
 ) -> Result<(), EmitError> {
-    let size = insn.size;
-    let destination = dst(insn)?;
+    let size = size(insn)?;
+    let destination = Operand::new(dst(insn)?, size);
     ctx.add_cycles(flow, 2 * i64::from(count));
-    let src = materialize(ctx, flow, destination, size, None, "src")?;
-    let res = operation(ctx, kind, size, count, &src);
-    ea_write(ctx, flow, destination, size, &res, None)
+    let source = materialize(ctx, flow, destination, None, "src")?;
+    let res = operation(ctx, kind, size, count, &source);
+    ea_write(ctx, flow, destination, &res, None)
 }
 
 fn memory(
@@ -203,11 +266,18 @@ fn memory(
     insn: &Insn,
     kind: Kind,
 ) -> Result<(), EmitError> {
-    let destination = dst(insn)?;
-    let (addr, load) = ea_read_modify(ctx, flow, destination, 2)?;
-    let src = materialize_expression(ctx, &load, "src");
-    let res = operation(ctx, kind, 2, 1, &src);
-    ea_write(ctx, flow, destination, 2, &res, addr)
+    let destination = Operand::new(dst(insn)?, Size::Word);
+    let (addr, load) = ea_read_modify(ctx, flow, destination)?;
+    let source = materialize_expression(ctx, &load, "src");
+    let res = operation(ctx, kind, Size::Word, 1, &source);
+    ea_write(ctx, flow, destination, &res, addr.as_deref())
+}
+
+fn nested(
+    ctx: &mut Ctx<'_>,
+    body: impl FnOnce(&mut Ctx<'_>) -> Result<(), EmitError>,
+) -> Result<(), EmitError> {
+    ctx.indented("  ", body)
 }
 
 fn register(
@@ -216,43 +286,54 @@ fn register(
     insn: &Insn,
     kind: Kind,
 ) -> Result<(), EmitError> {
-    let size = insn.size;
-    let bits = bits_of(size);
-    let count = materialize(ctx, flow, source_operand(insn)?, 4, None, "count")?;
+    let size = size(insn)?;
+    let bits = size.bits();
+    let destination = Operand::new(dst(insn)?, size);
+    let count = materialize(
+        ctx,
+        flow,
+        Operand::new(src(insn)?, Size::Long),
+        None,
+        "count",
+    )?;
     ctx.emit(format!("{count} &= 0x3Fu;"));
     ctx.add_cycles(flow, format!("2 * {count}"));
     let condition = format!("{count} != 0");
-    flow.refresh_skip(ctx, format!("14 * {count}").into(), Some(&condition));
-    let src = materialize(ctx, flow, dst(insn)?, size, None, "src")?;
-
+    flow.refresh_skip(ctx, CValue::Expr(format!("14 * {count}")), Some(&condition));
+    let source = materialize(ctx, flow, destination, None, "src")?;
     let flow: &dyn Flow = flow;
+
     ctx.emit(format!("if ({count} == 0) {{"));
     nested(ctx, |ctx| {
-        zero_count(ctx, kind, size, &src);
+        zero_count(ctx, kind, size, &source);
         Ok(())
     })?;
-
     match kind {
-        Kind::Asl | Kind::Asr | Kind::Lsr | Kind::Lsl => {
-            let comparison = if matches!(kind, Kind::Asl | Kind::Asr) {
-                "<"
-            } else {
-                "<="
+        Kind::Shift(kind) => {
+            let comparison = match kind {
+                ShiftKind::Asl | ShiftKind::Asr => "<",
+                ShiftKind::Lsl | ShiftKind::Lsr => "<=",
+            };
+            let shift = RegisterShift {
+                kind,
+                size,
+                count: &count,
+                src: &source,
             };
             ctx.emit(format!("}} else if ({count} {comparison} {bits}) {{"));
-            nested(ctx, |ctx| {
-                register_small(ctx, flow, kind, size, &count, &src)
-            })?;
+            nested(ctx, |ctx| register_small(ctx, flow, destination, shift))?;
             ctx.emit("} else {");
-            nested(ctx, |ctx| {
-                register_large(ctx, flow, kind, size, &count, &src)
-            })?;
+            nested(ctx, |ctx| register_large(ctx, flow, destination, shift))?;
         }
-        _ => {
+        Kind::Rotate(kind) => {
+            let shift = RegisterShift {
+                kind,
+                size,
+                count: &count,
+                src: &source,
+            };
             ctx.emit("} else {");
-            nested(ctx, |ctx| {
-                register_rotate(ctx, flow, kind, size, &count, &src)
-            })?;
+            nested(ctx, |ctx| register_rotate(ctx, flow, destination, shift))?;
         }
     }
     ctx.emit("}");
@@ -262,16 +343,18 @@ fn register(
 fn register_small(
     ctx: &mut Ctx<'_>,
     flow: &dyn Flow,
-    kind: Kind,
-    size: u8,
-    count: &str,
-    src: &str,
+    destination: Operand<'_>,
+    shift: RegisterShift<'_, ShiftKind>,
 ) -> Result<(), EmitError> {
-    let bits = bits_of(size);
-    let mask = mask_literal(size);
-    let sign = u32_literal(1i64 << (bits - 1));
+    let RegisterShift {
+        kind,
+        size,
+        count,
+        src,
+    } = shift;
+    let bits = size.bits();
     let res = match kind {
-        Kind::Asl => {
+        ShiftKind::Asl => {
             let res = mask_result(ctx, &format!("{src} << {count}"), size, "res");
             set_cx(ctx, &format!("({src} >> ({bits} - {count})) & 1u"));
             let top = top_bits_expression(size, &format!("({count} + 1)"));
@@ -280,8 +363,9 @@ fn register_small(
             ));
             res
         }
-        Kind::Asr => {
+        ShiftKind::Asr => {
             let fill = top_bits_expression(size, count);
+            let sign = sign_literal(size);
             let res = mask_result(
                 ctx,
                 &format!("({src} >> {count}) | (({src} & {sign}) ? {fill} : 0u)"),
@@ -292,7 +376,7 @@ fn register_small(
             clear_v(ctx);
             res
         }
-        Kind::Lsr => {
+        ShiftKind::Lsr => {
             let res = mask_result(
                 ctx,
                 &format!("(uint32_t)((uint64_t){src} >> {count})"),
@@ -303,7 +387,8 @@ fn register_small(
             clear_v(ctx);
             res
         }
-        Kind::Lsl => {
+        ShiftKind::Lsl => {
+            let mask = mask_literal(size);
             let res = mask_result(
                 ctx,
                 &format!("(uint32_t)(((uint64_t){src} << {count}) & {mask})"),
@@ -314,39 +399,43 @@ fn register_small(
             clear_v(ctx);
             res
         }
-        Kind::Rol | Kind::Ror | Kind::Roxl | Kind::Roxr => {
-            unreachable!("register_small handles only asl, asr, lsl and lsr")
-        }
     };
     set_nz(ctx, &res, size, false);
-    ea_write(ctx, flow, dst(ctx.insn)?, size, &res, None)
+    ea_write(ctx, flow, destination, &res, None)
 }
 
 fn register_large(
     ctx: &mut Ctx<'_>,
     flow: &dyn Flow,
-    kind: Kind,
-    size: u8,
-    count: &str,
-    src: &str,
+    destination: Operand<'_>,
+    shift: RegisterShift<'_, ShiftKind>,
 ) -> Result<(), EmitError> {
-    let mask = mask_literal(size);
-    let bits = bits_of(size);
-    let sign = u32_literal(1i64 << (bits - 1));
+    let RegisterShift {
+        kind,
+        size,
+        count,
+        src,
+    } = shift;
+    let bits = size.bits();
     let res = match kind {
-        Kind::Asl => {
+        ShiftKind::Asl => {
             let res = mask_result(ctx, "0u", size, "res");
             set_cx(ctx, &format!("(({count} == {bits}) ? ({src} & 1u) : 0u)"));
             ctx.emit(format!("c->v = (uint8_t)(({src} != 0));"));
             res
         }
-        Kind::Asr => {
-            let res = mask_result(ctx, &format!("({src} & {sign}) ? {mask} : 0u"), size, "res");
+        ShiftKind::Asr => {
+            let expression = format!(
+                "({src} & {}) ? {} : 0u",
+                sign_literal(size),
+                mask_literal(size)
+            );
+            let res = mask_result(ctx, &expression, size, "res");
             set_cx(ctx, &format!("({src} >> {}) & 1u", bits - 1));
             clear_v(ctx);
             res
         }
-        _ => {
+        ShiftKind::Lsl | ShiftKind::Lsr => {
             let res = mask_result(ctx, "0u", size, "res");
             set_cx(ctx, "0u");
             clear_v(ctx);
@@ -354,59 +443,81 @@ fn register_large(
         }
     };
     set_nz(ctx, &res, size, false);
-    ea_write(ctx, flow, dst(ctx.insn)?, size, &res, None)
+    ea_write(ctx, flow, destination, &res, None)
 }
 
 fn register_rotate(
     ctx: &mut Ctx<'_>,
     flow: &dyn Flow,
-    kind: Kind,
-    size: u8,
-    count: &str,
-    src: &str,
+    destination: Operand<'_>,
+    shift: RegisterShift<'_, RotateKind>,
 ) -> Result<(), EmitError> {
-    let bits = bits_of(size);
-    let mask = mask_literal(size);
-    let shift = ctx.new_local("shift");
+    let RegisterShift {
+        kind,
+        size,
+        count,
+        src,
+    } = shift;
+    let bits = size.bits();
+    let amount = ctx.new_local("shift");
     let res = ctx.new_local("res");
-    if matches!(kind, Kind::Rol | Kind::Ror) {
-        ctx.emit(format!("uint32_t {shift} = {count} % {bits};"));
-        ctx.emit(format!("uint32_t {res} = {src};"));
-        ctx.emit(format!("if ({shift} != 0) {{"));
-        let rotated = if kind == Kind::Rol {
-            format!("({src} << {shift}) | ({src} >> ({bits} - {shift}))")
-        } else {
-            format!("({src} >> {shift}) | ({src} << ({bits} - {shift}))")
-        };
-        ctx.emit(format!("  {res} = ({rotated}) & {mask};"));
-        ctx.emit("}");
-        if kind == Kind::Rol {
-            set_c(
-                ctx,
-                &format!("({src} >> (({bits} - {shift}) % {bits})) & 1u"),
-            );
-        } else {
-            set_c(ctx, &format!("({src} >> (({count} - 1) % {bits})) & 1u"));
+    let left = match kind {
+        RotateKind::Rol => true,
+        RotateKind::Ror => false,
+        RotateKind::Roxl | RotateKind::Roxr => {
+            return register_rotate_extend(ctx, flow, destination, shift, (&amount, &res));
         }
-        clear_v(ctx);
-        set_nz(ctx, &res, size, false);
-        return ea_write(ctx, flow, dst(ctx.insn)?, size, &res, None);
+    };
+    ctx.emit(format!("uint32_t {amount} = {count} % {bits};"));
+    ctx.emit(format!("uint32_t {res} = {src};"));
+    ctx.emit(format!("if ({amount} != 0) {{"));
+    let rotated = if left {
+        format!("({src} << {amount}) | ({src} >> ({bits} - {amount}))")
+    } else {
+        format!("({src} >> {amount}) | ({src} << ({bits} - {amount}))")
+    };
+    ctx.emit(format!("  {res} = ({rotated}) & {};", mask_literal(size)));
+    ctx.emit("}");
+    if left {
+        set_c(
+            ctx,
+            &format!("({src} >> (({bits} - {amount}) % {bits})) & 1u"),
+        );
+    } else {
+        set_c(ctx, &format!("({src} >> (({count} - 1) % {bits})) & 1u"));
     }
+    clear_v(ctx);
+    set_nz(ctx, &res, size, false);
+    ea_write(ctx, flow, destination, &res, None)
+}
 
-    let left = kind == Kind::Roxl;
+fn register_rotate_extend(
+    ctx: &mut Ctx<'_>,
+    flow: &dyn Flow,
+    destination: Operand<'_>,
+    shift: RegisterShift<'_, RotateKind>,
+    (amount, res): (&str, &str),
+) -> Result<(), EmitError> {
+    let RegisterShift {
+        kind,
+        size,
+        count,
+        src,
+    } = shift;
+    let bits = size.bits();
     let wide_mask = (1u64 << (bits + 1)) - 1;
     let x = materialize_expression(ctx, "c->x", "x");
     let wide = ctx.new_local("wide");
     ctx.emit(format!(
         "uint64_t {wide} = (uint64_t){src} | ((uint64_t){x} << {bits});"
     ));
-    ctx.emit(format!("uint32_t {shift} = {count} % {};", bits + 1));
+    ctx.emit(format!("uint32_t {amount} = {count} % {};", bits + 1));
     ctx.emit(format!("uint64_t {res} = {wide};"));
-    ctx.emit(format!("if ({shift} != 0) {{"));
-    let rotated = if left {
-        format!("({wide} << {shift}) | ({wide} >> ({bits} + 1 - {shift}))")
+    ctx.emit(format!("if ({amount} != 0) {{"));
+    let rotated = if kind == RotateKind::Roxl {
+        format!("({wide} << {amount}) | ({wide} >> ({bits} + 1 - {amount}))")
     } else {
-        format!("({wide} >> {shift}) | ({wide} << ({bits} + 1 - {shift}))")
+        format!("({wide} >> {amount}) | ({wide} << ({bits} + 1 - {amount}))")
     };
     ctx.emit(format!("  {res} = ({rotated}) & 0x{wide_mask:X}ull;"));
     ctx.emit("}");
@@ -414,7 +525,7 @@ fn register_rotate(
     clear_v(ctx);
     let value = mask_result(ctx, &format!("(uint32_t){res}"), size, "res");
     set_nz(ctx, &value, size, false);
-    ea_write(ctx, flow, dst(ctx.insn)?, size, &value, None)
+    ea_write(ctx, flow, destination, &value, None)
 }
 
 fn dispatch(
@@ -430,34 +541,685 @@ fn dispatch(
     }
 }
 
-pub fn emit_asl(ctx: &mut Ctx<'_>, flow: &mut dyn Flow, insn: &Insn) -> Result<(), EmitError> {
-    dispatch(ctx, flow, insn, Kind::Asl)
+pub(crate) fn emit_asl(
+    ctx: &mut Ctx<'_>,
+    flow: &mut dyn Flow,
+    insn: &Insn,
+) -> Result<(), EmitError> {
+    dispatch(ctx, flow, insn, Kind::Shift(ShiftKind::Asl))
 }
 
-pub fn emit_asr(ctx: &mut Ctx<'_>, flow: &mut dyn Flow, insn: &Insn) -> Result<(), EmitError> {
-    dispatch(ctx, flow, insn, Kind::Asr)
+pub(crate) fn emit_asr(
+    ctx: &mut Ctx<'_>,
+    flow: &mut dyn Flow,
+    insn: &Insn,
+) -> Result<(), EmitError> {
+    dispatch(ctx, flow, insn, Kind::Shift(ShiftKind::Asr))
 }
 
-pub fn emit_lsl(ctx: &mut Ctx<'_>, flow: &mut dyn Flow, insn: &Insn) -> Result<(), EmitError> {
-    dispatch(ctx, flow, insn, Kind::Lsl)
+pub(crate) fn emit_lsl(
+    ctx: &mut Ctx<'_>,
+    flow: &mut dyn Flow,
+    insn: &Insn,
+) -> Result<(), EmitError> {
+    dispatch(ctx, flow, insn, Kind::Shift(ShiftKind::Lsl))
 }
 
-pub fn emit_lsr(ctx: &mut Ctx<'_>, flow: &mut dyn Flow, insn: &Insn) -> Result<(), EmitError> {
-    dispatch(ctx, flow, insn, Kind::Lsr)
+pub(crate) fn emit_lsr(
+    ctx: &mut Ctx<'_>,
+    flow: &mut dyn Flow,
+    insn: &Insn,
+) -> Result<(), EmitError> {
+    dispatch(ctx, flow, insn, Kind::Shift(ShiftKind::Lsr))
 }
 
-pub fn emit_rol(ctx: &mut Ctx<'_>, flow: &mut dyn Flow, insn: &Insn) -> Result<(), EmitError> {
-    dispatch(ctx, flow, insn, Kind::Rol)
+pub(crate) fn emit_rol(
+    ctx: &mut Ctx<'_>,
+    flow: &mut dyn Flow,
+    insn: &Insn,
+) -> Result<(), EmitError> {
+    dispatch(ctx, flow, insn, Kind::Rotate(RotateKind::Rol))
 }
 
-pub fn emit_ror(ctx: &mut Ctx<'_>, flow: &mut dyn Flow, insn: &Insn) -> Result<(), EmitError> {
-    dispatch(ctx, flow, insn, Kind::Ror)
+pub(crate) fn emit_ror(
+    ctx: &mut Ctx<'_>,
+    flow: &mut dyn Flow,
+    insn: &Insn,
+) -> Result<(), EmitError> {
+    dispatch(ctx, flow, insn, Kind::Rotate(RotateKind::Ror))
 }
 
-pub fn emit_roxl(ctx: &mut Ctx<'_>, flow: &mut dyn Flow, insn: &Insn) -> Result<(), EmitError> {
-    dispatch(ctx, flow, insn, Kind::Roxl)
+pub(crate) fn emit_roxl(
+    ctx: &mut Ctx<'_>,
+    flow: &mut dyn Flow,
+    insn: &Insn,
+) -> Result<(), EmitError> {
+    dispatch(ctx, flow, insn, Kind::Rotate(RotateKind::Roxl))
 }
 
-pub fn emit_roxr(ctx: &mut Ctx<'_>, flow: &mut dyn Flow, insn: &Insn) -> Result<(), EmitError> {
-    dispatch(ctx, flow, insn, Kind::Roxr)
+pub(crate) fn emit_roxr(
+    ctx: &mut Ctx<'_>,
+    flow: &mut dyn Flow,
+    insn: &Insn,
+) -> Result<(), EmitError> {
+    dispatch(ctx, flow, insn, Kind::Rotate(RotateKind::Roxr))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn top_bits_covers_the_moved_out_bits() {
+        assert_eq!(top_bits(Size::Byte, 1), 0x80);
+        assert_eq!(top_bits(Size::Word, 4), 0xF000);
+        assert_eq!(top_bits(Size::Byte, 9), 0xFF);
+    }
+
+    #[test]
+    fn top_bits_expression_matches_python() {
+        assert_eq!(
+            top_bits_expression(Size::Word, "count0"),
+            "(0x0000FFFFu ^ ((1u << (16 - count0)) - 1u))"
+        );
+    }
+
+    #[test]
+    fn only_roxl_and_roxr_go_through_extend() {
+        assert!(Kind::Rotate(RotateKind::Roxl).through_extend());
+        assert!(Kind::Rotate(RotateKind::Roxr).through_extend());
+        assert!(!Kind::Rotate(RotateKind::Rol).through_extend());
+        assert!(!Kind::Shift(ShiftKind::Asl).through_extend());
+    }
+
+    #[test]
+    fn sign_literal_is_the_top_bit() {
+        assert_eq!(sign_literal(Size::Byte), "0x00000080u");
+        assert_eq!(sign_literal(Size::Long), "0x80000000u");
+    }
+}
+
+#[cfg(test)]
+mod emitter_tests {
+    use crate::families::test_support::emitted;
+
+    #[test]
+    fn emit_asr_imm() {
+        let words = [0xE000];
+        let expected = [
+            "{",
+            "  c->pending += (16) * 7;",
+            "  uint32_t src0 = (c->d[0] & 0x000000FFu);",
+            "  uint32_t res1 = (uint32_t)((src0 >> 8) | ((src0 & 0x00000080u) ? 0x000000FFu : 0u)) & 0x000000FFu;",
+            "  c->x = c->c = (uint8_t)((src0 >> 7) & 1u);",
+            "  c->v = 0;",
+            "  c->n = (uint8_t)(((uint32_t)(res1) >> 7) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res1) & 0x000000FFu) == 0));",
+            "  c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res1) & 0x000000FFu);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_lsr_imm() {
+        let words = [0xE008];
+        let expected = [
+            "{",
+            "  c->pending += (16) * 7;",
+            "  uint32_t src0 = (c->d[0] & 0x000000FFu);",
+            "  uint32_t res1 = (uint32_t)(src0 >> 8) & 0x000000FFu;",
+            "  c->x = c->c = (uint8_t)((src0 >> 7) & 1u);",
+            "  c->v = 0;",
+            "  c->n = (uint8_t)(((uint32_t)(res1) >> 7) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res1) & 0x000000FFu) == 0));",
+            "  c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res1) & 0x000000FFu);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_roxr_imm() {
+        let words = [0xE010];
+        let expected = [
+            "{",
+            "  c->pending += (16) * 7;",
+            "  uint32_t src0 = (c->d[0] & 0x000000FFu);",
+            "  uint32_t x1 = c->x;",
+            "  uint64_t wide2 = (uint64_t)src0 | ((uint64_t)x1 << 8);",
+            "  uint64_t wide_res3 = ((wide2 >> 8) | (wide2 << (8 + 1 - (8)))) & 0x1FFull;",
+            "  c->x = c->c = (uint8_t)((wide_res3 >> 8) & 1u);",
+            "  c->v = 0;",
+            "  uint32_t res4 = (uint32_t)((uint32_t)wide_res3) & 0x000000FFu;",
+            "  c->n = (uint8_t)(((uint32_t)(res4) >> 7) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res4) & 0x000000FFu) == 0));",
+            "  c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res4) & 0x000000FFu);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_ror_imm() {
+        let words = [0xE018];
+        let expected = [
+            "{",
+            "  c->pending += (16) * 7;",
+            "  uint32_t src0 = (c->d[0] & 0x000000FFu);",
+            "  c->c = (uint8_t)((src0 >> 7) & 1u);",
+            "  c->v = 0;",
+            "  c->n = (uint8_t)(((uint32_t)(src0) >> 7) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(src0) & 0x000000FFu) == 0));",
+            "  c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((src0) & 0x000000FFu);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_asr_dreg() {
+        let words = [0xE020];
+        let expected = [
+            "{",
+            "  uint32_t count0 = c->d[0];",
+            "  count0 &= 0x3Fu;",
+            "  c->pending += (2 * count0) * 7;",
+            "  uint32_t src1 = (c->d[0] & 0x000000FFu);",
+            "  if (count0 == 0) {",
+            "    c->c = 0;",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(src1) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(src1) & 0x000000FFu) == 0));",
+            "  } else if (count0 < 8) {",
+            "    uint32_t res2 = (uint32_t)((src1 >> count0) | ((src1 & 0x00000080u) ? (0x000000FFu ^ ((1u << (8 - count0)) - 1u)) : 0u)) & 0x000000FFu;",
+            "    c->x = c->c = (uint8_t)((src1 >> (count0 - 1)) & 1u);",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(res2) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(res2) & 0x000000FFu) == 0));",
+            "    c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res2) & 0x000000FFu);",
+            "  } else {",
+            "    uint32_t res3 = (uint32_t)((src1 & 0x00000080u) ? 0x000000FFu : 0u) & 0x000000FFu;",
+            "    c->x = c->c = (uint8_t)((src1 >> 7) & 1u);",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(res3) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(res3) & 0x000000FFu) == 0));",
+            "    c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res3) & 0x000000FFu);",
+            "  }",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_lsr_dreg() {
+        let words = [0xE028];
+        let expected = [
+            "{",
+            "  uint32_t count0 = c->d[0];",
+            "  count0 &= 0x3Fu;",
+            "  c->pending += (2 * count0) * 7;",
+            "  uint32_t src1 = (c->d[0] & 0x000000FFu);",
+            "  if (count0 == 0) {",
+            "    c->c = 0;",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(src1) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(src1) & 0x000000FFu) == 0));",
+            "  } else if (count0 <= 8) {",
+            "    uint32_t res2 = (uint32_t)((uint32_t)((uint64_t)src1 >> count0)) & 0x000000FFu;",
+            "    c->x = c->c = (uint8_t)((src1 >> (count0 - 1)) & 1u);",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(res2) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(res2) & 0x000000FFu) == 0));",
+            "    c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res2) & 0x000000FFu);",
+            "  } else {",
+            "    uint32_t res3 = (uint32_t)(0u) & 0x000000FFu;",
+            "    c->x = c->c = (uint8_t)(0u);",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(res3) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(res3) & 0x000000FFu) == 0));",
+            "    c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res3) & 0x000000FFu);",
+            "  }",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_roxr_dreg() {
+        let words = [0xE030];
+        let expected = [
+            "{",
+            "  uint32_t count0 = c->d[0];",
+            "  count0 &= 0x3Fu;",
+            "  c->pending += (2 * count0) * 7;",
+            "  uint32_t src1 = (c->d[0] & 0x000000FFu);",
+            "  if (count0 == 0) {",
+            "    c->c = c->x;",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(src1) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(src1) & 0x000000FFu) == 0));",
+            "  } else {",
+            "    uint32_t x4 = c->x;",
+            "    uint64_t wide5 = (uint64_t)src1 | ((uint64_t)x4 << 8);",
+            "    uint32_t shift2 = count0 % 9;",
+            "    uint64_t res3 = wide5;",
+            "    if (shift2 != 0) {",
+            "      res3 = ((wide5 >> shift2) | (wide5 << (8 + 1 - shift2))) & 0x1FFull;",
+            "    }",
+            "    c->x = c->c = (uint8_t)((res3 >> 8) & 1u);",
+            "    c->v = 0;",
+            "    uint32_t res6 = (uint32_t)((uint32_t)res3) & 0x000000FFu;",
+            "    c->n = (uint8_t)(((uint32_t)(res6) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(res6) & 0x000000FFu) == 0));",
+            "    c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res6) & 0x000000FFu);",
+            "  }",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_ror_dreg() {
+        let words = [0xE038];
+        let expected = [
+            "{",
+            "  uint32_t count0 = c->d[0];",
+            "  count0 &= 0x3Fu;",
+            "  c->pending += (2 * count0) * 7;",
+            "  uint32_t src1 = (c->d[0] & 0x000000FFu);",
+            "  if (count0 == 0) {",
+            "    c->c = 0;",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(src1) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(src1) & 0x000000FFu) == 0));",
+            "  } else {",
+            "    uint32_t shift2 = count0 % 8;",
+            "    uint32_t res3 = src1;",
+            "    if (shift2 != 0) {",
+            "      res3 = ((src1 >> shift2) | (src1 << (8 - shift2))) & 0x000000FFu;",
+            "    }",
+            "    c->c = (uint8_t)((src1 >> ((count0 - 1) % 8)) & 1u);",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(res3) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(res3) & 0x000000FFu) == 0));",
+            "    c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res3) & 0x000000FFu);",
+            "  }",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_asr_memory() {
+        let words = [0xE0D0];
+        let expected = [
+            "{",
+            "  uint32_t src0 = rd16(c->a[0]);",
+            "  uint32_t res1 = (uint32_t)((src0 >> 1) | ((src0 & 0x00008000u) ? 0x00008000u : 0u)) & 0x0000FFFFu;",
+            "  c->x = c->c = (uint8_t)((src0 >> 0) & 1u);",
+            "  c->v = 0;",
+            "  c->n = (uint8_t)(((uint32_t)(res1) >> 15) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res1) & 0x0000FFFFu) == 0));",
+            "  wr16(c->a[0], res1);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_asl_imm() {
+        let words = [0xE100];
+        let expected = [
+            "{",
+            "  c->pending += (16) * 7;",
+            "  uint32_t src0 = (c->d[0] & 0x000000FFu);",
+            "  uint32_t res1 = (uint32_t)(src0 << 8) & 0x000000FFu;",
+            "  c->x = c->c = (uint8_t)((src0 >> 0) & 1u);",
+            "  c->v = (uint8_t)((src0 & 0x000000FFu) != 0);",
+            "  c->n = (uint8_t)(((uint32_t)(res1) >> 7) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res1) & 0x000000FFu) == 0));",
+            "  c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res1) & 0x000000FFu);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_lsl_imm() {
+        let words = [0xE108];
+        let expected = [
+            "{",
+            "  c->pending += (16) * 7;",
+            "  uint32_t src0 = (c->d[0] & 0x000000FFu);",
+            "  uint32_t res1 = (uint32_t)(src0 << 8) & 0x000000FFu;",
+            "  c->x = c->c = (uint8_t)((src0 >> 0) & 1u);",
+            "  c->v = 0;",
+            "  c->n = (uint8_t)(((uint32_t)(res1) >> 7) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res1) & 0x000000FFu) == 0));",
+            "  c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res1) & 0x000000FFu);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_roxl_imm() {
+        let words = [0xE110];
+        let expected = [
+            "{",
+            "  c->pending += (16) * 7;",
+            "  uint32_t src0 = (c->d[0] & 0x000000FFu);",
+            "  uint32_t x1 = c->x;",
+            "  uint64_t wide2 = (uint64_t)src0 | ((uint64_t)x1 << 8);",
+            "  uint64_t wide_res3 = ((wide2 << 8) | (wide2 >> (8 + 1 - (8)))) & 0x1FFull;",
+            "  c->x = c->c = (uint8_t)((wide_res3 >> 8) & 1u);",
+            "  c->v = 0;",
+            "  uint32_t res4 = (uint32_t)((uint32_t)wide_res3) & 0x000000FFu;",
+            "  c->n = (uint8_t)(((uint32_t)(res4) >> 7) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res4) & 0x000000FFu) == 0));",
+            "  c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res4) & 0x000000FFu);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_rol_imm() {
+        let words = [0xE118];
+        let expected = [
+            "{",
+            "  c->pending += (16) * 7;",
+            "  uint32_t src0 = (c->d[0] & 0x000000FFu);",
+            "  c->c = (uint8_t)((src0 >> 0) & 1u);",
+            "  c->v = 0;",
+            "  c->n = (uint8_t)(((uint32_t)(src0) >> 7) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(src0) & 0x000000FFu) == 0));",
+            "  c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((src0) & 0x000000FFu);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_asl_dreg() {
+        let words = [0xE120];
+        let expected = [
+            "{",
+            "  uint32_t count0 = c->d[0];",
+            "  count0 &= 0x3Fu;",
+            "  c->pending += (2 * count0) * 7;",
+            "  uint32_t src1 = (c->d[0] & 0x000000FFu);",
+            "  if (count0 == 0) {",
+            "    c->c = 0;",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(src1) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(src1) & 0x000000FFu) == 0));",
+            "  } else if (count0 < 8) {",
+            "    uint32_t res2 = (uint32_t)(src1 << count0) & 0x000000FFu;",
+            "    c->x = c->c = (uint8_t)((src1 >> (8 - count0)) & 1u);",
+            "    c->v = (uint8_t)((src1 & (0x000000FFu ^ ((1u << (8 - (count0 + 1))) - 1u))) != 0 && (src1 & (0x000000FFu ^ ((1u << (8 - (count0 + 1))) - 1u))) != (0x000000FFu ^ ((1u << (8 - (count0 + 1))) - 1u)));",
+            "    c->n = (uint8_t)(((uint32_t)(res2) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(res2) & 0x000000FFu) == 0));",
+            "    c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res2) & 0x000000FFu);",
+            "  } else {",
+            "    uint32_t res3 = (uint32_t)(0u) & 0x000000FFu;",
+            "    c->x = c->c = (uint8_t)(((count0 == 8) ? (src1 & 1u) : 0u));",
+            "    c->v = (uint8_t)((src1 != 0));",
+            "    c->n = (uint8_t)(((uint32_t)(res3) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(res3) & 0x000000FFu) == 0));",
+            "    c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res3) & 0x000000FFu);",
+            "  }",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_lsl_dreg() {
+        let words = [0xE128];
+        let expected = [
+            "{",
+            "  uint32_t count0 = c->d[0];",
+            "  count0 &= 0x3Fu;",
+            "  c->pending += (2 * count0) * 7;",
+            "  uint32_t src1 = (c->d[0] & 0x000000FFu);",
+            "  if (count0 == 0) {",
+            "    c->c = 0;",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(src1) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(src1) & 0x000000FFu) == 0));",
+            "  } else if (count0 <= 8) {",
+            "    uint32_t res2 = (uint32_t)((uint32_t)(((uint64_t)src1 << count0) & 0x000000FFu)) & 0x000000FFu;",
+            "    c->x = c->c = (uint8_t)((src1 >> (8 - count0)) & 1u);",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(res2) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(res2) & 0x000000FFu) == 0));",
+            "    c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res2) & 0x000000FFu);",
+            "  } else {",
+            "    uint32_t res3 = (uint32_t)(0u) & 0x000000FFu;",
+            "    c->x = c->c = (uint8_t)(0u);",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(res3) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(res3) & 0x000000FFu) == 0));",
+            "    c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res3) & 0x000000FFu);",
+            "  }",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_roxl_dreg() {
+        let words = [0xE130];
+        let expected = [
+            "{",
+            "  uint32_t count0 = c->d[0];",
+            "  count0 &= 0x3Fu;",
+            "  c->pending += (2 * count0) * 7;",
+            "  uint32_t src1 = (c->d[0] & 0x000000FFu);",
+            "  if (count0 == 0) {",
+            "    c->c = c->x;",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(src1) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(src1) & 0x000000FFu) == 0));",
+            "  } else {",
+            "    uint32_t x4 = c->x;",
+            "    uint64_t wide5 = (uint64_t)src1 | ((uint64_t)x4 << 8);",
+            "    uint32_t shift2 = count0 % 9;",
+            "    uint64_t res3 = wide5;",
+            "    if (shift2 != 0) {",
+            "      res3 = ((wide5 << shift2) | (wide5 >> (8 + 1 - shift2))) & 0x1FFull;",
+            "    }",
+            "    c->x = c->c = (uint8_t)((res3 >> 8) & 1u);",
+            "    c->v = 0;",
+            "    uint32_t res6 = (uint32_t)((uint32_t)res3) & 0x000000FFu;",
+            "    c->n = (uint8_t)(((uint32_t)(res6) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(res6) & 0x000000FFu) == 0));",
+            "    c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res6) & 0x000000FFu);",
+            "  }",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_rol_dreg() {
+        let words = [0xE138];
+        let expected = [
+            "{",
+            "  uint32_t count0 = c->d[0];",
+            "  count0 &= 0x3Fu;",
+            "  c->pending += (2 * count0) * 7;",
+            "  uint32_t src1 = (c->d[0] & 0x000000FFu);",
+            "  if (count0 == 0) {",
+            "    c->c = 0;",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(src1) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(src1) & 0x000000FFu) == 0));",
+            "  } else {",
+            "    uint32_t shift2 = count0 % 8;",
+            "    uint32_t res3 = src1;",
+            "    if (shift2 != 0) {",
+            "      res3 = ((src1 << shift2) | (src1 >> (8 - shift2))) & 0x000000FFu;",
+            "    }",
+            "    c->c = (uint8_t)((src1 >> ((8 - shift2) % 8)) & 1u);",
+            "    c->v = 0;",
+            "    c->n = (uint8_t)(((uint32_t)(res3) >> 7) & 1);",
+            "    c->z = (uint8_t)((((uint32_t)(res3) & 0x000000FFu) == 0));",
+            "    c->d[0] = (c->d[0] & 0xFFFFFF00u) | ((res3) & 0x000000FFu);",
+            "  }",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_asl_memory() {
+        let words = [0xE1D0];
+        let expected = [
+            "{",
+            "  uint32_t src0 = rd16(c->a[0]);",
+            "  uint32_t res1 = (uint32_t)(src0 << 1) & 0x0000FFFFu;",
+            "  c->x = c->c = (uint8_t)((src0 >> 15) & 1u);",
+            "  c->v = (uint8_t)((src0 & 0x0000C000u) != 0 && (src0 & 0x0000C000u) != 0x0000C000u);",
+            "  c->n = (uint8_t)(((uint32_t)(res1) >> 15) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res1) & 0x0000FFFFu) == 0));",
+            "  wr16(c->a[0], res1);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_lsr_memory() {
+        let words = [0xE2D0];
+        let expected = [
+            "{",
+            "  uint32_t src0 = rd16(c->a[0]);",
+            "  uint32_t res1 = (uint32_t)(src0 >> 1) & 0x0000FFFFu;",
+            "  c->x = c->c = (uint8_t)((src0 >> 0) & 1u);",
+            "  c->v = 0;",
+            "  c->n = (uint8_t)(((uint32_t)(res1) >> 15) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res1) & 0x0000FFFFu) == 0));",
+            "  wr16(c->a[0], res1);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_lsl_memory() {
+        let words = [0xE3D0];
+        let expected = [
+            "{",
+            "  uint32_t src0 = rd16(c->a[0]);",
+            "  uint32_t res1 = (uint32_t)(src0 << 1) & 0x0000FFFFu;",
+            "  c->x = c->c = (uint8_t)((src0 >> 15) & 1u);",
+            "  c->v = 0;",
+            "  c->n = (uint8_t)(((uint32_t)(res1) >> 15) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res1) & 0x0000FFFFu) == 0));",
+            "  wr16(c->a[0], res1);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_roxr_memory() {
+        let words = [0xE4D0];
+        let expected = [
+            "{",
+            "  uint32_t src0 = rd16(c->a[0]);",
+            "  uint32_t x1 = c->x;",
+            "  uint64_t wide2 = (uint64_t)src0 | ((uint64_t)x1 << 16);",
+            "  uint64_t wide_res3 = ((wide2 >> 1) | (wide2 << (16 + 1 - (1)))) & 0x1FFFFull;",
+            "  c->x = c->c = (uint8_t)((wide_res3 >> 16) & 1u);",
+            "  c->v = 0;",
+            "  uint32_t res4 = (uint32_t)((uint32_t)wide_res3) & 0x0000FFFFu;",
+            "  c->n = (uint8_t)(((uint32_t)(res4) >> 15) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res4) & 0x0000FFFFu) == 0));",
+            "  wr16(c->a[0], res4);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_roxl_memory() {
+        let words = [0xE5D0];
+        let expected = [
+            "{",
+            "  uint32_t src0 = rd16(c->a[0]);",
+            "  uint32_t x1 = c->x;",
+            "  uint64_t wide2 = (uint64_t)src0 | ((uint64_t)x1 << 16);",
+            "  uint64_t wide_res3 = ((wide2 << 1) | (wide2 >> (16 + 1 - (1)))) & 0x1FFFFull;",
+            "  c->x = c->c = (uint8_t)((wide_res3 >> 16) & 1u);",
+            "  c->v = 0;",
+            "  uint32_t res4 = (uint32_t)((uint32_t)wide_res3) & 0x0000FFFFu;",
+            "  c->n = (uint8_t)(((uint32_t)(res4) >> 15) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res4) & 0x0000FFFFu) == 0));",
+            "  wr16(c->a[0], res4);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_ror_memory() {
+        let words = [0xE6D0];
+        let expected = [
+            "{",
+            "  uint32_t src0 = rd16(c->a[0]);",
+            "  uint32_t res1 = (uint32_t)((src0 >> 1) | (src0 << 15)) & 0x0000FFFFu;",
+            "  c->c = (uint8_t)((src0 >> 0) & 1u);",
+            "  c->v = 0;",
+            "  c->n = (uint8_t)(((uint32_t)(res1) >> 15) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res1) & 0x0000FFFFu) == 0));",
+            "  wr16(c->a[0], res1);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
+
+    #[test]
+    fn emit_rol_memory() {
+        let words = [0xE7D0];
+        let expected = [
+            "{",
+            "  uint32_t src0 = rd16(c->a[0]);",
+            "  uint32_t res1 = (uint32_t)((src0 << 1) | (src0 >> 15)) & 0x0000FFFFu;",
+            "  c->c = (uint8_t)((src0 >> 15) & 1u);",
+            "  c->v = 0;",
+            "  c->n = (uint8_t)(((uint32_t)(res1) >> 15) & 1);",
+            "  c->z = (uint8_t)((((uint32_t)(res1) & 0x0000FFFFu) == 0));",
+            "  wr16(c->a[0], res1);",
+            "  c->pc = 0x00001002u;",
+            "}",
+        ];
+        assert_eq!(emitted(&words), expected);
+    }
 }
