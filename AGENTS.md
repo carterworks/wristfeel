@@ -12,7 +12,7 @@ A task works on one world or the other. Never move or copy code between them.
 
 ## Hard rules
 1. Never commit the ROM or anything copied from it (graphics, level data, sound data, whole-routine disassembly listings). `rom/` and `build/` are gitignored and stay that way. Addresses, names and notes about the ROM are fine.
-2. Run every tool through `./dev`: `./dev <make target>` or `./dev -- <command>`. There is no compiler outside the dev shell. Never install anything.
+2. Run every tool through `./dev`: `./dev <make target>` or `./dev -- <command>`. There is no compiler outside the dev shell. Never install anything. Python packages and environments are managed only with `uv` from the dev shell (`uv venv`, `uv pip`, `uv run`, `uv tool`), never `pip`, `virtualenv`, `python -m venv` or `pipx`; a `.venv` lives in the checkout and is gitignored.
 3. Edit only the files your task lists as yours. Never edit check scripts, tests, Makefiles or docs unless your task says so.
 4. Never run `git add`, `git commit`, `git checkout`, `git stash`, `git reset`, `git push`. Only the integrator task touches git.
 5. No interpreter in the game: never write a fetch-decode-execute loop over ROM or RAM bytes in `src/`. Game code is translated ahead of time by the Python tools in `tools/`.
