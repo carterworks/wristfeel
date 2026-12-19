@@ -25,8 +25,7 @@ dropped ROM) and to native programs (a desktop launcher, CI), from one source.
 5. **A desktop launcher**, later, written in Rust with Rune
    (github.com/anomalyco/rune), the owner's choice. Rune also targets the web,
    so the launcher and the web page can be one app. The launcher is its own
-   crate and may depend on Rune; the translator crates stay standard library
-   only.
+   crate and depends on Rune.
 
 ## One core for every tool that reads 68000 code
 
@@ -72,8 +71,9 @@ The crates follow the Python modules, so a reviewer can read one beside the othe
 
 ## Rules for the Rust code
 
-- Standard library only: no crates from crates.io. The build stays offline and
-  reproducible, and every crate compiles to `wasm32-unknown-unknown`.
+- AGENTS.md "Rust code" is the style and quality bar. Small crates are welcome
+  where they save code (`serde_json`, `thiserror`, `rayon`, ...); every crate a
+  library uses must also compile to `wasm32-unknown-unknown`.
 - The libraries are pure: they take bytes and text (the ROM, the database files)
   and return bytes and text (file name to contents). Only the binaries touch the
   file system, the clock or the process. That is what lets the same library run
@@ -82,7 +82,8 @@ The crates follow the Python modules, so a reviewer can read one beside the othe
   vectors wherever the Python code iterates a dict or set into its output (a
   Python dict keeps insertion order; reproduce that order, not a sorted one,
   where the Python output depends on it).
-- No comments except why (AGENTS rule 7). Names follow the Python ones.
+- Doc comments on every public item, other comments only why (AGENTS.md "Rust
+  code"). Names follow the Python ones.
 - `cargo test` holds the crate's unit tests. Parity with Python is checked by
   scripts under `tests/translator/`, which run both and compare byte for byte;
   they print `PASS:`/`FAIL:` last. They never print generated content or ROM
