@@ -22,7 +22,11 @@ dropped ROM) and to native programs (a desktop launcher, CI), from one source.
 3. **The web page**: drop a ROM, translate in the browser, play; cached for the
    next visit.
 4. **CI with zig**, the page hosted, a release.
-5. **A desktop launcher**, later.
+5. **A desktop launcher**, later, written in Rust with Rune
+   (github.com/anomalyco/rune), the owner's choice. Rune also targets the web,
+   so the launcher and the web page can be one app. The launcher is its own
+   crate and may depend on Rune; the translator crates stay standard library
+   only.
 
 ## One core for every tool that reads 68000 code
 
