@@ -24,7 +24,7 @@ As of 2026-12-18; details in docs/STATUS.md.
 | Exact build (`./play`) equals the reference emulator | done on the test corpus | 251,110 of 251,110 frames of 22 movies picture-identical, sound on; the owner's 90,273-frame session through round 2-2 too |
 | Playable | from the start through round 2-2 | played by the owner with `./play`; no trap on any movie |
 | Browser build | runs | WebAssembly, no sound yet |
-| Decompilation: hand-written C in the decompiled build | 4.5% | 263 of 5,856 functions (5,234 of 321,038 code bytes); each checked against the original code |
+| Decompilation: hand-written C in the decompiled build | 8.1% | 474 of 5,856 functions (17,688 of 321,038 code bytes, 5.5%); each checked against the original code |
 | Verifier reach for decompilation | 1,425 functions | functions without calls, shared bodies or hardware access; those three come next (docs/notes/verifier_reach.md) |
 
 ## How to build and play
