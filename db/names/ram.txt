@@ -3,6 +3,7 @@ FF3A02 163*2 level_stream_buffer_0 057016 clears the words at FF3A02 + level_str
 FF3C00 2 level_stream_count_1 2 readers (057016, 05714E) and 4 writers (057004, 057016, 057122, 05714E); 057004/057122 reset it to 0x144 and 057016/05714E walk it and store 0xFFFF at the end beside the pointer at FF3C02, so level_stream_count_1 names the second stream counter
 FF3C02 163*2 level_stream_buffer_1 057122 fills 0x144 bytes from FF3C02 with 0xFFFF alongside level_stream_buffer_0 (057146); 057016 and 05714E walk it with level_stream_count_1 FF3C00 as they do FF3A02 with level_stream_count_0
 FF6500 10*32 digit_tile_buffer scene_load 00796C decompresses the graphics at 1FE000 into FF6500 (a1 at 00EFC0, decoder 004BBE) and reads its first word at 00F024; 00F8B0 splits the words FFE62C and FFE62E into decimal digits with divs #10 (00F8C0, 00F8EE) and 00F98C copies the 32-byte tile at FF6500 + 32*digit to the VDP data port
+FF7000 512 frame_decompress_buffer 055E3E sets a1 to FF7000 at 055E62 before decompressor_save_context 004C24 (055E68); level_upload_frame_swap 055E76 passes FF7000 in d0 as the DMA source to dma_source_registers 006D58 at 055ED8; scene_load 00796C loads it as a1/a4/a0 at 00F034, 00F0BA, 00F128 and reads its first word at 00F098 and 00F11E; it ends where nibble_pair_packed_buffer FF7200 starts
 FF7200 512 nibble_pair_packed_buffer 043F5E writes 0x200 bytes here, each the OR of a nibble_pair_source_buffer byte and the high nibble of the next byte shifted down 4 (043F70-043F78); 00F842 reads its first word at 00F8A4 and 045A32 loads its address
 FF7C00 1024 nibble_pair_source_buffer 043F5E reads its 0x400 bytes as 4 columns of 8 bytes in each of 32 rows of 0x20 bytes (a1 steps 0x18 after each 8 bytes at 043F7E and back 0x3F8 per column at 043F86); scene_load 00796C loads it as an address at 00F0A2 and 00F140, and 043CEA and 044980 also load its address
 FFA000 8*128 object_draw_buckets eight 0x80-byte buckets, one per object_slot layer +0x05: 005324 shifts the layer left 7 to pick the bucket, keeps its count in the first word (capped at 0x3F at 005334) and appends the object address word after it (005344); sprite_table_build_from_objects 004FCA copies the eight counts at FFA000+n*0x80 to FFE618 and walks each bucket
@@ -69,6 +70,8 @@ FFAEF4 1 attach_direction 01E246 sets 0, 1 or 2 from bit 0 of the pad state and 
 FFAEF6 2 terrain_cell_value 01FF34 stores the word read from the map cell at FFAE90 and 01FFD2/01ECD8 read it back
 FFAEFC 1 object_next_action 01914C uses it as an index into the byte table at 019194 to set 54(a0) and clears it; 01244E loads 0x0C
 FFAEFD 1 level_script_state 015DC8 stores FFAEFD at 015DFC; 01732A and 01C574 read it, 01EBB2 and 01CE4A write it
+FFB000 512 tilemap_tile_bytes tilemap_set_base 013F60 points a1 here for decompressor_run 004BBE and stores the address in tilemap_base FFE528 (013F76); tilemap_lookup 01FC94 reads the byte at tilemap_base + (map word & 0x1FF) at 01FCBC, so 512 bytes end where tilemap_tile_attributes FFB200 starts
+FFB200 512*2 tilemap_tile_attributes 013F80 points a1 here for decompressor_run 004BBE; tilemap_lookup 01FC94 copies the word at FFB200 + 2*(map word & 0x1FF) (01FCAE-01FCB2) into the terrain_probe_hit tile_attributes, so 512 words
 FFC000 128 player_object 00515A clears 0x2000 bytes from here at level start, 004ECA walks 64-byte slots and 015AFC starts the ordinary slots at FFC080, while 04166C uses FFC000 itself as the player (fields 52, 74 and 78)
 FFC080 6*64 level_object_slots 015AFC fills six 0x40-byte level slots from FFC080 through FFC1FF; 0085C6 and 0087C6 run 004ECA with d7=5 over the same base
 FFC200 252*4 level_object_spawn_state 0425FE runs 126 iterations, writing two four-byte entries each (1008 bytes) from FFC200 to FFC5EF; 00551E walks the same table and 00796C fills the definitions from 042BAE
@@ -123,6 +126,8 @@ FFE597 1 demo_input_timer 00C01E decrements it at 00C0B2 and reloads it from scr
 FFE598 2 demo_input_offset 00C01E uses it to index the script pointer table at 0000C0C4 and 0000C0D4 and adds 2 at 00C0BE
 FFE59A 1 demo_input_byte 00C01E compares the script byte against it at 00C0A6 and stores the byte here at 00C0AA before feeding it to FFEA3A
 FFE59B 1 intro_banner_flag 01088C clears it at 01088C and jumps through the table at 0108A6 indexed by 2*FFE57D; 01E538 tests it and draws the 0x47B4 tilemap banner when it is zero
+FFE59E 1 vdp_script_scene_id_copy vdp_script_run_scene 04266A copies scene_id FFE57D here at 04266A before it runs the scene's upload script; no reader in the translation
+FFE59F 1 vdp_script_scene_marker vdp_script_run_scene 04266A stores 0x80 here at 042670 next to vdp_script_scene_id_copy FFE59E; no reader in the translation
 FFE5A0 1 scene_flags bit 0 is the HUD redraw request: 005FA2 and 013392 test and clear it and 007872 sets it at 007922; 007B44 writes 0x06 and 007944 sets bits 1-2 at 00826C and bit 5 at 00853A
 FFE5A1 1 scene_flags_previous 007944 copies FFE5A0 here at 008268 just before setting bit 1
 FFE5A2 1 scene_act 0076C6 sets 0 or 1 from the menu input FFFE04 bit 6 at 007704 and 00771E; 0091F0 uses it as the index of the 8-byte parameter table at 009292
