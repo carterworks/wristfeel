@@ -27,6 +27,11 @@
               pkgs.SDL2
               pkgs.ffmpeg
               (pkgs.python3.withPackages (p: [ p.pillow p.numpy ]))
+              pkgs.cargo
+              pkgs.rustc
+              pkgs.clippy
+              pkgs.rustfmt
+              pkgs.uv
             ] ++ extraPackages;
             # Test-oracle sources only. Neither is linked into the game binary.
             GPGX_SRC = gpgx;

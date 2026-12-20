@@ -10,7 +10,7 @@
 #   WEIGHT_MB  peak memory of the check at once (all its processes), measured with
 #              RISTAR_MEM_REPORT=1 and rounded up; the scheduler admits checks while
 #              the running weights fit the machine-wide budget (6 GB).
-#   SUITES     comma-separated: translate platform exact play decomp repro web fast soak pictures.
+#   SUITES     comma-separated: translate translator platform exact play decomp repro web fast soak pictures.
 #              `./dev test` runs every check in any suite but soak, web and pictures.
 #   MODE       first  runs alone before the others (it rewrites files they read)
 #              self   runs its own jobs through tools/run_jobs.py (one inherited slot)
@@ -40,6 +40,19 @@ check-callgraph-tables        1   300  translate                plain    nonzero
 check-clean-build             4   500  translate                plain    nonzero=files,gen,objects
 check-verify-tree             1   300  translate                plain    nonzero=functions,identical
 check-ramcode                 1   100  translate                plain    nonzero=size
+# The Rust translator (translator/, docs/notes/rust_translator.md): its cargo gate and
+# its byte-for-byte parity with the Python translator. Measured on 2026-12-19, load 3.5:
+# cargo gate 32 s wall, 88 s CPU, 822 MB from a cold cache (6 s, 240 MB warm);
+# m68k-core 26 s, 28 s CPU, 97 MB; m68k-emit 35 s, 39 s CPU, 113 MB;
+# m68k-analysis 36 s, 38 s CPU, 599 MB; z80 28 s, 28 s CPU, 95 MB;
+# ramcode 8 s, 8 s CPU, 27 MB; translate 50 s, 51 s CPU, 355 MB.
+check-rust-cargo              4   900  translator               plain
+check-rust-m68k-core          1   150  translator               plain    nonzero=compared
+check-rust-m68k-emit          1   150  translator               plain    nonzero=compared
+check-rust-m68k-analysis      1   700  translator               plain    nonzero=cases,lines
+check-rust-z80                1   150  translator               plain    nonzero=files,runs,one
+check-rust-ramcode            1   100  translator               plain    nonzero=files,runs
+check-rust-translate          2   400  translator               plain    nonzero=files,cases,error_cases
 check-game-objects-selftest   1   100  translate,fast           plain
 check-game-objects            1   200  translate,fast           plain    nonzero=binaries,objects,symbols
 check-platform-core           1   100  platform,fast            plain

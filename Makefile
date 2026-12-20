@@ -19,4 +19,7 @@ rom-check:
 	  (cd rom && sha1sum -c --quiet SHA1SUMS) || \
 	  (echo "rom/ristar.md is missing or is not the expected dump (see rom/SHA1SUMS)"; exit 1)
 
-include $(sort $(wildcard mk/*.mk oracle/*.mk))
+# First, because the translation rules of the other files name its binaries in
+# their prerequisites, which make expands as it reads them.
+include mk/translator.mk
+include $(sort $(filter-out mk/translator.mk,$(wildcard mk/*.mk oracle/*.mk)))
