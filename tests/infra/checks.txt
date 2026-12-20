@@ -119,6 +119,10 @@ check-rom-scan-tree           1   100  fast                     plain
 web-check                     1  1500  web                      web      nonzero=fps
 check-web-exact               1   600  web                      web      nonzero=records,files
 check-web-exact-control       1   600  web                      web      nonzero=cases,failed_as_expected
+# The platform as an Emscripten main module with the game as a side module
+# (docs/notes/wasm_output.md). Measured 2026-12-19 on a shared machine: 178 s wall,
+# 349 s CPU, 670 MB cold (both modules built); 36 s, 37 s CPU, 107 MB when built.
+check-web-side-emcc           4   700  web                      web      nonzero=movies,frames,equal
 check-movies-long             1   128  soak                     self     nonzero=runs,frames
 check-movies-long-floor       1   128  soak                     self     nonzero=sound
 check-ref-pictures-corpus     1   128  soak                     self     nonzero=held,sound
