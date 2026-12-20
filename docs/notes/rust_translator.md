@@ -11,6 +11,13 @@ dropped ROM) and to native programs (a desktop launcher, CI), from one source.
 
 ## Order of work
 
+Status (2026-12-19): step 1 is done. The build runs `ristar-translate`,
+`ristar-z80-translate` and `ristar-ramcode` (`mk/translator.mk`); a build from an
+empty build directory gives the four exact binaries of pass-0024 byte for byte, and
+the `translator` suite (`./dev test-translator`) keeps the Rust and Python outputs
+equal. The Python translator stays as the reference for those checks and for the
+tools that import it, until the binding step below retires it.
+
 1. **Rust emits the same C.** A Rust port of `tools/translate.py` with
    `tools/m68k/`, `tools/z80/translate.py` with `tools/z80/`, and `tools/ramcode.py`.
    It is accepted when, for the whole ROM, every file it writes is byte for byte

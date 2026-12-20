@@ -51,7 +51,7 @@ PLANT_DIR := $(BUILD)/work/side-build/plant
 
 $(DECOMP_TRANSLATE_STAMP): mk/decomp.mk $(BUILD)/gen/.translate-stamp $$(TRANSLATE_INPUTS)
 	@mkdir -p $(BUILD)/gen-decomp
-	python3 tools/translate.py --rom $(ROM) --db db --out $(BUILD)/gen-decomp \
+	$(RUST_TRANSLATE) --rom $(ROM) --db db --out $(BUILD)/gen-decomp \
 	  --verify-out $(BUILD)/gen-decomp-verify/gen \
 	  --segment FF9000:$(TRANSLATE_RAMCODE):ff9000 \
 	  --replacements src/game/replacements.txt

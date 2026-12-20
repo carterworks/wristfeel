@@ -1,9 +1,9 @@
 RAMCODE_LIST := db/ramcode.txt
-RAMCODE_TOOL := tools/ramcode.py
+RAMCODE_TOOL := $(RUST_RAMCODE)
 
 $(BUILD)/gen/ramcode_%.bin: $(ROM) $(RAMCODE_LIST) $(RAMCODE_TOOL)
 	@mkdir -p $(dir $@)
-	python3 $(RAMCODE_TOOL) --rom $(ROM) --list $(RAMCODE_LIST) --out-dir $(BUILD)/gen
+	$(RAMCODE_TOOL) --rom $(ROM) --list $(RAMCODE_LIST) --out-dir $(BUILD)/gen
 
 .PHONY: check-ramcode
 check-ramcode: $(BUILD)/gen/ramcode_ff9000.bin $(BUILD)/oracle/refemu movies/level1.txt
@@ -17,7 +17,7 @@ check-ramcode: $(BUILD)/gen/ramcode_ff9000.bin $(BUILD)/oracle/refemu movies/lev
 	  echo "FAIL: check-ramcode no FF9000 dump in $(BUILD)/ref/ramexec/ramexec"; exit 1; fi; \
 	if [ $$(printf '%s\n' "$$dumps" | wc -l) -ne 1 ]; then \
 	  echo "FAIL: check-ramcode more than one FF9000 dump"; exit 1; fi; \
-	if ! out=$$(python3 $(RAMCODE_TOOL) --rom $(ROM) --list $(RAMCODE_LIST) \
+	if ! out=$$($(RAMCODE_TOOL) --rom $(ROM) --list $(RAMCODE_LIST) \
 	      --name ff9000 --check-against "$$dumps"); then \
 	  printf '%s\n' "$$out"; echo "FAIL: check-ramcode reference does not match"; exit 1; fi; \
 	printf '%s\n' "$$out"; \

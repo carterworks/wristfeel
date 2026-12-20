@@ -17,7 +17,7 @@ PYTHON = re.compile(r"^(?:python|pypy)(?:\d+(?:\.\d+)*)?$")
 SHELLS = {"sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "busybox"}
 SUITE_MODES = {
     "test", "suites-record", "landing-record", "soak",
-    "translate", "translate-surface", "platform", "exact", "exact-smoke-menu",
+    "translate", "translator", "translate-surface", "platform", "exact", "exact-smoke-menu",
     "exact-smoke-round1", "exact-smoke-round2-held", "exact-smoke-round2-held-late",
     "exact-smoke-round2-sound",
     "exact-other", "exact-hand", "play", "play-input", "play-timeline", "play-session", "play-audio",
