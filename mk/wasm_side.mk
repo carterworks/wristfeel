@@ -64,12 +64,17 @@ $(WEB_SIDE_MAIN_JS) $(WEB_SIDE_MAIN_WASM) &: $(WEB_SIDE_MAIN_OBJS) $(WEB_SIDE_GA
 
 .PHONY: web-side-build web-side-binaries check-web-side-emcc
 
+# The three game modules (emcc's, the Rust emitter's, and the web translator that makes
+# the same one from the ROM) and the main module are built together, one make at a time:
+# the suite runs their checks side by side and each check asks for this build.
 web-side-build: rom-check
 	@test -n "$(GAME_TRANSLATED_SRCS)" || \
 	  { echo "FAIL: web-side-build build/gen has no generated C; run ./dev translate first"; exit 1; }
-	+@$(MAKE) --no-print-directory -j$(WEB_JOBS) web-side-binaries
+	@mkdir -p $(BUILD)
+	+@flock $(BUILD)/.web-side-build.lock \
+	  $(MAKE) --no-print-directory -j$(WEB_JOBS) web-side-binaries
 
-web-side-binaries: $(WEB_SIDE_GAME) $(WEB_SIDE_MAIN_JS)
+web-side-binaries: $(WEB_SIDE_GAME) $(WEB_SIDE_MAIN_JS) $(WEB_SIDE_RUST_GAME) $(WEB_TRANSLATOR)
 
 # Like web-smoke, this reads the native build/ristar-headless as the reference and
 # never rebuilds it: the shared build tree may be in another worker's hands.

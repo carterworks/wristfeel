@@ -152,9 +152,11 @@ PICTURES_SCOPE = (
     "and exact-smoke-* suites; the whole corpus is ./dev suites-record WHOLE_CORPUS=1 or "
     "./dev check-ref-pictures-corpus"
 )
+WEB_SUITES = {"web", "web-module", "web-emit"}
 TEST_NOT_RUN = (
     ("test-pictures", PICTURES_SCOPE),
     ("test-web", "analyze rewrites build/gen/used_ops.txt; run ./dev test-web"),
+    ("test-web-module and test-web-emit", "they run in the web shell; run each on its own"),
     ("soak", "optional long checks; run ./dev soak"),
 )
 SEED = re.compile(r"(?:^|\s)seed=([^\s,;)]+)")
@@ -494,7 +496,7 @@ def main(argv):
         # web runs in its own shell, after `analyze` has rewritten build/gen/used_ops.txt,
         # which web-check reads as a stale module that make will not relink: test-web
         # runs on its own, as web-check did before the suites.
-        selected = [c for c in table if set(c["suites"]) - {"soak", "web", "pictures"}]
+        selected = [c for c in table if set(c["suites"]) - {"soak", "pictures"} - WEB_SUITES]
     else:
         selected = [c for c in table if args.suite in c["suites"]]
     if args.only:

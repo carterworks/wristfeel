@@ -3,3 +3,14 @@ name = "wasm-emit"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
+
+[dependencies]
+anyhow = "1.0"
+rayon = "1.10"
+thiserror = "2.0"
+wasm-encoder = { version = "0.264", default-features = false, features = ["std"] }
+wasmparser = { version = "0.264", default-features = false, features = ["std", "validate", "features", "hash-collections"] }
+
+[[bin]]
+name = "ristar-wasm-emit"
+path = "src/main.rs"

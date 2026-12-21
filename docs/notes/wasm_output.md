@@ -52,11 +52,17 @@ module's bytes directly. The C text exists only in memory there.
 
 ## Checks
 
-- `check-wasm-side-emcc` (track L): main module plus emcc side module, frame for
-  frame against native on the `check-web-exact` movies.
-- `check-wasm-side-rust` (track E): the same with the translator's side module.
-- A ROM-free check for CI: the lowering of a crafted image, run in node against the
-  emcc-compiled side module of the same C, compared state for state.
+- `check-web-side-emcc` (track L): main module plus emcc side module, frame for
+  frame against native on the `web-check` movies.
+- `check-web-side-rust` (track E): the same with the translator's side module.
+- `check-web-wasm-emit`: every function of the emitter's module against emcc's
+  module of the same C, from random states; `check-web-wasm-emit-rom-free` is its
+  part for CI, on a crafted image and a file of C constructs.
+- `check-web-translator`: the translator as WebAssembly returns that same module
+  from the ROM bytes alone.
+
+`./dev test-web-module` runs all but the whole-game `check-web-wasm-emit`, which is
+its own suite, `./dev test-web-emit`.
 
 ## Track L result
 
@@ -224,3 +230,39 @@ Measured cost, on a machine shared with other agents (`RISTAR_MEM_REPORT=1`):
 
 Most of the check's 36 s is the two node runs (7.5 to 10 s per movie in these
 runs); the rest is the native reference runs and the start of the dev shell.
+
+## Track E result
+
+Status (2026-12-21): done. `translator/wasm-emit` compiles the generated C to a side
+module with the ABI above, and the game runs on it frame for frame like native.
+
+- It is a small C compiler for exactly the subset the translators write and the three
+  headers `m68k.h`, `bus.h` and `z80.h` use. The headers are compiled from their own
+  text, so their semantics are not written down twice. Anything else is refused with
+  the file, line and function.
+- It parses each unit twice, once for linking and once for code, so only the units in
+  flight are held. The bytes do not depend on the thread count.
+- A function's labels become one `loop` around a `br_table`. The module is 16.6 MB
+  against emcc's 15.9 MB. Node runs 2100 frames of `level1` in 7.2 s on it and in
+  7.1 s on emcc's (start-up included), about five times real time.
+- `ristar-wasm-emit` is the command line form; it takes 5.4 s on one thread and
+  1.6 s on four.
+
+## The translator in the browser
+
+`translator/game-module` joins the steps for the page: the block unpacked to RAM
+(`ramcode`), the 68000 translation, the Z80 driver and the emitter, with the
+database files and the three headers embedded. `ristar_module(rom)` checks the SHA-1
+and returns the side module. Compiled to `wasm32-unknown-unknown` it is one file
+without imports; the page calls four functions on plain integers (`rom_buffer`,
+`translate_rom`, `output_pointer`, `output_length`), so there is no generated glue
+code and no `wasm-bindgen`.
+
+Measured in node on this machine: 7.2 s and 266 MB of memory for the ROM, one thread,
+and a 1.8 MB translator to download. The result is byte for byte the module of the
+command line tools. `check-web-translator` also scans the translator for runs of ROM
+bytes and requires a ROM with one changed bit to be refused.
+
+What this leaves for the page (step 3): run the translator in a worker, hand its
+bytes to the main module as a `blob:` URL, keep the module for the next visit, and
+build the main module for the browser backend.
