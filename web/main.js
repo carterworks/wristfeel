@@ -23,6 +23,10 @@
   const drop = document.getElementById("drop");
   const stopButton = document.getElementById("stop");
   const screenWrap = document.getElementById("screen-wrap");
+  const savedPanel = document.getElementById("saved");
+  const playButton = document.getElementById("play");
+  const forgetButton = document.getElementById("forget");
+  const savedRomUrl = new URL("saved/rom", location.href).href;
 
   function fitScreen() {
     const width = screenWrap.clientWidth || W.SCREEN_W;
@@ -40,6 +44,7 @@
     error: null,
     running: false,
     testMode: testMode,
+    progress: [],
     frameLimit: frameLimit,
   };
 
@@ -50,11 +55,13 @@
 
   let control;
   let pixels;
+  let audioRing;
   try {
     const controlBuffer = new SharedArrayBuffer(W.CONTROL_INTS * 4);
     const pixelBuffer = new SharedArrayBuffer(W.SCREEN_W * W.SCREEN_H * 4);
     control = new Int32Array(controlBuffer);
     pixels = new Uint32Array(pixelBuffer);
+    audioRing = new SharedArrayBuffer(W.AUDIO_RING_FRAMES * 4);
     window.__control = control;
     window.__pixels = pixels;
   } catch (error) {
@@ -70,12 +77,13 @@
   const rgba = imageData.data;
 
   let worker = null;
-  let moduleReady = false;
-  let pendingStart = null;
+  let starting = false;
+  let sound = null;
   let running = false;
   let lastFrame = -1;
   let movieText = null;
   let keyMask = 0;
+  let gamepadMask = 0;
   let drawCount = 0;
   let fpsMark = performance.now();
   let fpsValue = 0;
@@ -83,8 +91,7 @@
   function createWorker() {
     if (worker) worker.terminate();
     worker = new Worker("worker.js");
-    moduleReady = false;
-    pendingStart = null;
+    starting = false;
     running = false;
     lastFrame = -1;
     keyMask = 0;
@@ -96,7 +103,9 @@
       window.__testState.error = String(event.message);
       window.__testState.done = true;
     };
-    worker.postMessage({ type: "init", control: control.buffer, pixels: pixels.buffer });
+    worker.postMessage({ type: "init", control: control.buffer, pixels: pixels.buffer,
+      audio: audioRing });
+    showSoundState();
   }
 
   function sendStart(buffer) {
@@ -109,8 +118,7 @@
       movieText: movieText,
     };
     window.__testState.running = true;
-    if (moduleReady) worker.postMessage(job, [buffer]);
-    else pendingStart = job;
+    worker.postMessage(job, [buffer]);
   }
 
   function hex(bytes) {
@@ -127,23 +135,96 @@
     } catch (error) {
     }
     if (size === W.ROM_SIZE && sha === W.ROM_SHA1) {
-      return { ok: true, message: "ROM matches the known Ristar (USA, Europe, August 1994) " +
-        "dump: 2,097,152 bytes, SHA-1 verified." };
+      return { ok: true, message: "This is the right ROM." };
     }
-    return { ok: false, message: "This file is " + size + " bytes with SHA-1 " +
-      (sha || "unavailable") + " (expected 2,097,152 bytes and " + W.ROM_SHA1 +
-      "). Starting anyway; a different dump may not run correctly." };
+    return { ok: false, message: "This is not the ROM the game is made from: Ristar (USA, " +
+      "Europe) (August 1994), 2,097,152 bytes, SHA-1 " + W.ROM_SHA1 + ". Your file has " +
+      size.toLocaleString("en") + " bytes and SHA-1 " + (sha || "unavailable") + "." };
   }
 
   async function startGame(buffer, origin) {
-    if (running) return;
-    picker.hidden = false;
-    stage.hidden = false;
+    if (running || starting) return;
+    starting = true;
+    startSound();
     setStatus("Checking " + (origin || "ROM") + "...", "");
     const check = await describeRom(buffer);
     setStatus(check.message, check.ok ? "good" : "bad");
-    if (testMode) picker.hidden = true;
+    if (!check.ok) {
+      starting = false;
+      window.__testState.error = check.message;
+      window.__testState.done = true;
+      return;
+    }
+    if (!testMode) await saveRom(buffer);
     sendStart(buffer);
+  }
+
+  async function savedRom() {
+    try {
+      return await caches.match(savedRomUrl);
+    } catch (error) {
+      return undefined;
+    }
+  }
+
+  async function saveRom(buffer) {
+    try {
+      const saved = await caches.open(W.SAVED_GAME);
+      await saved.put(savedRomUrl, new Response(buffer));
+    } catch (error) {
+      console.warn("the ROM could not be saved for the next visit: " + error);
+    }
+  }
+
+  async function showSaved() {
+    savedPanel.hidden = !(await savedRom());
+  }
+
+  async function playSaved() {
+    startSound();
+    const rom = await savedRom();
+    if (rom) await startGame(await rom.arrayBuffer(), "saved ROM");
+    else await showSaved();
+  }
+
+  async function forgetSaved() {
+    await caches.delete(W.SAVED_GAME);
+    await showSaved();
+    setStatus("The ROM and the translated game are deleted from this browser.", "");
+  }
+
+  // Browsers let a page make sound only after a click or a key press, so this runs at
+  // every one of them until the context is running.
+  function startSound() {
+    if (testMode) return;
+    if (sound) {
+      if (sound.state === "suspended") sound.resume().catch(() => {});
+      return;
+    }
+    if (!window.AudioContext) return;
+    sound = new AudioContext({ sampleRate: W.AUDIO_RATE, latencyHint: "interactive" });
+    sound.onstatechange = showSoundState;
+    sound.audioWorklet.addModule("audio.js").then(() => {
+      const node = new AudioWorkletNode(sound, "ristar-sound", {
+        numberOfInputs: 0,
+        outputChannelCount: [2],
+        processorOptions: {
+          control: control.buffer,
+          audio: audioRing,
+          layout: { READ: W.AUDIO_READ, WRITE: W.AUDIO_WRITE,
+            RING_FRAMES: W.AUDIO_RING_FRAMES, TARGET_FRAMES: W.AUDIO_TARGET_FRAMES },
+        },
+      });
+      node.connect(sound.destination);
+      sound.ready = true;
+      showSoundState();
+    }).catch((error) => console.error("no sound: " + error));
+  }
+
+  // The game paces itself by the sound queue only while something drains it.
+  function showSoundState() {
+    const on = sound !== null && sound.ready === true && sound.state === "running";
+    Atomics.store(control, W.AUDIO_ON, on ? 1 : 0);
   }
 
   async function loadFile(file) {
@@ -178,6 +259,7 @@
 
   function tick() {
     requestAnimationFrame(tick);
+    readGamepads();
     const frame = Atomics.load(control, W.FRAME);
     if (frame === lastFrame) return;
     lastFrame = frame;
@@ -199,17 +281,14 @@
       }
       return;
     }
-    if (message.type === "loaded") {
-      moduleReady = true;
-      if (pendingStart) {
-        const job = pendingStart;
-        pendingStart = null;
-        worker.postMessage(job, [job.rom]);
-      }
+    if (message.type === "progress") {
+      window.__testState.progress.push(message.text);
+      setStatus(message.text, "");
       return;
     }
     if (message.type === "started") {
       running = true;
+      starting = false;
       window.__testState.running = true;
       stage.hidden = false;
       picker.hidden = true;
@@ -243,10 +322,12 @@
       result.textContent = "";
       setStatus("Game stopped. Choose a ROM to play again.", "");
       createWorker();
+      showSaved();
       return;
     }
     if (message.type === "error") {
       running = false;
+      starting = false;
       window.__testState.running = false;
       window.__testState.done = true;
       window.__testState.error = message.message;
@@ -264,8 +345,24 @@
   }
 
   function setPad() {
-    Atomics.store(control, W.PAD, keyMask);
-    Atomics.notify(control, W.PAD);
+    Atomics.store(control, W.PAD, keyMask | gamepadMask);
+  }
+
+  function readGamepads() {
+    let mask = 0;
+    for (const pad of navigator.getGamepads ? navigator.getGamepads() : []) {
+      if (!pad || !pad.connected || pad.mapping !== "standard") continue;
+      for (const [index, button] of W.GAMEPAD_BUTTONS)
+        if (pad.buttons[index]?.pressed) mask |= button;
+      const [x, y] = pad.axes;
+      if (x < -W.GAMEPAD_DEAD_ZONE) mask |= W.PAD_LEFT;
+      if (x > W.GAMEPAD_DEAD_ZONE) mask |= W.PAD_RIGHT;
+      if (y < -W.GAMEPAD_DEAD_ZONE) mask |= W.PAD_UP;
+      if (y > W.GAMEPAD_DEAD_ZONE) mask |= W.PAD_DOWN;
+    }
+    if (mask === gamepadMask) return;
+    gamepadMask = mask;
+    setPad();
   }
 
   function toggleFullscreen() {
@@ -274,6 +371,7 @@
   }
 
   window.addEventListener("keydown", (event) => {
+    if (running) startSound();
     if (event.code === "Escape") {
       if (running) stopGame();
       return;
@@ -323,12 +421,19 @@
     loadFile(event.dataTransfer.files[0]);
   });
   stopButton.addEventListener("click", stopGame);
+  playButton.addEventListener("click", playSaved);
+  forgetButton.addEventListener("click", forgetSaved);
+  screen.addEventListener("click", startSound);
 
   window.__stats = () => ({
     frame: Atomics.load(control, W.FRAME),
     pad: Atomics.load(control, W.LAST_PAD),
     running: running,
     fps: fpsValue,
+    sound: Atomics.load(control, W.AUDIO_ON) === 1,
+    soundPlayed: Atomics.load(control, W.AUDIO_READ),
+    soundQueued: (Atomics.load(control, W.AUDIO_WRITE) - Atomics.load(control, W.AUDIO_READ)) | 0,
+    loudest: new Int16Array(audioRing).reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0),
   });
   window.__lastPad = () => Atomics.load(control, W.LAST_PAD);
 
@@ -352,4 +457,5 @@
   }
 
   createWorker();
+  if (!testMode) showSaved();
 })();

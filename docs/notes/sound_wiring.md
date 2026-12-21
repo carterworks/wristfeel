@@ -385,7 +385,8 @@ in `GAME_GEN_SRCS`), so it computes the same samples and hash as native.
 node build (`build/web/ristar-headless.js`, NODERAWFS) run with `--wav` and
 `--sound-log` on level1 for 1,400 frames writes a WAV and a sound log byte-identical to
 native, so the wasm libm gives the same YM tables (8.8 did not happen).
-Follow-up: an `EM_JS` import copies each frame into a `SharedArrayBuffer` stereo ring
+Since 2026-12-21 the page plays the sound (`web/audio.js`, `docs/notes/wasm_output.md`,
+"The page"). The plan was: an `EM_JS` import copies each frame into a `SharedArrayBuffer` stereo ring
 (2^14 frames) read by an `AudioWorklet` in 128-frame quanta at 48 kHz, repeating the
 last sample on underrun.
 

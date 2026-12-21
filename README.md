@@ -80,7 +80,7 @@ With sound on, the game and the reference emulator become different playthroughs
 
 ## Play in the browser
 
-The same C game also compiles to WebAssembly and runs in a browser; sound is not implemented yet.
+A page translates your ROM to WebAssembly in your browser and plays it, with sound; nothing on the server comes from the ROM.
 You need Nix, your own `rom/ristar.md` (the SHA-1 above), and a browser tested with Chromium 158.
 
 ```
@@ -89,12 +89,12 @@ You need Nix, your own `rom/ristar.md` (the SHA-1 above), and a browser tested w
 ```
 
 Open `http://127.0.0.1:8123/`, then choose or drop `rom/ristar.md`.
-The page checks the size and SHA-1, warns when they differ, and starts anyway.
-The ROM is read in the page, written into the game's in-memory file system and never uploaded; nothing from it is in `build/web/`.
+The page refuses any other file. The first start takes some seconds, for the translation; the ROM and the translated game are then kept in the browser, so the next visit only needs Play.
+The ROM is never uploaded, and `./dev check-web-site` checks that no file of `build/site/` holds any of it.
 
-Keys are the native SDL ones: arrows, A or Z, S or X, D or C, Return.
+Keys are the native SDL ones: arrows, A or Z, S or X, D or C, Return. A gamepad works too.
 Escape stops the game and F11 or Alt+Return toggles fullscreen.
 `./dev web-check` runs the headless-browser tests and writes screenshots to `build/web/shots/`.
 
-To host it yourself, serve the files in `build/web/` with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`; SharedArrayBuffer needs cross-origin isolation.
+To host it yourself, serve the files in `build/site/` with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`; SharedArrayBuffer needs cross-origin isolation.
 `./dev web-serve` uses Python's standard library, binds 127.0.0.1 and sends those headers.
