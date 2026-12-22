@@ -258,7 +258,7 @@ impl Picture {
         } else {
             0
         };
-        let scroll = |column: i32| i32::from(self.vsram[(column & 39) as usize] & 0x3FF);
+        let scroll = |column: i32| i32::from(self.vsram[column as usize] & 0x3FF);
         (scroll(column), scroll(column + 1))
     }
 
