@@ -28,10 +28,8 @@ int session_binary_directory(char *dir, size_t size, const char *leaf);
 void session_keep_newest(const char *dir, const char *suffix);
 struct plat_frame_notes;
 void session_frame_timing(unsigned frame, double work_ms, double cpu_ms, const struct plat_frame_notes *notes);
-void session_note_exit(int status, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 _Noreturn void session_exit(int status, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 
-/* What run.c calls, through plat_session (run.h). */
 struct session_hooks {
   int (*open)(const char *dir);
   void (*record)(unsigned frame, unsigned buttons);

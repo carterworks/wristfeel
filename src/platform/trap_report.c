@@ -16,13 +16,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifndef TRAP_REPORT_BUILD
-#define TRAP_REPORT_BUILD "unknown (no build-id.txt beside the binary)"
-#endif
-#ifndef TRAP_REPORT_DB_EDGES
-#define TRAP_REPORT_DB_EDGES -1
-#endif
-
 enum { STACK_LONGWORDS = 8 };
 
 static const char *replayed_movie;
@@ -107,36 +100,10 @@ static void write_transfers(FILE *f)
   }
 }
 
-static const char *side_identity(const char *binary, char *buffer, size_t size)
-{
-#ifdef __EMSCRIPTEN__
-  (void)binary;
-  (void)buffer;
-  (void)size;
-  return TRAP_REPORT_BUILD;
-#else
-  const char *slash = binary ? strrchr(binary, '/') : NULL;
-  FILE *f;
-
-  if (!slash || (size_t)(slash - binary) + sizeof "/build-id.txt" > size) return TRAP_REPORT_BUILD;
-  snprintf(buffer, size, "%.*s/build-id.txt", (int)(slash - binary), binary);
-  f = fopen(buffer, "r");
-  if (!f) return TRAP_REPORT_BUILD;
-  if (!fgets(buffer, (int)size, f)) {
-    fclose(f);
-    return TRAP_REPORT_BUILD;
-  }
-  fclose(f);
-  buffer[strcspn(buffer, "\r\n")] = 0;
-  return buffer[0] ? buffer : TRAP_REPORT_BUILD;
-#endif
-}
-
 static void write_report(struct cpu *c, const char *line)
 {
   char path[PATH_MAX];
   char binary[PATH_MAX];
-  char identity[PATH_MAX];
   ssize_t binary_length = readlink("/proc/self/exe", binary, sizeof binary - 1);
   FILE *f;
 
@@ -165,9 +132,7 @@ static void write_report(struct cpu *c, const char *line)
   fprintf(f, "frame: %u\n", hw_frame);
   write_movie_line(f);
   fprintf(f, "binary: %s\n", binary[0] ? binary : "unknown");
-  fprintf(f, "build: %s\n", side_identity(binary, identity, sizeof identity));
   fprintf(f, "functions: %u\n", m68k_functab_len);
-  fprintf(f, "db edges: %d\n", TRAP_REPORT_DB_EDGES);
   fprintf(f, "scene: scene_id %06X=%02X scene_act %06X=%02X scene_loaded_id %06X=%02X\n",
           scene_id, ram[scene_id & 0xFFFF], scene_act, ram[scene_act & 0xFFFF],
           scene_loaded_id, ram[scene_loaded_id & 0xFFFF]);

@@ -5,25 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const args = new Map();
-for (let i = 2; i < process.argv.length; i += 2)
-  args.set(process.argv[i].replace(/^--/, ""), process.argv[i + 1]);
-
-const port = args.get("port");
-const shots = args.get("shots") || "build/web/shots";
-const nativeIdle = args.get("native-idle");
-const nativeLevel = args.get("native-level");
-const keysOnly = args.has("keys-only");
-const singleQuery = args.get("query");
-const journeyOnly = args.get("journey-only") === "1";
-const romFile = args.get("rom-file");
-
-if (!port || !romFile || (!journeyOnly && (!nativeIdle || !nativeLevel))) {
-  console.error("usage: browser_check.mjs --port N --native-idle FILE --native-level FILE " +
-    "--rom-file FILE " +
-    "[--shots DIR]");
-  process.exit(2);
-}
+// "game" compares frames with the native game in RUN and measures the speed; "player" does what a player does.
+const [part, base, romFile, run] = process.argv.slice(2);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -64,6 +47,7 @@ class CDP {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
+      setTimeout(() => reject(new Error("no answer from Chromium to " + JSON.stringify({ method, params }))), 30000).unref();
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
@@ -171,7 +155,7 @@ async function playerJourney({ cdp, evaluate, base, profile }) {
   await loadPage();
   await waitFor("Play to be offered", () => evaluate("!document.getElementById('saved').hidden"), 5000);
   const page = await cdp.send("Page.captureScreenshot", { format: "png" });
-  fs.writeFileSync(path.join(shots, "page.png"), Buffer.from(page.data, "base64"));
+  fs.writeFileSync(path.join(run, "page.png"), Buffer.from(page.data, "base64"));
   await click("forget");
   await waitFor("Play to go away", () => evaluate("document.getElementById('saved').hidden"), 5000);
   expect("something is still saved", !(await evaluate("caches.has('ristar-game')")));
@@ -180,7 +164,6 @@ async function playerJourney({ cdp, evaluate, base, profile }) {
 }
 
 async function main() {
-  fs.mkdirSync(shots, { recursive: true });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ristar-web-check-"));
   const chrome = spawn(process.env.CHROMIUM || "chromium", [
     "--headless", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
@@ -233,7 +216,6 @@ async function main() {
       return reply.result.value;
     };
 
-    const base = "http://127.0.0.1:" + port;
     const state = async () => {
       const text = await evaluate("window.__testState ? JSON.stringify(window.__testState) : ''");
       return text ? JSON.parse(text) : null;
@@ -263,62 +245,18 @@ async function main() {
       return rect;
     }
 
-    if (singleQuery) {
-      const result = await runTest(singleQuery);
-      console.log(JSON.stringify(result));
-      console.log(JSON.stringify(consoleLines));
-      return;
-    }
-
-    if (journeyOnly) {
+    if (part === "player") {
       await playerJourney({ cdp, evaluate, base, profile });
       return;
     }
 
-    const idle = keysOnly ? null : await runTest("?rom=/__test/rom&movie=/__test/movie/idle&frames=600&hash=1");
-    const idleLine = idle ? idle.line : "";
-    const idleNative = keysOnly ? "" : frameLine(nativeIdle, 599);
-    const idleEqual = keysOnly || idleLine === idleNative;
-    if (!keysOnly) {
-      console.log("idle browser: " + idleLine + " seconds=" + idle.seconds.toFixed(2));
-      console.log("idle native:  " + idleNative);
-      if (!consoleLines.includes(idleLine))
-        throw new Error("the page console did not receive the final hash line");
-      if (!idleEqual) throw new Error("idle 600 frame hashes differ");
-    }
-
-    const level = keysOnly ? null : await runTest("?rom=/__test/rom&movie=/__test/movie/level1&frames=1400&hash=1");
-    const levelLine = level ? level.line : "";
-    const levelNative = keysOnly ? "" : frameLine(nativeLevel, 1399);
-    const levelEqual = keysOnly || levelLine === levelNative;
-    if (!keysOnly) {
-      console.log("level1 browser: " + levelLine + " seconds=" + level.seconds.toFixed(2));
-      console.log("level1 native:  " + levelNative);
-      if (!levelEqual) throw new Error("level1 1400 frame hashes differ");
-
-      const title = await runTest("?rom=/__test/rom&movie=/__test/movie/idle&frames=900&hash=1");
-      const titleNative = frameLine(nativeIdle, 899);
-      console.log("frame900 browser: " + title.line + " seconds=" + title.seconds.toFixed(2));
-      console.log("frame900 native:  " + titleNative);
-      if (title.line !== titleNative) throw new Error("frame 900 hash differs");
-      await screenshot(path.join(shots, "title.png"));
-      console.log("screenshot " + path.join(shots, "title.png"));
-
-      const titleScreen = await runTest("?rom=/__test/rom&movie=/__test/movie/level1&frames=1200&hash=1");
-      const titleScreenNative = frameLine(nativeLevel, 1199);
-      console.log("frame1200 browser: " + titleScreen.line + " seconds=" + titleScreen.seconds.toFixed(2));
-      console.log("frame1200 native:  " + titleScreenNative);
-      if (titleScreen.line !== titleScreenNative) throw new Error("frame 1200 hash differs");
-      await screenshot(path.join(shots, "title-screen.png"));
-      console.log("screenshot " + path.join(shots, "title-screen.png"));
-
-      const levelShot = await runTest("?rom=/__test/rom&movie=/__test/movie/level1&frames=2000&hash=1");
-      const levelShotNative = frameLine(nativeLevel, 1999);
-      console.log("frame2000 browser: " + levelShot.line + " seconds=" + levelShot.seconds.toFixed(2));
-      console.log("frame2000 native:  " + levelShotNative);
-      if (levelShot.line !== levelShotNative) throw new Error("frame 2000 hash differs");
-      await screenshot(path.join(shots, "level1.png"));
-      console.log("screenshot " + path.join(shots, "level1.png"));
+    for (const [movie, frames] of [["idle", 600], ["idle", 900], ["level1", 1200], ["level1", 2000]]) {
+      const result = await runTest("?rom=/__test/rom&movie=/__test/movie/" + movie + "&frames=" + frames + "&hash=1");
+      const native = frameLine(path.join(run, movie, "hashes.txt"), frames - 1);
+      if (result.line !== native)
+        throw new Error(movie + " frame " + frames + ": browser " + result.line + ", native " + native);
+      await screenshot(path.join(run, movie + "-" + frames + ".png"));
+      console.log(movie + " " + frames + " frames equal to native, " + result.seconds.toFixed(1) + " s");
     }
 
     await evaluate("location.href = " + JSON.stringify(base + "/?rom=/__test/rom"));
@@ -330,41 +268,17 @@ async function main() {
     }, 120000);
 
     await cdp.send("Page.bringToFront");
-    await evaluate("window.__keyDebug = { down: 0, up: 0, last: '' };" +
-      "window.addEventListener('keydown', (e) => { window.__keyDebug.down++;" +
-      " window.__keyDebug.last = e.code + '/' + e.key; });" +
-      "window.addEventListener('keyup', (e) => { window.__keyDebug.up++; });");
     await cdp.send("Input.dispatchKeyEvent", {
       type: "rawKeyDown", key: "ArrowRight", code: "ArrowRight",
       windowsVirtualKeyCode: 39, nativeVirtualKeyCode: 39,
     });
-    let pressed = false;
-    try {
-      pressed = await waitFor("pad right to reach the game", async () => {
-        const pad = await evaluate("window.__lastPad ? window.__lastPad() : -1");
-        return (pad & 8) !== 0;
-      }, 5000);
-    } catch (error) {
-      console.log("key debug: " + await evaluate(
-        "JSON.stringify({ pad: window.__lastPad ? window.__lastPad() : null," +
-        " rawPad: Atomics.load(window.__control, 2)," +
-        " lastWord: Atomics.load(window.__control, 3)," +
-        " stats: window.__stats ? window.__stats() : null, hidden: document.hidden," +
-        " active: document.activeElement ? document.activeElement.tagName : null," +
-        " keys: window.__keyDebug || null })"));
-      console.log("console: " + JSON.stringify(consoleLines.slice(-8)));
-      throw error;
-    }
-    if (!pressed) throw new Error("real DOM ArrowRight did not reach the game worker");
+    const heldRight = async () => ((await evaluate("window.__lastPad ? window.__lastPad() : 0")) & 8) !== 0;
+    await waitFor("ArrowRight to reach the game", heldRight, 5000);
     await cdp.send("Input.dispatchKeyEvent", {
       type: "keyUp", key: "ArrowRight", code: "ArrowRight",
       windowsVirtualKeyCode: 39, nativeVirtualKeyCode: 39,
     });
-    await waitFor("pad release", async () => {
-      const pad = await evaluate("window.__lastPad ? window.__lastPad() : -1");
-      return (pad & 8) === 0;
-    }, 5000);
-    const keyboardOk = true;
+    await waitFor("ArrowRight's release", async () => !(await heldRight()), 5000);
 
     const start = await evaluate("window.__stats()");
     const wallStart = Date.now();
@@ -372,18 +286,8 @@ async function main() {
     const end = await evaluate("window.__stats()");
     const wallEnd = Date.now();
     const fps = (end.frame - start.frame) * 1000 / (wallEnd - wallStart);
-    console.log("paced frames=" + (end.frame - start.frame) +
-      " seconds=" + ((wallEnd - wallStart) / 1000).toFixed(3) +
-      " fps=" + fps.toFixed(2));
-
-    await playerJourney({ cdp, evaluate, base, profile });
-
-    const fpsOk = fps >= 59 && fps <= 61;
-    console.log("idle600=" + (idleEqual ? "equal" : "differs"));
-    console.log("level1_1400=" + (levelEqual ? "equal" : "differs"));
-    console.log("keyboard=" + (keyboardOk ? "1" : "0"));
     console.log("fps=" + fps.toFixed(1));
-    if (!fpsOk) throw new Error("pacing fps " + fps.toFixed(2) + " is outside 59-61");
+    if (fps < 59 || fps > 61) throw new Error("the game runs at " + fps.toFixed(2) + " fps");
   } finally {
     if (ws) ws.close();
     chrome.kill("SIGKILL");

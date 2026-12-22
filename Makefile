@@ -1,25 +1,195 @@
-# Run through ./dev (e.g. `./dev build`), which enters the nix dev shell.
-ifndef RISTAR_DEV_SHELL
+ifndef IN_DEV_SHELL
 $(error run make through ./dev so the pinned toolchain is used)
 endif
 
-.DEFAULT_GOAL := build
-BUILD := build
 ROM := rom/ristar.md
-CC := clang
+GEN := build/gen
+CARGO := build/cargo/release
 JOBS ?= 4
+.DEFAULT_GOAL := build
+.SECONDARY:
+MAKEFLAGS += --no-print-directory
+.DELETE_ON_ERROR:
 
-REPRO_ROOT := $(CURDIR)
-export NIX_CFLAGS_COMPILE := $(NIX_CFLAGS_COMPILE) -ffile-prefix-map=$(REPRO_ROOT)=.
-export NIX_LDFLAGS := $(filter-out -rpath $(REPRO_ROOT)/outputs/out/lib,$(NIX_LDFLAGS))
+# The generated file list exists only after translation, so linking is a second make.
+.PHONY: build decomp all link-build link-decomp link-all
+build decomp all: $(GEN)/.stamp build/gen-decomp/.stamp
+	@$(MAKE) -j$(JOBS) link-$@
 
-.PHONY: build rom-check clean
-rom-check:
-	@sha1sum -c --quiet rom/SHA1SUMS 2>/dev/null >/dev/null || \
-	  (cd rom && sha1sum -c --quiet SHA1SUMS) || \
-	  (echo "rom/ristar.md is missing or is not the expected dump (see rom/SHA1SUMS)"; exit 1)
+# ---- translation ----
+RUST_SOURCES := $(shell find translator -name '*.rs' -o -name '*.toml') translator/Cargo.lock
+DB := $(wildcard db/*.txt db/z80/*) src/game/replacements.txt
 
-# First, because the translation rules of the other files name its binaries in
-# their prerequisites, which make expands as it reads them.
-include mk/translator.mk
-include $(sort $(filter-out mk/translator.mk,$(wildcard mk/*.mk oracle/*.mk)))
+$(CARGO)/.stamp: $(RUST_SOURCES)
+	cd translator && cargo build --release --locked -j$(JOBS)
+	@touch $@
+
+$(ROM):
+	$(error copy your own dump of Ristar (USA, Europe) to $(ROM))
+
+$(GEN)/names.h: tools/names.py $(wildcard db/names/*.txt)
+	@mkdir -p $(GEN)
+	python3 tools/names.py > $@
+
+TRANSLATE := $(CARGO)/ristar-translator
+$(GEN)/.stamp: $(CARGO)/.stamp $(DB) $(ROM) $(GEN)/names.h
+	cd rom && sha1sum -c --quiet SHA1SUMS
+	@mkdir -p $(GEN)/z80
+	$(TRANSLATE) exact $(ROM) $(GEN)
+	$(TRANSLATE) z80 $(ROM) $(GEN)/z80/z80_driver.c
+	@touch $@
+
+build/gen-decomp/.stamp: $(GEN)/.stamp
+	$(TRANSLATE) decomp $(ROM) $(@D)
+	@touch $@
+
+# ---- native binaries ----
+CC := clang
+GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
+  -Wno-unused-but-set-variable -Isrc/platform -I$(GEN)
+SHARED_SRCS := $(filter-out src/platform/backend_% src/platform/game_module_abi.c,$(wildcard src/platform/*.c)) \
+  src/game/ram_trampoline.c
+HAND_SRCS := $(wildcard src/game/hand/*.c)
+objects = $(patsubst %.c,build/obj/%.o,$(1))
+
+EXACT := $(call objects,$(wildcard $(GEN)/gen_*.c) $(GEN)/z80/z80_driver.c $(SHARED_SRCS))
+DECOMP := $(call objects,$(wildcard build/gen-decomp/gen_*.c) $(GEN)/z80/z80_driver.c $(SHARED_SRCS) $(HAND_SRCS))
+# The original code, but interruptible only where the hand-written functions are: what they must equal.
+REFERENCE := $(filter-out %/m68k_rt.o,$(EXACT)) build/obj/defer/m68k_rt.o build/obj/build/gen-decomp/defer_set.o
+HEADLESS := build/obj/src/platform/backend_headless.o
+SDL := build/obj/src/platform/backend_sdl.o
+
+build/obj/build/gen-decomp/%.o: GAME_CFLAGS := $(subst -I$(GEN),-Ibuild/gen-decomp -I$(GEN),$(GAME_CFLAGS))
+$(SDL): EXTRA_CFLAGS = $(shell pkg-config --cflags sdl2)
+
+build/obj/%.o: %.c Makefile
+	@mkdir -p $(@D)
+	@echo CC $<
+	@$(CC) $(GAME_CFLAGS) $(EXTRA_CFLAGS) -MMD -MP -c $< -o $@
+
+build/obj/defer/m68k_rt.o: src/platform/m68k_rt.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(GAME_CFLAGS) -DM68K_DEFER -MMD -MP -c $< -o $@
+
+build/ristar: $(EXACT) $(SDL)
+build/ristar-headless: $(EXACT) $(HEADLESS)
+build/ristar-decomp: $(DECOMP) $(SDL)
+build/ristar-decomp-headless: $(DECOMP) $(HEADLESS)
+build/ristar-reference: $(REFERENCE) $(HEADLESS)
+build/ristar build/ristar-decomp: LIBS = $(shell pkg-config --libs sdl2)
+build/ristar build/ristar-headless build/ristar-decomp build/ristar-decomp-headless build/ristar-reference:
+	@echo LINK $@
+	@$(CC) -g $^ $(LIBS) -lm -o $@
+
+link-build: build/ristar build/ristar-headless
+link-decomp: build/ristar-decomp build/ristar-decomp-headless
+link-all: link-build link-decomp build/ristar-reference
+
+-include $(shell find build/obj build/web-obj -name '*.d' 2>/dev/null)
+
+# ---- web page (build/site): built without the ROM ----
+SITE := build/site
+SITE_FILES := $(addprefix $(SITE)/,$(notdir $(wildcard web/*)))
+WEB_CFLAGS := $(filter-out -g,$(GAME_CFLAGS)) -mtail-call -fPIC
+WEB_OBJS := $(patsubst %.c,build/web-obj/%.o,build/web-obj/gen_cycles.c $(SHARED_SRCS) src/platform/backend_web.c)
+WASM_TRANSLATOR := build/cargo/wasm32-unknown-unknown/release/ristar_translator.wasm
+
+.PHONY: web-site web-serve
+web-site: $(SITE_FILES) $(SITE)/ristar-web.js $(SITE)/version.js $(SITE)/licenses.txt
+
+web-serve: web-site
+	python3 tools/web_serve.py
+
+build/web-obj/gen_cycles.c: $(CARGO)/.stamp
+	@mkdir -p $(@D)
+	$(TRANSLATE) cycles $@
+
+build/web-obj/gen_cycles.o: build/web-obj/gen_cycles.c
+	emcc $(WEB_CFLAGS) -c $< -o $@
+
+build/web-obj/%.o: %.c $(GEN)/names.h Makefile
+	@mkdir -p $(@D)
+	@echo EMCC $<
+	@emcc $(WEB_CFLAGS) -MMD -MP -c $< -o $@
+
+# Stands in for the game module at link time, so that the page exports what that module imports.
+build/web-obj/ristar-game-abi.wasm: build/web-obj/src/platform/game_module_abi.o
+	emcc -O2 -sSIDE_MODULE=1 $^ -o $@
+
+$(SITE)/ristar-web.js: $(WEB_OBJS) build/web-obj/ristar-game-abi.wasm
+	@mkdir -p $(@D)
+	emcc -O2 -mtail-call -sMAIN_MODULE=2 -sAUTOLOAD_DYLIBS=0 -sENVIRONMENT=web,worker -sMODULARIZE=1 \
+	  -sEXPORT_NAME=createRistar -sINVOKE_RUN=0 -sFORCE_FILESYSTEM=1 \
+	  -sEXPORTED_RUNTIME_METHODS=HEAPU8,FS,callMain -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 \
+	  -sEXIT_RUNTIME=1 -sERROR_ON_UNDEFINED_SYMBOLS=1 $^ -o $@
+
+# The remapped prefix keeps the builder's home directory out of the published file.
+$(SITE)/ristar-translator.wasm: $(RUST_SOURCES) $(DB) $(wildcard src/platform/*.h)
+	@mkdir -p $(@D)
+	cd translator && CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--remap-path-prefix=$(or $(CARGO_HOME),$(HOME)/.cargo)=/cargo" \
+	  cargo build --release --locked -j$(JOBS) --lib --target wasm32-unknown-unknown
+	cp $(WASM_TRANSLATOR) $@
+
+$(SITE)/version.js: $(SITE)/ristar-translator.wasm
+	printf 'self.RISTAR_TRANSLATOR_ID = "%s";\n' "$$(sha256sum $< | cut -c1-16)" > $@
+
+$(SITE)/licenses.txt: tools/web_notices.py $(RUST_SOURCES)
+	@mkdir -p $(@D)
+	python3 $< --emscripten-root "$$(em-config EMSCRIPTEN_ROOT)" --crates-manifest translator/Cargo.toml > $@
+
+$(SITE_FILES): $(SITE)/%: web/%
+	@mkdir -p $(@D)
+	cp $< $@
+
+# ---- checks ----
+.PHONY: test test-movies test-rust test-sdl test-web rom-leaks movies-record verify next sync-points clean
+test:
+	@$(MAKE) all web-site
+	@$(MAKE) -k -j$(JOBS) --output-sync=target test-movies test-rust test-sdl test-web rom-leaks
+	@echo "PASS: test"
+
+# ALL=1 replays every movie instead of the short ones.
+test-movies: all
+	python3 tests/movies.py $(if $(ALL),--all)
+
+# Only for a new movie: what the exact build plays never changes.
+movies-record: build
+	python3 tests/movies.py --record
+
+test-rust:
+	cd translator && cargo fmt --check && cargo clippy --release --locked -- -D warnings
+
+test-sdl: all
+	@$(MAKE) build/tests/ristar-sdl-input build/tests/test_sdl_buttons build/tests/test_sdl_controller
+	tests/sdl/check.sh
+
+SDL_TEST := $(filter-out %/main.o,$(EXACT)) $(SDL)
+build/obj/tests/sdl/%.o: EXTRA_CFLAGS = $(shell pkg-config --cflags sdl2)
+build/tests/ristar-sdl-input: $(EXACT) $(SDL) build/obj/tests/sdl/sdl_input_script.o
+build/tests/test_sdl_buttons: $(SDL_TEST) build/obj/tests/sdl/test_sdl_buttons.o
+build/tests/test_sdl_controller: $(SDL_TEST) build/obj/tests/sdl/test_sdl_controller.o
+build/tests/ristar-sdl-input: WRAP := -Wl,--wrap=SDL_PollEvent
+build/tests/test_sdl_controller: WRAP := -Wl,--wrap=SDL_SetWindowFullscreen
+build/tests/ristar-sdl-input build/tests/test_sdl_buttons build/tests/test_sdl_controller:
+	@mkdir -p $(@D)
+	@echo LINK $@
+	@$(CC) -g $^ $$(pkg-config --libs sdl2) -lm -Wl,--wrap=plat_pace_frame $(WRAP) -o $@
+
+test-web: build web-site
+	tests/web/check.sh
+
+rom-leaks: web-site
+	python3 tests/rom_leaks.py
+
+# FN="ADDR ..." or FN=all; without it, the hand-written files git sees as changed.
+verify: $(GEN)/.stamp
+	python3 tools/verify/leaf.py verify $(FN) $(if $(STATES),--states $(STATES))
+
+next: $(GEN)/.stamp
+	python3 tools/verify/leaf.py next $(if $(LIMIT),--limit $(LIMIT))
+
+sync-points: $(GEN)/.stamp
+	python3 tools/verify/leaf.py sync $(FN)
+
+clean:
+	rm -rf build

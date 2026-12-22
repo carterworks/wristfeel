@@ -13,7 +13,7 @@
 /* A write first synthesises every sample before its time; those samples wait
    here for psg_run_until.  A frame is 3734 samples, so a caller that drains
    once per frame never fills the ring; if one does, the oldest samples are
-   discarded and counted in dropped_samples, while the chip state stays exact. */
+   discarded and dropped, while the chip state stays exact. */
 #define PSG_PENDING_SAMPLES 8192u
 
 struct psg_channel {
@@ -42,7 +42,6 @@ struct psg {
   int16_t pending[PSG_PENDING_SAMPLES];
   uint32_t pending_head;
   uint32_t pending_count;
-  uint64_t dropped_samples;
 };
 
 /* Writes take effect in call order at the next 240-clock tick at or after
@@ -52,6 +51,5 @@ void psg_reset(struct psg *p);
 void psg_write(struct psg *p, uint8_t value, uint64_t master_clock_time);
 void psg_run_until(struct psg *p, uint64_t master_clock_time, int16_t *mono_out, size_t capacity);
 size_t psg_samples_until(const struct psg *p, uint64_t master_clock_time);
-int16_t psg_volume_gain(uint8_t attenuation);
 
 #endif

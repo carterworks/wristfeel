@@ -5,12 +5,6 @@
 
 struct cpu;
 
-/* What the 68000 runtime keeps for a trap report: the last indirect transfers
-   through m68k_jump, and a hook that m68k_trap and m68k_trap_unknown call
-   with the line they printed, just before the game exits. The hook is a
-   pointer so that the runtime links without the report code (the scheduler
-   and runtime tests link m68k_rt.c alone). */
-
 enum { M68K_TRANSFERS = 32 };
 
 struct m68k_transfer {

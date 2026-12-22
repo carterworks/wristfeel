@@ -19,8 +19,6 @@
 
 unsigned hw_frame;
 
-/* vdp.h is owned by another task; the DMA update point is a private contract
-   between the frame schedule and vdp_io.c. */
 extern void vdp_dma_update(int64_t cycles, int64_t line_start, int frame_h);
 
 static unsigned next_line;
@@ -158,7 +156,7 @@ void hw_reset(void)
 
 /* The refresh deadline stays in cycle_end but is charged by m68k_refresh,
    after the interrupt test, at the instruction about to run
-   (timing_spec_2.md 1.5). */
+  . */
 void hw_sync(struct cpu *c)
 {
   int changed = irq_recompute;

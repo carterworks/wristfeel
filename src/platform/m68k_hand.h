@@ -17,7 +17,6 @@ static inline int m68k_sync_point(struct cpu *c, uint32_t pc)
   c->pending = 0;
   if (c->cycles >= c->cycle_end && m68k_sync(c, pc)) return 1;
   c->insn_pc = pc;
-  M68K_TRACE_HOOK(c, pc);
   c->pending = 0;
   return 0;
 }
@@ -256,6 +255,23 @@ static inline int m68k_cc_le(const struct cpu *c)
   return c->z || (c->n ^ c->v);
 }
 
+/* MULU's extra clocks are two per set bit of the source word; the translator
+   spells the same count as an inline popcount. */
+static inline unsigned m68k_mulu_extra_cycles(uint16_t source)
+{
+  return 2u * (unsigned)__builtin_popcount(source);
+}
+
+/* DIVU/DIVS by zero: the translated instruction stops the program here with
+   this report, so a replacement stops it with the same one. The trap report
+   names c->insn_pc as the site, which INSN() has set to the divide in the
+   translation but is the last sync point in a hand-written body. */
+static inline _Noreturn void m68k_divide_by_zero(struct cpu *c, uint32_t pc)
+{
+  c->insn_pc = pc;
+  m68k_trap(c, pc, "division by zero");
+}
+
 static inline void m68k_rts(struct cpu *c)
 {
   uint32_t return_address = rd32(c->a[7]);
@@ -269,10 +285,6 @@ static inline int m68k_call(struct cpu *c, m68k_fn *target, uint32_t ret)
   wr32(c->a[7], ret);
   uint32_t return_slot = c->a[7];
   target(c);
-#ifdef M68K_TRACE
-  if ((c->pc & 0xFFFFFFu) != (ret & 0xFFFFFFu))
-    m68k_stack_abandon(c, return_slot);
-#endif
   while ((c->pc & 0xFFFFFFu) != (ret & 0xFFFFFFu)) {
     if (m68k_slot_popped(c, return_slot) || !m68k_resume(c)) return 0;
   }
@@ -289,10 +301,6 @@ static inline int m68k_call_indirect(struct cpu *c, uint32_t target,
   c->jump_from = jsr_pc;
   c->jump_kind = 'c';
   m68k_jump(c);
-#ifdef M68K_TRACE
-  if ((c->pc & 0xFFFFFFu) != (ret & 0xFFFFFFu))
-    m68k_stack_abandon(c, return_slot);
-#endif
   while ((c->pc & 0xFFFFFFu) != (ret & 0xFFFFFFu)) {
     if (m68k_slot_popped(c, return_slot) || !m68k_resume(c)) return 0;
   }

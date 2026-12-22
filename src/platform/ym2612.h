@@ -15,30 +15,9 @@
 /* A timed write or status read first synthesises every sample before its
    time; those samples wait here for ym2612_run_until.  A frame is 889 samples,
    so a caller that drains once per frame never fills the ring; if one does,
-   the oldest samples are discarded and counted in dropped_samples, while the
+   the oldest samples are discarded and dropped, while the
    chip state stays exact. */
 #define YM2612_PENDING_SAMPLES 8192u
-
-/* Two reference measurements disagree about the data-port busy window.  The
-   game reference measured in docs/hw/timing_spec_2.md 3.7 uses
-   ceil(t/42) * 42 + 1344 master clocks; the audio vectors from the reference
-   renderer used by the tests and docs/hw/ym2612_spec.md 9.4 use 32 output
-   samples ((ceil(t/1008) + 32) * 1008).  The game's 68000 poll loop is why
-   the platform models busy at all, so the timing_spec_2 rule is the default;
-   -DYM2612_BUSY_VECTORS=1 selects the vector rule (tests/ym/ymrender uses
-   it). */
-#ifndef YM2612_BUSY_VECTORS
-#define YM2612_BUSY_VECTORS 0
-#endif
-
-/* The default build (YM2612_LADDER=0) is the enhanced 14-bit path: full 13-bit
-   carrier resolution and an exactly-zero idle output.  -DYM2612_LADDER=1 selects
-   the discrete YM2612 output model, whose 9-bit ladder DAC adds a constant 768
-   offset in silence and a +-128 step per channel, and clears the low 5 bits of
-   every carrier.  The integrated 9-bit/no-ladder model has no build switch. */
-#ifndef YM2612_LADDER
-#define YM2612_LADDER 0
-#endif
 
 enum ym2612_env_state {
   YM2612_ENV_OFF = 0,
@@ -120,7 +99,6 @@ struct ym2612 {
   int16_t pending[2 * YM2612_PENDING_SAMPLES];
   uint32_t pending_head;
   uint32_t pending_count;
-  uint64_t dropped_samples;
 
   int16_t logsin[1024];
   int16_t expt[3328];
@@ -142,6 +120,5 @@ uint8_t ym2612_read_status(struct ym2612 *ym, uint64_t master_clock_time);
 size_t ym2612_run_until(struct ym2612 *ym, uint64_t master_clock_time,
                         int16_t *stereo_out, size_t capacity);
 uint64_t ym2612_busy_until(uint64_t master_clock_time);
-uint64_t ym2612_busy_until_samples(uint64_t master_clock_time);
 
 #endif

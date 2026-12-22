@@ -34,8 +34,6 @@ int m68k_resume(struct cpu *c);
 _Noreturn void m68k_run(struct cpu *c);
 _Noreturn void m68k_trap(struct cpu *c, uint32_t pc, const char *reason);
 _Noreturn void m68k_trap_unknown(struct cpu *c);
-void m68k_trace(struct cpu *c, uint32_t pc);
-extern int m68k_trace_cycles;
 
 static inline uint16_t m68k_get_ccr(const struct cpu *c)
 {
@@ -66,7 +64,7 @@ static inline void m68k_refresh(struct cpu *c)
 }
 
 /* The reference's refresh model, not a published 68000 timing: after a long
-   instruction the deadline moves on without a charge (timing_spec_2.md 3.8).
+   instruction the deadline moves on without a charge.
    c->cycles must be the instruction's start plus the refresh charged there. */
 static inline void m68k_refresh_skip(struct cpu *c, int64_t busy_mclk)
 {
@@ -114,7 +112,7 @@ static inline unsigned m68k_divs_cycles(uint32_t dividend, uint16_t divisor)
   int32_t value = (int32_t)dividend;
   int32_t by = (int16_t)divisor;
   /* The magnitudes wrap as the reference's do: |0x80000000| stays negative,
-     so that dividend takes the non-overflow branch (timing_spec_2.md 2.2). */
+     so that dividend takes the non-overflow branch. */
   int32_t value_magnitude = value < 0 ? (int32_t)(0u - dividend) : value;
   int32_t by_magnitude = by < 0 ? -by : by;
   unsigned cycles = value < 0 ? 14 : 12;
@@ -129,14 +127,6 @@ static inline unsigned m68k_divs_cycles(uint32_t dividend, uint16_t divisor)
   return cycles;
 }
 
-#ifdef M68K_TRACE
-#define M68K_TRACE_HOOK(c, pc) m68k_trace((c), (pc))
-void m68k_stack_begin(const void *base);
-void m68k_stack_abandon(const struct cpu *c, uint32_t slot);
-#else
-#define M68K_TRACE_HOOK(c, pc) ((void)0)
-#endif
-
 static inline int m68k_slot_popped(const struct cpu *c, uint32_t slot)
 {
   return (c->a[7] & 0xFFFFFFu) > (slot & 0xFFFFFFu);
@@ -147,7 +137,6 @@ static inline int m68k_slot_popped(const struct cpu *c, uint32_t slot)
   c->pending = 0; \
   if (c->cycles >= c->cycle_end && m68k_sync(c, (pc_))) return; \
   c->insn_pc = (pc_); \
-  M68K_TRACE_HOOK(c, (pc_)); \
   c->pending = (cost_); \
 } while (0);
 

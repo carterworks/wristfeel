@@ -9,11 +9,11 @@
 #include <string.h>
 
 #define Z80_MCLK_PER_T 15
-/* docs/notes/sound_wiring.md 2.3: the reference's DAC cadence is 429, 432 or
+/* The reference's DAC cadence is 429, 432 or
    435 T-states for 0, 1 or 2 reads through the banked window per sample, so a
    Z80 access to the 68000 bus costs 3 extra T-states. */
 #define BANKED_ACCESS_WAIT_T 3
-/* timing_spec_2.md 3.7, on the same frame-anchored grid io.c used, so the
+/* On a frame-anchored grid, so the
    68000's busy polls see exactly the deadlines they saw before. */
 #define YM_BUSY_GRID_MCLK 42
 #define YM_BUSY_MCLK 1344
@@ -21,20 +21,7 @@
 #define SEGA_CLEAR_STUB_SIZE 38
 #define FM_CHUNK 1024
 #define PSG_CHUNK 4096
-#define LOG_CAPACITY 8192
 
-struct log_event {
-  int64_t time;
-  uint32_t order;
-  uint8_t is_psg;
-  uint8_t port;
-  uint8_t value;
-  uint8_t who;
-};
-
-/* Static, so that a harness driving io and the scheduler without sound_init
-   (no cartridge, no mixer) still has chips to reset and write; such a frame
-   produces no output. */
 static struct ym2612 ym_chip;
 static struct psg psg_chip;
 
@@ -56,15 +43,6 @@ static struct {
   int mixer_ready;
   int16_t fm[2 * FM_CHUNK];
   int16_t psg_out[PSG_CHUNK];
-  uint64_t hash;
-  struct sound_stats stats;
-  sound_write_hook hook;
-  FILE *log;
-  unsigned log_frame;
-  struct log_event events[LOG_CAPACITY];
-  size_t event_count;
-  uint32_t event_order;
-  int64_t last_m68k_time;
   struct wav_writer wav;
   int wav_open;
 } s = { .ym = &ym_chip, .psg = &psg_chip };
@@ -94,7 +72,6 @@ static void z80_advance(int64_t target)
   if (target <= now) return;
   start = g_z80.cycles;
   z80_run(&g_z80, (target - now + Z80_MCLK_PER_T - 1) / Z80_MCLK_PER_T);
-  s.stats.z80_tstates += (uint64_t)(g_z80.cycles - start);
 }
 
 static int ram_is_boot_leftover(void)
@@ -109,7 +86,7 @@ static int ram_is_boot_leftover(void)
   return 1;
 }
 
-/* sound_wiring.md 2.4: the Z80 runs only the translated driver image.  The
+/* the Z80 runs only the translated driver image.  The
    two other states it is released into in this game (the Sega clear stub at
    frame 0, zero-filled RAM) have no effect the 68000 can observe before it
    clears and reloads the RAM, so the Z80 is parked there; anything else is
@@ -119,7 +96,7 @@ static void z80_start(int64_t now)
   const struct z80_image *image = &z80_driver_image;
   int64_t resume = (now + Z80_MCLK_PER_T - 1) / Z80_MCLK_PER_T * Z80_MCLK_PER_T;
 
-  /* sound_wiring.md 2.2 (MEASURED): the Z80 clock runs on the absolute
+  /* the Z80 clock runs on the absolute
      15-master-clock grid and resumes on the first grid point at or after the
      release. */
   if (z80_now() < resume) s.z80_base = resume - g_z80.cycles * Z80_MCLK_PER_T;
@@ -127,75 +104,13 @@ static void z80_start(int64_t now)
   if (memcmp(s.ram + image->base, image->bytes, image->size) == 0) {
     g_z80.image = image;
     z80_image_loaded(&g_z80);
-    s.stats.image_loads++;
     return;
   }
   if (ram_is_boot_leftover()) {
     s.parked = 1;
-    s.stats.parks++;
     return;
   }
   z80_trap(&g_z80, "reset released with a Z80 RAM image that is not the driver");
-}
-
-static void log_flush(int64_t end);
-
-static void log_event(int64_t time, int is_psg, unsigned port, uint8_t value,
-                      enum sound_source who)
-{
-  struct log_event *e;
-
-  if (s.hook) s.hook(time, is_psg, port, value, who);
-  if (!s.log) return;
-  if (who == SOUND_M68K) s.last_m68k_time = time;
-  /* A frame holds about 500 writes.  If the buffer still fills, everything
-     before both processors' current positions is final and can be written. */
-  if (s.event_count == LOG_CAPACITY) {
-    int64_t z80 = z80_running() ? z80_now() : time;
-    log_flush(z80 < s.last_m68k_time ? z80 : s.last_m68k_time);
-    if (s.event_count == LOG_CAPACITY) log_flush(INT64_MAX);
-  }
-  e = &s.events[s.event_count++];
-  e->time = time;
-  e->order = s.event_order++;
-  e->is_psg = (uint8_t)is_psg;
-  e->port = (uint8_t)port;
-  e->value = value;
-  e->who = (uint8_t)who;
-}
-
-static int event_before(const struct log_event *a, const struct log_event *b)
-{
-  return a->time < b->time || (a->time == b->time && a->order < b->order);
-}
-
-static void log_flush(int64_t end)
-{
-  size_t kept = 0;
-
-  if (!s.log) return;
-  for (size_t i = 1; i < s.event_count; i++) {
-    struct log_event e = s.events[i];
-    size_t j = i;
-    while (j > 0 && event_before(&e, &s.events[j - 1])) {
-      s.events[j] = s.events[j - 1];
-      j--;
-    }
-    s.events[j] = e;
-  }
-  for (size_t i = 0; i < s.event_count; i++) {
-    const struct log_event *e = &s.events[i];
-    const char *who = e->who == SOUND_Z80 ? "z80" : "m68k";
-    if (e->time >= end) {
-      s.events[kept++] = *e;
-      continue;
-    }
-    if (e->is_psg)
-      fprintf(s.log, "%lld psg %02x %s\n", (long long)e->time, e->value, who);
-    else
-      fprintf(s.log, "%lld ym %u %02x %s\n", (long long)e->time, e->port, e->value, who);
-  }
-  s.event_count = kept;
 }
 
 static uint8_t ym_status(int64_t now)
@@ -204,24 +119,19 @@ static uint8_t ym_status(int64_t now)
   return (uint8_t)(timers | (now < s.busy_end ? 0x80 : 0x00));
 }
 
-static void ym_write(unsigned port, uint8_t value, int64_t now, enum sound_source who)
+static void ym_write(unsigned port, uint8_t value, int64_t now)
 {
   if (port & 1) {
     int64_t offset = now - s.frame_start;
     int64_t steps = offset / YM_BUSY_GRID_MCLK + (offset % YM_BUSY_GRID_MCLK > 0);
     s.busy_end = s.frame_start + steps * YM_BUSY_GRID_MCLK + YM_BUSY_MCLK;
-    if (s.ym->address == 0x2A && s.ym->address_part == 0) s.stats.dac_writes++;
   }
   ym2612_write(s.ym, port, value, (uint64_t)now);
-  s.stats.ym_writes[who]++;
-  log_event(now, 0, port, value, who);
 }
 
-static void psg_write_at(uint8_t value, int64_t now, enum sound_source who)
+static void psg_write_at(uint8_t value, int64_t now)
 {
   psg_write(s.psg, value, (uint64_t)now);
-  s.stats.psg_writes[who]++;
-  log_event(now, 1, 0, value, who);
 }
 
 static void bank_write(uint8_t value)
@@ -252,7 +162,6 @@ uint8_t z80_read8(struct z80 *z, uint16_t addr)
     z80_trap(z, "Z80 read of unmapped %04X", addr);
   }
   z->cycles += BANKED_ACCESS_WAIT_T;
-  s.stats.z80_banked_reads++;
   m68k_addr = ((uint32_t)s.bank << 15) | (addr & 0x7FFFu);
   if (m68k_addr >= 0x400000) z80_trap(z, "banked read of 68000 address %06X", m68k_addr);
   return m68k_addr < s.rom_size ? s.rom[m68k_addr] : 0xFF;
@@ -267,7 +176,7 @@ void z80_write8(struct z80 *z, uint16_t addr, uint8_t value)
     return;
   }
   if (addr < 0x6000) {
-    ym_write(addr & 3u, value, z80_now(), SOUND_Z80);
+    ym_write(addr & 3u, value, z80_now());
     return;
   }
   if (addr < 0x6100) {
@@ -275,7 +184,7 @@ void z80_write8(struct z80 *z, uint16_t addr, uint8_t value)
     return;
   }
   if (addr >= 0x7F11 && addr <= 0x7F17 && (addr & 1)) {
-    psg_write_at(value, z80_now(), SOUND_Z80);
+    psg_write_at(value, z80_now());
     return;
   }
   if (addr < 0x8000) z80_trap(z, "Z80 write %02X to unmapped %04X", value, addr);
@@ -310,9 +219,9 @@ int sound_init(const uint8_t *rom, uint32_t rom_size)
     return 0;
   }
   s.mixer_ready = 1;
-  /* sound_wiring.md 4.1 (MEASURED): the reference game audio is the plain sum
+  /* the reference game audio is the plain sum
      of the FM and PSG outputs, scaled by 0.98; unity keeps both chips at the
-     full-scale levels of ym2612_spec.md and psg_spec.md, saturating like the
+     full scale, saturating like the
      reference's 16-bit output. */
   audio_mixer_set_gain(&s.mixer, 32768, 32768);
   sound_reset();
@@ -321,7 +230,6 @@ int sound_init(const uint8_t *rom, uint32_t rom_size)
 
 void sound_shutdown(void)
 {
-  sound_log_close();
   sound_wav_close();
   if (s.mixer_ready) audio_mixer_destroy(&s.mixer);
   memset(&s, 0, sizeof s);
@@ -344,11 +252,6 @@ void sound_reset(void)
   ym2612_reset(s.ym);
   psg_reset(s.psg);
   if (s.mixer_ready) audio_mixer_reset(&s.mixer);
-  s.hash = 0xcbf29ce484222325ull;
-  memset(&s.stats, 0, sizeof s.stats);
-  s.event_count = 0;
-  s.last_m68k_time = 0;
-  s.log_frame = 0;
 }
 
 void sound_bus_request(int requested, int64_t now)
@@ -404,7 +307,7 @@ void sound_m68k_write(uint16_t zaddr, uint8_t value, int64_t now)
     return;
   }
   if (zaddr < 0x6000) {
-    if ((zaddr & 0x1FFF) < 4) ym_write(zaddr & 3u, value, now, SOUND_M68K);
+    if ((zaddr & 0x1FFF) < 4) ym_write(zaddr & 3u, value, now);
     return;
   }
   if (zaddr < 0x6100) bank_write(value);
@@ -412,7 +315,7 @@ void sound_m68k_write(uint16_t zaddr, uint8_t value, int64_t now)
 
 void sound_psg_write(uint8_t value, int64_t now)
 {
-  psg_write_at(value, now, SOUND_M68K);
+  psg_write_at(value, now);
 }
 
 size_t sound_frame_end(int64_t end, int16_t *stereo_out, size_t capacity)
@@ -433,53 +336,8 @@ size_t sound_frame_end(int64_t end, int16_t *stereo_out, size_t capacity)
   s.mixed_until = end;
   s.frame_start = end;
 
-  for (size_t i = 0; i < 2 * produced; i++) {
-    uint16_t v = (uint16_t)stereo_out[i];
-    s.hash = (s.hash ^ (v & 0xFF)) * 0x100000001b3ull;
-    s.hash = (s.hash ^ (v >> 8)) * 0x100000001b3ull;
-  }
-  s.stats.output_frames += produced;
   if (s.wav_open) wav_write(&s.wav, stereo_out, produced);
-  if (s.log) {
-    log_flush(end);
-    fprintf(s.log, "frame %u %lld\n", ++s.log_frame, (long long)end);
-  }
   return produced;
-}
-
-const uint8_t *sound_z80_ram(void)
-{
-  return s.ram;
-}
-
-uint64_t sound_output_hash(void)
-{
-  return s.hash;
-}
-
-void sound_get_stats(struct sound_stats *stats)
-{
-  *stats = s.stats;
-  stats->dropped_samples = s.ym->dropped_samples + s.psg->dropped_samples;
-}
-
-int sound_log_open(const char *path)
-{
-  sound_log_close();
-  s.log = fopen(path, "w");
-  if (!s.log) return 0;
-  s.event_count = 0;
-  fprintf(s.log, "frame %u %lld\n", s.log_frame, (long long)s.frame_start);
-  return 1;
-}
-
-void sound_log_close(void)
-{
-  if (!s.log) return;
-  log_flush(INT64_MAX);
-  fprintf(s.log, "end %lld\n", (long long)s.mixed_until);
-  fclose(s.log);
-  s.log = NULL;
 }
 
 int sound_wav_open(const char *path)
@@ -494,9 +352,4 @@ void sound_wav_close(void)
   if (!s.wav_open) return;
   wav_close(&s.wav);
   s.wav_open = 0;
-}
-
-void sound_set_write_hook(sound_write_hook hook)
-{
-  s.hook = hook;
 }

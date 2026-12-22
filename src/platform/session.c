@@ -210,9 +210,8 @@ static void copy_stderr(void)
 }
 #endif
 
-/* A destructor rather than atexit(): glibc's atexit is a static stub from
-   libc_nonshared.a that check-game-objects rejects, and glibc runs the
-   program's destructors after every atexit handler, so this line stays last. */
+/* A destructor rather than atexit(): glibc runs destructors after every
+   atexit handler, so this line stays last. */
 static void write_audio_totals(const char *reason)
 {
   char text[TEXT_MAX + 512];
@@ -399,7 +398,7 @@ static void open_audio_log(const char *dir, const char *started)
     return;
   }
   snprintf(header, sizeof header,
-           "# ristar audio log, session started %s, pid %ld (docs/notes/play.md, \"Audio\").\n"
+           "# ristar audio log, session started %s, pid %ld.\n"
            "# One line per audio refill (the sound device ran dry: an audible gap) and per frame\n"
            "# whose work took longer than the %.2f ms frame budget; totals at the end. Times in ms,\n"
            "# audio queue levels in 48 kHz sample frames (the game aims at %u).\n",
@@ -575,15 +574,6 @@ static void note(int status, const char *fmt, va_list args)
   vsnprintf(exit_reason, sizeof exit_reason, fmt, args);
   exit_status = status;
   exit_noted = 1;
-}
-
-void session_note_exit(int status, const char *fmt, ...)
-{
-  va_list args;
-
-  va_start(args, fmt);
-  note(status, fmt, args);
-  va_end(args);
 }
 
 void session_exit(int status, const char *fmt, ...)

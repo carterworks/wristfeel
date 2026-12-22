@@ -1,7 +1,6 @@
 #ifndef AUDIO_H
 #define AUDIO_H
 
-#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -15,28 +14,6 @@
 #define AUDIO_FM_TAPS 87u
 #define AUDIO_PSG_HISTORY 8192u
 #define AUDIO_FM_HISTORY 2048u
-
-struct audio_ring {
-  int16_t *frames;
-  size_t capacity;
-  _Atomic size_t head;
-  _Atomic size_t tail;
-  _Atomic uint64_t dropped_frames;
-  _Atomic uint64_t underrun_frames;
-  _Atomic uint64_t underrun_events;
-  int16_t last_l;
-  int16_t last_r;
-};
-
-int audio_ring_init(struct audio_ring *ring, int16_t *storage, size_t capacity_frames);
-void audio_ring_reset(struct audio_ring *ring);
-size_t audio_ring_write(struct audio_ring *ring, const int16_t *stereo, size_t frames);
-size_t audio_ring_read(struct audio_ring *ring, int16_t *stereo, size_t frames);
-size_t audio_ring_fill(const struct audio_ring *ring);
-size_t audio_ring_space(const struct audio_ring *ring);
-uint64_t audio_ring_dropped_frames(const struct audio_ring *ring);
-uint64_t audio_ring_underrun_frames(const struct audio_ring *ring);
-uint64_t audio_ring_underrun_events(const struct audio_ring *ring);
 
 struct audio_filter {
   int32_t *coeff;
@@ -70,10 +47,8 @@ void audio_mixer_set_gain(struct audio_mixer *mixer, int32_t psg_gain_q15,
                           int32_t fm_gain_q15);
 void audio_mixer_push_fm(struct audio_mixer *mixer, const int16_t *stereo, size_t frames);
 void audio_mixer_push_psg(struct audio_mixer *mixer, const int16_t *mono, size_t samples);
-size_t audio_mixer_pending(const struct audio_mixer *mixer);
 size_t audio_mixer_render(struct audio_mixer *mixer, uint64_t elapsed_mclk,
                           int16_t *stereo_out, size_t capacity_frames);
-uint64_t audio_mixer_output_count(const struct audio_mixer *mixer);
 
 size_t audio_output_samples_for_mclk(uint64_t master_clock_time);
 

@@ -4,7 +4,6 @@
 
 #include <emscripten.h>
 
-const int plat_test_configurations = 0;
 const int plat_interactive = 0;
 
 EM_JS(void, web_present, (const uint32_t *pixels, int width, int height, unsigned frame), {

@@ -1,1 +1,0 @@
-Regression movies made from trap reports by `./dev trap-to-db REPORT=<file> APPLY=1`: controller inputs only, cut a few hundred frames after the trap; each file's comments name the trap. Replay one with `./dev -- build/ristar-headless --rom rom/ristar.md --movie movies/reports/<file> --frames N` (docs/notes/play.md, "When the game stops").

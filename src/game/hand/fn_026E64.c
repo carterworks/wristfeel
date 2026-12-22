@@ -1,0 +1,36 @@
+#include "m68k.h"
+#include "m68k_hand.h"
+#include "names.h"
+
+#define SPEED_INDEX_MASK 0x07
+
+void hand_026E64(struct cpu *c)
+{
+  SYNC(0x026E64);
+
+  uint32_t object = c->a[0];
+  uint32_t player = (uint32_t)(int16_t)player_object;
+  c->a[1] = player;
+  uint16_t offset = (uint16_t)(player_object_layout_x_read(player) - level_object_x_read(object));
+  uint16_t scaled_offset = (uint16_t)(offset << 2);
+
+  uint16_t speed_index = (uint16_t)(rd8(random_value + random_value_layout_high_word_low_byte) & SPEED_INDEX_MASK);
+  uint16_t speed = rd16(random_chase_speed_table + (uint32_t)(speed_index + speed_index));
+  CHARGE(56 + 84 + 84 + 70 + 84 + 56 + 28 + 98 + 28);
+  if ((int16_t)scaled_offset < 0) {
+    speed = (uint16_t)(0 - speed);
+    CHARGE(56 + 28);
+  } else {
+    CHARGE(70);
+  }
+
+  uint16_t sum = (uint16_t)(scaled_offset + speed);
+  c->d[0] = (c->d[0] & 0xFFFF0000u) | sum;
+  c->d[1] = (c->d[1] & 0xFFFF0000u) | speed;
+  /* X is the carry out of the final add.w d1,d0. */
+  c->x = ((uint32_t)scaled_offset + speed) >> 16;
+  object_slot_velocity_x_write(object, speed);
+  m68k_flags_move16(c, speed);
+  CHARGE(28 + 84 + 112);
+  m68k_rts(c);
+}

@@ -52,32 +52,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
-name = "foldhash"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
-
-[[package]]
-name = "game-module"
-version = "0.1.0"
-dependencies = [
- "m68k-analysis",
- "m68k-core",
- "m68k-translate",
- "ramcode",
- "thiserror",
- "wasm-emit",
- "z80",
-]
-
-[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
-dependencies = [
- "foldhash",
-]
 
 [[package]]
 name = "indexmap"
@@ -94,44 +72,6 @@ name = "leb128fmt"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
-
-[[package]]
-name = "m68k-analysis"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "m68k-core",
- "thiserror",
-]
-
-[[package]]
-name = "m68k-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "thiserror",
-]
-
-[[package]]
-name = "m68k-emit"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "m68k-core",
- "thiserror",
-]
-
-[[package]]
-name = "m68k-translate"
-version = "0.1.0"
-dependencies = [
- "m68k-analysis",
- "m68k-core",
- "m68k-emit",
- "rayon",
- "thiserror",
- "z80",
-]
 
 [[package]]
 name = "proc-macro2"
@@ -152,15 +92,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ramcode"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "thiserror",
- "z80",
-]
-
-[[package]]
 name = "rayon"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -178,6 +109,16 @@ checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
+]
+
+[[package]]
+name = "ristar-translator"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rayon",
+ "thiserror",
+ "wasm-encoder",
 ]
 
 [[package]]
@@ -218,17 +159,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
-name = "wasm-emit"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "rayon",
- "thiserror",
- "wasm-encoder",
- "wasmparser",
-]
-
-[[package]]
 name = "wasm-encoder"
 version = "0.264.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -245,14 +175,5 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fef67d509e777f18cd3854c71b8ed194dec928860e306f620077d9b7c9b32224"
 dependencies = [
  "bitflags",
- "hashbrown",
  "indexmap",
-]
-
-[[package]]
-name = "z80"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "thiserror",
 ]

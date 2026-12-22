@@ -62,7 +62,7 @@ def notices(emscripten_root: Path, manifest: Path) -> list[tuple[str, str]]:
     sections = [(title, (emscripten_root / name).read_text()) for title, name in EMSCRIPTEN_PARTS]
     sections.append(("Rust standard library", RUST_STANDARD_LIBRARY))
     titles_by_text: dict[str, list[str]] = {}
-    for package in linked_packages(cargo_metadata(manifest), "game-module"):
+    for package in linked_packages(cargo_metadata(manifest), "ristar-translator"):
         title = "%s %s (%s)" % (package["name"], package["version"], package["license"])
         files = licence_files(package)
         if not files:
