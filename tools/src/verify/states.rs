@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
+use ristar_dev::compare::case::{Constraint, Place, State};
 use ristar_translator::{EA, Insn, Mode, Op};
 
 use super::leaf::Leaf;
@@ -11,31 +12,6 @@ use super::leaf::Leaf;
 const MOST_NUMBERS: usize = 512;
 const MOST_STATES: usize = 16384;
 const FIRST_RAM: u32 = 0xE0_0000;
-
-/// Numbered as the harness has them.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Place {
-    DataLong,
-    DataWord,
-    DataByte,
-    AddressLong,
-    AddressInRam,
-    AddressInRom,
-    Flags,
-    RamByte,
-    RamWord,
-    RamLong,
-}
-
-/// One thing a state fixes: a register, or the RAM at an offset.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Constraint {
-    pub place: Place,
-    pub at: u32,
-    pub value: u32,
-}
-
-pub type State = Vec<Constraint>;
 
 fn mask(size: u8) -> u32 {
     u32::MAX >> (32 - 8 * u32::from(size))
@@ -160,7 +136,7 @@ impl Read {
                 let place = match size {
                     1 => Place::DataByte,
                     2 => Place::DataWord,
-                    _ => Place::DataLong,
+                    _ => Place::Data,
                 };
                 Some(vec![constraint(
                     place,
@@ -171,7 +147,7 @@ impl Read {
             Read::Address { register } => {
                 let is_in_ram = (0xE0_1000..=0xFF_E000).contains(&(value & 0xFF_FFFF));
                 (value & 1 == 0 && is_in_ram)
-                    .then(|| vec![constraint(Place::AddressLong, u32::from(register), value)])
+                    .then(|| vec![constraint(Place::Address, u32::from(register), value)])
             }
             Read::Memory { operand, size } => {
                 let value = value & mask(size);
@@ -198,9 +174,9 @@ impl Read {
                         return None;
                     }
                     let place = if operand.xareg {
-                        Place::AddressLong
+                        Place::Address
                     } else {
-                        Place::DataLong
+                        Place::Data
                     };
                     state.push(constraint(place, u32::from(operand.xreg), 0));
                 }
@@ -368,17 +344,17 @@ fn merged<'a>(parts: impl IntoIterator<Item = &'a Constraint>) -> Option<State> 
             Place::RamByte => 1,
             Place::RamWord => 2,
             Place::RamLong => 4,
-            Place::DataLong
+            Place::Data
             | Place::DataWord
             | Place::DataByte
-            | Place::AddressLong
+            | Place::Address
             | Place::AddressInRam
             | Place::AddressInRom
             | Place::Flags => {
                 let is_address = |place| {
                     matches!(
                         place,
-                        Place::AddressLong | Place::AddressInRam | Place::AddressInRom
+                        Place::Address | Place::AddressInRam | Place::AddressInRom
                     )
                 };
                 let same = state.iter().find(|other| {
@@ -494,9 +470,9 @@ fn constraint(found: &regex::Captures) -> Result<Constraint> {
         (Some("d"), None) => match text(3) {
             Some("b") => (Place::DataByte, number(2)?, 0xFF),
             Some("w") => (Place::DataWord, number(2)?, 0xFFFF),
-            _ => (Place::DataLong, number(2)?, u32::MAX),
+            _ => (Place::Data, number(2)?, u32::MAX),
         },
-        (Some("a"), None) => (Place::AddressLong, number(5)?, u32::MAX),
+        (Some("a"), None) => (Place::Address, number(5)?, u32::MAX),
         (Some("a"), Some("ram+")) => (Place::AddressInRam, number(5)?, 0xFFFE),
         (Some("a"), Some(_)) => (Place::AddressInRom, number(5)?, 0x1F_FFFE),
         (Some("ccr"), None) => (Place::Flags, 0, 0x1F),
@@ -509,10 +485,10 @@ fn constraint(found: &regex::Captures) -> Result<Constraint> {
     let must_be_even = match place {
         Place::AddressInRam | Place::AddressInRom => value,
         Place::RamWord | Place::RamLong => at,
-        Place::DataLong
+        Place::Data
         | Place::DataWord
         | Place::DataByte
-        | Place::AddressLong
+        | Place::Address
         | Place::Flags
         | Place::RamByte => 0,
     };

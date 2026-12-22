@@ -2,17 +2,15 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
+use ristar_dev::compare::case::Count;
 use ristar_translator::{Mode, Op};
 
 use super::callers::{Passed, passed_counters, passed_values};
 use super::calls::Code;
 use super::chain::{Known, branch};
-use super::counts::{Count, impossible_counts};
+use super::counts::impossible_counts;
 use super::leaf::Leaf;
-
-/// The loops the harness can track.
-const MOST_LOOPS: usize = 64;
 
 pub struct Divide {
     pub site: i64,
@@ -42,10 +40,6 @@ impl Facts {
             .get(&entry)
             .context("not a function in the analysis")?;
         let leaf = Leaf::new(entry, function);
-        ensure!(
-            leaf.loops.len() <= MOST_LOOPS,
-            "more than {MOST_LOOPS} loops"
-        );
         let never_taken = never_taken(&leaf, rom);
         let live = leaf.reachable(entry, &never_taken);
         let dead_edges = leaf

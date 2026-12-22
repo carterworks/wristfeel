@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ristar_dev::compare::case::Count;
 use ristar_translator::{Flow, Insn, Op};
 
 use super::chain::branch;
@@ -12,26 +13,7 @@ use super::machine::Machine;
 const KEPT_APART: usize = 8;
 const MOST_STEPS: usize = 200_000;
 
-/// How often a loop jumps back in one run.
-#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Count {
-    #[default]
-    Zero,
-    One,
-    Many,
-}
-
-impl Count {
-    pub const ALL: [Count; 3] = [Count::Zero, Count::One, Count::Many];
-
-    fn plus_one(self) -> Count {
-        if self == Count::Zero {
-            Count::One
-        } else {
-            Count::Many
-        }
-    }
-}
+const COUNTS: [Count; 3] = [Count::Zero, Count::One, Count::Many];
 
 /// How often each loop has jumped back, or none for a loop whose head has not run.
 type Counts = Vec<Option<Count>>;
@@ -80,7 +62,11 @@ impl Walk<'_> {
         for (count, &(head, back)) in counts.iter_mut().zip(&self.leaf.loops) {
             if head == to {
                 let old = count.unwrap_or_default();
-                *count = Some(if back == from { old.plus_one() } else { old });
+                *count = Some(match old {
+                    _ if back != from => old,
+                    Count::Zero => Count::One,
+                    Count::One | Count::Many => Count::Many,
+                });
             }
         }
         let seen = self.seen.entry((to, counts.clone())).or_default();
@@ -202,7 +188,7 @@ pub fn impossible_counts(leaf: &Leaf, rom: &[u8]) -> Vec<BTreeSet<Count>> {
             .map(|possible| &possible[index])
             .filter(|ends| !ends.is_empty());
         if let Some(ends) = ends {
-            impossible.extend(Count::ALL.iter().filter(|count| !ends.contains(count)));
+            impossible.extend(COUNTS.iter().filter(|count| !ends.contains(count)));
         }
         impossible
     });
