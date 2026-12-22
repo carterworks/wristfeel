@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use ristar_translator::{
     CallTarget, Database, EA, Exit, ExitKind, Insn, Mode, Op, Program, content_lines, parse_hex,
 };
@@ -29,8 +29,11 @@ pub struct Code<'a> {
     pub functions: BTreeMap<i64, Function<'a>>,
     /// Where the calls and jumps through a table go.
     pub targets: BTreeMap<i64, BTreeSet<i64>>,
-    /// The calls and jumps through a pointer, which may go anywhere.
-    open: BTreeSet<i64>,
+    /// The calls and jumps through a pointer, which may go anywhere, and where they were seen to go.
+    open: BTreeMap<i64, BTreeSet<i64>>,
+    /// The instructions that call or jump to each function, or fall into it.
+    callers: BTreeMap<i64, BTreeSet<(i64, i64)>>,
+    instruction_bytes: BTreeSet<i64>,
     /// Functions that something other than a known call may enter.
     pub entered_from_anywhere: BTreeSet<i64>,
 }
@@ -69,17 +72,19 @@ impl Code<'_> {
         let mut code = Code {
             functions,
             targets: BTreeMap::new(),
-            open: BTreeSet::new(),
+            open: BTreeMap::new(),
+            callers: BTreeMap::new(),
+            instruction_bytes: BTreeSet::new(),
             entered_from_anywhere: BTreeSet::new(),
         };
-        let observed = code.read_targets(database)?;
+        code.read_targets(database)?;
+        code.find_callers();
         tables::widen(&mut code, program);
-        code.find_open_entries(program, &observed);
+        code.find_open_entries(program);
         Ok(code)
     }
 
-    /// Returns the functions seen to be reached through a pointer.
-    fn read_targets(&mut self, database: &Database) -> Result<BTreeSet<i64>> {
+    fn read_targets(&mut self, database: &Database) -> Result<()> {
         for record in records(&database.tables) {
             let [site, _, targets @ ..] = &record[..] else {
                 continue;
@@ -87,18 +92,61 @@ impl Code<'_> {
             let targets: Result<_, _> = targets.iter().map(|target| parse_hex(target)).collect();
             self.targets.insert(parse_hex(site)?, targets?);
         }
-        let mut observed = BTreeSet::new();
         for record in records(&database.indirect) {
             let [_, site, target] = record[..] else {
                 continue;
             };
-            self.open.insert(parse_hex(site)?);
-            observed.insert(parse_hex(target).context("db/indirect.txt")?);
+            let targets = self.open.entry(parse_hex(site)?).or_default();
+            targets.insert(parse_hex(target)?);
         }
-        Ok(observed)
+        Ok(())
     }
 
-    fn find_open_entries(&mut self, program: &Program, observed: &BTreeSet<i64>) {
+    fn find_callers(&mut self) {
+        let mut found = Vec::new();
+        for (&entry, function) in &self.functions {
+            for insn in function.insns.values() {
+                self.instruction_bytes
+                    .extend(insn.addr..insn.addr + i64::from(insn.length));
+            }
+            let direct = function.calls.iter();
+            found.extend(direct.filter_map(|(&site, &target)| Some((target?, entry, site))));
+            for exit in function.exits.values().flatten() {
+                let next = exit.site + i64::from(function.insns[&exit.site].length);
+                if let Some(target) = exit.target {
+                    let site = if target == next { target } else { exit.site };
+                    found.push((target, entry, site));
+                }
+            }
+            for &site in function.insns.keys() {
+                found.push((site, entry, site));
+                let through = [&self.targets, &self.open].map(|targets| targets.get(&site));
+                let through = through.into_iter().flatten().flatten();
+                found.extend(through.map(|&target| (target, entry, site)));
+            }
+        }
+        for (target, caller, site) in found {
+            if self.functions.contains_key(&target) {
+                self.callers
+                    .entry(target)
+                    .or_default()
+                    .insert((caller, site));
+            }
+        }
+    }
+
+    /// The functions that enter `entry`, each with the instruction that does; for a function that falls
+    /// into it, that is `entry` itself.
+    pub fn callers(&self, entry: i64) -> BTreeSet<(i64, i64)> {
+        self.callers.get(&entry).cloned().unwrap_or_default()
+    }
+
+    pub fn is_instruction_byte(&self, place: i64) -> bool {
+        self.instruction_bytes.contains(&place)
+    }
+
+    fn find_open_entries(&mut self, program: &Program) {
+        let observed: BTreeSet<i64> = self.open.values().flatten().copied().collect();
         let taken = self.addresses_taken(program);
         let job = self.reachable(DECODER_JOB);
         let is_open = |entry: &i64, function: &Function| {
@@ -192,7 +240,7 @@ impl Code<'_> {
     }
 
     pub fn may_go_anywhere(&self, site: i64) -> bool {
-        self.open.contains(&site) || self.table_targets(site).is_empty()
+        self.open.contains_key(&site) || self.table_targets(site).is_empty()
     }
 
     pub fn returns_plainly(&self, entry: i64) -> bool {

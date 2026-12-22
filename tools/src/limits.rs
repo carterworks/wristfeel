@@ -28,7 +28,7 @@ const TOTAL_LINES: usize = 37000;
 const FILE_LINES: usize = 1000;
 // Lower a number when its file shrinks, and drop the line at FILE_LINES.
 const LONG_FILES: [(&str, usize); 4] = [
-    ("tools/verify/leaf.py", 5675),
+    ("tools/verify/leaf.py", 4922),
     ("tools/verify/harness.c", 3618),
     ("translator/src/wasm_emit/parse.rs", 2513),
     ("translator/src/wasm_emit/codegen.rs", 1083),
