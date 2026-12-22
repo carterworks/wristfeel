@@ -1,11 +1,7 @@
 //! The console without its game: time passes, and the controller ports can be read as the game reads them.
 
-use std::ffi::{CStr, c_char, c_int, c_uint};
-use std::sync::atomic::Ordering;
-
-use ristar_platform::abi::{self, FRAMES_DONE};
-use ristar_platform::devices;
 use ristar_platform::frame_clock::FRAME_MCLK;
+use ristar_platform::{abi, devices, window};
 
 use crate::cases::stop;
 
@@ -15,15 +11,6 @@ const PORT_B: u32 = 0xA1_0005;
 const DATA_TO_CONTROL: u32 = 6;
 const SELECT: u8 = 0x40;
 const WIRES: u8 = 0x3F;
-
-unsafe extern "C" {
-    safe fn hw_reset();
-    fn plat_init(title: *const c_char, scale: c_int) -> c_int;
-    safe fn plat_shutdown();
-    safe fn plat_poll_pad(player: c_int) -> c_uint;
-    safe fn plat_quit_reason() -> *const c_char;
-    safe fn plat_keep_keyboard(keep: c_int);
-}
 
 /// What a port reads while the game selects one half of the controller's buttons and then the other.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -39,34 +26,27 @@ pub const B: Port = Port(0x2F, 0x33);
 pub const C: Port = Port(0x1F, 0x33);
 pub const START: Port = Port(0x3F, 0x13);
 
-pub fn open(title: &CStr) {
-    // SAFETY: the title is a string.
-    if unsafe { plat_init(title.as_ptr(), 1) } == 0 {
-        stop("plat_init failed");
+pub fn open(keeps_keyboard: bool) {
+    if !window::open(1, keeps_keyboard) {
+        stop("no window opened");
     }
-    hw_reset();
+    abi::reset_console();
 }
 
 pub fn close() {
-    plat_shutdown();
-}
-
-pub fn keep_keyboard(keep: bool) {
-    plat_keep_keyboard(keep.into());
+    window::close();
 }
 
 pub fn poll() -> u32 {
-    plat_poll_pad(0)
+    window::buttons(0)
 }
 
-pub fn quit_reason() -> Option<&'static CStr> {
-    let reason = plat_quit_reason();
-    // SAFETY: a reason is a constant string.
-    (!reason.is_null()).then(|| unsafe { CStr::from_ptr(reason) })
+pub fn quit_reason() -> Option<String> {
+    window::quit_reason()
 }
 
 pub fn frame() -> u32 {
-    FRAMES_DONE.load(Ordering::Relaxed)
+    abi::frames_done()
 }
 
 pub fn run_frames(count: u32) {

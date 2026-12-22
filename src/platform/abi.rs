@@ -1,4 +1,4 @@
-//! What the C that is not ported yet calls. Each function goes when its last C caller does.
+//! The parts of the console, and the functions that the translated game calls.
 
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -118,8 +118,7 @@ pub fn hold_cpu_until(time: i64) {
     CPU.cycles.set(CPU.cycles.get().max(time));
 }
 
-#[unsafe(export_name = "hw_frame")]
-pub static FRAMES_DONE: AtomicU32 = AtomicU32::new(0);
+pub(crate) static FRAMES_DONE: AtomicU32 = AtomicU32::new(0);
 
 pub fn frames_done() -> u32 {
     FRAMES_DONE.load(Ordering::Relaxed)
@@ -178,8 +177,7 @@ pub fn read_pads() {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn hw_reset() {
+pub fn reset_console() {
     with_vdp(|vdp| *vdp = Vdp::RESET);
     *controllers() = Controllers::RESET;
     board().reset();
@@ -187,13 +185,12 @@ extern "C" fn hw_reset() {
     clock().reset();
 }
 
-#[unsafe(export_name = "hw_sync")]
-pub extern "C" fn catch_up() {
+pub fn catch_up() {
     clock().catch_up();
 }
 
 pub fn start_console() -> ! {
-    hw_reset();
+    reset_console();
     CPU.start()
 }
 

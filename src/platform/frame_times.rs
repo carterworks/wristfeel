@@ -1,6 +1,5 @@
 //! How long the work of each frame took, and which part of it was slow.
 
-use std::ffi::c_uint;
 use std::fmt::Write;
 
 use crate::frame_clock::FRAME_MCLK;
@@ -9,17 +8,16 @@ use crate::signals::clock_ms;
 
 pub const FRAME_BUDGET_MS: f64 = FRAME_MCLK as f64 * 1000.0 / MASTER_CLOCK as f64;
 
-/// What the window did in a frame. Must match `struct plat_frame_notes` in run.h.
-#[repr(C)]
+/// What the window did in a frame.
 #[derive(Default)]
 pub struct FrameNotes {
-    pub audio_refills: c_uint,
-    audio_dropped: c_uint,
-    queued_before: c_uint,
-    queued_after: c_uint,
-    events: c_uint,
-    events_ms: f64,
-    present_ms: f64,
+    pub audio_refills: u32,
+    pub audio_dropped: u32,
+    pub queued_before: u32,
+    pub queued_after: u32,
+    pub events: u32,
+    pub events_ms: f64,
+    pub present_ms: f64,
 }
 
 /// The processor time of the thread beside the time of day tells a busy frame from one in which the game

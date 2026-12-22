@@ -1,4 +1,4 @@
-//! The console's hardware and what runs around it, as far as they are ported from C.
+//! The console's hardware and what runs around it.
 
 pub mod abi;
 mod controllers;
@@ -36,6 +36,12 @@ mod vdp_render;
 #[cfg(not(target_family = "wasm"))]
 mod wav;
 #[cfg_attr(target_family = "wasm", path = "page.rs")]
-mod window;
+pub mod window;
 mod ym2612;
 mod z80;
+
+#[cfg(not(target_family = "wasm"))]
+pub use frame_times::FrameNotes;
+#[cfg(not(target_family = "wasm"))]
+pub use host::play;
+pub use vdp_render::Picture;

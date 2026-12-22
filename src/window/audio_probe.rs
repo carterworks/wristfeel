@@ -63,7 +63,7 @@ impl Answers {
     }
 }
 
-/// Never returns in the process that `check` starts.
+/// Every program with a window starts with this. It never returns in the process that `check` starts.
 pub fn answer_if_requested() {
     let Some(parent) = asking_parent() else {
         return;

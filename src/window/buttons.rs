@@ -1,4 +1,4 @@
-//! The buttons of the console's controller, as the game's input files and `plat_poll_pad` number them.
+//! The buttons of the console's controller, as the platform numbers them.
 
 pub const UP: u32 = 0x01;
 pub const DOWN: u32 = 0x02;

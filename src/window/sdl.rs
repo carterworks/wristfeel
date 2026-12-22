@@ -13,12 +13,10 @@ pub const CONTROLLERS_AND_TIMER: u32 = sys::SDL_INIT_GAMECONTROLLER | sys::SDL_I
 pub const VIDEO: u32 = sys::SDL_INIT_VIDEO;
 pub const AUDIO: u32 = sys::SDL_INIT_AUDIO;
 pub const KEY_PLACES: usize = 512;
-pub const PICTURE_WIDTH: usize = 320;
-pub const PICTURE_HEIGHT: usize = 224;
+const PICTURE_WIDTH: usize = 320;
+const PICTURE_HEIGHT: usize = 224;
 const PICTURE_ROW_BYTES: c_int = (PICTURE_WIDTH * size_of::<u32>()) as c_int;
 const FULLSCREEN: u32 = sys::SDL_WindowFlags::SDL_WINDOW_FULLSCREEN_DESKTOP as u32;
-
-pub type Picture = [u32; PICTURE_WIDTH * PICTURE_HEIGHT];
 
 fn text(text: *const c_char) -> Option<String> {
     // SAFETY: SDL returns null or a string, which stays as it is until the next call.
@@ -140,12 +138,15 @@ impl Screen {
         }
     }
 
-    pub fn show(&self, picture: &Picture, width: i32, height: i32) {
+    pub fn show(&self, lines: &[[u32; PICTURE_WIDTH]], width: i32) {
+        let Some(picture) = lines.first_chunk::<PICTURE_HEIGHT>() else {
+            return;
+        };
         let shown = sys::SDL_Rect {
             x: 0,
             y: 0,
             w: width.min(PICTURE_WIDTH as c_int),
-            h: height.min(PICTURE_HEIGHT as c_int),
+            h: PICTURE_HEIGHT as c_int,
         };
         let (renderer, texture) = (self.renderer.as_ptr(), self.texture.as_ptr());
         // SAFETY: the texture is as large as the picture.
