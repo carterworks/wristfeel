@@ -21,7 +21,7 @@ RUST_SOURCES := $(shell find translator tools -name '*.rs' -o -name '*.toml') tr
 DB := $(wildcard db/*.txt db/z80/*) src/game/replacements.txt
 
 $(CARGO)/.stamp: $(RUST_SOURCES)
-	cd translator && cargo build --release --locked --workspace -j$(JOBS)
+	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-translator -p ristar-dev
 	@touch $@
 
 $(ROM):
@@ -46,6 +46,13 @@ build/gen-decomp/.stamp: $(GEN)/.stamp
 
 # ---- native binaries ----
 CC := clang
+PLATFORM := $(CARGO)/libristar_platform.a
+PLATFORM_SOURCES := $(wildcard src/platform/*.rs) src/platform/Cargo.toml translator/Cargo.toml translator/Cargo.lock Makefile
+
+$(PLATFORM): $(PLATFORM_SOURCES)
+	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-platform
+	@touch $@
+
 GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
   -Wno-unused-but-set-variable -Isrc/platform -I$(GEN)
 SHARED_SRCS := $(filter-out src/platform/backend_% src/platform/game_module_abi.c,$(wildcard src/platform/*.c)) \
@@ -78,9 +85,9 @@ build/ristar-decomp: $(DECOMP) $(SDL)
 build/ristar-decomp-headless: $(DECOMP) $(HEADLESS)
 build/ristar-reference: $(REFERENCE) $(HEADLESS)
 build/ristar build/ristar-decomp: LIBS = $(shell pkg-config --libs sdl2)
-build/ristar build/ristar-headless build/ristar-decomp build/ristar-decomp-headless build/ristar-reference:
+build/ristar build/ristar-headless build/ristar-decomp build/ristar-decomp-headless build/ristar-reference: $(PLATFORM)
 	@echo LINK $@
-	@$(CC) -g $^ $(LIBS) -lm -o $@
+	@$(CC) -g $(filter %.o,$^) $(PLATFORM) $(LIBS) -lm -o $@
 
 link-build: build/ristar build/ristar-headless
 link-decomp: build/ristar-decomp build/ristar-decomp-headless
@@ -93,7 +100,12 @@ SITE := build/site
 SITE_FILES := $(addprefix $(SITE)/,$(notdir $(wildcard web/*)))
 WEB_CFLAGS := $(filter-out -g,$(GAME_CFLAGS)) -mtail-call -fPIC
 WEB_OBJS := $(patsubst %.c,build/web-obj/%.o,build/web-obj/gen_cycles.c $(SHARED_SRCS) src/platform/backend_web.c)
-WASM_TRANSLATOR := build/cargo/wasm32-unknown-unknown/release/ristar_translator.wasm
+WASM_CARGO := build/cargo/wasm32-unknown-unknown/release
+WEB_PLATFORM := $(WASM_CARGO)/libristar_platform.a
+# The remapped prefixes keep the builder's home directory out of the published files.
+CARGO_WASM = cd translator && CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="\
+  --remap-path-prefix=$(or $(CARGO_HOME),$(HOME)/.cargo)=/cargo --remap-path-prefix=$(CURDIR)=/ristar" \
+  cargo build --release --locked -j$(JOBS) --lib --target wasm32-unknown-unknown
 
 .PHONY: web-site web-serve
 web-site: $(SITE_FILES) $(SITE)/ristar-web.js $(SITE)/version.js $(SITE)/licenses.txt
@@ -117,19 +129,21 @@ build/web-obj/%.o: %.c $(GEN)/names.h Makefile
 build/web-obj/ristar-game-abi.wasm: build/web-obj/src/platform/game_module_abi.o
 	emcc -O2 -sSIDE_MODULE=1 $^ -o $@
 
-$(SITE)/ristar-web.js: $(WEB_OBJS) build/web-obj/ristar-game-abi.wasm
+$(WEB_PLATFORM): $(PLATFORM_SOURCES)
+	$(CARGO_WASM) -p ristar-platform
+	@touch $@
+
+$(SITE)/ristar-web.js: $(WEB_OBJS) $(WEB_PLATFORM) build/web-obj/ristar-game-abi.wasm
 	@mkdir -p $(@D)
 	emcc -O2 -mtail-call -sMAIN_MODULE=2 -sAUTOLOAD_DYLIBS=0 -sENVIRONMENT=web,worker -sMODULARIZE=1 \
 	  -sEXPORT_NAME=createRistar -sINVOKE_RUN=0 -sFORCE_FILESYSTEM=1 \
 	  -sEXPORTED_RUNTIME_METHODS=HEAPU8,FS,callMain -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 \
 	  -sEXIT_RUNTIME=1 -sERROR_ON_UNDEFINED_SYMBOLS=1 $^ -o $@
 
-# The remapped prefix keeps the builder's home directory out of the published file.
 $(SITE)/ristar-translator.wasm: $(RUST_SOURCES) $(DB) $(wildcard src/platform/*.h)
 	@mkdir -p $(@D)
-	cd translator && CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--remap-path-prefix=$(or $(CARGO_HOME),$(HOME)/.cargo)=/cargo" \
-	  cargo build --release --locked -j$(JOBS) --lib --target wasm32-unknown-unknown
-	cp $(WASM_TRANSLATOR) $@
+	$(CARGO_WASM) -p ristar-translator
+	cp $(WASM_CARGO)/ristar_translator.wasm $@
 
 $(SITE)/version.js: $(SITE)/ristar-translator.wasm
 	printf 'self.RISTAR_TRANSLATOR_ID = "%s";\n' "$$(sha256sum $< | cut -c1-16)" > $@
@@ -165,7 +179,8 @@ lint:
 	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-rust lint-hand lint-platform lint-text
 
 lint-rust:
-	cd translator && cargo fmt --all --check && cargo clippy --release --locked --workspace -- -D warnings
+	cd translator && cargo fmt --all --check && cargo clippy --release --locked --workspace -- -D warnings && \
+	  cargo clippy --release --locked -p ristar-platform --target wasm32-unknown-unknown -- -D warnings
 
 lint-hand: build/lint/names.h
 	tests/hand.sh
@@ -195,10 +210,10 @@ build/tests/test_sdl_buttons: $(SDL_TEST) build/obj/tests/sdl/test_sdl_buttons.o
 build/tests/test_sdl_controller: $(SDL_TEST) build/obj/tests/sdl/test_sdl_controller.o
 build/tests/ristar-sdl-input: WRAP := -Wl,--wrap=SDL_PollEvent
 build/tests/test_sdl_controller: WRAP := -Wl,--wrap=SDL_SetWindowFullscreen
-build/tests/ristar-sdl-input build/tests/test_sdl_buttons build/tests/test_sdl_controller:
+build/tests/ristar-sdl-input build/tests/test_sdl_buttons build/tests/test_sdl_controller: $(PLATFORM)
 	@mkdir -p $(@D)
 	@echo LINK $@
-	@$(CC) -g $^ $$(pkg-config --libs sdl2) -lm -Wl,--wrap=plat_pace_frame $(WRAP) -o $@
+	@$(CC) -g $(filter %.o,$^) $(PLATFORM) $$(pkg-config --libs sdl2) -lm -Wl,--wrap=plat_pace_frame $(WRAP) -o $@
 
 test-web: build web-site
 	tests/web/check.sh

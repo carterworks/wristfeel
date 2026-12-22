@@ -23,7 +23,6 @@
 #define PSG_CHUNK 4096
 
 static struct ym2612 ym_chip;
-static struct psg psg_chip;
 
 static struct {
   const uint8_t *rom;
@@ -38,20 +37,15 @@ static struct {
   int64_t mixed_until;
   int64_t busy_end;
   struct ym2612 *ym;
-  struct psg *psg;
   struct audio_mixer mixer;
   int mixer_ready;
   int16_t fm[2 * FM_CHUNK];
   int16_t psg_out[PSG_CHUNK];
   struct wav_writer wav;
   int wav_open;
-} s = {.ym = &ym_chip, .psg = &psg_chip};
+} s = {.ym = &ym_chip};
 
-static void attach_chips(void)
-{
-  s.ym = &ym_chip;
-  s.psg = &psg_chip;
-}
+static void attach_chips(void) { s.ym = &ym_chip; }
 
 static int64_t z80_now(void) { return s.z80_base + g_z80.cycles * Z80_MCLK_PER_T; }
 
@@ -122,7 +116,7 @@ static void ym_write(unsigned port, uint8_t value, int64_t now)
   ym2612_write(s.ym, port, value, (uint64_t)now);
 }
 
-static void psg_write_at(uint8_t value, int64_t now) { psg_write(s.psg, value, (uint64_t)now); }
+static void psg_write_at(uint8_t value, int64_t now) { psg_write(value, (uint64_t)now); }
 
 static void bank_write(uint8_t value)
 {
@@ -234,7 +228,7 @@ void sound_reset(void)
   z80_reset(&g_z80);
   g_z80.image = &z80_driver_image;
   ym2612_reset(s.ym);
-  psg_reset(s.psg);
+  psg_reset();
   if (s.mixer_ready) audio_mixer_reset(&s.mixer);
 }
 
@@ -303,9 +297,9 @@ size_t sound_frame_end(int64_t end, int16_t *stereo_out, size_t capacity)
   z80_advance(end);
   while ((n = ym2612_run_until(s.ym, (uint64_t)end, s.fm, FM_CHUNK)) != 0)
     if (s.mixer_ready) audio_mixer_push_fm(&s.mixer, s.fm, n);
-  while ((n = psg_samples_until(s.psg, (uint64_t)end)) != 0) {
+  while ((n = psg_samples_until((uint64_t)end)) != 0) {
     if (n > PSG_CHUNK) n = PSG_CHUNK;
-    psg_run_until(s.psg, (uint64_t)end, s.psg_out, n);
+    psg_run_until((uint64_t)end, s.psg_out, n);
     if (s.mixer_ready) audio_mixer_push_psg(&s.mixer, s.psg_out, n);
   }
   produced = s.mixer_ready ? audio_mixer_render(&s.mixer, (uint64_t)(end - s.mixed_until),

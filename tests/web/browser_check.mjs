@@ -254,7 +254,8 @@ async function main() {
       const result = await runTest("?rom=/__test/rom&movie=/__test/movie/" + movie + "&frames=" + frames + "&hash=1");
       const native = frameLine(path.join(run, movie, "hashes.txt"), frames - 1);
       if (result.line !== native)
-        throw new Error(movie + " frame " + frames + ": browser " + result.line + ", native " + native);
+        throw new Error(movie + " frame " + frames + ": browser " + result.line + ", native " + native
+          + "\n" + consoleLines.slice(-20).join("\n"));
       await screenshot(path.join(run, movie + "-" + frames + ".png"));
       console.log(movie + " " + frames + " frames equal to native, " + result.seconds.toFixed(1) + " s");
     }
