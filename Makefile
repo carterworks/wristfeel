@@ -208,18 +208,15 @@ test-web: build web-site
 rom-leaks: web-site
 	$(DEV) rom-leaks
 
-$(GEN)/hardware.txt: $(GEN)/.stamp
-	$(DEV) hardware > $@
-
 # FN="ADDR ..." or FN=all; without it, the hand-written files git sees as changed.
-verify: $(GEN)/hardware.txt
+verify: $(GEN)/.stamp
 	python3 tools/verify/leaf.py verify $(FN) $(if $(STATES),--states $(STATES))
 
-next: $(GEN)/hardware.txt
-	python3 tools/verify/leaf.py next $(if $(LIMIT),--limit $(LIMIT))
+next: $(CARGO)/.stamp
+	$(DEV) next $(or $(LIMIT),20)
 
-sync-points: $(GEN)/.stamp
-	python3 tools/verify/leaf.py sync $(FN)
+sync-points: $(CARGO)/.stamp
+	$(DEV) sync-points $(FN)
 
 # REPORT is the file the game wrote when it stopped at a trap.
 trap-to-db: $(CARGO)/.stamp

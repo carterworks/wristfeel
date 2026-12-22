@@ -22,20 +22,6 @@ class EA:
     xlong: bool = False
     value: int = 0
 
-    def __str__(self):
-        index = "%s%d.%s" % ("da"[self.xareg], self.xreg, "wl"[self.xlong])
-        return {
-            "dreg": "d%d" % self.reg,
-            "areg": "a%d" % self.reg,
-            "ind": "(a%d)" % self.reg,
-            "postinc": "(a%d)+" % self.reg,
-            "predec": "-(a%d)" % self.reg,
-            "disp": "%d(a%d)" % (self.disp, self.reg),
-            "index": "%d(a%d,%s)" % (self.disp, self.reg, index),
-            "pcindex": "$%06X(pc,%s)" % (self.value, index),
-            "imm": "#$%X" % self.value,
-        }.get(self.mode, "$%06X" % (self.value & 0xFFFFFF))
-
 
 @dataclass
 class Insn:
@@ -49,14 +35,6 @@ class Insn:
     target: int | None
     flow: str
     extra: dict
-
-    def __str__(self):
-        condition = "" if self.cond is None else " " + CC_NAMES[self.cond]
-        registers = ["d%d" % n if n < 8 else "a%d" % (n - 8) for n in self.extra.get("regs", [])]
-        target = [] if self.target is None else ["$%06X" % self.target]
-        operands = [*map(str, filter(None, (self.src, self.dst))), *registers, *target]
-        size = {1: ".b", 2: ".w", 4: ".l"}.get(self.size, "")
-        return "%s%s%s %s" % (self.op, size, condition, ",".join(operands))
 
 
 @functools.cache

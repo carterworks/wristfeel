@@ -37,7 +37,6 @@ HEADER_DEPS = [os.path.join(PLATFORM, name) for name in PLATFORM_HEADERS]
 
 DEFAULT_STATES = 20000
 DEFAULT_DIRECTED_VARIANTS = 64
-LUMP_LIMIT = 1120
 CONSTANT_POOL_CAP = 64
 POOL_CAP = 512
 
@@ -45,15 +44,6 @@ RAM_BASE = 0x00E00000
 HARDWARE_START = 0xA00000
 HARDWARE_END = 0xDFFFFF
 
-READ_ONLY_DST_OPS = frozenset({
-    "cmp", "cmpa", "cmpi", "cmpm", "tst", "btst", "lea", "pea", "jmp",
-    "jsr",
-})
-FORBIDDEN_OPS = frozenset({"rte", "rtr", "trap", "stop", "reset", "illegal"})
-ABSOLUTE_MODES = frozenset({"absw", "absl", "pcdisp", "pcindex"})
-WRITE_MODES = frozenset({
-    "ind", "postinc", "predec", "disp", "index", "absw", "absl",
-})
 
 ALLOWED_RDWR = frozenset({"rd8", "rd16", "rd32", "wr8", "wr16", "wr32"})
 ALLOWED_DIVIDE_TRAP = frozenset({"m68k_divide_by_zero"})
@@ -204,28 +194,6 @@ def load_function(entry):
     raise last
 
 
-_FUNCTION_TABLE_CACHE = {}
-
-
-def function_table_entries():
-    key = os.path.abspath(FUNCTIONS_JSON)
-    cached = _FUNCTION_TABLE_CACHE.get(key)
-    if cached is not None:
-        return cached
-    entries = {item["address"] for item in iter_functions(FUNCTIONS_JSON)}
-    table_path = os.path.join(os.path.dirname(FUNCTIONS_JSON),
-                              "gen_functab.c")
-    try:
-        with open(table_path, "r", encoding="utf-8") as handle:
-            text = handle.read()
-    except OSError:
-        text = ""
-    for match in re.finditer(r"\{\s*0x([0-9A-Fa-f]+)u\s*,\s*fn_", text):
-        entries.add(int(match.group(1), 16))
-    _FUNCTION_TABLE_CACHE[key] = entries
-    return entries
-
-
 @functools.cache
 def jump_tables():
     """{site: (table bases, targets)} of the calls and jumps through a proven table."""
@@ -237,193 +205,31 @@ def jump_tables():
 
 
 class FunctionInfo:
-    __slots__ = (
-        "entry", "record", "addresses", "costs", "insns", "edges", "loops",
-        "reasons", "ok", "memory_uses", "branch_edges", "branches", "exits",
-        "exit_map", "exit_targets", "computed_sites", "computed_targets",
-        "rom",
-    )
-
-    def __init__(self, entry, record, rom):
+    def __init__(self, entry, record):
         self.entry = entry
-        self.record = record
-        self.rom = rom
-        self.addresses = []
-        self.costs = []
-        self.insns = {}
-        self.edges = []
-        self.loops = []
-        self.reasons = []
-        self.memory_uses = 0
-        self.branch_edges = 0
-        self.branches = 0
-        self.exits = []
-        self.exit_map = {}
-        self.exit_targets = set()
-        self.computed_sites = set()
-        self.computed_targets = {}
-        self.ok = False
-        self._build(rom)
-
-    def _build(self, rom):
-        record = self.record
-        for item in record["instructions"]:
-            addr = item["address"]
-            try:
-                insn = decode(addr)
-            except Exception as error:
-                self.reasons.append("cannot decode %06X: %s" % (addr, error))
-                return
-            self.addresses.append(addr)
-            self.costs.append(item["cost"])
-            self.insns[addr] = insn
-
-        if record["shared"]:
-            self.reasons.append("shared by %d other function(s)"
-                                % record["shared"])
-        if record["ram"]:
-            self.reasons.append("in a RAM segment")
-        if record["writes_sr"]:
-            self.reasons.append("writes SR")
-        if record["calls"]:
-            self.reasons.append("makes %d call(s)" % len(record["calls"]))
-        exits = record["exits"]
-        if not exits:
-            self.reasons.append("has no exit")
-        table_entries = function_table_entries()
-        recovered_targets = {site: targets for site, (_bases, targets) in jump_tables().items()}
-        for exit_item in exits:
-            site = exit_item["site"]
-            kind = exit_item["kind"]
-            if kind == "rts":
-                self.exits.append({"site": site, "kind": "return",
-                                   "target": 0})
-                continue
-            if kind == "jump" and "target" not in exit_item:
-                insn = self.insns.get(site)
-                if insn is not None and insn.flow == "jumpind":
-                    self.exits.append({"site": site, "kind": "computed",
-                                       "target": 0})
-                    self.computed_sites.add(site)
-                    self.computed_targets[site] = tuple(sorted(
-                        recovered_targets.get(site, ())))
-                    continue
-            if kind != "tail":
-                if kind == "jump" and "target" in exit_item:
-                    self.reasons.append(
-                        "exit %06X is a jump to %06X, not an entry"
-                        % (site, exit_item["target"]))
-                else:
-                    self.reasons.append("exit %06X is %s, not rts"
-                                        % (site, kind))
-                continue
-            target = exit_item.get("target")
-            if not isinstance(target, int) or target not in table_entries:
-                self.reasons.append(
-                    "exit %06X jumps out to %06X, not a function table entry"
-                    % (site, target if isinstance(target, int) else 0))
-                continue
-            insn = self.insns.get(site)
-            if insn is None:
-                self.reasons.append("exit %06X is not an instruction of the "
-                                    "function" % site)
-                continue
-            next_addr = (site + insn.length) & 0xFFFFFF
-            if insn.flow == "next":
-                exit_kind = "fall" if target == next_addr else "jump"
-            elif insn.flow == "cond":
-                branch_target = insn.target & 0xFFFFFF
-                if target == branch_target and target != next_addr:
-                    exit_kind = "jump"
-                elif target == next_addr:
-                    exit_kind = "fall"
-                else:
-                    exit_kind = "jump"
-            elif insn.flow == "jump":
-                exit_kind = "jump"
-            else:
-                exit_kind = "fall" if target == next_addr else "jump"
-            self.exits.append({"site": site, "kind": exit_kind,
-                               "target": target})
-            self.exit_map[(site, target)] = exit_kind
-            self.exit_targets.add(target)
-        if record["hardware"] == "yes":
-            self.reasons.append("accesses a static hardware address")
-
-        address_set = set(self.addresses)
-        edge_pairs = []
-        for addr in self.addresses:
-            insn = self.insns[addr]
-            if insn.op in FORBIDDEN_OPS:
-                self.reasons.append("contains %s" % insn.op.upper())
-            if insn.op in ("bcc", "dbcc"):
-                self.branches += 1
-            for operand in (insn.src, insn.dst):
-                if operand is None:
-                    continue
-                if operand.mode in ABSOLUTE_MODES:
-                    value = operand.value & 0xFFFFFF
-                    if not (value < len(rom) or value >= RAM_BASE):
-                        self.reasons.append(
-                            "absolute address %06X of %06X is outside ROM/RAM"
-                            % (value, addr))
-                if operand.mode in WRITE_MODES:
-                    self.memory_uses += 1
-            if (insn.dst is not None and insn.dst.mode in ("absw", "absl")
-                    and insn.op not in READ_ONLY_DST_OPS):
-                value = insn.dst.value & 0xFFFFFF
-                if value < len(rom):
-                    self.reasons.append("%06X writes to ROM address %06X"
-                                        % (addr, value))
-            if insn.flow == "next":
-                target = addr + insn.length
-                if target in address_set:
-                    edge_pairs.append((addr, target))
-                elif (addr, target) not in self.exit_map:
-                    self.reasons.append("falls out of the function at %06X"
-                                        % addr)
-            elif insn.flow == "cond":
-                target = addr + insn.length
-                if target in address_set:
-                    edge_pairs.append((addr, target))
-                elif (addr, target) not in self.exit_map:
-                    self.reasons.append("falls out of the function at %06X"
-                                        % addr)
-                branch_target = insn.target & 0xFFFFFF
-                if branch_target in address_set:
-                    edge_pairs.append((addr, branch_target))
-                elif (addr, branch_target) not in self.exit_map:
-                    self.reasons.append("branch at %06X leaves the function"
-                                        % addr)
-            elif insn.flow == "jump":
-                target = insn.target & 0xFFFFFF
-                if target in address_set:
-                    edge_pairs.append((addr, target))
-                elif (addr, target) not in self.exit_map:
-                    self.reasons.append("jump at %06X leaves the function"
-                                        % addr)
-            elif insn.flow == "jumpind":
-                pass
-            elif insn.flow == "ret":
-                pass
-            else:
-                self.reasons.append("unknown flow %s at %06X"
-                                    % (insn.flow, addr))
-        seen = set()
-        for pair in edge_pairs:
-            if pair in seen:
-                continue
-            seen.add(pair)
-            self.edges.append(pair)
-        self.edges.sort()
+        self.addresses = [item["address"] for item in record["instructions"]]
+        self.costs = [item["cost"] for item in record["instructions"]]
+        self.insns = {addr: decode(addr) for addr in self.addresses}
+        self.edges = sorted({(edge["from"], edge["to"]) for edge in record["edges"]})
         successors = {}
         for source, target in self.edges:
             successors.setdefault(source, []).append(target)
-        for source, target in self.edges:
-            if target <= source and reaches(successors, target, source):
-                self.loops.append((target, source))
-        self.branch_edges = len(self.edges)
-        self.ok = not self.reasons
+        self.loops = [(target, source) for source, target in self.edges
+                      if target <= source and reaches(successors, target, source)]
+        self.exits = []
+        self.computed_targets = {}
+        for exit_item in record["exits"]:
+            site = exit_item["site"]
+            target = exit_item.get("target", 0)
+            kind = "jump"
+            if exit_item["kind"] == "rts":
+                kind = "return"
+            elif "target" not in exit_item:
+                kind = "computed"
+                self.computed_targets[site] = sorted(jump_tables().get(site, ((), ()))[1])
+            elif target == site + self.insns[site].length:
+                kind = "fall"
+            self.exits.append({"site": site, "kind": kind, "target": target})
 
 
 def reaches(successors, start, goal):
@@ -467,21 +273,6 @@ def cycle_without_sync(info, sync):
         if indegree[addr] > 0:
             return addr
     return nodes[0]
-
-
-def callers_map(path):
-    callers = {}
-    for item in iter_functions(path):
-        caller = item["address"]
-        targets = [call["target"] for call in item["calls"]]
-        targets.extend(exit_item.get("target")
-                       for exit_item in item["exits"]
-                       if exit_item["kind"] == "tail")
-        for target in targets:
-            if not isinstance(target, int):
-                continue
-            callers.setdefault(target, set()).add(caller)
-    return {target: sorted(entries) for target, entries in callers.items()}
 
 
 def column_map(path):
@@ -1820,13 +1611,6 @@ def folded_d2_allowed(value, tokens, written_allowed):
             if value == ((-number) & ((1 << width) - 1)):
                 return True
     return False
-
-
-def predecessors(info):
-    result = {addr: [] for addr in info.addresses}
-    for source, target in info.edges:
-        result[target].append(source)
-    return result
 
 
 # A dbf counter the caller passes runs up to 65536 iterations on a random
@@ -3530,17 +3314,10 @@ def verify(fn, states, seed):
     started = time.monotonic()
     work = os.path.join(WORK_ROOT, "%06X" % fn)
     os.makedirs(work, exist_ok=True)
-    rom = read_rom()
-    record = load_function(fn)
-    if record is None:
-        raise VerifyError("not a function in the analysis")
-    info = FunctionInfo(fn, record, rom)
-    if not info.ok:
-        raise VerifyError("not eligible: %s" % "; ".join(info.reasons))
-    problem = hardware_problem(fn)
-    if problem is not None:
-        raise VerifyError(problem)
-    candidate = load_candidate(fn, len(rom))
+    if static_facts(fn)["problems"]:
+        raise VerifyError("not eligible: %s" % "; ".join(static_facts(fn)["problems"]))
+    info = FunctionInfo(fn, load_function(fn))
+    candidate = load_candidate(fn, len(read_rom()))
     body = find_original(fn, info)
     (objects, _object_lines, include_dir, hand_literals,
      folded_lint, folded_seed) = static_verification(candidate, info, fn, work)
@@ -3599,270 +3376,6 @@ def verify(fn, states, seed):
                seed, time.monotonic() - started))
 
 
-@functools.cache
-def hardware_table():
-    with open(os.path.join(GEN, "hardware.txt"), encoding="utf-8") as handle:
-        return {int(entry, 16): verdict for entry, verdict in map(str.split, handle)}
-
-
-def hardware_problem(fn):
-    verdict = hardware_table().get(fn, "unknown")
-    if not verdict.startswith("yes"):
-        return None
-    return ("may access C00000-DFFFFF (%s): the harness has no hardware, so "
-            "such a function cannot be checked here" % verdict[len("yes:"):])
-
-
-def collect_eligible(rom):
-    callers = callers_map(FUNCTIONS_JSON)
-    rows = []
-    total = 0
-    eligible_count = 0
-    for record in iter_functions(FUNCTIONS_JSON):
-        total += 1
-        quick = (not record["shared"] and not record["ram"]
-                 and not record["writes_sr"] and not record["calls"]
-                 and record["hardware"] != "yes" and record["exits"]
-                 and all(item["kind"] in ("rts", "tail")
-                         or (item["kind"] == "jump"
-                             and "target" not in item)
-                         for item in record["exits"]))
-        if not quick:
-            continue
-        info = FunctionInfo(record["address"], record, rom)
-        if not info.ok:
-            continue
-        eligible_count += 1
-        rows.append((record["address"], info, record))
-    rows.sort(key=lambda item: (len(item[1].addresses), len(item[1].loops),
-                                item[1].memory_uses, item[2]["bytes"],
-                                item[0]))
-    return rows, eligible_count, total, callers
-
-
-def next_functions(limit):
-    done = replacements()
-    names = column_map(os.path.join(NAMES_DB, "functions.txt"))
-    rows, _count, total, _callers = collect_eligible(read_rom())
-    rows = [row for row in rows
-            if row[0] not in done and hardware_problem(row[0]) is None]
-    for entry, info, record in rows[:limit]:
-        print("%06X insns=%d bytes=%d loops=%d mem=%d %s"
-              % (entry, len(info.addresses), record["bytes"], len(info.loops),
-                 info.memory_uses, names.get(entry, "-")))
-    print("%d of %d functions are hand-written; %d more can be verified now"
-          % (len(done), total, len(rows)))
-
-
-SHIFT_OPS = frozenset({"asl", "asr", "lsl", "lsr", "rol", "ror", "roxl",
-                       "roxr"})
-
-
-def extra_range(insn, item):
-    if not item.get("extra"):
-        return 0, 0
-    bound = item.get("max_extra") or 0
-    if insn.op == "bcc":
-        return (-14, 0) if insn.length == 2 else (0, bound)
-    if insn.op == "dbcc":
-        return -14, bound
-    if insn.op == "movem":
-        return bound, bound
-    if insn.op in SHIFT_OPS and insn.src is not None \
-            and insn.src.mode == "imm":
-        return bound, bound
-    return 0, bound
-
-
-def emitted_extra_rules(body):
-    rules = {}
-    blocks = re.split(r"(?m)^\s*L_([0-9A-Fa-f]{6}):", body)
-    for index in range(1, len(blocks) - 1, 2):
-        lines = [line.strip() for line in blocks[index + 1].splitlines()
-                 if "c->pending +=" in line]
-        if lines:
-            rules[int(blocks[index], 16)] = re.sub(r"\s+", " ", " ".join(lines))
-    return rules
-
-
-def lump_successors(info, addr, sync):
-    insn = info.insns[addr]
-    candidates = []
-    if insn.flow == "next":
-        candidates.append(addr + insn.length)
-    elif insn.flow == "cond":
-        candidates.append(addr + insn.length)
-        candidates.append(insn.target & 0xFFFFFF)
-    elif insn.flow == "jump":
-        candidates.append(insn.target & 0xFFFFFF)
-    return [target for target in candidates
-            if target in info.insns and target not in sync]
-
-
-def lump_bounds(info, weights, sync, start):
-    color = {start: 1}
-    order = []
-    stack = [(start, iter(lump_successors(info, start, sync)))]
-    while stack:
-        addr, successors = stack[-1]
-        for successor in successors:
-            if color.get(successor) == 1:
-                raise VerifyError("the control-flow cycle through %06X has no "
-                                  "sync point" % successor)
-            if successor not in color:
-                color[successor] = 1
-                stack.append((successor, iter(
-                    lump_successors(info, successor, sync))))
-                break
-        else:
-            color[addr] = 2
-            order.append(addr)
-            stack.pop()
-    best_min = {}
-    best_max = {}
-    choice = {}
-    for addr in order:
-        low, high = weights[addr]
-        successors = lump_successors(info, addr, sync)
-        best_min[addr] = low + (min(best_min[item] for item in successors)
-                                if successors else 0)
-        best_max[addr] = high + (max(best_max[item] for item in successors)
-                                 if successors else 0)
-        if successors:
-            choice[addr] = max(successors, key=lambda item: best_max[item])
-    path = [start]
-    while path[-1] in choice:
-        path.append(choice[path[-1]])
-    return best_min[start], best_max[start], path
-
-
-def natural_sync_points(info):
-    preds = predecessors(info)
-    points = {addr for addr in info.addresses if len(preds[addr]) >= 2}
-    for addr in info.addresses:
-        insn = info.insns[addr]
-        if insn.flow in ("cond", "jump"):
-            target = insn.target & 0xFFFFFF
-            if target in info.insns:
-                points.add(target)
-        if insn.flow == "cond" and addr + insn.length in info.insns:
-            points.add(addr + insn.length)
-    points.discard(info.entry)
-    return {addr for addr in points if info.insns[addr].flow != "ret"}
-
-
-def max_lump(info, weights, sync):
-    return max(lump_bounds(info, weights, sync, start)[1] for start in sync)
-
-
-def suggest_sync(info, weights):
-    sync = {info.entry} | {head for head, _back in info.loops}
-    natural = natural_sync_points(info)
-    anywhere = {addr for addr in info.addresses
-                if addr != info.entry and info.insns[addr].flow != "ret"}
-    while max_lump(info, weights, sync) > LUMP_LIMIT:
-        best = None
-        for rank, pool in ((0, natural), (1, anywhere - natural)):
-            for addr in sorted(pool - sync):
-                value = max_lump(info, weights, sync | {addr})
-                key = (value > LUMP_LIMIT, rank, value, addr)
-                if best is None or key < best[0]:
-                    best = (key, addr)
-        if best is None:
-            return None
-        sync.add(best[1])
-    required = {info.entry} | {head for head, _back in info.loops}
-    removable = sorted(sync - required,
-                       key=lambda addr: (addr in natural, -addr))
-    for addr in removable:
-        if max_lump(info, weights, sync - {addr}) <= LUMP_LIMIT:
-            sync.discard(addr)
-    return sorted(sync - {info.entry})
-
-
-def print_lumps(info, weights, sync):
-    too_long = 0
-    for start in sorted(sync):
-        low, high, path = lump_bounds(info, weights, sync, start)
-        label = "%06X..%06X" % (start, path[-1])
-        print("")
-        print("lump %s instructions=%d min=%d max=%d"
-              % (label, len(path), low, high))
-        if high <= LUMP_LIMIT:
-            continue
-        too_long += 1
-        print("TOO LONG lump %s max=%d limit=%d"
-              % (label, high, LUMP_LIMIT))
-    return too_long
-
-
-def lumps(fn):
-    work = os.path.join(WORK_ROOT, "%06X" % fn)
-    rom = read_rom()
-    record = load_function(fn)
-    if record is None:
-        raise VerifyError("not a function in the analysis")
-    info = FunctionInfo(fn, record, rom)
-    if not info.ok:
-        raise VerifyError("not eligible: %s" % "; ".join(info.reasons))
-    sync = {fn}
-    listed = replacements().get(fn, [])
-    sync.update(listed)
-    os.makedirs(work, exist_ok=True)
-    body = find_original(fn, info)
-    rules = emitted_extra_rules(body)
-    names = column_map(os.path.join(NAMES_DB, "functions.txt"))
-    print("%06X %s" % (fn, names.get(fn, "-")))
-    print("sync=entry %06X%s"
-          % (fn, "" if not listed else " plus "
-             + ",".join("%06X" % item for item in sorted(listed))))
-    print("")
-    print("%-6s %-32s %6s %-12s %s"
-          % ("ADDR", "instruction", "base", "extra", "rule (emitted body)"))
-    weights = {}
-    items = info.record["instructions"]
-    for index, addr in enumerate(info.addresses):
-        insn = info.insns[addr]
-        if items[index].get("extra") and items[index].get("max_extra") is None:
-            raise VerifyError("instruction %06X has a data-dependent extra "
-                              "this tool cannot bound; make it a sync point"
-                              % addr)
-        low, high = extra_range(insn, items[index])
-        weights[addr] = (items[index]["cost"] + low, items[index]["cost"] + high)
-        extra = "%+d" % low if low == high else "%+d..%+d" % (low, high)
-        print("%06X %-32s %6d %-12s %s"
-              % (addr, str(insn), items[index]["cost"], extra,
-                 rules.get(addr, "-")))
-    natural = natural_sync_points(info)
-    suggestion = suggest_sync(info, weights)
-    print("")
-    print("loop heads (a sync point is required in every cycle): %s"
-          % (",".join("%06X" % head for head in sorted(
-              {head for head, _back in info.loops})) or "-"))
-    print("natural sync points (block starts: branch targets, joins and "
-          "the instruction after a conditional branch): %s"
-          % (",".join("%06X" % addr for addr in sorted(natural)) or "-"))
-    if suggestion is None:
-        print("suggest: none found (an instruction alone exceeds the limit)")
-    else:
-        print("suggest sync=%s" % ",".join("%06X" % addr
-                                          for addr in suggestion))
-    if not listed and suggestion is not None:
-        sync = {fn} | set(suggestion)
-        print("lumps below use the suggested set")
-    try:
-        too_long = print_lumps(info, weights, sync)
-    except VerifyError as error:
-        print("")
-        print("CYCLE %s" % error)
-        return 0
-    print("")
-    if too_long:
-        return 0
-    print("OK")
-    return 0
-
-
 def changed_functions():
     listing = subprocess.run(
         ["git", "status", "--porcelain", "-uall", "--", HAND_DIR], cwd=ROOT,
@@ -3880,16 +3393,7 @@ def main():
     verify_parser.add_argument("--states", type=int, default=DEFAULT_STATES)
     verify_parser.add_argument("--seed", type=int)
     verify_parser.add_argument("--jobs", type=int, default=4)
-    next_parser = sub.add_parser("next")
-    next_parser.add_argument("--limit", type=int, default=20)
-    sub.add_parser("sync").add_argument("fn")
     args = parser.parse_args()
-    if args.command == "next":
-        next_functions(args.limit)
-        return 0
-    if args.command == "sync":
-        lumps(address(args.fn))
-        return 0
     if args.fn == ["all"]:
         functions = sorted(replacements())
     else:
