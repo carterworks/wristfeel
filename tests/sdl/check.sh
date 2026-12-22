@@ -8,7 +8,7 @@ cd "$(dirname "$0")/../.."
 fail() { echo "FAIL: sdl $*"; exit 1; }
 run=build/run/sdl
 frames=1400
-game=(build/tests/ristar-sdl-input --rom rom/ristar.md --session-dir "$run/sessions")
+game=(build/tests/ristar-sdl --rom rom/ristar.md --session-dir "$run/sessions")
 rm -rf "$run"
 mkdir -p "$run"
 
@@ -41,7 +41,7 @@ status=0
 grep -q "^ristar: exit: TRAP UNKNOWN TARGET 000301 from 000000 kind r; inputs recorded in .*; report in " "$run/broken.log" || fail "a trap: $(tail -n 1 "$run/broken.log")"
 rm "$run/broken.md"
 
-for test in buttons "controller $run/controller.err"; do
-  build/tests/test_sdl_$test > "$run/test.log" 2>&1 || { cat "$run/test.log"; fail "$test"; }
-done
+build/tests/ristar-sdl buttons > "$run/buttons.log" 2>&1 || { cat "$run/buttons.log"; fail "buttons"; }
+build/tests/ristar-sdl controller "$run/controller.err" > "$run/controller.log" 2> "$run/controller.err" \
+  || { cat "$run/controller.log"; fail "controller"; }
 echo "PASS: sdl"

@@ -197,7 +197,7 @@ const page = {
   },
 };
 
-// The sound device's clock is the real one, as in backend_sdl.c: a frame lasts as long
+// The sound device's clock is the real one, as in src/window/pacing.rs: a frame lasts as long
 // as its sound plays, so the frame time follows how much sound is queued.
 function frameInterval() {
   if (!Atomics.load(control, W.AUDIO_ON)) {

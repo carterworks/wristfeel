@@ -47,16 +47,24 @@ build/gen-decomp/.stamp: $(GEN)/.stamp
 # ---- native binaries ----
 CC := clang
 PLATFORM := $(CARGO)/libristar_platform.a
+# These two hold the platform as well.
+WINDOW := $(CARGO)/libristar_window.a
+WINDOW_TEST := $(CARGO)/libristar_window_test.a
 PLATFORM_SOURCES := $(wildcard src/platform/*.rs) src/platform/Cargo.toml translator/Cargo.toml translator/Cargo.lock Makefile
 
 $(PLATFORM): $(PLATFORM_SOURCES)
 	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-platform
 	@touch $@
 
+$(WINDOW) $(WINDOW_TEST) &: $(PLATFORM_SOURCES) $(wildcard src/window/* tests/sdl/*.rs tests/sdl/Cargo.toml)
+	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-window -p ristar-window-test
+	@touch $(WINDOW) $(WINDOW_TEST)
+
 GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
   -Wno-unused-but-set-variable -Isrc/platform -I$(GEN)
 SHARED_SRCS := $(filter-out src/platform/backend_%,$(wildcard src/platform/*.c))
 HAND_SRCS := $(wildcard src/game/hand/*.c)
+comma := ,
 objects = $(patsubst %.c,build/obj/%.o,$(1))
 
 EXACT := $(call objects,$(wildcard $(GEN)/gen_*.c) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c $(SHARED_SRCS))
@@ -64,25 +72,28 @@ DECOMP := $(call objects,$(wildcard build/gen-decomp/gen_*.c) $(GEN)/z80/z80_dri
 # The original code, but interruptible only where the hand-written functions are: what they must equal.
 REFERENCE := $(filter-out %/defer_set.o,$(EXACT)) build/obj/build/gen-decomp/defer_set.o
 HEADLESS := build/obj/src/platform/backend_headless.o
-SDL := build/obj/src/platform/backend_sdl.o
 
 build/obj/build/gen-decomp/%.o: GAME_CFLAGS := $(subst -I$(GEN),-Ibuild/gen-decomp -I$(GEN),$(GAME_CFLAGS))
-$(SDL): EXTRA_CFLAGS = $(shell pkg-config --cflags sdl2)
 
 build/obj/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	@echo CC $<
-	@$(CC) $(GAME_CFLAGS) $(EXTRA_CFLAGS) -MMD -MP -c $< -o $@
+	@$(CC) $(GAME_CFLAGS) -MMD -MP -c $< -o $@
 
-build/ristar: $(EXACT) $(SDL)
-build/ristar-headless: $(EXACT) $(HEADLESS)
-build/ristar-decomp: $(DECOMP) $(SDL)
-build/ristar-decomp-headless: $(DECOMP) $(HEADLESS)
-build/ristar-reference: $(REFERENCE) $(HEADLESS)
-build/ristar build/ristar-decomp: LIBS = $(shell pkg-config --libs sdl2)
-build/ristar build/ristar-headless build/ristar-decomp build/ristar-decomp-headless build/ristar-reference: $(PLATFORM)
+build/ristar: $(EXACT) $(WINDOW)
+build/ristar-headless: $(EXACT) $(HEADLESS) $(PLATFORM)
+build/ristar-decomp: $(DECOMP) $(WINDOW)
+build/ristar-decomp-headless: $(DECOMP) $(HEADLESS) $(PLATFORM)
+build/ristar-reference: $(REFERENCE) $(HEADLESS) $(PLATFORM)
+build/tests/ristar-sdl: $(EXACT) $(WINDOW_TEST)
+# main.c only calls the audio probe if it is there, and that alone takes nothing out of a library.
+build/ristar build/ristar-decomp build/tests/ristar-sdl: LIBS = $(shell pkg-config --libs sdl2) \
+  -Wl,--require-defined=plat_audio_probe_entry
+build/tests/ristar-sdl: LIBS += $(addprefix -Wl$(comma)--wrap=,main plat_pace_frame SDL_SetWindowFullscreen)
+build/ristar build/ristar-headless build/ristar-decomp build/ristar-decomp-headless build/ristar-reference build/tests/ristar-sdl:
+	@mkdir -p $(@D)
 	@echo LINK $@
-	@$(CC) -g $(filter %.o,$^) $(PLATFORM) $(LIBS) -lm -o $@
+	@$(CC) -g $(filter %.o,$^) $(filter %.a,$^) $(LIBS) -lm -o $@
 
 link-build: build/ristar build/ristar-headless
 link-decomp: build/ristar-decomp build/ristar-decomp-headless
@@ -146,8 +157,8 @@ movies-record: build
 	$(DEV) movies --record
 
 # Needs no ROM: GitHub runs it on every pull request.
-C_FILES = $(shell git ls-files 'src/*.[ch]' 'tests/*.[ch]')
-TIDY_FILES = $(filter-out %backend_sdl.c,$(wildcard src/platform/*.c))
+C_FILES = $(shell git ls-files 'src/*.[ch]')
+TIDY_FILES = $(wildcard src/platform/*.c)
 lint:
 	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-rust lint-hand lint-platform lint-text
 
@@ -173,20 +184,8 @@ format:
 	@clang-format -i $(C_FILES)
 
 test-sdl: all
-	@$(MAKE) build/tests/ristar-sdl-input build/tests/test_sdl_buttons build/tests/test_sdl_controller
+	@$(MAKE) build/tests/ristar-sdl
 	tests/sdl/check.sh
-
-SDL_TEST := $(filter-out %/main.o,$(EXACT)) $(SDL)
-build/obj/tests/sdl/%.o: EXTRA_CFLAGS = $(shell pkg-config --cflags sdl2)
-build/tests/ristar-sdl-input: $(EXACT) $(SDL) build/obj/tests/sdl/sdl_input_script.o
-build/tests/test_sdl_buttons: $(SDL_TEST) build/obj/tests/sdl/test_sdl_buttons.o
-build/tests/test_sdl_controller: $(SDL_TEST) build/obj/tests/sdl/test_sdl_controller.o
-build/tests/ristar-sdl-input: WRAP := -Wl,--wrap=SDL_PollEvent
-build/tests/test_sdl_controller: WRAP := -Wl,--wrap=SDL_SetWindowFullscreen
-build/tests/ristar-sdl-input build/tests/test_sdl_buttons build/tests/test_sdl_controller: $(PLATFORM)
-	@mkdir -p $(@D)
-	@echo LINK $@
-	@$(CC) -g $(filter %.o,$^) $(PLATFORM) $$(pkg-config --libs sdl2) -lm -Wl,--wrap=plat_pace_frame $(WRAP) -o $@
 
 test-web: build web-site
 	tests/web/check.sh
