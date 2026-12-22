@@ -27,8 +27,7 @@ const NOT_CODE: [&str; 6] = [
 const TOTAL_LINES: usize = 35000;
 const FILE_LINES: usize = 1000;
 // Lower a number when its file shrinks, and drop the line at FILE_LINES.
-const LONG_FILES: [(&str, usize); 3] = [
-    ("tools/verify/harness.c", 3476),
+const LONG_FILES: [(&str, usize); 2] = [
     ("translator/src/wasm_emit/parse.rs", 2513),
     ("translator/src/wasm_emit/codegen.rs", 1083),
 ];

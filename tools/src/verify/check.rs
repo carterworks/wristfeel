@@ -20,7 +20,8 @@ use crate::parallel;
 const WORK: &str = "build/work/verify";
 const PLATFORM: &str = "src/platform";
 const NAMES: &str = "build/gen/names.h";
-const HARNESS: &str = "tools/verify/harness.c";
+/// The comparison itself, which cargo builds beside this program.
+const COMPARISON: &str = "libristar_dev.a";
 const HEADERS: [&str; 3] = ["m68k.h", "m68k_hand.h", "bus.h"];
 const HAND_WRITTEN: &str = "src/game/hand";
 
@@ -32,6 +33,7 @@ const COVERED: &str = "-g -fsanitize-coverage=trace-pc-guard";
 
 const SECONDS: &str = "1800";
 const LINES_SHOWN: usize = 300;
+const CASE: &str = "case.json";
 
 /// What `verify` was asked for.
 struct Request {
@@ -45,8 +47,7 @@ impl Request {
         let mut request = Request {
             functions: Vec::new(),
             states: 20000,
-            // The harness reads a signed number.
-            seed: RandomState::new().hash_one(0) >> 1,
+            seed: RandomState::new().hash_one(0),
         };
         let mut rest = arguments;
         loop {
@@ -124,6 +125,9 @@ struct Checker<'a> {
     request: Request,
 }
 
+/// How the comparison stops a function that does not return: it unwinds through it.
+const UNWINDS: &str = "-fexceptions";
+
 /// One of the two harnesses each function is run in.
 struct Harness {
     name: &'static str,
@@ -167,10 +171,13 @@ impl Checker<'_> {
 
         let Original { rom, database, .. } = self.original;
         let seed = self.request.seed;
-        let header = case::header(self.code, database, rom, entry, seed, &text.numbers)?;
-        fs::write(work.join("case_data.h"), header)?;
+        let case = case::case(self.code, database, rom, entry, seed, &text.numbers)?;
+        fs::write(work.join(CASE), serde_json::to_vec(&case)?)?;
         let translated = self.original.translated(entry)?;
-        fs::write(work.join("original.c"), case::original_source(&translated)?)?;
+        fs::write(
+            work.join("original.c"),
+            case::original_source(&translated, entry)?,
+        )?;
 
         self.compile_rewrite(entry, &copy, Build::Game, &work.join("game.o"))?;
         let run = |harness: &Harness| {
@@ -208,11 +215,16 @@ impl Checker<'_> {
         let game = self.game_flags.as_str();
         let flags = match build {
             Build::Game => [game, "-Werror", "", &include],
-            Build::Harness => [game, "-Werror", HARNESS_MEMORY, &include],
+            Build::Harness => [
+                game,
+                "-Werror",
+                &format!("{HARNESS_MEMORY} {UNWINDS}"),
+                &include,
+            ],
             Build::Sanitized => [
                 SANITIZED,
                 STRICT,
-                &format!("{HARNESS_MEMORY} {COVERED}"),
+                &format!("{HARNESS_MEMORY} {COVERED} {UNWINDS}"),
                 &include,
             ],
         };
@@ -230,36 +242,28 @@ impl Checker<'_> {
         let copy = work.join(format!("source/fn_{entry:06X}.c"));
         let rewrite = harness.file(work, "rewrite.o");
         self.compile_rewrite(entry, &copy, harness.build, &rewrite)?;
-        let include = format!("-I{PLATFORM} -I{}", work.display());
-        let flags = [harness.flags, HARNESS_MEMORY, "-std=c11", &include];
+        let include = format!("-I{PLATFORM}");
+        let flags = [
+            harness.flags,
+            HARNESS_MEMORY,
+            UNWINDS,
+            "-std=c11 -w",
+            &include,
+        ];
         let original = harness.file(work, "original.o");
-        compile(
-            &[&flags[..], &["-w"]].concat(),
-            &work.join("original.c"),
-            &original,
-        )?;
-        let comparison = harness.file(work, "harness.o");
-        compile(
-            &[&flags[..], &[STRICT]].concat(),
-            Path::new(HARNESS),
-            &comparison,
-        )?;
-        let bus = harness.file(Path::new(WORK), "bus.o");
+        compile(&flags, &work.join("original.c"), &original)?;
+        let comparison = std::env::current_exe()?.with_file_name(COMPARISON);
         let binary = harness.file(work, "compare");
-        let files = [&rewrite, &original, &bus, &comparison].map(PathBuf::as_path);
-        let output = [Path::new("-o"), &binary];
+        let files = [&rewrite, &original, &comparison].map(PathBuf::as_path);
+        let output = [Path::new("-lm"), Path::new("-o"), &binary];
         clang(&[harness.flags], &[&files[..], &output].concat())?;
 
         let Request { states, seed, .. } = self.request;
         let output = Command::new("timeout")
             .arg(SECONDS)
             .arg(&binary)
-            .arg("rom/ristar.md")
-            .args([
-                seed.to_string(),
-                states.to_string(),
-                (states / 1000).max(2).to_string(),
-            ])
+            .arg(work.join(CASE))
+            .args([seed.to_string(), states.to_string()])
             .env("ASAN_OPTIONS", "detect_leaks=0:abort_on_error=1")
             .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=0")
             .output()?;
@@ -330,11 +334,6 @@ pub fn run(arguments: &[&str]) -> Result<()> {
         fs::copy(Path::new(PLATFORM).join(header), include.join(header))?;
     }
     fs::copy(NAMES, include.join("names.h"))?;
-    for harness in &HARNESSES {
-        let flags = [harness.flags, HARNESS_MEMORY, "-std=c11 -w"];
-        let bus = harness.file(Path::new(WORK), "bus.o");
-        compile(&flags, &Path::new(PLATFORM).join("bus.c"), &bus)?;
-    }
 
     let functions = &checker.request.functions;
     let seed = checker.request.seed;
