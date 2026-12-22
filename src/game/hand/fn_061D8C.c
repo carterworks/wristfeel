@@ -11,10 +11,7 @@
 #define DEPTH_FRAME_SHIFT 6
 #define LAST_FRAME 7
 
-static uint32_t swap_words(uint32_t value)
-{
-  return (value << 16) | (value >> 16);
-}
+static uint32_t swap_words(uint32_t value) { return (value << 16) | (value >> 16); }
 
 void hand_061D8C(struct cpu *c)
 {
@@ -49,7 +46,8 @@ void hand_061D8C(struct cpu *c)
   }
   uint32_t step_x = (uint32_t)(int32_t)(int16_t)perspective_particle_velocity_x_read(particle);
   uint32_t step_y = (uint32_t)(int32_t)(int16_t)perspective_particle_velocity_y_read(particle);
-  uint32_t step_depth = (uint32_t)(int32_t)(int16_t)perspective_particle_velocity_depth_read(particle);
+  uint32_t step_depth =
+      (uint32_t)(int32_t)(int16_t)perspective_particle_velocity_depth_read(particle);
   c->d[1] = step_x << VELOCITY_SHIFT;
   c->d[2] = step_y << VELOCITY_SHIFT;
   c->d[3] = step_depth << VELOCITY_SHIFT;
@@ -89,8 +87,7 @@ void hand_061D8C(struct cpu *c)
   SYNC(0x061DCE);
   uint16_t divisor = (uint16_t)(depth_whole + DEPTH_BIAS);
   c->d[6] = (c->d[6] & 0xFFFF0000u) | divisor;
-  if (divisor == 0)
-    m68k_divide_by_zero(c, 0x061DD8);
+  if (divisor == 0) m68k_divide_by_zero(c, 0x061DD8);
   unsigned divide = m68k_divu_cycles(PROJECTION_SCALE, divisor);
   uint16_t scale = (uint16_t)(PROJECTION_SCALE / divisor);
   c->d[7] = scale | ((uint32_t)(PROJECTION_SCALE % divisor) << 16);

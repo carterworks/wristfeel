@@ -10,8 +10,7 @@ static int multiply_extra_clocks(uint16_t factor)
 {
   uint32_t bit_changes = (((uint32_t)factor << 1) ^ factor) & 0xFFFFu;
   int changes = 0;
-  for (; bit_changes != 0; bit_changes &= bit_changes - 1)
-    changes++;
+  for (; bit_changes != 0; bit_changes &= bit_changes - 1) changes++;
   return 2 * changes * 7;
 }
 

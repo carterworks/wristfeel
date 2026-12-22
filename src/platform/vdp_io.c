@@ -14,12 +14,7 @@
 
 struct vdp vdp;
 
-enum dma_kind {
-  DMA_KIND_68K_ONE_SLOT,
-  DMA_KIND_68K_TWO_SLOT,
-  DMA_KIND_FILL,
-  DMA_KIND_COPY
-};
+enum dma_kind { DMA_KIND_68K_ONE_SLOT, DMA_KIND_68K_TWO_SLOT, DMA_KIND_FILL, DMA_KIND_COPY };
 
 static uint16_t addr_latch;
 static enum dma_kind dma_type;
@@ -50,9 +45,8 @@ static unsigned hcounter_h32(int off)
 
 static unsigned hcounter_h40(int off)
 {
-  static const uint8_t hsync_runs[19] = {
-    16, 17, 20, 20, 20, 18, 20, 20, 20, 19, 19, 20, 20, 20, 18, 20, 20, 20, 17
-  };
+  static const uint8_t hsync_runs[19] = {16, 17, 20, 20, 20, 18, 20, 20, 20, 19,
+                                         19, 20, 20, 20, 18, 20, 20, 20, 17};
   int p = off;
   int first;
 
@@ -101,21 +95,13 @@ static void fifo_frame_update(int64_t now)
   fifo_last_cycles = now;
 }
 
-static int fifo_display_active(void)
-{
-  return !(vdp.status & 0x08) && (vdp.reg[1] & 0x40);
-}
+static int fifo_display_active(void) { return !(vdp.status & 0x08) && (vdp.reg[1] & 0x40); }
 
-static const int slot_offsets_h32[16] = {
-  230, 510, 810, 970, 1130, 1450, 1610, 1770,
-  2090, 2250, 2410, 2730, 2890, 3050, 3350, 3370
-};
+static const int slot_offsets_h32[16] = {230,  510,  810,  970,  1130, 1450, 1610, 1770,
+                                         2090, 2250, 2410, 2730, 2890, 3050, 3350, 3370};
 
-static const int slot_offsets_h40[18] = {
-  352, 820, 948, 1076, 1332, 1460, 1588, 1844,
-  1972, 2100, 2356, 2484, 2612, 2868, 2996, 3124,
-  3364, 3380
-};
+static const int slot_offsets_h40[18] = {352,  820,  948,  1076, 1332, 1460, 1588, 1844, 1972,
+                                         2100, 2356, 2484, 2612, 2868, 2996, 3124, 3364, 3380};
 
 static int64_t fifo_completion(int64_t start, int slots)
 {
@@ -175,10 +161,7 @@ static void recolour_drawn_row(int64_t issued_clock, int64_t window_clock)
   vdp_recolour_row(line);
 }
 
-static int64_t fifo_write_start(int64_t now, int64_t newest)
-{
-  return now < newest ? newest : now;
-}
+static int64_t fifo_write_start(int64_t now, int64_t newest) { return now < newest ? newest : now; }
 
 static void fifo_schedule_write(int64_t now)
 {
@@ -191,8 +174,7 @@ static void fifo_schedule_write(int64_t now)
 
   if (now < newest && now < oldest) cpu_hold_until(oldest);
 
-  fifo_cycles[fifo_idx] = fifo_completion(fifo_write_start(now, newest),
-                                          (vdp.code & 0x06) ? 1 : 2);
+  fifo_cycles[fifo_idx] = fifo_completion(fifo_write_start(now, newest), (vdp.code & 0x06) ? 1 : 2);
 }
 
 uint16_t vdp_read_status(void)
@@ -216,8 +198,10 @@ uint16_t vdp_read_status(void)
 
   oldest = fifo_cycles[fifo_idx];
   newest = fifo_cycles[(fifo_idx + 3) & 3];
-  if (now >= newest) value |= 0x200;
-  else if (now < oldest) value |= 0x100;
+  if (now >= newest)
+    value |= 0x200;
+  else if (now < oldest)
+    value |= 0x100;
 
   vdp.status &= (uint16_t)~0x60;
   vdp.cmd_pending = 0;
@@ -258,15 +242,12 @@ static void vdp_bus_w(uint16_t data)
     vdp.vram[index] = (uint8_t)(data >> 8);
     vdp.vram[index + 1] = (uint8_t)data;
     break;
-  case 0x03:
-    vdp.cram[(vdp.addr & 0x7E) >> 1] = (uint16_t)(data & 0x0EEE);
-    break;
+  case 0x03: vdp.cram[(vdp.addr & 0x7E) >> 1] = (uint16_t)(data & 0x0EEE); break;
   case 0x05:
     index = vdp.addr & 0x7E;
     if (index < 0x50) vdp.vsram[index >> 1] = (uint16_t)(data & 0x07FF);
     break;
-  default:
-    break;
+  default: break;
   }
 
   vdp.addr = (uint16_t)(vdp.addr + vdp.reg[15]);
@@ -312,8 +293,7 @@ static void vdp_reg_write(unsigned index, uint8_t value)
     vdp.reg[index] = value;
   }
 
-  if (recolour_border)
-    recolour_drawn_row(g_cpu.cycles, g_cpu.cycles);
+  if (recolour_border) recolour_drawn_row(g_cpu.cycles, g_cpu.cycles);
 
   if (vdp_irq_level() != old_level) hw_update_irq();
 }
@@ -326,8 +306,8 @@ static int dma_length_from_regs(void)
 
 static void dma_finish(void)
 {
-  uint16_t end = (uint16_t)(((vdp.reg[22] << 8) | vdp.reg[21]) +
-                            ((vdp.reg[20] << 8) | vdp.reg[19]));
+  uint16_t end =
+      (uint16_t)(((vdp.reg[22] << 8) | vdp.reg[21]) + ((vdp.reg[20] << 8) | vdp.reg[19]));
 
   vdp.reg[19] = 0;
   vdp.reg[20] = 0;
@@ -387,9 +367,7 @@ static void dma_fill_bytes(int bytes)
     }
     break;
   }
-  default:
-    vdp.addr = (uint16_t)(vdp.addr + vdp.reg[15] * bytes);
-    break;
+  default: vdp.addr = (uint16_t)(vdp.addr + vdp.reg[15] * bytes); break;
   }
 }
 
@@ -406,19 +384,12 @@ static void dma_copy_bytes(int bytes)
   }
 }
 
-static int dma_blanking(void)
-{
-  return (vdp.status & 0x08) || !(vdp.reg[1] & 0x40);
-}
+static int dma_blanking(void) { return (vdp.status & 0x08) || !(vdp.reg[1] & 0x40); }
 
 static int dma_units_per_line(int type, int h40, int blanking)
 {
   static const uint8_t units[4][2][2] = {
-    { {  16,  18 }, { 161, 198 } },
-    { {   8,   9 }, {  83, 102 } },
-    { {  16,  18 }, { 166, 204 } },
-    { {   8,   9 }, {  83, 102 } }
-  };
+      {{16, 18}, {161, 198}}, {{8, 9}, {83, 102}}, {{16, 18}, {166, 204}}, {{8, 9}, {83, 102}}};
 
   return units[type][blanking ? 1 : 0][h40 ? 1 : 0];
 }
@@ -428,8 +399,8 @@ struct dma_window {
   int64_t end;
 };
 
-static struct dma_window dma_available_window(int64_t cycles, int64_t line_start,
-                                              int frame_h, int rate, int fill_trigger)
+static struct dma_window dma_available_window(int64_t cycles, int64_t line_start, int frame_h,
+                                              int rate, int fill_trigger)
 {
   struct dma_window window;
   int64_t limit;
@@ -456,10 +427,9 @@ static struct dma_grant dma_grant_for(struct dma_window window, int rate, int re
   int64_t span = window.end - window.start;
   int fit = (int)(span * rate / MCLK_PER_LINE);
   int units = remaining < fit ? remaining : fit;
-  int64_t end = units < fit ? window.start + (int64_t)units * MCLK_PER_LINE / rate
-                            : window.end;
+  int64_t end = units < fit ? window.start + (int64_t)units * MCLK_PER_LINE / rate : window.end;
 
-  return (struct dma_grant){ units, end };
+  return (struct dma_grant){units, end};
 }
 
 static void dma_run_68k_bus(int64_t cycles, int64_t line_start, int frame_h)
@@ -467,8 +437,7 @@ static void dma_run_68k_bus(int64_t cycles, int64_t line_start, int frame_h)
   int h40 = vdp.reg[12] & 0x01;
   int rate = dma_units_per_line(dma_type, h40, dma_blanking());
   struct dma_grant grant =
-      dma_grant_for(dma_available_window(cycles, line_start, frame_h, rate, 0),
-                    rate, dma_length);
+      dma_grant_for(dma_available_window(cycles, line_start, frame_h, rate, 0), rate, dma_length);
 
   if (grant.end > g_cpu.cycles) g_cpu.cycles = grant.end;
   if (grant.units > 0) {
@@ -483,8 +452,7 @@ static void dma_run_fill(int64_t cycles, int64_t line_start, int frame_h)
   int h40 = vdp.reg[12] & 0x01;
   int rate = dma_units_per_line(DMA_KIND_FILL, h40, dma_blanking());
   struct dma_grant grant =
-      dma_grant_for(dma_available_window(cycles, line_start, frame_h, rate,
-                                         vdp.dma_fill_pending),
+      dma_grant_for(dma_available_window(cycles, line_start, frame_h, rate, vdp.dma_fill_pending),
                     rate, dma_length);
 
   vdp.status |= 0x02;
@@ -501,8 +469,7 @@ static void dma_run_copy(int64_t cycles, int64_t line_start, int frame_h)
   int h40 = vdp.reg[12] & 0x01;
   int rate = dma_units_per_line(DMA_KIND_COPY, h40, dma_blanking());
   struct dma_grant grant =
-      dma_grant_for(dma_available_window(cycles, line_start, frame_h, rate, 0),
-                    rate, dma_length);
+      dma_grant_for(dma_available_window(cycles, line_start, frame_h, rate, 0), rate, dma_length);
 
   vdp.status |= 0x02;
   dma_end_cycles = grant.end;
@@ -522,22 +489,13 @@ void vdp_dma_update(int64_t cycles, int64_t line_start, int frame_h)
 
   switch (dma_type) {
   case DMA_KIND_68K_ONE_SLOT:
-  case DMA_KIND_68K_TWO_SLOT:
-    dma_run_68k_bus(cycles, line_start, frame_h);
-    break;
-  case DMA_KIND_FILL:
-    dma_run_fill(cycles, line_start, frame_h);
-    break;
-  case DMA_KIND_COPY:
-    dma_run_copy(cycles, line_start, frame_h);
-    break;
+  case DMA_KIND_68K_TWO_SLOT: dma_run_68k_bus(cycles, line_start, frame_h); break;
+  case DMA_KIND_FILL: dma_run_fill(cycles, line_start, frame_h); break;
+  case DMA_KIND_COPY: dma_run_copy(cycles, line_start, frame_h); break;
   }
 }
 
-static void dma_update_now(void)
-{
-  vdp_dma_update(g_cpu.cycles, dma_line_start, dma_frame_h);
-}
+static void dma_update_now(void) { vdp_dma_update(g_cpu.cycles, dma_line_start, dma_frame_h); }
 
 static void dma_start(void)
 {
@@ -591,8 +549,7 @@ void vdp_write_data(uint16_t value)
   unsigned cram_index = 0;
   uint16_t colour = (uint16_t)(value & VDP_COLOUR_BITS_MASK);
 
-  if ((vdp.code & VDP_CODE_DEST_MASK) == VDP_CODE_CRAM &&
-      (vdp.reg[1] & VDP_MODE5_MASK)) {
+  if ((vdp.code & VDP_CODE_DEST_MASK) == VDP_CODE_CRAM && (vdp.reg[1] & VDP_MODE5_MASK)) {
     cram_index = (unsigned)((vdp.addr & 0x7E) >> 1);
     if ((vdp.cram[cram_index] & VDP_COLOUR_BITS_MASK) != colour) {
       if ((vdp.reg[1] & VDP_DISPLAY_ENABLE_MASK) ||
@@ -606,8 +563,7 @@ void vdp_write_data(uint16_t value)
   fifo_schedule_write(now);
   vdp_bus_w(value);
 
-  if (recolour_colour)
-    recolour_drawn_row(now, g_cpu.cycles);
+  if (recolour_colour) recolour_drawn_row(now, g_cpu.cycles);
 
   if (vdp.dma_fill_pending) {
     dma_length = dma_length_from_regs();
@@ -631,19 +587,13 @@ uint16_t vdp_read_data(void)
   case 0x04:
     index = vdp.addr & 0x7E;
     if (index >= 0x50) index = 0;
-    data = (uint16_t)((vdp.vsram[index >> 1] & 0x07FF) |
-                      (fifo_data[fifo_idx] & (uint16_t)~0x07FF));
+    data = (uint16_t)((vdp.vsram[index >> 1] & 0x07FF) | (fifo_data[fifo_idx] & (uint16_t)~0x07FF));
     break;
   case 0x08:
-    data = (uint16_t)(vdp.cram[(vdp.addr & 0x7E) >> 1] |
-                      (fifo_data[fifo_idx] & (uint16_t)~0x0EEE));
+    data = (uint16_t)(vdp.cram[(vdp.addr & 0x7E) >> 1] | (fifo_data[fifo_idx] & (uint16_t)~0x0EEE));
     break;
-  case 0x0C:
-    data = (uint16_t)(vdp.vram[vdp.addr] |
-                      (fifo_data[fifo_idx] & (uint16_t)~0xFF));
-    break;
-  default:
-    break;
+  case 0x0C: data = (uint16_t)(vdp.vram[vdp.addr] | (fifo_data[fifo_idx] & (uint16_t)~0xFF)); break;
+  default: break;
   }
 
   vdp.addr = (uint16_t)(vdp.addr + vdp.reg[15]);

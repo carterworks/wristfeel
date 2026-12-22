@@ -71,7 +71,8 @@ void hand_055CC6(struct cpu *c)
   uint32_t object = c->a[0];
   c->d[3] = with_low_word(c->d[3], blend_object_step_count_read(object));
   c->d[4] = with_low_word(c->d[4], blend_object_step_read(object));
-  unsigned clocks = scale_difference(c, blend_object_first_end_read(object), blend_object_first_start_read(object));
+  unsigned clocks = scale_difference(c, blend_object_first_end_read(object),
+                                     blend_object_first_start_read(object));
   CHARGE(70 + 84 + 84 + clocks);
 
   SYNC(0x055D84);
@@ -82,7 +83,8 @@ void hand_055CC6(struct cpu *c)
 
   SYNC(0x055D86);
   blend_object_first_value_write(object, add_start(c));
-  clocks = scale_difference(c, blend_object_second_end_read(object), blend_object_second_start_read(object));
+  clocks = scale_difference(c, blend_object_second_end_read(object),
+                            blend_object_second_start_read(object));
   CHARGE(28 + 84 + clocks);
 
   SYNC(0x055D98);
@@ -91,7 +93,8 @@ void hand_055CC6(struct cpu *c)
 
   SYNC(0x055D9A);
   blend_object_second_value_write(object, add_start(c));
-  clocks = scale_difference(c, blend_object_third_end_read(object), blend_object_third_start_read(object));
+  clocks = scale_difference(c, blend_object_third_end_read(object),
+                            blend_object_third_start_read(object));
   CHARGE(28 + 84 + clocks);
 
   SYNC(0x055DAC);

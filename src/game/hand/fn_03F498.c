@@ -13,7 +13,8 @@ void hand_03F498(struct cpu *c)
   SYNC(0x03F498);
 
   uint32_t object = c->a[0];
-  uint16_t column = (uint16_t)((uint16_t)(level_object_x_read(object) - LEFT_EDGE_X) >> COLUMN_SHIFT);
+  uint16_t column =
+      (uint16_t)((uint16_t)(level_object_x_read(object) - LEFT_EDGE_X) >> COLUMN_SHIFT);
   uint16_t jitter = (uint16_t)(frame_counter_read() & FRAME_JITTER_MASK);
   c->d[0] = (c->d[0] & 0xFFFF0000u) | jitter;
   uint16_t choice = (uint16_t)((column + COLUMN_BIAS + jitter) & POSITION_COUNT_MASK);

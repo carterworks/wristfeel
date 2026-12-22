@@ -11,7 +11,8 @@ static uint16_t low_bound(uint32_t self, int vertical)
 
 static uint16_t high_bound(uint32_t self, int vertical)
 {
-  return vertical ? layout_region_object_bottom_y_read(self) : layout_region_object_right_x_read(self);
+  return vertical ? layout_region_object_bottom_y_read(self)
+                  : layout_region_object_right_x_read(self);
 }
 
 static enum edge edge_reached(struct cpu *c, uint32_t self, int vertical, uint16_t position,

@@ -33,10 +33,7 @@ enum {
 static uint8_t io_reg[IO_REG_COUNT];
 static unsigned pad_state[2];
 
-int64_t hw_time(void)
-{
-  return (int64_t)hw_frame * HW_FRAME_MCLK + g_cpu.cycles;
-}
+int64_t hw_time(void) { return (int64_t)hw_frame * HW_FRAME_MCLK + g_cpu.cycles; }
 
 void io_reset(void)
 {
@@ -95,10 +92,10 @@ static uint8_t io_chip_read8(uint32_t addr)
   unsigned off = (addr >> 1) & 0x0F;
 
   switch (off) {
-    case IO_REG_PORT_A_DATA: return pad_read(0);
-    case IO_REG_PORT_B_DATA: return pad_read(1);
-    case IO_REG_PORT_C_DATA: return port_c_read();
-    default: return io_reg[off];
+  case IO_REG_PORT_A_DATA: return pad_read(0);
+  case IO_REG_PORT_B_DATA: return pad_read(1);
+  case IO_REG_PORT_C_DATA: return port_c_read();
+  default: return io_reg[off];
   }
 }
 
@@ -107,36 +104,22 @@ static void io_chip_write8(uint32_t addr, uint8_t value)
   unsigned off = (addr >> 1) & 0x0F;
 
   switch (off) {
-    case IO_REG_VERSION:
-    case IO_REG_PORT_A_RXDATA:
-    case IO_REG_PORT_B_RXDATA:
-    case IO_REG_PORT_C_RXDATA:
-      break;
-    case IO_REG_PORT_A_SCTRL:
-    case IO_REG_PORT_B_SCTRL:
-    case IO_REG_PORT_C_SCTRL:
-      io_reg[off] = value & 0xF8;
-      break;
-    default:
-      io_reg[off] = value;
-      break;
+  case IO_REG_VERSION:
+  case IO_REG_PORT_A_RXDATA:
+  case IO_REG_PORT_B_RXDATA:
+  case IO_REG_PORT_C_RXDATA: break;
+  case IO_REG_PORT_A_SCTRL:
+  case IO_REG_PORT_B_SCTRL:
+  case IO_REG_PORT_C_SCTRL: io_reg[off] = value & 0xF8; break;
+  default: io_reg[off] = value; break;
   }
 }
 
-static void zbusreq_write(int bit)
-{
-  sound_bus_request(bit, hw_time());
-}
+static void zbusreq_write(int bit) { sound_bus_request(bit, hw_time()); }
 
-static void zreset_write(int bit)
-{
-  sound_reset_line(bit, hw_time());
-}
+static void zreset_write(int bit) { sound_reset_line(bit, hw_time()); }
 
-static int zbus_granted(void)
-{
-  return sound_bus_granted();
-}
+static int zbus_granted(void) { return sound_bus_granted(); }
 
 static uint8_t zbus_read8(uint32_t addr)
 {
@@ -162,20 +145,20 @@ static int vdp_port(uint32_t addr, unsigned *off)
 static uint16_t vdp_read(uint32_t addr)
 {
   switch (addr & 0x1C) {
-    case 0x00: return vdp_read_data();
-    case 0x04: return vdp_read_status();
-    case 0x08:
-    case 0x0C: return vdp_read_hv();
-    default: return 0xFFFF;
+  case 0x00: return vdp_read_data();
+  case 0x04: return vdp_read_status();
+  case 0x08:
+  case 0x0C: return vdp_read_hv();
+  default: return 0xFFFF;
   }
 }
 
 static void vdp_write(uint32_t addr, uint16_t value)
 {
   switch (addr & 0x1C) {
-    case 0x00: vdp_write_data(value); break;
-    case 0x04: vdp_write_ctrl(value); break;
-    default: break;
+  case 0x00: vdp_write_data(value); break;
+  case 0x04: vdp_write_ctrl(value); break;
+  default: break;
   }
 }
 

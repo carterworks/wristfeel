@@ -98,7 +98,8 @@ void hand_00890C(struct cpu *c)
     m68k_flags_move16(c, TOP_MARGIN);
     CHARGE(56 + 56 + 112);
   } else {
-    m68k_flags_cmp16(c, SCENE_TOP_MARGIN_B, scene_word, (uint16_t)(scene_word - SCENE_TOP_MARGIN_B));
+    m68k_flags_cmp16(c, SCENE_TOP_MARGIN_B, scene_word,
+                     (uint16_t)(scene_word - SCENE_TOP_MARGIN_B));
     CHARGE(56 + 70);
   }
   SYNC(0x008988);
@@ -116,7 +117,8 @@ void hand_00890C(struct cpu *c)
     m68k_flags_move16(c, TALL_PLANE_B_HEIGHT);
     CHARGE(56 + 112);
   } else {
-    m68k_flags_cmp16(c, TALL_PLANE_B_SCENE, scene_word, (uint16_t)(scene_word - TALL_PLANE_B_SCENE));
+    m68k_flags_cmp16(c, TALL_PLANE_B_SCENE, scene_word,
+                     (uint16_t)(scene_word - TALL_PLANE_B_SCENE));
     CHARGE(70);
   }
   CHARGE(112);

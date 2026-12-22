@@ -22,7 +22,8 @@ void hand_025D1E(struct cpu *c)
     clocks += 70;
   }
 
-  wr16(object + object_slot_position_x, (uint16_t)(rd16(parent + object_slot_position_x) + offset_x));
+  wr16(object + object_slot_position_x,
+       (uint16_t)(rd16(parent + object_slot_position_x) + offset_x));
   uint16_t parent_y = rd16(parent + object_slot_position_y);
   uint16_t y = (uint16_t)(parent_y - HEIGHT_ABOVE_PARENT);
   c->d[0] = (c->d[0] & 0xFFFF0000u) | y;

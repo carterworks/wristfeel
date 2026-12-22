@@ -8,7 +8,8 @@ void hand_02DAD8(struct cpu *c)
 {
   SYNC(0x02DAD8);
 
-  uint8_t choice = rd8(palette_line3_colour_3_7_choice_table + rd8(c->a[0] + object_slot_signal_flags));
+  uint8_t choice =
+      rd8(palette_line3_colour_3_7_choice_table + rd8(c->a[0] + object_slot_signal_flags));
   uint32_t entry_offset = (uint32_t)choice * ENTRY_BYTES;
   c->d[0] = entry_offset;
   m68k_flags_move32(c, entry_offset);

@@ -15,7 +15,8 @@
 #define RESET_LINE 192
 #define RESET_VCOUNTER 159
 #define RESET_EXCEPTION_MCLK (40 * MCLK_PER_CPU_CYCLE)
-#define RESET_START_MCLK ((int64_t)(LINES_PER_FRAME - RESET_LINE + RESET_VCOUNTER) * MCLK_PER_LINE + 1004)
+#define RESET_START_MCLK \
+  ((int64_t)(LINES_PER_FRAME - RESET_LINE + RESET_VCOUNTER) * MCLK_PER_LINE + 1004)
 
 unsigned hw_frame;
 
@@ -29,10 +30,7 @@ static int frame_h;
 
 enum event { EV_NONE, EV_LINE_START, EV_VINT_POINT, EV_FRAME_END };
 
-static int64_t line_start_time(void)
-{
-  return (int64_t)next_line * MCLK_PER_LINE;
-}
+static int64_t line_start_time(void) { return (int64_t)next_line * MCLK_PER_LINE; }
 
 static int64_t vint_point_time(void)
 {
@@ -92,8 +90,10 @@ static int line_start(void)
   int64_t when = (int64_t)index * MCLK_PER_LINE;
 
   if (index == 0) {
-    if (vdp.reg[1] & 0x04) frame_h = (vdp.reg[1] & 0x08) ? 240 : 224;
-    else frame_h = 192;
+    if (vdp.reg[1] & 0x04)
+      frame_h = (vdp.reg[1] & 0x08) ? 240 : 224;
+    else
+      frame_h = 192;
     vdp.status = (uint16_t)((vdp.status & 0xFEED) | 0x08);
     vdp_dma_update(0, 0, frame_h);
     int changed = hint_tick();
@@ -142,8 +142,8 @@ void hw_reset(void)
   vdp_reset();
   io_reset();
   memset(ram, 0, sizeof ram);
-  g_cpu.cycles = (RESET_START_MCLK / MCLK_PER_CPU_CYCLE) * MCLK_PER_CPU_CYCLE +
-                 RESET_EXCEPTION_MCLK;
+  g_cpu.cycles =
+      (RESET_START_MCLK / MCLK_PER_CPU_CYCLE) * MCLK_PER_CPU_CYCLE + RESET_EXCEPTION_MCLK;
   g_cpu.irq = 0;
   hw_frame = 0;
   g_cpu.refresh_deadline = (g_cpu.cycles / M68K_REFRESH_PERIOD + 1) * M68K_REFRESH_PERIOD;
@@ -165,17 +165,10 @@ void hw_sync(struct cpu *c)
   for (;;) {
     int64_t when = 0;
     switch (earliest_event(c->cycles, &when)) {
-      case EV_LINE_START:
-        changed |= line_start();
-        break;
-      case EV_VINT_POINT:
-        changed |= vint_point();
-        break;
-      case EV_FRAME_END:
-        frame_end(c);
-        break;
-      case EV_NONE:
-        goto done;
+    case EV_LINE_START: changed |= line_start(); break;
+    case EV_VINT_POINT: changed |= vint_point(); break;
+    case EV_FRAME_END: frame_end(c); break;
+    case EV_NONE: goto done;
     }
   }
 
@@ -202,7 +195,4 @@ int hw_scanline(void)
   return (int)((pos + FIRST_LINE) % LINES_PER_FRAME);
 }
 
-int hw_line_mclk(void)
-{
-  return (int)(g_cpu.cycles % MCLK_PER_LINE);
-}
+int hw_line_mclk(void) { return (int)(g_cpu.cycles % MCLK_PER_LINE); }

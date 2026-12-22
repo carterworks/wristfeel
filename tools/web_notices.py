@@ -31,8 +31,17 @@ Used under the Apache License, Version 2.0, whose text is printed below with the
 
 
 def cargo_metadata(manifest: Path) -> dict:
-    command = ["cargo", "metadata", "--locked", "--format-version", "1",
-               "--filter-platform", TARGET, "--manifest-path", str(manifest)]
+    command = [
+        "cargo",
+        "metadata",
+        "--locked",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        TARGET,
+        "--manifest-path",
+        str(manifest),
+    ]
     return json.loads(subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout)
 
 
@@ -48,14 +57,19 @@ def linked_packages(metadata: dict, root_name: str) -> list[dict]:
             if is_linked and dependency["pkg"] not in seen:
                 seen.add(dependency["pkg"])
                 pending.append(dependency["pkg"])
-    return sorted((packages[key] for key in seen if packages[key]["source"]),
-                  key=lambda package: (package["name"], package["version"]))
+    return sorted(
+        (packages[key] for key in seen if packages[key]["source"]),
+        key=lambda package: (package["name"], package["version"]),
+    )
 
 
 def licence_files(package: dict) -> list[Path]:
     directory = Path(package["manifest_path"]).parent
-    return sorted(path for path in directory.iterdir() if path.is_file()
-                  and path.name.upper().startswith(("LICENSE", "COPYING", "NOTICE")))
+    return sorted(
+        path
+        for path in directory.iterdir()
+        if path.is_file() and path.name.upper().startswith(("LICENSE", "COPYING", "NOTICE"))
+    )
 
 
 def notices(emscripten_root: Path, manifest: Path) -> list[tuple[str, str]]:

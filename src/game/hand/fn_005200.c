@@ -52,7 +52,8 @@ void hand_005200(struct cpu *c)
     clocks += 70;
   } else {
     object_slot_frame_index_write(player, 0);
-    object_slot_flags_write(player, (uint8_t)(object_slot_flags_read(player) | ANIMATION_ENDED_BIT));
+    object_slot_flags_write(player,
+                            (uint8_t)(object_slot_flags_read(player) | ANIMATION_ENDED_BIT));
     index = 0;
     clocks += 56 + 112 + 28 + 140;
   }

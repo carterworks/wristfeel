@@ -2,10 +2,7 @@
 #include "m68k_hand.h"
 #include "names.h"
 
-static uint32_t object_pointer(uint16_t word)
-{
-  return (uint32_t)(int32_t)(int16_t)word;
-}
+static uint32_t object_pointer(uint16_t word) { return (uint32_t)(int32_t)(int16_t)word; }
 
 void hand_00537A(struct cpu *c)
 {

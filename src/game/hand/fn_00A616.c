@@ -2,7 +2,8 @@
 #include "m68k_hand.h"
 #include "names.h"
 
-static uint32_t clamp_moved(struct cpu *c, uint32_t moved, uint32_t delta, uint32_t lower, uint32_t upper)
+static uint32_t clamp_moved(struct cpu *c, uint32_t moved, uint32_t delta, uint32_t lower,
+                            uint32_t upper)
 {
   uint32_t min = rd32(lower);
   m68k_flags_cmp32(c, min, moved, moved - min);
@@ -37,7 +38,8 @@ void hand_00A616(struct cpu *c)
   uint32_t moved_x = x + dx;
   m68k_flags_add32(c, dx, x, moved_x);
   CHARGE(196 + 112 + 126 + 126);
-  c->d[0] = clamp_moved(c, moved_x, camera + camera_block_dx, camera + camera_block_min_x, camera + camera_block_max_x);
+  c->d[0] = clamp_moved(c, moved_x, camera + camera_block_dx, camera + camera_block_min_x,
+                        camera + camera_block_max_x);
 
   SYNC(0x00A64C);
   wr32(camera + camera_block_x, c->d[0]);
@@ -52,7 +54,8 @@ void hand_00A616(struct cpu *c)
   uint32_t moved_y = c->d[0] + dy;
   m68k_flags_add32(c, dy, c->d[0], moved_y);
   CHARGE(126 + 126);
-  c->d[0] = clamp_moved(c, moved_y, camera + camera_block_dy, camera + camera_block_min_y, camera + camera_block_max_y);
+  c->d[0] = clamp_moved(c, moved_y, camera + camera_block_dy, camera + camera_block_min_y,
+                        camera + camera_block_max_y);
   wr32(camera + camera_block_y, c->d[0]);
   m68k_flags_move32(c, c->d[0]);
   CHARGE(112 + 112);

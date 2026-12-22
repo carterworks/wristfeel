@@ -8,10 +8,7 @@
 #define RECOLOURED_LIST_COUNT 6
 #define NEXT_STEP 1
 
-static uint32_t sign_extend_word(uint16_t word)
-{
-  return (uint32_t)(int32_t)(int16_t)word;
-}
+static uint32_t sign_extend_word(uint16_t word) { return (uint32_t)(int32_t)(int16_t)word; }
 
 static uint16_t put_on_palette_line_3(struct cpu *c, uint32_t object)
 {
@@ -37,11 +34,13 @@ void hand_011402(struct cpu *c)
   }
   scene_2_wave_amplitude_write(0);
 
-  c->a[1] = sign_extend_word((uint16_t)(object_list_heads + object_list_heads_layout_routine_b8_list));
+  c->a[1] =
+      sign_extend_word((uint16_t)(object_list_heads + object_list_heads_layout_routine_b8_list));
   c->a[6] = sign_extend_word(rd16(c->a[1]));
   put_on_palette_line_3(c, c->a[6]);
 
-  c->a[1] = sign_extend_word((uint16_t)(object_list_heads + object_list_heads_layout_routine_bc_list));
+  c->a[1] =
+      sign_extend_word((uint16_t)(object_list_heads + object_list_heads_layout_routine_bc_list));
   c->a[6] = sign_extend_word(rd16(c->a[1]));
   c->d[7] = RECOLOURED_LIST_COUNT - 1;
   m68k_flags_move32(c, c->d[7]);
@@ -54,8 +53,7 @@ void hand_011402(struct cpu *c)
     c->a[6] = sign_extend_word(object_slot_next_read(c->a[6]));
     uint16_t remaining = (uint16_t)((uint16_t)c->d[7] - 1);
     c->d[7] = (c->d[7] & 0xFFFF0000u) | remaining;
-    if (remaining == 0xFFFF)
-      break;
+    if (remaining == 0xFFFF) break;
     CHARGE(84 + 56 + 56 + 84 + 84 + 70);
   }
   scene_2_step_write(NEXT_STEP);

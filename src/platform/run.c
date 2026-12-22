@@ -34,9 +34,9 @@ static void usage(void)
           "  --scale N           window scale (default 3)\n"
           "  --wav FILE          write the game's audio as a 48 kHz stereo WAV\n"
           "%s%s",
-          plat_session
-              ? "  --session-dir DIR   record the session's inputs there (default: local/sessions/ in the repository)\n"
-              : "",
+          plat_session ? "  --session-dir DIR   record the session's inputs there (default: "
+                         "local/sessions/ in the repository)\n"
+                       : "",
           plat_interactive
               ? "  --keyboard-too      keep the keyboard's game keys after a controller is used\n"
               : "");
@@ -50,7 +50,7 @@ static const char *value_of(int argc, char **argv, int *i)
 
 int run_parse_args(int argc, char **argv, struct run_options *o)
 {
-  *o = (struct run_options){ .rom = "rom/ristar.md", .scale = 3 };
+  *o = (struct run_options){.rom = "rom/ristar.md", .scale = 3};
 
   for (int i = 1; i < argc; i++) {
     const char *a = argv[i];
@@ -193,8 +193,8 @@ void run_frame_done(void)
 {
   int width = vdp_display_width();
   int16_t audio[2 * SOUND_MAX_FRAME_OUTPUT];
-  size_t audio_frames = sound_frame_end((int64_t)(hw_frame + 1) * HW_FRAME_MCLK, audio,
-                                        SOUND_MAX_FRAME_OUTPUT);
+  size_t audio_frames =
+      sound_frame_end((int64_t)(hw_frame + 1) * HW_FRAME_MCLK, audio, SOUND_MAX_FRAME_OUTPUT);
 
   plat_audio_submit(audio, (int)audio_frames);
 

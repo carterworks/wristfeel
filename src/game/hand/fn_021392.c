@@ -10,7 +10,8 @@ void hand_021392(struct cpu *c)
 {
   SYNC(0x021392);
   uint32_t self = c->a[0];
-  uint8_t slot = rd8(routine_450_release_partner_slot_table + routine_450_object_variant_read(self));
+  uint8_t slot =
+      rd8(routine_450_release_partner_slot_table + routine_450_object_variant_read(self));
   uint32_t state_entry = (uint32_t)(int32_t)(int16_t)routine_450_partner_states + slot;
   uint32_t object_entry = (uint32_t)(int32_t)(int16_t)routine_450_partner_objects + slot + slot;
   uint16_t slot_offset = (uint16_t)(slot + slot);

@@ -6,10 +6,7 @@
 #define HINT_HANDLER_OFFSET 0
 #define FRAME_CALLBACK_OFFSET 4
 
-static uint32_t pair_longword(uint32_t pair, uint32_t offset)
-{
-  return rd32(pair + offset);
-}
+static uint32_t pair_longword(uint32_t pair, uint32_t offset) { return rd32(pair + offset); }
 
 void hand_008F32(struct cpu *c)
 {

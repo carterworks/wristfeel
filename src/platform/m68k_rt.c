@@ -18,8 +18,10 @@ static int m68k_deferred(uint32_t pc)
   unsigned lo = 0, hi = m68k_defer_len;
   while (lo < hi) {
     unsigned mid = lo + (hi - lo) / 2;
-    if (m68k_defer_set[mid] < pc) lo = mid + 1;
-    else hi = mid;
+    if (m68k_defer_set[mid] < pc)
+      lo = mid + 1;
+    else
+      hi = mid;
   }
   return lo < m68k_defer_len && m68k_defer_set[lo] == pc;
 }
@@ -108,15 +110,9 @@ static int m68k_interrupt(struct cpu *c, uint32_t ret_pc, int inside_instruction
   return 0;
 }
 
-int m68k_irq(struct cpu *c, uint32_t ret_pc)
-{
-  return m68k_interrupt(c, ret_pc, 0);
-}
+int m68k_irq(struct cpu *c, uint32_t ret_pc) { return m68k_interrupt(c, ret_pc, 0); }
 
-int m68k_irq_in_insn(struct cpu *c, uint32_t ret_pc)
-{
-  return m68k_interrupt(c, ret_pc, 1);
-}
+int m68k_irq_in_insn(struct cpu *c, uint32_t ret_pc) { return m68k_interrupt(c, ret_pc, 1); }
 
 static m68k_fn *m68k_find(uint32_t pc)
 {
@@ -124,11 +120,12 @@ static m68k_fn *m68k_find(uint32_t pc)
   unsigned lo = 0, hi = m68k_functab_len;
   while (lo < hi) {
     unsigned mid = lo + (hi - lo) / 2;
-    if (m68k_functab[mid].addr < pc) lo = mid + 1;
-    else hi = mid;
+    if (m68k_functab[mid].addr < pc)
+      lo = mid + 1;
+    else
+      hi = mid;
   }
-  if (lo < m68k_functab_len && m68k_functab[lo].addr == pc)
-    return m68k_functab[lo].fn;
+  if (lo < m68k_functab_len && m68k_functab[lo].addr == pc) return m68k_functab[lo].fn;
   return NULL;
 }
 
@@ -185,7 +182,8 @@ _Noreturn void m68k_trap_unknown(struct cpu *c)
   fprintf(stderr, "UNKNOWN TARGET %06X from %06X kind %c\n", to, c->jump_from, c->jump_kind);
   if (m68k_trap_hook) {
     char line[64];
-    snprintf(line, sizeof line, "UNKNOWN TARGET %06X from %06X kind %c", to, c->jump_from, c->jump_kind);
+    snprintf(line, sizeof line, "UNKNOWN TARGET %06X from %06X kind %c", to, c->jump_from,
+             c->jump_kind);
     m68k_trap_hook(c, line);
   }
   exit(3);

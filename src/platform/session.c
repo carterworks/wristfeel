@@ -24,8 +24,8 @@ enum {
   TEXT_MAX = 512,
 };
 
-static const int crash_signals[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT };
-static const int quit_signals[] = { SIGINT, SIGTERM };
+static const int crash_signals[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT};
+static const int quit_signals[] = {SIGINT, SIGTERM};
 
 static int guarded;
 static int movie_fd = -1;
@@ -88,14 +88,14 @@ static const char *unsigned_text(unsigned value, char buffer[16])
 const char *session_signal_name(int sig)
 {
   switch (sig) {
-    case SIGSEGV: return "SIGSEGV";
-    case SIGBUS: return "SIGBUS";
-    case SIGFPE: return "SIGFPE";
-    case SIGILL: return "SIGILL";
-    case SIGABRT: return "SIGABRT";
-    case SIGINT: return "SIGINT";
-    case SIGTERM: return "SIGTERM";
-    default: return "an unexpected signal";
+  case SIGSEGV: return "SIGSEGV";
+  case SIGBUS: return "SIGBUS";
+  case SIGFPE: return "SIGFPE";
+  case SIGILL: return "SIGILL";
+  case SIGABRT: return "SIGABRT";
+  case SIGINT: return "SIGINT";
+  case SIGTERM: return "SIGTERM";
+  default: return "an unexpected signal";
   }
 }
 
@@ -125,7 +125,8 @@ static void write_signal_exit(int sig)
     if (audio_refills) {
       write_text(STDERR_FILENO, "; ");
       write_text(STDERR_FILENO, unsigned_text((unsigned)audio_refills, number));
-      write_text(STDERR_FILENO, audio_refills == 1 ? " audio refill, see " : " audio refills, see ");
+      write_text(STDERR_FILENO,
+                 audio_refills == 1 ? " audio refill, see " : " audio refills, see ");
       write_text(STDERR_FILENO, audio_path);
     }
     write_text(audio_fd, "# totals: ");
@@ -172,7 +173,8 @@ static void remember_trap_text(const char *text, size_t size)
     }
     stderr_line[stderr_line_length] = 0;
     if (!strncmp(stderr_line, "TRAP ", 5) || !strncmp(stderr_line, "UNKNOWN TARGET ", 15))
-      snprintf(trap_text, sizeof trap_text, "%s%s", stderr_line[0] == 'T' ? "" : "TRAP ", stderr_line);
+      snprintf(trap_text, sizeof trap_text, "%s%s", stderr_line[0] == 'T' ? "" : "TRAP ",
+               stderr_line);
     stderr_line_length = 0;
   }
 }
@@ -197,7 +199,7 @@ static ssize_t stderr_copy_write(void *cookie, const char *text, size_t size)
 
 static void copy_stderr(void)
 {
-  cookie_io_functions_t copy = { .write = stderr_copy_write };
+  cookie_io_functions_t copy = {.write = stderr_copy_write};
   FILE *copied = fopencookie(NULL, "w", copy);
 
   if (!copied) return;
@@ -205,9 +207,7 @@ static void copy_stderr(void)
   stderr = copied;
 }
 #else
-static void copy_stderr(void)
-{
-}
+static void copy_stderr(void) {}
 #endif
 
 /* A destructor rather than atexit(): glibc runs destructors after every
@@ -217,13 +217,14 @@ static void write_audio_totals(const char *reason)
   char text[TEXT_MAX + 512];
 
   if (audio_fd < 0) return;
-  snprintf(text, sizeof text,
-           "# totals: %u frames timed, %u audio refill(s), %u frame(s) over budget (longest %.2f ms at "
-           "frame %u), mean frame work %.2f ms, %u audio submit(s) dropped on a full queue, %u session "
-           "write(s) (longest %.3f ms)\n# exit: %s\n",
-           totals.frames, (unsigned)audio_refills, totals.slow_frames, totals.longest_frame_ms,
-           totals.longest_frame, totals.frames ? totals.work_ms / totals.frames : 0.0, totals.dropped_submits,
-           totals.writes, totals.longest_write_ms, reason);
+  snprintf(
+      text, sizeof text,
+      "# totals: %u frames timed, %u audio refill(s), %u frame(s) over budget (longest %.2f ms at "
+      "frame %u), mean frame work %.2f ms, %u audio submit(s) dropped on a full queue, %u session "
+      "write(s) (longest %.3f ms)\n# exit: %s\n",
+      totals.frames, (unsigned)audio_refills, totals.slow_frames, totals.longest_frame_ms,
+      totals.longest_frame, totals.frames ? totals.work_ms / totals.frames : 0.0,
+      totals.dropped_submits, totals.writes, totals.longest_write_ms, reason);
   write_text(audio_fd, text);
   close(audio_fd);
   audio_fd = -1;
@@ -247,8 +248,8 @@ __attribute__((destructor)) static void print_exit_line(void)
              audio_refills == 1 ? "" : "s", audio_path);
   snprintf(line, sizeof line, "ristar: exit: %s%s%s%s%s%s\n", reason,
            abnormal && movie_fd >= 0 ? "; inputs recorded in " : "",
-           abnormal && movie_fd >= 0 ? movie_path : "",
-           report_path[0] ? "; report in " : "", report_path, refills);
+           abnormal && movie_fd >= 0 ? movie_path : "", report_path[0] ? "; report in " : "",
+           report_path, refills);
   write_audio_totals(reason);
   if (movie_fd >= 0) {
     snprintf(trailer, sizeof trailer, "# exit: %s\n# frames: %u\n", reason, (unsigned)frames_done);
@@ -378,10 +379,7 @@ static double now_ms(void)
   return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1e6;
 }
 
-static double frame_budget_ms(void)
-{
-  return (double)HW_FRAME_MCLK * 1000.0 / AUDIO_MASTER_CLOCK;
-}
+static double frame_budget_ms(void) { return (double)HW_FRAME_MCLK * 1000.0 / AUDIO_MASTER_CLOCK; }
 
 /* A failure here costs only the diagnosis, never the session, so it is one
    line and the game goes on. */
@@ -394,15 +392,17 @@ static void open_audio_log(const char *dir, const char *started)
   session_keep_newest(dir, ".audio");
   audio_fd = open(audio_path, O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_CLOEXEC, 0644);
   if (audio_fd < 0) {
-    fprintf(stderr, "ristar: session: no audio log: cannot create %s: %s\n", audio_path, strerror(errno));
+    fprintf(stderr, "ristar: session: no audio log: cannot create %s: %s\n", audio_path,
+            strerror(errno));
     return;
   }
-  snprintf(header, sizeof header,
-           "# ristar audio log, session started %s, pid %ld.\n"
-           "# One line per audio refill (the sound device ran dry: an audible gap) and per frame\n"
-           "# whose work took longer than the %.2f ms frame budget; totals at the end. Times in ms,\n"
-           "# audio queue levels in 48 kHz sample frames (the game aims at %u).\n",
-           started, (long)getpid(), frame_budget_ms(), 3u * 1024u);
+  snprintf(
+      header, sizeof header,
+      "# ristar audio log, session started %s, pid %ld.\n"
+      "# One line per audio refill (the sound device ran dry: an audible gap) and per frame\n"
+      "# whose work took longer than the %.2f ms frame budget; totals at the end. Times in ms,\n"
+      "# audio queue levels in 48 kHz sample frames (the game aims at %u).\n",
+      started, (long)getpid(), frame_budget_ms(), 3u * 1024u);
   write_text(audio_fd, header);
 }
 
@@ -427,26 +427,25 @@ int session_open(const char *dir)
   snprintf(movie_path, sizeof movie_path, "%s/%s-%ld.movie", dir, stamp, (long)getpid());
   movie_fd = open(movie_path, O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_CLOEXEC, 0644);
   if (movie_fd < 0) {
-    fprintf(stderr, "ristar: session: not recorded: cannot create %s: %s\n", movie_path, strerror(errno));
+    fprintf(stderr, "ristar: session: not recorded: cannot create %s: %s\n", movie_path,
+            strerror(errno));
     return 0;
   }
   strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M:%S", &local);
-  snprintf(header, sizeof header,
-           "# ristar session started %s, pid %ld: player 1's pad as the game sampled it,\n"
-           "# one line per change. Replay: build/ristar-headless --rom rom/ristar.md --movie THIS_FILE\n"
-           "# --frames N with N from the frames: line at the end (absent after a kill: the last\n"
-           "# line holds until then).\n",
-           stamp, (long)getpid());
+  snprintf(
+      header, sizeof header,
+      "# ristar session started %s, pid %ld: player 1's pad as the game sampled it,\n"
+      "# one line per change. Replay: build/ristar-headless --rom rom/ristar.md --movie THIS_FILE\n"
+      "# --frames N with N from the frames: line at the end (absent after a kill: the last\n"
+      "# line holds until then).\n",
+      stamp, (long)getpid());
   write_text(movie_fd, header);
   fprintf(stderr, "ristar: session: recording inputs to %s\n", movie_path);
   open_audio_log(dir, stamp);
   return 1;
 }
 
-const char *session_movie_path(void)
-{
-  return movie_fd >= 0 ? movie_path : NULL;
-}
+const char *session_movie_path(void) { return movie_fd >= 0 ? movie_path : NULL; }
 
 int session_note_report(const char *path)
 {
@@ -456,9 +455,12 @@ int session_note_report(const char *path)
 
 void session_record(unsigned frame, unsigned buttons)
 {
-  static const struct { unsigned bit; char letter; } letters[] = {
-    { PAD_UP, 'U' }, { PAD_DOWN, 'D' }, { PAD_LEFT, 'L' }, { PAD_RIGHT, 'R' },
-    { PAD_A, 'A' },  { PAD_B, 'B' },    { PAD_C, 'C' },    { PAD_START, 'S' },
+  static const struct {
+    unsigned bit;
+    char letter;
+  } letters[] = {
+      {PAD_UP, 'U'}, {PAD_DOWN, 'D'}, {PAD_LEFT, 'L'}, {PAD_RIGHT, 'R'},
+      {PAD_A, 'A'},  {PAD_B, 'B'},    {PAD_C, 'C'},    {PAD_START, 'S'},
   };
   char line[32];
   int length;
@@ -487,9 +489,11 @@ struct frame_parts {
 /* Wall time outside the measured calls, minus what the thread did not run
    for, is the game's own work; off-CPU time inside a measured call is that
    call blocking and stays with it. */
-static struct frame_parts frame_parts(double work_ms, double cpu_ms, const struct plat_frame_notes *notes)
+static struct frame_parts frame_parts(double work_ms, double cpu_ms,
+                                      const struct plat_frame_notes *notes)
 {
-  struct frame_parts parts = { .write = frame_write_ms, .picture = notes->present_ms, .events = notes->events_ms };
+  struct frame_parts parts = {
+      .write = frame_write_ms, .picture = notes->present_ms, .events = notes->events_ms};
   double outside_calls = work_ms - parts.write - parts.picture - parts.events;
   double off_cpu = work_ms - cpu_ms - parts.write - parts.picture - parts.events;
 
@@ -520,7 +524,8 @@ static const char *slowest_part(const struct frame_parts *parts)
   return name;
 }
 
-void session_frame_timing(unsigned frame, double work_ms, double cpu_ms, const struct plat_frame_notes *notes)
+void session_frame_timing(unsigned frame, double work_ms, double cpu_ms,
+                          const struct plat_frame_notes *notes)
 {
   char text[512];
   double budget = frame_budget_ms();
@@ -528,8 +533,8 @@ void session_frame_timing(unsigned frame, double work_ms, double cpu_ms, const s
   if (audio_fd >= 0) {
     if (notes->audio_refills) {
       audio_refills += (sig_atomic_t)notes->audio_refills;
-      snprintf(text, sizeof text, "frame %u audio refill: the device ran dry; queue %u -> %u\n", frame,
-               notes->queued_before, notes->queued_after);
+      snprintf(text, sizeof text, "frame %u audio refill: the device ran dry; queue %u -> %u\n",
+               frame, notes->queued_before, notes->queued_after);
       write_text(audio_fd, text);
     }
     if (work_ms > budget) {
@@ -537,10 +542,12 @@ void session_frame_timing(unsigned frame, double work_ms, double cpu_ms, const s
 
       totals.slow_frames++;
       snprintf(text, sizeof text,
-               "frame %u over budget: %.2f ms, mostly %s (game %.2f, not running %.2f, session write %.3f, "
+               "frame %u over budget: %.2f ms, mostly %s (game %.2f, not running %.2f, session "
+               "write %.3f, "
                "picture %.2f, events %.2f in %u); audio queue %u -> %u\n",
-               frame, work_ms, slowest_part(&parts), parts.game, parts.not_running, parts.write, parts.picture,
-               parts.events, notes->events, notes->queued_before, notes->queued_after);
+               frame, work_ms, slowest_part(&parts), parts.game, parts.not_running, parts.write,
+               parts.picture, parts.events, notes->events, notes->queued_before,
+               notes->queued_after);
       write_text(audio_fd, text);
     }
   }
@@ -554,20 +561,11 @@ void session_frame_timing(unsigned frame, double work_ms, double cpu_ms, const s
   frame_write_ms = 0;
 }
 
-void session_running(void)
-{
-  running = 1;
-}
+void session_running(void) { running = 1; }
 
-void session_frames_done(unsigned frames)
-{
-  frames_done = (sig_atomic_t)frames;
-}
+void session_frames_done(unsigned frames) { frames_done = (sig_atomic_t)frames; }
 
-int session_quit_signal(void)
-{
-  return pending_quit_signal;
-}
+int session_quit_signal(void) { return pending_quit_signal; }
 
 static void note(int status, const char *fmt, va_list args)
 {
@@ -587,12 +585,12 @@ void session_exit(int status, const char *fmt, ...)
 }
 
 const struct session_hooks session_hooks = {
-  .open = session_open,
-  .record = session_record,
-  .running = session_running,
-  .frames_done = session_frames_done,
-  .quit_signal = session_quit_signal,
-  .signal_name = session_signal_name,
-  .note_exit = note,
-  .frame_timing = session_frame_timing,
+    .open = session_open,
+    .record = session_record,
+    .running = session_running,
+    .frames_done = session_frames_done,
+    .quit_signal = session_quit_signal,
+    .signal_name = session_signal_name,
+    .note_exit = note,
+    .frame_timing = session_frame_timing,
 };

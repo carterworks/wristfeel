@@ -3,6 +3,7 @@
 
 import re
 import sys
+from itertools import pairwise
 from pathlib import Path
 
 DB = Path(__file__).resolve().parent.parent / "db" / "names"
@@ -50,7 +51,7 @@ def define(where, identifier, value):
 
 def check_overlaps(items):
     items = sorted(items)
-    for (group, start, size, _), (next_group, next_start, _, where) in zip(items, items[1:]):
+    for (group, start, size, _), (next_group, next_start, _, where) in pairwise(items):
         if group == next_group and next_start < start + size:
             errors.append("%s: overlaps the entry before it" % where)
 

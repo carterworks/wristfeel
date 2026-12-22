@@ -4,15 +4,14 @@
    channel's +-8191, and each attenuation step is 2 dB; the mixer adds PSG and
    FM with equal gain, so this table also sets the PSG-to-FM ratio. */
 static const int16_t psg_volume_table[16] = {
-  2040, 1620, 1287, 1022, 812, 645, 512, 407,
-  323, 257, 204, 162, 129, 102, 81, 0,
+    2040, 1620, 1287, 1022, 812, 645, 512, 407, 323, 257, 204, 162, 129, 102, 81, 0,
 };
 
 static void psg_noise_shift(struct psg *p)
 {
   uint16_t state = p->noise.shift;
-  uint16_t feedback = p->noise.white ? (uint16_t)((state ^ (state >> 3)) & 1)
-                                     : (uint16_t)(state & 1);
+  uint16_t feedback =
+      p->noise.white ? (uint16_t)((state ^ (state >> 3)) & 1) : (uint16_t)(state & 1);
 
   p->noise.shift = (uint16_t)((state >> 1) | (feedback << 15));
 }
@@ -109,8 +108,7 @@ static void psg_advance_to_write(struct psg *p, uint64_t master_clock_time)
       p->pending_head = (p->pending_head + 1) & (PSG_PENDING_SAMPLES - 1);
       p->pending_count--;
     }
-    p->pending[(p->pending_head + p->pending_count) & (PSG_PENDING_SAMPLES - 1)] =
-        psg_sample(p);
+    p->pending[(p->pending_head + p->pending_count) & (PSG_PENDING_SAMPLES - 1)] = psg_sample(p);
     p->pending_count++;
     psg_tick(p);
     p->next_sample_mclk += PSG_MCYCLE_MCLK;
@@ -127,8 +125,10 @@ void psg_write(struct psg *p, uint8_t value, uint64_t master_clock_time)
 
     p->latch = (uint8_t)index;
     if (index & 1) {
-      if (channel < 3) p->tone[channel].attenuation = (uint8_t)(value & 15);
-      else p->noise.attenuation = (uint8_t)(value & 15);
+      if (channel < 3)
+        p->tone[channel].attenuation = (uint8_t)(value & 15);
+      else
+        p->noise.attenuation = (uint8_t)(value & 15);
     } else if (channel < 3) {
       uint16_t period = (uint16_t)((p->tone[channel].period & 0x3F0) | (value & 15));
       psg_set_period(&p->tone[channel], period);
@@ -141,11 +141,12 @@ void psg_write(struct psg *p, uint8_t value, uint64_t master_clock_time)
   unsigned index = p->latch;
   unsigned channel = index >> 1;
   if (index & 1) {
-    if (channel < 3) p->tone[channel].attenuation = (uint8_t)(value & 15);
-    else p->noise.attenuation = (uint8_t)(value & 15);
+    if (channel < 3)
+      p->tone[channel].attenuation = (uint8_t)(value & 15);
+    else
+      p->noise.attenuation = (uint8_t)(value & 15);
   } else if (channel < 3) {
-    uint16_t period = (uint16_t)((p->tone[channel].period & 0x00F) |
-                                 ((value & 0x3F) << 4));
+    uint16_t period = (uint16_t)((p->tone[channel].period & 0x00F) | ((value & 0x3F) << 4));
     psg_set_period(&p->tone[channel], period);
   } else {
     psg_set_noise_control(p, (uint8_t)(value & 7));
@@ -166,13 +167,12 @@ size_t psg_samples_until(const struct psg *p, uint64_t master_clock_time)
   size_t count = pending_before(p, master_clock_time);
 
   if (master_clock_time > p->next_sample_mclk)
-    count += (size_t)((master_clock_time - p->next_sample_mclk + PSG_MCYCLE_MCLK - 1) /
-                      PSG_MCYCLE_MCLK);
+    count +=
+        (size_t)((master_clock_time - p->next_sample_mclk + PSG_MCYCLE_MCLK - 1) / PSG_MCYCLE_MCLK);
   return count;
 }
 
-void psg_run_until(struct psg *p, uint64_t master_clock_time, int16_t *mono_out,
-                   size_t capacity)
+void psg_run_until(struct psg *p, uint64_t master_clock_time, int16_t *mono_out, size_t capacity)
 {
   size_t queued = pending_before(p, master_clock_time);
   size_t count = 0;

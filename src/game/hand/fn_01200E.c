@@ -13,7 +13,8 @@ void hand_01200E(struct cpu *c)
   SYNC(0x01200E);
 
   uint16_t screen_y = kill_line_screen_y_read();
-  m68k_flags_cmp16(c, LOWEST_VISIBLE_SCREEN_Y, screen_y, (uint16_t)(screen_y - LOWEST_VISIBLE_SCREEN_Y));
+  m68k_flags_cmp16(c, LOWEST_VISIBLE_SCREEN_Y, screen_y,
+                   (uint16_t)(screen_y - LOWEST_VISIBLE_SCREEN_Y));
   if ((int16_t)screen_y >= LOWEST_VISIBLE_SCREEN_Y) {
     CHARGE(112 + 70 + 112);
     m68k_rts(c);

@@ -45,12 +45,9 @@ struct key_binding {
 };
 
 static const struct key_binding key_bindings[] = {
-  { SDLK_UP, PAD_UP },     { SDLK_DOWN, PAD_DOWN },
-  { SDLK_LEFT, PAD_LEFT }, { SDLK_RIGHT, PAD_RIGHT },
-  { SDLK_a, PAD_A },       { SDLK_z, PAD_A },
-  { SDLK_s, PAD_B },       { SDLK_x, PAD_B },
-  { SDLK_d, PAD_C },       { SDLK_c, PAD_C },
-  { SDLK_RETURN, PAD_START },
+    {SDLK_UP, PAD_UP}, {SDLK_DOWN, PAD_DOWN}, {SDLK_LEFT, PAD_LEFT},    {SDLK_RIGHT, PAD_RIGHT},
+    {SDLK_a, PAD_A},   {SDLK_z, PAD_A},       {SDLK_s, PAD_B},          {SDLK_x, PAD_B},
+    {SDLK_d, PAD_C},   {SDLK_c, PAD_C},       {SDLK_RETURN, PAD_START},
 };
 
 struct pad_binding {
@@ -59,10 +56,14 @@ struct pad_binding {
 };
 
 static const struct pad_binding pad_bindings[] = {
-  { SDL_CONTROLLER_BUTTON_DPAD_UP, PAD_UP },     { SDL_CONTROLLER_BUTTON_DPAD_DOWN, PAD_DOWN },
-  { SDL_CONTROLLER_BUTTON_DPAD_LEFT, PAD_LEFT }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, PAD_RIGHT },
-  { SDL_CONTROLLER_BUTTON_X, PAD_A },            { SDL_CONTROLLER_BUTTON_A, PAD_B },
-  { SDL_CONTROLLER_BUTTON_B, PAD_C },            { SDL_CONTROLLER_BUTTON_START, PAD_START },
+    {SDL_CONTROLLER_BUTTON_DPAD_UP, PAD_UP},
+    {SDL_CONTROLLER_BUTTON_DPAD_DOWN, PAD_DOWN},
+    {SDL_CONTROLLER_BUTTON_DPAD_LEFT, PAD_LEFT},
+    {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, PAD_RIGHT},
+    {SDL_CONTROLLER_BUTTON_X, PAD_A},
+    {SDL_CONTROLLER_BUTTON_A, PAD_B},
+    {SDL_CONTROLLER_BUTTON_B, PAD_C},
+    {SDL_CONTROLLER_BUTTON_START, PAD_START},
 };
 
 static SDL_Window *window;
@@ -118,8 +119,8 @@ static void toggle_fullscreen(void)
 
   if (!window) return;
   flags = SDL_GetWindowFlags(window);
-  SDL_SetWindowFullscreen(window,
-                          (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+  SDL_SetWindowFullscreen(
+      window, (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
 }
 
 static void request_quit(const char *reason)
@@ -129,7 +130,8 @@ static void request_quit(const char *reason)
 
 static double elapsed_ms(uint64_t started)
 {
-  return (double)(SDL_GetPerformanceCounter() - started) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+  return (double)(SDL_GetPerformanceCounter() - started) * 1000.0 /
+         (double)SDL_GetPerformanceFrequency();
 }
 
 static void choose_controller(void)
@@ -146,7 +148,8 @@ static void choose_controller(void)
   for (int i = 0; i < count && !controller; i++) {
     if (!SDL_IsGameController(i)) continue;
     controller = SDL_GameControllerOpen(i);
-    if (controller) controller_id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller));
+    if (controller)
+      controller_id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller));
   }
 }
 
@@ -173,7 +176,8 @@ static void describe_controllers(char *text, size_t size)
       snprintf(text, size, "controller: %s (GameController mapping) is player 1; %d more not used",
                name ? name : "(no name)", others);
     else
-      snprintf(text, size, "controller: %s (GameController mapping) is player 1", name ? name : "(no name)");
+      snprintf(text, size, "controller: %s (GameController mapping) is player 1",
+               name ? name : "(no name)");
     return;
   }
   if (!unmapped) {
@@ -181,10 +185,11 @@ static void describe_controllers(char *text, size_t size)
     return;
   }
   name = SDL_JoystickNameForIndex(first_unmapped);
-  snprintf(text, size,
-           "no controller seen by SDL (keyboard only); %d joystick(s) without a GameController mapping "
-           "not used, first: %s (SDL_GAMECONTROLLERCONFIG can map one)",
-           unmapped, name ? name : "(no name)");
+  snprintf(
+      text, size,
+      "no controller seen by SDL (keyboard only); %d joystick(s) without a GameController mapping "
+      "not used, first: %s (SDL_GAMECONTROLLERCONFIG can map one)",
+      unmapped, name ? name : "(no name)");
 }
 
 /* The names SDL's HIDAPI driver gives Valve's own pads. Steam's virtual pad
@@ -192,7 +197,7 @@ static void describe_controllers(char *text, size_t size)
    Steam applies a game configuration, which is the remedy, not the problem. */
 static int is_steam_pad(const char *name)
 {
-  static const char *const steam_names[] = { "Steam Controller", "Steam Deck" };
+  static const char *const steam_names[] = {"Steam Controller", "Steam Deck"};
 
   for (unsigned i = 0; name && i < sizeof steam_names / sizeof steam_names[0]; i++)
     if (!strncmp(name, steam_names[i], strlen(steam_names[i]))) return 1;
@@ -207,8 +212,10 @@ static void report_steam_pad(void)
   name = SDL_JoystickName(SDL_GameControllerGetJoystick(controller));
   if (!is_steam_pad(name)) return;
   steam_line_printed = 1;
-  fprintf(stderr, "ristar: %s: while Steam runs, its desktop layout may also type keys and open Steam's "
-                  "keyboard; adding ./play to Steam as a non-Steam game stops that\n", name);
+  fprintf(stderr,
+          "ristar: %s: while Steam runs, its desktop layout may also type keys and open Steam's "
+          "keyboard; adding ./play to Steam as a non-Steam game stops that\n",
+          name);
 }
 
 /* SDL also queues an added event for every device present at start-up. */
@@ -231,40 +238,38 @@ static void pump_events(void)
   while (SDL_PollEvent(&e)) {
     notes.events++;
     switch (e.type) {
-      case SDL_QUIT:
-        request_quit("the desktop asked the game to quit (SDL_QUIT)");
+    case SDL_QUIT: request_quit("the desktop asked the game to quit (SDL_QUIT)"); break;
+    case SDL_WINDOWEVENT:
+      if (e.window.event == SDL_WINDOWEVENT_CLOSE)
+        request_quit("window closed");
+      else if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+        release_all_keys();
+      break;
+    case SDL_JOYDEVICEADDED:
+    case SDL_JOYDEVICEREMOVED:
+    case SDL_CONTROLLERDEVICEADDED:
+    case SDL_CONTROLLERDEVICEREMOVED:
+      choose_controller();
+      report_controllers("hot-plug: ");
+      break;
+    case SDL_KEYDOWN:
+      if (e.key.repeat) break;
+      if (e.key.keysym.sym == SDLK_q && (e.key.keysym.mod & KMOD_CTRL)) {
+        request_quit("Ctrl+Q");
         break;
-      case SDL_WINDOWEVENT:
-        if (e.window.event == SDL_WINDOWEVENT_CLOSE) request_quit("window closed");
-        else if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) release_all_keys();
+      }
+      if (e.key.keysym.sym == SDLK_F11 ||
+          (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT))) {
+        toggle_fullscreen();
         break;
-      case SDL_JOYDEVICEADDED:
-      case SDL_JOYDEVICEREMOVED:
-      case SDL_CONTROLLERDEVICEADDED:
-      case SDL_CONTROLLERDEVICEREMOVED:
-        choose_controller();
-        report_controllers("hot-plug: ");
-        break;
-      case SDL_KEYDOWN:
-        if (e.key.repeat) break;
-        if (e.key.keysym.sym == SDLK_q && (e.key.keysym.mod & KMOD_CTRL)) {
-          request_quit("Ctrl+Q");
-          break;
-        }
-        if (e.key.keysym.sym == SDLK_F11 ||
-            (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT))) {
-          toggle_fullscreen();
-          break;
-        }
-        if (!keyboard_ignored && key_button_mask(e.key.keysym.sym))
-          set_key_down(e.key.keysym.scancode, 1);
-        break;
-      case SDL_KEYUP:
-        if (key_button_mask(e.key.keysym.sym))
-          set_key_down(e.key.keysym.scancode, 0);
-        break;
-      default:
-        break;
+      }
+      if (!keyboard_ignored && key_button_mask(e.key.keysym.sym))
+        set_key_down(e.key.keysym.scancode, 1);
+      break;
+    case SDL_KEYUP:
+      if (key_button_mask(e.key.keysym.sym)) set_key_down(e.key.keysym.scancode, 0);
+      break;
+    default: break;
     }
   }
   notes.events_ms += elapsed_ms(started);
@@ -275,14 +280,19 @@ static void report_sound_off_driver(const char *driver, const char *why)
   const char *asked = getenv("SDL_AUDIODRIVER");
 
   if (asked && *asked)
-    fprintf(stderr, "ristar: audio unavailable: audio driver '%s' (SDL_AUDIODRIVER) failed: %s; "
-                    "sound is off, video only\n", asked, why);
+    fprintf(stderr,
+            "ristar: audio unavailable: audio driver '%s' (SDL_AUDIODRIVER) failed: %s; "
+            "sound is off, video only\n",
+            asked, why);
   else if (driver && *driver)
-    fprintf(stderr, "ristar: audio unavailable: audio driver '%s' failed: %s; sound is off, video only\n",
+    fprintf(stderr,
+            "ristar: audio unavailable: audio driver '%s' failed: %s; sound is off, video only\n",
             driver, why);
   else
-    fprintf(stderr, "ristar: audio unavailable: no audio driver could start: %s; sound is off, video only\n",
-            why);
+    fprintf(
+        stderr,
+        "ristar: audio unavailable: no audio driver could start: %s; sound is off, video only\n",
+        why);
 }
 
 static void report_sound_off(const char *why)
@@ -312,7 +322,7 @@ static int64_t mono_ms(void)
 
 static void sleep_ms_step(int ms)
 {
-  struct timespec delay = { .tv_sec = 0, .tv_nsec = (long)ms * 1000000L };
+  struct timespec delay = {.tv_sec = 0, .tv_nsec = (long)ms * 1000000L};
 
   while (nanosleep(&delay, &delay) != 0 && errno == EINTR) {
   }
@@ -421,7 +431,8 @@ static int reap_probe(pid_t pid, int *status_out)
 }
 
 static void probe_take_lines(char *buffer, size_t *used, int *identity_seen, int *init_seen,
-                             int *answer, char *driver, size_t driver_size, char *why, size_t why_size)
+                             int *answer, char *driver, size_t driver_size, char *why,
+                             size_t why_size)
 {
   char *newline;
 
@@ -710,7 +721,7 @@ static void open_audio(void)
 
 static void report_no_video(const char *what)
 {
-  static const char *const display_variables[] = { "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR" };
+  static const char *const display_variables[] = {"DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"};
 
   fprintf(stderr, "ristar: cannot open a window: %s failed: %s\n", what, SDL_GetError());
   fprintf(stderr, "ristar: checked");
@@ -819,10 +830,7 @@ void plat_present(const uint32_t *pixels, int width, int height)
   notes.present_ms += elapsed_ms(started);
 }
 
-void plat_keep_keyboard(int keep)
-{
-  keyboard_too = keep;
-}
+void plat_keep_keyboard(int keep) { keyboard_too = keep; }
 
 static unsigned controller_buttons(void)
 {
@@ -831,7 +839,8 @@ static unsigned controller_buttons(void)
 
   if (!controller) return 0;
   for (unsigned i = 0; i < sizeof pad_bindings / sizeof pad_bindings[0]; i++)
-    if (SDL_GameControllerGetButton(controller, pad_bindings[i].button)) buttons |= pad_bindings[i].pad;
+    if (SDL_GameControllerGetButton(controller, pad_bindings[i].button))
+      buttons |= pad_bindings[i].pad;
   x = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX);
   y = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY);
   if (x <= -STICK_THRESHOLD) buttons |= PAD_LEFT;
@@ -848,7 +857,8 @@ static unsigned controller_buttons(void)
 static void ignore_keyboard(void)
 {
   keyboard_ignored = 1;
-  fprintf(stderr, "ristar: controller in use, keyboard game keys ignored (--keyboard-too to keep both)\n");
+  fprintf(stderr,
+          "ristar: controller in use, keyboard game keys ignored (--keyboard-too to keep both)\n");
 }
 
 static int beyond_dead_zone(SDL_GameControllerAxis axis)
@@ -865,8 +875,10 @@ static int controller_used(void)
   if (!controller) return 0;
   for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; b++)
     if (SDL_GameControllerGetButton(controller, (SDL_GameControllerButton)b)) return 1;
-  return beyond_dead_zone(SDL_CONTROLLER_AXIS_LEFTX) || beyond_dead_zone(SDL_CONTROLLER_AXIS_LEFTY) ||
-         beyond_dead_zone(SDL_CONTROLLER_AXIS_RIGHTX) || beyond_dead_zone(SDL_CONTROLLER_AXIS_RIGHTY);
+  return beyond_dead_zone(SDL_CONTROLLER_AXIS_LEFTX) ||
+         beyond_dead_zone(SDL_CONTROLLER_AXIS_LEFTY) ||
+         beyond_dead_zone(SDL_CONTROLLER_AXIS_RIGHTX) ||
+         beyond_dead_zone(SDL_CONTROLLER_AXIS_RIGHTY);
 }
 
 unsigned plat_poll_pad(int player)
@@ -877,15 +889,9 @@ unsigned plat_poll_pad(int player)
   return keyboard_ignored ? controller_buttons() : key_buttons | controller_buttons();
 }
 
-int plat_quit_requested(void)
-{
-  return quit_reason != NULL;
-}
+int plat_quit_requested(void) { return quit_reason != NULL; }
 
-const char *plat_quit_reason(void)
-{
-  return quit_reason;
-}
+const char *plat_quit_reason(void) { return quit_reason; }
 
 static uint32_t audio_queued_frames(void)
 {

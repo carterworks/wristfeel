@@ -8,8 +8,7 @@ struct z80 g_z80;
 
 static void z80_take_irq(struct z80 *z)
 {
-  if (z->im == 0)
-    z80_trap(z, "interrupt mode 0 needs an opcode from the data bus");
+  if (z->im == 0) z80_trap(z, "interrupt mode 0 needs an opcode from the data bus");
   z80_push16(z, z->pc);
   z->halted = 0;
   z->iff1 = 0;
@@ -59,14 +58,12 @@ void z80_reset(struct z80 *z)
 void z80_image_loaded(struct z80 *z)
 {
   const struct z80_image *image = z->image;
-  if (image == NULL)
-    z80_trap(z, "image loaded without a descriptor");
+  if (image == NULL) z80_trap(z, "image loaded without a descriptor");
   for (unsigned i = 0; i < image->size; i++) {
     uint16_t addr = (uint16_t)(image->base + i);
     uint8_t got = z80_read8(z, addr);
     if (got != image->bytes[i])
-      z80_trap(z, "image mismatch at %04X: got %02X want %02X", addr, got,
-               image->bytes[i]);
+      z80_trap(z, "image mismatch at %04X: got %02X want %02X", addr, got, image->bytes[i]);
   }
   z->run = image->run;
   z->image_ok = 1;
@@ -75,24 +72,18 @@ void z80_image_loaded(struct z80 *z)
 void z80_code_write(struct z80 *z, uint16_t addr)
 {
   const struct z80_image *image = z->image;
-  if (image == NULL || !z->image_ok)
-    return;
-  if (addr < image->base || addr >= (uint16_t)(image->base + image->size))
-    return;
-  if ((uint16_t)(addr - image->base) >= image->code_end)
-    return;
+  if (image == NULL || !z->image_ok) return;
+  if (addr < image->base || addr >= (uint16_t)(image->base + image->size)) return;
+  if ((uint16_t)(addr - image->base) >= image->code_end) return;
   for (unsigned i = 0; i < image->mutable_count; i++) {
-    if (addr >= image->mutable_ranges[i].start &&
-        addr < image->mutable_ranges[i].end)
-      return;
+    if (addr >= image->mutable_ranges[i].start && addr < image->mutable_ranges[i].end) return;
   }
   z80_trap(z, "write into translated code at %04X", addr);
 }
 
 void z80_run(struct z80 *z, int64_t tstates)
 {
-  if (!z->image_ok || z->run == NULL)
-    z80_trap(z, "run before the image was verified");
+  if (!z->image_ok || z->run == NULL) z80_trap(z, "run before the image was verified");
   z->budget_end = z->cycles + tstates;
   for (;;) {
     if (z->nmi) {
@@ -104,12 +95,10 @@ void z80_run(struct z80 *z, int64_t tstates)
       continue;
     }
     if (z->halted) {
-      while (z->cycles < z->budget_end)
-        z->cycles += 4;
+      while (z->cycles < z->budget_end) z->cycles += 4;
       return;
     }
-    if (z->cycles >= z->budget_end)
-      return;
+    if (z->cycles >= z->budget_end) return;
     z->run(z);
   }
 }

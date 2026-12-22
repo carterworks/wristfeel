@@ -17,10 +17,7 @@
 #define ALTERNATE_FRAME_PHASE 0x02
 #define ALTERNATE_FRAME_STEP 3
 
-static uint32_t sign_extend_word(uint16_t value)
-{
-  return (uint32_t)(int32_t)(int16_t)value;
-}
+static uint32_t sign_extend_word(uint16_t value) { return (uint32_t)(int32_t)(int16_t)value; }
 
 void hand_016AF2(struct cpu *c)
 {

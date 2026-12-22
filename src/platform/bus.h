@@ -35,23 +35,22 @@ static inline uint8_t rd8(uint32_t addr)
 static inline uint16_t rd16(uint32_t addr)
 {
   addr &= 0xFFFFFF;
-  if (addr >= 0xE00000)
-    return (uint16_t)((ram[addr & 0xFFFF] << 8) | ram[(addr + 1) & 0xFFFF]);
+  if (addr >= 0xE00000) return (uint16_t)((ram[addr & 0xFFFF] << 8) | ram[(addr + 1) & 0xFFFF]);
   if (addr < 0x400000) return (uint16_t)((rd8(addr) << 8) | rd8(addr + 1));
   if (addr < 0xA00000) return 0xFFFF;
   return io_read16(addr);
 }
 
-static inline uint32_t rd32(uint32_t addr)
-{
-  return ((uint32_t)rd16(addr) << 16) | rd16(addr + 2);
-}
+static inline uint32_t rd32(uint32_t addr) { return ((uint32_t)rd16(addr) << 16) | rd16(addr + 2); }
 
 static inline void wr8(uint32_t addr, uint8_t value)
 {
   addr &= 0xFFFFFF;
   if (addr < 0x400000) return;
-  if (addr >= 0xE00000) { ram[addr & 0xFFFF] = value; return; }
+  if (addr >= 0xE00000) {
+    ram[addr & 0xFFFF] = value;
+    return;
+  }
   if (addr >= 0xA00000) io_write8(addr, value);
 }
 

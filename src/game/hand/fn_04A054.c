@@ -11,7 +11,8 @@ void hand_04A054(struct cpu *c)
   uint8_t substate = rd8(c->a[0] + level_object_substate);
   c->d[0] = substate;
   if ((int8_t)substate < FIRST_FLAGGED_SUBSTATE) {
-    m68k_flags_cmp8(c, FIRST_FLAGGED_SUBSTATE, substate, (uint8_t)(substate - FIRST_FLAGGED_SUBSTATE));
+    m68k_flags_cmp8(c, FIRST_FLAGGED_SUBSTATE, substate,
+                    (uint8_t)(substate - FIRST_FLAGGED_SUBSTATE));
     CHARGE(28 + 84 + 56 + 56 + 112);
     m68k_rts(c);
     return;

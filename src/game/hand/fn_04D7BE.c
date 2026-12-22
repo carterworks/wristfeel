@@ -12,7 +12,8 @@ void hand_04D7BE(struct cpu *c)
   uint32_t object = c->a[0];
   uint8_t substate = rd8(object + level_object_substate);
   if ((int8_t)substate < FIRST_ADVANCING_SUBSTATE) {
-    m68k_flags_cmp8(c, FIRST_ADVANCING_SUBSTATE, substate, (uint8_t)(substate - FIRST_ADVANCING_SUBSTATE));
+    m68k_flags_cmp8(c, FIRST_ADVANCING_SUBSTATE, substate,
+                    (uint8_t)(substate - FIRST_ADVANCING_SUBSTATE));
     CHARGE(112 + 70 + 112);
   } else {
     uint8_t frame = rd8(object + object_slot_frame);

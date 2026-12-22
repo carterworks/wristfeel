@@ -15,7 +15,8 @@ void hand_031D60(struct cpu *c)
   c->a[2] += 2;
   uint16_t colour10 = rd16(c->a[2]);
   c->a[2] += 2;
-  wr16(c->a[3] + (palette_buffer_layout_line3_colour10 - palette_buffer_layout_line3_colour7), colour10);
+  wr16(c->a[3] + (palette_buffer_layout_line3_colour10 - palette_buffer_layout_line3_colour7),
+       colour10);
 
   m68k_flags_move16(c, colour10);
   /* X comes from lsl.w #2 of a byte, which shifts no set bit out. */

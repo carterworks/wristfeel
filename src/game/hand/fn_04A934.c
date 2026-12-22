@@ -35,7 +35,8 @@ void hand_04A934(struct cpu *c)
   CHARGE(84 + 112);
 
   if ((int8_t)spawn_index <= NEAR_SPAWN_INDEX_LIMIT) {
-    m68k_flags_cmp8(c, NEAR_SPAWN_INDEX_LIMIT, spawn_index, (uint8_t)(spawn_index - NEAR_SPAWN_INDEX_LIMIT));
+    m68k_flags_cmp8(c, NEAR_SPAWN_INDEX_LIMIT, spawn_index,
+                    (uint8_t)(spawn_index - NEAR_SPAWN_INDEX_LIMIT));
     CHARGE(56);
     SYNC(0x04A940);
 

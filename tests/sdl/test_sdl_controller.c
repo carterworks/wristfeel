@@ -26,18 +26,18 @@ struct port_value {
   unsigned char high, low;
 };
 
-static const struct port_value idle = { IDLE_HIGH, IDLE_LOW };
-static const struct port_value pressed_up = { 0x3E, 0x32 };
-static const struct port_value pressed_down = { 0x3D, 0x31 };
-static const struct port_value pressed_left = { 0x3B, 0x33 };
-static const struct port_value pressed_right = { 0x37, 0x33 };
-static const struct port_value pressed_a = { 0x3F, 0x23 };
-static const struct port_value pressed_b = { 0x2F, 0x33 };
-static const struct port_value pressed_c = { 0x1F, 0x33 };
-static const struct port_value pressed_start = { 0x3F, 0x13 };
-static const struct port_value pressed_up_left = { 0x3A, 0x32 };
-static const struct port_value pressed_up_right = { 0x36, 0x32 };
-static const struct port_value pressed_right_b = { 0x27, 0x33 };
+static const struct port_value idle = {IDLE_HIGH, IDLE_LOW};
+static const struct port_value pressed_up = {0x3E, 0x32};
+static const struct port_value pressed_down = {0x3D, 0x31};
+static const struct port_value pressed_left = {0x3B, 0x33};
+static const struct port_value pressed_right = {0x37, 0x33};
+static const struct port_value pressed_a = {0x3F, 0x23};
+static const struct port_value pressed_b = {0x2F, 0x33};
+static const struct port_value pressed_c = {0x1F, 0x33};
+static const struct port_value pressed_start = {0x3F, 0x13};
+static const struct port_value pressed_up_left = {0x3A, 0x32};
+static const struct port_value pressed_up_right = {0x36, 0x32};
+static const struct port_value pressed_right_b = {0x27, 0x33};
 
 struct button_case {
   const char *pad_name, *genesis_name;
@@ -46,19 +46,19 @@ struct button_case {
 };
 
 static const struct button_case mapped_buttons[] = {
-  { "dpad-up", "UP", SDL_CONTROLLER_BUTTON_DPAD_UP, &pressed_up },
-  { "dpad-down", "DOWN", SDL_CONTROLLER_BUTTON_DPAD_DOWN, &pressed_down },
-  { "dpad-left", "LEFT", SDL_CONTROLLER_BUTTON_DPAD_LEFT, &pressed_left },
-  { "dpad-right", "RIGHT", SDL_CONTROLLER_BUTTON_DPAD_RIGHT, &pressed_right },
-  { "X", "A", SDL_CONTROLLER_BUTTON_X, &pressed_a },
-  { "A", "B", SDL_CONTROLLER_BUTTON_A, &pressed_b },
-  { "B", "C", SDL_CONTROLLER_BUTTON_B, &pressed_c },
-  { "Start", "START", SDL_CONTROLLER_BUTTON_START, &pressed_start },
-  { "Y", "-", SDL_CONTROLLER_BUTTON_Y, &idle },
-  { "Back", "-", SDL_CONTROLLER_BUTTON_BACK, &idle },
-  { "Guide", "-", SDL_CONTROLLER_BUTTON_GUIDE, &idle },
-  { "LeftShoulder", "-", SDL_CONTROLLER_BUTTON_LEFTSHOULDER, &idle },
-  { "RightShoulder", "-", SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, &idle },
+    {"dpad-up", "UP", SDL_CONTROLLER_BUTTON_DPAD_UP, &pressed_up},
+    {"dpad-down", "DOWN", SDL_CONTROLLER_BUTTON_DPAD_DOWN, &pressed_down},
+    {"dpad-left", "LEFT", SDL_CONTROLLER_BUTTON_DPAD_LEFT, &pressed_left},
+    {"dpad-right", "RIGHT", SDL_CONTROLLER_BUTTON_DPAD_RIGHT, &pressed_right},
+    {"X", "A", SDL_CONTROLLER_BUTTON_X, &pressed_a},
+    {"A", "B", SDL_CONTROLLER_BUTTON_A, &pressed_b},
+    {"B", "C", SDL_CONTROLLER_BUTTON_B, &pressed_c},
+    {"Start", "START", SDL_CONTROLLER_BUTTON_START, &pressed_start},
+    {"Y", "-", SDL_CONTROLLER_BUTTON_Y, &idle},
+    {"Back", "-", SDL_CONTROLLER_BUTTON_BACK, &idle},
+    {"Guide", "-", SDL_CONTROLLER_BUTTON_GUIDE, &idle},
+    {"LeftShoulder", "-", SDL_CONTROLLER_BUTTON_LEFTSHOULDER, &idle},
+    {"RightShoulder", "-", SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, &idle},
 };
 
 struct stick_case {
@@ -69,18 +69,18 @@ struct stick_case {
 };
 
 static const struct stick_case stick_cases[] = {
-  { "left-x -32768", SDL_CONTROLLER_AXIS_LEFTX, -32768, &pressed_left },
-  { "left-x +32767", SDL_CONTROLLER_AXIS_LEFTX, 32767, &pressed_right },
-  { "left-y -32768", SDL_CONTROLLER_AXIS_LEFTY, -32768, &pressed_up },
-  { "left-y +32767", SDL_CONTROLLER_AXIS_LEFTY, 32767, &pressed_down },
-  { "left-x -13106 (dead zone)", SDL_CONTROLLER_AXIS_LEFTX, -(STICK_EDGE - 1), &idle },
-  { "left-x +13106 (dead zone)", SDL_CONTROLLER_AXIS_LEFTX, STICK_EDGE - 1, &idle },
-  { "left-y -13106 (dead zone)", SDL_CONTROLLER_AXIS_LEFTY, -(STICK_EDGE - 1), &idle },
-  { "left-y +13106 (dead zone)", SDL_CONTROLLER_AXIS_LEFTY, STICK_EDGE - 1, &idle },
-  { "left-x -13107 (edge)", SDL_CONTROLLER_AXIS_LEFTX, -STICK_EDGE, &pressed_left },
-  { "left-x +13107 (edge)", SDL_CONTROLLER_AXIS_LEFTX, STICK_EDGE, &pressed_right },
-  { "right-x -32768 (not mapped)", SDL_CONTROLLER_AXIS_RIGHTX, -32768, &idle },
-  { "right-y +32767 (not mapped)", SDL_CONTROLLER_AXIS_RIGHTY, 32767, &idle },
+    {"left-x -32768", SDL_CONTROLLER_AXIS_LEFTX, -32768, &pressed_left},
+    {"left-x +32767", SDL_CONTROLLER_AXIS_LEFTX, 32767, &pressed_right},
+    {"left-y -32768", SDL_CONTROLLER_AXIS_LEFTY, -32768, &pressed_up},
+    {"left-y +32767", SDL_CONTROLLER_AXIS_LEFTY, 32767, &pressed_down},
+    {"left-x -13106 (dead zone)", SDL_CONTROLLER_AXIS_LEFTX, -(STICK_EDGE - 1), &idle},
+    {"left-x +13106 (dead zone)", SDL_CONTROLLER_AXIS_LEFTX, STICK_EDGE - 1, &idle},
+    {"left-y -13106 (dead zone)", SDL_CONTROLLER_AXIS_LEFTY, -(STICK_EDGE - 1), &idle},
+    {"left-y +13106 (dead zone)", SDL_CONTROLLER_AXIS_LEFTY, STICK_EDGE - 1, &idle},
+    {"left-x -13107 (edge)", SDL_CONTROLLER_AXIS_LEFTX, -STICK_EDGE, &pressed_left},
+    {"left-x +13107 (edge)", SDL_CONTROLLER_AXIS_LEFTX, STICK_EDGE, &pressed_right},
+    {"right-x -32768 (not mapped)", SDL_CONTROLLER_AXIS_RIGHTX, -32768, &idle},
+    {"right-y +32767 (not mapped)", SDL_CONTROLLER_AXIS_RIGHTY, 32767, &idle},
 };
 
 struct pad {
@@ -138,9 +138,7 @@ static void advance_frames(int n)
   for (int i = 0; i < n; i++) advance_frame();
 }
 
-void __wrap_plat_pace_frame(void)
-{
-}
+void __wrap_plat_pace_frame(void) {}
 
 static int fullscreen_toggles;
 
@@ -162,16 +160,21 @@ struct game_key {
 };
 
 static const struct game_key game_keys[] = {
-  { "Up", SDLK_UP, SDL_SCANCODE_UP },          { "Down", SDLK_DOWN, SDL_SCANCODE_DOWN },
-  { "Left", SDLK_LEFT, SDL_SCANCODE_LEFT },    { "Right", SDLK_RIGHT, SDL_SCANCODE_RIGHT },
-  { "A", SDLK_a, SDL_SCANCODE_A },             { "Z", SDLK_z, SDL_SCANCODE_Z },
-  { "S", SDLK_s, SDL_SCANCODE_S },             { "X", SDLK_x, SDL_SCANCODE_X },
-  { "D", SDLK_d, SDL_SCANCODE_D },             { "C", SDLK_c, SDL_SCANCODE_C },
-  { "Return", SDLK_RETURN, SDL_SCANCODE_RETURN },
+    {"Up", SDLK_UP, SDL_SCANCODE_UP},
+    {"Down", SDLK_DOWN, SDL_SCANCODE_DOWN},
+    {"Left", SDLK_LEFT, SDL_SCANCODE_LEFT},
+    {"Right", SDLK_RIGHT, SDL_SCANCODE_RIGHT},
+    {"A", SDLK_a, SDL_SCANCODE_A},
+    {"Z", SDLK_z, SDL_SCANCODE_Z},
+    {"S", SDLK_s, SDL_SCANCODE_S},
+    {"X", SDLK_x, SDL_SCANCODE_X},
+    {"D", SDLK_d, SDL_SCANCODE_D},
+    {"C", SDLK_c, SDL_SCANCODE_C},
+    {"Return", SDLK_RETURN, SDL_SCANCODE_RETURN},
 };
 
-static const struct game_key key_right = { "Right", SDLK_RIGHT, SDL_SCANCODE_RIGHT };
-static const struct game_key key_return = { "Return", SDLK_RETURN, SDL_SCANCODE_RETURN };
+static const struct game_key key_right = {"Right", SDLK_RIGHT, SDL_SCANCODE_RIGHT};
+static const struct game_key key_return = {"Return", SDLK_RETURN, SDL_SCANCODE_RETURN};
 
 static void push_key(const struct game_key *key, int down, Uint16 mod)
 {
@@ -203,8 +206,8 @@ static int port_a_is(const struct port_value *want, char *details, size_t size)
 {
   struct port_value got = read_port(PORT_A_DATA, PORT_A_CTRL);
 
-  snprintf(details, size, "port A th=1:0x%02X th=0:0x%02X, expected 0x%02X 0x%02X", got.high, got.low,
-           want->high, want->low);
+  snprintf(details, size, "port A th=1:0x%02X th=0:0x%02X, expected 0x%02X 0x%02X", got.high,
+           got.low, want->high, want->low);
   return got.high == want->high && got.low == want->low;
 }
 
@@ -286,13 +289,14 @@ static void expect_line(const char *name, const char *text, const char *needle)
   char details[512];
   int count = count_lines_with(text, needle);
 
-  snprintf(details, sizeof details, "%s'%s' printed %d time(s); new stderr: %s", count == 1 ? "" : "expected once: ",
-           needle, count, count == 1 ? "" : text);
+  snprintf(details, sizeof details, "%s'%s' printed %d time(s); new stderr: %s",
+           count == 1 ? "" : "expected once: ", needle, count, count == 1 ? "" : text);
   if (count == 1) snprintf(details, sizeof details, "%s", needle);
   result(name, count == 1, details);
 }
 
-static void check_press(const char *name, struct pad *pad, int button, const struct port_value *expect)
+static void check_press(const char *name, struct pad *pad, int button,
+                        const struct port_value *expect)
 {
   char details[256], label[128];
   int held, released;
@@ -317,10 +321,12 @@ static void phase_two_pads_at_start(void)
   attach(&two, "Ristar Test Pad 2", 1);
   start("controller-two-at-start");
   expect_line("start-two-pads-line", new_stderr_lines(),
-              "ristar: controller: Ristar Test Pad 1 (GameController mapping) is player 1; 1 more not used\n");
+              "ristar: controller: Ristar Test Pad 1 (GameController mapping) is player 1; 1 more "
+              "not used\n");
   set_button(&two, SDL_CONTROLLER_BUTTON_A, 1);
   advance_frames(2);
-  result("start-two-pads-second-ignored", port_a_is(&idle, details, sizeof details) && port_b_idle(), details);
+  result("start-two-pads-second-ignored",
+         port_a_is(&idle, details, sizeof details) && port_b_idle(), details);
   set_button(&two, SDL_CONTROLLER_BUTTON_A, 0);
   check_press("start-two-pads-first-is-player-1", &one, SDL_CONTROLLER_BUTTON_A, &pressed_b);
   SDL_JoystickClose(one.joystick);
@@ -340,9 +346,10 @@ static void phase_joystick_only(void)
   result("joystick-only-has-no-mapping", !SDL_IsGameController(stick.device_index),
          "SDL sees it as a joystick without a GameController mapping");
   start("controller-joystick-only");
-  expect_line("joystick-only-line", new_stderr_lines(),
-              "ristar: no controller seen by SDL (keyboard only); 1 joystick(s) without a GameController "
-              "mapping not used, first: Ristar Test Stick (SDL_GAMECONTROLLERCONFIG can map one)\n");
+  expect_line(
+      "joystick-only-line", new_stderr_lines(),
+      "ristar: no controller seen by SDL (keyboard only); 1 joystick(s) without a GameController "
+      "mapping not used, first: Ristar Test Stick (SDL_GAMECONTROLLERCONFIG can map one)\n");
   for (int b = 0; b < 12; b++) set_button(&stick, b, 1);
   set_axis(&stick, 0, -32768);
   SDL_JoystickSetVirtualHat(stick.joystick, 0, SDL_HAT_UP);
@@ -361,16 +368,19 @@ static void phase_hot_plug(void)
   const char *text;
 
   start("controller-hot-plug");
-  expect_line("start-none-line", new_stderr_lines(), "ristar: no controller seen by SDL (keyboard only)\n");
+  expect_line("start-none-line", new_stderr_lines(),
+              "ristar: no controller seen by SDL (keyboard only)\n");
 
   attach(&one, "Ristar Test Pad 1", 1);
   advance_frames(2);
-  expect_line("attach-after-start-line", new_stderr_lines(),
-              "ristar: hot-plug: controller: Ristar Test Pad 1 (GameController mapping) is player 1\n");
+  expect_line(
+      "attach-after-start-line", new_stderr_lines(),
+      "ristar: hot-plug: controller: Ristar Test Pad 1 (GameController mapping) is player 1\n");
 
   for (unsigned i = 0; i < sizeof mapped_buttons / sizeof mapped_buttons[0]; i++) {
     char name[96];
-    snprintf(name, sizeof name, "button-%s-is-%s", mapped_buttons[i].pad_name, mapped_buttons[i].genesis_name);
+    snprintf(name, sizeof name, "button-%s-is-%s", mapped_buttons[i].pad_name,
+             mapped_buttons[i].genesis_name);
     check_press(name, &one, mapped_buttons[i].button, mapped_buttons[i].expect);
   }
   for (unsigned i = 0; i < sizeof stick_cases / sizeof stick_cases[0]; i++) {
@@ -401,18 +411,21 @@ static void phase_hot_plug(void)
   detach(&one);
   advance_frames(2);
   result("detach-while-held-releases", port_a_is(&idle, details, sizeof details), details);
-  expect_line("detach-line", new_stderr_lines(), "ristar: hot-plug: no controller seen by SDL (keyboard only)\n");
+  expect_line("detach-line", new_stderr_lines(),
+              "ristar: hot-plug: no controller seen by SDL (keyboard only)\n");
 
   attach(&one, "Ristar Test Pad 1", 1);
   advance_frames(2);
-  expect_line("reattach-line", new_stderr_lines(),
-              "ristar: hot-plug: controller: Ristar Test Pad 1 (GameController mapping) is player 1\n");
+  expect_line(
+      "reattach-line", new_stderr_lines(),
+      "ristar: hot-plug: controller: Ristar Test Pad 1 (GameController mapping) is player 1\n");
   check_press("reattach-works", &one, SDL_CONTROLLER_BUTTON_START, &pressed_start);
 
   attach(&two, "Ristar Test Pad 2", 1);
   advance_frames(2);
   expect_line("second-pad-line", new_stderr_lines(),
-              "ristar: hot-plug: controller: Ristar Test Pad 1 (GameController mapping) is player 1; 1 more not used\n");
+              "ristar: hot-plug: controller: Ristar Test Pad 1 (GameController mapping) is player "
+              "1; 1 more not used\n");
   set_button(&two, SDL_CONTROLLER_BUTTON_X, 1);
   advance_frames(2);
   result("second-pad-ignored", port_a_is(&idle, details, sizeof details) && port_b_idle(), details);
@@ -423,8 +436,9 @@ static void phase_hot_plug(void)
   detach(&one);
   advance_frames(2);
   text = new_stderr_lines();
-  expect_line("first-detached-second-takes-over-line", text,
-              "ristar: hot-plug: controller: Ristar Test Pad 2 (GameController mapping) is player 1\n");
+  expect_line(
+      "first-detached-second-takes-over-line", text,
+      "ristar: hot-plug: controller: Ristar Test Pad 2 (GameController mapping) is player 1\n");
   check_press("second-pad-now-player-1", &two, SDL_CONTROLLER_BUTTON_B, &pressed_c);
 
   {
@@ -436,7 +450,8 @@ static void phase_hot_plug(void)
     SDL_PushEvent(&e);
     set_button(&two, SDL_CONTROLLER_BUTTON_DPAD_UP, 1);
     advance_frames(2);
-    result("keyboard-ignored-next-to-pad", port_a_is(&pressed_up, details, sizeof details), details);
+    result("keyboard-ignored-next-to-pad", port_a_is(&pressed_up, details, sizeof details),
+           details);
     set_button(&two, SDL_CONTROLLER_BUTTON_DPAD_UP, 0);
     e.type = SDL_KEYUP;
     SDL_PushEvent(&e);
@@ -445,7 +460,8 @@ static void phase_hot_plug(void)
 
   detach(&two);
   advance_frames(2);
-  expect_line("last-detach-line", new_stderr_lines(), "ristar: hot-plug: no controller seen by SDL (keyboard only)\n");
+  expect_line("last-detach-line", new_stderr_lines(),
+              "ristar: hot-plug: no controller seen by SDL (keyboard only)\n");
   plat_shutdown();
 }
 
@@ -469,7 +485,8 @@ static void phase_controller_takes_over(void)
 
   push_key(&key_right, 1, KMOD_NONE);
   advance_frames(2);
-  result("keyboard-works-before-any-pad", port_a_is(&pressed_right, details, sizeof details), details);
+  result("keyboard-works-before-any-pad", port_a_is(&pressed_right, details, sizeof details),
+         details);
   push_key(&key_right, 0, KMOD_NONE);
   advance_frames(2);
 
@@ -494,14 +511,16 @@ static void phase_controller_takes_over(void)
   text = new_stderr_lines();
   ok &= count_lines_with(text, switch_line) == 0;
   result("stick-noise-in-dead-zone-does-not-switch", ok,
-         ok ? "sticks at 13106 on both axes: no switch line, keyboard Right still reaches the game" : text);
+         ok ? "sticks at 13106 on both axes: no switch line, keyboard Right still reaches the game"
+            : text);
   for (int axis = 0; axis < 4; axis++) set_axis(&pad, axis, 0);
 
   set_button(&pad, SDL_CONTROLLER_BUTTON_A, 1);
   advance_frames(2);
   text = new_stderr_lines();
   expect_line("first-pad-input-prints-switch-line", text, switch_line);
-  result("key-held-across-switch-is-released", port_a_is(&pressed_b, details, sizeof details), details);
+  result("key-held-across-switch-is-released", port_a_is(&pressed_b, details, sizeof details),
+         details);
   set_button(&pad, SDL_CONTROLLER_BUTTON_A, 0);
   advance_frames(2);
   push_key(&key_right, 0, KMOD_NONE);
@@ -520,7 +539,8 @@ static void phase_controller_takes_over(void)
     push_key(&game_keys[i], 0, KMOD_NONE);
     advance_frames(2);
   }
-  result("mapped-keys-ignored-after-switch", ok, ok ? "all 11 game keys leave port A idle" : details);
+  result("mapped-keys-ignored-after-switch", ok,
+         ok ? "all 11 game keys leave port A idle" : details);
 
   push_key(&key_return, 1, KMOD_NONE);
   advance_frames(2);
@@ -544,9 +564,9 @@ static void phase_controller_takes_over(void)
          "no second line after more pad input");
 
   fullscreen_toggles = 0;
-  push_key(&(struct game_key){ "F11", SDLK_F11, SDL_SCANCODE_F11 }, 1, KMOD_NONE);
+  push_key(&(struct game_key){"F11", SDLK_F11, SDL_SCANCODE_F11}, 1, KMOD_NONE);
   advance_frames(2);
-  push_key(&(struct game_key){ "F11", SDLK_F11, SDL_SCANCODE_F11 }, 0, KMOD_NONE);
+  push_key(&(struct game_key){"F11", SDLK_F11, SDL_SCANCODE_F11}, 0, KMOD_NONE);
   advance_frames(2);
   snprintf(details, sizeof details, "fullscreen toggled %d time(s)", fullscreen_toggles);
   result("f11-still-works-after-switch", fullscreen_toggles == 1, details);
@@ -555,7 +575,8 @@ static void phase_controller_takes_over(void)
   ok = port_a_is(&idle, label, sizeof label);
   push_key(&key_return, 0, KMOD_LALT);
   advance_frames(2);
-  snprintf(details, sizeof details, "fullscreen toggled %d time(s) in all; %s", fullscreen_toggles, label);
+  snprintf(details, sizeof details, "fullscreen toggled %d time(s) in all; %s", fullscreen_toggles,
+           label);
   result("alt-return-still-works-after-switch", fullscreen_toggles == 2 && ok, details);
 
   detach(&pad);
@@ -567,18 +588,20 @@ static void phase_controller_takes_over(void)
   push_key(&key_right, 0, KMOD_NONE);
   advance_frames(2);
 
-  push_key(&(struct game_key){ "Q", SDLK_q, SDL_SCANCODE_Q }, 1, KMOD_LCTRL);
+  push_key(&(struct game_key){"Q", SDLK_q, SDL_SCANCODE_Q}, 1, KMOD_LCTRL);
   plat_poll_pad(0);
   snprintf(details, sizeof details, "quit requested: %d, reason: %s", plat_quit_requested(),
            plat_quit_reason() ? plat_quit_reason() : "(none)");
   result("ctrl-q-still-works-after-switch",
-         plat_quit_requested() && plat_quit_reason() && !strcmp(plat_quit_reason(), "Ctrl+Q"), details);
+         plat_quit_requested() && plat_quit_reason() && !strcmp(plat_quit_reason(), "Ctrl+Q"),
+         details);
 
   restart("controller-new-session", 0);
   new_stderr_lines();
   push_key(&key_right, 1, KMOD_NONE);
   advance_frames(2);
-  result("next-session-starts-with-keyboard", port_a_is(&pressed_right, details, sizeof details), details);
+  result("next-session-starts-with-keyboard", port_a_is(&pressed_right, details, sizeof details),
+         details);
   push_key(&key_right, 0, KMOD_NONE);
   advance_frames(2);
 
@@ -600,11 +623,13 @@ static void phase_controller_takes_over(void)
   advance_frames(2);
   text = new_stderr_lines();
   ok &= count_lines_with(text, switch_line) == 0;
-  result("keyboard-too-keeps-both", ok, ok ? "keyboard Right with pad Up, then pad A: both reach port A; no switch line"
-                                           : details);
+  result("keyboard-too-keeps-both", ok,
+         ok ? "keyboard Right with pad Up, then pad A: both reach port A; no switch line"
+            : details);
   push_key(&key_return, 1, KMOD_NONE);
   advance_frames(2);
-  result("keyboard-too-return-still-start", port_a_is(&pressed_start, details, sizeof details), details);
+  result("keyboard-too-return-still-start", port_a_is(&pressed_start, details, sizeof details),
+         details);
   push_key(&key_return, 0, KMOD_NONE);
   advance_frames(2);
   detach(&pad);
@@ -640,7 +665,8 @@ static void expect_no_steam_line(const char *case_name, struct pad *pad, const c
   attach(pad, pad_name, 1);
   advance_frames(2);
   count = count_lines_with(new_stderr_lines(), "desktop layout");
-  snprintf(details, sizeof details, "pad named '%s' plugged in: %d warning line(s)", pad_name, count);
+  snprintf(details, sizeof details, "pad named '%s' plugged in: %d warning line(s)", pad_name,
+           count);
   result(case_name, count == 0, details);
   detach(pad);
   advance_frames(2);
@@ -696,7 +722,8 @@ int main(int argc, char **argv)
   SDL_QuitSubSystem(SDL_INIT_JOYSTICK);
   if (real_devices != 0) {
     printf("FAIL: sdl-controller SDL sees %d joystick(s) before any virtual one is attached; "
-           "the test must run where no real device is visible\n", real_devices);
+           "the test must run where no real device is visible\n",
+           real_devices);
     return 1;
   }
   printf("controller: SDL sees no joystick before the test attaches its virtual ones\n");

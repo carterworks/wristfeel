@@ -16,7 +16,8 @@ void hand_0239A8(struct cpu *c)
   uint16_t offset = (uint16_t)(player_object_layout_x_read(player) - level_object_x_read(object));
   uint16_t scaled_offset = (uint16_t)(offset << 2);
 
-  uint16_t speed_index = (uint16_t)(rd8(random_value + random_value_layout_high_word_low_byte) & SPEED_INDEX_MASK);
+  uint16_t speed_index =
+      (uint16_t)(rd8(random_value + random_value_layout_high_word_low_byte) & SPEED_INDEX_MASK);
   uint16_t speed = rd16(jump_toward_player_speed_table + (uint32_t)(speed_index + speed_index));
   int clocks = 0;
   clocks += 112 + 56 + 84 + 84 + 70 + 84 + 56 + 28 + 98 + 28;

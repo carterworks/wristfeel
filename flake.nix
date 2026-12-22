@@ -10,12 +10,14 @@
     in {
       devShells = forAll (pkgs: let
         site = with pkgs; [ gnumake pkg-config python3 cargo rustc lld emscripten nodejs ];
-        native = with pkgs; [ gnumake pkg-config python3 cargo rustc lld clippy rustfmt SDL2 ];
+        lint = with pkgs; [ cargo rustc lld clippy rustfmt clang-tools ruff gnumake git python3 ];
+        native = lint ++ [ pkgs.pkg-config pkgs.SDL2 ];
         shell = pkgs.mkShell.override { stdenv = pkgs.clangStdenv; };
       in {
         default = shell { packages = native; };
         # What the web page needs and nothing else: CI builds it in this shell.
         site = pkgs.mkShell { packages = site; };
+        lint = pkgs.mkShell { packages = lint; };
         web = shell { packages = native ++ site ++ [ pkgs.chromium ]; };
       });
 

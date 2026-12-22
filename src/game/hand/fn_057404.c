@@ -43,8 +43,10 @@ void hand_057404(struct cpu *c)
   uint16_t pointer_offset = (uint16_t)(next_step * 4);
   c->d[0] = with_low_word(c->d[0], pointer_offset);
   m68k_flags_add16(c, (uint16_t)(next_step * 2), (uint16_t)(next_step * 2), pointer_offset);
-  c->a[1] = rd32(palette_toggle_line0_colours_12_15_table + (uint32_t)(int32_t)(int16_t)pointer_offset);
-  c->a[2] = (uint32_t)(int32_t)(int16_t)(uint16_t)(palette_saved_copy + palette_saved_copy_layout_line0_colours_12_13);
+  c->a[1] =
+      rd32(palette_toggle_line0_colours_12_15_table + (uint32_t)(int32_t)(int16_t)pointer_offset);
+  c->a[2] = (uint32_t)(int32_t)(int16_t)(uint16_t)(palette_saved_copy +
+                                                   palette_saved_copy_layout_line0_colours_12_13);
   c->d[7] = ROW_LONGS - 1;
   m68k_flags_move32(c, c->d[7]);
   clocks += 84 + 28 + 28 + 126 + 56 + 28;
@@ -60,8 +62,7 @@ void hand_057404(struct cpu *c)
     m68k_flags_move32(c, colours);
     uint16_t longs_left = (uint16_t)((uint16_t)c->d[7] - 1);
     c->d[7] = with_low_word(c->d[7], longs_left);
-    if (longs_left == 0xFFFF)
-      break;
+    if (longs_left == 0xFFFF) break;
     CHARGE(140 + 70);
   }
   uint8_t slot_bits = level_scene_slot_bits_read();

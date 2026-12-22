@@ -27,8 +27,7 @@ void hand_057122(struct cpu *c)
     c->a[2] += 4;
     uint16_t remaining = (uint16_t)(c->d[7] - 1);
     c->d[7] = (c->d[7] & 0xFFFF0000u) | remaining;
-    if (remaining == 0xFFFF)
-      break;
+    if (remaining == 0xFFFF) break;
     CHARGE(84 + 84 + 70);
   }
 

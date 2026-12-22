@@ -29,8 +29,7 @@ void hand_022C74(struct cpu *c)
     m68k_flags_move16(c, 0);
     uint16_t remaining = (uint16_t)(c->d[1] - 1);
     c->d[1] = (c->d[1] & 0xFFFF0000u) | remaining;
-    if (remaining == 0xFFFF)
-      break;
+    if (remaining == 0xFFFF) break;
     CHARGE(84 + 56 + 56 + 70);
   }
 

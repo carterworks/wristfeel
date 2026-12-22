@@ -15,13 +15,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  rust:
+  lint:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - run: ./dev test-rust
+      - run: ./dev lint
 
   build:
     runs-on: ubuntu-latest
@@ -38,7 +38,7 @@ jobs:
   deploy:
     # Skipped until Pages is turned on for the repository (source: GitHub Actions).
     if: github.ref == 'refs/heads/main' && github.event.repository.has_pages
-    needs: [rust, build]
+    needs: [lint, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

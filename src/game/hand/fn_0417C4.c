@@ -16,7 +16,8 @@ void hand_0417C4(struct cpu *c)
   player_object_layout_interaction_mode_write(player, 0);
   grab_search_active_write(0);
   player_object_layout_state_write(player, RELEASED_STATE);
-  player_object_layout_status_write(c->a[0], (uint8_t)(player_object_layout_status_read(c->a[0]) & ~STATUS_INTERACTING_BIT));
+  player_object_layout_status_write(
+      c->a[0], (uint8_t)(player_object_layout_status_read(c->a[0]) & ~STATUS_INTERACTING_BIT));
   action_repeat_count_write(ONE_REPEAT);
   object_slot_facing_write(player, (uint8_t)(object_slot_facing_read(player) & ~FACING_BIT));
   uint8_t flags = object_slot_flags_read(player);

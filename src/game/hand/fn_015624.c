@@ -10,15 +10,9 @@
 #define HALF_TURN 0x80
 #define ANGLE_SECTOR_SHIFT 4
 
-static uint32_t with_low_word(uint32_t reg, uint16_t value)
-{
-  return (reg & 0xFFFF0000u) | value;
-}
+static uint32_t with_low_word(uint32_t reg, uint16_t value) { return (reg & 0xFFFF0000u) | value; }
 
-static uint32_t with_low_byte(uint32_t reg, uint8_t value)
-{
-  return (reg & 0xFFFFFF00u) | value;
-}
+static uint32_t with_low_byte(uint32_t reg, uint8_t value) { return (reg & 0xFFFFFF00u) | value; }
 
 static uint16_t angle_sector_offset(uint8_t angle)
 {

@@ -19,7 +19,9 @@ void hand_03A57C(struct cpu *c)
   }
 
   /* movea.w: the address is a word, sign-extended into a1. */
-  uint32_t colour_byte = (uint32_t)(int16_t)((palette_saved_copy + palette_saved_copy_layout_last_colour_low_byte) & 0xFFFF);
+  uint32_t colour_byte =
+      (uint32_t)(int16_t)((palette_saved_copy + palette_saved_copy_layout_last_colour_low_byte) &
+                          0xFFFF);
   c->a[1] = colour_byte;
   uint8_t colour = rd8(colour_byte);
   uint16_t stepped = (uint16_t)(colour + COLOUR_STEP);

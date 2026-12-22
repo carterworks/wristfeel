@@ -58,8 +58,7 @@ void hand_05745E(struct cpu *c)
     m68k_flags_move32(c, colours);
     uint16_t longs_left = (uint16_t)((uint16_t)c->d[7] - 1);
     c->d[7] = with_low_word(c->d[7], longs_left);
-    if (longs_left == 0xFFFF)
-      break;
+    if (longs_left == 0xFFFF) break;
     CHARGE(140 + 70);
   }
   uint8_t slot_bits = level_scene_slot_bits_read();

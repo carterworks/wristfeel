@@ -16,7 +16,8 @@ void hand_0C9D1A(struct cpu *c)
   SYNC(0x0C9D1A);
 
   uint32_t channel = c->a[5];
-  sound_channel_modulation_control_write(channel, (uint8_t)(sound_channel_modulation_control_read(channel) | VIBRATO_ENABLE));
+  sound_channel_modulation_control_write(
+      channel, (uint8_t)(sound_channel_modulation_control_read(channel) | VIBRATO_ENABLE));
   sound_channel_vibrato_pointer_write(channel, c->a[4]);
   sound_channel_vibrato_delay_write(channel, next_sequence_byte(c));
   sound_channel_vibrato_speed_write(channel, next_sequence_byte(c));

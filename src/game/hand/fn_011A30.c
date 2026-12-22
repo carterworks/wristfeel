@@ -78,7 +78,8 @@ void hand_011A30(struct cpu *c)
     }
   }
   CHARGE(70);
-  uint8_t turned = (uint8_t)((level_script_flags_read() ^ MOVING_UP_BIT) | PAUSED_BIT | PAUSE_COUNT_BITS);
+  uint8_t turned =
+      (uint8_t)((level_script_flags_read() ^ MOVING_UP_BIT) | PAUSED_BIT | PAUSE_COUNT_BITS);
   level_script_flags_write((uint8_t)(level_script_flags_read() ^ MOVING_UP_BIT));
   level_script_flags_write((uint8_t)(level_script_flags_read() | PAUSED_BIT));
   level_script_flags_write(turned);

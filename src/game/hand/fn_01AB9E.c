@@ -42,7 +42,8 @@ void hand_01AB9E(struct cpu *c)
   object_slot_velocity_y_write(player, BOUNCE_VELOCITY_Y);
   player_object_layout_level_flag_write(player, 0);
   m68k_flags_move8(c, 0);
-  player_object_layout_motion_flags_write(player, (uint8_t)(player_object_layout_motion_flags_read(player) | AIRBORNE_BIT));
+  player_object_layout_motion_flags_write(
+      player, (uint8_t)(player_object_layout_motion_flags_read(player) | AIRBORNE_BIT));
   uint8_t launch_flags = player_object_layout_launch_flags_read(player);
   player_object_layout_launch_flags_write(player, (uint8_t)(launch_flags & ~LAUNCH_CLEAR_BIT));
   c->z = (uint8_t)((launch_flags & LAUNCH_CLEAR_BIT) == 0);
@@ -50,7 +51,8 @@ void hand_01AB9E(struct cpu *c)
 
   SYNC(0x01ABDC);
   player_object_layout_state_write(player, BOUNCE_STATE);
-  player_object_layout_state_write(player, (uint8_t)(player_object_layout_state_read(player) | STATE_STARTED_BIT));
+  player_object_layout_state_write(
+      player, (uint8_t)(player_object_layout_state_read(player) | STATE_STARTED_BIT));
   object_slot_frame_timer_write(player, 0);
   object_slot_animation_write(player, BOUNCE_ANIMATION);
   uint8_t next_frame = rd8(player_bounce_frame_index_table + object_slot_frame_index_read(player));

@@ -150,8 +150,7 @@ void hand_016E6A(struct cpu *c)
     wr16(c->a[0] + object_slot_state, state);
     m68k_flags_move16(c, state);
     CHARGE(140 + 70 + 112 + 112);
-    if (attach != ATTACH_RELEASE_HELD)
-      CHARGE(84 + 140);
+    if (attach != ATTACH_RELEASE_HELD) CHARGE(84 + 140);
     m68k_rts(c);
     return;
   }

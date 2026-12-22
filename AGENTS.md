@@ -10,6 +10,7 @@ Everything runs through `./dev`, which supplies the toolchain: `./dev TARGET`, o
 
 - `./play`: build and play. `./dev web-serve`: the same in a browser.
 - `./dev test`: every check. Run it before a merge. `ALL=1` replays the long movies too.
+- `./dev lint`: style and size limits only, in seconds. `./dev format` fixes the layout.
 - `./dev next`: functions that can be decompiled now, easiest first.
 - `./dev verify`: check the hand-written functions you changed against the original (`FN="ADDR ..."` picks them).
 - `./dev sync-points FN=ADDR`: where a hand-written function must allow interrupts.
@@ -26,6 +27,11 @@ When the game stops at a trap, a jump target is missing from `db/`:
   Addresses, names and notes about them are fine.
 - Nothing in the game interprets ROM or RAM bytes as instructions at run time.
 - Never copy emulator source into `src/`.
-- Never weaken or dodge a check to get it to pass.
+- Never weaken or dodge a check to get it to pass: no `allow`, `noqa` or `clang-format off`, no raised limit in
+  `tests/limits.py`. Only the owner changes those.
+- One change is one short branch off `main` and one pull request. Once it is merged, delete its branch and worktree.
+  There is no second long-lived branch.
+- Replace, don't add beside: the old way goes in the same pull request as the new one.
+- A new test or tool must catch what no existing one does. `./dev test` stays under ten minutes.
 - `local/` holds the owner's recordings. Nothing deletes them.
 - No comments except to say why. No other documentation: put it in names, types and checks.

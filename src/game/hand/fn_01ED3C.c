@@ -13,7 +13,8 @@ void hand_01ED3C(struct cpu *c)
   SYNC(0x01ED3C);
 
   uint32_t player = c->a[0];
-  object_slot_flags_write(player, (uint8_t)(object_slot_flags_read(player) | SPRITE_LOW_PRIORITY_BIT));
+  object_slot_flags_write(player,
+                          (uint8_t)(object_slot_flags_read(player) | SPRITE_LOW_PRIORITY_BIT));
   uint8_t scene = scene_id_read();
   CHARGE(84 + 140 + 28 + 84 + 56);
   uint16_t table_index;

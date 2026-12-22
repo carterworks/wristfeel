@@ -16,7 +16,8 @@ void hand_037404(struct cpu *c)
   if (object_slot_routine_read(object) == ROUTINE_2EC) {
     CHARGE(70);
   } else {
-    object_slot_frame_write(object, (uint8_t)(object_slot_frame_read(object) + OTHER_ROUTINE_FRAME_STEP));
+    object_slot_frame_write(object,
+                            (uint8_t)(object_slot_frame_read(object) + OTHER_ROUTINE_FRAME_STEP));
     row_offset = OTHER_ROUTINE_ROW_OFFSET;
     CHARGE(56 + 140 + 28);
   }

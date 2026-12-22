@@ -2,8 +2,7 @@
 #include "m68k_hand.h"
 #include "names.h"
 
-static void initialize_slot_fields(uint32_t slot, uint16_t handler,
-                                   uint8_t row, uint8_t column)
+static void initialize_slot_fields(uint32_t slot, uint16_t handler, uint8_t row, uint8_t column)
 {
   level_object_handler_write(slot, handler);
   level_object_slot_row_write(slot, row);
@@ -27,8 +26,7 @@ void hand_015AFC(struct cpu *c)
   c->a[1] = slot;
   initialize_slot_fields(slot, 0x28, 1, 0);
   level_object_owner_write(slot, owner);
-  slot = (uint32_t)(int32_t)(int16_t)level_object_slots
-         + level_object_slots_layout_upper_slots;
+  slot = (uint32_t)(int32_t)(int16_t)level_object_slots + level_object_slots_layout_upper_slots;
   c->a[1] = slot;
   initialize_slot_fields(slot, 0x2C, 0, 1);
   level_object_owner_write(slot, owner);

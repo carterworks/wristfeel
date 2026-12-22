@@ -11,7 +11,8 @@ void hand_00A136(struct cpu *c)
   c->d[0] = entry_offset;
   m68k_flags_add16(c, scene, scene, entry_offset);
 
-  uint32_t handler_offset = (uint32_t)(int32_t)(int16_t)rd16(scene_level_script_offset_table + entry_offset);
+  uint32_t handler_offset =
+      (uint32_t)(int32_t)(int16_t)rd16(scene_level_script_offset_table + entry_offset);
   uint32_t handler = scene_level_script_offset_table + handler_offset;
   c->a[1] = handler;
 

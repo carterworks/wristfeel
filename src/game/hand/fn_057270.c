@@ -13,10 +13,7 @@ static int muls_clocks(uint16_t source)
   return 266 + transitions * 2 * 7;
 }
 
-static uint32_t square(int16_t value)
-{
-  return (uint32_t)((int32_t)value * (int32_t)value);
-}
+static uint32_t square(int16_t value) { return (uint32_t)((int32_t)value * (int32_t)value); }
 
 void hand_057270(struct cpu *c)
 {
