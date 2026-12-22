@@ -4,3 +4,4 @@ mod abi;
 #[cfg(target_family = "wasm")]
 mod emscripten_heap;
 mod psg;
+mod ym2612;
