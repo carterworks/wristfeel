@@ -1,5 +1,13 @@
 # Ristar (Sega Genesis) as a native program
 
+**Play it in your browser: <https://carterworks.github.io/wristfeel/>**
+
+Bring your own ROM of Ristar (USA, Europe) and drop it on the page; there is nothing to install.
+Your browser translates it into a program and runs that. The ROM is never uploaded, and neither the page nor this repository contains any of it.
+This is a fan project, not affiliated with or endorsed by Sega. Ristar belongs to Sega.
+
+## What this is
+
 The game's 68000 machine code is statically translated ahead of time to C and compiled with clang.
 In the decompiled build, translated functions are replaced one by one with readable hand-written C; each replacement is checked against the translated version, and the exact build is the pure translation.
 The game contains no interpreter of game code.
@@ -81,7 +89,9 @@ With sound on, the game and the reference emulator become different playthroughs
 ## Play in the browser
 
 A page translates your ROM to WebAssembly in your browser and plays it, with sound; nothing on the server comes from the ROM.
-You need Nix, your own `rom/ristar.md` (the SHA-1 above), and a browser tested with Chromium 158.
+It is published at <https://carterworks.github.io/wristfeel/>; you need your own ROM (the SHA-1 above). It is tested with Chromium 158.
+
+To build and serve it yourself you need Nix and `rom/ristar.md`:
 
 ```
 ./dev web-build
