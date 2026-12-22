@@ -2,7 +2,7 @@ use crate::text::{Error, hex06};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::functions::{Analysis, Function};
-use crate::m68k_core::{Insn, Mode, Op, Segment, base_cost};
+use crate::m68k_core::{Image, Insn, Mode, Op, Segment, base_cost};
 use crate::m68k_emit::{CValue, Ctx, Flow, emit_insn, u32_literal};
 
 pub const HARDWARE_START: i64 = 0xA0_0000;
@@ -429,6 +429,15 @@ impl Program {
 
     pub fn analysis(&self) -> &Analysis {
         &self.analysis
+    }
+
+    pub fn image(&self) -> &Image {
+        &self.analysis.image
+    }
+
+    pub fn runs_from_ram(&self, addr: i64) -> bool {
+        let segment = self.image().segment_of(addr);
+        segment.is_some_and(|segment| segment.base != 0)
     }
 
     pub fn functions(&self) -> &BTreeMap<i64, Function> {

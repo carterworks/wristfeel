@@ -4,4 +4,6 @@ mod replacements;
 mod sync;
 mod translate;
 
-pub use translate::{cycles, translate};
+pub use metadata::{CallTarget, Exit, ExitKind};
+pub use program::Program;
+pub use translate::{cycles, original_program, translate};

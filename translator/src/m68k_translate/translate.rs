@@ -294,3 +294,9 @@ fn defer_set(addresses: &[i64]) -> String {
     );
     out
 }
+
+/// The program as the ROM holds it, before anything replaces a function.
+pub fn original_program(rom: &[u8], database: &Database) -> Result<Program, Error> {
+    let analysis = analyze(loaded_image(rom, database)?, database, [])?;
+    Ok(Program::new(analysis, [], BTreeMap::new()))
+}
