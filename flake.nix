@@ -10,8 +10,8 @@
     in {
       devShells = forAll (pkgs: let
         site = with pkgs; [ gnumake cargo rustc lld emscripten nodejs ];
-        lint = with pkgs; [ cargo rustc lld clippy rustfmt clang-tools ruff ast-grep gnumake git ];
-        native = lint ++ [ pkgs.pkg-config pkgs.SDL2 pkgs.python3 ];
+        lint = with pkgs; [ cargo rustc lld clippy rustfmt clang-tools ast-grep gnumake git ];
+        native = lint ++ [ pkgs.pkg-config pkgs.SDL2 ];
         shell = pkgs.mkShell.override { stdenv = pkgs.clangStdenv; };
       in {
         default = shell { packages = native; };

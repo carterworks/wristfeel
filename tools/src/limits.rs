@@ -8,7 +8,7 @@ use anyhow::{Result, ensure};
 use regex::bytes::Regex;
 
 const TOP_LEVEL: &str = ".clang-format .clang-tidy .github .gitignore AGENTS.md CLAUDE.md LICENSE LICENSES \
-    Makefile README.md THIRD_PARTY.md db dev flake.lock flake.nix movies play rom ruff.toml src tests tools translator web";
+    Makefile README.md THIRD_PARTY.md db dev flake.lock flake.nix movies play rom src tests tools translator web";
 const DOCUMENTS: [(&str, usize); 4] = [
     ("AGENTS.md", 60),
     ("CLAUDE.md", 1),
@@ -27,8 +27,7 @@ const NOT_CODE: [&str; 6] = [
 const TOTAL_LINES: usize = 35000;
 const FILE_LINES: usize = 1000;
 // Lower a number when its file shrinks, and drop the line at FILE_LINES.
-const LONG_FILES: [(&str, usize); 4] = [
-    ("tools/verify/leaf.py", 1997),
+const LONG_FILES: [(&str, usize); 3] = [
     ("tools/verify/harness.c", 3476),
     ("translator/src/wasm_emit/parse.rs", 2513),
     ("translator/src/wasm_emit/codegen.rs", 1083),

@@ -1,6 +1,6 @@
 # Ristar as a native program
 
-Rust is the only compiled language we write; the C and Python still here are being ported, so add none.
+Rust is the only compiled language we write; the C still here is being ported, so add none.
 
 `translator/` (Rust) turns the ROM into C, or into WebAssembly in the browser, using the code addresses
 listed in `db/`. `src/platform` is the console's hardware. `src/game/hand/` holds the readable C that replaces
