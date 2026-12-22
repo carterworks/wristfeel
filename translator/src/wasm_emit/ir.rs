@@ -154,6 +154,12 @@ pub(crate) struct Origin {
     pub line: u32,
 }
 
+impl std::fmt::Display for Origin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}", self.file, self.line)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Signature {
     pub params: Vec<VType>,
@@ -222,9 +228,10 @@ impl Expr {
     }
 
     pub fn as_const(&self) -> Option<i64> {
-        match self.kind {
-            ExprKind::Const(value) => Some(value),
-            _ => None,
+        if let ExprKind::Const(value) = self.kind {
+            Some(value)
+        } else {
+            None
         }
     }
 

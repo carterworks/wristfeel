@@ -55,7 +55,71 @@ pub fn extra_max_cycles(insn: &Insn) -> Option<i64> {
         Op::Mulu | Op::Muls => Some(32),
         Op::Divu => Some(136),
         Op::Divs => Some(156),
-        _ => None,
+        Op::Illegal
+        | Op::OriCcr
+        | Op::OriSr
+        | Op::Ori
+        | Op::AndiCcr
+        | Op::AndiSr
+        | Op::Andi
+        | Op::Subi
+        | Op::Addi
+        | Op::EoriCcr
+        | Op::EoriSr
+        | Op::Eori
+        | Op::Cmpi
+        | Op::Btst
+        | Op::Movep
+        | Op::Move
+        | Op::Movea
+        | Op::Chk
+        | Op::Lea
+        | Op::MoveFromSr
+        | Op::MoveToCcr
+        | Op::MoveToSr
+        | Op::Negx
+        | Op::Clr
+        | Op::Neg
+        | Op::Not
+        | Op::Nbcd
+        | Op::Swap
+        | Op::Pea
+        | Op::Ext
+        | Op::Tst
+        | Op::Tas
+        | Op::Jsr
+        | Op::Jmp
+        | Op::Trap
+        | Op::Link
+        | Op::Unlk
+        | Op::MoveUsp
+        | Op::Reset
+        | Op::Nop
+        | Op::Stop
+        | Op::Rte
+        | Op::Rts
+        | Op::Trapv
+        | Op::Rtr
+        | Op::Addq
+        | Op::Subq
+        | Op::Bra
+        | Op::Bsr
+        | Op::Moveq
+        | Op::Or
+        | Op::Sbcd
+        | Op::Sub
+        | Op::Suba
+        | Op::Subx
+        | Op::Cmp
+        | Op::Cmpa
+        | Op::Cmpm
+        | Op::Eor
+        | Op::And
+        | Op::Abcd
+        | Op::Exg
+        | Op::Add
+        | Op::Adda
+        | Op::Addx => None,
     }
 }
 
@@ -188,7 +252,7 @@ impl<'a> ProgramFlow<'a> {
         ));
     }
 
-    fn dispatch_call(&mut self, ctx: &mut Ctx<'_>, pc: String) {
+    fn dispatch_call(&mut self, ctx: &mut Ctx<'_>, pc: &str) {
         ctx.emit(format!("c->pc = {pc};"));
         ctx.emit(format!("c->jump_from = 0x{:06X}u;", ctx.insn().addr));
         ctx.emit("c->jump_kind = 'c';");
@@ -258,7 +322,7 @@ impl Flow for ProgramFlow<'_> {
         if self.program.is_translated(target) {
             ctx.emit(format!("fn_{target:06X}(c);"));
         } else {
-            self.dispatch_call(ctx, u32_literal(target));
+            self.dispatch_call(ctx, &u32_literal(target));
         }
         self.resume(ctx, return_addr);
         self.goto(ctx, return_addr);
@@ -268,7 +332,7 @@ impl Flow for ProgramFlow<'_> {
         let local = ctx.new_local("target");
         ctx.emit(format!("uint32_t {local} = {addr_c_expr};"));
         self.push_return(ctx, return_addr);
-        self.dispatch_call(ctx, format!("({local}) & 0xFFFFFFu"));
+        self.dispatch_call(ctx, &format!("({local}) & 0xFFFFFFu"));
         self.resume(ctx, return_addr);
         self.goto(ctx, return_addr);
     }

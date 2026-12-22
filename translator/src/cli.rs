@@ -42,7 +42,6 @@ pub fn run() -> Result<()> {
                 let name = format!("ramcode_{}.bin", block.name);
                 write(&out.join(name), &block.decompress(&rom)?)?;
             }
-            println!("translated {} functions", translation.functions);
             Ok(())
         }
         "z80" => write(out, z80::driver_source(&rom, &database)?.as_bytes()),

@@ -122,7 +122,7 @@ fn visit_gotos(stmts: &[Stmt], found: &mut impl FnMut(LabelId)) {
         match stmt {
             Stmt::Goto(label) => found(*label),
             Stmt::Block(body) | Stmt::While(_, body) | Stmt::DoWhile(body, _) => {
-                visit_gotos(body, found)
+                visit_gotos(body, found);
             }
             Stmt::Switch(switch) => {
                 for arm in &switch.arms {
@@ -157,7 +157,15 @@ fn has_loop_exit(stmts: &[Stmt], breaks: bool) -> bool {
             has_loop_exit(then, breaks) || has_loop_exit(otherwise, breaks)
         }
         Stmt::Switch(switch) => switch.arms.iter().any(|arm| has_loop_exit(arm, false)),
-        _ => false,
+        Stmt::While(..)
+        | Stmt::DoWhile(..)
+        | Stmt::For { .. }
+        | Stmt::Expr(_)
+        | Stmt::Local(..)
+        | Stmt::Return(_)
+        | Stmt::TailCall(_)
+        | Stmt::Goto(_)
+        | Stmt::Label(_) => false,
     })
 }
 
@@ -577,26 +585,21 @@ impl Generator<'_, '_> {
 
     fn address(&mut self, address: &Address) -> Result<u64, Error> {
         let mut offset = address.offset;
-        match &address.base.kind {
-            ExprKind::Symbol(symbol)
-                if matches!(self.symbol_place(symbol)?, DataPlace::Internal(_)) =>
-            {
-                if let DataPlace::Internal(at) = self.symbol_place(symbol)? {
-                    offset += i64::from(at);
-                }
-                let memory_base = self.resolver.memory_base;
-                self.sink().global_get(memory_base);
-            }
-            ExprKind::Binary(BinOp::Add, base, constant)
-                if constant
-                    .as_const()
-                    .is_some_and(|c| c >= 0 && c <= i64::from(i32::MAX))
-                    && base.ty == VType::Ptr =>
-            {
-                offset += constant.as_const().unwrap_or(0);
-                self.expr(base)?;
-            }
-            _ => self.expr(&address.base)?,
+        if let ExprKind::Symbol(symbol) = &address.base.kind
+            && let DataPlace::Internal(at) = self.symbol_place(symbol)?
+        {
+            offset += i64::from(at);
+            let memory_base = self.resolver.memory_base;
+            self.sink().global_get(memory_base);
+        } else if let ExprKind::Binary(BinOp::Add, base, constant) = &address.base.kind
+            && let Some(constant) = constant.as_const()
+            && (0..=i64::from(i32::MAX)).contains(&constant)
+            && base.ty == VType::Ptr
+        {
+            offset += constant;
+            self.expr(base)?;
+        } else {
+            self.expr(&address.base)?;
         }
         if (0..=i64::from(i32::MAX)).contains(&offset) {
             return Ok(offset as u64);
@@ -664,7 +667,7 @@ impl Generator<'_, '_> {
             IntKind::I8 => sink.i32_extend8_s(),
             IntKind::U16 => sink.i32_const(0xFFFF).i32_and(),
             IntKind::I16 => sink.i32_extend16_s(),
-            _ => &mut sink,
+            IntKind::I32 | IntKind::U32 | IntKind::I64 | IntKind::U64 => &mut sink,
         };
     }
 
@@ -717,7 +720,17 @@ impl Generator<'_, '_> {
                 }
                 Ok(())
             }
-            _ => {
+            ExprKind::Load(_)
+            | ExprKind::Convert(_)
+            | ExprKind::Neg(_)
+            | ExprKind::BitNot(_)
+            | ExprKind::Not(_)
+            | ExprKind::Binary(..)
+            | ExprKind::Compare(..)
+            | ExprKind::LogicalAnd(..)
+            | ExprKind::LogicalOr(..)
+            | ExprKind::Cond(..)
+            | ExprKind::PopCount(_) => {
                 self.expr(expr)?;
                 if expr.ty != VType::Void {
                     self.sink().drop();
@@ -960,6 +973,31 @@ impl Generator<'_, '_> {
         };
     }
 
+    fn logical(&mut self, is_and: bool, a: &Expr, b: &Expr) -> Result<(), Error> {
+        if b.is_speculatable() {
+            self.boolean(a)?;
+            self.boolean(b)?;
+            if is_and {
+                self.sink().i32_and();
+            } else {
+                self.sink().i32_or();
+            }
+            return Ok(());
+        }
+        self.cond(a)?;
+        self.sink().if_(BlockType::Result(ValType::I32));
+        self.frames.push(Frame::Plain);
+        if is_and {
+            self.boolean(b)?;
+            self.sink().else_().i32_const(0);
+        } else {
+            self.sink().i32_const(1).else_();
+            self.boolean(b)?;
+        }
+        self.close();
+        Ok(())
+    }
+
     fn expr(&mut self, expr: &Expr) -> Result<(), Error> {
         match &expr.kind {
             ExprKind::Const(value) => self.constant(*value, expr.ty),
@@ -1012,30 +1050,8 @@ impl Generator<'_, '_> {
                     self.compare_op(*op, a.ty);
                 }
             }
-            ExprKind::LogicalAnd(a, b) | ExprKind::LogicalOr(a, b) => {
-                let is_and = matches!(expr.kind, ExprKind::LogicalAnd(..));
-                if b.is_speculatable() {
-                    self.boolean(a)?;
-                    self.boolean(b)?;
-                    if is_and {
-                        self.sink().i32_and();
-                    } else {
-                        self.sink().i32_or();
-                    }
-                } else {
-                    self.cond(a)?;
-                    self.sink().if_(BlockType::Result(ValType::I32));
-                    self.frames.push(Frame::Plain);
-                    if is_and {
-                        self.boolean(b)?;
-                        self.sink().else_().i32_const(0);
-                    } else {
-                        self.sink().i32_const(1).else_();
-                        self.boolean(b)?;
-                    }
-                    self.close();
-                }
-            }
+            ExprKind::LogicalAnd(a, b) => self.logical(true, a, b)?,
+            ExprKind::LogicalOr(a, b) => self.logical(false, a, b)?,
             ExprKind::Cond(c, a, b) => {
                 let ty = val_type(expr.ty).ok_or_else(|| self.error("void conditional"))?;
                 if a.is_speculatable() && b.is_speculatable() {
