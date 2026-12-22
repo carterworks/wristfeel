@@ -10,7 +10,6 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -519,30 +518,9 @@ void session_frames_done(unsigned frames) { frames_done = (sig_atomic_t)frames; 
 
 int session_quit_signal(void) { return pending_quit_signal; }
 
-static void note(int status, const char *fmt, va_list args)
+void session_note_exit(int status, const char *reason)
 {
-  vsnprintf(exit_reason, sizeof exit_reason, fmt, args);
+  snprintf(exit_reason, sizeof exit_reason, "%s", reason);
   exit_status = status;
   exit_noted = 1;
 }
-
-void session_exit(int status, const char *fmt, ...)
-{
-  va_list args;
-
-  va_start(args, fmt);
-  note(status, fmt, args);
-  va_end(args);
-  exit(status);
-}
-
-const struct session_hooks session_hooks = {
-    .open = session_open,
-    .record = session_record,
-    .running = session_running,
-    .frames_done = session_frames_done,
-    .quit_signal = session_quit_signal,
-    .signal_name = session_signal_name,
-    .note_exit = note,
-    .frame_timing = session_frame_timing,
-};

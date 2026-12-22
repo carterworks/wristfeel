@@ -123,7 +123,7 @@ impl Cpu {
             | flags
     }
 
-    fn start(&self) -> ! {
+    pub fn start(&self) -> ! {
         self.is_supervisor.set(1);
         self.interrupt_mask.set(7);
         self.set_flags(FLAGS_AFTER_RESET);
@@ -259,11 +259,6 @@ impl Cpu {
 const fn interrupt_entry_mclk(accepted_at: i64) -> i64 {
     let phase = accepted_at / 7 % 10;
     (50 + (10 - phase) % 10) * 7
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn m68k_start(cpu: &Cpu) -> ! {
-    cpu.start()
 }
 
 #[unsafe(no_mangle)]

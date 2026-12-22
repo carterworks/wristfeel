@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 
 use crate::abi::{self, FRAMES_DONE};
 use crate::game::CPU;
+use crate::run;
 use crate::vdp::{FRAME_LINES, LINE_MCLK};
 
 pub const FRAME_MCLK: i64 = FRAME_LINES * LINE_MCLK;
@@ -115,7 +116,7 @@ impl FrameClock {
     }
 
     fn end_frame(&mut self) {
-        abi::finish_frame();
+        run::finish_frame();
         FRAMES_DONE.fetch_add(1, Ordering::Relaxed);
         CPU.cycles.set(CPU.cycles.get() - FRAME_MCLK);
         CPU.refresh_deadline

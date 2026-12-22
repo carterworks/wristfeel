@@ -1,9 +1,9 @@
 //! The translated game, as the linker or the web page puts it beside this library.
 
-use std::ffi::{CString, c_char};
 use std::slice;
 
 use crate::abi;
+use crate::host;
 use crate::m68k::{Cpu, Transfers};
 
 pub type Function = extern "C" fn(&Cpu);
@@ -23,12 +23,17 @@ unsafe extern "C" {
     static UNINTERRUPTIBLE: [u32; 0];
     #[link_name = "m68k_defer_len"]
     static UNINTERRUPTIBLE_COUNT: u32;
-    fn trap_report_write(cpu: &Cpu, line: *const c_char);
 }
 
 /// The game runs on one thread, which is all that a cell needs.
 #[repr(transparent)]
 pub struct OneThread<T>(T);
+
+impl<T> OneThread<T> {
+    pub const fn new(value: T) -> Self {
+        Self(value)
+    }
+}
 
 // SAFETY: the program starts no thread that uses these.
 unsafe impl<T> Sync for OneThread<T> {}
@@ -71,9 +76,6 @@ pub fn must_not_interrupt(address: u32) -> bool {
 
 pub fn report_trap(cpu: &Cpu, line: &str) -> ! {
     abi::announce_trap(line);
-    if let Ok(line) = CString::new(line) {
-        // SAFETY: it only reads the state of the machine, and writes a file.
-        unsafe { trap_report_write(cpu, line.as_ptr()) }
-    }
+    host::write_trap_report(cpu, line);
     abi::exit_after_trap()
 }

@@ -8,8 +8,6 @@ extern uint8_t rom[ROM_MAX];
 extern uint32_t rom_size;
 extern uint8_t ram[0x10000];
 
-int bus_load_rom(const char *path);
-
 uint8_t io_read8(uint32_t addr);
 uint16_t io_read16(uint32_t addr);
 void io_write8(uint32_t addr, uint8_t value);
