@@ -1,9 +1,9 @@
 //! The console's hardware and what runs around it, as far as they are ported from C.
 
-mod abi;
+pub mod abi;
 mod controllers;
-mod devices;
-mod frame_clock;
+pub mod devices;
+pub mod frame_clock;
 #[cfg(not(target_family = "wasm"))]
 mod frame_log;
 #[cfg(not(target_family = "wasm"))]

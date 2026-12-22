@@ -8,7 +8,7 @@ cd "$(dirname "$0")/../.."
 fail() { echo "FAIL: sdl $*"; exit 1; }
 run=build/run/sdl
 frames=1400
-game=(build/tests/ristar-sdl-input --rom rom/ristar.md --session-dir "$run/sessions")
+game=(build/tests/ristar-sdl --rom rom/ristar.md --session-dir "$run/sessions")
 rm -rf "$run"
 mkdir -p "$run"
 
@@ -19,6 +19,11 @@ wait
 [ "$(grep -vc '^#' "$run/typed/hashes.txt")" = $frames ] || fail "the SDL run did not finish: $(tail -1 "$run/typed.log")"
 cmp "$run/headless/hashes.txt" "$run/typed/hashes.txt" || fail "typed keys play differently from the movie"
 ! cmp -s "$run/idle/hashes.txt" "$run/typed/hashes.txt" || fail "the comparison does not notice missing keys"
+
+mkfifo "$run/stalled"
+SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=$run/stalled "${game[@]}" --frames 20 2> "$run/stalled.log" || fail "stalled sound: exit status $?"
+grep -q "'disk' .* failed: opening the audio device did not return in time (3 s); sound is off" "$run/stalled.log" \
+  || fail "stalled sound: $(cat "$run/stalled.log")"
 
 while IFS='|' read -r quit frames want; do
   SDL_INPUT_QUIT=$quit "${game[@]}" --frames 80 --out "$run/$quit" 2> "$run/$quit.log" > /dev/null \
@@ -41,7 +46,7 @@ status=0
 grep -q "^ristar: exit: TRAP UNKNOWN TARGET 000301 from 000000 kind r; inputs recorded in .*; report in " "$run/broken.log" || fail "a trap: $(tail -n 1 "$run/broken.log")"
 rm "$run/broken.md"
 
-for test in buttons "controller $run/controller.err"; do
-  build/tests/test_sdl_$test > "$run/test.log" 2>&1 || { cat "$run/test.log"; fail "$test"; }
-done
+build/tests/ristar-sdl buttons > "$run/buttons.log" 2>&1 || { cat "$run/buttons.log"; fail "buttons"; }
+build/tests/ristar-sdl controller "$run/controller.err" > "$run/controller.log" 2> "$run/controller.err" \
+  || { cat "$run/controller.log"; fail "controller"; }
 echo "PASS: sdl"
