@@ -3,7 +3,6 @@
 #endif
 
 #include "platform.h"
-#include "audio.h"
 #include "hw.h"
 #include "movie.h"
 #include "run.h"
@@ -29,7 +28,7 @@ const int plat_interactive = 1;
 enum {
   LOGICAL_W = 320,
   LOGICAL_H = 224,
-  AUDIO_FREQ = AUDIO_OUTPUT_RATE,
+  AUDIO_FREQ = 48000,
   AUDIO_CHANNELS = 2,
   AUDIO_BYTES_PER_FRAME = AUDIO_CHANNELS * (int)sizeof(int16_t),
   AUDIO_DEVICE_FRAMES = 1024,
@@ -952,7 +951,7 @@ void plat_pace_frame(void)
 
   if (!pace_freq) {
     pace_freq = SDL_GetPerformanceFrequency();
-    pace_frame_ticks = (double)pace_freq * HW_FRAME_MCLK / AUDIO_MASTER_CLOCK;
+    pace_frame_ticks = (double)pace_freq * HW_FRAME_MCLK / HW_MASTER_CLOCK;
     pace_next = SDL_GetPerformanceCounter();
   }
   now = SDL_GetPerformanceCounter();

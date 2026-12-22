@@ -104,7 +104,7 @@ WASM_CARGO := build/cargo/wasm32-unknown-unknown/release
 WEB_PLATFORM := $(WASM_CARGO)/libristar_platform.a
 # The remapped prefixes keep the builder's home directory out of the published files.
 CARGO_WASM = cd translator && CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="\
-  --remap-path-prefix=$(or $(CARGO_HOME),$(HOME)/.cargo)=/cargo --remap-path-prefix=$(CURDIR)=/ristar" \
+  --remap-path-prefix=$(or $(CARGO_HOME),$(HOME)/.cargo)=/cargo --remap-path-prefix=$(CURDIR)=/ristar -C relocation-model=pic" \
   cargo build --release --locked -j$(JOBS) --lib --target wasm32-unknown-unknown
 
 .PHONY: web-site web-serve

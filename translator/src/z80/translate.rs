@@ -138,7 +138,7 @@ void z80_driver_run(struct z80 *z)
     for address in insns.keys() {
         let _ = writeln!(out, "  case 0x{address:04X}: goto L_{address:04X};");
     }
-    out.push_str("  default: z80_trap(z, \"resume at untranslated address %04X\", z->pc);\n  }\n");
+    out.push_str("  default: z80_untranslated(z);\n  }\n");
     for (address, insn) in &insns {
         let _ = writeln!(out, "L_{address:04X}: Z80_CHECK(0x{address:04X});\n  {{");
         for line in emit_instruction(insn, &labels, &mutable)? {

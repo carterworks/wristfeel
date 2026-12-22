@@ -126,7 +126,6 @@ int run_begin(const struct run_options *o)
   opts = *o;
 
   if (!bus_load_rom(o->rom)) return start_failed("cannot read ROM image %s", o->rom);
-  if (!sound_init(rom, rom_size)) return start_failed("cannot initialise sound");
   if (o->wav && !sound_wav_open(o->wav)) return start_failed("cannot write WAV file %s", o->wav);
   if (o->movie) {
     if (!movie_load(&movie, o->movie)) return start_failed("cannot read movie %s", o->movie);
@@ -187,11 +186,11 @@ static void note_frame_timing(void)
 void run_frame_done(void)
 {
   int width = vdp_display_width();
-  int16_t audio[2 * SOUND_MAX_FRAME_OUTPUT];
+  int16_t audio[SOUND_MAX_FRAME_OUTPUT][2];
   size_t audio_frames =
       sound_frame_end((int64_t)(hw_frame + 1) * HW_FRAME_MCLK, audio, SOUND_MAX_FRAME_OUTPUT);
 
-  plat_audio_submit(audio, (int)audio_frames);
+  plat_audio_submit(audio[0], (int)audio_frames);
 
   if (have_writer) {
     struct snapshot s;
@@ -247,6 +246,6 @@ void run_end(void)
     snapshot_writer_close(&writer);
     have_writer = 0;
   }
-  sound_shutdown();
+  sound_wav_close();
   plat_shutdown();
 }

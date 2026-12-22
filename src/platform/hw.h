@@ -4,6 +4,7 @@
 #include <stdint.h>
 struct cpu;
 
+#define HW_MASTER_CLOCK 53693175u
 #define MCLK_PER_CPU_CYCLE 7
 #define MCLK_PER_LINE 3420
 #define LINES_PER_FRAME 262

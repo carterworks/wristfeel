@@ -2,6 +2,7 @@
 
 use std::array;
 use std::collections::VecDeque;
+use std::collections::vec_deque::Drain;
 use std::f64::consts::PI;
 use std::sync::LazyLock;
 
@@ -584,7 +585,7 @@ impl Timers {
 }
 
 /// Writes take effect in call order at the first sample at or after their time that is not yet made.
-/// A write or a status read first makes every sample before it; those wait in a queue for `run_until`.
+/// A write or a status read first makes every sample before it; those wait in a queue for `take_until`.
 pub struct Ym2612 {
     channels: [Channel; 6],
     split_pitches: [Pitch; 3],
@@ -602,7 +603,7 @@ pub struct Ym2612 {
 }
 
 impl Ym2612 {
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             channels: [Channel::RESET; 6],
             split_pitches: [Pitch::RESET; 3],
@@ -778,17 +779,11 @@ impl Ym2612 {
         self.timers.expired
     }
 
-    /// Returns how much of `out` it filled.
-    pub fn run_until(&mut self, time: u64, out: &mut [[i16; 2]]) -> usize {
-        let target = time.div_ceil(SAMPLE_MCLK);
-        let first = self.next_sample - self.queue.len() as u64;
-        let count = out.len().min(target.saturating_sub(first) as usize);
-        for slot in &mut out[..count] {
-            *slot = match self.queue.pop_front() {
-                Some(sample) => sample,
-                None => self.sample(&TABLES),
-            };
-        }
-        count
+    /// Every sample before `time` that was not taken yet.
+    pub fn take_until(&mut self, time: u64) -> Drain<'_, [i16; 2]> {
+        let sample = time.div_ceil(SAMPLE_MCLK);
+        self.queue_until(sample);
+        let ahead = (self.next_sample - sample) as usize;
+        self.queue.drain(..self.queue.len() - ahead)
     }
 }
