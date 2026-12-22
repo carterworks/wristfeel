@@ -7,9 +7,14 @@ WEB_TRANSLATOR_EMBEDS := $(addprefix db/,entries.txt indirect.txt indirect_sites
   ramcode.txt z80/image.txt z80/entries.txt z80/selfmod.txt) src/game/replacements.txt \
   $(addprefix src/platform/,m68k.h bus.h z80.h)
 
+# Panic messages name source files of the crates by their path in the builder's home
+# directory. Without that the page's translator is the same file wherever it is built.
+WEB_TRANSLATOR_RUSTFLAGS = --remap-path-prefix=$(or $(CARGO_HOME),$(HOME)/.cargo)=/cargo
+
 $(WEB_TRANSLATOR): $(RUST_SOURCES) $(WEB_TRANSLATOR_EMBEDS) mk/web_translator.mk
 	@mkdir -p $(dir $@)
-	cd $(RUST_DIR) && cargo build --release --locked -j4 -p game-module --lib \
+	cd $(RUST_DIR) && CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="$(WEB_TRANSLATOR_RUSTFLAGS)" \
+	  cargo build --release --locked -j4 -p game-module --lib \
 	  --target wasm32-unknown-unknown
 	cp $(WEB_TRANSLATOR_WASM) $@
 
