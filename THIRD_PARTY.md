@@ -93,7 +93,18 @@ wasm module; and ffmpeg's licence, which depends on its build configuration and 
 
 ## The project's own licence
 
-There is no licence file for this project yet.  A choice has to respect five constraints:
+The project's own code is under the GNU General Public License, version 3 or later: `LICENSE`, chosen
+by the owner on 2026-12-21.  Two things in the repository are not covered by it:
+
+- `oracle/m68k/m68kconf.h`, which keeps the licence in its header.
+- Commits before 044e741 hold earlier versions of some `src/platform` functions and tables that the
+  first audit found transcribed from or similar to Genesis Plus GX (`docs/notes/licence_audit.md`):
+  among them `vdp_dma_update`, `vdp_read_status`, `fifo_schedule_write`, `fifo_timing_h32` and
+  `fifo_timing_h40`.  Those versions are under the Genesis Plus GX licence, reproduced in
+  `LICENSES/Genesis-Plus-GX.txt`: non-commercial use only, with its notice kept.  They were
+  rewritten from the behaviour specification, and the third audit found nothing left of them.
+
+The licence respects five constraints:
 
 1. The game statically contains only startup files (glibc's crt, GCC's crtbegin) and, in the web
    build, musl and the Emscripten runtime: LGPL, MIT and NCSA, which are compatible with any licence

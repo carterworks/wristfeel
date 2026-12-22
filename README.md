@@ -109,3 +109,10 @@ Escape stops the game and F11 or Alt+Return toggles fullscreen.
 To host it yourself, serve the files in `build/site/` (`./dev web-site` builds them without a ROM) over HTTPS.
 If the host can send headers, send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`; if not, the page adds them itself and reloads once on the first visit.
 `./dev web-serve` uses Python's standard library, binds 127.0.0.1 and sends those headers.
+
+## Licence
+
+This project's own code is free software under the GNU General Public License, version 3 or later (`LICENSE`).
+It gives no rights to the game: Ristar, its ROM and anything translated from it belong to Sega and are not part of this repository.
+`oracle/m68k/m68kconf.h` keeps its own licence, and the emulator and 68000 core that the tests download keep theirs.
+A few functions in old commits have other terms too: `THIRD_PARTY.md`, "The project's own licence".
