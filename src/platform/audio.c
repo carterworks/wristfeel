@@ -191,24 +191,16 @@ int audio_mixer_init(struct audio_mixer *mixer)
   mixer->psg_gain_q15 = 16384;
   mixer->fm_gain_q15 = 16384;
 
-  if (!audio_filter_init(&mixer->psg_filter, 22000u * AUDIO_PSG_PERIOD_MCLK, AUDIO_MASTER_CLOCK,
-                         AUDIO_PSG_TAPS))
-    goto fail;
-  if (!audio_filter_init(&mixer->fm_filter, 22000u * AUDIO_FM_PERIOD_MCLK, AUDIO_MASTER_CLOCK,
-                         AUDIO_FM_TAPS))
-    goto fail;
-  if (!audio_resampler_init(&mixer->psg, &mixer->psg_filter, AUDIO_PSG_PERIOD_MCLK,
-                            AUDIO_PSG_HISTORY))
-    goto fail;
-  if (!audio_resampler_init(&mixer->fm_l, &mixer->fm_filter, AUDIO_FM_PERIOD_MCLK,
-                            AUDIO_FM_HISTORY))
-    goto fail;
-  if (!audio_resampler_init(&mixer->fm_r, &mixer->fm_filter, AUDIO_FM_PERIOD_MCLK,
-                            AUDIO_FM_HISTORY))
-    goto fail;
-  return 1;
-
-fail:
+  if (audio_filter_init(&mixer->psg_filter, 22000u * AUDIO_PSG_PERIOD_MCLK, AUDIO_MASTER_CLOCK,
+                        AUDIO_PSG_TAPS) &&
+      audio_filter_init(&mixer->fm_filter, 22000u * AUDIO_FM_PERIOD_MCLK, AUDIO_MASTER_CLOCK,
+                        AUDIO_FM_TAPS) &&
+      audio_resampler_init(&mixer->psg, &mixer->psg_filter, AUDIO_PSG_PERIOD_MCLK,
+                           AUDIO_PSG_HISTORY) &&
+      audio_resampler_init(&mixer->fm_l, &mixer->fm_filter, AUDIO_FM_PERIOD_MCLK,
+                           AUDIO_FM_HISTORY) &&
+      audio_resampler_init(&mixer->fm_r, &mixer->fm_filter, AUDIO_FM_PERIOD_MCLK, AUDIO_FM_HISTORY))
+    return 1;
   audio_mixer_destroy(mixer);
   return 0;
 }

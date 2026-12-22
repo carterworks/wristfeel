@@ -1,0 +1,42 @@
+# What a hand-written function may not contain. Any match fails `./dev lint`.
+set output diag
+set bind-root true
+set traversal IgnoreUnlessSpelledInSource
+
+# State lives in registers, RAM and scalar locals; tables are read from the ROM at run time.
+match varDecl(isExpansionInMainFile(), hasGlobalStorage())
+match varDecl(isExpansionInMainFile(), unless(parmVarDecl()), unless(hasType(isInteger())))
+match varDecl(isExpansionInMainFile(), matchesName("::[ad][0-7]$"))
+match recordDecl(isExpansionInMainFile())
+match stringLiteral(isExpansionInMainFile())
+match characterLiteral(isExpansionInMainFile(), unless(isExpandedFromMacro("m68k_jump_to")))
+match floatLiteral(isExpansionInMainFile())
+match integerLiteral(isExpansionInMainFile(), hasType(asString("long")))
+
+# Only the original's registers and flags, and no other way into memory than the helpers.
+match memberExpr(isExpansionInMainFile(), unless(member(hasAnyName("d", "a", "x", "n", "z", "v", "c"))), unless(isExpandedFromMacro("m68k_jump_to")))
+match arraySubscriptExpr(isExpansionInMainFile(), unless(allOf(hasBase(memberExpr()), hasIndex(integerLiteral()))))
+match cStyleCastExpr(isExpansionInMainFile(), hasDestinationType(pointerType()))
+match unaryOperator(isExpansionInMainFile(), hasOperatorName("*"), unless(hasUnaryOperand(declRefExpr(to(parmVarDecl())))))
+match unaryOperator(isExpansionInMainFile(), hasOperatorName("&"), unless(hasUnaryOperand(declRefExpr(to(varDecl(hasInitializer(expr())))))))
+
+# Only the helpers a replacement needs, the accessors of names.h and the file's own static functions.
+let helper functionDecl(matchesName("^::((rd|wr)(8|16|32)|m68k_(flags_[a-z0-9]+|charge|sync_point|rts|get_sr|get_ccr|refresh_skip|mul[su]_extra_cycles|div[su]_cycles|divide_by_zero))$"))
+let own functionDecl(isExpansionInMainFile(), isStaticStorageClass())
+let accessor functionDecl(isExpansionInFileMatching("names.h$"))
+match callExpr(isExpansionInMainFile(), unless(callee(functionDecl(anyOf(helper, own, accessor)))), unless(isExpandedFromMacro("m68k_jump_to")))
+match functionDecl(isExpansionInMainFile(), unless(isStaticStorageClass()), unless(allOf(matchesName("^::hand_[0-9A-F]{6}$"), hasType(asString("void (struct cpu *)")))))
+match callExpr(isExpansionInMainFile(), callee(functionDecl(hasAnyName("m68k_sync_point", "m68k_rts"))), hasAncestor(own))
+match asmStmt(isExpansionInMainFile())
+match gotoStmt(isExpansionInMainFile())
+
+# Compare values, not condition codes.
+let flag memberExpr(member(hasAnyName("x", "n", "z", "v", "c")))
+let kept declRefExpr(to(varDecl(hasInitializer(anyOf(flag, hasDescendant(flag))))))
+let reads expr(anyOf(flag, kept, hasDescendant(flag), hasDescendant(kept)))
+match stmt(isExpansionInMainFile(), anyOf(ifStmt(hasCondition(reads)), whileStmt(hasCondition(reads)), doStmt(hasCondition(reads)), forStmt(hasCondition(reads)), conditionalOperator(hasCondition(reads)), switchStmt(hasCondition(reads))))
+
+# A divisor is a constant, or a variable the same function compares with zero.
+let division binaryOperator(isExpansionInMainFile(), hasAnyOperatorName("/", "%", "/=", "%="))
+match binaryOperator(division, unless(hasRHS(ignoringParenCasts(anyOf(integerLiteral(unless(equals(0))), declRefExpr(to(varDecl())))))))
+match binaryOperator(division, hasRHS(ignoringParenCasts(declRefExpr(to(varDecl().bind("divisor"))))), unless(hasAncestor(functionDecl(hasDescendant(ifStmt(hasCondition(binaryOperator(hasOperatorName("=="), hasLHS(ignoringParenCasts(declRefExpr(to(varDecl(equalsBoundNode("divisor")))))), hasRHS(integerLiteral(equals(0)))))))))))

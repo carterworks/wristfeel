@@ -316,7 +316,7 @@ static int32_t chan_calc(struct ym2612 *ym, unsigned ci)
   ch->prev_op2 = o[1];
   ch->prev_op1_op2 = o[0] + o[1];
   ch->fb_hist[1] = ch->fb_hist[0];
-  ch->fb_hist[0] = ch->algo == 7 ? (o[0]) : o[0];
+  ch->fb_hist[0] = o[0];
   for (i = 0; i < 4; i++) ym->op[ci][i].phase += inc[i];
 
   if (out > 8191)

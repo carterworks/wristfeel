@@ -42,10 +42,33 @@ static void usage(void)
               : "");
 }
 
-static const char *value_of(int argc, char **argv, int *i)
+static int bad_option(const char *format, const char *option)
 {
-  if (*i + 1 >= argc) return NULL;
-  return argv[++*i];
+  fprintf(stderr, format, option);
+  usage();
+  return 0;
+}
+
+static void set_option(struct run_options *o, const char *name, const char *value)
+{
+  if (!strcmp(name, "--rom")) o->rom = value;
+  if (!strcmp(name, "--movie")) o->movie = value;
+  if (!strcmp(name, "--out")) o->out = value;
+  if (!strcmp(name, "--frames")) o->frames = (unsigned)strtoul(value, NULL, 0);
+  if (!strcmp(name, "--frame-every")) o->frame_every = (unsigned)strtoul(value, NULL, 0);
+  if (!strcmp(name, "--scale")) o->scale = atoi(value);
+  if (!strcmp(name, "--wav")) o->wav = value;
+  if (!strcmp(name, "--session-dir")) o->session_dir = value;
+}
+
+static int takes_value(const char *name)
+{
+  static const char *const names[] = {"--rom",         "--movie", "--out", "--frames",
+                                      "--frame-every", "--scale", "--wav", "--session-dir"};
+
+  for (size_t i = 0; i < sizeof names / sizeof *names; i++)
+    if (!strcmp(name, names[i])) return 1;
+  return 0;
 }
 
 int run_parse_args(int argc, char **argv, struct run_options *o)
@@ -53,46 +76,18 @@ int run_parse_args(int argc, char **argv, struct run_options *o)
   *o = (struct run_options){.rom = "rom/ristar.md", .scale = 3};
 
   for (int i = 1; i < argc; i++) {
-    const char *a = argv[i];
-    const char *v;
-    if (!strcmp(a, "--rom")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->rom = v;
-    } else if (!strcmp(a, "--movie")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->movie = v;
-    } else if (!strcmp(a, "--out")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->out = v;
-    } else if (!strcmp(a, "--frames")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->frames = (unsigned)strtoul(v, NULL, 0);
-    } else if (!strcmp(a, "--frame-every")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->frame_every = (unsigned)strtoul(v, NULL, 0);
-    } else if (!strcmp(a, "--scale")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->scale = atoi(v);
-    } else if (!strcmp(a, "--wav")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->wav = v;
-    } else if (!strcmp(a, "--session-dir")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->session_dir = v;
-    } else if (!strcmp(a, "--keyboard-too")) {
-      if (!plat_interactive) {
-        fprintf(stderr, "--keyboard-too is for the binary with a window (build/ristar)\n");
-        return 0;
-      }
-      o->keyboard_too = 1;
+    const char *name = argv[i];
+    if (takes_value(name)) {
+      if (++i == argc) return bad_option("%s needs a value\n", name);
+      set_option(o, name, argv[i]);
+    } else if (strcmp(name, "--keyboard-too") != 0) {
+      return bad_option("unknown option %s\n", name);
+    } else if (!plat_interactive) {
+      fprintf(stderr, "--keyboard-too is for the binary with a window (build/ristar)\n");
+      return 0;
     } else {
-      fprintf(stderr, "unknown option %s\n", a);
-      goto bad;
+      o->keyboard_too = 1;
     }
-    continue;
-  bad:
-    usage();
-    return 0;
   }
   return 1;
 }
