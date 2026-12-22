@@ -12,7 +12,8 @@ listed in `db/`. `src/platform` is the console's hardware, moving from C to one 
 Everything runs through `./dev`, which supplies the toolchain: `./dev TARGET`, or `./dev -- COMMAND`.
 
 - `./play`: build and play. `./dev web-serve`: the same in a browser.
-- `./dev test`: every check. Run it before a merge. `ALL=1` replays the long movies too.
+- `./dev test`: every check. Run it before a merge.
+- `./dev test-movies ALL=1 JOBS=8`: the long movies too, in about 11 minutes. Run nothing that plays in real time beside it.
 - `./dev lint`: style and size limits only, in seconds. `./dev format` fixes the layout.
 - `./dev next`: functions that can be decompiled now, easiest first.
 - `./dev verify`: check the hand-written functions you changed against the original (`FN="ADDR ..."` picks them).

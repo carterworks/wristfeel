@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use sha2::{Digest, Sha256};
 
 use crate::parallel;
@@ -127,14 +127,22 @@ fn first_difference(left: &str, right: &str) -> String {
     .to_string()
 }
 
-fn compare(movie: &Movie, golden: &HashMap<&str, &str>) -> Result<()> {
-    let exact = replay(EXACT, movie)?;
+fn finished(replay: &Result<Replay>) -> Result<&Replay> {
+    replay.as_ref().map_err(|problem| anyhow!("{problem:#}"))
+}
+
+fn compare(
+    movie: &Movie,
+    golden: &HashMap<&str, &str>,
+    [exact, decomp, reference]: &[Result<Replay>; 3],
+) -> Result<()> {
+    let exact = finished(exact)?;
     ensure!(
         golden.get(movie.name.as_str()) == Some(&exact.digest.as_str()),
         "the exact build differs from {GOLDEN}"
     );
-    let decomp = replay(DECOMP, movie)?;
-    let reference = replay(REFERENCE, movie)?;
+    let decomp = finished(decomp)?;
+    let reference = finished(reference)?;
     ensure!(
         decomp.digest == reference.digest,
         "hand-written code differs from the original {}",
@@ -153,9 +161,16 @@ pub fn check(all: bool) -> Result<()> {
         .map(|(digest, name)| (name, digest));
     let golden = golden.collect();
     let mut failures = 0;
-    let results = parallel::map(&movies, parallel::jobs(), |movie| compare(movie, &golden));
-    for (movie, result) in movies.iter().zip(results) {
-        if let Err(problem) = result {
+    let builds: Vec<(&str, &Movie)> = movies
+        .iter()
+        .flat_map(|movie| [EXACT, DECOMP, REFERENCE].map(|binary| (binary, movie)))
+        .collect();
+    let replays = parallel::map(&builds, parallel::jobs(), |(binary, movie)| {
+        replay(binary, movie)
+    });
+    let (by_movie, _) = replays.as_chunks::<3>();
+    for (movie, replays) in movies.iter().zip(by_movie) {
+        if let Err(problem) = compare(movie, &golden, replays) {
             failures += 1;
             println!("{}: {problem:#}", movie.name);
         }
