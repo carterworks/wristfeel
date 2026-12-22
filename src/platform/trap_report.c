@@ -52,8 +52,8 @@ static int choose_path(char *path, size_t size)
 
 static uint32_t ram_long(uint32_t address)
 {
-  return (uint32_t)ram[address & 0xFFFF] << 24 | (uint32_t)ram[(address + 1) & 0xFFFF] << 16
-         | (uint32_t)ram[(address + 2) & 0xFFFF] << 8 | ram[(address + 3) & 0xFFFF];
+  return (uint32_t)ram[address & 0xFFFF] << 24 | (uint32_t)ram[(address + 1) & 0xFFFF] << 16 |
+         (uint32_t)ram[(address + 2) & 0xFFFF] << 8 | ram[(address + 3) & 0xFFFF];
 }
 
 static void write_movie_line(FILE *f)
@@ -81,9 +81,11 @@ static void write_cpu(FILE *f, struct cpu *c)
   for (int i = 0; i < 8; i++) fprintf(f, " a%d %08X", i, c->a[i]);
   fprintf(f, "\n");
   if ((c->a[7] & 0xFFFFFFu) >= 0xE00000u) {
-    fprintf(f, "stack (%d longwords from a7, raw: return addresses are among them):\n ", STACK_LONGWORDS);
+    fprintf(f, "stack (%d longwords from a7, raw: return addresses are among them):\n ",
+            STACK_LONGWORDS);
     for (int i = 0; i < STACK_LONGWORDS; i++)
-      fprintf(f, " %06X:%08X", (c->a[7] + 4u * (unsigned)i) & 0xFFFFFFu, ram_long(c->a[7] + 4u * (unsigned)i));
+      fprintf(f, " %06X:%08X", (c->a[7] + 4u * (unsigned)i) & 0xFFFFFFu,
+              ram_long(c->a[7] + 4u * (unsigned)i));
     fprintf(f, "\n");
   }
 }
@@ -92,7 +94,9 @@ static void write_transfers(FILE *f)
 {
   unsigned count = m68k_transfer_count < M68K_TRANSFERS ? m68k_transfer_count : M68K_TRANSFERS;
 
-  fprintf(f, "transfers (the last %u indirect transfers through m68k_jump, oldest first; %u in this run):\n",
+  fprintf(f,
+          "transfers (the last %u indirect transfers through m68k_jump, oldest first; %u in this "
+          "run):\n",
           count, m68k_transfer_count);
   for (unsigned i = m68k_transfer_count - count; i != m68k_transfer_count; i++) {
     const struct m68k_transfer *t = &m68k_transfers[i % M68K_TRANSFERS];
@@ -133,9 +137,9 @@ static void write_report(struct cpu *c, const char *line)
   write_movie_line(f);
   fprintf(f, "binary: %s\n", binary[0] ? binary : "unknown");
   fprintf(f, "functions: %u\n", m68k_functab_len);
-  fprintf(f, "scene: scene_id %06X=%02X scene_act %06X=%02X scene_loaded_id %06X=%02X\n",
-          scene_id, ram[scene_id & 0xFFFF], scene_act, ram[scene_act & 0xFFFF],
-          scene_loaded_id, ram[scene_loaded_id & 0xFFFF]);
+  fprintf(f, "scene: scene_id %06X=%02X scene_act %06X=%02X scene_loaded_id %06X=%02X\n", scene_id,
+          ram[scene_id & 0xFFFF], scene_act, ram[scene_act & 0xFFFF], scene_loaded_id,
+          ram[scene_loaded_id & 0xFFFF]);
   if (c) write_cpu(f, c);
   write_transfers(f);
   if (fclose(f)) {

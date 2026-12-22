@@ -118,9 +118,10 @@ impl VType {
 
 impl CType {
     pub fn int(&self) -> Option<IntKind> {
-        match self {
-            CType::Int(kind) => Some(*kind),
-            _ => None,
+        if let CType::Int(kind) = self {
+            Some(*kind)
+        } else {
+            None
         }
     }
 

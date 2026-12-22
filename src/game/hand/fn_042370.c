@@ -22,8 +22,8 @@ void hand_042370(struct cpu *c)
 {
   SYNC(0x042370);
 
-  int outside = coordinate_outside(c, object_slot_screen_x_read(c->a[0]))
-             || coordinate_outside(c, object_slot_screen_y_read(c->a[0]));
+  int outside = coordinate_outside(c, object_slot_screen_x_read(c->a[0])) ||
+                coordinate_outside(c, object_slot_screen_y_read(c->a[0]));
 
   c->d[0] = (uint32_t)outside;
   m68k_flags_move32(c, c->d[0]);

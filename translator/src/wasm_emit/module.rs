@@ -84,19 +84,40 @@ fn global_type(mutable: bool) -> GlobalType {
     }
 }
 
-pub(crate) fn assemble(
-    program: &Program,
-    generate: impl FnOnce(&Resolver<'_>) -> Result<Vec<Function>, Error>,
-) -> Result<Vec<u8>, Error> {
-    let too_large = |what: &str| Error::general(ErrorKind::Link, format!("{what} too large"));
-    let mut types = Types {
-        section: TypeSection::new(),
-        index: HashMap::new(),
+/// The indices of the imported globals, in the order they are imported.
+struct Globals {
+    stack_pointer: Option<u32>,
+    memory_base: u32,
+    table_base: Option<u32>,
+    got_mem_base: u32,
+    first_defined: u32,
+}
+
+fn import_globals(program: &Program, imports: &mut ImportSection) -> Globals {
+    let mut count = 0;
+    let mut import = |module: &str, name: &str, mutable| {
+        imports.import(module, name, EntityType::Global(global_type(mutable)));
+        count += 1;
+        count - 1
     };
-    let mut imports = ImportSection::new();
-    let memory_size = u32::try_from(program.memory.len()).map_err(|_| too_large("data area"))?;
-    let table_size = u32::try_from(program.table.len()).map_err(|_| too_large("table"))?;
-    let has_table = table_size > 0;
+    let stack_pointer = program
+        .uses_stack
+        .then(|| import("env", "__stack_pointer", true));
+    let memory_base = import("env", "__memory_base", false);
+    let table_base = (!program.table.is_empty()).then(|| import("env", "__table_base", false));
+    for name in &program.got_mem {
+        import("GOT.mem", name, true);
+    }
+    Globals {
+        stack_pointer,
+        memory_base,
+        table_base,
+        got_mem_base: count - program.got_mem.len() as u32,
+        first_defined: count,
+    }
+}
+
+fn import_memory_and_table(program: &Program, imports: &mut ImportSection) {
     imports.import(
         "env",
         "memory",
@@ -108,95 +129,73 @@ pub(crate) fn assemble(
             page_size_log2: None,
         },
     );
-    if has_table {
+    if !program.table.is_empty() {
         imports.import(
             "env",
             "__indirect_function_table",
             TableType {
                 element_type: RefType::FUNCREF,
-                minimum: u64::from(table_size),
+                minimum: program.table.len() as u64,
                 maximum: None,
                 table64: false,
                 shared: false,
             },
         );
     }
-    let mut globals_imported = 0;
-    let mut import_global = |module: &str, name: &str, mutable| {
-        imports.import(module, name, EntityType::Global(global_type(mutable)));
-        globals_imported += 1;
-        globals_imported - 1
-    };
-    let stack_pointer = program
-        .uses_stack
-        .then(|| import_global("env", "__stack_pointer", true));
-    let memory_base = import_global("env", "__memory_base", false);
-    let table_base = has_table.then(|| import_global("env", "__table_base", false));
-    let got_mem_base = memory_base + 1 + u32::from(has_table);
-    for name in &program.got_mem {
-        import_global("GOT.mem", name, true);
-    }
-    let defined_global_base = got_mem_base + program.got_mem.len() as u32;
+}
 
-    let mut functions: HashMap<&str, Callee> = HashMap::new();
-    for (index, import) in program.imports.iter().enumerate() {
+/// Numbers the functions: the imported ones first, then the defined ones.
+fn index_functions<'p>(
+    program: &'p Program,
+    types: &mut Types,
+    imports: &mut ImportSection,
+    section: &mut FunctionSection,
+) -> HashMap<&'p str, Callee> {
+    let mut functions = HashMap::new();
+    let mut add = |name: &'p str, ret, imported| {
+        let index = functions.len() as u32;
+        functions.insert(
+            name,
+            Callee {
+                index,
+                ret,
+                imported,
+            },
+        );
+    };
+    for import in &program.imports {
         let ty = types.of(&import.signature);
         imports.import("env", &import.name, EntityType::Function(ty));
-        functions.insert(
-            &import.name,
-            Callee {
-                index: index as u32,
-                ret: import.signature.ret,
-                imported: true,
-            },
-        );
+        add(&import.name, import.signature.ret, true);
     }
-    let first_defined = program.imports.len() as u32;
-    let mut function_section = FunctionSection::new();
-    for (index, defined) in program.functions.iter().enumerate() {
+    for defined in &program.functions {
         let function = &defined.function;
-        function_section.function(types.of(&function.signature));
-        functions.insert(
-            &function.name,
-            Callee {
-                index: first_defined + index as u32,
-                ret: function.signature.ret,
-                imported: false,
-            },
-        );
+        section.function(types.of(&function.signature));
+        add(&function.name, function.signature.ret, false);
     }
-    let nothing = types.of_types(Vec::new(), Vec::new());
-    let ctors_index = first_defined + program.functions.len() as u32;
-    function_section.function(nothing);
-    let has_relocs = !program.pointers.is_empty();
-    if has_relocs {
-        function_section.function(nothing);
-    }
+    functions
+}
 
-    let mut elements = Vec::with_capacity(program.table.len());
-    for name in &program.table {
-        let callee = functions
-            .get(name.as_str())
-            .ok_or_else(|| Error::general(ErrorKind::Link, format!("{name} has no index")))?;
-        elements.push(callee.index);
-    }
-    let mut exported_functions = Vec::with_capacity(program.exported_functions.len());
-    for name in &program.exported_functions {
-        let callee = functions
-            .get(name.as_str())
-            .ok_or_else(|| Error::general(ErrorKind::Link, format!("{name} has no index")))?;
-        exported_functions.push((name, callee.index));
-    }
+fn function_indices(
+    functions: &HashMap<&str, Callee>,
+    names: &[String],
+) -> Result<Vec<u32>, Error> {
+    names
+        .iter()
+        .map(|name| {
+            functions
+                .get(name.as_str())
+                .map(|callee| callee.index)
+                .ok_or_else(|| Error::general(ErrorKind::Link, format!("{name} has no index")))
+        })
+        .collect()
+}
 
-    let resolver = Resolver {
-        functions,
-        data: &program.data,
-        memory_base,
-        stack_pointer,
-        got_mem_base,
-        strings: &program.strings,
-    };
-    let bodies = generate(&resolver)?;
+fn code_section(
+    program: &Program,
+    globals: &Globals,
+    bodies: &[Function],
+) -> Result<CodeSection, Error> {
     if bodies.len() != program.functions.len() {
         return Err(Error::general(
             ErrorKind::Link,
@@ -208,33 +207,76 @@ pub(crate) fn assemble(
         ));
     }
     let mut code = CodeSection::new();
-    for body in &bodies {
+    for body in bodies {
         code.function(body);
     }
     let mut ctors = Function::new([]);
     ctors.instructions().end();
     code.function(&ctors);
-    if has_relocs {
-        code.function(&relocations(program, memory_base, table_base, got_mem_base));
+    if !program.pointers.is_empty() {
+        code.function(&relocations(program, globals));
     }
+    Ok(code)
+}
 
-    let mut globals = GlobalSection::new();
+fn export_section(
+    program: &Program,
+    globals: &Globals,
+    function_indices: &[u32],
+    ctors_index: u32,
+) -> ExportSection {
     let mut exports = ExportSection::new();
     exports.export("__wasm_call_ctors", ExportKind::Func, ctors_index);
-    for (name, index) in exported_functions {
-        exports.export(name, ExportKind::Func, index);
+    for (name, index) in program.exported_functions.iter().zip(function_indices) {
+        exports.export(name, ExportKind::Func, *index);
     }
-    for (index, (name, offset)) in program.exported_data.iter().enumerate() {
-        globals.global(global_type(false), &ConstExpr::i32_const(*offset as i32));
-        exports.export(name, ExportKind::Global, defined_global_base + index as u32);
+    for (index, (name, _)) in program.exported_data.iter().enumerate() {
+        let index = globals.first_defined + index as u32;
+        exports.export(name, ExportKind::Global, index);
     }
-    if has_relocs {
+    if !program.pointers.is_empty() {
         exports.export(
             "__wasm_apply_data_relocs",
             ExportKind::Func,
             ctors_index + 1,
         );
     }
+    exports
+}
+
+pub(crate) fn assemble(
+    program: &Program,
+    generate: impl FnOnce(&Resolver<'_>) -> Result<Vec<Function>, Error>,
+) -> Result<Vec<u8>, Error> {
+    let too_large = |what: &str| Error::general(ErrorKind::Link, format!("{what} too large"));
+    let memory_size = u32::try_from(program.memory.len()).map_err(|_| too_large("data area"))?;
+    let table_size = u32::try_from(program.table.len()).map_err(|_| too_large("table"))?;
+    let mut types = Types {
+        section: TypeSection::new(),
+        index: HashMap::new(),
+    };
+    let mut imports = ImportSection::new();
+    import_memory_and_table(program, &mut imports);
+    let globals = import_globals(program, &mut imports);
+    let mut function_section = FunctionSection::new();
+    let functions = index_functions(program, &mut types, &mut imports, &mut function_section);
+    let ctors_index = functions.len() as u32;
+    let nothing = types.of_types(Vec::new(), Vec::new());
+    function_section.function(nothing);
+    if !program.pointers.is_empty() {
+        function_section.function(nothing);
+    }
+    let elements = function_indices(&functions, &program.table)?;
+    let exported = function_indices(&functions, &program.exported_functions)?;
+    let bodies = generate(&Resolver {
+        functions,
+        data: &program.data,
+        memory_base: globals.memory_base,
+        stack_pointer: globals.stack_pointer,
+        got_mem_base: globals.got_mem_base,
+        strings: &program.strings,
+    })?;
+    let code = code_section(program, &globals, &bodies)?;
 
     let mut module = Module::new();
     let dylink = dylink_section(memory_size, program.memory_align, table_size);
@@ -246,17 +288,21 @@ pub(crate) fn assemble(
     module.section(&imports);
     module.section(&function_section);
     if !program.exported_data.is_empty() {
-        module.section(&globals);
+        let mut section = GlobalSection::new();
+        for (_, offset) in &program.exported_data {
+            section.global(global_type(false), &ConstExpr::i32_const(*offset as i32));
+        }
+        module.section(&section);
     }
-    module.section(&exports);
-    if let Some(table_base) = table_base {
-        let mut element_section = ElementSection::new();
-        element_section.active(
+    module.section(&export_section(program, &globals, &exported, ctors_index));
+    if let Some(table_base) = globals.table_base {
+        let mut section = ElementSection::new();
+        section.active(
             None,
             &ConstExpr::global_get(table_base),
             Elements::Functions(Cow::Borrowed(&elements)),
         );
-        module.section(&element_section);
+        module.section(&section);
     }
     if !program.memory.is_empty() {
         module.section(&DataCountSection { count: 1 });
@@ -266,7 +312,7 @@ pub(crate) fn assemble(
         let mut data = DataSection::new();
         data.active(
             0,
-            &ConstExpr::global_get(memory_base),
+            &ConstExpr::global_get(globals.memory_base),
             program.memory.iter().copied(),
         );
         module.section(&data);
@@ -274,12 +320,13 @@ pub(crate) fn assemble(
     Ok(module.finish())
 }
 
-fn relocations(
-    program: &Program,
-    memory_base: u32,
-    table_base: Option<u32>,
-    got_mem_base: u32,
-) -> Function {
+fn relocations(program: &Program, globals: &Globals) -> Function {
+    let Globals {
+        memory_base,
+        table_base,
+        got_mem_base,
+        ..
+    } = *globals;
     let mut relocs = Function::new([]);
     let mut sink = relocs.instructions();
     for (offset, pointer) in &program.pointers {

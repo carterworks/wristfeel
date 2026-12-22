@@ -14,7 +14,8 @@ void hand_027BAC(struct cpu *c)
   uint32_t player = (uint32_t)(int32_t)(int16_t)player_object;
   c->a[1] = player;
   uint16_t player_x = player_object_layout_x_read(player);
-  uint32_t entry_offset = (uint32_t)rd8(object + routine_488_object_range_index) * player_x_range_size;
+  uint32_t entry_offset =
+      (uint32_t)rd8(object + routine_488_object_range_index) * player_x_range_size;
   c->d[1] = entry_offset;
   uint32_t range = routine_488_player_x_range_table + entry_offset;
   c->a[2] = range;

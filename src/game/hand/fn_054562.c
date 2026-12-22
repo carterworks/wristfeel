@@ -12,8 +12,7 @@
 static int count_ones(uint16_t value)
 {
   int ones = 0;
-  for (; value != 0; value &= (uint16_t)(value - 1))
-    ones++;
+  for (; value != 0; value &= (uint16_t)(value - 1)) ones++;
   return ones;
 }
 

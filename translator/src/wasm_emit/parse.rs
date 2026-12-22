@@ -85,6 +85,20 @@ enum Operand<'a> {
     PopCount,
 }
 
+/// The bytes of an initialized object, and the addresses to fill in when it is placed.
+#[derive(Debug, Default)]
+struct Image {
+    bytes: Vec<u8>,
+    relocations: Vec<Relocation>,
+}
+
+/// How a compound assignment or an increment changes its place.
+struct Change<'a> {
+    op: BinOp,
+    yields_old: bool,
+    at: Token<'a>,
+}
+
 type Params<'a> = Vec<(Option<&'a str>, CType)>;
 
 #[derive(Debug, Clone)]
@@ -886,7 +900,7 @@ impl<'a, 'p> Parser<'a, 'p> {
                 CType::Array(element, _) => CType::Pointer(element),
                 CType::Function(f) => ptr(CType::Function(f)),
                 CType::Void => return Err(self.invalid(at, "void parameter")),
-                other => other,
+                ty @ (CType::Int(_) | CType::Pointer(_) | CType::Struct(_)) => ty,
             };
             params.push((declarator.name.map(|t| t.text), ty));
             if self.eat(")") {
@@ -940,10 +954,10 @@ impl<'a, 'p> Parser<'a, 'p> {
                 self.declare_function(name, &function, &specifiers, false)?;
                 if first && self.peek_text() == "{" {
                     let params = declarator.params.unwrap_or_default();
-                    return self.function_definition(name, function, params, &specifiers);
+                    return self.function_definition(name, &function, &params, &specifiers);
                 }
             } else {
-                self.object_declaration(name, declarator.ty, &specifiers)?;
+                self.object_declaration(name, &declarator.ty, &specifiers)?;
             }
             first = false;
             if !self.eat(",") {
@@ -1034,7 +1048,7 @@ impl<'a, 'p> Parser<'a, 'p> {
     fn object_declaration(
         &mut self,
         name: Token<'a>,
-        ty: CType,
+        ty: &CType,
         specifiers: &Specifiers,
     ) -> Result<(), Error> {
         let defining = self.peek_text() == "=";
@@ -1058,7 +1072,7 @@ impl<'a, 'p> Parser<'a, 'p> {
                 if defined && defining {
                     return Err(self.invalid(name, format!("{} defined twice", name.text)));
                 }
-                if !compatible_objects(&existing.ty, &ty) {
+                if !compatible_objects(&existing.ty, ty) {
                     return Err(self.invalid(name, format!("conflicting types for {}", name.text)));
                 }
             }
@@ -1078,12 +1092,11 @@ impl<'a, 'p> Parser<'a, 'p> {
             return Ok(());
         }
         self.expect("=")?;
-        let mut bytes = Vec::new();
-        let mut relocations = Vec::new();
-        let ty = self.initializer(&ty, &mut bytes, 0, &mut relocations)?;
+        let mut image = Image::default();
+        let ty = self.initializer(ty, &mut image, 0)?;
         let (size, align) = size_align(&ty, &self.structs)
             .ok_or_else(|| self.invalid(name, "object of incomplete type"))?;
-        bytes.resize(
+        image.bytes.resize(
             usize::try_from(size).map_err(|_| self.invalid(name, "object too large"))?,
             0,
         );
@@ -1099,87 +1112,35 @@ impl<'a, 'p> Parser<'a, 'p> {
             name: link,
             external: !internal,
             align,
-            bytes,
-            relocations,
+            bytes: image.bytes,
+            relocations: image.relocations,
             origin,
         });
         Ok(())
     }
 
-    fn initializer(
-        &mut self,
-        ty: &CType,
-        bytes: &mut Vec<u8>,
-        offset: u32,
-        relocations: &mut Vec<Relocation>,
-    ) -> Result<CType, Error> {
+    fn initializer(&mut self, ty: &CType, image: &mut Image, offset: u32) -> Result<CType, Error> {
         let at = self.here();
         match ty {
-            CType::Array(element, size) => {
-                self.expect("{")?;
-                let (element_size, _) = size_align(element, &self.structs)
-                    .ok_or_else(|| self.invalid(at, "array of incomplete type"))?;
-                let mut count = 0u32;
-                while !self.eat("}") {
-                    if size.is_some_and(|s| count >= s) {
-                        return Err(self.invalid(self.here(), "too many initializers"));
-                    }
-                    let element_offset = count
-                        .checked_mul(element_size)
-                        .and_then(|o| o.checked_add(offset))
-                        .ok_or_else(|| self.invalid(at, "object too large"))?;
-                    self.initializer(element, bytes, element_offset, relocations)?;
-                    count += 1;
-                    if !self.eat(",") {
-                        self.expect("}")?;
-                        break;
-                    }
-                }
-                Ok(CType::Array(element.clone(), Some(size.unwrap_or(count))))
-            }
+            CType::Array(element, size) => self.array_initializer(element, *size, image, offset),
             CType::Struct(id) => {
-                self.expect("{")?;
-                let fields = self
-                    .structs
-                    .get(usize::try_from(id.0).unwrap_or(usize::MAX))
-                    .and_then(|s| s.fields.clone())
-                    .ok_or_else(|| self.invalid(at, "initializer for an incomplete struct"))?;
-                let mut index = 0;
-                while !self.eat("}") {
-                    if self.eat(".") {
-                        let member = self.ident()?;
-                        index = fields
-                            .iter()
-                            .position(|f| f.name == member.text)
-                            .ok_or_else(|| {
-                                self.invalid(member, format!("no member {}", member.text))
-                            })?;
-                        self.expect("=")?;
-                    } else if self.peek_text() == "[" {
-                        return Err(self.refuse(self.here(), "array designators"));
-                    }
-                    let field = fields
-                        .get(index)
-                        .ok_or_else(|| self.invalid(self.here(), "too many initializers"))?;
-                    self.initializer(&field.ty, bytes, offset + field.offset, relocations)?;
-                    index += 1;
-                    if !self.eat(",") {
-                        self.expect("}")?;
-                        break;
-                    }
-                }
+                self.struct_initializer(*id, image, offset)?;
                 Ok(ty.clone())
             }
             CType::Int(kind) => {
                 let value = self.constant_expression_of(*kind)?;
-                write_bytes(bytes, offset, &value.to_le_bytes()[..kind.bytes() as usize]);
+                write_bytes(
+                    &mut image.bytes,
+                    offset,
+                    &value.to_le_bytes()[..kind.bytes() as usize],
+                );
                 Ok(ty.clone())
             }
             CType::Pointer(_) if self.peek().is_some_and(|t| t.kind == TokenKind::Number) => {
                 if self.constant_expression()? != 0 {
                     return Err(self.refuse(at, "pointer initializers other than an address"));
                 }
-                write_bytes(bytes, offset, &[0; 4]);
+                write_bytes(&mut image.bytes, offset, &[0; 4]);
                 Ok(ty.clone())
             }
             CType::Pointer(target) if matches!(**target, CType::Function(_)) => {
@@ -1199,8 +1160,8 @@ impl<'a, 'p> Parser<'a, 'p> {
                     }
                 };
                 self.note_function_use(name.text, name)?;
-                write_bytes(bytes, offset, &[0; 4]);
-                relocations.push(Relocation {
+                write_bytes(&mut image.bytes, offset, &[0; 4]);
+                image.relocations.push(Relocation {
                     offset,
                     target: Target::Function(link),
                 });
@@ -1208,8 +1169,8 @@ impl<'a, 'p> Parser<'a, 'p> {
             }
             CType::Pointer(_) => {
                 let symbol = self.address_constant(at)?;
-                write_bytes(bytes, offset, &[0; 4]);
-                relocations.push(Relocation {
+                write_bytes(&mut image.bytes, offset, &[0; 4]);
+                image.relocations.push(Relocation {
                     offset,
                     target: Target::Data(symbol),
                 });
@@ -1219,16 +1180,87 @@ impl<'a, 'p> Parser<'a, 'p> {
         }
     }
 
+    fn array_initializer(
+        &mut self,
+        element: &CType,
+        size: Option<u32>,
+        image: &mut Image,
+        offset: u32,
+    ) -> Result<CType, Error> {
+        let at = self.here();
+        self.expect("{")?;
+        let (element_size, _) = size_align(element, &self.structs)
+            .ok_or_else(|| self.invalid(at, "array of incomplete type"))?;
+        let mut count = 0u32;
+        while !self.eat("}") {
+            if size.is_some_and(|s| count >= s) {
+                return Err(self.invalid(self.here(), "too many initializers"));
+            }
+            let element_offset = count
+                .checked_mul(element_size)
+                .and_then(|o| o.checked_add(offset))
+                .ok_or_else(|| self.invalid(at, "object too large"))?;
+            self.initializer(element, image, element_offset)?;
+            count += 1;
+            if !self.eat(",") {
+                self.expect("}")?;
+                break;
+            }
+        }
+        Ok(CType::Array(
+            Box::new(element.clone()),
+            Some(size.unwrap_or(count)),
+        ))
+    }
+
+    fn struct_initializer(
+        &mut self,
+        id: StructId,
+        image: &mut Image,
+        offset: u32,
+    ) -> Result<(), Error> {
+        let at = self.here();
+        self.expect("{")?;
+        let fields = self
+            .structs
+            .get(usize::try_from(id.0).unwrap_or(usize::MAX))
+            .and_then(|s| s.fields.clone())
+            .ok_or_else(|| self.invalid(at, "initializer for an incomplete struct"))?;
+        let mut index = 0;
+        while !self.eat("}") {
+            if self.eat(".") {
+                let member = self.ident()?;
+                index = fields
+                    .iter()
+                    .position(|f| f.name == member.text)
+                    .ok_or_else(|| self.invalid(member, format!("no member {}", member.text)))?;
+                self.expect("=")?;
+            } else if self.peek_text() == "[" {
+                return Err(self.refuse(self.here(), "array designators"));
+            }
+            let field = fields
+                .get(index)
+                .ok_or_else(|| self.invalid(self.here(), "too many initializers"))?;
+            self.initializer(&field.ty, image, offset + field.offset)?;
+            index += 1;
+            if !self.eat(",") {
+                self.expect("}")?;
+                break;
+            }
+        }
+        Ok(())
+    }
+
     fn address_constant(&mut self, at: Token<'a>) -> Result<Symbol, Error> {
         let token = self.next()?;
         if token.kind == TokenKind::Str {
             self.pos -= 1;
-            return match self.primary()? {
-                Operand::Memory(Address { base, offset: 0 }, _) => match base.kind {
-                    ExprKind::Symbol(symbol) => Ok(symbol),
-                    _ => Err(self.invalid(at, "string literal without an address")),
-                },
-                _ => Err(self.invalid(at, "string literal without an address")),
+            return if let Operand::Memory(Address { base, offset: 0 }, _) = self.primary()?
+                && let ExprKind::Symbol(symbol) = base.kind
+            {
+                Ok(symbol)
+            } else {
+                Err(self.invalid(at, "string literal without an address"))
             };
         }
         let (name, addressed) = if token.text == "&" {
@@ -1277,14 +1309,14 @@ impl<'a, 'p> Parser<'a, 'p> {
     fn function_definition(
         &mut self,
         name: Token<'a>,
-        function: FuncType,
-        params: Params<'a>,
+        function: &FuncType,
+        params: &Params<'a>,
         specifiers: &Specifiers,
     ) -> Result<(), Error> {
         if function.variadic {
             return Err(self.refuse(name, "definitions of variadic functions"));
         }
-        self.declare_function(name, &function, specifiers, true)?;
+        self.declare_function(name, function, specifiers, true)?;
         let link = self
             .globals
             .get(name.text)
@@ -1304,7 +1336,7 @@ impl<'a, 'p> Parser<'a, 'p> {
             switches: 0,
             uses_stack: false,
         };
-        for (param, ty) in &params {
+        for (param, ty) in params {
             let param =
                 param.ok_or_else(|| self.invalid(name, "unnamed parameter in a definition"))?;
             let id = state.locals.len() as LocalId;
@@ -1326,7 +1358,7 @@ impl<'a, 'p> Parser<'a, 'p> {
             self.func = Some(state);
             return Err(self.invalid(at, "goto to a label that is not defined"));
         }
-        let signature = self.signature(&function);
+        let signature = self.signature(function);
         if self.bodies == Bodies::Drop {
             body = Vec::new();
         }
@@ -1474,16 +1506,7 @@ impl<'a, 'p> Parser<'a, 'p> {
             return self.expression_statement(out);
         }
         match token.text {
-            "{" => {
-                self.pos += 1;
-                self.push_scope()?;
-                let mut body = Vec::new();
-                while !self.eat("}") {
-                    self.block_item(&mut body, false)?;
-                }
-                self.pop_scope()?;
-                out.push(Stmt::Block(body));
-            }
+            "{" => self.block_statement(out)?,
             ";" => self.pos += 1,
             "if" => {
                 self.pos += 1;
@@ -1527,46 +1550,8 @@ impl<'a, 'p> Parser<'a, 'p> {
                 let id = self.label_id(name)?;
                 out.push(Stmt::Goto(id));
             }
-            "break" | "continue" => {
-                self.pos += 1;
-                self.expect(";")?;
-                let state = self.state()?;
-                let targets = if token.text == "break" {
-                    state.loops + state.switches
-                } else {
-                    state.loops
-                };
-                if targets == 0 {
-                    return Err(self.invalid(token, format!("{} outside a loop", token.text)));
-                }
-                out.push(if token.text == "break" {
-                    Stmt::Break
-                } else {
-                    Stmt::Continue
-                });
-            }
-            "__attribute__" => {
-                let attributes = self.attributes()?;
-                match attributes.as_slice() {
-                    [("musttail", _)] => {}
-                    _ => return Err(self.refuse(token, "statement attributes other than musttail")),
-                }
-                let at = self.expect("return")?;
-                let Some(value) = self.return_value(at)? else {
-                    return Err(self.invalid(at, "musttail return without a call"));
-                };
-                match value.kind {
-                    ExprKind::Call(call) if !call.varargs.is_empty() => {
-                        return Err(self.refuse(at, "musttail calls of variadic functions"));
-                    }
-                    ExprKind::Call(call) => out.push(Stmt::TailCall(*call)),
-                    _ => {
-                        return Err(
-                            self.invalid(at, "musttail return of something other than a call")
-                        );
-                    }
-                }
-            }
+            "break" | "continue" => self.loop_exit_statement(out)?,
+            "__attribute__" => self.musttail_statement(out)?,
             "switch" => self.switch_statement(out)?,
             "case" | "default" => {
                 return Err(self.refuse(
@@ -1585,14 +1570,68 @@ impl<'a, 'p> Parser<'a, 'p> {
         Ok(())
     }
 
+    fn block_statement(&mut self, out: &mut Vec<Stmt>) -> Result<(), Error> {
+        self.pos += 1;
+        self.push_scope()?;
+        let mut body = Vec::new();
+        while !self.eat("}") {
+            self.block_item(&mut body, false)?;
+        }
+        self.pop_scope()?;
+        out.push(Stmt::Block(body));
+        Ok(())
+    }
+
+    fn loop_exit_statement(&mut self, out: &mut Vec<Stmt>) -> Result<(), Error> {
+        let token = self.here();
+        self.pos += 1;
+        self.expect(";")?;
+        let state = self.state()?;
+        let targets = if token.text == "break" {
+            state.loops + state.switches
+        } else {
+            state.loops
+        };
+        if targets == 0 {
+            return Err(self.invalid(token, format!("{} outside a loop", token.text)));
+        }
+        out.push(if token.text == "break" {
+            Stmt::Break
+        } else {
+            Stmt::Continue
+        });
+        Ok(())
+    }
+
+    fn musttail_statement(&mut self, out: &mut Vec<Stmt>) -> Result<(), Error> {
+        let token = self.here();
+        let attributes = self.attributes()?;
+        match attributes.as_slice() {
+            [("musttail", _)] => {}
+            _ => return Err(self.refuse(token, "statement attributes other than musttail")),
+        }
+        let at = self.expect("return")?;
+        let Some(value) = self.return_value(at)? else {
+            return Err(self.invalid(at, "musttail return without a call"));
+        };
+        let ExprKind::Call(call) = value.kind else {
+            return Err(self.invalid(at, "musttail return of something other than a call"));
+        };
+        if !call.varargs.is_empty() {
+            return Err(self.refuse(at, "musttail calls of variadic functions"));
+        }
+        out.push(Stmt::TailCall(*call));
+        Ok(())
+    }
+
     fn switch_statement(&mut self, out: &mut Vec<Stmt>) -> Result<(), Error> {
         let at = self.expect("switch")?;
         let value_at = self.here();
         let value = self.condition()?;
-        let kind = match value.ty {
-            VType::Int(kind) => kind.promote(),
-            _ => return Err(self.invalid(value_at, "switch on something that is not an integer")),
+        let VType::Int(kind) = value.ty else {
+            return Err(self.invalid(value_at, "switch on something that is not an integer"));
         };
+        let kind = kind.promote();
         let value = convert_int(value, kind);
         self.expect("{")?;
         self.push_scope()?;
@@ -1650,9 +1689,10 @@ impl<'a, 'p> Parser<'a, 'p> {
     fn expression_statement(&mut self, out: &mut Vec<Stmt>) -> Result<(), Error> {
         let at = self.here();
         let operand = self.expression()?;
-        let expr = match operand {
-            Operand::Value(e, _) => e,
-            other => self.value(other, at)?.0,
+        let expr = if let Operand::Value(expr, _) = operand {
+            expr
+        } else {
+            self.value(operand, at)?.0
         };
         self.expect(";")?;
         out.push(Stmt::Expr(expr));
@@ -1748,9 +1788,10 @@ impl<'a, 'p> Parser<'a, 'p> {
         self.pos += 1;
         let rhs_at = self.here();
         let rhs = self.assignment()?;
-        let (place, place_ty) = self.place(lhs, at)?;
-        let (value, value_ty) = self.value(rhs, rhs_at)?;
+        let target = self.place(lhs, at)?;
+        let value = self.value(rhs, rhs_at)?;
         let Some(op) = op else {
+            let ((place, place_ty), (value, value_ty)) = (target, value);
             let value = self.convert(value, &value_ty, &place_ty, rhs_at)?;
             let ty = place.ty();
             return Ok(Operand::Value(
@@ -1758,20 +1799,21 @@ impl<'a, 'p> Parser<'a, 'p> {
                 place_ty,
             ));
         };
-        self.update(place, place_ty, op, value, value_ty, false, op_token)
+        let change = Change {
+            op,
+            yields_old: false,
+            at: op_token,
+        };
+        self.update(target, value, &change)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn update(
-        &mut self,
-        place: Place,
-        place_ty: CType,
-        op: BinOp,
-        rhs: Expr,
-        rhs_ty: CType,
-        yields_old: bool,
-        at: Token<'a>,
+        &self,
+        (place, place_ty): (Place, CType),
+        (rhs, rhs_ty): (Expr, CType),
+        change: &Change<'a>,
     ) -> Result<Operand<'a>, Error> {
+        let Change { op, yields_old, at } = *change;
         let (Some(target), Some(source)) = (place_ty.int(), rhs_ty.int()) else {
             return Err(self.refuse(at, "compound assignment of a pointer"));
         };
@@ -1857,9 +1899,9 @@ impl<'a, 'p> Parser<'a, 'p> {
             self.pos += 1;
             let rhs_at = self.here();
             let rhs = self.binary(precedence + 1)?;
-            let (a, a_ty) = self.value(lhs, at)?;
-            let (b, b_ty) = self.value(rhs, rhs_at)?;
-            let (expr, ty) = self.binary_operation(op, a, a_ty, b, b_ty, token)?;
+            let a = self.value(lhs, at)?;
+            let b = self.value(rhs, rhs_at)?;
+            let (expr, ty) = self.binary_operation(op, a, b, token)?;
             lhs = Operand::Value(expr, ty);
         }
         Ok(lhs)
@@ -1868,10 +1910,8 @@ impl<'a, 'p> Parser<'a, 'p> {
     fn binary_operation(
         &self,
         op: &str,
-        a: Expr,
-        a_ty: CType,
-        b: Expr,
-        b_ty: CType,
+        (a, a_ty): (Expr, CType),
+        (b, b_ty): (Expr, CType),
         at: Token<'a>,
     ) -> Result<(Expr, CType), Error> {
         let scalar = |t: &CType| matches!(t, CType::Int(_)) || t.is_pointer_like();
@@ -1992,65 +2032,30 @@ impl<'a, 'p> Parser<'a, 'p> {
             return self.postfix();
         }
         match token.text {
-            "-" | "+" | "~" | "!" => {
-                self.pos += 1;
-                let operand_at = self.here();
-                let operand = self.cast()?;
-                let (value, ty) = self.value(operand, operand_at)?;
-                if token.text == "!" {
-                    if !matches!(ty, CType::Int(_)) && !ty.is_pointer_like() {
-                        return Err(self.invalid(token, "! of a non-scalar"));
-                    }
-                    let expr = match value.as_const() {
-                        Some(v) => Expr::constant(i64::from(v == 0), IntKind::I32),
-                        None => Expr::new(ExprKind::Not(Box::new(value)), VType::Int(IntKind::I32)),
-                    };
-                    return Ok(Operand::Value(expr, int(IntKind::I32)));
-                }
-                let kind = ty
-                    .int()
-                    .ok_or_else(|| {
-                        self.refuse(token, format!("unary {} of a pointer", token.text))
-                    })?
-                    .promote();
-                let value = convert_int(value, kind);
-                let expr = match (token.text, value.as_const()) {
-                    ("+", _) => value,
-                    ("-", Some(v)) => Expr::constant(v.wrapping_neg(), kind),
-                    ("~", Some(v)) => Expr::constant(!v, kind),
-                    ("-", None) => Expr::new(ExprKind::Neg(Box::new(value)), VType::Int(kind)),
-                    _ => Expr::new(ExprKind::BitNot(Box::new(value)), VType::Int(kind)),
-                };
-                Ok(Operand::Value(expr, int(kind)))
-            }
+            "-" | "+" | "~" | "!" => self.sign_or_not(),
             "&" => {
                 self.pos += 1;
                 let operand = self.cast()?;
-                match operand {
-                    Operand::Memory(address, ty) => {
-                        Ok(Operand::Value(pointer_of(address), ptr(ty)))
-                    }
-                    _ => Err(self.refuse(token, "address of something that is not in memory")),
-                }
+                let Operand::Memory(address, ty) = operand else {
+                    return Err(self.refuse(token, "address of something that is not in memory"));
+                };
+                Ok(Operand::Value(pointer_of(address), ptr(ty)))
             }
             "*" => {
                 self.pos += 1;
                 let operand_at = self.here();
                 let operand = self.cast()?;
                 let (value, ty) = self.value(operand, operand_at)?;
-                match ty {
-                    CType::Pointer(target)
-                        if !matches!(*target, CType::Void | CType::Function(_)) =>
-                    {
-                        Ok(Operand::Memory(
-                            Address {
-                                base: value,
-                                offset: 0,
-                            },
-                            *target,
-                        ))
-                    }
-                    _ => Err(self.refuse(token, "dereference of this type")),
+                if let CType::Pointer(target) = ty
+                    && !matches!(*target, CType::Void | CType::Function(_))
+                {
+                    let address = Address {
+                        base: value,
+                        offset: 0,
+                    };
+                    Ok(Operand::Memory(address, *target))
+                } else {
+                    Err(self.refuse(token, "dereference of this type"))
                 }
             }
             "++" | "--" => {
@@ -2059,38 +2064,70 @@ impl<'a, 'p> Parser<'a, 'p> {
                 let operand = self.unary()?;
                 self.increment(operand, token, operand_at, false)
             }
-            "sizeof" => {
-                self.pos += 1;
-                let ty = if self.peek_text() == "(" && {
-                    let saved = self.pos;
-                    self.pos += 1;
-                    let is_type = self.starts_type();
-                    self.pos = saved;
-                    is_type
-                } {
-                    self.pos += 1;
-                    let ty = self.type_name()?;
-                    self.expect(")")?;
-                    ty
-                } else {
-                    match self.unary()? {
-                        Operand::Value(_, ty) | Operand::Local(_, ty) | Operand::Memory(_, ty) => {
-                            ty
-                        }
-                        Operand::Function(_) | Operand::PopCount => {
-                            return Err(self.invalid(token, "sizeof of a function"));
-                        }
-                    }
-                };
-                let (size, _) = size_align(&ty, &self.structs)
-                    .ok_or_else(|| self.invalid(token, "sizeof of an incomplete type"))?;
-                Ok(Operand::Value(
-                    Expr::constant(i64::from(size), IntKind::U32),
-                    int(IntKind::U32),
-                ))
-            }
+            "sizeof" => self.size_of(),
             _ => self.postfix(),
         }
+    }
+
+    fn sign_or_not(&mut self) -> Result<Operand<'a>, Error> {
+        let token = self.here();
+        self.pos += 1;
+        let operand_at = self.here();
+        let operand = self.cast()?;
+        let (value, ty) = self.value(operand, operand_at)?;
+        if token.text == "!" {
+            if !matches!(ty, CType::Int(_)) && !ty.is_pointer_like() {
+                return Err(self.invalid(token, "! of a non-scalar"));
+            }
+            let expr = match value.as_const() {
+                Some(v) => Expr::constant(i64::from(v == 0), IntKind::I32),
+                None => Expr::new(ExprKind::Not(Box::new(value)), VType::Int(IntKind::I32)),
+            };
+            return Ok(Operand::Value(expr, int(IntKind::I32)));
+        }
+        let kind = ty
+            .int()
+            .ok_or_else(|| self.refuse(token, format!("unary {} of a pointer", token.text)))?
+            .promote();
+        let value = convert_int(value, kind);
+        let expr = match (token.text, value.as_const()) {
+            ("+", _) => value,
+            ("-", Some(v)) => Expr::constant(v.wrapping_neg(), kind),
+            ("~", Some(v)) => Expr::constant(!v, kind),
+            ("-", None) => Expr::new(ExprKind::Neg(Box::new(value)), VType::Int(kind)),
+            _ => Expr::new(ExprKind::BitNot(Box::new(value)), VType::Int(kind)),
+        };
+        Ok(Operand::Value(expr, int(kind)))
+    }
+
+    fn size_of(&mut self) -> Result<Operand<'a>, Error> {
+        let token = self.here();
+        self.pos += 1;
+        let ty = if self.peek_text() == "(" && {
+            let saved = self.pos;
+            self.pos += 1;
+            let is_type = self.starts_type();
+            self.pos = saved;
+            is_type
+        } {
+            self.pos += 1;
+            let ty = self.type_name()?;
+            self.expect(")")?;
+            ty
+        } else {
+            match self.unary()? {
+                Operand::Value(_, ty) | Operand::Local(_, ty) | Operand::Memory(_, ty) => ty,
+                Operand::Function(_) | Operand::PopCount => {
+                    return Err(self.invalid(token, "sizeof of a function"));
+                }
+            }
+        };
+        let (size, _) = size_align(&ty, &self.structs)
+            .ok_or_else(|| self.invalid(token, "sizeof of an incomplete type"))?;
+        Ok(Operand::Value(
+            Expr::constant(i64::from(size), IntKind::U32),
+            int(IntKind::U32),
+        ))
     }
 
     fn increment(
@@ -2100,21 +2137,19 @@ impl<'a, 'p> Parser<'a, 'p> {
         at: Token<'a>,
         postfix: bool,
     ) -> Result<Operand<'a>, Error> {
-        let (place, ty) = self.place(operand, at)?;
+        let target = self.place(operand, at)?;
         let op = if token.text == "++" {
             BinOp::Add
         } else {
             BinOp::Sub
         };
-        self.update(
-            place,
-            ty,
+        let one = (Expr::constant(1, IntKind::I32), int(IntKind::I32));
+        let change = Change {
             op,
-            Expr::constant(1, IntKind::I32),
-            int(IntKind::I32),
-            postfix,
-            token,
-        )
+            yields_old: postfix,
+            at: token,
+        };
+        self.update(target, one, &change)
     }
 
     fn postfix(&mut self) -> Result<Operand<'a>, Error> {
@@ -2135,54 +2170,47 @@ impl<'a, 'p> Parser<'a, 'p> {
                     if index_ty.int().is_none() {
                         return Err(self.refuse(index_at, "an index that is not an integer"));
                     }
-                    let (address, element) = match operand {
-                        Operand::Memory(address, CType::Array(element, _)) => (address, *element),
-                        other => match self.value(other, at)? {
-                            (base, CType::Pointer(element)) => {
-                                (Address { base, offset: 0 }, *element)
-                            }
-                            _ => {
-                                return Err(self.invalid(
-                                    token,
-                                    "subscript of something that is not an array or pointer",
-                                ));
-                            }
-                        },
-                    };
+                    let (address, element) =
+                        if let Operand::Memory(address, CType::Array(element, _)) = operand {
+                            (address, *element)
+                        } else if let (base, CType::Pointer(element)) = self.value(operand, at)? {
+                            (Address { base, offset: 0 }, *element)
+                        } else {
+                            return Err(self.invalid(
+                                token,
+                                "subscript of something that is not an array or pointer",
+                            ));
+                        };
                     let (size, _) = size_align(&element, &self.structs)
                         .ok_or_else(|| self.invalid(token, "subscript of an incomplete type"))?;
                     Operand::Memory(index_address(address, index, size), element)
                 }
                 "(" => {
                     self.pos += 1;
-                    self.call(operand, at)?
+                    self.call(&operand, at)?
                 }
                 "->" | "." => {
                     self.pos += 1;
                     let member = self.ident()?;
-                    let (address, id) = match (token.text, operand) {
-                        ("->", other) => match self.value(other, at)? {
-                            (base, CType::Pointer(target)) => match *target {
-                                CType::Struct(id) => (Address { base, offset: 0 }, id),
-                                _ => {
-                                    return Err(self.invalid(
-                                        token,
-                                        "-> on a pointer to something that is not a struct",
-                                    ));
-                                }
-                            },
-                            _ => {
-                                return Err(
-                                    self.invalid(token, "-> on something that is not a pointer")
-                                );
-                            }
-                        },
-                        (_, Operand::Memory(address, CType::Struct(id))) => (address, id),
-                        _ => {
+                    let (address, id) = if token.text == "->" {
+                        let (base, CType::Pointer(target)) = self.value(operand, at)? else {
                             return Err(
-                                self.refuse(token, ". on something that is not a struct in memory")
+                                self.invalid(token, "-> on something that is not a pointer")
                             );
-                        }
+                        };
+                        let CType::Struct(id) = *target else {
+                            return Err(self.invalid(
+                                token,
+                                "-> on a pointer to something that is not a struct",
+                            ));
+                        };
+                        (Address { base, offset: 0 }, id)
+                    } else if let Operand::Memory(address, CType::Struct(id)) = operand {
+                        (address, id)
+                    } else {
+                        return Err(
+                            self.refuse(token, ". on something that is not a struct in memory")
+                        );
                     };
                     let field = self
                         .structs
@@ -2209,7 +2237,7 @@ impl<'a, 'p> Parser<'a, 'p> {
         Ok(operand)
     }
 
-    fn call(&mut self, callee: Operand<'a>, at: Token<'a>) -> Result<Operand<'a>, Error> {
+    fn call(&mut self, callee: &Operand<'a>, at: Token<'a>) -> Result<Operand<'a>, Error> {
         let mut args = Vec::new();
         if !self.eat(")") {
             loop {
@@ -2237,7 +2265,9 @@ impl<'a, 'p> Parser<'a, 'p> {
                 };
                 return Ok(Operand::Value(expr, int(IntKind::I32)));
             }
-            _ => return Err(self.refuse(at, "calls through pointers")),
+            Operand::Value(..) | Operand::Local(..) | Operand::Memory(..) => {
+                return Err(self.refuse(at, "calls through pointers"));
+            }
         };
         let global = self
             .globals
@@ -2262,10 +2292,12 @@ impl<'a, 'p> Parser<'a, 'p> {
         for (index, ((value, ty), arg_at)) in args.into_iter().enumerate() {
             match function.params.get(index) {
                 Some(param) => converted.push(self.convert(value, &ty, param, arg_at)?),
-                None => varargs.push(match ty {
-                    CType::Int(kind) => convert_int(value, kind.promote()),
-                    _ if ty.is_pointer_like() => value,
-                    _ => return Err(self.refuse(arg_at, "a variadic argument of this type")),
+                None => varargs.push(if let CType::Int(kind) = ty {
+                    convert_int(value, kind.promote())
+                } else if ty.is_pointer_like() {
+                    value
+                } else {
+                    return Err(self.refuse(arg_at, "a variadic argument of this type"));
                 }),
             }
         }
@@ -2473,7 +2505,7 @@ pub(crate) fn parse_number(text: &str) -> Option<(i64, IntKind)> {
             IntKind::I32 => i32::MAX as u64,
             IntKind::U32 => u64::from(u32::MAX),
             IntKind::I64 => i64::MAX as u64,
-            _ => u64::MAX,
+            IntKind::U64 | IntKind::I8 | IntKind::U8 | IntKind::I16 | IntKind::U16 => u64::MAX,
         };
         value <= max
     })?;

@@ -43,7 +43,8 @@ void hand_01DAE0(struct cpu *c)
   object_slot_frame_index_write(player, next_index);
   m68k_flags_add8(c, ROW_BYTES, finished_index, next_index);
   object_slot_frame_timer_write(player, 0);
-  uint16_t animation = timed_animation_row_animation_id_read(c->a[1] + (uint32_t)(int32_t)(int16_t)c->d[0]);
+  uint16_t animation =
+      timed_animation_row_animation_id_read(c->a[1] + (uint32_t)(int32_t)(int16_t)c->d[0]);
   c->d[0] = animation;
   player_object_layout_animation_id_write(player, animation);
   m68k_flags_move16(c, animation);

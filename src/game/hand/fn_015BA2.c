@@ -8,7 +8,8 @@ void hand_015BA2(struct cpu *c)
 {
   SYNC(0x015BA2);
 
-  uint16_t contact_kind = (uint16_t)(rd8(c->a[0] + player_object_layout_contact_tile_attributes) & CONTACT_KIND_MASK);
+  uint16_t contact_kind =
+      (uint16_t)(rd8(c->a[0] + player_object_layout_contact_tile_attributes) & CONTACT_KIND_MASK);
   uint16_t doubled = (uint16_t)(contact_kind + contact_kind);
   uint16_t entry_offset = (uint16_t)(doubled + doubled);
   c->d[0] = (c->d[0] & 0xFFFF0000u) | entry_offset;

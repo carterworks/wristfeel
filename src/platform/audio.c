@@ -7,28 +7,26 @@
 #define PI_Q24 52707179
 
 static const int16_t sine_quarter_q15[257] = {
-  0, 201, 402, 603, 804, 1005, 1206, 1407, 1608, 1809, 2009, 2210,
-  2410, 2611, 2811, 3012, 3212, 3412, 3612, 3811, 4011, 4210, 4410, 4609,
-  4808, 5007, 5205, 5404, 5602, 5800, 5998, 6195, 6393, 6590, 6786, 6983,
-  7179, 7375, 7571, 7767, 7962, 8157, 8351, 8545, 8739, 8933, 9126, 9319,
-  9512, 9704, 9896, 10087, 10278, 10469, 10659, 10849, 11039, 11228, 11417, 11605,
-  11793, 11980, 12167, 12353, 12539, 12725, 12910, 13094, 13279, 13462, 13645, 13828,
-  14010, 14191, 14372, 14553, 14732, 14912, 15090, 15269, 15446, 15623, 15800, 15976,
-  16151, 16325, 16499, 16673, 16846, 17018, 17189, 17360, 17530, 17700, 17869, 18037,
-  18204, 18371, 18537, 18703, 18868, 19032, 19195, 19357, 19519, 19680, 19841, 20000,
-  20159, 20317, 20475, 20631, 20787, 20942, 21096, 21250, 21403, 21554, 21705, 21856,
-  22005, 22154, 22301, 22448, 22594, 22739, 22884, 23027, 23170, 23311, 23452, 23592,
-  23731, 23870, 24007, 24143, 24279, 24413, 24547, 24680, 24811, 24942, 25072, 25201,
-  25329, 25456, 25582, 25708, 25832, 25955, 26077, 26198, 26319, 26438, 26556, 26674,
-  26790, 26905, 27019, 27133, 27245, 27356, 27466, 27575, 27683, 27790, 27896, 28001,
-  28105, 28208, 28310, 28411, 28510, 28609, 28706, 28803, 28898, 28992, 29085, 29177,
-  29268, 29358, 29447, 29534, 29621, 29706, 29791, 29874, 29956, 30037, 30117, 30195,
-  30273, 30349, 30424, 30498, 30571, 30643, 30714, 30783, 30852, 30919, 30985, 31050,
-  31113, 31176, 31237, 31297, 31356, 31414, 31470, 31526, 31580, 31633, 31685, 31736,
-  31785, 31833, 31880, 31926, 31971, 32014, 32057, 32098, 32137, 32176, 32213, 32250,
-  32285, 32318, 32351, 32382, 32412, 32441, 32469, 32495, 32521, 32545, 32567, 32589,
-  32609, 32628, 32646, 32663, 32678, 32692, 32705, 32717, 32728, 32737, 32745, 32752,
-  32757, 32761, 32765, 32766, 32767,
+    0,     201,   402,   603,   804,   1005,  1206,  1407,  1608,  1809,  2009,  2210,  2410,
+    2611,  2811,  3012,  3212,  3412,  3612,  3811,  4011,  4210,  4410,  4609,  4808,  5007,
+    5205,  5404,  5602,  5800,  5998,  6195,  6393,  6590,  6786,  6983,  7179,  7375,  7571,
+    7767,  7962,  8157,  8351,  8545,  8739,  8933,  9126,  9319,  9512,  9704,  9896,  10087,
+    10278, 10469, 10659, 10849, 11039, 11228, 11417, 11605, 11793, 11980, 12167, 12353, 12539,
+    12725, 12910, 13094, 13279, 13462, 13645, 13828, 14010, 14191, 14372, 14553, 14732, 14912,
+    15090, 15269, 15446, 15623, 15800, 15976, 16151, 16325, 16499, 16673, 16846, 17018, 17189,
+    17360, 17530, 17700, 17869, 18037, 18204, 18371, 18537, 18703, 18868, 19032, 19195, 19357,
+    19519, 19680, 19841, 20000, 20159, 20317, 20475, 20631, 20787, 20942, 21096, 21250, 21403,
+    21554, 21705, 21856, 22005, 22154, 22301, 22448, 22594, 22739, 22884, 23027, 23170, 23311,
+    23452, 23592, 23731, 23870, 24007, 24143, 24279, 24413, 24547, 24680, 24811, 24942, 25072,
+    25201, 25329, 25456, 25582, 25708, 25832, 25955, 26077, 26198, 26319, 26438, 26556, 26674,
+    26790, 26905, 27019, 27133, 27245, 27356, 27466, 27575, 27683, 27790, 27896, 28001, 28105,
+    28208, 28310, 28411, 28510, 28609, 28706, 28803, 28898, 28992, 29085, 29177, 29268, 29358,
+    29447, 29534, 29621, 29706, 29791, 29874, 29956, 30037, 30117, 30195, 30273, 30349, 30424,
+    30498, 30571, 30643, 30714, 30783, 30852, 30919, 30985, 31050, 31113, 31176, 31237, 31297,
+    31356, 31414, 31470, 31526, 31580, 31633, 31685, 31736, 31785, 31833, 31880, 31926, 31971,
+    32014, 32057, 32098, 32137, 32176, 32213, 32250, 32285, 32318, 32351, 32382, 32412, 32441,
+    32469, 32495, 32521, 32545, 32567, 32589, 32609, 32628, 32646, 32663, 32678, 32692, 32705,
+    32717, 32728, 32737, 32745, 32752, 32757, 32761, 32765, 32766, 32767,
 };
 
 static int32_t sin_quarter_q15(uint32_t phase)
@@ -48,10 +46,10 @@ static int32_t sin_full_q15(uint32_t phase)
   uint32_t quarter = phase & 0x3FFFFFFFu;
 
   switch (quadrant) {
-    case 0: return sin_quarter_q15(quarter);
-    case 1: return sin_quarter_q15((1u << 30) - quarter);
-    case 2: return -sin_quarter_q15(quarter);
-    default: return -sin_quarter_q15((1u << 30) - quarter);
+  case 0: return sin_quarter_q15(quarter);
+  case 1: return sin_quarter_q15((1u << 30) - quarter);
+  case 2: return -sin_quarter_q15(quarter);
+  default: return -sin_quarter_q15((1u << 30) - quarter);
   }
 }
 
@@ -86,8 +84,7 @@ static int audio_filter_init(struct audio_filter *filter, uint32_t fc_num, uint3
     int64_t sum = 0;
 
     for (unsigned tap = 0; tap < taps; tap++) {
-      int64_t u_q16 = (int64_t)fraction_q16 +
-                      ((int64_t)(taps - 1 - tap) - (int64_t)d) * 65536;
+      int64_t u_q16 = (int64_t)fraction_q16 + ((int64_t)(taps - 1 - tap) - (int64_t)d) * 65536;
       uint64_t magnitude = (uint64_t)(u_q16 < 0 ? -u_q16 : u_q16);
 
       if (magnitude >= (uint64_t)d * 65536u) continue;
@@ -98,13 +95,11 @@ static int audio_filter_init(struct audio_filter *filter, uint32_t fc_num, uint3
       int64_t z2_q24 = ((int64_t)x_q16 << 9) + (1 << 23);
       int32_t cos1_q15 = sin_full_q15((uint32_t)((uint64_t)z1_q24 << 7));
       int32_t cos2_q15 = sin_full_q15((uint32_t)((uint64_t)z2_q24 << 7));
-      int64_t window_q15 = 13763 + (16384LL * cos1_q15) / 32768 +
-                           (2621LL * cos2_q15) / 32768;
+      int64_t window_q15 = 13763 + (16384LL * cos1_q15) / 32768 + (2621LL * cos2_q15) / 32768;
       int64_t kernel_q24;
 
       if (window_q15 < 0) window_q15 = 0;
-      kernel_q24 = (((int64_t)sinc_q24 * two_fc_q24) / (1LL << 24) * window_q15) /
-                  32768;
+      kernel_q24 = (((int64_t)sinc_q24 * two_fc_q24) / (1LL << 24) * window_q15) / 32768;
       row[tap] = (int32_t)(kernel_q24 * 64);
       sum += row[tap];
     }
@@ -181,8 +176,9 @@ static int32_t audio_resampler_sample(const struct audio_resampler *resampler,
         (uint64_t)index + (uint64_t)resampler->mask + 1 >= resampler->in_count)
       sample = resampler->history[(uint64_t)index & resampler->mask];
 
-    int64_t coefficient = ((int64_t)row0[tap] * (int64_t)(1024u - weight) +
-                           (int64_t)row1[tap] * (int64_t)weight) / 1024;
+    int64_t coefficient =
+        ((int64_t)row0[tap] * (int64_t)(1024u - weight) + (int64_t)row1[tap] * (int64_t)weight) /
+        1024;
     acc += (int64_t)sample * coefficient;
   }
 
@@ -195,11 +191,11 @@ int audio_mixer_init(struct audio_mixer *mixer)
   mixer->psg_gain_q15 = 16384;
   mixer->fm_gain_q15 = 16384;
 
-  if (!audio_filter_init(&mixer->psg_filter, 22000u * AUDIO_PSG_PERIOD_MCLK,
-                         AUDIO_MASTER_CLOCK, AUDIO_PSG_TAPS))
+  if (!audio_filter_init(&mixer->psg_filter, 22000u * AUDIO_PSG_PERIOD_MCLK, AUDIO_MASTER_CLOCK,
+                         AUDIO_PSG_TAPS))
     goto fail;
-  if (!audio_filter_init(&mixer->fm_filter, 22000u * AUDIO_FM_PERIOD_MCLK,
-                         AUDIO_MASTER_CLOCK, AUDIO_FM_TAPS))
+  if (!audio_filter_init(&mixer->fm_filter, 22000u * AUDIO_FM_PERIOD_MCLK, AUDIO_MASTER_CLOCK,
+                         AUDIO_FM_TAPS))
     goto fail;
   if (!audio_resampler_init(&mixer->psg, &mixer->psg_filter, AUDIO_PSG_PERIOD_MCLK,
                             AUDIO_PSG_HISTORY))
@@ -236,8 +232,7 @@ void audio_mixer_reset(struct audio_mixer *mixer)
   mixer->out_count = 0;
 }
 
-void audio_mixer_set_gain(struct audio_mixer *mixer, int32_t psg_gain_q15,
-                          int32_t fm_gain_q15)
+void audio_mixer_set_gain(struct audio_mixer *mixer, int32_t psg_gain_q15, int32_t fm_gain_q15)
 {
   mixer->psg_gain_q15 = psg_gain_q15;
   mixer->fm_gain_q15 = fm_gain_q15;
@@ -261,8 +256,8 @@ void audio_mixer_push_psg(struct audio_mixer *mixer, const int16_t *mono, size_t
 
 size_t audio_output_samples_for_mclk(uint64_t master_clock_time)
 {
-  uint64_t samples = (master_clock_time * AUDIO_OUTPUT_RATE + AUDIO_MASTER_CLOCK - 1) /
-                     AUDIO_MASTER_CLOCK;
+  uint64_t samples =
+      (master_clock_time * AUDIO_OUTPUT_RATE + AUDIO_MASTER_CLOCK - 1) / AUDIO_MASTER_CLOCK;
 
   return (size_t)samples;
 }
@@ -280,10 +275,10 @@ size_t audio_mixer_render(struct audio_mixer *mixer, uint64_t elapsed_mclk, int1
     int32_t psg = audio_resampler_sample(&mixer->psg, mixer->out_count);
     int32_t left = audio_resampler_sample(&mixer->fm_l, mixer->out_count);
     int32_t right = audio_resampler_sample(&mixer->fm_r, mixer->out_count);
-    int64_t mixed_left = ((int64_t)psg * mixer->psg_gain_q15 +
-                          (int64_t)left * mixer->fm_gain_q15) / 32768;
-    int64_t mixed_right = ((int64_t)psg * mixer->psg_gain_q15 +
-                           (int64_t)right * mixer->fm_gain_q15) / 32768;
+    int64_t mixed_left =
+        ((int64_t)psg * mixer->psg_gain_q15 + (int64_t)left * mixer->fm_gain_q15) / 32768;
+    int64_t mixed_right =
+        ((int64_t)psg * mixer->psg_gain_q15 + (int64_t)right * mixer->fm_gain_q15) / 32768;
 
     if (mixed_left > 32767) mixed_left = 32767;
     if (mixed_left < -32768) mixed_left = -32768;
@@ -336,8 +331,7 @@ static int wav_write_header(struct wav_writer *writer)
   return 1;
 }
 
-int wav_open(struct wav_writer *writer, const char *path, unsigned sample_rate,
-             unsigned channels)
+int wav_open(struct wav_writer *writer, const char *path, unsigned sample_rate, unsigned channels)
 {
   memset(writer, 0, sizeof *writer);
   if (!path || sample_rate == 0 || channels == 0) return 0;
@@ -382,10 +376,13 @@ int wav_close(struct wav_writer *writer)
     uint32_t data = (uint32_t)writer->data_bytes;
 
     put_u32le(field, data + 36);
-    if (fseek(writer->file, 4, SEEK_SET) != 0) writer->failed = 1;
-    else if (fwrite(field, 1, 4, writer->file) != 4) writer->failed = 1;
+    if (fseek(writer->file, 4, SEEK_SET) != 0)
+      writer->failed = 1;
+    else if (fwrite(field, 1, 4, writer->file) != 4)
+      writer->failed = 1;
     put_u32le(field, data);
-    if (!writer->failed && fseek(writer->file, 40, SEEK_SET) != 0) writer->failed = 1;
+    if (!writer->failed && fseek(writer->file, 40, SEEK_SET) != 0)
+      writer->failed = 1;
     else if (!writer->failed && fwrite(field, 1, 4, writer->file) != 4)
       writer->failed = 1;
   }

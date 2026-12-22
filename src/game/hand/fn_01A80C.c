@@ -36,14 +36,16 @@ void hand_01A80C(struct cpu *c)
 
     SYNC(0x01A836);
     object_slot_flags_write(player, (uint8_t)(object_slot_flags_read(player) & ~FLIPPED_BIT));
-    player_object_layout_motion_flags_write(player, (uint8_t)(player_object_layout_motion_flags_read(player) & ~FACING_LEFT_BIT));
+    player_object_layout_motion_flags_write(
+        player, (uint8_t)(player_object_layout_motion_flags_read(player) & ~FACING_LEFT_BIT));
     m68k_flags_move8(c, facing);
     clocks = 140 + 140 + 28;
     if (facing == 0) {
       clocks += 70;
     } else {
       object_slot_flags_write(player, (uint8_t)(object_slot_flags_read(player) | FLIPPED_BIT));
-      player_object_layout_motion_flags_write(player, (uint8_t)(player_object_layout_motion_flags_read(player) | FACING_LEFT_BIT));
+      player_object_layout_motion_flags_write(
+          player, (uint8_t)(player_object_layout_motion_flags_read(player) | FACING_LEFT_BIT));
       c->z = 1;
       clocks += 56 + 140 + 140;
     }

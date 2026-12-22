@@ -4,6 +4,7 @@
 --test-rom also serves the ROM and the movies under /__test, for the browser check."""
 
 import argparse
+import contextlib
 import sys
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -47,10 +48,8 @@ def main():
         sys.exit("run ./dev web-site first")
     server = ThreadingHTTPServer(("127.0.0.1", options.port), partial(Handler, options))
     print("http://127.0.0.1:%d" % server.server_port, flush=True)
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         server.serve_forever()
-    except KeyboardInterrupt:
-        pass
 
 
 if __name__ == "__main__":

@@ -111,7 +111,6 @@ type File = (String, String);
 pub struct Translation {
     /// In name order, the order they are linked in.
     pub files: Vec<File>,
-    pub functions: usize,
 }
 
 fn segment_arrays(program: &Program, segments: &[usize], out: &mut String) {
@@ -275,10 +274,7 @@ pub fn translate(rom: &[u8], database: &Database, hand: bool) -> Result<Translat
         named("defer_set.c", defer_set(&deferred)),
     ]);
     files.sort();
-    Ok(Translation {
-        files,
-        functions: metadata.len(),
-    })
+    Ok(Translation { files })
 }
 
 /// The instructions inside hand-written functions, where the original code must not be

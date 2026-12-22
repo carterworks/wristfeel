@@ -20,7 +20,8 @@ void hand_04D98C(struct cpu *c)
     c->a[1] = (uint32_t)(int32_t)(int16_t)current_object_read();
     uint8_t state = level_object_state_read(c->a[1]);
     c->d[0] = (c->d[0] & 0xFFFFFF00u) | state;
-    m68k_flags_cmp8(c, CURRENT_OBJECT_READY_STATE, state, (uint8_t)(state - CURRENT_OBJECT_READY_STATE));
+    m68k_flags_cmp8(c, CURRENT_OBJECT_READY_STATE, state,
+                    (uint8_t)(state - CURRENT_OBJECT_READY_STATE));
     int clocks = 0;
     clocks += 70 + 84 + 56 + 84 + 84 + 56;
     if (state != CURRENT_OBJECT_READY_STATE) {

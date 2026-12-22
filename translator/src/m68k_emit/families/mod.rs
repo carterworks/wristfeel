@@ -80,6 +80,27 @@ pub fn emitter(op: Op) -> Option<Emitter> {
         Op::AndiSr => system::emit_andi_sr,
         Op::Rte => system::emit_rte,
         Op::Trap => system::emit_trap,
-        _ => return None,
+        Op::Illegal
+        | Op::OriCcr
+        | Op::AndiCcr
+        | Op::EoriCcr
+        | Op::EoriSr
+        | Op::Movep
+        | Op::Chk
+        | Op::MoveToCcr
+        | Op::Negx
+        | Op::Nbcd
+        | Op::Tas
+        | Op::Link
+        | Op::Unlk
+        | Op::Reset
+        | Op::Stop
+        | Op::Trapv
+        | Op::Rtr
+        | Op::Sbcd
+        | Op::Subx
+        | Op::Cmpm
+        | Op::Abcd
+        | Op::Roxr => return None,
     })
 }

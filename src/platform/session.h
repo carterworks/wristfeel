@@ -27,7 +27,8 @@ int session_note_report(const char *path);
 int session_binary_directory(char *dir, size_t size, const char *leaf);
 void session_keep_newest(const char *dir, const char *suffix);
 struct plat_frame_notes;
-void session_frame_timing(unsigned frame, double work_ms, double cpu_ms, const struct plat_frame_notes *notes);
+void session_frame_timing(unsigned frame, double work_ms, double cpu_ms,
+                          const struct plat_frame_notes *notes);
 _Noreturn void session_exit(int status, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 
 struct session_hooks {
@@ -37,8 +38,10 @@ struct session_hooks {
   void (*frames_done)(unsigned frames);
   int (*quit_signal)(void);
   const char *(*signal_name)(int sig);
-  void (*note_exit)(int status, const char *fmt, va_list args) __attribute__((format(printf, 2, 0)));
-  void (*frame_timing)(unsigned frame, double work_ms, double cpu_ms, const struct plat_frame_notes *notes);
+  void (*note_exit)(int status, const char *fmt, va_list args)
+      __attribute__((format(printf, 2, 0)));
+  void (*frame_timing)(unsigned frame, double work_ms, double cpu_ms,
+                       const struct plat_frame_notes *notes);
 };
 
 extern const struct session_hooks session_hooks;

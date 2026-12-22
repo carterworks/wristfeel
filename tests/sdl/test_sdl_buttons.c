@@ -22,17 +22,17 @@ struct key_case {
 };
 
 static const struct key_case cases[] = {
-  { "Up", "UP", SDLK_UP, 0x3E, 0x32 },
-  { "Down", "DOWN", SDLK_DOWN, 0x3D, 0x31 },
-  { "Left", "LEFT", SDLK_LEFT, 0x3B, 0x33 },
-  { "Right", "RIGHT", SDLK_RIGHT, 0x37, 0x33 },
-  { "a", "A", SDLK_a, 0x3F, 0x23 },
-  { "z", "A", SDLK_z, 0x3F, 0x23 },
-  { "s", "B", SDLK_s, 0x2F, 0x33 },
-  { "x", "B", SDLK_x, 0x2F, 0x33 },
-  { "d", "C", SDLK_d, 0x1F, 0x33 },
-  { "c", "C", SDLK_c, 0x1F, 0x33 },
-  { "Return", "START", SDLK_RETURN, 0x3F, 0x13 },
+    {"Up", "UP", SDLK_UP, 0x3E, 0x32},
+    {"Down", "DOWN", SDLK_DOWN, 0x3D, 0x31},
+    {"Left", "LEFT", SDLK_LEFT, 0x3B, 0x33},
+    {"Right", "RIGHT", SDLK_RIGHT, 0x37, 0x33},
+    {"a", "A", SDLK_a, 0x3F, 0x23},
+    {"z", "A", SDLK_z, 0x3F, 0x23},
+    {"s", "B", SDLK_s, 0x2F, 0x33},
+    {"x", "B", SDLK_x, 0x2F, 0x33},
+    {"d", "C", SDLK_d, 0x1F, 0x33},
+    {"c", "C", SDLK_c, 0x1F, 0x33},
+    {"Return", "START", SDLK_RETURN, 0x3F, 0x13},
 };
 
 static unsigned failures;
@@ -87,9 +87,7 @@ static void advance_frame(void)
   }
 }
 
-void __wrap_plat_pace_frame(void)
-{
-}
+void __wrap_plat_pace_frame(void) {}
 
 static void read_port(uint32_t data, uint32_t ctrl, unsigned *th_high, unsigned *th_low)
 {
@@ -122,8 +120,7 @@ int main(void)
   hw_reset();
   advance_frame();
 
-  printf("port A data 0xA10003 control 0xA10009: keys %zu\n",
-         sizeof cases / sizeof cases[0]);
+  printf("port A data 0xA10003 control 0xA10009: keys %zu\n", sizeof cases / sizeof cases[0]);
 
   for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
     const struct key_case *k = &cases[i];
@@ -143,10 +140,10 @@ int main(void)
       advance_frame();
     }
 
-    printf("key %-6s button %-5s pressed th=1:0x%02X th=0:0x%02X held=%d released=%d\n",
-           k->key, k->button, k->high, k->low, held, released);
-    snprintf(details, sizeof details, "%s pressed reads th=1:0x%02X th=0:0x%02X",
-             k->key, k->high, k->low);
+    printf("key %-6s button %-5s pressed th=1:0x%02X th=0:0x%02X held=%d released=%d\n", k->key,
+           k->button, k->high, k->low, held, released);
+    snprintf(details, sizeof details, "%s pressed reads th=1:0x%02X th=0:0x%02X", k->key, k->high,
+             k->low);
     snprintf(name, sizeof name, "hold-%s", k->key);
     step(name, held, details);
     snprintf(details, sizeof details, "%s released still reads a button", k->key);

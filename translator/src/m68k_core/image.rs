@@ -77,8 +77,7 @@ impl Image {
         let end = start + data.len() as i64;
         if end > i64::from(ADDRESS_SPACE) {
             return Err(Error::new(format!(
-                "segment {} at 0x{:06X} does not fit in the 24-bit address space",
-                name, base
+                "segment {name} at 0x{base:06X} does not fit in the 24-bit address space"
             )));
         }
         if let Some(segment) = self

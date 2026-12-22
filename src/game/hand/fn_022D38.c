@@ -28,8 +28,7 @@ void hand_022D38(struct cpu *c)
     c->a[3] += RECORD_BYTES;
     uint16_t remaining = (uint16_t)(c->d[1] - 1);
     c->d[1] = (c->d[1] & 0xFFFF0000u) | remaining;
-    if (remaining == 0xFFFF)
-      break;
+    if (remaining == 0xFFFF) break;
     CHARGE(84 + 56 + 84 + 70);
   }
 

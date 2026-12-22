@@ -2,10 +2,7 @@
 #include "m68k_hand.h"
 #include "names.h"
 
-static uint32_t part_pointer(uint32_t slot)
-{
-  return (uint32_t)(int32_t)(int16_t)rd16(slot);
-}
+static uint32_t part_pointer(uint32_t slot) { return (uint32_t)(int32_t)(int16_t)rd16(slot); }
 
 void hand_03FC94(struct cpu *c)
 {

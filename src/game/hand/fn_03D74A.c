@@ -26,7 +26,8 @@ void hand_03D74A(struct cpu *c)
     CHARGE(56 + 84 + 56 + 56);
     uint8_t player_state = (uint8_t)(rd8(player + player_object_layout_state) & PLAYER_STATE_MASK);
     c->d[0] = (c->d[0] & 0xFFFFFF00u) | player_state;
-    m68k_flags_cmp8(c, WATCHED_PLAYER_STATE, player_state, (uint8_t)(player_state - WATCHED_PLAYER_STATE));
+    m68k_flags_cmp8(c, WATCHED_PLAYER_STATE, player_state,
+                    (uint8_t)(player_state - WATCHED_PLAYER_STATE));
     if (player_state != WATCHED_PLAYER_STATE) {
       CHARGE(70);
     } else {

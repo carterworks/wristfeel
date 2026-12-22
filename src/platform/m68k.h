@@ -22,7 +22,10 @@ struct cpu {
 extern struct cpu g_cpu;
 
 typedef void m68k_fn(struct cpu *c);
-struct m68k_func { uint32_t addr; m68k_fn *fn; };
+struct m68k_func {
+  uint32_t addr;
+  m68k_fn *fn;
+};
 extern const struct m68k_func m68k_functab[];
 extern const unsigned m68k_functab_len;
 
@@ -42,7 +45,11 @@ static inline uint16_t m68k_get_ccr(const struct cpu *c)
 
 static inline void m68k_set_ccr(struct cpu *c, uint16_t ccr)
 {
-  c->x = (ccr >> 4) & 1; c->n = (ccr >> 3) & 1; c->z = (ccr >> 2) & 1; c->v = (ccr >> 1) & 1; c->c = ccr & 1;
+  c->x = (ccr >> 4) & 1;
+  c->n = (ccr >> 3) & 1;
+  c->z = (ccr >> 2) & 1;
+  c->v = (ccr >> 1) & 1;
+  c->c = ccr & 1;
 }
 
 static inline uint16_t m68k_get_sr(const struct cpu *c)
@@ -68,8 +75,7 @@ static inline void m68k_refresh(struct cpu *c)
    c->cycles must be the instruction's start plus the refresh charged there. */
 static inline void m68k_refresh_skip(struct cpu *c, int64_t busy_mclk)
 {
-  if (c->cycles + busy_mclk >= c->refresh_deadline)
-    c->refresh_deadline += M68K_REFRESH_PERIOD;
+  if (c->cycles + busy_mclk >= c->refresh_deadline) c->refresh_deadline += M68K_REFRESH_PERIOD;
 }
 
 static inline int64_t m68k_interrupt_entry_mclk(int64_t accepted_at)
@@ -132,12 +138,13 @@ static inline int m68k_slot_popped(const struct cpu *c, uint32_t slot)
   return (c->a[7] & 0xFFFFFFu) > (slot & 0xFFFFFFu);
 }
 
-#define INSN(pc_, cost_) do { \
-  c->cycles += c->pending; \
-  c->pending = 0; \
-  if (c->cycles >= c->cycle_end && m68k_sync(c, (pc_))) return; \
-  c->insn_pc = (pc_); \
-  c->pending = (cost_); \
-} while (0);
+#define INSN(pc_, cost_)                                          \
+  do {                                                            \
+    c->cycles += c->pending;                                      \
+    c->pending = 0;                                               \
+    if (c->cycles >= c->cycle_end && m68k_sync(c, (pc_))) return; \
+    c->insn_pc = (pc_);                                           \
+    c->pending = (cost_);                                         \
+  } while (0);
 
 #endif

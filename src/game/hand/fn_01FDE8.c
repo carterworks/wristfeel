@@ -39,7 +39,8 @@ void hand_01FDE8(struct cpu *c)
   c->d[5] = with_low_word(c->d[5], terrain_probe_hit_tile_attributes_read(second_hit));
   uint16_t second_distance = (uint16_t)c->d[3];
   uint16_t first_distance = (uint16_t)c->d[4];
-  m68k_flags_cmp16(c, first_distance, second_distance, (uint16_t)(second_distance - first_distance));
+  m68k_flags_cmp16(c, first_distance, second_distance,
+                   (uint16_t)(second_distance - first_distance));
   CHARGE(84 + 84 + 28);
   int take_first;
   if (second_distance == first_distance) {

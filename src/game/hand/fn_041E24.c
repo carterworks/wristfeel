@@ -17,7 +17,8 @@ static uint16_t absolute_gap(struct cpu *c, uint16_t other, uint16_t own)
   return negated;
 }
 
-static uint16_t gap_beyond_extents(struct cpu *c, uint16_t gap, uint8_t other_extent, uint8_t own_extent)
+static uint16_t gap_beyond_extents(struct cpu *c, uint16_t gap, uint8_t other_extent,
+                                   uint8_t own_extent)
 {
   uint8_t extent = (uint8_t)(other_extent + own_extent);
   c->d[3] = extent;
@@ -42,11 +43,13 @@ void hand_041E24(struct cpu *c)
   }
   c->d[2] = (c->d[2] & 0xFFFF0000u) | (uint16_t)level_object_y_read(other);
   CHARGE(28 + 84 + 84 + 84 + 84);
-  uint16_t gap_x = absolute_gap(c, (uint16_t)level_object_x_read(other), (uint16_t)level_object_x_read(own));
+  uint16_t gap_x =
+      absolute_gap(c, (uint16_t)level_object_x_read(other), (uint16_t)level_object_x_read(own));
   c->d[1] = (c->d[1] & 0xFFFF0000u) | gap_x;
 
   SYNC(0x041E3E);
-  uint16_t beyond_x = gap_beyond_extents(c, gap_x, rd8(other + object_size_bytes_size_b_high), rd8(own + object_size_bytes_size_b_high));
+  uint16_t beyond_x = gap_beyond_extents(c, gap_x, rd8(other + object_size_bytes_size_b_high),
+                                         rd8(own + object_size_bytes_size_b_high));
   c->d[1] = (c->d[1] & 0xFFFF0000u) | beyond_x;
   CHARGE(28 + 84 + 84 + 28);
   if ((int16_t)beyond_x >= 0) {
@@ -57,7 +60,8 @@ void hand_041E24(struct cpu *c)
   CHARGE(84);
 
   uint16_t gap_y = absolute_gap(c, (uint16_t)c->d[2], (uint16_t)level_object_y_read(own));
-  uint16_t beyond_y = gap_beyond_extents(c, gap_y, rd8(other + object_size_bytes_size_b_low), rd8(own + object_size_bytes_size_b_low));
+  uint16_t beyond_y = gap_beyond_extents(c, gap_y, rd8(other + object_size_bytes_size_b_low),
+                                         rd8(own + object_size_bytes_size_b_low));
   c->d[2] = (c->d[2] & 0xFFFF0000u) | beyond_y;
   CHARGE(28 + 84 + 84 + 28);
   if ((int16_t)beyond_y >= 0) {

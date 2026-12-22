@@ -64,34 +64,20 @@ pub(crate) fn lex(text: &str, file: u16) -> Result<Vec<Token<'_>>, LexError> {
                 continue;
             }
             b'/' if bytes.get(pos + 1) == Some(&b'/') => {
-                while pos < bytes.len() && bytes[pos] != b'\n' {
-                    pos += 1;
-                }
+                pos = run_end(bytes, pos, |b| b != b'\n');
                 space = true;
                 continue;
             }
             b'/' if bytes.get(pos + 1) == Some(&b'*') => {
-                let start_line = line;
-                pos += 2;
-                loop {
-                    match bytes.get(pos) {
-                        None => {
-                            return Err(LexError {
-                                line: start_line,
-                                message: "unterminated comment".into(),
-                            });
-                        }
-                        Some(b'*') if bytes.get(pos + 1) == Some(&b'/') => {
-                            pos += 2;
-                            break;
-                        }
-                        Some(b'\n') => {
-                            line += 1;
-                            pos += 1;
-                        }
-                        Some(_) => pos += 1,
-                    }
-                }
+                let Some(length) = text[pos + 2..].find("*/") else {
+                    return Err(LexError {
+                        line,
+                        message: "unterminated comment".into(),
+                    });
+                };
+                let end = pos + 2 + length + 2;
+                line += text[pos..end].matches('\n').count() as u32;
+                pos = end;
                 space = true;
                 continue;
             }
@@ -99,18 +85,14 @@ pub(crate) fn lex(text: &str, file: u16) -> Result<Vec<Token<'_>>, LexError> {
         }
         let start = pos;
         let kind = if byte.is_ascii_alphabetic() || byte == b'_' {
-            while pos < bytes.len() && (bytes[pos].is_ascii_alphanumeric() || bytes[pos] == b'_') {
-                pos += 1;
-            }
+            pos = run_end(bytes, pos, |b| b.is_ascii_alphanumeric() || b == b'_');
             TokenKind::Ident
         } else if byte.is_ascii_digit()
             || (byte == b'.' && bytes.get(pos + 1).is_some_and(u8::is_ascii_digit))
         {
-            while pos < bytes.len()
-                && (bytes[pos].is_ascii_alphanumeric() || bytes[pos] == b'_' || bytes[pos] == b'.')
-            {
-                pos += 1;
-            }
+            pos = run_end(bytes, pos, |b| {
+                b.is_ascii_alphanumeric() || b == b'_' || b == b'.'
+            });
             TokenKind::Number
         } else if byte == b'\'' || byte == b'"' {
             pos = quoted_end(bytes, pos, line)?;
@@ -143,6 +125,11 @@ pub(crate) fn lex(text: &str, file: u16) -> Result<Vec<Token<'_>>, LexError> {
         space = false;
     }
     Ok(tokens)
+}
+
+fn run_end(bytes: &[u8], start: usize, inside: impl Fn(u8) -> bool) -> usize {
+    let length = bytes[start..].iter().take_while(|b| inside(**b)).count();
+    start + length
 }
 
 fn quoted_end(bytes: &[u8], start: usize, line: u32) -> Result<usize, LexError> {

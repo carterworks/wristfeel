@@ -37,7 +37,8 @@ void hand_03D9E6(struct cpu *c)
 
   uint32_t row = (uint32_t)((int32_t)(int16_t)(c->d[1] & 0xFFFFu) * (int32_t)WAVE_ROW_BYTES);
   uint16_t wave_index = (uint16_t)(row + formation_wave_phase_read());
-  uint16_t wave_y = (uint16_t)(int16_t)(int8_t)rd8(formation_wave_y_table + (uint32_t)(int16_t)wave_index);
+  uint16_t wave_y =
+      (uint16_t)(int16_t)(int8_t)rd8(formation_wave_y_table + (uint32_t)(int16_t)wave_index);
   c->d[1] = (row & 0xFFFF0000u) | wave_y;
   base_y = (uint16_t)(c->d[0] & 0xFFFFu);
   uint16_t y = (uint16_t)(base_y + wave_y);

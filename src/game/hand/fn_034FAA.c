@@ -21,7 +21,8 @@ void hand_034FAA(struct cpu *c)
   c->d[0] = (c->d[0] & 0xFFFF0000u) | x;
   CHARGE(84 + 84 + 84);
   int armed = routine_4e4_object_x_turn_armed_read(object) != 0;
-  uint16_t x_limit = armed ? routine_4e4_object_x_turn_above_read(object) : routine_4e4_object_x_rearm_below_read(object);
+  uint16_t x_limit = armed ? routine_4e4_object_x_turn_above_read(object)
+                           : routine_4e4_object_x_rearm_below_read(object);
   m68k_flags_cmp16(c, x_limit, x, (uint16_t)(x - x_limit));
   int arm;
   if (armed) {
@@ -51,7 +52,8 @@ void hand_034FAA(struct cpu *c)
     uint16_t velocity_x = object_slot_velocity_x_read(object);
     object_slot_velocity_x_write(object, (uint16_t)(0u - velocity_x));
     c->x = (uint8_t)(velocity_x != 0);
-    object_slot_flags_write(object, (uint8_t)(object_slot_flags_read(object) & (0xFFu ^ TURNED_FLAG_BIT)));
+    object_slot_flags_write(object,
+                            (uint8_t)(object_slot_flags_read(object) & (0xFFu ^ TURNED_FLAG_BIT)));
     routine_4e4_object_x_turn_armed_write(object, 0);
     m68k_flags_move8(c, 0);
     CHARGE(112 + 140 + 112);
@@ -62,7 +64,8 @@ void hand_034FAA(struct cpu *c)
   c->d[0] = (c->d[0] & 0xFFFF0000u) | y;
   CHARGE(84 + 84);
   int rising = (int16_t)object_slot_velocity_y_read(object) < 0;
-  uint16_t y_limit = rising ? routine_4e4_object_y_turn_below_read(object) : routine_4e4_object_y_turn_above_read(object);
+  uint16_t y_limit = rising ? routine_4e4_object_y_turn_below_read(object)
+                            : routine_4e4_object_y_turn_above_read(object);
   m68k_flags_cmp16(c, y_limit, y, (uint16_t)(y - y_limit));
   int turn;
   if (rising) {

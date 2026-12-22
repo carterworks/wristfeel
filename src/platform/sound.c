@@ -45,7 +45,7 @@ static struct {
   int16_t psg_out[PSG_CHUNK];
   struct wav_writer wav;
   int wav_open;
-} s = { .ym = &ym_chip, .psg = &psg_chip };
+} s = {.ym = &ym_chip, .psg = &psg_chip};
 
 static void attach_chips(void)
 {
@@ -53,15 +53,9 @@ static void attach_chips(void)
   s.psg = &psg_chip;
 }
 
-static int64_t z80_now(void)
-{
-  return s.z80_base + g_z80.cycles * Z80_MCLK_PER_T;
-}
+static int64_t z80_now(void) { return s.z80_base + g_z80.cycles * Z80_MCLK_PER_T; }
 
-static int z80_running(void)
-{
-  return s.released && !s.requested && g_z80.image_ok;
-}
+static int z80_running(void) { return s.released && !s.requested && g_z80.image_ok; }
 
 static void z80_advance(int64_t target)
 {
@@ -129,10 +123,7 @@ static void ym_write(unsigned port, uint8_t value, int64_t now)
   ym2612_write(s.ym, port, value, (uint64_t)now);
 }
 
-static void psg_write_at(uint8_t value, int64_t now)
-{
-  psg_write(s.psg, value, (uint64_t)now);
-}
+static void psg_write_at(uint8_t value, int64_t now) { psg_write(s.psg, value, (uint64_t)now); }
 
 static void bank_write(uint8_t value)
 {
@@ -194,20 +185,14 @@ void z80_write8(struct z80 *z, uint16_t addr, uint8_t value)
     z80_trap(z, "banked write %02X to 68000 address %06X", value, m68k_addr);
 }
 
-uint8_t z80_in(struct z80 *z, uint16_t port)
-{
-  z80_trap(z, "Z80 IN from port %04X", port);
-}
+uint8_t z80_in(struct z80 *z, uint16_t port) { z80_trap(z, "Z80 IN from port %04X", port); }
 
 void z80_out(struct z80 *z, uint16_t port, uint8_t value)
 {
   z80_trap(z, "Z80 OUT %02X to port %04X", value, port);
 }
 
-uint8_t z80_int_ack(struct z80 *z)
-{
-  z80_trap(z, "Z80 interrupt acknowledge in mode 2");
-}
+uint8_t z80_int_ack(struct z80 *z) { z80_trap(z, "Z80 interrupt acknowledge in mode 2"); }
 
 int sound_init(const uint8_t *rom, uint32_t rom_size)
 {
@@ -284,10 +269,7 @@ void sound_reset_line(int released, int64_t now)
   if (!s.requested) z80_start(now);
 }
 
-int sound_bus_granted(void)
-{
-  return s.requested && s.released;
-}
+int sound_bus_granted(void) { return s.requested && s.released; }
 
 uint8_t sound_m68k_read(uint16_t zaddr, int64_t now)
 {
@@ -313,10 +295,7 @@ void sound_m68k_write(uint16_t zaddr, uint8_t value, int64_t now)
   if (zaddr < 0x6100) bank_write(value);
 }
 
-void sound_psg_write(uint8_t value, int64_t now)
-{
-  psg_write_at(value, now);
-}
+void sound_psg_write(uint8_t value, int64_t now) { psg_write_at(value, now); }
 
 size_t sound_frame_end(int64_t end, int16_t *stereo_out, size_t capacity)
 {

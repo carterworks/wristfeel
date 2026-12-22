@@ -42,8 +42,7 @@ void hand_05489A(struct cpu *c)
 
     uint8_t record_flags = sprite_record_flags_read(c->a[0]);
     m68k_flags_move8(c, record_flags);
-    if (record_flags == 0)
-      break;
+    if (record_flags == 0) break;
     c->a[0] += RECORD_BYTES;
     uint16_t records_left = (uint16_t)((uint16_t)c->d[7] - 1);
     c->d[7] = with_low_word(c->d[7], records_left);

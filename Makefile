@@ -142,10 +142,10 @@ $(SITE_FILES): $(SITE)/%: web/%
 	cp $< $@
 
 # ---- checks ----
-.PHONY: test test-movies test-rust test-sdl test-web rom-leaks movies-record verify next sync-points clean
+.PHONY: test lint format test-movies test-sdl test-web rom-leaks movies-record verify next sync-points clean
 test:
 	@$(MAKE) all web-site
-	@$(MAKE) -k -j$(JOBS) --output-sync=target test-movies test-rust test-sdl test-web rom-leaks
+	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-movies test-sdl test-web rom-leaks
 	@echo "PASS: test"
 
 # ALL=1 replays every movie instead of the short ones.
@@ -156,8 +156,18 @@ test-movies: all
 movies-record: build
 	python3 tests/movies.py --record
 
-test-rust:
+# Needs no ROM: GitHub runs it on every pull request.
+C_FILES = $(shell git ls-files 'src/*.[ch]' 'tests/*.[ch]')
+lint:
 	cd translator && cargo fmt --check && cargo clippy --release --locked -- -D warnings
+	@clang-format --dry-run -Werror $(C_FILES)
+	ruff format --check --quiet && ruff check --quiet
+	python3 tests/limits.py
+
+format:
+	cd translator && cargo fmt
+	@clang-format -i $(C_FILES)
+	ruff check --fix --exit-zero --quiet && ruff format --quiet
 
 test-sdl: all
 	@$(MAKE) build/tests/ristar-sdl-input build/tests/test_sdl_buttons build/tests/test_sdl_controller

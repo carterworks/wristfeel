@@ -12,10 +12,7 @@
 #define PAD_A 6
 #define TUNE_STEP 4
 
-static int held(uint32_t pad_held_byte, int bit)
-{
-  return (rd8(pad_held_byte) >> bit) & 1;
-}
+static int held(uint32_t pad_held_byte, int bit) { return (rd8(pad_held_byte) >> bit) & 1; }
 
 static void step_field(struct cpu *c, uint32_t address, unsigned bits, int delta)
 {
@@ -23,15 +20,21 @@ static void step_field(struct cpu *c, uint32_t address, unsigned bits, int delta
   uint32_t old = bits == 8 ? rd8(address) : rd16(address);
   uint32_t magnitude = (uint32_t)(delta < 0 ? -delta : delta);
   uint32_t result = (delta < 0 ? old - magnitude : old + magnitude) & mask;
-  if (bits == 8) wr8(address, (uint8_t)result); else wr16(address, (uint16_t)result);
-  if (delta < 0) m68k_flags_sub(c, magnitude, old, result, bits);
-  else m68k_flags_add(c, magnitude, old, result, bits);
+  if (bits == 8)
+    wr8(address, (uint8_t)result);
+  else
+    wr16(address, (uint16_t)result);
+  if (delta < 0)
+    m68k_flags_sub(c, magnitude, old, result, bits);
+  else
+    m68k_flags_add(c, magnitude, old, result, bits);
   /* addq and subq set X like C */
   c->x = c->c;
 }
 
 /* btst sets only Z, so N, V and C stay from the last addq or subq that ran. */
-static void step_if_held(struct cpu *c, uint32_t pad_held_byte, int bit, uint32_t address, unsigned bits, int delta)
+static void step_if_held(struct cpu *c, uint32_t pad_held_byte, int bit, uint32_t address,
+                         unsigned bits, int delta)
 {
   if (held(pad_held_byte, bit)) {
     step_field(c, address, bits, delta);

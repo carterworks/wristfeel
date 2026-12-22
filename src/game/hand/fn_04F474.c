@@ -16,7 +16,8 @@ void hand_04F474(struct cpu *c)
   SYNC(0x04F474);
 
   /* lea of an absolute short address sign-extends it, so a2 carries the high byte. */
-  c->a[2] = (uint32_t)(int32_t)(int16_t)(palette_buffer + palette_buffer_layout_line3_colours_12_13);
+  c->a[2] =
+      (uint32_t)(int32_t)(int16_t)(palette_buffer + palette_buffer_layout_line3_colours_12_13);
   uint8_t effect_step = rd8(effect_step_bytes);
   uint8_t entry_offset = rd8(palette_line3_colour_12_15_offset_table + effect_step);
   c->d[0] = entry_offset;

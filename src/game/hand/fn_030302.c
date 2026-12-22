@@ -11,7 +11,8 @@ void hand_030302(struct cpu *c)
 
   uint8_t script_step = level_script_step_read();
   if (script_step != AWAITED_SCRIPT_STEP) {
-    m68k_flags_cmp8(c, AWAITED_SCRIPT_STEP, script_step, (uint8_t)(script_step - AWAITED_SCRIPT_STEP));
+    m68k_flags_cmp8(c, AWAITED_SCRIPT_STEP, script_step,
+                    (uint8_t)(script_step - AWAITED_SCRIPT_STEP));
     CHARGE(70 + 112 + 70 + 112);
   } else {
     level_object_state_write(c->a[0], ENTERED_STATE);

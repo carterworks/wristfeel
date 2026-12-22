@@ -20,7 +20,8 @@ void hand_05580C(struct cpu *c)
   script_object_step_count_write(object, step_count);
   c->d[2] = (c->d[2] & 0xFFFFFF00u) | step_count;
 
-  uint8_t rotated = (uint8_t)((slot_nibble >> SLOT_ROTATE_RIGHT) | (slot_nibble << (8 - SLOT_ROTATE_RIGHT)));
+  uint8_t rotated =
+      (uint8_t)((slot_nibble >> SLOT_ROTATE_RIGHT) | (slot_nibble << (8 - SLOT_ROTATE_RIGHT)));
   c->d[1] = (c->d[1] & 0xFFFFFF00u) | rotated;
   m68k_flags_move8(c, rotated);
   /* ror leaves the last bit rotated out, the new bit 7, in C; X is untouched. */

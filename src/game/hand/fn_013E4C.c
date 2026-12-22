@@ -11,10 +11,7 @@
 #define LINE0_ENTRY_SHIFT 3
 #define LINE1_ENTRY_SHIFT 4
 
-static uint32_t with_low_word(uint32_t reg, uint16_t value)
-{
-  return (reg & 0xFFFF0000u) | value;
-}
+static uint32_t with_low_word(uint32_t reg, uint16_t value) { return (reg & 0xFFFF0000u) | value; }
 
 void hand_013E4C(struct cpu *c)
 {

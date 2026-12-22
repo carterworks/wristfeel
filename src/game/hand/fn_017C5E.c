@@ -5,15 +5,9 @@
 #define PAD_RIGHT 0x08
 #define PAD_LEFT 0x04
 
-static uint32_t with_low_word(uint32_t reg, uint16_t value)
-{
-  return (reg & 0xFFFF0000u) | value;
-}
+static uint32_t with_low_word(uint32_t reg, uint16_t value) { return (reg & 0xFFFF0000u) | value; }
 
-static uint32_t with_low_byte(uint32_t reg, uint8_t value)
-{
-  return (reg & 0xFFFFFF00u) | value;
-}
+static uint32_t with_low_byte(uint32_t reg, uint8_t value) { return (reg & 0xFFFFFF00u) | value; }
 
 static uint8_t held_bit(uint8_t mask)
 {

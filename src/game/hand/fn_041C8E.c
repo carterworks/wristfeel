@@ -19,7 +19,8 @@ void hand_041C8E(struct cpu *c)
   m68k_flags_sub8(c, 1, health, lowered);
   grab_search_active_write(0);
   object_slot_next_write(player, (uint16_t)c->a[0]);
-  player_object_layout_terrain_response_bits_write(player, (uint8_t)(player_object_layout_terrain_response_bits_read(player) & ~RESPONSE_BIT_2));
+  player_object_layout_terrain_response_bits_write(
+      player, (uint8_t)(player_object_layout_terrain_response_bits_read(player) & ~RESPONSE_BIT_2));
   player_object_layout_terrain_write(player, HURT_TERRAIN);
 
   int charge = 0;

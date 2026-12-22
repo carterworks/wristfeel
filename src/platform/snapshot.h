@@ -41,8 +41,8 @@ static inline uint32_t snap_crc32(const void *data, size_t n)
   const uint8_t *p = data;
   for (; n >= 8; n -= 8, p += 8) {
     c ^= p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-    c = table[7][c & 0xff] ^ table[6][c >> 8 & 0xff] ^ table[5][c >> 16 & 0xff] ^ table[4][c >> 24]
-        ^ table[3][p[4]] ^ table[2][p[5]] ^ table[1][p[6]] ^ table[0][p[7]];
+    c = table[7][c & 0xff] ^ table[6][c >> 8 & 0xff] ^ table[5][c >> 16 & 0xff] ^
+        table[4][c >> 24] ^ table[3][p[4]] ^ table[2][p[5]] ^ table[1][p[6]] ^ table[0][p[7]];
   }
   while (n--) c = table[0][(c ^ *p++) & 0xff] ^ (c >> 8);
   return ~c;
@@ -65,8 +65,8 @@ static inline int snapshot_writer_open(struct snapshot_writer *w, const char *di
 }
 
 static inline void snapshot_writer_frame(struct snapshot_writer *w, unsigned frame,
-                                         const struct snapshot *s, const uint32_t *fb,
-                                         int fb_w, int fb_h)
+                                         const struct snapshot *s, const uint32_t *fb, int fb_w,
+                                         int fb_h)
 {
   char path[4096];
   fprintf(w->hashes, "%u %08x %08x %08x %08x %08x %08x\n", frame,
@@ -82,7 +82,7 @@ static inline void snapshot_writer_frame(struct snapshot_writer *w, unsigned fra
       for (int y = 0; y < fb_h; y++)
         for (int x = 0; x < fb_w; x++) {
           uint32_t p = fb[y * SNAP_FB_W + x];
-          uint8_t rgb[3] = { p >> 16, p >> 8, p };
+          uint8_t rgb[3] = {p >> 16, p >> 8, p};
           fwrite(rgb, 1, 3, f);
         }
       fclose(f);

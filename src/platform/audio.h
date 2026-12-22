@@ -43,12 +43,11 @@ struct audio_mixer {
 int audio_mixer_init(struct audio_mixer *mixer);
 void audio_mixer_destroy(struct audio_mixer *mixer);
 void audio_mixer_reset(struct audio_mixer *mixer);
-void audio_mixer_set_gain(struct audio_mixer *mixer, int32_t psg_gain_q15,
-                          int32_t fm_gain_q15);
+void audio_mixer_set_gain(struct audio_mixer *mixer, int32_t psg_gain_q15, int32_t fm_gain_q15);
 void audio_mixer_push_fm(struct audio_mixer *mixer, const int16_t *stereo, size_t frames);
 void audio_mixer_push_psg(struct audio_mixer *mixer, const int16_t *mono, size_t samples);
-size_t audio_mixer_render(struct audio_mixer *mixer, uint64_t elapsed_mclk,
-                          int16_t *stereo_out, size_t capacity_frames);
+size_t audio_mixer_render(struct audio_mixer *mixer, uint64_t elapsed_mclk, int16_t *stereo_out,
+                          size_t capacity_frames);
 
 size_t audio_output_samples_for_mclk(uint64_t master_clock_time);
 
@@ -60,8 +59,7 @@ struct wav_writer {
   int failed;
 };
 
-int wav_open(struct wav_writer *writer, const char *path, unsigned sample_rate,
-             unsigned channels);
+int wav_open(struct wav_writer *writer, const char *path, unsigned sample_rate, unsigned channels);
 int wav_write(struct wav_writer *writer, const int16_t *stereo, size_t frames);
 int wav_close(struct wav_writer *writer);
 

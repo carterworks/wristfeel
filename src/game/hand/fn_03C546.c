@@ -19,7 +19,7 @@ void hand_03C546(struct cpu *c)
   } else {
     CHARGE(70);
   }
-  int past_limit = moving_left ? (int16_t)x < (int16_t)limit : (int16_t)x > (int16_t)limit;
+  int past_limit = moving_left ? (int16_t)x<(int16_t)limit : (int16_t)x>(int16_t) limit;
   if (!past_limit) {
     CHARGE(56 + 112);
     m68k_rts(c);

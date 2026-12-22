@@ -9,13 +9,21 @@
 #include <string.h>
 
 enum {
-  PAD_UP = 0x01, PAD_DOWN = 0x02, PAD_LEFT = 0x04, PAD_RIGHT = 0x08,
-  PAD_B = 0x10, PAD_C = 0x20, PAD_A = 0x40, PAD_START = 0x80,
+  PAD_UP = 0x01,
+  PAD_DOWN = 0x02,
+  PAD_LEFT = 0x04,
+  PAD_RIGHT = 0x08,
+  PAD_B = 0x10,
+  PAD_C = 0x20,
+  PAD_A = 0x40,
+  PAD_START = 0x80,
 };
 
 struct movie {
   unsigned count;
-  struct { unsigned frame, buttons; } *events;
+  struct {
+    unsigned frame, buttons;
+  } *events;
 };
 
 static inline int movie_load(struct movie *m, const char *path)
@@ -33,14 +41,14 @@ static inline int movie_load(struct movie *m, const char *path)
     unsigned b = 0;
     for (char *k = keys; *k; k++) {
       switch (*k) {
-        case 'U': b |= PAD_UP; break;
-        case 'D': b |= PAD_DOWN; break;
-        case 'L': b |= PAD_LEFT; break;
-        case 'R': b |= PAD_RIGHT; break;
-        case 'A': b |= PAD_A; break;
-        case 'B': b |= PAD_B; break;
-        case 'C': b |= PAD_C; break;
-        case 'S': b |= PAD_START; break;
+      case 'U': b |= PAD_UP; break;
+      case 'D': b |= PAD_DOWN; break;
+      case 'L': b |= PAD_LEFT; break;
+      case 'R': b |= PAD_RIGHT; break;
+      case 'A': b |= PAD_A; break;
+      case 'B': b |= PAD_B; break;
+      case 'C': b |= PAD_C; break;
+      case 'S': b |= PAD_START; break;
       }
     }
     if (m->count == cap) {
@@ -58,8 +66,7 @@ static inline int movie_load(struct movie *m, const char *path)
 static inline unsigned movie_buttons(const struct movie *m, unsigned frame)
 {
   unsigned b = 0;
-  for (unsigned i = 0; i < m->count && m->events[i].frame <= frame; i++)
-    b = m->events[i].buttons;
+  for (unsigned i = 0; i < m->count && m->events[i].frame <= frame; i++) b = m->events[i].buttons;
   return b;
 }
 

@@ -94,7 +94,7 @@ impl<'a> State<'a> {
             }
             if token.kind == TokenKind::Ident && self.macros.contains_key(token.text) {
                 let mut out = Vec::new();
-                index = self.invoke(&tokens, index, token, &mut Vec::new(), &mut out)?;
+                index += self.invoke(&tokens[index..], token, &mut Vec::new(), &mut out)?;
                 self.out.extend(out);
             } else {
                 self.out.push(token);
@@ -247,31 +247,31 @@ impl<'a> State<'a> {
         Ok(())
     }
 
+    /// Expands the macro use `tokens` starts with and returns how many tokens it took.
     fn invoke(
         &self,
         tokens: &[Token<'a>],
-        index: usize,
         at: Token<'a>,
         disabled: &mut Vec<&'a str>,
         out: &mut Vec<Token<'a>>,
     ) -> Result<usize, Error> {
-        let name = tokens[index].text;
+        let name = tokens[0].text;
         let Some(definition) = self.macros.get(name) else {
-            out.push(tokens[index]);
-            return Ok(index + 1);
+            out.push(tokens[0]);
+            return Ok(1);
         };
         let Some(params) = &definition.params else {
             disabled.push(name);
             let body: Vec<Token<'a>> = definition.body.iter().map(|t| relocate(*t, at)).collect();
             self.expand(&body, at, disabled, out)?;
             disabled.pop();
-            return Ok(index + 1);
+            return Ok(1);
         };
-        if tokens.get(index + 1).is_none_or(|t| t.text != "(") {
-            out.push(tokens[index]);
-            return Ok(index + 1);
+        if tokens.get(1).is_none_or(|t| t.text != "(") {
+            out.push(tokens[0]);
+            return Ok(1);
         }
-        let (args, next) = self.arguments(tokens, index + 2, at)?;
+        let (args, taken) = self.arguments(tokens, 2, at)?;
         let args_given = if params.is_empty() && args.len() == 1 && args[0].is_empty() {
             0
         } else {
@@ -305,7 +305,7 @@ impl<'a> State<'a> {
         disabled.push(name);
         self.expand(&body, at, disabled, out)?;
         disabled.pop();
-        Ok(next)
+        Ok(taken)
     }
 
     fn arguments(
@@ -359,7 +359,7 @@ impl<'a> State<'a> {
                 && self.macros.contains_key(token.text)
                 && !disabled.contains(&token.text)
             {
-                index = self.invoke(tokens, index, at, disabled, out)?;
+                index += self.invoke(&tokens[index..], at, disabled, out)?;
             } else {
                 out.push(token);
                 index += 1;

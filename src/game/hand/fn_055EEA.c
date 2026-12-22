@@ -21,7 +21,7 @@ void hand_055EEA(struct cpu *c)
   if (counted < duration) {
     object_slot_frame_timer_write(object, counted);
     m68k_flags_move8(c, counted);
-      CHARGE(84 + 126 + 84 + 28 + 84 + 70 + 84 + 112);
+    CHARGE(84 + 126 + 84 + 28 + 84 + 70 + 84 + 112);
     m68k_rts(c);
     return;
   }

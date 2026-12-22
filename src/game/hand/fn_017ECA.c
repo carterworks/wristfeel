@@ -8,10 +8,7 @@
 #define DIRECTION_SHIFT 5
 #define FACING_BIT 0x01
 
-static uint32_t sign_extend_word(uint16_t value)
-{
-  return (uint32_t)(int32_t)(int16_t)value;
-}
+static uint32_t sign_extend_word(uint16_t value) { return (uint32_t)(int32_t)(int16_t)value; }
 
 static uint16_t quadruple(struct cpu *c, uint16_t value)
 {
@@ -31,7 +28,8 @@ void hand_017ECA(struct cpu *c)
     uint16_t row_offset = (uint16_t)((uint16_t)c->d[5] << LAUNCH_ROW_SHIFT);
     uint32_t row = player_launch_velocity_table + sign_extend_word(row_offset);
     c->a[1] = row;
-    uint8_t rounded_angle = (uint8_t)(player_object_layout_move_angle_read(player) + ANGLE_ROUNDING);
+    uint8_t rounded_angle =
+        (uint8_t)(player_object_layout_move_angle_read(player) + ANGLE_ROUNDING);
     uint16_t direction = (uint16_t)(rounded_angle >> DIRECTION_SHIFT);
     uint16_t pair_offset = quadruple(c, direction);
     uint32_t pair = row + sign_extend_word(pair_offset);

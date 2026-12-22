@@ -41,7 +41,8 @@ void hand_0169E0(struct cpu *c)
   c->d[2] = mode;
   m68k_flags_move8(c, mode);
   c->x = 0;
-  CHARGE(84 + 28 + 28 + 84 + 28 + 84 + 28 + 28 + 28 + 28 + 84 + 84 + 28 + 98 + 28 + 84 + 84 + 28 + 84);
+  CHARGE(84 + 28 + 28 + 84 + 28 + 84 + 28 + 28 + 28 + 28 + 84 + 84 + 28 + 98 + 28 + 84 + 84 + 28 +
+         84);
 
   SYNC(0x016A1A);
   uint16_t column = (uint16_t)(mode >> MODE_SHIFT);

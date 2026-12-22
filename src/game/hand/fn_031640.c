@@ -32,7 +32,8 @@ void hand_031640(struct cpu *c)
   c->a[1] = target;
   CHARGE(84);
 
-  int16_t distance_x = axis_distance(c, rd16(object + object_slot_position_x), rd16(target + object_slot_position_x));
+  int16_t distance_x = axis_distance(c, rd16(object + object_slot_position_x),
+                                     rd16(target + object_slot_position_x));
   CHARGE(56);
   if (distance_x > MATCH_DISTANCE) {
     CHARGE(70 + 56 + 112);
@@ -42,7 +43,8 @@ void hand_031640(struct cpu *c)
   }
   CHARGE(56);
 
-  int16_t distance_y = axis_distance(c, rd16(object + object_slot_position_y), rd16(target + object_slot_position_y));
+  int16_t distance_y = axis_distance(c, rd16(object + object_slot_position_y),
+                                     rd16(target + object_slot_position_y));
   CHARGE(56);
   if (distance_y > MATCH_DISTANCE) {
     CHARGE(70 + 56 + 112);

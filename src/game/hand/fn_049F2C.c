@@ -8,7 +8,8 @@ static unsigned raise_to_minimum(struct cpu *c, uint16_t coordinate)
 {
   c->d[0] = (c->d[0] & 0xFFFF0000u) | coordinate;
   if ((int16_t)coordinate > MINIMUM_COORDINATE) {
-    m68k_flags_cmp16(c, MINIMUM_COORDINATE, coordinate, (uint16_t)(coordinate - MINIMUM_COORDINATE));
+    m68k_flags_cmp16(c, MINIMUM_COORDINATE, coordinate,
+                     (uint16_t)(coordinate - MINIMUM_COORDINATE));
     return 0;
   }
   m68k_flags_move16(c, MINIMUM_COORDINATE);

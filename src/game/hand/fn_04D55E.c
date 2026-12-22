@@ -30,7 +30,8 @@ void hand_04D55E(struct cpu *c)
   level_object_y_write(object, moved_y);
   m68k_flags_add16(c, y_offset, y, moved_y);
   uint8_t substate = level_object_substate_read(object);
-  m68k_flags_cmp8(c, LAST_MIRRORED_SUBSTATE, substate, (uint8_t)(substate - LAST_MIRRORED_SUBSTATE));
+  m68k_flags_cmp8(c, LAST_MIRRORED_SUBSTATE, substate,
+                  (uint8_t)(substate - LAST_MIRRORED_SUBSTATE));
   unsigned charge = 112 + 112;
   if ((int8_t)substate > LAST_MIRRORED_SUBSTATE) {
     charge += 70;

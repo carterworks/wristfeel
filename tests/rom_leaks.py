@@ -13,12 +13,12 @@ HEX_WORD = re.compile(rb"(?:0x|\$)?([0-9A-Fa-f]{2,8})u?")
 
 
 def rom_runs(rom):
-    runs = {rom[at:at + RUN] for at in range(0, len(rom), RUN)}
+    runs = {rom[at : at + RUN] for at in range(0, len(rom), RUN)}
     return {run for run in runs if len(set(run)) >= 8}
 
 
 def holds(data, runs):
-    return any(data[at:at + RUN] in runs for at in range(len(data) - RUN + 1))
+    return any(data[at : at + RUN] in runs for at in range(len(data) - RUN + 1))
 
 
 def forms(data):
@@ -32,12 +32,18 @@ def forms(data):
 def main():
     rom = (ROOT / "rom" / "ristar.md").read_bytes()
     runs = rom_runs(rom)
-    planted = rom[0x200:0x200 + 3 * RUN]
-    if not all(any(holds(form, runs) for form in forms(plant))
-               for plant in (planted, b", ".join(b"0x%02X" % byte for byte in planted) + b",")):
+    planted = rom[0x200 : 0x200 + 3 * RUN]
+    if not all(
+        any(holds(form, runs) for form in forms(plant))
+        for plant in (planted, b", ".join(b"0x%02X" % byte for byte in planted) + b",")
+    ):
         sys.exit("FAIL: rom-leaks does not find planted ROM data")
-    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                            cwd=ROOT, capture_output=True, check=True).stdout.decode()
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+    ).stdout.decode()
     files = [ROOT / name for name in listed.split("\0") if name]
     files += (ROOT / "build" / "site").glob("*")
     leaks = []

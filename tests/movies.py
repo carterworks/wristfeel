@@ -28,9 +28,23 @@ def replay(binary, movie, name):
     out.mkdir(parents=True, exist_ok=True)
     wav = out / "sound.wav"
     result = subprocess.run(
-        [ROOT / "build" / binary, "--rom", ROOT / "rom" / "ristar.md", "--movie", movie,
-         "--frames", str(frame_count(movie)), "--out", out, "--wav", wav],
-        cwd=out, capture_output=True, text=True)
+        [
+            ROOT / "build" / binary,
+            "--rom",
+            ROOT / "rom" / "ristar.md",
+            "--movie",
+            movie,
+            "--frames",
+            str(frame_count(movie)),
+            "--out",
+            out,
+            "--wav",
+            wav,
+        ],
+        cwd=out,
+        capture_output=True,
+        text=True,
+    )
     if result.returncode:
         raise RuntimeError("%s exited with %d: %s" % (binary, result.returncode, result.stderr[-500:]))
     hashes = out / "hashes.txt"
@@ -44,9 +58,9 @@ def replay(binary, movie, name):
 def first_difference(left, right):
     left, right = left.read_text().splitlines(), right.read_text().splitlines()
     columns = left[0].lstrip("# ").split()
-    for a, b in zip(left[1:], right[1:]):
+    for a, b in zip(left[1:], right[1:], strict=False):
         if a != b:
-            differing = [c for c, x, y in zip(columns, a.split(), b.split()) if x != y]
+            differing = [c for c, x, y in zip(columns, a.split(), b.split(), strict=False) if x != y]
             return "from frame %s in %s" % (a.split()[0], ", ".join(differing))
     return "in frame count" if len(left) != len(right) else "in sound only"
 
@@ -75,16 +89,22 @@ def main():
     longest_first = sorted(sorted(root.rglob("*.txt")), key=frame_count, reverse=True)
     movies = {str(path.relative_to(root).with_suffix("")): path for path in longest_first}
     if not options.all and not options.record:
-        movies = {name: path for name, path in movies.items()
-                  if "/" not in name and frame_count(path) <= QUICK_FRAMES}
+        movies = {name: path for name, path in movies.items() if "/" not in name and frame_count(path) <= QUICK_FRAMES}
     with ThreadPoolExecutor(options.jobs) as pool:
         if options.record:
             digests = pool.map(lambda item: replay(EXACT, item[1], item[0])[0], movies.items())
-            GOLDEN.write_text("".join(sorted(("%s  %s\n" % pair for pair in zip(digests, movies)), key=lambda line: line.split()[1])))
+            GOLDEN.write_text(
+                "".join(
+                    sorted(
+                        ("%s  %s\n" % pair for pair in zip(digests, movies, strict=True)),
+                        key=lambda line: line.split()[1],
+                    )
+                )
+            )
             return
         golden = dict(reversed(line.split()) for line in GOLDEN.read_text().splitlines())
         failures = 0
-        for name, problem in zip(movies, pool.map(lambda item: check(*item, golden), movies.items())):
+        for name, problem in zip(movies, pool.map(lambda item: check(*item, golden), movies.items()), strict=True):
             if problem:
                 failures += 1
                 print("%s: %s" % (name, problem))

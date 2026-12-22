@@ -50,10 +50,9 @@ fn successors(insn: &Insn) -> impl Iterator<Item = i64> {
         insn.flow,
         Flow::Next | Flow::Cond | Flow::Call | Flow::Callind
     );
-    let target = match insn.flow {
-        Flow::Cond | Flow::Jump => masked_target(insn),
-        _ => None,
-    };
+    let target = matches!(insn.flow, Flow::Cond | Flow::Jump)
+        .then(|| masked_target(insn))
+        .flatten();
     falls_through
         .then(|| next_address(insn))
         .into_iter()

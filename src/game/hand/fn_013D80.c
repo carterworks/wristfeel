@@ -12,15 +12,9 @@
 #define CORNER_LEFT_X 0x110
 #define CORNER_BOTTOM_Y 0xE0
 
-static uint32_t with_low_word(uint32_t reg, uint16_t value)
-{
-  return (reg & 0xFFFF0000u) | value;
-}
+static uint32_t with_low_word(uint32_t reg, uint16_t value) { return (reg & 0xFFFF0000u) | value; }
 
-static uint32_t short_address(uint32_t address)
-{
-  return (uint32_t)(int32_t)(int16_t)address;
-}
+static uint32_t short_address(uint32_t address) { return (uint32_t)(int32_t)(int16_t)address; }
 
 static uint32_t word_entry(uint32_t table, uint16_t step)
 {
@@ -53,7 +47,8 @@ void hand_013D80(struct cpu *c)
       uint16_t step = scene_18_line1_colour13_step_read();
       uint16_t next = (uint16_t)(step + 1);
       m68k_flags_add16(c, 1, step, next);
-      m68k_flags_cmp16(c, LINE1_COLOUR13_LAST_STEP, next, (uint16_t)(next - LINE1_COLOUR13_LAST_STEP));
+      m68k_flags_cmp16(c, LINE1_COLOUR13_LAST_STEP, next,
+                       (uint16_t)(next - LINE1_COLOUR13_LAST_STEP));
       clocks += 56 + 56 + 84 + 28 + 56;
       if ((int16_t)next <= LINE1_COLOUR13_LAST_STEP) {
         clocks += 70;

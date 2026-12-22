@@ -18,15 +18,9 @@ static uint16_t vram16(uint32_t addr)
   return (uint16_t)((vdp.vram[addr] << 8) | vdp.vram[(addr + 1) & 0xffff]);
 }
 
-static int screen_h40(void)
-{
-  return vdp.reg[12] & 0x01;
-}
+static int screen_h40(void) { return vdp.reg[12] & 0x01; }
 
-int vdp_display_width(void)
-{
-  return screen_h40() ? 320 : 256;
-}
+int vdp_display_width(void) { return screen_h40() ? 320 : 256; }
 
 static int plane_width_cells(void)
 {
@@ -68,8 +62,8 @@ static uint32_t cram_color(int index, int bright)
   return color_normal(index);
 }
 
-static int plane_pixel(uint32_t base, int wcells, int hcells, int px, int py,
-                       uint32_t *color, int *priority)
+static int plane_pixel(uint32_t base, int wcells, int hcells, int px, int py, uint32_t *color,
+                       int *priority)
 {
   int col = (px >> 3) & (wcells - 1);
   int row = (py >> 3) & (hcells - 1);
@@ -132,8 +126,8 @@ void vdp_render_line(int line)
   int pw = wcells * 8, ph = hcells * 8;
   uint32_t base_a = (uint32_t)(vdp.reg[2] & 0x38) << 10;
   uint32_t base_b = (uint32_t)(vdp.reg[4] & 0x07) << 13;
-  uint32_t base_w = h40 ? ((uint32_t)(vdp.reg[3] & 0x3c) << 10)
-                        : ((uint32_t)(vdp.reg[3] & 0x3e) << 10);
+  uint32_t base_w =
+      h40 ? ((uint32_t)(vdp.reg[3] & 0x3c) << 10) : ((uint32_t)(vdp.reg[3] & 0x3e) << 10);
 
   int hmode = vdp.reg[11] & 3;
   int hline = hmode == 0 ? 0 : hmode == 1 ? (line & 7) : hmode == 2 ? (line & ~7) : line;
@@ -146,8 +140,7 @@ void vdp_render_line(int line)
   int vscroll_b = vdp.vsram[1] & 0x3ff;
 
   int win_down = vdp.reg[18] & 0x80;
-  int win_vert = win_down ? (line >= (vdp.reg[18] & 0x1f) * 8)
-                          : (line < (vdp.reg[18] & 0x1f) * 8);
+  int win_vert = win_down ? (line >= (vdp.reg[18] & 0x1f) * 8) : (line < (vdp.reg[18] & 0x1f) * 8);
   int win_right = vdp.reg[17] & 0x80;
   int win_q = (vdp.reg[17] & 0x1f) * 16;
   int win_wcells = h40 ? 64 : 32;
@@ -157,8 +150,8 @@ void vdp_render_line(int line)
   int max_sprites = h40 ? 80 : 64;
   int line_limit = h40 ? 20 : 16;
   int pixel_limit = h40 ? 320 : 256;
-  uint32_t sprite_base = h40 ? ((uint32_t)(vdp.reg[5] & 0x7e) << 9)
-                             : ((uint32_t)(vdp.reg[5] & 0x7f) << 9);
+  uint32_t sprite_base =
+      h40 ? ((uint32_t)(vdp.reg[5] & 0x7e) << 9) : ((uint32_t)(vdp.reg[5] & 0x7f) << 9);
   int sprite_index = 0, processed = 0, line_sprites = 0, line_pixels = 0, seen_nonzero_x = 0;
   while (processed < max_sprites) {
     uint32_t e = sprite_base + 8u * (unsigned)sprite_index;
@@ -256,12 +249,18 @@ void vdp_render_line(int line)
 
     int index, bright = 0;
     int backdrop_pixel = 0;
-    if (have_sprite && sp.priority) index = sp.color;
-    else if (aopaque && aprio) index = (int)acolor;
-    else if (bopaque && bprio) index = (int)bcolor;
-    else if (have_sprite) index = sp.color;
-    else if (aopaque) index = (int)acolor;
-    else if (bopaque) index = (int)bcolor;
+    if (have_sprite && sp.priority)
+      index = sp.color;
+    else if (aopaque && aprio)
+      index = (int)acolor;
+    else if (bopaque && bprio)
+      index = (int)bcolor;
+    else if (have_sprite)
+      index = sp.color;
+    else if (aopaque)
+      index = (int)acolor;
+    else if (bopaque)
+      index = (int)bcolor;
     else {
       index = backdrop;
       backdrop_pixel = 1;
@@ -271,8 +270,10 @@ void vdp_render_line(int line)
       int normal = aprio || bprio || (have_sprite && sp.priority);
       if (have_sprite && sp.palette < 3 && (sp.color & 15) == 14) normal = 1;
       bright = normal ? 0 : -1;
-      if (operator == 1) bright = bright < 0 ? 0 : 1;
-      else if (operator == 2) bright = -1;
+      if (operator == 1)
+        bright = bright < 0 ? 0 : 1;
+      else if (operator == 2)
+        bright = -1;
     }
     out[x] = cram_color(index, bright);
     vdp.drawn_colour[x] = (uint8_t)index;
@@ -287,8 +288,7 @@ void vdp_recolour_row(int line)
   int border = vdp.reg[7] & VDP_BORDER_INDEX_MASK;
 
   for (int x = 0; x < vdp.drawn_width; x++) {
-    int index = vdp.drawn_backdrop[x] ? border
-                                      : (vdp.drawn_colour[x] & VDP_BORDER_INDEX_MASK);
+    int index = vdp.drawn_backdrop[x] ? border : (vdp.drawn_colour[x] & VDP_BORDER_INDEX_MASK);
     out[x] = cram_color(index, vdp.drawn_brightness[x]);
   }
 }

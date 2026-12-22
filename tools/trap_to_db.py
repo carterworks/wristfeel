@@ -31,8 +31,11 @@ def main():
     session = Path(fields["session"])
     if session.is_file():
         last_frame = int(fields["frame"]) + FRAMES_AFTER_TRAP
-        inputs = [line for line in session.read_text().splitlines()
-                  if line[:1].isdigit() and int(line.split()[0]) <= last_frame]
+        inputs = [
+            line
+            for line in session.read_text().splitlines()
+            if line[:1].isdigit() and int(line.split()[0]) <= last_frame
+        ]
         movie = ROOT / "movies" / ("trap_%s_%s.txt" % (site, target))
         movie.write_text("\n".join(["# frames: %d" % (last_frame + 1), *inputs]) + "\n")
         print("wrote %s; when it plays without a trap: ./dev movies-record" % movie.relative_to(ROOT))

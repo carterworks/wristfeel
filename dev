@@ -10,6 +10,7 @@ esac
 shell=.
 case " $* " in
   *" web-site "*) shell=.#site ;;
+  *" lint "* | *" format "*) shell=.#lint ;;
   *" web"* | *" test "*) shell=.#web ;;
 esac
 IN_DEV_SHELL=1 exec nix develop "$shell" --command "$@"

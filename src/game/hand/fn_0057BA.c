@@ -40,7 +40,8 @@ void hand_0057BA(struct cpu *c)
   } else {
     clocks += 56 + 84 + 84 + 28;
     uint16_t reach_y = level_stream_record_reach_y_read(record);
-    uint16_t distance_y = absolute_distance(c, level_stream_record_y_read(record), (uint16_t)c->d[2], &clocks);
+    uint16_t distance_y =
+        absolute_distance(c, level_stream_record_y_read(record), (uint16_t)c->d[2], &clocks);
     c->d[5] = (c->d[5] & 0xFFFF0000u) | distance_y;
     c->d[6] = (c->d[6] & 0xFFFF0000u) | reach_y;
     m68k_flags_cmp16(c, reach_y, distance_y, (uint16_t)(distance_y - reach_y));

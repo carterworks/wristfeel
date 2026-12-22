@@ -109,132 +109,11 @@ fn base(addr: u16, length: u16, op: &'static str, cost: i64) -> Insn {
 fn decode_main(data: &[u8], addr: u16, base_addr: i64) -> Result<Insn, DecodeError> {
     let at = addr as i64;
     let b = byte(data, at, base_addr)?;
-    let rel_target = |disp: i16| ((at + 2 + disp as i64) & 0xFFFF) as u16;
     if b == 0x76 {
         return Ok(base(addr, 1, "halt", 4));
     }
     if b < 0x40 {
-        let kind = b & 7;
-        if kind == 0 {
-            if b == 0x00 {
-                return Ok(base(addr, 1, "nop", 4));
-            }
-            if b == 0x08 {
-                return Ok(base(addr, 1, "ex_af", 4));
-            }
-            let disp = signed(byte(data, at + 1, base_addr)?);
-            let target = rel_target(disp);
-            if b == 0x10 {
-                return Ok(Insn {
-                    disp: Some(disp),
-                    target: Some(target),
-                    cost_taken: Some(13),
-                    ..base(addr, 2, "djnz", 8)
-                });
-            }
-            if b == 0x18 {
-                return Ok(Insn {
-                    disp: Some(disp),
-                    target: Some(target),
-                    ..base(addr, 2, "jr", 12)
-                });
-            }
-            return Ok(Insn {
-                cond: Some(CONDITIONS[((b >> 3) & 3) as usize]),
-                disp: Some(disp),
-                target: Some(target),
-                cost_taken: Some(12),
-                ..base(addr, 2, "jr", 7)
-            });
-        }
-        if kind == 1 {
-            let reg = RP[((b >> 4) & 3) as usize];
-            if b & 0x0F == 0x01 {
-                return Ok(Insn {
-                    dst: reg,
-                    imm: Some(word(data, at + 1, base_addr)?),
-                    ..base(addr, 3, "ld16", 10)
-                });
-            }
-            return Ok(Insn {
-                dst: "hl",
-                src: reg,
-                ..base(addr, 1, "add16", 11)
-            });
-        }
-        if kind == 2 {
-            let simple = |dst, src| {
-                Ok(Insn {
-                    dst,
-                    src,
-                    ..base(addr, 1, "ld_mem_a", 7)
-                })
-            };
-            match b {
-                0x02 => return simple("(bc)", "a"),
-                0x12 => return simple("(de)", "a"),
-                0x0A => return simple("a", "(bc)"),
-                0x1A => return simple("a", "(de)"),
-                _ => {}
-            }
-            let imm = Some(word(data, at + 1, base_addr)?);
-            return Ok(match b {
-                0x22 => Insn {
-                    dst: "(nn)",
-                    src: "hl",
-                    imm,
-                    ..base(addr, 3, "ld16_mem", 16)
-                },
-                0x32 => Insn {
-                    dst: "(nn)",
-                    src: "a",
-                    imm,
-                    ..base(addr, 3, "ld_mem_a", 13)
-                },
-                0x2A => Insn {
-                    dst: "hl",
-                    src: "(nn)",
-                    imm,
-                    ..base(addr, 3, "ld16_mem", 16)
-                },
-                _ => Insn {
-                    dst: "a",
-                    src: "(nn)",
-                    imm,
-                    ..base(addr, 3, "ld_mem_a", 13)
-                },
-            });
-        }
-        if kind == 3 {
-            let reg = RP[((b >> 4) & 3) as usize];
-            let op = if b & 0x0F == 0x03 { "inc16" } else { "dec16" };
-            return Ok(Insn {
-                dst: reg,
-                ..base(addr, 1, op, 6)
-            });
-        }
-        if kind == 4 || kind == 5 {
-            let reg = R8[((b >> 3) & 7) as usize];
-            let op = if kind == 4 { "inc" } else { "dec" };
-            let cost = if reg == "(hl)" { 11 } else { 4 };
-            return Ok(Insn {
-                dst: reg,
-                ..base(addr, 1, op, cost)
-            });
-        }
-        if kind == 6 {
-            let reg = R8[((b >> 3) & 7) as usize];
-            let cost = if reg == "(hl)" { 10 } else { 7 };
-            return Ok(Insn {
-                dst: reg,
-                src: "n",
-                imm: Some(byte(data, at + 1, base_addr)? as u16),
-                ..base(addr, 2, "ld", cost)
-            });
-        }
-        let op =
-            ["rlca", "rrca", "rla", "rra", "daa", "cpl", "scf", "ccf"][((b >> 3) & 7) as usize];
-        return Ok(base(addr, 1, op, 4));
+        return decode_low(data, addr, base_addr, b);
     }
     if b < 0x80 {
         let dst = R8[((b >> 3) & 7) as usize];
@@ -255,116 +134,136 @@ fn decode_main(data: &[u8], addr: u16, base_addr: i64) -> Result<Insn, DecodeErr
             ..base(addr, 1, ALU[((b >> 3) & 7) as usize], cost)
         });
     }
-    match b {
-        0xC3 | 0xCD => {
-            let target = word(data, at + 1, base_addr)?;
-            let (op, cost) = if b == 0xC3 { ("jp", 10) } else { ("call", 17) };
-            return Ok(Insn {
-                target: Some(target),
-                imm: Some(target),
-                ..base(addr, 3, op, cost)
-            });
+    decode_high(data, addr, base_addr, b)
+}
+
+/// Opcodes 00 to 3F: relative jumps, 16-bit loads and arithmetic, increments, rotates of A.
+fn decode_low(data: &[u8], addr: u16, base_addr: i64, b: u8) -> Result<Insn, DecodeError> {
+    let at = addr as i64;
+    let pair = RP[((b >> 4) & 3) as usize];
+    let reg = R8[((b >> 3) & 7) as usize];
+    let in_memory = reg == "(hl)";
+    let plain = |op, dst, src, cost| Insn {
+        dst,
+        src,
+        ..base(addr, 1, op, cost)
+    };
+    let with_word = |op, dst, src, cost| {
+        Ok(Insn {
+            imm: Some(word(data, at + 1, base_addr)?),
+            length: 3,
+            ..plain(op, dst, src, cost)
+        })
+    };
+    let relative = |op, cost, cost_taken, cond| {
+        let disp = signed(byte(data, at + 1, base_addr)?);
+        Ok(Insn {
+            disp: Some(disp),
+            target: Some(((at + 2 + disp as i64) & 0xFFFF) as u16),
+            cost_taken,
+            cond,
+            ..base(addr, 2, op, cost)
+        })
+    };
+    Ok(match b {
+        0x00 => base(addr, 1, "nop", 4),
+        0x08 => base(addr, 1, "ex_af", 4),
+        0x10 => relative("djnz", 8, Some(13), None)?,
+        0x18 => relative("jr", 12, None, None)?,
+        0x20 | 0x28 | 0x30 | 0x38 => {
+            let cond = CONDITIONS[((b >> 3) & 3) as usize];
+            relative("jr", 7, Some(12), Some(cond))?
         }
-        0xC9 => return Ok(base(addr, 1, "ret", 10)),
-        0xD3 => {
-            return Ok(Insn {
-                dst: "(n)",
-                src: "a",
+        0x01 | 0x11 | 0x21 | 0x31 => with_word("ld16", pair, "", 10)?,
+        0x09 | 0x19 | 0x29 | 0x39 => plain("add16", "hl", pair, 11),
+        0x02 => plain("ld_mem_a", "(bc)", "a", 7),
+        0x12 => plain("ld_mem_a", "(de)", "a", 7),
+        0x0A => plain("ld_mem_a", "a", "(bc)", 7),
+        0x1A => plain("ld_mem_a", "a", "(de)", 7),
+        0x22 => with_word("ld16_mem", "(nn)", "hl", 16)?,
+        0x2A => with_word("ld16_mem", "hl", "(nn)", 16)?,
+        0x32 => with_word("ld_mem_a", "(nn)", "a", 13)?,
+        0x3A => with_word("ld_mem_a", "a", "(nn)", 13)?,
+        _ => match b & 7 {
+            3 if b & 8 == 0 => plain("inc16", pair, "", 6),
+            3 => plain("dec16", pair, "", 6),
+            4 => plain("inc", reg, "", if in_memory { 11 } else { 4 }),
+            5 => plain("dec", reg, "", if in_memory { 11 } else { 4 }),
+            6 => Insn {
+                length: 2,
                 imm: Some(byte(data, at + 1, base_addr)? as u16),
-                ..base(addr, 2, "out", 11)
-            });
-        }
-        0xD9 => return Ok(base(addr, 1, "exx", 4)),
-        0xDB => {
-            return Ok(Insn {
-                dst: "a",
-                src: "(n)",
-                imm: Some(byte(data, at + 1, base_addr)? as u16),
-                ..base(addr, 2, "in", 11)
-            });
-        }
-        0xE3 => {
-            return Ok(Insn {
-                dst: "(sp)",
-                src: "hl",
-                ..base(addr, 1, "ex", 19)
-            });
-        }
-        0xE9 => {
-            return Ok(Insn {
-                dst: "(hl)",
-                ..base(addr, 1, "jp", 4)
-            });
-        }
-        0xEB => {
-            return Ok(Insn {
-                dst: "de",
-                src: "hl",
-                ..base(addr, 1, "ex", 4)
-            });
-        }
-        0xF3 => return Ok(base(addr, 1, "di", 4)),
-        0xF9 => {
-            return Ok(Insn {
-                dst: "sp",
-                src: "hl",
-                ..base(addr, 1, "ld_sp_hl", 6)
-            });
-        }
-        0xFB => return Ok(base(addr, 1, "ei", 4)),
+                ..plain("ld", reg, "n", if in_memory { 10 } else { 7 })
+            },
+            _ => {
+                let ops = ["rlca", "rrca", "rla", "rra", "daa", "cpl", "scf", "ccf"];
+                base(addr, 1, ops[((b >> 3) & 7) as usize], 4)
+            }
+        },
+    })
+}
+
+/// Opcodes C0 to FF: returns, jumps, calls, the stack, immediates and the prefixes.
+fn decode_high(data: &[u8], addr: u16, base_addr: i64, b: u8) -> Result<Insn, DecodeError> {
+    let at = addr as i64;
+    let cond = Some(CONDITIONS[((b >> 3) & 7) as usize]);
+    let stack_pair = ["bc", "de", "hl", "af"][((b >> 4) & 3) as usize];
+    let plain = |op, dst, src, cost| Insn {
+        dst,
+        src,
+        ..base(addr, 1, op, cost)
+    };
+    let with_byte = |op, dst, src, cost| {
+        Ok(Insn {
+            imm: Some(byte(data, at + 1, base_addr)? as u16),
+            length: 2,
+            ..plain(op, dst, src, cost)
+        })
+    };
+    let to_target = |op, cost, cost_taken, cond| {
+        let target = Some(word(data, at + 1, base_addr)?);
+        Ok(Insn {
+            target,
+            imm: target,
+            cost_taken,
+            cond,
+            ..base(addr, 3, op, cost)
+        })
+    };
+    Ok(match b {
         0xCB => return decode_cb(data, addr, base_addr),
         0xDD => return decode_indexed(data, addr, base_addr, "ix"),
         0xED => return decode_ed(data, addr, base_addr),
         0xFD => return decode_indexed(data, addr, base_addr, "iy"),
-        _ => {}
-    }
-    let cond = CONDITIONS[((b >> 3) & 7) as usize];
-    let stack_pair = ["bc", "de", "hl", "af"][((b >> 4) & 3) as usize];
-    match b & 7 {
-        0 => Ok(Insn {
-            cond: Some(cond),
-            cost_taken: Some(11),
-            ..base(addr, 1, "ret", 5)
-        }),
-        1 => Ok(Insn {
-            dst: stack_pair,
-            ..base(addr, 1, "pop", 10)
-        }),
-        2 => {
-            let target = word(data, at + 1, base_addr)?;
-            Ok(Insn {
-                cond: Some(cond),
-                target: Some(target),
-                imm: Some(target),
-                ..base(addr, 3, "jp", 10)
-            })
-        }
-        4 => {
-            let target = word(data, at + 1, base_addr)?;
-            Ok(Insn {
-                cond: Some(cond),
-                target: Some(target),
-                imm: Some(target),
-                cost_taken: Some(17),
-                ..base(addr, 3, "call", 10)
-            })
-        }
-        5 => Ok(Insn {
-            dst: stack_pair,
-            ..base(addr, 1, "push", 11)
-        }),
-        6 => Ok(Insn {
-            dst: "a",
-            src: "n",
-            imm: Some(byte(data, at + 1, base_addr)? as u16),
-            ..base(addr, 2, ALU[((b >> 3) & 7) as usize], 7)
-        }),
-        7 => Ok(Insn {
-            target: Some((b & 0x38) as u16),
-            ..base(addr, 1, "rst", 11)
-        }),
-        _ => unreachable!("unhandled main opcode {b:02X}"),
-    }
+        0xC3 => to_target("jp", 10, None, None)?,
+        0xCD => to_target("call", 17, None, None)?,
+        0xC9 => base(addr, 1, "ret", 10),
+        0xD3 => with_byte("out", "(n)", "a", 11)?,
+        0xDB => with_byte("in", "a", "(n)", 11)?,
+        0xD9 => base(addr, 1, "exx", 4),
+        0xE3 => plain("ex", "(sp)", "hl", 19),
+        0xEB => plain("ex", "de", "hl", 4),
+        0xE9 => plain("jp", "(hl)", "", 4),
+        0xF9 => plain("ld_sp_hl", "sp", "hl", 6),
+        0xF3 => base(addr, 1, "di", 4),
+        0xFB => base(addr, 1, "ei", 4),
+        _ => match b & 7 {
+            0 => Insn {
+                cond,
+                cost_taken: Some(11),
+                ..base(addr, 1, "ret", 5)
+            },
+            1 => plain("pop", stack_pair, "", 10),
+            2 => to_target("jp", 10, None, cond)?,
+            4 => to_target("call", 10, Some(17), cond)?,
+            5 => plain("push", stack_pair, "", 11),
+            6 => with_byte(ALU[((b >> 3) & 7) as usize], "a", "n", 7)?,
+            7 => Insn {
+                target: Some((b & 0x38) as u16),
+                ..base(addr, 1, "rst", 11)
+            },
+            _ => unreachable!("unhandled main opcode {b:02X}"),
+        },
+    })
 }
 
 fn decode_cb(data: &[u8], addr: u16, base_addr: i64) -> Result<Insn, DecodeError> {
@@ -495,72 +394,6 @@ fn decode_ed(data: &[u8], addr: u16, base_addr: i64) -> Result<Insn, DecodeError
     })
 }
 
-enum IndexedKind {
-    Add16(Option<&'static str>),
-    Ld16,
-    Ld16MemOut,
-    Inc16,
-    Ld16MemIn,
-    Dec16,
-    IncMem,
-    DecMem,
-    LdMemN,
-    LdRMem(&'static str),
-    LdMemR(&'static str),
-    AluMem(&'static str),
-    Pop,
-    ExSp,
-    Push,
-    JpReg,
-    LdSpReg,
-}
-
-fn indexed_entry(opcode: u8) -> Option<(IndexedKind, u16, i64)> {
-    use IndexedKind::*;
-    Some(match opcode {
-        0x09 => (Add16(Some("bc")), 2, 15),
-        0x19 => (Add16(Some("de")), 2, 15),
-        0x29 => (Add16(None), 2, 15),
-        0x39 => (Add16(Some("sp")), 2, 15),
-        0x21 => (Ld16, 4, 14),
-        0x22 => (Ld16MemOut, 4, 20),
-        0x23 => (Inc16, 2, 10),
-        0x2A => (Ld16MemIn, 4, 20),
-        0x2B => (Dec16, 2, 10),
-        0x34 => (IncMem, 3, 23),
-        0x35 => (DecMem, 3, 23),
-        0x36 => (LdMemN, 4, 19),
-        0x46 => (LdRMem("b"), 3, 19),
-        0x4E => (LdRMem("c"), 3, 19),
-        0x56 => (LdRMem("d"), 3, 19),
-        0x5E => (LdRMem("e"), 3, 19),
-        0x66 => (LdRMem("h"), 3, 19),
-        0x6E => (LdRMem("l"), 3, 19),
-        0x7E => (LdRMem("a"), 3, 19),
-        0x70 => (LdMemR("b"), 3, 19),
-        0x71 => (LdMemR("c"), 3, 19),
-        0x72 => (LdMemR("d"), 3, 19),
-        0x73 => (LdMemR("e"), 3, 19),
-        0x74 => (LdMemR("h"), 3, 19),
-        0x75 => (LdMemR("l"), 3, 19),
-        0x77 => (LdMemR("a"), 3, 19),
-        0x86 => (AluMem("add"), 3, 19),
-        0x8E => (AluMem("adc"), 3, 19),
-        0x96 => (AluMem("sub"), 3, 19),
-        0x9E => (AluMem("sbc"), 3, 19),
-        0xA6 => (AluMem("and"), 3, 19),
-        0xAE => (AluMem("xor"), 3, 19),
-        0xB6 => (AluMem("or"), 3, 19),
-        0xBE => (AluMem("cp"), 3, 19),
-        0xE1 => (Pop, 2, 14),
-        0xE3 => (ExSp, 2, 23),
-        0xE5 => (Push, 2, 15),
-        0xE9 => (JpReg, 2, 8),
-        0xF9 => (LdSpReg, 2, 10),
-        _ => return None,
-    })
-}
-
 fn decode_indexed(
     data: &[u8],
     addr: u16,
@@ -569,124 +402,99 @@ fn decode_indexed(
 ) -> Result<Insn, DecodeError> {
     let at = addr as i64;
     let opcode = byte(data, at + 1, base_addr)?;
-    if opcode == 0xCB {
-        return decode_indexed_cb(data, addr, base_addr, reg);
-    }
-    if matches!(opcode, 0xDD | 0xED | 0xFD) {
-        return Err(DecodeError::Unsupported {
-            addr,
-            reason: format!("{reg} prefix before another prefix"),
-        });
-    }
-    let Some((kind, length, cost)) = indexed_entry(opcode) else {
-        return Err(DecodeError::Unsupported {
-            addr,
-            reason: format!("{reg} {opcode:02X}"),
-        });
-    };
     let (mem, jp_reg) = if reg == "ix" {
         ("(ix+d)", "(ix)")
     } else {
         ("(iy+d)", "(iy)")
     };
-    let plain = |op| base(addr, length, op, cost);
-    use IndexedKind::*;
-    let insn = match kind {
-        Add16(src) => Insn {
-            dst: reg,
-            src: src.unwrap_or(reg),
-            ..plain("add16")
-        },
-        Ld16 => Insn {
-            dst: reg,
+    let on_reg = |op, cost| Insn {
+        dst: reg,
+        ..base(addr, 2, op, cost)
+    };
+    let with_word = |op, cost| {
+        Ok(Insn {
             imm: Some(word(data, at + 2, base_addr)?),
-            ..plain("ld16")
+            ..base(addr, 4, op, cost)
+        })
+    };
+    let on_mem = |op, cost| {
+        Ok(Insn {
+            dst: mem,
+            disp: Some(signed(byte(data, at + 2, base_addr)?)),
+            ..base(addr, 3, op, cost)
+        })
+    };
+    Ok(match opcode {
+        0xCB => return decode_indexed_cb(data, addr, base_addr, reg),
+        0x09 | 0x19 | 0x39 => Insn {
+            src: RP[((opcode >> 4) & 3) as usize],
+            ..on_reg("add16", 15)
         },
-        Ld16MemOut => Insn {
+        0x29 => Insn {
+            src: reg,
+            ..on_reg("add16", 15)
+        },
+        0x21 => Insn {
+            dst: reg,
+            ..with_word("ld16", 14)?
+        },
+        0x22 => Insn {
             dst: "(nn)",
             src: reg,
-            imm: Some(word(data, at + 2, base_addr)?),
-            ..plain("ld16_mem")
+            ..with_word("ld16_mem", 20)?
         },
-        Ld16MemIn => Insn {
+        0x2A => Insn {
             dst: reg,
             src: "(nn)",
-            imm: Some(word(data, at + 2, base_addr)?),
-            ..plain("ld16_mem")
+            ..with_word("ld16_mem", 20)?
         },
-        Inc16 => Insn {
-            dst: reg,
-            ..plain("inc16")
+        0x23 => on_reg("inc16", 10),
+        0x2B => on_reg("dec16", 10),
+        0x34 => on_mem("inc", 23)?,
+        0x35 => on_mem("dec", 23)?,
+        0x36 => Insn {
+            length: 4,
+            src: "n",
+            imm: Some(byte(data, at + 3, base_addr)? as u16),
+            ..on_mem("ld", 19)?
         },
-        Dec16 => Insn {
-            dst: reg,
-            ..plain("dec16")
+        0x46 | 0x4E | 0x56 | 0x5E | 0x66 | 0x6E | 0x7E => Insn {
+            dst: R8[((opcode >> 3) & 7) as usize],
+            src: mem,
+            ..on_mem("ld", 19)?
         },
-        Pop => Insn {
-            dst: reg,
-            ..plain("pop")
+        0x70..=0x75 | 0x77 => Insn {
+            src: R8[(opcode & 7) as usize],
+            ..on_mem("ld", 19)?
         },
-        Push => Insn {
-            dst: reg,
-            ..plain("push")
+        0x86 | 0x8E | 0x96 | 0x9E | 0xA6 | 0xAE | 0xB6 | 0xBE => Insn {
+            dst: "a",
+            src: mem,
+            ..on_mem(ALU[((opcode >> 3) & 7) as usize], 19)?
         },
-        ExSp => Insn {
+        0xE1 => on_reg("pop", 14),
+        0xE5 => on_reg("push", 15),
+        0xE3 => Insn {
             dst: "(sp)",
             src: reg,
-            ..plain("ex")
+            ..on_reg("ex", 23)
         },
-        JpReg => Insn {
+        0xE9 => Insn {
             dst: jp_reg,
-            ..plain("jp")
+            ..on_reg("jp", 8)
         },
-        LdSpReg => Insn {
+        0xF9 => Insn {
             dst: "sp",
             src: reg,
-            ..plain("ld_sp_hl")
+            ..on_reg("ld_sp_hl", 10)
         },
-        IncMem | DecMem | LdMemN | LdRMem(_) | LdMemR(_) | AluMem(_) => {
-            let disp = Some(signed(byte(data, at + 2, base_addr)?));
-            match kind {
-                IncMem => Insn {
-                    dst: mem,
-                    disp,
-                    ..plain("inc")
-                },
-                DecMem => Insn {
-                    dst: mem,
-                    disp,
-                    ..plain("dec")
-                },
-                LdMemN => Insn {
-                    dst: mem,
-                    src: "n",
-                    disp,
-                    imm: Some(byte(data, at + 3, base_addr)? as u16),
-                    ..plain("ld")
-                },
-                LdRMem(dst) => Insn {
-                    dst,
-                    src: mem,
-                    disp,
-                    ..plain("ld")
-                },
-                LdMemR(src) => Insn {
-                    dst: mem,
-                    src,
-                    disp,
-                    ..plain("ld")
-                },
-                AluMem(op) => Insn {
-                    dst: "a",
-                    src: mem,
-                    disp,
-                    ..plain(op)
-                },
-                _ => unreachable!(),
-            }
+        _ => {
+            return Err(DecodeError::Unsupported {
+                addr,
+                reason: format!("{reg} {opcode:02X}"),
+            });
         }
-    };
-    Ok(insn)
+    })
 }
 
 fn decode_indexed_cb(

@@ -17,10 +17,7 @@ static uint32_t preset_value(int index)
   return (uint32_t)(index - LEADING_PRESETS) << 16;
 }
 
-static int preset_step(int index)
-{
-  return index - LEADING_PRESETS;
-}
+static int preset_step(int index) { return index - LEADING_PRESETS; }
 
 static void store_presets(struct cpu *c, int first, int end)
 {
@@ -37,8 +34,7 @@ static void store_presets(struct cpu *c, int first, int end)
 static int presets_end(void)
 {
   int index = PRESETS_BEFORE_SYNC;
-  while (preset_step(index) <= LAST_PRESET_STEP)
-    index++;
+  while (preset_step(index) <= LAST_PRESET_STEP) index++;
   return index;
 }
 

@@ -10,7 +10,8 @@ void hand_04B22A(struct cpu *c)
   uint16_t slot_offset = (uint16_t)(pair_index + pair_index);
   /* lea of a short address: the register holds it sign-extended. */
   uint32_t slots = (uint32_t)(int32_t)(int16_t)paired_object_slots;
-  uint32_t partner = (uint32_t)(int32_t)(int16_t)rd16(slots + (uint32_t)(int32_t)(int16_t)slot_offset);
+  uint32_t partner =
+      (uint32_t)(int32_t)(int16_t)rd16(slots + (uint32_t)(int32_t)(int16_t)slot_offset);
   uint8_t partner_frame = rd8(partner + object_slot_frame);
 
   c->d[0] = (c->d[0] & 0xFFFF0000u) | slot_offset;

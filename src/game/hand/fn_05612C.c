@@ -12,7 +12,8 @@ void hand_05612C(struct cpu *c)
   c->a[2] = choice;
 
   uint8_t hint_offset = rd8(choice + scene_interrupt_choice_hint_offset);
-  hint_trampoline_layout_target_write(hint_trampoline, rd32(scene_hint_handler_table + hint_offset));
+  hint_trampoline_layout_target_write(hint_trampoline,
+                                      rd32(scene_hint_handler_table + hint_offset));
 
   uint8_t vint_offset = rd8(choice + scene_interrupt_choice_vint_offset);
   c->d[1] = vint_offset;

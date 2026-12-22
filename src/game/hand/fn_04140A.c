@@ -10,7 +10,8 @@ void hand_04140A(struct cpu *c)
 {
   SYNC(0x04140A);
 
-  uint16_t entry = (uint16_t)((uint16_t)(orbit_radius_read() - SMALLEST_RADIUS) >> RADIUS_PER_ENTRY_SHIFT);
+  uint16_t entry =
+      (uint16_t)((uint16_t)(orbit_radius_read() - SMALLEST_RADIUS) >> RADIUS_PER_ENTRY_SHIFT);
   uint16_t entry_offset = (uint16_t)(entry * 2);
   uint16_t speed = rd16(orbit_pan_speed_table + (uint32_t)(int16_t)entry_offset);
   /* X comes from add.w d0,d0 on a value lsr.w has already halved, so it never carries. */

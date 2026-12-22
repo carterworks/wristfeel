@@ -11,11 +11,12 @@
 
 enum { QUIT_FRAME = 40 };
 
-static const struct { SDL_Keycode key; unsigned button; } bindings[] = {
-  { SDLK_UP, PAD_UP },     { SDLK_DOWN, PAD_DOWN },
-  { SDLK_LEFT, PAD_LEFT }, { SDLK_RIGHT, PAD_RIGHT },
-  { SDLK_a, PAD_A },       { SDLK_s, PAD_B },
-  { SDLK_d, PAD_C },       { SDLK_RETURN, PAD_START },
+static const struct {
+  SDL_Keycode key;
+  unsigned button;
+} bindings[] = {
+    {SDLK_UP, PAD_UP}, {SDLK_DOWN, PAD_DOWN}, {SDLK_LEFT, PAD_LEFT}, {SDLK_RIGHT, PAD_RIGHT},
+    {SDLK_a, PAD_A},   {SDLK_s, PAD_B},       {SDLK_d, PAD_C},       {SDLK_RETURN, PAD_START},
 };
 
 static struct movie script;
@@ -32,7 +33,7 @@ static void push(SDL_Event event)
 
 static void push_key(SDL_Keycode key, int down, Uint16 modifiers)
 {
-  SDL_Event e = { .type = down ? SDL_KEYDOWN : SDL_KEYUP };
+  SDL_Event e = {.type = down ? SDL_KEYDOWN : SDL_KEYUP};
 
   e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
   e.key.keysym.sym = key;
@@ -49,12 +50,12 @@ static void push_quit(void)
   } else if (!strcmp(quit, "ctrlq")) {
     push_key(SDLK_q, 1, KMOD_LCTRL);
   } else if (!strcmp(quit, "close")) {
-    SDL_Event e = { .type = SDL_WINDOWEVENT };
+    SDL_Event e = {.type = SDL_WINDOWEVENT};
 
     e.window.event = SDL_WINDOWEVENT_CLOSE;
     push(e);
   } else {
-    push((SDL_Event){ .type = SDL_QUIT });
+    push((SDL_Event){.type = SDL_QUIT});
   }
 }
 
@@ -64,7 +65,8 @@ static void script_frame(unsigned frame)
   unsigned want = movie_buttons(&script, frame);
 
   for (unsigned i = 0; i < sizeof bindings / sizeof bindings[0]; i++)
-    if ((want ^ held) & bindings[i].button) push_key(bindings[i].key, (want & bindings[i].button) != 0, KMOD_NONE);
+    if ((want ^ held) & bindings[i].button)
+      push_key(bindings[i].key, (want & bindings[i].button) != 0, KMOD_NONE);
   held = want;
 }
 
@@ -89,6 +91,4 @@ int __wrap_SDL_PollEvent(SDL_Event *event)
   return __real_SDL_PollEvent(event);
 }
 
-void __wrap_plat_pace_frame(void)
-{
-}
+void __wrap_plat_pace_frame(void) {}

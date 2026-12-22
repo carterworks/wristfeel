@@ -114,11 +114,10 @@ struct ym2612 {
    position (by less than a sample or more) applies to the next sample not
    yet synthesised, never to one already produced. */
 void ym2612_reset(struct ym2612 *ym);
-void ym2612_write(struct ym2612 *ym, unsigned port, uint8_t value,
-                  uint64_t master_clock_time);
+void ym2612_write(struct ym2612 *ym, unsigned port, uint8_t value, uint64_t master_clock_time);
 uint8_t ym2612_read_status(struct ym2612 *ym, uint64_t master_clock_time);
-size_t ym2612_run_until(struct ym2612 *ym, uint64_t master_clock_time,
-                        int16_t *stereo_out, size_t capacity);
+size_t ym2612_run_until(struct ym2612 *ym, uint64_t master_clock_time, int16_t *stereo_out,
+                        size_t capacity);
 uint64_t ym2612_busy_until(uint64_t master_clock_time);
 
 #endif
