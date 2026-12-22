@@ -149,11 +149,6 @@ impl<'a> State<'a> {
             _ if !active => {}
             "include" => self.include(tokens, hash, depth)?,
             "define" => self.define(tokens, hash)?,
-            "undef" => {
-                let macro_name =
-                    single_ident(tokens).ok_or_else(|| error("#undef needs one name".into()))?;
-                self.macros.remove(macro_name);
-            }
             other => return Err(error(format!("directive #{other} is not supported"))),
         }
         Ok(())

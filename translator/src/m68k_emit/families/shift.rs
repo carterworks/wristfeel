@@ -27,12 +27,6 @@ enum Kind {
     Rotate(RotateKind),
 }
 
-impl Kind {
-    fn through_extend(self) -> bool {
-        matches!(self, Kind::Rotate(RotateKind::Roxl))
-    }
-}
-
 fn top_bits(size: Size, count: u32) -> u64 {
     let bits = size.bits();
     if count >= bits {
@@ -65,12 +59,8 @@ fn clear_v(ctx: &mut Ctx<'_>) {
     ctx.emit("c->v = 0;");
 }
 
-fn zero_count(ctx: &mut Ctx<'_>, kind: Kind, size: Size, src: &str) {
-    if kind.through_extend() {
-        ctx.emit("c->c = c->x;");
-    } else {
-        ctx.emit("c->c = 0;");
-    }
+fn zero_count(ctx: &mut Ctx<'_>, size: Size, src: &str) {
+    ctx.emit("c->c = 0;");
     clear_v(ctx);
     set_nz(ctx, src, size, false);
 }
@@ -84,8 +74,8 @@ struct Shift<'a, K> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RegisterShift<'a, K> {
-    kind: K,
+struct RegisterShift<'a> {
+    kind: ShiftKind,
     size: Size,
     count: &'a str,
     src: &'a str,
@@ -261,7 +251,12 @@ fn nested(
     ctx.indented("  ", body)
 }
 
-fn register(ctx: &mut Ctx<'_>, flow: &mut dyn Flow, insn: &Insn, kind: Kind) -> Result<(), Error> {
+fn register(
+    ctx: &mut Ctx<'_>,
+    flow: &mut dyn Flow,
+    insn: &Insn,
+    kind: ShiftKind,
+) -> Result<(), Error> {
     let size = size(insn)?;
     let bits = size.bits();
     let destination = Operand::new(dst(insn)?, size);
@@ -281,37 +276,23 @@ fn register(ctx: &mut Ctx<'_>, flow: &mut dyn Flow, insn: &Insn, kind: Kind) -> 
 
     ctx.emit(format!("if ({count} == 0) {{"));
     nested(ctx, |ctx| {
-        zero_count(ctx, kind, size, &source);
+        zero_count(ctx, size, &source);
         Ok(())
     })?;
-    match kind {
-        Kind::Shift(kind) => {
-            let comparison = match kind {
-                ShiftKind::Asl | ShiftKind::Asr => "<",
-                ShiftKind::Lsl | ShiftKind::Lsr => "<=",
-            };
-            let shift = RegisterShift {
-                kind,
-                size,
-                count: &count,
-                src: &source,
-            };
-            ctx.emit(format!("}} else if ({count} {comparison} {bits}) {{"));
-            nested(ctx, |ctx| register_small(ctx, flow, destination, shift))?;
-            ctx.emit("} else {");
-            nested(ctx, |ctx| register_large(ctx, flow, destination, shift))?;
-        }
-        Kind::Rotate(kind) => {
-            let shift = RegisterShift {
-                kind,
-                size,
-                count: &count,
-                src: &source,
-            };
-            ctx.emit("} else {");
-            nested(ctx, |ctx| register_rotate(ctx, flow, destination, shift))?;
-        }
-    }
+    let comparison = match kind {
+        ShiftKind::Asl | ShiftKind::Asr => "<",
+        ShiftKind::Lsl | ShiftKind::Lsr => "<=",
+    };
+    let shift = RegisterShift {
+        kind,
+        size,
+        count: &count,
+        src: &source,
+    };
+    ctx.emit(format!("}} else if ({count} {comparison} {bits}) {{"));
+    nested(ctx, |ctx| register_small(ctx, flow, destination, shift))?;
+    ctx.emit("} else {");
+    nested(ctx, |ctx| register_large(ctx, flow, destination, shift))?;
     ctx.emit("}");
     Ok(())
 }
@@ -320,7 +301,7 @@ fn register_small(
     ctx: &mut Ctx<'_>,
     flow: &dyn Flow,
     destination: Operand<'_>,
-    shift: RegisterShift<'_, ShiftKind>,
+    shift: RegisterShift<'_>,
 ) -> Result<(), Error> {
     let RegisterShift {
         kind,
@@ -384,7 +365,7 @@ fn register_large(
     ctx: &mut Ctx<'_>,
     flow: &dyn Flow,
     destination: Operand<'_>,
-    shift: RegisterShift<'_, ShiftKind>,
+    shift: RegisterShift<'_>,
 ) -> Result<(), Error> {
     let RegisterShift {
         kind,
@@ -422,93 +403,14 @@ fn register_large(
     ea_write(ctx, flow, destination, &res, None)
 }
 
-fn register_rotate(
-    ctx: &mut Ctx<'_>,
-    flow: &dyn Flow,
-    destination: Operand<'_>,
-    shift: RegisterShift<'_, RotateKind>,
-) -> Result<(), Error> {
-    let RegisterShift {
-        kind,
-        size,
-        count,
-        src,
-    } = shift;
-    let bits = size.bits();
-    let amount = ctx.new_local("shift");
-    let res = ctx.new_local("res");
-    let left = match kind {
-        RotateKind::Rol => true,
-        RotateKind::Ror => false,
-        RotateKind::Roxl => {
-            return register_rotate_extend(ctx, flow, destination, shift, (&amount, &res));
-        }
-    };
-    ctx.emit(format!("uint32_t {amount} = {count} % {bits};"));
-    ctx.emit(format!("uint32_t {res} = {src};"));
-    ctx.emit(format!("if ({amount} != 0) {{"));
-    let rotated = if left {
-        format!("({src} << {amount}) | ({src} >> ({bits} - {amount}))")
-    } else {
-        format!("({src} >> {amount}) | ({src} << ({bits} - {amount}))")
-    };
-    ctx.emit(format!("  {res} = ({rotated}) & {};", mask_literal(size)));
-    ctx.emit("}");
-    if left {
-        set_c(
-            ctx,
-            &format!("({src} >> (({bits} - {amount}) % {bits})) & 1u"),
-        );
-    } else {
-        set_c(ctx, &format!("({src} >> (({count} - 1) % {bits})) & 1u"));
-    }
-    clear_v(ctx);
-    set_nz(ctx, &res, size, false);
-    ea_write(ctx, flow, destination, &res, None)
-}
-
-fn register_rotate_extend(
-    ctx: &mut Ctx<'_>,
-    flow: &dyn Flow,
-    destination: Operand<'_>,
-    shift: RegisterShift<'_, RotateKind>,
-    (amount, res): (&str, &str),
-) -> Result<(), Error> {
-    let RegisterShift {
-        kind,
-        size,
-        count,
-        src,
-    } = shift;
-    let bits = size.bits();
-    let wide_mask = (1u64 << (bits + 1)) - 1;
-    let x = materialize_expression(ctx, "c->x", "x");
-    let wide = ctx.new_local("wide");
-    ctx.emit(format!(
-        "uint64_t {wide} = (uint64_t){src} | ((uint64_t){x} << {bits});"
-    ));
-    ctx.emit(format!("uint32_t {amount} = {count} % {};", bits + 1));
-    ctx.emit(format!("uint64_t {res} = {wide};"));
-    ctx.emit(format!("if ({amount} != 0) {{"));
-    let rotated = if kind == RotateKind::Roxl {
-        format!("({wide} << {amount}) | ({wide} >> ({bits} + 1 - {amount}))")
-    } else {
-        format!("({wide} >> {amount}) | ({wide} << ({bits} + 1 - {amount}))")
-    };
-    ctx.emit(format!("  {res} = ({rotated}) & 0x{wide_mask:X}ull;"));
-    ctx.emit("}");
-    ctx.emit(format!("c->x = c->c = (uint8_t)(({res} >> {bits}) & 1u);"));
-    clear_v(ctx);
-    let value = mask_result(ctx, &format!("(uint32_t){res}"), size, "res");
-    set_nz(ctx, &value, size, false);
-    ea_write(ctx, flow, destination, &value, None)
-}
-
 fn dispatch(ctx: &mut Ctx<'_>, flow: &mut dyn Flow, insn: &Insn, kind: Kind) -> Result<(), Error> {
     match &insn.src {
         None => memory(ctx, flow, insn, kind),
         Some(source) if source.mode == Mode::Imm => immediate(ctx, flow, insn, kind, source.value),
-        Some(_) => register(ctx, flow, insn, kind),
+        Some(_) => match kind {
+            Kind::Shift(kind) => register(ctx, flow, insn, kind),
+            Kind::Rotate(_) => Err(Error::new("the game never rotates by a register")),
+        },
     }
 }
 

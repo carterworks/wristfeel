@@ -87,7 +87,6 @@ pub(crate) struct Update {
     pub op: BinOp,
     pub op_ty: IntKind,
     pub rhs: Expr,
-    pub yields_old: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -105,7 +104,6 @@ pub(crate) enum Stmt {
     Block(Vec<Stmt>),
     If(Expr, Vec<Stmt>, Vec<Stmt>),
     While(Expr, Vec<Stmt>),
-    DoWhile(Vec<Stmt>, Expr),
     For {
         init: Vec<Stmt>,
         cond: Option<Expr>,
@@ -116,8 +114,6 @@ pub(crate) enum Stmt {
     TailCall(Call),
     Goto(LabelId),
     Label(LabelId),
-    Break,
-    Continue,
     Switch(Box<Switch>),
 }
 

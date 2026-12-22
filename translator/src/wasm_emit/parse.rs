@@ -5,7 +5,7 @@ use crate::wasm_emit::ir::{
     Address, BinOp, Call, CmpOp, DataObject, Expr, ExprKind, Function, FunctionDecl, LabelId,
     LocalId, Origin, Place, Relocation, Signature, Stmt, Switch, Symbol, Target, Unit, Update,
 };
-use crate::wasm_emit::lex::{Token, TokenKind, unescape};
+use crate::wasm_emit::lex::{Token, TokenKind, literal_bytes};
 use crate::wasm_emit::preprocess::Preprocessed;
 use crate::wasm_emit::types::{
     CType, Field, FuncType, IntKind, StructDef, StructId, VType, align_up, size_align,
@@ -95,7 +95,6 @@ struct Image {
 /// How a compound assignment or an increment changes its place.
 struct Change<'a> {
     op: BinOp,
-    yields_old: bool,
     at: Token<'a>,
 }
 
@@ -123,8 +122,6 @@ struct FnState<'a> {
     label_first_use: Vec<Token<'a>>,
     callees: BTreeSet<String>,
     symbols: BTreeSet<Symbol>,
-    loops: u32,
-    switches: u32,
     uses_stack: bool,
 }
 
@@ -1332,8 +1329,6 @@ impl<'a, 'p> Parser<'a, 'p> {
             label_first_use: Vec::new(),
             callees: BTreeSet::new(),
             symbols: BTreeSet::new(),
-            loops: 0,
-            switches: 0,
             uses_stack: false,
         };
         for (param, ty) in params {
@@ -1522,20 +1517,19 @@ impl<'a, 'p> Parser<'a, 'p> {
             "while" => {
                 self.pos += 1;
                 let cond = self.condition()?;
-                self.state()?.loops += 1;
                 let body = self.sub_statement()?;
-                self.state()?.loops -= 1;
                 out.push(Stmt::While(cond, body));
             }
             "do" => {
                 self.pos += 1;
-                self.state()?.loops += 1;
                 let body = self.sub_statement()?;
-                self.state()?.loops -= 1;
                 self.expect("while")?;
                 let cond = self.condition()?;
                 self.expect(";")?;
-                out.push(Stmt::DoWhile(body, cond));
+                if cond.as_const() != Some(0) {
+                    return Err(self.refuse(token, "a do loop that repeats"));
+                }
+                out.push(Stmt::Block(body));
             }
             "for" => self.for_statement(out)?,
             "return" => {
@@ -1550,7 +1544,6 @@ impl<'a, 'p> Parser<'a, 'p> {
                 let id = self.label_id(name)?;
                 out.push(Stmt::Goto(id));
             }
-            "break" | "continue" => self.loop_exit_statement(out)?,
             "__attribute__" => self.musttail_statement(out)?,
             "switch" => self.switch_statement(out)?,
             "case" | "default" => {
@@ -1562,7 +1555,7 @@ impl<'a, 'p> Parser<'a, 'p> {
                     ),
                 ));
             }
-            "asm" | "__asm__" => {
+            "asm" | "__asm__" | "break" | "continue" => {
                 return Err(self.refuse(token, format!("{} statements", token.text)));
             }
             _ => self.expression_statement(out)?,
@@ -1579,27 +1572,6 @@ impl<'a, 'p> Parser<'a, 'p> {
         }
         self.pop_scope()?;
         out.push(Stmt::Block(body));
-        Ok(())
-    }
-
-    fn loop_exit_statement(&mut self, out: &mut Vec<Stmt>) -> Result<(), Error> {
-        let token = self.here();
-        self.pos += 1;
-        self.expect(";")?;
-        let state = self.state()?;
-        let targets = if token.text == "break" {
-            state.loops + state.switches
-        } else {
-            state.loops
-        };
-        if targets == 0 {
-            return Err(self.invalid(token, format!("{} outside a loop", token.text)));
-        }
-        out.push(if token.text == "break" {
-            Stmt::Break
-        } else {
-            Stmt::Continue
-        });
         Ok(())
     }
 
@@ -1632,10 +1604,12 @@ impl<'a, 'p> Parser<'a, 'p> {
             return Err(self.invalid(value_at, "switch on something that is not an integer"));
         };
         let kind = kind.promote();
+        if kind.is_wide() {
+            return Err(self.refuse(value_at, "a switch on a 64-bit value"));
+        }
         let value = convert_int(value, kind);
         self.expect("{")?;
         self.push_scope()?;
-        self.state()?.switches += 1;
         let mut cases: Vec<(i64, usize)> = Vec::new();
         let mut default = None;
         let mut arms: Vec<Vec<Stmt>> = Vec::new();
@@ -1668,7 +1642,6 @@ impl<'a, 'p> Parser<'a, 'p> {
                 }
             }
         }
-        self.state()?.switches -= 1;
         self.pop_scope()?;
         let switch = Switch {
             value,
@@ -1748,9 +1721,7 @@ impl<'a, 'p> Parser<'a, 'p> {
             Some(self.value(operand, at)?.0)
         };
         self.expect(")")?;
-        self.state()?.loops += 1;
         let body = self.sub_statement()?;
-        self.state()?.loops -= 1;
         self.pop_scope()?;
         out.push(Stmt::For {
             init,
@@ -1799,11 +1770,7 @@ impl<'a, 'p> Parser<'a, 'p> {
                 place_ty,
             ));
         };
-        let change = Change {
-            op,
-            yields_old: false,
-            at: op_token,
-        };
+        let change = Change { op, at: op_token };
         self.update(target, value, &change)
     }
 
@@ -1813,7 +1780,7 @@ impl<'a, 'p> Parser<'a, 'p> {
         (rhs, rhs_ty): (Expr, CType),
         change: &Change<'a>,
     ) -> Result<Operand<'a>, Error> {
-        let Change { op, yields_old, at } = *change;
+        let Change { op, at } = *change;
         let (Some(target), Some(source)) = (place_ty.int(), rhs_ty.int()) else {
             return Err(self.refuse(at, "compound assignment of a pointer"));
         };
@@ -1829,7 +1796,6 @@ impl<'a, 'p> Parser<'a, 'p> {
             op,
             op_ty,
             rhs,
-            yields_old,
         };
         Ok(Operand::Value(
             Expr::new(ExprKind::Update(Box::new(update)), ty),
@@ -2062,7 +2028,7 @@ impl<'a, 'p> Parser<'a, 'p> {
                 self.pos += 1;
                 let operand_at = self.here();
                 let operand = self.unary()?;
-                self.increment(operand, token, operand_at, false)
+                self.increment(operand, token, operand_at)
             }
             "sizeof" => self.size_of(),
             _ => self.postfix(),
@@ -2135,7 +2101,6 @@ impl<'a, 'p> Parser<'a, 'p> {
         operand: Operand<'a>,
         token: Token<'a>,
         at: Token<'a>,
-        postfix: bool,
     ) -> Result<Operand<'a>, Error> {
         let target = self.place(operand, at)?;
         let op = if token.text == "++" {
@@ -2144,11 +2109,7 @@ impl<'a, 'p> Parser<'a, 'p> {
             BinOp::Sub
         };
         let one = (Expr::constant(1, IntKind::I32), int(IntKind::I32));
-        let change = Change {
-            op,
-            yields_old: postfix,
-            at: token,
-        };
+        let change = Change { op, at: token };
         self.update(target, one, &change)
     }
 
@@ -2229,7 +2190,7 @@ impl<'a, 'p> Parser<'a, 'p> {
                 }
                 "++" | "--" => {
                     self.pos += 1;
-                    self.increment(operand, token, at, true)?
+                    self.increment(operand, token, at)?
                 }
                 _ => break,
             };
@@ -2327,7 +2288,7 @@ impl<'a, 'p> Parser<'a, 'p> {
             }
             TokenKind::Char => {
                 let body = &token.text[1..token.text.len() - 1];
-                match unescape(body).as_deref() {
+                match literal_bytes(body).as_deref() {
                     Some([byte]) => Ok(Operand::Value(
                         Expr::constant(i64::from(*byte as i8), IntKind::I32),
                         int(IntKind::I32),
@@ -2336,12 +2297,12 @@ impl<'a, 'p> Parser<'a, 'p> {
                 }
             }
             TokenKind::Str => {
-                let mut bytes = unescape(&token.text[1..token.text.len() - 1])
+                let mut bytes = literal_bytes(&token.text[1..token.text.len() - 1])
                     .ok_or_else(|| self.refuse(token, "string escape"))?;
                 while let Some(next) = self.peek().filter(|t| t.kind == TokenKind::Str) {
                     self.pos += 1;
                     bytes.extend(
-                        unescape(&next.text[1..next.text.len() - 1])
+                        literal_bytes(&next.text[1..next.text.len() - 1])
                             .ok_or_else(|| self.refuse(next, "string escape"))?,
                     );
                 }

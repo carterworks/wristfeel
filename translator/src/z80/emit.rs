@@ -30,15 +30,6 @@ struct Branch<'a> {
     wz: Option<u16>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Repeat<'a> {
-    condition: &'a str,
-    target: u16,
-    base: i64,
-    extra: i64,
-    wz: Option<u16>,
-}
-
 struct Ctx<'a> {
     insn: &'a Insn,
     /// Every translated address.
@@ -99,15 +90,8 @@ impl Ctx<'_> {
     }
 
     fn branch(&mut self, branch: Branch) -> EmitResult {
-        self.branch_after(&branch, None)
-    }
-
-    fn branch_after(&mut self, branch: &Branch, pushed: Option<u16>) -> EmitResult {
         self.require(branch.target, "branch to")?;
         self.emit(&format!("if ({}) {{", branch.test));
-        if let Some(ret) = pushed {
-            self.emit(&format!("    z80_push16(z, 0x{ret:04X});"));
-        }
         if let Some(wz) = branch.wz {
             self.emit(&format!("    z->wz = 0x{wz:04X};"));
         }
@@ -124,10 +108,6 @@ impl Ctx<'_> {
         self.charge(cost, "");
         self.goto(target, "");
         Ok(())
-    }
-
-    fn cond_call(&mut self, branch: Branch, ret: u16) -> EmitResult {
-        self.branch_after(&branch, Some(ret))
     }
 
     fn ret(&mut self, cost: i64) -> EmitResult {
@@ -149,22 +129,13 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    fn jump_indirect(&mut self, expr: &str, cost: i64) -> EmitResult {
-        self.emit(&format!("z->pc = {expr};"));
-        self.charge(cost, "");
-        self.emit("return;");
-        Ok(())
-    }
-
-    fn repeat(&mut self, repeat: Repeat) -> EmitResult {
-        let target = repeat.target;
+    /// Runs the instruction again until BC is zero.
+    fn repeat(&mut self, target: u16, cost: i64, cost_repeat: i64) -> EmitResult {
         self.require(target, "repeat to")?;
-        self.charge(repeat.base, "");
-        self.emit(&format!("if ({}) {{", repeat.condition));
-        if let Some(wz) = repeat.wz {
-            self.emit(&format!("    z->wz = 0x{wz:04X};"));
-        }
-        self.add_cycles(repeat.extra, "    ");
+        self.charge(cost, "");
+        self.emit("if (z80_get_bc(z) != 0) {");
+        self.emit(&format!("    z->wz = 0x{:04X};", target.wrapping_add(1)));
+        self.add_cycles(cost_repeat - cost, "    ");
         self.emit(&format!("    goto L_{target:04X};"));
         self.emit("}");
         Ok(())
@@ -353,26 +324,17 @@ fn emit_ld16(ctx: &mut Ctx) -> EmitResult {
 
 fn emit_ld_mem_a(ctx: &mut Ctx) -> EmitResult {
     let insn = ctx.insn;
-    let pair_of = |name: &str| {
-        if name == "(bc)" {
+    if insn.src == "(bc)" || insn.src == "(de)" {
+        let pair = if insn.src == "(bc)" {
             "z80_get_bc(z)"
         } else {
             "z80_get_de(z)"
-        }
-    };
-    if insn.src == "(bc)" || insn.src == "(de)" {
-        let pair = pair_of(insn.src);
+        };
         let addr = ctx.new_name("addr");
         ctx.emit(&format!("uint16_t {addr} = {pair};"));
         let reg = reg_lvalue(insn.dst)?;
         ctx.emit(&format!("{reg} = z80_read8(z, {addr});"));
         ctx.emit(&format!("z->wz = (uint16_t)({addr} + 1);"));
-    } else if insn.dst == "(bc)" || insn.dst == "(de)" {
-        let pair = pair_of(insn.dst);
-        ctx.emit(&format!(
-            "z->wz = (uint16_t)((z->a << 8) | (({pair} + 1) & 0xFF));"
-        ));
-        ctx.emit(&format!("z80_write8(z, {pair}, z->a);"));
     } else if insn.dst == "(nn)" {
         let addr = ctx.new_name("addr");
         let imm = imm16_expr(ctx, insn.length as i64 - 2);
@@ -461,17 +423,7 @@ fn emit_cb_rot(ctx: &mut Ctx) -> EmitResult {
 fn emit_bit(ctx: &mut Ctx) -> EmitResult {
     let insn = ctx.insn;
     let bit = insn.bit.unwrap_or(0);
-    if is_indexed(insn.dst) {
-        let addr = ctx.new_name("ea");
-        let value = ctx.new_name("v");
-        let ea = ea_expr(ctx, insn.dst)?;
-        ctx.emit(&format!("uint16_t {addr} = {ea};"));
-        ctx.emit(&format!("z->wz = {addr};"));
-        ctx.emit(&format!("uint8_t {value} = z80_read8(z, {addr});"));
-        ctx.emit(&format!(
-            "z80_bit(z, {value}, {bit}, (uint8_t)({addr} >> 8));"
-        ));
-    } else if insn.dst == "(hl)" {
+    if insn.dst == "(hl)" {
         ctx.emit("uint8_t v = z80_read8(z, z80_get_hl(z));");
         ctx.emit(&format!("z80_bit(z, v, {bit}, (uint8_t)(z->wz >> 8));"));
     } else {
@@ -493,12 +445,6 @@ fn emit_jp(ctx: &mut Ctx) -> EmitResult {
             not_taken: insn.cost,
             wz: None,
         })
-    } else if insn.dst == "(hl)" {
-        ctx.jump_indirect("z80_get_hl(z)", 4)
-    } else if insn.dst == "(ix)" {
-        ctx.jump_indirect("z->ix", 8)
-    } else if insn.dst == "(iy)" {
-        ctx.jump_indirect("z->iy", 8)
     } else {
         ctx.emit(&format!("z->wz = 0x{target:04X};"));
         ctx.jump(target, 10)
@@ -526,18 +472,7 @@ fn emit_call(ctx: &mut Ctx) -> EmitResult {
     let insn = ctx.insn;
     let target = insn.target.unwrap_or(0);
     ctx.emit(&format!("z->wz = 0x{target:04X};"));
-    if let Some(cond) = insn.cond {
-        let branch = Branch {
-            test: cond_expr(cond)?,
-            target,
-            taken: insn.cost_taken.unwrap_or(0),
-            not_taken: insn.cost,
-            wz: None,
-        };
-        ctx.cond_call(branch, insn.next_addr())
-    } else {
-        ctx.call(target, insn.next_addr(), insn.cost)
-    }
+    ctx.call(target, insn.next_addr(), insn.cost)
 }
 
 fn emit_ret(ctx: &mut Ctx) -> EmitResult {
@@ -549,88 +484,20 @@ fn emit_ret(ctx: &mut Ctx) -> EmitResult {
     }
 }
 
-fn block_base(name: &str) -> &str {
-    match name {
-        "ldir" => "ldi",
-        "lddr" => "ldd",
-        "cpir" => "cpi",
-        "cpdr" => "cpd",
-        "inir" => "ini",
-        "indr" => "ind",
-        "otir" => "outi",
-        "otdr" => "outd",
-        _ => name,
-    }
-}
-
-fn block_step(ctx: &mut Ctx, name: &str, direction: i16) -> EmitResult<&'static str> {
-    let name = block_base(name);
+fn emit_ldir(ctx: &mut Ctx) -> EmitResult {
+    let insn = ctx.insn;
     let hl = ctx.new_name("hl");
     let de = ctx.new_name("de");
     let value = ctx.new_name("v");
-    match name {
-        "ldi" | "ldd" => {
-            ctx.emit(&format!("uint16_t {hl} = z80_get_hl(z);"));
-            ctx.emit(&format!("uint16_t {de} = z80_get_de(z);"));
-            ctx.emit(&format!("uint8_t {value} = z80_read8(z, {hl});"));
-            ctx.emit(&format!("z80_write8(z, {de}, {value});"));
-            ctx.emit(&format!("z80_set_hl(z, (uint16_t)({hl} + {direction}));"));
-            ctx.emit(&format!("z80_set_de(z, (uint16_t)({de} + {direction}));"));
-            ctx.emit("z80_set_bc(z, (uint16_t)(z80_get_bc(z) - 1));");
-            ctx.emit(&format!("z80_ldi_flags(z, {value}, z80_get_bc(z));"));
-            Ok("z80_get_bc(z) != 0")
-        }
-        "cpi" | "cpd" => {
-            ctx.emit(&format!("uint16_t {hl} = z80_get_hl(z);"));
-            ctx.emit(&format!("uint8_t {value} = z80_read8(z, {hl});"));
-            ctx.emit(&format!("z80_set_hl(z, (uint16_t)({hl} + {direction}));"));
-            ctx.emit("z80_set_bc(z, (uint16_t)(z80_get_bc(z) - 1));");
-            ctx.emit(&format!("z80_cpi_flags(z, {value}, z80_get_bc(z));"));
-            ctx.emit(&format!("z->wz = (uint16_t)(z->wz + {direction});"));
-            Ok("!(z->f & Z80_ZF) && z80_get_bc(z) != 0")
-        }
-        "ini" | "ind" => {
-            ctx.emit(&format!("uint8_t {value} = z80_in(z, z80_get_bc(z));"));
-            ctx.emit(&format!("z80_write8(z, z80_get_hl(z), {value});"));
-            ctx.emit(&format!("z->wz = (uint16_t)(z80_get_bc(z) + {direction});"));
-            ctx.emit("z->b--;");
-            ctx.emit(&format!(
-                "z80_set_hl(z, (uint16_t)(z80_get_hl(z) + {direction}));"
-            ));
-            ctx.emit(&format!(
-                "z80_io_flags(z, {value}, z->b, (uint8_t)(z->c + {direction}));"
-            ));
-            Ok("z->b != 0")
-        }
-        "outi" | "outd" => {
-            ctx.emit(&format!("uint16_t {hl} = z80_get_hl(z);"));
-            ctx.emit(&format!("uint8_t {value} = z80_read8(z, {hl});"));
-            ctx.emit("z->b--;");
-            ctx.emit(&format!("z80_out(z, z80_get_bc(z), {value});"));
-            ctx.emit(&format!("z->wz = (uint16_t)(z80_get_bc(z) + {direction});"));
-            ctx.emit(&format!("z80_set_hl(z, (uint16_t)({hl} + {direction}));"));
-            ctx.emit(&format!(
-                "z80_io_flags(z, {value}, z->b, (uint8_t)z80_get_hl(z));"
-            ));
-            Ok("z->b != 0")
-        }
-        _ => Err(Error::new(format!("unknown block instruction {name}"))),
-    }
-}
-
-fn emit_block(ctx: &mut Ctx) -> EmitResult {
-    let insn = ctx.insn;
-    let condition = block_step(ctx, insn.dst, insn.disp.unwrap_or(0))?;
-    match insn.cost_repeat {
-        Some(cost_repeat) => ctx.repeat(Repeat {
-            condition,
-            target: insn.addr,
-            base: insn.cost,
-            extra: cost_repeat - insn.cost,
-            wz: Some(insn.addr.wrapping_add(1)),
-        }),
-        None => ctx.finish(insn.cost),
-    }
+    ctx.emit(&format!("uint16_t {hl} = z80_get_hl(z);"));
+    ctx.emit(&format!("uint16_t {de} = z80_get_de(z);"));
+    ctx.emit(&format!("uint8_t {value} = z80_read8(z, {hl});"));
+    ctx.emit(&format!("z80_write8(z, {de}, {value});"));
+    ctx.emit(&format!("z80_set_hl(z, (uint16_t)({hl} + 1));"));
+    ctx.emit(&format!("z80_set_de(z, (uint16_t)({de} + 1));"));
+    ctx.emit("z80_set_bc(z, (uint16_t)(z80_get_bc(z) - 1));");
+    ctx.emit(&format!("z80_ldi_flags(z, {value}, z80_get_bc(z));"));
+    ctx.repeat(insn.addr, insn.cost, insn.cost_repeat.unwrap_or(0))
 }
 
 type Handler = fn(&mut Ctx) -> EmitResult;
@@ -658,7 +525,7 @@ fn handler(op: &str) -> Option<Handler> {
         "jr" => emit_jr,
         "call" => emit_call,
         "ret" => emit_ret,
-        "block" => emit_block,
+        "ldir" => emit_ldir,
         _ => return None,
     })
 }
