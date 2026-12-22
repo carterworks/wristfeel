@@ -4,10 +4,9 @@ use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::atomic::Ordering;
 
-use crate::abi::{self, FRAMES_DONE};
-use crate::game;
+use crate::abi;
+use crate::host;
 use crate::jumps;
 use crate::m68k::Cpu;
 use crate::{session, signals};
@@ -82,9 +81,9 @@ fn text(cpu: &Cpu, line: &str) -> String {
          {}\
          {}",
         site & 0xFF_FFFF,
-        FRAMES_DONE.load(Ordering::Relaxed),
+        abi::frames_done(),
         movie_lines(),
-        game::function_count(),
+        host::entries().len(),
         scene_line(),
         cpu_lines(cpu),
         transfer_lines(),

@@ -11,11 +11,6 @@ use std::process::Command;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 
-const EMSCRIPTEN_PARTS: [(&str, &str); 3] = [
-    ("Emscripten runtime and JavaScript glue", "LICENSE"),
-    ("musl libc", "system/lib/libc/musl/COPYRIGHT"),
-    ("LLVM compiler-rt", "system/lib/compiler-rt/LICENSE.TXT"),
-];
 const INTRODUCTION: &str = "\
 The page contains compiled code of the open-source components below. Their licences
 apply to those components only.
@@ -111,18 +106,11 @@ fn licence_files(package: &Value) -> Result<BTreeSet<PathBuf>> {
     Ok(files)
 }
 
-pub fn run(emscripten_root: &Path) -> Result<()> {
-    let mut sections = Vec::new();
-    for (title, name) in EMSCRIPTEN_PARTS {
-        sections.push((
-            title.to_string(),
-            fs::read_to_string(emscripten_root.join(name))?,
-        ));
-    }
-    sections.push((
+pub fn run() -> Result<()> {
+    let mut sections = vec![(
         "Rust standard library".to_string(),
         RUST_STANDARD_LIBRARY.to_string(),
-    ));
+    )];
     let mut order = Vec::new();
     let mut titles_by_text: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for package in linked_packages(&cargo_metadata()?)? {

@@ -1,9 +1,8 @@
 //! What happens around the game once a frame, and when the run ends.
 
-use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use crate::abi::{self, FRAMES_DONE, board};
+use crate::abi::{self, board};
 use crate::frame_clock::FRAME_MCLK;
 use crate::host::{self, FrameLog};
 use crate::window;
@@ -34,7 +33,7 @@ pub fn begin(log: Option<FrameLog>, frame_limit: u32) {
 }
 
 pub fn finish_frame() {
-    let frame = FRAMES_DONE.load(Ordering::Relaxed);
+    let frame = abi::frames_done();
     let mut samples = [[0; 2]; MOST_SAMPLES_IN_A_FRAME];
     let count = board().end_frame((i64::from(frame) + 1) * FRAME_MCLK, &mut samples);
     host::record_sound(&samples[..count]);

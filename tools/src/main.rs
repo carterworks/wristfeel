@@ -31,7 +31,7 @@ fn main() -> Result<()> {
         ["movies", "--all"] => movies::check(true),
         ["movies", "--record"] => movies::record(),
         ["serve", ref options @ ..] => serve::run(options),
-        ["notices", emscripten_root] => notices::run(Path::new(emscripten_root)),
+        ["notices"] => notices::run(),
         ["trap-to-db", report] => trap_to_db::run(Path::new(report)),
         _ => bail!(USAGE),
     }

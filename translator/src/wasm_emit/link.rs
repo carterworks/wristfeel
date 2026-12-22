@@ -15,7 +15,7 @@ pub(crate) struct Defined {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DataPlace {
     Internal(u32),
-    Got(u32),
+    Platform(u32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub(crate) struct Program {
     pub functions: Vec<Defined>,
     pub imports: Vec<FunctionDecl>,
     pub data: HashMap<String, DataPlace>,
-    pub got_mem: Vec<String>,
+    pub platform_data: Vec<String>,
     pub strings: Vec<Vec<Option<u32>>>,
     pub memory: Vec<u8>,
     pub memory_align: u32,
@@ -114,7 +114,7 @@ struct Reached<'d> {
     data_work: Vec<String>,
     strings: BTreeSet<(usize, u32)>,
     imported: BTreeSet<String>,
-    got_mem: BTreeSet<String>,
+    platform_data: BTreeSet<String>,
 }
 
 impl<'d> Reached<'d> {
@@ -127,7 +127,7 @@ impl<'d> Reached<'d> {
             data_work: Vec::new(),
             strings: BTreeSet::new(),
             imported: BTreeSet::new(),
-            got_mem: BTreeSet::new(),
+            platform_data: BTreeSet::new(),
         }
     }
 
@@ -154,7 +154,7 @@ impl<'d> Reached<'d> {
                 self.reach_object(name);
             }
             Symbol::Data(name) => {
-                self.got_mem.insert(name.clone());
+                self.platform_data.insert(name.clone());
             }
         }
     }
@@ -228,10 +228,10 @@ impl<'d> Layout<'d> {
             }
         }
         layout.place_strings(&definitions.strings, &reached.strings)?;
-        for (index, name) in reached.got_mem.iter().enumerate() {
+        for (index, name) in reached.platform_data.iter().enumerate() {
             layout
                 .data
-                .insert(name.clone(), DataPlace::Got(index as u32));
+                .insert(name.clone(), DataPlace::Platform(index as u32));
         }
         Ok(layout)
     }
@@ -353,7 +353,7 @@ pub(crate) fn link(units: Vec<Unit>, exports: &[String]) -> Result<Program, Erro
         .filter(|name| exported_names.contains(name.as_str()))
         .filter_map(|name| match layout.data.get(name) {
             Some(DataPlace::Internal(offset)) => Some((name.clone(), *offset)),
-            Some(DataPlace::Got(_)) | None => None,
+            Some(DataPlace::Platform(_)) | None => None,
         })
         .collect();
     let imports = reached
@@ -370,7 +370,7 @@ pub(crate) fn link(units: Vec<Unit>, exports: &[String]) -> Result<Program, Erro
             })
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    let got_mem = reached.got_mem.into_iter().collect();
+    let platform_data = reached.platform_data.into_iter().collect();
     let used = reached.functions;
     let Layout {
         memory,
@@ -389,10 +389,10 @@ pub(crate) fn link(units: Vec<Unit>, exports: &[String]) -> Result<Program, Erro
         functions,
         imports,
         data,
-        got_mem,
+        platform_data,
         strings,
         memory,
-        memory_align: align.trailing_zeros(),
+        memory_align: align,
         exported_functions,
         exported_data,
         table,
