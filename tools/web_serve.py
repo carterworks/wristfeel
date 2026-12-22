@@ -36,6 +36,7 @@ MIME = {
 class Handler(BaseHTTPRequestHandler):
     server_version = "ristar-web-serve"
     test_rom = False
+    isolation = True
 
     def log_message(self, fmt, *args):
         if os.environ.get("WEB_SERVE_QUIET"):
@@ -43,9 +44,10 @@ class Handler(BaseHTTPRequestHandler):
         super().log_message(fmt, *args)
 
     def end_headers(self):
-        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
-        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
-        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if self.isolation:
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
@@ -120,11 +122,14 @@ def main():
                         help="port to bind on 127.0.0.1 (0 picks a free one)")
     parser.add_argument("--test-rom", action="store_true",
                         help="enable /__test/rom and /__test/movie/<name>")
+    parser.add_argument("--plain-host", action="store_true",
+                        help="send no isolation headers, like GitHub Pages")
     args = parser.parse_args()
 
     if not os.path.isdir(BUNDLE):
         sys.exit("web-serve: missing %s; run ./dev web-build" % BUNDLE)
     Handler.test_rom = args.test_rom
+    Handler.isolation = not args.plain_host
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print("PORT %d" % server.server_address[1], flush=True)
     try:

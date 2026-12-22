@@ -37,7 +37,10 @@ WEB_OBJS := $(WEB_GEN_OBJS) $(patsubst %.c,$(WEB_OBJDIR)/%.o,$(WEB_SRCS))
 
 WEB_BROWSER_BACKEND_SRC := src/platform/backend_web.c
 WEB_BROWSER_SRCS := $(GAME_SHARED_SRCS) $(GAME_GAME_SRCS) $(WEB_BROWSER_BACKEND_SRC)
-WEB_BROWSER_OBJS := $(WEB_SIDE_OBJDIR)/gen/gen_cycles.o \
+# The site builds without the ROM (CI has none), so its opcode timing table is printed by
+# the translator instead of taken from build/gen, which only a translation fills.
+WEB_SITE_CYCLES := $(BUILD)/site-gen/gen_cycles.c
+WEB_BROWSER_OBJS := $(WEB_SIDE_OBJDIR)/site-gen/gen_cycles.o \
   $(patsubst %.c,$(WEB_SIDE_OBJDIR)/%.o,$(WEB_BROWSER_SRCS))
 
 WEB_RECORDS_UPDATED := $(shell \
@@ -51,10 +54,10 @@ WEB_RECORDS_UPDATED := $(shell \
   }; \
   if [ -d $(BUILD)/gen ]; then \
     write_record $(WEB_JS).objs $(WEB_OBJS); \
-    write_record $(WEB_BROWSER_RECORD) $(WEB_BROWSER_OBJS); \
-  fi)
+  fi; \
+  write_record $(WEB_BROWSER_RECORD) $(WEB_BROWSER_OBJS))
 
-WEB_SITE_FILES := index.html style.css shared.js main.js worker.js audio.js
+WEB_SITE_FILES := index.html style.css shared.js main.js worker.js audio.js isolate.js
 WEB_SITE = $(addprefix $(WEB_SITE_DIR)/,$(WEB_SITE_FILES) ristar-translator.wasm version.js) \
   $(WEB_BROWSER_JS)
 WEB_PORT ?= 8123
@@ -141,10 +144,10 @@ web-check-objects: web-build
 	  $(foreach object,$(GAME_ORACLE_CORE_OBJS),--oracle-object $(object))
 	tools/check_game_objects.sh \
 	  --binary $(WEB_BROWSER_WASM) $(WEB_BROWSER_OBJS) \
-	  --object-root $(WEB_SIDE_OBJDIR)/gen/=$(BUILD)/gen/ \
+	  --object-root $(WEB_SIDE_OBJDIR)/site-gen/=$(BUILD)/site-gen/ \
 	  --object-root $(WEB_SIDE_OBJDIR)/= \
 	  --source-tree src \
-	  --source-tree $(BUILD)/gen \
+	  --source-tree $(BUILD)/site-gen \
 	  --nm tests/web/llvm-nm.sh \
 	  $(foreach symbol,$(WEB_RUNTIME_SYMBOLS) $(WEB_LOADER_SYMBOLS),--allow-symbol $(symbol)) \
 	  $(foreach symbol,$(GAME_SHARED_SYMBOLS),--shared-symbol $(symbol)) \
@@ -154,10 +157,21 @@ web-check-objects: web-build
 # object really read, so a struct cpu layout change rebuilds the web objects compiled against it.
 -include $(wildcard $(sort $(WEB_OBJS:.o=.d) $(WEB_BROWSER_OBJS:.o=.d)))
 
-# The folder to host. Unlike web-build it links no translated code, only build/gen/gen_cycles.c.
+$(WEB_SITE_CYCLES): $(RUST_SOURCES)
+	@mkdir -p $(dir $@)
+	cd $(RUST_DIR) && cargo build --release --locked -j4 --bin ristar-opcode-cycles
+	$(RUST_RELEASE)/ristar-opcode-cycles > $@
+
+$(WEB_SIDE_OBJDIR)/site-gen/%.o: $(BUILD)/site-gen/%.c
+	@mkdir -p $(dir $@)
+	$(WEB_EMCC) $(WEB_SIDE_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
+
+# The folder to host. It needs neither the ROM nor a translation.
 web-site: $(WEB_SITE)
 
 check-web-site: web-build
+	@cmp $(WEB_SITE_CYCLES) $(BUILD)/gen/gen_cycles.c || \
+	  { echo "FAIL: check-web-site the opcode timing table differs from build/gen"; exit 1; }
 	@python3 tests/web/check_web_site.py $(WEB_SITE_DIR)
 
 check-web-exact: web-build

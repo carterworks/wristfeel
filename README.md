@@ -96,5 +96,6 @@ Keys are the native SDL ones: arrows, A or Z, S or X, D or C, Return. A gamepad 
 Escape stops the game and F11 or Alt+Return toggles fullscreen.
 `./dev web-check` runs the headless-browser tests and writes screenshots to `build/web/shots/`.
 
-To host it yourself, serve the files in `build/site/` with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`; SharedArrayBuffer needs cross-origin isolation.
+To host it yourself, serve the files in `build/site/` (`./dev web-site` builds them without a ROM) over HTTPS.
+If the host can send headers, send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`; if not, the page adds them itself and reloads once on the first visit.
 `./dev web-serve` uses Python's standard library, binds 127.0.0.1 and sends those headers.

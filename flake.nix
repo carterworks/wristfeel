@@ -43,6 +43,10 @@
           };
       in {
         default = shellFor [ ];
+        # What `./dev web-site` needs and nothing else: CI builds the page in it.
+        site = pkgs.mkShell {
+          packages = [ pkgs.gnumake pkgs.pkg-config pkgs.python3 pkgs.cargo pkgs.rustc pkgs.lld pkgs.emscripten pkgs.nodejs ];
+        };
         web = shellFor [ pkgs.emscripten pkgs.nodejs pkgs.llvm_22 pkgs.chromium ];
       });
 

@@ -11,7 +11,7 @@ TRAP_REPORT_SIDE_FILE_UPDATED := $(shell python3 tools/build-id.py $(TRAP_REPORT
 $(TRAP_REPORT_OBJS) $(TRAP_REPORT_OBJS:.o=.d): $(BUILD)/gen/names.h db/indirect.txt
 $(TRAP_REPORT_OBJS) $(TRAP_REPORT_OBJS:.o=.d): GAME_CFLAGS += -DTRAP_REPORT_DB_EDGES=$(TRAP_REPORT_DB_EDGES)
 # The web build compiles it without the side file; its reports use the fallback string.
-$(BUILD)/web-obj/src/platform/trap_report.o: $(BUILD)/gen/names.h
+$(BUILD)/web-obj/src/platform/trap_report.o $(BUILD)/web-side-obj/src/platform/trap_report.o: $(BUILD)/gen/names.h
 
 .PHONY: trap-to-db
 trap-to-db:

@@ -46,7 +46,8 @@ $(WEB_SIDE_OBJDIR)/gen/%.o: $(BUILD)/gen/%.c $(BUILD)/gen/gen.h
 	@mkdir -p $(dir $@)
 	$(WEB_EMCC) $(WEB_SIDE_CFLAGS) $(WEB_SIDE_VISIBILITY) -MMD -MF $(@:.o=.d) -c $< -o $@
 
-$(WEB_SIDE_OBJDIR)/%.o: %.c $(GAME_HDRS)
+# No platform source includes gen.h, and the site builds where there is none.
+$(WEB_SIDE_OBJDIR)/%.o: %.c $(filter-out $(BUILD)/gen/gen.h,$(GAME_HDRS))
 	@mkdir -p $(dir $@)
 	$(WEB_EMCC) $(WEB_SIDE_CFLAGS) -MMD -MF $(@:.o=.d) -c $< -o $@
 
