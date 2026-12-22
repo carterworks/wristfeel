@@ -31,6 +31,7 @@
               pkgs.rustc
               pkgs.clippy
               pkgs.rustfmt
+              pkgs.lld
               pkgs.uv
             ] ++ extraPackages;
             # Test-oracle sources only. Neither is linked into the game binary.

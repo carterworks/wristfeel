@@ -328,7 +328,7 @@ It ends with the time table (section 3) and
 `PASS: <suite> checks=<n> ran=<n> unchanged=<n> sampled=<n>[ (<check> seed=<s>, ...)] not_run=<list with a reason each, or none>`
 or the same counts on the `FAIL: <suite> <checks>` line; `unchanged` counts checks served
 from a stamp and `sampled` counts checks whose own PASS line contains `seed=`. For `test`,
-`not_run` names every suite it leaves out (`test-pictures`, `test-web` with its reason,
+`not_run` names every suite it leaves out (`test-pictures`, `test-web` and the other web suites with their reasons,
 and `soak`). Past its budget it prints `FAIL: <suite> budget <wall s> > <budget>` and
 fails. Each `./dev test-<suite>` has a 300 s budget (`TEST_BUDGET`), except `test-fast`
 which has 120 s (`TEST_FAST_BUDGET`). `./dev test` runs every check at once with no
@@ -363,6 +363,8 @@ The time is not corrected for load; the line prints the load average at the star
 | `translate` | build 1.3, analyze 16.0, check-analysis-unit 0.7, check-db 1.7, check-cycles 1.3, check-decode 1.6, check-difftest-selftest 5.8, check-difftest 16.1, check-translate 148.6, check-callgraph-tables 3.6, check-clean-build 8.7, check-verify-tree 65.6, check-ramcode 3.5, check-deferral-empty 0.2, check-game-objects-selftest 2.3, check-game-objects 7.8 (all older) | 284.8 (older) |
 | `translate-surface` | check-indirect-surface-low 19 (B3, load 1.16), check-indirect-surface-mid 12 (B3, load 1.62), check-indirect-surface-high 22 (B3, load 2.90), check-indirect-surface-top 21 (B3, load 4.16) | 74.0 (B3, sum of parts; suite not run) |
 | `web` | web-check 163.4 (B3, load 4.14) | 163.4 (B3) |
+| `web-module` | check-web-side-emcc 27, check-web-side-rust 27, check-web-translator 12, check-web-wasm-emit-rom-free 52 (2026-12-21, load 1.7) | 80 (2026-12-21) |
+| `web-emit` | check-web-wasm-emit 237 (2026-12-19) | 237 (2026-12-19) |
 | `soak` | check-session 308.2 (older), check-play-timeline-control 272.4 (speed-3e), check-indirect-surface 391.3 (older), check-movies-long, check-movies-long-floor 440 (this checkout), check-ref-pictures-corpus, check-hand-corpus, check-core-coverage, check-pin-controls, check-stamp-inputs | over by design (exempt) |
 
 What you touched -> which suite to run before you report (`test-fast` always):
@@ -374,6 +376,8 @@ What you touched -> which suite to run before you report (`test-fast` always):
 | `src/platform/backend_sdl.c`, `play`, `tests/sdl/`, `tests/session/`, `tests/play/` | `test-play`, `test-play-input`, `test-play-timeline`, `test-play-session`, `test-play-audio` |
 | `src/game/hand/`, `candidates/`, `tools/verify_leaf.py`, `tools/hand_accept.py` | `test-decomp`, `test-decomp-hand`, `test-exact-hand` |
 | `web/`, `src/platform/backend_web.c`, `mk/web.mk` | `test-web` |
+| `translator/` | `test-translator`, `test-web-module`, `test-web-emit`, `test-fast` |
+| `mk/wasm_side*.mk`, `mk/web_translator.mk`, `tests/web/` | `test-web-module` |
 | `movies/`, `tests/ref_pictures/` floors | the `exact` and `exact-smoke-*` suites (the core parts and the sample); the whole corpus at landing with `./dev suites-record WHOLE_CORPUS=1` |
 | `oracle/` | `test-translate` (difftest), the `exact` and `exact-smoke-*` suites |
 | `tools/run_jobs.py`, `tools/test_suite.py`, `tests/infra/`, `mk/test.mk`, `dev` | `test-fast` |

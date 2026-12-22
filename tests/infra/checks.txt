@@ -10,8 +10,9 @@
 #   WEIGHT_MB  peak memory of the check at once (all its processes), measured with
 #              RISTAR_MEM_REPORT=1 and rounded up; the scheduler admits checks while
 #              the running weights fit the machine-wide budget (6 GB).
-#   SUITES     comma-separated: translate translator platform exact play decomp repro web fast soak pictures.
-#              `./dev test` runs every check in any suite but soak, web and pictures.
+#   SUITES     comma-separated: translate translator platform exact play decomp repro web web-module
+#              web-emit fast soak pictures.
+#              `./dev test` runs every check in any suite but soak, the web ones and pictures.
 #   MODE       first  runs alone before the others (it rewrites files they read)
 #              self   runs its own jobs through tools/run_jobs.py (one inherited slot)
 #              paced  waits on real time (SDL pacing), light on CPU
@@ -119,6 +120,18 @@ check-rom-scan-tree           1   100  fast                     plain
 web-check                     1  1500  web                      web      nonzero=fps
 check-web-exact               1   600  web                      web      nonzero=records,files
 check-web-exact-control       1   600  web                      web      nonzero=cases,failed_as_expected
+# The platform as an Emscripten main module with the game as a side module
+# (docs/notes/wasm_output.md). Measured 2026-12-19 on a shared machine: 178 s wall,
+# 349 s CPU, 670 MB cold (both modules built); 36 s, 37 s CPU, 107 MB when built.
+check-web-side-emcc           4   700  web-module               web      nonzero=movies,frames,equal
+# The same with the Rust emitter's module, the translator as WebAssembly in node, and the
+# emitter against emcc function by function (docs/notes/wasm_output.md, track E).
+# Measured 2026-12-21, load 1.7, modules built: 27 s wall and CPU, 274 MB; 12 s, 13 s
+# CPU, 293 MB; 52 s, 56 s CPU, 283 MB; the whole game 240 s, 267 s CPU, 454 MB.
+check-web-side-rust           4   700  web-module               web      nonzero=movies,frames,equal
+check-web-translator          4   700  web-module               web      nonzero=identical,refused,module_bytes
+check-web-wasm-emit-rom-free  2   700  web-module               web
+check-web-wasm-emit           2   700  web-emit                 web
 check-movies-long             1   128  soak                     self     nonzero=runs,frames
 check-movies-long-floor       1   128  soak                     self     nonzero=sound
 check-ref-pictures-corpus     1   128  soak                     self     nonzero=held,sound
