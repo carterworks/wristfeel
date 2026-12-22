@@ -41,20 +41,22 @@ named_enum! {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Flow {
-    #[default]
-    Next,
-    Call,
-    Callind,
-    Jump,
-    Jumpind,
-    Cond,
-    Ret,
-    Rte,
-    Trap,
-    Stop,
-    Illegal,
+named_enum! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum Flow {
+        #[default]
+        Next => "next",
+        Call => "call",
+        Callind => "callind",
+        Jump => "jump",
+        Jumpind => "jumpind",
+        Cond => "cond",
+        Ret => "ret",
+        Rte => "rte",
+        Trap => "trap",
+        Stop => "stop",
+        Illegal => "illegal",
+    }
 }
 
 named_enum! {
@@ -207,7 +209,6 @@ pub struct Insn {
     pub target: Option<i64>,
     pub flow: Flow,
     pub extra: Extra,
-    pub words: Vec<u16>,
 }
 
 impl Insn {
@@ -223,14 +224,49 @@ impl Insn {
             target: None,
             flow: Flow::Next,
             extra: Extra::default(),
-            words: Vec::new(),
         }
     }
 
-    fn illegal(addr: i64, words: Vec<u16>) -> Insn {
+    fn src(self, operand: EA) -> Insn {
+        Insn {
+            src: Some(operand),
+            ..self
+        }
+    }
+
+    fn dst(self, operand: EA) -> Insn {
+        Insn {
+            dst: Some(operand),
+            ..self
+        }
+    }
+
+    fn flow(self, flow: Flow) -> Insn {
+        Insn { flow, ..self }
+    }
+
+    fn target(self, target: i64) -> Insn {
+        Insn {
+            target: Some(target),
+            ..self
+        }
+    }
+
+    fn cond(self, condition: u8) -> Insn {
+        Insn {
+            cond: Some(condition),
+            ..self
+        }
+    }
+
+    fn extra(mut self, set: impl FnOnce(&mut Extra)) -> Insn {
+        set(&mut self.extra);
+        self
+    }
+
+    fn illegal(addr: i64) -> Insn {
         Insn {
             flow: Flow::Illegal,
-            words,
             ..Insn::new(addr, 2, Op::Illegal)
         }
     }
@@ -273,6 +309,7 @@ const DATA_ALTERABLE: ModeSet = ModeSet::of(&[
     Mode::Absw,
     Mode::Absl,
 ]);
+const ALTERABLE: ModeSet = DATA_ALTERABLE.with(&[Mode::Areg]);
 const MEMORY_ALTERABLE: ModeSet = DATA_ALTERABLE.without(&[Mode::Dreg]);
 const CONTROL: ModeSet = ModeSet::of(&[
     Mode::Ind,
@@ -295,7 +332,26 @@ const MOVEM_TO_MEMORY: ModeSet = ModeSet::of(&[
 ]);
 const MOVEM_FROM_MEMORY: ModeSet = CONTROL.with(&[Mode::Postinc]);
 
-const SIZE_BY_FIELD: [u8; 3] = [1, 2, 4];
+fn size_of_field(field: u16) -> u8 {
+    1 << field
+}
+
+/// An address register has no byte to read or write.
+fn without_areg_bytes(set: ModeSet, size: u8) -> ModeSet {
+    if size == 1 {
+        set.without(&[Mode::Areg])
+    } else {
+        set
+    }
+}
+
+fn pair_mode(mode: u16) -> Mode {
+    if mode == 1 { Mode::Predec } else { Mode::Dreg }
+}
+
+fn word_or_long(long: bool) -> u8 {
+    if long { 4 } else { 2 }
+}
 
 const SHIFT_OPS: [[Op; 2]; 4] = [
     [Op::Asr, Op::Asl],
@@ -304,47 +360,32 @@ const SHIFT_OPS: [[Op; 2]; 4] = [
     [Op::Ror, Op::Rol],
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DecodeError {
-    Bad,
-    Short,
-}
-
-type Decoded = Result<Insn, DecodeError>;
+/// `None` is a word the 68000 has no instruction for.
+type Decoded = Option<Insn>;
 
 fn signed(value: u32, bits: u32) -> i32 {
-    let sign = 1u32 << (bits - 1);
-    if value & sign != 0 {
-        (value & (sign - 1)) as i32 - sign as i32
-    } else {
-        value as i32
-    }
+    ((value << (32 - bits)) as i32) >> (32 - bits)
 }
 
+/// By the mode field; mode 7 goes on by the register field.
+const MODES: [Mode; 12] = [
+    Mode::Dreg,
+    Mode::Areg,
+    Mode::Ind,
+    Mode::Postinc,
+    Mode::Predec,
+    Mode::Disp,
+    Mode::Index,
+    Mode::Absw,
+    Mode::Absl,
+    Mode::Pcdisp,
+    Mode::Pcindex,
+    Mode::Imm,
+];
+
 fn mode_name(mode: u16, reg: u16) -> Option<Mode> {
-    if mode == 7 {
-        return [
-            Some(Mode::Absw),
-            Some(Mode::Absl),
-            Some(Mode::Pcdisp),
-            Some(Mode::Pcindex),
-            Some(Mode::Imm),
-            None,
-            None,
-            None,
-        ][usize::from(reg)];
-    }
-    Some(
-        [
-            Mode::Dreg,
-            Mode::Areg,
-            Mode::Ind,
-            Mode::Postinc,
-            Mode::Predec,
-            Mode::Disp,
-            Mode::Index,
-        ][usize::from(mode)],
-    )
+    let index = if mode == 7 { 7 + reg } else { mode };
+    MODES.get(usize::from(index)).copied()
 }
 
 fn allowed(mode: u16, reg: u16, allowed: ModeSet) -> bool {
@@ -362,51 +403,47 @@ fn movem_registers(register_mask: u16, predec: bool) -> Vec<u8> {
         .collect()
 }
 
-// No 68000 instruction has more than four extension words (move.l #imm,(abs).l), so they fit
-// in a fixed buffer and the decode allocates only the final `words` vector.
-const MAX_EXTENSION_WORDS: usize = 4;
-
 struct Decoder<'a> {
     rom: &'a [u8],
     addr: i64,
     word: u16,
     pos: i64,
-    extensions: [u16; MAX_EXTENSION_WORDS],
-    extension_count: usize,
 }
 
 impl Decoder<'_> {
-    fn read_word(&mut self) -> Result<u16, DecodeError> {
+    fn read_word(&mut self) -> Option<u16> {
         let pos = self.pos;
         if pos < 0 || pos > self.rom.len() as i64 - 2 {
-            return Err(DecodeError::Short);
+            return None;
         }
         let start = pos as usize;
         let value = u16::from_be_bytes([self.rom[start], self.rom[start + 1]]);
-        self.extensions[self.extension_count] = value;
-        self.extension_count += 1;
         self.pos = pos + 2;
-        Ok(value)
+        Some(value)
     }
 
-    fn read_long(&mut self) -> Result<u32, DecodeError> {
+    fn read_displacement(&mut self) -> Option<i32> {
+        Some(signed(u32::from(self.read_word()?), 16))
+    }
+
+    fn read_long(&mut self) -> Option<u32> {
         let high = u32::from(self.read_word()?);
         let low = u32::from(self.read_word()?);
-        Ok((high << 16) | low)
+        Some((high << 16) | low)
     }
 
-    fn read_immediate(&mut self, size: u8) -> Result<u32, DecodeError> {
+    fn read_immediate(&mut self, size: u8) -> Option<u32> {
         match size {
-            1 => Ok(u32::from(self.read_word()?) & 0xFF),
-            2 => Ok(u32::from(self.read_word()?)),
+            1 => Some(u32::from(self.read_word()?) & 0xFF),
+            2 => Some(u32::from(self.read_word()?)),
             4 => self.read_long(),
-            _ => Err(DecodeError::Bad),
+            _ => None,
         }
     }
 
-    fn read_index(&mut self, ea: EA) -> Result<EA, DecodeError> {
+    fn read_index(&mut self, ea: EA) -> Option<EA> {
         let extension = self.read_word()?;
-        Ok(EA {
+        Some(EA {
             disp: signed(u32::from(extension) & 0xFF, 8),
             xreg: ((extension >> 12) & 7) as u8,
             xareg: extension & 0x8000 != 0,
@@ -415,30 +452,30 @@ impl Decoder<'_> {
         })
     }
 
-    fn read_ea(&mut self, mode: u16, reg: u16, size: u8) -> Result<EA, DecodeError> {
-        let name = mode_name(mode, reg).ok_or(DecodeError::Bad)?;
+    fn read_ea(&mut self, mode: u16, reg: u16, size: u8) -> Option<EA> {
+        let name = mode_name(mode, reg)?;
         let reg = reg as u8;
         match name {
             Mode::Dreg | Mode::Areg | Mode::Ind | Mode::Postinc | Mode::Predec => {
-                Ok(EA::with_reg(name, reg))
+                Some(EA::with_reg(name, reg))
             }
-            Mode::Disp => Ok(EA {
-                disp: signed(u32::from(self.read_word()?), 16),
+            Mode::Disp => Some(EA {
+                disp: self.read_displacement()?,
                 ..EA::with_reg(Mode::Disp, reg)
             }),
             Mode::Index => self.read_index(EA::with_reg(Mode::Index, reg)),
-            Mode::Absw => Ok(EA {
-                value: signed(u32::from(self.read_word()?), 16) as u32,
+            Mode::Absw => Some(EA {
+                value: self.read_displacement()? as u32,
                 ..EA::new(Mode::Absw)
             }),
-            Mode::Absl => Ok(EA {
+            Mode::Absl => Some(EA {
                 value: self.read_long()?,
                 ..EA::new(Mode::Absl)
             }),
             Mode::Pcdisp => {
                 let extension_addr = self.pos;
-                let displacement = signed(u32::from(self.read_word()?), 16);
-                Ok(EA {
+                let displacement = self.read_displacement()?;
+                Some(EA {
                     disp: displacement,
                     value: (extension_addr + i64::from(displacement)) as u32,
                     ..EA::new(Mode::Pcdisp)
@@ -447,24 +484,17 @@ impl Decoder<'_> {
             Mode::Pcindex => {
                 let extension_addr = self.pos;
                 let ea = self.read_index(EA::new(Mode::Pcindex))?;
-                Ok(EA {
+                Some(EA {
                     value: (extension_addr + i64::from(ea.disp)) as u32,
                     ..ea
                 })
             }
-            Mode::Imm => Ok(EA::imm(self.read_immediate(size)?)),
+            Mode::Imm => Some(EA::imm(self.read_immediate(size)?)),
         }
     }
 
     fn insn(&self, op: Op) -> Insn {
-        let extensions = &self.extensions[..self.extension_count];
-        let mut words = Vec::with_capacity(1 + extensions.len());
-        words.push(self.word);
-        words.extend_from_slice(extensions);
-        Insn {
-            words,
-            ..Insn::new(self.addr, 2 + 2 * extensions.len() as u32, op)
-        }
+        Insn::new(self.addr, (self.pos - self.addr) as u32, op)
     }
 
     fn sized(&self, op: Op, size: u8, src: Option<EA>, dst: Option<EA>) -> Insn {
@@ -488,42 +518,37 @@ impl Decoder<'_> {
         ((self.word >> 9) & 7) as u8
     }
 
-    fn checked_ea(&mut self, set: ModeSet, size: u8) -> Result<EA, DecodeError> {
+    fn checked_ea(&mut self, set: ModeSet, size: u8) -> Option<EA> {
         let (mode, reg) = (self.mode(), self.reg());
         if !allowed(mode, reg, set) {
-            return Err(DecodeError::Bad);
+            return None;
         }
         self.read_ea(mode, reg, size)
     }
 
     fn ea_operand(&mut self, op: Op, size: u8, set: ModeSet) -> Decoded {
         let operand = self.checked_ea(set, size)?;
-        Ok(self.sized(op, size, None, Some(operand)))
+        Some(self.sized(op, size, None, Some(operand)))
     }
 
     fn ea_source(&mut self, op: Op, size: u8, set: ModeSet) -> Decoded {
         let operand = self.checked_ea(set, size)?;
-        Ok(self.sized(op, size, Some(operand), None))
+        Some(self.sized(op, size, Some(operand), None))
     }
 
     fn immediate_ea(&mut self, op: Op) -> Decoded {
         let field = (self.word >> 6) & 3;
         if field == 3 {
-            return Err(DecodeError::Bad);
+            return None;
         }
-        let size = SIZE_BY_FIELD[usize::from(field)];
-        let (mode, reg) = (self.mode(), self.reg());
-        if !allowed(mode, reg, DATA_ALTERABLE) {
-            return Err(DecodeError::Bad);
-        }
-        let value = self.read_immediate(size)?;
-        let destination = self.read_ea(mode, reg, size)?;
-        Ok(self.sized(op, size, Some(EA::imm(value)), Some(destination)))
+        let size = size_of_field(field);
+        let value = EA::imm(self.read_immediate(size)?);
+        Some(self.ea_operand(op, size, DATA_ALTERABLE)?.src(value))
     }
 
     fn immediate_special(&mut self, op: Op, size: u8) -> Decoded {
         let value = self.read_immediate(size)?;
-        Ok(self.sized(op, size, Some(EA::imm(value)), None))
+        Some(self.sized(op, size, Some(EA::imm(value)), None))
     }
 
     fn bit_op(&self) -> Op {
@@ -541,33 +566,25 @@ impl Decoder<'_> {
         } else {
             DATA_ALTERABLE
         };
-        let size = self.bit_size();
-        let destination = self.checked_ea(set, size)?;
-        let source = EA::with_reg(Mode::Dreg, self.high_reg());
-        Ok(self.sized(op, size, Some(source), Some(destination)))
+        self.register_to_ea(op, self.bit_size(), set)
     }
 
     fn static_bit(&mut self) -> Decoded {
         let op = self.bit_op();
-        let bit_number = self.read_word()?;
+        let bit_number = EA::imm(u32::from(self.read_word()?));
         let set = if op == Op::Btst {
             DATA_ALTERABLE.with(&[Mode::Pcdisp, Mode::Pcindex])
         } else {
             DATA_ALTERABLE
         };
-        let size = self.bit_size();
-        let destination = self.checked_ea(set, size)?;
-        let source = EA::imm(u32::from(bit_number));
-        Ok(self.sized(op, size, Some(source), Some(destination)))
+        Some(self.ea_operand(op, self.bit_size(), set)?.src(bit_number))
     }
 
     fn movep(&mut self) -> Decoded {
-        let mode = (self.word >> 6) & 3;
-        let to_memory = mode >= 2;
-        let size = if mode & 1 == 0 { 2 } else { 4 };
-        let displacement = signed(u32::from(self.read_word()?), 16);
+        let to_memory = self.word & 0x80 != 0;
+        let size = word_or_long(self.word & 0x40 != 0);
         let memory = EA {
-            disp: displacement,
+            disp: self.read_displacement()?,
             ..EA::with_reg(Mode::Disp, self.reg() as u8)
         };
         let data = EA::with_reg(Mode::Dreg, self.high_reg());
@@ -576,13 +593,8 @@ impl Decoder<'_> {
         } else {
             (memory, data)
         };
-        Ok(Insn {
-            extra: Extra {
-                to_mem: Some(to_memory),
-                ..Extra::default()
-            },
-            ..self.sized(Op::Movep, size, Some(source), Some(destination))
-        })
+        let insn = self.sized(Op::Movep, size, Some(source), Some(destination));
+        Some(insn.extra(|extra| extra.to_mem = Some(to_memory)))
     }
 
     fn line0(&mut self) -> Decoded {
@@ -613,7 +625,7 @@ impl Decoder<'_> {
                 _ => self.immediate_ea(Op::Eori),
             },
             0x0C00 => self.immediate_ea(Op::Cmpi),
-            _ => Err(DecodeError::Bad),
+            _ => None,
         }
     }
 
@@ -626,16 +638,14 @@ impl Decoder<'_> {
         let (source_mode, source_reg) = (self.mode(), self.reg());
         let destination_mode = (self.word >> 6) & 7;
         let destination_reg = (self.word >> 9) & 7;
-        let source_allowed = if size == 1 { ALL_BUT_AREG } else { ALL };
-        let destination_allowed = if size == 1 {
-            DATA_ALTERABLE
-        } else {
-            DATA_ALTERABLE.with(&[Mode::Areg])
-        };
-        if !allowed(source_mode, source_reg, source_allowed)
-            || !allowed(destination_mode, destination_reg, destination_allowed)
+        if !allowed(source_mode, source_reg, without_areg_bytes(ALL, size))
+            || !allowed(
+                destination_mode,
+                destination_reg,
+                without_areg_bytes(ALTERABLE, size),
+            )
         {
-            return Err(DecodeError::Bad);
+            return None;
         }
         let source = self.read_ea(source_mode, source_reg, size)?;
         let destination = self.read_ea(destination_mode, destination_reg, size)?;
@@ -644,23 +654,27 @@ impl Decoder<'_> {
         } else {
             Op::Move
         };
-        Ok(self.sized(op, size, Some(source), Some(destination)))
+        Some(self.sized(op, size, Some(source), Some(destination)))
     }
 
-    fn alu_er(&mut self, op: Op, size: u8, set: ModeSet) -> Decoded {
+    fn ea_to_register(&mut self, op: Op, size: u8, set: ModeSet, register: Mode) -> Decoded {
         let source = self.checked_ea(set, size)?;
-        let destination = EA::with_reg(Mode::Dreg, self.high_reg());
-        Ok(self.sized(op, size, Some(source), Some(destination)))
+        let destination = EA::with_reg(register, self.high_reg());
+        Some(self.sized(op, size, Some(source), Some(destination)))
     }
 
-    fn alu_re(&mut self, op: Op, size: u8) -> Decoded {
+    fn register_to_ea(&mut self, op: Op, size: u8, set: ModeSet) -> Decoded {
+        let destination = self.checked_ea(set, size)?;
         let source = EA::with_reg(Mode::Dreg, self.high_reg());
-        let destination = self.checked_ea(MEMORY_ALTERABLE, size)?;
-        Ok(self.sized(op, size, Some(source), Some(destination)))
+        Some(self.sized(op, size, Some(source), Some(destination)))
     }
 
-    fn register_pair(&self, op: Op, size: u8, predec: bool) -> Insn {
-        let mode = if predec { Mode::Predec } else { Mode::Dreg };
+    fn sized_ea_to_register(&mut self, op: Op, field: u16) -> Decoded {
+        let size = size_of_field(field);
+        self.ea_to_register(op, size, without_areg_bytes(ALL, size), Mode::Dreg)
+    }
+
+    fn register_pair(&self, op: Op, size: u8, mode: Mode) -> Insn {
         let source = EA::with_reg(mode, self.reg() as u8);
         let destination = EA::with_reg(mode, self.high_reg());
         self.sized(op, size, Some(source), Some(destination))
@@ -670,27 +684,23 @@ impl Decoder<'_> {
         let n = (self.word >> 9) & 7;
         let g = (self.word >> 6) & 7;
         if g == 6 {
-            let source = self.checked_ea(ALL_BUT_AREG, 2)?;
-            let destination = EA::with_reg(Mode::Dreg, n as u8);
-            return Ok(self.sized(Op::Chk, 2, Some(source), Some(destination)));
+            return self.ea_to_register(Op::Chk, 2, ALL_BUT_AREG, Mode::Dreg);
         }
         if g == 7 {
-            let source = self.checked_ea(CONTROL, 4)?;
-            let destination = EA::with_reg(Mode::Areg, n as u8);
-            return Ok(self.sized(Op::Lea, 4, Some(source), Some(destination)));
+            return self.ea_to_register(Op::Lea, 4, CONTROL, Mode::Areg);
         }
         match n {
             0..=3 => self.line4_unary(n, g),
             4 => self.line4_group4(g),
             5 => self.line4_tst(g),
-            6 if g == 2 || g == 3 => self.movem(if g == 2 { 2 } else { 4 }, false),
+            6 if g == 2 || g == 3 => self.movem(word_or_long(g == 3), false),
             7 => match g {
                 1 => self.line4_misc(),
                 2 => self.jump(Op::Jsr, Flow::Call, Flow::Callind),
                 3 => self.jump(Op::Jmp, Flow::Jump, Flow::Jumpind),
-                _ => Err(DecodeError::Bad),
+                _ => None,
             },
-            _ => Err(DecodeError::Bad),
+            _ => None,
         }
     }
 
@@ -700,14 +710,14 @@ impl Decoder<'_> {
                 0 => self.ea_operand(Op::MoveFromSr, 2, DATA_ALTERABLE),
                 2 => self.ea_source(Op::MoveToCcr, 2, ALL_BUT_AREG),
                 3 => self.ea_source(Op::MoveToSr, 2, ALL_BUT_AREG),
-                _ => Err(DecodeError::Bad),
+                _ => None,
             };
         }
         if g > 2 {
-            return Err(DecodeError::Bad);
+            return None;
         }
         let op = [Op::Negx, Op::Clr, Op::Neg, Op::Not][usize::from(n)];
-        self.ea_operand(op, SIZE_BY_FIELD[usize::from(g)], DATA_ALTERABLE)
+        self.ea_operand(op, size_of_field(g), DATA_ALTERABLE)
     }
 
     fn line4_group4(&mut self, g: u16) -> Decoded {
@@ -715,147 +725,82 @@ impl Decoder<'_> {
         let register = EA::with_reg(Mode::Dreg, self.reg() as u8);
         match g {
             0 => self.ea_operand(Op::Nbcd, 1, DATA_ALTERABLE),
-            1 if mode == 0 => Ok(Insn {
-                dst: Some(register),
-                ..self.insn(Op::Swap)
-            }),
-            1 => {
-                let source = self.checked_ea(CONTROL, 4)?;
-                Ok(self.sized(Op::Pea, 4, Some(source), None))
-            }
+            1 if mode == 0 => Some(self.insn(Op::Swap).dst(register)),
+            1 => self.ea_source(Op::Pea, 4, CONTROL),
             2 | 3 => {
-                let size = if g == 2 { 2 } else { 4 };
+                let size = word_or_long(g == 3);
                 if mode == 0 {
-                    return Ok(self.sized(Op::Ext, size, None, Some(register)));
+                    return Some(self.sized(Op::Ext, size, None, Some(register)));
                 }
                 self.movem(size, true)
             }
-            _ => Err(DecodeError::Bad),
+            _ => None,
         }
     }
 
     fn line4_tst(&mut self, g: u16) -> Decoded {
         match g {
-            0..=2 => self.ea_operand(Op::Tst, SIZE_BY_FIELD[usize::from(g)], DATA_ALTERABLE),
-            3 if self.word == 0x4AFC => Err(DecodeError::Bad),
+            0..=2 => self.ea_operand(Op::Tst, size_of_field(g), DATA_ALTERABLE),
+            3 if self.word == 0x4AFC => None,
             3 => self.ea_operand(Op::Tas, 1, DATA_ALTERABLE),
-            _ => Err(DecodeError::Bad),
+            _ => None,
         }
     }
 
     fn jump(&mut self, op: Op, direct: Flow, indirect: Flow) -> Decoded {
         let source = self.checked_ea(CONTROL, 4)?;
-        let insn = self.sized(op, 0, Some(source), None);
+        let insn = self.insn(op).src(source);
         if matches!(source.mode, Mode::Absw | Mode::Absl | Mode::Pcdisp) {
-            return Ok(Insn {
-                target: Some(i64::from(source.value)),
-                flow: direct,
-                ..insn
-            });
+            return Some(insn.target(i64::from(source.value)).flow(direct));
         }
-        Ok(Insn {
-            flow: indirect,
-            ..insn
-        })
+        Some(insn.flow(indirect))
     }
 
     fn line4_misc(&mut self) -> Decoded {
-        let word = self.word;
-        let low = word & 0xFF;
-        let low_areg = EA::with_reg(Mode::Areg, (low & 7) as u8);
-        match low {
-            0x40..=0x4F => Ok(Insn {
-                extra: Extra {
-                    vector: Some((low & 0xF) as u8),
-                    ..Extra::default()
-                },
-                flow: Flow::Trap,
-                ..self.insn(Op::Trap)
-            }),
+        let low = self.word & 0xFF;
+        let register = EA::with_reg(Mode::Areg, self.reg() as u8);
+        Some(match low {
+            0x40..=0x4F => {
+                let insn = self.insn(Op::Trap).flow(Flow::Trap);
+                insn.extra(|extra| extra.vector = Some((low & 0xF) as u8))
+            }
             0x50..=0x57 => {
-                let displacement = signed(u32::from(self.read_word()?), 16);
-                Ok(Insn {
-                    src: Some(low_areg),
-                    extra: Extra {
-                        disp: Some(displacement),
-                        ..Extra::default()
-                    },
-                    ..self.insn(Op::Link)
-                })
+                let displacement = self.read_displacement()?;
+                let insn = self.insn(Op::Link).src(register);
+                insn.extra(|extra| extra.disp = Some(displacement))
             }
-            0x58..=0x5F => Ok(Insn {
-                src: Some(low_areg),
-                ..self.insn(Op::Unlk)
-            }),
-            0x60..=0x67 => Ok(Insn {
-                src: Some(low_areg),
-                extra: Extra {
-                    to_usp: Some(true),
-                    ..Extra::default()
-                },
-                ..self.insn(Op::MoveUsp)
-            }),
-            0x68..=0x6F => Ok(Insn {
-                dst: Some(low_areg),
-                extra: Extra {
-                    to_usp: Some(false),
-                    ..Extra::default()
-                },
-                ..self.insn(Op::MoveUsp)
-            }),
-            0x70 => Ok(self.insn(Op::Reset)),
-            0x71 => Ok(self.insn(Op::Nop)),
-            0x72 => {
-                let value = u32::from(self.read_word()?);
-                Ok(Insn {
-                    flow: Flow::Stop,
-                    ..self.sized(Op::Stop, 2, Some(EA::imm(value)), None)
-                })
+            0x58..=0x5F => self.insn(Op::Unlk).src(register),
+            0x60..=0x67 => {
+                let insn = self.insn(Op::MoveUsp).src(register);
+                insn.extra(|extra| extra.to_usp = Some(true))
             }
-            0x73 => Ok(Insn {
-                flow: Flow::Rte,
-                ..self.insn(Op::Rte)
-            }),
-            0x75 => Ok(Insn {
-                flow: Flow::Ret,
-                ..self.insn(Op::Rts)
-            }),
-            0x76 => Ok(self.insn(Op::Trapv)),
-            0x77 => Ok(Insn {
-                flow: Flow::Ret,
-                ..self.insn(Op::Rtr)
-            }),
-            _ => Err(DecodeError::Bad),
-        }
+            0x68..=0x6F => {
+                let insn = self.insn(Op::MoveUsp).dst(register);
+                insn.extra(|extra| extra.to_usp = Some(false))
+            }
+            0x70 => self.insn(Op::Reset),
+            0x71 => self.insn(Op::Nop),
+            0x72 => self.immediate_special(Op::Stop, 2)?.flow(Flow::Stop),
+            0x73 => self.insn(Op::Rte).flow(Flow::Rte),
+            0x75 => self.insn(Op::Rts).flow(Flow::Ret),
+            0x76 => self.insn(Op::Trapv),
+            0x77 => self.insn(Op::Rtr).flow(Flow::Ret),
+            _ => return None,
+        })
     }
 
     fn movem(&mut self, size: u8, to_memory: bool) -> Decoded {
-        let (mode, reg) = (self.mode(), self.reg());
-        let set = if to_memory {
-            MOVEM_TO_MEMORY
-        } else {
-            MOVEM_FROM_MEMORY
-        };
-        if !allowed(mode, reg, set) {
-            return Err(DecodeError::Bad);
-        }
         let register_mask = self.read_word()?;
-        let memory = self.read_ea(mode, reg, size)?;
-        let predec = to_memory && memory.mode == Mode::Predec;
-        let extra = Extra {
-            to_mem: Some(to_memory),
-            regs: Some(movem_registers(register_mask, predec)),
-            ..Extra::default()
-        };
-        let (source, destination) = if to_memory {
-            (None, Some(memory))
+        let insn = if to_memory {
+            self.ea_operand(Op::Movem, size, MOVEM_TO_MEMORY)?
         } else {
-            (Some(memory), None)
+            self.ea_source(Op::Movem, size, MOVEM_FROM_MEMORY)?
         };
-        Ok(Insn {
-            extra,
-            ..self.sized(Op::Movem, size, source, destination)
-        })
+        let predec = self.mode() == 4;
+        Some(insn.extra(|extra| {
+            extra.to_mem = Some(to_memory);
+            extra.regs = Some(movem_registers(register_mask, predec));
+        }))
     }
 
     fn branch_target(&self, displacement: i32) -> i64 {
@@ -874,39 +819,23 @@ impl Decoder<'_> {
         if word & 0x00C0 == 0x00C0 {
             let condition = ((word >> 8) & 0xF) as u8;
             if word & 0x00F8 == 0x00C8 {
-                let displacement = signed(u32::from(self.read_word()?), 16);
-                return Ok(Insn {
-                    cond: Some(condition),
-                    dst: Some(EA::with_reg(Mode::Dreg, self.reg() as u8)),
-                    target: Some(self.branch_target(displacement)),
-                    flow: Flow::Cond,
-                    ..self.insn(Op::Dbcc)
-                });
+                let displacement = self.read_displacement()?;
+                let counter = EA::with_reg(Mode::Dreg, self.reg() as u8);
+                let insn = self.insn(Op::Dbcc).cond(condition).dst(counter);
+                let target = self.branch_target(displacement);
+                return Some(insn.target(target).flow(Flow::Cond));
             }
-            let insn = self.ea_operand(Op::Scc, 1, DATA_ALTERABLE)?;
-            return Ok(Insn {
-                cond: Some(condition),
-                ..insn
-            });
+            return Some(self.ea_operand(Op::Scc, 1, DATA_ALTERABLE)?.cond(condition));
         }
         let op = if word & 0x0100 != 0 {
             Op::Subq
         } else {
             Op::Addq
         };
-        let size = SIZE_BY_FIELD[usize::from((word >> 6) & 3)];
-        let set = if size == 1 {
-            DATA_ALTERABLE
-        } else {
-            DATA_ALTERABLE.with(&[Mode::Areg])
-        };
-        let destination = self.checked_ea(set, size)?;
-        Ok(self.sized(
-            op,
-            size,
-            Some(EA::imm(self.quick_count())),
-            Some(destination),
-        ))
+        let size = size_of_field((word >> 6) & 3);
+        let count = EA::imm(self.quick_count());
+        let insn = self.ea_operand(op, size, without_areg_bytes(ALTERABLE, size))?;
+        Some(insn.src(count))
     }
 
     fn line6(&mut self) -> Decoded {
@@ -914,67 +843,45 @@ impl Decoder<'_> {
         // Musashi gives the 68020 Bcc.L encoding priority, so it marks every
         // 0x6?FF word as a 68020-only instruction and thus invalid on a 68000.
         if word & 0x00FF == 0x00FF {
-            return Err(DecodeError::Bad);
+            return None;
         }
         let condition = ((word >> 8) & 0xF) as u8;
         let displacement = if word & 0x00FF == 0 {
-            signed(u32::from(self.read_word()?), 16)
+            self.read_displacement()?
         } else {
             signed(u32::from(word) & 0xFF, 8)
         };
-        let target = Some(self.branch_target(displacement));
-        Ok(match condition {
-            0 => Insn {
-                target,
-                flow: Flow::Jump,
-                ..self.insn(Op::Bra)
-            },
-            1 => Insn {
-                target,
-                flow: Flow::Call,
-                ..self.insn(Op::Bsr)
-            },
-            _ => Insn {
-                cond: Some(condition),
-                target,
-                flow: Flow::Cond,
-                ..self.insn(Op::Bcc)
-            },
+        let target = self.branch_target(displacement);
+        Some(match condition {
+            0 => self.insn(Op::Bra).target(target).flow(Flow::Jump),
+            1 => self.insn(Op::Bsr).target(target).flow(Flow::Call),
+            _ => {
+                let insn = self.insn(Op::Bcc).cond(condition);
+                insn.target(target).flow(Flow::Cond)
+            }
         })
     }
 
     fn line7(&mut self) -> Decoded {
-        let word = self.word;
-        if word & 0x0100 != 0 {
-            return Err(DecodeError::Bad);
+        if self.word & 0x0100 != 0 {
+            return None;
         }
-        let immediate = u32::from(word) & 0xFF;
-        let value = if immediate & 0x80 != 0 {
-            immediate | 0xFFFF_FF00
-        } else {
-            immediate
-        };
+        let value = signed(u32::from(self.word) & 0xFF, 8) as u32;
         let destination = EA::with_reg(Mode::Dreg, self.high_reg());
-        Ok(self.sized(Op::Moveq, 4, Some(EA::imm(value)), Some(destination)))
-    }
-
-    fn register_destination(&mut self, op: Op, set: ModeSet, size: u8, mode: Mode) -> Decoded {
-        let source = self.checked_ea(set, size)?;
-        let destination = EA::with_reg(mode, self.high_reg());
-        Ok(self.sized(op, size, Some(source), Some(destination)))
+        Some(self.sized(Op::Moveq, 4, Some(EA::imm(value)), Some(destination)))
     }
 
     fn line8(&mut self) -> Decoded {
         let g = (self.word >> 6) & 7;
         let mode = self.mode();
         match g {
-            0..=2 => self.alu_er(Op::Or, SIZE_BY_FIELD[usize::from(g)], ALL_BUT_AREG),
-            3 => self.register_destination(Op::Divu, ALL_BUT_AREG, 2, Mode::Dreg),
-            7 => self.register_destination(Op::Divs, ALL_BUT_AREG, 2, Mode::Dreg),
-            4 if mode <= 1 => Ok(self.register_pair(Op::Sbcd, 1, mode == 1)),
+            0..=2 => self.ea_to_register(Op::Or, size_of_field(g), ALL_BUT_AREG, Mode::Dreg),
+            3 => self.ea_to_register(Op::Divu, 2, ALL_BUT_AREG, Mode::Dreg),
+            7 => self.ea_to_register(Op::Divs, 2, ALL_BUT_AREG, Mode::Dreg),
+            4 if mode <= 1 => Some(self.register_pair(Op::Sbcd, 1, pair_mode(mode))),
             // PACK shadows OR.W Dn,Dm and UNPK shadows OR.L Dn,Dm; neither exists on the 68000.
-            5 | 6 if mode == 0 => Err(DecodeError::Bad),
-            _ => self.alu_re(Op::Or, SIZE_BY_FIELD[usize::from(g - 4)]),
+            5 | 6 if mode == 0 => None,
+            _ => self.register_to_ea(Op::Or, size_of_field(g - 4), MEMORY_ALTERABLE),
         }
     }
 
@@ -982,18 +889,15 @@ impl Decoder<'_> {
         let g = (self.word >> 6) & 7;
         let mode = self.mode();
         match g {
-            0..=2 => {
-                let size = SIZE_BY_FIELD[usize::from(g)];
-                self.alu_er(op, size, if size == 1 { ALL_BUT_AREG } else { ALL })
-            }
-            3 => self.register_destination(address_op, ALL, 2, Mode::Areg),
-            7 => self.register_destination(address_op, ALL, 4, Mode::Areg),
+            0..=2 => self.sized_ea_to_register(op, g),
+            3 => self.ea_to_register(address_op, 2, ALL, Mode::Areg),
+            7 => self.ea_to_register(address_op, 4, ALL, Mode::Areg),
             _ => {
-                let size = SIZE_BY_FIELD[usize::from(g - 4)];
+                let size = size_of_field(g - 4);
                 if mode <= 1 {
-                    return Ok(self.register_pair(extend_op, size, mode == 1));
+                    return Some(self.register_pair(extend_op, size, pair_mode(mode)));
                 }
-                self.alu_re(op, size)
+                self.register_to_ea(op, size, MEMORY_ALTERABLE)
             }
         }
     }
@@ -1001,49 +905,39 @@ impl Decoder<'_> {
     fn line_b(&mut self) -> Decoded {
         let g = (self.word >> 6) & 7;
         match g {
-            0..=2 => {
-                let size = SIZE_BY_FIELD[usize::from(g)];
-                self.alu_er(Op::Cmp, size, if size == 1 { ALL_BUT_AREG } else { ALL })
-            }
-            3 => self.register_destination(Op::Cmpa, ALL, 2, Mode::Areg),
-            7 => self.register_destination(Op::Cmpa, ALL, 4, Mode::Areg),
+            0..=2 => self.sized_ea_to_register(Op::Cmp, g),
+            3 => self.ea_to_register(Op::Cmpa, 2, ALL, Mode::Areg),
+            7 => self.ea_to_register(Op::Cmpa, 4, ALL, Mode::Areg),
             _ => {
-                let size = SIZE_BY_FIELD[usize::from(g - 4)];
+                let size = size_of_field(g - 4);
                 if self.mode() == 1 {
-                    return Ok(self.sized(
-                        Op::Cmpm,
-                        size,
-                        Some(EA::with_reg(Mode::Postinc, self.reg() as u8)),
-                        Some(EA::with_reg(Mode::Postinc, self.high_reg())),
-                    ));
+                    return Some(self.register_pair(Op::Cmpm, size, Mode::Postinc));
                 }
-                let destination = self.checked_ea(DATA_ALTERABLE, size)?;
-                let source = EA::with_reg(Mode::Dreg, self.high_reg());
-                Ok(self.sized(Op::Eor, size, Some(source), Some(destination)))
+                self.register_to_ea(Op::Eor, size, DATA_ALTERABLE)
             }
         }
     }
 
-    fn exchange(&self, source_mode: Mode, destination_mode: Mode) -> Insn {
-        Insn {
-            src: Some(EA::with_reg(source_mode, self.high_reg())),
-            dst: Some(EA::with_reg(destination_mode, self.reg() as u8)),
-            ..self.insn(Op::Exg)
-        }
+    fn exchange(&self, high: Mode, low: Mode) -> Insn {
+        let (high, low) = (
+            EA::with_reg(high, self.high_reg()),
+            EA::with_reg(low, self.reg() as u8),
+        );
+        self.insn(Op::Exg).src(high).dst(low)
     }
 
     fn line_c(&mut self) -> Decoded {
         let g = (self.word >> 6) & 7;
         let mode = self.mode();
         match (g, mode) {
-            (0..=2, _) => self.alu_er(Op::And, SIZE_BY_FIELD[usize::from(g)], ALL_BUT_AREG),
-            (3, _) => self.register_destination(Op::Mulu, ALL_BUT_AREG, 2, Mode::Dreg),
-            (7, _) => self.register_destination(Op::Muls, ALL_BUT_AREG, 2, Mode::Dreg),
-            (4, 0 | 1) => Ok(self.register_pair(Op::Abcd, 1, mode == 1)),
-            (5, 0) => Ok(self.exchange(Mode::Dreg, Mode::Dreg)),
-            (5, 1) => Ok(self.exchange(Mode::Areg, Mode::Areg)),
-            (6, 1) => Ok(self.exchange(Mode::Dreg, Mode::Areg)),
-            _ => self.alu_re(Op::And, SIZE_BY_FIELD[usize::from(g - 4)]),
+            (0..=2, _) => self.ea_to_register(Op::And, size_of_field(g), ALL_BUT_AREG, Mode::Dreg),
+            (3, _) => self.ea_to_register(Op::Mulu, 2, ALL_BUT_AREG, Mode::Dreg),
+            (7, _) => self.ea_to_register(Op::Muls, 2, ALL_BUT_AREG, Mode::Dreg),
+            (4, 0 | 1) => Some(self.register_pair(Op::Abcd, 1, pair_mode(mode))),
+            (5, 0) => Some(self.exchange(Mode::Dreg, Mode::Dreg)),
+            (5, 1) => Some(self.exchange(Mode::Areg, Mode::Areg)),
+            (6, 1) => Some(self.exchange(Mode::Dreg, Mode::Areg)),
+            _ => self.register_to_ea(Op::And, size_of_field(g - 4), MEMORY_ALTERABLE),
         }
     }
 
@@ -1051,7 +945,7 @@ impl Decoder<'_> {
         let word = self.word;
         let left = word & 0x0100 != 0;
         if word & 0x00C0 != 0x00C0 {
-            let size = SIZE_BY_FIELD[usize::from((word >> 6) & 3)];
+            let size = size_of_field((word >> 6) & 3);
             let op = shift_op((word >> 3) & 3, left);
             let source = if word & 0x0020 != 0 {
                 EA::with_reg(Mode::Dreg, self.high_reg())
@@ -1059,14 +953,14 @@ impl Decoder<'_> {
                 EA::imm(self.quick_count())
             };
             let destination = EA::with_reg(Mode::Dreg, self.reg() as u8);
-            return Ok(self.sized(op, size, Some(source), Some(destination)));
+            return Some(self.sized(op, size, Some(source), Some(destination)));
         }
         if word & 0x0800 != 0 {
-            return Err(DecodeError::Bad);
+            return None;
         }
         let op = shift_op((word >> 9) & 3, left);
         let destination = self.checked_ea(MEMORY_ALTERABLE, 2)?;
-        Ok(self.sized(op, 2, None, Some(destination)))
+        Some(self.sized(op, 2, None, Some(destination)))
     }
 
     fn decode_line(&mut self) -> Decoded {
@@ -1083,14 +977,14 @@ impl Decoder<'_> {
             0xC => self.line_c(),
             0xD => self.arithmetic_line(Op::Add, Op::Adda, Op::Addx),
             0xE => self.line_e(),
-            _ => Err(DecodeError::Bad),
+            _ => None,
         }
     }
 }
 
 pub fn decode(rom: &[u8], addr: i64) -> Insn {
     if addr < 0 || addr > rom.len() as i64 - 2 {
-        return Insn::illegal(addr, Vec::new());
+        return Insn::illegal(addr);
     }
     let start = addr as usize;
     let word = u16::from_be_bytes([rom[start], rom[start + 1]]);
@@ -1099,10 +993,6 @@ pub fn decode(rom: &[u8], addr: i64) -> Insn {
         addr,
         word,
         pos: addr + 2,
-        extensions: [0; MAX_EXTENSION_WORDS],
-        extension_count: 0,
     };
-    decoder
-        .decode_line()
-        .unwrap_or_else(|_| Insn::illegal(addr, vec![word]))
+    decoder.decode_line().unwrap_or_else(|| Insn::illegal(addr))
 }

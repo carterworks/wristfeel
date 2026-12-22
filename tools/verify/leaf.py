@@ -18,7 +18,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
-from m68k.decode import CC_NAMES, decode, format_insn
+from instructions import CC_NAMES, decode
 import edges
 import hardware
 import loops as verify_loops
@@ -908,7 +908,7 @@ class PathExec:
         if op == 'jmp':
             # should be site handled outside
             return
-        raise SolverUnsupported('op %s %s' % (op, format_insn(ins)))
+        raise SolverUnsupported('op %s %s' % (op, str(ins)))
 
     def resolve_addr_const(self, op, size):
         try:
@@ -1257,7 +1257,7 @@ class FunctionInfo:
         for item in record["instructions"]:
             addr = item["address"]
             try:
-                insn = decode(rom, addr)
+                insn = decode(addr)
             except Exception as error:
                 self.reasons.append("cannot decode %06X: %s" % (addr, error))
                 return
@@ -3386,7 +3386,7 @@ def unanalysed_references(fn, rom):
     def analysed(offset):
         return offset in known or any(
             offset - back in known
-            and decode(rom, offset - back).length > back
+            and decode(offset - back).length > back
             for back in (2, 4, 6, 8))
 
     found = set()
@@ -5591,7 +5591,7 @@ def lumps(fn):
         weights[addr] = (items[index]["cost"] + low, items[index]["cost"] + high)
         extra = "%+d" % low if low == high else "%+d..%+d" % (low, high)
         print("%06X %-32s %6d %-12s %s"
-              % (addr, format_insn(insn), items[index]["cost"], extra,
+              % (addr, str(insn), items[index]["cost"], extra,
                  rules.get(addr, "-")))
     natural = natural_sync_points(info)
     suggestion = suggest_sync(info, weights)
