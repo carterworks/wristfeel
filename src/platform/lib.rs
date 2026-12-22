@@ -3,5 +3,7 @@
 mod abi;
 #[cfg(target_family = "wasm")]
 mod emscripten_heap;
+mod mixer;
 mod psg;
+mod wav;
 mod ym2612;

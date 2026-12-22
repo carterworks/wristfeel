@@ -34,12 +34,8 @@ static struct {
   int64_t frame_start;
   int64_t mixed_until;
   int64_t busy_end;
-  struct audio_mixer mixer;
-  int mixer_ready;
   int16_t fm[FM_CHUNK][2];
   int16_t psg_out[PSG_CHUNK];
-  struct wav_writer wav;
-  int wav_open;
 } s;
 
 static int64_t z80_now(void) { return s.z80_base + g_z80.cycles * Z80_MCLK_PER_T; }
@@ -187,16 +183,6 @@ int sound_init(const uint8_t *rom, uint32_t rom_size)
   sound_shutdown();
   s.rom = rom;
   s.rom_size = rom_size;
-  if (!audio_mixer_init(&s.mixer)) {
-    sound_shutdown();
-    return 0;
-  }
-  s.mixer_ready = 1;
-  /* the reference game audio is the plain sum
-     of the FM and PSG outputs, scaled by 0.98; unity keeps both chips at the
-     full scale, saturating like the
-     reference's 16-bit output. */
-  audio_mixer_set_gain(&s.mixer, 32768, 32768);
   sound_reset();
   return 1;
 }
@@ -204,7 +190,6 @@ int sound_init(const uint8_t *rom, uint32_t rom_size)
 void sound_shutdown(void)
 {
   sound_wav_close();
-  if (s.mixer_ready) audio_mixer_destroy(&s.mixer);
   memset(&s, 0, sizeof s);
 }
 
@@ -223,7 +208,7 @@ void sound_reset(void)
   g_z80.image = &z80_driver_image;
   ym2612_reset();
   psg_reset();
-  if (s.mixer_ready) audio_mixer_reset(&s.mixer);
+  mixer_reset();
 }
 
 void sound_bus_request(int requested, int64_t now)
@@ -289,33 +274,20 @@ size_t sound_frame_end(int64_t end, int16_t *stereo_out, size_t capacity)
   size_t produced, n;
 
   z80_advance(end);
-  while ((n = ym2612_run_until((uint64_t)end, s.fm, FM_CHUNK)) != 0)
-    if (s.mixer_ready) audio_mixer_push_fm(&s.mixer, s.fm[0], n);
+  while ((n = ym2612_run_until((uint64_t)end, s.fm, FM_CHUNK)) != 0) mixer_push_fm(s.fm, n);
   while ((n = psg_samples_until((uint64_t)end)) != 0) {
     if (n > PSG_CHUNK) n = PSG_CHUNK;
     psg_run_until((uint64_t)end, s.psg_out, n);
-    if (s.mixer_ready) audio_mixer_push_psg(&s.mixer, s.psg_out, n);
+    mixer_push_psg(s.psg_out, n);
   }
-  produced = s.mixer_ready ? audio_mixer_render(&s.mixer, (uint64_t)(end - s.mixed_until),
-                                                stereo_out, capacity)
-                           : 0;
+  produced = mixer_render((uint64_t)(end - s.mixed_until), stereo_out, capacity);
   s.mixed_until = end;
   s.frame_start = end;
 
-  if (s.wav_open) wav_write(&s.wav, stereo_out, produced);
+  wav_write(stereo_out, produced);
   return produced;
 }
 
-int sound_wav_open(const char *path)
-{
-  sound_wav_close();
-  s.wav_open = wav_open(&s.wav, path, SOUND_OUTPUT_RATE, 2);
-  return s.wav_open;
-}
+int sound_wav_open(const char *path) { return wav_open(path); }
 
-void sound_wav_close(void)
-{
-  if (!s.wav_open) return;
-  wav_close(&s.wav);
-  s.wav_open = 0;
-}
+void sound_wav_close(void) { wav_close(); }
