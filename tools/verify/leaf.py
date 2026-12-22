@@ -19,8 +19,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
 from instructions import CC_NAMES, decode
-import edges
-import loops as verify_loops
 
 ROM = os.path.join(ROOT, "rom", "ristar.md")
 DB = os.path.join(ROOT, "db")
@@ -229,8 +227,13 @@ def function_table_entries():
 
 
 @functools.cache
-def all_callers():
-    return edges.callers(list(iter_functions(FUNCTIONS_JSON)))
+def jump_tables():
+    """{site: (table bases, targets)} of the calls and jumps through a proven table."""
+    with open(os.path.join(DB, "tables.txt"), encoding="utf-8") as handle:
+        records = [line.split() for line in handle if line.strip() and line[0] != "#"]
+    return {int(site, 16): (frozenset(int(base, 16) for base in bases.split(",")),
+                            frozenset(int(target, 16) for target in targets))
+            for site, bases, *targets in records}
 
 
 class E:
@@ -1002,7 +1005,7 @@ def solve_path(info, rom, path, site, targets):
         if name[0] == 'd': return list(range(65536)) if bits == 32 else list(range(1 << bits))
         if name[0] == 'flag': return [0, 1]
         if name[0] == 'abase':
-            return sorted(edges.tables().get(name[2], ((), ()))[0])
+            return sorted(jump_tables().get(name[2], ((), ()))[0])
         return list(range(1 << min(bits, 16)))
     # order variables: target vars first, then condition vars
     tnames = []
@@ -1272,7 +1275,7 @@ class FunctionInfo:
         if not exits:
             self.reasons.append("has no exit")
         table_entries = function_table_entries()
-        recovered_targets = {site: targets for site, (_bases, targets) in edges.tables().items()}
+        recovered_targets = {site: targets for site, (_bases, targets) in jump_tables().items()}
         for exit_item in exits:
             site = exit_item["site"]
             kind = exit_item["kind"]
@@ -2816,772 +2819,20 @@ def predecessors(info):
     return result
 
 
-def natural_loop(info, head, back):
-    preds = predecessors(info)
-    body = {head, back}
-    stack = [back]
-    while stack:
-        node = stack.pop()
-        if node == head:
-            continue
-        for source in preds[node]:
-            if source not in body:
-                body.add(source)
-                stack.append(source)
-    return body
-
-
-def writes_data_register(insn, register):
-    if insn.op == "movem":
-        return (not insn.extra.get("to_mem")
-                and register in insn.extra.get("regs", []))
-    if insn.op == "exg":
-        return any(operand is not None and operand.mode == "dreg"
-                   and operand.reg == register
-                   for operand in (insn.src, insn.dst))
-    if insn.op in READ_ONLY_DST_OPS:
-        return False
-    return (insn.dst is not None and insn.dst.mode == "dreg"
-            and insn.dst.reg == register)
-
-
-def immediate_word_definition(insn, register):
-    if insn.dst is None or insn.dst.mode != "dreg" \
-            or insn.dst.reg != register:
-        return None
-    if insn.op == "moveq" and insn.src is not None:
-        return insn.src.value & 0xFFFF
-    if insn.op == "move" and insn.size in (2, 4) and insn.src is not None \
-            and insn.src.mode == "imm":
-        return insn.src.value & 0xFFFF
-    return None
-
-
-def reaching_constant(info, start, register, excluded):
-    preds = predecessors(info)
-    values = set()
-    seen = set()
-    stack = [start]
-    while stack:
-        node = stack.pop()
-        if node in seen:
-            continue
-        seen.add(node)
-        insn = info.insns[node]
-        constant = immediate_word_definition(insn, register)
-        if constant is not None:
-            values.add(constant)
-            continue
-        if writes_data_register(insn, register):
-            return None, ("%06X writes d%d with something other than an "
-                          "immediate" % (node, register))
-        if node == info.entry:
-            return None, ("d%d reaches the loop from the caller (no "
-                          "immediate definition on the path from the entry)"
-                          % register)
-        for source in preds[node]:
-            if source in excluded:
-                continue
-            stack.append(source)
-    if not values:
-        return None, "no definition of d%d reaches the loop" % register
-    return values, None
-
-
-def loop_shape_problem(info, head, back, body):
-    preds = predecessors(info)
-    for node in sorted(body):
-        if node != head and any(source not in body for source in preds[node]):
-            return ("%06X inside the loop is entered from outside it, so the "
-                    "counter may bypass the head" % node)
-        if node == back:
-            continue
-        if info.insns[node].flow == "ret":
-            return "%06X inside the loop returns" % node
-        for source, target in info.edges:
-            if source == node and target not in body:
-                return ("%06X leaves the loop before the dbf, so the back edge "
-                        "can be skipped whatever the counter" % node)
-    return None
-
-
-def prove_loop_counts(info):
-    proofs = {}
-    shared = verify_loops.shared_heads(info)
-    for head, back in info.loops:
-        if head in shared:
-            proofs[head] = (None, "the back edges at %s share the head; a "
-                            "count of one says nothing about the other, so "
-                            "no count is claimed"
-                            % ",".join("%06X" % item for item in shared[head]))
-            continue
-        insn = info.insns[back]
-        if insn.op != "dbcc" or insn.cond != 1:
-            proofs[head] = (None, "the back edge at %06X is %s, not dbf; "
-                            "only a dbf counted from an immediate is proven"
-                            % (back, insn.op))
-            continue
-        register = insn.dst.reg
-        body = natural_loop(info, head, back)
-        problem = loop_shape_problem(info, head, back, body)
-        if problem is not None:
-            proofs[head] = (None, problem)
-            continue
-        writer = next((addr for addr in sorted(body)
-                       if addr != back
-                       and writes_data_register(info.insns[addr], register)),
-                      None)
-        if writer is not None:
-            proofs[head] = (None, "%06X inside the loop writes the counter "
-                            "d%d" % (writer, register))
-            continue
-        if head == info.entry:
-            proofs[head] = (None, "the loop head is the entry; the counter "
-                            "comes from the caller")
-            continue
-        preds = predecessors(info)
-        outside = [source for source in preds[head] if source not in body]
-        values = set()
-        reason = None
-        for source in outside:
-            found, reason = reaching_constant(info, source, register, body)
-            if found is None:
-                break
-            values |= found
-        if reason is not None or not values:
-            proofs[head] = (None, reason or "no entry edge into the loop")
-            continue
-        count = min(values)
-        proofs[head] = (count, "d%d is set from the immediate(s) %s before "
-                        "the loop and the body never writes it; dbf takes the "
-                        "back edge %d time(s) per entry"
-                        % (register, ",".join("%d" % value
-                                              for value in sorted(values)),
-                           count))
-    return proofs
-
-
-# Static facts from the straight-line chain before an instruction: the
-# chain walks back through instructions that have exactly one predecessor
-# and starts from "anything"; every transfer below over-approximates the
-# values a data register's low word can hold and the flags N Z V C can
-# take, so a branch outcome or a nonzero divisor it finds holds in every
-# run of the original.
-CHAIN_LIMIT = 48
-ALL_FLAGS = frozenset((n, z, v, c) for n in (0, 1) for z in (0, 1)
-                      for v in (0, 1) for c in (0, 1))
-CONDITION_TESTS = (
-    lambda n, z, v, c: True, lambda n, z, v, c: False,
-    lambda n, z, v, c: not c and not z, lambda n, z, v, c: bool(c or z),
-    lambda n, z, v, c: not c, lambda n, z, v, c: bool(c),
-    lambda n, z, v, c: not z, lambda n, z, v, c: bool(z),
-    lambda n, z, v, c: not v, lambda n, z, v, c: bool(v),
-    lambda n, z, v, c: not n, lambda n, z, v, c: bool(n),
-    lambda n, z, v, c: n == v, lambda n, z, v, c: n != v,
-    lambda n, z, v, c: not z and n == v, lambda n, z, v, c: bool(z or n != v),
-)
-FLAGS_KEPT_OPS = frozenset({
-    "movea", "lea", "pea", "bra", "bcc", "dbcc", "jmp", "exg", "movem",
-    "adda", "suba", "nop",
-})
-WORD_VALUES = range(0x10000)
-BYTE_VALUES = range(0x100)
-
-
-def condition_holds(cond, flags):
-    return bool(CONDITION_TESTS[cond](*flags))
-
-
-def logic_flags(value, bits):
-    return ((value >> (bits - 1)) & 1, int(value & ((1 << bits) - 1) == 0),
-            0, 0)
-
-
-def arithmetic_flags(source, destination, result, bits, subtract):
-    mask = (1 << bits) - 1
-    source &= mask
-    destination &= mask
-    result &= mask
-    if subtract:
-        carry = int(destination < source)
-        overflow = (((source ^ destination) & (result ^ destination))
-                    >> (bits - 1)) & 1
-    else:
-        carry = int(source + destination > mask)
-        overflow = (((source ^ result) & (destination ^ result))
-                    >> (bits - 1)) & 1
-    return ((result >> (bits - 1)) & 1, int(result == 0), overflow, carry)
-
-
-class ChainState:
-    def __init__(self):
-        self.words = [None] * 8
-        self.flags = ALL_FLAGS
-        self.flag_source = None
-
-    def word_set(self, register):
-        known = self.words[register]
-        return WORD_VALUES if known is None else known
-
-    def write(self, register, values):
-        self.words[register] = None if values is None else frozenset(values)
-        if self.flag_source is not None and self.flag_source[0] == register:
-            self.flag_source = None
-
-    def set_flags(self, register, operand_values, flag_of):
-        self.flags = frozenset(flag_of(value) for value in operand_values)
-        self.flag_source = None if register is None else (register, flag_of)
-
-    def branch(self, cond, taken):
-        self.flags = frozenset(flags for flags in self.flags
-                               if condition_holds(cond, flags) == taken)
-        if self.flag_source is not None:
-            register, flag_of = self.flag_source
-            self.words[register] = frozenset(
-                value for value in self.word_set(register)
-                if condition_holds(cond, flag_of(value)) == taken)
-
-
-def size_bits(size):
-    return {1: 8, 2: 16, 4: 32}.get(size, 16)
-
-
-def merged_low(old, new, bits):
-    if bits >= 16:
-        return new & 0xFFFF
-    return (old & 0xFF00) | (new & 0xFF)
-
-
-def rom_operand_values(state, operand, size, rom):
-    if size not in (1, 2):
-        return None
-    if operand.mode in ("absw", "absl", "pcdisp"):
-        addresses = [operand.value & 0xFFFFFF]
-    elif operand.mode == "pcindex" and not operand.xareg \
-            and not operand.xlong and state.words[operand.xreg] is not None:
-        addresses = [(operand.value + sign_extend(index, 16)) & 0xFFFFFF
-                     for index in state.words[operand.xreg]]
-    else:
-        return None
-    values = set()
-    for address in addresses:
-        if address + size > len(rom) or (size == 2 and address & 1):
-            return None
-        values.add(rom[address] if size == 1
-                   else (rom[address] << 8) | rom[address + 1])
-    return values
-
-
-def chain_transfer(state, insn, rom):
-    op = insn.op
-    bits = size_bits(insn.size)
-    mask = (1 << min(bits, 16)) - 1
-    destination = insn.dst
-    register = destination.reg if destination is not None \
-        and destination.mode == "dreg" else None
-    source = insn.src
-    if op in ("tst", "cmpi", "cmp") and bits <= 16:
-        operand = destination if op != "tst" else (destination or source)
-        if op == "cmp" and source is not None and source.mode != "imm":
-            operand = None
-        if operand is not None:
-            if operand.mode == "dreg":
-                values = {value & mask for value in
-                          state.word_set(operand.reg)}
-                tracked = operand.reg
-            else:
-                values = WORD_VALUES if bits == 16 else BYTE_VALUES
-                tracked = None
-            if op == "tst":
-                state.set_flags(tracked, values,
-                                lambda value: logic_flags(value, bits))
-            else:
-                immediate = source.value & mask
-                state.set_flags(tracked, values, lambda value:
-                                arithmetic_flags(immediate, value,
-                                                 value - immediate, bits,
-                                                 True))
-            return
-    if op in ("tst", "cmpi", "cmp", "cmpa", "btst"):
-        state.flags = ALL_FLAGS
-        state.flag_source = None
-        return
-    if op in ("divu", "divs") and source is not None \
-            and source.mode == "dreg":
-        survivors = {value for value in state.word_set(source.reg) if value}
-        for index in range(8):
-            if writes_data_register(insn, index):
-                state.write(index, None)
-        if not writes_data_register(insn, source.reg):
-            state.write(source.reg, survivors)
-        state.flags = ALL_FLAGS
-        state.flag_source = None
-        return
-    if op == "moveq" and register is not None:
-        value = sign_extend(source.value & 0xFF, 8) & 0xFFFFFFFF
-        state.write(register, {value & 0xFFFF})
-        state.flags = frozenset({logic_flags(value, 32)})
-        state.flag_source = None
-        return
-    if op in ("move", "clr") and register is not None and \
-            insn.size in (1, 2, 4):
-        if op == "clr":
-            news = {0}
-        elif source.mode == "imm":
-            news = {source.value & ((1 << bits) - 1)}
-        elif source.mode == "dreg" and bits <= 16:
-            news = {value & mask for value in state.word_set(source.reg)}
-        else:
-            news = rom_operand_values(state, source, insn.size, rom)
-        if news is None:
-            state.write(register, None if bits >= 16 else
-                        {(old & 0xFF00) | byte
-                         for old in state.word_set(register)
-                         for byte in BYTE_VALUES}
-                        if state.words[register] is not None
-                        and len(state.words[register]) <= 64 else None)
-            state.flags = ALL_FLAGS
-            state.flag_source = None
-            return
-        olds = state.word_set(register) if bits < 16 else (0,)
-        if bits < 16 and len(olds) * len(news) > 0x40000:
-            state.write(register, None)
-        else:
-            state.write(register, {merged_low(old, new, bits)
-                                   for old in olds for new in news})
-        if bits <= 16:
-            state.set_flags(register, state.word_set(register),
-                            lambda value: logic_flags(value & mask, bits))
-        elif len(news) == 1 and source.mode == "imm":
-            state.flags = frozenset({logic_flags(next(iter(news)), 32)})
-            state.flag_source = None
-        else:
-            state.flags = ALL_FLAGS
-            state.flag_source = None
-        return
-    if op in ("addq", "subq", "addi", "subi", "andi") and \
-            register is not None and source.mode == "imm":
-        immediate = source.value & 0xFFFFFFFF
-        subtract = op in ("subq", "subi")
-        olds = state.word_set(register)
-        if op == "andi":
-            keep = 0xFF00 if bits == 8 else 0
-            results = {(old & keep) | (old & immediate & mask)
-                       for old in olds}
-        elif subtract:
-            results = {merged_low(old, (old & mask) - immediate, bits)
-                       for old in olds}
-        else:
-            results = {merged_low(old, (old & mask) + immediate, bits)
-                       for old in olds}
-        state.write(register, results)
-        if bits <= 16:
-            if op == "andi":
-                state.set_flags(register, results, lambda value:
-                                logic_flags(value & mask, bits))
-            else:
-                state.flags = frozenset(
-                    arithmetic_flags(immediate, old,
-                                     old - immediate if subtract
-                                     else old + immediate, bits, subtract)
-                    for old in {value & mask for value in olds})
-                state.flag_source = None
-        else:
-            state.flags = ALL_FLAGS
-            state.flag_source = None
-        return
-    for index in range(8):
-        if writes_data_register(insn, index) or (
-                op in ("swap", "ext") and destination is not None
-                and destination.mode == "dreg" and destination.reg == index):
-            state.write(index, None)
-    if op not in FLAGS_KEPT_OPS and not (
-            op in ("addq", "subq") and destination is not None
-            and destination.mode == "areg"):
-        state.flags = ALL_FLAGS
-        state.flag_source = None
-
-
-def chain_before(info, addr):
-    preds = predecessors(info)
-    chain = []
-    current = addr
-    seen = {addr}
-    while len(chain) < CHAIN_LIMIT and current != info.entry:
-        sources = preds.get(current, [])
-        if len(sources) != 1:
-            break
-        source = sources[0]
-        if source in seen:
-            break
-        seen.add(source)
-        insn = info.insns[source]
-        taken = None
-        if insn.op in ("bcc", "dbcc"):
-            fall = source + insn.length
-            branch = insn.target & 0xFFFFFF
-            if branch == fall:
-                taken = None
-            elif current == branch:
-                taken = True
-            else:
-                taken = False
-        chain.append((source, taken))
-        current = source
-    chain.reverse()
-    return chain
-
-
-def chain_state(info, rom, addr):
-    state = ChainState()
-    for source, taken in chain_before(info, addr):
-        insn = info.insns[source]
-        chain_transfer(state, insn, rom)
-        if insn.op == "bcc" and taken is not None:
-            state.branch(insn.cond, taken)
-    return state
-
-
-def infeasible_branch_edges(info, rom):
-    found = {}
-    for addr in info.addresses:
-        insn = info.insns[addr]
-        if insn.op != "bcc":
-            continue
-        fall = addr + insn.length
-        branch = insn.target & 0xFFFFFF
-        if branch == fall:
-            continue
-        state = chain_state(info, rom, addr)
-        outcomes = {condition_holds(insn.cond, flags)
-                    for flags in state.flags}
-        if len(outcomes) != 1:
-            continue
-        always = outcomes.pop()
-        dead = fall if always else branch
-        if (addr, dead) not in info.edges:
-            continue
-        found[(addr, dead)] = (
-            "b%s at %06X is always %s: the flags that reach it are %s"
-            % (CC_NAMES[insn.cond], addr, "taken" if always else "not taken",
-               ",".join("NZVC=%d%d%d%d" % flags
-                        for flags in sorted(state.flags)) or "none"))
-    return found
-
-
-def unreachable_parts(info, infeasible):
-    successors = {}
-    for source, target in info.edges:
-        if (source, target) not in infeasible:
-            successors.setdefault(source, []).append(target)
-    live = set()
-    stack = [info.entry]
-    while stack:
-        node = stack.pop()
-        if node in live:
-            continue
-        live.add(node)
-        stack.extend(successors.get(node, ()))
-    dead_insns = {addr for addr in info.addresses if addr not in live}
-    dead_edges = {edge for edge in info.edges
-                  if edge in infeasible or edge[0] in dead_insns}
-    return dead_insns, dead_edges
-
-
-def divide_sites(info, rom):
-    sites = []
-    for addr in info.addresses:
-        insn = info.insns[addr]
-        if insn.op not in ("divu", "divs") or insn.src is None:
-            continue
-        if insn.src.mode == "imm":
-            if insn.src.value & 0xFFFF == 0:
-                sites.append((addr, -1, None))
-            continue
-        if insn.src.mode != "dreg":
-            sites.append((addr, -1, None))
-            continue
-        state = chain_state(info, rom, addr)
-        values = state.words[insn.src.reg]
-        proof = None
-        if values is not None and 0 not in values:
-            proof = ("d%d.w before %06X is one of %d values, none zero"
-                     % (insn.src.reg, addr, len(values)))
-        sites.append((addr, insn.src.reg, proof))
-    return sites
-
-
 # A dbf counter the caller passes runs up to 65536 iterations on a random
 # word; generated states keep its low word at or below this, so that a run
 # ends in reasonable time. Writer states.txt lines are not capped.
 COUNTER_CAP = 0xFF
 
 
-def caller_counters(info):
-    preds = predecessors(info)
-    counters = {}
-    for head, back in info.loops:
-        insn = info.insns[back]
-        if insn.op != "dbcc":
-            continue
-        register = insn.dst.reg
-        body = natural_loop(info, head, back)
-        stack = [source for source in preds[head] if source not in body]
-        if head == info.entry:
-            stack.append(head)
-        seen = set()
-        from_caller = bool(stack)
-        reaches_entry = False
-        while stack and from_caller:
-            node = stack.pop()
-            if node in seen:
-                continue
-            seen.add(node)
-            step = info.insns[node]
-            if writes_data_register(step, register) and not (
-                    step.op in ("dbcc", "addq", "subq")
-                    and step.dst is not None and step.dst.mode == "dreg"):
-                from_caller = False
-                break
-            if node == info.entry:
-                reaches_entry = True
-            stack.extend(preds[node])
-        if from_caller and reaches_entry:
-            counters.setdefault(register, []).append(back)
-    return counters
-
-
-CALLER_VALUE_LIMIT = 16
-_ANALYSED_INSNS = {}
-
-
-def analysed_instructions():
-    key = os.path.abspath(FUNCTIONS_JSON)
-    cached = _ANALYSED_INSNS.get(key)
-    if cached is None:
-        cached = {insn["address"] for item in iter_functions(FUNCTIONS_JSON)
-                  for insn in item["instructions"] or ()}
-        _ANALYSED_INSNS[key] = cached
-    return cached
-
-
-_UNANALYSED_REFS = {}
-PC_RELATIVE_OPCODES = (0x4EBA, 0x4EFA, 0x487A) + tuple(
-    0x41FA | an << 9 for an in range(8))
-
-
-def unanalysed_references(fn, rom):
-    key = (os.path.abspath(FUNCTIONS_JSON), fn, hashlib.sha256(rom).digest())
-    cached = _UNANALYSED_REFS.get(key)
-    if cached is not None:
-        return cached
-    known = analysed_instructions()
-
-    def analysed(offset):
-        return offset in known or any(
-            offset - back in known
-            and decode(offset - back).length > back
-            for back in (2, 4, 6, 8))
-
-    found = set()
-    long_word = fn.to_bytes(4, "big")
-    offset = rom.find(long_word)
-    while offset >= 0:
-        if offset % 2 == 0 and not analysed(offset):
-            found.add((offset, "a 32-bit word"))
-        offset = rom.find(long_word, offset + 1)
-    if fn < 0x8000:
-        for opcode in (0x4EB8, 0x4EF8, 0x4878) + tuple(
-                0x41F8 | an << 9 for an in range(8)):
-            pattern = opcode.to_bytes(2, "big") + fn.to_bytes(2, "big")
-            offset = rom.find(pattern)
-            while offset >= 0:
-                if offset % 2 == 0 and not analysed(offset):
-                    found.add((offset, "an abs.w reference"))
-                offset = rom.find(pattern, offset + 1)
-    low = max(0, fn - 0x8000) & ~1
-    high = min(len(rom) - 4, fn + 0x8000)
-    for offset in range(low, high, 2):
-        word = (rom[offset] << 8) | rom[offset + 1]
-        target = None
-        if word & 0xF000 == 0x6000:
-            disp = word & 0xFF
-            if disp == 0:
-                disp = (rom[offset + 2] << 8) | rom[offset + 3]
-                target = offset + 2 + sign_extend(disp, 16)
-            elif disp != 0xFF:
-                target = offset + 2 + sign_extend(disp, 8)
-        elif word & 0xF0F8 == 0x50C8 or word in PC_RELATIVE_OPCODES:
-            disp = (rom[offset + 2] << 8) | rom[offset + 3]
-            target = offset + 2 + sign_extend(disp, 16)
-        if target == fn and not analysed(offset):
-            found.add((offset, "a pc-relative reference"))
-    result = sorted(found)
-    _UNANALYSED_REFS[key] = result
-    return result
-
-
-def entry_points(fn):
-    return sorted(point for point in all_callers()[fn] if point[0] != fn)
-
-
-def immediate_load(insn, register):
-    dst = insn.dst
-    if dst is None or dst.mode != "dreg" or dst.reg != register:
-        return None
-    if insn.op == "moveq" and insn.src is not None:
-        return sign_extend(insn.src.value, 8) & 0xFFFF
-    if (insn.op == "move" and insn.size in (2, 4) and insn.src is not None
-            and insn.src.mode == "imm"):
-        return insn.src.value & 0xFFFF
-    if insn.op == "clr" and insn.size in (2, 4):
-        return 0
-    return None
-
-
-def walk_predecessors(caller):
-    preds = {addr: list(sources)
-             for addr, sources in predecessors(caller).items()}
-    for addr in caller.addresses:
-        insn = caller.insns[addr]
-        if insn.flow in ("call", "callind"):
-            after = addr + insn.length
-            if after in preds and addr not in preds[after]:
-                preds[after].append(addr)
-    return preds
-
-
-def values_before(caller, point, register):
-    preds = walk_predecessors(caller)
-    if point not in preds:
-        return set(), ["%06X is not an instruction of %06X"
-                       % (point, caller.entry)]
-    values = set()
-    unknown = []
-    stack = list(preds[point])
-    if not stack:
-        unknown.append("nothing in %06X runs before %06X, so d%d is its "
-                       "caller's" % (caller.entry, point, register))
-    seen = set()
-    while stack:
-        node = stack.pop()
-        if node in seen:
-            continue
-        seen.add(node)
-        insn = caller.insns[node]
-        value = immediate_load(insn, register)
-        if value is not None:
-            values.add(value)
-            continue
-        if writes_data_register(insn, register):
-            unknown.append("%06X writes d%d with %s" % (node, register,
-                                                         insn.op))
-            continue
-        if insn.flow in ("call", "callind"):
-            unknown.append("a path back from %06X meets the call at %06X, "
-                           "which may change d%d" % (point, node, register))
-            continue
-        if node == caller.entry:
-            unknown.append("d%d at %06X is the caller's of %06X"
-                           % (register, point, caller.entry))
-        elif not preds[node]:
-            unknown.append("a path back from %06X ends at %06X, which "
-                           "nothing in %06X is known to reach"
-                           % (point, node, caller.entry))
-        stack.extend(preds[node])
-    return values, unknown
-
-
-def counter_values(info, counters):
-    result = {}
-    for register in sorted(counters):
-        values = set()
-        unknown = []
-        points = entry_points(info.entry)
-        if not points:
-            unknown.append("the call graph records no caller of %06X"
-                           % info.entry)
-        for site, form in unanalysed_references(info.entry, info.rom):
-            unknown.append("%s naming %06X at %06X lies outside every "
-                           "analysed function, so the caller set is not "
-                           "complete and d%d is not known"
-                           % (form, info.entry, site, register))
-        for caller_entry, point in points:
-            try:
-                caller = FunctionInfo(caller_entry,
-                                      load_function(caller_entry), info.rom)
-            except (VerifyError, KeyError, TypeError) as error:
-                unknown.append("caller %06X cannot be decoded (%s)"
-                               % (caller_entry, error))
-                continue
-            found, why = values_before(caller, point, register)
-            values |= found
-            unknown.extend(why)
-        if len(values) > CALLER_VALUE_LIMIT:
-            unknown.append("the callers load %d values, more than %d"
-                           % (len(values), CALLER_VALUE_LIMIT))
-            values = set(sorted(values)[:CALLER_VALUE_LIMIT])
-        result[register] = (sorted(values), unknown)
-    return result
-
-
-def counter_lines(counter_facts):
-    return [[(1, register, value)]
-            for register, (values, _unknown) in sorted(counter_facts.items())
-            for value in values]
-
-
-def counter_loop_masks(info, facts):
-    masks = {}
-    for register, backs in sorted(facts["counters"].items()):
-        mask = 0
-        for index, (head, back) in enumerate(info.loops):
-            if back not in backs:
-                continue
-            if index >= 64:
-                raise VerifyError(
-                    "caller_counter_loop_uncovered: d%d's loop at %06X is "
-                    "loop %d, past the 64 the harness tracks"
-                    % (register, head, index))
-            mask |= 1 << index
-        masks[register] = mask
-    return masks
-
-
-def caller_counter_unknown(facts):
-    return ["counter d%d: %s" % (register, reason)
-            for register, (_values, unknown)
-            in sorted(facts["counter_values"].items())
-            for reason in unknown]
-
-
-def static_facts(info):
-    infeasible = infeasible_branch_edges(info, info.rom)
-    dead_insns, dead_edges = unreachable_parts(info, infeasible)
-    classes, why = verify_loops.loop_classes(info, info.rom)
-    counters = caller_counters(info)
-    return {"infeasible": infeasible, "dead_insns": dead_insns,
-            "dead_edges": dead_edges,
-            "divides": divide_sites(info, info.rom),
-            "counters": counters,
-            "counter_values": counter_values(info, counters),
-            "loop_classes": classes, "loop_classes_why": why}
-
-
-def impossible_loop_counts(info, proofs, facts):
-    impossible = {}
-    for head, _back in info.loops:
-        found = set()
-        count, _reason = proofs.get(head, (None, ""))
-        if count is not None and count >= 1:
-            found.add("zero")
-        if count is not None and count >= 2:
-            found.add("one")
-        classes = (facts["loop_classes"] or {}).get(head)
-        if classes is not None:
-            found |= set(verify_loops.CLASS_NAMES) - classes
-        impossible[head] = found
-    return impossible
+@functools.cache
+def static_facts(fn):
+    """What `ristar-dev facts` proves before any state is run."""
+    tool = os.path.join(ROOT, "build", "cargo", "release", "ristar-dev")
+    answer = subprocess.run([tool, "facts", "%06X" % fn], cwd=ROOT, capture_output=True, text=True)
+    if answer.returncode:
+        raise VerifyError(answer.stderr)
+    return json.loads(answer.stdout)
 
 
 def sign_extend(value, bits):
@@ -4265,7 +3516,7 @@ def cpu_struct_fields(header_path):
     return fields
 
 
-def emit_case_header(path, info, fn, candidate, proofs, pool, fields,
+def emit_case_header(path, info, fn, candidate, pool, fields,
                      extra_directed=(), index_directed=()):
     lines = [
         "/* generated by tools/verify_leaf.py; do not edit */",
@@ -4378,11 +3629,9 @@ def emit_case_header(path, info, fn, candidate, proofs, pool, fields,
         lines.append("  { 0u, 0u },")
     lines.append("};")
     lines.append("#define CASE_LOOP_COUNT %d" % len(info.loops))
-    facts = static_facts(info)
-    impossible = impossible_loop_counts(info, proofs, facts)
-    for name in verify_loops.CLASS_NAMES:
-        flags = ["1" if name in impossible.get(head, ()) else "0"
-                 for head, _back in info.loops]
+    facts = static_facts(fn)
+    for index, name in enumerate(("zero", "one", "many")):
+        flags = ["%d" % counts[index] for counts in facts["impossible_counts"]]
         lines.append("static const uint8_t case_loop_proven_%s[%d] = { %s };"
                      % (name, max(1, len(flags)), ", ".join(flags) or "0"))
     lines.append("")
@@ -4391,33 +3640,30 @@ def emit_case_header(path, info, fn, candidate, proofs, pool, fields,
     lines.append("#define CASE_DIVIDE_COUNT %d" % len(facts["divides"]))
     lines.append("static const struct verify_divide case_divides[%d] = {"
                  % max(1, len(facts["divides"])))
-    for site, source, proof in facts["divides"] or [(0, -1, None)]:
-        lines.append("  { 0x%06Xu, %d, %d }," % (site, source,
-                                                  1 if proof else 0))
+    for divide in facts["divides"] or [(0, -1, False)]:
+        lines.append("  { 0x%06Xu, %d, %d }," % tuple(divide))
     lines.append("};")
-    counter_facts = facts["counter_values"]
+    counters = facts["counters"].items()
     lines.append("#define COUNTER_CAP 0x%Xu" % COUNTER_CAP)
     lines.append("struct verify_counter { uint8_t reg; uint8_t values; "
                  "uint8_t above_cap; uint64_t loops; };")
-    lines.append("#define CASE_COUNTER_COUNT %d" % len(counter_facts))
+    lines.append("#define CASE_COUNTER_COUNT %d" % len(counters))
     lines.append("static const struct verify_counter case_counters[%d] = {"
-                 % max(1, len(counter_facts)))
-    masks = counter_loop_masks(info, facts)
-    for register, (values, _unknown) in sorted(counter_facts.items()):
+                 % max(1, len(counters)))
+    for register, (values, loops) in counters:
         lines.append("  { %d, %d, %d, 0x%Xull }," % (
-            register, len(values),
-            1 if values and max(values) > COUNTER_CAP else 0,
-            masks[register]))
-    if not counter_facts:
+            int(register), len(values),
+            max(values, default=0) > COUNTER_CAP, loops))
+    if not counters:
         lines.append("  { 0, 0, 0, 0ull },")
     lines.append("};")
     lines.append("static const uint8_t case_edge_dead[%d] = { %s };"
                  % (max(1, len(info.edges)),
-                    ", ".join("1" if edge in facts["dead_edges"] else "0"
+                    ", ".join("%d" % (list(edge) in facts["dead_edges"])
                               for edge in info.edges) or "0"))
     lines.append("static const uint8_t case_insn_dead[%d] = { %s };"
                  % (max(1, len(info.addresses)),
-                    ", ".join("1" if addr in facts["dead_insns"] else "0"
+                    ", ".join("%d" % (addr in facts["dead_insns"])
                               for addr in info.addresses) or "0"))
     lines.append("")
     lines.append("#define CASE_POOL_COUNT %d" % len(pool))
@@ -4438,7 +3684,9 @@ def emit_case_header(path, info, fn, candidate, proofs, pool, fields,
     lines.append("struct directed_state { uint32_t first, count; };")
     constraints = []
     state_entries = []
-    required_counters = counter_lines(counter_facts)
+    required_counters = [[(1, int(register), value)]
+                         for register, (values, _loops) in counters
+                         for value in values]
     for state in (list(candidate.directed) + required_counters
                   + list(extra_directed)):
         first = len(constraints)
@@ -5268,7 +4516,6 @@ def static_verification(candidate, info, fn, work):
     if missing is not None:
         errors.append("the control-flow cycle through %06X has no sync point"
                       % missing)
-    proofs = prove_loop_counts(info)
     if fn not in column_map(os.path.join(NAMES_DB, "functions.txt")):
         errors.append("add a name for %06X to db/names/functions.txt" % fn)
     if errors:
@@ -5280,7 +4527,7 @@ def static_verification(candidate, info, fn, work):
     folded_seed = folded_constants(
         expanded, copy, ("CHARGE", "m68k_charge", "m68k_refresh_skip"))
     objects, lines = check_candidate_objects(work, fn, copy, include_dir)
-    return (objects, lines, proofs, include_dir, hand_literals,
+    return (objects, lines, include_dir, hand_literals,
             folded_lint, folded_seed)
 
 
@@ -5300,7 +4547,7 @@ def verify(fn, states, seed):
         raise VerifyError(problem)
     candidate = load_candidate(fn, len(rom))
     body = find_original(fn, info)
-    (objects, _object_lines, proofs, include_dir, hand_literals,
+    (objects, _object_lines, include_dir, hand_literals,
      folded_lint, folded_seed) = static_verification(candidate, info, fn, work)
     _translated, translated_costs = translated_number_sets(body, fn)
     seed_literals = set(hand_literals)
@@ -5320,7 +4567,7 @@ def verify(fn, states, seed):
     pair_states, relational_states, _, _ = directed_seed_states(
         info, seed_literals, pool, seed)
     generated_directed = pair_states + relational_states
-    unknown_counters = caller_counter_unknown(static_facts(info))
+    unknown_counters = static_facts(fn)["unknown"]
     if unknown_counters:
         raise VerifyError("caller_counter_unknown\n" + "\n".join(unknown_counters))
     variants = DEFAULT_DIRECTED_VARIANTS
@@ -5328,7 +4575,7 @@ def verify(fn, states, seed):
         candidate.directed = candidate.directed * variants
         variants = 1
     emit_case_header(
-        os.path.join(work, "case_data.h"), info, fn, candidate, proofs, pool,
+        os.path.join(work, "case_data.h"), info, fn, candidate, pool,
         cpu_struct_fields(os.path.join(include_dir, "m68k.h")),
         generated_directed,
         index_directed=[info.jump_directed[key]

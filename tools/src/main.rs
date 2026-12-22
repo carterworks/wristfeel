@@ -14,7 +14,7 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 
-const USAGE: &str = "usage: ristar-dev names | hardware | limits | rom-leaks | movies [--all | --record] | \
+const USAGE: &str = "usage: ristar-dev names | hardware | facts ADDR... | limits | rom-leaks | movies [--all | --record] | \
     serve [--port N] [--test-rom] [--plain-host] | notices EMSCRIPTEN_ROOT | trap-to-db REPORT";
 
 fn main() -> Result<()> {
@@ -22,6 +22,7 @@ fn main() -> Result<()> {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match arguments[..] {
         ["names"] => names::run(),
+        ["facts", ref entries @ ..] => verify::print_facts(entries),
         ["hardware"] => verify::print_hardware(),
         ["limits"] => limits::run(),
         ["rom-leaks"] => rom_leaks::run(),

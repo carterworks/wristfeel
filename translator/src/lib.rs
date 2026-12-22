@@ -12,6 +12,6 @@ mod wasm_emit;
 mod z80;
 
 pub use database::Database;
-pub use m68k_core::{EA, Insn, Mode, Op};
+pub use m68k_core::{EA, Flow, Insn, Mode, Op};
 pub use m68k_translate::{CallTarget, Exit, ExitKind, Program, original_program};
 pub use text::{content_lines, parse_hex};
