@@ -1,9 +1,6 @@
 #ifndef SNAPSHOT_H
 #define SNAPSHOT_H
 
-/* Per-frame machine state dump shared by the game's headless backend and the test oracle,
-   so tools/compare_runs.py can diff the two byte for byte. All multi-byte values big-endian. */
-
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,42 +15,47 @@ struct snapshot {
   uint8_t cram[128];
   uint8_t vsram[80];
   uint8_t vdp_regs[24];
-  uint32_t cpu[18];
 };
 
 struct snapshot_writer {
   char dir[3072];
-  unsigned frame_every, state_every;
+  unsigned frame_every;
   FILE *hashes;
 };
 
+/* CRC-32, eight bytes at a time: hashing is a third of a replay's time otherwise. */
 static inline uint32_t snap_crc32(const void *data, size_t n)
 {
-  static uint32_t table[256];
-  if (!table[1]) {
+  static uint32_t table[8][256];
+  if (!table[0][1]) {
     for (uint32_t i = 0; i < 256; i++) {
       uint32_t c = i;
       for (int k = 0; k < 8; k++) c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
-      table[i] = c;
+      table[0][i] = c;
     }
+    for (int k = 1; k < 8; k++)
+      for (uint32_t i = 0; i < 256; i++)
+        table[k][i] = table[0][table[k - 1][i] & 0xff] ^ (table[k - 1][i] >> 8);
   }
   uint32_t c = 0xffffffffu;
   const uint8_t *p = data;
-  while (n--) c = table[(c ^ *p++) & 0xff] ^ (c >> 8);
+  for (; n >= 8; n -= 8, p += 8) {
+    c ^= p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+    c = table[7][c & 0xff] ^ table[6][c >> 8 & 0xff] ^ table[5][c >> 16 & 0xff] ^ table[4][c >> 24]
+        ^ table[3][p[4]] ^ table[2][p[5]] ^ table[1][p[6]] ^ table[0][p[7]];
+  }
+  while (n--) c = table[0][(c ^ *p++) & 0xff] ^ (c >> 8);
   return ~c;
 }
 
 static inline int snapshot_writer_open(struct snapshot_writer *w, const char *dir,
-                                       unsigned frame_every, unsigned state_every)
+                                       unsigned frame_every)
 {
   char path[4096];
   snprintf(w->dir, sizeof(w->dir), "%s", dir);
   w->frame_every = frame_every;
-  w->state_every = state_every;
   mkdir(dir, 0777);
   snprintf(path, sizeof(path), "%s/frames", dir);
-  mkdir(path, 0777);
-  snprintf(path, sizeof(path), "%s/state", dir);
   mkdir(path, 0777);
   snprintf(path, sizeof(path), "%s/hashes.txt", dir);
   w->hashes = fopen(path, "w");
@@ -83,22 +85,6 @@ static inline void snapshot_writer_frame(struct snapshot_writer *w, unsigned fra
           uint8_t rgb[3] = { p >> 16, p >> 8, p };
           fwrite(rgb, 1, 3, f);
         }
-      fclose(f);
-    }
-  }
-  if (w->state_every && frame % w->state_every == 0) {
-    snprintf(path, sizeof(path), "%s/state/%06u.bin", w->dir, frame);
-    FILE *f = fopen(path, "wb");
-    if (f) {
-      fwrite(s->ram, 1, sizeof(s->ram), f);
-      fwrite(s->vram, 1, sizeof(s->vram), f);
-      fwrite(s->cram, 1, sizeof(s->cram), f);
-      fwrite(s->vsram, 1, sizeof(s->vsram), f);
-      fwrite(s->vdp_regs, 1, sizeof(s->vdp_regs), f);
-      for (int i = 0; i < 18; i++) {
-        uint8_t be[4] = { s->cpu[i] >> 24, s->cpu[i] >> 16, s->cpu[i] >> 8, s->cpu[i] };
-        fwrite(be, 1, 4, f);
-      }
       fclose(f);
     }
   }

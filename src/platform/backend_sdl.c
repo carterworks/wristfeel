@@ -24,7 +24,6 @@
 #include <sys/prctl.h>
 #endif
 
-const int plat_test_configurations = 0;
 const int plat_interactive = 1;
 
 enum {
@@ -209,11 +208,10 @@ static void report_steam_pad(void)
   if (!is_steam_pad(name)) return;
   steam_line_printed = 1;
   fprintf(stderr, "ristar: %s: while Steam runs, its desktop layout may also type keys and open Steam's "
-                  "keyboard; the remedy is in docs/notes/play.md, \"Steam controllers\"\n", name);
+                  "keyboard; adding ./play to Steam as a non-Steam game stops that\n", name);
 }
 
-/* SDL also queues an added event for every device present at start-up, so a
-   line is printed only when the description changes. */
+/* SDL also queues an added event for every device present at start-up. */
 static void report_controllers(const char *prefix)
 {
   char text[sizeof controller_report];
@@ -272,7 +270,6 @@ static void pump_events(void)
   notes.events_ms += elapsed_ms(started);
 }
 
-/* One line; ./play keys on "audio unavailable: " and shows what follows. */
 static void report_sound_off_driver(const char *driver, const char *why)
 {
   const char *asked = getenv("SDL_AUDIODRIVER");
@@ -862,7 +859,7 @@ static int beyond_dead_zone(SDL_GameControllerAxis axis)
 }
 
 /* Every button counts, mapped or not: in Steam's desktop layout Y opens
-   Steam's keyboard (the owner's report of 2026-12-10). */
+   Steam's keyboard. */
 static int controller_used(void)
 {
   if (!controller) return 0;

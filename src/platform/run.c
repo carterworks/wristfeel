@@ -8,7 +8,6 @@
 #include "session.h"
 #include "snapshot.h"
 #include "sound.h"
-#include "trace.h"
 #include "vdp.h"
 
 #include <stdarg.h>
@@ -16,8 +15,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-
-extern struct trace m68k_trace_state;
 
 static struct run_options opts;
 static struct movie movie;
@@ -34,23 +31,14 @@ static void usage(void)
           "  --out DIR           write per-frame hashes, frames and states\n"
           "  --frames N          stop after N frames (0 = unlimited)\n"
           "  --frame-every K     write every K-th frame as a PPM\n"
-          "  --state-every K     write every K-th frame state\n"
-          "  --trace-hash FILE   per-instruction trace hash\n"
-          "  --trace-dump FILE   per-instruction trace dump\n"
-          "  --trace-from N      first traced instruction\n"
-          "  --trace-count N     number of traced instructions\n"
           "  --scale N           window scale (default 3)\n"
           "  --wav FILE          write the game's audio as a 48 kHz stereo WAV\n"
-          "  --sound-log FILE    write every YM2612 and PSG write with its master-clock time\n"
-          "%s%s%s",
+          "%s%s",
           plat_session
               ? "  --session-dir DIR   record the session's inputs there (default: local/sessions/ in the repository)\n"
               : "",
           plat_interactive
               ? "  --keyboard-too      keep the keyboard's game keys after a controller is used\n"
-              : "",
-          plat_test_configurations
-              ? "  --z80-held          test configuration: hold the Z80 so that no sound driver runs\n"
               : "");
 }
 
@@ -82,30 +70,12 @@ int run_parse_args(int argc, char **argv, struct run_options *o)
     } else if (!strcmp(a, "--frame-every")) {
       if (!(v = value_of(argc, argv, &i))) goto bad;
       o->frame_every = (unsigned)strtoul(v, NULL, 0);
-    } else if (!strcmp(a, "--state-every")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->state_every = (unsigned)strtoul(v, NULL, 0);
-    } else if (!strcmp(a, "--trace-hash")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->trace_hash = v;
-    } else if (!strcmp(a, "--trace-dump")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->trace_dump = v;
-    } else if (!strcmp(a, "--trace-from")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->trace_from = strtoull(v, NULL, 0);
-    } else if (!strcmp(a, "--trace-count")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->trace_count = strtoull(v, NULL, 0);
     } else if (!strcmp(a, "--scale")) {
       if (!(v = value_of(argc, argv, &i))) goto bad;
       o->scale = atoi(v);
     } else if (!strcmp(a, "--wav")) {
       if (!(v = value_of(argc, argv, &i))) goto bad;
       o->wav = v;
-    } else if (!strcmp(a, "--sound-log")) {
-      if (!(v = value_of(argc, argv, &i))) goto bad;
-      o->sound_log = v;
     } else if (!strcmp(a, "--session-dir")) {
       if (!(v = value_of(argc, argv, &i))) goto bad;
       o->session_dir = v;
@@ -115,13 +85,6 @@ int run_parse_args(int argc, char **argv, struct run_options *o)
         return 0;
       }
       o->keyboard_too = 1;
-    } else if (!strcmp(a, "--z80-held")) {
-      if (!plat_test_configurations) {
-        fprintf(stderr, "--z80-held is a test configuration, available only in the headless "
-                        "and trace binaries\n");
-        return 0;
-      }
-      o->z80_held = 1;
     } else {
       fprintf(stderr, "unknown option %s\n", a);
       goto bad;
@@ -169,31 +132,16 @@ int run_begin(const struct run_options *o)
 
   if (!bus_load_rom(o->rom)) return start_failed("cannot read ROM image %s", o->rom);
   if (!sound_init(rom, rom_size)) return start_failed("cannot initialise sound");
-  io_hold_z80(o->z80_held);
   if (o->wav && !sound_wav_open(o->wav)) return start_failed("cannot write WAV file %s", o->wav);
-  if (o->sound_log && !sound_log_open(o->sound_log))
-    return start_failed("cannot write sound log %s", o->sound_log);
   if (o->movie) {
     if (!movie_load(&movie, o->movie)) return start_failed("cannot read movie %s", o->movie);
     have_movie = 1;
   }
   if (o->out) {
-    if (!snapshot_writer_open(&writer, o->out, o->frame_every, o->state_every))
+    if (!snapshot_writer_open(&writer, o->out, o->frame_every))
       return start_failed("cannot write run directory %s", o->out);
     have_writer = 1;
   }
-
-  trace_init(&m68k_trace_state);
-  if (o->trace_hash) {
-    m68k_trace_state.hash_file = fopen(o->trace_hash, "w");
-    if (!m68k_trace_state.hash_file) return start_failed("cannot write trace hash %s", o->trace_hash);
-  }
-  if (o->trace_dump) {
-    m68k_trace_state.dump_file = fopen(o->trace_dump, "w");
-    if (!m68k_trace_state.dump_file) return start_failed("cannot write trace dump %s", o->trace_dump);
-  }
-  m68k_trace_state.dump_from = o->trace_from;
-  m68k_trace_state.dump_count = o->trace_count;
 
   plat_keep_keyboard(o->keyboard_too);
   if (!plat_init("Ristar", o->scale)) return start_failed("cannot initialise the platform backend");
@@ -217,12 +165,6 @@ static void fill_snapshot(struct snapshot *s)
     s->vsram[2 * i + 1] = (uint8_t)vdp.vsram[i];
   }
   memcpy(s->vdp_regs, vdp.reg, 24);
-  for (int i = 0; i < 8; i++) {
-    s->cpu[i] = g_cpu.d[i];
-    s->cpu[8 + i] = g_cpu.a[i];
-  }
-  s->cpu[16] = g_cpu.pc;
-  s->cpu[17] = m68k_get_sr(&g_cpu);
 }
 
 static double clock_ms(clockid_t clock)
@@ -310,7 +252,6 @@ void run_end(void)
     snapshot_writer_close(&writer);
     have_writer = 0;
   }
-  trace_close(&m68k_trace_state);
   sound_shutdown();
   plat_shutdown();
 }

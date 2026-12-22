@@ -114,16 +114,6 @@ void z80_run(struct z80 *z, int64_t tstates)
   }
 }
 
-void z80_irq(struct z80 *z, int asserted)
-{
-  z->irq = (uint8_t)(asserted != 0);
-}
-
-void z80_nmi(struct z80 *z)
-{
-  z->nmi = 1;
-}
-
 _Noreturn void z80_trap(struct z80 *z, const char *fmt, ...)
 {
   va_list args;

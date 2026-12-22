@@ -1,32 +1,34 @@
-000508 rts return target: the level-6 handler's wait stub returns here (rts 006C72 -> 000508, observed at rig level1 instruction 9604704); 000508 is the bra back to the 0004EC main loop, its return address pushed by jsr $006490 at 000504
-0044B0 hint handler via FFEA70 trampoline (immediate store at 0x4A8; also 0x6D08 0x8588 0xBC10 0xD4FA 0xE150 0xE4F0 0xEA5A 0xF1D8 0x619A4 0x61A0E 0x61AC2 and table 0x56174[0])
-006C6C rte return target: 004302 overwrites the level-6 handler's stacked PC with 006C6C (move.l #$6C6C,(2,a7)) after saving the interrupted SR/PC to FFE6CC/FFE6CE; the wait stub is also reached by jmp 006C6C at 004CA6 (observed in the rig trace at level1 instruction 9604701)
-00BDFA hint handler via FFEA70 trampoline (immediate store at 0xBDF0)
-00BE14 hint handler via FFEA70 trampoline (immediate store at 0xBE08)
-00BE9A hint handler via FFEA70 trampoline (immediate store at 0xBE8A)
-00E142 hint handler via FFEA70 trampoline (immediate stores at 0xD3C8 0xF258 0x11804 and table 0x8F78 rows 1 and 7)
-00E1D2 hint handler via FFEA70 trampoline (table 0x8F78 row 2, indexed by 0xE57D through byte table 0x8F50)
-00E250 hint handler via FFEA70 trampoline (immediate store at 0x11646)
-00E2A0 hint handler via FFEA70 trampoline (immediate store at 0x11758)
-00E30E hint handler via FFEA70 trampoline (immediate store at 0x1179E)
-023098 push+rts target: pea at 02306E then rts (the target is an rts)
-03369C rts return target: move.l #$3369C,(a7) at 03368A then rts 033690 (observed rig round 4/5 select movies)
-03BE52 rts return target: move.l #$3BE52,(a7) at 03BE4A then rts 03BE50 (observed rig round 6 boss)
-03C56A rts return target: move.l #$3C56A,(a7) at 03C51E and 03C53E then rts (observed rig round 6 boss)
-03D714 rts return target: move.l #$3D714,(a7) at 03D774 and 03D790 then rts (observed rig round 7-1)
-03E93A rts return target: 0336D6 ends move.l d7,(a7) at 0336FA then rts; its only callers 03E8D4 and 03E922 load d7 with #$3E93A (observed rig round 7-1)
-03F034 rts return target: move.l #$3F034,(a7) at 03F02C then rts 03F032 (observed rig round 7-1)
-0489B2 rts return target: move.l #$489B2,(a7) at 0489E8 then rts
-0531E6 rts return target: move.l #$531E6,(a7) at 053A6C then rts
-053AB0 rts return target: move.l #$53AB0,(a7) at 053A7C and 053AA8 then rts
-0557B2 push+rts target: pushed at 0558DA 0558F8 05590A 05591E 05592A 055944 055956 05596C 05597A 055988 05599E 0559BA 0559C6 0559E0 0559FA 055A32 055A72 055A96 055AE2 055AF2 055B2E 055B48 055B84 055B96 055BE8 055C24 055C34 055C46 055C5E (pea, dispatcher continuation after jmp (0557B8,pc,d1.w))
-055828 push+rts target: pushed at 055B20 055B40 055BCA 055BFE (pea, negative-opcode path of the dispatcher at 0557A4)
-06173E hint handler via FFEA70 trampoline (table 0x56174 offset 0x04, byte table 0x56150 indexed by 0xE57D)
-061982 hint handler via FFEA70 trampoline (immediate store at 0x61972)
-0619F2 hint handler via FFEA70 trampoline (immediate store at 0x619B8)
-061B96 hint handler via FFEA70 trampoline (immediate store at 0x61AEA)
-061BD0 hint handler via FFEA70 trampoline (immediate store at 0x61BAA)
-061C40 hint handler via FFEA70 trampoline (immediate store at 0x61C28)
-061C64 hint handler via FFEA70 trampoline (immediate store at 0x61B42)
-061C9E hint handler via FFEA70 trampoline (immediate store at 0x61C78)
-061D0E hint handler via FFEA70 trampoline (immediate store at 0x61CF6)
+# Functions nothing refers to by a call, a jump or a table: interrupt handlers the game installs at run
+# time, and addresses it pushes and returns to.
+000508
+0044B0
+006C6C
+00BDFA
+00BE14
+00BE9A
+00E142
+00E1D2
+00E250
+00E2A0
+00E30E
+023098
+03369C
+03BE52
+03C56A
+03D714
+03E93A
+03F034
+0489B2
+0531E6
+053AB0
+0557B2
+055828
+06173E
+061982
+0619F2
+061B96
+061BD0
+061C40
+061C64
+061C9E
+061D0E

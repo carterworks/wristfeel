@@ -33,21 +33,6 @@ enum {
 static uint8_t io_reg[IO_REG_COUNT];
 static unsigned pad_state[2];
 
-enum { HELD_RESET_RELEASED = 1, HELD_BUS_REQUESTED = 2 };
-
-/* The z80-held test configuration (docs/notes/sound_wiring.md, "Two
-   configurations"): the 68000's bus-request and reset lines never reach the
-   sound subsystem, so the Z80 never runs, and the grant follows the lines
-   alone, as it did before sound was wired. */
-static int z80_held;
-static int held_lines;
-
-void io_hold_z80(int held)
-{
-  z80_held = held != 0;
-  held_lines = 0;
-}
-
 int64_t hw_time(void)
 {
   return (int64_t)hw_frame * HW_FRAME_MCLK + g_cpu.cycles;
@@ -62,7 +47,6 @@ void io_reset(void)
   io_reg[IO_REG_PORT_C_TXDATA] = 0xFB;
   pad_state[0] = 0;
   pad_state[1] = 0;
-  held_lines = 0;
   sound_reset();
 }
 
@@ -139,27 +123,18 @@ static void io_chip_write8(uint32_t addr, uint8_t value)
   }
 }
 
-static void held_line_write(int line, int bit)
-{
-  if (bit) held_lines |= line;
-  else held_lines &= ~line;
-}
-
 static void zbusreq_write(int bit)
 {
-  if (z80_held) held_line_write(HELD_BUS_REQUESTED, bit);
-  else sound_bus_request(bit, hw_time());
+  sound_bus_request(bit, hw_time());
 }
 
 static void zreset_write(int bit)
 {
-  if (z80_held) held_line_write(HELD_RESET_RELEASED, bit);
-  else sound_reset_line(bit, hw_time());
+  sound_reset_line(bit, hw_time());
 }
 
 static int zbus_granted(void)
 {
-  if (z80_held) return held_lines == (HELD_RESET_RELEASED | HELD_BUS_REQUESTED);
   return sound_bus_granted();
 }
 

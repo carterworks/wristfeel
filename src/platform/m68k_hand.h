@@ -17,7 +17,6 @@ static inline int m68k_sync_point(struct cpu *c, uint32_t pc)
   c->pending = 0;
   if (c->cycles >= c->cycle_end && m68k_sync(c, pc)) return 1;
   c->insn_pc = pc;
-  M68K_TRACE_HOOK(c, pc);
   c->pending = 0;
   return 0;
 }
@@ -286,10 +285,6 @@ static inline int m68k_call(struct cpu *c, m68k_fn *target, uint32_t ret)
   wr32(c->a[7], ret);
   uint32_t return_slot = c->a[7];
   target(c);
-#ifdef M68K_TRACE
-  if ((c->pc & 0xFFFFFFu) != (ret & 0xFFFFFFu))
-    m68k_stack_abandon(c, return_slot);
-#endif
   while ((c->pc & 0xFFFFFFu) != (ret & 0xFFFFFFu)) {
     if (m68k_slot_popped(c, return_slot) || !m68k_resume(c)) return 0;
   }
@@ -306,10 +301,6 @@ static inline int m68k_call_indirect(struct cpu *c, uint32_t target,
   c->jump_from = jsr_pc;
   c->jump_kind = 'c';
   m68k_jump(c);
-#ifdef M68K_TRACE
-  if ((c->pc & 0xFFFFFFu) != (ret & 0xFFFFFFu))
-    m68k_stack_abandon(c, return_slot);
-#endif
   while ((c->pc & 0xFFFFFFu) != (ret & 0xFFFFFFu)) {
     if (m68k_slot_popped(c, return_slot) || !m68k_resume(c)) return 0;
   }

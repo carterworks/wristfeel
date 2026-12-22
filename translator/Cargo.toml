@@ -1,21 +1,18 @@
-[workspace]
-resolver = "3"
-members = [
-  "m68k-core",
-  "m68k-emit",
-  "m68k-analysis",
-  "m68k-translate",
-  "z80",
-  "ramcode",
-  "wasm-emit",
-  "game-module",
-]
-
-[workspace.package]
-edition = "2024"
+[package]
+name = "ristar-translator"
 version = "0.1.0"
+edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow = "1.0.100"
+rayon = "1.10"
+thiserror = "2.0.12"
+wasm-encoder = { version = "0.264", default-features = false, features = ["std"] }
 
 [profile.release]
 debug = false

@@ -615,7 +615,7 @@ static void phase_controller_takes_over(void)
 
 static const char steam_line_end[] =
     ": while Steam runs, its desktop layout may also type keys and open Steam's keyboard; "
-    "the remedy is in docs/notes/play.md, \"Steam controllers\"\n";
+    "adding ./play to Steam as a non-Steam game stops that\n";
 
 static void steam_line_at_start(void)
 {

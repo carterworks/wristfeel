@@ -41,7 +41,7 @@ static const uint8_t am_shift[4] = { 8, 3, 1, 0 };
 /* Register block offsets 0x0,0x4,0x8,0xC hold OP1, OP3, OP2, OP4. */
 static const uint8_t slot_to_op[4] = { 0, 2, 1, 3 };
 
-/* ym2612_spec.md 7.3 (MEASURED): per PMS and quarter-wave step, each of the
+/* per PMS and quarter-wave step, each of the
    top seven F-number bits contributes its weight shifted right by these two
    amounts (7 contributes nothing), scaled and truncated bit by bit. */
 static const uint8_t pm_shift_a[8][8] = {
@@ -88,7 +88,7 @@ static void build_tables(struct ym2612 *ym)
     if (a < 0.0) a = 0.0;
     ym->logsin[i] = (int16_t)floor(a + 0.5);
   }
-  /* ym2612_spec.md 4: a 12-bit mantissa rounded from 16 bits, then shifted
+  /* a 12-bit mantissa rounded from 16 bits, then shifted
      per octave; the plain 2^(-q/256) curve differs by up to 2 LSB. */
   for (i = 0; i < 256; i++) {
     int32_t m = (int32_t)floor(65536.0 / pow(2.0, (i + 1) / 256.0)) >> 4;
@@ -188,7 +188,7 @@ static uint32_t op_kcode(const struct ym2612 *ym, unsigned ci, unsigned oi)
   return ((uint32_t)block << 2) | kcode_top4[(fnum >> 7) & 15];
 }
 
-/* ym2612_spec.md 7.3: 32 PM steps per LFO cycle; steps 8-15 mirror the
+/* 32 PM steps per LFO cycle; steps 8-15 mirror the
    quarter, steps 16-31 negate the first half. */
 static int32_t pm_offset(const struct ym2612 *ym, uint16_t fnum, uint8_t pms)
 {
@@ -208,7 +208,7 @@ static uint32_t op_increment(const struct ym2612 *ym, unsigned ci, unsigned oi)
 
   op_freq(ym, ci, oi, &fnum, &block);
   value = (uint32_t)fnum << 1;
-  /* ym2612_spec.md 7.3 (MEASURED): the offset wraps within 12 bits without
+  /* the offset wraps within 12 bits without
      touching the block, and detune keeps the unmodulated key code. */
   if (ym->lfo_enable && ym->chan[ci].pms != 0)
     value = (value + (uint32_t)pm_offset(ym, fnum, ym->chan[ci].pms)) & 0xFFF;
@@ -221,7 +221,7 @@ static uint32_t op_increment(const struct ym2612 *ym, unsigned ci, unsigned oi)
   return (phase * multiple) >> 1;
 }
 
-/* ym2612_spec.md 3.6 (MEASURED): a shape segment ends when the attenuation
+/* a shape segment ends when the attenuation
    reaches 0x200, and an inverted segment outputs (0x200 - att) & 0x3FF. */
 #define SSG_END 0x200
 
@@ -255,15 +255,6 @@ static int32_t op_output(const struct ym2612 *ym, unsigned ci, unsigned oi, int3
   return (index & 0x200) ? -ym->expt[q] : ym->expt[q];
 }
 
-static int32_t carrier(int32_t value)
-{
-#if YM2612_LADDER
-  return value & ~31;
-#else
-  return value;
-#endif
-}
-
 static int32_t chan_calc(struct ym2612 *ym, unsigned ci)
 {
   struct ym2612_chan *ch = &ym->chan[ci];
@@ -281,63 +272,63 @@ static int32_t chan_calc(struct ym2612 *ym, unsigned ci)
       o[1] = op_output(ym, ci, 1, asr(o[0], 1));
       o[2] = op_output(ym, ci, 2, asr(ch->prev_op2, 1));
       o[3] = op_output(ym, ci, 3, asr(o[2], 1));
-      out = carrier(o[3]);
+      out = (o[3]);
       break;
     case 1:
       o[0] = op_output(ym, ci, 0, fb);
       o[1] = op_output(ym, ci, 1, 0);
       o[2] = op_output(ym, ci, 2, asr(ch->prev_op1_op2, 1));
       o[3] = op_output(ym, ci, 3, asr(o[2], 1));
-      out = carrier(o[3]);
+      out = (o[3]);
       break;
     case 2:
       o[0] = op_output(ym, ci, 0, fb);
       o[2] = op_output(ym, ci, 2, asr(ch->prev_op2, 1));
       o[1] = op_output(ym, ci, 1, 0);
       o[3] = op_output(ym, ci, 3, asr(o[2] + o[0], 1));
-      out = carrier(o[3]);
+      out = (o[3]);
       break;
     case 3:
       o[0] = op_output(ym, ci, 0, fb);
       o[2] = op_output(ym, ci, 2, 0);
       o[1] = op_output(ym, ci, 1, asr(o[0], 1));
       o[3] = op_output(ym, ci, 3, asr(ch->prev_op2 + o[2], 1));
-      out = carrier(o[3]);
+      out = (o[3]);
       break;
     case 4:
       o[0] = op_output(ym, ci, 0, fb);
       o[2] = op_output(ym, ci, 2, 0);
       o[1] = op_output(ym, ci, 1, asr(o[0], 1));
       o[3] = op_output(ym, ci, 3, asr(o[2], 1));
-      out = carrier(o[1]) + carrier(o[3]);
+      out = (o[1]) + (o[3]);
       break;
     case 5:
       o[0] = op_output(ym, ci, 0, fb);
       o[2] = op_output(ym, ci, 2, asr(ch->fb_hist[0], 1));
       o[1] = op_output(ym, ci, 1, asr(o[0], 1));
       o[3] = op_output(ym, ci, 3, asr(o[0], 1));
-      out = carrier(o[1]) + carrier(o[2]) + carrier(o[3]);
+      out = (o[1]) + (o[2]) + (o[3]);
       break;
     case 6:
       o[0] = op_output(ym, ci, 0, fb);
       o[2] = op_output(ym, ci, 2, 0);
       o[1] = op_output(ym, ci, 1, asr(o[0], 1));
       o[3] = op_output(ym, ci, 3, 0);
-      out = carrier(o[1]) + carrier(o[2]) + carrier(o[3]);
+      out = (o[1]) + (o[2]) + (o[3]);
       break;
     default:
       o[0] = op_output(ym, ci, 0, fb);
       o[1] = op_output(ym, ci, 1, 0);
       o[2] = op_output(ym, ci, 2, 0);
       o[3] = op_output(ym, ci, 3, 0);
-      out = carrier(o[0]) + carrier(o[1]) + carrier(o[2]) + carrier(o[3]);
+      out = (o[0]) + (o[1]) + (o[2]) + (o[3]);
       break;
   }
 
   ch->prev_op2 = o[1];
   ch->prev_op1_op2 = o[0] + o[1];
   ch->fb_hist[1] = ch->fb_hist[0];
-  ch->fb_hist[0] = ch->algo == 7 ? carrier(o[0]) : o[0];
+  ch->fb_hist[0] = ch->algo == 7 ? (o[0]) : o[0];
   for (i = 0; i < 4; i++) ym->op[ci][i].phase += inc[i];
 
   if (out > 8191) out = 8191;
@@ -691,7 +682,6 @@ static void synth_to(struct ym2612 *ym, uint64_t target)
     if (ym->pending_count == YM2612_PENDING_SAMPLES) {
       ym->pending_head = (ym->pending_head + 1) & (YM2612_PENDING_SAMPLES - 1);
       ym->pending_count--;
-      ym->dropped_samples++;
     }
     synth_one(ym, &left, &right, NULL);
     pending_push(ym, clamp16(left), clamp16(right));
@@ -713,12 +703,8 @@ void ym2612_write(struct ym2612 *ym, unsigned port, uint8_t value,
     ym->address_part = (uint8_t)(port >> 1);
     return;
   }
-#if YM2612_BUSY_VECTORS
-  ym->busy_until = ym2612_busy_until_samples(master_clock_time);
-#else
   ym->busy_until = ym2612_busy_until(master_clock_time);
-#endif
-  /* ym2612_spec.md 1.1: one address latch serves both data ports, and the
+  /* one address latch serves both data ports, and the
      part comes from the address port that set it; part 1 has no 0x2X block. */
   if (ym->address_part == 1 && ym->address < 0x30) return;
   if (ym->address >= 0x24 && ym->address <= 0x27)
@@ -738,15 +724,8 @@ uint8_t ym2612_read_status(struct ym2612 *ym, uint64_t master_clock_time)
 
 static void mix(int32_t sum, uint8_t pan, int32_t *left, int32_t *right)
 {
-#if YM2612_LADDER
-  *left += sum >= 0 ? 128 : ((pan & 0x80) ? -96 : -128);
-  *right += sum >= 0 ? 128 : ((pan & 0x40) ? -96 : -128);
   if (pan & 0x80) *left += sum;
   if (pan & 0x40) *right += sum;
-#else
-  if (pan & 0x80) *left += sum;
-  if (pan & 0x40) *right += sum;
-#endif
 }
 
 static void step(struct ym2612 *ym, int32_t *left, int32_t *right)
@@ -820,7 +799,3 @@ uint64_t ym2612_busy_until(uint64_t master_clock_time)
   return ((master_clock_time + 41) / 42) * 42 + 1344;
 }
 
-uint64_t ym2612_busy_until_samples(uint64_t master_clock_time)
-{
-  return (sample_of(master_clock_time) + 32) * YM2612_MCLK_PER_SAMPLE;
-}

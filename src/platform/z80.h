@@ -61,8 +61,6 @@ void z80_reset(struct z80 *z);
 void z80_image_loaded(struct z80 *z);
 void z80_code_write(struct z80 *z, uint16_t addr);
 void z80_run(struct z80 *z, int64_t tstates);
-void z80_irq(struct z80 *z, int asserted);
-void z80_nmi(struct z80 *z);
 _Noreturn void z80_trap(struct z80 *z, const char *fmt, ...);
 
 static inline uint16_t z80_get_bc(const struct z80 *z)

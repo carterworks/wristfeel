@@ -1,17 +1,12 @@
 #include "psg.h"
 
-/* psg_spec.md 5: full volume is a +-2040 square in the same units as one FM
+/* full volume is a +-2040 square in the same units as one FM
    channel's +-8191, and each attenuation step is 2 dB; the mixer adds PSG and
    FM with equal gain, so this table also sets the PSG-to-FM ratio. */
 static const int16_t psg_volume_table[16] = {
   2040, 1620, 1287, 1022, 812, 645, 512, 407,
   323, 257, 204, 162, 129, 102, 81, 0,
 };
-
-int16_t psg_volume_gain(uint8_t attenuation)
-{
-  return psg_volume_table[attenuation & 15];
-}
 
 static void psg_noise_shift(struct psg *p)
 {
@@ -105,7 +100,6 @@ void psg_reset(struct psg *p)
   p->next_sample_mclk = 0;
   p->pending_head = 0;
   p->pending_count = 0;
-  p->dropped_samples = 0;
 }
 
 static void psg_advance_to_write(struct psg *p, uint64_t master_clock_time)
@@ -114,7 +108,6 @@ static void psg_advance_to_write(struct psg *p, uint64_t master_clock_time)
     if (p->pending_count == PSG_PENDING_SAMPLES) {
       p->pending_head = (p->pending_head + 1) & (PSG_PENDING_SAMPLES - 1);
       p->pending_count--;
-      p->dropped_samples++;
     }
     p->pending[(p->pending_head + p->pending_count) & (PSG_PENDING_SAMPLES - 1)] =
         psg_sample(p);

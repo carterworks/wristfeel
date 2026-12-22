@@ -3,7 +3,6 @@
 
 #include <stddef.h>
 
-const int plat_test_configurations = 1;
 const int plat_interactive = 0;
 
 int plat_init(const char *title, int scale)
