@@ -3,6 +3,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::abi::{self, board};
+use crate::bus;
 use crate::frame_clock::FRAME_MCLK;
 use crate::host::{self, FrameLog};
 use crate::window;
@@ -41,7 +42,7 @@ pub fn finish_frame() {
     abi::with_vdp(|vdp| {
         if let Some(log) = &mut run().log {
             vdp.picture.blank_margins();
-            abi::with_ram(|ram| log.record(frame, &vdp.picture, ram));
+            bus::with_ram(|ram| log.record(frame, &vdp.picture, ram));
         }
         window::present(&vdp.picture);
     });

@@ -5,11 +5,11 @@ use std::ffi::c_int;
 use std::sync::OnceLock;
 use std::{panic, ptr, slice};
 
+use crate::cpu::Cpu;
 use crate::game::Entry;
-use crate::m68k::Cpu;
 use crate::vdp_render::Picture;
 use crate::z80::DriverImage;
-use crate::{abi, hashes, run, window};
+use crate::{abi, bus, hashes, run, window};
 
 pub use crate::window::{buttons, exit as end_program, print_error};
 
@@ -31,7 +31,7 @@ impl FrameLog {
 
 #[unsafe(no_mangle)]
 extern "C" fn rom_buffer() -> *mut u8 {
-    abi::rom_buffer()
+    bus::rom_buffer()
 }
 
 /// What the translated game, a module of its own, defines for the platform.
@@ -102,7 +102,7 @@ unsafe extern "C" fn load_game(
 #[unsafe(no_mangle)]
 extern "C" fn start_game(rom_size: u32, frame_limit: u32, logs_frames: c_int) -> ! {
     panic::set_hook(Box::new(|problem| print_error(&problem.to_string())));
-    abi::set_rom_size(rom_size);
+    bus::set_rom_size(rom_size);
     run::begin((logs_frames != 0).then(FrameLog::default), frame_limit);
     abi::start_console()
 }

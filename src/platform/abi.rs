@@ -1,65 +1,19 @@
 //! The parts of the console, and the functions that the translated game calls.
 
-use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use crate::bus;
 use crate::controllers::Controllers;
 use crate::devices;
 use crate::frame_clock::{FRAME_MCLK, FrameClock};
-use crate::game::{CPU, OneThread};
+use crate::game::CPU;
 use crate::host;
 use crate::run;
 use crate::sound::SoundBoard;
 use crate::vdp::Vdp;
 
 const EXIT_TRAP: i32 = 3;
-
-const ROM_MAX: usize = 0x40_0000;
-const RAM_BYTES: usize = 0x1_0000;
-
-#[unsafe(export_name = "rom")]
-static ROM: OneThread<UnsafeCell<[u8; ROM_MAX]>> = OneThread::new(UnsafeCell::new([0; ROM_MAX]));
-#[unsafe(export_name = "rom_size")]
-static ROM_SIZE: AtomicU32 = AtomicU32::new(0);
-#[unsafe(export_name = "ram")]
-static RAM: OneThread<UnsafeCell<[u8; RAM_BYTES]>> =
-    OneThread::new(UnsafeCell::new([0; RAM_BYTES]));
-
-/// Loads the cartridge. What does not fit its address range is left out.
-#[cfg(not(target_family = "wasm"))]
-pub fn load_rom(image: &[u8]) {
-    let size = image.len().min(ROM_MAX);
-    // SAFETY: nothing has read the ROM yet, and the program has one thread.
-    unsafe { (&mut *ROM.get())[..size].copy_from_slice(&image[..size]) }
-    set_rom_size(size as u32);
-}
-
-/// Where the page puts the cartridge before it starts the game.
-#[cfg(target_family = "wasm")]
-pub fn rom_buffer() -> *mut u8 {
-    ROM.get().cast()
-}
-
-pub fn set_rom_size(size: u32) {
-    ROM_SIZE.store(size.min(ROM_MAX as u32), Ordering::Relaxed);
-}
-
-fn rom() -> &'static [u8] {
-    let size = ROM_SIZE.load(Ordering::Relaxed) as usize;
-    // SAFETY: the ROM is loaded once, before anything reads it, and never changes after that.
-    unsafe { &(&*ROM.get())[..size] }
-}
-
-pub fn with_ram<T>(use_it: impl FnOnce(&[u8; RAM_BYTES]) -> T) -> T {
-    // SAFETY: the game runs on one thread, and it does not run while this reads its RAM.
-    use_it(unsafe { &*RAM.get() })
-}
-
-fn with_ram_mut(use_it: impl FnOnce(&mut [u8; RAM_BYTES])) {
-    // SAFETY: the game runs on one thread, and it does not run while this changes its RAM.
-    use_it(unsafe { &mut *RAM.get() });
-}
 
 /// Prints why the game cannot go on, and keeps it for the last line that the program prints.
 pub fn announce_trap(line: &str) {
@@ -78,7 +32,8 @@ pub fn stop(line: &str) -> ! {
 }
 
 /// Made at its first use, when the ROM is loaded.
-static BOARD: LazyLock<Mutex<SoundBoard>> = LazyLock::new(|| Mutex::new(SoundBoard::new(rom())));
+static BOARD: LazyLock<Mutex<SoundBoard>> =
+    LazyLock::new(|| Mutex::new(SoundBoard::new(bus::rom_image())));
 
 pub fn board() -> MutexGuard<'static, SoundBoard> {
     BOARD.lock().unwrap_or_else(PoisonError::into_inner)
@@ -181,7 +136,7 @@ pub fn reset_console() {
     with_vdp(|vdp| *vdp = Vdp::RESET);
     *controllers() = Controllers::RESET;
     board().reset();
-    with_ram_mut(|ram| ram.fill(0));
+    bus::clear_ram();
     clock().reset();
 }
 
@@ -197,40 +152,6 @@ pub fn start_console() -> ! {
 pub fn acknowledge_interrupt() {
     with_vdp(Vdp::acknowledge_interrupt);
     refresh_interrupt_level();
-}
-
-/// Reads the word at an even address, as the 68000 would.
-pub fn read_bus_word(address: u32) -> u16 {
-    let word_at = |memory: &[u8], place: usize| {
-        let byte = |place| memory.get(place).copied().unwrap_or(0xFF);
-        u16::from_be_bytes([byte(place), byte(place + 1)])
-    };
-    let address = address & 0xFF_FFFF;
-    match address {
-        ..0x40_0000 => word_at(rom(), address as usize),
-        0x40_0000..0xA0_0000 => 0xFFFF,
-        0xA0_0000..0xE0_0000 => devices::read_word(address),
-        _ => with_ram(|ram| word_at(ram, (address & 0xFFFF) as usize)),
-    }
-}
-
-pub fn read_long(address: u32) -> u32 {
-    u32::from(read_bus_word(address)) << 16 | u32::from(read_bus_word(address.wrapping_add(2)))
-}
-
-pub fn write_bus_word(address: u32, value: u16) {
-    let address = address & 0xFF_FFFF;
-    if address >= 0xE0_0000 {
-        let place = (address & 0xFFFF) as usize;
-        with_ram_mut(|ram| ram[place..place + 2].copy_from_slice(&value.to_be_bytes()));
-    } else if address >= 0xA0_0000 {
-        devices::write_word(address, value);
-    }
-}
-
-pub fn write_long(address: u32, value: u32) {
-    write_bus_word(address, (value >> 16) as u16);
-    write_bus_word(address.wrapping_add(2), value as u16);
 }
 
 static mut VDP: Vdp = Vdp::RESET;
