@@ -1,7 +1,7 @@
 //! What the C that is not ported yet calls. Each function goes when its last C caller does.
 
 use std::cell::UnsafeCell;
-use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::slice;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -23,14 +23,24 @@ unsafe extern "C" {
     static ram: UnsafeCell<[u8; 0x1_0000]>;
     fn run_pad(port: c_int) -> c_uint;
     fn run_frame_done();
+    fn session_note_trap(line: *const c_char);
     fn write(file: c_int, bytes: *const c_void, count: usize) -> isize;
     fn exit(status: c_int) -> !;
 }
 
 /// In the web page only Emscripten's own `write` and `exit` reach the player.
-pub fn print_error(message: &str) {
+fn print_error(message: &str) {
     // SAFETY: the pointer and the length are those of a string.
     unsafe { write(STDERR, message.as_ptr().cast(), message.len()) };
+}
+
+/// Prints why the game cannot go on, and keeps it for the last line that the program prints.
+pub fn announce_trap(line: &str) {
+    print_error(&format!("{line}\n"));
+    if let Ok(line) = CString::new(line) {
+        // SAFETY: it copies the string.
+        unsafe { session_note_trap(line.as_ptr()) }
+    }
 }
 
 pub fn exit_after_trap() -> ! {
@@ -38,8 +48,8 @@ pub fn exit_after_trap() -> ! {
     unsafe { exit(EXIT_TRAP) }
 }
 
-pub fn stop(message: &str) -> ! {
-    print_error(message);
+pub fn stop(line: &str) -> ! {
+    announce_trap(line);
     exit_after_trap()
 }
 

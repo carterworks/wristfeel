@@ -24,6 +24,7 @@ int session_quit_signal(void);
 const char *session_signal_name(int sig);
 const char *session_movie_path(void);
 int session_note_report(const char *path);
+void session_note_trap(const char *line);
 int session_binary_directory(char *dir, size_t size, const char *leaf);
 void session_keep_newest(const char *dir, const char *suffix);
 struct plat_frame_notes;

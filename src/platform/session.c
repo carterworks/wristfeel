@@ -38,8 +38,6 @@ static int exit_status;
 static int exit_noted;
 
 static char trap_text[TEXT_MAX];
-static char stderr_line[TEXT_MAX];
-static size_t stderr_line_length;
 
 static int audio_fd = -1;
 static char audio_path[PATH_MAX];
@@ -160,54 +158,10 @@ static void quit_handler(int sig)
   _exit(SESSION_EXIT_SIGNAL_BASE + sig);
 }
 
-/* musl, which the web build uses, declares stderr const; only the native
-   SDL binary calls session_guard(), and it links glibc. */
-#ifdef __GLIBC__
-static void remember_trap_text(const char *text, size_t size)
+void session_note_trap(const char *line)
 {
-  for (size_t i = 0; i < size; i++) {
-    if (text[i] != '\n') {
-      if (stderr_line_length + 1 < sizeof stderr_line) stderr_line[stderr_line_length++] = text[i];
-      continue;
-    }
-    stderr_line[stderr_line_length] = 0;
-    if (!strncmp(stderr_line, "TRAP ", 5) || !strncmp(stderr_line, "UNKNOWN TARGET ", 15))
-      snprintf(trap_text, sizeof trap_text, "%s%s", stderr_line[0] == 'T' ? "" : "TRAP ",
-               stderr_line);
-    stderr_line_length = 0;
-  }
+  snprintf(trap_text, sizeof trap_text, "%s%s", strncmp(line, "TRAP ", 5) ? "TRAP " : "", line);
 }
-
-/* The traps print their reason and call exit(3) from the 68000 and Z80
-   runtimes, which know nothing of sessions; a copy of everything written to
-   stderr keeps that reason for the exit line. */
-static ssize_t stderr_copy_write(void *cookie, const char *text, size_t size)
-{
-  (void)cookie;
-  for (size_t done = 0; done < size;) {
-    ssize_t n = write(STDERR_FILENO, text + done, size - done);
-    if (n < 0) {
-      if (errno == EINTR) continue;
-      return done ? (ssize_t)done : -1;
-    }
-    done += (size_t)n;
-  }
-  remember_trap_text(text, size);
-  return (ssize_t)size;
-}
-
-static void copy_stderr(void)
-{
-  cookie_io_functions_t copy = {.write = stderr_copy_write};
-  FILE *copied = fopencookie(NULL, "w", copy);
-
-  if (!copied) return;
-  setvbuf(copied, NULL, _IONBF, 0);
-  stderr = copied;
-}
-#else
-static void copy_stderr(void) {}
-#endif
 
 /* A destructor rather than atexit(): glibc runs destructors after every
    atexit handler, so this line stays last. */
@@ -276,7 +230,6 @@ void session_guard(void)
   sigemptyset(&quit.sa_mask);
   for (unsigned i = 0; i < sizeof quit_signals / sizeof quit_signals[0]; i++)
     sigaction(quit_signals[i], &quit, NULL);
-  copy_stderr();
 }
 
 int session_binary_directory(char *dir, size_t size, const char *leaf)

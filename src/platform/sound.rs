@@ -85,7 +85,7 @@ impl SoundBoard {
     }
 
     fn trap(&self, problem: &str) -> ! {
-        stop(&format!("TRAP z80 pc={:04X}: {problem}\n", self.z80.pc))
+        stop(&format!("TRAP z80 pc={:04X}: {problem}", self.z80.pc))
     }
 
     pub fn stop_at_untranslated_address(&self) -> ! {

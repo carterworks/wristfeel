@@ -70,7 +70,7 @@ pub fn must_not_interrupt(address: u32) -> bool {
 }
 
 pub fn report_trap(cpu: &Cpu, line: &str) -> ! {
-    abi::print_error(&format!("{line}\n"));
+    abi::announce_trap(line);
     if let Ok(line) = CString::new(line) {
         // SAFETY: it only reads the state of the machine, and writes a file.
         unsafe { trap_report_write(cpu, line.as_ptr()) }

@@ -32,6 +32,15 @@ close|41|window closed
 quit|41|the desktop asked the game to quit (SDL_QUIT)
 END
 
+# A reset vector that leads nowhere: the last line must say why the game stopped.
+cp rom/ristar.md "$run/broken.md"
+printf "\0\0\3\1" | dd of="$run/broken.md" bs=1 seek=4 conv=notrunc status=none
+status=0
+"${game[@]}" --rom "$run/broken.md" --frames 80 2> "$run/broken.log" > /dev/null || status=$?
+[ $status = 3 ] || fail "a trap: exit status $status"
+grep -q "^ristar: exit: TRAP UNKNOWN TARGET 000301 from 000000 kind r; inputs recorded in .*; report in " "$run/broken.log" || fail "a trap: $(tail -n 1 "$run/broken.log")"
+rm "$run/broken.md"
+
 for test in buttons "controller $run/controller.err"; do
   build/tests/test_sdl_$test > "$run/test.log" 2>&1 || { cat "$run/test.log"; fail "$test"; }
 done
