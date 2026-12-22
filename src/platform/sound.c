@@ -22,8 +22,6 @@
 #define FM_CHUNK 1024
 #define PSG_CHUNK 4096
 
-static struct ym2612 ym_chip;
-
 static struct {
   const uint8_t *rom;
   uint32_t rom_size;
@@ -36,16 +34,13 @@ static struct {
   int64_t frame_start;
   int64_t mixed_until;
   int64_t busy_end;
-  struct ym2612 *ym;
   struct audio_mixer mixer;
   int mixer_ready;
-  int16_t fm[2 * FM_CHUNK];
+  int16_t fm[FM_CHUNK][2];
   int16_t psg_out[PSG_CHUNK];
   struct wav_writer wav;
   int wav_open;
-} s = {.ym = &ym_chip};
-
-static void attach_chips(void) { s.ym = &ym_chip; }
+} s;
 
 static int64_t z80_now(void) { return s.z80_base + g_z80.cycles * Z80_MCLK_PER_T; }
 
@@ -102,7 +97,7 @@ static void z80_start(int64_t now)
 
 static uint8_t ym_status(int64_t now)
 {
-  uint8_t timers = (uint8_t)(ym2612_read_status(s.ym, (uint64_t)now) & 0x03);
+  uint8_t timers = ym2612_expired_timers((uint64_t)now);
   return (uint8_t)(timers | (now < s.busy_end ? 0x80 : 0x00));
 }
 
@@ -113,7 +108,7 @@ static void ym_write(unsigned port, uint8_t value, int64_t now)
     int64_t steps = offset / YM_BUSY_GRID_MCLK + (offset % YM_BUSY_GRID_MCLK > 0);
     s.busy_end = s.frame_start + steps * YM_BUSY_GRID_MCLK + YM_BUSY_MCLK;
   }
-  ym2612_write(s.ym, port, value, (uint64_t)now);
+  ym2612_write((uint8_t)port, value, (uint64_t)now);
 }
 
 static void psg_write_at(uint8_t value, int64_t now) { psg_write(value, (uint64_t)now); }
@@ -211,7 +206,6 @@ void sound_shutdown(void)
   sound_wav_close();
   if (s.mixer_ready) audio_mixer_destroy(&s.mixer);
   memset(&s, 0, sizeof s);
-  attach_chips();
 }
 
 void sound_reset(void)
@@ -227,7 +221,7 @@ void sound_reset(void)
   s.busy_end = 0;
   z80_reset(&g_z80);
   g_z80.image = &z80_driver_image;
-  ym2612_reset(s.ym);
+  ym2612_reset();
   psg_reset();
   if (s.mixer_ready) audio_mixer_reset(&s.mixer);
 }
@@ -295,8 +289,8 @@ size_t sound_frame_end(int64_t end, int16_t *stereo_out, size_t capacity)
   size_t produced, n;
 
   z80_advance(end);
-  while ((n = ym2612_run_until(s.ym, (uint64_t)end, s.fm, FM_CHUNK)) != 0)
-    if (s.mixer_ready) audio_mixer_push_fm(&s.mixer, s.fm, n);
+  while ((n = ym2612_run_until((uint64_t)end, s.fm, FM_CHUNK)) != 0)
+    if (s.mixer_ready) audio_mixer_push_fm(&s.mixer, s.fm[0], n);
   while ((n = psg_samples_until((uint64_t)end)) != 0) {
     if (n > PSG_CHUNK) n = PSG_CHUNK;
     psg_run_until((uint64_t)end, s.psg_out, n);
