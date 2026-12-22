@@ -4,17 +4,20 @@ use std::env;
 use std::ffi::c_int;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+pub use std::process::exit as end_program;
+use std::slice;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use crate::abi::{self, FRAMES_DONE};
+use crate::abi;
 use crate::frame_times::FrameNotes;
+use crate::game::Entry;
 use crate::jumps::{self, Jump};
 use crate::movie::Movie;
 use crate::options::{self, Options};
 use crate::run;
 use crate::trap_report::{self, Origin};
 use crate::wav::WavWriter;
+use crate::z80::DriverImage;
 use crate::{session, signals, window};
 
 pub use crate::frame_log::FrameLog;
@@ -24,8 +27,38 @@ pub use crate::trap_report::write as write_trap_report;
 const EXIT_START_FAILED: i32 = 2;
 
 unsafe extern "C" {
+    #[link_name = "m68k_functab"]
+    static ENTRIES: [Entry; 0];
+    #[link_name = "m68k_functab_len"]
+    static ENTRY_COUNT: u32;
+    #[link_name = "m68k_defer_set"]
+    static UNINTERRUPTIBLE: [u32; 0];
+    #[link_name = "m68k_defer_len"]
+    static UNINTERRUPTIBLE_COUNT: u32;
+    #[link_name = "z80_driver_image"]
+    static DRIVER: DriverImage;
     static plat_interactive: c_int;
     fn plat_take_frame_notes(notes: *mut FrameNotes);
+}
+
+pub fn entries() -> &'static [Entry] {
+    // SAFETY: the translator writes the table and its length together.
+    unsafe { slice::from_raw_parts((&raw const ENTRIES).cast(), ENTRY_COUNT as usize) }
+}
+
+pub fn uninterruptible() -> &'static [u32] {
+    // SAFETY: the translator writes the list and its length together.
+    unsafe {
+        slice::from_raw_parts(
+            (&raw const UNINTERRUPTIBLE).cast(),
+            UNINTERRUPTIBLE_COUNT as usize,
+        )
+    }
+}
+
+pub fn driver() -> &'static DriverImage {
+    // SAFETY: the generated code defines it, and it never changes.
+    unsafe { &DRIVER }
 }
 
 struct Player {
@@ -110,7 +143,7 @@ pub fn note_jump(from: u32, to: u32, kind: u8) {
 }
 
 pub fn buttons(port: c_int) -> u32 {
-    let frame = FRAMES_DONE.load(Ordering::Relaxed);
+    let frame = abi::frames_done();
     if let Some(movie) = &player().movie {
         return if port == 0 { movie.buttons(frame) } else { 0 };
     }
@@ -150,11 +183,15 @@ pub fn quit_signal(frames: u32) -> Option<(i32, String)> {
     Some((status, format!("signal {name} at frame {frames}")))
 }
 
+pub fn print_error(line: &str) {
+    eprintln!("{line}");
+}
+
 pub fn exit(status: i32, reason: &str) -> ! {
     let wav = player().wav.take();
     if let Some(Err(problem)) = wav.map(WavWriter::finish) {
         eprintln!("ristar: the WAV file is incomplete: {problem}");
     }
     session::note_exit(status, reason);
-    abi::exit_with(status)
+    end_program(status)
 }

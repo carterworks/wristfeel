@@ -15,7 +15,7 @@ use std::path::Path;
 use anyhow::{Result, bail};
 
 const USAGE: &str = "usage: ristar-dev names | verify [--states N] [--seed N] [all | ADDR...] | next COUNT | sync-points ADDR | limits | rom-leaks | movies [--all | --record] | \
-    serve [--port N] [--test-rom] [--plain-host] | notices EMSCRIPTEN_ROOT | trap-to-db REPORT";
+    serve [--port N] [--test-rom] [--plain-host] | notices | trap-to-db REPORT";
 
 fn main() -> Result<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -31,7 +31,7 @@ fn main() -> Result<()> {
         ["movies", "--all"] => movies::check(true),
         ["movies", "--record"] => movies::record(),
         ["serve", ref options @ ..] => serve::run(options),
-        ["notices", emscripten_root] => notices::run(Path::new(emscripten_root)),
+        ["notices"] => notices::run(),
         ["trap-to-db", report] => trap_to_db::run(Path::new(report)),
         _ => bail!(USAGE),
     }

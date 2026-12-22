@@ -55,7 +55,7 @@ $(PLATFORM): $(PLATFORM_SOURCES)
 
 GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
   -Wno-unused-but-set-variable -Isrc/platform -I$(GEN)
-SHARED_SRCS := $(filter-out src/platform/backend_% src/platform/game_module_abi.c,$(wildcard src/platform/*.c))
+SHARED_SRCS := $(filter-out src/platform/backend_%,$(wildcard src/platform/*.c))
 HAND_SRCS := $(wildcard src/game/hand/*.c)
 objects = $(patsubst %.c,build/obj/%.o,$(1))
 
@@ -88,45 +88,29 @@ link-build: build/ristar build/ristar-headless
 link-decomp: build/ristar-decomp build/ristar-decomp-headless
 link-all: link-build link-decomp build/ristar-reference
 
--include $(shell find build/obj build/web-obj -name '*.d' 2>/dev/null)
+-include $(shell find build/obj -name '*.d' 2>/dev/null)
 
 # ---- web page (build/site): built without the ROM ----
 SITE := build/site
 SITE_FILES := $(addprefix $(SITE)/,$(notdir $(wildcard web/*)))
-WEB_CFLAGS := $(filter-out -g,$(GAME_CFLAGS)) -mtail-call -fPIC
-WEB_OBJS := build/web-obj/src/platform/backend_web.o
 WASM_CARGO := build/cargo/wasm32-unknown-unknown/release
-WEB_PLATFORM := $(WASM_CARGO)/libristar_platform.a
 # The remapped prefixes keep the builder's home directory out of the published files.
 CARGO_WASM = cd translator && CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="\
-  --remap-path-prefix=$(or $(CARGO_HOME),$(HOME)/.cargo)=/cargo --remap-path-prefix=$(CURDIR)=/ristar -C relocation-model=pic" \
+  --remap-path-prefix=$(or $(CARGO_HOME),$(HOME)/.cargo)=/cargo --remap-path-prefix=$(CURDIR)=/ristar" \
   cargo build --release --locked -j$(JOBS) --lib --target wasm32-unknown-unknown
 
 .PHONY: web-site web-serve
-web-site: $(SITE_FILES) $(SITE)/ristar-web.js $(SITE)/version.js $(SITE)/licenses.txt
+web-site: $(SITE_FILES) $(SITE)/ristar-platform.wasm $(SITE)/version.js $(SITE)/licenses.txt
 
 web-serve: web-site
 	$(DEV) serve
 
-build/web-obj/%.o: %.c $(GEN)/names.h Makefile
+# The game module is loaded into the platform's table and calls memcmp.
+$(SITE)/ristar-platform.wasm: $(PLATFORM_SOURCES)
 	@mkdir -p $(@D)
-	@echo EMCC $<
-	@emcc $(WEB_CFLAGS) -MMD -MP -c $< -o $@
-
-# Stands in for the game module at link time, so that the page exports what that module imports.
-build/web-obj/ristar-game-abi.wasm: build/web-obj/src/platform/game_module_abi.o
-	emcc -O2 -sSIDE_MODULE=1 $^ -o $@
-
-$(WEB_PLATFORM): $(PLATFORM_SOURCES)
-	$(CARGO_WASM) -p ristar-platform
-	@touch $@
-
-$(SITE)/ristar-web.js: $(WEB_OBJS) $(WEB_PLATFORM) build/web-obj/ristar-game-abi.wasm
-	@mkdir -p $(@D)
-	emcc -O2 -mtail-call -sMAIN_MODULE=2 -sAUTOLOAD_DYLIBS=0 -sENVIRONMENT=web,worker -sMODULARIZE=1 \
-	  -sEXPORT_NAME=createRistar --no-entry -sEXPORTED_FUNCTIONS=_rom_buffer,_start_game \
-	  -sEXPORTED_RUNTIME_METHODS=HEAPU8 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 \
-	  -sEXIT_RUNTIME=1 -sERROR_ON_UNDEFINED_SYMBOLS=1 $^ -o $@
+	$(subst cargo build,cargo rustc,$(CARGO_WASM)) -p ristar-platform --crate-type cdylib -- \
+	  -C link-args="--export-table --growable-table --export=memcmp"
+	cp $(WASM_CARGO)/ristar_platform.wasm $@
 
 $(SITE)/ristar-translator.wasm: $(RUST_SOURCES) $(DB) $(wildcard src/platform/*.h)
 	@mkdir -p $(@D)
@@ -138,7 +122,7 @@ $(SITE)/version.js: $(SITE)/ristar-translator.wasm
 
 $(SITE)/licenses.txt: $(CARGO)/.stamp
 	@mkdir -p $(@D)
-	$(DEV) notices "$$(em-config EMSCRIPTEN_ROOT)" > $@
+	$(DEV) notices > $@
 
 $(SITE_FILES): $(SITE)/%: web/%
 	@mkdir -p $(@D)
@@ -163,8 +147,7 @@ movies-record: build
 
 # Needs no ROM: GitHub runs it on every pull request.
 C_FILES = $(shell git ls-files 'src/*.[ch]' 'tests/*.[ch]')
-# The other two backends need headers the lint shell does not have.
-TIDY_FILES = $(filter-out %backend_sdl.c %backend_web.c,$(wildcard src/platform/*.c))
+TIDY_FILES = $(filter-out %backend_sdl.c,$(wildcard src/platform/*.c))
 lint:
 	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-rust lint-hand lint-platform lint-text
 

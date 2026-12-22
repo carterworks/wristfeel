@@ -224,7 +224,7 @@ async function main() {
     async function runTest(query) {
       consoleLines.length = 0;
       const started = Date.now();
-      await evaluate("location.href = " + JSON.stringify(base + "/" + query));
+      await evaluate("window.__testState = null; location.href = " + JSON.stringify(base + "/" + query));
       const result = await waitFor("test " + query, async () => {
         const current = await state();
         return current && current.done ? current : null;

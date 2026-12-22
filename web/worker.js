@@ -1,9 +1,7 @@
 importScripts("shared.js");
 importScripts("version.js");
-importScripts("ristar-web.js");
 
 const W = self.RISTAR_WEB;
-const GAME_MODULE = "ristar-game.wasm";
 const TRANSLATED = 0;
 const FRAME_MS = 1000 * 1000 / 59920;
 const MOVIE_BUTTONS = {
@@ -15,7 +13,7 @@ let control = null;
 let pixels = null;
 let audio = null;
 let audioLevel = W.AUDIO_TARGET_FRAMES;
-let Module = null;
+let platform = null;
 let pacing = true;
 let frameLimit = 0;
 let wantHash = false;
@@ -105,28 +103,35 @@ async function translate(rom) {
   return output.buffer;
 }
 
-function boot(game) {
-  const gameUrl = URL.createObjectURL(new Blob([game], { type: "application/wasm" }));
-  return createRistar({
-    dynamicLibraries: [GAME_MODULE],
-    locateFile: (path) => (path === GAME_MODULE ? gameUrl : path),
-    print: (text) => {
-      console.log(text);
-      lastPrinted = String(text);
-    },
-    printErr: (text) => {
-      console.error(text);
-      postMessage({ type: "log", text: String(text) });
-    },
-  }).then((module) => {
-    Module = module;
-    install();
-  }).finally(() => URL.revokeObjectURL(gameUrl));
+class GameOver extends Error {}
+
+// The platform owns the memory and the function table. The game gets a place in both, and finds the
+// platform's functions and data by name.
+async function boot(game) {
+  const response = await fetch("ristar-platform.wasm");
+  if (!response.ok) throw new Error("cannot load the platform: HTTP " + response.status);
+  const { instance } = await WebAssembly.instantiateStreaming(response, { page });
+  platform = instance.exports;
+  const module = await WebAssembly.compile(game);
+  const [layout] = WebAssembly.Module.customSections(module, "layout");
+  const [size, align, slots] = new Uint32Array(layout);
+  const memoryBase = platform.game_memory(size, align);
+  if (!memoryBase) throw new Error("not enough memory for the game");
+  const tableBase = platform.__indirect_function_table.grow(slots);
+  const { exports } = await WebAssembly.instantiate(module, {
+    env: { ...platform, __memory_base: memoryBase, __table_base: tableBase },
+  });
+  platform.load_game(...["m68k_functab", "m68k_functab_len", "m68k_defer_set", "m68k_defer_len",
+    "z80_driver_image"].map((name) => memoryBase + exports[name].value));
 }
 
-function install() {
-  Module.webPresent = (pointer, width, height, frame) => {
-    const source = new Uint32Array(Module.HEAPU8.buffer, pointer, W.SCREEN_W * W.SCREEN_H);
+function textAt(pointer, length) {
+  return new TextDecoder().decode(new Uint8Array(platform.memory.buffer, pointer, length));
+}
+
+const page = {
+  present(pointer, width, frame) {
+    const source = new Uint32Array(platform.memory.buffer, pointer, W.SCREEN_W * W.SCREEN_H);
     pixels.set(source);
     if (width < W.SCREEN_W) {
       for (let y = 0; y < W.SCREEN_H; y++)
@@ -135,31 +140,31 @@ function install() {
     Atomics.store(control, W.WIDTH, width);
     Atomics.store(control, W.FRAME, frame + 1);
     Atomics.notify(control, W.FRAME);
-  };
+  },
 
-  Module.webPollPad = (player, frame) => {
+  buttons(player, frame) {
     if (player !== 0) return 0;
     const pad = (movieEvents ? movieButtons(frame) : Atomics.load(control, W.PAD)) >>> 0;
     Atomics.store(control, W.LAST_PAD, pad | 0);
     return pad;
-  };
+  },
 
-  Module.webAudio = (pointer, frames) => {
+  play(pointer, frames) {
     if (!Atomics.load(control, W.AUDIO_ON)) return;
     const write = Atomics.load(control, W.AUDIO_WRITE);
     const queued = (write - Atomics.load(control, W.AUDIO_READ)) | 0;
     if (queued + frames > W.AUDIO_RING_FRAMES) return;
-    const samples = new Int16Array(Module.HEAPU8.buffer, pointer, frames * 2);
+    const samples = new Int16Array(platform.memory.buffer, pointer, frames * 2);
     const at = (write & (W.AUDIO_RING_FRAMES - 1)) * 2;
     const first = Math.min(samples.length, audio.length - at);
     audio.set(samples.subarray(0, first), at);
     audio.set(samples.subarray(first), 0);
     Atomics.store(control, W.AUDIO_WRITE, (write + frames) | 0);
-  };
+  },
 
-  Module.webQuitRequested = () => (Atomics.load(control, W.STOP) ? 1 : 0);
+  wants_to_quit: () => (Atomics.load(control, W.STOP) ? 1 : 0),
 
-  Module.webPace = () => {
+  wait_for_next_frame() {
     if (!pacing) return;
     if (Atomics.load(control, W.PAUSE)) {
       while (Atomics.load(control, W.PAUSE))
@@ -174,8 +179,23 @@ function install() {
       if (remain <= 0) break;
       Atomics.wait(control, W.WAKE, 0, Math.max(1, Math.ceil(remain)));
     }
-  };
-}
+  },
+
+  print(pointer, length) {
+    lastPrinted = textAt(pointer, length);
+    console.log(lastPrinted);
+  },
+
+  print_error(pointer, length) {
+    const text = textAt(pointer, length);
+    console.error(text);
+    postMessage({ type: "log", text });
+  },
+
+  exit(status) {
+    throw new GameOver("exit status " + status);
+  },
+};
 
 // The sound device's clock is the real one, as in backend_sdl.c: a frame lasts as long
 // as its sound plays, so the frame time follows how much sound is queued.
@@ -220,14 +240,14 @@ function start(message) {
   Atomics.store(control, W.PAUSE, 0);
 
   const rom = new Uint8Array(message.rom);
-  Module.HEAPU8.set(rom, Module._rom_buffer());
+  new Uint8Array(platform.memory.buffer).set(rom, platform.rom_buffer());
 
   postMessage({ type: "started" });
   let error = "";
   try {
-    Module._start_game(rom.length, frameLimit, wantHash);
+    platform.start_game(rom.length, frameLimit, wantHash);
   } catch (failure) {
-    if (failure.name !== "ExitStatus") error = String(failure);
+    if (!(failure instanceof GameOver)) error = String(failure);
   }
 
   if (Atomics.load(control, W.STOP)) {

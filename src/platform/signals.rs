@@ -1,9 +1,9 @@
 //! The parts of ending a program that only the C library offers.
 
+use std::io::{self, Write};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::{mem, ptr};
 
-use crate::abi::exit_now;
 use crate::session;
 
 const EXIT_SIGNAL_BASE: i32 = 128;
@@ -43,7 +43,8 @@ extern "C" fn quit(signal: i32) {
         return;
     }
     session::end_by_signal(name(signal));
-    exit_now(EXIT_SIGNAL_BASE + signal)
+    // SAFETY: any thread may end the program. The exit handlers must not run inside a signal handler.
+    unsafe { libc::_exit(EXIT_SIGNAL_BASE + signal) }
 }
 
 extern "C" fn crash(signal: i32, info: *mut libc::siginfo_t, _context: *mut libc::c_void) {
@@ -88,6 +89,21 @@ fn handle(signal: i32, handler: libc::sighandler_t, flags: i32) {
         action.sa_sigaction = handler;
         action.sa_flags = flags;
         libc::sigaction(signal, &raw const action, ptr::null_mut());
+    }
+}
+
+/// Without the lock and buffer of `std::io::stderr`, which a signal may have interrupted.
+pub struct StandardError;
+
+impl Write for StandardError {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        // SAFETY: the pointer and the length are those of a slice.
+        let count = unsafe { libc::write(libc::STDERR_FILENO, bytes.as_ptr().cast(), bytes.len()) };
+        usize::try_from(count).map_err(|_| io::Error::last_os_error())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 

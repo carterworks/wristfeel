@@ -1,6 +1,7 @@
 //! The sound processor, as far as Ristar's sound driver uses it: no interrupts and no refresh counter.
 //! Its translated driver is C, so the two structures here must match z80.h.
 
+use crate::host;
 use crate::sound::SoundBoard;
 
 #[repr(C)]
@@ -32,7 +33,7 @@ impl Z80 {
 }
 
 #[repr(C)]
-struct DriverImage {
+pub struct DriverImage {
     base: u16,
     size: u16,
     code_end: u16,
@@ -42,22 +43,13 @@ struct DriverImage {
     run: unsafe extern "C" fn(*mut SoundBoard),
 }
 
-unsafe extern "C" {
-    static z80_driver_image: DriverImage;
-}
-
 /// The sound driver, translated from the ROM.
 #[derive(Clone, Copy)]
 pub struct Driver;
 
 impl Driver {
-    fn image() -> &'static DriverImage {
-        // SAFETY: the generated code defines it, and it never changes.
-        unsafe { &z80_driver_image }
-    }
-
     pub fn is_loaded_in(self, ram: &[u8]) -> bool {
-        let image = Self::image();
+        let image = host::driver();
         // SAFETY: the generated code gives the size of the array.
         let bytes = unsafe { std::slice::from_raw_parts(image.bytes, image.size.into()) };
         ram[image.base.into()..].starts_with(bytes)
@@ -65,7 +57,7 @@ impl Driver {
 
     /// The translation holds only while these bytes stay as they are in the ROM.
     pub fn is_translated_code(self, address: u16) -> bool {
-        let image = Self::image();
+        let image = host::driver();
         let count = image.mutable_count as usize;
         // SAFETY: the generated code gives the size of the array.
         let mutable = unsafe { std::slice::from_raw_parts(image.mutable_ranges, count) };
@@ -79,6 +71,6 @@ impl Driver {
     pub fn run(self, board: &mut SoundBoard) {
         // SAFETY: the board starts with the Z80 the driver expects, and the driver passes the same pointer
         // back to the two functions it reaches the board through.
-        unsafe { (Self::image().run)(board) }
+        unsafe { (host::driver().run)(board) }
     }
 }

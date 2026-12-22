@@ -1,6 +1,6 @@
 # Third-party code
 
-- The web page contains musl, the Emscripten runtime, the Rust standard library and the crates in
+- The web page contains the Rust standard library and the crates in
   `translator/Cargo.lock`. `tools/src/notices.rs` writes their notices to `licenses.txt` beside the page, and
   the build fails if one is missing.
 - The native binaries link glibc (LGPL-2.1-or-later) and SDL2 (zlib) dynamically. They hold the translated

@@ -3,8 +3,6 @@
 mod abi;
 mod controllers;
 mod devices;
-#[cfg(target_family = "wasm")]
-mod emscripten_heap;
 mod frame_clock;
 #[cfg(not(target_family = "wasm"))]
 mod frame_log;
@@ -37,6 +35,7 @@ mod vdp_dma;
 mod vdp_render;
 #[cfg(not(target_family = "wasm"))]
 mod wav;
+#[cfg_attr(target_family = "wasm", path = "page.rs")]
 mod window;
 mod ym2612;
 mod z80;

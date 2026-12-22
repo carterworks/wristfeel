@@ -1,7 +1,6 @@
 //! What the C that is not ported yet calls. Each function goes when its last C caller does.
 
 use std::cell::UnsafeCell;
-use std::ffi::{c_int, c_void};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
@@ -14,10 +13,7 @@ use crate::run;
 use crate::sound::SoundBoard;
 use crate::vdp::Vdp;
 
-const EXIT_TRAP: c_int = 3;
-#[cfg(target_family = "wasm")]
-const STDOUT: c_int = 1;
-const STDERR: c_int = 2;
+const EXIT_TRAP: i32 = 3;
 
 const ROM_MAX: usize = 0x40_0000;
 const RAM_BYTES: usize = 0x1_0000;
@@ -65,60 +61,15 @@ fn with_ram_mut(use_it: impl FnOnce(&mut [u8; RAM_BYTES])) {
     use_it(unsafe { &mut *RAM.get() });
 }
 
-unsafe extern "C" {
-    fn write(file: c_int, bytes: *const c_void, count: usize) -> isize;
-    fn exit(status: c_int) -> !;
-}
-
-/// In the web page only Emscripten's own `write` and `exit` reach the player.
-fn write_to(file: c_int, message: &str) {
-    // SAFETY: the pointer and the length are those of a string.
-    unsafe { write(file, message.as_ptr().cast(), message.len()) };
-}
-
-#[cfg(target_family = "wasm")]
-pub fn print(message: &str) {
-    write_to(STDOUT, message);
-}
-
 /// Prints why the game cannot go on, and keeps it for the last line that the program prints.
 pub fn announce_trap(line: &str) {
-    write_to(STDERR, &format!("{line}\n"));
+    host::print_error(line);
     host::note_trap(line);
-}
-
-pub fn exit_with(status: i32) -> ! {
-    // SAFETY: any thread may end the program.
-    unsafe { exit(status) }
-}
-
-/// Without the exit handlers, which a signal handler must not run.
-#[cfg(not(target_family = "wasm"))]
-pub fn exit_now(status: i32) -> ! {
-    // SAFETY: any thread may end the program.
-    unsafe { libc::_exit(status) }
-}
-
-/// Without the lock and buffer of `std::io::stderr`, which a signal may have interrupted.
-#[cfg(not(target_family = "wasm"))]
-pub struct StandardError;
-
-#[cfg(not(target_family = "wasm"))]
-impl std::io::Write for StandardError {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        // SAFETY: the pointer and the length are those of a slice.
-        let count = unsafe { write(STDERR, bytes.as_ptr().cast(), bytes.len()) };
-        usize::try_from(count).map_err(|_| std::io::Error::last_os_error())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
 }
 
 pub fn exit_after_trap() -> ! {
     run::finish_log();
-    exit_with(EXIT_TRAP)
+    host::end_program(EXIT_TRAP)
 }
 
 pub fn stop(line: &str) -> ! {
@@ -170,9 +121,13 @@ pub fn hold_cpu_until(time: i64) {
 #[unsafe(export_name = "hw_frame")]
 pub static FRAMES_DONE: AtomicU32 = AtomicU32::new(0);
 
+pub fn frames_done() -> u32 {
+    FRAMES_DONE.load(Ordering::Relaxed)
+}
+
 /// Master clocks since the start of the first frame.
 pub fn time() -> i64 {
-    i64::from(FRAMES_DONE.load(Ordering::Relaxed)) * FRAME_MCLK + cpu_time()
+    i64::from(frames_done()) * FRAME_MCLK + cpu_time()
 }
 
 static CONTROLLERS: Mutex<Controllers> = Mutex::new(Controllers::RESET);

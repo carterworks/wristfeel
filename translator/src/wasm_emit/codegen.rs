@@ -23,7 +23,7 @@ pub(crate) struct Resolver<'p> {
     pub functions: HashMap<&'p str, Callee>,
     pub data: &'p HashMap<String, DataPlace>,
     pub memory_base: u32,
-    pub got_mem_base: u32,
+    pub platform_data_base: u32,
     pub strings: &'p [Vec<Option<u32>>],
 }
 
@@ -482,8 +482,8 @@ impl Generator<'_, '_> {
                     sink.i32_const(offset as i32).i32_add();
                 }
             }
-            DataPlace::Got(index) => {
-                let global = self.resolver.got_mem_base + index;
+            DataPlace::Platform(index) => {
+                let global = self.resolver.platform_data_base + index;
                 self.sink().global_get(global);
             }
         }

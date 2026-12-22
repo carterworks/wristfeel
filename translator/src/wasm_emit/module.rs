@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use wasm_encoder::{
     CodeSection, ConstExpr, CustomSection, DataCountSection, DataSection, ElementSection, Elements,
     EntityType, ExportKind, ExportSection, Function, FunctionSection, GlobalSection, GlobalType,
-    ImportSection, MemArg, MemArgTarget, MemoryType, Module, RefType, TableType, TypeSection,
-    ValType,
+    ImportSection, MemArg, MemArgTarget, MemoryType, Module, RefType, StartSection, TableType,
+    TypeSection, ValType,
 };
 
 use crate::wasm_emit::codegen::{Callee, Resolver};
@@ -15,7 +15,6 @@ use crate::wasm_emit::link::{DataPlace, Pointer, Program};
 use crate::wasm_emit::types::VType;
 
 const WASM_PAGE: usize = 65536;
-const DYLINK_MEM_INFO: u8 = 1;
 
 fn val_types(types: &[VType]) -> Vec<ValType> {
     types
@@ -52,62 +51,50 @@ impl Types {
     }
 }
 
-fn leb128(out: &mut Vec<u8>, mut value: u32) {
-    loop {
-        let byte = (value & 0x7F) as u8;
-        value >>= 7;
-        if value == 0 {
-            out.push(byte);
-            return;
-        }
-        out.push(byte | 0x80);
-    }
+/// What the page must set aside before it can load the module, as three little-endian numbers.
+fn layout_section(program: &Program) -> Result<Vec<u8>, Error> {
+    let size = |what: &str, size: usize| {
+        u32::try_from(size)
+            .map_err(|_| Error::general(ErrorKind::Link, format!("{what} too large")))
+    };
+    let numbers = [
+        size("data area", program.memory.len())?,
+        program.memory_align,
+        size("table", program.table.len())?,
+    ];
+    Ok(numbers.into_iter().flat_map(u32::to_le_bytes).collect())
 }
 
-fn dylink_section(memory_size: u32, memory_align: u32, table_size: u32) -> Vec<u8> {
-    let mut payload = Vec::new();
-    leb128(&mut payload, memory_size);
-    leb128(&mut payload, memory_align);
-    leb128(&mut payload, table_size);
-    leb128(&mut payload, 0);
-    let mut section = vec![DYLINK_MEM_INFO];
-    leb128(&mut section, payload.len() as u32);
-    section.extend(payload);
-    section
-}
-
-fn global_type(mutable: bool) -> GlobalType {
-    GlobalType {
-        val_type: ValType::I32,
-        mutable,
-        shared: false,
-    }
-}
+const ADDRESS: GlobalType = GlobalType {
+    val_type: ValType::I32,
+    mutable: false,
+    shared: false,
+};
 
 /// The indices of the imported globals, in the order they are imported.
 struct Globals {
     memory_base: u32,
     table_base: Option<u32>,
-    got_mem_base: u32,
+    platform_data_base: u32,
     first_defined: u32,
 }
 
 fn import_globals(program: &Program, imports: &mut ImportSection) -> Globals {
     let mut count = 0;
-    let mut import = |module: &str, name: &str, mutable| {
-        imports.import(module, name, EntityType::Global(global_type(mutable)));
+    let mut import = |name: &str| {
+        imports.import("env", name, EntityType::Global(ADDRESS));
         count += 1;
         count - 1
     };
-    let memory_base = import("env", "__memory_base", false);
-    let table_base = (!program.table.is_empty()).then(|| import("env", "__table_base", false));
-    for name in &program.got_mem {
-        import("GOT.mem", name, true);
+    let memory_base = import("__memory_base");
+    let table_base = (!program.table.is_empty()).then(|| import("__table_base"));
+    for name in &program.platform_data {
+        import(name);
     }
     Globals {
         memory_base,
         table_base,
-        got_mem_base: count - program.got_mem.len() as u32,
+        platform_data_base: count - program.platform_data.len() as u32,
         first_defined: count,
     }
 }
@@ -207,36 +194,20 @@ fn code_section(
     for body in bodies {
         code.function(body);
     }
-    let mut ctors = Function::new([]);
-    ctors.instructions().end();
-    code.function(&ctors);
     if !program.pointers.is_empty() {
         code.function(&relocations(program, globals));
     }
     Ok(code)
 }
 
-fn export_section(
-    program: &Program,
-    globals: &Globals,
-    function_indices: &[u32],
-    ctors_index: u32,
-) -> ExportSection {
+fn export_section(program: &Program, globals: &Globals, function_indices: &[u32]) -> ExportSection {
     let mut exports = ExportSection::new();
-    exports.export("__wasm_call_ctors", ExportKind::Func, ctors_index);
     for (name, index) in program.exported_functions.iter().zip(function_indices) {
         exports.export(name, ExportKind::Func, *index);
     }
     for (index, (name, _)) in program.exported_data.iter().enumerate() {
         let index = globals.first_defined + index as u32;
         exports.export(name, ExportKind::Global, index);
-    }
-    if !program.pointers.is_empty() {
-        exports.export(
-            "__wasm_apply_data_relocs",
-            ExportKind::Func,
-            ctors_index + 1,
-        );
     }
     exports
 }
@@ -245,9 +216,6 @@ pub(crate) fn assemble(
     program: &Program,
     generate: impl FnOnce(&Resolver<'_>) -> Result<Vec<Function>, Error>,
 ) -> Result<Vec<u8>, Error> {
-    let too_large = |what: &str| Error::general(ErrorKind::Link, format!("{what} too large"));
-    let memory_size = u32::try_from(program.memory.len()).map_err(|_| too_large("data area"))?;
-    let table_size = u32::try_from(program.table.len()).map_err(|_| too_large("table"))?;
     let mut types = Types {
         section: TypeSection::new(),
         index: HashMap::new(),
@@ -257,11 +225,9 @@ pub(crate) fn assemble(
     let globals = import_globals(program, &mut imports);
     let mut function_section = FunctionSection::new();
     let functions = index_functions(program, &mut types, &mut imports, &mut function_section);
-    let ctors_index = functions.len() as u32;
-    let nothing = types.of_types(Vec::new(), Vec::new());
-    function_section.function(nothing);
+    let relocations_index = functions.len() as u32;
     if !program.pointers.is_empty() {
-        function_section.function(nothing);
+        function_section.function(types.of_types(Vec::new(), Vec::new()));
     }
     let elements = function_indices(&functions, &program.table)?;
     let exported = function_indices(&functions, &program.exported_functions)?;
@@ -269,16 +235,15 @@ pub(crate) fn assemble(
         functions,
         data: &program.data,
         memory_base: globals.memory_base,
-        got_mem_base: globals.got_mem_base,
+        platform_data_base: globals.platform_data_base,
         strings: &program.strings,
     })?;
     let code = code_section(program, &globals, &bodies)?;
 
     let mut module = Module::new();
-    let dylink = dylink_section(memory_size, program.memory_align, table_size);
     module.section(&CustomSection {
-        name: Cow::Borrowed("dylink.0"),
-        data: Cow::Borrowed(&dylink),
+        name: Cow::Borrowed("layout"),
+        data: Cow::Owned(layout_section(program)?),
     });
     module.section(&types.section);
     module.section(&imports);
@@ -286,11 +251,16 @@ pub(crate) fn assemble(
     if !program.exported_data.is_empty() {
         let mut section = GlobalSection::new();
         for (_, offset) in &program.exported_data {
-            section.global(global_type(false), &ConstExpr::i32_const(*offset as i32));
+            section.global(ADDRESS, &ConstExpr::i32_const(*offset as i32));
         }
         module.section(&section);
     }
-    module.section(&export_section(program, &globals, &exported, ctors_index));
+    module.section(&export_section(program, &globals, &exported));
+    if !program.pointers.is_empty() {
+        module.section(&StartSection {
+            function_index: relocations_index,
+        });
+    }
     if let Some(table_base) = globals.table_base {
         let mut section = ElementSection::new();
         section.active(
@@ -316,11 +286,12 @@ pub(crate) fn assemble(
     Ok(module.finish())
 }
 
+/// Runs when the module is loaded, once its data is in place.
 fn relocations(program: &Program, globals: &Globals) -> Function {
     let Globals {
         memory_base,
         table_base,
-        got_mem_base,
+        platform_data_base,
         ..
     } = *globals;
     let mut relocs = Function::new([]);
@@ -343,8 +314,8 @@ fn relocations(program: &Program, globals: &Globals) -> Function {
                     sink.i32_const(*target as i32).i32_add();
                 }
             }
-            (Pointer::Data(DataPlace::Got(index)), _) => {
-                sink.global_get(got_mem_base + index);
+            (Pointer::Data(DataPlace::Platform(index)), _) => {
+                sink.global_get(platform_data_base + index);
             }
         }
         sink.i32_store(MemArg {
