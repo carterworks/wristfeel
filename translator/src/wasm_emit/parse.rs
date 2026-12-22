@@ -45,8 +45,6 @@ const BUILTIN_TYPEDEFS: [(&str, IntKind); 11] = [
     ("intptr_t", IntKind::I32),
 ];
 
-const POPCOUNT: &str = "__builtin_popcount";
-
 pub(crate) const SWITCH_SPAN: u64 = 1 << 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +81,6 @@ enum Operand<'a> {
     Local(LocalId, CType),
     Memory(Address, CType),
     Function(&'a str),
-    PopCount,
 }
 
 /// The bytes of an initialized object, and the addresses to fill in when it is placed.
@@ -1788,7 +1785,7 @@ impl<'a, 'p> Parser<'a, 'p> {
                 Ok((Place::Memory(address, vtype), ty))
             }
             Operand::Memory(..) => Err(self.refuse(at, "assignment of an array or struct")),
-            Operand::Value(..) | Operand::Function(_) | Operand::PopCount => {
+            Operand::Value(..) | Operand::Function(_) => {
                 Err(self.invalid(at, "assignment to something that is not an lvalue"))
             }
         }
@@ -2060,7 +2057,7 @@ impl<'a, 'p> Parser<'a, 'p> {
         } else {
             match self.unary()? {
                 Operand::Value(_, ty) | Operand::Local(_, ty) | Operand::Memory(_, ty) => ty,
-                Operand::Function(_) | Operand::PopCount => {
+                Operand::Function(_) => {
                     return Err(self.invalid(token, "sizeof of a function"));
                 }
             }
@@ -2204,19 +2201,6 @@ impl<'a, 'p> Parser<'a, 'p> {
                 self.state()?.callees.insert(link.clone());
                 (function, CallTarget::Function(link), noreturn)
             }
-            Operand::PopCount => {
-                let [((value, ty), arg_at)] = <[_; 1]>::try_from(args)
-                    .map_err(|_| self.invalid(at, "__builtin_popcount takes one argument"))?;
-                let value = self.convert(value, &ty, &int(IntKind::U32), arg_at)?;
-                let expr = match value.as_const() {
-                    Some(v) => Expr::constant(i64::from((v as u32).count_ones()), IntKind::I32),
-                    None => Expr::new(
-                        ExprKind::PopCount(Box::new(value)),
-                        VType::Int(IntKind::I32),
-                    ),
-                };
-                return Ok(Operand::Value(expr, int(IntKind::I32)));
-            }
             Operand::Value(..) | Operand::Local(..) | Operand::Memory(..) => {
                 let (pointer, ty) = self.value(callee, at)?;
                 let CType::Pointer(target) = ty else {
@@ -2337,7 +2321,6 @@ impl<'a, 'p> Parser<'a, 'p> {
                 let base = Expr::new(ExprKind::Symbol(symbol), VType::Ptr);
                 Ok(Operand::Memory(Address { base, offset: 0 }, ty))
             }
-            None if token.text == POPCOUNT => Ok(Operand::PopCount),
             None if matches!(
                 token.text,
                 "sizeof" | "if" | "else" | "while" | "for" | "do" | "return" | "goto"
@@ -2363,9 +2346,7 @@ impl<'a, 'p> Parser<'a, 'p> {
                     Err(self.refuse(at, "struct or void values"))
                 }
             },
-            Operand::Function(_) | Operand::PopCount => {
-                Err(self.refuse(at, "function addresses in expressions"))
-            }
+            Operand::Function(_) => Err(self.refuse(at, "function addresses in expressions")),
         }
     }
 

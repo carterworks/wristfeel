@@ -70,7 +70,7 @@ $(DECOMP_DESKTOP) $(DECOMP_HEADLESS) &: $(DESKTOP) $(HEADLESS) $(GAME_SOURCES) $
 	@touch $(DECOMP_DESKTOP) $(DECOMP_HEADLESS)
 
 GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
-  -Wno-unused-but-set-variable -Isrc/platform -I$(GEN)
+  -Wno-unused-but-set-variable -I$(GEN)
 objects = $(patsubst %.c,build/obj/%.o,$(1))
 
 EXACT := $(call objects,$(wildcard $(GEN)/gen_*.c) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c)
@@ -126,7 +126,7 @@ $(SITE)/ristar-platform.wasm: $(PLATFORM_SOURCES)
 	  -C link-args="--export-table --growable-table --export=memcmp"
 	cp $(WASM_CARGO)/ristar_platform.wasm $@
 
-$(SITE)/ristar-translator.wasm: $(RUST_SOURCES) $(DB) $(wildcard src/platform/*.h)
+$(SITE)/ristar-translator.wasm: $(RUST_SOURCES) $(DB)
 	@mkdir -p $(@D)
 	$(CARGO_WASM) -p ristar-translator
 	cp $(WASM_CARGO)/ristar_translator.wasm $@
@@ -160,7 +160,6 @@ movies-record: build
 	$(DEV) movies --record
 
 # Needs no ROM: GitHub runs it on every pull request.
-C_FILES = $(shell git ls-files 'src/*.[ch]')
 lint:
 	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-rust lint-text
 
@@ -170,7 +169,6 @@ lint-rust: $(GEN)/names.rs $(GEN)/functions.rs
 	  cargo clippy --release --locked -p ristar-platform --target wasm32-unknown-unknown -- -D warnings
 
 lint-text: $(CARGO)/.stamp
-	@clang-format --dry-run -Werror $(C_FILES)
 	ast-grep test -c tests/ast-grep/sgconfig.yml --skip-snapshot-tests
 	ast-grep scan -c tests/ast-grep/sgconfig.yml --report-style short src tests web
 	$(DEV) limits
@@ -178,7 +176,6 @@ lint-text: $(CARGO)/.stamp
 format:
 	cd translator && cargo fmt --all
 	rustfmt --edition 2024 $(HAND)
-	@clang-format -i $(C_FILES)
 
 test-sdl: all
 	@$(MAKE) build/tests/ristar-sdl

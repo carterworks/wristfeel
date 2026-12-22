@@ -1,9 +1,9 @@
 # Ristar as a native program
 
-Rust is the only compiled language we write; the C still here is being ported, so add none.
+Rust is the only compiled language we write: every line of C is generated, so add none.
 
 `translator/` (Rust) turns the ROM into C, or into WebAssembly in the browser, using the code addresses
-listed in `db/`. `src/platform` is the console's hardware and the headers of the translated C, `src/window` the SDL window.
+listed in `db/`. `src/platform` is the console's hardware, `src/window` the SDL window.
 `src/desktop` and `src/headless` are the programs with and without it, `src/decomp-*` the same in the decompiled build;
 each is the one Rust library its program links.
 `src/game/hand/` holds the readable functions that replace translated ones in the decompiled build;

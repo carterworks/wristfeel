@@ -15,5 +15,7 @@ mod report;
 mod runner;
 mod session;
 mod state;
+#[path = "../../../src/platform/timing.rs"]
+mod timing;
 mod trace;
 mod watchdog;

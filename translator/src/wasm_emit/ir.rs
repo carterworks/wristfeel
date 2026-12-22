@@ -55,7 +55,6 @@ pub(crate) enum ExprKind {
     LogicalOr(Box<Expr>, Box<Expr>),
     Cond(Box<Expr>, Box<Expr>, Box<Expr>),
     Call(Box<Call>),
-    PopCount(Box<Expr>),
     Assign(Box<Place>, Box<Expr>),
     Update(Box<Update>),
     Discard(Box<Expr>),
@@ -241,7 +240,6 @@ impl Expr {
             ExprKind::Convert(e) | ExprKind::Neg(e) | ExprKind::BitNot(e) | ExprKind::Not(e) => {
                 e.is_speculatable()
             }
-            ExprKind::PopCount(e) => e.is_speculatable(),
             ExprKind::Binary(op, a, b) => {
                 !matches!(op, BinOp::Div | BinOp::Rem) && a.is_speculatable() && b.is_speculatable()
             }

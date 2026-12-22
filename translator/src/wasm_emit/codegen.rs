@@ -656,8 +656,7 @@ impl Generator<'_, '_> {
             | ExprKind::Compare(..)
             | ExprKind::LogicalAnd(..)
             | ExprKind::LogicalOr(..)
-            | ExprKind::Cond(..)
-            | ExprKind::PopCount(_) => {
+            | ExprKind::Cond(..) => {
                 self.expr(expr)?;
                 if expr.ty != VType::Void {
                     self.sink().drop();
@@ -922,10 +921,6 @@ impl Generator<'_, '_> {
                 }
             }
             ExprKind::Call(call) => self.call(call)?,
-            ExprKind::PopCount(inner) => {
-                self.expr(inner)?;
-                self.sink().i32_popcnt();
-            }
             ExprKind::Assign(place, value) => self.assign(place, value, true)?,
             ExprKind::Update(_) => {
                 return Err(self.error("the value of an update is used"));
