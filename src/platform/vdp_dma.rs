@@ -95,9 +95,16 @@ impl Vdp {
         }
     }
 
-    pub fn start_line(&mut self, line_start: i64, picture_lines: i64) {
+    pub fn set_dma_picture_lines(&mut self) {
+        self.dma.picture_lines = match (self.is_mode_5(), self.picture.register_bit(1, 0x08)) {
+            (false, _) => 192,
+            (true, false) => 224,
+            (true, true) => 240,
+        };
+    }
+
+    pub fn start_dma_line(&mut self, line_start: i64) {
         self.dma.line_start = line_start;
-        self.dma.picture_lines = picture_lines;
         self.continue_dma(line_start);
     }
 
