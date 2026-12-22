@@ -10,7 +10,7 @@ from collections import defaultdict
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import edges
-from m68k.decode import decode
+from instructions import decode
 
 ROM = os.path.join(ROOT, "rom", "ristar.md")
 DEFAULT_GEN_DIR = os.path.join(ROOT, "build", "gen")
@@ -461,7 +461,7 @@ def stack_regular(rom, function):
     insns = {}
     for addr in function.addresses:
         try:
-            insns[addr] = decode(rom, addr)
+            insns[addr] = decode(addr)
         except Exception:
             return False
     delta = {function.entry: 0}
@@ -631,7 +631,7 @@ class Program:
             return None
         shift = 0
         for previous in self._straight_before(function, addr, 8):
-            insn = self.insns.get(previous) or decode(self.rom, previous)
+            insn = self.insns.get(previous) or decode(previous)
             dst = insn.dst
             if insn.op in ("movem", "exg"):
                 return window
@@ -672,7 +672,7 @@ class Program:
             if not owner:
                 continue
             function = self.functions[owner[0]]
-            insn = decode(self.rom, site)
+            insn = decode(site)
             ea = insn.src
             targets = None
             if ea is not None and ea.mode == "pcindex" and not ea.xareg:
@@ -692,7 +692,7 @@ class Program:
 
     def _loaded_reach(self, function, site, areg, word, long):
         before = self._straight_before(function, site, 4)
-        insns = [self.insns.get(addr) or decode(self.rom, addr)
+        insns = [self.insns.get(addr) or decode(addr)
                  for addr in before]
         if len(insns) < 2:
             return None
@@ -748,7 +748,7 @@ class Program:
                 continue
             for addr in function.addresses:
                 try:
-                    insn = decode(self.rom, addr)
+                    insn = decode(addr)
                 except Exception:
                     continue
                 self.insns[addr] = insn

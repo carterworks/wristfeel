@@ -24,9 +24,7 @@ LONG_FILES = {
     "tools/verify/harness.c": 3618,
     "translator/src/wasm_emit/parse.rs": 2530,
     "tools/verify/hardware.py": 1314,
-    "translator/src/m68k_core/decode.rs": 1108,
     "translator/src/wasm_emit/codegen.rs": 1100,
-    "tools/verify/m68k/decode.py": 1044,
 }
 
 

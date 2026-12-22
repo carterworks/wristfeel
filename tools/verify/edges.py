@@ -4,7 +4,7 @@ import json
 import os
 from collections import defaultdict
 
-from m68k.decode import decode
+from instructions import decode
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FUNCTIONS = os.path.join(ROOT, "build", "gen", "functions.json")
@@ -48,7 +48,7 @@ def callers(functions, rom):
         for leave in item["exits"]:
             target, site = leave.get("target"), leave["site"]
             if target in entries:
-                falls = target == site + decode(rom, site).length
+                falls = target == site + decode(site).length
                 found[target].add((caller, target if falls else site))
         for insn in item["instructions"]:
             site = insn["address"]
