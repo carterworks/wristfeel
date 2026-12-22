@@ -55,15 +55,14 @@ $(PLATFORM): $(PLATFORM_SOURCES)
 
 GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
   -Wno-unused-but-set-variable -Isrc/platform -I$(GEN)
-SHARED_SRCS := $(filter-out src/platform/backend_% src/platform/game_module_abi.c,$(wildcard src/platform/*.c)) \
-  src/game/ram_trampoline.c
+SHARED_SRCS := $(filter-out src/platform/backend_% src/platform/game_module_abi.c,$(wildcard src/platform/*.c))
 HAND_SRCS := $(wildcard src/game/hand/*.c)
 objects = $(patsubst %.c,build/obj/%.o,$(1))
 
-EXACT := $(call objects,$(wildcard $(GEN)/gen_*.c) $(GEN)/z80/z80_driver.c $(SHARED_SRCS))
-DECOMP := $(call objects,$(wildcard build/gen-decomp/gen_*.c) $(GEN)/z80/z80_driver.c $(SHARED_SRCS) $(HAND_SRCS))
+EXACT := $(call objects,$(wildcard $(GEN)/gen_*.c) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c $(SHARED_SRCS))
+DECOMP := $(call objects,$(wildcard build/gen-decomp/gen_*.c) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c $(SHARED_SRCS) $(HAND_SRCS))
 # The original code, but interruptible only where the hand-written functions are: what they must equal.
-REFERENCE := $(filter-out %/m68k_rt.o,$(EXACT)) build/obj/defer/m68k_rt.o build/obj/build/gen-decomp/defer_set.o
+REFERENCE := $(filter-out %/defer_set.o,$(EXACT)) build/obj/build/gen-decomp/defer_set.o
 HEADLESS := build/obj/src/platform/backend_headless.o
 SDL := build/obj/src/platform/backend_sdl.o
 
@@ -74,10 +73,6 @@ build/obj/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	@echo CC $<
 	@$(CC) $(GAME_CFLAGS) $(EXTRA_CFLAGS) -MMD -MP -c $< -o $@
-
-build/obj/defer/m68k_rt.o: src/platform/m68k_rt.c Makefile
-	@mkdir -p $(@D)
-	$(CC) $(GAME_CFLAGS) -DM68K_DEFER -MMD -MP -c $< -o $@
 
 build/ristar: $(EXACT) $(SDL)
 build/ristar-headless: $(EXACT) $(HEADLESS)
@@ -99,7 +94,7 @@ link-all: link-build link-decomp build/ristar-reference
 SITE := build/site
 SITE_FILES := $(addprefix $(SITE)/,$(notdir $(wildcard web/*)))
 WEB_CFLAGS := $(filter-out -g,$(GAME_CFLAGS)) -mtail-call -fPIC
-WEB_OBJS := $(patsubst %.c,build/web-obj/%.o,build/web-obj/gen_cycles.c $(SHARED_SRCS) src/platform/backend_web.c)
+WEB_OBJS := $(patsubst %.c,build/web-obj/%.o,$(SHARED_SRCS) src/platform/backend_web.c)
 WASM_CARGO := build/cargo/wasm32-unknown-unknown/release
 WEB_PLATFORM := $(WASM_CARGO)/libristar_platform.a
 # The remapped prefixes keep the builder's home directory out of the published files.
@@ -112,13 +107,6 @@ web-site: $(SITE_FILES) $(SITE)/ristar-web.js $(SITE)/version.js $(SITE)/license
 
 web-serve: web-site
 	$(DEV) serve
-
-build/web-obj/gen_cycles.c: $(CARGO)/.stamp
-	@mkdir -p $(@D)
-	$(TRANSLATE) cycles $@
-
-build/web-obj/gen_cycles.o: build/web-obj/gen_cycles.c
-	emcc $(WEB_CFLAGS) -c $< -o $@
 
 build/web-obj/%.o: %.c $(GEN)/names.h Makefile
 	@mkdir -p $(@D)

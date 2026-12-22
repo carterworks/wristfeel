@@ -6,6 +6,8 @@ mod devices;
 #[cfg(target_family = "wasm")]
 mod emscripten_heap;
 mod frame_clock;
+mod game;
+mod m68k;
 mod mixer;
 mod psg;
 mod sound;

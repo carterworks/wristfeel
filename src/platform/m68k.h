@@ -30,13 +30,12 @@ extern const struct m68k_func m68k_functab[];
 extern const unsigned m68k_functab_len;
 
 __attribute__((warn_unused_result)) int m68k_sync(struct cpu *c, uint32_t pc);
-__attribute__((warn_unused_result)) int m68k_irq(struct cpu *c, uint32_t ret_pc);
 __attribute__((warn_unused_result)) int m68k_irq_in_insn(struct cpu *c, uint32_t ret_pc);
+m68k_fn *m68k_jump_target(struct cpu *c);
 void m68k_jump(struct cpu *c);
 int m68k_resume(struct cpu *c);
-_Noreturn void m68k_run(struct cpu *c);
+_Noreturn void m68k_start(struct cpu *c);
 _Noreturn void m68k_trap(struct cpu *c, uint32_t pc, const char *reason);
-_Noreturn void m68k_trap_unknown(struct cpu *c);
 
 static inline uint16_t m68k_get_ccr(const struct cpu *c)
 {
@@ -57,7 +56,6 @@ static inline uint16_t m68k_get_sr(const struct cpu *c)
   return (uint16_t)((c->s << 13) | (c->imask << 8) | m68k_get_ccr(c));
 }
 
-void m68k_reset(struct cpu *c);
 void m68k_set_sr(struct cpu *c, uint16_t sr);
 
 #define M68K_REFRESH_PERIOD (128 * 7)
@@ -76,12 +74,6 @@ static inline void m68k_refresh(struct cpu *c)
 static inline void m68k_refresh_skip(struct cpu *c, int64_t busy_mclk)
 {
   if (c->cycles + busy_mclk >= c->refresh_deadline) c->refresh_deadline += M68K_REFRESH_PERIOD;
-}
-
-static inline int64_t m68k_interrupt_entry_mclk(int64_t accepted_at)
-{
-  int64_t phase = (accepted_at / 7) % 10;
-  return (50 + (10 - phase) % 10) * 7;
 }
 
 static inline unsigned m68k_muls_extra_cycles(uint16_t source)

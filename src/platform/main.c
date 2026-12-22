@@ -1,4 +1,3 @@
-#include "bus.h"
 #include "m68k.h"
 #include "platform.h"
 #include "run.h"
@@ -22,9 +21,5 @@ int main(int argc, char **argv)
   if (!run_begin(&options)) exit(SESSION_EXIT_START_FAILED);
   trap_report_begin(options.movie, options.out);
 
-  m68k_reset(&g_cpu);
-  g_cpu.a[7] = rd32(0);
-  g_cpu.pc = rd32(4) & 0xFFFFFF;
-
-  m68k_run(&g_cpu);
+  m68k_start(&g_cpu);
 }

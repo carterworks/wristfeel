@@ -85,7 +85,6 @@ pub(crate) enum CType {
 pub(crate) struct FuncType {
     pub ret: CType,
     pub params: Vec<CType>,
-    pub variadic: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

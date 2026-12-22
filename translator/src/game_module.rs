@@ -12,8 +12,6 @@ use crate::wasm_emit::{GeneratedC, PLATFORM_EXPORTS, emit_side_module};
 use crate::z80;
 
 const SUPPORTED_ROM_SHA1: &str = "cf0215feddd38f19cd2d27bfa96dd4d742ba8bf7";
-/// The platform module links this file itself.
-const MAIN_MODULE_UNIT: &str = "gen_cycles.c";
 const PLATFORM_HEADERS: [(&str, &str); 3] = [
     ("m68k.h", include_str!("../../src/platform/m68k.h")),
     ("bus.h", include_str!("../../src/platform/bus.h")),
@@ -31,7 +29,7 @@ pub fn side_module(rom: &[u8], database: &Database) -> Result<Vec<u8>> {
     for (name, contents) in translate(rom, database, false)?.files {
         if name.ends_with(".h") {
             sources.add_header(name, contents);
-        } else if name.ends_with(".c") && name != MAIN_MODULE_UNIT {
+        } else if name.ends_with(".c") {
             sources.add_unit(name, contents);
         }
     }

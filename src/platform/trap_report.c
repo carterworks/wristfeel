@@ -92,19 +92,19 @@ static void write_cpu(FILE *f, struct cpu *c)
 
 static void write_transfers(FILE *f)
 {
-  unsigned count = m68k_transfer_count < M68K_TRANSFERS ? m68k_transfer_count : M68K_TRANSFERS;
+  unsigned count = m68k_transfers.count < M68K_TRANSFERS ? m68k_transfers.count : M68K_TRANSFERS;
 
   fprintf(f,
           "transfers (the last %u indirect transfers through m68k_jump, oldest first; %u in this "
           "run):\n",
-          count, m68k_transfer_count);
-  for (unsigned i = m68k_transfer_count - count; i != m68k_transfer_count; i++) {
-    const struct m68k_transfer *t = &m68k_transfers[i % M68K_TRANSFERS];
+          count, m68k_transfers.count);
+  for (unsigned i = m68k_transfers.count - count; i != m68k_transfers.count; i++) {
+    const struct m68k_transfer *t = &m68k_transfers.kept[i % M68K_TRANSFERS];
     fprintf(f, "  %c %06X -> %06X\n", t->kind, t->from, t->to);
   }
 }
 
-static void write_report(struct cpu *c, const char *line)
+void trap_report_write(struct cpu *c, const char *line)
 {
   char path[PATH_MAX];
   char binary[PATH_MAX];
@@ -153,5 +153,4 @@ void trap_report_begin(const char *movie, const char *out)
 {
   replayed_movie = movie;
   run_directory = out;
-  m68k_trap_hook = write_report;
 }

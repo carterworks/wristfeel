@@ -41,14 +41,14 @@ fn read_sound(address: u32) -> u8 {
     if !board.is_bus_granted() {
         return NOTHING;
     }
-    abi::with_cpu(|cpu| cpu.cycles += CPU_CYCLE_MCLK);
+    abi::hold_cpu_until(abi::cpu_time() + CPU_CYCLE_MCLK);
     board.read_from_68000((address & 0x7FFF) as u16, abi::time())
 }
 
 fn write_sound(address: u32, value: u8) {
     let mut board = abi::board();
     if board.is_bus_granted() {
-        abi::with_cpu(|cpu| cpu.cycles += CPU_CYCLE_MCLK);
+        abi::hold_cpu_until(abi::cpu_time() + CPU_CYCLE_MCLK);
         board.write_from_68000((address & 0x7FFF) as u16, value, abi::time());
     }
 }

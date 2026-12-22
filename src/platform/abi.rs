@@ -1,7 +1,7 @@
 //! What the C that is not ported yet calls. Each function goes when its last C caller does.
 
 use std::cell::UnsafeCell;
-use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::slice;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -9,6 +9,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use crate::controllers::Controllers;
 use crate::devices;
 use crate::frame_clock::{FRAME_MCLK, FrameClock};
+use crate::game::CPU;
 use crate::sound::SoundBoard;
 use crate::vdp::Vdp;
 use crate::wav::WavWriter;
@@ -20,32 +21,36 @@ unsafe extern "C" {
     static rom: [u8; 0x40_0000];
     static rom_size: u32;
     static ram: UnsafeCell<[u8; 0x1_0000]>;
-    static mut g_cpu: Cpu;
     fn run_pad(port: c_int) -> c_uint;
     fn run_frame_done();
+    fn session_note_trap(line: *const c_char);
     fn write(file: c_int, bytes: *const c_void, count: usize) -> isize;
     fn exit(status: c_int) -> !;
 }
 
-/// The start of `struct cpu` in m68k.h.
-#[repr(C)]
-pub struct Cpu {
-    _registers: [u32; 18],
-    _flags: [u8; 7],
-    pub irq: u8,
-    pub cycles: i64,
-    pub cycle_end: i64,
-    _pending: i64,
-    pub refresh_deadline: i64,
+/// In the web page only Emscripten's own `write` and `exit` reach the player.
+fn print_error(message: &str) {
+    // SAFETY: the pointer and the length are those of a string.
+    unsafe { write(STDERR, message.as_ptr().cast(), message.len()) };
 }
 
-/// Ends the program. In the web page only Emscripten's own `write` and `exit` reach the player.
-pub fn stop(message: &str) -> ! {
-    // SAFETY: the pointer and the length are those of a string.
-    unsafe {
-        write(STDERR, message.as_ptr().cast(), message.len());
-        exit(EXIT_TRAP)
+/// Prints why the game cannot go on, and keeps it for the last line that the program prints.
+pub fn announce_trap(line: &str) {
+    print_error(&format!("{line}\n"));
+    if let Ok(line) = CString::new(line) {
+        // SAFETY: it copies the string.
+        unsafe { session_note_trap(line.as_ptr()) }
     }
+}
+
+pub fn exit_after_trap() -> ! {
+    // SAFETY: any thread may end the program.
+    unsafe { exit(EXIT_TRAP) }
+}
+
+pub fn stop(line: &str) -> ! {
+    announce_trap(line);
+    exit_after_trap()
 }
 
 /// Made at its first use, when the ROM is loaded.
@@ -111,19 +116,14 @@ unsafe extern "C" fn z80_untranslated(board: *mut SoundBoard) -> ! {
     unsafe { &*board }.stop_at_untranslated_address()
 }
 
-pub fn with_cpu<T>(use_it: impl FnOnce(&mut Cpu) -> T) -> T {
-    // SAFETY: the game runs on one thread, and the callers only change fields.
-    use_it(unsafe { (&raw mut g_cpu).as_mut_unchecked() })
-}
-
 /// Master clocks since the start of the frame.
 pub fn cpu_time() -> i64 {
-    with_cpu(|cpu| cpu.cycles)
+    CPU.cycles.get()
 }
 
 /// Lets time pass without the CPU, up to `time`.
 pub fn hold_cpu_until(time: i64) {
-    with_cpu(|cpu| cpu.cycles = cpu.cycles.max(time));
+    CPU.cycles.set(CPU.cycles.get().max(time));
 }
 
 #[unsafe(export_name = "hw_frame")]
@@ -172,7 +172,7 @@ pub fn interrupt_level_changed() {
 
 pub fn refresh_interrupt_level() {
     let level = with_vdp(|vdp| vdp.interrupt_level());
-    with_cpu(|cpu| cpu.irq = level);
+    CPU.irq.set(level);
 }
 
 pub fn read_pads() {
@@ -198,13 +198,12 @@ extern "C" fn hw_reset() {
     clock().reset();
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn hw_sync() {
+#[unsafe(export_name = "hw_sync")]
+pub extern "C" fn catch_up() {
     clock().catch_up();
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn hw_irq_ack() {
+pub fn acknowledge_interrupt() {
     with_vdp(Vdp::acknowledge_interrupt);
     refresh_interrupt_level();
 }
@@ -215,6 +214,7 @@ pub fn read_bus_word(address: u32) -> u16 {
         let byte = |place| memory.get(place).copied().unwrap_or(0xFF);
         u16::from_be_bytes([byte(place), byte(place + 1)])
     };
+    let address = address & 0xFF_FFFF;
     match address {
         // SAFETY: the ROM is loaded once and never changes after that.
         ..0x40_0000 => word_at(unsafe { &rom[..rom_size as usize] }, address as usize),
@@ -223,6 +223,26 @@ pub fn read_bus_word(address: u32) -> u16 {
         // SAFETY: the game runs on one thread, and nothing writes the RAM during this read.
         _ => word_at(unsafe { &*ram.get() }, (address & 0xFFFF) as usize),
     }
+}
+
+pub fn read_long(address: u32) -> u32 {
+    u32::from(read_bus_word(address)) << 16 | u32::from(read_bus_word(address.wrapping_add(2)))
+}
+
+pub fn write_bus_word(address: u32, value: u16) {
+    let address = address & 0xFF_FFFF;
+    if address >= 0xE0_0000 {
+        let place = (address & 0xFFFF) as usize;
+        // SAFETY: the game runs on one thread, and nothing borrows the RAM during this write.
+        unsafe { (&mut *ram.get())[place..place + 2].copy_from_slice(&value.to_be_bytes()) }
+    } else if address >= 0xA0_0000 {
+        devices::write_word(address, value);
+    }
+}
+
+pub fn write_long(address: u32, value: u32) {
+    write_bus_word(address, (value >> 16) as u16);
+    write_bus_word(address.wrapping_add(2), value as u16);
 }
 
 /// C reads the picture as `struct vdp` until the last C reader is ported.

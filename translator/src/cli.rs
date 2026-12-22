@@ -4,11 +4,11 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 
 use crate::database::Database;
-use crate::m68k_translate::{cycles, translate};
+use crate::m68k_translate::translate;
 use crate::ramcode::read_blocks;
 use crate::{game_module, z80};
 
-const USAGE: &str = "usage: ristar-translator exact|decomp|z80|wasm ROM OUT, or cycles OUT";
+const USAGE: &str = "usage: ristar-translator exact|decomp|z80|wasm ROM OUT";
 
 /// Leaves an unchanged file alone, so that only what changed is compiled again.
 fn write(path: &Path, contents: &[u8]) -> Result<()> {
@@ -21,9 +21,6 @@ fn write(path: &Path, contents: &[u8]) -> Result<()> {
 pub fn run() -> Result<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    if let ["cycles", out] = arguments[..] {
-        return write(Path::new(out), cycles().as_bytes());
-    }
     let [mode, rom, out] = arguments[..] else {
         bail!(USAGE);
     };

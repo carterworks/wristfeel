@@ -3,8 +3,6 @@
 
 #include <stdint.h>
 
-struct cpu;
-
 enum { M68K_TRANSFERS = 32 };
 
 struct m68k_transfer {
@@ -12,8 +10,9 @@ struct m68k_transfer {
   uint8_t kind;
 };
 
-extern struct m68k_transfer m68k_transfers[M68K_TRANSFERS];
-extern unsigned m68k_transfer_count;
-extern void (*m68k_trap_hook)(struct cpu *c, const char *line);
+extern struct m68k_transfers {
+  struct m68k_transfer kept[M68K_TRANSFERS];
+  unsigned count;
+} m68k_transfers;
 
 #endif

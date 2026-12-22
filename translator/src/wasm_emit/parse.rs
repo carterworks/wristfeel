@@ -2,8 +2,9 @@ use std::collections::{BTreeSet, HashMap};
 
 use crate::wasm_emit::error::{Error, ErrorKind};
 use crate::wasm_emit::ir::{
-    Address, BinOp, Call, CmpOp, DataObject, Expr, ExprKind, Function, FunctionDecl, LabelId,
-    LocalId, Origin, Place, Relocation, Signature, Stmt, Switch, Symbol, Target, Unit, Update,
+    Address, BinOp, Call, CallTarget, CmpOp, DataObject, Expr, ExprKind, Function, FunctionDecl,
+    LabelId, LocalId, Origin, Place, Relocation, Signature, Stmt, Switch, Symbol, Target, Unit,
+    Update,
 };
 use crate::wasm_emit::lex::{Token, TokenKind, literal_bytes};
 use crate::wasm_emit::preprocess::Preprocessed;
@@ -109,7 +110,7 @@ struct Declarator<'a> {
 
 enum Suffix<'a> {
     Array(Option<u32>),
-    Function(Params<'a>, bool),
+    Function(Params<'a>),
 }
 
 struct FnState<'a> {
@@ -122,7 +123,6 @@ struct FnState<'a> {
     label_first_use: Vec<Token<'a>>,
     callees: BTreeSet<String>,
     symbols: BTreeSet<Symbol>,
-    uses_stack: bool,
 }
 
 struct Parser<'a, 'p> {
@@ -334,7 +334,6 @@ impl<'a, 'p> Parser<'a, 'p> {
                 ty: CType::Function(Box::new(FuncType {
                     ret: int(IntKind::I32),
                     params: vec![void_ptr.clone(), void_ptr, int(IntKind::U32)],
-                    variadic: false,
                 })),
                 link: "memcmp".into(),
                 kind: GlobalKind::Function {
@@ -839,8 +838,8 @@ impl<'a, 'p> Parser<'a, 'p> {
                 suffixes.push(Suffix::Array(Some(size)));
             } else if self.peek_text() == "(" && (name.is_some() || abstract_ok || parenthesized) {
                 self.pos += 1;
-                let (list, variadic) = self.parameters()?;
-                suffixes.push(Suffix::Function(list, variadic));
+                let list = self.parameters()?;
+                suffixes.push(Suffix::Function(list));
             } else {
                 break;
             }
@@ -849,11 +848,10 @@ impl<'a, 'p> Parser<'a, 'p> {
         for (position, suffix) in suffixes.into_iter().enumerate().rev() {
             ty = match suffix {
                 Suffix::Array(size) => CType::Array(Box::new(ty), size),
-                Suffix::Function(list, variadic) => {
+                Suffix::Function(list) => {
                     let function = FuncType {
                         ret: ty,
                         params: list.iter().map(|(_, t)| t.clone()).collect(),
-                        variadic,
                     };
                     if position == 0 && !parenthesized {
                         params = Some(list);
@@ -868,25 +866,16 @@ impl<'a, 'p> Parser<'a, 'p> {
         Ok(Declarator { name, ty, params })
     }
 
-    fn parameters(&mut self) -> Result<(Params<'a>, bool), Error> {
+    fn parameters(&mut self) -> Result<Params<'a>, Error> {
         let mut params = Vec::new();
         if self.eat(")") {
-            return Ok((params, false));
+            return Ok(params);
         }
         if self.peek_text() == "void" && self.peek_at(1) == ")" {
             self.pos += 2;
-            return Ok((params, false));
+            return Ok(params);
         }
         loop {
-            if self.peek_text() == "..." {
-                let at = self.here();
-                self.pos += 1;
-                if params.is_empty() {
-                    return Err(self.invalid(at, "... without a parameter before it"));
-                }
-                self.expect(")")?;
-                return Ok((params, true));
-            }
             let at = self.here();
             let specifiers = self.specifiers()?;
             if specifiers.storage != Storage::None {
@@ -901,7 +890,7 @@ impl<'a, 'p> Parser<'a, 'p> {
             };
             params.push((declarator.name.map(|t| t.text), ty));
             if self.eat(")") {
-                return Ok((params, false));
+                return Ok(params);
             }
             self.expect(",")?;
         }
@@ -966,12 +955,8 @@ impl<'a, 'p> Parser<'a, 'p> {
     }
 
     fn signature(&self, function: &FuncType) -> Signature {
-        let mut params: Vec<VType> = function.params.iter().map(CType::vtype).collect();
-        if function.variadic {
-            params.push(VType::Ptr);
-        }
         Signature {
-            params,
+            params: function.params.iter().map(CType::vtype).collect(),
             ret: function.ret.vtype(),
         }
     }
@@ -1310,9 +1295,6 @@ impl<'a, 'p> Parser<'a, 'p> {
         params: &Params<'a>,
         specifiers: &Specifiers,
     ) -> Result<(), Error> {
-        if function.variadic {
-            return Err(self.refuse(name, "definitions of variadic functions"));
-        }
         self.declare_function(name, function, specifiers, true)?;
         let link = self
             .globals
@@ -1329,7 +1311,6 @@ impl<'a, 'p> Parser<'a, 'p> {
             label_first_use: Vec::new(),
             callees: BTreeSet::new(),
             symbols: BTreeSet::new(),
-            uses_stack: false,
         };
         for (param, ty) in params {
             let param =
@@ -1368,7 +1349,6 @@ impl<'a, 'p> Parser<'a, 'p> {
             origin: self.origin(name),
             callees: state.callees.into_iter().collect(),
             symbols: state.symbols.into_iter().collect(),
-            uses_stack: state.uses_stack,
         });
         Ok(())
     }
@@ -1589,9 +1569,6 @@ impl<'a, 'p> Parser<'a, 'p> {
         let ExprKind::Call(call) = value.kind else {
             return Err(self.invalid(at, "musttail return of something other than a call"));
         };
-        if !call.varargs.is_empty() {
-            return Err(self.refuse(at, "musttail calls of variadic functions"));
-        }
         out.push(Stmt::TailCall(*call));
         Ok(())
     }
@@ -2148,7 +2125,7 @@ impl<'a, 'p> Parser<'a, 'p> {
                 }
                 "(" => {
                     self.pos += 1;
-                    self.call(&operand, at)?
+                    self.call(operand, at)?
                 }
                 "->" | "." => {
                     self.pos += 1;
@@ -2198,7 +2175,7 @@ impl<'a, 'p> Parser<'a, 'p> {
         Ok(operand)
     }
 
-    fn call(&mut self, callee: &Operand<'a>, at: Token<'a>) -> Result<Operand<'a>, Error> {
+    fn call(&mut self, callee: Operand<'a>, at: Token<'a>) -> Result<Operand<'a>, Error> {
         let mut args = Vec::new();
         if !self.eat(")") {
             loop {
@@ -2211,8 +2188,22 @@ impl<'a, 'p> Parser<'a, 'p> {
                 self.expect(",")?;
             }
         }
-        let name = match callee {
-            Operand::Function(name) => name,
+        let (function, target, noreturn) = match callee {
+            Operand::Function(name) => {
+                let global = self.globals.get(name);
+                let global =
+                    global.ok_or_else(|| self.invalid(at, format!("{name} is not declared")))?;
+                let (CType::Function(function), GlobalKind::Function { noreturn, .. }) =
+                    (&global.ty, &global.kind)
+                else {
+                    return Err(self.invalid(at, format!("{name} is not a function")));
+                };
+                let (function, noreturn) = (function.clone(), *noreturn);
+                let link = global.link.clone();
+                self.note_function_use(name, at)?;
+                self.state()?.callees.insert(link.clone());
+                (function, CallTarget::Function(link), noreturn)
+            }
             Operand::PopCount => {
                 let [((value, ty), arg_at)] = <[_; 1]>::try_from(args)
                     .map_err(|_| self.invalid(at, "__builtin_popcount takes one argument"))?;
@@ -2227,54 +2218,33 @@ impl<'a, 'p> Parser<'a, 'p> {
                 return Ok(Operand::Value(expr, int(IntKind::I32)));
             }
             Operand::Value(..) | Operand::Local(..) | Operand::Memory(..) => {
-                return Err(self.refuse(at, "calls through pointers"));
+                let (pointer, ty) = self.value(callee, at)?;
+                let CType::Pointer(target) = ty else {
+                    return Err(self.invalid(at, "a call of a value"));
+                };
+                let CType::Function(function) = *target else {
+                    return Err(self.invalid(at, "a call through a data pointer"));
+                };
+                (function, CallTarget::Pointer(pointer), false)
             }
         };
-        let global = self
-            .globals
-            .get(name)
-            .cloned()
-            .ok_or_else(|| self.invalid(at, format!("{name} is not declared")))?;
-        let link = global.link.clone();
-        let (CType::Function(function), GlobalKind::Function { noreturn, .. }) =
-            (&global.ty, &global.kind)
-        else {
-            return Err(self.invalid(at, format!("{link} is not a function")));
-        };
-        let fixed = function.params.len();
-        if args.len() < fixed || (args.len() > fixed && !function.variadic) {
-            return Err(self.invalid(
-                at,
-                format!("{link} takes {fixed} arguments, got {}", args.len()),
-            ));
+        let expected = function.params.len();
+        if args.len() != expected {
+            let got = args.len();
+            return Err(self.invalid(at, format!("{expected} arguments expected, got {got}")));
         }
-        let mut converted = Vec::with_capacity(fixed);
-        let mut varargs = Vec::new();
-        for (index, ((value, ty), arg_at)) in args.into_iter().enumerate() {
-            match function.params.get(index) {
-                Some(param) => converted.push(self.convert(value, &ty, param, arg_at)?),
-                None => varargs.push(if let CType::Int(kind) = ty {
-                    convert_int(value, kind.promote())
-                } else if ty.is_pointer_like() {
-                    value
-                } else {
-                    return Err(self.refuse(arg_at, "a variadic argument of this type"));
-                }),
-            }
+        let mut converted = Vec::with_capacity(expected);
+        for (((value, ty), arg_at), param) in args.into_iter().zip(&function.params) {
+            converted.push(self.convert(value, &ty, param, arg_at)?);
         }
-        self.note_function_use(name, at)?;
-        let state = self.state()?;
-        state.callees.insert(link.clone());
-        state.uses_stack |= function.variadic;
         let call = Call {
-            callee: link,
+            target,
             args: converted,
-            varargs,
-            noreturn: *noreturn,
+            noreturn,
         };
         Ok(Operand::Value(
             Expr::new(ExprKind::Call(Box::new(call)), function.ret.vtype()),
-            function.ret.clone(),
+            function.ret,
         ))
     }
 
