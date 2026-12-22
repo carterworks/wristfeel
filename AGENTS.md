@@ -27,7 +27,7 @@ When the game stops at a trap, a jump target is missing from `db/`:
   Addresses, names and notes about them are fine.
 - Nothing in the game interprets ROM or RAM bytes as instructions at run time.
 - Never copy emulator source into `src/`.
-- Never weaken or dodge a check to get it to pass: no `allow`, `noqa` or `clang-format off`, no raised limit in
+- Never weaken or dodge a check to get it to pass: no comment that silences it, no raised limit in
   `tests/limits.py`. Only the owner changes those.
 - One change is one short branch off `main` and one pull request. Once it is merged, delete its branch and worktree.
   There is no second long-lived branch.

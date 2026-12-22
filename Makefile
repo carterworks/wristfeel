@@ -142,7 +142,7 @@ $(SITE_FILES): $(SITE)/%: web/%
 	cp $< $@
 
 # ---- checks ----
-.PHONY: test lint format test-movies test-sdl test-web rom-leaks movies-record verify next sync-points clean
+.PHONY: test lint lint-rust lint-hand lint-platform lint-text format test-movies test-sdl test-web rom-leaks movies-record verify next sync-points clean
 test:
 	@$(MAKE) all web-site
 	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-movies test-sdl test-web rom-leaks
@@ -158,10 +158,30 @@ movies-record: build
 
 # Needs no ROM: GitHub runs it on every pull request.
 C_FILES = $(shell git ls-files 'src/*.[ch]' 'tests/*.[ch]')
+# The other two backends need headers the lint shell does not have.
+TIDY_FILES = $(filter-out %backend_sdl.c %backend_web.c,$(wildcard src/platform/*.c))
 lint:
+	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-rust lint-hand lint-platform lint-text
+
+lint-rust:
 	cd translator && cargo fmt --check && cargo clippy --release --locked -- -D warnings
+
+lint-hand: build/lint/names.h
+	tests/hand.sh
+
+lint-platform: build/lint/names.h
+	@printf '%s\n' $(TIDY_FILES) | xargs -P $(JOBS) -I{} clang-tidy --quiet {} -- $(GAME_CFLAGS) -Ibuild/lint 2>/dev/null
+	@echo "PASS: clang-tidy, $(words $(TIDY_FILES)) files"
+
+build/lint/names.h: tools/names.py $(wildcard db/names/*.txt)
+	@mkdir -p $(@D)
+	python3 tools/names.py > $@
+
+lint-text:
 	@clang-format --dry-run -Werror $(C_FILES)
 	ruff format --check --quiet && ruff check --quiet
+	ast-grep test -c tests/ast-grep/sgconfig.yml --skip-snapshot-tests
+	ast-grep scan -c tests/ast-grep/sgconfig.yml --report-style short src tests web
 	python3 tests/limits.py
 
 format:

@@ -59,12 +59,11 @@ static int z80_running(void) { return s.released && !s.requested && g_z80.image_
 
 static void z80_advance(int64_t target)
 {
-  int64_t start, now;
+  int64_t now;
 
   if (!z80_running()) return;
   now = z80_now();
   if (target <= now) return;
-  start = g_z80.cycles;
   z80_run(&g_z80, (target - now + Z80_MCLK_PER_T - 1) / Z80_MCLK_PER_T);
 }
 

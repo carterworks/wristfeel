@@ -1,0 +1,40 @@
+# A rule whose pattern matches nothing passes everything: each one must refuse these.
+id: hand-include
+valid: ['#include "names.h"']
+invalid: ['#include "bus.h"', '#include <stdlib.h>']
+---
+id: hand-define
+valid: ['#define DEFAULT_SEED 0x2A6D365Au']
+invalid: ['#define twice 2', '#define TWICE(v) ((v) * 2)', "#ifdef A\n#endif", '#pragma once']
+---
+id: hand-compiler-extension
+valid: ['uint8_t low = (uint8_t)high;']
+invalid: ['int f(void) { return __builtin_popcount(3); }', 'volatile int low;', 'int low __attribute__((unused));']
+---
+id: hand-sync-address
+valid: ['void f(void) { SYNC(0x006594); }']
+invalid: ['void f(void) { SYNC(26004); }', 'void f(void) { SYNC(ADDRESS); }']
+---
+id: hand-charge-argument
+valid: ['void f(void) { CHARGE(70 + 2 * (clocks + 14)); }']
+invalid: ['void f(void) { CHARGE(70 + c->x); }', 'void f(void) { CHARGE(71 - 1); }', 'void f(void) { CHARGE(clocks()); }']
+---
+id: hand-literal-address
+valid: ['void f(void) { wr16(c->a[0] + field, 0x1234); }']
+invalid: ['void f(void) { wr16(0xFFFF1234u, low); }', 'void f(void) { low = rd8(c->a[0] + PLACE); }']
+---
+id: no-goto
+valid: ['void f(void) { return; }']
+invalid: ["void f(void) { goto end; end: return; }"]
+---
+id: no-var
+valid: ['const a = 1;']
+invalid: ['var a = 1;']
+---
+id: strict-equality
+valid: ['a === b;']
+invalid: ['a == b;', 'a != b;']
+---
+id: no-html-strings
+valid: ['a.textContent = b;']
+invalid: ['a.innerHTML = b;', 'eval(b);']

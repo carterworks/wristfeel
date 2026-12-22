@@ -338,7 +338,7 @@ static int is_session_name(const struct dirent *entry)
   size_t length = strlen(name);
   size_t suffix = strlen(kept_suffix);
 
-  if (length < 17 + suffix || strcmp(name + length - suffix, kept_suffix)) return 0;
+  if (length < 17 + suffix || strcmp(name + length - suffix, kept_suffix) != 0) return 0;
   for (size_t i = 0; i < length - suffix; i++) {
     int digit = name[i] >= '0' && name[i] <= '9';
     if (i == 8 || i == 15) {

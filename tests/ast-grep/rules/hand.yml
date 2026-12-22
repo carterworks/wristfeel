@@ -1,0 +1,90 @@
+# What clang-query cannot see in a hand-written function, because the preprocessor has removed it.
+id: hand-include
+language: c
+severity: error
+files: [src/game/hand/*.c]
+message: include only m68k.h, m68k_hand.h and names.h
+rule:
+  kind: preproc_include
+  not: { regex: '^#include "(m68k|m68k_hand|names)\.h"\s*$' }
+---
+id: hand-define
+language: c
+severity: error
+files: [src/game/hand/*.c]
+message: a macro is an UPPER_CASE constant; write a static function for anything else
+rule:
+  any:
+    - { kind: preproc_def, not: { regex: '^#define [A-Z][A-Z0-9_]* [^\\#]+$' } }
+    - { kind: preproc_function_def }
+    - { kind: preproc_ifdef }
+    - { kind: preproc_if }
+    - { kind: preproc_call }
+---
+id: hand-compiler-extension
+language: c
+severity: error
+files: [src/game/hand/*.c]
+message: no builtin, attribute, volatile or typeof
+rule:
+  any:
+    - { kind: identifier, regex: '^(__|_[A-Z]|typeof)' }
+    - { kind: type_identifier, regex: '^(__|_[A-Z]|typeof)' }
+    - { kind: attribute_specifier }
+    - { kind: type_qualifier, regex: '^(volatile|_|__)' }
+---
+id: hand-sync-address
+language: c
+severity: error
+files: [src/game/hand/*.c]
+message: SYNC takes the address as a hexadecimal literal
+rule:
+  kind: call_expression
+  all: [{ has: { field: function, regex: '^SYNC$' } }]
+  not: { regex: '^SYNC\(0x[0-9A-F]{6}\)$' }
+---
+id: hand-charge-argument
+language: c
+severity: error
+files: [src/game/hand/*.c]
+message: CHARGE adds and multiplies literals and local variables, nothing else
+rule:
+  kind: call_expression
+  all: [{ has: { field: function, regex: '^CHARGE$' } }]
+  any:
+    - { regex: '^CHARGE\(\s*\)$' }
+    - has:
+        stopBy: end
+        any:
+          - { kind: call_expression }
+          - { kind: field_expression }
+          - { kind: subscript_expression }
+          - { kind: cast_expression }
+          - { kind: unary_expression }
+          - { kind: pointer_expression }
+          - { kind: conditional_expression }
+          - { kind: assignment_expression }
+          - { kind: update_expression }
+          - { kind: sizeof_expression }
+          - { kind: comma_expression }
+          - { kind: binary_expression, not: { has: { field: operator, regex: '^[+*]$' } } }
+---
+id: hand-literal-address
+language: c
+severity: error
+files: [src/game/hand/*.c]
+message: use an address or a field of names.h
+utils:
+  first-argument:
+    nthChild: 1
+    inside:
+      kind: argument_list
+      inside: { kind: call_expression, has: { field: function, regex: '^(rd|wr)(8|16|32)$' } }
+rule:
+  all:
+    - any:
+        - { kind: number_literal, not: { inside: { kind: subscript_expression } } }
+        - { kind: identifier, regex: '^[A-Z][A-Z0-9_]*$' }
+    - any:
+        - matches: first-argument
+        - inside: { stopBy: end, matches: first-argument }

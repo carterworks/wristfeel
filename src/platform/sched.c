@@ -162,17 +162,17 @@ void hw_sync(struct cpu *c)
   int changed = irq_recompute;
   irq_recompute = 0;
 
-  for (;;) {
-    int64_t when = 0;
-    switch (earliest_event(c->cycles, &when)) {
+  int64_t when = 0;
+  for (enum event event = earliest_event(c->cycles, &when); event != EV_NONE;
+       event = earliest_event(c->cycles, &when)) {
+    switch (event) {
     case EV_LINE_START: changed |= line_start(); break;
     case EV_VINT_POINT: changed |= vint_point(); break;
     case EV_FRAME_END: frame_end(c); break;
-    case EV_NONE: goto done;
+    case EV_NONE: break;
     }
   }
 
-done:
   if (changed) c->irq = (uint8_t)vdp_irq_level();
   c->cycle_end = next_event_time(c);
 }

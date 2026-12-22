@@ -1,0 +1,25 @@
+id: no-goto
+language: c
+severity: error
+message: no goto
+rule: { kind: goto_statement }
+---
+id: no-var
+language: js
+severity: error
+message: const, or let
+rule: { kind: variable_declaration }
+---
+id: strict-equality
+language: js
+severity: error
+message: compare with === and !==
+rule:
+  any: [{ pattern: $A == $B }, { pattern: $A != $B }]
+---
+id: no-html-strings
+language: js
+severity: error
+message: build elements, not HTML strings
+rule:
+  any: [{ pattern: $A.innerHTML = $B }, { pattern: $A.outerHTML = $B }, { pattern: eval($A) }]
