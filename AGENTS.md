@@ -1,8 +1,11 @@
 # Ristar as a native program
 
+Rust is the only compiled language we write; the C and Python still here are being ported, so add none.
+
 `translator/` (Rust) turns the ROM into C, or into WebAssembly in the browser, using the code addresses
 listed in `db/`. `src/platform` is the console's hardware. `src/game/hand/` holds the readable C that replaces
 translated functions in the decompiled build; `src/game/replacements.txt` lists it.
+`tools/` is the developers' program, `ristar-dev`: one subcommand per script.
 
 ## Commands
 
@@ -19,7 +22,7 @@ To decompile a function: write `hand_ADDR` in `src/game/hand/fn_ADDR.c`, add its
 then `./dev verify` and `./dev test-movies`.
 
 When the game stops at a trap, a jump target is missing from `db/`:
-`./dev -- python3 tools/trap_to_db.py REPORT.trap` adds it. Never work around a trap in code.
+`./dev trap-to-db REPORT=FILE.trap` adds it. Never work around a trap in code.
 
 ## Rules
 
@@ -28,7 +31,7 @@ When the game stops at a trap, a jump target is missing from `db/`:
 - Nothing in the game interprets ROM or RAM bytes as instructions at run time.
 - Never copy emulator source into `src/`.
 - Never weaken or dodge a check to get it to pass: no comment that silences it, no raised limit in
-  `tests/limits.py`. Only the owner changes those.
+  `tools/src/limits.rs`. Only the owner changes those.
 - One change is one short branch off `main` and one pull request. Once it is merged, delete its branch and worktree.
   There is no second long-lived branch.
 - Replace, don't add beside: the old way goes in the same pull request as the new one.

@@ -17,21 +17,22 @@ build decomp all: $(GEN)/.stamp build/gen-decomp/.stamp
 	@$(MAKE) -j$(JOBS) link-$@
 
 # ---- translation ----
-RUST_SOURCES := $(shell find translator -name '*.rs' -o -name '*.toml') translator/Cargo.lock
+RUST_SOURCES := $(shell find translator tools -name '*.rs' -o -name '*.toml') translator/Cargo.lock
 DB := $(wildcard db/*.txt db/z80/*) src/game/replacements.txt
 
 $(CARGO)/.stamp: $(RUST_SOURCES)
-	cd translator && cargo build --release --locked -j$(JOBS)
+	cd translator && cargo build --release --locked --workspace -j$(JOBS)
 	@touch $@
 
 $(ROM):
 	$(error copy your own dump of Ristar (USA, Europe) to $(ROM))
 
-$(GEN)/names.h: tools/names.py $(wildcard db/names/*.txt)
-	@mkdir -p $(GEN)
-	python3 tools/names.py > $@
-
 TRANSLATE := $(CARGO)/ristar-translator
+DEV := $(CARGO)/ristar-dev
+$(GEN)/names.h build/lint/names.h: $(CARGO)/.stamp $(wildcard db/names/*.txt)
+	@mkdir -p $(@D)
+	$(DEV) names > $@
+
 $(GEN)/.stamp: $(CARGO)/.stamp $(DB) $(ROM) $(GEN)/names.h
 	cd rom && sha1sum -c --quiet SHA1SUMS
 	@mkdir -p $(GEN)/z80
@@ -98,7 +99,7 @@ WASM_TRANSLATOR := build/cargo/wasm32-unknown-unknown/release/ristar_translator.
 web-site: $(SITE_FILES) $(SITE)/ristar-web.js $(SITE)/version.js $(SITE)/licenses.txt
 
 web-serve: web-site
-	python3 tools/web_serve.py
+	$(DEV) serve
 
 build/web-obj/gen_cycles.c: $(CARGO)/.stamp
 	@mkdir -p $(@D)
@@ -133,16 +134,16 @@ $(SITE)/ristar-translator.wasm: $(RUST_SOURCES) $(DB) $(wildcard src/platform/*.
 $(SITE)/version.js: $(SITE)/ristar-translator.wasm
 	printf 'self.RISTAR_TRANSLATOR_ID = "%s";\n' "$$(sha256sum $< | cut -c1-16)" > $@
 
-$(SITE)/licenses.txt: tools/web_notices.py $(RUST_SOURCES)
+$(SITE)/licenses.txt: $(CARGO)/.stamp
 	@mkdir -p $(@D)
-	python3 $< --emscripten-root "$$(em-config EMSCRIPTEN_ROOT)" --crates-manifest translator/Cargo.toml > $@
+	$(DEV) notices "$$(em-config EMSCRIPTEN_ROOT)" > $@
 
 $(SITE_FILES): $(SITE)/%: web/%
 	@mkdir -p $(@D)
 	cp $< $@
 
 # ---- checks ----
-.PHONY: test lint lint-rust lint-hand lint-platform lint-text format test-movies test-sdl test-web rom-leaks movies-record verify next sync-points clean
+.PHONY: test lint lint-rust lint-hand lint-platform lint-text format test-movies test-sdl test-web rom-leaks movies-record verify next sync-points trap-to-db clean
 test:
 	@$(MAKE) all web-site
 	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-movies test-sdl test-web rom-leaks
@@ -150,11 +151,11 @@ test:
 
 # ALL=1 replays every movie instead of the short ones.
 test-movies: all
-	python3 tests/movies.py $(if $(ALL),--all)
+	$(DEV) movies $(if $(ALL),--all)
 
 # Only for a new movie: what the exact build plays never changes.
 movies-record: build
-	python3 tests/movies.py --record
+	$(DEV) movies --record
 
 # Needs no ROM: GitHub runs it on every pull request.
 C_FILES = $(shell git ls-files 'src/*.[ch]' 'tests/*.[ch]')
@@ -164,7 +165,7 @@ lint:
 	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-rust lint-hand lint-platform lint-text
 
 lint-rust:
-	cd translator && cargo fmt --check && cargo clippy --release --locked -- -D warnings
+	cd translator && cargo fmt --all --check && cargo clippy --release --locked --workspace -- -D warnings
 
 lint-hand: build/lint/names.h
 	tests/hand.sh
@@ -173,19 +174,15 @@ lint-platform: build/lint/names.h
 	@printf '%s\n' $(TIDY_FILES) | xargs -P $(JOBS) -I{} clang-tidy --quiet {} -- $(GAME_CFLAGS) -Ibuild/lint 2>/dev/null
 	@echo "PASS: clang-tidy, $(words $(TIDY_FILES)) files"
 
-build/lint/names.h: tools/names.py $(wildcard db/names/*.txt)
-	@mkdir -p $(@D)
-	python3 tools/names.py > $@
-
-lint-text:
+lint-text: $(CARGO)/.stamp
 	@clang-format --dry-run -Werror $(C_FILES)
 	ruff format --check --quiet && ruff check --quiet
 	ast-grep test -c tests/ast-grep/sgconfig.yml --skip-snapshot-tests
 	ast-grep scan -c tests/ast-grep/sgconfig.yml --report-style short src tests web
-	python3 tests/limits.py
+	$(DEV) limits
 
 format:
-	cd translator && cargo fmt
+	cd translator && cargo fmt --all
 	@clang-format -i $(C_FILES)
 	ruff check --fix --exit-zero --quiet && ruff format --quiet
 
@@ -209,7 +206,7 @@ test-web: build web-site
 	tests/web/check.sh
 
 rom-leaks: web-site
-	python3 tests/rom_leaks.py
+	$(DEV) rom-leaks
 
 # FN="ADDR ..." or FN=all; without it, the hand-written files git sees as changed.
 verify: $(GEN)/.stamp
@@ -220,6 +217,10 @@ next: $(GEN)/.stamp
 
 sync-points: $(GEN)/.stamp
 	python3 tools/verify/leaf.py sync $(FN)
+
+# REPORT is the file the game wrote when it stopped at a trap.
+trap-to-db: $(CARGO)/.stamp
+	$(DEV) trap-to-db $(REPORT)
 
 clean:
 	rm -rf build
