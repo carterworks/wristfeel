@@ -391,7 +391,9 @@ impl<'a> Parser<'_, 'a> {
                     "*" => Shape::Dereference,
                     _ => Shape::Other,
                 };
-                Some(Node::new(shape, at, operand.end, vec![operand]).valued(value, true))
+                // `!BIT` is judged as BIT: its value depends on how wide BIT is.
+                let compound = operator != "~" || operand.compound;
+                Some(Node::new(shape, at, operand.end, vec![operand]).valued(value, compound))
             }
             _ => match self.cast_words(at) {
                 Some((words, close)) => {
