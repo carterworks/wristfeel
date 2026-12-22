@@ -20,6 +20,11 @@ wait
 cmp "$run/headless/hashes.txt" "$run/typed/hashes.txt" || fail "typed keys play differently from the movie"
 ! cmp -s "$run/idle/hashes.txt" "$run/typed/hashes.txt" || fail "the comparison does not notice missing keys"
 
+mkfifo "$run/stalled"
+SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=$run/stalled "${game[@]}" --frames 20 2> "$run/stalled.log" || fail "stalled sound: exit status $?"
+grep -q "'disk' .* failed: opening the audio device did not return in time (3 s); sound is off" "$run/stalled.log" \
+  || fail "stalled sound: $(cat "$run/stalled.log")"
+
 while IFS='|' read -r quit frames want; do
   SDL_INPUT_QUIT=$quit "${game[@]}" --frames 80 --out "$run/$quit" 2> "$run/$quit.log" > /dev/null \
     || fail "$quit: exit status $?"
