@@ -15,9 +15,11 @@ const nativeIdle = args.get("native-idle");
 const nativeLevel = args.get("native-level");
 const keysOnly = args.has("keys-only");
 const singleQuery = args.get("query");
+const romFile = args.get("rom-file");
 
-if (!port || !nativeIdle || !nativeLevel) {
+if (!port || !nativeIdle || !nativeLevel || !romFile) {
   console.error("usage: browser_check.mjs --port N --native-idle FILE --native-level FILE " +
+    "--rom-file FILE " +
     "[--shots DIR]");
   process.exit(2);
 }
@@ -94,6 +96,86 @@ async function waitForDevTools(profile, spawnError) {
     await sleep(100);
   }
   throw new Error("chromium did not write DevToolsActivePort");
+}
+
+// What a player does, on a browser that has seen nothing: a wrong file, the right one,
+// sound at the first key, a second visit that starts from the saved copy, and deleting it.
+async function playerJourney({ cdp, evaluate, base, profile }) {
+  const stats = () => evaluate("window.__stats()");
+  const statusText = () => evaluate("document.getElementById('rom-status').textContent");
+  const progress = () => evaluate("window.__testState.progress.join(' | ')");
+  const click = (id) => evaluate("document.getElementById('" + id + "').click()");
+  const loadPage = async () => {
+    await evaluate("window.__stale = true; location.href = " + JSON.stringify(base + "/"));
+    await waitFor("the page", () => evaluate("!window.__stale && !!window.__stats"), 20000);
+  };
+  const choose = async (file) => {
+    const { root } = await cdp.send("DOM.getDocument");
+    const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#file" });
+    await cdp.send("DOM.setFileInputFiles", { nodeId, files: [file] });
+  };
+  const playing = (what) => waitFor(what, async () => {
+    const error = await evaluate("window.__testState.error");
+    if (error) throw new Error(error);
+    const now = await stats();
+    return now.running && now.frame > 30;
+  }, 120000);
+  const expect = (what, ok) => {
+    if (!ok) throw new Error("player journey: " + what);
+  };
+
+  await loadPage();
+  await evaluate("caches.delete('ristar-game')");
+  await loadPage();
+  expect("Play is offered with nothing saved", await evaluate("document.getElementById('saved').hidden"));
+
+  const wrong = path.join(profile, "wrong.md");
+  fs.writeFileSync(wrong, "not a ROM");
+  await choose(wrong);
+  await waitFor("the wrong file to be refused", async () =>
+    (await statusText()).startsWith("This is not the ROM"), 10000);
+
+  await loadPage();
+  const firstStart = Date.now();
+  await choose(romFile);
+  await playing("the first visit's game");
+  const firstSeconds = (Date.now() - firstStart) / 1000;
+  expect("the first visit did not translate", (await progress()).includes("Translating"));
+
+  await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Shift", code: "ShiftLeft",
+    windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16 });
+  await waitFor("sound", async () => (await stats()).sound, 10000);
+  await waitFor("the title music", async () => (await stats()).loudest > 1000, 60000);
+  const before = await stats();
+  const started = Date.now();
+  await sleep(10000);
+  const after = await stats();
+  const seconds = (Date.now() - started) / 1000;
+  const soundRate = (after.soundPlayed - before.soundPlayed) / seconds;
+  const soundFps = (after.frame - before.frame) / seconds;
+  console.log("sound played=" + soundRate.toFixed(0) + "/s fps=" + soundFps.toFixed(2)
+    + " queued=" + after.soundQueued + " loudest=" + after.loudest);
+  expect("the sound runs at " + soundRate.toFixed(0) + " samples a second",
+    soundRate > 46500 && soundRate < 49500);
+  expect("with sound the game runs at " + soundFps.toFixed(2) + " fps", soundFps > 58.5 && soundFps < 61.5);
+
+  await loadPage();
+  await waitFor("Play to be offered", () => evaluate("!document.getElementById('saved').hidden"), 5000);
+  const secondStart = Date.now();
+  await click("play");
+  await playing("the second visit's game");
+  const secondSeconds = (Date.now() - secondStart) / 1000;
+  expect("the second visit translated again", !(await progress()).includes("Translating"));
+
+  await loadPage();
+  await waitFor("Play to be offered", () => evaluate("!document.getElementById('saved').hidden"), 5000);
+  const page = await cdp.send("Page.captureScreenshot", { format: "png" });
+  fs.writeFileSync(path.join(shots, "page.png"), Buffer.from(page.data, "base64"));
+  await click("forget");
+  await waitFor("Play to go away", () => evaluate("document.getElementById('saved').hidden"), 5000);
+  expect("something is still saved", !(await evaluate("caches.has('ristar-game')")));
+  console.log("journey first_visit=" + firstSeconds.toFixed(1) + " second_visit="
+    + secondSeconds.toFixed(1));
 }
 
 async function main() {
@@ -287,6 +369,8 @@ async function main() {
     console.log("paced frames=" + (end.frame - start.frame) +
       " seconds=" + ((wallEnd - wallStart) / 1000).toFixed(3) +
       " fps=" + fps.toFixed(2));
+
+    await playerJourney({ cdp, evaluate, base, profile });
 
     const fpsOk = fps >= 59 && fps <= 61;
     console.log("idle600=" + (idleEqual ? "equal" : "differs"));

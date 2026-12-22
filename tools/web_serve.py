@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Serve the browser bundle from build/web with the headers SharedArrayBuffer needs.
+"""Serve the page from build/site with the headers SharedArrayBuffer needs.
 
 The test-only routes exist so the browser check can hand the page the user's own
-ROM and a movie without copying either into build/web. They are disabled unless
+ROM and a movie without copying either into build/site. They are disabled unless
 --test-rom is given, the server binds 127.0.0.1 only, and every request is
 checked against that address as well.
 """
@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BUNDLE = os.path.join(ROOT, "build", "web")
+BUNDLE = os.path.join(ROOT, "build", "site")
 ROM = os.path.join(ROOT, "rom", "ristar.md")
 MOVIES = os.path.join(ROOT, "movies")
 MOVIE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")

@@ -2,8 +2,11 @@ WEB_OBJDIR := $(BUILD)/web-obj
 WEB_OUTDIR := $(BUILD)/web
 WEB_JS := $(WEB_OUTDIR)/ristar-headless.js
 WEB_WASM := $(WEB_OUTDIR)/ristar-headless.wasm
-WEB_BROWSER_JS := $(WEB_OUTDIR)/ristar-web.js
-WEB_BROWSER_WASM := $(WEB_OUTDIR)/ristar-web.wasm
+# Everything a web server serves, and nothing else: no file here comes from the ROM.
+WEB_SITE_DIR := $(BUILD)/site
+WEB_BROWSER_JS := $(WEB_SITE_DIR)/ristar-web.js
+WEB_BROWSER_WASM := $(WEB_SITE_DIR)/ristar-web.wasm
+WEB_BROWSER_RECORD := $(WEB_OUTDIR)/ristar-web.js.objs
 
 WEB_EMCC ?= emcc
 WEB_CFLAGS := -O2 -mtail-call -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
@@ -19,7 +22,9 @@ WEB_LINK_FLAGS := -O2 -mtail-call -sENVIRONMENT=node -sNODERAWFS=1 \
 # and blocks in web_pace(), which is allowed in a worker and lets the page stay
 # responsive. SharedArrayBuffer carries the pad, frame counter and pixels; that is
 # why web_serve.py sends COOP/COEP. No pthread runtime and no Asyncify.
-WEB_BROWSER_LINK_FLAGS := -O2 -mtail-call -sENVIRONMENT=web,worker -sMODULARIZE=1 \
+# The game is a side module the page translates from the player's ROM, so this is a main
+# module, linked against the same stand-in as in mk/wasm_side.mk.
+WEB_BROWSER_LINK_FLAGS := -O2 -mtail-call -sMAIN_MODULE=2 -sAUTOLOAD_DYLIBS=0 -sENVIRONMENT=web,worker -sMODULARIZE=1 \
   -sEXPORT_NAME=createRistar -sINVOKE_RUN=0 -sFORCE_FILESYSTEM=1 \
   -sEXPORTED_RUNTIME_METHODS=HEAPU8,FS,callMain \
   -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sEXIT_RUNTIME=1 \
@@ -32,7 +37,8 @@ WEB_OBJS := $(WEB_GEN_OBJS) $(patsubst %.c,$(WEB_OBJDIR)/%.o,$(WEB_SRCS))
 
 WEB_BROWSER_BACKEND_SRC := src/platform/backend_web.c
 WEB_BROWSER_SRCS := $(GAME_SHARED_SRCS) $(GAME_GAME_SRCS) $(WEB_BROWSER_BACKEND_SRC)
-WEB_BROWSER_OBJS := $(WEB_GEN_OBJS) $(patsubst %.c,$(WEB_OBJDIR)/%.o,$(WEB_BROWSER_SRCS))
+WEB_BROWSER_OBJS := $(WEB_SIDE_OBJDIR)/gen/gen_cycles.o \
+  $(patsubst %.c,$(WEB_SIDE_OBJDIR)/%.o,$(WEB_BROWSER_SRCS))
 
 WEB_RECORDS_UPDATED := $(shell \
   write_record() { \
@@ -45,11 +51,12 @@ WEB_RECORDS_UPDATED := $(shell \
   }; \
   if [ -d $(BUILD)/gen ]; then \
     write_record $(WEB_JS).objs $(WEB_OBJS); \
-    write_record $(WEB_BROWSER_JS).objs $(WEB_BROWSER_OBJS); \
+    write_record $(WEB_BROWSER_RECORD) $(WEB_BROWSER_OBJS); \
   fi)
 
-WEB_SITE_FILES := index.html style.css shared.js main.js worker.js
-WEB_SITE := $(addprefix $(WEB_OUTDIR)/,$(WEB_SITE_FILES))
+WEB_SITE_FILES := index.html style.css shared.js main.js worker.js audio.js
+WEB_SITE = $(addprefix $(WEB_SITE_DIR)/,$(WEB_SITE_FILES) ristar-translator.wasm version.js) \
+  $(WEB_BROWSER_JS)
 WEB_PORT ?= 8123
 
 WEB_JOBS ?= 2
@@ -71,15 +78,22 @@ $(WEB_JS) $(WEB_WASM) &: $(WEB_OBJS) $(WEB_JS).objs $(wildcard $(BUILD)/gen/used
 	@mkdir -p $(dir $@)
 	$(WEB_EMCC) $(WEB_LINK_FLAGS) $(filter %.o,$^) -o $(WEB_JS)
 
-$(WEB_BROWSER_JS) $(WEB_BROWSER_WASM) &: $(WEB_BROWSER_OBJS) $(WEB_BROWSER_JS).objs $(wildcard $(BUILD)/gen/used_ops.txt)
+$(WEB_BROWSER_JS) $(WEB_BROWSER_WASM) &: $(WEB_BROWSER_OBJS) $(WEB_SIDE_GAME_ABI) $(WEB_BROWSER_RECORD)
 	@mkdir -p $(dir $@)
-	$(WEB_EMCC) $(WEB_BROWSER_LINK_FLAGS) $(filter %.o,$^) -o $(WEB_BROWSER_JS)
+	$(WEB_EMCC) $(WEB_BROWSER_LINK_FLAGS) $(filter %.o %.wasm,$^) -o $(WEB_BROWSER_JS)
 
-$(WEB_SITE): $(WEB_OUTDIR)/%: web/%
+$(addprefix $(WEB_SITE_DIR)/,$(WEB_SITE_FILES)): $(WEB_SITE_DIR)/%: web/%
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-.PHONY: web-build web-binaries web-smoke web-check web-check-objects web-serve \
+$(WEB_SITE_DIR)/ristar-translator.wasm: $(BUILD)/web-translator/ristar-translator.wasm
+	@mkdir -p $(dir $@)
+	cp $< $@
+
+$(WEB_SITE_DIR)/version.js: $(WEB_SITE_DIR)/ristar-translator.wasm
+	printf 'self.RISTAR_TRANSLATOR_ID = "%s";\n' "$$(sha256sum $< | cut -c1-16)" > $@
+
+.PHONY: web-build web-binaries web-site check-web-site web-smoke web-check web-check-objects web-serve \
   check-web-exact check-web-exact-control
 
 web-build: rom-check
@@ -87,7 +101,7 @@ web-build: rom-check
 	  { echo "FAIL: web-build build/gen has no generated C; run ./dev translate first"; exit 1; }
 	+@$(MAKE) --no-print-directory -j$(WEB_JOBS) web-binaries
 
-web-binaries: $(WEB_JS) $(WEB_BROWSER_JS) $(WEB_SITE)
+web-binaries: $(WEB_JS) $(WEB_SITE)
 
 # The native binary is the reference, but it belongs to the shared build tree and
 # another worker may be translating or editing it; this target must not rebuild it.
@@ -109,11 +123,14 @@ web-serve: web-build
 # from src/ or build/gen with no oracle dependency.
 WEB_RUNTIME_SYMBOLS := __funcs_on_exit __wasm_call_ctors _emscripten_stack_alloc \
   _emscripten_stack_restore emscripten_stack_get_current fflush
+# A main module also exports what Emscripten's dynamic loader calls, and memcmp, which
+# the game module imports.
+WEB_LOADER_SYMBOLS := __dl_seterr _emscripten_find_dylib calloc emscripten_get_sbrk_ptr \
+  setThrew memcmp
 
 web-check-objects: web-build
 	tools/check_game_objects.sh \
 	  --binary $(WEB_WASM) $(WEB_OBJS) \
-	  --binary $(WEB_BROWSER_WASM) $(WEB_BROWSER_OBJS) \
 	  --object-root $(WEB_OBJDIR)/gen/=$(BUILD)/gen/ \
 	  --object-root $(WEB_OBJDIR)/= \
 	  --source-tree src \
@@ -122,10 +139,26 @@ web-check-objects: web-build
 	  $(foreach symbol,$(WEB_RUNTIME_SYMBOLS),--allow-symbol $(symbol)) \
 	  $(foreach symbol,$(GAME_SHARED_SYMBOLS),--shared-symbol $(symbol)) \
 	  $(foreach object,$(GAME_ORACLE_CORE_OBJS),--oracle-object $(object))
+	tools/check_game_objects.sh \
+	  --binary $(WEB_BROWSER_WASM) $(WEB_BROWSER_OBJS) \
+	  --object-root $(WEB_SIDE_OBJDIR)/gen/=$(BUILD)/gen/ \
+	  --object-root $(WEB_SIDE_OBJDIR)/= \
+	  --source-tree src \
+	  --source-tree $(BUILD)/gen \
+	  --nm tests/web/llvm-nm.sh \
+	  $(foreach symbol,$(WEB_RUNTIME_SYMBOLS) $(WEB_LOADER_SYMBOLS),--allow-symbol $(symbol)) \
+	  $(foreach symbol,$(GAME_SHARED_SYMBOLS),--shared-symbol $(symbol)) \
+	  $(foreach object,$(GAME_ORACLE_CORE_OBJS),--oracle-object $(object))
 
 # Same reason as the -include at the end of mk/game.mk: the -MMD files list every header an
 # object really read, so a struct cpu layout change rebuilds the web objects compiled against it.
 -include $(wildcard $(sort $(WEB_OBJS:.o=.d) $(WEB_BROWSER_OBJS:.o=.d)))
+
+# The folder to host. Unlike web-build it links no translated code, only build/gen/gen_cycles.c.
+web-site: $(WEB_SITE)
+
+check-web-site: web-build
+	@python3 tests/web/check_web_site.py $(WEB_SITE_DIR)
 
 check-web-exact: web-build
 	@python3 tests/web/check_web_exact.py

@@ -1,5 +1,9 @@
 # WebAssembly build of the headless game (step 1)
 
+Since 2026-12-21 the page is no longer linked with the translated game: the browser
+translates the ROM itself. `docs/notes/wasm_output.md`, "The page", replaces what this
+note says about the browser bundle; the node build below is unchanged.
+
 This note records the first end-to-end proof of the browser goal: the same C that
 builds the native headless game is compiled to WebAssembly with Emscripten, run
 under node, and produces the same per-frame hashes as the native binary. Nothing

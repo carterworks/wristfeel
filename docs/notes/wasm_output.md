@@ -263,6 +263,29 @@ and a 1.8 MB translator to download. The result is byte for byte the module of t
 command line tools. `check-web-translator` also scans the translator for runs of ROM
 bytes and requires a ROM with one changed bit to be refused.
 
-What this leaves for the page (step 3): run the translator in a worker, hand its
-bytes to the main module as a `blob:` URL, keep the module for the next visit, and
-build the main module for the browser backend.
+## The page
+
+`./dev web-site` builds `build/site`, the folder to host: 2.1 MB, ten files, none with
+anything from the ROM (`check-web-site`). `build/web` keeps the node build and the
+screenshots and is not for hosting.
+
+- `web/worker.js` runs the translator, hands the module to the platform's main module as
+  a `blob:` URL through `dynamicLibraries`, and then runs the game. The module can only
+  be given before `main`, so the platform is loaded after the ROM is chosen.
+- The ROM and the module are kept in the browser's Cache storage. The module's name has
+  the translator's hash (`version.js`), so a new translator replaces an old module. The
+  page offers Play and a button that deletes both.
+- Sound: the game writes a ring of 16384 frames in shared memory and `web/audio.js`, an
+  AudioWorklet, plays it at 48 kHz. As in `backend_sdl.c` the frame time follows the
+  queue (target 3072 frames, 64 ms), at most 2% either way. Browsers allow sound only
+  after a click or key press, so the page tries again at each one.
+- Gamepads with the browser's standard layout use the native mapping. There is no touch
+  input.
+- The page needs `SharedArrayBuffer`, so the server must send the COOP and COEP headers
+  (`tools/web_serve.py` does).
+
+`web-check` in headless Chromium: hashes equal to native at the five frames it compares,
+and a player's journey on a clean profile: a wrong file is refused, the ROM plays 7.6 s
+after it is chosen, sound plays at 47992 samples a second with the game at 59.96 frames
+a second, the second visit plays 0.8 s after Play, and deleting leaves nothing saved.
+Other browsers and a real sound device are untested.

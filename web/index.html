@@ -9,23 +9,25 @@
 <body>
 <main>
   <h1>Ristar <span>in the browser</span></h1>
-  <p class="note">Sound is not implemented yet.</p>
-
   <section id="picker" class="panel">
-    <p class="lead">Choose your own Sega Genesis dump of Ristar. The file is read in this
-      page, checked, written into the game's in-memory file system and never uploaded.</p>
-    <div id="drop" tabindex="0">
-      <strong>Drop rom/ristar.md here</strong>
+    <div id="saved" hidden>
+      <button id="play" class="button primary" type="button">Play</button>
+      <button id="forget" class="button" type="button">Delete the saved ROM</button>
+    </div>
+    <p class="lead">Drop your own ROM of Ristar (USA, Europe). It is translated here, in
+      your browser, and kept here for your next visit. It is never uploaded.</p>
+    <div id="drop">
+      <strong>Drop the ROM here</strong>
       <span>or</span>
       <label class="button" for="file">Choose ROM file</label>
       <input id="file" type="file">
     </div>
-    <p id="rom-status" class="status"></p>
+    <p id="rom-status" class="status" role="status"></p>
   </section>
 
   <section id="stage" class="panel" hidden>
     <div id="screen-wrap">
-      <canvas id="screen" width="320" height="224"></canvas>
+      <canvas id="screen" width="320" height="224" aria-label="The game screen"></canvas>
     </div>
     <div class="bar">
       <span id="fps">0.0 fps</span>
@@ -33,8 +35,6 @@
       <span id="pad">pad 00</span>
       <button id="stop" type="button">Stop</button>
     </div>
-    <p class="note">Sound is not implemented yet. Keyboard only: gamepad and touch
-      input are not wired up.</p>
   </section>
 
   <section id="test" class="panel" hidden>
@@ -45,22 +45,21 @@
   <section class="panel keys">
     <h2>Keys</h2>
     <table>
-      <tr><th>Pad button</th><th>Key</th></tr>
-      <tr><td>Up</td><td>Up arrow</td></tr>
-      <tr><td>Down</td><td>Down arrow</td></tr>
-      <tr><td>Left</td><td>Left arrow</td></tr>
-      <tr><td>Right</td><td>Right arrow</td></tr>
-      <tr><td>A</td><td>A or Z</td></tr>
-      <tr><td>B</td><td>S or X</td></tr>
-      <tr><td>C</td><td>D or C</td></tr>
-      <tr><td>Start</td><td>Return</td></tr>
-      <tr><td>Fullscreen</td><td>F11 or Alt+Return</td></tr>
-      <tr><td>Stop</td><td>Escape</td></tr>
+      <tr><th>Pad button</th><th>Key</th><th>Gamepad</th></tr>
+      <tr><td>Up</td><td>Up arrow</td><td>Up</td></tr>
+      <tr><td>Down</td><td>Down arrow</td><td>Down</td></tr>
+      <tr><td>Left</td><td>Left arrow</td><td>Left</td></tr>
+      <tr><td>Right</td><td>Right arrow</td><td>Right</td></tr>
+      <tr><td>A</td><td>A or Z</td><td>X</td></tr>
+      <tr><td>B</td><td>S or X</td><td>A</td></tr>
+      <tr><td>C</td><td>D or C</td><td>B</td></tr>
+      <tr><td>Start</td><td>Return</td><td>Start</td></tr>
+      <tr><td>Fullscreen</td><td>F11 or Alt+Return</td><td></td></tr>
+      <tr><td>Stop</td><td>Escape</td><td></td></tr>
     </table>
   </section>
 
-  <p class="note">Nothing from the ROM is in this page or the bundle around it. The
-    game runs as ahead-of-time compiled WebAssembly in a worker; no interpreter.</p>
+  <p class="note">This page contains nothing from the ROM.</p>
 </main>
 <script src="shared.js"></script>
 <script src="main.js"></script>

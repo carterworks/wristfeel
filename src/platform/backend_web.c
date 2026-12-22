@@ -19,6 +19,10 @@ EM_JS(int, web_quit, (void), {
   return Module.webQuitRequested() ? 1 : 0;
 });
 
+EM_JS(void, web_audio, (const int16_t *samples, int frame_count), {
+  Module.webAudio(samples, frame_count);
+});
+
 EM_JS(void, web_pace, (void), {
   Module.webPace();
 });
@@ -69,8 +73,8 @@ void plat_keep_keyboard(int keep)
 
 void plat_audio_submit(const int16_t *stereo_samples, int frame_count)
 {
-  (void)stereo_samples;
-  (void)frame_count;
+  if (!stereo_samples || frame_count <= 0) return;
+  web_audio(stereo_samples, frame_count);
 }
 
 void plat_pace_frame(void)

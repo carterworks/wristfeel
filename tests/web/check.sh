@@ -14,11 +14,8 @@ fail() {
 
 [ -x "$native" ] || fail "missing native binary $native (the shared build tree has no current build)"
 [ -f "$rom" ] || fail "missing ROM $rom"
-[ -f "$root/build/web/index.html" ] || fail "missing build/web/index.html (run ./dev web-build)"
-[ -f "$root/build/web/ristar-web.js" ] || fail "missing browser module (run ./dev web-build)"
-
-newer=$(find "$root/build/gen" -type f -newer "$root/build/web/ristar-web.wasm" -print -quit)
-[ -z "$newer" ] || fail "build/gen changed after the wasm module ($newer); rerun ./dev web-check"
+[ -f "$root/build/site/index.html" ] || fail "missing build/site/index.html (run ./dev web-build)"
+[ -f "$root/build/site/ristar-web.js" ] || fail "missing browser module (run ./dev web-build)"
 
 rm -rf "$runs"
 mkdir -p "$runs" "$shots"
@@ -56,6 +53,7 @@ fi
 set +e
 node "$root/tests/web/browser_check.mjs" \
   --port "$port" --shots "$shots" \
+  --rom-file "$rom" \
   --native-idle "$native_idle/hashes.txt" \
   --native-level "$native_level/hashes.txt" >"$runs/browser.log" 2>&1
 browser_status=$?
@@ -66,13 +64,15 @@ cat "$runs/browser.log"
 idle=$(awk -F= '$1 == "idle600" { print $2 }' "$runs/browser.log" | tail -1)
 level=$(awk -F= '$1 == "level1_1400" { print $2 }' "$runs/browser.log" | tail -1)
 fps=$(awk -F= '$1 == "fps" { print $2 }' "$runs/browser.log" | tail -1)
+journey=$(sed -n "s/^journey //p" "$runs/browser.log" | tail -1)
 keyboard=$(awk -F= '$1 == "keyboard" { print $2 }' "$runs/browser.log" | tail -1)
 
 [ "$idle" = "equal" ] || fail "idle600 hashes differ from the native build"
 [ "$level" = "equal" ] || fail "level1_1400 hashes differ from the native build"
 [ "$keyboard" = "1" ] || fail "real DOM ArrowRight never reached the game worker"
+[ -n "$journey" ] || fail "the player journey did not finish"
 [ -s "$shots/title.png" ] || fail "missing build/web/shots/title.png"
 [ -s "$shots/title-screen.png" ] || fail "missing build/web/shots/title-screen.png"
 [ -s "$shots/level1.png" ] || fail "missing build/web/shots/level1.png"
 
-echo "PASS: web-check idle600=$idle level1_1400=$level fps=$fps"
+echo "PASS: web-check idle600=$idle level1_1400=$level fps=$fps $journey"
