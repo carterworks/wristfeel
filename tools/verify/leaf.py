@@ -5206,7 +5206,7 @@ def readability_findings(source, insn_count, names, translated_body, fn,
                 "calls %s" % (line, name, known))
         else:
             add("R4", "line %d: #define %s is a RAM address with no "
-                "names.h name; add one with tools/names.py" % (line, name))
+                "names.h name; add one to db/names" % (line, name))
 
     if insn_count > 2:
         exits = sum(1 for token in code

@@ -14,7 +14,13 @@ rayon = "1.10"
 thiserror = "2.0.12"
 wasm-encoder = { version = "0.264", default-features = false, features = ["std"] }
 
-[lints.clippy]
+[lints]
+workspace = true
+
+[workspace]
+members = ["../tools"]
+
+[workspace.lints.clippy]
 clone_on_ref_ptr = "warn"
 cognitive_complexity = "warn"
 dbg_macro = "warn"

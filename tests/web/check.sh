@@ -7,8 +7,8 @@ rm -rf "$run"
 mkdir -p "$run"
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 
-python3 tools/web_serve.py --port 0 --test-rom > "$run/isolated.url" &
-python3 tools/web_serve.py --port 0 --plain-host > "$run/plain.url" &
+build/cargo/release/ristar-dev serve --port 0 --test-rom > "$run/isolated.url" &
+build/cargo/release/ristar-dev serve --port 0 --plain-host > "$run/plain.url" &
 for movie in "idle 900" "level1 2000"; do
   set -- $movie
   build/ristar-headless --rom rom/ristar.md --movie "movies/$1.txt" --frames "$2" --out "$run/$1" > /dev/null
