@@ -1,13 +1,11 @@
 //! Checks hand-written functions against the original.
 
-mod c_text;
 mod callers;
 mod calls;
 mod case;
 mod chain;
 mod check;
 mod checkable;
-mod clocks;
 mod counts;
 mod facts;
 mod flags;
@@ -20,23 +18,23 @@ mod listing;
 mod machine;
 mod object;
 mod readability;
-mod rust_text;
 mod states;
 mod sync_points;
 mod tables;
+mod text;
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
 use anyhow::{Result, ensure};
-use ristar_translator::{Database, Insn, Mode, Program, original_program, parse_hex};
+use ristar_translator::{Database, Insn, Mode, Program, original_program, parse_hex, sync_lists};
 
 pub use check::run;
 pub use in_rust::print_functions;
 
 use calls::{Code, operands};
-use checkable::{Checkable, sync_lists};
+use checkable::Checkable;
 
 struct Original {
     rom: Vec<u8>,

@@ -1,13 +1,15 @@
-//! How the game's crate, and the harness, build the hand-written functions that are in Rust.
+//! How the game's crate, and the harness, build the hand-written functions.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use anyhow::{Context, Result};
-use ristar_translator::{RUST_PREFIX, content_lines, parse_hex};
+use ristar_translator::{hand_symbol, sync_lists};
 
 use super::checkable::function_names;
+
+const ROOT: &str = "lib.rs";
 
 /// What a rewrite sees besides itself, in the game as in the harness.
 const SHARED: [&str; 4] = [
@@ -16,6 +18,8 @@ const SHARED: [&str; 4] = [
     "src/platform/places.rs",
     "src/game/prelude.rs",
 ];
+
+const REPLACEMENTS: &str = "src/game/replacements.txt";
 
 const CRATE: &str =
     "--edition=2024 --crate-type=lib --crate-name=rewrite --emit=obj -Dwarnings -Ccodegen-units=1";
@@ -66,61 +70,63 @@ pub mod places;
 pub mod prelude;
 "#;
 
-pub fn source(entry: i64) -> PathBuf {
+fn source(entry: i64) -> PathBuf {
     PathBuf::from(format!("src/game/hand/fn_{entry:06X}.rs"))
 }
 
 /// The module of a function, and what the translator's C calls.
 fn module(path: &str, entry: i64, name: &str, convention: &str) -> String {
+    let symbol = hand_symbol(entry);
     format!(
         "#[forbid(unsafe_code)]\n#[path = \"{path}/fn_{entry:06X}.rs\"]\nmod fn_{entry:06x};\n\
-         #[unsafe(no_mangle)]\npub extern \"{convention}\" fn {RUST_PREFIX}{entry:06X}(cpu: &ristar_platform::cpu::Cpu) \
+         #[unsafe(no_mangle)]\npub extern \"{convention}\" fn {symbol}(cpu: &ristar_platform::cpu::Cpu) \
          -> bool {{\n    ristar_platform::cpu::is_jump(fn_{entry:06x}::{name}(cpu))\n}}\n"
     )
 }
 
-/// Prints build/gen/functions.rs: the functions in Rust that src/game/replacements.txt lists.
+/// Prints build/gen/functions.rs: the functions that src/game/replacements.txt lists.
 pub fn print_functions() -> Result<()> {
     let names = function_names()?;
-    for (_, line) in content_lines(&fs::read_to_string("src/game/replacements.txt")?) {
-        let mut fields = line.split_whitespace();
-        let entry = parse_hex(fields.next().unwrap_or_default())?;
-        if fields.any(|field| field.starts_with(RUST_PREFIX)) {
-            let name = names.get(&entry);
-            let name = name.with_context(|| format!("db/names/functions.txt lacks {entry:06X}"))?;
-            print!("{}", module("../../src/game/hand", entry, name, "C"));
-        }
+    for entry in sync_lists(&fs::read_to_string(REPLACEMENTS)?)?.into_keys() {
+        let name = names.get(&entry);
+        let name = name.with_context(|| format!("db/names/functions.txt lacks {entry:06X}"))?;
+        print!("{}", module("../../src/game/hand", entry, name, "C"));
     }
     Ok(())
 }
 
-/// Writes the harness's crate around a copy of the rewrite, and returns its root.
-pub fn write_crate(entry: i64, directory: &Path) -> Result<PathBuf> {
+/// Writes the harness's crate around a copy of the rewrite, and returns the rewrite's text.
+pub fn write_crate(entry: i64, directory: &Path) -> Result<String> {
     let names = function_names()?;
     let name = names
         .get(&entry)
         .with_context(|| format!("add a name for {entry:06X} to db/names/functions.txt"))?;
     fs::create_dir_all(directory)?;
-    let root = directory.join("lib.rs");
     fs::write(
-        &root,
+        directory.join(ROOT),
         HARNESS_CRATE.to_string() + &module(".", entry, name, "C-unwind"),
     )?;
     fs::write(directory.join("bus.rs"), HARNESS_BUS)?;
     let rewrite = source(entry);
-    let copied = SHARED.map(Path::new);
-    for file in copied.into_iter().chain([rewrite.as_path()]) {
+    for file in SHARED {
+        let file = Path::new(file);
         let place = directory.join(file.file_name().context("a file has a name")?);
         fs::copy(file, place).with_context(|| file.display().to_string())?;
     }
-    Ok(root)
+    let text = fs::read_to_string(&rewrite).with_context(|| rewrite.display().to_string())?;
+    fs::write(directory.join(format!("fn_{entry:06X}.rs")), &text)?;
+    Ok(text)
 }
 
 /// Compiles the harness's crate as the game's crate is, or with every check that the compiler can add.
-pub fn compile(root: &Path, object: &Path, is_checked: bool) -> Result<Output> {
+pub fn compile(directory: &Path, object: &Path, is_checked: bool) -> Result<Output> {
     let level = if is_checked { CHECKED } else { OPTIMIZED };
     let flags = [CRATE, level].into_iter().flat_map(str::split_whitespace);
     let mut command = Command::new("rustc");
-    command.args(flags).arg("-o").arg(object).arg(root);
+    command
+        .args(flags)
+        .arg("-o")
+        .arg(object)
+        .arg(directory.join(ROOT));
     Ok(command.output()?)
 }

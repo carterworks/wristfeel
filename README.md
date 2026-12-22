@@ -6,7 +6,7 @@ Bring your own ROM of Ristar (USA, Europe) and drop it on the page. Your browser
 program and runs that. The ROM is never uploaded, and nothing in this repository or on the page is taken from it.
 
 The game's machine code is translated ahead of time to C (natively) or WebAssembly (in the browser); there
-is no emulator. Translated functions are being replaced one by one with readable Rust or C in `src/game/hand/`,
+is no emulator. Translated functions are being replaced one by one with readable Rust in `src/game/hand/`,
 each checked against the original.
 
 ## Play it natively

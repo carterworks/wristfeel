@@ -8,7 +8,7 @@ use crate::m68k_core::Flow;
 use crate::text::{Error, hex06};
 
 use super::program::{Program, hardware_address, writes_sr};
-use super::replacements::Replacements;
+use super::replacements::SyncLists;
 
 /// The most master clocks a hand-written function may charge at once.
 const MAX_LUMP_CLOCKS: i64 = 1120;
@@ -146,16 +146,16 @@ fn check_function(
     check_lumps(program, function, &boundaries)
 }
 
-pub fn validate_sync_lists(
-    program: &Program,
-    replacements: &Replacements,
-) -> Result<Vec<i64>, Error> {
+pub fn validate_sync_lists(program: &Program, sync_lists: &SyncLists) -> Result<Vec<i64>, Error> {
     let mut deferred = BTreeSet::new();
-    for (&addr, item) in replacements.iter() {
-        let Some(function) = program.functions().get(&addr) else {
-            continue;
-        };
-        let sync: BTreeSet<i64> = item.sync.iter().flatten().copied().collect();
+    for (&addr, points) in sync_lists {
+        let function = program.functions().get(&addr).ok_or_else(|| {
+            Error::new(format!(
+                "replacements.txt: {} is no function in the ROM",
+                hex06(addr)
+            ))
+        })?;
+        let sync: BTreeSet<i64> = points.iter().copied().collect();
         check_function(program, function, &sync)?;
         deferred.extend(
             function

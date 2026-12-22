@@ -8,9 +8,6 @@ use crate::m68k_emit::{CValue, Ctx, Flow, emit_insn, u32_literal};
 pub const HARDWARE_START: i64 = 0xA0_0000;
 pub const HARDWARE_END: i64 = 0xDF_FFFF;
 
-/// How `replacements.txt` tells the functions in Rust from those in C.
-pub const RUST_PREFIX: &str = "rust_";
-
 const TERMINAL_PREFIXES: [&str; 4] = [
     "goto ",
     "return;",
@@ -357,8 +354,9 @@ pub struct TranslatedBody {
 pub struct Program {
     analysis: Analysis,
     pc_highs: BTreeMap<i64, i64>,
-    replacements: BTreeMap<i64, String>,
-    external_wrappers: BTreeSet<i64>,
+    by_hand: BTreeSet<i64>,
+    /// Functions in RAM, which only the platform defines.
+    outside: BTreeSet<i64>,
     entries: Vec<i64>,
     costs: BTreeMap<i64, InstructionCost>,
 }
@@ -366,27 +364,19 @@ pub struct Program {
 impl Program {
     pub fn new(
         analysis: Analysis,
-        replacements: impl IntoIterator<Item = (i64, String)>,
+        by_hand: BTreeSet<i64>,
+        outside: BTreeSet<i64>,
         pc_highs: BTreeMap<i64, i64>,
     ) -> Program {
-        let replacements: BTreeMap<i64, String> = replacements
-            .into_iter()
-            .map(|(addr, symbol)| (mask(addr), symbol))
-            .collect();
-        let external_wrappers: BTreeSet<i64> = replacements
-            .keys()
-            .copied()
-            .filter(|addr| !analysis.functions.contains_key(addr))
-            .collect();
         let mut entries: Vec<i64> = analysis.functions.keys().copied().collect();
-        entries.extend(external_wrappers.iter().copied());
+        entries.extend(&outside);
         entries.sort_unstable();
         entries.dedup();
         Program {
             analysis,
             pc_highs,
-            replacements,
-            external_wrappers,
+            by_hand,
+            outside,
             entries,
             costs: BTreeMap::new(),
         }
@@ -409,10 +399,6 @@ impl Program {
         &self.analysis.functions
     }
 
-    pub fn replacements(&self) -> &BTreeMap<i64, String> {
-        &self.replacements
-    }
-
     pub fn costs(&self) -> &BTreeMap<i64, InstructionCost> {
         &self.costs
     }
@@ -426,7 +412,7 @@ impl Program {
     }
 
     pub fn is_translated(&self, target: i64) -> bool {
-        self.analysis.functions.contains_key(&target) || self.external_wrappers.contains(&target)
+        self.analysis.functions.contains_key(&target) || self.outside.contains(&target)
     }
 
     pub fn pc_high_of(&self, addr: i64) -> i64 {
@@ -445,7 +431,7 @@ impl Program {
     }
 
     pub fn name_of(&self, entry: i64) -> String {
-        if self.replacements.contains_key(&entry) {
+        if self.by_hand.contains(&entry) {
             format!("orig_{}", hex06(entry))
         } else {
             format!("fn_{}", hex06(entry))
@@ -606,34 +592,19 @@ impl Program {
     }
 
     pub fn game_wrapper_code(&self, entry: i64) -> String {
-        match self.replacements.get(&entry) {
-            Some(symbol) => wrapper_code(&format!("fn_{}", hex06(entry)), symbol) + "\n",
-            None => String::new(),
+        if self.by_hand.contains(&entry) {
+            wrapper_code(&format!("fn_{}", hex06(entry)), entry) + "\n"
+        } else {
+            String::new()
         }
-    }
-
-    pub fn external_wrapper_code(&self, entry: i64, symbol: &str) -> String {
-        let name = hex06(entry);
-        let wrapper = wrapper_code(&format!("fn_{name}"), symbol);
-        format!("/* {name} */\n{wrapper}\n")
     }
 
     pub fn prototypes(&self) -> Vec<String> {
-        let mut lines = Vec::with_capacity(self.replacements.len() + 2 * self.entries.len() + 1);
-        let mut declared = BTreeSet::new();
-        for symbol in self.replacements.values() {
-            if declared.insert(symbol.as_str()) {
-                lines.push(prototype(symbol));
-            }
-        }
-        if !declared.is_empty() {
-            lines.push(String::new());
-        }
+        let mut lines = Vec::with_capacity(self.entries.len() + 2 * self.by_hand.len());
         for &entry in &self.entries {
             let name = hex06(entry);
-            if self.analysis.functions.contains_key(&entry)
-                && self.replacements.contains_key(&entry)
-            {
+            if self.by_hand.contains(&entry) {
+                lines.push(prototype(entry));
                 lines.push(format!("void orig_{name}(struct cpu *c);"));
             }
             lines.push(format!("void fn_{name}(struct cpu *c);"));
@@ -642,24 +613,22 @@ impl Program {
     }
 }
 
-fn is_rust(symbol: &str) -> bool {
-    symbol.starts_with(RUST_PREFIX)
+/// What the hand-written version of a function is called where Rust meets the translator's C.
+pub fn hand_symbol(entry: i64) -> String {
+    format!("hand_{}", hex06(entry))
 }
 
-pub fn prototype(symbol: &str) -> String {
-    let returns = if is_rust(symbol) { "_Bool" } else { "void" };
-    format!("extern {returns} {symbol}(struct cpu *c);")
+pub fn prototype(entry: i64) -> String {
+    format!("extern _Bool {}(struct cpu *c);", hand_symbol(entry))
 }
 
-/// The function `name`, which does what the replacement `symbol` does. One in Rust has returned, and so given its stack
-/// back, before the jump that it asks for.
-pub fn wrapper_code(name: &str, symbol: &str) -> String {
-    let body = if is_rust(symbol) {
-        format!("if ({symbol}(c)) __attribute__((musttail)) return m68k_jump(c);")
-    } else {
-        format!("__attribute__((musttail)) return {symbol}(c);")
-    };
-    format!("void {name}(struct cpu *c) {{ {body} }}\n")
+/// The function `name`, which does what the hand-written version of `entry` does. That has returned, and so given its
+/// stack back, before the jump that it asks for.
+pub fn wrapper_code(name: &str, entry: i64) -> String {
+    let symbol = hand_symbol(entry);
+    format!(
+        "void {name}(struct cpu *c) {{ if ({symbol}(c)) __attribute__((musttail)) return m68k_jump(c); }}\n"
+    )
 }
 
 pub fn segment_array_name(segment: &Segment) -> String {

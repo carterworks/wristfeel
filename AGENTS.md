@@ -6,8 +6,8 @@ Rust is the only compiled language we write; the C still here is being ported, s
 listed in `db/`. `src/platform` is the console's hardware and the headers of the translated C, `src/window` the SDL window.
 `src/desktop` and `src/headless` are the programs with and without it, `src/decomp-*` the same in the decompiled build;
 each is the one Rust library its program links.
-`src/game/hand/` holds the readable functions that replace translated ones in the decompiled build, in Rust, or in C
-until they are ported; `src/game/replacements.txt` lists them.
+`src/game/hand/` holds the readable functions that replace translated ones in the decompiled build;
+`src/game/replacements.txt` lists them.
 `tools/` is the developers' program, `ristar-dev`: one subcommand per script.
 
 ## Commands
@@ -23,7 +23,7 @@ Everything runs through `./dev`, which supplies the toolchain: `./dev TARGET`, o
 - `./dev sync-points FN=ADDR`: where a hand-written function must allow interrupts.
 
 To decompile a function: write it in `src/game/hand/fn_ADDR.rs`, under its name in `db/names/functions.txt`, add
-`ADDR rust_ADDR sync=...` to `src/game/replacements.txt`, then `./dev verify` and `./dev test-movies`.
+`ADDR sync=...` to `src/game/replacements.txt`, then `./dev verify` and `./dev test-movies`.
 
 When the game stops at a trap, a jump target is missing from `db/`:
 `./dev trap-to-db REPORT=FILE.trap` adds it. Never work around a trap in code.
