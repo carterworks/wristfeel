@@ -1,6 +1,8 @@
 //! The console's hardware, as far as it is ported from C.
 
 mod abi;
+mod controllers;
+mod devices;
 #[cfg(target_family = "wasm")]
 mod emscripten_heap;
 mod frame_clock;

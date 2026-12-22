@@ -16,11 +16,6 @@ struct vdp {
 };
 extern struct vdp vdp;
 
-void vdp_write_ctrl(uint16_t value);
-void vdp_write_data(uint16_t value);
-uint16_t vdp_read_data(void);
-uint16_t vdp_read_status(void);
-uint16_t vdp_read_hv(void);
 int vdp_display_width(void);
 
 #endif
