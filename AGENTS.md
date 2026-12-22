@@ -3,8 +3,8 @@
 Rust is the only compiled language we write; the C still here is being ported, so add none.
 
 `translator/` (Rust) turns the ROM into C, or into WebAssembly in the browser, using the code addresses
-listed in `db/`. `src/platform` is the console's hardware. `src/game/hand/` holds the readable C that replaces
-translated functions in the decompiled build; `src/game/replacements.txt` lists it.
+listed in `db/`. `src/platform` is the console's hardware, moving from C to one Rust crate file by file.
+`src/game/hand/` holds the readable C that replaces translated functions in the decompiled build; `src/game/replacements.txt` lists it.
 `tools/` is the developers' program, `ristar-dev`: one subcommand per script.
 
 ## Commands
