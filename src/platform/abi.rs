@@ -1,10 +1,12 @@
 //! What the C that is not ported yet calls. Each function goes when its last C caller does.
 
 use std::cell::UnsafeCell;
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::slice;
+use std::sync::atomic::AtomicU32;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use crate::frame_clock::FrameClock;
 use crate::sound::SoundBoard;
 use crate::vdp::Vdp;
 use crate::wav::WavWriter;
@@ -18,17 +20,24 @@ unsafe extern "C" {
     static ram: UnsafeCell<[u8; 0x1_0000]>;
     static mut g_cpu: Cpu;
     fn io_read16(address: u32) -> u16;
-    fn hw_update_irq();
+    fn io_reset();
+    fn io_set_pad(port: c_int, buttons: c_uint);
+    fn run_pad(port: c_int) -> c_uint;
+    fn run_frame_done();
     fn write(file: c_int, bytes: *const c_void, count: usize) -> isize;
     fn exit(status: c_int) -> !;
 }
 
 /// The start of `struct cpu` in m68k.h.
 #[repr(C)]
-struct Cpu {
+pub struct Cpu {
     _registers: [u32; 18],
-    _flags: [u8; 8],
-    cycles: i64,
+    _flags: [u8; 7],
+    pub irq: u8,
+    pub cycles: i64,
+    pub cycle_end: i64,
+    _pending: i64,
+    pub refresh_deadline: i64,
 }
 
 /// Ends the program. In the web page only Emscripten's own `write` and `exit` reach the player.
@@ -138,21 +147,71 @@ unsafe extern "C" fn z80_untranslated(board: *mut SoundBoard) -> ! {
     unsafe { &*board }.stop_at_untranslated_address()
 }
 
+pub fn with_cpu<T>(use_it: impl FnOnce(&mut Cpu) -> T) -> T {
+    // SAFETY: the game runs on one thread, and the callers only change fields.
+    use_it(unsafe { (&raw mut g_cpu).as_mut_unchecked() })
+}
+
 /// Master clocks since the start of the frame.
 pub fn cpu_time() -> i64 {
-    // SAFETY: the game runs on one thread, and no reference to the CPU is kept in Rust.
-    unsafe { g_cpu.cycles }
+    with_cpu(|cpu| cpu.cycles)
 }
 
 /// Lets time pass without the CPU, up to `time`.
 pub fn hold_cpu_until(time: i64) {
-    // SAFETY: as in `cpu_time`.
-    unsafe { g_cpu.cycles = g_cpu.cycles.max(time) }
+    with_cpu(|cpu| cpu.cycles = cpu.cycles.max(time));
+}
+
+#[unsafe(export_name = "hw_frame")]
+pub static FRAMES_DONE: AtomicU32 = AtomicU32::new(0);
+
+static CLOCK: Mutex<FrameClock> = Mutex::new(FrameClock::RESET);
+
+fn clock() -> MutexGuard<'static, FrameClock> {
+    CLOCK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub fn interrupt_level_changed() {
-    // SAFETY: it only sets the CPU's next stop.
-    unsafe { hw_update_irq() }
+    clock().note_stale_interrupt_level();
+}
+
+pub fn refresh_interrupt_level() {
+    let level = with_vdp(|vdp| vdp.interrupt_level());
+    with_cpu(|cpu| cpu.irq = level);
+}
+
+pub fn read_pads() {
+    for port in 0..2 {
+        // SAFETY: these only read the player's input and keep it.
+        unsafe { io_set_pad(port, run_pad(port)) }
+    }
+}
+
+pub fn finish_frame() {
+    // SAFETY: it reads the picture and the RAM while nothing here borrows them.
+    unsafe { run_frame_done() }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn hw_reset() {
+    with_vdp(|vdp| *vdp = Vdp::RESET);
+    // SAFETY: the game runs on one thread, and it is not running yet.
+    unsafe {
+        io_reset();
+        (*ram.get()).fill(0);
+    }
+    clock().reset();
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn hw_sync() {
+    clock().catch_up();
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn hw_irq_ack() {
+    with_vdp(Vdp::acknowledge_interrupt);
+    refresh_interrupt_level();
 }
 
 /// Reads the word at an even address, as the 68000 would.
@@ -172,18 +231,13 @@ pub fn read_bus_word(address: u32) -> u16 {
     }
 }
 
-/// C reads its first fields as `struct vdp` until the last C reader is ported.
+/// C reads the picture as `struct vdp` until the last C reader is ported.
 #[unsafe(export_name = "vdp")]
 static mut VDP: Vdp = Vdp::RESET;
 
-fn with_vdp<T>(use_it: impl FnOnce(&mut Vdp) -> T) -> T {
+pub fn with_vdp<T>(use_it: impl FnOnce(&mut Vdp) -> T) -> T {
     // SAFETY: the game runs on one thread, and nothing the chip calls reaches the chip again.
     use_it(unsafe { (&raw mut VDP).as_mut_unchecked() })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn vdp_reset() {
-    with_vdp(|vdp| *vdp = Vdp::RESET);
 }
 
 #[unsafe(no_mangle)]
@@ -212,26 +266,6 @@ extern "C" fn vdp_read_hv() -> u16 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn vdp_irq_level() -> c_int {
-    with_vdp(|vdp| vdp.interrupt_level())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn vdp_irq_ack() {
-    with_vdp(|vdp| vdp.acknowledge_interrupt());
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn vdp_start_line(line_start: i64, picture_lines: c_int) {
-    with_vdp(|vdp| vdp.start_line(line_start, picture_lines.into()));
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn vdp_display_width() -> c_int {
     with_vdp(|vdp| vdp.picture.width())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn vdp_render_line(line: c_int) {
-    with_vdp(|vdp| vdp.picture.draw_line(line));
 }

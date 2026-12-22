@@ -8,6 +8,7 @@ pub const LINE_MCLK: i64 = 3420;
 pub const FRAME_LINES: i64 = 262;
 const CPU_CYCLE_MCLK: i64 = 7;
 const PICTURE_LINES: i64 = 224;
+const LAST_LINE: i64 = FRAME_LINES - 1;
 const LAST_COUNTED_LINE: i64 = 0xEA;
 /// How far into a line a colour change still shows on that line.
 const RECOLOUR_MCLK: i64 = 860;
@@ -15,7 +16,6 @@ const RECOLOUR_MCLK: i64 = 860;
 const DMA_BUSY: u16 = 0x02;
 const IN_HBLANK: u16 = 0x04;
 const IN_VBLANK: u16 = 0x08;
-const SPRITE_FLAGS: u16 = 0x60;
 const VINT_HAPPENED: u16 = 0x80;
 const QUEUE_FULL: u16 = 0x100;
 const QUEUE_EMPTY: u16 = 0x200;
@@ -61,14 +61,14 @@ impl WriteQueue {
     }
 }
 
-/// Its start must match `struct vdp` in vdp.h, which the C that is not ported yet reads.
+/// C reads the picture, so it must stay first.
 #[repr(C)]
 pub struct Vdp {
-    hint_counter: i32,
+    pub picture: Picture,
+    hint_counter: u8,
     status: u16,
     is_vint_pending: bool,
     is_hint_pending: bool,
-    pub picture: Picture,
     has_half_command: bool,
     pub code: u8,
     pub address: u16,
@@ -80,11 +80,11 @@ pub struct Vdp {
 
 impl Vdp {
     pub const RESET: Self = Self {
+        picture: Picture::RESET,
         hint_counter: 0,
         status: 0,
         is_vint_pending: false,
         is_hint_pending: false,
-        picture: Picture::RESET,
         has_half_command: false,
         code: 0,
         address: 0,
@@ -99,7 +99,7 @@ impl Vdp {
         dma: Dma::RESET,
     };
 
-    fn is_mode_5(&self) -> bool {
+    pub fn is_mode_5(&self) -> bool {
         self.picture.register_bit(1, 0x04)
     }
 
@@ -169,7 +169,7 @@ impl Vdp {
         } else {
             280..860
         };
-        let mut value = self.status & 0x3FF;
+        let mut value = self.status;
         if hblank.contains(&(now % LINE_MCLK)) {
             value |= IN_HBLANK;
         }
@@ -182,7 +182,6 @@ impl Vdp {
             value |= QUEUE_FULL;
         }
 
-        self.status &= !SPRITE_FLAGS;
         self.has_half_command = false;
         value
     }
@@ -191,7 +190,7 @@ impl Vdp {
         self.is_vint_pending && self.picture.register_bit(1, 0x20)
     }
 
-    pub fn interrupt_level(&self) -> i32 {
+    pub fn interrupt_level(&self) -> u8 {
         if self.may_interrupt_at_vblank() {
             6
         } else if self.is_hint_pending && self.picture.register_bit(0, 0x10) {
@@ -207,6 +206,52 @@ impl Vdp {
             self.status &= !VINT_HAPPENED;
         } else {
             self.is_hint_pending = false;
+        }
+    }
+
+    /// Where in the first line below the picture the vertical interrupt comes.
+    pub fn interrupt_place(&self) -> i64 {
+        if self.picture.is_wide() { 788 } else { 770 }
+    }
+
+    pub const fn request_vertical_interrupt(&mut self) {
+        self.status |= VINT_HAPPENED;
+        self.is_vint_pending = true;
+    }
+
+    fn count_line(&mut self) -> bool {
+        if self.hint_counter > 0 {
+            self.hint_counter -= 1;
+            return false;
+        }
+        self.hint_counter = self.picture.registers[10];
+        self.is_hint_pending = true;
+        true
+    }
+
+    /// Counts lines from the first one below the picture. Returns whether the line requests an interrupt.
+    pub fn start_line(&mut self, index: i64) -> bool {
+        let start = index * LINE_MCLK;
+        match shown_line(start) {
+            PICTURE_LINES => {
+                self.status &= !DMA_BUSY;
+                self.status |= IN_VBLANK;
+                self.set_dma_picture_lines();
+                self.start_dma_line(start);
+                self.count_line()
+            }
+            LAST_LINE => {
+                self.hint_counter = self.picture.registers[10];
+                self.status &= !IN_VBLANK;
+                self.start_dma_line(start);
+                false
+            }
+            line @ ..PICTURE_LINES => {
+                self.start_dma_line(start);
+                self.picture.draw_line(line as i32);
+                self.count_line()
+            }
+            _ => false,
         }
     }
 

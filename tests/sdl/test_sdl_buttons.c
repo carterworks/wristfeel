@@ -83,7 +83,7 @@ static void advance_frame(void)
 
   while (hw_frame < target) {
     g_cpu.cycles += MCLK_PER_LINE;
-    hw_sync(&g_cpu);
+    hw_sync();
   }
 }
 
