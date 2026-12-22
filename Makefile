@@ -160,7 +160,9 @@ $(SITE_FILES): $(SITE)/%: web/%
 .PHONY: test lint lint-rust lint-hand lint-platform lint-text format test-movies test-sdl test-web rom-leaks movies-record verify next sync-points trap-to-db clean
 test:
 	@$(MAKE) all web-site
-	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-movies test-sdl test-web rom-leaks
+	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-movies rom-leaks
+# These two play in real time, so nothing heavy may run beside them.
+	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target test-sdl test-web
 	@echo "PASS: test"
 
 # ALL=1 replays every movie instead of the short ones.
