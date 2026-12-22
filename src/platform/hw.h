@@ -12,10 +12,8 @@ struct cpu;
 
 void hw_reset(void);
 void hw_sync(struct cpu *c);
-void hw_irq_ack(struct cpu *c, int level);
+void hw_irq_ack(struct cpu *c);
 void hw_update_irq(void);
-int hw_scanline(void);
-int hw_line_mclk(void);
 extern unsigned hw_frame;
 
 /* Master clocks since the start of frame 0; unlike g_cpu.cycles it is not

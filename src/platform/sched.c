@@ -20,8 +20,6 @@
 
 unsigned hw_frame;
 
-extern void vdp_dma_update(int64_t cycles, int64_t line_start, int frame_h);
-
 static unsigned next_line;
 static int vint_point_passed;
 static int vint_point_skipped;
@@ -95,7 +93,7 @@ static int line_start(void)
     else
       frame_h = 192;
     vdp.status = (uint16_t)((vdp.status & 0xFEED) | 0x08);
-    vdp_dma_update(0, 0, frame_h);
+    vdp_start_line(0, frame_h);
     int changed = hint_tick();
     io_set_pad(0, run_pad(0));
     io_set_pad(1, run_pad(1));
@@ -104,11 +102,11 @@ static int line_start(void)
   if (line == LINES_PER_FRAME - 1) {
     vdp.hint_counter = vdp.reg[10];
     vdp.status &= (uint16_t)~0x08;
-    vdp_dma_update(when, when, frame_h);
+    vdp_start_line(when, frame_h);
     return 0;
   }
   if (line < 224) {
-    vdp_dma_update(when, when, frame_h);
+    vdp_start_line(when, frame_h);
     vdp_render_line((int)line);
     return hint_tick();
   }
@@ -177,9 +175,9 @@ void hw_sync(struct cpu *c)
   c->cycle_end = next_event_time(c);
 }
 
-void hw_irq_ack(struct cpu *c, int level)
+void hw_irq_ack(struct cpu *c)
 {
-  vdp_irq_ack(level);
+  vdp_irq_ack();
   c->irq = (uint8_t)vdp_irq_level();
 }
 
@@ -188,11 +186,3 @@ void hw_update_irq(void)
   irq_recompute = 1;
   g_cpu.cycle_end = g_cpu.cycles + 1;
 }
-
-int hw_scanline(void)
-{
-  int64_t pos = g_cpu.cycles / MCLK_PER_LINE;
-  return (int)((pos + FIRST_LINE) % LINES_PER_FRAME);
-}
-
-int hw_line_mclk(void) { return (int)(g_cpu.cycles % MCLK_PER_LINE); }
