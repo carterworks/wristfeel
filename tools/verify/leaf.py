@@ -20,7 +20,6 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 
 from instructions import CC_NAMES, decode
 import edges
-import hardware
 import loops as verify_loops
 
 ROM = os.path.join(ROOT, "rom", "ristar.md")
@@ -230,13 +229,8 @@ def function_table_entries():
 
 
 @functools.cache
-def code_tables():
-    return edges.tables()
-
-
-@functools.cache
 def all_callers():
-    return edges.callers(list(iter_functions(FUNCTIONS_JSON)), hardware.load_rom())
+    return edges.callers(list(iter_functions(FUNCTIONS_JSON)))
 
 
 class E:
@@ -1008,7 +1002,7 @@ def solve_path(info, rom, path, site, targets):
         if name[0] == 'd': return list(range(65536)) if bits == 32 else list(range(1 << bits))
         if name[0] == 'flag': return [0, 1]
         if name[0] == 'abase':
-            return sorted(code_tables().get(name[2], ((), ()))[0])
+            return sorted(edges.tables().get(name[2], ((), ()))[0])
         return list(range(1 << min(bits, 16)))
     # order variables: target vars first, then condition vars
     tnames = []
@@ -1278,7 +1272,7 @@ class FunctionInfo:
         if not exits:
             self.reasons.append("has no exit")
         table_entries = function_table_entries()
-        recovered_targets = {site: targets for site, (_bases, targets) in code_tables().items()}
+        recovered_targets = {site: targets for site, (_bases, targets) in edges.tables().items()}
         for exit_item in exits:
             site = exit_item["site"]
             kind = exit_item["kind"]
@@ -5365,8 +5359,14 @@ def verify(fn, states, seed):
                seed, time.monotonic() - started))
 
 
+@functools.cache
+def hardware_table():
+    with open(os.path.join(GEN, "hardware.txt"), encoding="utf-8") as handle:
+        return {int(entry, 16): verdict for entry, verdict in map(str.split, handle)}
+
+
 def hardware_problem(fn):
-    verdict = hardware.table().get(fn, "unknown")
+    verdict = hardware_table().get(fn, "unknown")
     if not verdict.startswith("yes"):
         return None
     return ("may access C00000-DFFFFF (%s): the harness has no hardware, so "
@@ -5655,7 +5655,6 @@ def main():
     else:
         functions = [address(item) for item in args.fn] or changed_functions()
     seed = secrets.randbits(63) if args.seed is None else args.seed
-    hardware.table()
     failed = 0
     with concurrent.futures.ProcessPoolExecutor(args.jobs) as pool:
         running = {pool.submit(verify, fn, args.states, seed): fn

@@ -8,12 +8,13 @@ mod parallel;
 mod rom_leaks;
 mod serve;
 mod trap_to_db;
+mod verify;
 
 use std::path::Path;
 
 use anyhow::{Result, bail};
 
-const USAGE: &str = "usage: ristar-dev names | limits | rom-leaks | movies [--all | --record] | \
+const USAGE: &str = "usage: ristar-dev names | hardware | limits | rom-leaks | movies [--all | --record] | \
     serve [--port N] [--test-rom] [--plain-host] | notices EMSCRIPTEN_ROOT | trap-to-db REPORT";
 
 fn main() -> Result<()> {
@@ -21,6 +22,7 @@ fn main() -> Result<()> {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match arguments[..] {
         ["names"] => names::run(),
+        ["hardware"] => verify::print_hardware(),
         ["limits"] => limits::run(),
         ["rom-leaks"] => rom_leaks::run(),
         ["movies"] => movies::check(false),

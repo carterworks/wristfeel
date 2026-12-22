@@ -359,11 +359,6 @@ impl Program {
             .values()
             .next_back()
             .expect("a function has at least one instruction");
-        let ram = self
-            .analysis()
-            .image
-            .segment_of(entry)
-            .is_some_and(|segment| segment.base != 0);
         Ok(FunctionMetadata {
             address: entry,
             end: mask(last.addr + i64::from(last.length)),
@@ -386,7 +381,7 @@ impl Program {
             hardware: function_hardware,
             writes_sr: function_writes_sr,
             shared: shared.len(),
-            ram,
+            ram: self.runs_from_ram(entry),
         })
     }
 

@@ -208,11 +208,14 @@ test-web: build web-site
 rom-leaks: web-site
 	$(DEV) rom-leaks
 
+$(GEN)/hardware.txt: $(GEN)/.stamp
+	$(DEV) hardware > $@
+
 # FN="ADDR ..." or FN=all; without it, the hand-written files git sees as changed.
-verify: $(GEN)/.stamp
+verify: $(GEN)/hardware.txt
 	python3 tools/verify/leaf.py verify $(FN) $(if $(STATES),--states $(STATES))
 
-next: $(GEN)/.stamp
+next: $(GEN)/hardware.txt
 	python3 tools/verify/leaf.py next $(if $(LIMIT),--limit $(LIMIT))
 
 sync-points: $(GEN)/.stamp

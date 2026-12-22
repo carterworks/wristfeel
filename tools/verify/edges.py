@@ -1,16 +1,14 @@
 """Who calls or jumps to whom, from the translation's functions.json and the lists in db/."""
 
-import json
+import functools
 import os
 from collections import defaultdict
 
 from instructions import decode
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-FUNCTIONS = os.path.join(ROOT, "build", "gen", "functions.json")
 TABLES = os.path.join(ROOT, "db", "tables.txt")
 INDIRECT = os.path.join(ROOT, "db", "indirect.txt")
-INPUTS = (FUNCTIONS, TABLES, INDIRECT)
 
 
 def _records(path):
@@ -18,6 +16,7 @@ def _records(path):
         return [line.split() for line in handle if line.strip() and line[0] != "#"]
 
 
+@functools.cache
 def tables():
     """{site: (table bases, targets)} of the calls and jumps through a proven table."""
     return {int(site, 16): (frozenset(int(base, 16) for base in bases.split(",")),
@@ -33,7 +32,7 @@ def observed():
     return found
 
 
-def callers(functions, rom):
+def callers(functions):
     """{function: {(caller, site)}}; the site of a caller that falls through is the callee itself."""
     entries = {item["address"] for item in functions}
     through = {site: set(targets) for site, (_bases, targets) in tables().items()}
@@ -57,8 +56,3 @@ def callers(functions, rom):
             for target in through.get(site, ()):
                 found[target].add((caller, site))
     return found
-
-
-def read_functions():
-    with open(FUNCTIONS, encoding="utf-8") as handle:
-        return json.load(handle)["functions"]
