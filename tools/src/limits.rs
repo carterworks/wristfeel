@@ -24,12 +24,12 @@ const NOT_CODE: [&str; 6] = [
     "translator/Cargo.lock",
     "flake.lock",
 ];
-const TOTAL_LINES: usize = 36000;
+const TOTAL_LINES: usize = 35000;
 const FILE_LINES: usize = 1000;
 // Lower a number when its file shrinks, and drop the line at FILE_LINES.
 const LONG_FILES: [(&str, usize); 4] = [
-    ("tools/verify/leaf.py", 3419),
-    ("tools/verify/harness.c", 3536),
+    ("tools/verify/leaf.py", 1997),
+    ("tools/verify/harness.c", 3476),
     ("translator/src/wasm_emit/parse.rs", 2513),
     ("translator/src/wasm_emit/codegen.rs", 1083),
 ];

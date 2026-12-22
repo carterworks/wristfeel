@@ -9,7 +9,6 @@ use crate::m68k_core::{Image, opcode_table};
 use crate::ramcode;
 use crate::text::{Error, hex06};
 
-use super::metadata::{check_deferred, metadata_json};
 use super::program::{FunctionBody, Program, segment_array_name};
 use super::replacements::read_replacements;
 use super::sync::validate_sync_lists;
@@ -262,15 +261,13 @@ pub fn translate(rom: &[u8], database: &Database, hand: bool) -> Result<Translat
     let mut program = Program::new(analysis, symbols, pc_highs);
     let units = function_units(&mut program)?;
     let deferred = validate_sync_lists(&program, &replacements)?;
-    let metadata = program.metadata()?;
-    check_deferred(&metadata, &deferred)?;
+    program.check_deferred(&deferred)?;
     let mut files = function_files(&program, &units);
     let named = |name: &str, contents: String| (name.to_string(), contents);
     files.extend([
         named("gen.h", header(&program)),
         named("gen_functab.c", functab(&program)),
         named("gen_cycles.c", cycles()),
-        named("functions.json", metadata_json(&metadata)),
         named("defer_set.c", defer_set(&deferred)),
     ]);
     files.sort();

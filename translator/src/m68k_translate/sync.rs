@@ -39,7 +39,7 @@ fn check_lumps(
         .edges
         .into_iter()
         .map(|(addr, edges)| {
-            let inside = edges.into_iter().map(|(_, target)| target);
+            let inside = edges.into_iter();
             (
                 addr,
                 inside

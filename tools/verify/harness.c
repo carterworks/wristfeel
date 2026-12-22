@@ -12,8 +12,6 @@
 #include "m68k.h"
 #include "bus.h"
 
-#include "case_data.h"
-
 #define SYNC_CAP (1u << 20)
 #define INSN_BUDGET 4000000
 #define LUMP_LIMIT 1120
@@ -83,6 +81,41 @@ enum {
   EXIT_COMPUTED = 3,
   EXIT_DIVIDE = 4,
 };
+
+/* A dbf counter the caller passes runs up to 65536 iterations on a random
+   word; generated states keep its low word at or below this, so that a run
+   ends in reasonable time. Writer states.txt lines are not capped. */
+#define COUNTER_CAP 0xFFu
+
+/* Numbered as in tools/src/verify/states.rs. */
+enum directed_kind {
+  DIR_D32 = 0, DIR_DW, DIR_DB, DIR_A32, DIR_A_RAM, DIR_A_ROM,
+  DIR_CCR, DIR_RAM8, DIR_RAM16, DIR_RAM32
+};
+
+struct cpu_field { const char *name; size_t offset, size, element; };
+struct verify_edge { uint32_t from, to; };
+struct verify_loop { uint32_t head, back; };
+struct verify_exit { uint32_t site, target; uint8_t kind; };
+struct verify_jump_target { uint32_t site, target; };
+struct verify_divide { uint32_t site; int8_t source; uint8_t proven; };
+struct verify_counter { uint8_t reg, values, above_cap; uint64_t loops; };
+struct flow_group {
+  uint64_t def_regs, use_regs;
+  uint8_t def_flags, use_flags, reads, writes;
+};
+struct flow_insn {
+  uint64_t cond_regs, address_regs;
+  uint16_t first, count;
+  uint8_t cond_flags, reads, writes;
+};
+struct directed_constraint { uint8_t kind; uint32_t reg, value; };
+struct directed_state { uint32_t first, count; };
+
+#include "case_data.h"
+
+void CASE_ORIGINAL(struct cpu *c);
+void CASE_CANDIDATE(struct cpu *c);
 
 enum {
   FAULT_NONE = 0,
@@ -219,8 +252,6 @@ static uint8_t g_divide_reached[CASE_DIVIDE_COUNT ? CASE_DIVIDE_COUNT : 1];
 static uint16_t g_divide_value[CASE_DIVIDE_COUNT ? CASE_DIVIDE_COUNT : 1];
 static unsigned long long
     g_divide_zero_states[CASE_DIVIDE_COUNT ? CASE_DIVIDE_COUNT : 1];
-static unsigned long long g_divide_seeded_states;
-static int g_state_divide_seeded;
 
 /* Brent's cycle finder over the original's back edges: the snapshot taken
    at the 1st, 2nd, 4th, ... traversal is compared with every later one. */
@@ -273,8 +304,6 @@ static int g_state_perturbed;
 static int g_state_repairs;
 static int g_state_mutation_rounds;
 
-static unsigned int g_exit_kinds_seen;
-static unsigned long long g_exit_states;
 static unsigned long long
     g_jump_target_seen[CASE_JUMP_TARGET_COUNT ? CASE_JUMP_TARGET_COUNT : 1];
 static unsigned long long g_outside_target_states;
@@ -285,9 +314,6 @@ static unsigned long long g_loop_entered[KINDS][CASE_LOOP_COUNT ? CASE_LOOP_COUN
 static unsigned long long g_loop_zero[KINDS][CASE_LOOP_COUNT ? CASE_LOOP_COUNT : 1];
 static unsigned long long g_loop_one[KINDS][CASE_LOOP_COUNT ? CASE_LOOP_COUNT : 1];
 static unsigned long long g_loop_many[KINDS][CASE_LOOP_COUNT ? CASE_LOOP_COUNT : 1];
-static int64_t g_max_lump;
-static uint32_t g_max_lump_from;
-static uint32_t g_max_lump_to;
 
 static int g_invalid_reason;
 static int g_proof_contradicted;
@@ -1183,7 +1209,7 @@ static int run_original_side(void)
   int code = sigsetjmp(g_jmp, 1);
   if (code == 0) {
     alarm(STATE_ALARM_SECONDS);
-    call_original(&g_cpu);
+    CASE_ORIGINAL(&g_cpu);
     alarm(0);
     return 0;
   }
@@ -1863,7 +1889,6 @@ static int prepare_focus_state(uint64_t token)
   g_state_repairs = 0;
   g_state_mutation_rounds = 0;
   g_state_aliased = 0;
-  g_state_divide_seeded = 0;
   g_state_capped = 0;
   cap_counters(token);
   uint32_t last_event = pins->count ? pins->bytes[pins->count - 1u].event : 0;
@@ -1943,7 +1968,6 @@ static void seed_zero_divisor(uint64_t *rng)
     else
       start_put_sized(home->addr, 0, home->size);
     if (probe_original() == JMP_EXIT && trapped_at(site)) {
-      g_state_divide_seeded = 1;
       return;
     }
     if (home->reg >= 0)
@@ -1963,7 +1987,6 @@ static int prepare_state(uint64_t token, int kind)
   g_state_repairs = 0;
   g_state_mutation_rounds = 0;
   g_state_aliased = 0;
-  g_state_divide_seeded = 0;
   g_state_capped = 0;
   int alias_tried = !(kind == KIND_GENERATED && alias_wanted(token));
   uint64_t rng = splitmix64(g_seed ^ splitmix64(token ^ 0xB0D4A11Eu));
@@ -2146,11 +2169,6 @@ static int check_lumps(struct failure *failure)
       failure->candidate_pc = g_run[0].log[index].pc;
       return 0;
     }
-    if (lump > g_max_lump) {
-      g_max_lump = lump;
-      g_max_lump_from = g_run[0].log[index - 1].pc;
-      g_max_lump_to = g_run[0].log[index].pc;
-    }
   }
   /* The game ends at a divide trap: no interrupt can wait on the time
      after the last sync. */
@@ -2163,11 +2181,6 @@ static int check_lumps(struct failure *failure)
     failure->original_time = lump;
     failure->original_pc = g_run[0].log[g_run[0].count - 1].pc;
     return 0;
-  }
-  if (lump > g_max_lump) {
-    g_max_lump = lump;
-    g_max_lump_from = g_run[0].log[g_run[0].count - 1].pc;
-    g_max_lump_to = 0;
   }
   return 1;
 }
@@ -2281,7 +2294,7 @@ static int run_one(uint64_t token, int kind, struct failure *failure)
   code = sigsetjmp(g_jmp, 1);
   if (code == 0) {
     alarm(STATE_ALARM_SECONDS);
-    call_candidate(&g_cpu);
+    CASE_CANDIDATE(&g_cpu);
     alarm(0);
   } else if (code == JMP_EXIT) {
     alarm(0);
@@ -2330,8 +2343,8 @@ static int capture_sync(int side, uint64_t token, int kind, size_t index,
   int code = sigsetjmp(g_jmp, 1);
   if (code == 0) {
     alarm(STATE_ALARM_SECONDS);
-    if (side == 0) call_original(&g_cpu);
-    else call_candidate(&g_cpu);
+    if (side == 0) CASE_ORIGINAL(&g_cpu);
+    else CASE_CANDIDATE(&g_cpu);
     alarm(0);
   } else {
     alarm(0);
@@ -2680,12 +2693,9 @@ static void note_exit_state(int run_kind)
   if (kind == EXIT_DIVIDE) {
     int divide = divide_index(g_run[0].exit_site);
     if (divide >= 0) g_divide_zero_states[divide]++;
-    if (g_state_divide_seeded) g_divide_seeded_states++;
     return;
   }
   if (kind < EXIT_RETURN || kind > EXIT_COMPUTED) return;
-  g_exit_kinds_seen |= 1u << kind;
-  if (kind != EXIT_RETURN) g_exit_states++;
   if (kind == EXIT_COMPUTED) {
     int matched = 0;
     for (int index = 0; index < CASE_JUMP_TARGET_COUNT; index++) {
@@ -2697,58 +2707,6 @@ static void note_exit_state(int run_kind)
     }
     if (!matched) g_outside_target_states++;
   }
-}
-
-static unsigned jump_targets_seen(void)
-{
-  unsigned seen = 0;
-  for (int index = 0; index < CASE_JUMP_TARGET_COUNT; index++)
-    if (g_jump_target_seen[index]) seen++;
-  return seen;
-}
-
-static unsigned exit_kinds_total(void)
-{
-  unsigned bits = 0;
-  for (int index = 0; index < CASE_EXIT_COUNT; index++) {
-    if (case_exits[index].kind <= EXIT_COMPUTED)
-      bits |= 1u << case_exits[index].kind;
-  }
-  return bits;
-}
-
-static unsigned zero_divisor_sites(void)
-{
-  unsigned seen = 0;
-  for (int index = 0; index < CASE_DIVIDE_COUNT; index++)
-    if (!case_divides[index].proven && g_divide_zero_states[index]) seen++;
-  return seen;
-}
-
-static unsigned unproven_divides(void)
-{
-  unsigned count = 0;
-  for (int index = 0; index < CASE_DIVIDE_COUNT; index++)
-    if (!case_divides[index].proven) count++;
-  return count;
-}
-
-static unsigned unreachable_count(void)
-{
-  unsigned count = 0;
-  for (int edge = 0; edge < CASE_EDGE_COUNT; edge++)
-    if (case_edge_dead[edge]) count++;
-  return count;
-}
-
-static unsigned count_bits(unsigned value)
-{
-  unsigned count = 0;
-  while (value) {
-    count += value & 1u;
-    value >>= 1;
-  }
-  return count;
 }
 
 static int coverage_failure(unsigned long long min_edge_states,
@@ -3046,11 +3004,6 @@ static void count_invalid(uint64_t token)
            "instructions; discarded, not compared\n", token, g_insn_budget);
 }
 
-static unsigned long long original_no_return(void)
-{
-  return g_invalid_counts[INVALID_NO_RETURN] + g_invalid_counts[INVALID_BUDGET];
-}
-
 static int report_comparison_failure(const struct failure *failure, int kind,
                                      long line)
 {
@@ -3204,9 +3157,8 @@ static int run_counter_line(long line, long counter_line,
 
 int main(int argc, char **argv)
 {
-  if (argc != 6) {
-    fprintf(stderr, "usage: %s ROM SEED STATES DIRECTED_VARIANTS "
-            "MIN_EDGE_STATES\n", argv[0]);
+  if (argc != 5) {
+    fprintf(stderr, "usage: %s ROM SEED STATES MIN_EDGE_STATES\n", argv[0]);
     return 2;
   }
   if (!bus_load_rom(argv[1])) {
@@ -3215,9 +3167,8 @@ int main(int argc, char **argv)
   }
   g_seed = parse_number(argv[2]);
   long states = strtol(argv[3], NULL, 10);
-  long directed_variants = strtol(argv[4], NULL, 10);
-  unsigned long long min_edge_states = parse_number(argv[5]);
-  if (states < 1 || directed_variants < 0 || min_edge_states < 1)
+  unsigned long long min_edge_states = parse_number(argv[4]);
+  if (states < 1 || min_edge_states < 1)
     die("invalid state or limit argument");
   if (min_edge_states < MIN_EDGE_ROOTS)
     g_min_edge_roots = (unsigned)min_edge_states;
@@ -3268,7 +3219,7 @@ int main(int argc, char **argv)
     int is_counter_line = counter_line >= 0 && counter_line < COUNTER_LINE_COUNT;
     int tool_line = counter_line >= COUNTER_LINE_COUNT;
     long attempt_cap = tool_line ? TOOL_DIRECTED_ATTEMPTS
-                                 : directed_variants * DIRECTED_ATTEMPT_FACTOR;
+                                 : DIRECTED_VARIANTS * DIRECTED_ATTEMPT_FACTOR;
     int last_reason = INVALID_NONE;
     uint32_t last_fault_pc = 0, last_fault_addr = 0;
     if (is_counter_line) {
@@ -3280,7 +3231,7 @@ int main(int argc, char **argv)
       if (outcome == COUNTER_LINE_BUDGET) counter_lines_cut_short++;
       continue;
     }
-    while (got < directed_variants && attempts < attempt_cap) {
+    while (got < DIRECTED_VARIANTS && attempts < attempt_cap) {
       /* A writer's replicas (replica * lines + line) alternate which
          variant they try first, so each line, above the cap or not, is also
          checked against stale reads. */
@@ -3318,7 +3269,7 @@ int main(int argc, char **argv)
       }
       commit_coverage(KIND_DIRECTED, token);
     }
-    if (got == 0 && directed_variants > 0) {
+    if (got == 0) {
       /* A pair or relation the tool drew can fix input values the original
          cannot run on (an odd word index, a pointer of 1, an index past a
          ROM table): no state with those values exists, in the game either.
@@ -3349,7 +3300,7 @@ int main(int argc, char **argv)
     /* A complete replica that skipped a counted loop the line reaches says
        nothing about stale reads in that loop. */
     uint64_t missing = writer_entered[writer] & ~writer_entered_full[writer];
-    if ((writer_perturbed[writer] && !missing) || directed_variants == 0)
+    if (writer_perturbed[writer] && !missing)
       continue;
     if (missing) {
       printf("writer line %d: no replica perturbed in full ran through the "
@@ -3517,20 +3468,9 @@ int main(int argc, char **argv)
            (unsigned)counter->values);
   }
 
-  printf("RESULT PASS status=PASS valid=%llu focused=%llu directed=%llu invalid=%llu "
-         "insns=%u insns_total=%d edges=%u edges_total=%d loops=%d "
-         "rarest_edge=%llu min_edge=%llu exits=%u/%u exit_states=%llu "
-         "jump_targets=%u/%d max_lump=%" PRId64
-         " max_lump_from=%06" PRIX32 " max_lump_to=%06" PRIX32
-         " zero_divisors=%u/%u divide_seeded=%llu unreachable=%u"
-         " original_no_return=%llu perturbed=%llu perturb_truncated=%llu\n",
-         valid[KIND_GENERATED], focused_valid, valid[KIND_DIRECTED], invalid, seen,
-         CASE_INSN_COUNT, edges, CASE_EDGE_COUNT, CASE_LOOP_COUNT, rarest,
-         min_edge_states, count_bits(g_exit_kinds_seen),
-         count_bits(exit_kinds_total()), g_exit_states,
-         jump_targets_seen(), CASE_JUMP_TARGET_COUNT,
-         g_max_lump, g_max_lump_from, g_max_lump_to, zero_divisor_sites(),
-         unproven_divides(), g_divide_seeded_states, unreachable_count(),
-         original_no_return(), g_perturbed_compared, g_perturbed_truncated);
+  printf("RESULT PASS status=PASS valid=%llu insns=%u insns_total=%d edges=%u "
+         "edges_total=%d rarest_edge=%llu\n",
+         valid[KIND_GENERATED], seen, CASE_INSN_COUNT, edges, CASE_EDGE_COUNT,
+         rarest);
   return 0;
 }
