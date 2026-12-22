@@ -19,6 +19,7 @@ let Module = null;
 let pacing = true;
 let frameLimit = 0;
 let wantHash = false;
+let lastPrinted = "";
 let movieEvents = null;
 let nextDeadline = 0;
 
@@ -107,12 +108,11 @@ async function translate(rom) {
 function boot(game) {
   const gameUrl = URL.createObjectURL(new Blob([game], { type: "application/wasm" }));
   return createRistar({
-    noInitialRun: true,
     dynamicLibraries: [GAME_MODULE],
     locateFile: (path) => (path === GAME_MODULE ? gameUrl : path),
     print: (text) => {
       console.log(text);
-      postMessage({ type: "log", text: String(text) });
+      lastPrinted = String(text);
     },
     printErr: (text) => {
       console.error(text);
@@ -219,28 +219,15 @@ function start(message) {
   Atomics.store(control, W.STOP, 0);
   Atomics.store(control, W.PAUSE, 0);
 
-  try {
-    Module.FS.mkdir("/rom");
-  } catch (error) {
-  }
-  Module.FS.writeFile("/rom/ristar.md", new Uint8Array(message.rom));
-  if (wantHash) {
-    try {
-      Module.FS.mkdir("/out");
-    } catch (error) {
-    }
-  }
-
-  const args = ["--rom", "/rom/ristar.md"];
-  if (frameLimit) args.push("--frames", String(frameLimit));
-  if (wantHash) args.push("--out", "/out");
+  const rom = new Uint8Array(message.rom);
+  Module.HEAPU8.set(rom, Module._rom_buffer());
 
   postMessage({ type: "started" });
   let error = "";
   try {
-    Module.callMain(args);
+    Module._start_game(rom.length, frameLimit, wantHash);
   } catch (failure) {
-    error = String(failure);
+    if (failure.name !== "ExitStatus") error = String(failure);
   }
 
   if (Atomics.load(control, W.STOP)) {
@@ -255,13 +242,5 @@ function start(message) {
     postMessage({ type: "stopped" });
     return;
   }
-  try {
-    const text = Module.FS.readFile("/out/hashes.txt", { encoding: "utf8" });
-    const lines = text.trim().split("\n");
-    const line = lines[lines.length - 1].trim();
-    console.log(line);
-    postMessage({ type: "done", line });
-  } catch (failure) {
-    postMessage({ type: "error", message: "cannot read hashes: " + failure });
-  }
+  postMessage({ type: "done", line: lastPrinted });
 }

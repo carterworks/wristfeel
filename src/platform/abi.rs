@@ -1,51 +1,100 @@
 //! What the C that is not ported yet calls. Each function goes when its last C caller does.
 
 use std::cell::UnsafeCell;
-use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
-use std::slice;
+use std::ffi::{c_int, c_void};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::controllers::Controllers;
 use crate::devices;
 use crate::frame_clock::{FRAME_MCLK, FrameClock};
-use crate::game::CPU;
+use crate::game::{CPU, OneThread};
+use crate::host;
+use crate::run;
 use crate::sound::SoundBoard;
 use crate::vdp::Vdp;
-use crate::wav::WavWriter;
 
 const EXIT_TRAP: c_int = 3;
+#[cfg(target_family = "wasm")]
+const STDOUT: c_int = 1;
 const STDERR: c_int = 2;
 
+const ROM_MAX: usize = 0x40_0000;
+const RAM_BYTES: usize = 0x1_0000;
+
+#[unsafe(export_name = "rom")]
+static ROM: OneThread<UnsafeCell<[u8; ROM_MAX]>> = OneThread::new(UnsafeCell::new([0; ROM_MAX]));
+#[unsafe(export_name = "rom_size")]
+static ROM_SIZE: AtomicU32 = AtomicU32::new(0);
+#[unsafe(export_name = "ram")]
+static RAM: OneThread<UnsafeCell<[u8; RAM_BYTES]>> =
+    OneThread::new(UnsafeCell::new([0; RAM_BYTES]));
+
+/// Loads the cartridge. What does not fit its address range is left out.
+#[cfg(not(target_family = "wasm"))]
+pub fn load_rom(image: &[u8]) {
+    let size = image.len().min(ROM_MAX);
+    // SAFETY: nothing has read the ROM yet, and the program has one thread.
+    unsafe { (&mut *ROM.get())[..size].copy_from_slice(&image[..size]) }
+    set_rom_size(size as u32);
+}
+
+/// Where the page puts the cartridge before it starts the game.
+#[cfg(target_family = "wasm")]
+pub fn rom_buffer() -> *mut u8 {
+    ROM.get().cast()
+}
+
+pub fn set_rom_size(size: u32) {
+    ROM_SIZE.store(size.min(ROM_MAX as u32), Ordering::Relaxed);
+}
+
+fn rom() -> &'static [u8] {
+    let size = ROM_SIZE.load(Ordering::Relaxed) as usize;
+    // SAFETY: the ROM is loaded once, before anything reads it, and never changes after that.
+    unsafe { &(&*ROM.get())[..size] }
+}
+
+pub fn with_ram<T>(use_it: impl FnOnce(&[u8; RAM_BYTES]) -> T) -> T {
+    // SAFETY: the game runs on one thread, and it does not run while this reads its RAM.
+    use_it(unsafe { &*RAM.get() })
+}
+
+fn with_ram_mut(use_it: impl FnOnce(&mut [u8; RAM_BYTES])) {
+    // SAFETY: the game runs on one thread, and it does not run while this changes its RAM.
+    use_it(unsafe { &mut *RAM.get() });
+}
+
 unsafe extern "C" {
-    static rom: [u8; 0x40_0000];
-    static rom_size: u32;
-    static ram: UnsafeCell<[u8; 0x1_0000]>;
-    fn run_pad(port: c_int) -> c_uint;
-    fn run_frame_done();
-    fn session_note_trap(line: *const c_char);
     fn write(file: c_int, bytes: *const c_void, count: usize) -> isize;
     fn exit(status: c_int) -> !;
 }
 
 /// In the web page only Emscripten's own `write` and `exit` reach the player.
-fn print_error(message: &str) {
+fn write_to(file: c_int, message: &str) {
     // SAFETY: the pointer and the length are those of a string.
-    unsafe { write(STDERR, message.as_ptr().cast(), message.len()) };
+    unsafe { write(file, message.as_ptr().cast(), message.len()) };
+}
+
+#[cfg(target_family = "wasm")]
+pub fn print(message: &str) {
+    write_to(STDOUT, message);
 }
 
 /// Prints why the game cannot go on, and keeps it for the last line that the program prints.
 pub fn announce_trap(line: &str) {
-    print_error(&format!("{line}\n"));
-    if let Ok(line) = CString::new(line) {
-        // SAFETY: it copies the string.
-        unsafe { session_note_trap(line.as_ptr()) }
-    }
+    write_to(STDERR, &format!("{line}\n"));
+    host::note_trap(line);
+}
+
+pub fn exit_with(status: i32) -> ! {
+    // SAFETY: any thread may end the program.
+    unsafe { exit(status) }
 }
 
 pub fn exit_after_trap() -> ! {
-    // SAFETY: any thread may end the program.
-    unsafe { exit(EXIT_TRAP) }
+    run::finish_log();
+    exit_with(EXIT_TRAP)
 }
 
 pub fn stop(line: &str) -> ! {
@@ -54,42 +103,10 @@ pub fn stop(line: &str) -> ! {
 }
 
 /// Made at its first use, when the ROM is loaded.
-static BOARD: LazyLock<Mutex<SoundBoard>> = LazyLock::new(|| {
-    // SAFETY: the ROM is loaded once, before anything plays, and never changes after that.
-    let image = unsafe { &rom[..rom_size as usize] };
-    Mutex::new(SoundBoard::new(image))
-});
+static BOARD: LazyLock<Mutex<SoundBoard>> = LazyLock::new(|| Mutex::new(SoundBoard::new(rom())));
 
 pub fn board() -> MutexGuard<'static, SoundBoard> {
     BOARD.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// # Safety
-/// `out` must hold `frames` pairs of samples.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn sound_frame_end(end: i64, out: *mut [i16; 2], frames: usize) -> usize {
-    // SAFETY: the caller passes an array of `frames` pairs.
-    let out = unsafe { slice::from_raw_parts_mut(out, frames) };
-    board().end_frame(end, out)
-}
-
-/// # Safety
-/// `path` must be a string.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn sound_wav_open(path: *const c_char) -> bool {
-    // SAFETY: the caller passes a string.
-    let path = unsafe { CStr::from_ptr(path) }.to_str().ok();
-    let wav = path.and_then(|path| WavWriter::create(path.as_ref()).ok());
-    let Some(wav) = wav else {
-        return false;
-    };
-    board().record(wav);
-    true
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sound_wav_close() {
-    board().stop_recording();
 }
 
 /// # Safety
@@ -177,15 +194,9 @@ pub fn refresh_interrupt_level() {
 
 pub fn read_pads() {
     for port in 0..2 {
-        // SAFETY: it only reads the player's input.
-        let buttons = unsafe { run_pad(port) };
+        let buttons = host::buttons(port);
         controllers().buttons[port as usize] = buttons as u8;
     }
-}
-
-pub fn finish_frame() {
-    // SAFETY: it reads the picture and the RAM while nothing here borrows them.
-    unsafe { run_frame_done() }
 }
 
 #[unsafe(no_mangle)]
@@ -193,14 +204,18 @@ extern "C" fn hw_reset() {
     with_vdp(|vdp| *vdp = Vdp::RESET);
     *controllers() = Controllers::RESET;
     board().reset();
-    // SAFETY: the game runs on one thread, and it is not running yet.
-    unsafe { (*ram.get()).fill(0) }
+    with_ram_mut(|ram| ram.fill(0));
     clock().reset();
 }
 
 #[unsafe(export_name = "hw_sync")]
 pub extern "C" fn catch_up() {
     clock().catch_up();
+}
+
+pub fn start_console() -> ! {
+    hw_reset();
+    CPU.start()
 }
 
 pub fn acknowledge_interrupt() {
@@ -216,12 +231,10 @@ pub fn read_bus_word(address: u32) -> u16 {
     };
     let address = address & 0xFF_FFFF;
     match address {
-        // SAFETY: the ROM is loaded once and never changes after that.
-        ..0x40_0000 => word_at(unsafe { &rom[..rom_size as usize] }, address as usize),
+        ..0x40_0000 => word_at(rom(), address as usize),
         0x40_0000..0xA0_0000 => 0xFFFF,
         0xA0_0000..0xE0_0000 => devices::read_word(address),
-        // SAFETY: the game runs on one thread, and nothing writes the RAM during this read.
-        _ => word_at(unsafe { &*ram.get() }, (address & 0xFFFF) as usize),
+        _ => with_ram(|ram| word_at(ram, (address & 0xFFFF) as usize)),
     }
 }
 
@@ -233,8 +246,7 @@ pub fn write_bus_word(address: u32, value: u16) {
     let address = address & 0xFF_FFFF;
     if address >= 0xE0_0000 {
         let place = (address & 0xFFFF) as usize;
-        // SAFETY: the game runs on one thread, and nothing borrows the RAM during this write.
-        unsafe { (&mut *ram.get())[place..place + 2].copy_from_slice(&value.to_be_bytes()) }
+        with_ram_mut(|ram| ram[place..place + 2].copy_from_slice(&value.to_be_bytes()));
     } else if address >= 0xA0_0000 {
         devices::write_word(address, value);
     }
@@ -245,16 +257,9 @@ pub fn write_long(address: u32, value: u32) {
     write_bus_word(address.wrapping_add(2), value as u16);
 }
 
-/// C reads the picture as `struct vdp` until the last C reader is ported.
-#[unsafe(export_name = "vdp")]
 static mut VDP: Vdp = Vdp::RESET;
 
 pub fn with_vdp<T>(use_it: impl FnOnce(&mut Vdp) -> T) -> T {
     // SAFETY: the game runs on one thread, and nothing the chip calls reaches the chip again.
     use_it(unsafe { (&raw mut VDP).as_mut_unchecked() })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn vdp_display_width() -> c_int {
-    with_vdp(|vdp| vdp.picture.width())
 }

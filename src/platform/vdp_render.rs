@@ -2,6 +2,7 @@
 
 const FRAME_WIDTH: usize = 320;
 const FRAME_HEIGHT: usize = 240;
+pub const VISIBLE_LINES: usize = 224;
 
 const TILE_BYTES: i32 = 32;
 pub const COLOUR_INDEX: u8 = 0x3F;
@@ -26,8 +27,7 @@ struct Drawn {
     shade: Shade,
 }
 
-/// The part of the chip that drawing needs. Its start must match `struct vdp` in vdp.h.
-#[repr(C)]
+/// The part of the chip that drawing needs.
 pub struct Picture {
     pub vram: [u8; 0x1_0000],
     pub cram: [u16; 64],
@@ -125,6 +125,18 @@ impl Picture {
 
     pub fn width(&self) -> i32 {
         if self.is_wide() { 320 } else { 256 }
+    }
+
+    pub fn pixels(&self) -> &[[u32; FRAME_WIDTH]] {
+        &self.frame
+    }
+
+    /// Blacks out what an earlier, wider picture left behind.
+    pub fn blank_margins(&mut self) {
+        let width = self.width() as usize;
+        let (shown, hidden) = self.frame.split_at_mut(VISIBLE_LINES);
+        shown.iter_mut().for_each(|line| line[width..].fill(0));
+        hidden.as_flattened_mut().fill(0);
     }
 
     fn rgb(&self, colour: u8, shade: Shade) -> u32 {

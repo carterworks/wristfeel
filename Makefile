@@ -94,7 +94,7 @@ link-all: link-build link-decomp build/ristar-reference
 SITE := build/site
 SITE_FILES := $(addprefix $(SITE)/,$(notdir $(wildcard web/*)))
 WEB_CFLAGS := $(filter-out -g,$(GAME_CFLAGS)) -mtail-call -fPIC
-WEB_OBJS := $(patsubst %.c,build/web-obj/%.o,$(SHARED_SRCS) src/platform/backend_web.c)
+WEB_OBJS := build/web-obj/src/platform/backend_web.o
 WASM_CARGO := build/cargo/wasm32-unknown-unknown/release
 WEB_PLATFORM := $(WASM_CARGO)/libristar_platform.a
 # The remapped prefixes keep the builder's home directory out of the published files.
@@ -124,8 +124,8 @@ $(WEB_PLATFORM): $(PLATFORM_SOURCES)
 $(SITE)/ristar-web.js: $(WEB_OBJS) $(WEB_PLATFORM) build/web-obj/ristar-game-abi.wasm
 	@mkdir -p $(@D)
 	emcc -O2 -mtail-call -sMAIN_MODULE=2 -sAUTOLOAD_DYLIBS=0 -sENVIRONMENT=web,worker -sMODULARIZE=1 \
-	  -sEXPORT_NAME=createRistar -sINVOKE_RUN=0 -sFORCE_FILESYSTEM=1 \
-	  -sEXPORTED_RUNTIME_METHODS=HEAPU8,FS,callMain -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 \
+	  -sEXPORT_NAME=createRistar --no-entry -sEXPORTED_FUNCTIONS=_rom_buffer,_start_game \
+	  -sEXPORTED_RUNTIME_METHODS=HEAPU8 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 \
 	  -sEXIT_RUNTIME=1 -sERROR_ON_UNDEFINED_SYMBOLS=1 $^ -o $@
 
 $(SITE)/ristar-translator.wasm: $(RUST_SOURCES) $(DB) $(wildcard src/platform/*.h)

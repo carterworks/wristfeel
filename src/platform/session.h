@@ -1,7 +1,6 @@
 #ifndef SESSION_H
 #define SESSION_H
 
-#include <stdarg.h>
 #include <stddef.h>
 
 /* The exit line and the session movie of the player's binary. Nothing here
@@ -30,21 +29,6 @@ void session_keep_newest(const char *dir, const char *suffix);
 struct plat_frame_notes;
 void session_frame_timing(unsigned frame, double work_ms, double cpu_ms,
                           const struct plat_frame_notes *notes);
-_Noreturn void session_exit(int status, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-
-struct session_hooks {
-  int (*open)(const char *dir);
-  void (*record)(unsigned frame, unsigned buttons);
-  void (*running)(void);
-  void (*frames_done)(unsigned frames);
-  int (*quit_signal)(void);
-  const char *(*signal_name)(int sig);
-  void (*note_exit)(int status, const char *fmt, va_list args)
-      __attribute__((format(printf, 2, 0)));
-  void (*frame_timing)(unsigned frame, double work_ms, double cpu_ms,
-                       const struct plat_frame_notes *notes);
-};
-
-extern const struct session_hooks session_hooks;
+void session_note_exit(int status, const char *reason);
 
 #endif

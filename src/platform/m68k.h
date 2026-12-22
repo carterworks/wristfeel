@@ -34,7 +34,6 @@ __attribute__((warn_unused_result)) int m68k_irq_in_insn(struct cpu *c, uint32_t
 m68k_fn *m68k_jump_target(struct cpu *c);
 void m68k_jump(struct cpu *c);
 int m68k_resume(struct cpu *c);
-_Noreturn void m68k_start(struct cpu *c);
 _Noreturn void m68k_trap(struct cpu *c, uint32_t pc, const char *reason);
 
 static inline uint16_t m68k_get_ccr(const struct cpu *c)

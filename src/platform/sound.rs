@@ -3,7 +3,6 @@
 use crate::abi::stop;
 use crate::mixer::Mixer;
 use crate::psg::Psg;
-use crate::wav::WavWriter;
 use crate::ym2612::Ym2612;
 use crate::z80::{Driver, Z80};
 
@@ -41,7 +40,6 @@ pub struct SoundBoard {
     fm: Ym2612,
     psg: Psg,
     mixer: Mixer,
-    wav: Option<WavWriter>,
 }
 
 impl SoundBoard {
@@ -61,27 +59,12 @@ impl SoundBoard {
             fm: Ym2612::new(),
             psg: Psg::new(),
             mixer: Mixer::new(),
-            wav: None,
         }
     }
 
-    /// Starts the console again, from time 0. A recording goes on.
+    /// Starts the console again, from time 0.
     pub fn reset(&mut self) {
-        let wav = self.wav.take();
-        *self = Self {
-            wav,
-            ..Self::new(self.rom)
-        };
-    }
-
-    pub fn record(&mut self, wav: WavWriter) {
-        self.wav = Some(wav);
-    }
-
-    pub fn stop_recording(&mut self) {
-        if let Some(Err(problem)) = self.wav.take().map(WavWriter::finish) {
-            eprintln!("ristar: the WAV file is incomplete: {problem}");
-        }
+        *self = Self::new(self.rom);
     }
 
     fn trap(&self, problem: &str) -> ! {
@@ -255,10 +238,6 @@ impl SoundBoard {
         self.mixer.push_psg(self.psg.take_until(end as u64));
         let count = self.mixer.render((end - self.frame_start) as u64, out);
         self.frame_start = end;
-        if let Some(Err(problem)) = self.wav.as_mut().map(|wav| wav.write(&out[..count])) {
-            eprintln!("ristar: the WAV file is incomplete: {problem}");
-            self.wav = None;
-        }
         count
     }
 }
