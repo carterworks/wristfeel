@@ -1,18 +1,24 @@
 //! Checks hand-written functions against the original.
 
+mod c_text;
 mod callers;
 mod calls;
 mod case;
 mod chain;
+mod check;
 mod checkable;
+mod clocks;
 mod counts;
 mod facts;
 mod flags;
 mod flow;
+mod folding;
 mod hardware;
 mod leaf;
 mod listing;
 mod machine;
+mod object;
+mod readability;
 mod states;
 mod sync_points;
 mod tables;
@@ -23,7 +29,8 @@ use std::path::Path;
 
 use anyhow::{Result, ensure};
 use ristar_translator::{Database, Insn, Mode, Program, original_program, parse_hex};
-use serde_json::json;
+
+pub use check::run;
 
 use calls::{Code, operands};
 use checkable::{Checkable, sync_lists};
@@ -58,29 +65,6 @@ impl Original {
     }
 }
 
-/// Prints what the checks of a rewrite's text need to know about the original.
-pub fn print_facts(entry: &str) -> Result<()> {
-    let original = Original::read()?;
-    let entry = parse_hex(entry)?;
-    let code = Code::new(&original.program, &original.database)?;
-    let problems = Checkable::new(&code, original.rom.len()).problems(entry);
-    if !problems.is_empty() {
-        println!("{}", json!({ "problems": problems }));
-        return Ok(());
-    }
-    let insns = code.functions[&entry].insns;
-    println!(
-        "{}",
-        json!({
-            "problems": problems,
-            "registers": registers(insns.values()),
-            "instructions": insns.len(),
-            "body": original.translated(entry)?,
-        })
-    );
-    Ok(())
-}
-
 /// The registers the instructions name, and the stack pointer.
 fn registers<'a>(insns: impl Iterator<Item = &'a Insn>) -> BTreeSet<String> {
     let mut registers = BTreeSet::from(["a7".to_string()]);
@@ -103,20 +87,6 @@ fn registers<'a>(insns: impl Iterator<Item = &'a Insn>) -> BTreeSet<String> {
         registers.extend(listed.map(listing::register));
     }
     registers
-}
-
-/// Writes the files that build a harness for one function; `literals` are the numbers its rewrite mentions.
-pub fn write_case(entry: &str, seed: &str, directory: &str, literals: &[&str]) -> Result<()> {
-    let original = Original::read()?;
-    let entry = parse_hex(entry)?;
-    let code = Code::new(&original.program, &original.database)?;
-    let literals: Result<BTreeSet<u32>, _> = literals.iter().map(|text| text.parse()).collect();
-    let (database, rom) = (&original.database, &original.rom);
-    let header = case::header(&code, database, rom, entry, seed.parse()?, &literals?)?;
-    let source = case::original_source(&original.translated(entry)?)?;
-    fs::write(Path::new(directory).join("case_data.h"), header)?;
-    fs::write(Path::new(directory).join("original.c"), source)?;
-    Ok(())
 }
 
 /// Prints the functions that can be converted now, easiest first.

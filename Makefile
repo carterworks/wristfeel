@@ -176,7 +176,6 @@ lint-platform: build/lint/names.h
 
 lint-text: $(CARGO)/.stamp
 	@clang-format --dry-run -Werror $(C_FILES)
-	ruff format --check --quiet && ruff check --quiet
 	ast-grep test -c tests/ast-grep/sgconfig.yml --skip-snapshot-tests
 	ast-grep scan -c tests/ast-grep/sgconfig.yml --report-style short src tests web
 	$(DEV) limits
@@ -184,7 +183,6 @@ lint-text: $(CARGO)/.stamp
 format:
 	cd translator && cargo fmt --all
 	@clang-format -i $(C_FILES)
-	ruff check --fix --exit-zero --quiet && ruff format --quiet
 
 test-sdl: all
 	@$(MAKE) build/tests/ristar-sdl-input build/tests/test_sdl_buttons build/tests/test_sdl_controller
@@ -210,7 +208,7 @@ rom-leaks: web-site
 
 # FN="ADDR ..." or FN=all; without it, the hand-written files git sees as changed.
 verify: $(GEN)/.stamp
-	python3 tools/verify/leaf.py verify $(FN) $(if $(STATES),--states $(STATES))
+	GAME_CFLAGS='$(GAME_CFLAGS)' $(DEV) verify $(if $(STATES),--states $(STATES)) $(FN)
 
 next: $(CARGO)/.stamp
 	$(DEV) next $(or $(LIMIT),20)
