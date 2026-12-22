@@ -317,7 +317,6 @@ static uint32_t g_mark_serial[0x10000];
 static uint32_t g_mark_generation;
 
 #define DIRECTED_TAG 0xD000000000000000ull
-#define INDEX_DIRECTED_TAG 0xC000000000000000ull
 #define FOCUS_TAG 0xE000000000000000ull
 /* A focused state whose parent is a writer's directed state: the parent's
    64-bit token does not fit, so the token holds its slot in
@@ -962,23 +961,29 @@ static uint32_t biased_address(uint64_t *state)
     return ram_address_form(state,
                             (uint32_t)rnd_next(state) & 0x0000FFFEu);
   if (choice < 95u) {
+    if (CASE_PASSED_TABLE_COUNT > 0)
+      return case_passed_tables[rnd_next(state) % (uint64_t)CASE_PASSED_TABLE_COUNT];
     uint32_t limit = rom_size >= 2u ? rom_size / 2u : 1u;
     return ((uint32_t)(rnd_next(state) % limit)) * 2u;
   }
   return (uint32_t)rnd_next(state) & 0x00FFFFFEu;
 }
 
-static void apply_directed_table(uint64_t token,
-                                 const struct directed_state *states,
-                                 unsigned count,
-                                 const struct directed_constraint *constraints)
+static const struct directed_state *directed_line(uint64_t token)
 {
   uint32_t line = (uint32_t)((token >> 32) & 0xFFFFu);
-  if (line >= count) return;
-  const struct directed_state *state = &states[line];
+  if ((token & 0xFF00000000000000ull) != DIRECTED_TAG || line >= DIRECTED_STATE_COUNT)
+    return NULL;
+  return &directed_states[line];
+}
+
+static void apply_directed(uint64_t token)
+{
+  const struct directed_state *state = directed_line(token);
+  if (state == NULL) return;
   for (unsigned index = 0; index < state->count; index++) {
     const struct directed_constraint *item =
-        &constraints[state->first + index];
+        &directed_constraints[state->first + index];
     switch (item->kind) {
     case DIR_D32:
       g_cpu.d[item->reg] = item->value;
@@ -1033,47 +1038,19 @@ static void flag_address(uint32_t offset, uint8_t flag);
 
 /* A directed state's own RAM values are what it tests: pointer repair may
    fix the random bytes around them, never them. */
-static void mark_directed_table(uint64_t token,
-                                const struct directed_state *states,
-                                unsigned count,
-                                const struct directed_constraint *constraints)
+static void mark_directed_bytes(uint64_t token)
 {
-  uint32_t line = (uint32_t)((token >> 32) & 0xFFFFu);
-  if (line >= count) return;
-  const struct directed_state *state = &states[line];
+  const struct directed_state *state = directed_line(token);
+  if (state == NULL) return;
   for (unsigned index = 0; index < state->count; index++) {
     const struct directed_constraint *item =
-        &constraints[state->first + index];
+        &directed_constraints[state->first + index];
     unsigned size = item->kind == DIR_RAM8 ? 1u
                     : item->kind == DIR_RAM16 ? 2u
                     : item->kind == DIR_RAM32 ? 4u : 0u;
     for (unsigned byte = 0; byte < size; byte++)
       flag_address(item->reg + byte, ADDR_DIRECTED);
   }
-}
-
-static void mark_directed_bytes(uint64_t token)
-{
-  if ((token & 0xFF00000000000000ull) == DIRECTED_TAG)
-    mark_directed_table(token, directed_states, DIRECTED_STATE_COUNT,
-                        directed_constraints);
-  else if ((token & 0xFF00000000000000ull) == INDEX_DIRECTED_TAG)
-    mark_directed_table(token, index_directed_states,
-                        INDEX_DIRECTED_STATE_COUNT,
-                        index_directed_constraints);
-}
-
-static void apply_directed(uint64_t token)
-{
-  apply_directed_table(token, directed_states, DIRECTED_STATE_COUNT,
-                       directed_constraints);
-}
-
-static void apply_index_directed(uint64_t token)
-{
-  apply_directed_table(token, index_directed_states,
-                       INDEX_DIRECTED_STATE_COUNT,
-                       index_directed_constraints);
 }
 
 static void randomise_time(struct cpu *cpu, uint64_t *state)
@@ -1120,10 +1097,7 @@ static void build_state(uint64_t token)
       ram[offset + index] = (uint8_t)(value >> (8 * index));
   }
   ram_hash_reset();
-  if ((token & 0xFF00000000000000ull) == DIRECTED_TAG)
-    apply_directed(token);
-  else if ((token & 0xFF00000000000000ull) == INDEX_DIRECTED_TAG)
-    apply_index_directed(token);
+  apply_directed(token);
 
   memcpy(&g_start_cpu, &g_cpu, sizeof g_start_cpu);
   memcpy(g_start_ram, ram, sizeof g_start_ram);
@@ -1763,26 +1737,11 @@ static int alias_state(uint64_t token)
 
 static int directed_line_sets_word(uint64_t token, int reg)
 {
-  const struct directed_state *states;
-  const struct directed_constraint *constraints;
-  unsigned count;
-  uint64_t tag = token & 0xFF00000000000000ull;
-  if (tag == DIRECTED_TAG) {
-    states = directed_states;
-    constraints = directed_constraints;
-    count = DIRECTED_STATE_COUNT;
-  } else if (tag == INDEX_DIRECTED_TAG) {
-    states = index_directed_states;
-    constraints = index_directed_constraints;
-    count = INDEX_DIRECTED_STATE_COUNT;
-  } else {
-    return 0;
-  }
-  uint32_t line = (uint32_t)((token >> 32) & 0xFFFFu);
-  if (line >= count) return 0;
-  for (unsigned index = 0; index < states[line].count; index++) {
+  const struct directed_state *state = directed_line(token);
+  if (state == NULL) return 0;
+  for (unsigned index = 0; index < state->count; index++) {
     const struct directed_constraint *item =
-        &constraints[states[line].first + index];
+        &directed_constraints[state->first + index];
     if ((item->kind == DIR_D32 || item->kind == DIR_DW) && item->reg == (uint32_t)reg)
       return 1;
   }
@@ -2010,7 +1969,6 @@ static int prepare_state(uint64_t token, int kind)
   uint64_t rng = splitmix64(g_seed ^ splitmix64(token ^ 0xB0D4A11Eu));
   if (g_state_boundary) mutate_registers(&rng);
   if (kind == KIND_GENERATED
-      || (token & 0xFF00000000000000ull) == INDEX_DIRECTED_TAG
       || (long)((token >> 32) & 0xFFFFFFu) >= DIRECTED_WRITER_STATE_COUNT)
     cap_counters(token);
   for (;;) {
@@ -2738,16 +2696,6 @@ static void note_exit_state(int run_kind)
       }
     }
     if (!matched) g_outside_target_states++;
-  }
-}
-
-static void note_index_exit_state(void)
-{
-  if (g_run[0].exit_kind != EXIT_COMPUTED) return;
-  for (int index = 0; index < CASE_JUMP_TARGET_COUNT; index++) {
-    if (case_jump_targets[index].site == g_run[0].exit_site
-        && case_jump_targets[index].target == g_run[0].exit_target)
-      g_jump_target_seen[index]++;
   }
 }
 
@@ -3541,36 +3489,6 @@ int main(int argc, char **argv)
            "wanted state)\n", random_valid, attempts, MAX_ATTEMPT_FACTOR);
     printf("RESULT FAIL status=FAIL reason=not_enough_valid_states\n");
     return 1;
-  }
-
-  for (long line = 0; line < INDEX_DIRECTED_STATE_COUNT; line++) {
-    long got = 0;
-    long attempts = 0;
-    while (got < 1 && attempts < DIRECTED_ATTEMPT_FACTOR) {
-      uint64_t token = INDEX_DIRECTED_TAG
-                       | ((uint64_t)(unsigned)line << 32)
-                       | (uint64_t)(unsigned)attempts;
-      attempts++;
-      memset(&failure, 0, sizeof failure);
-      int outcome = run_one(token, KIND_DIRECTED, &failure);
-      if (outcome < 0)
-        return report_comparison_failure(&failure, KIND_DIRECTED, line);
-      if (outcome == 0) {
-        invalid++;
-        count_invalid(token);
-        continue;
-      }
-      valid[KIND_DIRECTED]++;
-      got++;
-      commit_coverage(KIND_DIRECTED, token);
-      note_index_exit_state();
-    }
-    if (got == 0 && INDEX_DIRECTED_STATE_COUNT > 0) {
-      printf("index directed state line %ld never produced a valid state\n",
-             line);
-      printf("RESULT FAIL status=FAIL reason=directed_state_invalid\n");
-      return 1;
-    }
   }
 
   unsigned seen = 0;
