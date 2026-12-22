@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use crate::abi::{self, FRAMES_DONE};
 use crate::vdp::{FRAME_LINES, LINE_MCLK};
 
-const FRAME_MCLK: i64 = FRAME_LINES * LINE_MCLK;
+pub const FRAME_MCLK: i64 = FRAME_LINES * LINE_MCLK;
 const CPU_CYCLE_MCLK: i64 = 7;
 const REFRESH_MCLK: i64 = 128 * CPU_CYCLE_MCLK;
 

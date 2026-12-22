@@ -33,7 +33,4 @@ void run_frame_done(void);
 unsigned run_pad(int port);
 void run_end(void);
 
-void io_reset(void);
-void io_set_pad(int port, unsigned buttons);
-
 #endif

@@ -3,10 +3,12 @@
 use std::cell::UnsafeCell;
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::slice;
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-use crate::frame_clock::FrameClock;
+use crate::controllers::Controllers;
+use crate::devices;
+use crate::frame_clock::{FRAME_MCLK, FrameClock};
 use crate::sound::SoundBoard;
 use crate::vdp::Vdp;
 use crate::wav::WavWriter;
@@ -19,9 +21,6 @@ unsafe extern "C" {
     static rom_size: u32;
     static ram: UnsafeCell<[u8; 0x1_0000]>;
     static mut g_cpu: Cpu;
-    fn io_read16(address: u32) -> u16;
-    fn io_reset();
-    fn io_set_pad(port: c_int, buttons: c_uint);
     fn run_pad(port: c_int) -> c_uint;
     fn run_frame_done();
     fn write(file: c_int, bytes: *const c_void, count: usize) -> isize;
@@ -56,43 +55,8 @@ static BOARD: LazyLock<Mutex<SoundBoard>> = LazyLock::new(|| {
     Mutex::new(SoundBoard::new(image))
 });
 
-fn board() -> MutexGuard<'static, SoundBoard> {
+pub fn board() -> MutexGuard<'static, SoundBoard> {
     BOARD.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sound_reset() {
-    board().reset();
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sound_bus_request(requested: bool, time: i64) {
-    board().request_bus(requested, time);
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sound_reset_line(released: bool, time: i64) {
-    board().release_reset(released, time);
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sound_bus_granted() -> bool {
-    board().is_bus_granted()
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sound_m68k_read(address: u16, time: i64) -> u8 {
-    board().read_from_68000(address, time)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sound_m68k_write(address: u16, value: u8, time: i64) {
-    board().write_from_68000(address, value, time);
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sound_psg_write(value: u8, time: i64) {
-    board().write_psg(value, time);
 }
 
 /// # Safety
@@ -165,6 +129,37 @@ pub fn hold_cpu_until(time: i64) {
 #[unsafe(export_name = "hw_frame")]
 pub static FRAMES_DONE: AtomicU32 = AtomicU32::new(0);
 
+/// Master clocks since the start of the first frame.
+pub fn time() -> i64 {
+    i64::from(FRAMES_DONE.load(Ordering::Relaxed)) * FRAME_MCLK + cpu_time()
+}
+
+static CONTROLLERS: Mutex<Controllers> = Mutex::new(Controllers::RESET);
+
+pub fn controllers() -> MutexGuard<'static, Controllers> {
+    CONTROLLERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn io_read8(address: u32) -> u8 {
+    devices::read_byte(address)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn io_read16(address: u32) -> u16 {
+    devices::read_word(address)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn io_write8(address: u32, value: u8) {
+    devices::write_byte(address, value);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn io_write16(address: u32, value: u16) {
+    devices::write_word(address, value);
+}
+
 static CLOCK: Mutex<FrameClock> = Mutex::new(FrameClock::RESET);
 
 fn clock() -> MutexGuard<'static, FrameClock> {
@@ -182,8 +177,9 @@ pub fn refresh_interrupt_level() {
 
 pub fn read_pads() {
     for port in 0..2 {
-        // SAFETY: these only read the player's input and keep it.
-        unsafe { io_set_pad(port, run_pad(port)) }
+        // SAFETY: it only reads the player's input.
+        let buttons = unsafe { run_pad(port) };
+        controllers().buttons[port as usize] = buttons as u8;
     }
 }
 
@@ -195,11 +191,10 @@ pub fn finish_frame() {
 #[unsafe(no_mangle)]
 extern "C" fn hw_reset() {
     with_vdp(|vdp| *vdp = Vdp::RESET);
+    *controllers() = Controllers::RESET;
+    board().reset();
     // SAFETY: the game runs on one thread, and it is not running yet.
-    unsafe {
-        io_reset();
-        (*ram.get()).fill(0);
-    }
+    unsafe { (*ram.get()).fill(0) }
     clock().reset();
 }
 
@@ -224,8 +219,7 @@ pub fn read_bus_word(address: u32) -> u16 {
         // SAFETY: the ROM is loaded once and never changes after that.
         ..0x40_0000 => word_at(unsafe { &rom[..rom_size as usize] }, address as usize),
         0x40_0000..0xA0_0000 => 0xFFFF,
-        // SAFETY: the devices behind these addresses do not reach the graphics chip.
-        0xA0_0000..0xE0_0000 => unsafe { io_read16(address) },
+        0xA0_0000..0xE0_0000 => devices::read_word(address),
         // SAFETY: the game runs on one thread, and nothing writes the RAM during this read.
         _ => word_at(unsafe { &*ram.get() }, (address & 0xFFFF) as usize),
     }
@@ -238,31 +232,6 @@ static mut VDP: Vdp = Vdp::RESET;
 pub fn with_vdp<T>(use_it: impl FnOnce(&mut Vdp) -> T) -> T {
     // SAFETY: the game runs on one thread, and nothing the chip calls reaches the chip again.
     use_it(unsafe { (&raw mut VDP).as_mut_unchecked() })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn vdp_write_ctrl(value: u16) {
-    with_vdp(|vdp| vdp.write_control(value));
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn vdp_write_data(value: u16) {
-    with_vdp(|vdp| vdp.write_data(value));
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn vdp_read_data() -> u16 {
-    with_vdp(|vdp| vdp.read_data())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn vdp_read_status() -> u16 {
-    with_vdp(|vdp| vdp.read_status())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn vdp_read_hv() -> u16 {
-    with_vdp(|vdp| vdp.read_counters())
 }
 
 #[unsafe(no_mangle)]
