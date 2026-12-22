@@ -8,11 +8,15 @@ mod emscripten_heap;
 mod frame_clock;
 #[cfg(not(target_family = "wasm"))]
 mod frame_log;
+#[cfg(not(target_family = "wasm"))]
+mod frame_times;
 mod game;
 mod hashes;
 #[cfg_attr(target_family = "wasm", path = "web.rs")]
 #[cfg_attr(not(target_family = "wasm"), path = "native.rs")]
 mod host;
+#[cfg(not(target_family = "wasm"))]
+mod jumps;
 mod m68k;
 mod mixer;
 #[cfg(not(target_family = "wasm"))]
@@ -21,7 +25,13 @@ mod movie;
 mod options;
 mod psg;
 mod run;
+#[cfg(not(target_family = "wasm"))]
+mod session;
+#[cfg(not(target_family = "wasm"))]
+mod signals;
 mod sound;
+#[cfg(not(target_family = "wasm"))]
+mod trap_report;
 mod vdp;
 mod vdp_dma;
 mod vdp_render;

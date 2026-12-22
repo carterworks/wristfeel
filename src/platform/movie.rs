@@ -36,16 +36,27 @@ fn change(line: &str) -> Option<(u32, u32)> {
     Some((frame, buttons))
 }
 
+const BUTTONS: [(char, u32); 8] = [
+    ('U', 0x01),
+    ('D', 0x02),
+    ('L', 0x04),
+    ('R', 0x08),
+    ('A', 0x40),
+    ('B', 0x10),
+    ('C', 0x20),
+    ('S', 0x80),
+];
+
 fn button(letter: char) -> u32 {
-    match letter {
-        'U' => 0x01,
-        'D' => 0x02,
-        'L' => 0x04,
-        'R' => 0x08,
-        'B' => 0x10,
-        'C' => 0x20,
-        'A' => 0x40,
-        'S' => 0x80,
-        _ => 0,
+    let known = BUTTONS.iter().find(|(name, _)| *name == letter);
+    known.map_or(0, |(_, bit)| *bit)
+}
+
+/// How a movie writes the buttons held.
+pub fn letters(buttons: u32) -> String {
+    if buttons == 0 {
+        return ".".into();
     }
+    let held = BUTTONS.iter().filter(|(_, bit)| buttons & bit != 0);
+    held.map(|(name, _)| *name).collect()
 }

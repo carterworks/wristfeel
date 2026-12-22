@@ -92,6 +92,30 @@ pub fn exit_with(status: i32) -> ! {
     unsafe { exit(status) }
 }
 
+/// Without the exit handlers, which a signal handler must not run.
+#[cfg(not(target_family = "wasm"))]
+pub fn exit_now(status: i32) -> ! {
+    // SAFETY: any thread may end the program.
+    unsafe { libc::_exit(status) }
+}
+
+/// Without the lock and buffer of `std::io::stderr`, which a signal may have interrupted.
+#[cfg(not(target_family = "wasm"))]
+pub struct StandardError;
+
+#[cfg(not(target_family = "wasm"))]
+impl std::io::Write for StandardError {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        // SAFETY: the pointer and the length are those of a slice.
+        let count = unsafe { write(STDERR, bytes.as_ptr().cast(), bytes.len()) };
+        usize::try_from(count).map_err(|_| std::io::Error::last_os_error())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn exit_after_trap() -> ! {
     run::finish_log();
     exit_with(EXIT_TRAP)

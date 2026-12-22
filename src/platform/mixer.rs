@@ -3,7 +3,7 @@
 use std::array;
 use std::f64::consts::PI;
 
-const MASTER_CLOCK: u64 = 53_693_175;
+pub const MASTER_CLOCK: u64 = 53_693_175;
 pub const OUTPUT_RATE: u64 = 48_000;
 const CUTOFF: u64 = 22_000;
 const PHASES: usize = 256;

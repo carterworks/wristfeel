@@ -38,3 +38,7 @@ wildcard_imports = "warn"
 
 [profile.release]
 debug = false
+
+# Otherwise which hot functions are inlined depends on how the compiler splits the library.
+[profile.release.package.ristar-platform]
+codegen-units = 1
