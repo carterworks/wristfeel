@@ -6,6 +6,7 @@ mod emscripten_heap;
 mod mixer;
 mod psg;
 mod sound;
+mod vdp_render;
 mod wav;
 mod ym2612;
 mod z80;

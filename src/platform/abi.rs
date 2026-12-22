@@ -5,6 +5,7 @@ use std::slice;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::sound::SoundBoard;
+use crate::vdp_render::Picture;
 use crate::wav::WavWriter;
 
 const EXIT_TRAP: c_int = 3;
@@ -13,6 +14,8 @@ const STDERR: c_int = 2;
 unsafe extern "C" {
     static rom: [u8; 0x40_0000];
     static rom_size: u32;
+    #[link_name = "vdp"]
+    static mut VDP: Picture;
     fn write(file: c_int, bytes: *const c_void, count: usize) -> isize;
     fn exit(status: c_int) -> !;
 }
@@ -122,4 +125,24 @@ unsafe extern "C" fn z80_write8(board: *mut SoundBoard, address: u16, value: u8)
 unsafe extern "C" fn z80_untranslated(board: *mut SoundBoard) -> ! {
     // SAFETY: nothing else uses the board while the driver runs.
     unsafe { &*board }.stop_at_untranslated_address()
+}
+
+fn with_picture<T>(use_it: impl FnOnce(&mut Picture) -> T) -> T {
+    // SAFETY: the game runs on one thread, and drawing calls nothing that could reach the chip again.
+    use_it(unsafe { (&raw mut VDP).as_mut_unchecked() })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn vdp_display_width() -> c_int {
+    with_picture(|picture| picture.width())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn vdp_render_line(line: c_int) {
+    with_picture(|picture| picture.draw_line(line));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn vdp_recolour_row(line: c_int) {
+    with_picture(|picture| picture.recolour_line(line));
 }

@@ -16,11 +16,21 @@
 #define VDP_CODE_CRAM 0x03u
 #define VDP_NO_DRAWN_ROW (-1)
 
+struct vdp_drawn {
+  uint8_t colour, is_backdrop;
+  int8_t shade;
+};
+
+/* The part up to fb must match Picture in vdp_render.rs. */
 struct vdp {
   uint8_t vram[65536];
   uint16_t cram[64];
   uint16_t vsram[40];
   uint8_t reg[24];
+  int drawn_row;
+  int drawn_width;
+  struct vdp_drawn drawn[VDP_FB_W];
+  uint32_t fb[VDP_FB_W * VDP_FB_H];
   uint16_t status;
   uint8_t cmd_pending;
   uint8_t code;
@@ -30,12 +40,6 @@ struct vdp {
   uint8_t hv_latched;
   uint16_t hv_latch_value;
   int hint_counter;
-  int drawn_row;
-  int drawn_width;
-  uint8_t drawn_colour[VDP_FB_W];
-  uint8_t drawn_backdrop[VDP_FB_W];
-  int8_t drawn_brightness[VDP_FB_W];
-  uint32_t fb[VDP_FB_W * VDP_FB_H];
 };
 extern struct vdp vdp;
 
