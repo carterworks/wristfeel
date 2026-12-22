@@ -1,26 +1,24 @@
 //! Draws the picture, one line at a time: two scrolling planes, the window that covers plane A, and the sprites.
 
-pub const FRAME_WIDTH: usize = 320;
+const FRAME_WIDTH: usize = 320;
 const FRAME_HEIGHT: usize = 240;
 
 const TILE_BYTES: i32 = 32;
-const COLOUR_INDEX: u8 = 0x3F;
+pub const COLOUR_INDEX: u8 = 0x3F;
 /// In shadow mode a sprite pixel of this colour brightens what is behind it, and one of the next colour darkens it.
 const HIGHLIGHT_SPRITE: u8 = 0x3E;
 /// The window's edge and the vertical scroll can only change every so many pixels.
 const SPAN: usize = 16;
 const CELLS: [i32; 4] = [32, 64, 32, 128];
 
-#[repr(i8)]
 #[derive(Clone, Copy, PartialEq)]
 enum Shade {
-    Shadow = -1,
-    Normal = 0,
-    Highlight = 1,
+    Normal,
+    Shadow,
+    Highlight,
 }
 
 /// What a pixel was drawn with, so that a colour change in the middle of a line can draw it again.
-#[repr(C)]
 #[derive(Clone, Copy)]
 struct Drawn {
     colour: u8,
@@ -28,17 +26,17 @@ struct Drawn {
     shade: Shade,
 }
 
-/// The part of the chip that drawing needs. It must match the start of `struct vdp` in vdp.h.
+/// The part of the chip that drawing needs. Its start must match `struct vdp` in vdp.h.
 #[repr(C)]
 pub struct Picture {
-    vram: [u8; 0x1_0000],
-    cram: [u16; 64],
-    vsram: [u16; 40],
-    registers: [u8; 24],
-    drawn_row: i32,
+    pub vram: [u8; 0x1_0000],
+    pub cram: [u16; 64],
+    pub vsram: [u16; 40],
+    pub registers: [u8; 24],
+    frame: [[u32; FRAME_WIDTH]; FRAME_HEIGHT],
+    drawn_line: Option<i32>,
     drawn_width: i32,
     drawn: [Drawn; FRAME_WIDTH],
-    frame: [[u32; FRAME_WIDTH]; FRAME_HEIGHT],
 }
 
 /// A colour index is the palette times 16, plus the colour. Colour 0 of any palette is transparent.
@@ -94,6 +92,21 @@ struct Sprite {
 type SpriteLine = [Pixel; FRAME_WIDTH];
 
 impl Picture {
+    pub const RESET: Self = Self {
+        vram: [0; 0x1_0000],
+        cram: [0; 64],
+        vsram: [0; 40],
+        registers: [0; 24],
+        frame: [[0; FRAME_WIDTH]; FRAME_HEIGHT],
+        drawn_line: None,
+        drawn_width: 0,
+        drawn: [Drawn {
+            colour: 0,
+            is_backdrop: false,
+            shade: Shade::Normal,
+        }; FRAME_WIDTH],
+    };
+
     fn vram_byte(&self, address: u32) -> u8 {
         self.vram[(address & 0xFFFF) as usize]
     }
@@ -102,11 +115,11 @@ impl Picture {
         u16::from_be_bytes([self.vram_byte(address), self.vram_byte(address + 1)])
     }
 
-    fn register_bit(&self, register: usize, mask: u8) -> bool {
+    pub fn register_bit(&self, register: usize, mask: u8) -> bool {
         self.registers[register] & mask != 0
     }
 
-    fn is_wide(&self) -> bool {
+    pub fn is_wide(&self) -> bool {
         self.register_bit(12, 0x01)
     }
 
@@ -334,7 +347,7 @@ impl Picture {
     }
 
     pub fn draw_line(&mut self, line: i32) {
-        self.drawn_row = line;
+        self.drawn_line = Some(line);
         self.drawn_width = self.width();
         self.drawn.fill(Drawn {
             colour: self.registers[7] & COLOUR_INDEX,
@@ -345,11 +358,17 @@ impl Picture {
             self.draw_layers(line);
         }
         self.frame[line as usize].fill(0);
-        self.recolour_line(line);
+        self.colour_line(line);
     }
 
-    /// Applies the present colours to the line drawn last.
-    pub fn recolour_line(&mut self, line: i32) {
+    /// Applies the present colours to a line, if no other was drawn since.
+    pub fn recolour_if_last_drawn(&mut self, line: i32) {
+        if self.drawn_line == Some(line) {
+            self.colour_line(line);
+        }
+    }
+
+    fn colour_line(&mut self, line: i32) {
         let backdrop = self.registers[7] & COLOUR_INDEX;
         for x in 0..self.drawn_width as usize {
             let drawn = self.drawn[x];

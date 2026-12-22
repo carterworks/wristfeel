@@ -80,7 +80,7 @@ static int m68k_interrupt(struct cpu *c, uint32_t ret_pc, int inside_instruction
   wr16(c->a[7], sr);
   c->s = (uint8_t)(c->s & ~4u);
   c->imask = (uint8_t)level;
-  hw_irq_ack(c, level);
+  hw_irq_ack(c);
   c->cycles += m68k_interrupt_entry_mclk(c->cycles);
   c->cycles += c->pending;
   c->pending = 0;
