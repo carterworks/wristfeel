@@ -10,7 +10,6 @@
 
 void hw_reset(void);
 void hw_sync(void);
-void hw_irq_ack(void);
 extern unsigned hw_frame;
 
 #endif

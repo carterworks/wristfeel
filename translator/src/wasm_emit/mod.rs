@@ -14,7 +14,13 @@ use rayon::prelude::*;
 
 pub use crate::wasm_emit::error::{Error, ErrorKind};
 
-pub const PLATFORM_EXPORTS: [&str; 3] = ["m68k_functab", "m68k_functab_len", "z80_driver_image"];
+pub const PLATFORM_EXPORTS: [&str; 5] = [
+    "m68k_functab",
+    "m68k_functab_len",
+    "m68k_defer_set",
+    "m68k_defer_len",
+    "z80_driver_image",
+];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GeneratedC {

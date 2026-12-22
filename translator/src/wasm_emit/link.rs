@@ -37,7 +37,6 @@ pub(crate) struct Program {
     pub exported_data: Vec<(String, u32)>,
     pub table: Vec<String>,
     pub pointers: Vec<(u32, Pointer)>,
-    pub uses_stack: bool,
 }
 
 fn link_error(message: String) -> Error {
@@ -386,7 +385,6 @@ pub(crate) fn link(units: Vec<Unit>, exports: &[String]) -> Result<Program, Erro
         .zip(used)
         .filter_map(|(defined, used)| used.then_some(defined))
         .collect();
-    let uses_stack = functions.iter().any(|d| d.function.uses_stack);
     Ok(Program {
         functions,
         imports,
@@ -399,7 +397,6 @@ pub(crate) fn link(units: Vec<Unit>, exports: &[String]) -> Result<Program, Erro
         exported_data,
         table,
         pointers,
-        uses_stack,
     })
 }
 

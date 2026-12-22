@@ -197,8 +197,6 @@ pub fn header(program: &Program) -> String {
         "#include \"m68k.h\"",
         "#include \"bus.h\"",
         "",
-        "extern const uint8_t m68k_opcode_cycles[65536];",
-        "",
     ]
     .map(String::from)
     .to_vec();
@@ -206,6 +204,31 @@ pub fn header(program: &Program) -> String {
     lines.push(String::new());
     lines.push("#endif".to_string());
     lines.join("\n") + "\n"
+}
+
+/// These must be tail calls, which only C can promise: a jump must not use up the stack.
+/// The interrupt vector for lines leads to a jump in RAM, which the game fills in.
+fn jumps() -> String {
+    let jump_mclk = i64::from(opcode_table()[0x4EF9]) * 7;
+    format!(
+        "
+void m68k_jump(struct cpu *c)
+{{
+  m68k_fn *target = m68k_jump_target(c);
+  __attribute__((musttail)) return target(c);
+}}
+
+void ram_FFEA70(struct cpu *c)
+{{
+  if (rd16(0xFFEA70) != 0x4EF9) m68k_trap(c, 0xFFEA70, \"H-int trampoline is not a jmp abs.l\");
+  INSN(0xFFEA70, {jump_mclk});
+  c->pc = rd32(0xFFEA72) & 0xFFFFFF;
+  c->jump_from = 0xFFEA70;
+  c->jump_kind = 'j';
+  __attribute__((musttail)) return m68k_jump(c);
+}}
+"
+    )
 }
 
 pub fn functab(program: &Program) -> String {
@@ -219,24 +242,7 @@ pub fn functab(program: &Program) -> String {
     out.push_str(
         "};\nconst unsigned m68k_functab_len = sizeof m68k_functab / sizeof m68k_functab[0];\n",
     );
-    out
-}
-
-pub fn cycles() -> String {
-    let table = opcode_table();
-    let mut out = String::with_capacity(table.len() * 5 + 128);
-    out.push_str("#include <stdint.h>\n\nconst uint8_t m68k_opcode_cycles[65536] = {\n");
-    for chunk in table.chunks(16) {
-        out.push_str("  ");
-        for (position, cycles) in chunk.iter().enumerate() {
-            if position > 0 {
-                out.push(' ');
-            }
-            let _ = write!(out, "{cycles},");
-        }
-        out.push('\n');
-    }
-    out.push_str("};\n");
+    out.push_str(&jumps());
     out
 }
 
@@ -267,7 +273,6 @@ pub fn translate(rom: &[u8], database: &Database, hand: bool) -> Result<Translat
     files.extend([
         named("gen.h", header(&program)),
         named("gen_functab.c", functab(&program)),
-        named("gen_cycles.c", cycles()),
         named("defer_set.c", defer_set(&deferred)),
     ]);
     files.sort();

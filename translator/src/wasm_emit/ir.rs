@@ -90,10 +90,15 @@ pub(crate) struct Update {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub(crate) enum CallTarget {
+    Function(String),
+    Pointer(Expr),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Call {
-    pub callee: String,
+    pub target: CallTarget,
     pub args: Vec<Expr>,
-    pub varargs: Vec<Expr>,
     pub noreturn: bool,
 }
 
@@ -174,7 +179,6 @@ pub(crate) struct Function {
     pub origin: Origin,
     pub callees: Vec<String>,
     pub symbols: Vec<Symbol>,
-    pub uses_stack: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

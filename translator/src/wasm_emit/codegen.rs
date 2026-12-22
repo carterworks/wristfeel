@@ -4,17 +4,16 @@ use wasm_encoder::{BlockType, Function, InstructionSink, MemArg, MemArgTarget, V
 
 use crate::wasm_emit::error::{Error, ErrorKind};
 use crate::wasm_emit::ir::{
-    Address, BinOp, Call, CmpOp, Expr, ExprKind, LabelId, LocalId, Place, Stmt, Switch, Symbol,
-    Update,
+    Address, BinOp, Call, CallTarget, CmpOp, Expr, ExprKind, LabelId, LocalId, Place, Stmt, Switch,
+    Symbol, Update,
 };
 use crate::wasm_emit::link::DataPlace;
-use crate::wasm_emit::types::{IntKind, VType, align_up};
-
-const STACK_ALIGN: u32 = 16;
+use crate::wasm_emit::types::{IntKind, VType};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Callee {
     pub index: u32,
+    pub ty: u32,
     pub ret: VType,
     pub imported: bool,
 }
@@ -24,7 +23,6 @@ pub(crate) struct Resolver<'p> {
     pub functions: HashMap<&'p str, Callee>,
     pub data: &'p HashMap<String, DataPlace>,
     pub memory_base: u32,
-    pub stack_pointer: Option<u32>,
     pub got_mem_base: u32,
     pub strings: &'p [Vec<Option<u32>>],
 }
@@ -65,6 +63,7 @@ struct Generator<'r, 'p> {
     unit: usize,
     local_vtypes: &'r [VType],
     name: &'r str,
+    link_name: &'r str,
     code: Vec<u8>,
     params: u32,
     local_map: Vec<Option<u32>>,
@@ -89,6 +88,7 @@ pub(crate) fn function_body(
         unit,
         local_vtypes: &function.locals,
         name: &function.c_name,
+        link_name: &function.name,
         code: Vec::with_capacity(256),
         params: params as u32,
         local_map: vec![None; function.locals.len()],
@@ -372,14 +372,21 @@ impl Generator<'_, '_> {
                 Ok(())
             }
             Stmt::TailCall(call) => {
-                if !call.varargs.is_empty() {
-                    return Err(self.error("tail call with variadic arguments"));
-                }
-                let callee = self.callee(&call.callee)?;
                 for arg in &call.args {
                     self.expr(arg)?;
                 }
-                self.sink().return_call(callee.index);
+                match &call.target {
+                    CallTarget::Function(name) => {
+                        let callee = self.callee(name)?;
+                        self.sink().return_call(callee.index);
+                    }
+                    // A function can only leave through one that takes and returns the same.
+                    CallTarget::Pointer(pointer) => {
+                        self.expr(pointer)?;
+                        let ty = self.callee(self.link_name)?.ty;
+                        self.sink().return_call_indirect(0, ty);
+                    }
+                }
                 Ok(())
             }
             Stmt::Goto(label) => self.goto(*label),
@@ -661,29 +668,14 @@ impl Generator<'_, '_> {
     }
 
     fn call(&mut self, call: &Call) -> Result<(), Error> {
-        let callee = self.callee(&call.callee)?;
-        let area = if call.varargs.is_empty() {
-            for arg in &call.args {
-                self.expr(arg)?;
-            }
-            None
-        } else {
-            Some(self.variadic_arguments(call)?)
+        let CallTarget::Function(name) = &call.target else {
+            return Err(self.error("a call through a pointer that is not a tail call"));
         };
+        let callee = self.callee(name)?;
+        for arg in &call.args {
+            self.expr(arg)?;
+        }
         self.sink().call(callee.index);
-        if let Some((area, size)) = area
-            && !call.noreturn
-        {
-            let stack_pointer = self.stack_pointer()?;
-            self.sink()
-                .local_get(area)
-                .i32_const(size as i32)
-                .i32_add()
-                .global_set(stack_pointer);
-        }
-        if area.is_some() {
-            self.release_scope();
-        }
         if callee.imported
             && let VType::Int(kind) = callee.ret
             && kind.bits() < 32
@@ -694,54 +686,6 @@ impl Generator<'_, '_> {
             self.sink().unreachable();
         }
         Ok(())
-    }
-
-    fn stack_pointer(&self) -> Result<u32, Error> {
-        self.resolver
-            .stack_pointer
-            .ok_or_else(|| self.error("a variadic call without __stack_pointer"))
-    }
-
-    fn variadic_arguments(&mut self, call: &Call) -> Result<(u32, u32), Error> {
-        let stack_pointer = self.stack_pointer()?;
-        self.scopes.push(Vec::new());
-        let mut fixed = Vec::with_capacity(call.args.len());
-        for arg in &call.args {
-            self.expr(arg)?;
-            let ty = val_type(arg.ty).ok_or_else(|| self.error("void argument"))?;
-            let local = self.temp(ty);
-            self.sink().local_set(local);
-            fixed.push(local);
-        }
-        let mut stored = Vec::with_capacity(call.varargs.len());
-        let mut size = 0u32;
-        for arg in &call.varargs {
-            self.expr(arg)?;
-            let ty = val_type(arg.ty).ok_or_else(|| self.error("void argument"))?;
-            let local = self.temp(ty);
-            self.sink().local_set(local);
-            let bytes = if ty == ValType::I64 { 8 } else { 4 };
-            let offset = align_up(size, bytes);
-            stored.push((local, arg.ty, offset));
-            size = offset + bytes;
-        }
-        let size = align_up(size, STACK_ALIGN);
-        let area = self.temp(ValType::I32);
-        self.sink()
-            .global_get(stack_pointer)
-            .i32_const(size as i32)
-            .i32_sub()
-            .local_tee(area)
-            .global_set(stack_pointer);
-        for (local, ty, offset) in stored {
-            self.sink().local_get(area).local_get(local);
-            self.store(ty, u64::from(offset));
-        }
-        for local in fixed {
-            self.sink().local_get(local);
-        }
-        self.sink().local_get(area);
-        Ok((area, size))
     }
 
     fn assign(&mut self, place: &Place, value: &Expr, keep: bool) -> Result<(), Error> {

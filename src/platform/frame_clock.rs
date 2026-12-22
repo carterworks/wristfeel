@@ -4,6 +4,7 @@ use std::mem;
 use std::sync::atomic::Ordering;
 
 use crate::abi::{self, FRAMES_DONE};
+use crate::game::CPU;
 use crate::vdp::{FRAME_LINES, LINE_MCLK};
 
 pub const FRAME_MCLK: i64 = FRAME_LINES * LINE_MCLK;
@@ -43,11 +44,10 @@ impl FrameClock {
         FRAMES_DONE.store(0, Ordering::Relaxed);
         let start = LINE_AFTER_RESET * LINE_MCLK + MCLK_INTO_LINE_AFTER_RESET;
         let now = start / CPU_CYCLE_MCLK * CPU_CYCLE_MCLK + RESET_EXCEPTION_MCLK;
-        abi::with_cpu(|cpu| {
-            cpu.cycles = now;
-            cpu.irq = 0;
-            cpu.refresh_deadline = (now / REFRESH_MCLK + 1) * REFRESH_MCLK;
-        });
+        CPU.cycles.set(now);
+        CPU.irq.set(0);
+        CPU.refresh_deadline
+            .set((now / REFRESH_MCLK + 1) * REFRESH_MCLK);
         self.set_next_stop();
     }
 
@@ -68,12 +68,12 @@ impl FrameClock {
     /// test, at the instruction about to run.
     fn set_next_stop(&self) {
         let (time, _) = self.next_event();
-        abi::with_cpu(|cpu| cpu.cycle_end = cpu.refresh_deadline.min(time));
+        CPU.cycle_end.set(CPU.refresh_deadline.get().min(time));
     }
 
     pub fn note_stale_interrupt_level(&mut self) {
         self.is_interrupt_level_stale = true;
-        abi::with_cpu(|cpu| cpu.cycle_end = cpu.cycles + 1);
+        CPU.cycle_end.set(CPU.cycles.get() + 1);
     }
 
     pub fn catch_up(&mut self) {
@@ -117,10 +117,9 @@ impl FrameClock {
     fn end_frame(&mut self) {
         abi::finish_frame();
         FRAMES_DONE.fetch_add(1, Ordering::Relaxed);
-        abi::with_cpu(|cpu| {
-            cpu.cycles -= FRAME_MCLK;
-            cpu.refresh_deadline -= FRAME_MCLK;
-        });
+        CPU.cycles.set(CPU.cycles.get() - FRAME_MCLK);
+        CPU.refresh_deadline
+            .set(CPU.refresh_deadline.get() - FRAME_MCLK);
         self.next_line = 0;
         self.is_interrupt_passed = false;
     }

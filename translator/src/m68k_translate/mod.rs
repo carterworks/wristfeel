@@ -6,4 +6,4 @@ mod translate;
 
 pub use graph::{CallTarget, Exit, ExitKind};
 pub use program::Program;
-pub use translate::{cycles, original_program, translate};
+pub use translate::{original_program, translate};

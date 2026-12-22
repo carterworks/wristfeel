@@ -86,7 +86,6 @@ fn global_type(mutable: bool) -> GlobalType {
 
 /// The indices of the imported globals, in the order they are imported.
 struct Globals {
-    stack_pointer: Option<u32>,
     memory_base: u32,
     table_base: Option<u32>,
     got_mem_base: u32,
@@ -100,16 +99,12 @@ fn import_globals(program: &Program, imports: &mut ImportSection) -> Globals {
         count += 1;
         count - 1
     };
-    let stack_pointer = program
-        .uses_stack
-        .then(|| import("env", "__stack_pointer", true));
     let memory_base = import("env", "__memory_base", false);
     let table_base = (!program.table.is_empty()).then(|| import("env", "__table_base", false));
     for name in &program.got_mem {
         import("GOT.mem", name, true);
     }
     Globals {
-        stack_pointer,
         memory_base,
         table_base,
         got_mem_base: count - program.got_mem.len() as u32,
@@ -152,12 +147,13 @@ fn index_functions<'p>(
     section: &mut FunctionSection,
 ) -> HashMap<&'p str, Callee> {
     let mut functions = HashMap::new();
-    let mut add = |name: &'p str, ret, imported| {
+    let mut add = |name: &'p str, ty, ret, imported| {
         let index = functions.len() as u32;
         functions.insert(
             name,
             Callee {
                 index,
+                ty,
                 ret,
                 imported,
             },
@@ -166,12 +162,13 @@ fn index_functions<'p>(
     for import in &program.imports {
         let ty = types.of(&import.signature);
         imports.import("env", &import.name, EntityType::Function(ty));
-        add(&import.name, import.signature.ret, true);
+        add(&import.name, ty, import.signature.ret, true);
     }
     for defined in &program.functions {
         let function = &defined.function;
-        section.function(types.of(&function.signature));
-        add(&function.name, function.signature.ret, false);
+        let ty = types.of(&function.signature);
+        section.function(ty);
+        add(&function.name, ty, function.signature.ret, false);
     }
     functions
 }
@@ -272,7 +269,6 @@ pub(crate) fn assemble(
         functions,
         data: &program.data,
         memory_base: globals.memory_base,
-        stack_pointer: globals.stack_pointer,
         got_mem_base: globals.got_mem_base,
         strings: &program.strings,
     })?;
