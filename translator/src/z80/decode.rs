@@ -25,7 +25,6 @@ pub struct Insn {
     pub cost: i64,
     pub cost_taken: Option<i64>,
     pub cost_repeat: Option<i64>,
-    pub m1: u8,
 }
 
 impl Insn {
@@ -80,7 +79,6 @@ fn base(addr: u16, length: u16, op: &'static str, cost: i64) -> Insn {
         cost,
         cost_taken: None,
         cost_repeat: None,
-        m1: 1,
     }
 }
 
@@ -328,9 +326,5 @@ fn decode_indexed(
 
 pub fn decode(data: &[u8], addr: i64, base: i64) -> Result<Insn, DecodeError> {
     let addr = (addr & 0xFFFF) as u16;
-    let insn = decode_main(data, addr, base)?;
-    if matches!(byte(data, addr as i64, base)?, 0xCB | 0xDD | 0xED | 0xFD) {
-        return Ok(Insn { m1: 2, ..insn });
-    }
-    Ok(insn)
+    decode_main(data, addr, base)
 }

@@ -273,8 +273,6 @@ fn rmw(ctx: &mut Ctx, name: &str, transform: &str) -> EmitResult {
 }
 
 fn emit_di(ctx: &mut Ctx) -> EmitResult {
-    ctx.emit("z->iff1 = 0;");
-    ctx.emit("z->iff2 = 0;");
     ctx.finish(ctx.insn.cost)
 }
 
@@ -548,7 +546,6 @@ pub fn emit_instruction(
             base,
             costs: Vec::new(),
         };
-        ctx.emit(&format!("z80_inc_r(z, {});", insn.m1));
         ctx.add_cycles(base, "");
         handler(&mut ctx)?;
         Ok((ctx.lines, ctx.costs))

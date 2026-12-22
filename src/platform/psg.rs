@@ -1,8 +1,9 @@
 //! The SN76489 sound chip: three square waves and a noise channel.
 
 use std::collections::VecDeque;
+use std::collections::vec_deque::Drain;
 
-pub const SAMPLE_MCLK: u64 = 240;
+const SAMPLE_MCLK: u64 = 240;
 /// A caller that drains once per frame, 3734 samples, never fills the queue.
 const QUEUED_SAMPLES: usize = 8192;
 
@@ -104,7 +105,7 @@ impl Noise {
 }
 
 /// Writes take effect in call order at the first sample at or after their time that is not yet made.
-/// A write first makes every sample before it; those wait in a queue for `run_until`.
+/// A write first makes every sample before it; those wait in a queue for `take_until`.
 pub struct Psg {
     tones: [Tone; 3],
     noise: Noise,
@@ -114,7 +115,7 @@ pub struct Psg {
 }
 
 impl Psg {
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             tones: [Tone::RESET; 3],
             noise: Noise::RESET,
@@ -139,7 +140,7 @@ impl Psg {
         sum
     }
 
-    pub fn write(&mut self, value: u8, time: u64) {
+    fn queue_until(&mut self, time: u64) {
         while self.next_sample < time {
             if self.queue.len() == QUEUED_SAMPLES {
                 self.queue.pop_front();
@@ -147,6 +148,10 @@ impl Psg {
             let sample = self.sample();
             self.queue.push_back(sample);
         }
+    }
+
+    pub fn write(&mut self, value: u8, time: u64) {
+        self.queue_until(time);
         let first_byte = value & 0x80 != 0;
         if first_byte {
             self.latch = value >> 4 & 7;
@@ -166,26 +171,10 @@ impl Psg {
         }
     }
 
-    fn queued_until(&self, time: u64) -> usize {
-        let first = self.next_sample - self.queue.len() as u64 * SAMPLE_MCLK;
-        let samples = time.saturating_sub(first).div_ceil(SAMPLE_MCLK) as usize;
-        samples.min(self.queue.len())
-    }
-
-    pub fn samples_until(&self, time: u64) -> usize {
-        let unmade = time.saturating_sub(self.next_sample).div_ceil(SAMPLE_MCLK);
-        self.queued_until(time) + unmade as usize
-    }
-
-    /// Fills `out`, which holds at most `samples_until(time)` samples.
-    pub fn run_until(&mut self, time: u64, out: &mut [i16]) {
-        let queued = self.queued_until(time).min(out.len());
-        let (from_queue, unmade) = out.split_at_mut(queued);
-        for (slot, sample) in from_queue.iter_mut().zip(self.queue.drain(..queued)) {
-            *slot = sample;
-        }
-        for slot in unmade {
-            *slot = self.sample();
-        }
+    /// Every sample before `time` that was not taken yet.
+    pub fn take_until(&mut self, time: u64) -> Drain<'_, i16> {
+        self.queue_until(time);
+        let ahead = (self.next_sample - SAMPLE_MCLK * time.div_ceil(SAMPLE_MCLK)) / SAMPLE_MCLK;
+        self.queue.drain(..self.queue.len() - ahead as usize)
     }
 }

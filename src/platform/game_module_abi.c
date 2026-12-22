@@ -32,6 +32,6 @@ const void *const game_module_imports[] = {
     (const void *)ram_FFEA70,
     (const void *)z80_read8,
     (const void *)z80_write8,
-    (const void *)z80_trap,
+    (const void *)z80_untranslated,
     (const void *)memcmp,
 };

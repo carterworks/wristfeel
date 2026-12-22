@@ -1,137 +1,125 @@
 //! What the C that is not ported yet calls. Each function goes when its last C caller does.
 
-use std::ffi::{CStr, c_char};
+use std::ffi::{CStr, c_char, c_int, c_void};
 use std::slice;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-use crate::mixer::Mixer;
-use crate::psg::Psg;
+use crate::sound::SoundBoard;
 use crate::wav::WavWriter;
-use crate::ym2612::Ym2612;
 
-static PSG: Mutex<Psg> = Mutex::new(Psg::new());
-static YM2612: Mutex<Ym2612> = Mutex::new(Ym2612::new());
-static MIXER: LazyLock<Mutex<Mixer>> = LazyLock::new(|| Mutex::new(Mixer::new()));
-static WAV: Mutex<Option<WavWriter>> = Mutex::new(None);
+const EXIT_TRAP: c_int = 3;
+const STDERR: c_int = 2;
 
-fn psg() -> MutexGuard<'static, Psg> {
-    PSG.lock().unwrap_or_else(PoisonError::into_inner)
+unsafe extern "C" {
+    static rom: [u8; 0x40_0000];
+    static rom_size: u32;
+    fn write(file: c_int, bytes: *const c_void, count: usize) -> isize;
+    fn exit(status: c_int) -> !;
 }
 
-fn ym2612() -> MutexGuard<'static, Ym2612> {
-    YM2612.lock().unwrap_or_else(PoisonError::into_inner)
+/// Ends the program. In the web page only Emscripten's own `write` and `exit` reach the player.
+pub fn stop(message: &str) -> ! {
+    // SAFETY: the pointer and the length are those of a string.
+    unsafe {
+        write(STDERR, message.as_ptr().cast(), message.len());
+        exit(EXIT_TRAP)
+    }
 }
 
-fn mixer() -> MutexGuard<'static, Mixer> {
-    MIXER.lock().unwrap_or_else(PoisonError::into_inner)
-}
+/// Made at its first use, when the ROM is loaded.
+static BOARD: LazyLock<Mutex<SoundBoard>> = LazyLock::new(|| {
+    // SAFETY: the ROM is loaded once, before anything plays, and never changes after that.
+    let image = unsafe { &rom[..rom_size as usize] };
+    Mutex::new(SoundBoard::new(image))
+});
 
-fn wav() -> MutexGuard<'static, Option<WavWriter>> {
-    WAV.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn psg_reset() {
-    *psg() = Psg::new();
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn psg_write(value: u8, time: u64) {
-    psg().write(value, time);
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn psg_samples_until(time: u64) -> usize {
-    psg().samples_until(time)
-}
-
-/// # Safety
-/// `out` must hold `count` samples.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn psg_run_until(time: u64, out: *mut i16, count: usize) {
-    // SAFETY: the caller passes an array of `count` samples.
-    let out = unsafe { slice::from_raw_parts_mut(out, count) };
-    psg().run_until(time, out);
+fn board() -> MutexGuard<'static, SoundBoard> {
+    BOARD.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ym2612_reset() {
-    *ym2612() = Ym2612::new();
+extern "C" fn sound_reset() {
+    board().reset();
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ym2612_write(port: u8, value: u8, time: u64) {
-    ym2612().write(port, value, time);
+extern "C" fn sound_bus_request(requested: bool, time: i64) {
+    board().request_bus(requested, time);
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ym2612_expired_timers(time: u64) -> u8 {
-    ym2612().expired_timers(time)
+extern "C" fn sound_reset_line(released: bool, time: i64) {
+    board().release_reset(released, time);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn sound_bus_granted() -> bool {
+    board().is_bus_granted()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn sound_m68k_read(address: u16, time: i64) -> u8 {
+    board().read_from_68000(address, time)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn sound_m68k_write(address: u16, value: u8, time: i64) {
+    board().write_from_68000(address, value, time);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn sound_psg_write(value: u8, time: i64) {
+    board().write_psg(value, time);
 }
 
 /// # Safety
 /// `out` must hold `frames` pairs of samples.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn ym2612_run_until(time: u64, out: *mut [i16; 2], frames: usize) -> usize {
+unsafe extern "C" fn sound_frame_end(end: i64, out: *mut [i16; 2], frames: usize) -> usize {
     // SAFETY: the caller passes an array of `frames` pairs.
     let out = unsafe { slice::from_raw_parts_mut(out, frames) };
-    ym2612().run_until(time, out)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn mixer_reset() {
-    mixer().reset();
-}
-
-/// # Safety
-/// `samples` must hold `frames` pairs of samples.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn mixer_push_fm(samples: *const [i16; 2], frames: usize) {
-    // SAFETY: the caller passes an array of `frames` pairs.
-    mixer().push_fm(unsafe { slice::from_raw_parts(samples, frames) });
-}
-
-/// # Safety
-/// `samples` must hold `count` samples.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn mixer_push_psg(samples: *const i16, count: usize) {
-    // SAFETY: the caller passes an array of `count` samples.
-    mixer().push_psg(unsafe { slice::from_raw_parts(samples, count) });
-}
-
-/// # Safety
-/// `out` must hold `frames` pairs of samples.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn mixer_render(mclk: u64, out: *mut [i16; 2], frames: usize) -> usize {
-    // SAFETY: the caller passes an array of `frames` pairs.
-    mixer().render(mclk, unsafe { slice::from_raw_parts_mut(out, frames) })
+    board().end_frame(end, out)
 }
 
 /// # Safety
 /// `path` must be a string.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn wav_open(path: *const c_char) -> bool {
+unsafe extern "C" fn sound_wav_open(path: *const c_char) -> bool {
     // SAFETY: the caller passes a string.
     let path = unsafe { CStr::from_ptr(path) }.to_str().ok();
-    *wav() = path.and_then(|path| WavWriter::create(path.as_ref()).ok());
-    wav().is_some()
+    let wav = path.and_then(|path| WavWriter::create(path.as_ref()).ok());
+    let Some(wav) = wav else {
+        return false;
+    };
+    board().record(wav);
+    true
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn sound_wav_close() {
+    board().stop_recording();
 }
 
 /// # Safety
-/// `samples` must hold `frames` pairs of samples.
+/// The translated driver passes on the board it was started with.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn wav_write(samples: *const [i16; 2], frames: usize) {
-    // SAFETY: the caller passes an array of `frames` pairs.
-    let samples = unsafe { slice::from_raw_parts(samples, frames) };
-    if let Some(Err(problem)) = wav().as_mut().map(|wav| wav.write(samples)) {
-        eprintln!("ristar: the WAV file is incomplete: {problem}");
-        *wav() = None;
-    }
+unsafe extern "C" fn z80_read8(board: *mut SoundBoard, address: u16) -> u8 {
+    // SAFETY: nothing else uses the board while the driver runs.
+    unsafe { &mut *board }.read_from_z80(address)
 }
 
+/// # Safety
+/// The translated driver passes on the board it was started with.
 #[unsafe(no_mangle)]
-extern "C" fn wav_close() {
-    if let Some(Err(problem)) = wav().take().map(WavWriter::finish) {
-        eprintln!("ristar: the WAV file is incomplete: {problem}");
-    }
+unsafe extern "C" fn z80_write8(board: *mut SoundBoard, address: u16, value: u8) {
+    // SAFETY: nothing else uses the board while the driver runs.
+    unsafe { &mut *board }.write_from_z80(address, value);
+}
+
+/// # Safety
+/// The translated driver passes on the board it was started with.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn z80_untranslated(board: *mut SoundBoard) -> ! {
+    // SAFETY: nothing else uses the board while the driver runs.
+    unsafe { &*board }.stop_at_untranslated_address()
 }

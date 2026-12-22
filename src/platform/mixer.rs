@@ -96,11 +96,6 @@ impl<const TAPS: usize, const SIDES: usize> Resampler<TAPS, SIDES> {
         }
     }
 
-    fn reset(&mut self) {
-        self.input = vec![[0; SIDES]; TAPS - 1];
-        self.dropped = 0;
-    }
-
     fn sample(&self, output: u64) -> [i64; SIDES] {
         let time = output * MASTER_CLOCK * 16 / OUTPUT_RATE;
         let period = self.input_mclk * 16;
@@ -146,19 +141,12 @@ impl Mixer {
         }
     }
 
-    pub fn reset(&mut self) {
-        self.fm.reset();
-        self.psg.reset();
-        self.elapsed_mclk = 0;
-        self.next_output = 0;
+    pub fn push_fm(&mut self, samples: impl Iterator<Item = [i16; 2]>) {
+        self.fm.input.extend(samples);
     }
 
-    pub fn push_fm(&mut self, samples: &[[i16; 2]]) {
-        self.fm.input.extend_from_slice(samples);
-    }
-
-    pub fn push_psg(&mut self, samples: &[i16]) {
-        self.psg.input.extend_from_slice(samples.as_chunks().0);
+    pub fn push_psg(&mut self, samples: impl Iterator<Item = i16>) {
+        self.psg.input.extend(samples.map(|sample| [sample]));
     }
 
     /// Fills `out` with the sound of the next `mclk` master clocks, and returns how much of it that took.

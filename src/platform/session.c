@@ -1,7 +1,6 @@
 #define _GNU_SOURCE
 #include "session.h"
 
-#include "audio.h"
 #include "hw.h"
 #include "movie.h"
 #include "run.h"
@@ -379,7 +378,7 @@ static double now_ms(void)
   return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1e6;
 }
 
-static double frame_budget_ms(void) { return (double)HW_FRAME_MCLK * 1000.0 / AUDIO_MASTER_CLOCK; }
+static double frame_budget_ms(void) { return (double)HW_FRAME_MCLK * 1000.0 / HW_MASTER_CLOCK; }
 
 /* A failure here costs only the diagnosis, never the session, so it is one
    line and the game goes on. */

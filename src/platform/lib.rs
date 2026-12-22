@@ -5,5 +5,7 @@ mod abi;
 mod emscripten_heap;
 mod mixer;
 mod psg;
+mod sound;
 mod wav;
 mod ym2612;
+mod z80;
