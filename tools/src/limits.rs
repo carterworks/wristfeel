@@ -24,13 +24,10 @@ const NOT_CODE: [&str; 6] = [
     "translator/Cargo.lock",
     "flake.lock",
 ];
-const TOTAL_LINES: usize = 35000;
+const TOTAL_LINES: usize = 34500;
 const FILE_LINES: usize = 1000;
 // Lower a number when its file shrinks, and drop the line at FILE_LINES.
-const LONG_FILES: [(&str, usize); 2] = [
-    ("translator/src/wasm_emit/parse.rs", 2513),
-    ("translator/src/wasm_emit/codegen.rs", 1083),
-];
+const LONG_FILES: [(&str, usize); 1] = [("translator/src/wasm_emit/parse.rs", 2474)];
 // Fix what a check finds. Silencing it is the owner's decision.
 const SILENCED: &str =
     r"NOLINT|ast-grep-ignore|clang-format off|rustfmt::skip|#!?\[(allow|expect)\(";

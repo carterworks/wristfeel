@@ -34,9 +34,6 @@ enum Frame {
     Plain,
     Label(LabelId),
     Dispatch,
-    Break,
-    Continue,
-    BreakOrContinue,
 }
 
 fn val_type(ty: VType) -> Option<ValType> {
@@ -121,7 +118,7 @@ fn visit_gotos(stmts: &[Stmt], found: &mut impl FnMut(LabelId)) {
     for stmt in stmts {
         match stmt {
             Stmt::Goto(label) => found(*label),
-            Stmt::Block(body) | Stmt::While(_, body) | Stmt::DoWhile(body, _) => {
+            Stmt::Block(body) | Stmt::While(_, body) => {
                 visit_gotos(body, found);
             }
             Stmt::Switch(switch) => {
@@ -141,32 +138,9 @@ fn visit_gotos(stmts: &[Stmt], found: &mut impl FnMut(LabelId)) {
             | Stmt::Local(..)
             | Stmt::Return(_)
             | Stmt::TailCall(_)
-            | Stmt::Label(_)
-            | Stmt::Break
-            | Stmt::Continue => {}
+            | Stmt::Label(_) => {}
         }
     }
-}
-
-fn has_loop_exit(stmts: &[Stmt], breaks: bool) -> bool {
-    stmts.iter().any(|stmt| match stmt {
-        Stmt::Break => breaks,
-        Stmt::Continue => true,
-        Stmt::Block(body) => has_loop_exit(body, breaks),
-        Stmt::If(_, then, otherwise) => {
-            has_loop_exit(then, breaks) || has_loop_exit(otherwise, breaks)
-        }
-        Stmt::Switch(switch) => switch.arms.iter().any(|arm| has_loop_exit(arm, false)),
-        Stmt::While(..)
-        | Stmt::DoWhile(..)
-        | Stmt::For { .. }
-        | Stmt::Expr(_)
-        | Stmt::Local(..)
-        | Stmt::Return(_)
-        | Stmt::TailCall(_)
-        | Stmt::Goto(_)
-        | Stmt::Label(_) => false,
-    })
 }
 
 impl Generator<'_, '_> {
@@ -186,11 +160,7 @@ impl Generator<'_, '_> {
         let index = self
             .frames
             .iter()
-            .rposition(|f| {
-                *f == wanted
-                    || (*f == Frame::BreakOrContinue
-                        && matches!(wanted, Frame::Break | Frame::Continue))
-            })
+            .rposition(|f| *f == wanted)
             .ok_or_else(|| self.error("branch target not open"))?;
         Ok(self.depth(index))
     }
@@ -350,8 +320,8 @@ impl Generator<'_, '_> {
                 if cond.as_const() == Some(0) {
                     return Ok(());
                 }
-                self.open(Frame::Break, BlockType::Empty, false);
-                self.open(Frame::Continue, BlockType::Empty, true);
+                self.open(Frame::Plain, BlockType::Empty, false);
+                self.open(Frame::Plain, BlockType::Empty, true);
                 if cond.as_const().is_none() {
                     self.cond(cond)?;
                     self.sink().i32_eqz().br_if(1);
@@ -362,7 +332,6 @@ impl Generator<'_, '_> {
                 self.close();
                 Ok(())
             }
-            Stmt::DoWhile(body, cond) => self.do_while(body, cond),
             Stmt::For {
                 init,
                 cond,
@@ -373,13 +342,13 @@ impl Generator<'_, '_> {
                 for stmt in init {
                     self.stmt(stmt)?;
                 }
-                self.open(Frame::Break, BlockType::Empty, false);
+                self.open(Frame::Plain, BlockType::Empty, false);
                 self.open(Frame::Plain, BlockType::Empty, true);
                 if let Some(cond) = cond {
                     self.cond(cond)?;
                     self.sink().i32_eqz().br_if(1);
                 }
-                self.open(Frame::Continue, BlockType::Empty, false);
+                self.open(Frame::Plain, BlockType::Empty, false);
                 self.scoped(body)?;
                 self.close();
                 if let Some(step) = step {
@@ -415,16 +384,6 @@ impl Generator<'_, '_> {
             }
             Stmt::Goto(label) => self.goto(*label),
             Stmt::Label(_) => Err(self.error("label inside a nested statement")),
-            Stmt::Break => {
-                let depth = self.innermost(Frame::Break)?;
-                self.sink().br(depth);
-                Ok(())
-            }
-            Stmt::Continue => {
-                let depth = self.innermost(Frame::Continue)?;
-                self.sink().br(depth);
-                Ok(())
-            }
             Stmt::Switch(switch) => self.switch(switch),
         }
     }
@@ -442,25 +401,13 @@ impl Generator<'_, '_> {
                 *target = *arm as u32;
             }
         }
-        self.open(Frame::Break, BlockType::Empty, false);
+        self.open(Frame::Plain, BlockType::Empty, false);
         for _ in 0..arms {
             self.open(Frame::Plain, BlockType::Empty, false);
         }
         self.scopes.push(Vec::new());
         self.expr(&switch.value)?;
-        if switch.value.ty.is_wide() {
-            let offset = self.temp(ValType::I64);
-            let mut sink = self.sink();
-            sink.i64_const(min)
-                .i64_sub()
-                .local_tee(offset)
-                .i32_wrap_i64()
-                .i32_const(length as i32)
-                .local_get(offset)
-                .i64_const(i64::from(length))
-                .i64_lt_u()
-                .select();
-        } else if min != 0 {
+        if min != 0 {
             self.sink().i32_const(min as i32).i32_sub();
         }
         self.release_scope();
@@ -504,33 +451,6 @@ impl Generator<'_, '_> {
             self.sink().else_();
             self.scoped(otherwise)?;
         }
-        self.close();
-        Ok(())
-    }
-
-    fn do_while(&mut self, body: &[Stmt], cond: &Expr) -> Result<(), Error> {
-        let exits = has_loop_exit(body, true);
-        if cond.as_const() == Some(0) {
-            if !exits {
-                return self.scoped(body);
-            }
-            self.open(Frame::BreakOrContinue, BlockType::Empty, false);
-            self.scoped(body)?;
-            self.close();
-            return Ok(());
-        }
-        self.open(Frame::Break, BlockType::Empty, false);
-        self.open(Frame::Plain, BlockType::Empty, true);
-        self.open(Frame::Continue, BlockType::Empty, false);
-        self.scoped(body)?;
-        self.close();
-        if cond.as_const().is_some() {
-            self.sink().br(0);
-        } else {
-            self.cond(cond)?;
-            self.sink().br_if(0);
-        }
-        self.close();
         self.close();
         Ok(())
     }
@@ -710,7 +630,7 @@ impl Generator<'_, '_> {
     fn discard(&mut self, expr: &Expr) -> Result<(), Error> {
         match &expr.kind {
             ExprKind::Assign(place, value) => self.assign(place, value, false),
-            ExprKind::Update(update) => self.update(update, false),
+            ExprKind::Update(update) => self.update(update),
             ExprKind::Discard(inner) => self.discard(inner),
             ExprKind::Const(_) | ExprKind::Local(_) | ExprKind::Symbol(_) => Ok(()),
             ExprKind::Call(call) => {
@@ -855,11 +775,10 @@ impl Generator<'_, '_> {
         Ok(local)
     }
 
-    fn update(&mut self, update: &Update, keep: bool) -> Result<(), Error> {
+    fn update(&mut self, update: &Update) -> Result<(), Error> {
         let ty = update.place.ty();
         let op_ty = VType::Int(update.op_ty);
         self.scopes.push(Vec::new());
-        let mut old = None;
         let (offset, place_local) = match &update.place {
             Place::Local(id, _) => {
                 let index = self.local(*id)?;
@@ -874,26 +793,15 @@ impl Generator<'_, '_> {
                 (offset, None)
             }
         };
-        if keep && update.yields_old {
-            old = Some(self.keep(ty)?);
-        }
         self.convert(ty, op_ty);
         self.expr(&update.rhs)?;
         self.binary_op(update.op, op_ty, update.rhs.ty);
         self.convert(op_ty, ty);
-        let new = if keep && !update.yields_old {
-            Some(self.keep(ty)?)
-        } else {
-            None
-        };
         match place_local {
             Some(index) => {
                 self.sink().local_set(index);
             }
             None => self.store(ty, offset),
-        }
-        if let Some(local) = old.or(new) {
-            self.sink().local_get(local);
         }
         self.release_scope();
         Ok(())
@@ -1075,7 +983,9 @@ impl Generator<'_, '_> {
                 self.sink().i32_popcnt();
             }
             ExprKind::Assign(place, value) => self.assign(place, value, true)?,
-            ExprKind::Update(update) => self.update(update, true)?,
+            ExprKind::Update(_) => {
+                return Err(self.error("the value of an update is used"));
+            }
             ExprKind::Discard(inner) => self.discard(inner)?,
         }
         Ok(())

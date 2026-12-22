@@ -150,48 +150,7 @@ fn quoted_end(bytes: &[u8], start: usize, line: u32) -> Result<usize, LexError> 
     }
 }
 
-pub(crate) fn unescape(body: &str) -> Option<Vec<u8>> {
-    let bytes = body.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut pos = 0;
-    while pos < bytes.len() {
-        if bytes[pos] != b'\\' {
-            out.push(bytes[pos]);
-            pos += 1;
-            continue;
-        }
-        let escape = *bytes.get(pos + 1)?;
-        pos += 2;
-        let value = match escape {
-            b'n' => b'\n',
-            b't' => b'\t',
-            b'r' => b'\r',
-            b'a' => 0x07,
-            b'b' => 0x08,
-            b'f' => 0x0c,
-            b'v' => 0x0b,
-            b'\\' | b'\'' | b'"' | b'?' => escape,
-            b'0'..=b'7' => {
-                let mut value = u32::from(escape - b'0');
-                let mut digits = 1;
-                while digits < 3 && pos < bytes.len() && (b'0'..=b'7').contains(&bytes[pos]) {
-                    value = value * 8 + u32::from(bytes[pos] - b'0');
-                    pos += 1;
-                    digits += 1;
-                }
-                u8::try_from(value).ok()?
-            }
-            b'x' => {
-                let start = pos;
-                while pos < bytes.len() && bytes[pos].is_ascii_hexdigit() {
-                    pos += 1;
-                }
-                let digits = std::str::from_utf8(&bytes[start..pos]).ok()?;
-                u8::from_str_radix(digits, 16).ok()?
-            }
-            _ => return None,
-        };
-        out.push(value);
-    }
-    Some(out)
+/// The generated code has no escapes in its literals.
+pub(crate) fn literal_bytes(body: &str) -> Option<Vec<u8>> {
+    (!body.contains('\\')).then(|| body.as_bytes().to_vec())
 }
