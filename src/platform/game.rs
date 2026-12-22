@@ -4,7 +4,7 @@ use std::slice;
 
 use crate::abi;
 use crate::host;
-use crate::m68k::{Cpu, Transfers};
+use crate::m68k::Cpu;
 
 pub type Function = extern "C" fn(&Cpu);
 
@@ -49,8 +49,11 @@ impl<T> std::ops::Deref for OneThread<T> {
 #[unsafe(export_name = "g_cpu")]
 pub static CPU: OneThread<Cpu> = OneThread(Cpu::powered_off());
 
-#[unsafe(export_name = "m68k_transfers")]
-pub static TRANSFERS: OneThread<Transfers> = OneThread(Transfers::none());
+#[cfg(not(target_family = "wasm"))]
+pub fn function_count() -> u32 {
+    // SAFETY: the translator writes it, and nothing changes it.
+    unsafe { ENTRY_COUNT }
+}
 
 pub fn function_at(address: u32) -> Option<Function> {
     // SAFETY: the translator writes the table and its length together.

@@ -5,6 +5,7 @@ use std::ffi::{CStr, c_char, c_int};
 
 use crate::abi;
 use crate::game;
+use crate::host;
 
 const REFRESH_PERIOD_MCLK: i64 = 128 * 7;
 const REFRESH_COST_MCLK: i64 = 2 * 7;
@@ -12,13 +13,12 @@ const INTERRUPT_VECTORS: u32 = 0x60;
 const ADDRESS_BITS: u32 = 0xFF_FFFF;
 /// A real reset leaves the flags undefined; the reference emulator starts with Z set.
 const FLAGS_AFTER_RESET: u16 = 0x04;
-const KEPT_TRANSFERS: usize = 32;
 
 /// Must match `struct cpu` in m68k.h. The game changes it behind Rust's back, hence the cells.
 #[repr(C)]
 pub struct Cpu {
-    d: [Cell<u32>; 8],
-    a: [Cell<u32>; 8],
+    pub d: [Cell<u32>; 8],
+    pub a: [Cell<u32>; 8],
     pc: Cell<u32>,
     user_stack: Cell<u32>,
     x: Cell<u8>,
@@ -34,45 +34,9 @@ pub struct Cpu {
     pub cycle_end: Cell<i64>,
     pending: Cell<i64>,
     pub refresh_deadline: Cell<i64>,
-    instruction: Cell<u32>,
-    jump_from: Cell<u32>,
-    jump_kind: Cell<u8>,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Transfer {
-    from: u32,
-    to: u32,
-    kind: u8,
-}
-
-/// The last jumps to computed addresses, for the trap report. Must match trap_log.h.
-#[repr(C)]
-pub struct Transfers {
-    kept: [Cell<Transfer>; KEPT_TRANSFERS],
-    count: Cell<u32>,
-}
-
-impl Transfers {
-    pub const fn none() -> Self {
-        Self {
-            kept: [const {
-                Cell::new(Transfer {
-                    from: 0,
-                    to: 0,
-                    kind: 0,
-                })
-            }; KEPT_TRANSFERS],
-            count: Cell::new(0),
-        }
-    }
-
-    fn note(&self, transfer: Transfer) {
-        let count = self.count.get();
-        self.kept[count as usize % KEPT_TRANSFERS].set(transfer);
-        self.count.set(count.wrapping_add(1));
-    }
+    pub instruction: Cell<u32>,
+    pub jump_from: Cell<u32>,
+    pub jump_kind: Cell<u8>,
 }
 
 impl Cpu {
@@ -113,7 +77,7 @@ impl Cpu {
         }
     }
 
-    fn status(&self) -> u16 {
+    pub fn status(&self) -> u16 {
         let flags = [&self.x, &self.n, &self.z, &self.v, &self.c];
         let flags = flags
             .into_iter()
@@ -234,11 +198,7 @@ impl Cpu {
     }
 
     fn jump_target(&self) -> game::Function {
-        game::TRANSFERS.note(Transfer {
-            from: self.jump_from.get(),
-            to: self.target(),
-            kind: self.jump_kind.get(),
-        });
+        host::note_jump(self.jump_from.get(), self.target(), self.jump_kind.get());
         let function = game::function_at(self.target());
         function.unwrap_or_else(|| self.stop_at_unknown_target())
     }

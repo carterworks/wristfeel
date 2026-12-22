@@ -49,6 +49,8 @@ pub fn quit_signal(_frames: u32) -> Option<(i32, String)> {
     None
 }
 
+pub fn note_jump(_from: u32, _to: u32, _kind: u8) {}
+
 pub fn note_trap(_line: &str) {}
 
 pub fn write_trap_report(_cpu: &Cpu, _line: &str) {}
