@@ -80,6 +80,9 @@ def load_table(path):
     return checks
 
 
+WEB_SHELL = ["nix", "develop", f"{ROOT}#web", "--command"]
+
+
 def prerequisites(checks):
     output = subprocess.run(MAKE + ["-pq"] + checks, cwd=WORKTREE, capture_output=True, text=True).stdout
     wanted = set(checks)
@@ -102,7 +105,7 @@ def measured(label, times, command):
 def check_command(check):
     command = MAKE + [check["name"]]
     if check["mode"] == "web":
-        command = ["nix", "develop", f"{ROOT}#web", "--command"] + command
+        command = WEB_SHELL + command
     if check["mode"] != "paced":
         command = ["nice", "-n", str(THROUGHPUT_NICE)] + command
     return command
@@ -532,13 +535,19 @@ def main(argv):
             if check["name"] == "build":
                 build_failed = True
 
-    prereqs = prerequisites([c["name"] for c in rest if c["mode"] != "web"]) if rest and not failed else []
-    if prereqs:
-        print(f"== prerequisites ({len(prereqs)})", flush=True)
-        code = subprocess.call(measured("prerequisites", times, MAKE + ["-j4"] + prereqs), cwd=WORKTREE,
+    # The checks of a suite run side by side, so whatever two of them would build is built here first.
+    for label, shell, in_group in (
+            ("prerequisites", [], lambda check: check["mode"] != "web"),
+            ("web-prerequisites", WEB_SHELL, lambda check: check["mode"] == "web")):
+        group = [check["name"] for check in rest if in_group(check)]
+        prereqs = prerequisites(group) if group and not failed else []
+        if not prereqs:
+            continue
+        print(f"== {label} ({len(prereqs)})", flush=True)
+        code = subprocess.call(measured(label, times, shell + MAKE + ["-j4"] + prereqs), cwd=WORKTREE,
                                stdin=subprocess.DEVNULL)
         if code != 0:
-            failed.append("prerequisites")
+            failed.append(label)
 
     stamps = stamp_inputs.declared(args.inputs)
     pool = pool_from_env()
