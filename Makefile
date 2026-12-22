@@ -46,32 +46,25 @@ build/gen-decomp/.stamp: $(GEN)/.stamp
 
 # ---- native binaries ----
 CC := clang
-PLATFORM := $(CARGO)/libristar_platform.a
-# These two hold the platform as well.
-WINDOW := $(CARGO)/libristar_window.a
-WINDOW_TEST := $(CARGO)/libristar_window_test.a
 PLATFORM_SOURCES := $(wildcard src/platform/*.rs) src/platform/Cargo.toml translator/Cargo.toml translator/Cargo.lock Makefile
+# Each holds all the Rust of its program.
+DESKTOP := $(CARGO)/libristar_desktop.a
+HEADLESS := $(CARGO)/libristar_headless.a
+WINDOW_TEST := $(CARGO)/libristar_window_test.a
 
-$(PLATFORM): $(PLATFORM_SOURCES)
-	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-platform
-	@touch $@
-
-$(WINDOW) $(WINDOW_TEST) &: $(PLATFORM_SOURCES) $(wildcard src/window/* tests/sdl/*.rs tests/sdl/Cargo.toml)
-	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-window -p ristar-window-test
-	@touch $(WINDOW) $(WINDOW_TEST)
+$(DESKTOP) $(HEADLESS) $(WINDOW_TEST) &: $(PLATFORM_SOURCES) $(wildcard src/window/* src/desktop/* src/headless/* tests/sdl/*.rs tests/sdl/Cargo.toml)
+	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-desktop -p ristar-headless -p ristar-window-test
+	@touch $(DESKTOP) $(HEADLESS) $(WINDOW_TEST)
 
 GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
   -Wno-unused-but-set-variable -Isrc/platform -I$(GEN)
-SHARED_SRCS := $(filter-out src/platform/backend_%,$(wildcard src/platform/*.c))
 HAND_SRCS := $(wildcard src/game/hand/*.c)
-comma := ,
 objects = $(patsubst %.c,build/obj/%.o,$(1))
 
-EXACT := $(call objects,$(wildcard $(GEN)/gen_*.c) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c $(SHARED_SRCS))
-DECOMP := $(call objects,$(wildcard build/gen-decomp/gen_*.c) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c $(SHARED_SRCS) $(HAND_SRCS))
+EXACT := $(call objects,$(wildcard $(GEN)/gen_*.c) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c)
+DECOMP := $(call objects,$(wildcard build/gen-decomp/gen_*.c) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c $(HAND_SRCS))
 # The original code, but interruptible only where the hand-written functions are: what they must equal.
 REFERENCE := $(filter-out %/defer_set.o,$(EXACT)) build/obj/build/gen-decomp/defer_set.o
-HEADLESS := build/obj/src/platform/backend_headless.o
 
 build/obj/build/gen-decomp/%.o: GAME_CFLAGS := $(subst -I$(GEN),-Ibuild/gen-decomp -I$(GEN),$(GAME_CFLAGS))
 
@@ -80,16 +73,14 @@ build/obj/%.o: %.c Makefile
 	@echo CC $<
 	@$(CC) $(GAME_CFLAGS) -MMD -MP -c $< -o $@
 
-build/ristar: $(EXACT) $(WINDOW)
-build/ristar-headless: $(EXACT) $(HEADLESS) $(PLATFORM)
-build/ristar-decomp: $(DECOMP) $(WINDOW)
-build/ristar-decomp-headless: $(DECOMP) $(HEADLESS) $(PLATFORM)
-build/ristar-reference: $(REFERENCE) $(HEADLESS) $(PLATFORM)
+build/ristar: $(EXACT) $(DESKTOP)
+build/ristar-headless: $(EXACT) $(HEADLESS)
+build/ristar-decomp: $(DECOMP) $(DESKTOP)
+build/ristar-decomp-headless: $(DECOMP) $(HEADLESS)
+build/ristar-reference: $(REFERENCE) $(HEADLESS)
 build/tests/ristar-sdl: $(EXACT) $(WINDOW_TEST)
-# main.c only calls the audio probe if it is there, and that alone takes nothing out of a library.
-build/ristar build/ristar-decomp build/tests/ristar-sdl: LIBS = $(shell pkg-config --libs sdl2) \
-  -Wl,--require-defined=plat_audio_probe_entry
-build/tests/ristar-sdl: LIBS += $(addprefix -Wl$(comma)--wrap=,main plat_pace_frame SDL_SetWindowFullscreen)
+build/ristar build/ristar-decomp build/tests/ristar-sdl: LIBS = $(shell pkg-config --libs sdl2)
+build/tests/ristar-sdl: LIBS += -Wl,--wrap=SDL_SetWindowFullscreen
 build/ristar build/ristar-headless build/ristar-decomp build/ristar-decomp-headless build/ristar-reference build/tests/ristar-sdl:
 	@mkdir -p $(@D)
 	@echo LINK $@
@@ -140,7 +131,7 @@ $(SITE_FILES): $(SITE)/%: web/%
 	cp $< $@
 
 # ---- checks ----
-.PHONY: test lint lint-rust lint-hand lint-platform lint-text format test-movies test-sdl test-web rom-leaks movies-record verify next sync-points trap-to-db clean
+.PHONY: test lint lint-rust lint-hand lint-text format test-movies test-sdl test-web rom-leaks movies-record verify next sync-points trap-to-db clean
 test:
 	@$(MAKE) all web-site
 	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-movies rom-leaks
@@ -158,9 +149,8 @@ movies-record: build
 
 # Needs no ROM: GitHub runs it on every pull request.
 C_FILES = $(shell git ls-files 'src/*.[ch]')
-TIDY_FILES = $(wildcard src/platform/*.c)
 lint:
-	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-rust lint-hand lint-platform lint-text
+	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-rust lint-hand lint-text
 
 lint-rust:
 	cd translator && cargo fmt --all --check && cargo clippy --release --locked --workspace -- -D warnings && \
@@ -168,10 +158,6 @@ lint-rust:
 
 lint-hand: build/lint/names.h
 	tests/hand.sh
-
-lint-platform: build/lint/names.h
-	@printf '%s\n' $(TIDY_FILES) | xargs -P $(JOBS) -I{} clang-tidy --quiet {} -- $(GAME_CFLAGS) -Ibuild/lint 2>/dev/null
-	@echo "PASS: clang-tidy, $(words $(TIDY_FILES)) files"
 
 lint-text: $(CARGO)/.stamp
 	@clang-format --dry-run -Werror $(C_FILES)

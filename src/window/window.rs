@@ -1,17 +1,18 @@
 //! The window, with everything the player sees, hears and presses.
 
 use std::env;
-use std::ffi::CStr;
 use std::io::{self, Write};
 use std::mem;
 use std::time::Instant;
 
+use ristar_platform::window::Window;
+use ristar_platform::{FrameNotes, Picture};
 use sdl2_sys::SDL_KeyCode;
 
 use crate::controllers::Controllers;
 use crate::keyboard::Keyboard;
 use crate::pacing::Pace;
-use crate::sdl::{self, Event, Key, Picture, Screen};
+use crate::sdl::{self, Event, Key, Screen};
 use crate::sound::Sound;
 
 const DISPLAY_VARIABLES: [&str; 3] = ["DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"];
@@ -46,55 +47,80 @@ fn milliseconds_since(start: Instant) -> f64 {
     start.elapsed().as_secs_f64() * 1000.0
 }
 
-/// What happened since the last frame, for the session's audio log. Must match `struct plat_frame_notes` in run.h.
-#[repr(C)]
-#[derive(Default)]
-pub struct Notes {
-    pub audio_refills: u32,
-    pub audio_dropped: u32,
-    pub queued_before: u32,
-    pub queued_after: u32,
-    events: u32,
-    events_ms: f64,
-    present_ms: f64,
-}
-
-pub struct Window {
+pub struct SdlWindow {
     screen: Option<Screen>,
     sound: Sound,
     keyboard: Keyboard,
     controllers: Controllers,
     pace: Option<Pace>,
-    pub quit_reason: Option<&'static CStr>,
-    pub keeps_keyboard: bool,
+    quit_reason: Option<&'static str>,
+    keeps_keyboard: bool,
     is_keyboard_ignored: bool,
-    pub can_probe_audio: bool,
-    notes: Notes,
+    notes: FrameNotes,
 }
 
-impl Window {
-    pub const CLOSED: Self = Self {
-        screen: None,
-        sound: Sound::OFF,
-        keyboard: Keyboard::RELEASED,
-        controllers: Controllers::NONE,
-        pace: None,
-        quit_reason: None,
-        keeps_keyboard: false,
-        is_keyboard_ignored: false,
-        can_probe_audio: false,
-        notes: Notes {
-            audio_refills: 0,
-            audio_dropped: 0,
-            queued_before: 0,
-            queued_after: 0,
-            events: 0,
-            events_ms: 0.0,
-            present_ms: 0.0,
-        },
-    };
+impl SdlWindow {
+    pub fn closed() -> Self {
+        Self {
+            screen: None,
+            sound: Sound::OFF,
+            keyboard: Keyboard::RELEASED,
+            controllers: Controllers::NONE,
+            pace: None,
+            quit_reason: None,
+            keeps_keyboard: false,
+            is_keyboard_ignored: false,
+            notes: FrameNotes::default(),
+        }
+    }
 
-    pub fn open(&mut self, title: &CStr, scale: i32) -> bool {
+    fn request_quit(&mut self, reason: &'static str) {
+        self.quit_reason.get_or_insert(reason);
+    }
+
+    fn press(&mut self, key: &Key) {
+        if key.is_repeat {
+            return;
+        }
+        let is_return = key.is(SDL_KeyCode::SDLK_RETURN);
+        if key.is(SDL_KeyCode::SDLK_q) && key.has_control() {
+            self.request_quit("Ctrl+Q");
+        } else if key.is(SDL_KeyCode::SDLK_F11) || is_return && key.has_alt() {
+            if let Some(screen) = &self.screen {
+                screen.toggle_fullscreen();
+            }
+        } else if !self.is_keyboard_ignored {
+            self.keyboard.note(key, true);
+        }
+    }
+
+    fn handle(&mut self, event: &Event) {
+        match event {
+            Event::Quit => self.request_quit("the desktop asked the game to quit (SDL_QUIT)"),
+            Event::WindowClosed => self.request_quit("window closed"),
+            Event::FocusLost => self.keyboard = Keyboard::RELEASED,
+            Event::ControllersChanged => {
+                self.controllers.choose();
+                self.controllers.report("hot-plug: ");
+            }
+            Event::KeyDown(key) => self.press(key),
+            Event::KeyUp(key) => self.keyboard.note(key, false),
+            Event::Other => {}
+        }
+    }
+
+    fn handle_events(&mut self) {
+        let start = Instant::now();
+        while let Some(event) = sdl::next_event() {
+            self.notes.events += 1;
+            self.handle(&event);
+        }
+        self.notes.events_ms += milliseconds_since(start);
+    }
+}
+
+impl Window for SdlWindow {
+    fn open(&mut self, scale: i32, keeps_keyboard: bool) -> bool {
         sdl::leave_signals_alone();
         if sdl::start(sdl::CONTROLLERS_AND_TIMER).is_err() {
             report_start_failure("SDL_Init");
@@ -104,7 +130,7 @@ impl Window {
             report_no_video("SDL video");
             return false;
         }
-        let screen = match Screen::open(title, scale.max(1)) {
+        let screen = match Screen::open(c"Ristar", scale.max(1)) {
             Ok(screen) => screen,
             Err(function @ "SDL_CreateWindow") => {
                 report_no_video(function);
@@ -117,17 +143,16 @@ impl Window {
         };
         *self = Self {
             screen: Some(screen),
-            sound: Sound::open(self.can_probe_audio),
-            keeps_keyboard: self.keeps_keyboard,
-            can_probe_audio: self.can_probe_audio,
-            ..Self::CLOSED
+            sound: Sound::open(),
+            keeps_keyboard,
+            ..Self::closed()
         };
         self.controllers.choose();
         self.controllers.report("");
         true
     }
 
-    pub fn close(&mut self) {
+    fn close(&mut self) {
         sdl::stop(
             self.controllers.take(),
             self.sound.speaker.take(),
@@ -136,63 +161,22 @@ impl Window {
         self.pace = None;
     }
 
-    pub fn show(&mut self, picture: &Picture, width: i32, height: i32) {
-        let Some(screen) = self.screen.as_ref().filter(|_| width > 0 && height > 0) else {
-            return;
-        };
-        let start = Instant::now();
-        screen.show(picture, width, height);
-        self.notes.present_ms += milliseconds_since(start);
-    }
-
-    fn request_quit(&mut self, reason: &'static CStr) {
-        self.quit_reason.get_or_insert(reason);
-    }
-
-    fn press(&mut self, key: &Key) {
-        if key.is_repeat {
-            return;
+    fn present(&mut self, picture: &Picture) {
+        if let Some(screen) = &self.screen {
+            let start = Instant::now();
+            screen.show(picture.pixels(), picture.width());
+            self.notes.present_ms += milliseconds_since(start);
         }
-        let is_return = key.is(SDL_KeyCode::SDLK_RETURN);
-        if key.is(SDL_KeyCode::SDLK_q) && key.has_control() {
-            self.request_quit(c"Ctrl+Q");
-        } else if key.is(SDL_KeyCode::SDLK_F11) || is_return && key.has_alt() {
-            if let Some(screen) = &self.screen {
-                screen.toggle_fullscreen();
-            }
-        } else if !self.is_keyboard_ignored {
-            self.keyboard.note(key, true);
-        }
-    }
-
-    fn handle(&mut self, event: &Event) {
-        match event {
-            Event::Quit => self.request_quit(c"the desktop asked the game to quit (SDL_QUIT)"),
-            Event::WindowClosed => self.request_quit(c"window closed"),
-            Event::FocusLost => self.keyboard = Keyboard::RELEASED,
-            Event::ControllersChanged => {
-                self.controllers.choose();
-                self.controllers.report("hot-plug: ");
-            }
-            Event::KeyDown(key) => self.press(key),
-            Event::KeyUp(key) => self.keyboard.note(key, false),
-            Event::Other => {}
-        }
-    }
-
-    pub fn handle_events(&mut self) {
-        let start = Instant::now();
-        while let Some(event) = sdl::next_event() {
-            self.notes.events += 1;
-            self.handle(&event);
-        }
-        self.notes.events_ms += milliseconds_since(start);
     }
 
     /// Steam's desktop layout types keys for the same presses that the controller reports (A types Return,
     /// which is Start), so once the controller has been used the keyboard's game keys would only double or
     /// corrupt its input.
-    pub fn buttons(&mut self) -> u32 {
+    fn buttons(&mut self, player: i32) -> u32 {
+        self.handle_events();
+        if player != 0 {
+            return 0;
+        }
         if !self.keeps_keyboard && !self.is_keyboard_ignored && self.controllers.is_used() {
             self.is_keyboard_ignored = true;
             tell("controller in use, keyboard game keys ignored (--keyboard-too to keep both)");
@@ -205,15 +189,15 @@ impl Window {
         from_keyboard | self.controllers.buttons()
     }
 
-    pub fn play(&mut self, sound: &[[i16; 2]]) {
+    fn quit_reason(&self) -> Option<&'static str> {
+        self.quit_reason
+    }
+
+    fn play(&mut self, sound: &[[i16; 2]]) {
         self.sound.submit(sound, &mut self.notes);
     }
 
-    pub fn take_notes(&mut self) -> Notes {
-        mem::take(&mut self.notes)
-    }
-
-    pub fn end_frame(&mut self) {
+    fn wait_for_next_frame(&mut self) {
         let pace = self
             .pace
             .get_or_insert_with(|| Pace::starting(sdl::ticks(), sdl::ticks_per_second()));
@@ -221,5 +205,9 @@ impl Window {
         while let Some(milliseconds) = pace.milliseconds_left(sdl::ticks()) {
             sdl::sleep(milliseconds);
         }
+    }
+
+    fn take_notes(&mut self) -> FrameNotes {
+        mem::take(&mut self.notes)
     }
 }

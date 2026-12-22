@@ -1,65 +1,70 @@
-//! The window, the browser page, or nothing: whatever shows and plays the game and reads the player.
+//! What shows and plays the game and reads the player, if anything does.
 
-use std::ffi::{CStr, c_char, c_int, c_uint};
+use std::cell::RefCell;
 
-use crate::vdp_render::{Picture, VISIBLE_LINES};
+use crate::frame_times::FrameNotes;
+use crate::game::OneThread;
+use crate::vdp_render::Picture;
 
-unsafe extern "C" {
-    fn plat_init(title: *const c_char, scale: c_int) -> c_int;
-    fn plat_shutdown();
-    fn plat_present(pixels: *const u32, width: c_int, height: c_int);
-    fn plat_poll_pad(player: c_int) -> c_uint;
-    fn plat_quit_requested() -> c_int;
-    fn plat_quit_reason() -> *const c_char;
-    fn plat_keep_keyboard(keep: c_int);
-    fn plat_audio_submit(samples: *const [i16; 2], count: c_int);
-    fn plat_pace_frame();
+pub trait Window {
+    /// Says what went wrong before it returns false.
+    fn open(&mut self, scale: i32, keeps_keyboard: bool) -> bool;
+    fn close(&mut self);
+    fn present(&mut self, picture: &Picture);
+    fn buttons(&mut self, player: i32) -> u32;
+    fn quit_reason(&self) -> Option<&'static str>;
+    fn play(&mut self, samples: &[[i16; 2]]);
+    fn wait_for_next_frame(&mut self);
+    /// What it did since the last call.
+    fn take_notes(&mut self) -> FrameNotes;
+}
+
+static WINDOW: OneThread<RefCell<Option<Box<dyn Window>>>> = OneThread::new(RefCell::new(None));
+
+fn with_window<T: Default>(use_it: impl FnOnce(&mut (dyn Window + 'static)) -> T) -> T {
+    let mut window = WINDOW.borrow_mut();
+    window.as_deref_mut().map(use_it).unwrap_or_default()
+}
+
+pub fn put(window: Option<Box<dyn Window>>) {
+    *WINDOW.borrow_mut() = window;
+}
+
+/// Whether a player sits in front of it.
+pub fn is_there() -> bool {
+    WINDOW.borrow().is_some()
 }
 
 pub fn open(scale: i32, keeps_keyboard: bool) -> bool {
-    // SAFETY: the title is a string that lives for ever.
-    unsafe {
-        plat_keep_keyboard(keeps_keyboard.into());
-        plat_init(c"Ristar".as_ptr(), scale) != 0
-    }
+    let mut window = WINDOW.borrow_mut();
+    let window = window.as_deref_mut();
+    window.is_none_or(|window| window.open(scale, keeps_keyboard))
 }
 
 pub fn close() {
-    // SAFETY: closing twice, or before opening, does nothing.
-    unsafe { plat_shutdown() }
+    with_window(Window::close);
 }
 
 pub fn present(picture: &Picture) {
-    let pixels = picture.pixels().as_flattened().as_ptr();
-    // SAFETY: the picture has a whole row of memory for each line it shows.
-    unsafe { plat_present(pixels, picture.width(), VISIBLE_LINES as c_int) }
+    with_window(|window| window.present(picture));
 }
 
-pub fn buttons(player: c_int) -> u32 {
-    // SAFETY: it only reads the player's input.
-    unsafe { plat_poll_pad(player) }
+pub fn buttons(player: i32) -> u32 {
+    with_window(|window| window.buttons(player))
 }
 
 pub fn quit_reason() -> Option<String> {
-    // SAFETY: the reason is null or a string that nothing changes while it is copied.
-    unsafe {
-        if plat_quit_requested() == 0 {
-            return None;
-        }
-        let reason = plat_quit_reason();
-        if reason.is_null() {
-            return Some("quit requested".into());
-        }
-        Some(CStr::from_ptr(reason).to_string_lossy().into_owned())
-    }
+    with_window(|window| window.quit_reason()).map(Into::into)
 }
 
 pub fn play(samples: &[[i16; 2]]) {
-    // SAFETY: the pointer and the count are those of the slice.
-    unsafe { plat_audio_submit(samples.as_ptr(), samples.len() as c_int) }
+    with_window(|window| window.play(samples));
 }
 
 pub fn wait_for_next_frame() {
-    // SAFETY: it only waits.
-    unsafe { plat_pace_frame() }
+    with_window(|window| window.wait_for_next_frame());
+}
+
+pub fn take_notes() -> FrameNotes {
+    with_window(|window| window.take_notes())
 }

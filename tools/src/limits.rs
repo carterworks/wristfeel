@@ -7,7 +7,7 @@ use std::process::Command;
 use anyhow::{Result, ensure};
 use regex::bytes::Regex;
 
-const TOP_LEVEL: &str = ".clang-format .clang-tidy .github .gitignore AGENTS.md CLAUDE.md LICENSE LICENSES \
+const TOP_LEVEL: &str = ".clang-format .github .gitignore AGENTS.md CLAUDE.md LICENSE LICENSES \
     Makefile README.md THIRD_PARTY.md db dev flake.lock flake.nix movies play rom src tests tools translator web";
 const DOCUMENTS: [(&str, usize); 4] = [
     ("AGENTS.md", 60),
@@ -24,7 +24,7 @@ const NOT_CODE: [&str; 6] = [
     "translator/Cargo.lock",
     "flake.lock",
 ];
-const TOTAL_LINES: usize = 34500;
+const TOTAL_LINES: usize = 34300;
 const FILE_LINES: usize = 1000;
 // Lower a number when its file shrinks, and drop the line at FILE_LINES.
 const LONG_FILES: [(&str, usize); 1] = [("translator/src/wasm_emit/parse.rs", 2444)];

@@ -30,7 +30,7 @@ fn port_a_for(frames: u32) -> Vec<Port> {
 
 pub fn check() -> u8 {
     let mut cases = Cases::default();
-    machine::open(c"sdl-input-buttons");
+    machine::open(false);
     machine::run_frames(1);
     for (name, key, pressed) in &KEYS {
         key.press();

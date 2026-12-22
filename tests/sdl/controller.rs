@@ -242,8 +242,8 @@ impl Session<'_> {
     }
 }
 
-fn open(title: &CStr) {
-    machine::open(title);
+fn open(keeps_keyboard: bool) {
+    machine::open(keeps_keyboard);
     settle();
 }
 
@@ -255,7 +255,7 @@ fn player_1(name: &CStr) -> String {
 fn two_at_start(session: &mut Session) {
     pads::start_joysticks();
     let (one, two) = (Pad::plug_in(ONE), Pad::plug_in(TWO));
-    open(c"controller-two-at-start");
+    open(false);
     let line = format!("{}; 1 more not used", player_1(ONE));
     session.check_player("start-two-pads-line", "", &line);
     let button = Button::SDL_CONTROLLER_BUTTON_A;
@@ -274,7 +274,7 @@ fn joystick_only(session: &mut Session) {
     session
         .cases
         .check("joystick-only-has-no-mapping", !has_mapping, "");
-    open(c"controller-joystick-only");
+    open(false);
     let line = format!(
         "{NO_CONTROLLER}; 1 joystick(s) without a GameController mapping not used, first: \
          Ristar Test Stick (SDL_GAMECONTROLLERCONFIG can map one)"
@@ -326,7 +326,7 @@ fn every_button_and_stick(session: &mut Session, pad: &Pad) {
 
 fn hot_plug(session: &mut Session) {
     const PLUGGED: &str = "hot-plug: ";
-    open(c"controller-hot-plug");
+    open(false);
     session.check_player("start-none-line", "", NO_CONTROLLER);
 
     let one = Pad::plug_in(ONE);
@@ -459,8 +459,7 @@ fn window_keys_after_the_switch(session: &mut Session) {
 }
 
 fn controller_takes_over(session: &mut Session) {
-    machine::keep_keyboard(false);
-    open(c"controller-takes-over");
+    open(false);
     session.check_key(
         "keyboard-works-before-any-pad",
         &keys::RIGHT,
@@ -482,12 +481,12 @@ fn controller_takes_over(session: &mut Session) {
     let details = format!("{reason:?}");
     session.cases.check(
         "ctrl-q-still-works-after-switch",
-        reason == Some(c"Ctrl+Q"),
+        reason.as_deref() == Some("Ctrl+Q"),
         &details,
     );
     machine::close();
 
-    open(c"controller-new-session");
+    open(false);
     session.check_key(
         "next-session-starts-with-keyboard",
         &keys::RIGHT,
@@ -497,8 +496,7 @@ fn controller_takes_over(session: &mut Session) {
 }
 
 fn keyboard_too(session: &mut Session) {
-    machine::keep_keyboard(true);
-    open(c"controller-keyboard-too");
+    open(true);
     let pad = Pad::plug_in(ONE);
     settle();
     session.new_lines();
@@ -522,7 +520,6 @@ fn keyboard_too(session: &mut Session) {
     );
     pad.unplug();
     settle();
-    machine::keep_keyboard(false);
     machine::close();
 }
 
@@ -531,7 +528,7 @@ fn steam_controller(session: &mut Session) {
     let advice = |name: &str| format!("ristar: {name}{STEAM_ADVICE}");
     pads::start_joysticks();
     let pad = Pad::plug_in(c"Steam Controller");
-    open(c"controller-steam-at-start");
+    open(false);
     session.check_line(
         "steam-controller-line-at-start",
         &advice("Steam Controller"),
@@ -540,7 +537,7 @@ fn steam_controller(session: &mut Session) {
     machine::close();
     pads::stop_joysticks();
 
-    open(c"controller-steam-hot-plug");
+    open(false);
     session.new_lines();
     for (case, name) in [
         ("steam-virtual-gamepad-no-line", c"Steam Virtual Gamepad"),

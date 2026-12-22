@@ -1,5 +1,5 @@
-//! Linked into the real game, whose `main`, `plat_pace_frame` and `SDL_SetWindowFullscreen` the linker sends
-//! here instead. The game then plays as fast as it can, and types a movie at itself, or checks its input.
+//! The game in a window that waits for no clock. It types a movie at itself, or checks its input instead of playing.
+//! The linker sends the calls to `SDL_SetWindowFullscreen` through here, to count them.
 
 mod buttons;
 mod cases;
@@ -8,35 +8,38 @@ mod keys;
 mod machine;
 mod pads;
 mod typist;
+mod unpaced;
 
 use std::env;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use ristar_window as _;
+use ristar_platform::window::{self, Window};
+use ristar_window::answer_if_requested;
 use sdl2_sys::SDL_Window;
 
+use crate::unpaced::Unpaced;
+
 unsafe extern "C" {
-    fn __real_main(count: c_int, arguments: *const *const c_char) -> c_int;
     fn __real_SDL_SetWindowFullscreen(window: *mut SDL_Window, flags: u32) -> c_int;
 }
 
-/// # Safety
-/// The arguments must be those of the program.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __wrap_main(count: c_int, arguments: *const *const c_char) -> c_int {
+extern "C" fn main() -> c_int {
+    answer_if_requested();
+    let game_window = Some(Box::new(Unpaced::closed()) as Box<dyn Window>);
     let words: Vec<String> = env::args().skip(1).collect();
     match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["buttons"] => buttons::check().into(),
-        ["controller", error_log] => controller::check(error_log).into(),
-        // SAFETY: these are the program's own arguments.
-        _ => unsafe { __real_main(count, arguments) },
+        ["buttons"] => {
+            window::put(game_window);
+            buttons::check().into()
+        }
+        ["controller", error_log] => {
+            window::put(game_window);
+            controller::check(error_log).into()
+        }
+        _ => ristar_platform::play(game_window),
     }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn __wrap_plat_pace_frame() {
-    typist::type_next_frame();
 }
 
 static FULLSCREEN_CHANGES: AtomicU32 = AtomicU32::new(0);

@@ -9,7 +9,6 @@ use std::slice;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::abi;
-use crate::frame_times::FrameNotes;
 use crate::game::Entry;
 use crate::jumps::{self, Jump};
 use crate::movie::Movie;
@@ -17,6 +16,7 @@ use crate::options::{self, Options};
 use crate::run;
 use crate::trap_report::{self, Origin};
 use crate::wav::WavWriter;
+use crate::window::Window;
 use crate::z80::DriverImage;
 use crate::{session, signals, window};
 
@@ -37,8 +37,6 @@ unsafe extern "C" {
     static UNINTERRUPTIBLE_COUNT: u32;
     #[link_name = "z80_driver_image"]
     static DRIVER: DriverImage;
-    static plat_interactive: c_int;
-    fn plat_take_frame_notes(notes: *mut FrameNotes);
 }
 
 pub fn entries() -> &'static [Entry] {
@@ -75,15 +73,10 @@ fn player() -> MutexGuard<'static, Player> {
     PLAYER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Whether a player sits in front of it.
-fn is_interactive() -> bool {
-    // SAFETY: it is a constant of the program.
-    unsafe { plat_interactive != 0 }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ristar_main() -> ! {
-    let is_interactive = is_interactive();
+/// The whole program, once it has decided what the player sees.
+pub fn play(window: Option<Box<dyn Window>>) -> ! {
+    window::put(window);
+    let is_interactive = window::is_there();
     if is_interactive {
         session::guard();
     }
@@ -128,7 +121,7 @@ fn start(options: Options) -> Result<(), String> {
 }
 
 fn start_session(options: Options) {
-    if is_interactive() && options.movie.is_none() {
+    if window::is_there() && options.movie.is_none() {
         session::open(options.session_dir.as_deref());
     }
     session::start_running();
@@ -163,17 +156,13 @@ pub fn record_sound(samples: &[[i16; 2]]) {
 }
 
 pub fn before_wait(frame: u32) {
-    if !is_interactive() {
-        return;
+    if window::is_there() {
+        session::finish_frame_work(frame, &window::take_notes());
     }
-    let mut notes = FrameNotes::default();
-    // SAFETY: it fills in the notes.
-    unsafe { plat_take_frame_notes(&raw mut notes) }
-    session::finish_frame_work(frame, &notes);
 }
 
 pub fn after_wait(frames: u32) {
-    if is_interactive() {
+    if window::is_there() {
         session::start_frame_work(frames);
     }
 }

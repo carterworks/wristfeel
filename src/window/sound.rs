@@ -2,10 +2,12 @@
 
 use std::env;
 
+use ristar_platform::FrameNotes;
+
 use crate::audio_probe::{self, Failure};
 use crate::pacing::{self, DEVICE_BUFFER_FRAMES, SAMPLE_RATE, TARGET_FRAMES};
 use crate::sdl::{self, Speaker};
-use crate::window::{Notes, tell};
+use crate::window::tell;
 
 static SILENCE: [[i16; 2]; TARGET_FRAMES as usize] = [[0; 2]; TARGET_FRAMES as usize];
 
@@ -40,10 +42,8 @@ impl Sound {
         is_filled_once: false,
     };
 
-    fn try_open(can_probe: bool) -> Result<Speaker, Failure> {
-        if can_probe {
-            audio_probe::check()?;
-        }
+    fn try_open() -> Result<Speaker, Failure> {
+        audio_probe::check()?;
         let failure = |reason| Failure {
             driver: sdl::audio_driver(),
             reason,
@@ -54,8 +54,8 @@ impl Sound {
         Ok(speaker)
     }
 
-    pub fn open(can_probe: bool) -> Self {
-        let speaker = Self::try_open(can_probe);
+    pub fn open() -> Self {
+        let speaker = Self::try_open();
         Self {
             speaker: speaker.inspect_err(report_failure).ok(),
             is_filled_once: false,
@@ -66,7 +66,7 @@ impl Sound {
         self.speaker.as_ref().map(Speaker::queued_frames)
     }
 
-    pub fn submit(&mut self, sound: &[[i16; 2]], notes: &mut Notes) {
+    pub fn submit(&mut self, sound: &[[i16; 2]], notes: &mut FrameNotes) {
         let Some(speaker) = &self.speaker else {
             return;
         };
