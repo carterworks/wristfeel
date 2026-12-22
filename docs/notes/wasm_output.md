@@ -265,7 +265,7 @@ bytes and requires a ROM with one changed bit to be refused.
 
 ## The page
 
-`./dev web-site` builds `build/site`, the folder to host: 2.1 MB, ten files, none with
+`./dev web-site` builds `build/site`, the folder to host: 2.1 MB, eleven files, none with
 anything from the ROM (`check-web-site`). `build/web` keeps the node build and the
 screenshots and is not for hosting.
 
@@ -281,8 +281,13 @@ screenshots and is not for hosting.
   after a click or key press, so the page tries again at each one.
 - Gamepads with the browser's standard layout use the native mapping. There is no touch
   input.
-- The page needs `SharedArrayBuffer`, so the server must send the COOP and COEP headers
-  (`tools/web_serve.py` does).
+- The page needs `SharedArrayBuffer`, so its responses must carry the COOP and COEP
+  headers. `tools/web_serve.py` sends them. For a host that cannot (GitHub Pages),
+  `web/isolate.js` is a service worker that adds them; the first visit reloads once.
+  `web-check` plays the journey on such a host too (`web_serve.py --plain-host`).
+- `web-site` needs no ROM and no translation, so CI builds it
+  (`.github/workflows/site.yml`). The opcode timing table comes from
+  `ristar-opcode-cycles`; `check-web-site` compares it with the translation's.
 
 `web-check` in headless Chromium: hashes equal to native at the five frames it compares,
 and a player's journey on a clean profile: a wrong file is refused, the ROM plays 7.6 s

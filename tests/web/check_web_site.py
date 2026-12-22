@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """check-web-site: the folder to host holds nothing from the ROM and nothing unexpected.
 
-Every file of build/site is one the build names, none holds a run of 32 ROM bytes, and the
-platform module still asks for the game (GOT imports), so no translated code is linked in.
+Every file of build/site is one the build names, none holds a run of 32 ROM bytes or the
+builder's home directory, and the platform module still asks for the game (GOT imports),
+so no translated code is linked in.
 
 Usage: python3 tests/web/check_web_site.py SITE
 """
@@ -17,7 +18,8 @@ import wasm_abi  # noqa: E402
 from check_web_translator import RUN_BYTES, rom_runs_in  # noqa: E402
 
 NAME = "check-web-site"
-FILES = {"index.html", "style.css", "shared.js", "main.js", "worker.js", "audio.js", "version.js",
+FILES = {"index.html", "style.css", "shared.js", "main.js", "worker.js",
+         "audio.js", "isolate.js", "version.js",
          "ristar-web.js", "ristar-web.wasm", "ristar-translator.wasm"}
 GAME_SYMBOLS = {"m68k_functab", "m68k_functab_len", "z80_driver_image"}
 
@@ -32,6 +34,8 @@ def problems_of(site, rom):
         runs = rom_runs_in(rom, (site / name).read_bytes())
         if runs:
             yield "%s holds %d runs of ROM bytes" % (name, runs)
+        if str(Path.home()).encode() in (site / name).read_bytes():
+            yield "%s holds the path of the builder's home directory" % name
     if "ristar-web.wasm" in found:
         imports = {name for module, name, _, _ in
                    wasm_abi.read_module(site / "ristar-web.wasm")["imports"] if module == "GOT.mem"}

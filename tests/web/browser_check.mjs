@@ -15,9 +15,10 @@ const nativeIdle = args.get("native-idle");
 const nativeLevel = args.get("native-level");
 const keysOnly = args.has("keys-only");
 const singleQuery = args.get("query");
+const journeyOnly = args.get("journey-only") === "1";
 const romFile = args.get("rom-file");
 
-if (!port || !nativeIdle || !nativeLevel || !romFile) {
+if (!port || !romFile || (!journeyOnly && (!nativeIdle || !nativeLevel))) {
   console.error("usage: browser_check.mjs --port N --native-idle FILE --native-level FILE " +
     "--rom-file FILE " +
     "[--shots DIR]");
@@ -142,8 +143,8 @@ async function playerJourney({ cdp, evaluate, base, profile }) {
   const firstSeconds = (Date.now() - firstStart) / 1000;
   expect("the first visit did not translate", (await progress()).includes("Translating"));
 
-  await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Shift", code: "ShiftLeft",
-    windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16 });
+  await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowUp", code: "ArrowUp",
+    windowsVirtualKeyCode: 38, nativeVirtualKeyCode: 38 });
   await waitFor("sound", async () => (await stats()).sound, 10000);
   await waitFor("the title music", async () => (await stats()).loudest > 1000, 60000);
   const before = await stats();
@@ -266,6 +267,11 @@ async function main() {
       const result = await runTest(singleQuery);
       console.log(JSON.stringify(result));
       console.log(JSON.stringify(consoleLines));
+      return;
+    }
+
+    if (journeyOnly) {
+      await playerJourney({ cdp, evaluate, base, profile });
       return;
     }
 

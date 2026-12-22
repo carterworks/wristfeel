@@ -34,21 +34,26 @@ if ! MOVIE=idle FRAMES=300 bash "$root/tests/web/smoke.sh" >"$smoke_log" 2>&1; t
 fi
 tail -2 "$smoke_log"
 
-WEB_SERVE_QUIET=1 python3 "$root/tools/web_serve.py" --port 0 --test-rom \
-  >"$runs/server.log" 2>&1 &
-server_pid=$!
-trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+server_pids=()
+trap 'kill "${server_pids[@]}" 2>/dev/null || true' EXIT
 
-port=
-for _ in $(seq 1 100); do
-  port=$(awk '/^PORT /{print $2; exit}' "$runs/server.log" 2>/dev/null || true)
-  [ -n "$port" ] && break
-  sleep 0.1
-done
-if [ -z "$port" ]; then
-  cat "$runs/server.log"
+# Starts web_serve.py with the given options and sets $port.
+serve() {
+  local log=$runs/$1
+  shift
+  WEB_SERVE_QUIET=1 python3 "$root/tools/web_serve.py" --port 0 "$@" >"$log" 2>&1 &
+  server_pids+=("$!")
+  port=
+  for _ in $(seq 1 100); do
+    port=$(awk '/^PORT /{print $2; exit}' "$log" 2>/dev/null || true)
+    [ -n "$port" ] && return
+    sleep 0.1
+  done
+  cat "$log"
   fail "web-serve did not report a port"
-fi
+}
+
+serve server.log --test-rom
 
 set +e
 node "$root/tests/web/browser_check.mjs" \
@@ -75,4 +80,12 @@ keyboard=$(awk -F= '$1 == "keyboard" { print $2 }' "$runs/browser.log" | tail -1
 [ -s "$shots/title-screen.png" ] || fail "missing build/web/shots/title-screen.png"
 [ -s "$shots/level1.png" ] || fail "missing build/web/shots/level1.png"
 
-echo "PASS: web-check idle600=$idle level1_1400=$level fps=$fps $journey"
+serve plain-server.log --plain-host
+node "$root/tests/web/browser_check.mjs" --port "$port" --shots "$runs" --journey-only 1 \
+  --rom-file "$rom" >"$runs/plain-host.log" 2>&1 || {
+  cat "$runs/plain-host.log"
+  fail "the player journey failed on a host without the isolation headers"
+}
+grep '^journey' "$runs/plain-host.log"
+
+echo "PASS: web-check idle600=$idle level1_1400=$level fps=$fps $journey plain_host=played"

@@ -65,8 +65,9 @@
     window.__control = control;
     window.__pixels = pixels;
   } catch (error) {
-    setStatus("SharedArrayBuffer is unavailable. Serve this page with the COOP and " +
-      "COEP headers, for example with ./dev web-serve.", "bad");
+    setStatus("This browser does not let the page use shared memory, which the game needs. " +
+      "If this message stays after a reload, try another browser, outside private browsing.",
+      "bad");
     window.__testState.error = String(error);
     window.__testState.done = true;
     return;
