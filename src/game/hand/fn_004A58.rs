@@ -33,7 +33,9 @@ pub fn bitstream_peek(cpu: &Cpu) -> Next {
     cpu.sync(0x004A60)?;
 
     let doubled = count.wrapping_mul(2);
-    let mask_entry = BITSTREAM_MASK_TABLE.wrapping_add(sign_extended(doubled)) - MASK_ENTRY_SIZE;
+    let mask_entry = BITSTREAM_MASK_TABLE
+        .wrapping_add(sign_extended(doubled))
+        .wrapping_sub(MASK_ENTRY_SIZE);
     let field = aligned & read_word(mask_entry);
 
     cpu.d[0].set_word(doubled);
