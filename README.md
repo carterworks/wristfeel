@@ -15,7 +15,7 @@ The only emulator in the repository is a test oracle under `oracle/`; it is neve
 
 ## Progress
 
-As of 2026-12-19; details in docs/STATUS.md.
+As of 2026-12-21; details in docs/STATUS.md.
 
 | Stage | State | Measure |
 |---|---|---|
@@ -23,7 +23,7 @@ As of 2026-12-19; details in docs/STATUS.md.
 | Static translation of the Z80 sound driver, YM2612 and PSG | done | sound plays through SDL |
 | Exact build (`./play`) equals the reference emulator | done on the test corpus | 251,110 of 251,110 frames of 22 movies picture-identical, sound on; the owner's 90,273-frame session through round 2-2 too |
 | Playable | from the start through round 2-2 | played by the owner with `./play`; no trap on any movie |
-| Browser build | runs | WebAssembly, no sound yet |
+| Browser build | playable, with sound | published; the page translates the player's ROM in the browser; tested with Chromium 158 only |
 | Decompilation: hand-written C in the decompiled build | 10.7% | 627 of 5,856 functions (21,638 of 321,038 code bytes, 6.7%); each checked against the original code |
 | Verifier reach for decompilation | 1,425 functions | functions without calls, shared bodies or hardware access; those three come next (docs/notes/verifier_reach.md) |
 

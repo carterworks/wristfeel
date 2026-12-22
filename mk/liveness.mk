@@ -13,6 +13,10 @@ $(LIVENESS_TABLE): $$(TRANSLATE_STAMP) $(BUILD)/analysis/callgraph.json \
 
 liveness: $(LIVENESS_TABLE)
 
+# Here because mk/hand.mk is read before this file: they run the leaf verifier, which reads
+# the table and the call graph.
+check-hand check-hand-corpus hand-accept hand-accept-batch hand-verify: $(LIVENESS_TABLE)
+
 # The poisoned build is a private copy of build/gen under build/liveness/
 # linked with the exact game's other objects; it never reaches the game.
 check-liveness: rom-check
