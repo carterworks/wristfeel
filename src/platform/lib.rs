@@ -39,6 +39,7 @@ mod wav;
 pub mod window;
 mod ym2612;
 mod z80;
+mod z80_alu;
 
 #[cfg(not(target_family = "wasm"))]
 pub use frame_times::FrameNotes;

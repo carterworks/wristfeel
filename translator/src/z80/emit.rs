@@ -7,18 +7,42 @@ const REG8: [&str; 7] = ["a", "b", "c", "d", "e", "h", "l"];
 
 pub type EmitResult<T = ()> = Result<T, Error>;
 
-fn cond_expr(cond: &str) -> EmitResult<&'static str> {
-    Ok(match cond {
-        "nz" => "!(z->f & Z80_ZF)",
-        "z" => "(z->f & Z80_ZF)",
-        "nc" => "!(z->f & Z80_CF)",
-        "c" => "(z->f & Z80_CF)",
-        "po" => "!(z->f & Z80_PF)",
-        "pe" => "(z->f & Z80_PF)",
-        "p" => "!(z->f & Z80_SF)",
-        "m" => "(z->f & Z80_SF)",
-        _ => return Err(Error::new(format!("unknown condition {cond}"))),
+const CARRY: u8 = 0x01;
+const PARITY: u8 = 0x04;
+const ZERO: u8 = 0x40;
+const SIGN: u8 = 0x80;
+const HALF_CARRY: u8 = 0x10;
+/// Two bits without a meaning, which most operations copy from their result.
+const COPIED: u8 = 0x28;
+
+/// The flags for each result of a logical operation. The driver polls the sound chip with one, too often for a
+/// call to a function.
+pub fn logic_flags() -> [u8; 256] {
+    std::array::from_fn(|result| {
+        let result = result as u8;
+        let zero = if result == 0 { ZERO } else { 0 };
+        let parity = if result.count_ones().is_multiple_of(2) {
+            PARITY
+        } else {
+            0
+        };
+        result & (SIGN | COPIED) | zero | parity
     })
+}
+
+fn cond_expr(cond: &str) -> EmitResult<String> {
+    let (flag, not) = match cond {
+        "nz" => (ZERO, "!"),
+        "z" => (ZERO, ""),
+        "nc" => (CARRY, "!"),
+        "c" => (CARRY, ""),
+        "po" => (PARITY, "!"),
+        "pe" => (PARITY, ""),
+        "p" => (SIGN, "!"),
+        "m" => (SIGN, ""),
+        _ => return Err(Error::new(format!("unknown condition {cond}"))),
+    };
+    Ok(format!("{not}(z->f & 0x{flag:02X})"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,15 +128,29 @@ impl Ctx<'_> {
 
     fn call(&mut self, target: u16, ret: u16, cost: i64) -> EmitResult {
         self.require(target, "call to")?;
-        self.emit(&format!("z80_push16(z, 0x{ret:04X});"));
+        for byte in ret.to_be_bytes() {
+            self.emit("z->sp--;");
+            self.emit(&format!("z80_write8(z, z->sp, 0x{byte:02X});"));
+        }
         self.charge(cost, "");
         self.goto(target, "");
         Ok(())
     }
 
+    fn return_from_call(&mut self, indent: &str) {
+        for line in [
+            "uint8_t low = z80_read8(z, z->sp);",
+            "z->sp++;",
+            "z->pc = (uint16_t)(low | (z80_read8(z, z->sp) << 8));",
+            "z->sp++;",
+            "z->wz = z->pc;",
+        ] {
+            self.emit(&format!("{indent}{line}"));
+        }
+    }
+
     fn ret(&mut self, cost: i64) -> EmitResult {
-        self.emit("z->pc = z80_pop16(z);");
-        self.emit("z->wz = z->pc;");
+        self.return_from_call("");
         self.charge(cost, "");
         self.emit("return;");
         Ok(())
@@ -120,8 +158,7 @@ impl Ctx<'_> {
 
     fn cond_ret(&mut self, cond: &str, taken: i64, not_taken: i64) -> EmitResult {
         self.emit(&format!("if ({}) {{", cond_expr(cond)?));
-        self.emit("    z->pc = z80_pop16(z);");
-        self.emit("    z->wz = z->pc;");
+        self.return_from_call("    ");
         self.charge(taken, "    ");
         self.emit("    return;");
         self.emit("}");
@@ -133,7 +170,7 @@ impl Ctx<'_> {
     fn repeat(&mut self, target: u16, cost: i64, cost_repeat: i64) -> EmitResult {
         self.require(target, "repeat to")?;
         self.charge(cost, "");
-        self.emit("if (z80_get_bc(z) != 0) {");
+        self.emit("if ((z->b | z->c) != 0) {");
         self.emit(&format!("    z->wz = 0x{:04X};", target.wrapping_add(1)));
         self.add_cycles(cost_repeat - cost, "    ");
         self.emit(&format!("    goto L_{target:04X};"));
@@ -155,25 +192,32 @@ fn reg_lvalue(name: &str) -> EmitResult<String> {
     Err(Error::new(format!("not an 8-bit register: {name}")))
 }
 
-fn pair_expr(name: &str) -> EmitResult<String> {
+const BC: &str = "(uint16_t)((z->b << 8) | z->c)";
+const DE: &str = "(uint16_t)((z->d << 8) | z->e)";
+const HL: &str = "(uint16_t)((z->h << 8) | z->l)";
+
+fn pair_expr(name: &str) -> EmitResult<&'static str> {
     Ok(match name {
-        "bc" => "z80_get_bc(z)",
-        "de" => "z80_get_de(z)",
-        "hl" => "z80_get_hl(z)",
-        "af" => "z80_get_af(z)",
+        "bc" => BC,
+        "de" => DE,
+        "hl" => HL,
         "ix" => "z->ix",
         "iy" => "z->iy",
         "sp" => "z->sp",
         _ => return Err(Error::new(format!("not a register pair: {name}"))),
-    }
-    .to_string())
+    })
 }
 
 fn set_pair(ctx: &mut Ctx, name: &str, expr: &str) {
-    match name {
-        "ix" | "iy" | "sp" => ctx.emit(&format!("z->{name} = {expr};")),
-        _ => ctx.emit(&format!("z80_set_{name}(z, {expr});")),
-    }
+    let ("bc" | "de" | "hl") = name else {
+        ctx.emit(&format!("z->{name} = {expr};"));
+        return;
+    };
+    let (high, low) = name.split_at(1);
+    let pair = ctx.new_name("pair");
+    ctx.emit(&format!("uint16_t {pair} = {expr};"));
+    ctx.emit(&format!("z->{high} = (uint8_t)({pair} >> 8);"));
+    ctx.emit(&format!("z->{low} = (uint8_t){pair};"));
 }
 
 fn operand_addr(ctx: &Ctx, offset: i64) -> i64 {
@@ -209,9 +253,9 @@ fn disp_expr(ctx: &Ctx, offset: i64) -> String {
 
 fn ea_expr(ctx: &Ctx, name: &str) -> EmitResult<String> {
     Ok(match name {
-        "(hl)" => "z80_get_hl(z)".to_string(),
-        "(bc)" => "z80_get_bc(z)".to_string(),
-        "(de)" => "z80_get_de(z)".to_string(),
+        "(hl)" => HL.to_string(),
+        "(bc)" => BC.to_string(),
+        "(de)" => DE.to_string(),
         "(ix+d)" => format!("(uint16_t)(z->ix + {})", disp_expr(ctx, 2)),
         "(iy+d)" => format!("(uint16_t)(z->iy + {})", disp_expr(ctx, 2)),
         _ => return Err(Error::new(format!("not a memory operand: {name}"))),
@@ -323,11 +367,7 @@ fn emit_ld16(ctx: &mut Ctx) -> EmitResult {
 fn emit_ld_mem_a(ctx: &mut Ctx) -> EmitResult {
     let insn = ctx.insn;
     if insn.src == "(bc)" || insn.src == "(de)" {
-        let pair = if insn.src == "(bc)" {
-            "z80_get_bc(z)"
-        } else {
-            "z80_get_de(z)"
-        };
+        let pair = if insn.src == "(bc)" { BC } else { DE };
         let addr = ctx.new_name("addr");
         ctx.emit(&format!("uint16_t {addr} = {pair};"));
         let reg = reg_lvalue(insn.dst)?;
@@ -385,25 +425,23 @@ fn emit_add16(ctx: &mut Ctx) -> EmitResult {
     ctx.finish(insn.cost)
 }
 
-fn alu_helper(op: &str, value: &str) -> String {
-    match op {
-        "add" => format!("z80_add8(z, z->a, {value}, 0)"),
-        "adc" => format!("z80_add8(z, z->a, {value}, z->f & Z80_CF)"),
-        "sub" => format!("z80_sub8(z, z->a, {value}, 0)"),
-        "sbc" => format!("z80_sub8(z, z->a, {value}, z->f & Z80_CF)"),
-        "and" => format!("z80_and8(z, z->a, {value})"),
-        "xor" => format!("z80_xor8(z, z->a, {value})"),
-        _ => format!("z80_or8(z, z->a, {value})"),
-    }
-}
-
 fn emit_alu(ctx: &mut Ctx) -> EmitResult {
     let insn = ctx.insn;
     let value = read_operand(ctx, insn.src)?;
-    if insn.op == "cp" {
-        ctx.emit(&format!("z80_cp8(z, z->a, {value});"));
-    } else {
-        ctx.emit(&format!("z->a = {};", alu_helper(insn.op, &value)));
+    let carry = format!("z->f & 0x{CARRY:02X}");
+    let mut logic = |operator, more_flags: &str| {
+        ctx.emit(&format!("z->a = (uint8_t)(z->a {operator} {value});"));
+        ctx.emit(&format!("z->f = logic_flags[z->a]{more_flags};"));
+    };
+    match insn.op {
+        "and" => logic("&", &format!(" | 0x{HALF_CARRY:02X}")),
+        "xor" => logic("^", ""),
+        "or" => logic("|", ""),
+        "cp" => ctx.emit(&format!("z80_cp8(z, z->a, {value});")),
+        "add" => ctx.emit(&format!("z->a = z80_add8(z, z->a, {value}, 0);")),
+        "adc" => ctx.emit(&format!("z->a = z80_add8(z, z->a, {value}, {carry});")),
+        "sub" => ctx.emit(&format!("z->a = z80_sub8(z, z->a, {value}, 0);")),
+        _ => ctx.emit(&format!("z->a = z80_sub8(z, z->a, {value}, {carry});")),
     }
     ctx.finish(insn.cost)
 }
@@ -422,7 +460,7 @@ fn emit_bit(ctx: &mut Ctx) -> EmitResult {
     let insn = ctx.insn;
     let bit = insn.bit.unwrap_or(0);
     if insn.dst == "(hl)" {
-        ctx.emit("uint8_t v = z80_read8(z, z80_get_hl(z));");
+        ctx.emit(&format!("uint8_t v = z80_read8(z, {HL});"));
         ctx.emit(&format!("z80_bit(z, v, {bit}, (uint8_t)(z->wz >> 8));"));
     } else {
         let name = reg_lvalue(insn.dst)?;
@@ -437,7 +475,7 @@ fn emit_jp(ctx: &mut Ctx) -> EmitResult {
     if let Some(cond) = insn.cond {
         ctx.emit(&format!("z->wz = 0x{target:04X};"));
         ctx.branch(Branch {
-            test: cond_expr(cond)?,
+            test: &cond_expr(cond)?,
             target,
             taken: insn.cost,
             not_taken: insn.cost,
@@ -454,7 +492,7 @@ fn emit_jr(ctx: &mut Ctx) -> EmitResult {
     let target = insn.target.unwrap_or(0);
     if let Some(cond) = insn.cond {
         ctx.branch(Branch {
-            test: cond_expr(cond)?,
+            test: &cond_expr(cond)?,
             target,
             taken: insn.cost_taken.unwrap_or(0),
             not_taken: insn.cost,
@@ -487,14 +525,14 @@ fn emit_ldir(ctx: &mut Ctx) -> EmitResult {
     let hl = ctx.new_name("hl");
     let de = ctx.new_name("de");
     let value = ctx.new_name("v");
-    ctx.emit(&format!("uint16_t {hl} = z80_get_hl(z);"));
-    ctx.emit(&format!("uint16_t {de} = z80_get_de(z);"));
+    ctx.emit(&format!("uint16_t {hl} = {HL};"));
+    ctx.emit(&format!("uint16_t {de} = {DE};"));
     ctx.emit(&format!("uint8_t {value} = z80_read8(z, {hl});"));
     ctx.emit(&format!("z80_write8(z, {de}, {value});"));
-    ctx.emit(&format!("z80_set_hl(z, (uint16_t)({hl} + 1));"));
-    ctx.emit(&format!("z80_set_de(z, (uint16_t)({de} + 1));"));
-    ctx.emit("z80_set_bc(z, (uint16_t)(z80_get_bc(z) - 1));");
-    ctx.emit(&format!("z80_ldi_flags(z, {value}, z80_get_bc(z));"));
+    set_pair(ctx, "hl", &format!("(uint16_t)({hl} + 1)"));
+    set_pair(ctx, "de", &format!("(uint16_t)({de} + 1)"));
+    set_pair(ctx, "bc", &format!("(uint16_t)({BC} - 1)"));
+    ctx.emit(&format!("z80_ldi_flags(z, {value}, {BC});"));
     ctx.repeat(insn.addr, insn.cost, insn.cost_repeat.unwrap_or(0))
 }
 

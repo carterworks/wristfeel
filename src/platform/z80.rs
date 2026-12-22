@@ -1,12 +1,15 @@
 //! The sound processor, as far as Ristar's sound driver uses it: no interrupts and no refresh counter.
-//! Its translated driver is C, so the two structures here must match z80.h.
+//! Its translated driver is C, so the translator declares the two structures here too.
 
 use crate::host;
 use crate::sound::SoundBoard;
 
 #[repr(C)]
 pub struct Z80 {
-    registers: [u8; 16],
+    pub a: u8,
+    pub f: u8,
+    /// B, C, D, E, H, L, and then the second set of all eight.
+    others: [u8; 14],
     ix: u16,
     iy: u16,
     sp: u16,
@@ -19,9 +22,9 @@ pub struct Z80 {
 
 impl Z80 {
     pub const RESET: Self = Self {
-        registers: [
-            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0,
-        ],
+        a: 0xFF,
+        f: 0xFF,
+        others: [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0],
         ix: 0xFFFF,
         iy: 0xFFFF,
         sp: 0xFFFF,
