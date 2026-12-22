@@ -19,7 +19,7 @@ from check_web_translator import RUN_BYTES, rom_runs_in  # noqa: E402
 
 NAME = "check-web-site"
 FILES = {"index.html", "style.css", "shared.js", "main.js", "worker.js",
-         "audio.js", "isolate.js", "version.js",
+         "audio.js", "isolate.js", "version.js", "licenses.txt",
          "ristar-web.js", "ristar-web.wasm", "ristar-translator.wasm"}
 GAME_SYMBOLS = {"m68k_functab", "m68k_functab_len", "z80_driver_image"}
 

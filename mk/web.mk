@@ -58,8 +58,8 @@ WEB_RECORDS_UPDATED := $(shell \
   write_record $(WEB_BROWSER_RECORD) $(WEB_BROWSER_OBJS))
 
 WEB_SITE_FILES := index.html style.css shared.js main.js worker.js audio.js isolate.js
-WEB_SITE = $(addprefix $(WEB_SITE_DIR)/,$(WEB_SITE_FILES) ristar-translator.wasm version.js) \
-  $(WEB_BROWSER_JS)
+WEB_SITE = $(addprefix $(WEB_SITE_DIR)/,$(WEB_SITE_FILES) ristar-translator.wasm version.js \
+  licenses.txt) $(WEB_BROWSER_JS)
 WEB_PORT ?= 8123
 
 WEB_JOBS ?= 2
@@ -95,6 +95,13 @@ $(WEB_SITE_DIR)/ristar-translator.wasm: $(BUILD)/web-translator/ristar-translato
 
 $(WEB_SITE_DIR)/version.js: $(WEB_SITE_DIR)/ristar-translator.wasm
 	printf 'self.RISTAR_TRANSLATOR_ID = "%s";\n' "$$(sha256sum $< | cut -c1-16)" > $@
+
+# Copied into place, so that a failed run leaves no partial file that looks up to date.
+$(WEB_SITE_DIR)/licenses.txt: tools/web_notices.py $(RUST_SOURCES)
+	@mkdir -p $(dir $@) $(BUILD)/site-gen
+	python3 $< --emscripten-root "$$(em-config EMSCRIPTEN_ROOT)" \
+	  --crates-manifest $(RUST_DIR)/Cargo.toml > $(BUILD)/site-gen/licenses.txt
+	cp $(BUILD)/site-gen/licenses.txt $@
 
 .PHONY: web-build web-binaries web-site check-web-site web-smoke web-check web-check-objects web-serve \
   check-web-exact check-web-exact-control

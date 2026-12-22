@@ -4,10 +4,11 @@ What the project uses from other people, and what that asks of us.  The evidence
 outputs and every licence text read — is in `docs/notes/licence_inventory.md`.  Read that before
 changing a licence conclusion here.
 
-Nothing is published today.  The ROM and everything derived from it, including the translated C in
-`build/gen/` and the WebAssembly bundle, are local build products that are never committed or
-published (`docs/DESIGN.md:168`), so the distribution column below is a condition the owner must
-meet *if* a binary or bundle is ever published, not an obligation in force now.
+The source and the web page (`build/site`, "GAME: the published web page" below) are published.
+The ROM and everything derived from it, including the translated C in `build/gen/`, the native
+binaries and the headless WebAssembly bundle, are local build products that are never committed or
+published (`docs/DESIGN.md:168`), so for the native binaries the distribution column is a condition
+to meet *if* one is ever published.
 
 `$GPGX_SRC` = `/nix/store/gihp2wrk7zbwsh0mqaqvb03grdz6f54w-source` (Genesis Plus GX, libretro rev
 `099c962e7374eb84cae9bba180c9e0e49e767b40`).  `$MUSASHI_SRC` =
@@ -29,12 +30,18 @@ No other third-party code is in these binaries: the object lists are `src/platfo
 `./dev check-game-objects` fails the build if an oracle object, an oracle `-L` path or an oracle
 symbol ever appears.
 
-## GAME, planned WebAssembly bundle (`mk/web.mk`)
+## GAME: the published web page and the local WebAssembly bundle (`mk/web.mk`)
+
+`build/site/licenses.txt`, linked from the page, carries the notices of everything in this table
+and of every Rust crate linked into `ristar-translator.wasm`.  `tools/web_notices.py` writes it at
+build time from the licence files of the versions really used, and fails if a crate has none.
 
 | component | version | where it comes from | how it is linked | licence | licence text | what publishing a bundle requires |
 |---|---|---|---|---|---|---|
 | musl libc | as bundled with Emscripten 6.0.9 | Emscripten sysroot | static in `ristar-headless.wasm` (`__funcs_on_exit` and `fflush` are exported) | MIT | `.../emscripten-6.0.9/share/emscripten/system/lib/libc/musl/COPYRIGHT` | reproduce the copyright and permission notice in the bundle |
 | Emscripten runtime (wasm runtime and JS glue) | 6.0.9 | `flake.nix:36` | static in the `.wasm` and in `ristar-headless.js` | MIT or NCSA, dual | `.../emscripten-6.0.9/share/emscripten/LICENSE` | include one of the two notices; the generated JS has none, so it must be added |
+| Rust standard library | rustc 1.99.1 | nixpkgs `rustc` | static in `ristar-translator.wasm` | MIT OR Apache-2.0 | not installed with rustc; used under Apache-2.0 | copyright line and the Apache-2.0 text |
+| Rust crates | `translator/Cargo.lock` | crates.io | static in `ristar-translator.wasm` | MIT OR Apache-2.0 for most; `foldhash` Zlib; `unicode-ident` also Unicode-3.0 | in each crate | their notices |
 | compiler-rt builtins | with Emscripten's LLVM | Emscripten sysroot | added by `emcc`; not checked which builtins survive | Apache-2.0 WITH LLVM-exception | `.../system/lib/compiler-rt/LICENSE.TXT` | if any survive, include the Apache-2.0 text and the exception |
 
 The bundle contains no SDL (`mk/web.mk:16-19` excludes `backend_sdl.c`) and no oracle code
@@ -99,6 +106,6 @@ There is no licence file for this project yet.  A choice has to respect five con
    reach the game.
 4. The ORACLE components are non-commercial and must publish source on modification; they stay under
    their own terms, are never relicensed by our licence, and cannot be part of a commercial release.
-5. The ROM and everything derived from it — translated C, the wasm bundle, frame dumps — must never
+5. The ROM and everything derived from it — translated C, a wasm module that holds the game, frame dumps — must never
    be distributed, so no licence may be read as a grant over Sega's work or as an invitation to
    publish those build products.
