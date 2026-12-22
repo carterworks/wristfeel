@@ -1,4 +1,4 @@
-//! Reads C as tokens, for the checks of a rewrite's text.
+//! Reads C and Rust as tokens, for the checks of a rewrite's text.
 
 use std::ops::Range;
 
@@ -13,6 +13,14 @@ const TOKEN: &str = r#"(?xs)
     |(?<literal>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')
     |(?<odd>\?\?|<:|:>|<%|%>|%:)
     |(?<mark>\.\.\.|<<=|>>=|->|\+\+|--|<<|>>|&&|\|\||\#\#|[-+*/%&^|<>=!]=|[-\[\](){}.&*+~!/%<>^|?:;=,\#])"#;
+
+// No literal but numbers: ast-grep refuses the others in a function in Rust.
+const RUST_TOKEN: &str = r"(?xs)
+    (?<blank>\s+|//[^\n]*)
+    |(?<word>[A-Za-z_][A-Za-z0-9_]*)
+    |(?<number>[0-9][A-Za-z0-9_]*)
+    |(?<odd>\#)
+    |(?<mark>\.\.=|<<=|>>=|::|->|=>|\.\.|<<|>>|&&|\|\||[-+*/%&^|<>=!]=|[-\[\](){}.&*+!/%<>^|?:;=,])";
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -29,11 +37,26 @@ pub struct Token<'a> {
     pub line: usize,
 }
 
+/// A constant that a rewrite defines.
+pub struct Constant<'a> {
+    pub name: &'a str,
+    pub line: usize,
+    pub value: Vec<Token<'a>>,
+}
+
 pub fn tokens(text: &str) -> Result<Vec<Token<'_>>> {
+    split(text, TOKEN)
+}
+
+pub fn rust_tokens(text: &str) -> Result<Vec<Token<'_>>> {
+    split(text, RUST_TOKEN)
+}
+
+fn split<'a>(text: &'a str, token: &str) -> Result<Vec<Token<'a>>> {
     let mut tokens = Vec::new();
     let mut line = 1;
     let mut end = 0;
-    for found in Regex::new(TOKEN)?.captures_iter(text) {
+    for found in Regex::new(token)?.captures_iter(text) {
         let whole = found.get_match();
         ensure!(whole.start() == end, "line {line}: unexpected character");
         end = whole.end();
@@ -65,9 +88,19 @@ pub fn spaced(tokens: &[Token]) -> String {
     texts.join(" ")
 }
 
+const RUST_TYPES: [&str; 8] = ["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64"];
+
 /// The value of an integer literal, as 32 bits.
 pub fn number(text: &str) -> Option<u32> {
-    let digits = text.trim_end_matches(['u', 'U', 'l', 'L']);
+    let text = text.replace('_', "");
+    let mut types = RUST_TYPES.iter();
+    let digits = types
+        .find_map(|name| text.strip_suffix(name))
+        .unwrap_or(&text);
+    let digits = digits.trim_end_matches(['u', 'U', 'l', 'L']);
+    if let Some(bits) = digits.strip_prefix("0b") {
+        return u32::from_str_radix(bits, 2).ok();
+    }
     let hex = digits
         .strip_prefix("0x")
         .or_else(|| digits.strip_prefix("0X"));

@@ -256,10 +256,10 @@ fn cast(words: &[&str], value: u32) -> u32 {
     let is_any = |names: &[&str]| words.iter().any(|word| names.contains(word));
     let unsigned = words
         .iter()
-        .any(|word| word.starts_with("uint") || matches!(*word, "unsigned" | "size_t"));
+        .any(|word| word.starts_with('u') || *word == "size_t");
     match (
-        is_any(&["char", "int8_t", "uint8_t"]),
-        is_any(&["short", "int16_t", "uint16_t"]),
+        is_any(&["char", "int8_t", "uint8_t", "i8", "u8"]),
+        is_any(&["short", "int16_t", "uint16_t", "i16", "u16"]),
     ) {
         (true, _) if unsigned => value & 0xFF,
         (true, _) => value as i8 as u32,
@@ -301,7 +301,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     fn expression(&self, at: usize, lowest: u8) -> Option<Node<'a>> {
-        let mut left = self.unary(at)?;
+        let mut left = self.converted(self.unary(at)?);
         loop {
             let operator = self.text(left.end);
             let after = left.end + 1;
@@ -341,6 +341,30 @@ impl<'a> Parser<'_, 'a> {
                     .valued(value, true);
             }
         }
+    }
+
+    /// Rust's `value as type`.
+    fn converted(&self, mut node: Node<'a>) -> Node<'a> {
+        while self.text(node.end) == "as" {
+            let value = node
+                .value
+                .map(|value| cast(&[self.text(node.end + 1)], value));
+            let (start, end, compound) = (node.start, node.end + 2, node.compound);
+            node = Node::new(Shape::Cast, start, end, vec![node]).valued(value, compound);
+        }
+        node
+    }
+
+    /// Rust's `left.wrapping_add(right)` and the like, as the operator they stand for.
+    fn wrapping(&self, left: &Node<'a>) -> Option<(&'a str, Node<'a>)> {
+        let operator = match self.text(left.end + 1) {
+            "wrapping_add" => "+",
+            "wrapping_sub" => "-",
+            "wrapping_mul" => "*",
+            _ => return None,
+        };
+        let right = self.expression(left.end + 3, 0)?;
+        (self.text(right.end) == ")").then_some((operator, right))
     }
 
     fn unary(&self, at: usize) -> Option<Node<'a>> {
@@ -428,6 +452,15 @@ impl<'a> Parser<'_, 'a> {
     fn postfix(&self, mut node: Node<'a>) -> Node<'a> {
         loop {
             let start = node.start;
+            if let Some((operator, right)) = self.wrapping(&node) {
+                let values = node.value.zip(right.value);
+                let value = values.and_then(|(left, right)| apply(operator, left, right));
+                let end = right.end + 1;
+                node = Node::new(Shape::Binary, start, end, vec![node, right])
+                    .with(operator)
+                    .valued(value, true);
+                continue;
+            }
             node = match self.text(node.end) {
                 "(" | "[" => {
                     let Some(close) = closing(self.0, node.end) else {

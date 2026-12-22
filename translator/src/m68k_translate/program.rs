@@ -8,6 +8,9 @@ use crate::m68k_emit::{CValue, Ctx, Flow, emit_insn, u32_literal};
 pub const HARDWARE_START: i64 = 0xA0_0000;
 pub const HARDWARE_END: i64 = 0xDF_FFFF;
 
+/// How `replacements.txt` tells the functions in Rust from those in C.
+pub const RUST_PREFIX: &str = "rust_";
+
 const TERMINAL_PREFIXES: [&str; 4] = [
     "goto ",
     "return;",
@@ -604,19 +607,15 @@ impl Program {
 
     pub fn game_wrapper_code(&self, entry: i64) -> String {
         match self.replacements.get(&entry) {
-            Some(symbol) => format!(
-                "void fn_{}(struct cpu *c) {{ __attribute__((musttail)) return {symbol}(c); }}\n\n",
-                hex06(entry)
-            ),
+            Some(symbol) => wrapper_code(&format!("fn_{}", hex06(entry)), symbol) + "\n",
             None => String::new(),
         }
     }
 
     pub fn external_wrapper_code(&self, entry: i64, symbol: &str) -> String {
         let name = hex06(entry);
-        format!(
-            "/* {name} */\nvoid fn_{name}(struct cpu *c) {{ __attribute__((musttail)) return {symbol}(c); }}\n\n"
-        )
+        let wrapper = wrapper_code(&format!("fn_{name}"), symbol);
+        format!("/* {name} */\n{wrapper}\n")
     }
 
     pub fn prototypes(&self) -> Vec<String> {
@@ -624,7 +623,7 @@ impl Program {
         let mut declared = BTreeSet::new();
         for symbol in self.replacements.values() {
             if declared.insert(symbol.as_str()) {
-                lines.push(format!("extern void {symbol}(struct cpu *c);"));
+                lines.push(prototype(symbol));
             }
         }
         if !declared.is_empty() {
@@ -641,6 +640,26 @@ impl Program {
         }
         lines
     }
+}
+
+fn is_rust(symbol: &str) -> bool {
+    symbol.starts_with(RUST_PREFIX)
+}
+
+pub fn prototype(symbol: &str) -> String {
+    let returns = if is_rust(symbol) { "_Bool" } else { "void" };
+    format!("extern {returns} {symbol}(struct cpu *c);")
+}
+
+/// The function `name`, which does what the replacement `symbol` does. One in Rust has returned, and so given its stack
+/// back, before the jump that it asks for.
+pub fn wrapper_code(name: &str, symbol: &str) -> String {
+    let body = if is_rust(symbol) {
+        format!("if ({symbol}(c)) __attribute__((musttail)) return m68k_jump(c);")
+    } else {
+        format!("__attribute__((musttail)) return {symbol}(c);")
+    };
+    format!("void {name}(struct cpu *c) {{ {body} }}\n")
 }
 
 pub fn segment_array_name(segment: &Segment) -> String {

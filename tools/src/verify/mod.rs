@@ -14,11 +14,13 @@ mod flags;
 mod flow;
 mod folding;
 mod hardware;
+mod in_rust;
 mod leaf;
 mod listing;
 mod machine;
 mod object;
 mod readability;
+mod rust_text;
 mod states;
 mod sync_points;
 mod tables;
@@ -31,6 +33,7 @@ use anyhow::{Result, ensure};
 use ristar_translator::{Database, Insn, Mode, Program, original_program, parse_hex};
 
 pub use check::run;
+pub use in_rust::print_functions;
 
 use calls::{Code, operands};
 use checkable::{Checkable, sync_lists};

@@ -1,6 +1,6 @@
-//! Prints build/gen/names.h: the names in db/names as C macros and accessors.
+//! Prints the names in db/names: build/gen/names.h for C, and build/gen/names.rs for Rust.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 
 use anyhow::{Context, Result, ensure};
@@ -23,6 +23,18 @@ struct Extent {
 struct Size {
     bytes: Option<u32>,
     count: Option<u32>,
+}
+
+impl Size {
+    /// Of a value that one instruction moves.
+    fn bits(self) -> Option<u32> {
+        let is_scalar = matches!(self.bytes, Some(1 | 2 | 4));
+        self.bytes.filter(|_| is_scalar).map(|bytes| 8 * bytes)
+    }
+}
+
+fn constant(name: &str, value: &str) -> String {
+    format!("pub const {}: u32 = {value};", name.to_uppercase())
 }
 
 fn parse_size(text: &str) -> Result<Size> {
@@ -53,6 +65,9 @@ fn parse_offset(text: &str) -> Result<u32> {
 
 struct Header {
     lines: Vec<String>,
+    /// The same in Rust, and the fields of each structure.
+    constants: Vec<String>,
+    fields: BTreeMap<String, Vec<String>>,
     errors: Vec<String>,
     owners: HashMap<String, String>,
     evidence: Regex,
@@ -110,12 +125,15 @@ impl Header {
         self.lines.push(format!("#define {identifier} {value}"));
     }
 
+    /// Defines a number that has the same name in both languages.
+    fn number(&mut self, place: &str, identifier: &str, value: &str) {
+        self.define(place, identifier, &format!("{value}u"));
+        self.constants.push(constant(identifier, value));
+    }
+
     fn accessors(&mut self, place: &str, name: &str, size: Size, field: bool) {
-        let bits = match size.bytes {
-            Some(1) => 8,
-            Some(2) => 16,
-            Some(4) => 32,
-            _ => return,
+        let Some(bits) = size.bits() else {
+            return;
         };
         self.claim(place, &format!("{name}_read"));
         self.claim(place, &format!("{name}_write"));
@@ -163,7 +181,14 @@ impl Header {
             let size = parse_size(size)?;
             let bytes = size.bytes.with_context(|| format!("{place}: no size"))?;
             self.define(&place, name, &format!("0x{address}u"));
-            self.define(&place, &format!("{name}_size"), &format!("{bytes}u"));
+            self.constants.push(match size.bits() {
+                Some(bits) => format!(
+                    "pub const {}: Variable<u{bits}> = Variable::at(0x{address});",
+                    name.to_uppercase()
+                ),
+                None => constant(name, &format!("0x{address}")),
+            });
+            self.number(&place, &format!("{name}_size"), &bytes.to_string());
             self.accessors(&place, name, size, false);
             extents.push(Extent {
                 group: group.clone(),
@@ -186,6 +211,7 @@ impl Header {
                 .push(format!("void fn_{address}(struct cpu *c);"));
             self.define(&place, name, &format!("fn_{address}"));
             self.define(&place, &format!("{name}_addr"), &format!("0x{address}u"));
+            self.constants.push(constant(name, &format!("0x{address}")));
         }
         Ok(())
     }
@@ -210,7 +236,16 @@ impl Header {
             *end = (*end).max(start + bytes);
             let field = format!("{structure}_{name}");
             self.define(&place, &field, &format!("0x{start:02X}"));
-            if size.count.is_none() {
+            let scalar = size.bits().filter(|_| size.count.is_none());
+            let line = match scalar {
+                Some(bits) => format!(
+                    "pub const {}: super::Field<u{bits}> = super::Field::at(0x{start:02X});",
+                    name.to_uppercase()
+                ),
+                None => constant(name, &format!("0x{start:02X}")),
+            };
+            self.fields.entry(structure.clone()).or_default().push(line);
+            if scalar.is_some() {
                 self.accessors(&place, &field, size, true);
             }
             extents.push(Extent {
@@ -221,11 +256,9 @@ impl Header {
             });
         }
         for (structure, end) in ends {
-            self.define(
-                &format!("struct {structure}"),
-                &format!("{structure}_size"),
-                &format!("0x{end:X}"),
-            );
+            let (place, size) = (format!("struct {structure}"), format!("{structure}_size"));
+            self.define(&place, &size, &format!("0x{end:X}"));
+            self.constants.push(constant(&size, &format!("0x{end:X}")));
         }
         self.check_overlaps(extents);
         Ok(())
@@ -238,21 +271,23 @@ impl Header {
             };
             self.check_name(&place, name);
             let size = parse_size(size)?;
-            self.define(&place, name, &format!("0x{address}u"));
+            self.number(&place, name, &format!("0x{address}"));
             if let Some(bytes) = size.bytes {
-                self.define(&place, &format!("{name}_size"), &format!("{bytes}u"));
+                self.number(&place, &format!("{name}_size"), &bytes.to_string());
             }
             if let Some(count) = size.count {
-                self.define(&place, &format!("{name}_count"), &format!("{count}u"));
+                self.number(&place, &format!("{name}_count"), &count.to_string());
             }
         }
         Ok(())
     }
 }
 
-pub fn run() -> Result<()> {
+fn read() -> Result<Header> {
     let mut header = Header {
         lines: Vec::new(),
+        constants: Vec::new(),
+        fields: BTreeMap::new(),
         errors: Vec::new(),
         owners: HashMap::new(),
         evidence: Regex::new(r"\b[0-9A-Fa-f]{6}\b")?,
@@ -263,10 +298,25 @@ pub fn run() -> Result<()> {
     header.structures()?;
     header.rom_symbols()?;
     ensure!(header.errors.is_empty(), "{}", header.errors.join("\n"));
+    Ok(header)
+}
+
+pub fn print_for_c() -> Result<()> {
+    let header = read()?;
     println!("#ifndef RISTAR_NAMES_H\n#define RISTAR_NAMES_H\n#include <stdint.h>");
     println!(
         "#include \"m68k.h\"\n#include \"bus.h\"\n{}\n#endif",
         header.lines.join("\n")
     );
+    Ok(())
+}
+
+pub fn print_for_rust() -> Result<()> {
+    let header = read()?;
+    println!("use ristar_platform::places::{{Field, Variable}};");
+    println!("{}", header.constants.join("\n"));
+    for (structure, fields) in &header.fields {
+        println!("pub mod {structure} {{\n{}\n}}", fields.join("\n"));
+    }
     Ok(())
 }

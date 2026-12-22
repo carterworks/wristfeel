@@ -2,12 +2,13 @@
 
 use anyhow::{Context, Result, ensure};
 use regex::Regex;
+use ristar_translator::RUST_PREFIX;
 
 const CONSTANT_BYTES: usize = 64;
 
 const MACHINE: &str = " m68k_sync m68k_jump m68k_trap memset memcpy __stack_chk_fail ";
 const GAME_MEMORY: &str = " rom rom_size ram io_read8 io_read16 io_write8 io_write16 ";
-const HARNESS_MEMORY: &str = " rd8 rd16 rd32 wr8 wr16 wr32 ";
+const HARNESS_MEMORY: &str = " rd8 rd16 rd32 wr8 wr16 wr32 verify_divide_by_zero ";
 const SANITIZER: [&str; 6] = [
     "__asan_",
     "___asan_",
@@ -38,7 +39,10 @@ impl Build {
     }
 
     fn adds(self, symbol: &str) -> bool {
-        self == Build::Sanitized && SANITIZER.iter().any(|start| symbol.starts_with(start))
+        // Unoptimized Rust calls its core library, also when a check fails.
+        let is_core = symbol.starts_with("_R") && symbol.contains("_4core");
+        let is_added = is_core || SANITIZER.iter().any(|start| symbol.starts_with(start));
+        self == Build::Sanitized && is_added
     }
 }
 
@@ -77,6 +81,7 @@ struct Symbol<'a> {
 struct Elf<'a> {
     sections: Vec<Section<'a>>,
     symbols: Vec<Symbol<'a>>,
+    is_rust: bool,
 }
 
 fn field<const N: usize>(bytes: &[u8], at: usize) -> Result<[u8; N]> {
@@ -105,7 +110,7 @@ fn text(table: &[u8], at: u32) -> Result<&str> {
 }
 
 impl<'a> Elf<'a> {
-    fn read(file: &'a [u8]) -> Result<Elf<'a>> {
+    fn read(file: &'a [u8], is_rust: bool) -> Result<Elf<'a>> {
         ensure!(
             file.starts_with(b"\x7fELF\x02\x01"),
             "not a little-endian ELF64 object"
@@ -153,7 +158,22 @@ impl<'a> Elf<'a> {
                 });
             }
         }
-        Ok(Elf { sections, symbols })
+        Ok(Elf {
+            sections,
+            symbols,
+            is_rust,
+        })
+    }
+
+    /// Rust gives each function a section.
+    fn is_code(&self, section: &str) -> bool {
+        section == ".text" || self.is_rust && section.starts_with(".text.")
+    }
+
+    /// Whether it is a step that the platform offers to hand-written functions, as m68k_hand.h does in C.
+    fn is_shared(&self, symbol: &str) -> bool {
+        let shared = ["7rewrite3bus", "7rewrite3cpu"];
+        self.is_rust && shared.iter().any(|module| symbol.contains(module))
     }
 
     /// Whether `.rodata` is only tables of the function's own addresses, which a switch becomes.
@@ -182,7 +202,7 @@ impl<'a> Elf<'a> {
             let section = symbol.and_then(|symbol| self.sections.get(symbol.section));
             at == index * width
                 && kind == relocation
-                && section.is_some_and(|section| section.name == ".text")
+                && section.is_some_and(|section| self.is_code(section.name))
         };
         Ok(width * entries.len() == table.bytes.len()
             && entries.iter().enumerate().all(is_address)
@@ -209,7 +229,7 @@ impl<'a> Elf<'a> {
             } else if name == ".rodata" {
                 self.is_jump_tables(index, section)?
             } else {
-                section.flags & WRITABLE == 0 && matches!(name, ".text" | ".eh_frame")
+                section.flags & WRITABLE == 0 && (self.is_code(name) || name == ".eh_frame")
             };
             if !is_allowed {
                 problems.push(format!("has data or code of its own in section {name}"));
@@ -229,9 +249,9 @@ impl<'a> Elf<'a> {
         let is_label = symbol.name.starts_with(".L");
         let is_allowed = match symbol.kind {
             SECTION | FILE => true,
-            FUNCTION => section == ".text",
+            FUNCTION => self.is_code(section),
             OBJECT => is_label && section.starts_with(".rodata.str1."),
-            _ => is_label && (section == ".text" || section.starts_with(".rodata")),
+            _ => is_label && (self.is_code(section) || section.starts_with(".rodata")),
         };
         (!is_allowed).then(|| format!("defines {} in section {section}", symbol.name))
     }
@@ -239,7 +259,7 @@ impl<'a> Elf<'a> {
 
 /// What the object holds that a rewrite of one function must not.
 pub fn problems(file: &[u8], function: &str, build: Build) -> Result<Vec<String>> {
-    let elf = Elf::read(file)?;
+    let elf = Elf::read(file, function.starts_with(RUST_PREFIX))?;
     let is_sanitized = build == Build::Sanitized;
     let mut problems = if is_sanitized {
         Vec::new()
@@ -257,7 +277,7 @@ pub fn problems(file: &[u8], function: &str, build: Build) -> Result<Vec<String>
             problems.extend(elf.local_problem(symbol).filter(|_| !is_sanitized));
         } else if name == function && symbol.kind == FUNCTION {
             is_defined = true;
-        } else if !build.adds(name) {
+        } else if !build.adds(name) && !elf.is_shared(name) {
             problems.push(format!("defines {name}, which is not static"));
         }
     }

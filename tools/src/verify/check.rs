@@ -8,10 +8,11 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
-use ristar_translator::parse_hex;
+use ristar_translator::{RUST_PREFIX, parse_hex};
 
 use super::calls::Code;
 use super::checkable::{Checkable, sync_lists};
+use super::in_rust;
 use super::object::{self, Build};
 use super::readability::{Rules, lines_from};
 use super::{Original, case, registers};
@@ -115,6 +116,41 @@ fn compile(flags: &[&str], source: &Path, object: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Compiled from a copy, so that it can include nothing but what lies beside it or in WORK.
+struct Rewrite {
+    copy: PathBuf,
+    /// What to compile, which for Rust is a crate around the copy.
+    root: PathBuf,
+    is_rust: bool,
+    symbol: String,
+}
+
+impl Rewrite {
+    fn copy(entry: i64, directory: &Path) -> Result<Rewrite> {
+        let is_rust = in_rust::source(entry).exists();
+        let extension = if is_rust { "rs" } else { "c" };
+        let copy = directory.join(format!("fn_{entry:06X}.{extension}"));
+        if is_rust {
+            let root = in_rust::write_crate(entry, directory)?;
+            let symbol = format!("{RUST_PREFIX}{entry:06X}");
+            return Ok(Rewrite {
+                copy,
+                root,
+                is_rust,
+                symbol,
+            });
+        }
+        let file = format!("{HAND_WRITTEN}/fn_{entry:06X}.c");
+        fs::copy(&file, &copy).context(file)?;
+        Ok(Rewrite {
+            root: copy.clone(),
+            copy,
+            is_rust,
+            symbol: format!("hand_{entry:06X}"),
+        })
+    }
+}
+
 struct Checker<'a> {
     original: &'a Original,
     code: &'a Code<'a>,
@@ -162,11 +198,8 @@ impl Checker<'_> {
         let work = Path::new(WORK).join(format!("{entry:06X}"));
         fs::create_dir_all(work.join("source"))?;
 
-        // Compiled from a copy, so that it can include nothing but the headers in WORK.
-        let file = format!("fn_{entry:06X}.c");
-        let copy = work.join("source").join(&file);
-        fs::copy(Path::new(HAND_WRITTEN).join(&file), &copy).context(file)?;
-        let text = self.read(entry, &copy)?;
+        let rewrite = Rewrite::copy(entry, &work.join("source"))?;
+        let text = self.read(entry, &rewrite)?;
         ensure!(text.problems.is_empty(), "{}", text.problems.join("\n"));
 
         let Original { rom, database, .. } = self.original;
@@ -176,12 +209,15 @@ impl Checker<'_> {
         let translated = self.original.translated(entry)?;
         fs::write(
             work.join("original.c"),
-            case::original_source(&translated, entry)?,
+            case::original_source(&translated, entry, &rewrite.symbol)?,
         )?;
 
-        self.compile_rewrite(entry, &copy, Build::Game, &work.join("game.o"))?;
+        // One in Rust cannot tell the game's build from the harness's.
+        if !rewrite.is_rust {
+            self.compile_rewrite(&rewrite, Build::Game, &work.join("game.o"))?;
+        }
         let run = |harness: &Harness| {
-            self.run(harness, entry, &work)
+            self.run(harness, &rewrite, &work)
                 .with_context(|| harness.name)
         };
         let covered = run(&HARNESSES[0])?;
@@ -190,7 +226,7 @@ impl Checker<'_> {
     }
 
     /// Applies the rules for the text of a rewrite.
-    fn read(&self, entry: i64, copy: &Path) -> Result<super::readability::Text> {
+    fn read(&self, entry: i64, rewrite: &Rewrite) -> Result<super::readability::Text> {
         let listed = sync_lists(&self.original.database.replacements)?.remove(&entry);
         let rules = Rules {
             entry,
@@ -198,19 +234,26 @@ impl Checker<'_> {
             instructions: self.code.functions[&entry].insns.len(),
             registers: &registers(self.code.functions[&entry].insns.values()),
             sync: &listed.with_context(|| {
-                format!("add '{entry:06X} hand_{entry:06X} sync=...' to src/game/replacements.txt")
+                format!(
+                    "add '{entry:06X} {} sync=...' to src/game/replacements.txt",
+                    rewrite.symbol
+                )
             })?,
             names: &self.names,
         };
+        let copy = &rewrite.copy;
+        if rewrite.is_rust {
+            return rules.read_rust(&fs::read_to_string(copy)?);
+        }
         let expanded = clang(
             &[&self.game_flags, &format!("-I{WORK}/include -E")],
             &[copy],
         )?;
         let expanded = lines_from(&expanded, &copy.to_string_lossy())?;
-        rules.read(&fs::read_to_string(copy)?, &expanded)
+        rules.read_c(&fs::read_to_string(copy)?, &expanded)
     }
 
-    fn compile_rewrite(&self, entry: i64, copy: &Path, build: Build, object: &Path) -> Result<()> {
+    fn compile_rewrite(&self, rewrite: &Rewrite, build: Build, object: &Path) -> Result<()> {
         let include = format!("-I{WORK}/include");
         let game = self.game_flags.as_str();
         let flags = match build {
@@ -228,8 +271,13 @@ impl Checker<'_> {
                 &include,
             ],
         };
-        compile(&flags, copy, object)?;
-        let problems = object::problems(&fs::read(object)?, &format!("hand_{entry:06X}"), build)?;
+        if rewrite.is_rust {
+            let compiled = in_rust::compile(&rewrite.root, object, build == Build::Sanitized)?;
+            succeeded("rustc", &compiled)?;
+        } else {
+            compile(&flags, &rewrite.copy, object)?;
+        }
+        let problems = object::problems(&fs::read(object)?, &rewrite.symbol, build)?;
         ensure!(
             problems.is_empty(),
             "the compiled rewrite {}",
@@ -238,10 +286,9 @@ impl Checker<'_> {
         Ok(())
     }
 
-    fn run(&self, harness: &Harness, entry: i64, work: &Path) -> Result<String> {
-        let copy = work.join(format!("source/fn_{entry:06X}.c"));
-        let rewrite = harness.file(work, "rewrite.o");
-        self.compile_rewrite(entry, &copy, harness.build, &rewrite)?;
+    fn run(&self, harness: &Harness, rewrite: &Rewrite, work: &Path) -> Result<String> {
+        let object = harness.file(work, "rewrite.o");
+        self.compile_rewrite(rewrite, harness.build, &object)?;
         let include = format!("-I{PLATFORM}");
         let flags = [
             harness.flags,
@@ -254,7 +301,7 @@ impl Checker<'_> {
         compile(&flags, &work.join("original.c"), &original)?;
         let comparison = std::env::current_exe()?.with_file_name(COMPARISON);
         let binary = harness.file(work, "compare");
-        let files = [&rewrite, &original, &comparison].map(PathBuf::as_path);
+        let files = [&object, &original, &comparison].map(PathBuf::as_path);
         let output = [Path::new("-lm"), Path::new("-o"), &binary];
         clang(&[harness.flags], &[&files[..], &output].concat())?;
 

@@ -107,6 +107,12 @@ extern "C-unwind" fn m68k_trap(_: &Cpu, pc: u32, reason: *const c_char) -> ! {
     leave(|machine| machine.trap(pc, is_divide))
 }
 
+/// What a rewrite in Rust calls to stop at a divide.
+#[unsafe(no_mangle)]
+extern "C-unwind" fn verify_divide_by_zero(_: &Cpu, pc: u32) -> ! {
+    leave(|machine| machine.trap(pc, true))
+}
+
 #[unsafe(no_mangle)]
 extern "C-unwind" fn verify_leaf_original_insn(cpu: &Cpu, pc: u32) {
     with(|machine| machine.insn(cpu, pc));

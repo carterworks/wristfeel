@@ -11,7 +11,9 @@ use ristar_dev::compare::case::{
     ByHand, Case, Constraint, Counter, Divide, Edge, Exit, ExitKind, Insn, Loop, Place, State,
 };
 use ristar_dev::compare::cpu;
-use ristar_translator::{Database, ExitKind as TranslatedExit, Mode, content_lines, parse_hex};
+use ristar_translator::{
+    Database, ExitKind as TranslatedExit, Mode, content_lines, parse_hex, prototype, wrapper_code,
+};
 
 use super::calls::{Code, Function};
 use super::checkable::{function_names, sync_lists};
@@ -42,7 +44,8 @@ void verify_leaf_original_exit(struct cpu *c, uint32_t target);
 "#;
 
 /// The program that compares: the original's C, with every function it leaves for reporting that instead.
-pub fn original_source(translated: &str, entry: i64) -> Result<String> {
+/// `rewrite` is the symbol that the rewrite defines.
+pub fn original_source(translated: &str, entry: i64, rewrite: &str) -> Result<String> {
     let mut source = ORIGINAL_START.to_string() + &cpu::layout_check();
     let leaves_for: BTreeSet<&str> = Regex::new(r"\bfn_[0-9A-F]{6}\b")?
         .find_iter(translated)
@@ -55,10 +58,11 @@ pub fn original_source(translated: &str, entry: i64) -> Result<String> {
             "\nvoid {function}(struct cpu *c)\n{{\n  verify_leaf_original_exit(c, 0x{target}u);\n}}\n"
         )?;
     }
+    let (declared, wrapper) = (prototype(rewrite), wrapper_code("rewrite", rewrite));
     let end = format!(
-        "\nvoid hand_{entry:06X}(struct cpu *c);\n\
+        "\n{declared}\n{wrapper}\
          int ristar_compare(void (*original)(struct cpu *), void (*rewrite)(struct cpu *));\n\
-         int main(void) {{ return ristar_compare(orig_{entry:06X}, hand_{entry:06X}); }}\n"
+         int main(void) {{ return ristar_compare(orig_{entry:06X}, rewrite); }}\n"
     );
     Ok(source + "\n" + translated + &end)
 }

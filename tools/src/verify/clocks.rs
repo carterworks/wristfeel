@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use super::c_text::{Kind, Token, calls};
 
 const TYPE_WORDS: &str = " int unsigned signed long short char const int8_t int16_t int32_t int64_t uint8_t uint16_t \
-    uint32_t uint64_t intptr_t uintptr_t size_t ";
+    uint32_t uint64_t intptr_t uintptr_t size_t u8 u16 u32 u64 i8 i16 i32 i64 ";
 
 pub fn is_type_word(word: &str) -> bool {
     TYPE_WORDS.contains(&format!(" {word} "))

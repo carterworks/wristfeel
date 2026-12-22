@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context, Result};
 use regex::Regex;
 
-use super::c_text::{Call, Kind, Token, calls, lone_number, number, spaced, tokens};
+use super::c_text::{Call, Constant, Kind, Token, calls, lone_number, number, spaced, tokens};
 use super::folding::{Folded, folded};
+use super::rust_text::RustText;
 
 const PLAIN_NUMBERS: [u32; 25] = [
     0,
@@ -64,22 +65,52 @@ pub struct Text {
     pub numbers: BTreeSet<u32>,
 }
 
+/// A rewrite as C, whatever it is written in.
+struct Rewrite<'t, 'a> {
+    source: &'t [Token<'a>],
+    expanded: &'t [Token<'a>],
+    constants: Vec<Constant<'a>>,
+    /// How the function begins, as a regular expression.
+    head: String,
+}
+
 impl Rules<'_> {
-    /// Judges a rewrite by its `source`, and by its `expanded` lines after preprocessing.
-    pub fn read(&self, source: &str, expanded: &str) -> Result<Text> {
-        let source_tokens = tokens(source)?;
+    /// Judges a rewrite in C by its `source`, and by its `expanded` lines after preprocessing.
+    pub fn read_c(&self, source: &str, expanded: &str) -> Result<Text> {
+        let source = tokens(source)?;
         let expanded = without_jumps(expanded)?;
-        let expanded = tokens(&expanded).context("after preprocessing")?;
-        let folded = folded(&expanded);
+        self.judge(&Rewrite {
+            source: &source,
+            expanded: &tokens(&expanded).context("after preprocessing")?,
+            constants: definitions(&source),
+            head: format!(r"\bhand_{:06X}", self.entry),
+        })
+    }
+
+    pub fn read_rust(&self, source: &str) -> Result<Text> {
+        let text = RustText::read(source, self.names)?;
+        self.judge(&Rewrite {
+            source: &text.source,
+            expanded: &text.expanded,
+            constants: text.constants,
+            head: r"\bpub fn \w+".to_string(),
+        })
+    }
+
+    fn judge(&self, rewrite: &Rewrite) -> Result<Text> {
+        let Rewrite {
+            source, expanded, ..
+        } = *rewrite;
+        let folded = folded(expanded);
         let original = Numbers::of(&tokens(self.translated)?, self.entry);
 
         let mut problems = self.registers(source)?;
-        problems.extend(self.sync_points(&source_tokens)?);
-        problems.extend(self.defines(&source_tokens)?);
-        problems.extend(self.flags(&source_tokens));
-        problems.extend(original.unexplained(&source_tokens, &expanded, &folded));
+        problems.extend(self.sync_points(source, &rewrite.head)?);
+        problems.extend(self.defines(&rewrite.constants)?);
+        problems.extend(self.flags(source));
+        problems.extend(original.unexplained(source, expanded, &folded));
 
-        let charged = within(&calls(&expanded, is_charge));
+        let charged = within(&calls(expanded, is_charge));
         let written = expanded.iter().enumerate();
         let written =
             written.filter(|(at, token)| token.kind == Kind::Number && !charged.contains(at));
@@ -93,10 +124,10 @@ impl Rules<'_> {
         Ok(Text { problems, numbers })
     }
 
-    fn registers(&self, source: &str) -> Result<Vec<String>> {
-        let used = Regex::new(r"c->([da])\[(\w+)\]")?;
+    fn registers(&self, source: &[Token]) -> Result<Vec<String>> {
+        let used = Regex::new(r"(?:->|\.) ([da]) \[ (\w+) \]")?;
         let used: BTreeSet<String> = used
-            .captures_iter(source)
+            .captures_iter(&spaced(source))
             .map(|found| format!("{}{}", &found[1], &found[2]))
             .collect();
         let unknown = used.difference(self.registers);
@@ -105,7 +136,7 @@ impl Rules<'_> {
             .collect())
     }
 
-    fn sync_points(&self, tokens: &[Token]) -> Result<Vec<String>> {
+    fn sync_points(&self, tokens: &[Token], head: &str) -> Result<Vec<String>> {
         let code = spaced(&without_directives(tokens));
         let mut problems = Vec::new();
         let mut found = BTreeSet::new();
@@ -130,28 +161,21 @@ impl Rules<'_> {
             });
         }
         let entry = self.entry;
-        let start = format!(r"\bhand_{entry:06X} \([^{{]*\{{ SYNC \( 0x0*(?i:{entry:X}) \) ;");
+        let start = format!(r"{head} \([^{{]*\{{ SYNC \( 0x0*(?i:{entry:X}) \) ;");
         if !Regex::new(&start)?.is_match(&code) {
             problems.push(format!("the first statement is not SYNC(0x{entry:06X});"));
         }
         Ok(problems)
     }
 
-    fn defines(&self, tokens: &[Token]) -> Result<Vec<String>> {
+    fn defines(&self, constants: &[Constant]) -> Result<Vec<String>> {
         let named = Regex::new(r"(?m)^(?:#define|static inline \w+)\s+(\w+)")?;
         let named: BTreeSet<&str> = named
             .captures_iter(self.names)
             .filter_map(|found| Some(found.get(1)?.as_str()))
             .collect();
         let mut problems = Vec::new();
-        for line in tokens.chunk_by(|left, right| left.line == right.line) {
-            let [hash, define, name, value @ ..] = line else {
-                continue;
-            };
-            if hash.text != "#" || define.text != "define" {
-                continue;
-            }
-            let (name, line) = (name.text, name.line);
+        for Constant { name, line, value } in constants {
             if named.contains(name.to_lowercase().as_str()) {
                 problems.push(format!(
                     "line {line}: names.h already has {}",
@@ -163,7 +187,7 @@ impl Rules<'_> {
                 let in_ram = matches!(value, 0x00E0_0000..=0x00FF_FFFF | 0xFFE0_0000..);
                 in_ram && !ADDRESS_MASKS.contains(value)
             });
-            if address.is_some_and(|value| !DATA_DEFINES.contains(&(self.entry, name, value))) {
+            if address.is_some_and(|value| !DATA_DEFINES.contains(&(self.entry, *name, value))) {
                 problems.push(format!(
                     "line {line}: {name} is a RAM address: use its name in names.h, or add one to db/names"
                 ));
@@ -184,6 +208,22 @@ impl Rules<'_> {
             )
         })
     }
+}
+
+/// The macros that C defines.
+fn definitions<'a>(tokens: &[Token<'a>]) -> Vec<Constant<'a>> {
+    let lines = tokens.chunk_by(|left, right| left.line == right.line);
+    let defined = lines.filter_map(|line| match line {
+        [hash, define, name, value @ ..] if hash.text == "#" && define.text == "define" => {
+            Some(Constant {
+                name: name.text,
+                line: name.line,
+                value: value.to_vec(),
+            })
+        }
+        _ => None,
+    });
+    defined.collect()
 }
 
 fn without_directives<'a>(tokens: &[Token<'a>]) -> Vec<Token<'a>> {

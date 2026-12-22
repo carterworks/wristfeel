@@ -31,7 +31,15 @@ TRANSLATE := $(CARGO)/ristar-translator
 DEV := $(CARGO)/ristar-dev
 $(GEN)/names.h build/lint/names.h: $(CARGO)/.stamp $(wildcard db/names/*.txt)
 	@mkdir -p $(@D)
-	$(DEV) names > $@
+	$(DEV) names c > $@
+
+$(GEN)/names.rs: $(CARGO)/.stamp $(wildcard db/names/*.txt)
+	@mkdir -p $(@D)
+	$(DEV) names rust > $@
+
+$(GEN)/functions.rs: $(CARGO)/.stamp src/game/replacements.txt db/names/functions.txt
+	@mkdir -p $(@D)
+	$(DEV) functions > $@
 
 $(GEN)/.stamp: $(CARGO)/.stamp $(DB) $(ROM) $(GEN)/names.h
 	cd rom && sha1sum -c --quiet SHA1SUMS
@@ -51,10 +59,19 @@ PLATFORM_SOURCES := $(wildcard src/platform/*.rs) src/platform/Cargo.toml transl
 DESKTOP := $(CARGO)/libristar_desktop.a
 HEADLESS := $(CARGO)/libristar_headless.a
 WINDOW_TEST := $(CARGO)/libristar_window_test.a
+DECOMP_DESKTOP := $(CARGO)/libristar_decomp_desktop.a
+DECOMP_HEADLESS := $(CARGO)/libristar_decomp_headless.a
+HAND_RUST := $(wildcard src/game/hand/*.rs)
+GAME_SOURCES := $(HAND_RUST) $(wildcard src/game/*.rs) src/game/Cargo.toml $(GEN)/names.rs $(GEN)/functions.rs
 
 $(DESKTOP) $(HEADLESS) $(WINDOW_TEST) &: $(PLATFORM_SOURCES) $(wildcard src/window/* src/desktop/* src/headless/* tests/sdl/*.rs tests/sdl/Cargo.toml)
 	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-desktop -p ristar-headless -p ristar-window-test
 	@touch $(DESKTOP) $(HEADLESS) $(WINDOW_TEST)
+
+# After the others, because cargo locks out a second cargo and both would build the platform.
+$(DECOMP_DESKTOP) $(DECOMP_HEADLESS) &: $(DESKTOP) $(HEADLESS) $(GAME_SOURCES) $(wildcard src/decomp-desktop/* src/decomp-headless/*)
+	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-decomp-desktop -p ristar-decomp-headless
+	@touch $(DECOMP_DESKTOP) $(DECOMP_HEADLESS)
 
 GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
   -Wno-unused-but-set-variable -Isrc/platform -I$(GEN)
@@ -75,8 +92,8 @@ build/obj/%.o: %.c Makefile
 
 build/ristar: $(EXACT) $(DESKTOP)
 build/ristar-headless: $(EXACT) $(HEADLESS)
-build/ristar-decomp: $(DECOMP) $(DESKTOP)
-build/ristar-decomp-headless: $(DECOMP) $(HEADLESS)
+build/ristar-decomp: $(DECOMP) $(DECOMP_DESKTOP)
+build/ristar-decomp-headless: $(DECOMP) $(DECOMP_HEADLESS)
 build/ristar-reference: $(REFERENCE) $(HEADLESS)
 build/tests/ristar-sdl: $(EXACT) $(WINDOW_TEST)
 build/ristar build/ristar-decomp build/tests/ristar-sdl: LIBS = $(shell pkg-config --libs sdl2)
@@ -152,7 +169,8 @@ C_FILES = $(shell git ls-files 'src/*.[ch]')
 lint:
 	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-rust lint-hand lint-text
 
-lint-rust:
+lint-rust: $(GEN)/names.rs $(GEN)/functions.rs
+	rustfmt --edition 2024 --check $(HAND_RUST)
 	cd translator && cargo fmt --all --check && cargo clippy --release --locked --workspace -- -D warnings && \
 	  cargo clippy --release --locked -p ristar-platform --target wasm32-unknown-unknown -- -D warnings
 
@@ -167,6 +185,7 @@ lint-text: $(CARGO)/.stamp
 
 format:
 	cd translator && cargo fmt --all
+	rustfmt --edition 2024 $(HAND_RUST)
 	@clang-format -i $(C_FILES)
 
 test-sdl: all
@@ -180,7 +199,7 @@ rom-leaks: web-site
 	$(DEV) rom-leaks
 
 # FN="ADDR ..." or FN=all; without it, the hand-written files git sees as changed.
-verify: $(GEN)/.stamp
+verify: $(GEN)/.stamp $(GEN)/names.rs
 	GAME_CFLAGS='$(GAME_CFLAGS)' $(DEV) verify $(if $(STATES),--states $(STATES)) $(FN)
 
 next: $(CARGO)/.stamp
