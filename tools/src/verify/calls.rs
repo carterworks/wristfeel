@@ -59,9 +59,7 @@ impl Code<'_> {
             let mut function = Function {
                 ram: program.runs_from_ram(entry),
                 insns: &function.insns,
-                successors: edges
-                    .map(|(from, to)| (from, to.into_iter().map(|(_, to)| to).collect()))
-                    .collect(),
+                successors: edges.collect(),
                 calls: calls.collect(),
                 exits,
                 returns_plainly: false,

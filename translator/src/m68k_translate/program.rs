@@ -123,23 +123,6 @@ pub fn extra_max_cycles(insn: &Insn) -> Option<i64> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HardwareAccess {
-    Yes,
-    No,
-    Unknown,
-}
-
-impl HardwareAccess {
-    pub fn name(self) -> &'static str {
-        match self {
-            HardwareAccess::Yes => "yes",
-            HardwareAccess::No => "no",
-            HardwareAccess::Unknown => "unknown",
-        }
-    }
-}
-
 fn reads_no_operand(insn: &Insn) -> bool {
     matches!(insn.op, Op::Lea | Op::Jmp | Op::Jsr | Op::Pea)
 }
@@ -149,27 +132,6 @@ fn in_hardware_window(value: u32) -> Option<i64> {
     (HARDWARE_START..=HARDWARE_END)
         .contains(&value)
         .then_some(value)
-}
-
-pub fn hardware_access(insn: &Insn) -> HardwareAccess {
-    if reads_no_operand(insn) {
-        return HardwareAccess::No;
-    }
-    let mut result = HardwareAccess::No;
-    for operand in [insn.src, insn.dst].into_iter().flatten() {
-        match operand.mode {
-            Mode::Absw | Mode::Absl => {
-                if in_hardware_window(operand.value).is_some() {
-                    return HardwareAccess::Yes;
-                }
-            }
-            Mode::Ind | Mode::Postinc | Mode::Predec | Mode::Disp | Mode::Index => {
-                result = HardwareAccess::Unknown;
-            }
-            Mode::Dreg | Mode::Areg | Mode::Pcdisp | Mode::Pcindex | Mode::Imm => {}
-        }
-    }
-    result
 }
 
 pub fn hardware_address(insn: &Insn) -> Option<i64> {

@@ -1,10 +1,9 @@
 //! What is known about a function before any state of it is run.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use anyhow::{Context, Result, ensure};
 use ristar_translator::{Mode, Op};
-use serde_json::{Value, json};
 
 use super::callers::{Passed, passed_counters, passed_values};
 use super::calls::Code;
@@ -15,25 +14,25 @@ use super::leaf::Leaf;
 /// The loops the harness can track.
 const MOST_LOOPS: usize = 64;
 
-struct Divide {
-    site: i64,
+pub struct Divide {
+    pub site: i64,
     /// The register that holds the divisor, when one does.
-    register: Option<u8>,
-    never_by_zero: bool,
+    pub register: Option<u8>,
+    pub never_by_zero: bool,
 }
 
-struct Counter {
-    register: u8,
-    loops: Vec<usize>,
-    passed: Passed,
+pub struct Counter {
+    pub register: u8,
+    pub loops: Vec<usize>,
+    pub passed: Passed,
 }
 
 pub struct Facts {
-    impossible_counts: Vec<BTreeSet<Count>>,
-    divides: Vec<Divide>,
-    dead_insns: BTreeSet<i64>,
-    dead_edges: BTreeSet<(i64, i64)>,
-    counters: Vec<Counter>,
+    pub impossible_counts: Vec<BTreeSet<Count>>,
+    pub divides: Vec<Divide>,
+    pub dead_insns: BTreeSet<i64>,
+    pub dead_edges: BTreeSet<(i64, i64)>,
+    pub counters: Vec<Counter>,
 }
 
 impl Facts {
@@ -74,25 +73,13 @@ impl Facts {
         })
     }
 
-    pub fn json(&self) -> Value {
-        let loops = self.impossible_counts.iter();
+    /// The counters some caller passes a value that cannot be told.
+    pub fn unknown_counters(&self) -> Vec<String> {
         let unknown = self.counters.iter().flat_map(|counter| {
             let reasons = counter.passed.unknown.iter();
             reasons.map(|reason| format!("counter d{}: {reason}", counter.register))
         });
-        json!({
-            "impossible_counts": loops.map(|counts| Count::ALL.map(|count| counts.contains(&count))).collect::<Vec<_>>(),
-            "divides": self.divides.iter().map(|divide| {
-                json!([divide.site, divide.register.map_or(-1, i32::from), divide.never_by_zero])
-            }).collect::<Vec<_>>(),
-            "dead_insns": self.dead_insns,
-            "dead_edges": self.dead_edges,
-            "counters": self.counters.iter().map(|counter| {
-                let loops = counter.loops.iter().fold(0_u64, |bits, index| bits | 1 << index);
-                (counter.register, json!([counter.passed.values, loops]))
-            }).collect::<BTreeMap<_, _>>(),
-            "unknown": unknown.collect::<Vec<_>>(),
-        })
+        unknown.collect()
     }
 }
 

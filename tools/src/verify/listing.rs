@@ -6,7 +6,7 @@ const CONDITIONS: [&str; 16] = [
     "t", "f", "hi", "ls", "cc", "cs", "ne", "eq", "vc", "vs", "pl", "mi", "ge", "lt", "gt", "le",
 ];
 
-fn register(number: u8) -> String {
+pub fn register(number: u8) -> String {
     match number {
         0..8 => format!("d{number}"),
         _ => format!("a{}", number - 8),
