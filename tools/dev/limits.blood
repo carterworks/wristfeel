@@ -1,0 +1,82 @@
+/// Keeps the repository small. When a limit is in the way, delete something: only the owner raises one.
+namespace dev.limits
+
+const TOP_LEVEL: str = ".github .gitignore AGENTS.md CLAUDE.md LICENSE LICENSES Makefile README.md THIRD_PARTY.md db dev flake.lock flake.nix movies play rom src tests tools web"
+const DOCUMENTS: [(str, u64); 4] = [("AGENTS.md", 60), ("CLAUDE.md", 1), ("README.md", 40), ("THIRD_PARTY.md", 20)]
+// These grow with the decompilation, or are data.
+const NOT_CODE: [str; 7] = ["src/game/", "movies/", "db/", "LICENSE", "tools/package.lock", "src/package.lock", "flake.lock"]
+const TOTAL_LINES: u64 = 33550
+const FILE_LINES: u64 = 1000
+// Fix what a check finds. Silencing it is the owner's decision. `blood lint` obeys "allow" and "affine" in a
+// blood-lint.json; `unloaded` in a manifest hides a file from every check, and `@skip` a test.
+const SILENCED: str = r#"NOLINT|ast-grep-ignore|clang-format off|"(allow|affine)"\s*:|\bunloaded\s*:|@skip\b"#
+const THIS_FILE: str = "tools/dev/limits.blood"
+const MOST_WORKTREES: u64 = 10
+
+/// What git tracks or would add.
+pub fn repository_files() -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
+    let arguments: Vec<str> = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    let names: Vec<str> = []
+    for name in dev.system.output_of("git", arguments)?.split("\0") {
+        if name.is_empty() { continue }
+        let status = try std.sys.Fs.stat(name)
+        if status is .Ok(status) && status.kind is .File { names.push(name.clone()) }
+    }
+    names
+}
+
+priv fn is_code(name: str) -> bool {
+    for start in NOT_CODE {
+        if name.starts_with(start) { return false }
+    }
+    true
+}
+
+priv fn is_document(name: str) -> bool {
+    name.ends_with(".md") || name.ends_with(".rst") || name.ends_with(".adoc")
+}
+
+priv fn limit_of_document(name: str) -> Option<u64> {
+    for (document, limit) in DOCUMENTS {
+        if document == name { return .Some(limit) }
+    }
+    .None
+}
+
+priv fn problems(name: str, lines: u64) -> Vec<str> {
+    let problems: Vec<str> = []
+    if !TOP_LEVEL.split(" ").contains(name.split("/")[0]) { problems.push("a new top-level entry") }
+    let limit: Option<u64> = if is_code(name) { .Some(FILE_LINES) } else { .None }
+    if is_document(name) {
+        limit = limit_of_document(name)
+        if limit.is_none() { problems.push("put this in names, types and checks, not in a document") }
+    }
+    if limit is .Some(limit) && lines > limit { problems.push("$lines lines, at most $limit") }
+    problems
+}
+
+pub fn check() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { dev.Failure } {
+    let silenced = dev.system.pattern(SILENCED)?
+    let found: Vec<str> = []
+    let total: u64 = 0
+    for name in repository_files()? {
+        let contents = dev.system.read(name)?
+        let lines: u64 = 0
+        for byte in contents {
+            if byte == '\n' { lines += 1 }
+        }
+        if is_code(name) { total += lines }
+        let problems = problems(name, lines)
+        if name != THIS_FILE && silenced.is_match_bytes_at(contents, 0) { problems.push("silences a check") }
+        for problem in problems { found.push("$name: $problem") }
+    }
+    if total > TOTAL_LINES { found.push("$total lines of code, tests and tools, at most $TOTAL_LINES") }
+    if !found.is_empty() {
+        fail dev.Failure { message: "${std.text.join(found, "\n")}\nFAIL: limits, delete something first" }
+    }
+    dev.system.print("PASS: limits, $total of $TOTAL_LINES lines\n")?
+    let worktrees = dev.system.output_of("git", ["worktree", "list"])?.lines().len()
+    if worktrees > MOST_WORKTREES {
+        dev.system.print("$worktrees worktrees: remove the merged ones with `git worktree remove`\n")?
+    }
+}

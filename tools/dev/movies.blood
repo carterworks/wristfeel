@@ -1,0 +1,183 @@
+/// Replays the movies: the exact build must match tests/movies.sha256, and the hand-written functions must
+/// match the original code, in picture, memory, registers and sound of every frame.
+namespace dev.movies
+
+const GOLDEN: str = "tests/movies.sha256"
+const QUICK_FRAMES: u64 = 9000
+const EXACT: str = "ristar-headless"
+const DECOMP: str = "ristar-decomp-headless"
+const REFERENCE: str = "ristar-reference"
+
+priv struct Movie {
+    name: str
+    path: str
+    frames: u64
+}
+
+/// What a build made of a movie: one digest of its frame hashes and its sound, and the hashes.
+priv struct Replay {
+    digest: str
+    hashes: str
+}
+
+priv struct Task {
+    binary: str
+    movie: Movie
+}
+
+priv fn resolve(path: str) -> str needs { std.sys.Fs } fails { dev.Failure } {
+    std.sys.Fs.resolve(path) catch { error => fail dev.system.failed(error) }
+}
+
+/// The paths below `directory`, without their ends, which are all ".txt".
+priv fn find(directory: str, mut found: Vec<str>) needs { std.sys.Fs } fails { dev.Failure } {
+    for entry in dev.system.list(directory)? {
+        let path = "$directory/${entry.name}"
+        if entry.kind is .Dir {
+            find(path, mut found)?
+        } else if path.ends_with(".txt") {
+            found.push(path[..path.len() - ".txt".len()].clone())
+        }
+    }
+}
+
+priv fn frames_of(path: str) -> u64 needs { std.sys.Fs } fails { dev.Failure } {
+    let start = "# frames:"
+    for line in dev.system.read_text(path)?.lines() {
+        if line.starts_with(start) { return dev.system.parse_number(line[start.len()..].trim())? }
+    }
+    fail dev.Failure { message: "$path: no '# frames: N' line" }
+}
+
+priv fn longest_first() -> Vec<Movie> needs { std.sys.Fs } fails { dev.Failure } {
+    let root = resolve("movies")?
+    let found: Vec<str> = []
+    find(root, mut found)?
+    found.sort()
+    let movies: Vec<Movie> = []
+    for start in found {
+        let path = "$start.txt"
+        movies.push(Movie { name: start[root.len() + 1..].clone(), frames: frames_of(path)?, path })
+    }
+    movies.sort_by { a, b => b.frames.cmp(a.frames) }
+    movies
+}
+
+priv fn replay(task: Task) -> Replay needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
+    let binary = task.binary.clone()
+    let build = resolve("build")?
+    let out = "$build/movies/$binary/${task.movie.name}"
+    std.sys.Fs.make_dir_all(out) catch { error => fail dev.system.failed(error) }
+    let wav = "$out/sound.wav"
+    let command = std.sys.command("$build/$binary")
+    command.cwd = out.clone()
+    command.args = [
+        "--rom", resolve("rom/ristar.md")?, "--movie", task.movie.path.clone(), "--frames", "${task.movie.frames}",
+        "--out", out.clone(), "--wav", wav.clone(),
+    ]
+    let result = std.sys.Process.run_status(command) catch { error => fail dev.system.failed(error) }
+    if !(result.status is .Code(0)) {
+        fail dev.Failure { message: "$binary: ${result.status}: ${result.stderr}" }
+    }
+    let hashes = dev.system.read_text("$out/hashes.txt")?
+    let digest = std.crypto.Sha256.new()
+    digest.update(dev.system.read(wav)?)
+    digest.update(hashes)
+    std.sys.Fs.remove(wav) catch { error => fail dev.system.failed(error) }
+    Replay { digest: dev.system.hex_of(digest.finish()), hashes }
+}
+
+/// The replays of `tasks`, in the same order.
+priv fn replays(tasks: Vec<Task>) -> Vec<Result<Replay, dev.Failure>> needs { std.sys.Host, std.tasks.Tasks } {
+    std.tasks.for_n_bounded(tasks.len(), dev.parallel.jobs()) { index => try replay(tasks[index]) }
+}
+
+priv fn first_difference(left: str, right: str) -> str {
+    let one = left.lines()
+    let other = right.lines()
+    for index in 1..std.num.max(std.num.min(one.len(), other.len()), 1) {
+        if one[index] == other[index] { continue }
+        let columns = dev.system.words(one[0].replace("#", " "))
+        let fields = dev.system.words(one[index])
+        let others = dev.system.words(other[index])
+        let differing: Vec<str> = []
+        for field in 0..std.num.min(columns.len(), std.num.min(fields.len(), others.len())) {
+            if fields[field] != others[field] { differing.push(columns[field].clone()) }
+        }
+        return "from frame ${fields.get_cloned(0) ?? ""} in ${std.text.join(differing, ", ")}"
+    }
+    if one.len() == other.len() { "in sound only" } else { "in frame count" }
+}
+
+priv fn finished(replay: Result<Replay, dev.Failure>) -> Replay fails { dev.Failure } {
+    match replay {
+        .Ok(finished) => finished.clone()
+        .Err(failure) => fail failure.clone()
+    }
+}
+
+priv fn compare(movie: Movie, golden: Map<str, str>, replays: [Result<Replay, dev.Failure>]) fails { dev.Failure } {
+    let exact = finished(replays[0])?
+    if (golden.get_cloned(movie.name) ?? "") != exact.digest {
+        fail dev.Failure { message: "the exact build differs from $GOLDEN" }
+    }
+    let decomp = finished(replays[1])?
+    let reference = finished(replays[2])?
+    if decomp.digest != reference.digest {
+        let place = first_difference(reference.hashes, decomp.hashes)
+        fail dev.Failure { message: "hand-written code differs from the original $place" }
+    }
+}
+
+priv fn golden() -> Map<str, str> needs { std.sys.Fs } fails { dev.Failure } {
+    let golden: Map<str, str> = Map.new()
+    for line in dev.system.read_text(GOLDEN)?.lines() {
+        let gap = line.find("  ") catch { std.NotFound => continue }
+        golden.insert(line[gap + 2..].clone(), line[..gap].clone())
+    }
+    golden
+}
+
+pub fn check(all: bool) needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
+    let movies = longest_first()?
+    movies.retain { movie => all || (!movie.name.contains("/") && movie.frames <= QUICK_FRAMES) }
+    let golden = golden()?
+    let tasks: Vec<Task> = []
+    for movie in movies {
+        for binary in [EXACT, DECOMP, REFERENCE] {
+            tasks.push(Task { binary: binary.clone(), movie: movie.clone() })
+        }
+    }
+    let replays = replays(tasks)
+    let failures: u64 = 0
+    let frames: u64 = 0
+    for index in 0..movies.len() {
+        let movie = movies[index]
+        frames += movie.frames
+        let result = try compare(movie, golden, replays.view_of()[3 * index..3 * index + 3])
+        if result is .Err(failure) {
+            failures += 1
+            dev.system.print("${movie.name}: ${failure.message}\n")?
+        }
+    }
+    if failures > 0 || movies.is_empty() {
+        fail dev.Failure { message: "FAIL: movies, $failures of ${movies.len()}" }
+    }
+    dev.system.print("PASS: movies, ${movies.len()} movies, $frames frames\n")?
+}
+
+pub fn record() needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
+    let movies = longest_first()?
+    let tasks: Vec<Task> = []
+    for movie in movies { tasks.push(Task { binary: EXACT, movie: movie.clone() }) }
+    let replays = replays(tasks)
+    let lines: std.BTreeMap<str, str> = std.BTreeMap.new()
+    for index in 0..movies.len() {
+        let name = movies[index].name.clone()
+        let line = "${finished(replays[index])?.digest}  $name\n"
+        lines.insert(name, line)
+    }
+    let text = ""
+    lines.for_each { _, line => text.push(line) }
+    dev.system.write_text(GOLDEN, text)?
+}

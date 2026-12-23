@@ -1,0 +1,52 @@
+/// Prints the licence notices of the third-party code inside build/site.
+///
+/// That is Blood's standard library and the packages of Blood that the two WebAssembly programs depend on. They
+/// all come from Blood's repository, whose licence files the build environment holds.
+namespace dev.notices
+
+const PROGRAMS: [str; 2] = ["tools/translator", "src/platform"]
+const REPOSITORY: str = "BLOOD_PKG_OFFICIAL_REPO"
+const INTRODUCTION: str = "The page contains compiled code of the open-source components below. Their licences\napply to those components only.\n"
+
+/// Adds the packages that `manifest` names to `linked`, and those that the members of its workspace name.
+priv fn follow(workspace: str, member: str, mut linked: std.BTreeSet<str>, mut seen: Set<str>)
+    needs { std.sys.Fs } fails { dev.Failure } {
+    if !seen.insert("$workspace/$member") { return }
+    let manifest = dev.system.read_text("$workspace/$member/package.blood")?
+    let dependencies = manifest[..manifest.find("test_deps") ?? manifest.len()]
+    let dependency = dev.system.pattern(r#"Dep\s*\{\s*name:\s*"([^"]+)"([^}]*)\}"#)?
+    for found in dependency.captures_all(dependencies) {
+        let name: str = found.text(dependencies, 1) ?? ""
+        let rest: str = found.text(dependencies, 2) ?? ""
+        if !rest.contains("source:") {
+            follow(workspace, name, mut linked, mut seen)?
+        } else if rest.contains(".Blood") {
+            linked.insert(name)
+        } else {
+            fail dev.Failure { message: "$name is not from Blood's repository: add its licence" }
+        }
+    }
+}
+
+pub fn write() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+    let repository = std.sys.Env.var(REPOSITORY) ?? fail dev.Failure { message: "$REPOSITORY is not set" }
+    let linked: std.BTreeSet<str> = std.BTreeSet.new()
+    let seen: Set<str> = Set.new()
+    for program in PROGRAMS {
+        let slash = program.find("/") ?? program.len()
+        follow(program[..slash], program[slash + 1..], mut linked, mut seen)?
+    }
+    let titles = "Blood standard library"
+    linked.for_each { name => titles.push("\nBlood package $name") }
+    let rule = std.text.repeat("=", 78)
+    let text = "$INTRODUCTION\n"
+    for (title, file) in [
+        (titles, "LICENSE"),
+        ("Code of others in Blood", "THIRD-PARTY-NOTICES.md"),
+        ("Unicode data in Blood", "UNICODE-LICENSE.txt"),
+    ] {
+        let licence = dev.system.read_text("$repository/$file")?
+        text.push("$rule\n$title\n$rule\n\n${licence.trim()}\n\n")
+    }
+    dev.system.print(text)?
+}
