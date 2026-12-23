@@ -1,0 +1,299 @@
+namespace wasm
+
+const SYSTEM_HEADERS: [str; 3] = ["stdint.h", "string.h", "stddef.h"]
+const MAX_INCLUDE_DEPTH: u64 = 32
+
+struct Preprocessed { tokens: Vec<Token>, files: Vec<str>, names: Names }
+
+priv struct Macro { params: Option<Vec<u32>>, body: Vec<Token> }
+
+fn Macro.same_as(first: Macro, second: Macro) -> bool {
+    if first.params != second.params || first.body.len() != second.body.len() { return false }
+    for i in 0..first.body.len() {
+        if first.body[i].text != second.body[i].text { return false }
+    }
+    true
+}
+
+@derive(Copy)
+priv struct Conditional { parent_active: bool, active: bool, else_seen: bool, line: u32 }
+
+priv struct MacroUse { args: Vec<Vec<Token>>, taken: u64 }
+
+priv struct Preprocessor { names: Names, macros: Map<u32, Macro>, files: Vec<str>, out: Vec<Token> }
+
+fn preprocess(headers: Map<str, str>, name: str, text: str) -> Preprocessed fails { Error } {
+    let p = Preprocessor {
+        names: Names.new()
+        macros: Map.new()
+        files: []
+        out: Vec.with_capacity(text.len() / 3)
+    }
+    p.file(headers, name, text, 0)?
+    let Preprocessor { names, macros: _, files, out } = move p
+    Preprocessed { tokens: out, files, names }
+}
+
+priv fn Preprocessor.error(p: Preprocessor, at: Token, move message: str) -> Error {
+    Error.at(.Preprocess, p.files[at.file.to_u64()], at.line, message)
+}
+
+priv fn Preprocessor.text(p: Preprocessor, token: Token) -> view str { p.names.text(token.text) }
+
+priv fn Preprocessor.file(
+    mut p: Preprocessor,
+    headers: Map<str, str>,
+    name: str,
+    text: str,
+    depth: u64,
+) fails { Error } {
+    if p.files.len() > std.u16.MAX.to_u64() { fail Error.at(.Preprocess, name, 0, "too many files") }
+    let id = p.files.len().to_u16()
+    p.files.push(name.clone())
+    let tokens = try { lex(text, id, mut p.names)? } catch {
+        LexError { line, message } => { fail Error.at(.Lex, name, line, message) }
+    }
+    let conditionals: Vec<Conditional> = []
+    let index: u64 = 0
+    while index < tokens.len() {
+        let token = tokens[index]
+        if token.bol && token.word is .Hash {
+            let end = index + 1
+            while end < tokens.len() && !tokens[end].bol { end += 1 }
+            p.directive(headers, tokens.view_of()[index + 1..end], token, mut conditionals, depth)?
+            index = end
+            continue
+        }
+        if !is_active(conditionals) {
+            index += 1
+            continue
+        }
+        if token.kind is .Ident && p.macros.contains(token.text) {
+            let out: Vec<Token> = []
+            let disabled: Vec<u32> = []
+            index += p.invoke(tokens.view_of()[index..], token, mut disabled, mut out)?
+            p.out.append_copy(out)
+        } else {
+            p.out.push(token)
+            index += 1
+        }
+    }
+    if !conditionals.is_empty() {
+        let line = conditionals[conditionals.len() - 1].line
+        fail Error.at(.Preprocess, name, line, "conditional directive without #endif")
+    }
+}
+
+priv fn is_active(conditionals: Vec<Conditional>) -> bool {
+    conditionals.is_empty() || conditionals[conditionals.len() - 1].active
+}
+
+priv fn Preprocessor.directive(
+    mut p: Preprocessor,
+    headers: Map<str, str>,
+    tokens: [Token],
+    hash: Token,
+    mut conditionals: Vec<Conditional>,
+    depth: u64,
+) fails { Error } {
+    if tokens.len() == 0 { return }
+    let name = tokens[0]
+    let active = is_active(conditionals)
+    match name.word {
+        .Ifdef | .Ifndef => {
+            if tokens.len() != 2 || !(tokens[1].kind is .Ident) {
+                fail p.error(hash, "#${p.text(name)} needs one macro name")
+            }
+            let defined = p.macros.contains(tokens[1].text)
+            conditionals.push(Conditional {
+                parent_active: active
+                active: active && defined == (name.word is .Ifdef)
+                else_seen: false
+                line: hash.line
+            })
+        }
+        .Else => {
+            if conditionals.is_empty() { fail p.error(hash, "#else without #if") }
+            let last = conditionals.len() - 1
+            let top = conditionals[last]
+            if top.else_seen { fail p.error(hash, "second #else") }
+            conditionals[last] = Conditional { else_seen: true, active: top.parent_active && !top.active, ..top }
+        }
+        .Endif => {
+            if conditionals.is_empty() { fail p.error(hash, "#endif without #if") }
+            conditionals.truncate(conditionals.len() - 1)
+        }
+        _ if !active => {}
+        .Include => p.include(headers, tokens, hash, depth)?
+        .Define => p.define(tokens, hash)?
+        _ => { fail p.error(hash, "directive #${p.text(name)} is not supported") }
+    }
+}
+
+priv fn Preprocessor.include(
+    mut p: Preprocessor,
+    headers: Map<str, str>,
+    tokens: [Token],
+    hash: Token,
+    depth: u64,
+) fails { Error } {
+    let last = tokens.len() - 1
+    if last == 1 && tokens[1].kind is .Str {
+        let header = unquoted(p.text(tokens[1])).to_owned()
+        let .Some(text) = headers.get_view_str(header) else {
+            fail p.error(hash, "header \"$header\" is not in the input")
+        }
+        if depth >= MAX_INCLUDE_DEPTH { fail p.error(hash, "headers nested too deeply") }
+        return p.file(headers, header, text, depth + 1)?
+    }
+    if last >= 2 && tokens[1].word is .Less && tokens[last].word is .Greater {
+        let header: str = ""
+        for token in tokens[2..last] { header.push(p.text(token)) }
+        for known in SYSTEM_HEADERS {
+            if known == header { return }
+        }
+        fail p.error(hash, "system header <$header> is not supported")
+    }
+    fail p.error(hash, "malformed #include")
+}
+
+priv fn Preprocessor.define(mut p: Preprocessor, tokens: [Token], hash: Token) fails { Error } {
+    if tokens.len() < 2 || !(tokens[1].kind is .Ident) { fail p.error(hash, "#define needs a name") }
+    let name = tokens[1]
+    let body_start: u64 = 2
+    let params: Option<Vec<u32>> = .None
+    if tokens.len() > 2 && tokens[2].word is .LeftParen && !tokens[2].space {
+        let list = p.macro_parameters(tokens, hash)?
+        body_start = if list.is_empty() { 4 } else { 3 + 2 * list.len() }
+        params = .Some(list)
+    }
+    let body: Vec<Token> = if body_start < tokens.len() { tokens[body_start..].to_vec() } else { [] }
+    for token in body {
+        if token.word is .Hash | .HashHash {
+            fail p.error(hash, "operator ${p.text(token)} in macro ${p.text(name)}")
+        }
+    }
+    let definition = Macro { params, body }
+    if p.macros.get_view(name.text) is .Some(existing) {
+        if !existing.same_as(definition) { fail p.error(hash, "macro ${p.text(name)} redefined differently") }
+    }
+    p.macros.insert(name.text, definition)
+}
+
+/// The names between the parentheses the third token opens.
+priv fn Preprocessor.macro_parameters(p: Preprocessor, tokens: [Token], hash: Token) -> Vec<u32> fails { Error } {
+    let params: Vec<u32> = []
+    if tokens.len() > 3 && tokens[3].word is .RightParen { return params }
+    let index: u64 = 3
+    loop {
+        if index >= tokens.len() { fail p.error(hash, "unterminated macro parameter list") }
+        let token = tokens[index]
+        if !(token.kind is .Ident) { fail p.error(hash, "macro parameter ${quoted(p.text(token))}") }
+        params.push(token.text)
+        if index + 1 >= tokens.len() { fail p.error(hash, "unterminated macro parameter list") }
+        let separator = tokens[index + 1]
+        index += 2
+        match separator.word {
+            .RightParen => { return params }
+            .Comma => {}
+            _ => { fail p.error(hash, "macro parameter list has ${quoted(p.text(separator))}") }
+        }
+    }
+}
+
+/// Expands the macro use `tokens` starts with and returns how many tokens it took.
+priv fn Preprocessor.invoke(
+    p: Preprocessor,
+    tokens: [Token],
+    at: Token,
+    mut disabled: Vec<u32>,
+    mut out: Vec<Token>,
+) -> u64 fails { Error } {
+    let name = tokens[0].text
+    let .Some(definition) = p.macros.get_view(name) else {
+        out.push(tokens[0])
+        return 1
+    }
+    let .Some(params) = definition.params else {
+        let body: Vec<Token> = Vec.with_capacity(definition.body.len())
+        for token in definition.body { body.push(relocate(token, at)) }
+        disabled.push(name)
+        p.expand(body, at, mut disabled, mut out)?
+        disabled.truncate(disabled.len() - 1)
+        return 1
+    }
+    if tokens.len() < 2 || !(tokens[1].word is .LeftParen) {
+        out.push(tokens[0])
+        return 1
+    }
+    let MacroUse { args, taken } = p.arguments(tokens, 2, at)?
+    let given = if params.is_empty() && args.len() == 1 && args[0].is_empty() { 0 } else { args.len() }
+    if given != params.len() {
+        fail p.error(at, "macro ${p.names.text(name)} takes ${params.len()} arguments, got $given")
+    }
+    let expanded_args: Vec<Vec<Token>> = Vec.with_capacity(args.len())
+    for arg in args {
+        let expanded: Vec<Token> = []
+        p.expand(arg, at, mut disabled, mut expanded)?
+        expanded_args.push(expanded)
+    }
+    let body: Vec<Token> = Vec.with_capacity(definition.body.len() * 2)
+    for token in definition.body {
+        let param: Option<u64> = if token.kind is .Ident { params.find_index { x => x == token.text } } else { .None }
+        if param is .Some(index) {
+            for expanded in expanded_args[index] { body.push(relocate(expanded, at)) }
+        } else {
+            body.push(relocate(token, at))
+        }
+    }
+    disabled.push(name)
+    p.expand(body, at, mut disabled, mut out)?
+    disabled.truncate(disabled.len() - 1)
+    taken
+}
+
+priv fn Preprocessor.arguments(p: Preprocessor, tokens: [Token], start: u64, at: Token) -> MacroUse fails { Error } {
+    let args: Vec<Vec<Token>> = []
+    let current: Vec<Token> = []
+    let nesting: u64 = 0
+    for index in start..tokens.len() {
+        let token = tokens[index]
+        if token.bol && token.word is .Hash { break }
+        match token.word {
+            .LeftParen => { nesting += 1 }
+            .RightParen if nesting == 0 => {
+                args.push(current)
+                return MacroUse { args, taken: index + 1 }
+            }
+            .RightParen => { nesting -= 1 }
+            .Comma if nesting == 0 => {
+                args.push(std.mem.take(mut current))
+                continue
+            }
+            _ => {}
+        }
+        current.push(token)
+    }
+    fail p.error(at, "unterminated use of macro ${p.text(at)}")
+}
+
+priv fn Preprocessor.expand(
+    p: Preprocessor,
+    tokens: [Token],
+    at: Token,
+    mut disabled: Vec<u32>,
+    mut out: Vec<Token>,
+) fails { Error } {
+    let index: u64 = 0
+    while index < tokens.len() {
+        let token = tokens[index]
+        if token.kind is .Ident && p.macros.contains(token.text) && !disabled.contains(token.text) {
+            index += p.invoke(tokens[index..], at, mut disabled, mut out)?
+        } else {
+            out.push(token)
+            index += 1
+        }
+    }
+}
+
+priv fn relocate(token: Token, at: Token) -> Token { Token { file: at.file, line: at.line, bol: false, ..token } }
