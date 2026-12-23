@@ -1,0 +1,26 @@
+namespace game
+
+priv const HALF_TURN: u8 = 0x80
+priv const RADIUS_STEP: u8 = 8
+
+pub fn object_sine_offset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015F24)?
+
+    let angle = rotating_object.ANGLE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(angle.wrapping_add(HALF_TURN))
+    let radius = rotating_object.RADIUS.read(mut m, m.cpu.a[0].long())
+    rotating_object.RADIUS.write(mut m, m.cpu.a[0].long(), radius.wrapping_add(RADIUS_STEP))
+    m.flags_add(radius, RADIUS_STEP)
+    m.charge(84 + 56 + 112 + 140)
+    m.call(code.SINE_SCALED, 0x015F36)?
+
+    let widened = rotating_object.RADIUS.read(mut m, m.cpu.a[0].long())
+    rotating_object.RADIUS.write(mut m, m.cpu.a[0].long(), widened.wrapping_sub(RADIUS_STEP))
+    let x = OBJECT_POSITION_X.read(mut m)
+    m.cpu.d[1].set_word(m.cpu.d[1].word().wrapping_add(x))
+    let (offset_y, y) = (m.cpu.d[2].word(), OBJECT_POSITION_Y.read(mut m))
+    m.cpu.d[2].set_word(offset_y.wrapping_add(y))
+    m.flags_add(offset_y, y)
+    m.charge(112 + 112 + 112 + 112)
+    m.rts()
+}

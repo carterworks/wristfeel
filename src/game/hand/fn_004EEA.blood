@@ -1,0 +1,52 @@
+namespace game
+
+priv const ROUTINE_MASK: u16 = 0x7FFC
+
+pub fn object_update_list(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004EEA)?
+
+    let first = read_word(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_word(first)
+    m.flags_move(first)
+    if first == 0 {
+        m.charge(56 + 70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[0].set_long(sign_extended(first))
+    m.charge(56 + 56 + 28)
+
+    while true {
+        m.sync(0x004EF0)?
+        let routine = object_slot.ROUTINE.read(mut m, m.cpu.a[0].long()) & ROUTINE_MASK
+        m.cpu.d[0].set_word(routine)
+        m.flags_move(routine)
+        let handler = read_long(mut m, OBJECT_ROUTINE_TABLE + routine.to_u32())
+        m.cpu.a[1].set_long(handler)
+        m.charge(56 + 56 + 56 + 126 + 112)
+        m.call(handler, 0x004F00)?
+
+        // An object that freed itself is the new head of the free list, so its link no longer leads to the next one.
+        let free_head = object_list_heads_layout.FREE.read(mut m, OBJECT_LIST_HEADS)
+        let is_freed = m.cpu.a[0].long() == sign_extended(free_head)
+        if is_freed {
+            let previous = object_slot.PREVIOUS.read(mut m, m.cpu.a[0].long())
+            m.cpu.a[0].set_long(sign_extended(previous))
+            m.charge(84 + 42 + 56 + 84)
+        } else {
+            m.charge(84 + 42 + 70)
+        }
+        let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+        m.cpu.d[0].set_word(next)
+        m.flags_move(next)
+        if next == 0 {
+            break
+        }
+        m.cpu.a[0].set_long(sign_extended(next))
+        let count = OBJECTS_UPDATED.read(mut m)
+        OBJECTS_UPDATED.write(mut m, count.wrapping_add(1))
+        m.flags_add(count, 1u16)
+        m.charge(84 + 56 + 28 + 140 + 70)
+    }
+    m.charge(84 + 70 + 112)
+    m.rts()
+}
