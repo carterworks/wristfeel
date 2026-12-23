@@ -10,35 +10,3 @@ invalid: ['a == b;', 'a != b;']
 id: no-html-strings
 valid: ['a.textContent = b;']
 invalid: ['a.innerHTML = b;', 'eval(b);']
----
-id: hand-item
-valid: ["use crate::prelude::*;", "const DYING: u8 = 0x14;"]
-invalid: ["use core::mem;", "static COUNT: u8 = 0;", "#[cfg(feature = \"a\")]\nfn f() {}", "fn f() { print!(); }", "struct Pair(u8);"]
----
-id: hand-value
-valid: ["fn f() { let low = high as u8; }"]
-invalid: ["fn f() { let d0 = 1; }", "fn f() { let table = [1, 2]; }", "fn f() { let half = 0.5; }", "fn f() { let word = &other; }", "const FLAG: bool = true;", "fn f() { let far = near as usize; }"]
----
-id: hand-path
-valid: ["fn f() { object_slot::STATE.read(u32::from(low)); }"]
-invalid: ["fn f() { core::hint::spin_loop(); }", "fn f() { u16::MAX; }"]
----
-id: hand-register
-valid: ["fn f() { cpu.d[7].word(); }"]
-invalid: ["fn f() { cpu.d[index].word(); }", "fn f() { cpu.a.len(); }", "fn f(c: &Cpu) {}", "fn f() { let c = cpu; }"]
----
-id: hand-sync
-valid: ["fn f() { cpu.sync(0x006594)?; }"]
-invalid: ["fn f() { cpu.sync(26004)?; }", "fn f() { cpu.sync(0x006594).ok(); }", "fn f() { let _ = cpu.sync(0x006594); }"]
----
-id: hand-helper
-valid: ["pub fn f() { cpu.rts() }"]
-invalid: ["fn f() { cpu.rts() }", "fn f() { cpu.sync(0x006594)?; }"]
----
-id: hand-charge
-valid: ["fn f() { cpu.charge(70 + 2 * (clocks + 14)); }"]
-invalid: ["fn f() { cpu.charge(71 - 1); }", "fn f() { cpu.charge(clocks()); }", "fn f() { cpu.charge(if a { 1 } else { 2 }); }", "fn f() { cpu.charge(!1); }"]
----
-id: hand-address
-valid: ["fn f() { write_word(cpu.a[0].long(), 0x1234); }", "fn f() { read_byte(KNOWN); }"]
-invalid: ["fn f() { write_word(0xFF1234, low); }", "const PLACE: u32 = 3;\nfn f() { read_byte(PLACE); }"]

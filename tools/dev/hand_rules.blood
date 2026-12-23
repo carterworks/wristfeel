@@ -1,0 +1,300 @@
+/// What the compiler accepts in a hand-written function of the game, and we do not.
+namespace dev.hand_rules
+
+const DIRECTORY: str = "src/game/hand"
+
+@derive(Copy, Eq)
+priv enum Rule { Item, Value, Path, Register, Sync, Helper, Charge, Address }
+
+priv fn Rule.message(rule: Rule) -> str {
+    match rule {
+        .Item => "only constants and functions, one of them public, and no attribute, which could make the game's function another than the checked one",
+        .Value => "state lives in registers, RAM and integers; tables are read from the ROM at run time",
+        .Path => "only what the function defines itself, the steps of the machine and the names in db/names",
+        .Register => "name a register by its number, as in m.cpu.d[0], and the machine mut m: Machine",
+        .Sync => "a sync point is m.sync(0xADDRESS)? on its own, in the function that the game calls",
+        .Helper => "only the function that the game calls has sync points and ends",
+        .Charge => "charge adds and multiplies literals and names, nothing else",
+        .Address => "use an address or a field of db/names",
+    }
+}
+
+@derive(Copy, Eq)
+priv struct Problem { line: u64, rule: Rule }
+
+const KEYWORDS: str = " let if else for in while break continue return mut true false "
+const TYPES: str = " u8 u16 u32 u64 i8 i16 i32 i64 "
+const FUNCTIONS: str = " read_byte read_word read_long write_byte write_word write_long sign_extended short_address negated mulu_extra_cycles muls_extra_cycles divu_cycles divs_cycles "
+const STEPS: str = " cpu sync charge refresh_skip push rts jump divide_by_zero status flags_move flags_add flags_sub flags_cmp "
+const PARTS: str = " d a x n z v c "
+/// The other words of a signature, each after what must stand before it.
+const SIGNATURE: str = "|: Machine|-> Exit|{ Game|{ Dropped|"
+
+/// A hand-written file: its tokens, and which words they may use.
+priv struct Hand {
+    tokens: Vec<dev.verify.Token>
+    names: view Map<str, str>
+    constants: Set<str>
+    functions: Set<str>
+    locals: Set<str>
+    problems: Vec<Problem>
+}
+
+priv fn Hand.text(hand: Hand, at: u64) -> str { dev.verify.text_at(hand.tokens, at) }
+
+priv fn Hand.before(hand: Hand, at: u64) -> str { if at == 0 { "" } else { hand.text(at - 1) } }
+
+priv fn Hand.reads(hand: Hand, at: u64, texts: str) -> bool { dev.verify.reads(hand.tokens, at, texts) }
+
+priv fn Hand.refuse(mut hand: Hand, at: u64, rule: Rule) {
+    let place = std.num.min(at, hand.tokens.len().saturating_sub(1))
+    let problem = Problem { line: if hand.tokens.is_empty() { 1 } else { hand.tokens[place].line }, rule }
+    if !hand.problems.contains(problem) { hand.problems.push(problem) }
+}
+
+priv fn has(list: str, word: str) -> bool { list.contains(" $word ") }
+
+/// Where the item that starts at `start` ends: after its body, or after its line.
+priv fn Hand.item_end(hand: Hand, start: u64) -> u64 {
+    let at = start
+    while at < hand.tokens.len() && hand.text(at) != ";" { at += 1 }
+    at + 1
+}
+
+priv fn Hand.check_items(mut hand: Hand) {
+    let public: u64 = 0
+    if !hand.reads(0, "namespace game ;") { hand.refuse(0, .Item) }
+    let at = hand.item_end(0)
+    while at < hand.tokens.len() {
+        let is_private = hand.text(at) == "priv"
+        let kind = hand.text(at + 1)
+        let end = hand.item_end(at)
+        if is_private && kind == "const" {
+            hand.constants.insert(hand.text(at + 2))
+            if !has(TYPES, hand.text(at + 4)) || hand.text(at + 5) != "=" { hand.refuse(at, .Value) }
+        } else if kind == "fn" && (is_private || hand.text(at) == "pub") {
+            hand.functions.insert(hand.text(at + 2))
+            if !is_private { public += 1 }
+            end = hand.function_end(at)
+            if is_private { hand.check_helper(at, end) }
+        } else {
+            hand.refuse(at, .Item)
+        }
+        at = end
+        while hand.text(at) == ";" { at += 1 }
+    }
+    if public != 1 { hand.refuse(0, .Item) }
+}
+
+/// The end of the function at `start`, whose body is the block that is not a list of effects.
+priv fn Hand.function_end(hand: Hand, start: u64) -> u64 {
+    for at in start..hand.tokens.len() {
+        if hand.text(at) != "{" || hand.before(at) == "needs" || hand.before(at) == "fails" { continue }
+        return (dev.verify.closing(hand.tokens, at) ?? hand.tokens.len()) + 1
+    }
+    hand.tokens.len()
+}
+
+priv fn Hand.check_helper(mut hand: Hand, start: u64, end: u64) {
+    for at in start..end {
+        let is_step = hand.reads(at, "m . sync") || hand.reads(at, "m . rts") || hand.reads(at, "m . jump")
+        if is_step || hand.text(at) == "fails" { hand.refuse(at, .Helper) }
+    }
+}
+
+/// Adds the names that `let`, `for` and a parameter give.
+priv fn Hand.find_locals(mut hand: Hand) {
+    for at in 0..hand.tokens.len() {
+        let word = hand.text(at)
+        let end = if word == "let" { "=" } else { "in" }
+        let place = at + 1
+        if word == "let" || word == "for" {
+            while place < hand.tokens.len() && hand.text(place) != end && hand.text(place) != ":" {
+                hand.add_local(place)
+                place += 1
+            }
+        } else if hand.tokens[at].kind == .Word && hand.text(at + 1) == ":" {
+            hand.add_local(at)
+        }
+    }
+}
+
+priv fn Hand.add_local(mut hand: Hand, at: u64) {
+    let word = hand.text(at)
+    if hand.tokens[at].kind != .Word || word == "mut" { return }
+    let is_register = word.len() == 2 && "ad".contains(word[..1]) && "01234567".contains(word[1..])
+    if is_register { hand.refuse(at, .Value) }
+    if word == "m" && !(hand.reads(at, "m : Machine") && hand.before(at) == "mut") { hand.refuse(at, .Register) }
+    let _ = hand.locals.insert(word)
+}
+
+priv fn Hand.check_word(mut hand: Hand, at: u64) {
+    let word = hand.text(at)
+    let before = hand.before(at)
+    let next = hand.text(at + 1)
+    if before == "." {
+        if word.starts_with("to_") && !has(TYPES, word[3..]) { hand.refuse(at, .Value) }
+        let is_register = hand.text(at + 1) == "[" && hand.text(at + 3) == "]" && hand.text(at + 2).len() == 1
+        let is_known = is_register && "01234567".contains(hand.text(at + 2))
+        if (word == "d" || word == "a") && !is_known { hand.refuse(at, .Register) }
+        return
+    }
+    if word == "m" {
+        let is_argument = before == "mut" && (next == ")" || next == "," || next == ":")
+        let is_part = next == "." && has(STEPS, hand.text(at + 2))
+        let is_other = hand.reads(at, "m . cpu") && !(hand.text(at + 3) == "." && has(PARTS, hand.text(at + 4)))
+        if !is_argument && !is_part || is_other { hand.refuse(at, .Register) }
+        return
+    }
+    if word == "Machine" && !hand.reads(std.num.max(at, 3) - 3, "mut m : Machine") { hand.refuse(at, .Register) }
+    if (has(TYPES, word) || word == "bool") && (before == ":" || before == "->") || has(KEYWORDS, word) { return }
+    if (word == "needs" || word == "fails") && next == "{" { return }
+    if SIGNATURE.contains("|$before $word|") || before == "fn" || before == "const" || before == "namespace" { return }
+    if word is "namespace" | "priv" | "pub" | "fn" | "const" { return }
+    let is_own = hand.locals.contains(word) || hand.constants.contains(word) || hand.functions.contains(word)
+    let is_name = hand.names.contains(word) || next == "." && hand.names.contains("$word.${hand.text(at + 2)}")
+    let is_function = has(FUNCTIONS, word) || hand.reads(at, "std . num . min") || hand.reads(at, "std . num . max")
+    if !is_own && !is_name && !is_function { hand.refuse(at, .Path) }
+}
+
+priv fn Hand.check_mark(mut hand: Hand, at: u64) {
+    let mark = hand.text(at)
+    let before = hand.before(at)
+    if mark == "[" && before != "d" && before != "a" {
+        let is_index = before == ")" || before == "]" || at > 0 && hand.tokens[at - 1].kind == .Word && !has(KEYWORDS, before)
+        hand.refuse(at, if is_index { .Register } else { .Value })
+    }
+    let starts_closure = (mark == "|" || mark == "||") && before is "(" | "," | "=" | "{" | ";"
+    if mark == "=>" || starts_closure { hand.refuse(at, .Value) }
+}
+
+priv fn Hand.check_call(mut hand: Hand, name: u64) {
+    let word = hand.text(name)
+    let call = dev.verify.call_at(hand.tokens, name) ?? return
+    if hand.before(name) == "." && word == "sync" {
+        let address = hand.text(name + 2)
+        let is_address = address.len() == 8 && address.starts_with("0x") && address == "0x${std.text.upper(address[2..])}"
+        let is_alone = name < 3 || hand.text(name - 3) is ";" | "{" | "}"
+        let ends = hand.reads(name + 3, ") ? ;") || hand.reads(name + 3, ") ? }")
+        if !is_address || !is_alone || !ends { hand.refuse(name, .Sync) }
+    }
+    if hand.before(name) == "." && word == "charge" {
+        for at in call.arguments[0].start..call.arguments[call.arguments.len() - 1].end {
+            let text = hand.text(at)
+            let is_name = hand.tokens[at].kind == .Word && !has(KEYWORDS, text) && !(hand.text(at + 1) is "(" | ".")
+            let is_plain = hand.tokens[at].kind == .Number || text is "(" | ")" | "+" | "*"
+            if !is_plain && (!is_name || hand.before(at) == ".") { hand.refuse(at, .Charge) }
+        }
+    }
+    if hand.before(name) == "." || !(word is "read_byte" | "read_word" | "read_long" | "write_byte" | "write_word" | "write_long") {
+        return
+    }
+    let dev.verify.Span { start, end } = call.arguments.get_cloned(1) ?? return
+    for at in start..end {
+        let is_number = hand.tokens[at].kind == .Number && hand.before(at) != "["
+        if is_number || hand.constants.contains(hand.text(at)) { hand.refuse(at, .Address) }
+    }
+}
+
+priv fn problems(text: str, names: Map<str, str>) -> Vec<Problem> {
+    let tokens = dev.verify.blood_tokens(text)
+    let hand = Hand { tokens, names, constants: [], functions: [], locals: [], problems: [] }
+    hand.check_items()
+    hand.find_locals()
+    for at in 0..hand.tokens.len() {
+        match hand.tokens[at].kind {
+            .Word => {
+                hand.check_word(at)
+                hand.check_call(at)
+            }
+            .Number => if hand.before(at) == "." { hand.refuse(at, .Value) },
+            .Literal => hand.refuse(at, .Value),
+            .Mark => hand.check_mark(at),
+            .Odd => hand.refuse(at, .Item),
+        }
+    }
+    hand.problems
+}
+
+pub fn check() needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+    let names = dev.verify.numbers_by_name(dev.names.text()?)
+    let found: Vec<str> = []
+    let count: u64 = 0
+    for entry in dev.system.list(DIRECTORY)? {
+        if !entry.name.ends_with(".blood") { continue }
+        count += 1
+        let path = "$DIRECTORY/${entry.name}"
+        for Problem { line, rule } in problems(dev.system.read_text(path)?, names) {
+            found.push("$path:$line: ${rule.message()}")
+        }
+    }
+    if !found.is_empty() { fail dev.Failure { message: "${std.text.join(found, "\n")}\nFAIL: hand-rules" } }
+    dev.system.print("PASS: hand-rules, $count functions\n")?
+}
+
+/// A file whose public function has these statements before its end.
+priv fn with_body(body: str) -> str {
+    "namespace game\npub fn f(mut m: Machine) -> Exit needs { Game } fails { Dropped } {\n    $body\n    m.rts()\n}\n"
+}
+
+/// The same after another item.
+priv fn with_item(item: str) -> str { with_body("m.charge(4)").replace("game\n", "game\n$item\n") }
+
+test "each rule refuses what it is for, and nothing else" {
+    let names: Map<str, str> = []
+    names.insert("KNOWN", "0xFF1234")
+    names.insert("object_slot.STATE", "0x10")
+    let valid = [
+        with_item("priv const DYING: u8 = 0x14"),
+        with_item("priv fn helper(mut m: Machine, low: u8) -> u32 needs { Game } { low.to_u32() }"),
+        with_body("let low = m.cpu.d[7].word().to_u8()"),
+        with_body("object_slot.STATE.write(mut m, m.cpu.a[0].long(), 1)"),
+        with_body("m.sync(0x006594)?"),
+        with_body("let clocks = 2\n    m.charge(70 + 2 * (clocks + 14))"),
+        with_body("write_word(mut m, m.cpu.a[0].long(), 0x1234)\n    let known = read_byte(mut m, KNOWN)"),
+    ]
+    for text in valid { assert problems(text, names).is_empty() }
+    let invalid: Vec<(Rule, str)> = [
+        (.Item, with_item("fail Dropped {}")),
+        (.Item, with_item("const COUNT: u8 = 0")),
+        (.Item, with_item("@inline\npriv fn helper(mut m: Machine) { m.charge(4) }")),
+        (.Item, with_item("priv struct Pair { low: u8 }")),
+        (.Item, with_item("pub fn g(mut m: Machine) { m.charge(4) }")),
+        (.Value, with_body("let d0 = 1")),
+        (.Value, with_body("let table = [1, 2]")),
+        (.Value, with_body("let half = 0.5")),
+        (.Value, with_body("let word = \"a\"")),
+        (.Value, with_body("let word = 'a'")),
+        (.Value, with_body("let twice = |x| x * 2")),
+        (.Value, with_body("let half = m.cpu.d[0].long().to_f32()")),
+        (.Value, with_item("priv const FLAG: bool = true")),
+        (.Value, with_item("priv const PLACES: [u8; 2] = [1, 2]")),
+        (.Path, with_body("std.sys.Stdio.eprintln(1)")),
+        (.Path, with_body("let most = u16.MAX")),
+        (.Path, with_body("platform.m68k.target(1)")),
+        (.Path, with_body("let state = object_slot.UNKNOWN")),
+        (.Register, with_body("let index = 1\n    let low = m.cpu.d[index].word()")),
+        (.Register, with_body("let count = m.cpu.a.len()")),
+        (.Register, with_item("priv fn helper(mut c: Machine) { c.charge(4) }")),
+        (.Register, with_item("priv fn helper(m: Machine) -> u32 { m.cpu.d[0].long() }")),
+        (.Register, with_body("let other = m")),
+        (.Register, with_body("m.cpu.pending = 0")),
+        (.Register, with_body("m.settle_pending()")),
+        (.Sync, with_body("m.sync(26004)?")),
+        (.Sync, with_body("m.sync(0x006594) ?? return m.rts()")),
+        (.Sync, with_body("let done = m.sync(0x006594)?")),
+        (.Helper, with_item("priv fn helper(mut m: Machine) -> Exit needs { Game } { m.rts() }")),
+        (.Helper, with_item("priv fn helper(mut m: Machine) needs { Game } fails { Dropped } {\n    m.sync(0x006594)?\n}")),
+        (.Charge, with_body("m.charge(71 - 1)")),
+        (.Charge, with_body("m.charge(short_address(1))")),
+        (.Charge, with_body("let a = true\n    m.charge(if a { 1 } else { 2 })")),
+        (.Charge, with_body("m.charge(~1)")),
+        (.Address, with_body("write_word(mut m, 0xFF1234, 1)")),
+        (.Address, with_body("let low = read_byte(mut m, m.cpu.a[0].long().wrapping_add(4))")),
+        (.Address, with_item("priv const PLACE: u32 = 3").replace("m.charge(4)", "let low = read_byte(mut m, PLACE)")),
+    ]
+    for (rule, text) in invalid {
+        let found = problems(text, names)
+        if !found.view_of().any({ problem => problem.rule == rule }) { assert text == "refused" }
+    }
+}
