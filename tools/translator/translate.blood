@@ -54,7 +54,7 @@ priv fn segments_of(program: Program, functions: [Function]) -> Vec<u64> {
 priv fn function_file(program: Program, functions: [Function]) -> str fails { Error } {
     let text = INCLUDE_HEADER.clone()
     for index in segments_of(program, functions) {
-        text.push("\n${program.analysis.image.segments[index].expected_bytes().c_text()}")
+        text.push("\n${program.analysis.image.segments[index].checksum().c_text()}")
     }
     for function in functions {
         let body = program.function_body(function, program.name_of(function.entry))?.function

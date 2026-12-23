@@ -97,6 +97,7 @@ const ROM_SIZE: code.Field = MACHINE.field("rom_size")
 const MACHINE_NAME: str = "m68k_machine"
 const CPU_TYPE: str = "struct cpu"
 const CPU_POINTER: code.Type = .Pointer(CPU_TYPE)
+const BYTES: code.Type = .Pointer("const uint8_t")
 
 const SYNC: code.Declaration = code.Declaration { name: "m68k_sync", params: [CPU_POINTER, .Int(.U32)], ret: .Int(.I32) }
 const INTERRUPT_IN_INSN: code.Declaration = code.Declaration {
@@ -136,14 +137,14 @@ const IO_WRITE16: code.Declaration = code.Declaration {
 }
 
 /// The functions of m68k.blood and bus.blood in src/platform.
-priv const PLATFORM: [code.Declaration; 14] = [
+priv const PLATFORM: [code.Declaration; 15] = [
     SYNC, INTERRUPT_IN_INSN, NOTE_JUMP, UNKNOWN_TARGET, TRAP, SET_SR, MULU_EXTRA_CYCLES, MULS_EXTRA_CYCLES,
-    DIVU_CYCLES, DIVS_CYCLES, IO_READ8, IO_READ16, IO_WRITE8, IO_WRITE16,
+    DIVU_CYCLES, DIVS_CYCLES, IO_READ8, IO_READ16, IO_WRITE8, IO_WRITE16, HAS_SHA1,
 ]
 
-/// From C's library.
-const MEMCMP: code.Declaration = code.Declaration {
-    name: "memcmp", params: [.Pointer("const void"), .Pointer("const void"), .Size], ret: .Int(.I32)
+/// Whether the bytes are the ones with that SHA-1.
+const HAS_SHA1: code.Declaration = code.Declaration {
+    name: "m68k_has_sha1", params: [BYTES, .Size, BYTES, .Size], ret: .Int(.I32)
 }
 
 const JUMP: code.Declaration = code.Declaration { name: "m68k_jump", params: [CPU_POINTER] }
@@ -177,7 +178,7 @@ fn machine_object() -> code.Object { code.Object { name: MACHINE_NAME, contents:
 
 /// What C needs before any code of the original program: the processor and what the translated functions call.
 pub fn processor() -> str {
-    let out = "#include <stdint.h>\n#include <string.h>\n\n${CPU.c_text()}\n"
+    let out = "#include <stddef.h>\n#include <stdint.h>\n\n${CPU.c_text()}\n"
     for declaration in PLATFORM { out.push(declaration.prototype()) }
     for declaration in [JUMP, RESUME] { out.push(declaration.prototype()) }
     for function in status_functions() { out.push("\n${function.c_text()}") }

@@ -10,10 +10,20 @@ const RAM_START: u32 = 0xE0_0000
 const DEVICES_START: u32 = 0xA0_0000
 const ROM_END: u32 = 0x40_0000
 
+priv const SHA1_BYTES: i64 = 20
+
 priv const BUS_MASK: u32 = 0xFF_FFFF
 
 /// The part of an address that the bus has.
 fn on_bus(address: code.Expr) -> code.Expr { address.and(code.bits(BUS_MASK)) }
+
+fn sha1_object(name: str, data: [u8]) -> code.Object {
+    code.Object { name: name.clone(), contents: .Bytes(std.crypto.sha1(data).to_vec()) }
+}
+
+fn has_sha1(move bytes: code.Expr, count: u64, checksum: code.Object) -> code.Expr {
+    HAS_SHA1.call([bytes, literal(count.to_i64()), code.object(checksum.name), code.int(SHA1_BYTES)])
+}
 
 /// The start of every instruction.
 priv fn start_of_instruction(mut body: code.Body, cpu: code.Expr, pc: code.Expr, cost: code.Expr) {

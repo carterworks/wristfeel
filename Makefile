@@ -213,7 +213,7 @@ test-sdl: all
 test-web: build web-site
 	$(DEV) test-web
 
-rom-leaks: web-site
+rom-leaks: build web-site
 	$(DEV) rom-leaks
 
 # FN="ADDR ..." or FN=all; without it, the hand-written files git sees as changed.
