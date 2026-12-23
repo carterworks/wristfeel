@@ -23,7 +23,8 @@ DEV := build/ristar-dev
 NAMES := src/game/generated/names.blood src/game/generated/functions.blood
 export BLOOD_JOBS ?= $(JOBS)
 # A second build in the same workspace would cancel the first.
-BLOOD_BUILD := flock $(CURDIR)/build/.blood-lock blood build
+BLOOD := flock $(CURDIR)/build/.blood-lock blood
+BLOOD_BUILD := $(BLOOD) build
 
 $(TRANSLATE): $(call blood_sources,tools/translator tools/wasm) tools/workspace.blood
 	@mkdir -p $(@D)
@@ -133,7 +134,7 @@ $(SITE)/ristar-translator.wasm: $(RUST_SOURCES) $(DB)
 $(SITE)/version.js: $(SITE)/ristar-translator.wasm
 	printf 'self.RISTAR_TRANSLATOR_ID = "%s";\n' "$$(sha256sum $< | cut -c1-16)" > $@
 
-$(SITE)/licenses.txt: $(CARGO)/.stamp
+$(SITE)/licenses.txt: $(DEV)
 	@mkdir -p $(@D)
 	$(DEV) notices > $@
 
@@ -142,10 +143,10 @@ $(SITE_FILES): $(SITE)/%: web/%
 	cp $< $@
 
 # ---- checks ----
-.PHONY: test lint lint-rust lint-text format test-movies test-sdl test-web rom-leaks movies-record verify next sync-points trap-to-db clean
+.PHONY: test lint lint-blood lint-text test-blood test-movies test-sdl test-web rom-leaks movies-record verify next sync-points trap-to-db clean
 test:
 	@$(MAKE) all web-site
-	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-movies rom-leaks
+	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-blood test-movies rom-leaks
 # These two play in real time, so nothing heavy may run beside them.
 	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target test-sdl test-web
 	@echo "PASS: test"
@@ -160,21 +161,21 @@ movies-record: build
 
 # Needs no ROM: GitHub runs it on every pull request.
 lint:
-	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-rust lint-text
+	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-blood lint-text
 
-lint-rust: $(GEN)/names.rs $(GEN)/functions.rs
-	rustfmt --edition 2024 --check $(HAND)
-	cd translator && cargo fmt --all --check && cargo clippy --release --locked --workspace -- -D warnings && \
-	  cargo clippy --release --locked -p ristar-platform --target wasm32-unknown-unknown -- -D warnings
+lint-blood: $(NAMES)
+	cd tools && $(BLOOD) check && $(BLOOD) lint
+	cd src && $(BLOOD) check && $(BLOOD) lint
 
-lint-text: $(CARGO)/.stamp
+test-blood: $(NAMES)
+	cd tools && $(BLOOD) test
+	cd src && $(BLOOD) test
+
+lint-text: $(DEV)
 	ast-grep test -c tests/ast-grep/sgconfig.yml --skip-snapshot-tests
 	ast-grep scan -c tests/ast-grep/sgconfig.yml --report-style short src tests web
+	$(DEV) hand-rules
 	$(DEV) limits
-
-format:
-	cd translator && cargo fmt --all
-	rustfmt --edition 2024 $(HAND)
 
 test-sdl: all
 	@$(MAKE) build/tests/ristar-sdl
@@ -187,18 +188,18 @@ rom-leaks: web-site
 	$(DEV) rom-leaks
 
 # FN="ADDR ..." or FN=all; without it, the hand-written files git sees as changed.
-verify: $(GEN)/.stamp $(GEN)/names.rs
+verify: $(DEV) $(GEN)/.stamp $(NAMES)
 	$(DEV) verify $(if $(STATES),--states $(STATES)) $(FN)
 
-next: $(CARGO)/.stamp
+next: $(DEV)
 	$(DEV) next $(or $(LIMIT),20)
 
-sync-points: $(CARGO)/.stamp
+sync-points: $(DEV)
 	$(DEV) sync-points $(FN)
 
 # REPORT is the file the game wrote when it stopped at a trap.
-trap-to-db: $(CARGO)/.stamp
+trap-to-db: $(DEV)
 	$(DEV) trap-to-db $(REPORT)
 
 clean:
-	rm -rf build
+	rm -rf build src/game/generated
