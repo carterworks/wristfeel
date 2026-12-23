@@ -32,6 +32,7 @@ priv fn run(arguments: Vec<str>) needs { std.sys.Fs } fails { Error } {
     match arguments[0] {
         "exact" => write_program(rom, database, false, out)?,
         "decomp" => write_program(rom, database, true, out)?,
+        "z80" => write(out, std.bytes.of_str(translator.z80.driver_source(rom, database)?))?,
         _ => fail Error { message: USAGE },
     }
 }

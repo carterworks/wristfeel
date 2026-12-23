@@ -37,13 +37,18 @@ priv fn infer_pc_highs(analysis: Analysis) -> Map<i64, i64> {
     known
 }
 
+/// `bytes` between the braces of an array.
+pub fn write_byte_rows(mut out: str, bytes: [u8]) {
+    for i in 0..bytes.len() {
+        out.push(if i % 16 == 0 { "  " } else { " " })
+        out.push("0x${hex(bytes[i].to_i64(), 2)},")
+        if i % 16 == 15 || i + 1 == bytes.len() { out.push("\n") }
+    }
+}
+
 priv fn write_segment_array(mut out: str, segment: Segment) {
     out.push("static const uint8_t ${segment_array_name(segment)}[${segment.data.len()}u] = {\n")
-    for i in 0..segment.data.len() {
-        out.push(if i % 16 == 0 { "  " } else { " " })
-        out.push("0x${hex(segment.data[i].to_i64(), 2)},")
-        if i % 16 == 15 || i + 1 == segment.data.len() { out.push("\n") }
-    }
+    write_byte_rows(mut out, segment.data)
     out.push("};\n")
 }
 
