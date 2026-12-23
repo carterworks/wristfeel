@@ -1,0 +1,152 @@
+/// Jumps, calls and returns.
+namespace translator
+
+priv const TAIL: str = "__attribute__((musttail)) return"
+
+/// Goes to `target`, even when it comes next.
+priv fn jump(mut body: Body, at: Place, target: i64) {
+    let name = hex06(target)
+    if at.function.contains(target) {
+        body.line("goto L_$name;")
+    } else if at.program.is_entry(target) {
+        body.line("$TAIL fn_$name(c);")
+    } else {
+        dispatch(mut body, at, address_literal(target), "j")
+        body.line("$TAIL m68k_jump(c);")
+    }
+}
+
+/// Tells the platform where to go on from here, and how that came about.
+priv fn dispatch(mut body: Body, at: Place, pc: str, kind: str) {
+    body.line("c->pc = $pc;")
+    body.line("c->jump_from = 0x${hex06(at.insn.addr)}u;")
+    body.line("c->jump_kind = '$kind';")
+}
+
+priv fn go_to(mut body: Body, at: Place, target: i64) {
+    let comes_next = if at.following is .Some(following) { target == following } else { false }
+    if !comes_next { jump(mut body, at, target) }
+}
+
+priv fn fall_through(mut body: Body, at: Place) { go_to(mut body, at, mask(at.insn.next_addr())) }
+
+priv fn branch_if(mut body: Body, at: Place, condition: str, target: i64) {
+    let next = at.insn.next_addr()
+    let comes_next = if at.following is .Some(following) { target == following && target == next } else { false }
+    if comes_next { return }
+    if at.function.contains(target) {
+        body.line("if ($condition) goto L_${hex06(target)};")
+        return
+    }
+    body.line("if ($condition) {")
+    body.nest()
+    jump(mut body, at, target)
+    body.unnest()
+    body.line("}")
+}
+
+priv fn push_return(mut body: Body, at: Place) {
+    let return_pc = address_literal(at.program.logical_pc(at.insn.next_addr()))
+    body.line("c->a[7] -= 4;")
+    body.line("wr32(c->a[7], $return_pc);")
+    body.line("return_slot = c->a[7];")
+}
+
+/// Goes on after a call, once the callee has come back to the instruction behind it.
+priv fn resume(mut body: Body, at: Place) {
+    let resume_pc = address_literal(mask(at.insn.next_addr()))
+    let leave = "if (m68k_slot_popped(c, return_slot) || !m68k_resume(c)) return;"
+    body.line("while ((c->pc & 0xFFFFFFu) != $resume_pc) { $leave }")
+    fall_through(mut body, at)
+}
+
+priv fn call(mut body: Body, at: Place, target: i64) {
+    push_return(mut body, at)
+    if at.program.is_entry(target) {
+        body.line("fn_${hex06(target)}(c);")
+    } else {
+        dispatch(mut body, at, address_literal(target), "c")
+        body.line("m68k_jump(c);")
+    }
+    resume(mut body, at)
+}
+
+priv fn call_indirect(mut body: Body, at: Place, address: str) {
+    let target = body.define("target", address)
+    push_return(mut body, at)
+    dispatch(mut body, at, "($target) & 0xFFFFFFu", "c")
+    body.line("m68k_jump(c);")
+    resume(mut body, at)
+}
+
+priv fn return_to(mut body: Body, address: str) {
+    body.line("c->pc = ($address);")
+    body.line("return;")
+}
+
+priv fn trap(mut body: Body, at: Place, reason: str) {
+    body.line("m68k_trap(c, 0x${hex06(at.insn.addr)}u, \"${c_string(reason)}\");")
+}
+
+priv fn refresh_skip(mut body: Body, busy_mclk: str) { body.line("m68k_refresh_skip(c, $busy_mclk);") }
+
+/// Lets in an interrupt that a write to SR no longer masks; `next_pc` is where the program goes on.
+priv fn after_sr_write(mut body: Body, next_pc: str) {
+    body.line("if (c->irq > c->imask && m68k_irq_in_insn(c, $next_pc)) return;")
+}
+
+priv fn emit_bcc(mut body: Body, at: Place) fails { Error } {
+    let condition = at.condition()?
+    let target = at.target()?
+    let not_taken = if at.insn.length == 2 { "-2" } else { "2" }
+    body.add_cycles("($condition) ? 0 : $not_taken")
+    branch_if(mut body, at, condition, target)
+    fall_through(mut body, at)
+}
+
+priv fn emit_dbcc(mut body: Body, at: Place) fails { Error } {
+    let condition = at.condition()?
+    let register = at.dst()?.reg
+    let target = at.target()?
+    let count = body.define("count", "(uint16_t)(c->d[$register] - 1u)")
+    body.line("if (!($condition)) {")
+    body.line("  c->d[$register] = (c->d[$register] & 0xFFFF0000u) | $count;")
+    body.line("}")
+    body.add_cycles("($condition) ? 0 : (($count != 0xFFFFu) ? -2 : 2)")
+    branch_if(mut body, at, "!($condition) && ($count != 0xFFFFu)", target)
+    fall_through(mut body, at)
+}
+
+priv fn emit_scc(mut body: Body, at: Place) fails { Error } {
+    let condition = at.condition()?
+    let destination = at.destination(.Byte)?
+    if destination.ea.mode == .Dreg && !(at.insn.cond is .Some(0)) { body.add_cycles("($condition) ? 2 : 0") }
+    let addr = ea_preload_addr(mut body, at, destination)?
+    let value = body.define("value", "($condition) ? 0xFFu : 0u")
+    ea_write(mut body, at, destination, value, addr)?
+}
+
+priv fn emit_jmp(mut body: Body, at: Place) fails { Error } {
+    if at.insn.masked_target() is .Some(target) {
+        go_to(mut body, at, target)
+        return
+    }
+    let address = ea_addr(mut body, at, at.source(.Long)?)?
+    dispatch(mut body, at, "($address) & 0xFFFFFFu", "j")
+    body.line("$TAIL m68k_jump(c);")
+}
+
+priv fn emit_jsr(mut body: Body, at: Place) fails { Error } {
+    if at.insn.masked_target() is .Some(target) {
+        call(mut body, at, target)
+        return
+    }
+    let address = ea_addr(mut body, at, at.source(.Long)?)?
+    call_indirect(mut body, at, address)
+}
+
+priv fn emit_rts(mut body: Body) {
+    let address = body.define("ret", "rd32(c->a[7])")
+    body.line("c->a[7] += 4;")
+    return_to(mut body, address)
+}

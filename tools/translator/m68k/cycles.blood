@@ -9,7 +9,7 @@ priv fn Insn.src_mode(insn: Insn) -> Mode fails { Error } { operand_mode(insn.sr
 
 priv fn Insn.dst_mode(insn: Insn) -> Mode fails { Error } { operand_mode(insn.dst)? }
 
-priv fn Insn.is_long(insn: Insn) -> bool { insn.size == 4 }
+pub fn Insn.is_long(insn: Insn) -> bool { insn.size == 4 }
 
 priv fn no_cycle_count(mode: Mode) -> Error { Error { message: "no cycle count for operand mode ${mode.name()}" } }
 

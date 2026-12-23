@@ -1,0 +1,47 @@
+/// The command line of the translator.
+namespace translator
+
+priv const USAGE: str = "usage: ristar-translator exact|decomp|z80|wasm ROM OUT"
+
+priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Error } {
+    std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail Error { message: "$path: $kind" } }
+}
+
+/// Leaves an unchanged file alone, so that only what changed is compiled again.
+priv fn write(path: str, move contents: Vec<u8>) needs { std.sys.Fs } fails { Error } {
+    if (try std.sys.Fs.read(path)).ok() is .Some(existing) { if existing == contents { return } }
+    std.sys.Fs.write(path, contents) catch {
+        std.sys.IoError { kind, .. } => fail Error { message: "$path: $kind" }
+    }
+}
+
+priv fn write_program(rom: [u8], database: Database, hand: bool, out: str) needs { std.sys.Fs } fails { Error } {
+    let files = translate(rom, database, hand)?
+    std.sys.Fs.make_dir_all(out) catch { std.sys.IoError { kind, .. } => fail Error { message: "$out: $kind" } }
+    for file in files { write(std.path.join(out, file.name), std.bytes.of_str(file.text))? }
+    for block in read_blocks(database.ramcode)? {
+        write(std.path.join(out, "ramcode_${block.name}.bin"), block.decompress(rom)?)?
+    }
+}
+
+priv fn run(arguments: Vec<str>) needs { std.sys.Fs } fails { Error } {
+    if arguments.len() != 3 { fail Error { message: USAGE } }
+    let rom = read(arguments[1])?
+    let database = Database.from_repository(".")?
+    let out = arguments[2].clone()
+    match arguments[0] {
+        "exact" => write_program(rom, database, false, out)?,
+        "decomp" => write_program(rom, database, true, out)?,
+        _ => fail Error { message: USAGE },
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try { run(std.os.args())? } catch {
+        Error { message } => {
+            std.sys.Stdio.eprintln("Error: $message")
+            return 1
+        }
+    }
+    0
+}

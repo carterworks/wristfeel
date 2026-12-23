@@ -1,9 +1,9 @@
-//! What the translated functions need to know about the platform. Only what every instruction goes through is C;
-//! the rest are calls to Rust.
+/// What the translated functions need to know about the platform. Only what every instruction goes through is C;
+/// the rest are calls to the platform.
+namespace translator
 
-/// `struct cpu` is `Cpu` in src/platform/cpu.rs, and the functions are those of m68k.rs and timing_exports.rs beside it.
-pub const PROCESSOR: &str = "\
-#include <stdint.h>
+/// `struct cpu` is `Cpu` in src/platform/cpu.blood, and the functions are those of m68k.blood and timing_exports.blood beside it.
+pub const PROCESSOR: str = r"#include <stdint.h>
 #include <string.h>
 
 struct cpu {
@@ -55,22 +55,22 @@ static inline int m68k_slot_popped(const struct cpu *c, uint32_t slot)
 {
   return (c->a[7] & 0xFFFFFFu) > (slot & 0xFFFFFFu);
 }
-";
+"
 
 /// The start of every instruction.
-pub const INSTRUCTION: &str = "
-#define INSN(pc_, cost_)                                          \\
-  do {                                                            \\
-    c->cycles += c->pending;                                      \\
-    c->pending = 0;                                               \\
-    if (c->cycles >= c->cycle_end && m68k_sync(c, (pc_))) return; \\
-    c->insn_pc = (pc_);                                           \\
-    c->pending = (cost_);                                         \\
+priv const INSTRUCTION: str = r"
+#define INSN(pc_, cost_)                                          \
+  do {                                                            \
+    c->cycles += c->pending;                                      \
+    c->pending = 0;                                               \
+    if (c->cycles >= c->cycle_end && m68k_sync(c, (pc_))) return; \
+    c->insn_pc = (pc_);                                           \
+    c->pending = (cost_);                                         \
   } while (0);
-";
+"
 
-/// As src/platform/bus.rs has it. The devices are Rust.
-pub const MEMORY: &str = "
+/// As src/platform/bus.blood has it. The devices are Blood.
+priv const MEMORY: str = r"
 extern uint8_t rom[0x400000];
 extern uint32_t rom_size;
 extern uint8_t ram[0x10000];
@@ -126,4 +126,4 @@ static inline void wr32(uint32_t addr, uint32_t value)
   wr16(addr, (uint16_t)(value >> 16));
   wr16(addr + 2, (uint16_t)value);
 }
-";
+"

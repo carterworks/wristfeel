@@ -1,0 +1,289 @@
+/// Writes the C of one instruction, and what the instructions have in common.
+namespace translator
+
+@derive(Copy, Eq)
+pub enum Size { Byte, Word, Long }
+
+pub fn Size.bytes(size: Size) -> u64 {
+    match size {
+        .Byte => 1,
+        .Word => 2,
+        .Long => 4,
+    }
+}
+
+pub fn Size.bits(size: Size) -> u32 { size.bytes().to_u32() * 8 }
+
+pub fn Size.mask(size: Size) -> u32 {
+    match size {
+        .Byte => 0xFF,
+        .Word => 0xFFFF,
+        .Long => 0xFFFF_FFFF,
+    }
+}
+
+/// The C of a function as it grows.
+pub struct Body {
+    text: str
+    /// The locals named in this instruction.
+    locals: u64 = 0
+    indent: str = "    "
+    /// Whether the cycles of this instruction depend on its data.
+    extra: bool = false
+    last_line: u64 = 0
+}
+
+pub fn Body.line(mut body: Body, line: str) {
+    body.last_line = body.text.len()
+    body.text.push(body.indent)
+    body.text.push(line)
+    body.text.push("\n")
+}
+
+pub fn Body.nest(mut body: Body) { body.indent.push("  ") }
+
+pub fn Body.unnest(mut body: Body) { body.indent = body.indent[2..].clone() }
+
+pub fn Body.new_local(mut body: Body, hint: str) -> str {
+    let name = "$hint${body.locals}"
+    body.locals += 1
+    name
+}
+
+pub fn Body.add_cycles(mut body: Body, amount: str) {
+    body.extra = true
+    body.line("c->pending += ($amount) * 7;")
+}
+
+/// An instruction where it stands.
+pub struct Place {
+    program: view Program
+    function: view Function
+    insn: view Insn
+    /// The address of the next instruction in the text.
+    following: Option<i64>
+}
+
+priv fn u32_literal(value: u32) -> str { "0x${hex(value.to_i64(), 8)}u" }
+
+priv fn address_literal(value: i64) -> str { u32_literal(value.to_u32()) }
+
+pub fn Size.mask_literal(size: Size) -> str { u32_literal(size.mask()) }
+
+pub fn Insn.lacks(insn: Insn, what: str) -> Error { Error { message: "${insn.op.name()} has no $what" } }
+
+pub fn Place.src(at: Place) -> EA fails { Error } {
+    let .Some(ea) = at.insn.src else { fail at.insn.lacks("source operand") }
+    ea
+}
+
+pub fn Place.dst(at: Place) -> EA fails { Error } {
+    let .Some(ea) = at.insn.dst else { fail at.insn.lacks("destination operand") }
+    ea
+}
+
+pub fn Place.target(at: Place) -> i64 fails { Error } {
+    let .Some(target) = at.insn.masked_target() else { fail at.insn.lacks("target") }
+    target
+}
+
+pub fn Place.size(at: Place) -> Size fails { Error } {
+    match at.insn.size {
+        1 => .Byte,
+        2 => .Word,
+        4 => .Long,
+        _ => fail at.insn.lacks("operand size"),
+    }
+}
+
+priv const CONDITIONS: [str; 16] = [
+    "1",
+    "0",
+    "(!c->c && !c->z)",
+    "(c->c || c->z)",
+    "!c->c",
+    "c->c",
+    "!c->z",
+    "c->z",
+    "!c->v",
+    "c->v",
+    "!c->n",
+    "c->n",
+    "!(c->n ^ c->v)",
+    "(c->n ^ c->v)",
+    "(!c->z && !(c->n ^ c->v))",
+    "(c->z || (c->n ^ c->v))",
+]
+
+pub fn Place.condition(at: Place) -> str fails { Error } {
+    let .Some(cond) = at.insn.cond else { fail at.insn.lacks("condition") }
+    CONDITIONS[cond.to_u64()].clone()
+}
+
+@derive(Copy)
+pub struct Operand {
+    ea: EA
+    size: Size
+}
+
+pub fn Place.source(at: Place, size: Size) -> Operand fails { Error } { Operand { ea: at.src()?, size } }
+
+pub fn Place.destination(at: Place, size: Size) -> Operand fails { Error } { Operand { ea: at.dst()?, size } }
+
+pub fn Operand.is_in_memory(operand: Operand) -> bool { !(operand.ea.mode is .Dreg | .Areg | .Imm) }
+
+pub fn Operand.address_step(operand: Operand) -> u64 {
+    if operand.size == .Byte && operand.ea.reg == 7 { 2 } else { operand.size.bytes() }
+}
+
+priv fn index_term(ea: EA) -> str {
+    let base = if ea.xareg { "c->a[${ea.xreg}]" } else { "c->d[${ea.xreg}]" }
+    if ea.xlong { base } else { "(uint32_t)(int32_t)(int16_t)($base & 0xFFFFu)" }
+}
+
+/// The address of `operand`, after any change to its address register.
+priv fn ea_addr(mut body: Body, at: Place, operand: Operand) -> str fails { Error } {
+    let ea = operand.ea
+    let reg = ea.reg
+    match ea.mode {
+        .Ind => "c->a[$reg]",
+        .Postinc => {
+            let address = body.new_local("ea")
+            body.line("uint32_t $address = c->a[$reg];")
+            body.line("c->a[$reg] += ${operand.address_step()}u;")
+            address
+        }
+        .Predec => {
+            body.line("c->a[$reg] -= ${operand.address_step()}u;")
+            "c->a[$reg]"
+        }
+        .Disp => "(c->a[$reg] + ${u32_literal(ea.disp.to_u32())})",
+        .Index => "(c->a[$reg] + ${u32_literal(ea.disp.to_u32())} + ${index_term(ea)})",
+        .Pcdisp => address_literal(at.program.logical_pc(ea.value.to_i64())),
+        .Pcindex => "(${address_literal(at.program.logical_pc(ea.value.to_i64()))} + ${index_term(ea)})",
+        .Absw | .Absl => u32_literal(ea.value),
+        .Dreg | .Areg | .Imm => fail Error { message: "no address for mode ${ea.mode.name()}" },
+    }
+}
+
+/// The value of `operand`, which lies at `addr` if that is known.
+priv fn ea_read(mut body: Body, at: Place, operand: Operand, addr: Option<str>) -> str fails { Error } {
+    let ea = operand.ea
+    let size = operand.size
+    match ea.mode {
+        .Dreg if size == .Long => return "c->d[${ea.reg}]",
+        .Dreg => return "(c->d[${ea.reg}] & ${size.mask_literal()})",
+        .Areg if size == .Long => return "c->a[${ea.reg}]",
+        .Areg => return "(c->a[${ea.reg}] & ${size.mask_literal()})",
+        .Imm => return "0x${hex((ea.value & size.mask()).to_i64(), size.bytes() * 2)}u",
+        _ => {}
+    }
+    if addr is .Some(addr) { return "rd${size.bits()}($addr)" }
+    "rd${size.bits()}(${ea_addr(mut body, at, operand)?})"
+}
+
+priv fn ea_write(mut body: Body, at: Place, operand: Operand, value: str, addr: Option<str>) fails { Error } {
+    let reg = operand.ea.reg
+    let size = operand.size
+    match operand.ea.mode {
+        .Dreg if size == .Long => body.line("c->d[$reg] = $value;"),
+        .Dreg => {
+            let mask = size.mask_literal()
+            body.line("c->d[$reg] = (c->d[$reg] & ${u32_literal(~size.mask())}) | (($value) & $mask);")
+        }
+        .Areg if size == .Long => body.line("c->a[$reg] = $value;"),
+        .Areg => body.line("c->a[$reg] = (uint32_t)(int32_t)(int16_t)($value);"),
+        .Imm => fail Error { message: "write to an immediate operand" },
+        _ => {
+            if addr is .Some(addr) {
+                body.line("wr${size.bits()}($addr, $value);")
+            } else {
+                let addr = ea_addr(mut body, at, operand)?
+                body.line("wr${size.bits()}($addr, $value);")
+            }
+        }
+    }
+}
+
+priv fn write_predecrement_long(mut body: Body, addr: str, value: str) {
+    let stored = body.define("stored", value)
+    body.line("wr16(($addr) + 2u, (uint16_t)($stored));")
+    body.line("wr16($addr, (uint16_t)($stored >> 16));")
+}
+
+priv fn ea_preload_addr(mut body: Body, at: Place, operand: Operand) -> Option<str> fails { Error } {
+    if operand.is_in_memory() { .Some(ea_addr(mut body, at, operand)?) } else { .None }
+}
+
+/// Defines a local with the value of `operand`.
+priv fn materialize(mut body: Body, at: Place, operand: Operand, addr: Option<str>, hint: str) -> str fails {
+    Error
+} {
+    let name = body.new_local(hint)
+    let value = ea_read(mut body, at, operand, addr)?
+    body.line("uint32_t $name = $value;")
+    name
+}
+
+/// Defines a local with the value of `expression`.
+pub fn Body.define(mut body: Body, hint: str, expression: str) -> str {
+    let name = body.new_local(hint)
+    body.line("uint32_t $name = $expression;")
+    name
+}
+
+pub fn Body.sign_extend_word(mut body: Body, hint: str, value: str) -> str {
+    body.define(hint, "(uint32_t)(int32_t)(int16_t)($value)")
+}
+
+pub fn Body.mask_result(mut body: Body, expression: str, size: Size) -> str {
+    body.define("res", "(uint32_t)($expression) & ${size.mask_literal()}")
+}
+
+priv fn set_nz(mut body: Body, value: str, size: Size) {
+    body.line("c->n = (uint8_t)(((uint32_t)($value) >> ${size.bits() - 1}) & 1);")
+    body.line("c->z = (uint8_t)((((uint32_t)($value) & ${size.mask_literal()}) == 0));")
+}
+
+/// As [[set_nz]], but Z stays clear if it is.
+priv fn set_n_keep_z(mut body: Body, value: str, size: Size) {
+    body.line("c->n = (uint8_t)(((uint32_t)($value) >> ${size.bits() - 1}) & 1);")
+    body.line("c->z = (uint8_t)(c->z && (((uint32_t)($value) & ${size.mask_literal()}) == 0));")
+}
+
+priv fn clear_vc(mut body: Body) {
+    body.line("c->v = 0;")
+    body.line("c->c = 0;")
+}
+
+priv fn set_logic_flags(mut body: Body, value: str, size: Size) {
+    set_nz(mut body, value, size)
+    clear_vc(mut body)
+}
+
+/// With `extend`, the X flag that an instruction for long numbers carries over.
+priv fn flag_add(mut body: Body, src: str, dst: str, result: str, size: Size, extend: Option<str>) {
+    let extra = if extend is .Some(extend) { " + (uint64_t)($extend)" } else { "" }
+    let mask = size.mask_literal()
+    body.line("c->x = c->c = (uint8_t)(((uint64_t)($src) + (uint64_t)($dst)$extra) > $mask);")
+    let changed = "(((uint32_t)($src) ^ (uint32_t)($result)) & ((uint32_t)($dst) ^ (uint32_t)($result)))"
+    body.line("c->v = (uint8_t)((($changed >> ${size.bits() - 1}) & 1));")
+    if extend is .Some(_) { set_n_keep_z(mut body, result, size) } else { set_nz(mut body, result, size) }
+}
+
+priv fn flag_sub(mut body: Body, src: str, dst: str, result: str, size: Size) {
+    body.line("c->x = c->c = (uint8_t)((uint64_t)($dst) < ((uint64_t)($src)));")
+    set_v_of_difference(mut body, src, dst, result, size)
+    set_nz(mut body, result, size)
+}
+
+priv fn flag_cmp(mut body: Body, src: str, dst: str, result: str, size: Size) {
+    body.line("c->c = (uint8_t)((uint64_t)($dst) < (uint64_t)($src));")
+    set_v_of_difference(mut body, src, dst, result, size)
+    set_nz(mut body, result, size)
+}
+
+priv fn set_v_of_difference(mut body: Body, src: str, dst: str, result: str, size: Size) {
+    let changed = "(((uint32_t)($src) ^ (uint32_t)($dst)) & ((uint32_t)($result) ^ (uint32_t)($dst)))"
+    body.line("c->v = (uint8_t)((($changed >> ${size.bits() - 1}) & 1));")
+}

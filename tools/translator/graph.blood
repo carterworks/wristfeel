@@ -1,0 +1,107 @@
+/// Where the instructions of a function lead.
+namespace translator
+
+@derive(Copy, Eq, Show)
+pub enum CallTarget {
+    Direct(i64)
+    Indirect
+}
+
+@derive(Copy, Eq, Show)
+pub struct CallSite {
+    pub site: i64
+    pub target: CallTarget
+}
+
+@derive(Copy, Eq, Show)
+pub enum ExitKind {
+    Tail
+    Jump
+    Return(Op)
+    Trap
+    Stop
+}
+
+@derive(Copy, Eq, Show)
+pub struct Exit {
+    pub site: i64
+    pub kind: ExitKind
+    pub target: Option<i64> = .None
+}
+
+pub struct FunctionGraph {
+    /// For each instruction, those inside the function that it continues at.
+    pub edges: Vec<(i64, Vec<i64>)>
+    pub calls: Vec<CallSite>
+    pub exits: Vec<Exit>
+}
+
+pub fn Program.function_graph(program: Program, function: Function) -> FunctionGraph fails { Error } {
+    let edges: Vec<(i64, Vec<i64>)> = []
+    let calls: Vec<CallSite> = []
+    let exits: Vec<Exit> = []
+    for insn in function.insns {
+        let site = insn.addr
+        // The other places are the exits: another function, or one that nobody has translated.
+        let goes_to: Vec<i64> = []
+        match insn.flow {
+            .Next => goes_to.push(insn.next_addr()),
+            .Cond => {
+                goes_to.push(insn.next_addr())
+                goes_to.push(insn.branch_target()?)
+            }
+            .Jump => goes_to.push(insn.branch_target()?),
+            .Call | .Callind => {
+                let target = if insn.flow == .Call { CallTarget.Direct(insn.branch_target()?) } else { CallTarget.Indirect }
+                calls.push(CallSite { site, target })
+                goes_to.push(insn.next_addr())
+            }
+            .Ret | .Rte => exits.push(Exit { site, kind: .Return(insn.op) }),
+            .Trap | .Illegal => exits.push(Exit { site, kind: .Trap }),
+            .Stop => exits.push(Exit { site, kind: .Stop }),
+            .Jumpind => exits.push(Exit { site, kind: .Jump }),
+        }
+        let successors: Vec<i64> = []
+        for target in goes_to {
+            if function.contains(target) {
+                successors.push(target)
+            } else {
+                let is_tail = insn.flow is .Call | .Callind || program.is_entry(target)
+                exits.push(Exit { site, kind: if is_tail { .Tail } else { .Jump }, target: .Some(mask(target)) })
+            }
+        }
+        edges.push((site, successors))
+    }
+    FunctionGraph { edges, calls, exits }
+}
+
+priv fn Insn.branch_target(insn: Insn) -> i64 fails { Error } {
+    let .Some(target) = insn.masked_target() else { fail insn.lacks("target") }
+    target
+}
+
+/// Refuses an address where the original program must stay interruptible, or where a comparison
+/// could not tell which function it stopped in.
+pub fn Program.check_deferred(program: Program, addresses: [i64]) fails { Error } {
+    let owners: Map<i64, u64> = []
+    let refused: Map<i64, str> = []
+    for function in program.analysis.functions {
+        refused.insert(function.entry, "is a function entry")
+        for insn in function.insns {
+            owners.insert(insn.addr, (owners.lookup(insn.addr) ?? 0) + 1)
+            if program.runs_from_ram(function.entry) { refused.insert(insn.addr, "runs from RAM") }
+            if writes_sr(insn) { refused.insert(insn.next_addr(), "follows a write to SR") }
+            if insn.flow is .Trap | .Illegal | .Stop | .Rte || insn.op == .Rtr {
+                refused.insert(insn.addr, "is an exception return, a trap or a stop")
+            }
+        }
+    }
+    for address in addresses {
+        let reason: Option<str> = match owners.lookup(address) {
+            .Some(1) => refused.lookup(address),
+            .Some(_) => .Some("is shared by several functions"),
+            .None => .Some("is not a translated instruction"),
+        }
+        if reason is .Some(reason) { fail Error { message: "${hex06(address)} needs a sync point: it $reason" } }
+    }
+}

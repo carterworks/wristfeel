@@ -1,0 +1,178 @@
+/// The whole program as files of C.
+namespace translator
+
+priv const MAX_INSTRUCTIONS_PER_FILE: u64 = 2500
+
+priv const INCLUDE_HEADER: str = "#include \"gen.h\"\n"
+
+/// Where the interrupt vector for lines leads: a jump in RAM, which the game fills in.
+priv const LINE_INTERRUPT_JUMP: i64 = 0xFF_EA70
+
+pub struct File {
+    pub name: str
+    pub text: str
+}
+
+/// The highest byte of the program counter in each segment that other segments enter with only one.
+priv fn infer_pc_highs(analysis: Analysis) -> Map<i64, i64> {
+    let image: view Image = analysis.image
+    let found: Map<i64, Set<i64>> = []
+    for function in analysis.functions {
+        let source = image.segment_index_of(function.entry)
+        for insn in function.insns {
+            let .Some(target) = insn.target else { continue }
+            let .Some(index) = image.segment_index_of(mask(target)) else { continue }
+            let base = image.segments[index].base
+            if source == .Some(index) || base == 0 { continue }
+            let highs = found.lookup(base) ?? []
+            highs.insert(target >> 24 & 0xFF)
+            found.insert(base, highs)
+        }
+    }
+    let known: Map<i64, i64> = []
+    for base in found.keys_view() {
+        let highs = (found.lookup(base) ?? []).items()
+        if highs.len() == 1 { known.insert(base, highs[0]) }
+    }
+    known
+}
+
+priv fn write_segment_array(mut out: str, segment: Segment) {
+    out.push("static const uint8_t ${segment_array_name(segment)}[${segment.data.len()}u] = {\n")
+    for i in 0..segment.data.len() {
+        out.push(if i % 16 == 0 { "  " } else { " " })
+        out.push("0x${hex(segment.data[i].to_i64(), 2)},")
+        if i % 16 == 15 || i + 1 == segment.data.len() { out.push("\n") }
+    }
+    out.push("};\n")
+}
+
+/// The file of `functions`.
+priv fn function_file(program: Program, functions: [Function]) -> str fails { Error } {
+    let body = Body { text: "" }
+    body.text.push(INCLUDE_HEADER)
+    body.text.push("\n")
+    let segments: Vec<u64> = []
+    for function in functions {
+        for index in program.segments_of(function) { if !segments.contains(index) { segments.push(index) } }
+    }
+    for index in segments { write_segment_array(mut body.text, program.analysis.image.segments[index]) }
+    if !segments.is_empty() { body.text.push("\n") }
+    let costs: Vec<InstructionCost> = []
+    for function in functions {
+        write_function(mut body, program, function, program.name_of(function.entry), mut costs)?
+        if program.by_hand.contains(function.entry) {
+            body.text.push(wrapper_code("fn_${hex06(function.entry)}", function.entry))
+            body.text.push("\n")
+        }
+    }
+    body.text
+}
+
+priv fn function_files(program: Program) -> Vec<File> fails { Error } {
+    let functions: view Vec<Function> = program.analysis.functions
+    let groups: Vec<(u64, u64)> = []
+    let start: u64 = 0
+    let count: u64 = 0
+    for i in 0..functions.len() {
+        let size = functions[i].insns.len()
+        if i > start && count + size > MAX_INSTRUCTIONS_PER_FILE {
+            groups.push((start, i))
+            start = i
+            count = 0
+        }
+        count += size
+    }
+    if start < functions.len() { groups.push((start, functions.len())) }
+    let files: Vec<File> = []
+    for group in groups {
+        let number = files.len()
+        let padding = if number < 10 { "00" } else if number < 100 { "0" } else { "" }
+        files.push(File { name: "gen_$padding$number.c", text: function_file(program, functions[group.0..group.1])? })
+    }
+    files
+}
+
+priv fn header(program: Program) -> str {
+    "$PROCESSOR$INSTRUCTION$MEMORY\n${program.prototypes()}"
+}
+
+/// These must be tail calls, which only C can promise: a jump must not use up the stack.
+priv fn jumps() -> str fails { Error } {
+    let place = hex06(LINE_INTERRUPT_JUMP)
+    let destination = hex06(LINE_INTERRUPT_JUMP + 2)
+    let jump = decode([0x4E, 0xF9, 0, 0, 0, 0], 0)
+    let cost = base_cost(jump)?.to_i64() * CLOCKS
+    """
+
+    void m68k_jump(struct cpu *c)
+    {
+      m68k_fn *target = m68k_jump_target(c);
+      __attribute__((musttail)) return target(c);
+    }
+
+    void fn_$place(struct cpu *c)
+    {
+      if (rd16(0x$place) != 0x4EF9) m68k_trap(c, 0x$place, "H-int trampoline is not a jmp abs.l");
+      INSN(0x$place, $cost);
+      c->pc = rd32(0x$destination) & 0xFFFFFF;
+      c->jump_from = 0x$place;
+      c->jump_kind = 'j';
+      __attribute__((musttail)) return m68k_jump(c);
+    }
+
+    """
+}
+
+priv fn function_table(program: Program) -> str fails { Error } {
+    let out = "$INCLUDE_HEADER\nconst struct m68k_func m68k_functab[] = {\n"
+    for entry in program.entries {
+        let name = hex06(entry)
+        out.push("  { 0x${name}u, fn_$name },\n")
+    }
+    out.push("};\nconst unsigned m68k_functab_len = sizeof m68k_functab / sizeof m68k_functab[0];\n")
+    out.push(jumps()?)
+    out
+}
+
+/// The instructions inside hand-written functions, where the original code must not be
+/// interrupted either when the two are compared.
+priv fn defer_set(addresses: [i64]) -> str {
+    let out = "#include <stdint.h>\n\nconst uint32_t m68k_defer_set[] = {\n"
+    for address in addresses { out.push("  0x${hex06(address)}u,\n") }
+    if addresses.is_empty() { out.push("  0,\n") }
+    out.push("};\nconst unsigned m68k_defer_len = ${addresses.len()}u;\n")
+    out
+}
+
+priv fn loaded_image(rom: [u8], database: Database) -> Image fails { Error } {
+    let image = Image.from_rom(rom)?
+    for block in read_blocks(database.ramcode)? {
+        image.add_segment(block.destination, block.decompress(rom)?, block.name)?
+    }
+    image
+}
+
+/// Translates the program into files in name order, the order they are linked in. With `hand`, the functions
+/// of `replacements.txt` are left to their hand-written versions.
+pub fn translate(rom: [u8], database: Database, hand: bool) -> Vec<File> fails { Error } {
+    let sync = if hand { sync_lists(database.replacements)? } else { [] }
+    let by_hand: Set<i64> = []
+    for entry in sync.keys_view() { by_hand.insert(entry) }
+    let known = by_hand.items()
+    known.push(LINE_INTERRUPT_JUMP)
+    let analysis = analyze(loaded_image(rom, database)?, database, known)?
+    let pc_highs = infer_pc_highs(analysis)
+    let program = Program.new(analysis, by_hand, [LINE_INTERRUPT_JUMP], pc_highs)
+    let deferred = validate_sync_lists(program, sync)?
+    program.check_deferred(deferred)?
+    let files = [File { name: "defer_set.c", text: defer_set(deferred) }, File { name: "gen.h", text: header(program) }]
+    files.append_move(function_files(program)?)
+    files.push(File { name: "gen_functab.c", text: function_table(program)? })
+    files
+}
+
+/// The program as the ROM holds it, before anything replaces a function.
+pub fn original_program(rom: [u8], database: Database) -> Program fails { Error } {
+    Program.new(analyze(loaded_image(rom, database)?, database, [])?, [], [], [])
+}

@@ -1,0 +1,94 @@
+/// Multiplications and divisions.
+namespace translator
+
+priv fn emit_multiply(mut body: Body, at: Place, is_signed: bool) fails { Error } {
+    let source = materialize(mut body, at, at.source(.Word)?, .None, "src")?
+    let register = at.dst()?.reg
+    let multiplier = source.clone()
+    let factor = "c->d[$register] & 0xFFFFu"
+    if is_signed {
+        multiplier = body.define("multiplier", "(uint32_t)(int32_t)(int16_t)$source")
+        factor = "(uint32_t)(int32_t)(int16_t)($factor)"
+        body.add_cycles("m68k_muls_extra_cycles((uint16_t)$source)")
+    } else {
+        body.add_cycles("m68k_mulu_extra_cycles((uint16_t)$source)")
+    }
+    let destination = body.define("dst", factor)
+    let result = body.define("res", "$multiplier * $destination")
+    body.line("c->d[$register] = $result;")
+    set_logic_flags(mut body, result, .Long)
+}
+
+/// The names of the C variables of a division.
+priv struct Division {
+    source: str
+    register: u8
+    quotient: str
+    remainder: str
+    dividend: str
+}
+
+priv fn signed_quotient(mut body: Body, division: Division) {
+    let Division { source, register, quotient, remainder, dividend } = division
+    let special = body.define("special", "($dividend == 0x80000000u) && ($source == 0xFFFFu)")
+    let value = body.new_local("value")
+    let divisor = body.new_local("divisor")
+    body.line("int32_t $value = $special ? 0 : (int32_t)$dividend;")
+    body.line("int32_t $divisor = $special ? 1 : (int32_t)(int16_t)$source;")
+    body.line("int32_t $quotient = $value / $divisor;")
+    body.line("int32_t $remainder = $value % $divisor;")
+    body.line("if ($special) {")
+    body.line("  c->d[$register] = 0;")
+    body.line("  c->n = 0;")
+    body.line("  c->z = 1;")
+    body.line("  c->v = 0;")
+    body.line("  c->c = 0;")
+    body.line("} else if ($quotient < -32768 || $quotient > 32767) {")
+    body.line("  c->v = 1;")
+    body.line("} else {")
+    body.nest()
+    body.line("c->d[$register] = (uint32_t)(uint16_t)$quotient | ((uint32_t)$remainder << 16);")
+    set_logic_flags(mut body, quotient, .Word)
+    body.unnest()
+    body.line("}")
+}
+
+priv fn unsigned_quotient(mut body: Body, division: Division, divide_cycles: str) {
+    let Division { source, register, quotient, remainder, dividend } = division
+    body.line("uint32_t $quotient = $dividend / $source;")
+    body.line("uint32_t $remainder = $dividend % $source;")
+    body.line("if ($quotient > 0xFFFFu) {")
+    body.line("  c->v = 1;")
+    body.line("} else {")
+    body.nest()
+    body.line("c->d[$register] = $quotient | ($remainder << 16);")
+    set_logic_flags(mut body, quotient, .Word)
+    refresh_skip(mut body, "7 * $divide_cycles")
+    body.unnest()
+    body.line("}")
+}
+
+priv fn emit_divide(mut body: Body, at: Place, is_signed: bool) fails { Error } {
+    let source = materialize(mut body, at, at.source(.Word)?, .None, "src")?
+    let quotient = body.new_local("quotient")
+    let remainder = body.new_local("remainder")
+    body.line("if ($source == 0) {")
+    trap(mut body, at, "division by zero")
+    body.line("} else {")
+    body.nest()
+    let register = at.dst()?.reg
+    let dividend = body.define("dividend", "c->d[$register]")
+    let divide_cycles = body.new_local("divide_cycles")
+    let helper = if is_signed { "m68k_divs_cycles" } else { "m68k_divu_cycles" }
+    body.line("unsigned $divide_cycles = $helper($dividend, (uint16_t)$source);")
+    body.add_cycles(divide_cycles)
+    let division = Division { source, register, quotient, remainder, dividend }
+    if is_signed {
+        signed_quotient(mut body, division)
+        refresh_skip(mut body, "7 * $divide_cycles")
+    } else {
+        unsigned_quotient(mut body, division, divide_cycles)
+    }
+    body.unnest()
+    body.line("}")
+}
