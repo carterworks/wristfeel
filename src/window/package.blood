@@ -1,0 +1,8 @@
+Package {
+    name: "window"
+    deps: [Dep { name: "platform", allow_ffi: true }, Dep { name: "native", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["SDL_*", "memcpy", "getppid", "prctl", "kill", "close_range", "dup", "dup2"]
+        linux: Link { libs: ["SDL2"] }
+    }
+}

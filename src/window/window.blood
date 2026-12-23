@@ -1,0 +1,184 @@
+/// The window, with everything the player sees, hears and presses.
+namespace window
+
+priv const DISPLAY_VARIABLES: [str; 3] = ["DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"]
+
+/// What the layer below gets from C.
+pub layer C = { sdl.C, Processes }
+
+/// In one write, so that another program's lines cannot split it. The game goes on without its error output.
+pub fn tell(line: str) needs { native.System } { native.append(STANDARD_ERROR, "ristar: $line\n") }
+
+priv fn variable(name: str) -> Option<str> needs { std.sys.Env } {
+    let .Some(value) = std.sys.Env.var_bytes(name) else { return .None }
+    if value.is_empty() { .None } else { .Some(std.text.from_utf8_lossy(value)) }
+}
+
+priv fn report_no_video(function: str) needs { sdl.Library, sdl.Memory, std.sys.Env, native.System } {
+    tell("cannot open a window: $function failed: ${sdl.error()}")
+    let checked = "checked"
+    for name in DISPLAY_VARIABLES { checked.push(" $name=${variable(name) ?? "(unset)"}") }
+    tell(checked)
+    tell("start the game with ./play, which finds the display for you")
+}
+
+priv fn report_start_failure(function: str) needs { sdl.Library, sdl.Memory, native.System } {
+    native.append(STANDARD_ERROR, "plat_init: $function failed: ${sdl.error()}\n")
+}
+
+/// What an open window keeps, in a box whose handle the console carries.
+pub struct Open {
+    pub screen: sdl.Screen
+    sound: Sound
+    keeps_keyboard: bool
+    keyboard: keyboard.Keyboard = keyboard.Keyboard {}
+    controllers: controllers.Controllers = controllers.Controllers {}
+    pace: Option<pacing.Pace> = .None
+    quit_reason: Option<str> = .None
+    is_keyboard_ignored: bool = false
+    notes: native.FrameNotes = native.FrameNotes {}
+}
+
+priv fn open_screen(scale: i32) -> Option<sdl.Screen> needs { sdl.Library, sdl.Memory, std.sys.Env, native.System } {
+    sdl.leave_signals_alone()
+    sdl.start(sdl.GAME_CONTROLLER | sdl.TIMER) catch {
+        sdl.Problem {} => {
+            report_start_failure("SDL_Init")
+            return .None
+        }
+    }
+    sdl.start(sdl.VIDEO) catch {
+        sdl.Problem {} => {
+            report_no_video("SDL video")
+            return .None
+        }
+    }
+    let screen = sdl.Screen.open(c"Ristar", std.num.max(scale, 1)) catch {
+        sdl.NoScreen { function } => {
+            if function == "SDL_CreateWindow" { report_no_video(function) } else { report_start_failure(function) }
+            return .None
+        }
+    }
+    .Some(screen)
+}
+
+priv fn request_quit(mut open: Open, reason: str) {
+    if open.quit_reason is .None { open.quit_reason = .Some(reason.clone()) }
+}
+
+priv fn press(mut open: Open, key: sdl.Key) needs { sdl.Library } {
+    if key.is_repeat { return }
+    if key.code == sdl.KEY_Q && key.has_control() {
+        request_quit(mut open, "Ctrl+Q")
+    } else if key.code == sdl.KEY_F11 || key.code == sdl.KEY_RETURN && key.has_alt() {
+        open.screen.toggle_fullscreen()
+    } else if !open.is_keyboard_ignored {
+        open.keyboard.note(key, true)
+    }
+}
+
+priv fn handle(mut open: Open, event: sdl.Event) needs { sdl.Library, sdl.Memory, native.System } {
+    match event {
+        .Quit => request_quit(mut open, "the desktop asked the game to quit (SDL_QUIT)")
+        .WindowClosed => request_quit(mut open, "window closed")
+        .FocusLost => { open.keyboard = keyboard.Keyboard {} }
+        .ControllersChanged => {
+            open.controllers.choose()
+            open.controllers.report("hot-plug: ")
+        }
+        .KeyDown(key) => press(mut open, key)
+        .KeyUp(key) => open.keyboard.note(key, false)
+        .Other => {}
+    }
+}
+
+priv fn handle_events(mut open: Open) needs { sdl.Library, sdl.Memory, std.sys.Clock, native.System } {
+    let start = native.wall_ms()
+    while sdl.next_event() is .Some(event) {
+        open.notes.events += 1
+        handle(mut open, event)
+    }
+    open.notes.events_ms += native.wall_ms() - start
+}
+
+/// Steam's desktop layout types keys for the same presses that the controller reports (A types Return, which is Start),
+/// so once the controller has been used the keyboard's game keys would only double or corrupt its input.
+priv fn pressed(mut open: Open) -> u32 needs { sdl.Library, native.System } {
+    if !open.keeps_keyboard && !open.is_keyboard_ignored {
+        if open.controllers.is_used() {
+            open.is_keyboard_ignored = true
+            tell("controller in use, keyboard game keys ignored (--keyboard-too to keep both)")
+        }
+    }
+    let from_keyboard = if open.is_keyboard_ignored { 0 } else { open.keyboard.buttons }
+    from_keyboard | open.controllers.buttons()
+}
+
+pub layer Sdl: native.Window
+    needs {
+        sdl.Library, sdl.Memory, std.sys.Process, std.sys.Clock, std.sys.Env, native.ThisProcess,
+        native.System, Processes,
+    } {
+    fn is_there() -> bool { true }
+
+    fn open(mut m: game.Machine, scale: i32, keeps_keyboard: bool) -> bool {
+        let .Some(screen) = open_screen(scale) else { return false }
+        let open = Open { screen, sound: Sound.open(), keeps_keyboard }
+        open.controllers.choose()
+        open.controllers.report("")
+        m.window = std.hot.box_new(open)
+        true
+    }
+
+    fn close(mut m: game.Machine) {
+        let open = std.hot.box_into_inner<Open>(m.window)
+        m.window = 0
+        open.controllers.close()
+        open.sound.close()
+        open.screen.close()
+        sdl.Library.quit()
+    }
+
+    fn present(mut m: game.Machine) {
+        let open = std.hot.box_take<Open>(m.window)
+        let start = native.wall_ms()
+        open.screen.show(m.vdp.picture)
+        open.notes.present_ms += native.wall_ms() - start
+        std.hot.box_put(m.window, open)
+    }
+
+    fn buttons(mut m: game.Machine, player: u32) -> u32 {
+        let open = std.hot.box_take<Open>(m.window)
+        handle_events(mut open)
+        let buttons = if player == 0 { pressed(mut open) } else { 0 }
+        std.hot.box_put(m.window, open)
+        buttons
+    }
+
+    fn quit_reason(mut m: game.Machine) -> Option<str> {
+        std.hot.with_box<Open, Option<str>>(m.window) { open => open.quit_reason.clone() }
+    }
+
+    fn play(mut m: game.Machine) {
+        let open = std.hot.box_take<Open>(m.window)
+        open.sound.submit(m.board.samples[..m.board.sample_count], mut open.notes)
+        std.hot.box_put(m.window, open)
+    }
+
+    fn wait_for_next_frame(mut m: game.Machine) {
+        let open = std.hot.box_take<Open>(m.window)
+        let pace = open.pace ?? pacing.Pace.starting(sdl.Library.ticks(), sdl.Library.ticks_per_second())
+        pace.end_frame(sdl.Library.ticks(), open.sound.queued_frames())
+        open.pace = .Some(pace)
+        std.hot.box_put(m.window, open)
+        while pace.milliseconds_left(sdl.Library.ticks()) is .Some(milliseconds) { sdl.Library.sleep(milliseconds) }
+    }
+
+    fn take_notes(mut m: game.Machine) -> native.FrameNotes {
+        let open = std.hot.box_take<Open>(m.window)
+        let notes = open.notes
+        open.notes = native.FrameNotes {}
+        std.hot.box_put(m.window, open)
+        notes
+    }
+}

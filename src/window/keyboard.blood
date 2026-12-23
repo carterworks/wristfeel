@@ -1,0 +1,38 @@
+/// The keys that stand for the buttons of player 1's controller.
+namespace window.keyboard
+
+priv const BINDINGS: [(i32, u32); 11] = [
+    (window.sdl.KEY_UP_ARROW, window.buttons.UP),
+    (window.sdl.KEY_DOWN_ARROW, window.buttons.DOWN),
+    (window.sdl.KEY_LEFT, window.buttons.LEFT),
+    (window.sdl.KEY_RIGHT, window.buttons.RIGHT),
+    (window.sdl.KEY_A, window.buttons.A),
+    (window.sdl.KEY_Z, window.buttons.A),
+    (window.sdl.KEY_S, window.buttons.B),
+    (window.sdl.KEY_X, window.buttons.B),
+    (window.sdl.KEY_D, window.buttons.C),
+    (window.sdl.KEY_C, window.buttons.C),
+    (window.sdl.KEY_RETURN, window.buttons.START),
+]
+
+/// Remembers keys by their place, so that a change of layout cannot leave one held.
+pub struct Keyboard {
+    is_down: [bool; 512] = [false; 512]
+    pub buttons: u32 = 0
+}
+
+priv fn is_bound(code: i32) -> bool {
+    for (bound, _) in BINDINGS {
+        if bound == code { return true }
+    }
+    false
+}
+
+pub fn Keyboard.note(mut keyboard: Keyboard, key: window.sdl.Key, is_down: bool) needs { window.sdl.Library } {
+    if !is_bound(key.code) { return }
+    if key.place < window.sdl.KEY_PLACES { keyboard.is_down[key.place] = is_down }
+    keyboard.buttons = 0
+    for (code, button) in BINDINGS {
+        if keyboard.is_down[window.sdl.Library.place_of(code)] { keyboard.buttons |= button }
+    }
+}

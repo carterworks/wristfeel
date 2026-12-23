@@ -1,0 +1,86 @@
+/// The queue of sound that the device plays from.
+namespace window
+
+priv const SILENCE: [[i16; 2]; 3072] = [[0; 2]; 3072]
+
+/// Why there is no sound, and which driver was asked for it.
+pub struct NoSound {
+    pub driver: Option<str>
+    pub reason: str
+}
+
+priv fn open_speaker() -> sdl.Speaker needs { sdl.Library, sdl.Memory } fails { sdl.Problem } {
+    sdl.Speaker.open(pacing.SAMPLE_RATE, pacing.DEVICE_BUFFER_FRAMES)?
+}
+
+priv fn report_failure(failure: NoSound) needs { std.sys.Env, native.System } {
+    let driver = failure.driver ?? ""
+    let cause = if variable("SDL_AUDIODRIVER") is .Some(asked) {
+        "audio driver '$asked' (SDL_AUDIODRIVER) failed"
+    } else if !driver.is_empty() {
+        "audio driver '$driver' failed"
+    } else {
+        "no audio driver could start"
+    }
+    tell("audio unavailable: $cause: ${failure.reason}; sound is off, video only")
+}
+
+@derive(Copy)
+pub struct Sound {
+    speaker: Option<sdl.Speaker> = .None
+    is_filled_once: bool = false
+}
+
+priv fn try_open() -> sdl.Speaker
+    needs { sdl.Library, sdl.Memory, std.sys.Process, std.sys.Clock, native.ThisProcess, Processes } fails { NoSound } {
+    check_sound()?
+    try {
+        sdl.start(sdl.AUDIO)?
+        let speaker = open_speaker()?
+        speaker.play()
+        speaker
+    } catch {
+        sdl.Problem { reason } => fail NoSound { driver: sdl.audio_driver(), reason }
+    }
+}
+
+pub fn Sound.open() -> Sound
+    needs {
+        sdl.Library, sdl.Memory, std.sys.Process, std.sys.Clock, std.sys.Env, native.ThisProcess,
+        native.System, Processes,
+    } {
+    try {
+        Sound { speaker: .Some(try_open()?) }
+    } catch {
+        failure => {
+            report_failure(failure)
+            Sound {}
+        }
+    }
+}
+
+pub fn Sound.close(mut s: Sound) needs { sdl.Library } {
+    if s.speaker is .Some(speaker) { speaker.close() }
+    s.speaker = .None
+}
+
+pub fn Sound.queued_frames(s: Sound) -> Option<u32> needs { sdl.Library } {
+    let .Some(speaker) = s.speaker else { return .None }
+    .Some(speaker.queued_frames())
+}
+
+pub fn Sound.submit(mut s: Sound, samples: [[i16; 2]], mut notes: native.FrameNotes) needs { sdl.Library } {
+    let .Some(speaker) = s.speaker else { return }
+    let queued = speaker.queued_frames()
+    notes.queued_before = queued
+    let .Some(silence) = pacing.silence_before(queued, samples.len().to_u32()) else {
+        notes.audio_dropped += 1
+        notes.queued_after = queued
+        return
+    }
+    if silence > 0 { speaker.queue(SILENCE[..silence]) }
+    speaker.queue(samples)
+    notes.queued_after = speaker.queued_frames()
+    if queued == 0 && s.is_filled_once { notes.audio_refills += 1 }
+    s.is_filled_once = true
+}
