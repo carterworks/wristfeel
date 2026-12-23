@@ -1,0 +1,244 @@
+/// Goes through all the states of one function: the directed ones, random ones, and neighbours of those that took
+/// edges which too few others take.
+namespace compare
+
+priv const ROM: str = "rom/ristar.md"
+/// An edge needs one state in this many of those asked for, but at least two.
+priv const EDGE_SHARE: u64 = 1000
+priv const ATTEMPTS_FOR_EACH_STATE: u64 = 8
+priv const FOCUSED_FOR_EACH: u64 = 64
+priv const MOST_ENDLESS_SHOWN: u64 = 10
+
+pub struct Session {
+    pub runner: Runner
+    pub coverage: Coverage
+    states: u64
+    least_states: u64
+    invalid: std.BTreeMap<str, u64> = std.BTreeMap.new()
+    endless_shown: u64 = 0
+    directed: u64 = 0
+    generated: Generated = Generated {}
+    focused: Focused = Focused {}
+}
+
+@derive(Copy)
+priv struct Generated {
+    attempts: u64 = 0
+    valid: u64 = 0
+    boundary: u64 = 0
+    perturbed: u64 = 0
+    repaired: u64 = 0
+    aliased: u64 = 0
+}
+
+@derive(Copy)
+priv struct Focused { attempts: u64 = 0, valid: u64 = 0, by_hand: u64 = 0 }
+
+@derive(Copy, Eq, Hash)
+priv struct Way { edge: u64, parent: u64 }
+
+/// The inputs that led parents along edges; none if one only does so when perturbed, or after too long a way.
+priv struct PinCache { all: Map<Way, Option<Pins>> = Map.new() }
+
+priv fn failure_of(error: std.sys.IoError) -> Failure {
+    Failure { message: "${error.path}: ${error.kind.message()}" }
+}
+
+priv fn number_of(text: str) -> u64 fails { Failure } {
+    std.num.parse_u64(text) catch { _ => fail Failure { message: "'$text' is no number" } }
+}
+
+/// Compares the two functions as the program's arguments say, and returns whether they do the same.
+pub fn run(mut m: Machine, arguments: Vec<str>) -> bool needs { Native, std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    if arguments.len() != 3 { fail Failure { message: "usage: CASE SEED STATES" } }
+    let text = std.sys.Fs.read(arguments[0]) catch { error => fail failure_of(error) }
+    let case = std.json.decode_bytes<Case>(text) catch {
+        bad => fail Failure { message: "${arguments[0]}: not a case, at byte ${bad.at}" }
+    }
+    let seed = number_of(arguments[1])?
+    let states = number_of(arguments[2])?
+    if states == 0 { fail Failure { message: "no states to run" } }
+    let rom = std.sys.Fs.read(ROM) catch { error => fail failure_of(error) }
+    m.set_up(case, rom, seed)?
+    let least_states = std.num.max(states / EDGE_SHARE, 2)
+    let coverage = Coverage.new(case, least_states)
+    let session = Session { runner: Runner { case: move case }, coverage: move coverage, states, least_states }
+    let covered = session.compare_all(mut m) catch {
+        Refused { reason } => {
+            say("RESULT FAIL status=FAIL reason=$reason")
+            return false
+        }
+    }
+    say("RESULT PASS status=PASS $covered")
+    true
+}
+
+pub fn Invalid.name(invalid: Invalid) -> str {
+    match invalid {
+        .Fault => "faults",
+        .Trap => "traps",
+        .TooLong(_) => "budget",
+        .Left => "left",
+        .WhilePerturbed => "perturbed_faults",
+        .Endless => "no_return",
+    }
+}
+
+/// Returns what was covered, or fails with the reason why the rewrite is refused.
+priv fn Session.compare_all(
+    mut s: Session, mut m: Machine,
+) -> str needs { Native, std.sys.Stdio } fails { Refused } {
+    s.run_directed(mut m)?
+    s.run_generated(mut m)?
+    let pins = PinCache {}
+    if s.generated.valid == s.states {
+        for edge in 0..s.runner.case.edges.len() { s.run_focused(mut m, edge, mut pins)? }
+    }
+    s.report_states(pins)
+    if s.generated.valid < s.states {
+        let Generated { valid, attempts, .. } = s.generated
+        let cap = "(cap $ATTEMPTS_FOR_EACH_STATE per wanted state)"
+        say("only $valid valid generated states after $attempts attempts $cap")
+        fail Refused { reason: "not_enough_valid_states" }
+    }
+    let Summary { insns, edges, rarest_edge } = s.coverage.report(s.runner.case)?
+    s.coverage.report_perturbed()?
+    s.coverage.report_counters(s.runner.case)
+    let insns_total = s.runner.case.insns.len()
+    let edges_total = s.runner.case.edges.len()
+    let covered = "insns=$insns insns_total=$insns_total edges=$edges edges_total=$edges_total"
+    "valid=${s.generated.valid} $covered rarest_edge=$rarest_edge"
+}
+
+/// Compares the two from one state. Returns why the state is of no use, if it is not, and fails with the reason if
+/// they differ.
+pub fn Session.try_state(
+    mut s: Session, mut m: Machine, token: Token, pins: Option<view Pins>,
+) -> Option<Invalid> needs { Native, std.sys.Stdio } fails { Refused } {
+    match s.runner.compare(mut m, token, pins) {
+        .Same => {
+            if token.is_directed() { s.directed += 1 }
+            s.coverage.add(token, s.runner, m)
+            .None
+        }
+        .Invalid(why) => {
+            let count = s.invalid.get_cloned(why.name()) ?? 0
+            let _ = s.invalid.insert(why.name(), count + 1)
+            s.show_endless(m, token, why)
+            .Some(why)
+        }
+        .Different(found) => {
+            print(found, token, mut s.runner, mut m)
+            fail Refused { reason: found.reason() }
+        }
+    }
+}
+
+priv fn Session.show_endless(mut s: Session, m: Machine, token: Token, why: Invalid) needs { std.sys.Stdio } {
+    let how = match why {
+        .Endless => {
+            let (head, steps) = m.endless_loop()
+            ": loop head ${hex6(head)} came back with the same registers, flags and RAM after $steps back edges"
+        }
+        .TooLong(.TooManySyncs) => " within $MOST_SYNCS sync points",
+        .TooLong(_) => " within $MOST_INSNS instructions",
+        .Fault | .Trap | .Left | .WhilePerturbed => return,
+    }
+    s.endless_shown += 1
+    if s.endless_shown <= MOST_ENDLESS_SHOWN {
+        say("original does not return (state ${token.number()})$how; discarded, not compared")
+    }
+}
+
+priv fn Session.run_generated(mut s: Session, mut m: Machine) needs { Native, std.sys.Stdio } fails { Refused } {
+    while s.generated.valid < s.states && s.generated.attempts < s.states * ATTEMPTS_FOR_EACH_STATE {
+        let token = Token.Generated(s.generated.attempts)
+        s.generated.attempts += 1
+        if s.try_state(mut m, token, .None)? is .Some(_) { continue }
+        s.generated.valid += 1
+        if token.is_boundary() { s.generated.boundary += 1 }
+        if token.is_perturbed() { s.generated.perturbed += 1 }
+        if s.runner.about.repairs > 0 { s.generated.repaired += 1 }
+        if s.runner.about.is_aliased { s.generated.aliased += 1 }
+    }
+}
+
+/// Draws neighbours of the states that took `edge`, until enough states take it.
+priv fn Session.run_focused(
+    mut s: Session, mut m: Machine, edge: u64, mut pins: PinCache,
+) needs { Native, std.sys.Stdio } fails { Refused } {
+    let by_hand = s.coverage.ways[edge].by_hand.clone()
+    let parents = s.coverage.ways[edge].generated.clone()
+    for parent in by_hand { parents.push(parent) }
+    for tries in 0..s.least_states * FOCUSED_FOR_EACH {
+        let has_enough_states = s.coverage.has_enough_states(edge)
+        let is_done = has_enough_states && s.coverage.has_enough_roots(edge)
+        // Even when it cannot get enough roots, since a wrong rewrite may still differ.
+        if is_done || parents.len() == 0 || s.focused.attempts >= s.states / 2 + 1000 { break }
+        let parent = if has_enough_states && s.coverage.wants_line(edge) {
+            by_hand[tries % by_hand.len()]
+        } else {
+            parents[tries % parents.len()]
+        }
+        let way = Way { edge, parent: parent.token().number() }
+        if !pins.all.contains(way) {
+            let _ = pins.all.insert(way, s.find_pins(mut m, edge, parent.token()))
+        }
+        let .Some(.Some(near)) = pins.all.get_view(way) else { continue }
+        let token = Token.Focused { parent, attempt: s.focused.attempts }
+        s.focused.attempts += 1
+        if s.try_state(mut m, token, .Some(near))? is .None {
+            s.focused.valid += 1
+            if parent is .ByHand { .. } { s.focused.by_hand += 1 }
+        }
+    }
+}
+
+priv fn Session.find_pins(mut s: Session, mut m: Machine, edge: u64, token: Token) -> Option<Pins> needs { Native } {
+    // It could be compared before, and it is the same each time.
+    let prepared = try s.runner.prepare(mut m, token)
+    if prepared is .Err(_) { return .None }
+    m.trace.start_until(edge)
+    let result = try s.runner.probe(mut m)
+    m.trace.stop()
+    if result is .Err(_) || !m.trace.is_complete() { return .None }
+    .Some(m.trace.pins(s.runner.case, m.start.cpu, m.start.ram))
+}
+
+priv fn mean(total: u64, count: u64) -> str {
+    let text = ""
+    std.text.push_f64_ties_even(mut text, total.to_f64() / std.num.max(count, 1).to_f64(), 1)
+    text
+}
+
+priv fn Session.report_states(s: Session, pins: PinCache) needs { std.sys.Stdio } {
+    let slots: u64 = 0
+    for ways in s.coverage.ways { slots += ways.by_hand.len() }
+    let Focused { attempts, valid, by_hand } = s.focused
+    say("focused states from writer parents=$by_hand of $valid (writer parent slots over the edges: $slots)")
+    let usable: u64 = 0
+    let registers: u64 = 0
+    let bytes: u64 = 0
+    for found in pins.all.values_view() {
+        if found is .Some(near) {
+            usable += 1
+            registers += near.registers.popcount()
+            bytes += near.bytes.len()
+        }
+    }
+    let unusable = "without an unperturbed traced path to the edge=${pins.all.len() - usable}"
+    let pinned = "register bytes=${mean(registers, usable)} of 64, read bytes=${mean(bytes, usable)}"
+    say("focus parents usable=$usable $unusable; pinned per usable parent: $pinned")
+    let invalid: u64 = 0
+    let kinds: Vec<str> = []
+    for (name, count) in s.invalid.entries_cloned() {
+        invalid += count
+        kinds.push("$name=$count")
+    }
+    let all = s.generated.attempts
+    let counts = "generated_valid=${s.generated.valid} directed_valid=${s.directed} invalid=$invalid attempts=$all"
+    say("states $counts (${std.text.join(kinds, " ")})")
+    let Generated { boundary, perturbed, repaired, aliased, .. } = s.generated
+    let changed = "boundary=$boundary perturbed_at_sync=$perturbed pointer_repaired=$repaired aliased=$aliased"
+    say("generated: $changed pool=${s.runner.case.pool.len()} focused=$valid focus_attempts=$attempts")
+}

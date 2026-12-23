@@ -1,0 +1,357 @@
+/// Counts what the original did in the states that were compared, and tells what no state did.
+namespace compare
+
+priv const MOST_PARENTS: u64 = 8
+/// An edge needs states from this many independent ones, unless so few states are asked for.
+priv const LEAST_ROOTS: u64 = 4
+/// One state in this many may be perturbed only in part.
+priv const PERTURBED_IN_PART_SHARE: u64 = 8
+priv const MOST_SHOWN: u64 = 10
+
+@derive(Copy)
+pub struct Repeats { zero: u64 = 0, one: u64 = 0, many: u64 = 0 }
+
+priv fn Repeats.entered(repeats: Repeats) -> u64 { repeats.zero + repeats.one + repeats.many }
+
+priv fn Repeats.of(repeats: Repeats, count: Count) -> u64 {
+    match count {
+        .Zero => repeats.zero,
+        .One => repeats.one,
+        .Many => repeats.many,
+    }
+}
+
+pub struct Tally {
+    insns: Vec<u64>
+    pub edges: Vec<u64>
+    loops: Vec<Repeats>
+}
+
+priv fn Tally.new(case: Case) -> Tally {
+    Tally {
+        insns: Vec.filled(case.insns.len(), 0u64),
+        edges: Vec.filled(case.edges.len(), 0u64),
+        loops: Vec.filled(case.loops.len(), Repeats {}),
+    }
+}
+
+/// Which states take an edge.
+pub struct Ways {
+    focused: u64 = 0
+    /// Generated states, and lines written by hand, that take it or whose neighbours do.
+    generated_roots: Set<u64> = Set.new()
+    by_hand_roots: Set<u64> = Set.new()
+    /// States to draw neighbours of: first the generated, then those written by hand.
+    pub generated: Vec<Parent> = Vec.new()
+    pub by_hand: Vec<Parent> = Vec.new()
+}
+
+/// For a counter: states with it lowered, and paired ones among them that had set it.
+@derive(Copy)
+pub struct Capped { states: u64 = 0, set: u64 = 0 }
+
+pub struct Coverage {
+    pub generated: Tally
+    directed: Tally
+    pub ways: Vec<Ways>
+    least_states: u64
+    pub least_roots: u64
+    jumps: Vec<u64>
+    zero_divides: Vec<u64>
+    impossible_divides: Vec<u64>
+    perturbed: u64 = 0
+    perturbed_in_part: u64 = 0
+    capped: Vec<Capped>
+}
+
+@derive(Copy)
+pub struct Summary { pub insns: u64, pub edges: u64, pub rarest_edge: u64 }
+
+pub fn Coverage.new(case: Case, least_states: u64) -> Coverage {
+    let ways: Vec<Ways> = []
+    for _ in 0..case.edges.len() { ways.push(Ways {}) }
+    Coverage {
+        generated: Tally.new(case),
+        directed: Tally.new(case),
+        ways: move ways,
+        least_states,
+        least_roots: std.num.min(LEAST_ROOTS, least_states),
+        jumps: Vec.filled(case.jump_targets.len(), 0u64),
+        zero_divides: Vec.filled(case.divides.len(), 0u64),
+        impossible_divides: Vec.filled(case.divides.len(), 0u64),
+        capped: Vec.filled(case.counters.len(), Capped {}),
+    }
+}
+
+/// Counts a state in which nothing differed.
+pub fn Coverage.add(mut c: Coverage, token: Token, r: Runner, m: Machine) needs { std.sys.Stdio } {
+    let source = token.source(r.case)
+    if token.is_perturbed() && (source is .None || source == .Some(.Paired)) {
+        c.perturbed += 1
+        if m.is_perturbed_in_part(token) {
+            c.perturbed_in_part += 1
+            if c.perturbed_in_part <= MOST_SHOWN {
+                say("perturbed state ${token.number()}: ${m.why_in_part()}; compared, counted as cut short")
+            }
+        }
+    }
+    for index in 0..r.about.capped.len() {
+        if r.about.capped[index] is .Some(is_set) {
+            c.capped[index].states += 1
+            if is_set { c.capped[index].set += 1 }
+        }
+    }
+    if token.is_directed() { c.directed.add(r.case, m) } else { c.generated.add(r.case, m) }
+    for index in 0..r.case.edges.len() {
+        if m.runs[ORIGINAL].taken.has(index.to_u32()) { c.ways[index].add(index, token, r.case) }
+    }
+    c.add_exit(token, r.case, m)
+}
+
+priv fn Tally.add(mut tally: Tally, case: Case, m: Machine) {
+    for index in 0..tally.insns.len() {
+        if m.runs[ORIGINAL].reached.has(index.to_u32()) { tally.insns[index] += 1 }
+    }
+    for index in 0..tally.edges.len() {
+        if m.runs[ORIGINAL].taken.has(index.to_u32()) { tally.edges[index] += 1 }
+    }
+    for index in 0..tally.loops.len() {
+        if !m.runs[ORIGINAL].reached.has(case.place(case.loops[index].head).to_u32()) { continue }
+        let repeats = m.runs[ORIGINAL].repeats[index]
+        if repeats == 0 {
+            tally.loops[index].zero += 1
+        } else if repeats == 1 {
+            tally.loops[index].one += 1
+        } else {
+            tally.loops[index].many += 1
+        }
+    }
+}
+
+priv fn Coverage.add_exit(mut c: Coverage, token: Token, case: Case, m: Machine) {
+    let exit = m.runs[ORIGINAL].exit
+    if exit.kind == .DivideByZero {
+        for index in 0..case.divides.len() {
+            if case.divides[index].site == exit.site {
+                if !token.is_directed() { c.zero_divides[index] += 1 }
+                if case.divides[index].never_by_zero { c.impossible_divides[index] += 1 }
+            }
+        }
+    } else if exit.kind == .Computed && !token.is_directed() {
+        for index in 0..case.jump_targets.len() {
+            let jump = case.jump_targets[index]
+            if jump.site == exit.site && jump.target == exit.target { c.jumps[index] += 1 }
+        }
+    }
+}
+
+priv fn Ways.add(mut ways: Ways, edge: u64, token: Token, case: Case) {
+    match token {
+        .Generated(number) => {
+            ways.add_root(number)
+            if ways.generated.len() < MOST_PARENTS { ways.generated.push(.Generated(number)) }
+        }
+        .Focused { parent, .. } => {
+            ways.focused += 1
+            match parent {
+                .Generated(number) => ways.add_root(number),
+                .ByHand { line, .. } => {
+                    if ways.by_hand_roots.len() < LEAST_ROOTS {
+                        let _ = ways.by_hand_roots.insert(case.by_hand.line(line))
+                    }
+                }
+            }
+        }
+        .Directed { line, attempt, .. } => {
+            if case.source(line) != .ByHand || ways.by_hand.len() >= MOST_PARENTS { return }
+            // The repeats of a line are one sample, chosen by whoever wrote it.
+            for parent in ways.by_hand {
+                if parent is .ByHand { line: other, .. } {
+                    if case.by_hand.line(other) == case.by_hand.line(line) { return }
+                }
+            }
+            let slot = edge * MOST_PARENTS + ways.by_hand.len()
+            ways.by_hand.push(.ByHand { slot, line, attempt })
+        }
+    }
+}
+
+priv fn Ways.add_root(mut ways: Ways, number: u64) {
+    if ways.generated_roots.len() < LEAST_ROOTS { let _ = ways.generated_roots.insert(number) }
+}
+
+/// Independent states that take an edge. A person may choose lines that share what makes a wrong rewrite look
+/// right, so those count for at most half.
+priv fn Coverage.roots(c: Coverage, edge: u64) -> u64 {
+    c.ways[edge].generated_roots.len() + std.num.min(c.ways[edge].by_hand_roots.len(), c.least_roots / 2)
+}
+
+pub fn Coverage.has_enough_states(c: Coverage, edge: u64) -> bool { c.generated.edges[edge] >= c.least_states }
+
+pub fn Coverage.has_enough_roots(c: Coverage, edge: u64) -> bool { c.roots(edge) >= c.least_roots }
+
+/// Whether neighbours of another line written by hand would help the edge.
+pub fn Coverage.wants_line(c: Coverage, edge: u64) -> bool {
+    let lines = c.ways[edge].by_hand_roots.len()
+    !c.has_enough_roots(edge) && lines < c.least_roots / 2 && lines < c.ways[edge].by_hand.len()
+}
+
+@derive(Copy)
+priv struct Problems { is_missing: bool = false, is_proof_wrong: bool = false }
+
+priv fn Problems.missing(mut problems: Problems, what: str) needs { std.sys.Stdio } {
+    say("uncovered $what")
+    problems.is_missing = true
+}
+
+/// Says what was covered, and fails with the reason when that is not enough.
+pub fn Coverage.report(c: Coverage, case: Case) -> Summary needs { std.sys.Stdio } fails { Refused } {
+    let problems = Problems {}
+    let insns = c.report_insns(case, mut problems)
+    let edges = c.report_edges(case, mut problems)
+    for index in 0..case.jump_targets.len() {
+        let jump = case.jump_targets[index]
+        if c.jumps[index] == 0 { problems.missing("jump target ${hex6(jump.site)} -> ${hex6(jump.target)}") }
+    }
+    for index in 0..case.loops.len() { c.report_loop(case, index, mut problems) }
+    c.report_divides(case, mut problems)
+    let rarest_edge = c.rarest_edge(case)
+    if problems.is_proof_wrong {
+        let kinds = "a state (generated, focused or directed) reached an edge, instruction, loop count or zero divisor"
+        say("$kinds the tool proved impossible: the proof is wrong")
+    }
+    let reached = "insns=$insns/${case.insns.len()} edges=$edges/${case.edges.len()}"
+    let least = "min_edge_states=${c.least_states} min_edge_roots=${c.least_roots}"
+    say("coverage $reached $least rarest_edge_states=$rarest_edge (generated states only)")
+    if problems.is_proof_wrong { fail Refused { reason: "proof_contradicted" } }
+    if problems.is_missing { fail Refused { reason: "coverage" } }
+    Summary { insns, edges, rarest_edge }
+}
+
+priv fn Coverage.rarest_edge(c: Coverage, case: Case) -> u64 {
+    let rarest: Option<u64> = .None
+    for index in 0..case.edges.len() {
+        let count = c.generated.edges[index]
+        if !case.edges[index].is_dead && count < (rarest ?? std.u64.MAX) { rarest = .Some(count) }
+    }
+    rarest ?? 0
+}
+
+/// Returns how many instructions need no more states.
+priv fn Coverage.report_insns(c: Coverage, case: Case, mut problems: Problems) -> u64 needs { std.sys.Stdio } {
+    let covered: u64 = 0
+    for index in 0..case.insns.len() {
+        let generated = c.generated.insns[index]
+        let directed = c.directed.insns[index]
+        let address = hex6(case.insns[index].address)
+        if case.insns[index].is_dead {
+            let reached = generated + directed
+            say("instruction $address unreachable (proven), states reaching it=$reached")
+            if reached > 0 { problems.is_proof_wrong = true }
+        } else if generated == 0 {
+            problems.missing("instruction $address (generated states: 0, directed: $directed)")
+            continue
+        }
+        covered += 1
+    }
+    covered
+}
+
+/// Returns how many edges need no more states.
+priv fn Coverage.report_edges(c: Coverage, case: Case, mut problems: Problems) -> u64 needs { std.sys.Stdio } {
+    let covered: u64 = 0
+    for index in 0..case.edges.len() {
+        let edge = case.edges[index]
+        let name = "edge ${hex6(edge.from)} -> ${hex6(edge.to)}"
+        let generated = c.generated.edges[index]
+        let directed = c.directed.edges[index]
+        let drawn = c.ways[index].generated_roots.len()
+        let by_hand = c.ways[index].by_hand_roots.len()
+        say("$name generated=$generated (focused=${c.ways[index].focused}) directed=$directed roots=$drawn+$by_hand")
+        if edge.is_dead {
+            say("$name infeasible (proven), not required")
+            if generated + directed > 0 { problems.is_proof_wrong = true }
+        } else if !(c.has_enough_states(index) && c.has_enough_roots(index)) {
+            let sources = "($drawn generated, $by_hand writer lines, at most ${c.least_roots / 2} of them counted)"
+            let least = "minimum ${c.least_states} states from ${c.least_roots} roots"
+            problems.missing(
+                "$name: $generated generated states from ${c.roots(index)} independent roots $sources, $least",
+            )
+            continue
+        }
+        covered += 1
+    }
+    covered
+}
+
+priv const COUNTS: [(Count, str); 3] = [(.Zero, "zero"), (.One, "one"), (.Many, "many")]
+
+priv fn Coverage.report_loop(c: Coverage, case: Case, index: u64, mut problems: Problems) needs { std.sys.Stdio } {
+    let head = case.loops[index].head
+    let back = case.loops[index].back
+    let generated = c.generated.loops[index]
+    let directed = c.directed.loops[index]
+    let line = "loop ${hex6(head)} back ${hex6(back)} generated entered=${generated.entered()} zero=${generated.zero}"
+    line.push(" one=${generated.one} many=${generated.many} directed entered=${directed.entered()}")
+    let is_impossible_reached = false
+    for (count, word) in COUNTS {
+        if !case.loops[index].impossible.contains(count) { continue }
+        line.push(" $word=impossible(proven)")
+        if generated.of(count) + directed.of(count) > 0 { is_impossible_reached = true }
+    }
+    say(line)
+    let name = "loop ${hex6(head)}"
+    if is_impossible_reached {
+        say("$name: a state reached a count the tool proved impossible")
+        problems.is_proof_wrong = true
+    }
+    let is_never_repeated = case.edges.any(|edge| edge.is_dead && edge.from == back && edge.to == head)
+    if case.insns[case.place(head)].is_dead || is_never_repeated {
+        say("$name unreachable or never repeated (proven), not required")
+        return
+    }
+    if generated.entered() == 0 { problems.missing("$name: never entered") }
+    for (count, word) in COUNTS {
+        if !case.loops[index].impossible.contains(count) && generated.of(count) == 0 {
+            problems.missing("$name: no $word-iteration state")
+        }
+    }
+}
+
+priv fn Coverage.report_divides(c: Coverage, case: Case, mut problems: Problems) needs { std.sys.Stdio } {
+    for index in 0..case.divides.len() {
+        let divide = case.divides[index]
+        let site = hex6(divide.site)
+        let zero = c.zero_divides[index]
+        let proof = if divide.never_by_zero { " (divisor proven nonzero)" } else { "" }
+        say("divide $site zero_divisor_states=$zero$proof")
+        let impossible = c.impossible_divides[index]
+        if impossible > 0 {
+            say("divide $site: $impossible state(s) divided by zero where the tool proved the divisor nonzero")
+            problems.is_proof_wrong = true
+        }
+        if !divide.never_by_zero && zero == 0 {
+            problems.missing(
+                "divide $site: no generated state divides by zero there, and the tool cannot prove the divisor nonzero",
+            )
+        }
+    }
+}
+
+/// Fails with the reason when too many states were perturbed only in part.
+pub fn Coverage.report_perturbed(c: Coverage) needs { std.sys.Stdio } fails { Refused } {
+    let what = "cut short by the perturbation budget or read set=${c.perturbed_in_part}"
+    say("perturbed compared ordinary states=${c.perturbed}, $what (at most 1 in $PERTURBED_IN_PART_SHARE)")
+    if c.perturbed_in_part * PERTURBED_IN_PART_SHARE > c.perturbed { fail Refused { reason: "perturb_truncated" } }
+}
+
+pub fn Coverage.report_counters(c: Coverage, case: Case) needs { std.sys.Stdio } {
+    for index in 0..case.counters.len() {
+        let cap = hex(COUNTER_CAP + 1, 1)
+        let Capped { states, set } = c.capped[index]
+        let what = "the cap rewrote its low word to below 0x$cap in $states compared states"
+        let above = "$set of them tool directed lines that drew it above 0x${hex(COUNTER_CAP, 1)}"
+        let values = case.counters[index].values
+        say("counter d${case.counters[index].register}: $what ($above); $values caller value(s) ran uncapped")
+    }
+}

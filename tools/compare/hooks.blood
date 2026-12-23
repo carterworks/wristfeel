@@ -1,0 +1,109 @@
+/// Where C and Blood meet. C calls these functions for memory and for whatever ends a function. They only say that it
+/// must end: the C around them, in `native.blood`, then jumps over it, so nothing of Blood's is ever cut short but a
+/// hand-written function, which owns nothing.
+namespace compare
+
+pub extern service Native {
+    /// Calls `compare_body` with a machine of `size` bytes, all zero.
+    fn start(size: u64) -> i32 = "compare_start"
+    /// Runs a side until it returns or a callback stops it. After a minute without either, reports that and exits.
+    fn call(token: u64, side: u32, mut m: Machine, mut cpu: Cpu) = "compare_call"
+}
+
+/// Keeps the answer for C in one register: what was read, or that the function must end.
+priv const MUST_END: i64 = -1
+
+@c_fn("compare_read", signal_safe: true)
+pub fn compare_read(mut m: Machine, address: u32, size: u8) -> i64 {
+    let value = m.read(address, size) catch {
+        stop => {
+            m.stop = stop
+            return MUST_END
+        }
+    }
+    value.to_i64()
+}
+
+@c_fn("compare_write", signal_safe: true)
+pub fn compare_write(mut m: Machine, address: u32, size: u8, value: u32) -> bool {
+    m.write(address, size, value) catch {
+        stop => {
+            m.stop = stop
+            return true
+        }
+    }
+    false
+}
+
+@c_fn("compare_sync", signal_safe: true)
+pub fn compare_sync(mut m: Machine, cpu: Cpu, pc: u32) -> bool {
+    m.sync(cpu, pc) catch {
+        stop => {
+            m.stop = stop
+            return true
+        }
+    }
+    false
+}
+
+@c_fn("compare_insn", signal_safe: true)
+pub fn compare_insn(mut m: Machine, cpu: Cpu, pc: u32) -> bool {
+    m.insn(cpu, pc) catch {
+        stop => {
+            m.stop = stop
+            return true
+        }
+    }
+    false
+}
+
+@c_fn("compare_block", signal_safe: true)
+pub fn compare_block(mut m: Machine) -> bool {
+    m.block() catch {
+        stop => {
+            m.stop = stop
+            return true
+        }
+    }
+    false
+}
+
+@c_fn("compare_jump", signal_safe: true)
+pub fn compare_jump(mut m: Machine, cpu: Cpu) { m.stop = m.jump(cpu) }
+
+@c_fn("compare_leave", signal_safe: true)
+pub fn compare_leave(mut m: Machine, cpu: Cpu, target: u32) { m.stop = m.leave_original(cpu, target) }
+
+@c_fn("compare_trap", signal_safe: true)
+pub fn compare_trap(mut m: Machine, pc: u32, is_divide: bool) { m.stop = m.trap(pc, is_divide) }
+
+/// The linker keeps a callback only when something takes its address.
+pub extern service Callbacks {
+    @c_symbol("compare_read")
+    fn read() -> std.ffi.CFn<fn(mut Machine, u32, u8) -> i64>;
+    @c_symbol("compare_write")
+    fn write() -> std.ffi.CFn<fn(mut Machine, u32, u8, u32) -> bool>;
+    @c_symbol("compare_sync")
+    fn sync() -> std.ffi.CFn<fn(mut Machine, Cpu, u32) -> bool>;
+    @c_symbol("compare_insn")
+    fn insn() -> std.ffi.CFn<fn(mut Machine, Cpu, u32) -> bool>;
+    @c_symbol("compare_block")
+    fn block() -> std.ffi.CFn<fn(mut Machine) -> bool>;
+    @c_symbol("compare_jump")
+    fn jump() -> std.ffi.CFn<fn(mut Machine, Cpu) -> ()>;
+    @c_symbol("compare_leave")
+    fn leave() -> std.ffi.CFn<fn(mut Machine, Cpu, u32) -> ()>;
+    @c_symbol("compare_trap")
+    fn trap() -> std.ffi.CFn<fn(mut Machine, u32, bool) -> ()>;
+}
+
+pub fn keep_callbacks() needs { Callbacks } {
+    let _ = Callbacks.read()
+    let _ = Callbacks.write()
+    let _ = Callbacks.sync()
+    let _ = Callbacks.insn()
+    let _ = Callbacks.block()
+    let _ = Callbacks.jump()
+    let _ = Callbacks.leave()
+    let _ = Callbacks.trap()
+}

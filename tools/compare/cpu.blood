@@ -1,0 +1,150 @@
+/// The processor's state, laid out as `struct cpu` in what the translator declares.
+namespace compare
+
+@repr(C)
+@derive(abi.C, Copy, Eq)
+pub struct Cpu {
+    pub d: [u32; 8] = [0u32; 8]
+    pub a: [u32; 8] = [0u32; 8]
+    pub pc: u32 = 0
+    pub usp: u32 = 0
+    pub x: u8 = 0
+    pub n: u8 = 0
+    pub z: u8 = 0
+    pub v: u8 = 0
+    pub c: u8 = 0
+    pub imask: u8 = 0
+    pub s: u8 = 0
+    pub irq: u8 = 0
+    pub cycles: i64 = 0
+    pub cycle_end: i64 = 0
+    pub pending: i64 = 0
+    pub refresh_deadline: i64 = 0
+    pub insn_pc: u32 = 0
+    pub jump_from: u32 = 0
+    pub jump_kind: u8 = 0
+}
+
+pub const CPU_SIZE: u64 = 128
+
+/// C that does not compile when `struct cpu` is not what `Cpu` is.
+pub fn cpu_layout_check() -> str {
+    let text = "#include <stddef.h>\n${abi.C.c_decl(Option<Cpu>.None)}"
+    text.push("_Static_assert(sizeof(struct cpu) == sizeof(Cpu), \"struct cpu\");\n")
+    let names = "d a pc usp x n z v c imask s irq cycles cycle_end pending refresh_deadline insn_pc jump_from jump_kind"
+    for name in names.split(" ") {
+        text.push("_Static_assert(offsetof(struct cpu, $name) == offsetof(Cpu, $name), \"cpu.$name\");\n")
+        text.push("_Static_assert(sizeof(((struct cpu *)0)->$name) == sizeof(((Cpu *)0)->$name), \"$name\");\n")
+    }
+    text
+}
+
+@derive(Copy, Eq)
+pub enum FieldClass { Register, Flag, Other }
+
+/// A field that the original and the rewrite leave different.
+pub struct FieldDifference {
+    pub class: FieldClass
+    pub name: str
+    pub original: u64
+    pub rewrite: u64
+}
+
+priv fn word_at(bytes: [u8], at: u64) -> u32 {
+    let value: u32 = 0
+    for index in 0u64..4 { value |= bytes[at + index].to_u32() << (8 * index.to_u32()) }
+    value
+}
+
+priv fn long_at(bytes: [u8], at: u64) -> i64 {
+    (word_at(bytes, at + 4).to_u64() << 32 | word_at(bytes, at).to_u64()).to_i64()
+}
+
+/// Takes every field from `bytes`, in the order they have in memory.
+pub fn Cpu.from_bytes(bytes: [u8; 128]) -> Cpu {
+    let cpu = Cpu {}
+    for index in 0u64..8 {
+        cpu.d[index] = word_at(bytes, 4 * index)
+        cpu.a[index] = word_at(bytes, 32 + 4 * index)
+    }
+    cpu.pc = word_at(bytes, 64)
+    cpu.usp = word_at(bytes, 68)
+    cpu.x = bytes[72]
+    cpu.n = bytes[73]
+    cpu.z = bytes[74]
+    cpu.v = bytes[75]
+    cpu.c = bytes[76]
+    cpu.imask = bytes[77]
+    cpu.s = bytes[78]
+    cpu.irq = bytes[79]
+    cpu.cycles = long_at(bytes, 80)
+    cpu.cycle_end = long_at(bytes, 88)
+    cpu.pending = long_at(bytes, 96)
+    cpu.refresh_deadline = long_at(bytes, 104)
+    cpu.insn_pc = word_at(bytes, 112)
+    cpu.jump_from = word_at(bytes, 116)
+    cpu.jump_kind = bytes[120]
+    cpu
+}
+
+/// With the time charged so far, and without what the original and a rewrite set at different moments.
+pub fn Cpu.settled(cpu: Cpu) -> Cpu { Cpu { cycles: cpu.time(), pending: 0, insn_pc: 0, ..cpu } }
+
+/// Without time, which only counts and never steers.
+pub fn Cpu.timeless(cpu: Cpu) -> Cpu {
+    Cpu { cycles: 0, cycle_end: 0, pending: 0, refresh_deadline: 0, insn_pc: 0, ..cpu }
+}
+
+pub fn Cpu.time(cpu: Cpu) -> i64 { cpu.cycles.wrapping_add(cpu.pending) }
+
+pub fn Cpu.ccr(cpu: Cpu) -> u8 { cpu.x << 4 | cpu.n << 3 | cpu.z << 2 | cpu.v << 1 | cpu.c }
+
+pub fn Cpu.set_ccr(mut cpu: Cpu, ccr: u32) {
+    cpu.x = (ccr >> 4 & 1).to_u8()
+    cpu.n = (ccr >> 3 & 1).to_u8()
+    cpu.z = (ccr >> 2 & 1).to_u8()
+    cpu.v = (ccr >> 1 & 1).to_u8()
+    cpu.c = (ccr & 1).to_u8()
+}
+
+pub fn Cpu.sr(cpu: Cpu) -> u32 { cpu.s.to_u32() << 13 | cpu.imask.to_u32() << 8 | cpu.ccr().to_u32() }
+
+priv fn fields(cpu: Cpu, class: FieldClass) -> Vec<(str, u64)> {
+    match class {
+        .Register => {
+            let registers: Vec<(str, u64)> = []
+            for index in 0u64..8 { registers.push(("d$index", cpu.d[index].to_u64())) }
+            for index in 0u64..8 { registers.push(("a$index", cpu.a[index].to_u64())) }
+            registers
+        }
+        .Flag => [
+            ("x", cpu.x.to_u64()), ("n", cpu.n.to_u64()), ("z", cpu.z.to_u64()), ("v", cpu.v.to_u64()),
+            ("c", cpu.c.to_u64()),
+        ],
+        .Other => [
+            ("pc", cpu.pc.to_u64()),
+            ("usp", cpu.usp.to_u64()),
+            ("imask", cpu.imask.to_u64()),
+            ("s", cpu.s.to_u64()),
+            ("irq", cpu.irq.to_u64()),
+            ("cycle_end", cpu.cycle_end.to_u64()),
+            ("pending", cpu.pending.to_u64()),
+            ("refresh_deadline", cpu.refresh_deadline.to_u64()),
+            ("insn_pc", cpu.insn_pc.to_u64()),
+            ("jump_from", cpu.jump_from.to_u64()),
+            ("jump_kind", cpu.jump_kind.to_u64()),
+        ],
+    }
+}
+
+/// The first field of a class, other than the time, that `rewrite` has different.
+pub fn Cpu.difference(original: Cpu, rewrite: Cpu, class: FieldClass) -> Option<FieldDifference> {
+    let ones = fields(original, class)
+    let others = fields(rewrite, class)
+    for index in 0..ones.len() {
+        let (name, one) = ones[index]
+        let (_, other) = others[index]
+        if one != other { return .Some(FieldDifference { class, name: name.clone(), original: one, rewrite: other }) }
+    }
+    .None
+}
