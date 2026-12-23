@@ -91,7 +91,7 @@ pub fn Coverage.add(mut c: Coverage, token: Token, r: Runner, m: Machine) needs 
         if m.is_perturbed_in_part(token) {
             c.perturbed_in_part += 1
             if c.perturbed_in_part <= MOST_SHOWN {
-                say("perturbed state ${token.number()}: ${m.why_in_part()}; compared, counted as cut short")
+                say("perturbed state ${token.number()}: $WHY_IN_PART; compared, counted as cut short")
             }
         }
     }
@@ -340,7 +340,7 @@ priv fn Coverage.report_divides(c: Coverage, case: Case, mut problems: Problems)
 
 /// Fails with the reason when too many states were perturbed only in part.
 pub fn Coverage.report_perturbed(c: Coverage) needs { std.sys.Stdio } fails { Refused } {
-    let what = "cut short by the perturbation budget or read set=${c.perturbed_in_part}"
+    let what = "cut short by the read set=${c.perturbed_in_part}"
     say("perturbed compared ordinary states=${c.perturbed}, $what (at most 1 in $PERTURBED_IN_PART_SHARE)")
     if c.perturbed_in_part * PERTURBED_IN_PART_SHARE > c.perturbed { fail Refused { reason: "perturb_truncated" } }
 }

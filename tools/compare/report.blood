@@ -171,7 +171,7 @@ priv fn print_stop(stop: Stop, fault: Fault) needs { std.sys.Stdio } {
         }
         .Trap => say("  candidate trapped at ${hex6(stop.pc)}"),
         .TooManyInsns | .TooManySyncs | .TooManyBlocks => {
-            let budget = "the instruction, sync or perturbation budget"
+            let budget = "the instruction or sync budget"
             say("  candidate exceeded $budget (the original stayed within them)")
         }
         .None | .Endless | .Left | .Exit | .Reached => say("  candidate left the function"),

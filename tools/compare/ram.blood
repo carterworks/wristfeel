@@ -98,7 +98,7 @@ pub fn Fill.put(mut fill: Fill, offset: u32, value: u32, size: u8) {
     }
 }
 
-/// The RAM of one run. Two running sums over what was written tell whether two runs from one state are equal.
+/// The RAM of one run. Two running sums over what the function wrote tell whether two runs from one state are equal.
 @repr(C)
 pub struct Ram {
     pub sums: [u64; 2]
@@ -132,6 +132,13 @@ pub fn Ram.get(mut ram: Ram, mut fill: Fill, offset: u32, size: u8) -> u32 {
         value = value << 8 | ram.byte(mut fill, offset.wrapping_add(index)).to_u32()
     }
     value
+}
+
+/// Changes a byte as something other than the function does: that is not in the sums.
+pub fn Ram.change_byte(mut ram: Ram, mut fill: Fill, offset: u32, value: u8) {
+    let at = offset & 0xFFFF
+    if !ram.lines.has(line_of(at)) { ram.make(mut fill, line_of(at)) }
+    put_in(mut ram.words[line_of(at)], at, value)
 }
 
 pub fn Ram.put_byte(mut ram: Ram, mut fill: Fill, weights: Weights, offset: u32, value: u8) {
