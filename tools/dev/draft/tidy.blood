@@ -24,13 +24,20 @@ priv fn block_end(lines: Vec<Line>, at: u64) -> u64 {
 priv fn uses(lines: Vec<Line>, at: u64, name: str) -> (u64, u64) {
     let first: u64 = 0
     let count: u64 = 0
+    // The depth of the block in which another local has the name.
+    let hidden: Option<u64> = .None
     for index in at + 1..block_end(lines, at) {
-        let Line { text, .. } = lines[index]
+        let Line { text, depth } = lines[index]
+        if hidden is .Some(inner) && depth >= inner { continue }
+        hidden = .None
         let local = local_of(lines[index])
         let found = if local is .Some(local) { mentions(local.value, name) } else { mentions(text, name) }
         if found > 0 && count == 0 { first = index }
         count += found
-        if lines[index].depth == lines[at].depth && local is .Some(local) && local.name == name { break }
+        if local is .Some(local) && local.name == name {
+            if depth == lines[at].depth { break }
+            hidden = .Some(depth)
+        }
     }
     (first, count)
 }
@@ -134,4 +141,13 @@ test "a local that is used once goes where it is used" {
     ] { lines.push(Line { depth: 1, text: text.clone() }) }
     tidy(mut lines)
     assert lines.len() == 3 && lines[1].text == "m.cpu.d[0].set_byte(state & 0x7F)"
+}
+
+test "a local that only an inner one of its name follows goes" {
+    let lines: Vec<Line> = []
+    for (depth, text) in [(1u64, "let object = a"), (1, "while true {"), (2, "let object = b"), (2, "f(object, object)"), (1, "}")] {
+        lines.push(Line { depth, text: text.clone() })
+    }
+    tidy(mut lines)
+    assert lines.len() == 4
 }
