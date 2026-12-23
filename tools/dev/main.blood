@@ -4,7 +4,7 @@ namespace dev
 /// Why a command stopped, for the person who ran it.
 pub struct Failure { pub message: str }
 
-const USAGE: str = "usage: ristar-dev play [OPTION...] | test-sdl | test-web | names | functions | verify [--states N] [--seed N] [all | ADDR...] | next COUNT | sync-points ADDR | hand-rules | limits | rom-leaks | movies [--all | --record] | serve [--port N] [--test-rom] [--plain-host] | notices | trap-to-db REPORT"
+const USAGE: str = "usage: ristar-dev play [OPTION...] | test-sdl | test-web | names | functions | verify [--states N] [--seed N] [all | ADDR...] | next COUNT | sync-points ADDR | hand-rules | limits | rom-leaks | movies [--all | --record] | speed [--record] | serve [--port N] [--test-rom] [--plain-host] | notices | trap-to-db REPORT"
 
 priv fn run(arguments: Vec<str>) needs { std.sys.Host, std.sys.ProcSys, std.tasks.Tasks } fails { Failure } {
     let command: str = arguments.get_cloned(0) ?? ""
@@ -25,6 +25,8 @@ priv fn run(arguments: Vec<str>) needs { std.sys.Host, std.sys.ProcSys, std.task
         ("movies", 0) => movies.check(false)?
         ("movies", 1) if options[0] == "--all" => movies.check(true)?
         ("movies", 1) if options[0] == "--record" => movies.record()?
+        ("speed", 0) => speed.check()?
+        ("speed", 1) if options[0] == "--record" => speed.record()?
         ("serve", _) => serve.run(options)?
         ("notices", 0) => notices.write()?
         ("trap-to-db", 1) => trap_to_db.run(options[0])?

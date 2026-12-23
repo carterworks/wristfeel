@@ -165,10 +165,10 @@ $(SITE_FILES): $(SITE)/%: web/%
 	cp $< $@
 
 # ---- checks ----
-.PHONY: test lint lint-blood lint-text test-blood test-movies test-sdl test-web rom-leaks movies-record verify next sync-points trap-to-db clean
+.PHONY: test lint lint-blood lint-text test-blood test-movies test-speed test-sdl test-web rom-leaks movies-record speed-record verify next sync-points trap-to-db clean
 test:
 	@$(MAKE) all web-site
-	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-blood test-movies rom-leaks
+	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-blood test-movies test-speed rom-leaks
 # These two play in real time, so nothing heavy may run beside them.
 	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target test-sdl test-web
 	@echo "PASS: test"
@@ -180,6 +180,13 @@ test-movies: headless
 # Only for a new movie: what the exact build plays never changes.
 movies-record: build
 	$(DEV) movies --record
+
+test-speed: build
+	$(DEV) speed
+
+# After a change that is worth more work for each frame, or a new compiler.
+speed-record: build
+	$(DEV) speed --record
 
 # Needs no ROM: GitHub runs it on every pull request.
 lint:
