@@ -39,11 +39,11 @@ $(ROM):
 
 src/game/generated/names.blood: $(DEV) $(wildcard db/names/*.txt)
 src/game/generated/functions.blood: $(DEV) src/game/replacements.txt db/names/functions.txt
-# An unchanged file keeps its age, so that the games are not built again.
+# An unchanged file keeps its age, so that the games are not built again. The checks run several makes at once,
+# so each writes a file of its own first.
 src/game/generated/%.blood:
 	@mkdir -p $(@D)
-	$(DEV) $* > $@.new
-	@cmp -s $@.new $@ && rm $@.new || mv $@.new $@
+	$(DEV) $* > $@.$$$$ && if cmp -s $@.$$$$ $@; then rm $@.$$$$; else mv $@.$$$$ $@; fi
 
 $(GEN)/.stamp: $(TRANSLATE) $(DB) $(ROM)
 	cd rom && sha1sum -c --quiet SHA1SUMS
@@ -203,13 +203,13 @@ rom-leaks: web-site
 	$(DEV) rom-leaks
 
 # FN="ADDR ..." or FN=all; without it, the hand-written files git sees as changed.
-verify: $(DEV) $(GEN)/.stamp $(NAMES)
+verify: $(DEV) $(ROM)
 	$(DEV) verify $(if $(STATES),--states $(STATES)) $(FN)
 
-next: $(DEV)
+next: $(DEV) $(ROM)
 	$(DEV) next $(or $(LIMIT),20)
 
-sync-points: $(DEV)
+sync-points: $(DEV) $(ROM)
 	$(DEV) sync-points $(FN)
 
 # REPORT is the file the game wrote when it stopped at a trap.

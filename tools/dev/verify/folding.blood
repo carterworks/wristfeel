@@ -1,0 +1,263 @@
+/// Finds the constants a rewrite computes: `LIMIT - 1` is a number it uses as much as one it writes out.
+namespace dev.verify
+
+const KEYWORDS: str = " break catch const continue else fails fn for if in let loop match move mut needs priv pub return while "
+
+/// A number that tokens compute.
+@derive(Copy)
+pub struct Folded {
+    pub value: u32
+    /// What a cast narrowed to `value`.
+    pub before_cast: Option<u32> = .None
+    /// Where its first token is.
+    pub start: u64
+}
+
+@derive(Copy, Eq)
+priv enum Shape { Cast, Binary, Other }
+
+priv struct Node {
+    shape: Shape = .Other
+    operator: str = ""
+    start: u64
+    end: u64
+    value: Option<u32> = .None
+    /// More than one literal.
+    is_compound: bool = false
+    children: Vec<Node> = []
+}
+
+priv struct Operand { node: view Node, is_negated: bool }
+
+pub fn folded(tokens: Vec<Token>) -> Vec<Folded> {
+    let found: Vec<Folded> = []
+    let at: u64 = 0
+    while at < tokens.len() {
+        if expression(tokens, at, 0) is .Some(node) {
+            node.add_constants(mut found)
+            at = node.end
+        } else {
+            at += 1
+        }
+    }
+    found
+}
+
+priv fn Node.add_constants(node: Node, mut found: Vec<Folded>) {
+    if node.value is .Some(value) {
+        if !node.is_compound { return }
+        let before_cast: Option<u32> = if node.shape == .Cast { node.before_casts() } else { .None }
+        found.push(Folded { value, before_cast, start: node.start })
+        return
+    }
+    let family = if node.operator == "-" { "+" } else { node.operator.clone() }
+    if node.shape != .Binary || !"+*&|^".contains(family) {
+        for child in node.children { child.add_constants(mut found) }
+        return
+    }
+    let operands: Vec<Operand> = []
+    node.add_operands(family, false, mut operands)
+    let at: u64 = 0
+    while at < operands.len() {
+        let first = operands[at]
+        let start = first.node.start
+        let total: Option<u32> = .None
+        let count: u64 = 0
+        while at + count < operands.len() && operands[at + count].node.value is .Some(value) {
+            let term = if operands[at + count].is_negated { 0u32.wrapping_sub(value) } else { value }
+            total = if total is .Some(sum) { applied(family, sum, term) } else { .Some(term) }
+            count += 1
+        }
+        if count < 2 {
+            first.node.add_constants(mut found)
+        } else if total is .Some(value) {
+            found.push(Folded { value, start })
+        }
+        at += std.num.max(count, 1)
+    }
+}
+
+priv fn Node.before_casts(node: Node) -> Option<u32> {
+    if node.shape == .Cast { node.children[0].before_casts() } else { node.value }
+}
+
+/// The operands of `a + b - c`, each with whether it is subtracted; the same for other operators.
+priv fn Node.add_operands(node: Node, family: str, is_negated: bool, mut found: Vec<Operand>) {
+    let is_difference = node.operator == "-"
+    if node.shape == .Binary && (node.operator == family || family == "+" && is_difference) {
+        node.children[0].add_operands(family, is_negated, mut found)
+        node.children[1].add_operands(family, is_negated != is_difference, mut found)
+    } else {
+        found.push(Operand { node, is_negated })
+    }
+}
+
+const ASSIGNMENT: u8 = 2
+
+priv fn precedence(operator: str) -> Option<u8> {
+    match operator {
+        "||" => .Some(4),
+        "&&" => .Some(5),
+        "|" => .Some(6),
+        "^" => .Some(7),
+        "&" => .Some(8),
+        "==" | "!=" => .Some(9),
+        "<" | "<=" | ">" | ">=" => .Some(10),
+        "<<" | ">>" => .Some(11),
+        "+" | "-" => .Some(12),
+        "*" | "/" | "%" => .Some(13),
+        _ => .None,
+    }
+}
+
+priv fn is_assignment(operator: str) -> bool {
+    operator.ends_with("=") && !(operator is "==" | "!=" | "<=" | ">=" | "..=")
+}
+
+priv fn applied(operator: str, left: u32, right: u32) -> Option<u32> {
+    let is_shift = right < 32
+    let truth = match operator {
+        "+" => return .Some(left.wrapping_add(right)),
+        "-" => return .Some(left.wrapping_sub(right)),
+        "*" => return .Some(left.wrapping_mul(right)),
+        "/" => return if right == 0 { .None } else { .Some(left / right) },
+        "%" => return if right == 0 { .None } else { .Some(left % right) },
+        "<<" => return if is_shift { .Some(left << right) } else { .None },
+        ">>" => return if is_shift { .Some(left >> right) } else { .None },
+        "&" => return .Some(left & right),
+        "|" => return .Some(left | right),
+        "^" => return .Some(left ^ right),
+        "==" => left == right,
+        "!=" => left != right,
+        "<" => left < right,
+        "<=" => left <= right,
+        ">" => left > right,
+        ">=" => left >= right,
+        "&&" => left != 0 && right != 0,
+        "||" => left != 0 || right != 0,
+        _ => return .None,
+    }
+    .Some(if truth { 1 } else { 0 })
+}
+
+priv fn cast(kind: str, value: u32) -> u32 {
+    match kind {
+        "to_u8" => value & 0xFF,
+        "to_i8" => value.to_i8().to_u32(),
+        "to_u16" => value & 0xFFFF,
+        "to_i16" => value.to_i16().to_u32(),
+        _ => value,
+    }
+}
+
+priv fn expression(tokens: Vec<Token>, at: u64, lowest: u8) -> Option<Node> {
+    let left = unary(tokens, at)?
+    while true {
+        let operator = text_at(tokens, left.end)
+        let start = left.start
+        let after = left.end + 1
+        if is_assignment(operator) && lowest <= ASSIGNMENT {
+            let .Some(right) = expression(tokens, after, ASSIGNMENT) else { return .Some(left) }
+            left = Node { start, end: right.end, children: [left, right] }
+            continue
+        }
+        let binding = precedence(operator) ?? 0
+        if binding == 0 || binding < lowest { return .Some(left) }
+        let .Some(right) = expression(tokens, after, binding + 1) else { return .Some(left) }
+        let end = right.end
+        left = joined_nodes(left, operator, right, end)
+    }
+    .None
+}
+
+/// What `operator` makes of two values.
+priv fn joined_nodes(move left: Node, operator: str, move right: Node, end: u64) -> Node {
+    let value: Option<u32> = .None
+    if left.value is .Some(one) && right.value is .Some(other) { value = applied(operator, one, other) }
+    let start = left.start
+    Node {
+        shape: .Binary,
+        operator: operator.clone(),
+        start,
+        end,
+        value,
+        is_compound: true,
+        children: [left, right],
+    }
+}
+
+priv fn unary(tokens: Vec<Token>, at: u64) -> Option<Node> {
+    let operator = text_at(tokens, at)
+    if !(operator is "-" | "!" | "~") { return .Some(postfix(tokens, primary(tokens, at)?)) }
+    let operand = unary(tokens, at + 1)?
+    let value: Option<u32> = .None
+    if operand.value is .Some(old) { value = .Some(if operator == "-" { 0u32.wrapping_sub(old) } else { ~old }) }
+    // `~BIT` is judged as BIT: its value depends on how wide BIT is.
+    let is_compound = operator == "-" || operand.is_compound
+    .Some(Node { start: at, end: operand.end, value, is_compound, children: [operand] })
+}
+
+priv fn primary(tokens: Vec<Token>, at: u64) -> Option<Node> {
+    let token = tokens.get_view(at)?
+    if token.kind == .Word && KEYWORDS.contains(" ${token.text} ") { return .None }
+    if token.kind is .Mark | .Odd {
+        if token.text != "(" { return .None }
+        let inner = expression(tokens, at + 1, 0)?
+        if text_at(tokens, inner.end) != ")" { return .None }
+        let (end, value, is_compound) = (inner.end + 1, inner.value, inner.is_compound)
+        return .Some(Node { start: at, end, value, is_compound, children: [inner] })
+    }
+    let value: Option<u32> = if token.kind == .Number { number(token.text) } else { .None }
+    .Some(Node { start: at, end: at + 1, value })
+}
+
+priv fn wrapping_operator(method: str) -> str {
+    match method {
+        "wrapping_add" => "+",
+        "wrapping_sub" => "-",
+        "wrapping_mul" => "*",
+        _ => "",
+    }
+}
+
+/// Adds the calls, indexes and members that follow a value. `left.wrapping_add(right)` and the like count as
+/// the operator they stand for.
+priv fn postfix(tokens: Vec<Token>, move node: Node) -> Node {
+    while true {
+        let start = node.start
+        let mark = text_at(tokens, node.end)
+        if mark == "." {
+            let method = text_at(tokens, node.end + 1)
+            let operator = wrapping_operator(method)
+            if !operator.is_empty() && expression(tokens, node.end + 3, 0) is .Some(right) {
+                let end = right.end
+                if text_at(tokens, end) == ")" {
+                    node = joined_nodes(node, operator, right, end + 1)
+                    continue
+                }
+            }
+            let is_cast = method.starts_with("to_") && reads(tokens, node.end + 2, "( )")
+            let end = node.end + (if is_cast { 4 } else { 2 })
+            let value: Option<u32> = .None
+            if is_cast && node.value is .Some(old) { value = .Some(cast(method, old)) }
+            let is_compound = is_cast && node.is_compound
+            let shape: Shape = if is_cast { .Cast } else { .Other }
+            node = Node { shape, start, end, value, is_compound, children: [node] }
+            continue
+        }
+        if mark != "(" && mark != "[" { return node }
+        let .Some(close) = closing(tokens, node.end) else { return node }
+        let at = node.end + 1
+        let children: Vec<Node> = [node]
+        while true {
+            if text_at(tokens, at) is "mut" | "move" { at += 1 }
+            let .Some(argument) = expression(tokens, at, ASSIGNMENT) else { break }
+            at = argument.end + 1
+            let goes_on = text_at(tokens, argument.end) == ","
+            children.push(argument)
+            if !goes_on { break }
+        }
+        node = Node { start, end: close + 1, children }
+    }
+    node
+}

@@ -1,0 +1,205 @@
+/// Reads a rewrite, and the original in C, as tokens for the checks of their text.
+namespace dev.verify
+
+@derive(Copy, Eq)
+pub enum TokenKind {
+    Word
+    Number
+    Literal
+    Mark
+    /// A character that neither language's code should have here.
+    Odd
+}
+
+pub struct Token {
+    pub kind: TokenKind
+    pub text: str
+    pub line: u64
+}
+
+/// Longer ones first.
+const MARKS: str = "..= <<= >>= :: -> => .. << >> && || ?? -= += *= /= %= &= ^= |= <= >= == !="
+const MARK_BYTES: str = "-[](){}.&*+~!/%<>^|?:;=,"
+/// After one of these a statement goes on in the next line, and before one that a space follows.
+const JOINS: str = " + - * / % & | ^ << >> && || ?? == != <= >= < > = += -= *= /= %= &= |= ^= <<= >>= . , : -> => "
+
+pub const TYPES: [str; 8] = ["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64"]
+
+priv fn is_word_byte(byte: u8) -> bool { std.text.is_ascii_alnum(byte) || byte == '_' }
+
+/// Where the token that starts at `start` ends, and what it is.
+priv fn scan(text: str, start: u64) -> (u64, TokenKind) {
+    let first = text.byte(start)
+    if is_word_byte(first) {
+        let end = start
+        while end < text.len() && is_word_byte(text.byte(end)) { end += 1 }
+        return (end, if first >= '0' && first <= '9' { .Number } else { .Word })
+    }
+    if first == '"' || first == '\'' {
+        let end = start + 1
+        while end < text.len() && text.byte(end) != first && text.byte(end) != '\n' {
+            end += if text.byte(end) == '\\' { 2 } else { 1 }
+        }
+        return (std.num.min(end + 1, text.len()), .Literal)
+    }
+    for mark in MARKS.split(" ") {
+        if text[start..].starts_with(mark) { return (start + mark.len(), .Mark) }
+    }
+    (start + 1, if MARK_BYTES.contains(text[start..start + 1]) { .Mark } else { .Odd })
+}
+
+/// Where the blanks and comments that start at `start` end.
+priv fn skip_blanks(text: str, start: u64) -> u64 {
+    let at = start
+    while at < text.len() {
+        let rest = text[at..]
+        if std.text.is_ascii_space(text.byte(at)) {
+            at += 1
+        } else if rest.starts_with("//") {
+            while at < text.len() && text.byte(at) != '\n' { at += 1 }
+        } else if rest.starts_with("/*") {
+            let length = rest.find("*/") ?? rest.len()
+            at = std.num.min(at + length + 2, text.len())
+        } else {
+            return at
+        }
+    }
+    at
+}
+
+pub fn c_tokens(text: str) -> Vec<Token> { scanned(text, false) }
+
+/// With a `;` where the end of a line ends a statement.
+pub fn blood_tokens(text: str) -> Vec<Token> { scanned(text, true) }
+
+priv fn scanned(text: str, lines_end_statements: bool) -> Vec<Token> {
+    let tokens: Vec<Token> = []
+    let brackets: Vec<str> = []
+    let line: u64 = 1
+    let at: u64 = 0
+    while true {
+        let start = skip_blanks(text, at)
+        let is_new_line = false
+        for index in at..start {
+            if text.byte(index) == '\n' {
+                line += 1
+                is_new_line = true
+            }
+        }
+        if start >= text.len() { return tokens }
+        let (end, kind) = scan(text, start)
+        let found: str = text[start..end].clone()
+        let in_brackets = !brackets.is_empty() && brackets[brackets.len() - 1] != "{"
+        if lines_end_statements && is_new_line && !in_brackets && !tokens.is_empty() {
+            let before = tokens[tokens.len() - 1]
+            let is_spaced = end < text.len() && std.text.is_ascii_space(text.byte(end))
+            let goes_on = JOINS.contains(" ${before.text} ")
+                || before.text == "{"
+                || before.text == ";"
+                || found == "."
+                || is_spaced && JOINS.contains(" $found ")
+            if !goes_on { tokens.push(Token { kind: .Mark, text: ";", line: before.line }) }
+        }
+        if kind == .Mark && "([{".contains(found) { brackets.push(found.clone()) }
+        if kind == .Mark && ")]}".contains(found) { let _ = brackets.try_pop() }
+        tokens.push(Token { kind, text: found, line })
+        at = end
+    }
+    tokens
+}
+
+pub fn text_at(tokens: Vec<Token>, at: u64) -> str { if at < tokens.len() { tokens[at].text.clone() } else { "" } }
+
+/// Whether the tokens from `at` on are the words of `texts`.
+pub fn reads(tokens: Vec<Token>, at: u64, texts: str) -> bool {
+    let place = at
+    for text in texts.split(" ") {
+        if place >= tokens.len() || tokens[place].text != text { return false }
+        place += 1
+    }
+    true
+}
+
+/// The value of an integer literal, as 32 bits.
+pub fn number(text: str) -> Option<u32> {
+    let digits = text.replace("_", "")
+    if digits.is_empty() || digits.byte(0) < '0' || digits.byte(0) > '9' { return .None }
+    let suffix = "u"
+    for name in TYPES { if digits.ends_with(name) { suffix = name.clone() } }
+    if digits.ends_with(suffix) { digits = digits[..digits.len() - suffix.len()].clone() }
+    let radix: u8 = 10
+    if digits.starts_with("0b") { radix = 2 }
+    if digits.starts_with("0x") { radix = 16 }
+    if radix != 10 { digits = digits[2..].clone() }
+    let value: Option<u64> = try std.num.parse_u64_radix(digits, radix)
+    .Some((value?).to_u32())
+}
+
+/// The number that is all there is from `start` to `end` besides brackets.
+pub fn lone_number(tokens: Vec<Token>, start: u64, end: u64) -> Option<u32> {
+    let only: Option<u64> = .None
+    for at in start..end {
+        if tokens[at].text == "(" || tokens[at].text == ")" { continue }
+        if only.is_some() { return .None }
+        only = .Some(at)
+    }
+    number(tokens[only?].text)
+}
+
+/// The bracket that closes the one at `open`.
+pub fn closing(tokens: Vec<Token>, open: u64) -> Option<u64> {
+    let depth: u64 = 0
+    for at in open..tokens.len() {
+        let text = tokens[at].text
+        if text == "(" || text == "[" || text == "{" { depth += 1 }
+        if text == ")" || text == "]" || text == "}" { depth = depth.saturating_sub(1) }
+        if depth == 0 { return .Some(at) }
+    }
+    .None
+}
+
+@derive(Copy, Eq)
+pub struct Span { pub start: u64, pub end: u64 }
+
+pub struct Call {
+    /// Where the function's name is.
+    pub name: u64
+    pub arguments: Vec<Span>
+}
+
+/// The function whose name is at `name`, called there.
+pub fn call_at(tokens: Vec<Token>, name: u64) -> Option<Call> {
+    if tokens[name].kind != .Word || text_at(tokens, name + 1) != "(" { return .None }
+    let close = closing(tokens, name + 1)?
+    let arguments: Vec<Span> = []
+    let start = name + 2
+    let depth: u64 = 0
+    for at in start..close {
+        let text = tokens[at].text
+        if text == "(" || text == "[" || text == "{" { depth += 1 }
+        if text == ")" || text == "]" || text == "}" { depth -= 1 }
+        if text == "," && depth == 0 {
+            arguments.push(Span { start, end: at })
+            start = at + 1
+        }
+    }
+    arguments.push(Span { start, end: close })
+    .Some(Call { name, arguments })
+}
+
+/// The calls of the machine's methods.
+pub fn steps(tokens: Vec<Token>) -> Vec<Call> {
+    let found: Vec<Call> = []
+    for at in 0..tokens.len() {
+        if !reads(tokens, at, "m .") || at > 0 && tokens[at - 1].text == "." { continue }
+        if at + 2 < tokens.len() && call_at(tokens, at + 2) is .Some(call) { found.push(call) }
+    }
+    found
+}
+
+/// Adds the places of the tokens in the arguments of `call`.
+pub fn add_arguments(call: Call, mut places: Set<u64>) {
+    for argument in call.arguments {
+        for at in argument.start..argument.end { places.insert(at) }
+    }
+}

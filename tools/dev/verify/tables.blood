@@ -1,0 +1,119 @@
+/// Which entries of a jump table the code before the jump can pick.
+namespace dev.verify
+
+/// The targets in db/tables.txt with the functions that a mask on the index leaves in reach, for the jumps that are
+/// in some function.
+priv fn widened(
+    functions: Vec<Function>,
+    program: translator.Program,
+    targets: std.BTreeMap<i64, Vec<i64>>,
+) -> std.BTreeMap<i64, Vec<i64>> {
+    let widened: std.BTreeMap<i64, Vec<i64>> = std.BTreeMap.new()
+    let in_rom: Set<i64> = []
+    for function in functions { if !function.ram { in_rom.insert(function.entry()) } }
+    for function in functions {
+        for insn in function.body.insns {
+            if widened.contains(insn.addr) { continue }
+            let found = targets.get_cloned(insn.addr) ?? continue
+            for target in picked(function, insn, program) ?? [] {
+                if in_rom.contains(target) { found.push(target) }
+            }
+            widened.insert(insn.addr, sorted_set(move found))
+        }
+    }
+    widened
+}
+
+priv fn picked(function: Function, jump: translator.Insn, program: translator.Program) -> Option<Vec<i64>> {
+    let operand = jump.src?
+    if operand.mode == .Ind { return loaded(function, jump.addr, operand.reg, program) }
+    if operand.mode != .Pcindex || operand.xareg { return .None }
+    let base = operand.value.to_i64()
+    .Some([translator.mask(base + offset) for offset in index_offsets(function, jump.addr, operand)?])
+}
+
+/// The places of the instructions that always run just before `address`, nearest first.
+priv fn straight_before(function: Function, address: i64, count: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    let here = address
+    let index = function.body.index_of(address) ?? 0
+    while index > 0 && found.len() < count {
+        index -= 1
+        for from in 0..function.successors.len() {
+            if from != index && function.successors[from].contains(here) { return found }
+        }
+        if !function.successors[index].contains(here) { return found }
+        found.push(index)
+        here = function.body.insns[index].addr
+    }
+    found
+}
+
+/// The offsets an index register can hold at `address`, when a mask bounds it.
+priv fn index_offsets(function: Function, address: i64, index: translator.EA) -> Option<Vec<i64>> {
+    if index.xlong { return .None }
+    let shift: u32 = 0
+    for place in straight_before(function, address, 8) {
+        let insn = function.body.insns[place]
+        if insn.op is .Movem | .Exg { return .None }
+        if !is_data_register(insn.dst, index.xreg) { continue }
+        if insn.size < 2 { return .None }
+        let source = insn.src?
+        if insn.op == .Add && is_data_register(insn.src, index.xreg) {
+            shift += 1
+        } else if insn.op is .Lsl | .Asl && source.mode == .Imm {
+            shift += source.value
+        } else if insn.op == .Andi && source.mode == .Imm {
+            let mask = source.value & 0xFFFF
+            let offsets = [(value << (shift & 31)).to_i16().to_i64() for value in 0..=mask if value & ~mask == 0]
+            return .Some(sorted_set(move offsets))
+        } else {
+            return .None
+        }
+    }
+    .None
+}
+
+priv fn is_table(operand: Option<translator.EA>, pointer: u8) -> bool {
+    if operand is .Some(operand) { operand.mode == .Index && operand.reg == pointer } else { false }
+}
+
+priv fn to_register(insn: translator.Insn, register: u8) -> bool {
+    if insn.dst is .Some(operand) { operand.reg == register } else { false }
+}
+
+/// The targets of a jump through register `pointer`, loaded from a table of addresses or of distances.
+priv fn loaded(function: Function, site: i64, pointer: u8, program: translator.Program) -> Option<Vec<i64>> {
+    let before = straight_before(function, site, 4)
+    let nearest = before.get_cloned(0)?
+    let load: view translator.Insn = function.body.insns[nearest]
+    let holds_addresses = load.op == .Movea && load.size == 4
+    let holds_distances = load.op == .Adda && load.size == 2
+    if !to_register(load, pointer) || !(holds_addresses || holds_distances) { return .None }
+    let source = load.src?
+    let read_by: u64 = 0
+    if !is_table(load.src, pointer) {
+        if holds_addresses || source.mode != .Dreg { return .None }
+        read_by = 1
+        let read = function.body.insns[before.get_cloned(1)?]
+        let is_read = read.op == .Move && read.size == 2 && is_data_register(read.dst, source.reg)
+        if !is_read || !is_table(read.src, pointer) { return .None }
+    }
+    let read = function.body.insns[before[read_by]]
+    let index = read.src?
+    let table = function.body.insns[before.get_cloned(read_by + 1)?]
+    let base = table.src?
+    if table.op != .Lea || !to_register(table, pointer) || !(base.mode is .Pcdisp | .Absl | .Absw) { return .None }
+    if index.xareg { return .None }
+    let start = (base.value & 0xFF_FFFF).to_i64()
+    let targets: Vec<i64> = []
+    for offset in index_offsets(function, read.addr, index)? {
+        let place = start + index.disp.to_i64() + offset
+        if holds_addresses {
+            if program.image().read(place, 4) is .Some(address) { targets.push(translator.mask(address.to_i64())) }
+        } else if program.image().read(place, 2) is .Some(distance) {
+            targets.push(translator.mask(start + distance.to_i16().to_i64()))
+        }
+    }
+    .Some(targets)
+}

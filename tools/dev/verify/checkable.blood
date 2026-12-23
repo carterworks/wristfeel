@@ -1,0 +1,108 @@
+/// Which functions the harness can check: it runs one function alone, with ROM and RAM but no hardware.
+namespace dev.verify
+
+pub struct Checkable {
+    code: view Code
+    rom_size: u32
+    /// For each function, how it may reach the hardware, if it may.
+    hardware: Vec<Option<str>>
+    /// The functions that hold each instruction.
+    owners: Map<i64, Vec<i64>>
+}
+
+@derive(Copy, Eq, Ord)
+priv struct Row { insns: u64, loops: u64, memory: u64, bytes: u32, entry: i64 }
+
+pub fn Checkable.new(code: Code, rom_size: u64) -> Checkable {
+    let owners: Map<i64, Vec<i64>> = []
+    for function in code.functions {
+        for insn in function.body.insns {
+            let known = owners.remove(insn.addr) ?? []
+            known.push(function.entry())
+            owners.insert(insn.addr, known)
+        }
+    }
+    Checkable { code, rom_size: rom_size.to_u32(), hardware: hardware_accesses(code), owners }
+}
+
+/// Why the harness cannot check `entry`: empty when it can.
+pub fn Checkable.problems(checkable: Checkable, entry: i64) -> Vec<str> {
+    let place = checkable.code.index_of(entry) ?? return ["not a function in the analysis"]
+    let function = checkable.code.functions[place]
+    let problems: Vec<str> = []
+    let owners: Set<i64> = []
+    for insn in function.body.insns {
+        for owner in checkable.owners.get_cloned(insn.addr) ?? [] { owners.insert(owner) }
+    }
+    if owners.len() > 1 { problems.push("shared by ${owners.len() - 1} other function(s)") }
+    if function.ram { problems.push("in a RAM segment") }
+    if !function.calls.is_empty() { problems.push("makes ${function.calls.len()} call(s)") }
+    if function.exits.is_empty() { problems.push("has no exit") }
+    for exit in function.exits {
+        let site = translator.hex06(exit.site)
+        match exit.kind {
+            .Tail | .Return(.Rts) => {}
+            .Jump => {
+                if exit.target is .Some(target) {
+                    problems.push("exit $site is a jump to ${translator.hex06(target)}, not an entry")
+                }
+            }
+            .Return(_) | .Trap | .Stop => problems.push("exit $site is not rts"),
+        }
+    }
+    for insn in function.body.insns { checkable.add_problems(insn, mut problems) }
+    if checkable.hardware[place] is .Some(why) { problems.push("may access C00000-DFFFFF ($why)") }
+    problems
+}
+
+priv fn Checkable.add_problems(checkable: Checkable, insn: translator.Insn, mut problems: Vec<str>) {
+    let address = translator.hex06(insn.addr)
+    if insn.op is .MoveToSr | .OriSr | .AndiSr | .EoriSr | .Rte | .Reset { problems.push("contains ${insn.op.name()}") }
+    for operand in operands(insn) {
+        let place = operand.value & 0xFF_FFFF
+        let is_absolute = operand.mode is .Absw | .Absl | .Pcdisp | .Pcindex
+        if is_absolute && place >= checkable.rom_size && place < RAM_START {
+            problems.push("absolute address ${translator.hex06(place.to_i64())} of $address is outside ROM/RAM")
+        }
+    }
+    let written = insn.dst ?? return
+    let place = written.value & 0xFF_FFFF
+    let only_reads = insn.op is .Cmp | .Cmpa | .Cmpi | .Cmpm | .Tst | .Btst
+    if !only_reads && written.mode is .Absw | .Absl && place < checkable.rom_size {
+        problems.push("$address writes to ROM address ${translator.hex06(place.to_i64())}")
+    }
+}
+
+/// Prints the functions that can be converted now, easiest first.
+pub fn Checkable.print_next(
+    checkable: Checkable,
+    done: Set<i64>,
+    names: Map<i64, str>,
+    most: u64,
+) needs { std.sys.Stdio } fails { dev.Failure } {
+    let rows: Vec<Row> = []
+    for function in checkable.code.functions {
+        let entry = function.entry()
+        let is_open = function.calls.is_empty() && !done.contains(entry)
+        if !is_open || !checkable.problems(entry).is_empty() { continue }
+        let bytes: u32 = 0
+        let memory: u64 = 0
+        for insn in function.body.insns {
+            bytes += insn.length
+            for operand in operands(insn) {
+                if !(operand.mode is .Dreg | .Areg | .Imm | .Pcdisp | .Pcindex) { memory += 1 }
+            }
+        }
+        let loops = Leaf.new(function).loops.len()
+        rows.push(Row { insns: function.body.insns.len(), loops, memory, bytes, entry })
+    }
+    rows.sort_unstable()
+    let text = ""
+    for index in 0..std.num.min(most, rows.len()) {
+        let Row { insns, loops, memory, bytes, entry } = rows[index]
+        let name = names.get_cloned(entry) ?? "-"
+        text.push("${translator.hex06(entry)} insns=$insns bytes=$bytes loops=$loops mem=$memory $name\n")
+    }
+    let all = "${done.len()} of ${checkable.code.functions.len()} functions are hand-written"
+    dev.system.print("$text$all; ${rows.len()} more can be verified now\n")?
+}

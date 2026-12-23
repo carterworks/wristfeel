@@ -1,0 +1,140 @@
+/// What the callers of a function leave in a register that counts one of its loops.
+namespace dev.verify
+
+const MOST_VALUES: u64 = 16
+
+/// A data register that counts loops from a value the caller passes.
+pub struct Counter {
+    pub register: u8
+    /// The places of its loops in the leaf's list.
+    pub loops: Vec<u64>
+    /// The low words the callers pass, in order.
+    pub values: Vec<u16> = []
+    /// Why there may be others.
+    pub unknown: Vec<str> = []
+}
+
+priv fn passed_counters(leaf: Leaf) -> Vec<Counter> {
+    let found: Vec<Counter> = []
+    for register in 0u8..8 {
+        let loops: Vec<u64> = []
+        for index in 0..leaf.loops.len() {
+            let Loop { head, back } = leaf.loops[index]
+            let insn = leaf.insn(back)
+            if insn.op == .Dbcc && to_register(insn, register) && comes_from_caller(leaf, head, back, register) {
+                loops.push(index)
+            }
+        }
+        if !loops.is_empty() { found.push(Counter { register, loops }) }
+    }
+    found
+}
+
+priv fn comes_from_caller(leaf: Leaf, head: i64, back: i64, register: u8) -> bool {
+    let work = leaf.entrances(head, leaf.loop_body(head, back))
+    if head == leaf.entry { work.push(head) }
+    let seen: Set<i64> = []
+    while work.try_pop() is .Some(address) {
+        if !seen.insert(address) { continue }
+        let insn = leaf.insn(address)
+        let adjusts = insn.op is .Dbcc | .Addq | .Subq
+        if writes_data_register(insn, register) && !adjusts { return false }
+        work.append_copy(leaf.predecessors(address))
+    }
+    seen.contains(leaf.entry)
+}
+
+/// The counters of a leaf, each with what the function's callers pass in it.
+pub fn counters(code: Code, leaf: Leaf, rom: [u8]) -> Vec<Counter> {
+    let found = passed_counters(leaf)
+    if found.is_empty() { return found }
+    let name = translator.hex06(leaf.entry)
+    let callers = code.callers(leaf.entry)
+    callers.retain { caller => caller.entry != leaf.entry }
+    let unknown = stray_references(code, rom, leaf.entry)
+    if callers.is_empty() {
+        unknown.insert(0, "the call graph records no caller of $name") catch { NotFound {} => assert false }
+    }
+    for counter in mut found {
+        counter.unknown = unknown.clone()
+        for caller in callers {
+            let .Some(function) = code.function(caller.entry) else { continue }
+            counter.look_before(Leaf.new(function), caller.site)
+        }
+        counter.values = sorted_set_of_words(counter.values)
+        let count = counter.values.len()
+        if count > MOST_VALUES { counter.unknown.push("the callers load $count values, more than $MOST_VALUES") }
+    }
+    found
+}
+
+priv fn sorted_set_of_words(words: Vec<u16>) -> Vec<u16> {
+    let sorted = words.clone()
+    sorted.sort_unstable()
+    sorted.dedup()
+    sorted
+}
+
+priv fn Counter.look_before(mut counter: Counter, caller: Leaf, site: i64) {
+    let name = translator.hex06(caller.entry)
+    let work: Vec<i64> = caller.predecessors(site)
+    if work.is_empty() { counter.unknown.push("nothing in $name runs before ${translator.hex06(site)}") }
+    let seen: Set<i64> = []
+    while work.try_pop() is .Some(address) {
+        if !seen.insert(address) { continue }
+        let insn = caller.insn(address)
+        let here = translator.hex06(address)
+        if immediate_load(insn, counter.register) is .Some(value) {
+            counter.values.push(value)
+        } else if writes_data_register(insn, counter.register) {
+            counter.unknown.push("$here writes it with ${insn.op.name()}")
+        } else if insn.flow is .Call | .Callind {
+            counter.unknown.push("the call at $here, before ${translator.hex06(site)}, may change it")
+        } else {
+            let before = caller.predecessors(address)
+            work.append_copy(before)
+            if address == caller.entry {
+                counter.unknown.push("$name passes on its own caller's")
+            } else if before.is_empty() {
+                counter.unknown.push("nothing in $name is known to reach $here")
+            }
+        }
+    }
+}
+
+/// What is known of the words outside every analysed instruction that may name `entry`.
+priv fn stray_references(code: Code, rom: [u8], entry: i64) -> Vec<str> {
+    let found: Vec<str> = []
+    let place: u64 = 0
+    while place + 4 <= rom.len() {
+        let opcode = rom[place].to_u16() << 8 | rom[place + 1].to_u16()
+        let extension = rom[place + 2].to_u16() << 8 | rom[place + 3].to_u16()
+        let after = place.to_i64() + 2
+        let is_short = opcode is 0x4EB8 | 0x4EF8 | 0x4878 || opcode & 0xF1FF == 0x41F8
+        let is_relative = opcode is 0x4EBA | 0x4EFA | 0x487A
+            || opcode & 0xF1FF == 0x41FA
+            || opcode & 0xF0F8 == 0x50C8
+        let distance: Option<i64> = if is_relative { .Some(extension.to_i16().to_i64()) } else { .None }
+        if opcode & 0xF000 == 0x6000 && opcode & 0xFF != 0xFF {
+            distance = .Some(if opcode & 0xFF == 0 {
+                extension.to_i16().to_i64()
+            } else {
+                opcode.to_i8().to_i64()
+            })
+        }
+        let form = ""
+        if opcode.to_i64() << 16 | extension.to_i64() == entry {
+            form = "a 32-bit word"
+        } else if is_short && entry < 0x8000 && extension.to_i64() == entry {
+            form = "an abs.w reference"
+        } else if distance is .Some(distance) && after + distance == entry {
+            form = "a pc-relative reference"
+        }
+        if form != "" && !code.is_instruction_byte(place.to_i64()) {
+            let names = "$form naming ${translator.hex06(entry)} at ${translator.hex06(place.to_i64())}"
+            found.push("$names lies outside every analysed function")
+        }
+        place += 2
+    }
+    found
+}

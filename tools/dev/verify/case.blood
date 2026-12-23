@@ -1,0 +1,173 @@
+/// Writes what the harness needs to check one function: its facts and starting states, and the original.
+namespace dev.verify
+
+/// How often a state written by hand is tried, each time with other values around it.
+const VARIANTS: u64 = 64
+
+/// A jump table: where it stands, and where the jump at `site` goes through it.
+priv struct JumpTable { bases: Vec<u32>, targets: Vec<i64> }
+
+/// How a function is left.
+priv struct Exits {
+    exits: Vec<compare.Exit>
+    jump_targets: Vec<compare.JumpTarget>
+    /// The tables that jumps index with an address register.
+    passed_tables: Vec<u32>
+    /// Where each jump through a table goes.
+    tables: Vec<Vec<i64>>
+}
+
+/// The C file that holds the original, with every function it leaves for reporting that instead.
+pub fn original_source(translated: str, entry: i64) -> str {
+    let layout = compare.cpu_layout_check()
+    let source = "${translator.PROCESSOR}${compare.ORIGINAL_DECLARATIONS}$layout"
+    let left_for: Vec<str> = []
+    for token in c_tokens(translated) {
+        if token.kind == .Word && token.text.starts_with("fn_") && token.text.len() == 9 { left_for.push(token.text.clone()) }
+    }
+    left_for.sort()
+    left_for.dedup()
+    for function in left_for {
+        let target = function[3..]
+        source.push("\nvoid $function(struct cpu *c)\n{\n  verify_leaf_original_exit(c, 0x${target}u);\n}\n")
+    }
+    let declared = translator.prototype(entry)
+    let wrapper = translator.wrapper_code("rewrite", entry)
+    let ending = compare.ending("orig_${translator.hex06(entry)}", "rewrite")
+    "$source\n$translated\n$declared\n$wrapper$ending"
+}
+
+priv fn table_of(database: translator.Database, site: i64) -> Option<JumpTable> fails { translator.Error } {
+    let found: Option<JumpTable> = .None
+    for line in translator.content_lines(database.tables) {
+        let fields = dev.system.words(line.text)
+        if fields.len() < 2 || translator.parse_hex(fields[0])? != site { continue }
+        let bases = [translator.parse_hex(base)?.to_u32() for base in fields[1].split(",")]
+        let targets = [translator.parse_hex(fields[index])? for index in 2..fields.len()]
+        found = .Some(JumpTable { bases, targets: sorted_set(move targets) })
+    }
+    found
+}
+
+/// Fails when a sync point is no instruction, or when a loop has none.
+priv fn check_sync(leaf: Leaf, sync: Vec<i64>) fails { dev.Failure } {
+    for point in sync {
+        if leaf.contains(point) { continue }
+        fail dev.Failure { message: "sync point ${translator.hex06(point)} is not an instruction start" }
+    }
+    let looping = [insn.addr for insn in leaf.body.insns if !sync.contains(insn.addr)]
+    let count = looping.len() + 1
+    while looping.len() < count {
+        count = looping.len()
+        let left = [address for address in looping if goes_on_in(leaf, address, looping)]
+        looping = left
+    }
+    if looping.get_cloned(0) is .Some(address) {
+        fail dev.Failure {
+            message: "the control-flow cycle after ${translator.hex06(address)} has no sync point"
+        }
+    }
+}
+
+priv fn goes_on_in(leaf: Leaf, address: i64, places: Vec<i64>) -> bool {
+    leaf.successors(address).view_of().any({ next => places.contains(next) })
+}
+
+priv fn Exits.of(leaf: Leaf, function: Function, database: translator.Database) -> Exits fails { translator.Error } {
+    let found = Exits { exits: [], jump_targets: [], passed_tables: [], tables: [] }
+    for exit in function.exits {
+        let insn = leaf.insn(exit.site)
+        let site = exit.site.to_u32()
+        let target = exit.target ?? 0
+        let is_return = exit.kind is .Return(_) | .Trap | .Stop
+        let is_computed = !is_return && exit.target.is_none()
+        let kind: compare.ExitKind = .Jump
+        if is_return { kind = .Return }
+        if is_computed { kind = .Computed }
+        if !is_return && !is_computed && target == insn.next_addr() { kind = .Fall }
+        found.exits.push(compare.Exit { site, target: target.to_u32(), kind })
+        if !is_computed { continue }
+        let JumpTable { bases, targets } = table_of(database, exit.site)? ?? continue
+        if has_mode(insn.src, .Index) { found.passed_tables.append_copy(bases) }
+        for target in targets { found.jump_targets.push(compare.JumpTarget { site, target: target.to_u32() }) }
+        found.tables.push(targets)
+    }
+    found.passed_tables.sort_unstable()
+    found.passed_tables.dedup()
+    found
+}
+
+priv fn case_insns(leaf: Leaf, facts: Facts, sync: Vec<i64>) -> Vec<compare.Insn> {
+    let found: Vec<compare.Insn> = []
+    for insn in leaf.body.insns {
+        let is_sync = sync.contains(insn.addr)
+        let is_dead = !facts.live.contains(insn.addr)
+        found.push(compare.Insn { address: insn.addr.to_u32(), effects: effects_of(insn), is_sync, is_dead })
+    }
+    found
+}
+
+priv fn case_edges(leaf: Leaf, facts: Facts) -> Vec<compare.Edge> {
+    let found: Vec<compare.Edge> = []
+    for edge in leaf.edges {
+        let is_dead = facts.never_taken.contains(edge) || !facts.live.contains(edge.from)
+        found.push(compare.Edge { from: edge.from.to_u32(), to: edge.to.to_u32(), is_dead })
+    }
+    found
+}
+
+/// The data for the harness: `literals` are the numbers the rewrite mentions.
+pub fn Original.case(
+    original: Original,
+    code: Code,
+    function: Function,
+    literals: Vec<u32>,
+    by_hand: Vec<Vec<compare.Constraint>>,
+    seed: u64,
+) -> compare.Case fails { dev.Failure } {
+    let leaf = Leaf.new(function)
+    let facts = Facts.new(code, leaf, original.rom)
+    let sync = original.sync.get_cloned(leaf.entry) ?? []
+    sync.push(leaf.entry)
+    check_sync(leaf, sync)?
+    let unknown = facts.unknown_counters()
+    if !unknown.is_empty() {
+        fail dev.Failure { message: "caller_counter_unknown\n${std.text.join(unknown, "\n")}" }
+    }
+    let exits = Exits.of(leaf, function, original.database) catch { error => fail failed(move error) }
+    let pool = interesting_numbers(leaf, exits.tables, literals, seed.wrapping_add(2))
+    let paired = paired_states(leaf, literals, pool, seed)
+    let repeats = if paired.is_empty() { 1 } else { VARIANTS }
+    let loops: Vec<compare.Loop> = []
+    for index in 0..leaf.loops.len() {
+        let Loop { head, back } = leaf.loops[index]
+        let impossible = facts.impossible_counts[index].clone()
+        loops.push(compare.Loop { head: head.to_u32(), back: back.to_u32(), impossible })
+    }
+    let counters: Vec<compare.Counter> = []
+    let counted: Vec<Vec<compare.Constraint>> = []
+    for Counter { register, loops, values, .. } in facts.counters {
+        let highest: u16 = if values.is_empty() { 0 } else { values[values.len() - 1] }
+        counters.push(compare.Counter { register, loops: loops.clone(), values: values.len(), highest })
+        for value in values {
+            let at = register.to_u32()
+            counted.push([compare.Constraint { place: .DataWord, at, value: value.to_u32() }])
+        }
+    }
+    let Exits { exits, jump_targets, passed_tables, .. } = exits
+    compare.Case {
+        insns: case_insns(leaf, facts, sync),
+        edges: case_edges(leaf, facts),
+        loops,
+        exits,
+        jump_targets,
+        passed_tables,
+        divides: facts.divides.clone(),
+        counters,
+        pool,
+        by_hand: compare.ByHand { states: by_hand.clone(), repeats },
+        counted,
+        paired,
+        variants: VARIANTS / repeats,
+    }
+}

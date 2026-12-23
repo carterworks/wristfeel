@@ -4,7 +4,7 @@ namespace dev
 /// Why a command stopped, for the person who ran it.
 pub struct Failure { pub message: str }
 
-const USAGE: str = "usage: ristar-dev names | functions | verify [--states N] [--seed N] [all | ADDR...] | next COUNT | sync-points ADDR | limits | rom-leaks | movies [--all | --record] | serve [--port N] [--test-rom] [--plain-host] | notices | trap-to-db REPORT"
+const USAGE: str = "usage: ristar-dev names | functions | verify [--states N] [--seed N] [all | ADDR...] | next COUNT | sync-points ADDR | hand-rules | limits | rom-leaks | movies [--all | --record] | serve [--port N] [--test-rom] [--plain-host] | notices | trap-to-db REPORT"
 
 priv fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails { Failure } {
     let command: str = arguments.get_cloned(0) ?? ""
@@ -12,9 +12,10 @@ priv fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails {
     match (command.clone(), options.len()) {
         ("names", 0) => names.write()?
         ("functions", 0) => functions.write()?
-        ("verify", _) => not_ported(command)?
-        ("next", 1) => not_ported(command)?
-        ("sync-points", 1) => not_ported(command)?
+        ("verify", _) => verify.run(options)?
+        ("next", 1) => verify.print_next(options[0])?
+        ("sync-points", 1) => verify.print_sync_points(options[0])?
+        ("hand-rules", 0) => hand_rules.check()?
         ("limits", 0) => limits.check()?
         ("rom-leaks", 0) => rom_leaks.check()?
         ("movies", 0) => movies.check(false)?
@@ -25,10 +26,6 @@ priv fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails {
         ("trap-to-db", 1) => trap_to_db.run(options[0])?
         _ => fail Failure { message: USAGE }
     }
-}
-
-priv fn not_ported(command: str) fails { Failure } {
-    fail Failure { message: "$command is not ported yet" }
 }
 
 pub fn main() -> u8 {

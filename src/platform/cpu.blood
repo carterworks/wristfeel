@@ -148,6 +148,12 @@ pub fn Machine.jump(mut m: Machine, target: u32, from: u32) -> Exit {
     Exit { is_jump: true }
 }
 
+/// The status register.
+pub fn Machine.status(m: Machine) -> u16 {
+    let flags = m.cpu.c.shifted_into(m.cpu.v.shifted_into(m.cpu.z.shifted_into(m.cpu.n.shifted_into(m.cpu.x.shifted_into(0)))))
+    m.cpu.is_supervisor.to_u16() << 13 | m.cpu.interrupt_mask.to_u16() << 8 | flags.to_u16()
+}
+
 /// Stops the program as the original's divide at `pc` would.
 @cold
 pub fn Machine.divide_by_zero(mut m: Machine, pc: u32) needs { Game } {

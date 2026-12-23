@@ -1,0 +1,40 @@
+/// Instructions as text.
+namespace dev.verify
+
+const CONDITIONS: [str; 16] = [
+    "t", "f", "hi", "ls", "cc", "cs", "ne", "eq", "vc", "vs", "pl", "mi", "ge", "lt", "gt", "le",
+]
+
+/// The name of register `number`, 8 and up being the address registers.
+pub fn register_name(number: u8) -> str { if number < 8 { "d$number" } else { "a${number - 8}" } }
+
+priv fn operand_text(operand: translator.EA) -> str {
+    let translator.EA { reg, disp, value, .. } = operand
+    let index = "${register_name(index_number(operand))}.${if operand.xlong { "l" } else { "w" }}"
+    match operand.mode {
+        .Dreg => "d$reg",
+        .Areg => "a$reg",
+        .Ind => "(a$reg)",
+        .Postinc => "(a$reg)+",
+        .Predec => "-(a$reg)",
+        .Disp => "$disp(a$reg)",
+        .Index => "$disp(a$reg,$index)",
+        .Pcindex => "$$${translator.hex06(value.to_i64())}(pc,$index)",
+        .Imm => "#$$${translator.hex(value.to_i64(), 1)}",
+        .Absw | .Absl | .Pcdisp => "$$${translator.hex06((value & 0xFF_FFFF).to_i64())}",
+    }
+}
+
+pub fn instruction_text(insn: translator.Insn) -> str {
+    let size = match insn.size {
+        1 => ".b",
+        2 => ".w",
+        4 => ".l",
+        _ => "",
+    }
+    let condition = if insn.cond is .Some(condition) { " ${CONDITIONS[condition.to_u64()]}" } else { "" }
+    let texts = [operand_text(operand) for operand in operands(insn)]
+    for register in listed_registers(insn) { texts.push(register_name(register)) }
+    if insn.target is .Some(target) { texts.push("$$${translator.hex06(target)}") }
+    "${insn.op.name()}$size$condition ${std.text.join(texts, ",")}"
+}

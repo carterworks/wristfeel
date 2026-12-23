@@ -1,0 +1,147 @@
+/// Compares rewrites with the original from many starting states.
+namespace dev.verify
+
+const HAND_WRITTEN: str = "src/game/hand"
+
+priv struct Checker {
+    original: view Original
+    code: view Code
+    checkable: Checkable
+    /// The names in db/names, in Blood, and the numbers they stand for.
+    names: str
+    numbers: Map<str, str>
+    harness: str
+    work: str
+    request: Request
+}
+
+priv fn Request.read(arguments: Vec<str>, original: Original) -> Request needs { std.sys.Host } fails { dev.Failure } {
+    let seed: u64 = 0
+    let bytes = std.sys.Random.bytes(8) catch { _ => fail dev.Failure { message: "no random numbers" } }
+    for byte in bytes { seed = seed << 8 | byte.to_u64() }
+    let request = Request { functions: [], states: 20000, seed }
+    let at: u64 = 0
+    while at < arguments.len() {
+        let argument = arguments[at]
+        if argument is "--states" | "--seed" {
+            let value = dev.system.parse_number(arguments.get_cloned(at + 1) ?? "")?
+            if argument == "--seed" { request.seed = value } else { request.states = value }
+            at += 2
+            continue
+        }
+        if argument == "all" && at + 1 == arguments.len() {
+            request.functions = sorted_set([entry for entry in original.sync.keys_view()])
+            return request
+        }
+        request.functions.push(translator.parse_hex(argument) catch { error => fail failed(move error) })
+        at += 1
+    }
+    if request.functions.is_empty() { request.functions = changed_functions()? }
+    request
+}
+
+/// The hand-written functions git sees as changed.
+priv fn changed_functions() -> Vec<i64> needs { std.sys.Process } fails { dev.Failure } {
+    let listed = dev.system.output_of("git", ["status", "--porcelain", "-uall", "--", HAND_WRITTEN])?
+    let entries: Vec<i64> = []
+    for name in listed.split("$HAND_WRITTEN/fn_") {
+        let address = name.split(".")[0]
+        if address.len() == 6 && (try translator.parse_hex(address)) is .Ok(entry) { entries.push(entry) }
+    }
+    sorted_set(move entries)
+}
+
+/// The registers the instructions name, and the stack pointer.
+priv fn named_registers(function: Function) -> Set<str> {
+    let registers: Set<str> = ["a7"]
+    for insn in function.body.insns {
+        for operand in operands(insn) {
+            match operand.mode {
+                .Dreg => registers.insert("d${operand.reg}"),
+                .Areg | .Ind | .Postinc | .Predec | .Disp | .Index => registers.insert("a${operand.reg}"),
+                .Imm | .Absw | .Absl | .Pcdisp | .Pcindex => false,
+            }
+            if operand.mode is .Index | .Pcindex { registers.insert(register_name(index_number(operand))) }
+        }
+        for register in listed_registers(insn) { registers.insert(register_name(register)) }
+    }
+    registers
+}
+
+/// Returns what the harness covered.
+priv fn Checker.check(
+    checker: Checker,
+    entry: i64,
+) -> str needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
+    let original = checker.original
+    let problems = checker.checkable.problems(entry)
+    let .Some(function) = checker.code.function(entry) else { fail dev.Failure { message: "not eligible: ${problems[0]}" } }
+    if !problems.is_empty() { fail dev.Failure { message: "not eligible: ${std.text.join(problems, "; ")}" } }
+    let address = translator.hex06(entry)
+    let .Some(name) = original.names.lookup(entry) else {
+        fail dev.Failure { message: "add a name for $address to db/names/functions.txt" }
+    }
+    let .Some(sync) = original.sync.lookup(entry) else {
+        fail dev.Failure { message: "add '$address sync=...' to src/game/replacements.txt" }
+    }
+    let body = original.program.function_body(function.body, "orig_$address") catch { error => fail failed(move error) }
+    let start = "$HAND_WRITTEN/fn_$address"
+    let text = dev.system.read_text("$start.blood")?
+    let rules = Rules {
+        entry,
+        translated: body.text,
+        instructions: function.body.insns.len(),
+        registers: named_registers(function),
+        sync,
+        names: checker.numbers,
+    }
+    let judged = rules.judge(text)?
+    if !judged.problems.is_empty() { fail dev.Failure { message: std.text.join(judged.problems, "\n") } }
+
+    let has_states = std.sys.Fs.exists("$start.states.txt") catch { error => fail dev.system.failed(error) }
+    let by_hand = if has_states { states_by_hand(dev.system.read_text("$start.states.txt")?)? } else { [] }
+    let case = original.case(checker.code, function, judged.numbers, by_hand, checker.request.seed)?
+    let work = "${checker.work}/$address"
+    make_directory(work)?
+    dev.system.write_text("$work/case.json", std.json.encode(case))?
+    dev.system.write_text("$work/original.c", original_source(rules.translated, entry))?
+    write_package("$work/source", entry, name, checker.names, text)?
+    let symbol = translator.hand_symbol(entry)
+    let covered = compare_with(.Optimized, symbol, work, checker.harness, checker.request)?
+    let _ = compare_with(.Checked, symbol, work, checker.harness, checker.request)?
+    covered
+}
+
+/// Compares hand-written functions with the original: `all`, those named, or those git sees as changed.
+pub fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
+    let original = Original.read()?
+    let request = Request.read(arguments, original)?
+    let code = original.code()?
+    std.sys.Fs.make_dir_all(WORK) catch { error => fail dev.system.failed(error) }
+    let work = std.sys.Fs.resolve(WORK) catch { error => fail dev.system.failed(error) }
+    let harness = std.sys.Fs.with_lock(BUILD_LOCK, .Exclusive) { build_harness(work)? } catch {
+        dev.Failure { message } => fail dev.Failure { message }
+        std.sys.IoError { kind, path } => fail dev.system.failed(std.sys.IoError { kind, path })
+    }
+    let names = dev.names.text()?
+    let numbers = numbers_by_name(names)
+    let checkable = Checkable.new(code, original.rom.len())
+    let checker = Checker { original, code, checkable, names, numbers, harness, work, request }
+    let functions = checker.request.functions.clone()
+    let seed = checker.request.seed
+    let passed = std.tasks.for_n_bounded(functions.len(), dev.parallel.jobs()) { index =>
+        let started = std.sys.Clock.now()
+        let result = try checker.check(functions[index])
+        let tenths = (std.sys.Clock.now() - started) / 100_000_000
+        let name = "verify ${translator.hex06(functions[index])}"
+        let line = match result {
+            .Ok(covered) => "PASS: $name $covered seed=$seed ${tenths / 10}.${tenths % 10}s\n",
+            .Err(dev.Failure { message }) => "FAIL: $name seed=$seed $message\n",
+        }
+        (try dev.system.print(line)).is_ok() && line.starts_with("PASS")
+    }
+    let failed: u64 = 0
+    for passed in passed { if !passed { failed += 1 } }
+    if failed > 0 { fail dev.Failure { message: "$failed of ${functions.len()} functions failed" } }
+    dev.system.print("PASS: verify functions=${functions.len()}\n")?
+}
