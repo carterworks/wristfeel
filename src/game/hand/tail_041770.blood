@@ -1,0 +1,32 @@
+namespace game
+
+priv const RESPONSE_JUMPS: u32 = 0x04179C
+
+pub fn object_terrain_response(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041770)?
+    let object = m.cpu.a[0].long()
+    let scaled_passed_d0 = m.cpu.d[0].word() << 4
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, m.cpu.a[1].long())
+    m.cpu.d[0].set_word(scaled_passed_d0)
+    m.cpu.a[2].set_long(TERRAIN_RESPONSE_TABLE)
+    m.charge(42 + 56 + 84 + 112)
+    if level_flag & 1 != 0 {
+        m.cpu.a[2].set_long(TERRAIN_RESPONSE_LEVEL_FLAG_TABLE)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let terrain_response_bits = player_object_layout.TERRAIN_RESPONSE_BITS.read(mut m, object)
+    let at_a2 = m.cpu.a[2].long()
+    m.cpu.d[0].set_byte(scaled_passed_d0.to_u8().wrapping_add(terrain_response_bits))
+    let entry = at_a2.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = read_byte(mut m, entry)
+    TERRAIN_RESPONSE.write(mut m, listed)
+    m.cpu.d[0].set_byte(listed)
+    let scaled_listed = m.cpu.d[0].word() << 1
+    let scaled_listed_2 = scaled_listed << 1
+    m.cpu.d[0].set_word(scaled_listed_2)
+    m.flags_add(scaled_listed, scaled_listed)
+    m.charge(84 + 98 + 112 + 28 + 28 + 98)
+    m.jump(RESPONSE_JUMPS.wrapping_add(sign_extended(scaled_listed_2)), 0x041798)
+}

@@ -1,0 +1,120 @@
+namespace game
+
+priv const TILE_HEIGHT_OFFSETS_01FF1C: u32 = 0x01F3FA
+
+pub fn terrain_cell_probe(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01FF1C)?
+
+    let plane_tile_flags = PLANE_TILE_FLAGS.read(mut m)
+    m.cpu.a[1].set_long(plane_tile_flags)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.charge(56 + 112 + 140)
+    m.call(code.LEVEL_BLOCK_CELL_ADDRESS, 0x01FF2A)?
+    let at_a1 = m.cpu.a[1].long()
+    let first_word = read_word(mut m, at_a1)
+    TERRAIN_CELL_ADDRESS.write(mut m, at_a1.to_u16())
+    TERRAIN_CELL_VALUE.write(mut m, first_word)
+    let bit = m.cpu.d[7].byte() & 31
+    let mask = 1u32 << bit
+    m.cpu.d[0].set_word(first_word)
+    let first_word_2 = m.cpu.d[0].long()
+    m.flags_move(first_word)
+    m.cpu.z.set(first_word_2 & mask == 0)
+    m.cpu.d[3].set_long(1)
+    m.charge(28 + 56 + 112 + 112 + 42)
+    if first_word_2 & mask == 0 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x01FF40)?
+    let new_first_word = first_word & 0x01FF
+    m.cpu.d[0].set_word(new_first_word)
+    m.charge(56)
+    if new_first_word == 0 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    let scaled_first_word = new_first_word << 1
+    let entry = short_address(TILEMAP_TILE_ATTRIBUTES).wrapping_add(sign_extended(scaled_first_word))
+    let listed_tilemap_tile_attributes = read_word(mut m, entry)
+    let at_a3 = m.cpu.a[3].long()
+    let place_02 = at_a3.wrapping_add(2)
+    write_word(mut m, place_02, listed_tilemap_tile_attributes)
+    let tilemap_base = TILEMAP_BASE.read(mut m)
+    let entry = tilemap_base.wrapping_add(sign_extended(new_first_word))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_byte(listed)
+    let new_listed = m.cpu.d[0].word() & 0xFF
+    m.flags_add(new_first_word, new_first_word)
+    m.flags_move(new_listed)
+    m.cpu.d[0].set_word(new_listed)
+    m.cpu.d[4].set_word(new_listed)
+    m.cpu.d[5].set_word(scaled_first_word)
+    m.cpu.a[1].set_long(tilemap_base)
+    m.charge(84 + 28 + 28 + 56 + 154 + 112 + 98 + 56 + 28)
+    if new_listed == 0 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x01FF68)?
+    let at_a1_3 = TILE_TERRAIN_CLASS_TABLE
+    let entry = at_a1_3.wrapping_add(sign_extended(new_listed))
+    let listed_tile_terrain_class = read_byte(mut m, entry)
+    write_byte(mut m, at_a3, listed_tile_terrain_class)
+    let scaled_listed = new_listed << 4
+    let new_left_in_d1 = m.cpu.d[1].word() & 0x0F
+    let new_left_in_d1_2 = new_left_in_d1.wrapping_add(scaled_listed)
+    let at_a1 = TILE_HEIGHT_OFFSETS_01FF1C
+    let entry = at_a1.wrapping_add(sign_extended(new_left_in_d1_2))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[4].set_word(scaled_listed)
+    let extended_listed = listed.to_i8().to_u16()
+    m.flags_add(new_left_in_d1, scaled_listed)
+    m.flags_move(extended_listed)
+    m.cpu.d[4].set_word(extended_listed)
+    m.cpu.d[5].set_word(new_left_in_d1_2)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 126 + 42 + 56 + 28 + 56 + 28 + 56 + 98 + 28)
+    if extended_listed == 0 {
+        m.charge(70)
+        return terrain_cell_record_load(mut m)?
+    }
+    m.charge(84)
+    m.sync(0x01FF8A)?
+    if extended_listed.to_i16() < 0 {
+        let new_left_in_d2 = m.cpu.d[2].word() & 0x0F
+        let new_listed = extended_listed.wrapping_add(new_left_in_d2)
+        m.flags_add(extended_listed, new_left_in_d2)
+        m.cpu.d[4].set_word(new_listed)
+        m.cpu.d[5].set_word(new_left_in_d2)
+        m.charge(70 + 28 + 56 + 28)
+        if new_listed.to_i16() >= 0 {
+            m.charge(70)
+            return terrain_cell_record_load(mut m)?
+        }
+        m.cpu.d[3].set_long(0xFFFF_FFFF)
+        m.charge(56 + 28 + 70)
+        return terrain_cell_record_load(mut m)?
+    }
+    let new_left_in_d2 = m.cpu.d[2].word() & 0x0F
+    let new_listed = extended_listed.wrapping_add(new_left_in_d2)
+    m.flags_add(extended_listed, new_left_in_d2)
+    m.cpu.d[4].set_word(new_listed)
+    m.cpu.d[5].set_word(new_left_in_d2)
+    m.charge(56 + 28 + 56 + 28 + 56)
+    if new_listed.to_i16() < 0x0F {
+        m.charge(70)
+        return terrain_cell_record_load(mut m)?
+    }
+    m.cpu.d[3].set_long(0xFFFF_FFFF)
+    m.charge(56 + 28 + 70)
+    terrain_cell_record_load(mut m)?
+}

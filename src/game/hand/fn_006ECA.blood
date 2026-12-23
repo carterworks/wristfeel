@@ -1,0 +1,67 @@
+namespace game
+
+pub fn tilemap_mark_rect_v(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006ECA)?
+
+    m.cpu.a[1].set_long(short_address(SPRITE_MAPPING_BUFFER))
+    m.charge(56 + 140)
+    m.call(code.LEVEL_BLOCK_CELL_ADDRESS, 0x006ED4)?
+    let left_in_d2 = m.cpu.d[2].word()
+    let shifted_left_in_d2 = left_in_d2 >> 4
+    m.cpu.d[4].set_word(shifted_left_in_d2)
+    m.flags_move(shifted_left_in_d2)
+    m.cpu.c.set(left_in_d2 >> 3 & 1 != 0)
+    m.cpu.x.set(left_in_d2 >> 3 & 1 != 0)
+    m.charge(28 + 42 + 56)
+    while true {
+        m.sync(0x006ED8)?
+        let at_a1 = m.cpu.a[1].long()
+        let first_word = read_word(mut m, at_a1)
+        let new_first_word = first_word & 0x8FFF
+        let new_first_word_2 = new_first_word | m.cpu.d[6].word()
+        write_word(mut m, at_a1, new_first_word_2)
+        let left_in_d2 = m.cpu.d[4].word()
+        let new_left_in_d2 = left_in_d2.wrapping_add(1) & 0x0F
+        m.cpu.d[4].set_word(new_left_in_d2)
+        m.cpu.d[5].set_word(new_first_word_2)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(0x20))
+        m.charge(56 + 56 + 28 + 56 + 84 + 28 + 56)
+        if new_left_in_d2 != 0 {
+            let remaining = m.cpu.d[7].word().wrapping_sub(1)
+            m.flags_add(left_in_d2, 1)
+            m.flags_move(new_left_in_d2)
+            m.cpu.d[7].set_word(remaining)
+            m.charge(56)
+            if remaining == 0xFFFF {
+                m.charge(98 + 112)
+                return m.rts()
+            }
+            m.charge(70)
+            continue
+        }
+        let left_in_d2 = m.cpu.d[2].word()
+        let new_left_in_d2 = left_in_d2.wrapping_add(0x0100) & 0xFF00
+        m.cpu.d[2].set_word(new_left_in_d2)
+        m.cpu.a[1].set_long(short_address(SPRITE_MAPPING_BUFFER))
+        m.flags_add(left_in_d2, 0x0100)
+        m.flags_move(new_left_in_d2)
+        m.charge(70 + 56 + 56 + 56 + 140)
+        m.call(code.LEVEL_BLOCK_CELL_ADDRESS, 0x006F06)?
+        let left_in_d2 = m.cpu.d[2].word()
+        let shifted_left_in_d2 = left_in_d2 >> 4
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(shifted_left_in_d2)
+        m.cpu.c.set(left_in_d2 >> 3 & 1 != 0)
+        m.cpu.x.set(left_in_d2 >> 3 & 1 != 0)
+        m.cpu.d[4].set_word(shifted_left_in_d2)
+        m.cpu.d[7].set_word(remaining)
+        m.charge(28 + 42 + 56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

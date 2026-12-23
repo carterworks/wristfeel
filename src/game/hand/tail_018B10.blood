@@ -1,0 +1,87 @@
+namespace game
+
+pub fn player_scripted_run_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x018B10)?
+    let player = m.cpu.a[0].long()
+    let frame_timer = object_slot.FRAME_TIMER.read(mut m, player)
+    object_slot.FRAME_TIMER.write(mut m, player, frame_timer.wrapping_add(1))
+    let at_a1 = m.cpu.a[1].long()
+    let entry = at_a1.wrapping_add(sign_extended(m.cpu.d[0].word())).wrapping_add(2)
+    let listed = read_word(mut m, entry)
+    let entry = at_a1.wrapping_add(sign_extended(m.cpu.d[0].word())).wrapping_add(1)
+    let listed_2 = read_byte(mut m, entry)
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    player_object_layout.STATE_FRAMES.write(mut m, player, state_frames.wrapping_add(listed_2))
+    let state_frames_2 = player_object_layout.STATE_FRAMES.read(mut m, player)
+    object_slot.VELOCITY_X.write(mut m, player, listed)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.flags_add(state_frames, listed_2)
+    m.flags_move(listed)
+    m.cpu.z.set(motion_flags & 1 == 0)
+    m.cpu.d[3].set_long(listed.to_u32())
+    m.cpu.d[4].set_long(listed_2.to_u32())
+    m.cpu.d[5].set_long(state_frames_2.to_u32())
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(112 + 28 + 28 + 28 + 98 + 98 + 112 + 84 + 56 + 84 + 112)
+    if motion_flags & 1 == 0 {
+        m.charge(70)
+        m.sync(0x018B5C)?
+        let camera_x = read_word(mut m, CAMERA_X.address)
+        let first_word = read_word(mut m, CAMERA_MAX_X.address)
+        m.cpu.d[0].set_word(camera_x)
+        m.charge(84 + 84)
+        if camera_x == first_word {
+            m.flags_cmp(camera_x, first_word)
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let screen_x = player_object_layout.SCREEN_X.read(mut m, player)
+        let wide_state_frames = state_frames_2.to_u16()
+        let new_state_frames = wide_state_frames.wrapping_add(screen_x)
+        m.cpu.d[5].set_long(new_state_frames.to_u32())
+        m.charge(84 + 84 + 56)
+        if new_state_frames <= 0x0140 {
+            m.flags_add(wide_state_frames, screen_x)
+            m.flags_cmp(new_state_frames, 0x0140)
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let wide_listed = listed_2.to_u16()
+        player_object_layout.SCREEN_X.write(mut m, player, screen_x.wrapping_sub(wide_listed))
+        m.flags_sub(screen_x, wide_listed)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x018B3A)?
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+    object_slot.VELOCITY_X.write(mut m, player, negated(velocity_x))
+    let wide_state_frames = state_frames_2.to_u16()
+    let negative_state_frames = negated(wide_state_frames)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let camera_min_x = read_word(mut m, CAMERA_MIN_X.address)
+    m.cpu.d[0].set_word(camera_x)
+    m.cpu.d[5].set_long(negative_state_frames.to_u32())
+    m.charge(112 + 28 + 84 + 84)
+    if camera_x == camera_min_x {
+        m.flags_sub(0u16, wide_state_frames)
+        m.flags_cmp(camera_x, camera_min_x)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let screen_x = player_object_layout.SCREEN_X.read(mut m, player)
+    let new_state_frames = negative_state_frames.wrapping_add(screen_x)
+    m.cpu.d[5].set_long(new_state_frames.to_u32())
+    m.charge(84 + 84 + 56)
+    if new_state_frames >= 0x0100 {
+        m.flags_add(negative_state_frames, screen_x)
+        m.flags_cmp(new_state_frames, 0x0100)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let wide_listed = listed_2.to_u16()
+    player_object_layout.SCREEN_X.write(mut m, player, screen_x.wrapping_add(wide_listed))
+    m.flags_add(screen_x, wide_listed)
+    m.charge(56 + 112 + 70 + 112)
+    m.rts()
+}

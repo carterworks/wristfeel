@@ -1,0 +1,76 @@
+namespace game
+
+pub fn demo_input_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00C01E)?
+
+    let game_mode = GAME_MODE.read(mut m)
+    m.flags_cmp(game_mode, 0x4C)
+    m.charge(112)
+    if game_mode != 0x4C {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    let new_pad1_state = pad1_state_01 & 0x80
+    m.cpu.d[0].set_byte(new_pad1_state)
+    m.charge(70 + 84 + 56)
+    if new_pad1_state != 0 {
+        GAME_MODE.write(mut m, 0x40)
+        m.flags_move(0x40u16)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.a[1].set_long(DEMO_INPUT_SCRIPT_TABLE)
+    m.charge(70 + 56 + 84)
+    if is_pal != 0 {
+        m.cpu.a[1].set_long(PAL_DEMO_INPUT_SCRIPT_TABLE)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let scene_select_index = SCENE_SELECT_INDEX.read(mut m)
+    let wide_scene_select_index = scene_select_index.to_u16()
+    let scaled_scene_select_index = wide_scene_select_index << 2
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(scaled_scene_select_index))
+    let listed = read_long(mut m, entry)
+    let demo_input_offset = DEMO_INPUT_OFFSET.read(mut m)
+    let new_demo_input_offset = demo_input_offset & 0xFF
+    m.cpu.d[0].set_long(new_demo_input_offset.to_u32())
+    m.cpu.a[1].set_long(listed)
+    m.cpu.x.set(wide_scene_select_index >> 14 & 1 != 0)
+    m.flags_move(new_demo_input_offset)
+    m.charge(28 + 84 + 42 + 28 + 126 + 84 + 56)
+    m.sync(0x00C098)?
+    let at_a1 = listed.wrapping_add(sign_extended(new_demo_input_offset))
+    let buttons = demo_input_record.BUTTONS.read(mut m, at_a1)
+    let demo_input_byte = DEMO_INPUT_BYTE.read(mut m)
+    let new_buttons = buttons ^ demo_input_byte
+    let at_a0 = short_address(PAD1_STATE.address)
+    write_byte(mut m, at_a0, buttons)
+    DEMO_INPUT_BYTE.write(mut m, buttons)
+    let new_buttons_2 = new_buttons & buttons
+    let at_a0_2 = at_a0.wrapping_add(1)
+    write_byte(mut m, at_a0_2, new_buttons_2)
+    let demo_input_timer = DEMO_INPUT_TIMER.read(mut m)
+    DEMO_INPUT_TIMER.write(mut m, demo_input_timer.wrapping_sub(1))
+    m.cpu.d[0].set_byte(new_buttons_2)
+    m.cpu.d[1].set_byte(buttons)
+    m.cpu.d[2].set_byte(demo_input_byte)
+    m.cpu.a[0].set_long(at_a0_2.wrapping_add(1))
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(56 + 56 + 56 + 28 + 84 + 28 + 56 + 84 + 28 + 56 + 112)
+    if demo_input_timer >= 1 {
+        m.flags_sub(demo_input_timer, 1)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let frame = object_slot.FRAME.read(mut m, at_a1)
+    DEMO_INPUT_TIMER.write(mut m, frame)
+    let demo_input_offset = DEMO_INPUT_OFFSET.read(mut m)
+    DEMO_INPUT_OFFSET.write(mut m, demo_input_offset.wrapping_add(2))
+    m.flags_add(demo_input_offset, 2)
+    m.charge(56 + 140 + 112 + 112)
+    m.rts()
+}

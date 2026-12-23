@@ -1,0 +1,72 @@
+namespace game
+
+pub fn object_screen_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015FE2)?
+
+    let player = m.cpu.a[0].long()
+    player_object_layout.CONTACT_TILE_ATTRIBUTES.write(mut m, player, 0)
+    SPRITE_SCREEN_X.write(mut m, 0)
+    SPRITE_SCREEN_Y.write(mut m, 0)
+    let x = player_object_layout.X.read(mut m, player)
+    let y = player_object_layout.Y.read(mut m, player)
+    m.cpu.d[1].set_long(x.wrapping_add(6).to_u32())
+    m.cpu.d[2].set_long(y.wrapping_add(0x10).to_u32())
+    m.cpu.d[7].set_word(0x0E)
+    m.cpu.a[3].set_long(short_address(SPRITE_SCREEN_X.address))
+    m.flags_add(0x10u16, y)
+    m.flags_move(0x0Eu16)
+    m.charge(112 + 168 + 168 + 28 + 28 + 84 + 84 + 56 + 56 + 140)
+    m.call(0x01FBBA, 0x016012)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, left_in_d3)
+    let x = player_object_layout.X.read(mut m, player)
+    m.cpu.d[1].set_long(0xFFFF_FFFA)
+    let y = player_object_layout.Y.read(mut m, player)
+    m.cpu.d[1].set_word(x.wrapping_add(0xFFFA))
+    m.cpu.d[2].set_long(y.wrapping_add(0x10).to_u32())
+    m.cpu.a[3].set_long(short_address(SPRITE_SCREEN_Y.address))
+    m.cpu.a[7].set_long(place_before)
+    m.flags_add(0x10u16, y)
+    m.charge(56 + 28 + 28 + 84 + 84 + 56 + 140)
+    m.call(0x01FBBA, 0x01602A)?
+    let player = m.cpu.a[0].long()
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let left_in_d3 = m.cpu.d[3].word()
+    m.cpu.d[4].set_word(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.charge(56 + 28)
+    if left_in_d3 != saved {
+        m.charge(56)
+        if left_in_d3.to_i16() >= saved.to_i16() {
+            m.charge(56)
+            return sprite_overlap_answer_x(mut m)?
+        }
+        m.charge(70)
+        return sprite_overlap_answer_y(mut m)?
+    }
+    let sprite_screen_x_place = SPRITE_SCREEN_X.address + 2
+    let sprite_screen_x_02 = read_word(mut m, sprite_screen_x_place)
+    m.charge(70 + 112)
+    if sprite_screen_x_02 == 0x0200 {
+        m.charge(70)
+        return sprite_overlap_answer_x(mut m)?
+    }
+    let sprite_screen_y_place = SPRITE_SCREEN_Y.address + 2
+    let sprite_screen_y_02 = read_word(mut m, sprite_screen_y_place)
+    m.charge(56 + 112)
+    if sprite_screen_y_02 == 0x0200 {
+        m.charge(70)
+        return sprite_overlap_answer_y(mut m)?
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.charge(56 + 112)
+    if motion_flags & 1 == 0 {
+        m.charge(70)
+        return sprite_overlap_answer_x(mut m)?
+    }
+    m.charge(56 + 70)
+    sprite_overlap_answer_y(mut m)?
+}

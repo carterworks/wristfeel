@@ -1,0 +1,29 @@
+namespace game
+
+pub fn object_draw_phase(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0087FC)?
+
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[4].set_word(0x01F0)
+    m.cpu.d[5].set_word(camera_x.wrapping_sub(0x80))
+    m.cpu.d[6].set_word(camera_y.wrapping_sub(0x80))
+    m.cpu.d[7].set_long(7)
+    m.cpu.a[0].set_long(short_address(PLAYER_OBJECT))
+    m.flags_sub(camera_y, 0x80)
+    m.flags_move(7u32)
+    m.charge(28 + 56 + 84 + 56 + 84 + 56 + 56 + 28 + 126)
+    m.call(code.LEVEL_OBJECT_SCREEN_POSITIONS, 0x00881C)?
+    m.cpu.a[0].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.charge(56 + 126)
+    m.call(code.OBJECT_DRAW_SORT_LIST, 0x008824)?
+    m.cpu.a[0].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 126)
+    m.call(code.OBJECT_DRAW_SORT_LIST, 0x00882C)?
+    m.cpu.a[0].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(56 + 126)
+    m.call(code.OBJECT_DRAW_SORT_LIST, 0x008834)?
+    m.charge(112)
+    m.rts()
+}

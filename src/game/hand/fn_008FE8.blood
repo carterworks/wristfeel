@@ -1,0 +1,36 @@
+namespace game
+
+pub fn level_object_spawn_scripts(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x008FE8)?
+
+    WORLD_INTRO_PENDING.write(mut m, 0)
+    let scene_act = SCENE_ACT.read(mut m)
+    m.charge(140 + 84)
+    if scene_act != 0 {
+        m.charge(70)
+        return level_spawn_for_scene(mut m)?
+    }
+    let level_init_variant = LEVEL_INIT_VARIANT.read(mut m)
+    m.charge(56 + 84)
+    if level_init_variant != 0 {
+        m.charge(70)
+        return level_spawn_for_scene(mut m)?
+    }
+    m.flags_move(level_init_variant)
+    m.charge(84)
+    m.sync(0x008FFE)?
+    let scene_id = SCENE_ID.read(mut m)
+    let bit = scene_id & 31
+    let mask = 1u32 << bit
+    m.cpu.d[1].set_long(0x049249)
+    let value = m.cpu.d[1].long()
+    m.cpu.d[2].set_long(scene_id.to_u32())
+    m.charge(28 + 84 + 84 + 42)
+    if value & mask == 0 {
+        m.charge(70)
+        return level_spawn_for_scene(mut m)?
+    }
+    WORLD_INTRO_PENDING.write(mut m, 1)
+    m.charge(56 + 140)
+    level_spawn_for_scene(mut m)?
+}

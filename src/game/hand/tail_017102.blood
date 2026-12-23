@@ -1,0 +1,89 @@
+namespace game
+
+priv const FRICTION_BY_SPEED: u32 = 0x01715A
+
+pub fn player_slope_friction(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+    let new_aim_angle = aim_angle.wrapping_sub(0x20)
+    m.flags_sub(aim_angle, 0x20)
+    m.flags_cmp(new_aim_angle, 0xC0)
+    m.cpu.d[0].set_byte(new_aim_angle)
+    m.charge(84 + 56 + 56)
+    if new_aim_angle <= 0xC0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+    m.cpu.z.set(launch_flags & 1 == 0)
+    m.charge(84 + 112)
+    if launch_flags & 1 != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.flags_move(ground_speed)
+    m.cpu.d[0].set_word(ground_speed)
+    m.cpu.d[1].set_word(ground_speed)
+    m.cpu.a[1].set_long(FRICTION_BY_SPEED)
+    m.charge(70 + 84 + 84 + 28)
+    if ground_speed == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x01712C)?
+    if ground_speed.to_i16() < 0 {
+        m.cpu.d[1].set_word(negated(ground_speed))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let shifted_ground_speed = m.cpu.d[1].word() >> 8
+    m.cpu.d[1].set_word(shifted_ground_speed)
+    m.charge(42 + 112 + 56)
+    if shifted_ground_speed > 7 {
+        m.cpu.d[1].set_word(7)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let scaled = m.cpu.d[1].word() << 1
+    let at_a1 = FRICTION_BY_SPEED
+    let entry = at_a1.wrapping_add(sign_extended(scaled))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[1].set_word(listed)
+    m.charge(28 + 98 + 28)
+    if ground_speed.to_i16() >= 0 {
+        let new_ground_speed = ground_speed.wrapping_sub(listed)
+        m.flags_sub(ground_speed, listed)
+        m.cpu.d[0].set_word(new_ground_speed)
+        m.charge(56 + 28)
+        if ground_speed >= listed {
+            player_object_layout.GROUND_SPEED.write(mut m, player, new_ground_speed)
+            m.flags_move(new_ground_speed)
+            m.charge(70 + 84 + 112)
+            return m.rts()
+        }
+        player_object_layout.GROUND_SPEED.write(mut m, player, 0)
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u16)
+        m.charge(56 + 28 + 84 + 112)
+        return m.rts()
+    }
+    let new_ground_speed = ground_speed.wrapping_add(listed)
+    m.flags_add(ground_speed, listed)
+    m.cpu.d[0].set_word(new_ground_speed)
+    m.charge(70 + 28)
+    if new_ground_speed >= ground_speed {
+        player_object_layout.GROUND_SPEED.write(mut m, player, new_ground_speed)
+        m.flags_move(new_ground_speed)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    player_object_layout.GROUND_SPEED.write(mut m, player, 0)
+    m.cpu.d[0].set_long(0)
+    m.flags_move(0u16)
+    m.charge(56 + 28 + 70 + 84 + 112)
+    m.rts()
+}

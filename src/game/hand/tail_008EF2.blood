@@ -1,0 +1,19 @@
+namespace game
+
+pub fn level_music_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x008EF8)?
+    let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+    m.cpu.z.set(game_option_flags & 4 == 0)
+    m.charge(112)
+    if game_option_flags & 4 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    sound_state_layout.DURATION_CUT_RATE.write(mut m, SOUND_STATE, 0x10)
+    sound_state_layout.DURATION_CUT_RAMP_PERIOD.write(mut m, SOUND_STATE, 0x20)
+    sound_state_layout.DURATION_CUT_RATE_LIMIT.write(mut m, SOUND_STATE, 0xFF)
+    m.flags_move(0xFFu8)
+    m.charge(84 + 140 + 140 + 140 + 112)
+    m.rts()
+}

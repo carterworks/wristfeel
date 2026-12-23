@@ -1,0 +1,55 @@
+namespace game
+
+pub fn routine_5d8_check_player_near(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03ED7E)?
+
+    let object = m.cpu.a[0].long()
+    PLAYER_NEAR.write(mut m, 0)
+    let player_near_disabled = PLAYER_NEAR_DISABLED.read(mut m)
+    m.charge(112 + 84)
+    if player_near_disabled != 0 {
+        m.flags_move(player_near_disabled)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let x_2 = level_object.X.read(mut m, object)
+    let new_x = x_2.wrapping_sub(0x38)
+    m.flags_sub(x_2, 0x38)
+    m.flags_cmp(new_x, x)
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.d[1].set_word(x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 56 + 84 + 84 + 56 + 28)
+    if new_x.to_i16() <= x.to_i16() {
+        PLAYER_NEAR.write(mut m, 1)
+        m.flags_move(1u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x03ED9E)?
+    let state = player_object_layout.STATE.read(mut m, PLAYER_OBJECT)
+    let new_state = state & 0x7F
+    m.cpu.d[0].set_long(new_state.to_u32())
+    m.charge(28 + 84 + 56)
+    if new_state != 3 {
+        m.flags_cmp(new_state, 3)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let x_3 = level_object.X.read(mut m, object)
+    let new_x = x_3.wrapping_sub(x)
+    m.flags_sub(x_3, x)
+    m.flags_cmp(new_x, 0x90)
+    m.cpu.d[0].set_long(new_x.to_u32())
+    m.charge(56 + 84 + 28 + 56)
+    if new_x.to_i16() >= 0x90 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    PLAYER_NEAR.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

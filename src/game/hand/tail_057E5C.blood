@@ -1,0 +1,30 @@
+namespace game
+
+pub fn part_place_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let place_24 = m.cpu.a[6].long().wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    let passed_d4 = m.cpu.d[4].word()
+    let new_passed_d4 = passed_d4.wrapping_add(word_24)
+    m.cpu.d[4].set_word(new_passed_d4)
+    m.flags_add(passed_d4, word_24)
+    m.charge(84)
+    m.sync(0x057E60)?
+    level_object.X.write(mut m, object, m.cpu.d[3].word())
+    level_object.Y.write(mut m, object, new_passed_d4)
+    object_slot.FRAME.write(mut m, object, m.cpu.d[5].byte())
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let passed_d6 = m.cpu.d[6].byte()
+    m.flags_move(passed_d6)
+    m.charge(84 + 84 + 84 + 140 + 28)
+    if passed_d6 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x057E7C)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x057E7C)
+}

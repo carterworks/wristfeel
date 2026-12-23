@@ -1,0 +1,44 @@
+namespace game
+
+pub fn sprite_records_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054784)?
+
+    m.charge(140)
+    m.call(code.RANDOM_NEXT_A, 0x05478A)?
+    let camera_dx = read_word(mut m, CAMERA_DX.address)
+    let camera_dy = read_word(mut m, CAMERA_DY.address)
+    m.cpu.d[5].set_word(camera_dx << 4)
+    m.cpu.d[6].set_word(camera_dy << 4)
+    m.cpu.d[7].set_word(0x27)
+    m.cpu.a[0].set_long(short_address(SPRITE_RECORD_BUFFER))
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.cpu.x.set(camera_dy >> 12 & 1 != 0)
+    m.flags_move(0x27u16)
+    m.charge(56 + 56 + 84 + 42 + 56 + 84 + 42 + 56 + 56)
+    while true {
+        m.sync(0x0547A2)?
+        let object = m.cpu.a[0].long()
+        let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+        m.flags_move(routine)
+        m.cpu.d[0].set_byte(routine)
+        m.charge(84)
+        if routine != 0 {
+            m.charge(56 + 140)
+            m.call(0x0547BA, 0x0547AE)?
+        } else {
+            m.charge(70)
+        }
+        let object = m.cpu.a[0].long()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[0].set_long(object.wrapping_add(8))
+        m.charge(56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,50 @@
+namespace game
+
+priv const VELOCITIES_BY_STEP: u32 = 0x013476
+
+pub fn tile_anim_step_y(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01343C)?
+    let object = m.cpu.a[0].long()
+    TILE_ANIM_STEP_X.write(mut m, m.cpu.d[0].word())
+    TILE_ANIM_STEP_X_DELTA.write(mut m, m.cpu.d[1].word())
+    let scaled_passed_d0 = m.cpu.d[0].word() << 2
+    let entry = VELOCITIES_BY_STEP.wrapping_add(sign_extended(scaled_passed_d0))
+    let listed = read_long(mut m, entry)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), listed)
+    let subphase = read_word(mut m, level_object.SUBPHASE.of(object))
+    let tile_anim_step_y_delta = TILE_ANIM_STEP_Y_DELTA.read(mut m)
+    let new_subphase = subphase.wrapping_add(tile_anim_step_y_delta)
+    m.flags_add(subphase, tile_anim_step_y_delta)
+    m.cpu.d[0].set_word(new_subphase)
+    m.cpu.d[1].set_word(tile_anim_step_y_delta)
+    m.charge(84 + 84 + 42 + 28 + 210 + 84 + 84 + 28)
+    if new_subphase.to_i16() < 0 {
+        m.cpu.d[0].set_long(0)
+        m.cpu.d[1].set_long(0x10)
+        m.flags_move(0x10u32)
+        m.charge(56 + 28 + 28 + 70)
+    } else {
+        m.flags_cmp(new_subphase, 0xE0)
+        m.charge(70 + 56)
+        if new_subphase.to_i16() > 0xE0 {
+            m.cpu.d[0].set_word(0xE0)
+            m.cpu.d[1].set_word(0xFFF0)
+            m.flags_move(0xFFF0u16)
+            m.charge(56 + 56 + 56)
+            m.sync(0x01346C)?
+            TILE_ANIM_STEP_Y_DELTA.write(mut m, 0xFFF0)
+            write_word(mut m, level_object.SUBPHASE.of(object), 0xE0)
+            m.flags_move(0xE0u16)
+            m.charge(84 + 84 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    }
+    m.sync(0x01346C)?
+    TILE_ANIM_STEP_Y_DELTA.write(mut m, m.cpu.d[1].word())
+    let value = m.cpu.d[0].word()
+    write_word(mut m, level_object.SUBPHASE.of(object), value)
+    m.flags_move(value)
+    m.charge(84 + 84 + 112)
+    m.rts()
+}

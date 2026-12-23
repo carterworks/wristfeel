@@ -1,0 +1,27 @@
+namespace game
+
+priv const CLEAR_JUMPS: u32 = 0x047A08
+
+pub fn clear_sprite_entries(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x047926)?
+
+    OBJECT_PAIR_POSITION.write(mut m, 0)
+    write_long(mut m, SPAWN_SOURCE_OBJECT.address, 0)
+    let hint_dma_block_place = HINT_DMA_BLOCK.address + 2
+    write_long(mut m, hint_dma_block_place, 0)
+    write_byte(mut m, FORMATION_WAVE_PHASE.address, 0)
+    let object_pointer_pair_place = OBJECT_POINTER_PAIR.address + 3
+    write_byte(mut m, object_pointer_pair_place, 0)
+    SPRITE_ENTRY_FLAGS.write(mut m, 0)
+    write_word(mut m, OBJECT_POINTER_PAIR.address, 0)
+    let formation_wave_phase_place = FORMATION_WAVE_PHASE.address + 1
+    let formation_wave_phase_01 = read_byte(mut m, formation_wave_phase_place)
+    let new_formation_wave_phase = formation_wave_phase_01.to_u16().wrapping_sub(1)
+    let scaled_formation_wave_phase = new_formation_wave_phase << 2
+    m.cpu.d[0].set_long(scaled_formation_wave_phase.to_u32())
+    m.flags_move(scaled_formation_wave_phase)
+    m.cpu.c.set(new_formation_wave_phase >> 14 & 1 != 0)
+    m.cpu.x.set(new_formation_wave_phase >> 14 & 1 != 0)
+    m.charge(70 + 28 + 112 + 112 + 112 + 84 + 84 + 112 + 84 + 84 + 28 + 42 + 28 + 98)
+    m.jump(CLEAR_JUMPS.wrapping_add(sign_extended(scaled_formation_wave_phase)), 0x047A04)
+}

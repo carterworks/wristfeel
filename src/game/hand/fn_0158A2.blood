@@ -1,0 +1,70 @@
+namespace game
+
+priv const PLAYER_FRAME_ART: u32 = 0x096000
+priv const PLAYER_ART_BLOCKS: u32 = 0x096BA0
+
+pub fn palette_fade_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0158A2)?
+
+    let player = m.cpu.a[0].long()
+    PALETTE_UPDATE_FLAG.write(mut m, 0)
+    let animation_id = player_object_layout.ANIMATION_ID.read(mut m, player)
+    let object_anim_previous = OBJECT_ANIM_PREVIOUS.read(mut m)
+    m.flags_cmp(animation_id, object_anim_previous)
+    m.cpu.d[0].set_long(animation_id.to_u32())
+    m.charge(112 + 28 + 84 + 112)
+    if animation_id == object_anim_previous {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    PALETTE_UPDATE_FLAG.write(mut m, 1)
+    OBJECT_ANIM_PREVIOUS.write(mut m, animation_id)
+    m.flags_cmp(animation_id, 0x75)
+    m.charge(84 + 112 + 112 + 56)
+    if animation_id == 0x75 {
+        m.cpu.d[0].set_long(0xD8)
+        m.flags_move(0xD8u16)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0158CC)?
+    let scaled = m.cpu.d[0].word() << 3
+    let at_a1 = PLAYER_FRAME_ART
+    let entry = at_a1.wrapping_add(sign_extended(scaled))
+    let listed = read_word(mut m, entry)
+    let scaled_listed = listed << 1
+    let at_a2 = PLAYER_ART_BLOCKS
+    let entry = at_a2.wrapping_add(sign_extended(scaled_listed))
+    let listed = read_word(mut m, entry)
+    let entry = at_a1.wrapping_add(sign_extended(scaled)).wrapping_add(4)
+    let listed_3 = read_word(mut m, entry)
+    let new_listed = listed.wrapping_add(listed_3)
+    let entry = at_a1.wrapping_add(sign_extended(scaled)).wrapping_add(6)
+    let listed = read_word(mut m, entry)
+    m.cpu.d[0].set_word(listed << 4)
+    let new_listed_2 = m.cpu.d[0].long() & 0xFFFF
+    m.cpu.d[0].set_long(new_listed_2)
+    m.cpu.d[1].set_long(new_listed.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(at_a2)
+    m.cpu.x.set(listed >> 12 & 1 != 0)
+    m.flags_move(new_listed_2)
+    m.charge(84 + 84 + 42 + 42 + 28 + 98 + 28 + 98 + 98 + 98 + 42 + 56 + 112)
+    m.sync(0x0158F6)?
+    let scaled_listed = new_listed_2 << 8
+    m.cpu.d[0].set_long(scaled_listed)
+    m.cpu.d[0].set_word(scaled_listed.to_u16() >> 8)
+    let listed = m.cpu.d[0].long()
+    let swapped = listed << 16 | listed >> 16
+    CRAM_COMMAND.write(mut m, swapped | 0x9300_9400)
+    let scaled_listed = new_listed.to_u32() << 5
+    m.cpu.d[0].set_long(scaled_listed.wrapping_add(0x096BE2))
+    m.cpu.d[1].set_long(scaled_listed)
+    m.cpu.a[1].set_long(short_address(PLAYER_TILE_DMA_SOURCE))
+    m.flags_add(0x096BE2u32, scaled_listed)
+    m.charge(56 + 112 + 42 + 112 + 28 + 112 + 112 + 84 + 56 + 70 + 56 + 56 + 140)
+    m.call(code.DMA_SOURCE_REGISTERS, 0x01591A)?
+    m.charge(112)
+    m.rts()
+}

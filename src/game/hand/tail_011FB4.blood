@@ -1,0 +1,30 @@
+namespace game
+
+pub fn scene_parts_in_view_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011FB4)?
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    m.flags_cmp(camera_x, 0x0568)
+    m.charge(112)
+    if camera_x.to_i16() < 0x0568 {
+        m.charge(56 + 140)
+        m.call(code.BUILD_SPRITE_ENTRIES, 0x011FC2)?
+    } else {
+        m.charge(70)
+    }
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    m.flags_cmp(camera_x, 0x0428)
+    m.charge(112)
+    if camera_x.to_i16() <= 0x0428 {
+        m.charge(70)
+        return kill_line_step(mut m)?
+    }
+    m.flags_cmp(camera_x, 0x1500)
+    m.charge(56 + 112)
+    if camera_x.to_i16() >= 0x1500 {
+        m.charge(70)
+        return kill_line_step(mut m)?
+    }
+    m.charge(56 + 140)
+    m.call(0x00C95C, 0x011FD8)?
+    kill_line_step(mut m)?
+}

@@ -1,0 +1,8 @@
+namespace game
+
+pub fn object_free_jump(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F034)?
+
+    m.charge(84)
+    m.jump(code.OBJECT_FREE, 0x03F034)
+}

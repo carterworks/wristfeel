@@ -1,0 +1,11 @@
+namespace game
+
+pub fn advance_pointer_clock(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03CE56)?
+
+    let formation_clock = FORMATION_CLOCK.read(mut m)
+    m.cpu.d[0].set_word(formation_clock)
+    m.flags_move(formation_clock)
+    m.charge(84)
+    formation_clock_step(mut m)?
+}

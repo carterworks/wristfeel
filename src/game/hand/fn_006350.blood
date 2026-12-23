@@ -1,0 +1,20 @@
+namespace game
+
+pub fn z80_sound_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006350)?
+
+    m.charge(126)
+    m.call(code.Z80_BUS_REQUEST, 0x006354)?
+    m.charge(126)
+    m.call(code.Z80_RESET, 0x006358)?
+    m.charge(126)
+    m.call(code.Z80_RAM_CLEAR, 0x00635C)?
+    m.charge(140)
+    m.call(code.SOUND_ENTRY_UPLOAD, 0x006362)?
+    m.charge(126)
+    m.call(code.Z80_RESET, 0x006366)?
+    SOUND_COMMAND_COUNT.write(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112)
+    m.rts()
+}

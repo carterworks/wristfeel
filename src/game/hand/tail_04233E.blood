@@ -1,0 +1,35 @@
+namespace game
+
+pub fn edge_bounce_from_new_edge(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04233E)?
+    let object = m.cpu.a[0].long()
+    let last_edge = edge_bounce_object.LAST_EDGE.read(mut m, object)
+    let passed_d0 = m.cpu.d[0].byte()
+    m.charge(84)
+    if passed_d0 == last_edge {
+        m.flags_cmp(passed_d0, last_edge)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    edge_bounce_object.LAST_EDGE.write(mut m, object, m.cpu.d[0].byte())
+    let bounce_count = edge_bounce_object.BOUNCE_COUNT.read(mut m, object)
+    edge_bounce_object.BOUNCE_COUNT.write(mut m, object, bounce_count.wrapping_add(1))
+    let at_a1 = EDGE_BOUNCE_HEADING_TABLE
+    let entry = at_a1.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed_edge_bounce_heading = read_byte(mut m, entry)
+    let wide_listed_edge_bounce_heading = listed_edge_bounce_heading.to_u16()
+    let heading = edge_bounce_object.HEADING.read(mut m, object)
+    let new_heading = heading.wrapping_add(0x80)
+    let new_low_byte_of_listed_edge_bounce_heading = wide_listed_edge_bounce_heading.to_u8().wrapping_sub(new_heading)
+    m.cpu.d[2].set_word(wide_listed_edge_bounce_heading)
+    let new_listed_edge_bounce_heading = listed_edge_bounce_heading.wrapping_add(new_low_byte_of_listed_edge_bounce_heading)
+    edge_bounce_object.HEADING.write(mut m, object, new_listed_edge_bounce_heading)
+    m.cpu.d[0].set_byte(new_heading)
+    m.cpu.d[1].set_long(new_listed_edge_bounce_heading.to_u32())
+    m.cpu.d[2].set_byte(new_low_byte_of_listed_edge_bounce_heading)
+    m.cpu.a[1].set_long(EDGE_BOUNCE_HEADING_TABLE)
+    m.flags_add(listed_edge_bounce_heading, new_low_byte_of_listed_edge_bounce_heading)
+    m.flags_move(new_listed_edge_bounce_heading)
+    m.charge(56 + 84 + 112 + 84 + 28 + 98 + 28 + 84 + 56 + 28 + 28 + 84 + 112)
+    m.rts()
+}

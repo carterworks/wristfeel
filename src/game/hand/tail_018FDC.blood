@@ -1,0 +1,34 @@
+namespace game
+
+pub fn player_spin_speed_limit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x018FDC)?
+    let passed_d1 = m.cpu.d[1].word()
+    let player_spin_speed = PLAYER_SPIN_SPEED.read(mut m)
+    PLAYER_SPIN_SPEED.write(mut m, player_spin_speed.wrapping_add(passed_d1))
+    let player_spin_speed_2 = PLAYER_SPIN_SPEED.read(mut m)
+    m.flags_add(player_spin_speed, passed_d1)
+    m.cpu.d[1].set_long(player_spin_speed_2.to_u32())
+    m.charge(140 + 28 + 112)
+    if player_spin_speed_2.to_i16() >= 0 {
+        m.flags_cmp(player_spin_speed_2, 0x0740)
+        m.charge(70 + 56)
+        if player_spin_speed_2.to_i16() < 0x0740 {
+            m.charge(70)
+            return player_spin_turn(mut m)?
+        }
+        PLAYER_SPIN_SPEED.write(mut m, 0x0740)
+        m.flags_move(0x0740u16)
+        m.charge(56 + 140)
+        return player_spin_turn(mut m)?
+    }
+    m.flags_cmp(player_spin_speed_2, 0xF8C0)
+    m.charge(56 + 56)
+    if player_spin_speed_2.to_i16() > -0x0740 {
+        m.charge(70)
+        return player_spin_turn(mut m)?
+    }
+    PLAYER_SPIN_SPEED.write(mut m, 0xF8C0)
+    m.flags_move(0xF8C0u16)
+    m.charge(56 + 140 + 70)
+    player_spin_turn(mut m)?
+}

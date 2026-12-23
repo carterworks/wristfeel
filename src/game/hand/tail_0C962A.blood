@@ -1,0 +1,36 @@
+namespace game
+
+pub fn sound_duration_cut_ramp(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let at_a6 = m.cpu.a[6].long()
+    let duration_cut_rate = sound_state_layout.DURATION_CUT_RATE.read(mut m, at_a6)
+    m.flags_move(duration_cut_rate)
+    m.cpu.d[0].set_byte(duration_cut_rate)
+    m.charge(84)
+    if duration_cut_rate == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x0C9630)?
+    let duration_cut_ramp_counter = sound_state_layout.DURATION_CUT_RAMP_COUNTER.read(mut m, at_a6)
+    let duration_cut_ramp_period = sound_state_layout.DURATION_CUT_RAMP_PERIOD.read(mut m, at_a6)
+    m.cpu.d[2].set_byte(duration_cut_ramp_counter)
+    m.charge(84 + 84)
+    if duration_cut_ramp_counter != duration_cut_ramp_period {
+        sound_state_layout.DURATION_CUT_RAMP_COUNTER.write(mut m, at_a6, duration_cut_ramp_counter.wrapping_add(1))
+        m.charge(70 + 112)
+        return sound_duration_cut_step(mut m)?
+    }
+    sound_state_layout.DURATION_CUT_RAMP_COUNTER.write(mut m, at_a6, 0)
+    let duration_cut_rate_limit = sound_state_layout.DURATION_CUT_RATE_LIMIT.read(mut m, at_a6)
+    let duration_cut_rate = sound_state_layout.DURATION_CUT_RATE.read(mut m, at_a6)
+    m.cpu.d[2].set_byte(duration_cut_rate_limit)
+    m.charge(84 + 112 + 84 + 84)
+    if duration_cut_rate_limit == duration_cut_rate {
+        m.charge(70)
+        return sound_duration_cut_step(mut m)?
+    }
+    sound_state_layout.DURATION_CUT_RATE.write(mut m, at_a6, duration_cut_rate.wrapping_add(1))
+    m.charge(84 + 112 + 70)
+    sound_duration_cut_step(mut m)?
+}

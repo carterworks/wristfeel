@@ -1,0 +1,25 @@
+namespace game
+
+pub fn terrain_slope_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04175A)?
+
+    let terrain = player_object_layout.TERRAIN.read(mut m, m.cpu.a[1].long())
+    let level_exit_request = LEVEL_EXIT_REQUEST.read(mut m)
+    m.flags_move(level_exit_request)
+    m.cpu.d[0].set_long(terrain.to_u32())
+    m.charge(28 + 84 + 112)
+    if level_exit_request.to_i8() >= 0 {
+        m.charge(70)
+        return object_terrain_response(mut m)?
+    }
+    m.flags_cmp(terrain, 4)
+    m.charge(56 + 56)
+    if terrain == 4 {
+        m.charge(70)
+        return object_terrain_response(mut m)?
+    }
+    m.cpu.d[0].set_long(8)
+    m.flags_move(8u32)
+    m.charge(56 + 28)
+    object_terrain_response(mut m)?
+}

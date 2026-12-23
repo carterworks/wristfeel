@@ -1,0 +1,8 @@
+namespace game
+
+pub fn view_rows_scroll_unchanged(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    VIEW_ROW_UPDATED.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(112)
+    scroll_rows_write_records(mut m)?
+}

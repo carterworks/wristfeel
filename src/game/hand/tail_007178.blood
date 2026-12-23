@@ -1,0 +1,59 @@
+namespace game
+
+pub fn plane_scroll_update_rows(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x007178)?
+    let plane_a_column_request = read_word(mut m, PLANE_A_COLUMN_REQUEST)
+    let at_a7 = m.cpu.a[7].long()
+    let place_before = at_a7.wrapping_sub(2)
+    write_word(mut m, place_before, plane_a_column_request)
+    let at_a1 = m.cpu.a[1].long()
+    let y = read_word(mut m, camera_block.Y.of(at_a1))
+    let previous_y = read_word(mut m, camera_block.PREVIOUS_Y.of(at_a1))
+    let new_y = y ^ previous_y
+    let new_y_2 = new_y & 0xFFF0
+    m.cpu.d[1].set_word(new_y_2)
+    m.cpu.d[2].set_word(previous_y)
+    m.cpu.d[3].set_word(y)
+    m.cpu.a[7].set_long(place_before)
+    m.charge(112 + 84 + 84 + 28 + 28 + 56)
+    if new_y_2 == 0 {
+        let saved = read_word(mut m, place_before)
+        m.cpu.d[0].set_word(saved)
+        m.cpu.a[7].set_long(place_before.wrapping_add(2))
+        m.flags_move(saved)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    let place_38 = at_a1.wrapping_add(0x38)
+    let word_38 = read_word(mut m, place_38)
+    m.cpu.d[0].set_word(word_38)
+    m.charge(56 + 84 + 28)
+    if previous_y.to_i16() < y.to_i16() {
+        let x = read_word(mut m, camera_block.X.of(at_a1))
+        m.cpu.d[1].set_word(x)
+        m.cpu.d[2].set_word(previous_y.wrapping_add(0x0100))
+        m.flags_add(previous_y, 0x0100)
+        m.charge(70 + 84 + 56 + 126)
+        m.call(code.PLANE_BUILD_ROW_REQUEST, 0x0071AE)?
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_word(mut m, at_a7)
+        m.cpu.d[0].set_word(saved)
+        m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+        m.flags_move(saved)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let x = read_word(mut m, camera_block.X.of(at_a1))
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.flags_move(y)
+    m.charge(56 + 84 + 28 + 126)
+    m.call(code.PLANE_BUILD_ROW_REQUEST, 0x0071A0)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    m.cpu.d[0].set_word(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_move(saved)
+    m.charge(70 + 56 + 112)
+    m.rts()
+}

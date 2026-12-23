@@ -1,0 +1,42 @@
+namespace game
+
+pub fn level_object_follow_leader_blinking(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057D6A)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & blink_mask
+    m.cpu.d[0].set_word(blink_mask)
+    m.cpu.d[1].set_word(new_frame_counter)
+    m.charge(84 + 84 + 28)
+    if new_frame_counter != 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 2)
+        m.charge(56 + 140 + 70)
+    } else {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+        m.charge(70 + 140)
+    }
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    m.flags_move(word_24)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 84)
+    if word_24 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x057DA0)
+    }
+    let place_20 = at_a2.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    level_object.X.write(mut m, object, word_20)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    level_object.Y.write(mut m, object, word_24)
+    m.flags_move(word_24)
+    m.charge(56 + 140 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x057D9A)
+}

@@ -1,0 +1,41 @@
+namespace game
+
+pub fn object_sprite_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015E9E)?
+
+    let player = m.cpu.a[0].long()
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    m.charge(84)
+    if interaction_mode == 0 {
+        let x = player_object_layout.X.read(mut m, player)
+        let object_hotspot_y = OBJECT_HOTSPOT_Y.read(mut m)
+        SPAWN_SCREEN_X.write(mut m, x)
+        SPAWN_SCREEN_Y.write(mut m, object_hotspot_y)
+        m.cpu.d[1].set_word(x)
+        m.cpu.d[2].set_word(object_hotspot_y)
+        m.flags_move(object_hotspot_y)
+        m.charge(56 + 84 + 112 + 70 + 56 + 84 + 112)
+        return m.rts()
+    }
+    let move_angle = player_object_layout.MOVE_ANGLE.read(mut m, player)
+    player_object_layout.INTERACTION_MODE.write(mut m, player, interaction_mode.wrapping_add(8))
+    m.cpu.d[0].set_byte(move_angle)
+    m.flags_add(interaction_mode, 8)
+    m.charge(70 + 84 + 112 + 140)
+    m.call(code.SINE_SCALED, 0x015EBE)?
+    let player = m.cpu.a[0].long()
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    player_object_layout.INTERACTION_MODE.write(mut m, player, interaction_mode.wrapping_sub(8))
+    let object_hotspot_x = OBJECT_HOTSPOT_X.read(mut m)
+    let new_left_in_d1 = m.cpu.d[1].word().wrapping_add(object_hotspot_x)
+    let object_hotspot_y = OBJECT_HOTSPOT_Y.read(mut m)
+    let left_in_d2 = m.cpu.d[2].word()
+    let new_left_in_d2 = left_in_d2.wrapping_add(object_hotspot_y)
+    SPAWN_SCREEN_X.write(mut m, new_left_in_d1)
+    SPAWN_SCREEN_Y.write(mut m, new_left_in_d2)
+    m.cpu.d[1].set_word(new_left_in_d1)
+    m.cpu.d[2].set_word(new_left_in_d2)
+    m.flags_add(left_in_d2, object_hotspot_y)
+    m.charge(112 + 112 + 112 + 56 + 84 + 112)
+    m.rts()
+}

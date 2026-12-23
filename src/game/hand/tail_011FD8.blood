@@ -1,0 +1,14 @@
+namespace game
+
+pub fn kill_line_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(0x012046, 0x011FDC)?
+    m.charge(126)
+    m.call(0x012110, 0x011FE0)?
+    m.charge(126)
+    m.call(code.KILL_LINE_UPDATE, 0x011FE4)?
+    m.charge(126)
+    m.call(code.KILL_LINE_PALETTE_STEP, 0x011FE8)?
+    m.charge(112)
+    m.rts()
+}

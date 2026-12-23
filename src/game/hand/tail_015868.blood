@@ -1,0 +1,38 @@
+namespace game
+
+pub fn player_clamp_y(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015868)?
+    let player = m.cpu.a[0].long()
+    let y = player_object_layout.Y.read(mut m, player)
+    let object_limit_y_min = OBJECT_LIMIT_Y_MIN.read(mut m)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() >= object_limit_y_min.to_i16() {
+        let object_limit_y_max = OBJECT_LIMIT_Y_MAX.read(mut m)
+        m.flags_cmp(y, object_limit_y_max)
+        m.charge(70 + 84)
+        if y.to_i16() <= object_limit_y_max.to_i16() {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        player_object_layout.Y.write(mut m, player, object_limit_y_max)
+        level_object.Y_FRACTION.write(mut m, player, 0)
+        object_slot.VELOCITY_Y.write(mut m, player, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 140 + 112 + 112 + 112)
+        return m.rts()
+    }
+    player_object_layout.Y.write(mut m, player, object_limit_y_min)
+    level_object.Y_FRACTION.write(mut m, player, 0)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+    m.flags_move(velocity_y)
+    m.charge(56 + 140 + 112 + 84)
+    if velocity_y.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.VELOCITY_Y.write(mut m, player, 0)
+    m.flags_move(0u16)
+    m.charge(84 + 112 + 70 + 112)
+    m.rts()
+}

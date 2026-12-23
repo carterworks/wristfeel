@@ -1,0 +1,62 @@
+namespace game
+
+pub fn player_airborne_spin(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x018F86)?
+
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.charge(112)
+    if motion_flags & 2 == 0 {
+        m.cpu.z.set(motion_flags & 2 == 0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let pad1_state = read_byte(mut m, PAD1_STATE.address)
+    let new_pad1_state = pad1_state & 0x0C
+    m.cpu.d[0].set_long(new_pad1_state.to_u32())
+    m.cpu.d[5].set_word(0)
+    m.charge(84 + 56 + 28 + 84)
+    if new_pad1_state != 0 {
+        m.cpu.d[5].set_word(0x28)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let move_angle = player_object_layout.MOVE_ANGLE.read(mut m, player)
+    let new_move_angle = move_angle.wrapping_add(0x40)
+    m.cpu.d[0].set_long(new_move_angle.to_u32())
+    m.cpu.d[1].set_long(0)
+    m.charge(28 + 84 + 56 + 28 + 28)
+    if new_move_angle.to_i8() < 0 {
+        let player_spin_speed = read_byte(mut m, PLAYER_SPIN_SPEED.address)
+        m.charge(56 + 112)
+        if player_spin_speed.to_i8() < 0 {
+            m.cpu.d[1].set_long(0x50)
+            m.flags_add(move_angle, 0x40)
+            m.flags_move(0x50u16)
+            m.charge(70 + 56 + 70)
+            return player_spin_speed_limit(mut m)?
+        }
+        let value = m.cpu.d[5].word()
+        m.cpu.d[1].set_long(value.wrapping_add(0x40).to_u32())
+        m.flags_add(0x40u16, value)
+        m.charge(56 + 56 + 28 + 70)
+        return player_spin_speed_limit(mut m)?
+    }
+    let value = m.cpu.d[5].word()
+    let negative = negated(value)
+    let player_spin_speed = read_byte(mut m, PLAYER_SPIN_SPEED.address)
+    m.cpu.d[5].set_word(negative)
+    m.charge(70 + 28 + 112)
+    if player_spin_speed.to_i8() >= 0 {
+        m.cpu.d[1].set_long(0xFFB0)
+        m.flags_sub(0u16, value)
+        m.flags_move(0xFFB0u16)
+        m.charge(56 + 56 + 70)
+        return player_spin_speed_limit(mut m)?
+    }
+    m.cpu.d[1].set_long(negative.wrapping_add(0xFFC0).to_u32())
+    m.flags_add(0xFFC0u16, negative)
+    m.charge(70 + 56 + 28)
+    player_spin_speed_limit(mut m)?
+}

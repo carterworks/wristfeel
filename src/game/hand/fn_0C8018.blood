@@ -1,0 +1,83 @@
+namespace game
+
+priv const SOUND_STATE_POINTER: u32 = 0x0C8010
+
+pub fn sound_driver_tick(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8018)?
+
+    m.refresh_skip(70 + 840)
+    m.push(m.cpu.a[6].long())
+    m.push(m.cpu.a[5].long())
+    m.push(m.cpu.a[4].long())
+    m.push(m.cpu.a[3].long())
+    m.push(m.cpu.a[2].long())
+    m.push(m.cpu.a[1].long())
+    m.push(m.cpu.a[0].long())
+    m.push(m.cpu.d[7].long())
+    m.push(m.cpu.d[6].long())
+    m.push(m.cpu.d[5].long())
+    m.push(m.cpu.d[4].long())
+    m.push(m.cpu.d[3].long())
+    m.push(m.cpu.d[2].long())
+    m.push(m.cpu.d[1].long())
+    m.push(m.cpu.d[0].long())
+    m.charge(70 + 840 + 56)
+    m.sync(0x0C8682)?
+    let data = SOUND_STATE_POINTER
+    let data_long = read_long(mut m, data)
+    m.cpu.a[6].set_long(data_long)
+    m.charge(112 + 126)
+    m.call(code.SOUND_MAILBOX_CONSUME, 0x0C868A)?
+    m.charge(126)
+    m.call(code.SOUND_COMMAND_DISPATCH, 0x0C868E)?
+    let pause_flags = sound_state_layout.PAUSE_FLAGS.read(mut m, m.cpu.a[6].long())
+    m.flags_move(pause_flags)
+    m.charge(84)
+    if pause_flags.to_i8() < 0 {
+        m.charge(70)
+        return sound_registers_restore(mut m)?
+    }
+    m.charge(84 + 126)
+    m.call(code.SOUND_VOLUME_FADE, 0x0C869A)?
+    m.charge(126)
+    m.call(code.SOUND_TEMPO_AND_DURATION_CUT_RAMP, 0x0C869E)?
+    m.charge(126)
+    m.call(code.SOUND_FADE_COUNTDOWN, 0x0C86A2)?
+    m.charge(126)
+    m.call(code.SOUND_TICK_CHANNELS, 0x0C86A6)?
+    m.charge(126)
+    m.call(0x0C8E42, 0x0C86AA)?
+    m.charge(126)
+    m.call(code.SOUND_APPLY_DURATION_CUTS, 0x0C86AE)?
+    let is_pal = IS_PAL.read(mut m)
+    m.flags_move(is_pal)
+    m.charge(112)
+    if is_pal == 0 {
+        m.charge(70)
+        return sound_registers_restore(mut m)?
+    }
+    let at_a6 = m.cpu.a[6].long()
+    let extra_tick_counter = sound_state_layout.EXTRA_TICK_COUNTER.read(mut m, at_a6)
+    m.charge(84 + 112)
+    if extra_tick_counter != 5 {
+        sound_state_layout.EXTRA_TICK_COUNTER.write(mut m, at_a6, extra_tick_counter.wrapping_add(1))
+        m.flags_add(extra_tick_counter, 1)
+        m.charge(84 + 112 + 70)
+        return sound_registers_restore(mut m)?
+    }
+    sound_state_layout.EXTRA_TICK_COUNTER.write(mut m, at_a6, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 126)
+    m.call(code.SOUND_VOLUME_FADE, 0x0C86D4)?
+    m.charge(126)
+    m.call(code.SOUND_TEMPO_AND_DURATION_CUT_RAMP, 0x0C86D8)?
+    m.charge(126)
+    m.call(code.SOUND_FADE_COUNTDOWN, 0x0C86DC)?
+    m.charge(126)
+    m.call(code.SOUND_TICK_CHANNELS, 0x0C86E0)?
+    m.charge(126)
+    m.call(0x0C8E42, 0x0C86E4)?
+    m.charge(126)
+    m.call(code.SOUND_APPLY_DURATION_CUTS, 0x0C86E8)?
+    sound_registers_restore(mut m)?
+}

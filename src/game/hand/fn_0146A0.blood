@@ -1,0 +1,11 @@
+namespace game
+
+priv const SCENE_0_VIEW_ROW_RECORDS: u32 = 0x014868
+
+pub fn scene_view_update_scene_0(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0146A0)?
+
+    m.cpu.a[3].set_long(SCENE_0_VIEW_ROW_RECORDS)
+    m.charge(84 + 70)
+    view_rows_scroll_unchanged(mut m)?
+}

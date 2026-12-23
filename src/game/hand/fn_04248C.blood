@@ -1,0 +1,60 @@
+namespace game
+
+pub fn object_sprite_attr_set(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04248C)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let pending = tile_stream_record.PENDING.read(mut m, at_a2)
+    tile_stream_record.PENDING.write(mut m, at_a2, pending & 0x7F)
+    let frame = object_slot.FRAME.read(mut m, object)
+    let frame_2 = tile_stream_record.FRAME.read(mut m, at_a2)
+    m.flags_cmp(frame, frame_2)
+    m.cpu.d[0].set_long(frame.to_u32())
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 140 + 28 + 84 + 84)
+    if frame == frame_2 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x0424A2)?
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    tile_stream_record.TILE_BASE.write(mut m, at_a2, tile_base & 0x0FFF)
+    tile_stream_record.FRAME.write(mut m, at_a2, frame)
+    let scaled_frame = frame.to_u16() << 2
+    let at_a1 = m.cpu.a[1].long()
+    let entry = at_a1.wrapping_add(sign_extended(scaled_frame))
+    let listed = read_word(mut m, entry)
+    let entry = at_a1.wrapping_add(sign_extended(scaled_frame)).wrapping_add(2)
+    let listed_2 = read_word(mut m, entry)
+    let scaled_listed = listed_2 << 4
+    let new_listed = scaled_listed.to_u32() & 0xFFFF
+    let scaled_listed = new_listed << 8
+    m.cpu.d[0].set_long(scaled_listed)
+    m.cpu.d[1].set_long(listed.to_u32())
+    m.flags_move(scaled_listed)
+    m.cpu.c.set(new_listed >> 24 & 1 != 0)
+    m.cpu.x.set(new_listed >> 24 & 1 != 0)
+    m.charge(84 + 56 + 84 + 84 + 28 + 28 + 28 + 98 + 98 + 42 + 56 + 112 + 56 + 112)
+    m.sync(0x0424CA)?
+    m.cpu.d[0].set_word(scaled_listed.to_u16() >> 8)
+    let listed_3 = m.cpu.d[0].long()
+    let swapped = listed_3 << 16 | listed_3 >> 16
+    tile_stream_record.LENGTH_REGISTERS.write(mut m, at_a2, swapped | 0x9300_9400)
+    let passed_d2 = m.cpu.d[2].long()
+    let scaled_listed = listed.to_u32() << 5
+    m.cpu.d[0].set_long(passed_d2.wrapping_add(scaled_listed))
+    m.cpu.d[1].set_long(scaled_listed)
+    m.cpu.a[1].set_long(at_a2.wrapping_add(0))
+    m.flags_add(passed_d2, scaled_listed)
+    m.charge(42 + 112 + 28 + 112 + 112 + 28 + 56 + 70 + 56 + 56 + 140)
+    m.call(code.DMA_SOURCE_REGISTERS, 0x0424E8)?
+    let at_a2 = m.cpu.a[2].long()
+    let pending = tile_stream_record.PENDING.read(mut m, at_a2)
+    tile_stream_record.PENDING.write(mut m, at_a2, pending | 0x80)
+    m.cpu.z.set(pending & 0x80 == 0)
+    m.charge(140 + 112)
+    m.rts()
+}

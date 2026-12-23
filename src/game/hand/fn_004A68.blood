@@ -1,0 +1,16 @@
+namespace game
+
+pub fn bitstream_fetch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004A68)?
+
+    m.charge(126)
+    m.call(code.BITSTREAM_PEEK, 0x004A6A)?
+    let left_in_d0 = m.cpu.d[0].word()
+    let shifted_left_in_d0 = left_in_d0 >> 1
+    m.cpu.d[0].set_word(shifted_left_in_d0)
+    m.flags_move(shifted_left_in_d0)
+    m.cpu.c.set(left_in_d0 & 1 != 0)
+    m.cpu.x.set(left_in_d0 & 1 != 0)
+    m.charge(42 + 14)
+    m.jump(code.BITSTREAM_SKIP, 0x004A6A)
+}

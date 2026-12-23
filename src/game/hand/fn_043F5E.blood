@@ -1,0 +1,71 @@
+namespace game
+
+pub fn nibble_pairs_pack(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x043F5E)?
+
+    m.cpu.d[4].set_long(3)
+    m.cpu.a[1].set_long(NIBBLE_PAIR_SOURCE_BUFFER)
+    m.cpu.a[2].set_long(NIBBLE_PAIR_PACKED_BUFFER)
+    m.flags_move(3u32)
+    m.charge(84 + 84 + 28)
+    while true {
+        m.sync(0x043F6C)?
+        m.cpu.d[5].set_long(0x1F)
+        m.flags_move(0x1Fu32)
+        m.charge(28)
+        while true {
+            m.sync(0x043F6E)?
+            m.cpu.d[6].set_long(3)
+            m.flags_move(3u32)
+            m.charge(28)
+            while true {
+                m.sync(0x043F70)?
+                let at_a1 = m.cpu.a[1].long()
+                let item = read_byte(mut m, at_a1)
+                let at_a1_2 = at_a1.wrapping_add(1)
+                let item_2 = read_byte(mut m, at_a1_2)
+                let shifted_item = item_2 >> 4
+                let new_item = item | shifted_item
+                let at_a2 = m.cpu.a[2].long()
+                write_byte(mut m, at_a2, new_item)
+                let remaining = m.cpu.d[6].word().wrapping_sub(1)
+                m.cpu.x.set(item_2 >> 3 & 1 != 0)
+                m.flags_move(new_item)
+                m.cpu.d[0].set_byte(new_item)
+                m.cpu.d[1].set_byte(shifted_item)
+                m.cpu.d[6].set_word(remaining)
+                m.cpu.a[1].set_long(at_a1_2.wrapping_add(1))
+                m.cpu.a[2].set_long(at_a2.wrapping_add(1))
+                m.charge(56 + 56 + 42 + 56 + 28 + 56)
+                if remaining != 0xFFFF {
+                    m.charge(70)
+                    continue
+                }
+                m.charge(98)
+                break
+            }
+            let at_a1 = m.cpu.a[1].long()
+            let remaining = m.cpu.d[5].word().wrapping_sub(1)
+            m.cpu.d[5].set_word(remaining)
+            m.cpu.a[1].set_long(at_a1.wrapping_add(0x18))
+            m.charge(56)
+            if remaining == 0xFFFF {
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+        }
+        let at_a1 = m.cpu.a[1].long()
+        let remaining = m.cpu.d[4].word().wrapping_sub(1)
+        m.cpu.d[4].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_sub(0x03F8))
+        m.charge(56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

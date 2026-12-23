@@ -1,0 +1,11 @@
+namespace game
+
+priv const VIEW_ROW_RECORDS: u32 = 0x0148E0
+
+pub fn view_row_advance(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x014586)?
+
+    m.cpu.a[3].set_long(VIEW_ROW_RECORDS)
+    m.charge(70 + 84)
+    m.jump(0x0146C4, 0x0146BE)
+}

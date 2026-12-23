@@ -1,0 +1,22 @@
+namespace game
+
+pub fn level_graphics_load_tiles(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x008836)?
+
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    m.cpu.d[0].set_byte(level_data_index)
+    m.flags_move(level_data_index)
+    m.charge(84 + 140)
+    m.call(0x013FBA, 0x008840)?
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    m.cpu.d[0].set_byte(level_data_index)
+    m.flags_move(level_data_index)
+    m.charge(84 + 140)
+    m.call(0x014058, 0x00884A)?
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    m.cpu.d[0].set_byte(level_data_index)
+    m.flags_move(level_data_index)
+    m.charge(84 + 140)
+    m.call(0x014260, 0x008854)?
+    m.jump(code.LEVEL_GRAPHICS_LOAD_MAPPINGS, 0x00884E)
+}

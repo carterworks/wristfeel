@@ -1,0 +1,151 @@
+namespace game
+
+pub fn sound_fade_countdown(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9474)?
+
+    let at_a6 = m.cpu.a[6].long()
+    let fade_length = sound_state_layout.FADE_LENGTH.read(mut m, at_a6)
+    m.cpu.d[0].set_long(fade_length.to_u32())
+    m.charge(28 + 84)
+    if fade_length == 0 {
+        m.flags_move(fade_length)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let fade_countdown = sound_state_layout.FADE_COUNTDOWN.read(mut m, at_a6)
+    m.cpu.d[0].set_long(fade_countdown.to_u32())
+    m.charge(56 + 84)
+    if fade_countdown != 0 {
+        sound_state_layout.FADE_COUNTDOWN.write(mut m, at_a6, fade_countdown.wrapping_sub(1))
+        m.flags_sub(fade_countdown, 1)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let new_fade_length = fade_length.wrapping_sub(1)
+    sound_state_layout.FADE_LENGTH.write(mut m, at_a6, new_fade_length)
+    m.flags_sub(fade_length, 1)
+    m.charge(70 + 112)
+    if new_fade_length == 0 {
+        let place_47 = at_a6.wrapping_add(0x47)
+        let byte_47 = read_byte(mut m, place_47)
+        m.charge(84 + 84)
+        if byte_47 == 0 {
+            m.charge(70)
+            return sound_driver_reset_state(mut m)?
+        }
+        m.charge(84)
+    } else {
+        m.charge(70)
+    }
+    sound_state_layout.CHANNEL_GROUP.write(mut m, at_a6, 0)
+    let fade_interval = sound_state_layout.FADE_INTERVAL.read(mut m, at_a6)
+    sound_state_layout.FADE_COUNTDOWN.write(mut m, at_a6, fade_interval)
+    m.cpu.d[7].set_long(4)
+    m.cpu.a[5].set_long(at_a6.wrapping_add(0xB2))
+    m.flags_move(4u32)
+    m.charge(112 + 140 + 56 + 28)
+    while true {
+        m.sync(0x0C94A8)?
+        let at_a5 = m.cpu.a[5].long()
+        let flags = sound_channel.FLAGS.read(mut m, at_a5)
+        m.charge(56)
+        if flags.to_i8() < 0 {
+            let volume = sound_channel.VOLUME.read(mut m, at_a5)
+            sound_channel.VOLUME.write(mut m, at_a5, volume.wrapping_add(8))
+            let volume_2 = sound_channel.VOLUME.read(mut m, at_a5)
+            m.flags_add(volume, 8)
+            m.flags_cmp(volume_2, 0x40)
+            m.cpu.d[0].set_byte(volume_2)
+            m.charge(84 + 112 + 84 + 56)
+            if volume_2 < 0x40 {
+                m.charge(70 + 126)
+                m.call(code.SOUND_WRITE_VOLUME, 0x0C94DA)?
+                let at_a5_2 = m.cpu.a[5].long()
+                let remaining = m.cpu.d[7].word().wrapping_sub(1)
+                m.cpu.d[7].set_word(remaining)
+                m.cpu.a[5].set_long(at_a5_2.wrapping_add(0x34))
+                m.charge(84)
+                if remaining == 0xFFFF {
+                    m.charge(98)
+                    break
+                }
+                m.charge(70)
+                continue
+            }
+            sound_channel.VOLUME.write(mut m, at_a5, 0x7F)
+            m.flags_move(0x7Fu8)
+            m.charge(84 + 112 + 126)
+            m.call(code.SOUND_WRITE_VOLUME, 0x0C94C8)?
+            let at_a5_3 = m.cpu.a[5].long()
+            let flags_2 = sound_channel.FLAGS.read(mut m, at_a5_3)
+            sound_channel.FLAGS.write(mut m, at_a5_3, flags_2 & 0x7F)
+            sound_state_layout.FADE_LENGTH.write(mut m, m.cpu.a[6].long(), 1)
+            m.flags_move(1u8)
+            m.charge(112 + 112 + 70)
+        } else {
+            m.flags_move(flags)
+            m.charge(70)
+        }
+        let at_a5 = m.cpu.a[5].long()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[5].set_long(at_a5.wrapping_add(0x34))
+        m.charge(84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.cpu.d[7].set_long(2)
+    m.flags_move(2u32)
+    m.charge(28)
+    while true {
+        m.sync(0x0C94E4)?
+        let at_a5 = m.cpu.a[5].long()
+        let flags = sound_channel.FLAGS.read(mut m, at_a5)
+        m.charge(56)
+        if flags.to_i8() < 0 {
+            let volume = sound_channel.VOLUME.read(mut m, at_a5)
+            sound_channel.VOLUME.write(mut m, at_a5, volume.wrapping_add(1))
+            let volume_4 = sound_channel.VOLUME.read(mut m, at_a5)
+            m.flags_add(volume, 1)
+            m.flags_cmp(volume_4, 0x10)
+            m.charge(84 + 112 + 112)
+            if volume_4 >= 0x10 {
+                let flags_4 = sound_channel.FLAGS.read(mut m, at_a5)
+                sound_channel.FLAGS.write(mut m, at_a5, flags_4 & 0x7F)
+                let remaining = m.cpu.d[7].word().wrapping_sub(1)
+                m.cpu.z.set(flags_4 & 0x80 == 0)
+                m.cpu.d[7].set_word(remaining)
+                m.cpu.a[5].set_long(at_a5.wrapping_add(0x34))
+                m.charge(84 + 112 + 70 + 84)
+                if remaining == 0xFFFF {
+                    m.charge(98)
+                    break
+                }
+                m.charge(70)
+                continue
+            }
+            m.cpu.d[6].set_byte(volume_4)
+            m.flags_move(volume_4)
+            m.charge(70 + 84 + 126)
+            m.call(0x0C9BC4, 0x0C9508)?
+        } else {
+            m.flags_move(flags)
+            m.charge(70)
+        }
+        let at_a5 = m.cpu.a[5].long()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[5].set_long(at_a5.wrapping_add(0x34))
+        m.charge(84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

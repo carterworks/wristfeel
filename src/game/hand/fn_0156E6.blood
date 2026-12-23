@@ -1,0 +1,69 @@
+namespace game
+
+pub fn player_countdown_blink_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0156E6)?
+
+    let player = m.cpu.a[0].long()
+    let countdown = player_object_layout.COUNTDOWN.read(mut m, player)
+    m.charge(84)
+    if countdown == 0 {
+        m.charge(70)
+        return player_terrain_hold_step(mut m)?
+    }
+    m.flags_move(countdown)
+    m.charge(56)
+    m.sync(0x0156EC)?
+    let countdown = player_object_layout.COUNTDOWN.read(mut m, player)
+    let new_countdown = countdown.wrapping_sub(1)
+    player_object_layout.COUNTDOWN.write(mut m, player, new_countdown)
+    m.flags_sub(countdown, 1)
+    m.charge(112)
+    if new_countdown != 0 {
+        let countdown = player_object_layout.COUNTDOWN.read(mut m, player)
+        m.flags_cmp(countdown, 0x64)
+        m.charge(56 + 112)
+        if countdown.to_i8() > 0x64 {
+            m.charge(70)
+            return player_terrain_hold_frames_count(mut m)?
+        }
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags | 2)
+        let blink_counter = player_object_layout.BLINK_COUNTER.read(mut m, player)
+        m.cpu.z.set(blink_counter & 4 == 0)
+        m.charge(56 + 140 + 112)
+        if blink_counter & 4 == 0 {
+            m.charge(70)
+            return player_terrain_hold_frames_count(mut m)?
+        }
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(56 + 140)
+        return player_terrain_hold_frames_count(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+    let terrain_hold_frames = player_object_layout.TERRAIN_HOLD_FRAMES.read(mut m, player)
+    m.flags_move(terrain_hold_frames)
+    m.charge(70 + 140 + 84)
+    if terrain_hold_frames != 0 {
+        m.charge(56)
+        m.sync(0x01573A)?
+        player_object_layout.TERRAIN.write(mut m, player, 5)
+        m.charge(112 + 70)
+        return player_terrain_hold_step(mut m)?
+    }
+    let status_bits = rotating_object.STATUS_BITS.read(mut m, player)
+    rotating_object.STATUS_BITS.write(mut m, player, status_bits & 0xFE)
+    let terrain = player_object_layout.TERRAIN.read(mut m, player)
+    m.flags_cmp(terrain, 3)
+    m.charge(70 + 140 + 112)
+    if terrain != 3 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    player_object_layout.TERRAIN.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

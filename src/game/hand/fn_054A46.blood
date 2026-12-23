@@ -1,0 +1,12 @@
+namespace game
+
+pub fn level_scene_enter_mode_8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054A46)?
+
+    m.charge(140)
+    m.call(code.SOUND_COMMAND_PUMP, 0x054A4C)?
+    GAME_MODE.write(mut m, 8)
+    m.flags_move(8u16)
+    m.charge(112)
+    m.jump(code.LEVEL_SCENE_FRAME_PHASE_14_NO_OP, 0x054A4C)
+}

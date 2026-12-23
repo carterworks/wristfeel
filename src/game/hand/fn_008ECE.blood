@@ -1,0 +1,36 @@
+namespace game
+
+priv const MUSIC_BY_SCENE: u32 = 0x8F1C
+
+pub fn level_sound_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x008ECE)?
+
+    LEVEL_AREA_INDEX_SOUNDED.write(mut m, 0)
+    let scene_id = SCENE_ID.read(mut m)
+    let entry = MUSIC_BY_SCENE.wrapping_add(sign_extended(scene_id.to_u16()))
+    let listed = read_byte(mut m, entry)
+    let bit = scene_id & 31
+    let mask = 1u32 << bit
+    m.cpu.d[1].set_long(0x024924)
+    let value = m.cpu.d[1].long()
+    m.flags_move(0x024924u32)
+    m.cpu.z.set(value & mask == 0)
+    m.cpu.d[0].set_byte(listed)
+    m.cpu.d[2].set_long(scene_id.to_u32())
+    m.charge(112 + 28 + 84 + 98 + 84 + 42)
+    if value & mask == 0 {
+        m.charge(70)
+        return level_music_start(mut m)?
+    }
+    let scene_act = SCENE_ACT.read(mut m)
+    m.flags_move(scene_act)
+    m.charge(56 + 84)
+    if scene_act == 0 {
+        m.charge(70)
+        return level_music_start(mut m)?
+    }
+    m.cpu.d[0].set_word(0x0D)
+    m.flags_move(0x0Du16)
+    m.charge(56 + 56)
+    level_music_start(mut m)?
+}

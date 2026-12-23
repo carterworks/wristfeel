@@ -1,0 +1,16 @@
+namespace game
+
+pub fn level_spawn_for_scene(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let scene_id = SCENE_ID.read(mut m)
+    let wide_scene_id = scene_id.to_u16()
+    let scaled_scene_id = wide_scene_id << 1
+    let at_a1 = LEVEL_SPAWN_TABLE
+    let entry = at_a1.wrapping_add(sign_extended(scaled_scene_id))
+    let listed_level_spawn = read_word(mut m, entry)
+    let at_a1_2 = at_a1.wrapping_add(sign_extended(listed_level_spawn))
+    m.cpu.d[0].set_long(scaled_scene_id.to_u32())
+    m.cpu.a[1].set_long(at_a1_2)
+    m.flags_add(wide_scene_id, wide_scene_id)
+    m.charge(28 + 84 + 28 + 84 + 126 + 56)
+    m.jump(at_a1_2, 0x009028)
+}

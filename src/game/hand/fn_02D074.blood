@@ -1,0 +1,57 @@
+namespace game
+
+pub fn routine_70_touch_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02D074)?
+
+    let object = m.cpu.a[0].long()
+    let player_object_place = PLAYER_OBJECT + 0x16
+    let player_object_16 = read_word(mut m, player_object_place)
+    let new_player_object = player_object_16 & 0x7F
+    m.cpu.d[0].set_word(new_player_object)
+    m.charge(84 + 56 + 56)
+    if new_player_object.to_u8() == 0x0E {
+        m.cpu.d[0].set_word(0)
+        m.flags_move(0u16)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 56)
+    if new_player_object.to_u8() == 0x1A {
+        m.cpu.d[0].set_word(0)
+        m.flags_move(0u16)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    write_long(mut m, object_slot.SIZE_A.of(object), 0x1010_1010)
+    let y = level_object.Y.read(mut m, object)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, y)
+    let y_2 = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y_2.wrapping_add(0x18))
+    m.cpu.d[0].set_word(y)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_add(y_2, 0x18)
+    m.charge(56 + 168 + 84 + 28 + 56 + 140 + 140)
+    m.call(code.TERRAIN_TILE_LOOKUP, 0x02D0A4)?
+    let object = m.cpu.a[0].long()
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    level_object.Y.write(mut m, object, saved)
+    let left_in_d5 = m.cpu.d[5].word()
+    m.cpu.d[0].set_long(sign_extended(saved))
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.charge(28 + 84 + 84 + 28)
+    if left_in_d5 == 0 {
+        m.cpu.d[0].set_word(0)
+        m.flags_move(0u16)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    let at_a1 = m.cpu.a[1].long()
+    object_slot.NEXT.write(mut m, at_a1, object.to_u16())
+    object_slot.STATE.write(mut m, at_a1, 0x090A)
+    m.cpu.d[0].set_byte(1)
+    m.flags_move(1u8)
+    m.charge(56 + 84 + 112 + 56 + 112)
+    m.rts()
+}

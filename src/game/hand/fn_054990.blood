@@ -1,0 +1,52 @@
+namespace game
+
+pub fn level_scene_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054990)?
+
+    m.charge(140)
+    m.call(code.SCENE_ADVANCE, 0x054996)?
+    m.cpu.d[0].set_byte(0xC3)
+    m.flags_move(0xC3u8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x0549A0)?
+    m.charge(140)
+    m.call(code.SOUND_COMMAND_PUMP, 0x0549A6)?
+    m.cpu.d[0].set_long(0)
+    m.flags_move(0u32)
+    m.charge(28 + 140)
+    m.call(code.VDP_FILL_PLANE, 0x0549AE)?
+    m.cpu.d[0].set_long(0x10)
+    m.cpu.d[1].set_word(0x2B)
+    m.cpu.d[2].set_long(0x21)
+    m.flags_move(0x2Bu16)
+    m.charge(28 + 28 + 56 + 140)
+    m.call(code.LEVEL_SETUP_NO_OP, 0x0549BC)?
+    let palette_buffer_place = PALETTE_BUFFER + 0x22
+    write_word(mut m, palette_buffer_place, 0)
+    let palette_buffer_place = PALETTE_BUFFER + 0x24
+    write_word(mut m, palette_buffer_place, 0)
+    let palette_buffer_place = PALETTE_BUFFER + 0x42
+    write_word(mut m, palette_buffer_place, 0)
+    let palette_buffer_place = PALETTE_BUFFER + 0x44
+    write_word(mut m, palette_buffer_place, 0)
+    SCENE_4_UNREAD_WORD.write(mut m, 0x4000)
+    SCENE_ID.write(mut m, 4)
+    m.flags_move(4u8)
+    m.charge(112 + 112 + 112 + 112 + 112 + 112)
+    m.sync(0x0549E0)?
+    LEVEL_PROGRESS_INDEX.write(mut m, 0)
+    SCROLL_EFFECT_REQUESTED.write(mut m, 0)
+    let level_restart_request = LEVEL_RESTART_REQUEST.read(mut m)
+    m.charge(112 + 112 + 84)
+    if level_restart_request.to_i8() >= 0 {
+        LEVEL_RESTART_REQUEST.write(mut m, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    SCENE_ID.write(mut m, 2)
+    SCENE_PHASE.write(mut m, 2)
+    m.flags_move(2u16)
+    m.charge(56 + 112 + 112 + 112)
+    m.rts()
+}

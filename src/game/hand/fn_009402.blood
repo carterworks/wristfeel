@@ -1,0 +1,104 @@
+namespace game
+
+priv const HUD_PANEL_TEXT: u32 = 0x9F56
+priv const HUD_PANEL_TEXT_ALTERNATE: u32 = 0x9FD6
+
+pub fn hud_panel_redraw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x009402)?
+
+    let hud_vram_offset = HUD_VRAM_OFFSET.read(mut m)
+    HUD_VRAM_OFFSET.write(mut m, hud_vram_offset.wrapping_add(0x80))
+    let object_screen_y_place = OBJECT_SCREEN_Y.address + 1
+    write_byte(mut m, object_screen_y_place, 0)
+    SCENE_PALETTE_SEQUENCE_FLAGS.write(mut m, 0)
+    SCENE_5_STAGE.write(mut m, 0)
+    write_word(mut m, GAMEPLAY_SHARED_VALUE.address, 0x0108)
+    SCENE_5_SHARED_VALUE_FIXED.write(mut m, 0x0108_0000)
+    VIEW_ROW_SCROLL.write(mut m, 0)
+    VIEW_ROW_SPEED_MASK.write(mut m, 7)
+    m.flags_add(hud_vram_offset, 0x80)
+    m.flags_move(7u16)
+    m.charge(140 + 112 + 112 + 112 + 112 + 168 + 112 + 112 + 126)
+    m.call(0x0094AA, 0x009438)?
+    m.cpu.d[5].set_word(0x1F)
+    m.cpu.a[0].set_long(HUD_PANEL_TEXT)
+    m.cpu.a[1].set_long(short_address(HINT_PALETTE_BUFFER))
+    m.flags_move(0x1Fu16)
+    m.charge(84 + 56 + 56)
+    while true {
+        m.sync(0x009446)?
+        let at_a0 = m.cpu.a[0].long()
+        let item = read_long(mut m, at_a0)
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, item)
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(140)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[5].set_word(7)
+    m.cpu.a[0].set_long(HUD_PANEL_TEXT_ALTERNATE)
+    m.cpu.a[1].set_long(short_address(HINT_PALETTE_BUFFER).wrapping_add(0x60))
+    m.flags_move(7u16)
+    m.charge(84 + 56 + 56)
+    while true {
+        m.sync(0x00945A)?
+        let at_a0 = m.cpu.a[0].long()
+        let item = read_long(mut m, at_a0)
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, item)
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(140)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let scene_act = SCENE_ACT.read(mut m)
+    m.flags_move(scene_act)
+    m.charge(84)
+    if scene_act == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    LEVEL_SCRIPT_STEP.write(mut m, 2)
+    let scene_3_moving_state_place = SCENE_3_MOVING_STATE.address + 1
+    write_byte(mut m, scene_3_moving_state_place, 0)
+    let object_limit_x_min = OBJECT_LIMIT_X_MIN.read(mut m)
+    m.cpu.d[0].set_word(object_limit_x_min)
+    m.flags_move(object_limit_x_min)
+    m.charge(56 + 112 + 112 + 84)
+    m.sync(0x009476)?
+    write_word(mut m, VRAM_ADDR_SAVED.address, object_limit_x_min)
+    OBJECT_LIMIT_X_MAX.write(mut m, 0x0498)
+    OBJECT_LIMIT_X_MIN.write(mut m, 0x0680)
+    write_word(mut m, CAMERA_MIN_X.address, 0x0484)
+    write_word(mut m, CAMERA_MAX_X.address, 0x0558)
+    write_word(mut m, CAMERA_MIN_Y.address, 0x0120)
+    let is_pal = IS_PAL.read(mut m)
+    m.flags_move(is_pal)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(84 + 56 + 112 + 112 + 112 + 112 + 112 + 84)
+    if is_pal == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    write_word(mut m, CAMERA_MIN_Y.address, 0x0110)
+    m.flags_move(0x0110u16)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,19 @@
+namespace game
+
+pub fn intro_banner_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01088C)?
+
+    INTRO_BANNER_FLAG.write(mut m, 0)
+    let scene_id = SCENE_ID.read(mut m)
+    let wide_scene_id = scene_id.to_u16()
+    let scaled_scene_id = wide_scene_id << 1
+    let at_a1 = INTRO_BANNER_TABLE
+    let entry = at_a1.wrapping_add(sign_extended(scaled_scene_id))
+    let listed_intro_banner = read_word(mut m, entry)
+    let at_a1_2 = at_a1.wrapping_add(sign_extended(listed_intro_banner))
+    m.cpu.d[0].set_long(scaled_scene_id.to_u32())
+    m.cpu.a[1].set_long(at_a1_2)
+    m.flags_add(wide_scene_id, wide_scene_id)
+    m.charge(112 + 28 + 84 + 28 + 84 + 126 + 56)
+    m.jump(at_a1_2, 0x0108A4)
+}

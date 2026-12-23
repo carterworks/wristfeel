@@ -1,0 +1,45 @@
+namespace game
+
+pub fn player_kill_on_second_deep_contact(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041FF0)?
+
+    let object = m.cpu.a[0].long()
+    let terrain_offset = object_slot.TERRAIN_OFFSET.read(mut m, object)
+    m.charge(112)
+    if terrain_offset != 0x0A {
+        m.cpu.d[5].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    let passed_d3 = m.cpu.d[3].word()
+    let new_passed_d3 = passed_d3.wrapping_sub(6)
+    m.flags_sub(passed_d3, 6)
+    m.cpu.d[3].set_word(new_passed_d3)
+    m.charge(56 + 28)
+    if new_passed_d3.to_i16() < 0 {
+        m.cpu.d[5].set_long(0)
+        m.flags_move(0u32)
+        m.charge(84 + 28 + 112)
+        return m.rts()
+    }
+    let deep_contact_latch = level_object.DEEP_CONTACT_LATCH.read(mut m, object)
+    level_object.DEEP_CONTACT_LATCH.write(mut m, object, deep_contact_latch | 1)
+    m.cpu.d[0].set_long(deep_contact_latch.to_u32())
+    m.charge(70 + 28 + 84 + 140)
+    if deep_contact_latch & 1 == 0 {
+        m.cpu.d[5].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    let at_a1 = m.cpu.a[1].long()
+    write_byte(mut m, object_slot.STEP_OFFSET.of(at_a1), 0)
+    level_object.STATE.write(mut m, at_a1, 0x14)
+    let terrain_offset = object_slot.TERRAIN_OFFSET.read(mut m, at_a1)
+    object_slot.TERRAIN_OFFSET.write(mut m, at_a1, terrain_offset | 4)
+    m.cpu.d[5].set_long(1)
+    m.flags_move(1u32)
+    m.charge(56 + 112 + 112 + 140 + 28 + 112)
+    m.rts()
+}

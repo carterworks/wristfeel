@@ -1,0 +1,62 @@
+namespace game
+
+pub fn area_push_field_step_strength(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01A57E)?
+
+    let at_a1 = m.cpu.a[1].long()
+    let script = read_word(mut m, object_slot.SCRIPT.of(at_a1))
+    m.cpu.d[0].set_long(script.to_u32())
+    m.charge(28 + 84 + 56)
+    if script >= 0x012C {
+        let strength = area_push_field_layout.STRENGTH.read(mut m, at_a1)
+        let new_strength = strength.wrapping_sub(0x20)
+        area_push_field_layout.STRENGTH.write(mut m, at_a1, new_strength)
+        m.flags_sub(strength, 0x20)
+        m.charge(70 + 140)
+        if new_strength.to_i16() >= 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        area_push_field_layout.STRENGTH.write(mut m, at_a1, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(script, 0xF0)
+    m.cpu.d[1].set_word(0x40)
+    m.cpu.d[2].set_word(0x0B80)
+    m.charge(84 + 56 + 56 + 56)
+    if script < 0xF0 {
+        m.cpu.d[1].set_word(0x20)
+        m.cpu.d[2].set_word(0x0480)
+        m.flags_move(0x0480u16)
+        m.charge(56 + 56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01A5A2)?
+    let strength = area_push_field_layout.STRENGTH.read(mut m, at_a1)
+    let value = m.cpu.d[2].word()
+    m.charge(84)
+    if value == strength {
+        m.flags_cmp(value, strength)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let value = m.cpu.d[1].word()
+    area_push_field_layout.STRENGTH.write(mut m, at_a1, strength.wrapping_add(value))
+    let strength_3 = area_push_field_layout.STRENGTH.read(mut m, at_a1)
+    let value_3 = m.cpu.d[2].word()
+    m.flags_add(strength, value)
+    m.flags_cmp(value_3, strength_3)
+    m.charge(56 + 112 + 84)
+    if value_3 >= strength_3 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let value = m.cpu.d[2].word()
+    area_push_field_layout.STRENGTH.write(mut m, at_a1, value)
+    m.flags_move(value)
+    m.charge(56 + 84 + 112)
+    m.rts()
+}

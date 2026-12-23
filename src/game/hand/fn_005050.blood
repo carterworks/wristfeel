@@ -1,0 +1,314 @@
+namespace game
+
+pub fn object_script_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x005050)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 1 == 0)
+    m.charge(112)
+    if flags & 1 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(56 + 112)
+    if flags & 2 != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x005062)?
+    let script = object_slot.SCRIPT.read(mut m, object)
+    let frame = object_slot.FRAME.read(mut m, object)
+    let wide_frame = frame.to_u16()
+    let scaled_frame = wide_frame << 1
+    let entry = script.wrapping_add(sign_extended(scaled_frame))
+    let listed = read_word(mut m, entry)
+    let at_a1 = script.wrapping_add(sign_extended(listed))
+    let item = read_byte(mut m, at_a1)
+    m.flags_add(wide_frame, wide_frame)
+    m.flags_move(item)
+    m.cpu.d[0].set_long(scaled_frame.to_u32())
+    m.cpu.d[1].set_long(item.to_u32())
+    m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+    m.charge(112 + 28 + 84 + 28 + 126 + 28 + 56)
+    if item.to_i8() < 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a1_2 = at_a1.wrapping_add(1)
+    let item = read_byte(mut m, at_a1_2)
+    object_slot.MAPPING.write(mut m, object, item)
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    let screen_x = object_slot.SCREEN_X.read(mut m, object)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.flags_move(screen_x)
+    m.cpu.z.set(flags & 0x40 == 0)
+    m.cpu.d[2].set_word(screen_y)
+    m.cpu.d[3].set_word(screen_x)
+    m.cpu.a[1].set_long(at_a1_2.wrapping_add(1))
+    m.charge(56 + 112 + 84 + 84 + 112)
+    if flags & 0x40 == 0 {
+        m.charge(56)
+        while true {
+            m.sync(0x00508C)?
+            let object_2 = m.cpu.a[0].long()
+            let at_a1 = m.cpu.a[1].long()
+            let item = read_byte(mut m, at_a1)
+            let new_item = item.to_i8().to_u16().wrapping_add(m.cpu.d[2].word())
+            let at_a2 = m.cpu.a[2].long()
+            write_word(mut m, at_a2, new_item)
+            let at_a1_3 = at_a1.wrapping_add(1)
+            let item = read_byte(mut m, at_a1_3)
+            let at_a2_2 = at_a2.wrapping_add(2)
+            write_byte(mut m, at_a2_2, item)
+            let passed_d6 = m.cpu.d[6].byte()
+            let at_a2 = at_a2_2.wrapping_add(1)
+            write_byte(mut m, at_a2, passed_d6)
+            let at_a1 = at_a1_3.wrapping_add(1)
+            let item = read_word(mut m, at_a1)
+            let tile_base = object_slot.TILE_BASE.read(mut m, object_2)
+            let new_item = item.wrapping_add(tile_base)
+            let flags = object_slot.FLAGS.read(mut m, object_2)
+            m.flags_add(item, tile_base)
+            m.cpu.z.set(flags & 0x10 == 0)
+            m.cpu.d[0].set_word(new_item)
+            m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+            m.cpu.a[2].set_long(at_a2.wrapping_add(1))
+            m.charge(56 + 28 + 28 + 56 + 84 + 56 + 56 + 84 + 112)
+            if flags & 0x10 == 0 {
+                let new_item_3 = new_item | 0x8000
+                m.cpu.d[0].set_word(new_item_3)
+                m.flags_move(new_item_3)
+                m.charge(56 + 56)
+            } else {
+                m.charge(70)
+            }
+            m.sync(0x0050AA)?
+            let item = m.cpu.d[0].word()
+            let at_a2_3 = at_a2.wrapping_add(1)
+            write_word(mut m, at_a2_3, item)
+            let at_a1_4 = at_a1.wrapping_add(2)
+            let item = read_byte(mut m, at_a1_4)
+            let flags = object_slot.FLAGS.read(mut m, object_2)
+            m.cpu.d[0].set_byte(item)
+            m.cpu.a[1].set_long(at_a1_4.wrapping_add(1))
+            m.cpu.a[2].set_long(at_a2_3.wrapping_add(2))
+            m.charge(56 + 56 + 84)
+            if flags.to_i8() < 0 {
+                let at_a2 = at_a2_3.wrapping_add(2)
+                let place_before = at_a2.wrapping_sub(2)
+                let byte_before = read_byte(mut m, place_before)
+                write_byte(mut m, place_before, byte_before ^ 8)
+                let last_piece = sprite_script_frame.LAST_PIECE.read(mut m, at_a1_4.wrapping_add(1))
+                m.cpu.d[0].set_byte(last_piece)
+                m.charge(56 + 140 + 56)
+            } else {
+                m.charge(70)
+            }
+            let at_a1 = m.cpu.a[1].long()
+            let extended_last_piece = m.cpu.d[0].byte().to_i8().to_u16()
+            let screen_x = m.cpu.d[3].word()
+            let new_last_piece = extended_last_piece.wrapping_add(screen_x)
+            m.flags_add(extended_last_piece, screen_x)
+            m.cpu.d[0].set_word(new_last_piece)
+            m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+            m.charge(56 + 28 + 28)
+            if new_last_piece == 0 {
+                let flags = object_slot.FLAGS.read(mut m, object_2)
+                m.charge(70 + 112)
+                if flags & 0x20 == 0 {
+                    let new_last_piece_2 = new_last_piece.wrapping_add(1)
+                    m.cpu.d[0].set_word(new_last_piece_2)
+                    m.flags_add(new_last_piece, 1)
+                    m.charge(56 + 28 + 70)
+                    m.sync(0x0050C4)?
+                    let at_a2 = m.cpu.a[2].long()
+                    write_word(mut m, at_a2, new_last_piece_2)
+                    let passed_d6 = m.cpu.d[6].byte()
+                    m.cpu.d[6].set_byte(passed_d6.wrapping_add(1))
+                    let passed_d6_3 = m.cpu.d[6].word()
+                    m.flags_add(passed_d6, 1)
+                    m.flags_cmp(passed_d6_3, 0x50)
+                    m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+                    m.charge(56 + 28 + 56)
+                    if passed_d6_3 > 0x50 {
+                        m.charge(70)
+                        break
+                    }
+                    let remaining = m.cpu.d[1].word().wrapping_sub(1)
+                    m.cpu.d[1].set_word(remaining)
+                    m.charge(56)
+                    if remaining == 0xFFFF {
+                        m.charge(98)
+                        break
+                    }
+                    m.charge(70)
+                    continue
+                }
+                m.cpu.z.set(flags & 0x20 == 0)
+                m.charge(70)
+            } else {
+                m.charge(56)
+            }
+            m.sync(0x0050C4)?
+            let at_a2 = m.cpu.a[2].long()
+            write_word(mut m, at_a2, new_last_piece)
+            let passed_d6 = m.cpu.d[6].byte()
+            m.cpu.d[6].set_byte(passed_d6.wrapping_add(1))
+            let passed_d6_5 = m.cpu.d[6].word()
+            m.flags_add(passed_d6, 1)
+            m.flags_cmp(passed_d6_5, 0x50)
+            m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+            m.charge(56 + 28 + 56)
+            if passed_d6_5 > 0x50 {
+                m.charge(70)
+                break
+            }
+            let remaining = m.cpu.d[1].word().wrapping_sub(1)
+            m.cpu.d[1].set_word(remaining)
+            m.charge(56)
+            if remaining == 0xFFFF {
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+        }
+        m.charge(112)
+        return m.rts()
+    }
+    m.charge(70)
+    while true {
+        m.sync(0x0050E0)?
+        let object = m.cpu.a[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_byte(mut m, at_a1)
+        let at_a1_5 = at_a1.wrapping_add(1)
+        let last_piece = sprite_script_frame.LAST_PIECE.read(mut m, at_a1_5)
+        let new_last_piece = last_piece & 3
+        let scaled_last_piece = new_last_piece.wrapping_add(1).to_u16() << 3
+        let new_item = negated(item.to_i8().to_u16()).wrapping_sub(scaled_last_piece)
+        let screen_y = m.cpu.d[2].word()
+        let at_a2 = m.cpu.a[2].long()
+        write_word(mut m, at_a2, new_item.wrapping_add(screen_y))
+        let item = read_byte(mut m, at_a1_5)
+        let at_a2_4 = at_a2.wrapping_add(2)
+        write_byte(mut m, at_a2_4, item)
+        let passed_d6 = m.cpu.d[6].byte()
+        let at_a2 = at_a2_4.wrapping_add(1)
+        write_byte(mut m, at_a2, passed_d6)
+        let at_a1 = at_a1_5.wrapping_add(1)
+        let item = read_word(mut m, at_a1)
+        let tile_base = object_slot.TILE_BASE.read(mut m, object)
+        let new_item = item.wrapping_add(tile_base) | 0x1000
+        let flags = object_slot.FLAGS.read(mut m, object)
+        m.flags_add(item, tile_base)
+        m.flags_move(new_item)
+        m.cpu.z.set(flags & 0x10 == 0)
+        m.cpu.d[0].set_word(new_item)
+        m.cpu.d[4].set_long(scaled_last_piece.to_u32())
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.cpu.a[2].set_long(at_a2.wrapping_add(1))
+        m.charge(56 + 28 + 28 + 28 + 56 + 28 + 42 + 42 + 28 + 28 + 56 + 84 + 56 + 56 + 84 + 56 + 112)
+        if flags & 0x10 == 0 {
+            let new_item_8 = new_item | 0x8000
+            m.cpu.d[0].set_word(new_item_8)
+            m.flags_move(new_item_8)
+            m.charge(56 + 56)
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x00510E)?
+        let item = m.cpu.d[0].word()
+        let at_a2_5 = at_a2.wrapping_add(1)
+        write_word(mut m, at_a2_5, item)
+        let at_a1_6 = at_a1.wrapping_add(2)
+        let item = read_byte(mut m, at_a1_6)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        m.cpu.d[0].set_byte(item)
+        m.cpu.a[1].set_long(at_a1_6.wrapping_add(1))
+        m.cpu.a[2].set_long(at_a2_5.wrapping_add(2))
+        m.charge(56 + 56 + 84)
+        if flags.to_i8() < 0 {
+            let at_a2 = at_a2_5.wrapping_add(2)
+            let place_before = at_a2.wrapping_sub(2)
+            let byte_before = read_byte(mut m, place_before)
+            write_byte(mut m, place_before, byte_before ^ 8)
+            let last_piece = sprite_script_frame.LAST_PIECE.read(mut m, at_a1_6.wrapping_add(1))
+            m.cpu.d[0].set_byte(last_piece)
+            m.charge(56 + 140 + 56)
+        } else {
+            m.charge(70)
+        }
+        let at_a1 = m.cpu.a[1].long()
+        let extended_last_piece = m.cpu.d[0].byte().to_i8().to_u16()
+        let screen_x = m.cpu.d[3].word()
+        let new_last_piece = extended_last_piece.wrapping_add(screen_x)
+        m.flags_add(extended_last_piece, screen_x)
+        m.cpu.d[0].set_word(new_last_piece)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+        m.charge(56 + 28 + 28)
+        if new_last_piece == 0 {
+            let flags = object_slot.FLAGS.read(mut m, object)
+            m.charge(70 + 112)
+            if flags & 0x20 == 0 {
+                let new_last_piece_6 = new_last_piece.wrapping_add(1)
+                m.cpu.d[0].set_word(new_last_piece_6)
+                m.flags_add(new_last_piece, 1)
+                m.charge(56 + 28 + 70)
+                m.sync(0x005128)?
+                let at_a2 = m.cpu.a[2].long()
+                write_word(mut m, at_a2, new_last_piece_6)
+                let passed_d6 = m.cpu.d[6].byte()
+                m.cpu.d[6].set_byte(passed_d6.wrapping_add(1))
+                let passed_d6_8 = m.cpu.d[6].word()
+                m.flags_add(passed_d6, 1)
+                m.flags_cmp(passed_d6_8, 0x50)
+                m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+                m.charge(56 + 28 + 56)
+                if passed_d6_8 > 0x50 {
+                    m.charge(70)
+                    break
+                }
+                let remaining = m.cpu.d[1].word().wrapping_sub(1)
+                m.cpu.d[1].set_word(remaining)
+                m.charge(56)
+                if remaining == 0xFFFF {
+                    m.charge(98)
+                    break
+                }
+                m.charge(70)
+                continue
+            }
+            m.cpu.z.set(flags & 0x20 == 0)
+            m.charge(70)
+        } else {
+            m.charge(56)
+        }
+        m.sync(0x005128)?
+        let at_a2 = m.cpu.a[2].long()
+        write_word(mut m, at_a2, new_last_piece)
+        let passed_d6 = m.cpu.d[6].byte()
+        m.cpu.d[6].set_byte(passed_d6.wrapping_add(1))
+        let passed_d6_10 = m.cpu.d[6].word()
+        m.flags_add(passed_d6, 1)
+        m.flags_cmp(passed_d6_10, 0x50)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(56 + 28 + 56)
+        if passed_d6_10 > 0x50 {
+            m.charge(70)
+            break
+        }
+        let remaining = m.cpu.d[1].word().wrapping_sub(1)
+        m.cpu.d[1].set_word(remaining)
+        m.charge(56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

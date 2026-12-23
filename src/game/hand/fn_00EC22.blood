@@ -1,0 +1,15 @@
+namespace game
+
+pub fn level_scene_script_f(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00EC22)?
+
+    let scene_text_index = SCENE_TEXT_INDEX.read(mut m)
+    let scaled_scene_text_index = scene_text_index << 2
+    m.cpu.d[0].set_word(0xC822)
+    m.cpu.d[1].set_word(0x2000)
+    m.cpu.a[1].set_long(SCENE_TEXT_TABLE.wrapping_add(sign_extended(scaled_scene_text_index)))
+    m.cpu.x.set(scene_text_index >> 14 & 1 != 0)
+    m.flags_move(0x2000u16)
+    m.charge(84 + 42 + 28 + 84 + 56 + 56 + 84)
+    m.jump(code.TEXT_RENDER_TO_VRAM, 0x00EC34)
+}

@@ -1,0 +1,82 @@
+namespace game
+
+pub fn player_grab_result(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041B4A)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFE)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(140 + 126)
+    m.call(code.GRAB_TARGET_IN_REACH, 0x041B54)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    let interaction_flags_place = INTERACTION_FLAGS.address + 1
+    let interaction_flags_01 = read_byte(mut m, interaction_flags_place)
+    m.flags_cmp(interaction_flags_01, 3)
+    m.charge(70 + 140 + 140)
+    if interaction_flags_01 == 3 {
+        let player_death_latch = PLAYER_DEATH_LATCH.read(mut m)
+        PLAYER_DEATH_LATCH.write(mut m, player_death_latch | 1)
+        m.cpu.z.set(player_death_latch & 1 == 0)
+        m.charge(70 + 168)
+        if player_death_latch & 1 == 0 {
+            m.charge(70)
+            return m.jump(code.PLAYER_HURT_BY_OBJECT, 0x041BB0)
+        }
+        let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+        level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFE)
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(84 + 140 + 112)
+        return m.rts()
+    }
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 1)
+    let at_a1 = m.cpu.a[1].long()
+    let place_4A = at_a1.wrapping_add(0x4A)
+    write_word(mut m, place_4A, object.to_u16())
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    OBJECT_POSITION_X.write(mut m, spawn_screen_x)
+    m.flags_move(spawn_screen_x)
+    m.charge(56 + 140 + 84 + 168)
+    m.sync(0x041B7E)?
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    OBJECT_POSITION_Y.write(mut m, spawn_screen_y)
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, at_a1)
+    m.charge(168 + 112)
+    if level_flag & 1 != 0 {
+        level_object.SUBSTATE.write(mut m, at_a1, 0x0C)
+        let interaction_flags_place = INTERACTION_FLAGS.address + 1
+        let interaction_flags_01 = read_byte(mut m, interaction_flags_place)
+        m.flags_cmp(interaction_flags_01, 4)
+        m.charge(70 + 112 + 140)
+        if interaction_flags_01 != 4 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        level_object.SUBSTATE.write(mut m, at_a1, 0x0D)
+        m.flags_move(0x0Du8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let interaction_flags_place = INTERACTION_FLAGS.address + 1
+    let interaction_flags_01 = read_byte(mut m, interaction_flags_place)
+    m.charge(56 + 140)
+    if interaction_flags_01 != 2 {
+        level_object.STATE.write(mut m, at_a1, 0x1B)
+        m.flags_move(0x1Bu8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, at_a1, 0x13)
+    m.flags_move(0x13u8)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

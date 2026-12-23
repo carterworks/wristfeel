@@ -1,0 +1,64 @@
+namespace game
+
+priv const SPRITE_PART_1: u32 = 0xCDC8
+priv const SPRITE_PART_2: u32 = 0xCDE6
+priv const SPRITE_PART_3: u32 = 0xCE04
+priv const SPRITE_PART_4: u32 = 0xCE22
+
+pub fn build_sprite_entries(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00C8DE)?
+
+    let sprite_entry_count = SPRITE_ENTRY_COUNT.read(mut m)
+    let new_sprite_entry_count = sprite_entry_count & 0x0F
+    m.flags_move(new_sprite_entry_count)
+    m.cpu.d[0].set_byte(new_sprite_entry_count)
+    m.charge(84 + 56)
+    if new_sprite_entry_count != 0 {
+        m.cpu.a[2].set_long(SPRITE_PART_1)
+        m.charge(84 + 56 + 126)
+        m.call(0x00CD4C, 0x00C8F2)?
+        m.cpu.a[2].set_long(SPRITE_PART_2)
+        m.charge(56 + 126)
+        m.call(0x00CD4C, 0x00C8FA)?
+        m.cpu.a[2].set_long(SPRITE_PART_3)
+        m.charge(56 + 126)
+        m.call(0x00CD4C, 0x00C902)?
+        m.cpu.a[2].set_long(SPRITE_PART_4)
+        m.charge(56 + 70)
+        return m.jump(0x00CD4C, 0x00C906)
+    }
+    let sprite_entry_limit = SPRITE_ENTRY_LIMIT.read(mut m)
+    m.flags_cmp(new_sprite_entry_count, sprite_entry_limit)
+    m.charge(70 + 84)
+    if new_sprite_entry_count == sprite_entry_limit {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    dma_queue_entry.VARIANT.write(mut m, DMA_QUEUE, 4)
+    m.cpu.a[1].set_long(short_address(DMA_QUEUE))
+    m.cpu.a[2].set_long(SPRITE_PART_1)
+    m.flags_move(4u8)
+    m.charge(84 + 56 + 112 + 56 + 126)
+    m.call(code.DMA_QUEUE_PUSH, 0x00C924)?
+    let at_a1 = short_address(DMA_QUEUE).wrapping_add(0x20)
+    dma_queue_entry.VARIANT.write(mut m, at_a1, 4)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(SPRITE_PART_2)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 56 + 126)
+    m.call(code.DMA_QUEUE_PUSH, 0x00C936)?
+    let at_a1 = short_address(DMA_QUEUE).wrapping_add(0x40)
+    dma_queue_entry.VARIANT.write(mut m, at_a1, 4)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(SPRITE_PART_3)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 56 + 126)
+    m.call(code.DMA_QUEUE_PUSH, 0x00C948)?
+    let at_a1 = short_address(DMA_QUEUE).wrapping_add(0x60)
+    dma_queue_entry.VARIANT.write(mut m, at_a1, 4)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(SPRITE_PART_4)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 56 + 70)
+    m.jump(code.DMA_QUEUE_PUSH, 0x00C956)
+}

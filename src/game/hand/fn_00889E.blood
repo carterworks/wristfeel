@@ -1,0 +1,21 @@
+namespace game
+
+pub fn level_graphics_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00889E)?
+
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    m.cpu.d[0].set_byte(level_data_index)
+    m.flags_move(level_data_index)
+    m.charge(84 + 140)
+    m.call(0x013FEA, 0x0088A8)?
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    m.cpu.d[0].set_byte(level_data_index)
+    m.flags_move(level_data_index)
+    m.charge(84 + 140)
+    m.call(0x014216, 0x0088B2)?
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    m.cpu.d[0].set_byte(level_data_index)
+    m.flags_move(level_data_index)
+    m.charge(84)
+    m.jump(code.LEVEL_PALETTE_LOAD, 0x0088B2)
+}
