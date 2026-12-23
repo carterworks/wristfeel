@@ -1,0 +1,105 @@
+/// Nothing we publish may hold ROM data: neither the files of this repository nor build/site.
+namespace dev.rom_leaks
+
+const RUN: u64 = 32
+const LEAST_VALUES: u64 = 8
+const PLANTED: u64 = 0x200
+const SITE: str = "build/site"
+
+/// Pieces of the ROM that no other file holds by chance.
+priv struct Rom {
+    runs: Map<Vec<u8>, ()>
+    hex_list: regex.Matcher
+    hex_word: regex.Matcher
+}
+
+priv fn is_varied(run: [u8]) -> bool {
+    let seen: [bool; 256] = [false; 256]
+    let count: u64 = 0
+    for byte in run {
+        if !seen[byte.to_u64()] { count += 1 }
+        seen[byte.to_u64()] = true
+    }
+    count >= LEAST_VALUES
+}
+
+priv fn rom(image: Vec<u8>) -> Rom fails { dev.Failure } {
+    let runs: Map<Vec<u8>, ()> = Map.new()
+    for index in 0..image.len() / RUN {
+        let run = image.slice(index * RUN, (index + 1) * RUN)
+        if is_varied(run) { runs.insert(run, ()) }
+    }
+    Rom {
+        runs
+        hex_list: dev.system.pattern(r"(?:(?:0x|\$)?[0-9A-Fa-f]{2,8}u?[\s,]+){4,}")?
+        hex_word: dev.system.pattern(r"(?:0x|\$)?([0-9A-Fa-f]{2,8})u?")?
+    }
+}
+
+priv fn holds(rom: Rom, data: [u8]) -> bool {
+    if data.len() < RUN { return false }
+    for start in 0..=data.len() - RUN {
+        if rom.runs.index_of_slice_opt(data[start..start + RUN]).is_some() { return true }
+    }
+    false
+}
+
+/// The bytes that a list of hexadecimal numbers stands for.
+priv fn written_out(rom: Rom, list: [u8]) -> Vec<u8> {
+    let text = std.text.from_utf8_lossy(list)
+    let values: Vec<u8> = []
+    for word in rom.hex_word.captures_all(text) {
+        let digits: str = word.text(text, 1) ?? ""
+        if digits.len() % 2 == 0 { values.append_copy(std.text.from_hex(digits) ?? []) }
+    }
+    values
+}
+
+/// In the bytes themselves, or in a list of hexadecimal numbers.
+priv fn is_in(rom: Rom, data: [u8]) -> bool {
+    if holds(rom, data) { return true }
+    let lists: buf<regex.Span> = std.buf.new()
+    rom.hex_list.find_all_bytes_into(data, mut lists)
+    for list in lists.view_of() {
+        if holds(rom, written_out(rom, data[list.lo..list.hi])) { return true }
+    }
+    false
+}
+
+priv fn leaks(rom: Rom, path: str, home: str) -> Vec<str> needs { std.sys.Fs } fails { dev.Failure } {
+    let data = dev.system.read(path)?
+    let leaks: Vec<str> = []
+    if is_in(rom, data) { leaks.push("$path holds ROM data") }
+    if std.bytes.find(data, 0, data.len(), home) < data.len() {
+        leaks.push("$path holds the path of your home directory")
+    }
+    leaks
+}
+
+pub fn check() needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
+    let image = dev.system.read("rom/ristar.md")?
+    let rom = rom(image)?
+    let planted = image.slice(PLANTED, PLANTED + 3 * RUN)
+    let listed = ""
+    for byte in planted {
+        listed.push("0x")
+        std.text.push_hex_u64_upper(mut listed, byte.to_u64(), 2)
+        listed.push(", ")
+    }
+    if !is_in(rom, planted) || !is_in(rom, listed) {
+        fail dev.Failure { message: "FAIL: rom-leaks does not find planted ROM data" }
+    }
+    let home = std.sys.Env.var("HOME") ?? fail dev.Failure { message: "HOME is not set" }
+    let files = dev.limits.repository_files()?
+    for entry in dev.system.list(SITE)? { files.push("$SITE/${entry.name}") }
+    let results = std.tasks.for_n_bounded(files.len(), dev.parallel.jobs()) { index => try leaks(rom, files[index], home) }
+    let found: Vec<str> = []
+    for result in move results {
+        match move result {
+            .Ok(leaks) => found.append_move(leaks)
+            .Err(failure) => fail failure
+        }
+    }
+    if !found.is_empty() { fail dev.Failure { message: "${std.text.join(found, "\n")}\nFAIL: rom-leaks" } }
+    dev.system.print("PASS: rom-leaks, ${files.len()} files\n")?
+}

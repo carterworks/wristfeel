@@ -1,0 +1,11 @@
+namespace dev.parallel
+
+const MOST_JOBS: u64 = 4
+
+pub fn jobs() -> u64 needs { std.sys.Env, std.tasks.Tasks } {
+    if std.sys.Env.var("JOBS") is .Some(wanted) {
+        let wanted = std.num.parse_u64(wanted) ?? 0
+        if wanted > 0 { return wanted }
+    }
+    std.num.min(std.tasks.Tasks.width(), MOST_JOBS)
+}

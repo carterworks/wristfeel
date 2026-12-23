@@ -1,0 +1,59 @@
+/// Adds the jump target a trap report names to db/indirect.txt, and keeps its inputs as a movie.
+namespace dev.trap_to_db
+
+const FRAMES_AFTER_TRAP: u64 = 300
+const DATABASE: str = "db/indirect.txt"
+
+priv fn field(report: str, name: str) -> str fails { dev.Failure } {
+    for line in report.lines() {
+        if line.starts_with("$name: ") { return line[name.len() + 2..].clone() }
+    }
+    fail dev.Failure { message: "the report has no '$name'" }
+}
+
+/// The address the jump is from, the one it goes to, and its kind last.
+priv fn order(line: str) -> Vec<str> {
+    let fields = dev.system.words(line)
+    if fields.is_empty() { return fields }
+    let order = fields.slice(1, fields.len())
+    order.push(fields[0].clone())
+    order
+}
+
+priv fn write_movie(session: str, last_frame: u64, path: str) needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+    let movie = "# frames: ${last_frame + 1}\n"
+    for line in session.lines() {
+        let words = dev.system.words(line)
+        if words.is_empty() { continue }
+        let frame: Option<u32> = try std.num.parse_u32(words[0])
+        if frame is .Some(frame) && frame.to_u64() <= last_frame { movie.push("$line\n") }
+    }
+    dev.system.write_text(path, movie)?
+    dev.system.print("wrote $path; when it plays without a trap: ./dev movies-record\n")?
+}
+
+pub fn run(report_path: str) needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+    let report = dev.system.read_text(report_path)?
+    let trap = field(report, "trap")?
+    let unknown = dev.system.pattern("UNKNOWN TARGET ([0-9A-F]{6}) from ([0-9A-F]{6}) kind ([cjv])$$")?
+    let .Some(found) = unknown.captures(trap) else {
+        fail dev.Failure { message: "no database line can fix this trap: $trap" }
+    }
+    let target: str = found.text(trap, 1) ?? ""
+    let site: str = found.text(trap, 2) ?? ""
+    let kind: str = found.text(trap, 3) ?? ""
+    let edge = "$kind $site $target"
+    let edges = dev.system.read_text(DATABASE)?.lines()
+    if edges.contains(edge) { fail dev.Failure { message: "$edge is already in $DATABASE: rebuild" } }
+    edges.push(edge.clone())
+    edges.sort_by { a, b => order(a).cmp(order(b)) }
+    dev.system.write_text(DATABASE, "${std.text.join(edges, "\n")}\n")?
+    dev.system.print("added to $DATABASE: $edge\nother entries of the table read at $site are probably missing too\n")?
+
+    let path = field(report, "session")?
+    let session: Option<str> = try std.sys.Fs.read_text(path)
+    if session is .Some(session) {
+        let last_frame = dev.system.parse_number(field(report, "frame")?)? + FRAMES_AFTER_TRAP
+        write_movie(session, last_frame, "movies/trap_${site}_$target.txt")?
+    }
+}

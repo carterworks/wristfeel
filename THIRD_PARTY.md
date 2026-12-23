@@ -1,8 +1,8 @@
 # Third-party code
 
-- The web page contains the Rust standard library and the crates in
-  `translator/Cargo.lock`. `tools/src/notices.rs` writes their notices to `licenses.txt` beside the page, and
-  the build fails if one is missing.
+- The web page contains Blood's standard library (MIT, with parts under the licences in Blood's
+  `THIRD-PARTY-NOTICES.md`) and the packages of Blood that its two programs name in their manifests.
+  `tools/dev/notices.blood` writes their notices to `licenses.txt` beside the page, and the build fails if one is missing.
 - The native binaries link glibc (LGPL-2.1-or-later) and SDL2 (zlib) dynamically, and contain the crates `libc`
   (MIT or Apache-2.0) and `sdl2-sys` (MIT and zlib). They hold the translated game, so they are never distributed.
 - Commits before 044e741 hold versions of some `src/platform` functions (among them `vdp_dma_update`,
