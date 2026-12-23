@@ -82,7 +82,7 @@ priv fn Insn.branch_target(insn: Insn) -> i64 fails { Error } {
 }
 
 /// Refuses an address where the original program must stay interruptible.
-pub fn Program.check_deferred(program: Program, addresses: [i64]) fails { Error } {
+fn Program.check_deferred(program: Program, addresses: [i64]) fails { Error } {
     let translated: Set<i64> = []
     let refused: Map<i64, str> = []
     for function in program.analysis.functions {

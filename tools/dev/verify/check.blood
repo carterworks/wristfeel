@@ -137,6 +137,8 @@ pub fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails { 
     let original = Original.read()?
     let request = Request.read(arguments, original)?
     let code = original.code()?
+    // The decompiled build would refuse what this does.
+    let _ = translator.deferred_points(original.program, original.sync) catch { error => fail failed(move error) }
     std.sys.Fs.make_dir_all(WORK) catch { error => fail dev.system.failed(error) }
     let work = std.sys.Fs.resolve(WORK) catch { error => fail dev.system.failed(error) }
     let names = dev.names.text()?

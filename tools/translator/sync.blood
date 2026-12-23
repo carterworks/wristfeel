@@ -92,10 +92,6 @@ priv fn check_function(program: Program, function: Function, sync: Vec<i64>) fai
     for point in sync {
         let place = "function $name: sync point ${hex06(point)}"
         if !function.contains(point) { fail Error { message: "$place is not an instruction start" } }
-        if program.is_entry(point) {
-            let why = "entering the hand-written body at an interior sync point is not supported"
-            fail Error { message: "$place is a function table entry; $why" }
-        }
     }
     for insn in function.insns {
         if insn.addr == entry || sync.contains(insn.addr) { continue }
@@ -113,7 +109,7 @@ priv fn check_function(program: Program, function: Function, sync: Vec<i64>) fai
 
 /// The addresses inside the listed functions that are no sync points, in order. Functions that share code must have
 /// the same sync points in it, because an address either lets interrupts in or does not.
-priv fn validate_sync_lists(program: Program, lists: Map<i64, Vec<i64>>) -> Vec<i64> fails { Error } {
+pub fn deferred_points(program: Program, lists: Map<i64, Vec<i64>>) -> Vec<i64> fails { Error } {
     let deferred: Vec<i64> = []
     let points: Map<i64, i64> = []
     let entries = [entry for entry in lists.keys_view()]
@@ -140,5 +136,6 @@ priv fn validate_sync_lists(program: Program, lists: Map<i64, Vec<i64>>) -> Vec<
         let what = "is a sync point of ${hex06(owner)}, but not of every hand-written function that shares it"
         fail Error { message: "replacements.txt: ${hex06(address)} $what" }
     }
+    program.check_deferred(deferred)?
     deferred
 }

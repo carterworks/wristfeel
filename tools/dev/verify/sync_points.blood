@@ -28,6 +28,8 @@ priv struct Points {
     /// A branch target, a join or the instruction after a conditional branch.
     is_block_start: Vec<bool>
     may_sync: Vec<bool>
+    /// Where another function starts, which always lets an interrupt in.
+    is_other_entry: Vec<bool>
 }
 
 /// Of the possible points to add, the lowest is the best.
@@ -64,7 +66,8 @@ priv fn Points.new(leaf: Leaf, program: translator.Program) -> Points fails { de
     let may_sync = [insn.addr != leaf.entry && insn.op != .Rts for insn in body.insns]
     for place in 0..count { is_block_start[place] = is_block_start[place] && may_sync[place] }
     let clocks = [clocks_of(body.insns[place], costs[place])? for place in 0..count]
-    Points { leaf, clocks, next, is_block_start, may_sync }
+    let is_other_entry = [insn.addr != leaf.entry && program.is_entry(insn.addr) for insn in body.insns]
+    Points { leaf, clocks, next, is_block_start, may_sync, is_other_entry }
 }
 
 priv fn Points.address(points: Points, place: u64) -> i64 { points.leaf.body.insns[place].addr }
@@ -146,7 +149,8 @@ priv fn Points.slowest(points: Points, sync: Vec<bool>) -> i64 fails { dev.Failu
 
 /// The fewest points that keep every lump short, at block starts where that is enough.
 priv fn Points.suggestion(points: Points) -> Option<Vec<bool>> fails { dev.Failure } {
-    let sync = [address == points.leaf.entry for address in points.addresses()]
+    let sync = points.is_other_entry.clone()
+    sync[points.leaf.place(points.leaf.entry)] = true
     for edge in points.leaf.loops { sync[points.leaf.place(edge.head)] = true }
     let required = sync.clone()
     while points.slowest(sync)? > MOST_CLOCKS {
@@ -239,6 +243,7 @@ priv fn print_points(
     let starts = points.list(points.is_block_start)
     dev.system.print("""
         loop heads (a sync point is required in every cycle): ${points.list(heads)}
+        entries of other functions (each must be a sync point): ${points.list(points.is_other_entry)}
         natural sync points ($what): $starts
 
         """)?
