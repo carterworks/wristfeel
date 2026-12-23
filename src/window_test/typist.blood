@@ -1,0 +1,67 @@
+/// Types the movie SDL_INPUT_MOVIE as key events, and quits at frame 40 in the way SDL_INPUT_QUIT names.
+namespace window_test.typist
+
+priv const QUIT_FRAME: u32 = 40
+
+priv const KEYS: [(str, window_test.keys.Key); 8] = [
+    ("U", window_test.keys.UP),
+    ("D", window_test.keys.DOWN),
+    ("L", window_test.keys.LEFT),
+    ("R", window_test.keys.RIGHT),
+    ("A", window_test.keys.A),
+    ("B", window_test.keys.S),
+    ("C", window_test.keys.D),
+    ("S", window_test.keys.RETURN),
+]
+
+struct Change {
+    frame: u32
+    buttons: str
+}
+
+/// A game frame reads the events once, at its start, so those for the next one are sent at the end of this one. The
+/// movie is read again each time, because nothing here outlives a frame.
+pub fn type_for_frame(frame: u32) needs { std.sys.Env, std.sys.Fs, native.System, window_test.keys.Library } {
+    if std.sys.Env.var("SDL_INPUT_MOVIE") is .Some(path) { type_movie(path, frame) }
+    if frame != QUIT_FRAME { return }
+    if std.sys.Env.var("SDL_INPUT_QUIT") is .Some(way) { quit(way) }
+}
+
+priv fn change(line: str) -> Option<Change> {
+    let words = line.split_whitespace()
+    if words.len() != 2 { return .None }
+    let frame = std.num.parse_u32(words[0]) catch {
+        std.Malformed {} => return .None
+        std.Overflow {} => return .None
+    }
+    .Some(Change { frame, buttons: words[1].clone() })
+}
+
+priv fn type_movie(path: str, frame: u32) needs { std.sys.Fs, native.System, window_test.keys.Library } {
+    let changes = [found for line in window_test.cases.text_in(path).lines() if change(line) is .Some(found)]
+    if changes.is_empty() || changes[0].frame != 0 || changes[0].buttons != "." {
+        window_test.cases.stop("the first frame of a typed movie must press nothing")
+    }
+    for place in 1..changes.len() {
+        if changes[place].frame != frame { continue }
+        let held = changes[place - 1].buttons.clone()
+        let wanted = changes[place].buttons.clone()
+        for (button, key) in KEYS {
+            if wanted.contains(button) && !held.contains(button) { key.press() }
+            if held.contains(button) && !wanted.contains(button) { key.release() }
+        }
+    }
+}
+
+priv fn quit(way: str) needs { native.System, window_test.keys.Library } {
+    match way {
+        "escape" => {
+            window_test.keys.ESCAPE.press()
+            window_test.keys.ESCAPE.release()
+        }
+        "ctrlq" => window_test.keys.Q.press_with(window_test.keys.LEFT_CONTROL)
+        "close" => window_test.keys.close_window()
+        "quit" => window_test.keys.ask_to_quit()
+        _ => window_test.cases.stop("SDL_INPUT_QUIT names no way to quit")
+    }
+}

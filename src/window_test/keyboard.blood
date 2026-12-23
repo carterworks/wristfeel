@@ -1,0 +1,70 @@
+/// Every key reaches port A as its button, and only while it is held.
+namespace window_test.keyboard
+
+priv const KEYS: [(str, window_test.keys.Key, window_test.console.Port); 11] = [
+    ("Up", window_test.keys.UP, window_test.console.UP),
+    ("Down", window_test.keys.DOWN, window_test.console.DOWN),
+    ("Left", window_test.keys.LEFT, window_test.console.LEFT),
+    ("Right", window_test.keys.RIGHT, window_test.console.RIGHT),
+    ("A", window_test.keys.A, window_test.console.A),
+    ("Z", window_test.keys.Z, window_test.console.A),
+    ("S", window_test.keys.S, window_test.console.B),
+    ("X", window_test.keys.X, window_test.console.B),
+    ("D", window_test.keys.D, window_test.console.C),
+    ("C", window_test.keys.C, window_test.console.C),
+    ("Return", window_test.keys.RETURN, window_test.console.START),
+]
+
+/// Whether port A reads the same in each of the next frames.
+priv fn check_port_a(
+    mut m: game.Machine, mut cases: window_test.cases.Cases, name: str, frames: u32, wanted: window_test.console.Port
+) needs { window_test.console.Running, native.System } {
+    let is_right = true
+    let details = ""
+    for _ in 0..frames {
+        let port = window_test.console.port_a(mut m)
+        if port != wanted { is_right = false }
+        details.push("${port.text()} ")
+        window_test.console.run_frames(mut m, 1)
+    }
+    cases.check(name, is_right, details)
+}
+
+pub fn check(mut m: game.Machine) -> i32
+    needs { native.Window, window_test.console.Running, native.System, window_test.keys.Library } {
+    let cases = window_test.cases.Cases {}
+    window_test.console.open(mut m, false)
+    window_test.console.run_frames(mut m, 1)
+    for (name, key, pressed) in KEYS {
+        key.press()
+        window_test.console.run_frames(mut m, 1)
+        check_port_a(mut m, mut cases, "hold-$name", 3, pressed)
+        key.release()
+        window_test.console.run_frames(mut m, 1)
+        check_port_a(mut m, mut cases, "release-$name", 2, window_test.console.IDLE)
+    }
+    let is_idle = window_test.console.port_b(mut m) == window_test.console.IDLE
+    cases.check("port-b-idle", is_idle, "the keyboard is player 1's alone")
+
+    window_test.keys.Z.press()
+    window_test.console.run_frames(mut m, 1)
+    window_test.keys.A.press()
+    window_test.console.run_frames(mut m, 1)
+    window_test.keys.A.release()
+    window_test.console.run_frames(mut m, 1)
+    let is_held = window_test.console.port_a(mut m) == window_test.console.A
+    cases.check("synonym-hold", is_held, "A was released while Z is still held")
+    window_test.keys.Z.release()
+    window_test.console.run_frames(mut m, 1)
+    is_idle = window_test.console.port_a(mut m) == window_test.console.IDLE
+    cases.check("synonym-release", is_idle, "both keys were released")
+
+    window_test.keys.RIGHT.press()
+    window_test.console.run_frames(mut m, 1)
+    window_test.keys.lose_focus()
+    window_test.console.run_frames(mut m, 1)
+    is_idle = window_test.console.port_a(mut m) == window_test.console.IDLE
+    cases.check("focus-lost", is_idle, "Right was held when the focus went")
+    native.Window.close(mut m)
+    cases.finish()
+}

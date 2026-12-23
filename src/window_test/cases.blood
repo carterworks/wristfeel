@@ -1,0 +1,39 @@
+/// The verdicts, one line for each case.
+namespace window_test.cases
+
+priv const STANDARD_OUTPUT: i32 = 1
+
+/// Ends the program.
+pub fn stop(problem: str) needs { native.System } {
+    native.append(STANDARD_OUTPUT, "FAIL: sdl test: $problem\n")
+    native.System.exit(1)
+}
+
+pub fn text_in(path: str) -> str needs { std.sys.Fs, native.System } {
+    let bytes = std.sys.Fs.read(path) catch {
+        problem => {
+            stop("cannot read $path: ${problem.kind.message()}")
+            return ""
+        }
+    }
+    std.text.from_utf8_lossy(bytes)
+}
+
+@derive(Copy)
+pub struct Cases {
+    count: u32 = 0
+    failures: u32 = 0
+}
+
+pub fn Cases.check(mut cases: Cases, name: str, is_right: bool, details: str) needs { native.System } {
+    cases.count += 1
+    if !is_right { cases.failures += 1 }
+    let verdict = if is_right { "ok" } else { "NOT OK" }
+    native.append(STANDARD_OUTPUT, "case $name: $verdict - $details\n")
+}
+
+/// The exit status: 0 when every case was right.
+pub fn Cases.finish(cases: Cases) -> i32 needs { native.System } {
+    native.append(STANDARD_OUTPUT, "${cases.failures} of ${cases.count} cases failed\n")
+    if cases.failures > 0 || cases.count == 0 { 1 } else { 0 }
+}

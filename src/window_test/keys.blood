@@ -1,0 +1,54 @@
+/// Events as the desktop would send them.
+namespace window_test.keys
+
+@derive(Copy)
+pub struct Key {
+    code: i32
+    /// SDL's number for the place on the keyboard.
+    place: u32
+}
+
+pub const UP: Key = Key { code: window.sdl.KEY_UP_ARROW, place: 82 }
+pub const DOWN: Key = Key { code: window.sdl.KEY_DOWN_ARROW, place: 81 }
+pub const LEFT: Key = Key { code: window.sdl.KEY_LEFT, place: 80 }
+pub const RIGHT: Key = Key { code: window.sdl.KEY_RIGHT, place: 79 }
+pub const A: Key = Key { code: window.sdl.KEY_A, place: 4 }
+pub const Z: Key = Key { code: window.sdl.KEY_Z, place: 29 }
+pub const S: Key = Key { code: window.sdl.KEY_S, place: 22 }
+pub const X: Key = Key { code: window.sdl.KEY_X, place: 27 }
+pub const D: Key = Key { code: window.sdl.KEY_D, place: 7 }
+pub const C: Key = Key { code: window.sdl.KEY_C, place: 6 }
+pub const RETURN: Key = Key { code: window.sdl.KEY_RETURN, place: 40 }
+pub const Q: Key = Key { code: window.sdl.KEY_Q, place: 20 }
+pub const ESCAPE: Key = Key { code: window.sdl.KEY_ESCAPE, place: 41 }
+pub const F11: Key = Key { code: window.sdl.KEY_F11, place: 68 }
+pub const LEFT_CONTROL: u16 = 0x0040
+pub const LEFT_ALT: u16 = 0x0100
+
+pub extern service Library {
+    fn push(mut event: window.sdl.RawEvent) -> i32 = "SDL_PushEvent"
+}
+
+priv fn push(move event: window.sdl.RawEvent) needs { Library, native.System } {
+    if Library.push(mut event) < 0 { window_test.cases.stop("SDL_PushEvent rejected an event") }
+}
+
+pub fn Key.press_with(key: Key, modifiers: u16) needs { Library, native.System } {
+    push(window.sdl.RawEvent { kind: window.sdl.KEY_DOWN, detail: 1, code: key.code, place: key.place, modifiers })
+}
+
+pub fn Key.press(key: Key) needs { Library, native.System } { key.press_with(0) }
+
+pub fn Key.release(key: Key) needs { Library, native.System } {
+    push(window.sdl.RawEvent { kind: window.sdl.KEY_UP, code: key.code, place: key.place })
+}
+
+pub fn lose_focus() needs { Library, native.System } {
+    push(window.sdl.RawEvent { kind: window.sdl.WINDOW_EVENT, detail: window.sdl.WINDOW_FOCUS_LOST })
+}
+
+pub fn close_window() needs { Library, native.System } {
+    push(window.sdl.RawEvent { kind: window.sdl.WINDOW_EVENT, detail: window.sdl.WINDOW_CLOSE })
+}
+
+pub fn ask_to_quit() needs { Library, native.System } { push(window.sdl.RawEvent { kind: window.sdl.QUIT }) }
