@@ -8,9 +8,9 @@ priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Error } {
 }
 
 /// Leaves an unchanged file alone, so that only what changed is compiled again.
-priv fn write(path: str, move contents: Vec<u8>) needs { std.sys.Fs } fails { Error } {
+priv fn write(path: str, contents: Vec<u8>) needs { std.sys.Fs } fails { Error } {
     if (try std.sys.Fs.read(path)).ok() is .Some(existing) { if existing == contents { return } }
-    std.sys.Fs.write(path, contents) catch {
+    std.sys.Fs.write_atomic(path, contents) catch {
         std.sys.IoError { kind, .. } => fail Error { message: "$path: $kind" }
     }
 }
@@ -24,7 +24,7 @@ priv fn write_program(rom: [u8], database: Database, hand: bool, out: str) needs
     }
 }
 
-priv fn run(arguments: Vec<str>) needs { std.sys.Fs } fails { Error } {
+priv fn run(arguments: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
     if arguments.len() != 3 { fail Error { message: USAGE } }
     let rom = read(arguments[1])?
     let database = Database.from_repository(".")?
@@ -33,12 +33,13 @@ priv fn run(arguments: Vec<str>) needs { std.sys.Fs } fails { Error } {
         "exact" => write_program(rom, database, false, out)?,
         "decomp" => write_program(rom, database, true, out)?,
         "z80" => write(out, std.bytes.of_str(translator.z80.driver_source(rom, database)?))?,
+        "wasm" => write(out, side_module_in_parallel(rom, database)?)?,
         _ => fail Error { message: USAGE },
     }
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    try { run(std.os.args())? } catch {
+    try { provide { std.tasks.PoolTasks } { run(std.os.args())? } } catch {
         Error { message } => {
             std.sys.Stdio.eprintln("Error: $message")
             return 1

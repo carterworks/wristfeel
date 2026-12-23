@@ -1,0 +1,43 @@
+/// Translates the player's ROM into the WebAssembly module the web page loads.
+namespace translator
+
+priv const SUPPORTED_ROM_SHA1: str = "cf0215feddd38f19cd2d27bfa96dd4d742ba8bf7"
+
+priv fn module_sources(rom: [u8], database: Database) -> wasm.GeneratedC fails { Error } {
+    let sources = wasm.GeneratedC.new()
+    for symbol in wasm.PLATFORM_EXPORTS { sources.add_export(symbol.clone()) }
+    for file in move translate(rom, database, false)? {
+        let File { name, text } = move file
+        if name.ends_with(".h") { sources.add_header(name, text) } else { sources.add_unit(name, text) }
+    }
+    sources.add_unit("z80_driver.c", translator.z80.driver_source(rom, database)?)
+    sources
+}
+
+priv fn emitted(move result: Result<Vec<u8>, wasm.Error>) -> Vec<u8> fails { Error } {
+    match move result {
+        .Ok(bytes) => bytes,
+        .Err(error) => fail Error { message: std.text.show(error) },
+    }
+}
+
+/// Needs neither threads nor files, so that it can run in the browser, which brings the texts of [[DATABASE_FILES]].
+pub fn side_module(rom: [u8], database: Database) -> Vec<u8> fails { Error } {
+    emitted(try wasm.emit_side_module(module_sources(rom, database)?))?
+}
+
+/// The same module as [[side_module]], sooner.
+pub fn side_module_in_parallel(rom: [u8], database: Database) -> Vec<u8> needs { std.tasks.Tasks } fails { Error } {
+    let sources = module_sources(rom, database)?
+    emitted(try wasm.emit_side_module_in_parallel(sources))?
+}
+
+/// The [[side_module]] of a file that a player chose, which may be another ROM.
+pub fn ristar_module(rom: [u8], database: Database) -> Vec<u8> fails { Error } {
+    let actual = sha1_hex(rom)
+    if actual != SUPPORTED_ROM_SHA1 {
+        let which = "SHA-1 $actual, expected $SUPPORTED_ROM_SHA1"
+        fail Error { message: "this file is not the supported Ristar ROM ($which)" }
+    }
+    side_module(rom, database)?
+}
