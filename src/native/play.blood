@@ -35,12 +35,13 @@ pub fn play(mut m: game.Machine)
 }
 
 priv fn start(mut m: game.Machine, options: Options)
-    needs { Window, std.sys.Fs, std.sys.Stdio, std.sys.Clock, System, ThisProcess } fails { StartFailed } {
+    needs { Window, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Env, System, ThisProcess } fails { StartFailed } {
     let program = Program { frame_limit: options.frames }
     program.replayed = options.movie.clone()
     program.out = options.out.clone()
-    let rom = std.sys.Fs.read(options.rom) catch {
-        _ => fail StartFailed { problem: "cannot read ROM image ${options.rom}" }
+    let rom_path = options.rom ?? player.rom()
+    let rom = std.sys.Fs.read(rom_path) catch {
+        _ => fail StartFailed { problem: "cannot read ROM image $rom_path" }
     }
     m.rom_size = std.num.min(rom.len(), game.ROM_SPACE.to_u64()).to_u32()
     for place in 0..m.rom_size { m.rom[place] = rom[place] }
@@ -134,7 +135,7 @@ priv fn end_of_run(mut m: game.Machine, frames: u32, frame_limit: u32) -> Option
 }
 
 pub fn stop(mut m: game.Machine, line: str)
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, System, ThisProcess, Console } {
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Env, System, ThisProcess, Console } {
     std.sys.Stdio.eprintln(line)
     let program = std.hot.box_take<Program>(m.program)
     program.note_trap(line)

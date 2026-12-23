@@ -8,16 +8,7 @@ priv const KEPT: u64 = 20
 
 pub extern service ThisProcess { fn id() -> i32 = "getpid" }
 
-/// Beside the program, or in the build directory when the system does not say where the program is.
-pub fn program_directory() -> str needs { std.sys.Fs } { std.path.parent(program_path()) ?? "build" }
-
 pub fn program_path() -> str needs { std.sys.Fs } { std.sys.Fs.read_link("/proc/self/exe") ?? "unknown" }
-
-/// In the repository, whose build directory holds the program. No build step touches it, unlike build/.
-priv fn default_directory() -> str needs { std.sys.Fs } {
-    let repository = std.path.parent(program_directory()) ?? "."
-    "$repository/local/sessions"
-}
 
 /// As "2026-01-31 23:59:59".
 pub fn local_time() -> str needs { std.sys.Clock } {
@@ -58,8 +49,8 @@ pub fn keep_newest(directory: str, suffix: str) needs { std.sys.Fs, std.sys.Stdi
 }
 
 pub fn open_session(mut m: game.Machine, chosen: Option<str>)
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, System, ThisProcess } {
-    let directory = chosen ?? default_directory()
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Env, System, ThisProcess } {
+    let directory = chosen ?? "${player.directory()}/sessions"
     std.sys.Fs.make_dir_all(directory) catch {
         problem => {
             let reason = problem.kind.message()

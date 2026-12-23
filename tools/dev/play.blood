@@ -1,7 +1,6 @@
-/// Builds the game when needed and plays it. Without a ROM, opens the window that asks for one.
+/// Builds the game when needed and plays it, with the ROM and the recordings of this checkout.
 namespace dev.play
 
-const LAUNCHER: str = "build/ristar-launcher"
 const KEYS: str = """
     Keyboard:   arrows = D-pad   A or Z = A   S or X = B   D or C = C   Return = Start
                 F11 or Alt+Return = fullscreen   Ctrl+Q = quit
@@ -11,23 +10,11 @@ const KEYS: str = """
     """
 
 pub fn run(options: Vec<str>) needs { std.sys.Host, std.sys.ProcSys } fails { dev.Failure } {
-    if !has_rom()? {
-        make(LAUNCHER)?
-        become(LAUNCHER, [])?
-    }
     make("build")?
     dev.system.print(KEYS)?
-    let arguments: Vec<str> = ["--rom", "rom/ristar.md"]
+    let arguments: Vec<str> = ["--rom", "rom/ristar.md", "--session-dir", "local/sessions"]
     arguments.append_cloned(options)
     become("build/ristar", arguments)?
-}
-
-priv fn has_rom() -> bool needs { std.sys.Process } fails { dev.Failure } {
-    let command = std.sys.command("sha1sum")
-    command.cwd = "rom"
-    command.args = ["-c", "--status", "SHA1SUMS"]
-    let output = std.sys.Process.run_status(command) catch { error => fail dev.system.failed(error) }
-    output.status is .Code(0)
 }
 
 priv fn make(target: str) needs { std.sys.Process } fails { dev.Failure } {

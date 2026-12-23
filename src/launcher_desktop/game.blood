@@ -1,0 +1,63 @@
+/// The game, which runs beside the launcher and goes on without it. A service holds it, because the state of a
+/// window cannot hold a running process.
+namespace launcher_desktop
+
+service Game {
+    /// What the game prints goes to the file `log`, because a pipe would end with the launcher.
+    fn start(program: str, arguments: Vec<str>, log: str) fails { std.sys.IoError }
+    /// Whether the game ended well, once it has ended. Does not wait.
+    fn ended() -> Option<bool>
+}
+
+layer Game.Live: Game needs { std.sys.Process } {
+    let running: Mutex<Option<std.sys.IoChild>> = Mutex.new<Option<std.sys.IoChild>>(.None)
+    defer close(move running)
+
+    fn start(program: str, arguments: Vec<str>, log: str) fails { std.sys.IoError } {
+        let command = std.sys.command(program)
+        command.args = arguments.clone()
+        let options = std.sys.SpawnOptions {
+            stdin: .Null, stdout: .File { path: log.clone() }, stderr: .MergeStdout, own_group: true,
+            reset_sigpipe: true, detached: true
+        }
+        let child = std.sys.spawn_io(command, options)?
+        leave(swap(running, .Some(move child)))
+    }
+
+    fn ended() -> Option<bool> {
+        let .Some(child) = move swap(running, .None) else { return .Some(false) }
+        let exit: Option<std.sys.Exit> = child.try_wait() catch { std.sys.IoError {} => .Some(.Code(1)) }
+        if exit is .Some(exit) {
+            leave(.Some(move child))
+            return .Some(exit is .Code(0))
+        }
+        leave(swap(running, .Some(move child)))
+        .None
+    }
+}
+
+/// Puts `next` in the slot and gives back what was there.
+priv fn swap(slot: Mutex<Option<std.sys.IoChild>>, move next: Option<std.sys.IoChild>) -> Option<std.sys.IoChild>
+    needs { std.sys.Process } {
+    let held = Mutex.with<Option<std.sys.IoChild>, Option<std.sys.IoChild>>(
+        slot,
+        |mut now: Option<std.sys.IoChild>| -> Option<std.sys.IoChild> {
+            let coming = std.mem.replace<Option<std.sys.IoChild>>(mut next, .None)
+            std.mem.replace<Option<std.sys.IoChild>>(mut now, move coming)
+        },
+    )
+    leave(move next)
+    move held
+}
+
+priv fn close(move slot: Mutex<Option<std.sys.IoChild>>) needs { std.sys.Process } {
+    leave(move Mutex.into_inner<Option<std.sys.IoChild>>(move slot))
+}
+
+priv fn leave(move game: Option<std.sys.IoChild>) needs { std.sys.Process } {
+    let .Some(child) = move game else { return }
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(_) => {}
+        .Err(std.sys.IoDetachError { child, error: _ }) => std.sys.IoChild.abort(move child)
+    }
+}

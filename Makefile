@@ -98,7 +98,7 @@ build/ristar-decomp build/ristar-decomp-headless: build/lib/decomp/libgame.a \
   $(call blood_sources,src/game src/decomp_headless src/decomp_desktop) $(NAMES)
 
 # Blood does not notice a changed libgame.a, so the old program goes first.
-$(PROGRAMS): $(call blood_sources,src/platform src/native src/window src/headless src/desktop src/window_test) src/workspace.blood | $(NAMES)
+$(PROGRAMS): $(call blood_sources,src/platform src/player src/native src/window src/headless src/desktop src/window_test) src/workspace.blood | $(NAMES)
 	@mkdir -p $(@D)
 	@rm -f $@
 	cd src && $(FETCH) && LIBRARY_PATH=$(CURDIR)/$(dir $(filter %/libgame.a,$^)) $(BLOOD_BUILD) $(ENTRY).main -o ../$@
@@ -108,9 +108,9 @@ link-decomp: build/ristar-decomp build/ristar-decomp-headless
 link-headless: $(addprefix build/,ristar-headless ristar-decomp-headless ristar-reference)
 link-all: link-build link-decomp build/ristar-reference
 
-# Shows the way from a ROM to the game: takes the file, runs `make build` and starts what comes out.
+# Takes the ROM and starts the game, which it expects at lib/ristar beside it.
 LAUNCHER := build/ristar-launcher
-$(LAUNCHER): $(call blood_sources,src/launcher src/launcher_desktop) src/workspace.blood src/package.lock | $(NAMES)
+$(LAUNCHER): $(call blood_sources,src/launcher src/launcher_desktop src/player) src/workspace.blood src/package.lock | $(NAMES)
 	@mkdir -p $(@D)
 	cd src && $(FETCH) && $(BLOOD_BUILD) launcher_desktop.main -o ../$@
 

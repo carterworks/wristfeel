@@ -9,7 +9,8 @@ per script; `compare` runs a hand-written function beside the original.
 In `src/`, `platform` is the console's hardware, `native` what every program outside a browser shares, `window` the SDL
 window. `desktop` and `headless` are the programs with and without it, `decomp_*` the same in the decompiled build,
 `web` the game's worker in a page. `launcher` is the interface that takes a ROM to the game, in Blood's `pkg/ui`;
-`launcher_desktop` shows it in a window and runs `make build`, `launcher_web` draws it on the page.
+`launcher_desktop` shows it in a window and starts the game beside it, `launcher_web` draws it on the page.
+`player` knows where a player's own files are.
 `src/game/hand/` holds the readable functions that replace translated ones in the decompiled build;
 `src/game/replacements.txt` lists them. They are in the same namespace as the console, `game`.
 

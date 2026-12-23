@@ -8,10 +8,10 @@ priv const SCENE_LOADED_ID: u32 = 0xFF_E5BE
 priv const TRAP_SUFFIX: str = ".trap"
 
 priv fn report_path(m: game.Machine, program: Program) -> str
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, ThisProcess } {
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Env, ThisProcess } {
     if movie_path(m) is .Some(movie) { return "${movie.strip_suffix(MOVIE_SUFFIX) ?? movie}$TRAP_SUFFIX" }
     if program.out is .Some(out) { return "${out.strip_suffix("/") ?? out}$TRAP_SUFFIX" }
-    let directory = "${program_directory()}/traps"
+    let directory = "${player.directory()}/traps"
     std.sys.Fs.make_dir_all(directory) catch {
         problem => std.sys.Stdio.eprintln("ristar: cannot create $directory: ${problem.kind.message()}")
     }
@@ -20,7 +20,7 @@ priv fn report_path(m: game.Machine, program: Program) -> str
 }
 
 pub fn Program.write_trap_report(mut program: Program, m: game.Machine, line: str)
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, ThisProcess, Console } {
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Env, ThisProcess, Console } {
     let path = report_path(m, program)
     let report: Vec<u8> = []
     report.push_str(report_text(m, program, line))

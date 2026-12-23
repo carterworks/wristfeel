@@ -1,0 +1,11 @@
+/// Where a player's own files are: the ROM, the recordings and the logs.
+namespace player
+
+pub fn directory() -> str needs { std.sys.Env } {
+    let chosen: str = std.sys.Env.var("XDG_DATA_HOME") ?? ""
+    // The standard says that a relative path here means nothing.
+    let data = if chosen.starts_with("/") { chosen } else { "${std.sys.Env.var("HOME") ?? ""}/.local/share" }
+    "$data/ristar"
+}
+
+pub fn rom() -> str needs { std.sys.Env } { "${directory()}/ristar.md" }

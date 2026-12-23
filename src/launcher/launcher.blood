@@ -1,4 +1,4 @@
-/// A player brings the ROM, it is turned into the game, and the game plays: what the desktop program and the
+/// A player brings the ROM, and the game plays: what the desktop program and the
 /// page have in common. The view depends on `State` alone. What only a host can do leaves `on` as a `Request`.
 namespace launcher
 
@@ -11,14 +11,13 @@ priv const COPIER_HEADER: u64 = 512u64
 pub enum Place { Desktop, Browser }
 
 @derive(Copy, Eq, Show)
-pub enum Stage { Choosing, Working, Failed, Ready, Playing }
+pub enum Stage { Choosing, Working, Ready, Playing }
 
 @derive(Eq, Show)
 pub enum Msg {
     Typed(str)
     Browse
     Start
-    Cancel
     Play
     Forget
     Stop
@@ -28,7 +27,7 @@ pub enum Msg {
 }
 
 @derive(Copy, Eq, Show, std.arena.Ordinal)
-pub enum Request { Choose, Check, Cancel, Play, Forget, Stop, Fullscreen }
+pub enum Request { Choose, Check, Play, Forget, Stop, Fullscreen }
 
 pub struct State {
     place: Place
@@ -37,24 +36,18 @@ pub struct State {
     /// One line about what happened last. The page also reads it out.
     note: str = ""
     wrong: bool = false
-    /// Which of `steps` runs, and how much of it is done when it can be counted.
+    /// Which of `STEPS` runs, and how much of it is done when it can be counted.
     step: u64 = 0u64
     done: u64 = 0u64
     of: u64 = 0u64
     elapsed_s: u64 = 0u64
-    /// What a failed step printed.
-    output: str = ""
     frame_rate: str = ""
     window_h: f32 = 0.0
     request: Option<Request> = .None
 }
 
-pub fn steps(place: Place) -> [str; 4] {
-    match place {
-        .Desktop => ["Prepare the translator", "Translate the ROM to C", "Compile the C files", "Link the game"]
-        .Browser => ["Check the ROM", "Prepare the game", "Start it", ""]
-    }
-}
+/// What the page does with the ROM before it can play.
+pub const STEPS: [str; 3] = ["Check the ROM", "Prepare the game", "Start it"]
 
 pub fn on(mut s: State, move msg: Msg) {
     match move msg {
@@ -67,7 +60,6 @@ pub fn on(mut s: State, move msg: Msg) {
                 s.request = .Some(.Check)
             }
         }
-        .Cancel => s.request = .Some(.Cancel)
         .Play => s.request = .Some(.Play)
         .Forget => s.request = .Some(.Forget)
         .Stop => s.request = .Some(.Stop)
@@ -97,11 +89,10 @@ pub fn State.work(mut s: State) {
     s.done = 0u64
     s.of = 0u64
     s.elapsed_s = 0u64
-    s.output = ""
     s.say("")
 }
 
-/// A build prints the lines of one step after those of the next, so a step never goes back.
+/// A step never goes back.
 pub fn State.reach(mut s: State, step: u64) {
     if step <= s.step { return }
     s.step = step
@@ -114,14 +105,11 @@ pub fn State.fraction(s: State) -> f32 {
     match s.stage {
         .Choosing => return 0.0
         .Ready | .Playing => return 1.0
-        .Working | .Failed => {}
+        .Working => {}
     }
-    // Shares of the time of a first build that took 46 seconds, and of a first visit.
-    let begins: [f32; 5] = match s.place {
-        .Desktop => [0.0, 0.45, 0.49, 0.83, 1.0]
-        .Browser => [0.0, 0.05, 0.9, 1.0, 1.0]
-    }
-    let step = std.num.min(s.step, 3u64)
+    // Shares of the time of a first visit.
+    let begins: [f32; 4] = [0.0, 0.05, 0.9, 1.0]
+    let step = std.num.min(s.step, 2u64)
     let from = begins[step]
     let to = begins[step + 1]
     if s.of == 0 { from } else { from + (to - from) * std.num.min(s.done, s.of).to_f32() / s.of.to_f32() }

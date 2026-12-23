@@ -19,7 +19,6 @@ priv fn report_no_video(function: str) needs { sdl.Library, sdl.Memory, std.sys.
     let checked = "checked"
     for name in DISPLAY_VARIABLES { checked.push(" $name=${variable(name) ?? "(unset)"}") }
     tell(checked)
-    tell("start the game with ./play, which finds the display for you")
 }
 
 priv fn report_start_failure(function: str) needs { sdl.Library, sdl.Memory, native.System } {
