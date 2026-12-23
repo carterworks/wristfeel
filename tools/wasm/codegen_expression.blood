@@ -1,0 +1,330 @@
+/// The code generator of expressions.
+namespace wasm
+
+priv fn Generator.symbol(mut g: Generator, within: Within, symbol: Symbol) fails { Error } {
+    let globals = within.resolver.globals
+    match within.symbol_place(symbol)? {
+        .Internal(offset) => {
+            g.indexed(GLOBAL_GET, globals.memory_base)
+            if offset != 0 {
+                g.i32_const(offset.to_i32())
+                g.op(I32_ADD)
+            }
+        }
+        .Platform(index) => g.indexed(GLOBAL_GET, globals.platform_data_base + index)
+    }
+}
+
+priv fn fits_offset(value: i64) -> bool { value >= 0 && value <= std.i32.MAX.to_i64() }
+
+/// Puts an address on the stack, all but the offset it returns.
+priv fn Generator.address(mut g: Generator, within: Within, address: Address) -> u64 fails { Error } {
+    let offset = address.offset
+    let done = false
+    match address.base.kind {
+        .Symbol(symbol) => {
+            if within.symbol_place(symbol)? is .Internal(at) {
+                offset += at.to_i64()
+                g.indexed(GLOBAL_GET, within.resolver.globals.memory_base)
+                done = true
+            }
+        }
+        .Binary(.Add, base, added) => {
+            if added.as_const() is .Some(constant) && fits_offset(constant) && base.ty is .Ptr {
+                offset += constant
+                g.expr(within, base)?
+                done = true
+            }
+        }
+        _ => {}
+    }
+    if !done { g.expr(within, address.base)? }
+    if fits_offset(offset) { return offset.to_u64() }
+    g.i32_const(offset.to_i32())
+    g.op(I32_ADD)
+    0
+}
+
+priv fn Generator.load(mut g: Generator, ty: VType, offset: u64) {
+    let (op, align): (u8, u8) = match ty {
+        .Int(.U8) => (I32_LOAD8_U, 0)
+        .Int(.I8) => (I32_LOAD8_S, 0)
+        .Int(.U16) => (I32_LOAD16_U, 1)
+        .Int(.I16) => (I32_LOAD16_S, 1)
+        .Int(.I32) | .Int(.U32) | .Ptr => (I32_LOAD, 2)
+        .Int(.I64) | .Int(.U64) => (I64_LOAD, 3)
+        .Void => { return g.op(UNREACHABLE) }
+    }
+    push_memory(mut g.code, op, align, offset)
+}
+
+priv fn Generator.store(mut g: Generator, ty: VType, offset: u64) {
+    let (op, align): (u8, u8) = match ty {
+        .Int(.U8) | .Int(.I8) => (I32_STORE8, 0)
+        .Int(.U16) | .Int(.I16) => (I32_STORE16, 1)
+        .Int(.I32) | .Int(.U32) | .Ptr => (I32_STORE, 2)
+        .Int(.I64) | .Int(.U64) => (I64_STORE, 3)
+        .Void => { return g.op(UNREACHABLE) }
+    }
+    push_memory(mut g.code, op, align, offset)
+}
+
+priv fn Generator.convert(mut g: Generator, from_ty: VType, to_ty: VType) {
+    let from = int_kind(from_ty)
+    let to = int_kind(to_ty)
+    if from == to { return }
+    if to.is_wide() {
+        if !from.is_wide() { g.op(if from.signed() { I64_EXTEND_I32_S } else { I64_EXTEND_I32_U }) }
+        return
+    }
+    let current = from
+    if from.is_wide() {
+        g.op(I32_WRAP_I64)
+        current = .U32
+    }
+    if current.bits() < to.bits() && (!current.signed() || to.signed()) { return }
+    match to {
+        .U8 => g.mask(0xFF)
+        .I8 => g.op(I32_EXTEND8_S)
+        .U16 => g.mask(0xFFFF)
+        .I16 => g.op(I32_EXTEND16_S)
+        .I32 | .U32 | .I64 | .U64 => {}
+    }
+}
+
+priv fn Generator.mask(mut g: Generator, bits: i32) {
+    g.i32_const(bits)
+    g.op(I32_AND)
+}
+
+priv fn Generator.constant(mut g: Generator, value: i64, ty: VType) {
+    if ty.is_wide() { g.i64_const(value) } else { g.i32_const(value.to_i32()) }
+}
+
+/// Puts on the stack a value that an `if` or `br_if` can test.
+fn Generator.cond(mut g: Generator, within: Within, e: Expr) fails { Error } {
+    g.expr(within, e)?
+    if e.ty.is_wide() {
+        g.op(I64_EQZ)
+        g.op(I32_EQZ)
+    }
+}
+
+/// Puts 1 on the stack where `e` is not zero, and 0 where it is.
+priv fn Generator.boolean(mut g: Generator, within: Within, e: Expr) fails { Error } {
+    let exact = match e.kind {
+        .Not(_) => true
+        .Compare(_, _, _) => true
+        .LogicalAnd(_, _) | .LogicalOr(_, _) => true
+        .Const(value) => value == 0 || value == 1
+        _ => false
+    }
+    g.expr(within, e)?
+    if e.ty.is_wide() {
+        g.i64_const(0)
+        g.op(I64_NE)
+    } else if !exact {
+        g.i32_const(0)
+        g.op(I32_NE)
+    }
+}
+
+/// Computes `e` for what it does, not for its value.
+fn Generator.discard(mut g: Generator, within: Within, e: Expr) fails { Error } {
+    match e.kind {
+        .Assign(place, value) => g.assign(within, place, value, false)?
+        .Update(update) => g.update(within, update)?
+        .Discard(inner) => g.discard(within, inner)?
+        .Const(_) | .Local(_) | .Symbol(_) => {}
+        .Call(call) => {
+            g.call(within, call)?
+            if e.ty != .Void && !call.noreturn { g.op(DROP) }
+        }
+        _ => {
+            g.expr(within, e)?
+            if e.ty != .Void { g.op(DROP) }
+        }
+    }
+}
+
+priv fn Generator.call(mut g: Generator, within: Within, call: Call) fails { Error } {
+    let .Function(name) = call.target else {
+        fail within.error("a call through a pointer that is not a tail call")
+    }
+    let callee = within.callee(name)?
+    for arg in call.args { g.expr(within, arg)? }
+    g.indexed(CALL, callee.index)
+    if callee.imported && callee.ret is .Int(kind) && kind.bits() < 32 { g.convert(.Int(.U32), callee.ret) }
+    if call.noreturn { g.op(UNREACHABLE) }
+}
+
+/// Stores `value` in `place`, and leaves it on the stack as well where `keep` says so.
+priv fn Generator.assign(mut g: Generator, within: Within, place: Place, value: Expr, keep: bool) fails { Error } {
+    match place {
+        .Local(id, _) => {
+            let index = g.local(within, id)?
+            g.expr(within, value)?
+            g.indexed(if keep { LOCAL_TEE } else { LOCAL_SET }, index)
+        }
+        .Memory(address, ty) => {
+            let offset = g.address(within, address)?
+            g.expr(within, value)?
+            if !keep { return g.store(ty, offset) }
+            let kept = g.temp(within.value_type(ty, "value")?)
+            g.indexed(LOCAL_TEE, kept)
+            g.store(ty, offset)
+            g.indexed(LOCAL_GET, kept)
+        }
+    }
+}
+
+priv fn Generator.update(mut g: Generator, within: Within, update: Update) fails { Error } {
+    let ty = update.place.ty()
+    let op_ty: VType = .Int(update.op_ty)
+    g.open_scope()
+    let offset: u64 = 0
+    let index: u32 = 0
+    match update.place {
+        .Local(id, _) => {
+            index = g.local(within, id)?
+            g.indexed(LOCAL_GET, index)
+        }
+        .Memory(address, _) => {
+            offset = g.address(within, address)?
+            let base = g.temp(I32)
+            g.indexed(LOCAL_TEE, base)
+            g.indexed(LOCAL_GET, base)
+            g.load(ty, offset)
+        }
+    }
+    g.convert(ty, op_ty)
+    g.expr(within, update.rhs)?
+    g.binary_op(update.op, op_ty, update.rhs.ty)
+    g.convert(op_ty, ty)
+    if update.place is .Local(_, _) { g.indexed(LOCAL_SET, index) } else { g.store(ty, offset) }
+    g.release_scope()
+}
+
+priv fn Generator.binary_op(mut g: Generator, op: BinOp, ty: VType, rhs_ty: VType) {
+    let kind = int_kind(ty)
+    let signed = kind.signed()
+    let wide = kind.is_wide()
+    if op is .Shl | .Shr {
+        if wide && !rhs_ty.is_wide() { g.op(I64_EXTEND_I32_U) }
+        if !wide && rhs_ty.is_wide() { g.op(I32_WRAP_I64) }
+    }
+    let narrow = match op {
+        .Add => I32_ADD
+        .Sub => I32_SUB
+        .Mul => I32_MUL
+        .Div => if signed { I32_DIV_S } else { I32_DIV_U }
+        .Rem => if signed { I32_REM_S } else { I32_REM_U }
+        .And => I32_AND
+        .Or => I32_OR
+        .Xor => I32_XOR
+        .Shl => I32_SHL
+        .Shr => if signed { I32_SHR_S } else { I32_SHR_U }
+    }
+    g.op(if wide { narrow + WIDE_ARITHMETIC } else { narrow })
+}
+
+priv fn Generator.compare_op(mut g: Generator, op: CmpOp, ty: VType) {
+    let kind = int_kind(ty)
+    let signed = kind.signed()
+    let narrow = match op {
+        .Eq => I32_EQ
+        .Ne => I32_NE
+        .Lt => if signed { I32_LT_S } else { I32_LT_U }
+        .Le => if signed { I32_LE_S } else { I32_LE_U }
+        .Gt => if signed { I32_GT_S } else { I32_GT_U }
+        .Ge => if signed { I32_GE_S } else { I32_GE_U }
+    }
+    g.op(if kind.is_wide() { narrow + WIDE_COMPARISON } else { narrow })
+}
+
+priv fn Generator.logical(mut g: Generator, within: Within, is_and: bool, a: Expr, b: Expr) fails { Error } {
+    if b.is_speculatable() {
+        g.boolean(within, a)?
+        g.boolean(within, b)?
+        return g.op(if is_and { I32_AND } else { I32_OR })
+    }
+    g.cond(within, a)?
+    g.open_if(I32)
+    if is_and {
+        g.boolean(within, b)?
+        g.op(ELSE)
+        g.i32_const(0)
+    } else {
+        g.i32_const(1)
+        g.op(ELSE)
+        g.boolean(within, b)?
+    }
+    g.close()
+}
+
+/// Puts the value of `e` on the stack.
+fn Generator.expr(mut g: Generator, within: Within, e: Expr) fails { Error } {
+    match e.kind {
+        .Const(value) => g.constant(value, e.ty)
+        .Local(id) => g.indexed(LOCAL_GET, g.local(within, id)?)
+        .Load(address) => {
+            let offset = g.address(within, address)?
+            g.load(e.ty, offset)
+        }
+        .Symbol(symbol) => g.symbol(within, symbol)?
+        .Convert(inner) => {
+            g.expr(within, inner)?
+            g.convert(inner.ty, e.ty)
+        }
+        .Neg(inner) => {
+            g.constant(0, e.ty)
+            g.expr(within, inner)?
+            g.binary_op(.Sub, e.ty, inner.ty)
+        }
+        .BitNot(inner) => {
+            g.expr(within, inner)?
+            g.constant(-1, e.ty)
+            g.binary_op(.Xor, e.ty, e.ty)
+        }
+        .Not(inner) => {
+            g.expr(within, inner)?
+            g.op(if inner.ty.is_wide() { I64_EQZ } else { I32_EQZ })
+        }
+        .Binary(op, a, b) => {
+            g.expr(within, a)?
+            g.expr(within, b)?
+            g.binary_op(op, e.ty, b.ty)
+        }
+        .Compare(op, a, b) => {
+            g.expr(within, a)?
+            if op is .Eq && b.as_const() == .Some(0) {
+                g.op(if a.ty.is_wide() { I64_EQZ } else { I32_EQZ })
+            } else {
+                g.expr(within, b)?
+                g.compare_op(op, a.ty)
+            }
+        }
+        .LogicalAnd(a, b) => g.logical(within, true, a, b)?
+        .LogicalOr(a, b) => g.logical(within, false, a, b)?
+        .Cond(c, a, b) => {
+            let ty = within.value_type(e.ty, "conditional")?
+            if a.is_speculatable() && b.is_speculatable() {
+                g.expr(within, a)?
+                g.expr(within, b)?
+                g.cond(within, c)?
+                g.op(SELECT)
+            } else {
+                g.cond(within, c)?
+                g.open_if(ty)
+                g.expr(within, a)?
+                g.op(ELSE)
+                g.expr(within, b)?
+                g.close()
+            }
+        }
+        .Call(call) => g.call(within, call)?
+        .Assign(place, value) => g.assign(within, place, value, true)?
+        .Update(_) => { fail within.error("the value of an update is used") }
+        .Discard(inner) => g.discard(within, inner)?
+    }
+}
