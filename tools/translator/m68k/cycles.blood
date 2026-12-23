@@ -1,0 +1,184 @@
+namespace translator
+
+priv fn operand_mode(ea: Option<EA>) -> Mode fails { Error } {
+    let .Some(ea) = ea else { fail Error { message: "the instruction has no operand" } }
+    ea.mode
+}
+
+priv fn Insn.src_mode(insn: Insn) -> Mode fails { Error } { operand_mode(insn.src)? }
+
+priv fn Insn.dst_mode(insn: Insn) -> Mode fails { Error } { operand_mode(insn.dst)? }
+
+priv fn Insn.is_long(insn: Insn) -> bool { insn.size == 4 }
+
+priv fn no_cycle_count(mode: Mode) -> Error { Error { message: "no cycle count for operand mode ${mode.name()}" } }
+
+priv fn ea_cycles(mode: Mode, size: u8) -> u32 {
+    let long = size == 4
+    match mode {
+        .Dreg | .Areg => 0,
+        .Ind | .Postinc | .Imm => if long { 8 } else { 4 },
+        .Predec => if long { 10 } else { 6 },
+        .Disp | .Absw | .Pcdisp => if long { 12 } else { 8 },
+        .Index | .Pcindex => if long { 14 } else { 10 },
+        .Absl => if long { 16 } else { 12 },
+    }
+}
+
+priv fn control_cycles(mode: Mode) -> u32 fails { Error } {
+    match mode {
+        .Ind => 4,
+        .Disp | .Absw | .Pcdisp => 8,
+        .Index | .Absl | .Pcindex => 12,
+        .Dreg | .Areg | .Postinc | .Predec | .Imm => fail no_cycle_count(mode),
+    }
+}
+
+priv fn jump_cycles(mode: Mode) -> u32 fails { Error } {
+    match mode {
+        .Ind => 4,
+        .Disp | .Absw | .Pcdisp => 6,
+        .Absl => 8,
+        .Index | .Pcindex => 10,
+        .Dreg | .Areg | .Postinc | .Predec | .Imm => fail no_cycle_count(mode),
+    }
+}
+
+priv fn movem_ea_cycles(mode: Mode) -> u32 fails { Error } {
+    match mode {
+        .Ind | .Predec | .Postinc => 0,
+        .Disp | .Absw | .Pcdisp => 4,
+        .Index | .Pcindex => 6,
+        .Absl => 8,
+        .Dreg | .Areg | .Imm => fail no_cycle_count(mode),
+    }
+}
+
+priv fn is_short_source(mode: Mode) -> bool { mode is .Dreg | .Areg | .Imm }
+
+priv fn memory_cycles(insn: Insn, dst: Mode) -> u32 { (if insn.is_long() { 12 } else { 8 }) + ea_cycles(dst, insn.size) }
+
+priv fn alu_cycles(insn: Insn) -> u32 fails { Error } {
+    let dst = insn.dst_mode()?
+    if dst != .Dreg { return memory_cycles(insn, dst) }
+    let src = insn.src_mode()?
+    // ADD/SUB/AND/OR.L into Dn cost 2 more with a register or immediate source, as
+    // ADDA.L/SUBA.L do; CMP.L does not.
+    let extra: u32 = if insn.is_long() && insn.op != .Cmp && is_short_source(src) { 2 } else { 0 }
+    (if insn.is_long() { 6 } else { 4 }) + ea_cycles(src, insn.size) + extra
+}
+
+/// With `long` and `short` cycles on a data register.
+priv fn modify_cycles(insn: Insn, long: u32, short: u32) -> u32 fails { Error } {
+    let dst = insn.dst_mode()?
+    if dst == .Dreg { return if insn.is_long() { long } else { short } }
+    memory_cycles(insn, dst)
+}
+
+priv fn address_cycles(insn: Insn) -> u32 fails { Error } {
+    let src = insn.src_mode()?
+    let base: u32 = if !insn.is_long() || is_short_source(src) { 8 } else { 6 }
+    base + ea_cycles(src, insn.size)
+}
+
+priv fn quick_cycles(insn: Insn) -> u32 fails { Error } {
+    // ADDQ.W/SUBQ.W An cost 8 like the .l forms.
+    if insn.dst_mode()? == .Areg { return 8 }
+    modify_cycles(insn, 8, 4)?
+}
+
+priv fn extended_cycles(insn: Insn) -> u32 fails { Error } {
+    if insn.src_mode()? == .Predec { return if insn.is_long() { 30 } else { 18 } }
+    if insn.is_long() { 8 } else { 4 }
+}
+
+priv fn byte_cycles(insn: Insn, register: u32, memory: u32) -> u32 fails { Error } {
+    let dst = insn.dst_mode()?
+    if dst == .Dreg { register } else { memory + ea_cycles(dst, 1) }
+}
+
+priv fn bit_cycles(insn: Insn) -> u32 fails { Error } {
+    let is_static = insn.src_mode()? == .Imm
+    let dst = insn.dst_mode()?
+    if insn.op == .Btst {
+        if dst == .Imm { return 10 }
+        let base: u32 = if is_static { 8 } else { 4 }
+        return byte_cycles(insn, base + 2, base)?
+    }
+    // The register forms of BCLR cost 2 more than BCHG/BSET; the memory forms do not.
+    let clears: u32 = if insn.op == .Bclr { 2 } else { 0 }
+    if is_static { byte_cycles(insn, 10 + clears, 12)? } else { byte_cycles(insn, 6 + clears, 8)? }
+}
+
+priv fn shift_cycles(insn: Insn) -> u32 fails { Error } {
+    if insn.src is .None { return 8 + ea_cycles(insn.dst_mode()?, 2) }
+    if insn.is_long() { 8 } else { 6 }
+}
+
+priv fn movem_cycles(insn: Insn) -> u32 fails { Error } {
+    if insn.extra.to_mem is .Some(true) { return 8 + movem_ea_cycles(insn.dst_mode()?)? }
+    12 + movem_ea_cycles(insn.src_mode()?)?
+}
+
+priv fn move_cycles(insn: Insn) -> u32 fails { Error } {
+    let dst = insn.dst_mode()?
+    // A predecrement costs a destination no more than a plain address.
+    let dst = if dst == .Predec { Mode.Ind } else { dst }
+    4 + ea_cycles(insn.src_mode()?, insn.size) + ea_cycles(dst, insn.size)
+}
+
+priv fn immediate_cycles(insn: Insn, register: [u32; 2], memory: [u32; 2]) -> u32 fails { Error } {
+    let dst = insn.dst_mode()?
+    let long: u64 = if insn.is_long() { 1 } else { 0 }
+    if dst == .Dreg { register[long] } else { memory[long] + ea_cycles(dst, insn.size) }
+}
+
+/// The processor cycles of an instruction, without those that depend on its data.
+pub fn base_cost(insn: Insn) -> u32 fails { Error } {
+    match insn.op {
+        .Illegal | .Reset => 0,
+        .Add | .Sub | .And | .Or | .Cmp => alu_cycles(insn)?,
+        .Eor => modify_cycles(insn, 8, 4)?,
+        .Adda | .Suba => address_cycles(insn)?,
+        .Cmpa => 6 + ea_cycles(insn.src_mode()?, insn.size),
+        .Addq | .Subq => quick_cycles(insn)?,
+        .Addx | .Subx => extended_cycles(insn)?,
+        .Abcd | .Sbcd => if insn.src_mode()? == .Predec { 18 } else { 6 },
+        .Cmpm => if insn.is_long() { 20 } else { 12 },
+        .Neg | .Negx | .Not | .Clr => modify_cycles(insn, 6, 4)?,
+        .Tst => 4 + ea_cycles(insn.dst_mode()?, insn.size),
+        .Tas => byte_cycles(insn, 4, 10)?,
+        .Nbcd => byte_cycles(insn, 6, 8)?,
+        .Btst | .Bchg | .Bclr | .Bset => bit_cycles(insn)?,
+        .Asl | .Asr | .Lsl | .Lsr | .Rol | .Ror | .Roxl | .Roxr => shift_cycles(insn)?,
+        .Mulu | .Muls => 38 + ea_cycles(insn.src_mode()?, 2),
+        .Divu | .Divs => ea_cycles(insn.src_mode()?, 2),
+        .Movem => movem_cycles(insn)?,
+        .Movep => if insn.is_long() { 24 } else { 16 },
+        .Lea => control_cycles(insn.src_mode()?)?,
+        .Pea => 8 + control_cycles(insn.src_mode()?)?,
+        .Jmp => 4 + jump_cycles(insn.src_mode()?)?,
+        .Jsr => 12 + jump_cycles(insn.src_mode()?)?,
+        .Scc => byte_cycles(insn, if insn.cond is .Some(0) { 6 } else { 4 }, 8)?,
+        .Move => move_cycles(insn)?,
+        .Movea => 4 + ea_cycles(insn.src_mode()?, insn.size),
+        .MoveFromSr => {
+            let dst = insn.dst_mode()?
+            if dst == .Dreg { 6 } else { 8 + ea_cycles(dst, 2) }
+        }
+        .MoveToCcr | .MoveToSr => 12 + ea_cycles(insn.src_mode()?, 2),
+        // The reference charges 16 for ANDI.L Dn like the others; the User's Manual lists 14.
+        .Ori | .Andi | .Subi | .Addi | .Eori => immediate_cycles(insn, [8, 16], [12, 20])?,
+        .Cmpi => immediate_cycles(insn, [8, 14], [8, 12])?,
+        .Chk => 10 + ea_cycles(insn.src_mode()?, 2),
+        .Swap | .Ext | .Moveq | .MoveUsp => 4,
+        .Exg => 6,
+        .OriCcr | .AndiCcr | .EoriCcr | .OriSr | .AndiSr | .EoriSr => 20,
+        .Bra | .Bcc => 10,
+        .Bsr => 18,
+        .Dbcc | .Unlk => 12,
+        .Link | .Rts => 16,
+        .Trap | .Trapv | .Nop | .Stop => 4,
+        .Rte | .Rtr => 20,
+    }
+}
