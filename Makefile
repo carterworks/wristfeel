@@ -38,12 +38,12 @@ $(ROM):
 	$(error copy your own dump of Ristar (USA, Europe) to $(ROM))
 
 src/game/generated/names.blood: $(DEV) $(wildcard db/names/*.txt)
-	@mkdir -p $(@D)
-	$(DEV) names > $@
-
 src/game/generated/functions.blood: $(DEV) src/game/replacements.txt db/names/functions.txt
+# An unchanged file keeps its age, so that the games are not built again.
+src/game/generated/%.blood:
 	@mkdir -p $(@D)
-	$(DEV) functions > $@
+	$(DEV) $* > $@.new
+	@cmp -s $@.new $@ && rm $@.new || mv $@.new $@
 
 $(GEN)/.stamp: $(TRANSLATE) $(DB) $(ROM)
 	cd rom && sha1sum -c --quiet SHA1SUMS
