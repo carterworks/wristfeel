@@ -1,19 +1,22 @@
 /// Compares rewrites with the original from many starting states.
 namespace dev.verify
 
-const HAND_WRITTEN: str = "src/game/hand"
-
 priv struct Checker {
     original: view Original
     code: view Code
     checkable: Checkable
+    files: HandFiles
     /// What the names in db/names stand for.
     numbers: Map<str, str>
     work: str
     request: Request
 }
 
-priv fn Request.read(arguments: Vec<str>, original: Original) -> Request needs { std.sys.Host } fails { dev.Failure } {
+priv fn Request.read(
+    arguments: Vec<str>,
+    original: Original,
+    files: HandFiles,
+) -> Request needs { std.sys.Host } fails { dev.Failure } {
     let seed: u64 = 0
     let bytes = std.sys.Random.bytes(8) catch { _ => fail dev.Failure { message: "no random numbers" } }
     for byte in bytes { seed = seed << 8 | byte.to_u64() }
@@ -34,19 +37,16 @@ priv fn Request.read(arguments: Vec<str>, original: Original) -> Request needs {
         request.functions.push(translator.parse_hex(argument) catch { error => fail failed(move error) })
         at += 1
     }
-    if request.functions.is_empty() { request.functions = changed_functions()? }
+    if request.functions.is_empty() { request.functions = changed_functions(files)? }
     request
 }
 
-/// The hand-written functions git sees as changed.
-priv fn changed_functions() -> Vec<i64> needs { std.sys.Process } fails { dev.Failure } {
+/// The hand-written functions with code that git sees as changed.
+priv fn changed_functions(files: HandFiles) -> Vec<i64> needs { std.sys.Process } fails { dev.Failure } {
     let listed = dev.system.output_of("git", ["status", "--porcelain", "-uall", "--", HAND_WRITTEN])?
-    let entries: Vec<i64> = []
-    for name in listed.split("$HAND_WRITTEN/fn_") {
-        let address = name.split(".")[0]
-        if address.len() == 6 && (try translator.parse_hex(address)) is .Ok(entry) { entries.push(entry) }
-    }
-    sorted_set(move entries)
+    let stems: Set<str> = []
+    for name in listed.split("$HAND_WRITTEN/") { stems.insert(name.split(".")[0].clone()) }
+    files.functions_with(stems)
 }
 
 /// The registers the instructions name, and the stack pointer.
@@ -82,8 +82,11 @@ priv fn Checker.prepare(checker: Checker, entry: i64) -> Subject needs { std.sys
     let body = original.program.function_body(function.body, original_name(entry)) catch {
         error => fail failed(move error)
     }
-    let start = "$HAND_WRITTEN/fn_$address"
-    let text = dev.system.read_text("$start.blood")?
+    let files = checker.files.function(entry)?
+    for file in files {
+        if function.body.contains(file.address) { continue }
+        fail dev.Failure { message: "${file.stem()} is no part of $address, which never gets there" }
+    }
     let rules = Rules {
         entry,
         translated: body.function.c_text(),
@@ -92,14 +95,15 @@ priv fn Checker.prepare(checker: Checker, entry: i64) -> Subject needs { std.sys
         sync,
         names: checker.numbers,
     }
-    let judged = rules.judge(text)?
+    let judged = rules.judge(files)?
     if !judged.problems.is_empty() { fail dev.Failure { message: std.text.join(judged.problems, "\n") } }
 
-    let has_states = std.sys.Fs.exists("$start.states.txt") catch { error => fail dev.system.failed(error) }
-    let by_hand = if has_states { states_by_hand(dev.system.read_text("$start.states.txt")?)? } else { [] }
+    let states = "$HAND_WRITTEN/${files[0].stem()}.states.txt"
+    let has_states = std.sys.Fs.exists(states) catch { error => fail dev.system.failed(error) }
+    let by_hand = if has_states { states_by_hand(dev.system.read_text(states)?)? } else { [] }
     let case = original.case(checker.code, function, judged.numbers, by_hand, checker.request.seed)?
     dev.system.write_text(checker.case_file(entry), std.json.encode(case))?
-    Subject { entry, name, text, translated: rules.translated }
+    Subject { entry, name, files, translated: rules.translated }
 }
 
 priv fn Checker.case_file(checker: Checker, entry: i64) -> str {
@@ -135,7 +139,8 @@ priv fn Checker.report(
 /// Compares hand-written functions with the original: `all`, those named, or those git sees as changed.
 pub fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
     let original = Original.read()?
-    let request = Request.read(arguments, original)?
+    let files = HandFiles.read()?
+    let request = Request.read(arguments, original, files)?
     let code = original.code()?
     // The decompiled build would refuse what this does.
     let _ = translator.deferred_points(original.program, original.sync) catch { error => fail failed(move error) }
@@ -144,7 +149,7 @@ pub fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails { 
     let names = dev.names.text()?
     let numbers = numbers_by_name(names)
     let checkable = Checkable.new(code, original.rom.len())
-    let checker = Checker { original, code, checkable, numbers, work, request }
+    let checker = Checker { original, code, checkable, files, numbers, work, request }
     let functions = checker.request.functions.clone()
     let jobs = dev.parallel.jobs()
     let prepared = std.tasks.for_n_bounded(functions.len(), jobs) { index => try checker.prepare(functions[index]) }

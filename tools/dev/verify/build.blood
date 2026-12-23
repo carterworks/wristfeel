@@ -85,7 +85,7 @@ priv fn build_harness(work: str) -> str needs { std.sys.Host, std.tasks.Tasks } 
 pub struct Subject {
     pub entry: i64
     name: str
-    text: str
+    files: Vec<HandFile>
     /// The original in C.
     translated: str
 }
@@ -135,9 +135,9 @@ priv fn write_package(
 ) needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
     dev.system.fresh_directory(directory)?
     let rewritten: Vec<compare.Rewritten> = []
-    for Subject { entry, name, text, .. } in subjects {
+    for Subject { entry, name, files, .. } in subjects {
         rewritten.push(compare.Rewritten { name: name.clone(), symbol: translator.hand_symbol(entry) })
-        dev.system.write_text("$directory/fn_${translator.hex06(entry)}.blood", text)?
+        for file in files { dev.system.write_text("$directory/${file.stem()}.blood", file.text)? }
     }
     for file in compare.rewrite_files(rewritten) { dev.system.write_text("$directory/${file.name}", file.text)? }
     for file in SHARED {

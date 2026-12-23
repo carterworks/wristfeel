@@ -37,13 +37,16 @@ pub fn Register.advance(mut register: Register, bytes: u32) {
     register.value = register.value.wrapping_add(bytes)
 }
 
-/// Hand-written functions compare values, not flags, so they can set one but not read it.
+/// Hand-written functions compare values, not flags, so they read one only when a call left its answer there.
 @repr(C)
 @derive(Copy)
 pub struct Flag { bit: u8 = 0 }
 
 @inline
 pub fn Flag.set(mut flag: Flag, is_set: bool) { flag.bit = if is_set { 1 } else { 0 } }
+
+@inline
+pub fn Flag.is_set(flag: Flag) -> bool { flag.bit != 0 }
 
 /// `value` shifted left by one, with this flag as its new lowest bit.
 @inline

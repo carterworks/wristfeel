@@ -1,10 +1,8 @@
 /// What the compiler accepts in a hand-written function of the game, and we do not.
 namespace dev.hand_rules
 
-const DIRECTORY: str = "src/game/hand"
-
 @derive(Copy, Eq)
-priv enum Rule { Item, Value, Path, Register, Sync, Call, Helper, Charge, Address }
+priv enum Rule { Item, Value, Path, Register, Sync, Call, Flag, Tail, Helper, Charge, Address }
 
 priv fn Rule.message(rule: Rule) -> str {
     match rule {
@@ -12,9 +10,11 @@ priv fn Rule.message(rule: Rule) -> str {
         .Value => "state lives in registers, RAM and integers; tables are read from the ROM at run time",
         .Path => "only what the function defines itself, the steps of the machine and the names in db/names",
         .Register => "name a register by its number, as in m.cpu.d[0], and the machine mut m: Machine",
-        .Sync => "a sync point is m.sync(0xADDRESS)? on its own, in the function that the game calls",
+        .Sync => "a sync point is m.sync(0xADDRESS)? on its own, in the public function",
         .Call => "a call is m.call(FUNCTION, 0xADDRESS)? on its own, with the address it returns to",
-        .Helper => "only the function that the game calls has sync points, calls and ends",
+        .Flag => "a flag is read only for the answer that a call left in it; compare the values otherwise",
+        .Tail => "code that functions share is where one ends: return NAME(mut m)?",
+        .Helper => "only the public function has sync points, calls and ends",
         .Charge => "charge adds and multiplies literals and names, nothing else",
         .Address => "use an address or a field of db/names",
     }
@@ -37,6 +37,8 @@ priv struct Hand {
     names: view Map<str, str>
     constants: Set<str>
     functions: Set<str>
+    /// The public functions of all files.
+    shared: view Set<str>
     locals: Set<str>
     problems: Vec<Problem>
 }
@@ -100,7 +102,8 @@ priv fn Hand.check_helper(mut hand: Hand, start: u64, end: u64) {
     for at in start..end {
         let is_step = hand.reads(at, "m . sync") || hand.reads(at, "m . rts") || hand.reads(at, "m . jump")
             || hand.reads(at, "m . call")
-        if is_step || hand.text(at) == "fails" { hand.refuse(at, .Helper) }
+        let is_end = hand.shared.contains(hand.text(at)) && hand.text(at + 1) == "("
+        if is_step || is_end || hand.text(at) == "fails" { hand.refuse(at, .Helper) }
     }
 }
 
@@ -153,6 +156,11 @@ priv fn Hand.check_word(mut hand: Hand, at: u64) {
     if (word == "needs" || word == "fails") && next == "{" { return }
     if SIGNATURE.contains("|$before $word|") || before == "fn" || before == "const" || before == "namespace" { return }
     if word is "namespace" | "priv" | "pub" | "fn" | "const" { return }
+    if hand.shared.contains(word) && next == "(" {
+        let is_last = before == "return" || hand.reads(at + 6, "}") || hand.reads(at + 6, "; }")
+        if !hand.reads(at + 1, "( mut m ) ?") || !is_last { hand.refuse(at, .Tail) }
+        return
+    }
     let is_own = hand.locals.contains(word) || hand.constants.contains(word) || hand.functions.contains(word)
     let is_name = hand.names.contains(word) || next == "." && hand.names.contains("$word.${hand.text(at + 2)}")
     let is_function = has(FUNCTIONS, word) || hand.reads(at, "std . num . min") || hand.reads(at, "std . num . max")
@@ -170,6 +178,18 @@ priv fn Hand.check_mark(mut hand: Hand, at: u64) {
     if mark == "=>" || starts_closure { hand.refuse(at, .Value) }
 }
 
+/// Whether nothing has set the flags since the last call before `at`.
+priv fn Hand.is_answer(hand: Hand, at: u64) -> bool {
+    let place = at
+    while place > 0 {
+        place -= 1
+        if hand.reads(place, "m . call") { return true }
+        let is_set = hand.reads(place, "m .") && hand.text(place + 2).starts_with("flags_")
+        if is_set || hand.reads(place, "fn") || hand.text(place) == "set" { return false }
+    }
+    false
+}
+
 priv fn Hand.check_call(mut hand: Hand, name: u64) {
     let word = hand.text(name)
     let call = dev.verify.call_at(hand.tokens, name) ?? return
@@ -183,6 +203,7 @@ priv fn Hand.check_call(mut hand: Hand, name: u64) {
             hand.refuse(name, if word == "sync" { .Sync } else { .Call })
         }
     }
+    if hand.before(name) == "." && word == "is_set" && !hand.is_answer(name) { hand.refuse(name, .Flag) }
     if hand.before(name) == "." && word == "charge" {
         for at in call.arguments[0].start..call.arguments[call.arguments.len() - 1].end {
             let text = hand.text(at)
@@ -201,9 +222,9 @@ priv fn Hand.check_call(mut hand: Hand, name: u64) {
     }
 }
 
-priv fn problems(text: str, names: Map<str, str>) -> Vec<Problem> {
+priv fn problems(text: str, names: Map<str, str>, shared: Set<str>) -> Vec<Problem> {
     let tokens = dev.verify.blood_tokens(text)
-    let hand = Hand { tokens, names, constants: [], functions: [], locals: [], problems: [] }
+    let hand = Hand { tokens, names, constants: [], functions: [], shared, locals: [], problems: [] }
     hand.check_items()
     hand.find_locals()
     for at in 0..hand.tokens.len() {
@@ -223,18 +244,16 @@ priv fn problems(text: str, names: Map<str, str>) -> Vec<Problem> {
 
 pub fn check() needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
     let names = dev.verify.numbers_by_name(dev.names.text()?)
-    let found: Vec<str> = []
-    let count: u64 = 0
-    for entry in dev.system.list(DIRECTORY)? {
-        if !entry.name.ends_with(".blood") { continue }
-        count += 1
-        let path = "$DIRECTORY/${entry.name}"
-        for Problem { line, rule } in problems(dev.system.read_text(path)?, names) {
-            found.push("$path:$line: ${rule.message()}")
+    let files = dev.verify.HandFiles.read()?
+    let shared = files.names()
+    let found = ["$stem: no function ends in it" for stem in files.unused()]
+    for file in files.all {
+        for Problem { line, rule } in problems(file.text, names, shared) {
+            found.push("${file.stem()}.blood:$line: ${rule.message()}")
         }
     }
     if !found.is_empty() { fail dev.Failure { message: "${std.text.join(found, "\n")}\nFAIL: hand-rules" } }
-    dev.system.print("PASS: hand-rules, $count functions\n")?
+    dev.system.print("PASS: hand-rules, ${files.all.len()} files\n")?
 }
 
 /// A file whose public function has these statements before its end.
@@ -249,6 +268,7 @@ test "each rule refuses what it is for, and nothing else" {
     let names: Map<str, str> = []
     names.insert("KNOWN", "0xFF1234")
     names.insert("object_slot.STATE", "0x10")
+    let shared: Set<str> = ["last_step"]
     let valid = [
         with_item("priv const DYING: u8 = 0x14"),
         with_item("priv fn helper(mut m: Machine, low: u8) -> u32 needs { Game } { low.to_u32() }"),
@@ -256,10 +276,13 @@ test "each rule refuses what it is for, and nothing else" {
         with_body("object_slot.STATE.write(mut m, m.cpu.a[0].long(), 1)"),
         with_body("m.sync(0x006594)?"),
         with_body("m.call(KNOWN, 0x006594)?"),
+        with_body("if m.cpu.d[0].long() == 0 { return last_step(mut m)? }"),
+        with_body("m.call(KNOWN, 0x006594)?\n    if m.cpu.z.is_set() { m.charge(70) }"),
+        with_body("m.charge(4)").replace("m.rts()", "last_step(mut m)?"),
         with_body("let clocks = 2\n    m.charge(70 + 2 * (clocks + 14))"),
         with_body("write_word(mut m, m.cpu.a[0].long(), 0x1234)\n    let known = read_byte(mut m, KNOWN)"),
     ]
-    for text in valid { assert problems(text, names).is_empty() }
+    for text in valid { assert problems(text, names, shared).is_empty() }
     let invalid: Vec<(Rule, str)> = [
         (.Item, with_item("fail Dropped {}")),
         (.Item, with_item("const COUNT: u8 = 0")),
@@ -293,6 +316,12 @@ test "each rule refuses what it is for, and nothing else" {
         (.Call, with_body("m.call(KNOWN, 0x006594) ?? return m.rts()")),
         (.Call, with_body("let done = m.call(KNOWN, 0x006594)?")),
         (.Helper, with_item("priv fn helper(mut m: Machine) needs { Game } fails { Dropped } {\n    m.call(KNOWN, 0x006594)?\n}")),
+        (.Flag, with_body("if m.cpu.z.is_set() { m.charge(70) }")),
+        (.Flag, with_body("m.call(KNOWN, 0x006594)?\n    m.flags_move(0u32)\n    if m.cpu.z.is_set() { m.charge(70) }")),
+        (.Tail, with_body("let done = last_step(mut m)?")),
+        (.Tail, with_body("last_step(mut m)?")),
+        (.Tail, with_body("return last_step(mut m)")),
+        (.Helper, with_item("priv fn helper(mut m: Machine) -> bool needs { Game } { last_step(mut m)? }")),
         (.Helper, with_item("priv fn helper(mut m: Machine) -> Exit needs { Game } { m.rts() }")),
         (.Helper, with_item("priv fn helper(mut m: Machine) needs { Game } fails { Dropped } {\n    m.sync(0x006594)?\n}")),
         (.Charge, with_body("m.charge(71 - 1)")),
@@ -304,7 +333,7 @@ test "each rule refuses what it is for, and nothing else" {
         (.Address, with_item("priv const PLACE: u32 = 3").replace("m.charge(4)", "let low = read_byte(mut m, PLACE)")),
     ]
     for (rule, text) in invalid {
-        let found = problems(text, names)
+        let found = problems(text, names, shared)
         if !found.view_of().any({ problem => problem.rule == rule }) { assert text == "refused" }
     }
 }
