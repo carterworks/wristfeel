@@ -61,7 +61,8 @@ build/gen-decomp/.stamp: $(GEN)/.stamp
 
 # ---- native binaries ----
 CC := clang
-GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
+# The game's own code is a small part of each frame: with -O2 a frame takes 5% less time, but the build two minutes more.
+GAME_CFLAGS := -O0 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
   -Wno-unused-but-set-variable -I$(GEN)
 objects = $(patsubst %.c,build/obj/%.o,$(1))
 
