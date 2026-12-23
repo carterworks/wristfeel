@@ -1,0 +1,147 @@
+/// Expressions as the parser builds them, computed at once where every operand is a constant.
+namespace wasm
+
+fn convert_int(move e: Expr, to: IntKind) -> Expr {
+    if e.ty == .Int(to) { return e }
+    if e.as_const() is .Some(value) { return Expr.constant(value, to) }
+    Expr { kind: .Convert(e), ty: .Int(to) }
+}
+
+fn fold_binary(op: BinOp, a: i64, b: i64, kind: IntKind) -> Option<i64> {
+    let unsigned64 = kind is .U64
+    let value: i64 = match op {
+        .Add => a.wrapping_add(b)
+        .Sub => a.wrapping_sub(b)
+        .Mul => a.wrapping_mul(b)
+        .Div | .Rem if b == 0 || quotient_overflows(kind, a, b) => { return .None }
+        .Div if unsigned64 => (a.to_u64() / b.to_u64()).to_i64()
+        .Rem if unsigned64 => (a.to_u64() % b.to_u64()).to_i64()
+        .Div => a / b
+        .Rem => a % b
+        .And => a & b
+        .Or => a | b
+        .Xor => a ^ b
+        .Shl | .Shr if b < 0 || b >= kind.bits().to_i64() => { return .None }
+        .Shl => a << b
+        .Shr if unsigned64 => (a.to_u64() >> b.to_u64()).to_i64()
+        .Shr => a >> b
+    }
+    .Some(kind.normalize(value))
+}
+
+priv fn quotient_overflows(kind: IntKind, a: i64, b: i64) -> bool {
+    b == -1 && ((kind is .I32 && a == std.i32.MIN.to_i64()) || (kind is .I64 && a == std.i64.MIN))
+}
+
+priv fn fold_compare(op: CmpOp, a: i64, b: i64, unsigned64: bool) -> bool {
+    let less = if unsigned64 { a.to_u64() < b.to_u64() } else { a < b }
+    match op {
+        .Eq => a == b
+        .Ne => a != b
+        .Lt => less
+        .Le => less || a == b
+        .Gt => !less && a != b
+        .Ge => !less
+    }
+}
+
+fn binary(op: BinOp, move a: Expr, move b: Expr, ty: VType) -> Expr {
+    if a.as_const() is .Some(x) && b.as_const() is .Some(y) && ty is .Int(kind) {
+        if fold_binary(op, x, y, kind) is .Some(value) { return Expr { kind: .Const(value), ty } }
+    }
+    Expr { kind: .Binary(op, a, b), ty }
+}
+
+fn compare(op: CmpOp, move a: Expr, move b: Expr) -> Expr {
+    if a.as_const() is .Some(x) && b.as_const() is .Some(y) { return truth_value(fold_compare(op, x, y, a.ty == .Int(.U64))) }
+    Expr { kind: .Compare(op, a, b), ty: .Int(.I32) }
+}
+
+fn truth_value(value: bool) -> Expr { Expr.constant(if value { 1 } else { 0 }, .I32) }
+
+fn zero_of(ty: VType) -> Expr {
+    match ty {
+        .Int(_) => Expr { kind: .Const(0), ty }
+        .Ptr | .Void => Expr { kind: .Const(0), ty: .Ptr }
+    }
+}
+
+fn truth(move e: Expr) -> Expr {
+    let zero = zero_of(e.ty)
+    compare(.Ne, e, zero)
+}
+
+fn pointer_of(move address: Address) -> Expr {
+    let Address { base, offset } = move address
+    if offset == 0 { return base }
+    Expr { kind: .Binary(.Add, base, Expr { kind: .Const(offset), ty: .Ptr }), ty: .Ptr }
+}
+
+fn index_address(move address: Address, move index: Expr, size: u32) -> Address {
+    let Address { base, offset } = move address
+    if index.as_const() is .Some(value) {
+        return Address { base, offset: offset.wrapping_add(value.wrapping_mul(size.to_i64())) }
+    }
+    let scaled = convert_int(index, .U32)
+    if size != 1 { scaled = binary(.Mul, scaled, Expr.constant(size.to_i64(), .U32), .Int(.U32)) }
+    Address { base: Expr { kind: .Binary(.Add, base, scaled), ty: .Ptr }, offset }
+}
+
+@derive(Copy)
+struct Number { value: i64, kind: IntKind }
+
+/// The value and type of a C integer literal, unless it is something else.
+fn parse_number(text: view str) -> Option<Number> {
+    let bytes: [u8] = text
+    let end: u64 = 0
+    while end < bytes.len() && !is_suffix(bytes[end]) { end += 1 }
+    let unsigned = false
+    let longs: u64 = 0
+    for i in end..bytes.len() {
+        match bytes[i] {
+            'u' | 'U' if !unsigned && (i == end || i + 1 == bytes.len()) => { unsigned = true }
+            'l' | 'L' if longs < 2 => { longs += 1 }
+            _ => { return .None }
+        }
+    }
+    let decimal = false
+    let value: u64 = 0
+    if end >= 2 && bytes[0] == '0' && (bytes[1] == 'x' || bytes[1] == 'X') {
+        value = parse_digits(bytes[2..end], 16)?
+    } else if end > 1 && bytes[0] == '0' {
+        value = parse_digits(bytes[1..end], 8)?
+    } else {
+        value = parse_digits(bytes[..end], 10)?
+        decimal = true
+    }
+    let kind: IntKind = if longs < 2 && !unsigned && value <= std.i32.MAX.to_u64() {
+        .I32
+    } else if longs < 2 && (unsigned || !decimal) && value <= std.u32.MAX.to_u64() {
+        .U32
+    } else if !unsigned && value <= std.i64.MAX.to_u64() {
+        .I64
+    } else if unsigned || !decimal {
+        .U64
+    } else {
+        return .None
+    }
+    .Some(Number { value: kind.normalize(value.to_i64()), kind })
+}
+
+priv fn is_suffix(byte: u8) -> bool { byte == 'u' || byte == 'U' || byte == 'l' || byte == 'L' }
+
+priv fn parse_digits(digits: [u8], radix: u64) -> Option<u64> {
+    if digits.len() == 0 { return .None }
+    let value: u64 = 0
+    for byte in digits {
+        let digit: u64 = match byte {
+            d if d >= '0' && d <= '9' => (d - '0').to_u64()
+            d if d >= 'a' && d <= 'f' => (d - 'a').to_u64() + 10
+            d if d >= 'A' && d <= 'F' => (d - 'A').to_u64() + 10
+            _ => { return .None }
+        }
+        if digit >= radix || value > (std.u64.MAX - digit) / radix { return .None }
+        value = value * radix + digit
+    }
+    .Some(value)
+}

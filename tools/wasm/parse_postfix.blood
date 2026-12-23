@@ -1,0 +1,205 @@
+/// The parser of calls, subscripts, members, names and literals.
+namespace wasm
+
+fn Parser.postfix(mut p: Parser) -> Operand fails { Error } {
+    let at = p.here()
+    let operand = p.primary()?
+    loop {
+        let token = p.here()
+        match token.word {
+            .LeftBracket => { operand = p.subscript(operand, token, at)? }
+            .LeftParen => {
+                p.pos += 1
+                operand = p.call(operand, at)?
+            }
+            .Arrow | .Dot => { operand = p.member(operand, token, at)? }
+            .Increment | .Decrement => {
+                p.pos += 1
+                operand = p.increment(operand, token, at)?
+            }
+            _ => { return operand }
+        }
+    }
+}
+
+priv fn Parser.subscript(mut p: Parser, move operand: Operand, token: Token, at: Token) -> Operand fails { Error } {
+    p.pos += 1
+    let index_at = p.here()
+    let index_operand = p.expression()?
+    p.expect(.RightBracket)?
+    let Value { expr: index, ty: index_ty } = p.value(index_operand, index_at)?
+    if index_ty.int().is_none() { fail p.refuse(index_at, "an index that is not an integer") }
+    let (address, element) = match move operand {
+        // An array in memory keeps its offset: as a value, a pointer, it would be computed first.
+        .Memory(address, declared) => match move declared {
+            .Array(element, _) => (address, element)
+            other => p.pointed_to(.Memory(address, other), token, at)?
+        }
+        other => p.pointed_to(other, token, at)?
+    }
+    let .Some(space) = extent(element, p.structs) else { fail p.invalid(token, "subscript of an incomplete type") }
+    .Memory(index_address(address, index, space.size), element)
+}
+
+priv fn Parser.pointed_to(
+    p: Parser,
+    move operand: Operand,
+    token: Token,
+    at: Token,
+) -> (Address, CType) fails { Error } {
+    let Value { expr, ty } = p.value(operand, at)?
+    let .Pointer(element) = move ty else {
+        fail p.invalid(token, "subscript of something that is not an array or pointer")
+    }
+    (Address { base: expr, offset: 0 }, element)
+}
+
+priv fn Parser.member(mut p: Parser, move operand: Operand, token: Token, at: Token) -> Operand fails { Error } {
+    p.pos += 1
+    let name = p.ident()?
+    let id: u32 = 0
+    let address = if token.word is .Arrow {
+        let Value { expr, ty } = p.value(operand, at)?
+        let .Pointer(target) = ty else { fail p.invalid(token, "-> on something that is not a pointer") }
+        let .Struct(found) = target else {
+            fail p.invalid(token, "-> on a pointer to something that is not a struct")
+        }
+        id = found
+        Address { base: expr, offset: 0 }
+    } else {
+        let .Memory(place, .Struct(found)) = move operand else {
+            fail p.refuse(token, ". on something that is not a struct in memory")
+        }
+        id = found
+        place
+    }
+    if p.structs[id.to_u64()].fields is .Some(fields) {
+        for field in fields {
+            if field.name == name.text {
+                address.offset += field.offset.to_i64()
+                return .Memory(address, field.ty.clone())
+            }
+        }
+    }
+    fail p.invalid(name, "no member ${p.text(name)}")
+}
+
+priv struct Argument { value: Value, at: Token }
+
+priv fn Parser.arguments(mut p: Parser) -> Vec<Argument> fails { Error } {
+    let args: Vec<Argument> = []
+    if p.eat(.RightParen) { return args }
+    loop {
+        let at = p.here()
+        let operand = p.assignment()?
+        args.push(Argument { value: p.value(operand, at)?, at })
+        if p.eat(.RightParen) { return args }
+        p.expect(.Comma)?
+    }
+}
+
+priv fn Parser.call(mut p: Parser, move callee: Operand, at: Token) -> Operand fails { Error } {
+    let args = p.arguments()?
+    if callee is .Function(name) {
+        p.note_function_use(at, name)?
+        p.require_function()?
+        let .Some(global) = p.globals.get_view(name) else {
+            fail p.invalid(at, "${p.names.text(name)} is not declared")
+        }
+        let .Function(function) = global.ty else { fail p.invalid(at, "${p.names.text(name)} is not a function") }
+        let noreturn = global.kind is .Function { noreturn, .. } && noreturn
+        let link = global.link.clone()
+        let result = p.finish_call(function, .Function(link.clone()), args, noreturn, at)?
+        p.func.callees.insert(link)
+        return result
+    }
+    let Value { expr, ty } = p.value(callee, at)?
+    let .Pointer(target) = ty else { fail p.invalid(at, "a call of a value") }
+    let .Function(function) = target else { fail p.invalid(at, "a call through a data pointer") }
+    p.finish_call(function, .Pointer(expr), args, false, at)?
+}
+
+priv fn Parser.finish_call(
+    p: Parser,
+    function: FuncType,
+    move target: CallTarget,
+    move args: Vec<Argument>,
+    noreturn: bool,
+    at: Token,
+) -> Operand fails { Error } {
+    let expected = function.params.len()
+    if args.len() != expected { fail p.invalid(at, "$expected arguments expected, got ${args.len()}") }
+    let converted: Vec<Expr> = Vec.with_capacity(expected)
+    for argument in move args {
+        let Argument { value, at: arg_at } = move argument
+        converted.push(p.convert(value, function.params[converted.len()], arg_at)?)
+    }
+    let call = Call { target, args: converted, noreturn }
+    .Value(Expr { kind: .Call(call), ty: function.ret.vtype() }, function.ret.clone())
+}
+
+priv fn Parser.primary(mut p: Parser) -> Operand fails { Error } {
+    let token = p.next()?
+    match token.kind {
+        .Number => {
+            let .Some(number) = parse_number(p.text(token)) else { fail p.refuse(token, "number ${p.text(token)}") }
+            int_operand(Expr.constant(number.value, number.kind), number.kind)
+        }
+        .Char => {
+            if literal_text(p.text(token)) is .Some(body) && body.len() == 1 {
+                return int_operand(Expr.constant(body.byte(0).to_i8().to_i64(), .I32), .I32)
+            }
+            fail p.refuse(token, "character constant")
+        }
+        .Str => {
+            let literal = p.string_literal(token)?
+            let symbol: Symbol = .Str(literal.id)
+            if p.in_function { p.func.symbols.insert(.Str(literal.id)) }
+            in_memory(symbol, .Array(.Int(.I8), .Some(literal.size)))
+        }
+        .Ident => p.identifier(token)?
+        .Punct => {
+            if !(token.word is .LeftParen) { fail p.invalid(token, "unexpected ${quoted(p.text(token))}") }
+            let operand = p.expression()?
+            p.expect(.RightParen)?
+            operand
+        }
+    }
+}
+
+priv fn in_memory(move symbol: Symbol, move ty: CType) -> Operand {
+    .Memory(Address { base: Expr { kind: .Symbol(symbol), ty: .Ptr }, offset: 0 }, ty)
+}
+
+/// `size` counts the zero at the end.
+@derive(Copy)
+struct StringLiteral { id: u32, size: u32 }
+
+/// The string `first` begins, with those that follow it at once.
+fn Parser.string_literal(mut p: Parser, first: Token) -> StringLiteral fails { Error } {
+    let text: str = ""
+    let token = first
+    loop {
+        let .Some(body) = literal_text(p.text(token)) else { fail p.refuse(token, "string escape") }
+        text.push(body)
+        if !(p.peek_kind() is .Some(.Str)) { break }
+        token = p.here()
+        p.pos += 1
+    }
+    StringLiteral { id: p.strings.ensure_str(text, ()).to_u32(), size: text.len().to_u32() + 1 }
+}
+
+priv fn Parser.identifier(mut p: Parser, token: Token) -> Operand fails { Error } {
+    if p.variable(token.text) is .Some(variable) { return .Local(variable.id, variable.ty.clone()) }
+    if p.enum_constants.get_cloned(token.text) is .Some(value) { return int_operand(Expr.constant(value, .I32), .I32) }
+    let .Some(global) = p.globals.get_view(token.text) else {
+        let reserved = token.word is .Sizeof | .If | .Else | .While | .For | .Do | .Return | .Goto
+        if reserved { fail p.invalid(token, "unexpected ${p.text(token)}") }
+        fail p.invalid(token, "${p.text(token)} is not declared")
+    }
+    if global.kind is .Function { .. } { return .Function(token.text) }
+    let link = global.link.clone()
+    let ty = global.ty.clone()
+    if p.in_function { p.func.symbols.insert(.Data(link.clone())) }
+    in_memory(.Data(link), ty)
+}
