@@ -11,11 +11,14 @@ each checked against the original.
 
 ## Play it natively
 
-You need Nix with flakes, and your own dump at `rom/ristar.md` (its SHA-1 is in `rom/SHA1SUMS`).
+You need Nix with flakes, and your own dump (its SHA-1 is in `rom/SHA1SUMS`).
 
 ```
 ./play
 ```
+
+The first time, a window asks for the ROM, builds the game from it and starts it. With a copy already at
+`rom/ristar.md`, `./play` builds without asking.
 
 The keyboard and any controller SDL knows work; `./play` prints the bindings. Each run records its inputs in
 `local/sessions/`; if the game stops, the `.movie` and `.trap` files there reproduce it.

@@ -11,7 +11,7 @@
       bloodPackages = pkgs: pkgs.callPackage ./tools/nix/blood-packages.nix { blood = blood pkgs; };
       bloodCc = pkgs: pkgs.callPackage ./tools/nix/blood-cc.nix {
         libraries = with pkgs; [
-          SDL2 wgpu-native wayland libxkbcommon libxcb freetype harfbuzz fontconfig dbus
+          SDL2 wgpu-native wayland libxkbcommon libxcb freetype harfbuzz fontconfig dbus vulkan-loader
         ];
       };
     in {

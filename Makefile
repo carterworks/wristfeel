@@ -102,15 +102,24 @@ link-build: build/ristar build/ristar-headless
 link-decomp: build/ristar-decomp build/ristar-decomp-headless
 link-all: link-build link-decomp build/ristar-reference
 
+# Shows the way from a ROM to the game: takes the file, runs `make build` and starts what comes out.
+LAUNCHER := build/ristar-launcher
+$(LAUNCHER): $(call blood_sources,src/launcher src/launcher_desktop) src/workspace.blood src/package.lock
+	@mkdir -p $(@D)
+	cd src && $(BLOOD_BUILD) launcher_desktop.main -o ../$@
+
 -include $(shell find build/obj -name '*.d' 2>/dev/null)
 
 # ---- web page (build/site): built without the ROM ----
 SITE := build/site
 SITE_FILES := $(addprefix $(SITE)/,$(notdir $(wildcard web/*)))
+# What Blood's `ui.web` needs beside the program.
+TOOLKIT := $(BLOOD_PKG_OFFICIAL_REPO)/pkg/ui/web/js
+TOOLKIT_FILES := $(addprefix $(SITE)/ui/,abi.js editor.js host.js render.js trap.js window.js)
 WASM_BUILD := $(BLOOD_BUILD) --emit cdylib --target wasm32-unknown-unknown
 
 .PHONY: web-site web-serve
-web-site: $(SITE_FILES) $(SITE)/ristar-platform.wasm $(SITE)/version.js $(SITE)/licenses.txt
+web-site: $(SITE_FILES) $(SITE)/launcher.wasm $(TOOLKIT_FILES) $(SITE)/ristar-platform.wasm $(SITE)/version.js $(SITE)/licenses.txt
 
 web-serve: web-site
 	$(DEV) serve
@@ -135,6 +144,14 @@ $(SITE)/version.js: $(SITE)/ristar-translator.wasm $(SITE)/ristar-database.txt
 $(SITE)/licenses.txt: $(DEV)
 	@mkdir -p $(@D)
 	$(DEV) notices > $@
+
+$(SITE)/launcher.wasm: $(call blood_sources,src/launcher src/launcher_web) src/workspace.blood src/package.lock $(NAMES)
+	@mkdir -p $(@D)
+	cd src && $(WASM_BUILD) launcher_web.open_surface -o ../$@
+
+$(TOOLKIT_FILES): $(SITE)/ui/%: $(TOOLKIT)/%
+	@mkdir -p $(@D)
+	install -m644 $< $@
 
 $(SITE_FILES): $(SITE)/%: web/%
 	@mkdir -p $(@D)

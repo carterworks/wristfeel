@@ -1,0 +1,33 @@
+namespace launcher_desktop
+
+test "the lines of a build move the launcher forward, never back" {
+    provide { std.sys.Fs.Empty } {
+        let s = launcher.State { place: .Desktop, stage: .Working }
+        for (line, step) in [
+            ("cd tools && flock x blood build translator.main -o ../build/ristar-translator", 0u64),
+            ("build/ristar-translator exact rom/ristar.md build/gen", 1),
+            ("CC build/gen/a.c", 2),
+            ("cd tools && flock x blood build dev.main -o ../build/ristar-dev", 2),
+            ("CC build/gen/b.c", 2),
+            ("cd src && LIBRARY_PATH=x flock x blood build desktop.main -o ../build/ristar", 3),
+            ("CC build/gen/c.c", 3),
+        ] {
+            follow(mut s, line)
+            assert s.step == step
+        }
+    }
+}
+
+test "a failure is shown from the first line that names an error" {
+    let warnings = std.text.repeat("CC build/gen/a.c\n", 30)
+    let said = complaint("${warnings}build/gen/b.c:3:9: error: expected expression\n    3 | int x = ;\nmake: *** Error 1\n")
+    assert said.starts_with("build/gen/b.c:3:9: error")
+    assert said.ends_with("Error 1")
+    assert complaint("one\ntwo") == "one\ntwo"
+}
+
+test "a pasted address or a quoted path names the same file" {
+    for typed in ["/home/a/My ROM.md", " '/home/a/My ROM.md' ", "file:///home/a/My%20ROM.md", "~/My ROM.md"] {
+        assert path_in(typed, "/home/a") == "/home/a/My ROM.md"
+    }
+}

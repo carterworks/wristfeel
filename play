@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Builds the game when needed and plays it. Arguments go to the game (--help lists them).
+# Without a ROM, opens the window that asks for one.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 if ! (cd rom && sha1sum -c --status SHA1SUMS 2>/dev/null); then
-  echo "play: copy your own dump of Ristar (USA, Europe), SHA-1 $(cut -d' ' -f1 rom/SHA1SUMS), to rom/ristar.md" >&2
-  exit 4
+  ./dev build/ristar-launcher
+  exec ./dev -- build/ristar-launcher
 fi
 ./dev -- make --silent build
 cat <<'END'

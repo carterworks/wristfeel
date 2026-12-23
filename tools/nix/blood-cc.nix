@@ -9,7 +9,7 @@ runCommand "blood-cc" { } ''
   cp -rL --no-preserve=mode $resources $out/lib/clang/${lib.versions.major clang.version}
   cp -rL --no-preserve=mode ${lib.getDev clang.libc}/include/. $out/include/
   for headers in ${toString (map lib.getDev libraries)}; do
-    cp -rL --no-preserve=mode $headers/include/. $out/include/
+    if [ -d $headers/include ]; then cp -rL --no-preserve=mode $headers/include/. $out/include/; fi
   done
   flags="$(sed 's/-resource-dir=[^ ]*//' $support/cc-cflags) $(cat $support/libc-crt1-cflags $support/cc-ldflags | tr '\n' ' ')"
   for library in ${toString (map lib.getLib libraries)}; do

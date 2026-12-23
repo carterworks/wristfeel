@@ -76,6 +76,15 @@ priv fn leaks(rom: Rom, path: str, home: str) -> Vec<str> needs { std.sys.Fs } f
     leaks
 }
 
+priv fn files_in(directory: str) -> Vec<str> needs { std.sys.Fs } fails { dev.Failure } {
+    let files: Vec<str> = []
+    for entry in dev.system.list(directory)? {
+        let path = "$directory/${entry.name}"
+        if entry.kind is .Dir { files.append_move(files_in(path)?) } else { files.push(path) }
+    }
+    files
+}
+
 pub fn check() needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
     let image = dev.system.read("rom/ristar.md")?
     let rom = rom(image)?
@@ -91,7 +100,7 @@ pub fn check() needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
     }
     let home = std.sys.Env.var("HOME") ?? fail dev.Failure { message: "HOME is not set" }
     let files = dev.limits.repository_files()?
-    for entry in dev.system.list(SITE)? { files.push("$SITE/${entry.name}") }
+    files.append_move(files_in(SITE)?)
     let results = std.tasks.for_n_bounded(files.len(), dev.parallel.jobs()) { index => try leaks(rom, files[index], home) }
     let found: Vec<str> = []
     for result in move results {

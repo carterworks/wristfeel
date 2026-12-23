@@ -3,68 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1030">
 <title>Ristar in the browser</title>
 <link rel="stylesheet" href="style.css">
-</head>
-<body>
-<main>
-  <h1>Ristar <span>in the browser</span></h1>
-  <section id="picker" class="panel">
-    <div id="saved" hidden>
-      <button id="play" class="button primary" type="button">Play</button>
-      <button id="forget" class="button" type="button">Delete the saved ROM</button>
-    </div>
-    <p class="lead">Drop your own ROM of Ristar (USA, Europe). It is translated here, in
-      your browser, and kept here for your next visit. It is never uploaded.</p>
-    <div id="drop">
-      <strong>Drop the ROM here</strong>
-      <span>or</span>
-      <label class="button" for="file">Choose ROM file</label>
-      <input id="file" type="file">
-    </div>
-    <p id="rom-status" class="status" role="status"></p>
-  </section>
-
-  <section id="stage" class="panel" hidden>
-    <div id="screen-wrap">
-      <canvas id="screen" width="320" height="224" aria-label="The game screen"></canvas>
-    </div>
-    <div class="bar">
-      <span id="fps">0.0 fps</span>
-      <span id="frame">frame 0</span>
-      <span id="pad">pad 00</span>
-      <button id="stop" type="button">Stop</button>
-    </div>
-  </section>
-
-  <section id="test" class="panel" hidden>
-    <h2>Test result</h2>
-    <pre id="result"></pre>
-  </section>
-
-  <section class="panel keys">
-    <h2>Keys</h2>
-    <table>
-      <tr><th>Pad button</th><th>Key</th><th>Gamepad</th></tr>
-      <tr><td>Up</td><td>Up arrow</td><td>Up</td></tr>
-      <tr><td>Down</td><td>Down arrow</td><td>Down</td></tr>
-      <tr><td>Left</td><td>Left arrow</td><td>Left</td></tr>
-      <tr><td>Right</td><td>Right arrow</td><td>Right</td></tr>
-      <tr><td>A</td><td>A or Z</td><td>X</td></tr>
-      <tr><td>B</td><td>S or X</td><td>A</td></tr>
-      <tr><td>C</td><td>D or C</td><td>B</td></tr>
-      <tr><td>Start</td><td>Return</td><td>Start</td></tr>
-      <tr><td>Fullscreen</td><td>F11 or Alt+Return</td><td></td></tr>
-      <tr><td>Stop</td><td>Escape</td><td></td></tr>
-    </table>
-  </section>
-
-  <p class="note">This page contains nothing from the ROM.
-    <a href="https://github.com/carterworks/wristfeel">Source code</a> (GPL) ·
-    <a href="licenses.txt">Third-party licences</a></p>
-</main>
+<link rel="preload" href="launcher.wasm" as="fetch" crossorigin>
+<link rel="modulepreload" href="launcher.js">
+<link rel="modulepreload" href="ui/abi.js">
+<link rel="modulepreload" href="ui/host.js">
+<link rel="modulepreload" href="ui/render.js">
+<link rel="modulepreload" href="ui/window.js">
+<link rel="modulepreload" href="ui/editor.js">
+<link rel="modulepreload" href="ui/trap.js">
 <script src="isolate.js"></script>
 <script src="shared.js"></script>
-<script src="main.js"></script>
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<main id="launcher">
+  <canvas id="paint" aria-hidden="true"></canvas>
+  <div id="words"></div>
+  <p id="rom-status" role="status"></p>
+  <div id="access"></div>
+  <canvas id="screen" width="320" height="224" aria-label="The game screen" hidden></canvas>
+  <p id="links" hidden>
+    <a href="https://github.com/carterworks/wristfeel">Source code</a>
+    <a href="licenses.txt">Licences</a>
+  </p>
+</main>
+<input id="file" type="file" aria-label="ROM file" hidden>
 </body>
 </html>
