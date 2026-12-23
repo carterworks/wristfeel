@@ -1,6 +1,6 @@
-//! Prints build/gen/names.h: the names in db/names as C macros and accessors.
+//! Prints build/gen/names.rs: the names in db/names.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 
 use anyhow::{Context, Result, ensure};
@@ -23,6 +23,18 @@ struct Extent {
 struct Size {
     bytes: Option<u32>,
     count: Option<u32>,
+}
+
+impl Size {
+    /// Of a value that one instruction moves.
+    fn bits(self) -> Option<u32> {
+        let is_scalar = matches!(self.bytes, Some(1 | 2 | 4));
+        self.bytes.filter(|_| is_scalar).map(|bytes| 8 * bytes)
+    }
+}
+
+fn constant(name: &str, value: &str) -> String {
+    format!("pub const {}: u32 = {value};", name.to_uppercase())
 }
 
 fn parse_size(text: &str) -> Result<Size> {
@@ -51,15 +63,17 @@ fn parse_offset(text: &str) -> Result<u32> {
     })
 }
 
-struct Header {
-    lines: Vec<String>,
+struct Names {
+    constants: Vec<String>,
+    /// Of each structure.
+    fields: BTreeMap<String, Vec<String>>,
     errors: Vec<String>,
     owners: HashMap<String, String>,
     evidence: Regex,
     name: Regex,
 }
 
-impl Header {
+impl Names {
     fn rows(&mut self, file: &str, columns: usize) -> Result<Vec<Row>> {
         let text =
             fs::read_to_string(format!("db/names/{file}")).with_context(|| file.to_string())?;
@@ -84,11 +98,8 @@ impl Header {
     }
 
     fn check_name(&mut self, place: &str, name: &str) {
-        let taken = ["fn_", "ram_"].iter().any(|start| name.starts_with(start))
-            || ["_read", "_write", "_addr", "_size"]
-                .iter()
-                .any(|end| name.ends_with(end));
-        if taken || !self.name.is_match(name) {
+        // The end `_size` is for the constants made here.
+        if name.ends_with("_size") || !self.name.is_match(name) {
             self.errors.push(format!("{place}: bad name '{name}'"));
         }
     }
@@ -105,35 +116,9 @@ impl Header {
         }
     }
 
-    fn define(&mut self, place: &str, identifier: &str, value: &str) {
-        self.claim(place, identifier);
-        self.lines.push(format!("#define {identifier} {value}"));
-    }
-
-    fn accessors(&mut self, place: &str, name: &str, size: Size, field: bool) {
-        let bits = match size.bytes {
-            Some(1) => 8,
-            Some(2) => 16,
-            Some(4) => 32,
-            _ => return,
-        };
-        self.claim(place, &format!("{name}_read"));
-        self.claim(place, &format!("{name}_write"));
-        let (alone, before, address) = if field {
-            (
-                "uint32_t base",
-                "uint32_t base, ",
-                format!("base + (uint32_t){name}"),
-            )
-        } else {
-            ("void", "", name.to_string())
-        };
-        self.lines.push(format!(
-            "static inline uint{bits}_t {name}_read({alone}) {{ return rd{bits}({address}); }}"
-        ));
-        self.lines.push(format!(
-            "static inline void {name}_write({before}uint{bits}_t value) {{ wr{bits}({address}, value); }}"
-        ));
+    fn number(&mut self, place: &str, name: &str, value: &str) {
+        self.claim(place, name);
+        self.constants.push(constant(name, value));
     }
 
     fn check_overlaps(&mut self, mut extents: Vec<Extent>) {
@@ -162,9 +147,15 @@ impl Header {
             self.check_name(&place, name);
             let size = parse_size(size)?;
             let bytes = size.bytes.with_context(|| format!("{place}: no size"))?;
-            self.define(&place, name, &format!("0x{address}u"));
-            self.define(&place, &format!("{name}_size"), &format!("{bytes}u"));
-            self.accessors(&place, name, size, false);
+            self.claim(&place, name);
+            self.constants.push(match size.bits() {
+                Some(bits) => format!(
+                    "pub const {}: Variable<u{bits}> = Variable::at(0x{address});",
+                    name.to_uppercase()
+                ),
+                None => constant(name, &format!("0x{address}")),
+            });
+            self.number(&place, &format!("{name}_size"), &bytes.to_string());
             extents.push(Extent {
                 group: group.clone(),
                 start: u32::from_str_radix(address, 16)?,
@@ -182,10 +173,7 @@ impl Header {
                 continue;
             };
             self.check_name(&place, name);
-            self.lines
-                .push(format!("void fn_{address}(struct cpu *c);"));
-            self.define(&place, name, &format!("fn_{address}"));
-            self.define(&place, &format!("{name}_addr"), &format!("0x{address}u"));
+            self.number(&place, name, &format!("0x{address}"));
         }
         Ok(())
     }
@@ -208,11 +196,16 @@ impl Header {
             let (start, size) = (parse_offset(offset)?, parse_size(size)?);
             let bytes = size.bytes.with_context(|| format!("{place}: no size"))?;
             *end = (*end).max(start + bytes);
-            let field = format!("{structure}_{name}");
-            self.define(&place, &field, &format!("0x{start:02X}"));
-            if size.count.is_none() {
-                self.accessors(&place, &field, size, true);
-            }
+            self.claim(&place, &format!("{structure}_{name}"));
+            let scalar = size.bits().filter(|_| size.count.is_none());
+            let line = match scalar {
+                Some(bits) => format!(
+                    "pub const {}: super::Field<u{bits}> = super::Field::at(0x{start:02X});",
+                    name.to_uppercase()
+                ),
+                None => constant(name, &format!("0x{start:02X}")),
+            };
+            self.fields.entry(structure.clone()).or_default().push(line);
             extents.push(Extent {
                 group: structure.clone(),
                 start,
@@ -221,11 +214,8 @@ impl Header {
             });
         }
         for (structure, end) in ends {
-            self.define(
-                &format!("struct {structure}"),
-                &format!("{structure}_size"),
-                &format!("0x{end:X}"),
-            );
+            let (place, size) = (format!("struct {structure}"), format!("{structure}_size"));
+            self.number(&place, &size, &format!("0x{end:X}"));
         }
         self.check_overlaps(extents);
         Ok(())
@@ -238,35 +228,41 @@ impl Header {
             };
             self.check_name(&place, name);
             let size = parse_size(size)?;
-            self.define(&place, name, &format!("0x{address}u"));
+            self.number(&place, name, &format!("0x{address}"));
             if let Some(bytes) = size.bytes {
-                self.define(&place, &format!("{name}_size"), &format!("{bytes}u"));
+                self.number(&place, &format!("{name}_size"), &bytes.to_string());
             }
             if let Some(count) = size.count {
-                self.define(&place, &format!("{name}_count"), &format!("{count}u"));
+                self.number(&place, &format!("{name}_count"), &count.to_string());
             }
         }
         Ok(())
     }
 }
 
-pub fn run() -> Result<()> {
-    let mut header = Header {
-        lines: Vec::new(),
+fn read() -> Result<Names> {
+    let mut names = Names {
+        constants: Vec::new(),
+        fields: BTreeMap::new(),
         errors: Vec::new(),
         owners: HashMap::new(),
         evidence: Regex::new(r"\b[0-9A-Fa-f]{6}\b")?,
         name: Regex::new(r"^[a-z][a-z0-9_]*$")?,
     };
-    header.variables()?;
-    header.functions()?;
-    header.structures()?;
-    header.rom_symbols()?;
-    ensure!(header.errors.is_empty(), "{}", header.errors.join("\n"));
-    println!("#ifndef RISTAR_NAMES_H\n#define RISTAR_NAMES_H\n#include <stdint.h>");
-    println!(
-        "#include \"m68k.h\"\n#include \"bus.h\"\n{}\n#endif",
-        header.lines.join("\n")
-    );
+    names.variables()?;
+    names.functions()?;
+    names.structures()?;
+    names.rom_symbols()?;
+    ensure!(names.errors.is_empty(), "{}", names.errors.join("\n"));
+    Ok(names)
+}
+
+pub fn print() -> Result<()> {
+    let names = read()?;
+    println!("use ristar_platform::places::{{Field, Variable}};");
+    println!("{}", names.constants.join("\n"));
+    for (structure, fields) in &names.fields {
+        println!("pub mod {structure} {{\n{}\n}}", fields.join("\n"));
+    }
     Ok(())
 }

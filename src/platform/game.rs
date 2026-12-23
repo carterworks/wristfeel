@@ -1,8 +1,8 @@
 //! The translated game, as the linker or the web page puts it beside this library.
 
 use crate::abi;
+use crate::cpu::Cpu;
 use crate::host;
-use crate::m68k::Cpu;
 
 pub type Function = extern "C" fn(&Cpu);
 

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use anyhow::Result;
-use ristar_translator::{ExitKind, Insn, Mode, Op, content_lines, parse_hex};
+use ristar_translator::{ExitKind, Insn, Mode, Op, content_lines, parse_hex, sync_lists};
 
 use super::calls::{Code, operands};
 use super::hardware::{Verdict, verdicts};
@@ -165,20 +165,4 @@ pub fn function_names() -> Result<BTreeMap<i64, String>> {
     });
     rows.map(|(entry, name)| Ok((parse_hex(entry)?, name.to_string())))
         .collect()
-}
-
-/// The sync points of each hand-written function, besides its entry.
-pub fn sync_lists(replacements: &str) -> Result<BTreeMap<i64, Vec<i64>>> {
-    let mut lists = BTreeMap::new();
-    for (_, line) in content_lines(replacements) {
-        let mut fields = line.split_whitespace();
-        let entry = fields.next().unwrap_or_default();
-        let Some(listed) = fields.find_map(|field| field.strip_prefix("sync=")) else {
-            continue;
-        };
-        let points = listed.split(',').filter(|point| !point.is_empty());
-        let points: Result<_, _> = points.map(parse_hex).collect();
-        lists.insert(parse_hex(entry)?, points?);
-    }
-    Ok(lists)
 }

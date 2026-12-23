@@ -11,10 +11,13 @@ use ristar_dev::compare::case::{
     ByHand, Case, Constraint, Counter, Divide, Edge, Exit, ExitKind, Insn, Loop, Place, State,
 };
 use ristar_dev::compare::cpu;
-use ristar_translator::{Database, ExitKind as TranslatedExit, Mode, content_lines, parse_hex};
+use ristar_translator::{
+    Database, ExitKind as TranslatedExit, Mode, content_lines, parse_hex, prototype, sync_lists,
+    wrapper_code,
+};
 
 use super::calls::{Code, Function};
-use super::checkable::{function_names, sync_lists};
+use super::checkable::function_names;
 use super::facts::{self, Facts};
 use super::flow::effects;
 use super::leaf::Leaf;
@@ -55,10 +58,11 @@ pub fn original_source(translated: &str, entry: i64) -> Result<String> {
             "\nvoid {function}(struct cpu *c)\n{{\n  verify_leaf_original_exit(c, 0x{target}u);\n}}\n"
         )?;
     }
+    let (declared, wrapper) = (prototype(entry), wrapper_code("rewrite", entry));
     let end = format!(
-        "\nvoid hand_{entry:06X}(struct cpu *c);\n\
+        "\n{declared}\n{wrapper}\
          int ristar_compare(void (*original)(struct cpu *), void (*rewrite)(struct cpu *));\n\
-         int main(void) {{ return ristar_compare(orig_{entry:06X}, hand_{entry:06X}); }}\n"
+         int main(void) {{ return ristar_compare(orig_{entry:06X}, rewrite); }}\n"
     );
     Ok(source + "\n" + translated + &end)
 }

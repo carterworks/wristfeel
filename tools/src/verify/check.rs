@@ -8,32 +8,32 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
-use ristar_translator::parse_hex;
+use ristar_translator::{hand_symbol, parse_hex, sync_lists};
 
 use super::calls::Code;
-use super::checkable::{Checkable, sync_lists};
-use super::object::{self, Build};
-use super::readability::{Rules, lines_from};
+use super::checkable::Checkable;
+use super::in_rust;
+use super::object;
+use super::readability::{Rules, Text};
+use super::text::{Names, names};
 use super::{Original, case, registers};
 use crate::parallel;
 
 const WORK: &str = "build/work/verify";
 const PLATFORM: &str = "src/platform";
-const NAMES: &str = "build/gen/names.h";
+const NAMES: &str = "build/gen/names.rs";
 /// The comparison itself, which cargo builds beside this program.
 const COMPARISON: &str = "libristar_dev.a";
-const HEADERS: [&str; 3] = ["m68k.h", "m68k_hand.h", "bus.h"];
 const HAND_WRITTEN: &str = "src/game/hand";
 
 const OPTIMIZED: &str = "-O2";
 const SANITIZED: &str = "-O1 -fsanitize=undefined,address -fno-sanitize-recover=all";
-const STRICT: &str = "-Wall -Wextra -Werror";
 const HARNESS_MEMORY: &str = "-DM68K_BUS_EXTERN";
-const COVERED: &str = "-g -fsanitize-coverage=trace-pc-guard";
 
 const SECONDS: &str = "1800";
 const LINES_SHOWN: usize = 300;
 const CASE: &str = "case.json";
+const SOURCE: &str = "source";
 
 /// What `verify` was asked for.
 struct Request {
@@ -119,9 +119,7 @@ struct Checker<'a> {
     original: &'a Original,
     code: &'a Code<'a>,
     checkable: Checkable<'a>,
-    /// How the game itself is compiled, but for where its headers are.
-    game_flags: String,
-    names: String,
+    names: Names<'a>,
     request: Request,
 }
 
@@ -131,19 +129,19 @@ const UNWINDS: &str = "-fexceptions";
 /// One of the two harnesses each function is run in.
 struct Harness {
     name: &'static str,
-    build: Build,
+    is_checked: bool,
     flags: &'static str,
 }
 
 const HARNESSES: [Harness; 2] = [
     Harness {
         name: "harness",
-        build: Build::Harness,
+        is_checked: false,
         flags: OPTIMIZED,
     },
     Harness {
         name: "sanitized harness",
-        build: Build::Sanitized,
+        is_checked: true,
         flags: SANITIZED,
     },
 ];
@@ -160,13 +158,8 @@ impl Checker<'_> {
         let problems = self.checkable.problems(entry);
         ensure!(problems.is_empty(), "not eligible: {}", problems.join("; "));
         let work = Path::new(WORK).join(format!("{entry:06X}"));
-        fs::create_dir_all(work.join("source"))?;
-
-        // Compiled from a copy, so that it can include nothing but the headers in WORK.
-        let file = format!("fn_{entry:06X}.c");
-        let copy = work.join("source").join(&file);
-        fs::copy(Path::new(HAND_WRITTEN).join(&file), &copy).context(file)?;
-        let text = self.read(entry, &copy)?;
+        let text = in_rust::write_crate(entry, &work.join(SOURCE))?;
+        let text = self.read(entry, &text)?;
         ensure!(text.problems.is_empty(), "{}", text.problems.join("\n"));
 
         let Original { rom, database, .. } = self.original;
@@ -179,7 +172,6 @@ impl Checker<'_> {
             case::original_source(&translated, entry)?,
         )?;
 
-        self.compile_rewrite(entry, &copy, Build::Game, &work.join("game.o"))?;
         let run = |harness: &Harness| {
             self.run(harness, entry, &work)
                 .with_context(|| harness.name)
@@ -190,7 +182,7 @@ impl Checker<'_> {
     }
 
     /// Applies the rules for the text of a rewrite.
-    fn read(&self, entry: i64, copy: &Path) -> Result<super::readability::Text> {
+    fn read(&self, entry: i64, rewrite: &str) -> Result<Text> {
         let listed = sync_lists(&self.original.database.replacements)?.remove(&entry);
         let rules = Rules {
             entry,
@@ -198,50 +190,24 @@ impl Checker<'_> {
             instructions: self.code.functions[&entry].insns.len(),
             registers: &registers(self.code.functions[&entry].insns.values()),
             sync: &listed.with_context(|| {
-                format!("add '{entry:06X} hand_{entry:06X} sync=...' to src/game/replacements.txt")
+                format!("add '{entry:06X} sync=...' to src/game/replacements.txt")
             })?,
             names: &self.names,
         };
-        let expanded = clang(
-            &[&self.game_flags, &format!("-I{WORK}/include -E")],
-            &[copy],
-        )?;
-        let expanded = lines_from(&expanded, &copy.to_string_lossy())?;
-        rules.read(&fs::read_to_string(copy)?, &expanded)
+        rules.judge(rewrite)
     }
 
-    fn compile_rewrite(&self, entry: i64, copy: &Path, build: Build, object: &Path) -> Result<()> {
-        let include = format!("-I{WORK}/include");
-        let game = self.game_flags.as_str();
-        let flags = match build {
-            Build::Game => [game, "-Werror", "", &include],
-            Build::Harness => [
-                game,
-                "-Werror",
-                &format!("{HARNESS_MEMORY} {UNWINDS}"),
-                &include,
-            ],
-            Build::Sanitized => [
-                SANITIZED,
-                STRICT,
-                &format!("{HARNESS_MEMORY} {COVERED} {UNWINDS}"),
-                &include,
-            ],
-        };
-        compile(&flags, copy, object)?;
-        let problems = object::problems(&fs::read(object)?, &format!("hand_{entry:06X}"), build)?;
+    fn run(&self, harness: &Harness, entry: i64, work: &Path) -> Result<String> {
+        let object = harness.file(work, "rewrite.o");
+        let compiled = in_rust::compile(&work.join(SOURCE), &object, harness.is_checked)?;
+        succeeded("rustc", &compiled)?;
+        let file = fs::read(&object)?;
+        let problems = object::problems(&file, &hand_symbol(entry), harness.is_checked)?;
         ensure!(
             problems.is_empty(),
             "the compiled rewrite {}",
             problems.join("; ")
         );
-        Ok(())
-    }
-
-    fn run(&self, harness: &Harness, entry: i64, work: &Path) -> Result<String> {
-        let copy = work.join(format!("source/fn_{entry:06X}.c"));
-        let rewrite = harness.file(work, "rewrite.o");
-        self.compile_rewrite(entry, &copy, harness.build, &rewrite)?;
         let include = format!("-I{PLATFORM}");
         let flags = [
             harness.flags,
@@ -254,7 +220,7 @@ impl Checker<'_> {
         compile(&flags, &work.join("original.c"), &original)?;
         let comparison = std::env::current_exe()?.with_file_name(COMPARISON);
         let binary = harness.file(work, "compare");
-        let files = [&rewrite, &original, &comparison].map(PathBuf::as_path);
+        let files = [&object, &original, &comparison].map(PathBuf::as_path);
         let output = [Path::new("-lm"), Path::new("-o"), &binary];
         clang(&[harness.flags], &[&files[..], &output].concat())?;
 
@@ -313,27 +279,15 @@ fn judge(output: &Output) -> Result<String> {
 pub fn run(arguments: &[&str]) -> Result<()> {
     let original = Original::read()?;
     let request = Request::read(arguments, &original.database.replacements)?;
-    let game_flags =
-        std::env::var("GAME_CFLAGS").context("GAME_CFLAGS: run this through ./dev verify")?;
-    let game_flags = game_flags
-        .split_whitespace()
-        .filter(|flag| !flag.starts_with("-I"));
     let code = Code::new(&original.program, &original.database)?;
+    let named = fs::read_to_string(NAMES)?;
     let checker = Checker {
         original: &original,
         code: &code,
         checkable: Checkable::new(&code, original.rom.len()),
-        game_flags: game_flags.collect::<Vec<_>>().join(" "),
-        names: fs::read_to_string(NAMES)?,
+        names: names(&named)?,
         request,
     };
-
-    let include = Path::new(WORK).join("include");
-    fs::create_dir_all(&include)?;
-    for header in HEADERS {
-        fs::copy(Path::new(PLATFORM).join(header), include.join(header))?;
-    }
-    fs::copy(NAMES, include.join("names.h"))?;
 
     let functions = &checker.request.functions;
     let seed = checker.request.seed;

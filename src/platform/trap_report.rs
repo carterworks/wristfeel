@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::abi;
+use crate::bus;
+use crate::cpu::Cpu;
 use crate::host;
 use crate::jumps;
-use crate::m68k::Cpu;
 use crate::{session, signals};
 
 const STACK_LONGS: u32 = 8;
@@ -106,7 +107,7 @@ fn absolute(path: &Path) -> String {
 }
 
 fn ram_long(address: u32) -> u32 {
-    abi::with_ram(|ram| {
+    bus::with_ram(|ram| {
         let byte = |offset| ram[(address.wrapping_add(offset) & 0xFFFF) as usize];
         u32::from_be_bytes([byte(0), byte(1), byte(2), byte(3)])
     })
@@ -129,11 +130,11 @@ fn cpu_lines(cpu: &Cpu) -> String {
     for (letter, registers) in [('d', &cpu.d), ('a', &cpu.a)] {
         lines.push(' ');
         for (number, register) in registers.iter().enumerate() {
-            let _ = write!(lines, " {letter}{number} {:08X}", register.get());
+            let _ = write!(lines, " {letter}{number} {:08X}", register.long());
         }
         lines.push('\n');
     }
-    let stack = cpu.a[7].get();
+    let stack = cpu.a[7].long();
     if stack & 0xFF_FFFF >= 0xE0_0000 {
         let _ = write!(
             lines,

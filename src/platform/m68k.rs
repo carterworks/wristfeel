@@ -1,69 +1,19 @@
 //! The 68000 around the translated code: interrupts, jumps to computed addresses, and traps.
 
-use std::cell::Cell;
 use std::ffi::{CStr, c_char, c_int};
 
 use crate::abi;
+use crate::bus;
+use crate::cpu::{ADDRESS_BITS, Cpu, REFRESH_PERIOD_MCLK};
 use crate::game;
 use crate::host;
 
-const REFRESH_PERIOD_MCLK: i64 = 128 * 7;
 const REFRESH_COST_MCLK: i64 = 2 * 7;
 const INTERRUPT_VECTORS: u32 = 0x60;
-const ADDRESS_BITS: u32 = 0xFF_FFFF;
 /// A real reset leaves the flags undefined; the reference emulator starts with Z set.
 const FLAGS_AFTER_RESET: u16 = 0x04;
 
-/// Must match `struct cpu` in m68k.h. The game changes it behind Rust's back, hence the cells.
-#[repr(C)]
-pub struct Cpu {
-    pub d: [Cell<u32>; 8],
-    pub a: [Cell<u32>; 8],
-    pc: Cell<u32>,
-    user_stack: Cell<u32>,
-    x: Cell<u8>,
-    n: Cell<u8>,
-    z: Cell<u8>,
-    v: Cell<u8>,
-    c: Cell<u8>,
-    interrupt_mask: Cell<u8>,
-    is_supervisor: Cell<u8>,
-    pub irq: Cell<u8>,
-    /// Master clocks since the start of the frame.
-    pub cycles: Cell<i64>,
-    pub cycle_end: Cell<i64>,
-    pending: Cell<i64>,
-    pub refresh_deadline: Cell<i64>,
-    pub instruction: Cell<u32>,
-    pub jump_from: Cell<u32>,
-    pub jump_kind: Cell<u8>,
-}
-
 impl Cpu {
-    pub const fn powered_off() -> Self {
-        Self {
-            d: [const { Cell::new(0) }; 8],
-            a: [const { Cell::new(0) }; 8],
-            pc: Cell::new(0),
-            user_stack: Cell::new(0),
-            x: Cell::new(0),
-            n: Cell::new(0),
-            z: Cell::new(0),
-            v: Cell::new(0),
-            c: Cell::new(0),
-            interrupt_mask: Cell::new(0),
-            is_supervisor: Cell::new(0),
-            irq: Cell::new(0),
-            cycles: Cell::new(0),
-            cycle_end: Cell::new(0),
-            pending: Cell::new(0),
-            refresh_deadline: Cell::new(0),
-            instruction: Cell::new(0),
-            jump_from: Cell::new(0),
-            jump_kind: Cell::new(0),
-        }
-    }
-
     pub fn target(&self) -> u32 {
         self.pc.get() & ADDRESS_BITS
     }
@@ -73,26 +23,16 @@ impl Cpu {
             .into_iter()
             .enumerate()
         {
-            flag.set((flags >> bit & 1) as u8);
+            flag.set(flags >> bit & 1 != 0);
         }
-    }
-
-    pub fn status(&self) -> u16 {
-        let flags = [&self.x, &self.n, &self.z, &self.v, &self.c];
-        let flags = flags
-            .into_iter()
-            .fold(0, |bits, flag| bits << 1 | u16::from(flag.get()));
-        u16::from(self.is_supervisor.get()) << 13
-            | u16::from(self.interrupt_mask.get()) << 8
-            | flags
     }
 
     pub fn start(&self) -> ! {
         self.is_supervisor.set(1);
         self.interrupt_mask.set(7);
         self.set_flags(FLAGS_AFTER_RESET);
-        self.a[7].set(abi::read_long(0));
-        self.pc.set(abi::read_long(4) & ADDRESS_BITS);
+        self.a[7].set_long(bus::read_long(0));
+        self.pc.set(bus::read_long(4) & ADDRESS_BITS);
         loop {
             if let Some(function) = game::function_at(self.target()) {
                 function(self);
@@ -117,10 +57,6 @@ impl Cpu {
         }
     }
 
-    fn settle_pending(&self) {
-        self.cycles.set(self.cycles.get() + self.pending.take());
-    }
-
     fn refresh_memory(&self) {
         let now = self.cycles.get();
         if now >= self.refresh_deadline.get() {
@@ -131,7 +67,7 @@ impl Cpu {
 
     /// Lets the machine catch up before the instruction at `pc`. Returns whether an interrupt
     /// handler dropped the caller's return address, so that the caller must return at once.
-    fn catch_up(&self, pc: u32) -> bool {
+    pub(crate) fn catch_up(&self, pc: u32) -> bool {
         self.pc.set(pc);
         if game::must_not_interrupt(pc & ADDRESS_BITS) {
             return false;
@@ -154,10 +90,10 @@ impl Cpu {
     fn enter_interrupt(&self, return_to: u32, is_inside_instruction: bool) {
         let level = self.irq.get();
         let status = self.status();
-        self.a[7].set(self.a[7].get().wrapping_sub(4));
-        abi::write_long(self.a[7].get(), return_to);
-        self.a[7].set(self.a[7].get().wrapping_sub(2));
-        abi::write_bus_word(self.a[7].get(), status);
+        self.push(return_to);
+        let stack_pointer = self.a[7].long().wrapping_sub(2);
+        self.a[7].set_long(stack_pointer);
+        bus::write_word(stack_pointer, status);
         self.interrupt_mask.set(level);
         abi::acknowledge_interrupt();
         let accepted_at = self.cycles.get();
@@ -172,16 +108,16 @@ impl Cpu {
         self.jump_from.set(return_to);
         self.jump_kind.set(b'v');
         let vector = INTERRUPT_VECTORS + 4 * u32::from(level);
-        self.pc.set(abi::read_long(vector) & ADDRESS_BITS);
+        self.pc.set(bus::read_long(vector) & ADDRESS_BITS);
     }
 
     /// Runs the handler. Returns whether it dropped the return address instead of using it.
     fn interrupt(&self, return_to: u32, is_inside_instruction: bool) -> bool {
-        let return_slot = self.a[7].get().wrapping_sub(4) & ADDRESS_BITS;
+        let return_slot = self.a[7].long().wrapping_sub(4) & ADDRESS_BITS;
         self.enter_interrupt(return_to, is_inside_instruction);
         self.jump_target()(self);
         while self.target() != return_to & ADDRESS_BITS {
-            if self.a[7].get() & ADDRESS_BITS > return_slot {
+            if self.a[7].long() & ADDRESS_BITS > return_slot {
                 self.jump_from.set(self.instruction.get());
                 self.jump_kind.set(b'u');
                 return true;
@@ -203,7 +139,7 @@ impl Cpu {
         function.unwrap_or_else(|| self.stop_at_unknown_target())
     }
 
-    fn stop(&self, pc: u32, reason: &str) -> ! {
+    pub(crate) fn stop(&self, pc: u32, reason: &str) -> ! {
         let pc = pc & ADDRESS_BITS;
         game::report_trap(self, &format!("TRAP pc={pc:06X}: {reason}"))
     }

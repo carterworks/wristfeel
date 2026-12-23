@@ -1,7 +1,9 @@
 //! The console's hardware and what runs around it.
 
 pub mod abi;
+pub mod bus;
 mod controllers;
+pub mod cpu;
 pub mod devices;
 pub mod frame_clock;
 #[cfg(not(target_family = "wasm"))]
@@ -21,6 +23,7 @@ mod mixer;
 mod movie;
 #[cfg(not(target_family = "wasm"))]
 mod options;
+pub mod places;
 mod psg;
 mod run;
 #[cfg(not(target_family = "wasm"))]

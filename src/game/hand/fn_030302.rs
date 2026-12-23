@@ -1,0 +1,19 @@
+use crate::prelude::*;
+
+const AWAITED_SCRIPT_STEP: u8 = 1;
+const ENTERED_STATE: u8 = 8;
+
+pub fn level_object_enter_state_8_at_script_step_1(cpu: &Cpu) -> Next {
+    cpu.sync(0x030302)?;
+
+    let script_step = LEVEL_SCRIPT_STEP.read();
+    if script_step != AWAITED_SCRIPT_STEP {
+        cpu.flags_cmp(script_step, AWAITED_SCRIPT_STEP);
+        cpu.charge(70 + 112 + 70 + 112);
+    } else {
+        level_object::STATE.write(cpu.a[0].long(), ENTERED_STATE);
+        cpu.flags_move(ENTERED_STATE);
+        cpu.charge(70 + 112 + 56 + 112 + 112);
+    }
+    cpu.rts()
+}

@@ -9,6 +9,7 @@ use std::slice;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::abi;
+use crate::bus;
 use crate::game::Entry;
 use crate::jumps::{self, Jump};
 use crate::movie::Movie;
@@ -99,7 +100,7 @@ fn start(options: Options) -> Result<(), String> {
     let cannot = |action: &str, path: &PathBuf| format!("cannot {action} {}", path.display());
 
     let rom = fs::read(&options.rom).map_err(|_| cannot("read ROM image", &options.rom))?;
-    abi::load_rom(&rom);
+    bus::load_rom(&rom);
     if let Some(path) = &options.wav {
         let wav = WavWriter::create(path).map_err(|_| cannot("write WAV file", path))?;
         player().wav = Some(wav);

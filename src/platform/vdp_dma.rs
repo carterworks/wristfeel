@@ -1,6 +1,7 @@
 //! The graphics chip's own copying: from the 68000's memory, within video memory, and fills.
 
 use crate::abi;
+use crate::bus;
 use crate::vdp::{FRAME_LINES, LINE_MCLK, Vdp};
 
 #[derive(Clone, Copy)]
@@ -173,7 +174,7 @@ impl Vdp {
                 _ => 0xE0_0000 | within_bank & 0xFFFF,
             };
             self.dma.source = self.dma.source.wrapping_add(1);
-            self.write_word(abi::read_bus_word(address));
+            self.write_word(bus::read_word(address));
         }
     }
 

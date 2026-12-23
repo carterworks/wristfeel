@@ -10,7 +10,7 @@ use crate::ramcode;
 use crate::text::{Error, hex06};
 
 use super::program::{FunctionBody, Program, segment_array_name};
-use super::replacements::read_replacements;
+use super::replacements::{SyncLists, sync_lists};
 use super::sync::validate_sync_lists;
 
 const MAX_INSTRUCTIONS_PER_FILE: usize = 2500;
@@ -85,19 +85,13 @@ pub fn function_units(program: &mut Program) -> Result<Vec<Unit>, Error> {
                     wrapper: program.game_wrapper_code(entry),
                 }
             }
-            None => {
-                let symbol = program
-                    .replacements()
-                    .get(&entry)
-                    .expect("an entry without a body is a replacement");
-                Unit {
-                    entry,
-                    instructions: 0,
-                    segments: Vec::new(),
-                    body: None,
-                    wrapper: program.external_wrapper_code(entry, symbol),
-                }
-            }
+            None => Unit {
+                entry,
+                instructions: 0,
+                segments: Vec::new(),
+                body: None,
+                wrapper: String::new(),
+            },
         };
         units.push(unit);
     }
@@ -153,12 +147,9 @@ fn function_file(program: &Program, units: &[Unit]) -> String {
         out.push('\n');
     }
     for unit in units {
-        match &unit.body {
-            None => out.push_str(&unit.wrapper),
-            Some(body) => {
-                body.write_named(&program.name_of(unit.entry), &mut out);
-                out.push_str(&unit.wrapper);
-            }
+        if let Some(body) = &unit.body {
+            body.write_named(&program.name_of(unit.entry), &mut out);
+            out.push_str(&unit.wrapper);
         }
     }
     out
@@ -206,9 +197,13 @@ pub fn header(program: &Program) -> String {
     lines.join("\n") + "\n"
 }
 
+/// Where the interrupt vector for lines leads: a jump in RAM, which the game fills in.
+const LINE_INTERRUPT_JUMP: i64 = 0xFF_EA70;
+
 /// These must be tail calls, which only C can promise: a jump must not use up the stack.
-/// The interrupt vector for lines leads to a jump in RAM, which the game fills in.
 fn jumps() -> String {
+    let place = hex06(LINE_INTERRUPT_JUMP);
+    let destination = hex06(LINE_INTERRUPT_JUMP + 2);
     let jump_mclk = i64::from(opcode_table()[0x4EF9]) * 7;
     format!(
         "
@@ -218,12 +213,12 @@ void m68k_jump(struct cpu *c)
   __attribute__((musttail)) return target(c);
 }}
 
-void ram_FFEA70(struct cpu *c)
+void fn_{place}(struct cpu *c)
 {{
-  if (rd16(0xFFEA70) != 0x4EF9) m68k_trap(c, 0xFFEA70, \"H-int trampoline is not a jmp abs.l\");
-  INSN(0xFFEA70, {jump_mclk});
-  c->pc = rd32(0xFFEA72) & 0xFFFFFF;
-  c->jump_from = 0xFFEA70;
+  if (rd16(0x{place}) != 0x4EF9) m68k_trap(c, 0x{place}, \"H-int trampoline is not a jmp abs.l\");
+  INSN(0x{place}, {jump_mclk});
+  c->pc = rd32(0x{destination}) & 0xFFFFFF;
+  c->jump_from = 0x{place};
   c->jump_kind = 'j';
   __attribute__((musttail)) return m68k_jump(c);
 }}
@@ -258,15 +253,19 @@ fn loaded_image(rom: &[u8], database: &Database) -> Result<Image, Error> {
 /// hand-written versions.
 pub fn translate(rom: &[u8], database: &Database, hand: bool) -> Result<Translation, Error> {
     let image = loaded_image(rom, database)?;
-    let replacements = read_replacements(&database.replacements, &image, hand)?;
-    let analysis = analyze(image, database, replacements.keys().copied())?;
+    let by_hand = if hand {
+        sync_lists(&database.replacements)?
+    } else {
+        SyncLists::new()
+    };
+    let outside = BTreeSet::from([LINE_INTERRUPT_JUMP]);
+    let known = by_hand.keys().chain(&outside).copied();
+    let analysis = analyze(image, database, known)?;
     let pc_highs = infer_pc_highs(&analysis);
-    let symbols = replacements
-        .iter()
-        .map(|(&addr, item)| (addr, item.symbol.clone()));
-    let mut program = Program::new(analysis, symbols, pc_highs);
+    let entries = by_hand.keys().copied().collect();
+    let mut program = Program::new(analysis, entries, outside, pc_highs);
     let units = function_units(&mut program)?;
-    let deferred = validate_sync_lists(&program, &replacements)?;
+    let deferred = validate_sync_lists(&program, &by_hand)?;
     program.check_deferred(&deferred)?;
     let mut files = function_files(&program, &units);
     let named = |name: &str, contents: String| (name.to_string(), contents);
@@ -300,5 +299,10 @@ fn defer_set(addresses: &[i64]) -> String {
 /// The program as the ROM holds it, before anything replaces a function.
 pub fn original_program(rom: &[u8], database: &Database) -> Result<Program, Error> {
     let analysis = analyze(loaded_image(rom, database)?, database, [])?;
-    Ok(Program::new(analysis, [], BTreeMap::new()))
+    Ok(Program::new(
+        analysis,
+        BTreeSet::new(),
+        BTreeSet::new(),
+        BTreeMap::new(),
+    ))
 }

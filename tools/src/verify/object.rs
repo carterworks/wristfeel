@@ -5,9 +5,7 @@ use regex::Regex;
 
 const CONSTANT_BYTES: usize = 64;
 
-const MACHINE: &str = " m68k_sync m68k_jump m68k_trap memset memcpy __stack_chk_fail ";
-const GAME_MEMORY: &str = " rom rom_size ram io_read8 io_read16 io_write8 io_write16 ";
-const HARNESS_MEMORY: &str = " rd8 rd16 rd32 wr8 wr16 wr32 ";
+const MACHINE: &str = " m68k_sync memset memcpy verify_divide_by_zero rd8 rd16 rd32 wr8 wr16 wr32 ";
 const SANITIZER: [&str; 6] = [
     "__asan_",
     "___asan_",
@@ -17,29 +15,11 @@ const SANITIZER: [&str; 6] = [
     "__stop_",
 ];
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Build {
-    /// As in the game.
-    Game,
-    /// With the harness's memory.
-    Harness,
-    /// The same, with what the sanitizers add.
-    Sanitized,
-}
-
-impl Build {
-    fn may_use(self, symbol: &str) -> bool {
-        let memory = match self {
-            Build::Game => GAME_MEMORY,
-            Build::Harness | Build::Sanitized => HARNESS_MEMORY,
-        };
-        let word = format!(" {symbol} ");
-        MACHINE.contains(&word) || memory.contains(&word) || self.adds(symbol)
-    }
-
-    fn adds(self, symbol: &str) -> bool {
-        self == Build::Sanitized && SANITIZER.iter().any(|start| symbol.starts_with(start))
-    }
+/// Whether the compiler adds it to a checked build.
+fn is_added(symbol: &str) -> bool {
+    // Unoptimized Rust calls its core library, also when a check fails.
+    let is_core = symbol.starts_with("_R") && symbol.contains("_4core");
+    is_core || SANITIZER.iter().any(|start| symbol.starts_with(start))
 }
 
 const WRITABLE: u64 = 0x1;
@@ -62,7 +42,6 @@ struct Section<'a> {
 
 const UNDEFINED: usize = 0;
 
-const OBJECT: u8 = 1;
 const FUNCTION: u8 = 2;
 const SECTION: u8 = 3;
 const FILE: u8 = 4;
@@ -102,6 +81,17 @@ fn text(table: &[u8], at: u32) -> Result<&str> {
     Ok(std::str::from_utf8(
         &rest[..end.context("a name without an end")?],
     )?)
+}
+
+/// Rust gives each function a section.
+fn is_code(section: &str) -> bool {
+    section == ".text" || section.starts_with(".text.")
+}
+
+/// Whether it is a step that the platform offers to hand-written functions.
+fn is_shared(symbol: &str) -> bool {
+    let shared = ["7rewrite3bus", "7rewrite3cpu"];
+    shared.iter().any(|module| symbol.contains(module))
 }
 
 impl<'a> Elf<'a> {
@@ -182,7 +172,7 @@ impl<'a> Elf<'a> {
             let section = symbol.and_then(|symbol| self.sections.get(symbol.section));
             at == index * width
                 && kind == relocation
-                && section.is_some_and(|section| section.name == ".text")
+                && section.is_some_and(|section| is_code(section.name))
         };
         Ok(width * entries.len() == table.bytes.len()
             && entries.iter().enumerate().all(is_address)
@@ -191,7 +181,6 @@ impl<'a> Elf<'a> {
 
     fn data_problems(&self) -> Result<Vec<String>> {
         let constants = Regex::new(r"^\.rodata\.cst(4|8|16|32)$")?;
-        let strings = Regex::new(r"^\.rodata\.str1\.\d+$")?;
         let mut problems = Vec::new();
         let mut constant_bytes = 0;
         for (index, section) in self.sections.iter().enumerate() {
@@ -203,13 +192,10 @@ impl<'a> Elf<'a> {
             let is_allowed = if let Some(width) = constants.captures(name) {
                 constant_bytes += section.bytes.len();
                 is_mergeable && section.entry_size.to_string() == width[1]
-            } else if strings.is_match(name) {
-                // What m68k_divide_by_zero reports.
-                is_mergeable && section.bytes == b"division by zero\0"
             } else if name == ".rodata" {
                 self.is_jump_tables(index, section)?
             } else {
-                section.flags & WRITABLE == 0 && matches!(name, ".text" | ".eh_frame")
+                section.flags & WRITABLE == 0 && (is_code(name) || name == ".eh_frame")
             };
             if !is_allowed {
                 problems.push(format!("has data or code of its own in section {name}"));
@@ -229,19 +215,17 @@ impl<'a> Elf<'a> {
         let is_label = symbol.name.starts_with(".L");
         let is_allowed = match symbol.kind {
             SECTION | FILE => true,
-            FUNCTION => section == ".text",
-            OBJECT => is_label && section.starts_with(".rodata.str1."),
-            _ => is_label && (section == ".text" || section.starts_with(".rodata")),
+            FUNCTION => is_code(section),
+            _ => is_label && (is_code(section) || section.starts_with(".rodata")),
         };
         (!is_allowed).then(|| format!("defines {} in section {section}", symbol.name))
     }
 }
 
 /// What the object holds that a rewrite of one function must not.
-pub fn problems(file: &[u8], function: &str, build: Build) -> Result<Vec<String>> {
+pub fn problems(file: &[u8], function: &str, is_checked: bool) -> Result<Vec<String>> {
     let elf = Elf::read(file)?;
-    let is_sanitized = build == Build::Sanitized;
-    let mut problems = if is_sanitized {
+    let mut problems = if is_checked {
         Vec::new()
     } else {
         elf.data_problems()?
@@ -249,16 +233,18 @@ pub fn problems(file: &[u8], function: &str, build: Build) -> Result<Vec<String>
     let mut is_defined = false;
     for symbol in &elf.symbols {
         let name = symbol.name;
+        let is_added = is_checked && is_added(name);
         if symbol.section == UNDEFINED {
-            if !name.is_empty() && !build.may_use(name) {
+            let is_machine = MACHINE.split_whitespace().any(|known| known == name);
+            if !name.is_empty() && !is_machine && !is_added {
                 problems.push(format!("uses {name}"));
             }
         } else if symbol.is_local {
-            problems.extend(elf.local_problem(symbol).filter(|_| !is_sanitized));
+            problems.extend(elf.local_problem(symbol).filter(|_| !is_checked));
         } else if name == function && symbol.kind == FUNCTION {
             is_defined = true;
-        } else if !build.adds(name) {
-            problems.push(format!("defines {name}, which is not static"));
+        } else if !is_added && !is_shared(name) {
+            problems.push(format!("defines {name}, which is not private"));
         }
     }
     if !is_defined {

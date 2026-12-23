@@ -18,7 +18,10 @@ wasm-encoder = { version = "0.264", default-features = false, features = ["std"]
 workspace = true
 
 [workspace]
-members = ["../src/platform", "../src/window", "../src/desktop", "../src/headless", "../tests/sdl", "../tools"]
+members = [
+  "../src/platform", "../src/window", "../src/desktop", "../src/headless", "../src/game",
+  "../src/decomp-desktop", "../src/decomp-headless", "../tests/sdl", "../tools",
+]
 
 [workspace.lints.clippy]
 clone_on_ref_ptr = "warn"
@@ -39,6 +42,9 @@ wildcard_imports = "warn"
 [profile.release]
 debug = false
 
-# Otherwise which hot functions are inlined depends on how the compiler splits the library.
+# Otherwise which hot functions are inlined depends on how the compiler splits a library.
 [profile.release.package.ristar-platform]
+codegen-units = 1
+
+[profile.release.package.ristar-game]
 codegen-units = 1

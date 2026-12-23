@@ -13,5 +13,8 @@ mod z80;
 
 pub use database::Database;
 pub use m68k_core::{EA, Flow, Insn, Mode, Op};
-pub use m68k_translate::{CallTarget, Exit, ExitKind, Program, original_program};
+pub use m68k_translate::{
+    CallTarget, Exit, ExitKind, Program, hand_symbol, original_program, prototype, sync_lists,
+    wrapper_code,
+};
 pub use text::{content_lines, parse_hex};

@@ -1,11 +1,9 @@
 //! Finds the constants a rewrite computes: `LIMIT - 1` is a number it uses as much as one it writes out.
 
-use super::c_text::{Kind, Token, closing, number};
-use super::clocks::{accumulators, is_type_word};
+use super::text::{Kind, Token, closing, is_type, number};
 
-const KEYWORDS: &str = " auto break case char const continue default do double else enum extern float for goto if \
-    inline int long register restrict return short signed sizeof static struct switch typedef union unsigned \
-    void volatile while _Bool asm typeof typeof_unqual ";
+const KEYWORDS: &str =
+    " break const continue else fn for if in let loop match mut pub return while ";
 
 pub struct Folded<'t, 'a> {
     pub value: u32,
@@ -14,34 +12,20 @@ pub struct Folded<'t, 'a> {
     /// Where its first token is.
     pub start: usize,
     pub tokens: &'t [Token<'a>],
-    /// It is all that a statement adds to a count of clocks.
-    pub counts_clocks: bool,
 }
 
 pub fn folded<'t, 'a>(tokens: &'t [Token<'a>]) -> Vec<Folded<'t, 'a>> {
-    let accumulators = accumulators(tokens);
     let mut found = Vec::new();
     for statement in Parser(tokens).statements() {
-        let mut records = Vec::new();
-        statement.constants(&mut records);
-        let counted = statement.counted(tokens, |name| accumulators.contains(name));
-        found.extend(records.into_iter().map(|record| {
-            let Constant {
-                start,
-                end,
-                value,
-                before_cast,
-            } = record;
-            Folded {
-                value,
-                before_cast,
-                start,
-                tokens: &tokens[start..end],
-                counts_clocks: counted.contains(&(start, end)),
-            }
-        }));
+        statement.constants(&mut found);
     }
-    found
+    let folded = found.into_iter().map(|constant| Folded {
+        value: constant.value,
+        before_cast: constant.before_cast,
+        start: constant.start,
+        tokens: &tokens[constant.start..constant.end],
+    });
+    folded.collect()
 }
 
 struct Constant {
@@ -53,12 +37,8 @@ struct Constant {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Shape {
-    Name,
     Cast,
-    Dereference,
     Binary,
-    Assignment,
-    Conditional,
     Other,
 }
 
@@ -169,42 +149,10 @@ impl<'a> Node<'a> {
             found.push((self, negated));
         }
     }
-
-    /// What a statement sets or adds to an accumulator, or either half of a choice between two amounts.
-    fn counted(
-        &self,
-        tokens: &[Token],
-        is_accumulator: impl Fn(&str) -> bool,
-    ) -> Vec<(usize, usize)> {
-        let before = self.start.checked_sub(1).map(|index| tokens[index].text);
-        let starts_statement = matches!(before, Some(";" | "{" | "}" | ")" | "else" | "do"));
-        let ends_statement = tokens.get(self.end).is_some_and(|token| token.text == ";");
-        if self.shape != Shape::Assignment
-            || !matches!(self.operator, "=" | "+=")
-            || !starts_statement
-            || !ends_statement
-        {
-            return Vec::new();
-        }
-        let (mut place, amount) = (&self.children[0], &self.children[1]);
-        if place.shape == Shape::Dereference {
-            place = &place.children[0];
-        }
-        if place.shape != Shape::Name || !is_accumulator(tokens[place.start].text) {
-            return Vec::new();
-        }
-        let halves = if amount.shape == Shape::Conditional {
-            &amount.children[1..]
-        } else {
-            std::slice::from_ref(amount)
-        };
-        halves.iter().map(|half| (half.start, half.end)).collect()
-    }
 }
 
 struct Parser<'t, 'a>(&'t [Token<'a>]);
 
-const CONDITIONAL: u8 = 3;
 const ASSIGNMENT: u8 = 2;
 
 fn precedence(operator: &str) -> Option<u8> {
@@ -225,7 +173,7 @@ fn precedence(operator: &str) -> Option<u8> {
 
 fn is_assignment(operator: &str) -> bool {
     let changed = operator.strip_suffix('=');
-    changed.is_some_and(|changed| !matches!(changed, "=" | "!" | "<" | ">"))
+    changed.is_some_and(|changed| !matches!(changed, "=" | "!" | "<" | ">" | ".."))
 }
 
 fn apply(operator: &str, left: u32, right: u32) -> Option<u32> {
@@ -252,19 +200,12 @@ fn apply(operator: &str, left: u32, right: u32) -> Option<u32> {
     })
 }
 
-fn cast(words: &[&str], value: u32) -> u32 {
-    let is_any = |names: &[&str]| words.iter().any(|word| names.contains(word));
-    let unsigned = words
-        .iter()
-        .any(|word| word.starts_with("uint") || matches!(*word, "unsigned" | "size_t"));
-    match (
-        is_any(&["char", "int8_t", "uint8_t"]),
-        is_any(&["short", "int16_t", "uint16_t"]),
-    ) {
-        (true, _) if unsigned => value & 0xFF,
-        (true, _) => value as i8 as u32,
-        (_, true) if unsigned => value & 0xFFFF,
-        (_, true) => value as i16 as u32,
+fn cast(kind: &str, value: u32) -> u32 {
+    match kind {
+        "u8" => value & 0xFF,
+        "i8" => value as i8 as u32,
+        "u16" => value & 0xFFFF,
+        "i16" => value as i16 as u32,
         _ => value,
     }
 }
@@ -274,17 +215,10 @@ impl<'a> Parser<'_, 'a> {
         self.0.get(at).map_or("", |token| token.text)
     }
 
-    /// Every expression, also those between brackets after `if` and the like.
     fn statements(&self) -> Vec<Node<'a>> {
         let mut found = Vec::new();
         let mut at = 0;
-        let mut heads_end = 0;
         while at < self.0.len() {
-            if matches!(self.text(at), "if" | "while" | "switch" | "for") {
-                heads_end = closing(self.0, at + 1).unwrap_or(at);
-                at += 2;
-                continue;
-            }
             match self.expression(at, 0) {
                 Some(node) => {
                     at = node.end;
@@ -292,16 +226,12 @@ impl<'a> Parser<'_, 'a> {
                 }
                 None => at += 1,
             }
-            // Past the bracket, `(a) *b` would read as a product.
-            if at == heads_end {
-                at += 1;
-            }
         }
         found
     }
 
     fn expression(&self, at: usize, lowest: u8) -> Option<Node<'a>> {
-        let mut left = self.unary(at)?;
+        let mut left = self.converted(self.unary(at)?);
         loop {
             let operator = self.text(left.end);
             let after = left.end + 1;
@@ -310,23 +240,7 @@ impl<'a> Parser<'_, 'a> {
                     return Some(left);
                 };
                 let (start, end) = (left.start, right.end);
-                left = Node::new(Shape::Assignment, start, end, vec![left, right]).with(operator);
-            } else if operator == "?" && lowest <= CONDITIONAL {
-                let first = self.expression(after, 0);
-                let Some(first) = first.filter(|first| self.text(first.end) == ":") else {
-                    return Some(left);
-                };
-                let Some(second) = self.expression(first.end + 1, CONDITIONAL) else {
-                    return Some(left);
-                };
-                let value = match (left.value, first.value, second.value) {
-                    (Some(0), Some(_), second) => second,
-                    (Some(_), first, Some(_)) => first,
-                    _ => None,
-                };
-                let (start, end) = (left.start, second.end);
-                left = Node::new(Shape::Conditional, start, end, vec![left, first, second])
-                    .valued(value, true);
+                left = Node::new(Shape::Other, start, end, vec![left, right]);
             } else {
                 let binding = precedence(operator).filter(|binding| *binding >= lowest);
                 let right = binding.and_then(|binding| self.expression(after, binding + 1));
@@ -343,63 +257,56 @@ impl<'a> Parser<'_, 'a> {
         }
     }
 
-    fn unary(&self, at: usize) -> Option<Node<'a>> {
-        let operator = self.text(at);
-        match operator {
-            "sizeof" if self.text(at + 1) == "(" => {
-                let close = closing(self.0, at + 1)?;
-                Some(Node::new(Shape::Other, at, close + 1, Vec::new()))
-            }
-            "sizeof" => {
-                let operand = self.unary(at + 1)?;
-                Some(Node::new(Shape::Other, at, operand.end, vec![operand]))
-            }
-            "+" | "-" | "~" | "!" | "*" | "&" | "++" | "--" => {
-                let operand = self.unary(at + 1)?;
-                let value = operand.value.and_then(|value| match operator {
-                    "+" => Some(value),
-                    "-" => Some(value.wrapping_neg()),
-                    "~" => Some(!value),
-                    "!" => Some(u32::from(value == 0)),
-                    _ => None,
-                });
-                let shape = match operator {
-                    "*" => Shape::Dereference,
-                    _ => Shape::Other,
-                };
-                Some(Node::new(shape, at, operand.end, vec![operand]).valued(value, true))
-            }
-            _ => match self.cast_words(at) {
-                Some((words, close)) => {
-                    let operand = self.unary(close + 1)?;
-                    let kept = operand.value.filter(|_| !words.contains(&"*"));
-                    let value = kept.map(|value| cast(&words, value));
-                    // A cast of one literal is that literal at another width, so it is judged as written.
-                    let compound = operand.compound;
-                    let node = Node::new(Shape::Cast, at, operand.end, vec![operand]);
-                    Some(node.valued(value, compound))
-                }
-                None => Some(self.postfix(self.primary(at)?)),
-            },
+    /// `value as type`.
+    fn converted(&self, mut node: Node<'a>) -> Node<'a> {
+        while self.text(node.end) == "as" {
+            let value = node.value.map(|value| cast(self.text(node.end + 1), value));
+            let (start, end, compound) = (node.start, node.end + 2, node.compound);
+            node = Node::new(Shape::Cast, start, end, vec![node]).valued(value, compound);
         }
+        node
     }
 
-    fn cast_words(&self, at: usize) -> Option<(Vec<&'a str>, usize)> {
-        let mut words = Vec::new();
-        if self.text(at) != "(" {
-            return None;
+    /// `left.wrapping_add(right)` and the like, as the operator they stand for.
+    fn wrapping(&self, left: &Node<'a>) -> Option<(&'a str, Node<'a>)> {
+        let operator = match self.text(left.end + 1) {
+            "wrapping_add" => "+",
+            "wrapping_sub" => "-",
+            "wrapping_mul" => "*",
+            _ => return None,
+        };
+        let right = self.expression(left.end + 3, 0)?;
+        (self.text(right.end) == ")").then_some((operator, right))
+    }
+
+    fn unary(&self, at: usize) -> Option<Node<'a>> {
+        let operator = self.text(at);
+        if !matches!(operator, "-" | "!" | "*" | "&") {
+            return Some(self.postfix(self.primary(at)?));
         }
-        for (index, token) in self.0.iter().enumerate().skip(at + 1) {
-            let names_struct = words.last() == Some(&"struct") && token.kind == Kind::Word;
-            match token.text {
-                ")" if words.is_empty() || words == ["struct"] => return None,
-                ")" => return Some((words, index)),
-                "*" | "struct" => words.push(token.text),
-                word if is_type_word(word) || names_struct => words.push(word),
-                _ => return None,
-            }
-        }
-        None
+        let operand = self.unary(at + 1)?;
+        let value = operand.value.and_then(|value| match operator {
+            "-" => Some(value.wrapping_neg()),
+            "!" => Some(!value),
+            _ => None,
+        });
+        // `!BIT` is judged as BIT: its value depends on how wide BIT is.
+        let compound = operator != "!" || operand.compound;
+        Some(Node::new(Shape::Other, at, operand.end, vec![operand]).valued(value, compound))
+    }
+
+    /// `type::from(value)`.
+    fn conversion(&self, at: usize) -> Option<Node<'a>> {
+        let is_conversion = is_type(self.text(at))
+            && self.text(at + 1) == "::"
+            && self.text(at + 2) == "from"
+            && self.text(at + 3) == "(";
+        let operand = is_conversion.then(|| self.primary(at + 3))??;
+        // One literal at another width is judged as written.
+        let (value, compound) = (operand.value, operand.compound);
+        let value = value.map(|value| cast(self.text(at), value));
+        let node = Node::new(Shape::Cast, at, operand.end, vec![operand]);
+        Some(node.valued(value, compound))
     }
 
     fn primary(&self, at: usize) -> Option<Node<'a>> {
@@ -410,7 +317,12 @@ impl<'a> Parser<'_, 'a> {
                 Some(node.valued(number(token.text), false))
             }
             Kind::Word if KEYWORDS.contains(&format!(" {} ", token.text)) => None,
-            Kind::Word => Some(Node::new(Shape::Name, at, at + 1, Vec::new())),
+            Kind::Word => {
+                let is_path = self.text(at + 1) == "::";
+                let end = if is_path { at + 3 } else { at + 1 };
+                let name = Node::new(Shape::Other, at, end, Vec::new());
+                self.conversion(at).or(Some(name))
+            }
             Kind::Literal => Some(Node::new(Shape::Other, at, at + 1, Vec::new())),
             Kind::Mark if token.text == "(" => {
                 let inner = self.expression(at + 1, 0)?;
@@ -428,6 +340,15 @@ impl<'a> Parser<'_, 'a> {
     fn postfix(&self, mut node: Node<'a>) -> Node<'a> {
         loop {
             let start = node.start;
+            if let Some((operator, right)) = self.wrapping(&node) {
+                let values = node.value.zip(right.value);
+                let value = values.and_then(|(left, right)| apply(operator, left, right));
+                let end = right.end + 1;
+                node = Node::new(Shape::Binary, start, end, vec![node, right])
+                    .with(operator)
+                    .valued(value, true);
+                continue;
+            }
             node = match self.text(node.end) {
                 "(" | "[" => {
                     let Some(close) = closing(self.0, node.end) else {
@@ -445,8 +366,7 @@ impl<'a> Parser<'_, 'a> {
                     }
                     Node::new(Shape::Other, start, close + 1, children)
                 }
-                "." | "->" => Node::new(Shape::Other, start, node.end + 2, vec![node]),
-                "++" | "--" => Node::new(Shape::Other, start, node.end + 1, vec![node]),
+                "." => Node::new(Shape::Other, start, node.end + 2, vec![node]),
                 _ => return node,
             };
         }
