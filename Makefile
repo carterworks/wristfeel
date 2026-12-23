@@ -24,15 +24,17 @@ NAMES := src/game/generated/names.blood src/game/generated/functions.blood
 export BLOOD_JOBS ?= $(JOBS)
 # A second build in the same workspace would cancel the first.
 BLOOD := flock $(CURDIR)/build/.blood-lock blood
+# On a machine that has not built this before, the packages of the lock file are not there yet.
+FETCH := $(BLOOD) pkg fetch >/dev/null
 BLOOD_BUILD := $(BLOOD) build
 
 $(TRANSLATE): $(call blood_sources,tools/translator tools/wasm) tools/workspace.blood
 	@mkdir -p $(@D)
-	cd tools && $(BLOOD_BUILD) translator.main -o ../$@
+	cd tools && $(FETCH) && $(BLOOD_BUILD) translator.main -o ../$@
 
 $(DEV): $(call blood_sources,tools) tools/workspace.blood
 	@mkdir -p $(@D)
-	cd tools && $(BLOOD_BUILD) dev.main -o ../$@
+	cd tools && $(FETCH) && $(BLOOD_BUILD) dev.main -o ../$@
 
 $(ROM):
 	$(error copy your own dump of Ristar (USA, Europe) to $(ROM))
@@ -96,7 +98,7 @@ build/ristar-decomp build/ristar-decomp-headless: build/lib/decomp/libgame.a
 $(PROGRAMS): $(call blood_sources,src) src/workspace.blood $(NAMES)
 	@mkdir -p $(@D)
 	@rm -f $@
-	cd src && LIBRARY_PATH=$(CURDIR)/$(dir $(filter %/libgame.a,$^)) $(BLOOD_BUILD) $(ENTRY).main -o ../$@
+	cd src && $(FETCH) && LIBRARY_PATH=$(CURDIR)/$(dir $(filter %/libgame.a,$^)) $(BLOOD_BUILD) $(ENTRY).main -o ../$@
 
 link-build: build/ristar build/ristar-headless
 link-decomp: build/ristar-decomp build/ristar-decomp-headless
@@ -106,7 +108,7 @@ link-all: link-build link-decomp build/ristar-reference
 LAUNCHER := build/ristar-launcher
 $(LAUNCHER): $(call blood_sources,src/launcher src/launcher_desktop) src/workspace.blood src/package.lock
 	@mkdir -p $(@D)
-	cd src && $(BLOOD_BUILD) launcher_desktop.main -o ../$@
+	cd src && $(FETCH) && $(BLOOD_BUILD) launcher_desktop.main -o ../$@
 
 -include $(shell find build/obj -name '*.d' 2>/dev/null)
 
@@ -119,7 +121,8 @@ TOOLKIT_FILES := $(addprefix $(SITE)/ui/,abi.js editor.js host.js render.js trap
 WASM_BUILD := $(BLOOD_BUILD) --emit cdylib --target wasm32-unknown-unknown
 
 .PHONY: web-site web-serve
-web-site: $(SITE_FILES) $(SITE)/launcher.wasm $(TOOLKIT_FILES) $(SITE)/ristar-platform.wasm $(SITE)/version.js $(SITE)/licenses.txt
+web-site: $(SITE_FILES) $(SITE)/launcher.wasm $(TOOLKIT_FILES) \
+  $(addprefix $(SITE)/ristar-,platform.wasm translator.wasm database.txt) $(SITE)/version.js $(SITE)/licenses.txt
 
 web-serve: web-site
 	$(DEV) serve
@@ -127,11 +130,11 @@ web-serve: web-site
 # Without SIMD the page plays a tenth faster: V8 is slow at the mixer's 64-bit products in vectors.
 $(SITE)/ristar-platform.wasm: $(call blood_sources,src/web src/platform) src/workspace.blood src/web/link.sh $(NAMES)
 	@mkdir -p $(@D)
-	cd src && BLOOD_WASM_LD=$(CURDIR)/src/web/link.sh BLOOD_CPU=-mno-simd128 $(WASM_BUILD) web -o ../$@
+	cd src && $(FETCH) && BLOOD_WASM_LD=$(CURDIR)/src/web/link.sh BLOOD_CPU=-mno-simd128 $(WASM_BUILD) web -o ../$@
 
 $(SITE)/ristar-translator.wasm: $(call blood_sources,tools/translator_web tools/translator tools/wasm) tools/workspace.blood
 	@mkdir -p $(@D)
-	cd tools && $(WASM_BUILD) translator_web -o ../$@
+	cd tools && $(FETCH) && $(WASM_BUILD) translator_web -o ../$@
 
 # Each file's name and text, both ended by a zero.
 $(SITE)/ristar-database.txt: $(DB)
@@ -147,7 +150,7 @@ $(SITE)/licenses.txt: $(DEV)
 
 $(SITE)/launcher.wasm: $(call blood_sources,src/launcher src/launcher_web) src/workspace.blood src/package.lock $(NAMES)
 	@mkdir -p $(@D)
-	cd src && $(WASM_BUILD) launcher_web.open_surface -o ../$@
+	cd src && $(FETCH) && $(WASM_BUILD) launcher_web.open_surface -o ../$@
 
 $(TOOLKIT_FILES): $(SITE)/ui/%: $(TOOLKIT)/%
 	@mkdir -p $(@D)
@@ -179,12 +182,12 @@ lint:
 	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-blood lint-text
 
 lint-blood: $(NAMES)
-	cd tools && $(BLOOD) check && $(BLOOD) lint
-	cd src && $(BLOOD) check && $(BLOOD) lint
+	cd tools && $(FETCH) && $(BLOOD) check && $(BLOOD) lint
+	cd src && $(FETCH) && $(BLOOD) check && $(BLOOD) lint
 
 test-blood: $(NAMES)
-	cd tools && $(BLOOD) test
-	cd src && $(BLOOD) test
+	cd tools && $(FETCH) && $(BLOOD) test
+	cd src && $(FETCH) && $(BLOOD) test
 
 lint-text: $(DEV)
 	ast-grep test -c tests/ast-grep/sgconfig.yml --skip-snapshot-tests
