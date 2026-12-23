@@ -1,4 +1,4 @@
-/// The program and the C of its functions.
+/// The program and the code of its functions.
 namespace translator
 
 /// The master clocks of a processor cycle.
@@ -6,11 +6,6 @@ priv const CLOCKS: i64 = 7
 
 priv const HARDWARE_START: i64 = 0xA0_0000
 priv const HARDWARE_END: i64 = 0xDF_FFFF
-
-/// The starts of a line after which nothing goes on.
-priv const TERMINAL_PREFIXES: [str; 4] = ["goto ", "return;", "__attribute__((musttail)) return", "m68k_trap("]
-
-priv fn c_string(text: str) -> str { text.replace("\\", "\\\\").replace("\"", "\\\"") }
 
 /// The most cycles that the data of `insn` can add, if that is known.
 priv fn extra_max_cycles(insn: Insn) -> Option<i64> {
@@ -64,7 +59,7 @@ pub struct InstructionCost {
 }
 
 pub struct FunctionBody {
-    pub text: str
+    pub function: code.Function
     pub costs: Vec<InstructionCost>
 }
 
@@ -128,98 +123,123 @@ pub fn Program.segments_of(program: Program, function: Function) -> Vec<u64> {
     found
 }
 
-priv fn segment_array_name(segment: Segment) -> str { "seg_${hex06(segment.base)}_expected" }
+fn Segment.expected_bytes(segment: Segment) -> code.Object {
+    code.Object { name: "seg_${hex06(segment.base)}_expected", contents: .Bytes(segment.data.clone()) }
+}
 
-priv fn segment_guard(function: Function, segment: Segment) -> str {
-    let reason = c_string("RAM code differs from the translated segment ${segment.name}")
-    let place = "&m68k_machine.ram[(0x${hex06(segment.base)}) & 0xFFFF]"
-    let differs = "memcmp($place, ${segment_array_name(segment)}, ${segment.data.len()}u) != 0"
-    "  if ($differs) m68k_trap(c, 0x${hex06(function.entry)}u, \"$reason\");\n"
+fn Segment.trap_reason(segment: Segment) -> str {
+    "RAM code differs from the translated segment ${segment.name}"
+}
+
+/// Stops the program if the code in RAM is not what was translated.
+priv fn guard_segment(mut body: code.Body, function: Function, segment: Segment) {
+    let place = ram(literal(segment.base & 0xFFFF)).address()
+    let expected = code.object(segment.expected_bytes().name)
+    let difference = MEMCMP.call([place, expected, literal(segment.data.len().to_i64())])
+    body.open()
+    stop(mut body, function.entry, segment.trap_reason())
+    let differs = body.close()
+    body.when(difference.ne(code.int(0)), differs)
 }
 
 priv fn write_instruction(mut body: Body, at: Place) -> InstructionCost fails { Error } {
     let addr = at.insn.addr
     let cost = base_cost(at.insn)?.to_i64() * CLOCKS
-    body.locals = 0
+    start_instruction(mut body.code, at.program.logical_pc(addr), cost)
     body.extra = false
-    body.last_line = body.text.len()
-    body.text.push("    L_${hex06(addr)}: INSN(0x${hex(at.program.logical_pc(addr), 8)}, $cost) {\n")
+    body.code.open()
     emit_operation(mut body, at)?
-    check_continuation(body, at)?
-    body.text.push("  }\n")
+    let operation = body.code.close()
+    check_continuation(operation, at)?
+    body.code.block(operation)
     let bound: Option<i64> = if body.extra { extra_max_cycles(at.insn) } else { .Some(0) }
     let max_extra: Option<i64> = if bound is .Some(bound) { .Some(bound * CLOCKS) } else { .None }
     InstructionCost { addr, cost, extra: body.extra, max_extra }
 }
 
-/// Refuses an instruction whose C falls through to anything but where it goes on.
-priv fn check_continuation(body: Body, at: Place) fails { Error } {
+/// Refuses an instruction whose code goes on with anything but what comes after it in the program.
+priv fn check_continuation(operation: Vec<code.Stmt>, at: Place) fails { Error } {
     let expected: Option<i64> = match at.insn.flow {
         .Next | .Call | .Callind | .Cond => .Some(mask(at.insn.next_addr())),
         .Jump => .Some(at.target()?),
         .Jumpind | .Ret | .Rte | .Trap | .Stop | .Illegal => .None,
     }
-    if at.following == expected { return }
-    let last: view str = body.text[body.last_line..].trim_view()
-    for prefix in TERMINAL_PREFIXES { if last.starts_with(prefix) { return } }
+    if at.following == expected || code.never_goes_on(operation) { return }
     let following = if at.following is .Some(addr) { hex06(addr) } else { "the end" }
     let wanted = if expected is .Some(addr) { hex06(addr) } else { "a transfer" }
-    let what = "falls through to $following instead of $wanted"
-    fail Error { message: "instruction ${hex06(at.insn.addr)} ends with $last and $what" }
+    fail Error { message: "instruction ${hex06(at.insn.addr)} falls through to $following instead of $wanted" }
 }
 
-/// Writes `function` under `name`, and adds what its instructions cost to `costs`.
-priv fn write_function(
-    mut body: Body,
-    program: Program,
-    function: Function,
-    name: str,
-    mut costs: Vec<InstructionCost>,
-) fails { Error } {
+/// The code of `function` under `name`, and what its instructions cost.
+pub fn Program.function_body(program: Program, function: Function, name: str) -> FunctionBody fails { Error } {
     let count = function.insns.len()
     if count == 0 { fail Error { message: "a function has no instructions" } }
-    let end = mask(function.insns[count - 1].next_addr())
-    body.text.push("/* ${hex06(function.entry)}-${hex06(end)} */\nvoid $name(struct cpu *c)\n{\n")
-    if function.insns.view_of().any({ insn => insn.flow is .Call | .Callind }) {
-        body.text.push("  uint32_t return_slot;\n")
-    }
+    let body = code.Body.new(cpu_function(name), .External, ["c"])
+    let labels = [body.new_label("L_${hex06(insn.addr)}") for insn in function.insns]
+    let has_calls = function.insns.view_of().any({ insn => insn.flow is .Call | .Callind })
+    let return_slot: Option<code.Expr> = if has_calls { .Some(body.declare("return_slot", .U32)) } else { .None }
     for index in program.segments_of(function) {
-        body.text.push(segment_guard(function, program.analysis.image.segments[index]))
+        guard_segment(mut body, function, program.analysis.image.segments[index])
     }
-    if function.insns[0].addr != function.entry { body.text.push("  goto L_${hex06(function.entry)};\n") }
+    if function.insns[0].addr != function.entry {
+        let .Some(entry) = function.index_of(function.entry) else {
+            fail Error { message: "function ${hex06(function.entry)} does not have its entry" }
+        }
+        body.go_to(labels[entry])
+    }
+    let costs: Vec<InstructionCost> = []
+    let body = Body { code: body, return_slot }
     for i in 0..count {
         let following: Option<i64> = if i + 1 < count { .Some(function.insns[i + 1].addr) } else { .None }
-        let at = Place { program, function, insn: function.insns[i], following }
-        costs.push(write_instruction(mut body, at)?)
+        body.code.place_label(labels[i])
+        costs.push(write_instruction(mut body, Place { program, function, insn: function.insns[i], following })?)
     }
-    body.text.push("}\n\n")
+    let Body { code: finished, .. } = move body
+    FunctionBody { function: finished.finish(), costs }
 }
 
-/// `function` in C under `name`, and what its instructions cost.
-pub fn Program.function_body(program: Program, function: Function, name: str) -> FunctionBody fails { Error } {
-    let body = Body { text: "" }
-    let costs: Vec<InstructionCost> = []
-    write_function(mut body, program, function, name, mut costs)?
-    FunctionBody { text: body.text, costs }
-}
+/// What a translated function is called where another goes to it.
+fn translated(entry: i64) -> code.Declaration { cpu_function("fn_${hex06(entry)}") }
 
 pub fn Program.prototypes(program: Program) -> str {
     let lines = ""
     for entry in program.entries {
-        let name = hex06(entry)
-        if program.by_hand.contains(entry) { lines.push("${prototype(entry)}\nvoid orig_$name(struct cpu *c);\n") }
-        lines.push("void fn_$name(struct cpu *c);\n")
+        if program.by_hand.contains(entry) {
+            lines.push(prototype(entry))
+            lines.push(cpu_function(program.name_of(entry)).prototype())
+        }
+        lines.push(translated(entry).prototype())
     }
     lines
+}
+
+/// Everything that the program's functions say when they stop it.
+fn Program.trap_reasons(program: Program) -> Vec<str> {
+    let reasons = [DIVISION_BY_ZERO]
+    for segment in program.analysis.image.segments { reasons.push(segment.trap_reason()) }
+    for function in program.analysis.functions {
+        for insn in function.insns {
+            if insn.extra.vector is .Some(vector) { reasons.push(trap_reason(vector)) }
+        }
+    }
+    reasons.sort()
+    reasons.dedup()
+    reasons
 }
 
 /// What the hand-written version of a function is called where it meets the translator's C.
 pub fn hand_symbol(entry: i64) -> str { "hand_${hex06(entry)}" }
 
-pub fn prototype(entry: i64) -> str { "extern _Bool ${hand_symbol(entry)}(struct cpu *c);" }
+pub fn prototype(entry: i64) -> str { "extern _Bool ${hand_symbol(entry)}(struct cpu *);\n" }
 
 /// The function `name`, which does what the hand-written version of `entry` does. That has returned, and so given its
 /// stack back, before the jump that it asks for.
-pub fn wrapper_code(name: str, entry: i64) -> str {
-    "void $name(struct cpu *c) { if (${hand_symbol(entry)}(c)) __attribute__((musttail)) return m68k_jump(c); }\n"
+pub fn wrapper(name: str, entry: i64) -> code.Function {
+    let body = code.Body.new(cpu_function(name), .External, ["c"])
+    let by_hand = code.Declaration { name: hand_symbol(entry), params: [CPU_POINTER], ret: .Int(.I32) }
+    body.open()
+    body.leave_for(JUMP, [cpu_pointer()])
+    let jump = body.close()
+    body.when(by_hand.call([cpu_pointer()]), jump)
+    body.finish()
 }

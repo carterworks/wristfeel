@@ -1,94 +1,91 @@
 /// Multiplications and divisions.
 namespace translator
 
+const DIVISION_BY_ZERO: str = "division by zero"
+
 priv fn emit_multiply(mut body: Body, at: Place, is_signed: bool) fails { Error } {
     let source = materialize(mut body, at, at.source(.Word)?, .None, "src")?
-    let register = at.dst()?.reg
+    let register = data_register(at.dst()?.reg)
     let multiplier = source.clone()
-    let factor = "c->d[$register] & 0xFFFFu"
+    let factor = register.and(code.bits(0xFFFF))
     if is_signed {
-        multiplier = body.define("multiplier", "(uint32_t)(int32_t)(int16_t)$source")
-        factor = "(uint32_t)(int32_t)(int16_t)($factor)"
-        body.add_cycles("m68k_muls_extra_cycles((uint16_t)$source)")
+        multiplier = body.define("multiplier", sign_extended_word(source))
+        factor = sign_extended_word(factor)
+        body.add_cycles(MULS_EXTRA_CYCLES.call([source]))
     } else {
-        body.add_cycles("m68k_mulu_extra_cycles((uint16_t)$source)")
+        body.add_cycles(MULU_EXTRA_CYCLES.call([source]))
     }
     let destination = body.define("dst", factor)
-    let result = body.define("res", "$multiplier * $destination")
-    body.line("c->d[$register] = $result;")
+    let result = body.define("res", multiplier.mul(destination))
+    body.set(register, result)
     set_logic_flags(mut body, result, .Long)
 }
 
-/// The names of the C variables of a division.
+/// The operands of a division, and how long it takes.
 priv struct Division {
-    source: str
-    register: u8
-    quotient: str
-    remainder: str
-    dividend: str
+    source: code.Expr
+    register: code.Expr
+    dividend: code.Expr
+    clocks: code.Expr
+}
+
+/// Runs `fits`, unless the quotient is too large for its half of the register.
+priv fn finish_division(mut body: Body, is_too_large: code.Expr, move fits: Vec<code.Stmt>) {
+    body.code.open()
+    body.set(cpu(OVERFLOW), code.int(1))
+    let too_large = body.code.close()
+    body.code.when_else(is_too_large, too_large, fits)
 }
 
 priv fn signed_quotient(mut body: Body, division: Division) {
-    let Division { source, register, quotient, remainder, dividend } = division
-    let special = body.define("special", "($dividend == 0x80000000u) && ($source == 0xFFFFu)")
-    let value = body.new_local("value")
-    let divisor = body.new_local("divisor")
-    body.line("int32_t $value = $special ? 0 : (int32_t)$dividend;")
-    body.line("int32_t $divisor = $special ? 1 : (int32_t)(int16_t)$source;")
-    body.line("int32_t $quotient = $value / $divisor;")
-    body.line("int32_t $remainder = $value % $divisor;")
-    body.line("if ($special) {")
-    body.line("  c->d[$register] = 0;")
-    body.line("  c->n = 0;")
-    body.line("  c->z = 1;")
-    body.line("  c->v = 0;")
-    body.line("  c->c = 0;")
-    body.line("} else if ($quotient < -32768 || $quotient > 32767) {")
-    body.line("  c->v = 1;")
-    body.line("} else {")
-    body.nest()
-    body.line("c->d[$register] = (uint32_t)(uint16_t)$quotient | ((uint32_t)$remainder << 16);")
+    let Division { source, register, dividend, clocks } = division
+    let special = body.define("special", dividend.eq(code.bits(0x8000_0000)).both(source.eq(code.bits(0xFFFF))))
+    let value = body.code.define("value", .I32, special.choose(code.int(0), dividend.to(.I32)))
+    let divisor = body.code.define("divisor", .I32, special.choose(code.int(1), source.to(.I16).to(.I32)))
+    let quotient = body.code.define("quotient", .I32, value.div(divisor))
+    let remainder = body.code.define("remainder", .I32, value.rem(divisor))
+    body.code.open()
+    body.set(register, code.int(0))
+    body.clear(NEGATIVE)
+    body.set(cpu(ZERO), code.int(1))
+    clear_vc(mut body)
+    let is_special = body.code.close()
+    body.code.open()
+    body.set(register, quotient.to(.U16).to(.U32).or(remainder.to(.U32).shl(code.int(16))))
     set_logic_flags(mut body, quotient, .Word)
-    body.unnest()
-    body.line("}")
+    let fits = body.code.close()
+    body.code.open()
+    finish_division(mut body, quotient.lt(code.int(-32768)).either(quotient.gt(code.int(32767))), fits)
+    let otherwise = body.code.close()
+    body.code.when_else(special, is_special, otherwise)
+    refresh_skip(mut body, clocks)
 }
 
-priv fn unsigned_quotient(mut body: Body, division: Division, divide_cycles: str) {
-    let Division { source, register, quotient, remainder, dividend } = division
-    body.line("uint32_t $quotient = $dividend / $source;")
-    body.line("uint32_t $remainder = $dividend % $source;")
-    body.line("if ($quotient > 0xFFFFu) {")
-    body.line("  c->v = 1;")
-    body.line("} else {")
-    body.nest()
-    body.line("c->d[$register] = $quotient | ($remainder << 16);")
+priv fn unsigned_quotient(mut body: Body, division: Division) {
+    let Division { source, register, dividend, clocks } = division
+    let quotient = body.define("quotient", dividend.div(source))
+    let remainder = body.define("remainder", dividend.rem(source))
+    body.code.open()
+    body.set(register, quotient.or(remainder.shl(code.int(16))))
     set_logic_flags(mut body, quotient, .Word)
-    refresh_skip(mut body, "7 * $divide_cycles")
-    body.unnest()
-    body.line("}")
+    refresh_skip(mut body, clocks)
+    let fits = body.code.close()
+    finish_division(mut body, quotient.gt(code.bits(0xFFFF)), fits)
 }
 
 priv fn emit_divide(mut body: Body, at: Place, is_signed: bool) fails { Error } {
     let source = materialize(mut body, at, at.source(.Word)?, .None, "src")?
-    let quotient = body.new_local("quotient")
-    let remainder = body.new_local("remainder")
-    body.line("if ($source == 0) {")
-    trap(mut body, at, "division by zero")
-    body.line("} else {")
-    body.nest()
-    let register = at.dst()?.reg
-    let dividend = body.define("dividend", "c->d[$register]")
-    let divide_cycles = body.new_local("divide_cycles")
-    let helper = if is_signed { "m68k_divs_cycles" } else { "m68k_divu_cycles" }
-    body.line("unsigned $divide_cycles = $helper($dividend, (uint16_t)$source);")
-    body.add_cycles(divide_cycles)
-    let division = Division { source, register, quotient, remainder, dividend }
-    if is_signed {
-        signed_quotient(mut body, division)
-        refresh_skip(mut body, "7 * $divide_cycles")
-    } else {
-        unsigned_quotient(mut body, division, divide_cycles)
-    }
-    body.unnest()
-    body.line("}")
+    body.code.open()
+    trap(mut body, at, DIVISION_BY_ZERO)
+    let by_zero = body.code.close()
+    body.code.open()
+    let register = data_register(at.dst()?.reg)
+    let dividend = body.define("dividend", register)
+    let duration = if is_signed { DIVS_CYCLES } else { DIVU_CYCLES }
+    let cycles = body.define("divide_cycles", duration.call([dividend.clone(), source.clone()]))
+    body.add_cycles(cycles)
+    let division = Division { source: source.clone(), register, dividend, clocks: code.int(CLOCKS).mul(cycles) }
+    if is_signed { signed_quotient(mut body, division) } else { unsigned_quotient(mut body, division) }
+    let divides = body.code.close()
+    body.code.when_else(source.eq(code.int(0)), by_zero, divides)
 }

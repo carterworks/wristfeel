@@ -20,7 +20,7 @@ priv struct Exits {
 /// The C file that holds the original, with every function it leaves for reporting that instead.
 pub fn original_source(translated: str, entry: i64) -> str {
     let layout = compare.cpu_layout_check()
-    let source = "${translator.PROCESSOR}${compare.ORIGINAL_DECLARATIONS}$layout"
+    let source = "${translator.processor()}${compare.ORIGINAL_DECLARATIONS}$layout"
     let left_for: Vec<str> = []
     for token in c_tokens(translated) {
         if token.kind == .Word && token.text.starts_with("fn_") && token.text.len() == 9 { left_for.push(token.text.clone()) }
@@ -32,7 +32,7 @@ pub fn original_source(translated: str, entry: i64) -> str {
         source.push("\nvoid $function(struct cpu *c)\n{\n  verify_leaf_original_exit(c, 0x${target}u);\n}\n")
     }
     let declared = translator.prototype(entry)
-    let wrapper = translator.wrapper_code("rewrite", entry)
+    let wrapper = translator.wrapper("rewrite", entry).c_text()
     let ending = compare.ending("orig_${translator.hex06(entry)}", "rewrite")
     "$source\n$translated\n$declared\n$wrapper$ending"
 }

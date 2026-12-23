@@ -1,144 +1,185 @@
-/// What the translated functions need to know about the platform. Only what every instruction goes through is C;
-/// the rest are calls to the platform.
+/// What the translated functions and the platform know of each other.
 namespace translator
 
-/// `struct machine` is the front of `Machine` in src/platform/machine.blood, and the functions are those of m68k.blood
-/// beside it.
-pub const PROCESSOR: str = r"#include <stdint.h>
-#include <string.h>
-
-struct cpu {
-  uint32_t d[8], a[8];
-  uint32_t pc;
-  uint32_t usp;
-  uint8_t x, n, z, v, c;
-  uint8_t imask;
-  uint8_t s;
-  uint8_t irq;
-  int64_t cycles, cycle_end;
-  int64_t pending;
-  int64_t refresh_deadline;
-  uint32_t insn_pc;
-  uint32_t jump_from;
-  uint8_t jump_kind;
-};
-
-struct z80 {
-  uint8_t a, f, b, c, d, e, h, l;
-  uint8_t a2, f2, b2, c2, d2, e2, h2, l2;
-  uint16_t ix, iy, sp, pc, wz;
-  int64_t cycles, stop_at;
-};
-
-struct machine {
-  struct cpu cpu;
-  struct z80 z80;
-  uint8_t ram[0x10000];
-  uint8_t rom[0x400000];
-  uint32_t rom_size;
-  uint32_t what_only_the_platform_reads[0x100000];
-};
-extern struct machine m68k_machine;
-
-typedef void m68k_fn(struct cpu *c);
-struct m68k_func {
-  uint32_t addr;
-  m68k_fn *fn;
-};
-
-__attribute__((warn_unused_result)) int m68k_sync(struct cpu *c, uint32_t pc);
-__attribute__((warn_unused_result)) int m68k_irq_in_insn(struct cpu *c, uint32_t ret_pc);
-void m68k_jump(struct cpu *c);
-int m68k_resume(struct cpu *c);
-void m68k_note_jump(struct cpu *c);
-_Noreturn void m68k_unknown_target(struct cpu *c);
-_Noreturn void m68k_trap(struct cpu *c, uint32_t pc, const char *reason);
-void m68k_set_sr(struct cpu *c, uint16_t sr);
-int64_t m68k_mulu_extra_cycles(uint16_t factor);
-int64_t m68k_muls_extra_cycles(uint16_t factor);
-int64_t m68k_divu_cycles(uint32_t dividend, uint16_t divisor);
-int64_t m68k_divs_cycles(uint32_t dividend, uint16_t divisor);
-
-static inline uint16_t m68k_get_sr(const struct cpu *c)
-{
-  return (uint16_t)((c->s << 13) | (c->imask << 8) | (c->x << 4) | (c->n << 3) | (c->z << 2) |
-                    (c->v << 1) | c->c);
+/// `struct machine` is the front of `Machine` in src/platform/machine.blood.
+const CPU: code.Record = code.Record {
+    name: "cpu"
+    members: [
+        code.Member { name: "d", ty: .Array(.U32, 8) }
+        code.Member { name: "a", ty: .Array(.U32, 8) }
+        code.Member { name: "pc", ty: .Int(.U32) }
+        code.Member { name: "usp", ty: .Int(.U32) }
+        code.Member { name: "x", ty: .Int(.U8) }
+        code.Member { name: "n", ty: .Int(.U8) }
+        code.Member { name: "z", ty: .Int(.U8) }
+        code.Member { name: "v", ty: .Int(.U8) }
+        code.Member { name: "c", ty: .Int(.U8) }
+        code.Member { name: "imask", ty: .Int(.U8) }
+        code.Member { name: "s", ty: .Int(.U8) }
+        code.Member { name: "irq", ty: .Int(.U8) }
+        code.Member { name: "cycles", ty: .Int(.I64) }
+        code.Member { name: "cycle_end", ty: .Int(.I64) }
+        code.Member { name: "pending", ty: .Int(.I64) }
+        code.Member { name: "refresh_deadline", ty: .Int(.I64) }
+        code.Member { name: "insn_pc", ty: .Int(.U32) }
+        code.Member { name: "jump_from", ty: .Int(.U32) }
+        code.Member { name: "jump_kind", ty: .Int(.U8) }
+    ]
 }
 
-static inline void m68k_refresh_skip(struct cpu *c, int64_t busy_mclk)
-{
-  if (c->cycles + busy_mclk >= c->refresh_deadline) c->refresh_deadline += 128 * 7;
+const Z80: code.Record = code.Record {
+    name: "z80"
+    members: [
+        code.Member { name: "a", ty: .Int(.U8) }
+        code.Member { name: "f", ty: .Int(.U8) }
+        code.Member { name: "b", ty: .Int(.U8) }
+        code.Member { name: "c", ty: .Int(.U8) }
+        code.Member { name: "d", ty: .Int(.U8) }
+        code.Member { name: "e", ty: .Int(.U8) }
+        code.Member { name: "h", ty: .Int(.U8) }
+        code.Member { name: "l", ty: .Int(.U8) }
+        code.Member { name: "a2", ty: .Int(.U8) }
+        code.Member { name: "f2", ty: .Int(.U8) }
+        code.Member { name: "b2", ty: .Int(.U8) }
+        code.Member { name: "c2", ty: .Int(.U8) }
+        code.Member { name: "d2", ty: .Int(.U8) }
+        code.Member { name: "e2", ty: .Int(.U8) }
+        code.Member { name: "h2", ty: .Int(.U8) }
+        code.Member { name: "l2", ty: .Int(.U8) }
+        code.Member { name: "ix", ty: .Int(.U16) }
+        code.Member { name: "iy", ty: .Int(.U16) }
+        code.Member { name: "sp", ty: .Int(.U16) }
+        code.Member { name: "pc", ty: .Int(.U16) }
+        code.Member { name: "wz", ty: .Int(.U16) }
+        code.Member { name: "cycles", ty: .Int(.I64) }
+        code.Member { name: "stop_at", ty: .Int(.I64) }
+    ]
 }
 
-static inline int m68k_slot_popped(const struct cpu *c, uint32_t slot)
-{
-  return (c->a[7] & 0xFFFFFFu) > (slot & 0xFFFFFFu);
-}
-"
-
-/// The start of every instruction.
-priv const INSTRUCTION: str = r"
-#define INSN(pc_, cost_)                                          \
-  do {                                                            \
-    c->cycles += c->pending;                                      \
-    c->pending = 0;                                               \
-    if (c->cycles >= c->cycle_end && m68k_sync(c, (pc_))) return; \
-    c->insn_pc = (pc_);                                           \
-    c->pending = (cost_);                                         \
-  } while (0);
-"
-
-/// As src/platform/bus.blood has it. The devices are Blood.
-priv const MEMORY: str = r"
-uint8_t io_read8(struct cpu *c, uint32_t addr);
-uint16_t io_read16(struct cpu *c, uint32_t addr);
-void io_write8(struct cpu *c, uint32_t addr, uint8_t value);
-void io_write16(struct cpu *c, uint32_t addr, uint16_t value);
-
-static inline uint8_t rd8(uint32_t addr)
-{
-  addr &= 0xFFFFFF;
-  if (addr < 0x400000) return addr < m68k_machine.rom_size ? m68k_machine.rom[addr] : 0xFF;
-  if (addr >= 0xE00000) return m68k_machine.ram[addr & 0xFFFF];
-  if (addr >= 0xA00000) return io_read8(&m68k_machine.cpu, addr);
-  return 0xFF;
+const MACHINE: code.Record = code.Record {
+    name: "machine"
+    members: [
+        code.Member { name: "cpu", ty: .Struct(CPU) }
+        code.Member { name: "z80", ty: .Struct(Z80) }
+        code.Member { name: "ram", ty: .Array(.U8, 0x10000) }
+        code.Member { name: "rom", ty: .Array(.U8, 0x400000) }
+        code.Member { name: "rom_size", ty: .Int(.U32) }
+        code.Member { name: "what_only_the_platform_reads", ty: .Array(.U32, 0x100000) }
+    ]
 }
 
-static inline uint16_t rd16(uint32_t addr)
-{
-  addr &= 0xFFFFFF;
-  if (addr >= 0xE00000) return (uint16_t)((m68k_machine.ram[addr & 0xFFFF] << 8) | m68k_machine.ram[(addr + 1) & 0xFFFF]);
-  if (addr < 0x400000) return (uint16_t)((rd8(addr) << 8) | rd8(addr + 1));
-  if (addr < 0xA00000) return 0xFFFF;
-  return io_read16(&m68k_machine.cpu, addr);
+const DATA: code.Field = CPU.field("d")
+const ADDRESS: code.Field = CPU.field("a")
+const PC: code.Field = CPU.field("pc")
+const USER_STACK: code.Field = CPU.field("usp")
+const EXTEND: code.Field = CPU.field("x")
+const NEGATIVE: code.Field = CPU.field("n")
+const ZERO: code.Field = CPU.field("z")
+const OVERFLOW: code.Field = CPU.field("v")
+const CARRY: code.Field = CPU.field("c")
+const INTERRUPT_MASK: code.Field = CPU.field("imask")
+const SUPERVISOR: code.Field = CPU.field("s")
+const INTERRUPT: code.Field = CPU.field("irq")
+const CYCLES: code.Field = CPU.field("cycles")
+const CYCLE_END: code.Field = CPU.field("cycle_end")
+const PENDING: code.Field = CPU.field("pending")
+const REFRESH_DEADLINE: code.Field = CPU.field("refresh_deadline")
+const INSN_PC: code.Field = CPU.field("insn_pc")
+const JUMP_FROM: code.Field = CPU.field("jump_from")
+const JUMP_KIND: code.Field = CPU.field("jump_kind")
+
+const MACHINE_CPU: code.Field = MACHINE.field("cpu")
+const MACHINE_Z80: code.Field = MACHINE.field("z80")
+const RAM: code.Field = MACHINE.field("ram")
+const ROM: code.Field = MACHINE.field("rom")
+const ROM_SIZE: code.Field = MACHINE.field("rom_size")
+
+const MACHINE_NAME: str = "m68k_machine"
+const CPU_TYPE: str = "struct cpu"
+const CPU_POINTER: code.Type = .Pointer(CPU_TYPE)
+
+const SYNC: code.Declaration = code.Declaration { name: "m68k_sync", params: [CPU_POINTER, .Int(.U32)], ret: .Int(.I32) }
+const INTERRUPT_IN_INSN: code.Declaration = code.Declaration {
+    name: "m68k_irq_in_insn", params: [CPU_POINTER, .Int(.U32)], ret: .Int(.I32)
+}
+const NOTE_JUMP: code.Declaration = code.Declaration { name: "m68k_note_jump", params: [CPU_POINTER] }
+const UNKNOWN_TARGET: code.Declaration = code.Declaration {
+    name: "m68k_unknown_target", params: [CPU_POINTER], noreturn: true
+}
+const TRAP: code.Declaration = code.Declaration {
+    name: "m68k_trap", params: [CPU_POINTER, .Int(.U32), .Pointer("const char")], noreturn: true
+}
+const SET_SR: code.Declaration = code.Declaration { name: "m68k_set_sr", params: [CPU_POINTER, .Int(.U16)] }
+const MULU_EXTRA_CYCLES: code.Declaration = code.Declaration {
+    name: "m68k_mulu_extra_cycles", params: [.Int(.U16)], ret: .Int(.I64)
+}
+const MULS_EXTRA_CYCLES: code.Declaration = code.Declaration {
+    name: "m68k_muls_extra_cycles", params: [.Int(.U16)], ret: .Int(.I64)
+}
+const DIVU_CYCLES: code.Declaration = code.Declaration {
+    name: "m68k_divu_cycles", params: [.Int(.U32), .Int(.U16)], ret: .Int(.I64)
+}
+const DIVS_CYCLES: code.Declaration = code.Declaration {
+    name: "m68k_divs_cycles", params: [.Int(.U32), .Int(.U16)], ret: .Int(.I64)
+}
+const IO_READ8: code.Declaration = code.Declaration {
+    name: "io_read8", params: [CPU_POINTER, .Int(.U32)], ret: .Int(.U8)
+}
+const IO_READ16: code.Declaration = code.Declaration {
+    name: "io_read16", params: [CPU_POINTER, .Int(.U32)], ret: .Int(.U16)
+}
+const IO_WRITE8: code.Declaration = code.Declaration {
+    name: "io_write8", params: [CPU_POINTER, .Int(.U32), .Int(.U8)]
+}
+const IO_WRITE16: code.Declaration = code.Declaration {
+    name: "io_write16", params: [CPU_POINTER, .Int(.U32), .Int(.U16)]
 }
 
-static inline uint32_t rd32(uint32_t addr) { return ((uint32_t)rd16(addr) << 16) | rd16(addr + 2); }
+/// The functions of m68k.blood and bus.blood in src/platform.
+priv const PLATFORM: [code.Declaration; 14] = [
+    SYNC, INTERRUPT_IN_INSN, NOTE_JUMP, UNKNOWN_TARGET, TRAP, SET_SR, MULU_EXTRA_CYCLES, MULS_EXTRA_CYCLES,
+    DIVU_CYCLES, DIVS_CYCLES, IO_READ8, IO_READ16, IO_WRITE8, IO_WRITE16,
+]
 
-static inline void wr8(uint32_t addr, uint8_t value)
-{
-  addr &= 0xFFFFFF;
-  if (addr >= 0xE00000) {
-    m68k_machine.ram[addr & 0xFFFF] = value;
-  } else if (addr >= 0xA00000) {
-    io_write8(&m68k_machine.cpu, addr, value);
-  }
+/// From C's library.
+const MEMCMP: code.Declaration = code.Declaration {
+    name: "memcmp", params: [.Pointer("const void"), .Pointer("const void"), .Size], ret: .Int(.I32)
 }
 
-static inline void wr16(uint32_t addr, uint16_t value)
-{
-  addr &= 0xFFFFFF;
-  if (addr >= 0xE00000) {
-    m68k_machine.ram[addr & 0xFFFF] = (uint8_t)(value >> 8);
-    m68k_machine.ram[(addr + 1) & 0xFFFF] = (uint8_t)value;
-  } else if (addr >= 0xA00000) {
-    io_write16(&m68k_machine.cpu, addr, value);
-  }
-}
+const JUMP: code.Declaration = code.Declaration { name: "m68k_jump", params: [CPU_POINTER] }
+const RESUME: code.Declaration = code.Declaration { name: "m68k_resume", params: [CPU_POINTER], ret: .Int(.I32) }
 
-static inline void wr32(uint32_t addr, uint32_t value)
-{
-  wr16(addr, (uint16_t)(value >> 16));
-  wr16(addr + 2, (uint16_t)value);
+const GET_SR: code.Declaration = code.Declaration { name: "m68k_get_sr", params: [CPU_POINTER], ret: .Int(.U16) }
+const REFRESH_SKIP: code.Declaration = code.Declaration { name: "m68k_refresh_skip", params: [CPU_POINTER, .Int(.I64)] }
+const SLOT_POPPED: code.Declaration = code.Declaration {
+    name: "m68k_slot_popped", params: [CPU_POINTER, .Int(.U32)], ret: .Int(.I32)
 }
-"
+const READ8: code.Declaration = code.Declaration { name: "rd8", params: [.Int(.U32)], ret: .Int(.U8) }
+const READ16: code.Declaration = code.Declaration { name: "rd16", params: [.Int(.U32)], ret: .Int(.U16) }
+const READ32: code.Declaration = code.Declaration { name: "rd32", params: [.Int(.U32)], ret: .Int(.U32) }
+const WRITE8: code.Declaration = code.Declaration { name: "wr8", params: [.Int(.U32), .Int(.U8)] }
+const WRITE16: code.Declaration = code.Declaration { name: "wr16", params: [.Int(.U32), .Int(.U16)] }
+const WRITE32: code.Declaration = code.Declaration { name: "wr32", params: [.Int(.U32), .Int(.U32)] }
+
+/// A function that goes from one place in the program to another, as the translated ones do.
+fn cpu_function(name: str) -> code.Declaration { code.Declaration { name: name.clone(), params: [CPU_POINTER] } }
+
+/// The processor that a translated function is given.
+fn cpu_pointer() -> code.Expr { code.pointer_param(0) }
+
+fn cpu(field: code.Field) -> code.Expr { cpu_pointer().field(field) }
+
+fn machine(field: code.Field) -> code.Expr { code.object(MACHINE_NAME).field(field) }
+
+fn ram(index: code.Expr) -> code.Expr { code.object(MACHINE_NAME).element(RAM, index) }
+
+fn machine_object() -> code.Object { code.Object { name: MACHINE_NAME, contents: .Zeros(MACHINE) } }
+
+/// What C needs before any code of the original program: the processor and what the translated functions call.
+pub fn processor() -> str {
+    let out = "#include <stdint.h>\n#include <string.h>\n\n${CPU.c_text()}\n"
+    for declaration in PLATFORM { out.push(declaration.prototype()) }
+    for declaration in [JUMP, RESUME] { out.push(declaration.prototype()) }
+    for function in status_functions() { out.push("\n${function.c_text()}") }
+    out
+}

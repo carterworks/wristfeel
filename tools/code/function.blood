@@ -1,0 +1,204 @@
+/// Functions and objects, and how a function is put together.
+namespace code
+
+pub enum Stmt {
+    Expr(Expr)
+    /// Where the scope of a local begins.
+    Local(u32, Option<Expr>)
+    Block(Vec<Stmt>)
+    If(Expr, Vec<Stmt>, Vec<Stmt>)
+    While(Expr, Vec<Stmt>)
+    Return(Option<Expr>)
+    /// Leaves for a function that takes and returns the same, without using up the stack.
+    TailCall(Call)
+    Goto(u32)
+    /// Only outside of every other statement.
+    Label(u32)
+    /// Goes to the label of a value, or on if it has none.
+    Switch(Expr, Vec<Case>)
+    /// What a macro stands for: C has its name, WebAssembly its statements.
+    Macro(Call, Vec<Stmt>)
+}
+
+@derive(Copy)
+pub struct Case { pub value: u16, pub label: u32 }
+
+pub struct Declaration {
+    pub name: str
+    pub params: Vec<Type> = []
+    pub ret: Type = .Void
+    pub noreturn: bool = false
+}
+
+pub struct Local { name: str, ty: Type }
+
+@derive(Copy, Eq)
+pub enum Linkage { External, Static, Inline }
+
+/// Its parameters are its first locals.
+pub struct Function {
+    pub declaration: Declaration
+    linkage: Linkage
+    locals: Vec<Local>
+    labels: Vec<str>
+    body: Vec<Stmt>
+}
+
+pub enum Contents {
+    Bytes(Vec<u8>)
+    Halves(Vec<u16>)
+    Words(Vec<u32>)
+    /// Starts as zeros, and other files can name it.
+    Zeros(Record)
+}
+
+pub struct Object { pub name: str, pub contents: Contents }
+
+/// A part of the program that belongs together.
+pub struct Unit {
+    pub objects: Vec<Object> = []
+    pub functions: Vec<Function> = []
+}
+
+priv fn Declaration.call_of(declaration: Declaration, args: [Expr]) -> Call {
+    assert args.len() == declaration.params.len()
+    Call {
+        callee: .Function(declaration.name.clone())
+        args: [args[i].converted(declaration.params[i].value_type()) for i in 0..args.len()]
+        noreturn: declaration.noreturn
+    }
+}
+
+pub fn Declaration.call(declaration: Declaration, args: [Expr]) -> Expr {
+    Expr { kind: .Call(declaration.call_of(args)), ty: declaration.ret.value_type() }
+}
+
+/// A function as it grows. What is written goes into the innermost open block.
+pub struct Body {
+    function: Function
+    blocks: Vec<Vec<Stmt>> = [[]]
+}
+
+pub fn Body.new(declaration: Declaration, linkage: Linkage, params: [str]) -> Body {
+    assert params.len() == declaration.params.len()
+    let locals = [Local { name: params[i].clone(), ty: declaration.params[i].clone() } for i in 0..params.len()]
+    Body { function: Function { declaration: declaration.clone(), linkage, locals, labels: [], body: [] } }
+}
+
+pub fn Body.finish(move body: Body) -> Function {
+    let Body { function, blocks } = move body
+    assert blocks.len() == 1
+    for block in move blocks { function.body = block }
+    function
+}
+
+fn Body.push(mut body: Body, move stmt: Stmt) {
+    let last = body.blocks.len() - 1
+    body.blocks[last].push(stmt)
+}
+
+/// A local, or a parameter by its place.
+pub fn Function.local(function: Function, id: u32) -> Expr {
+    Expr { kind: .Local(id), ty: function.locals[id.to_u64()].ty.value_type() }
+}
+
+/// A parameter that is a pointer, in any function that has one there.
+pub fn pointer_param(id: u32) -> Expr { Expr { kind: .Local(id), ty: .Pointer } }
+
+pub fn Body.param(body: Body, id: u32) -> Expr { body.function.local(id) }
+
+priv fn Body.new_local(mut body: Body, hint: str, move ty: Type, value: Option<Expr>) -> Expr {
+    let id = body.function.locals.len().to_u32()
+    body.function.locals.push(Local { name: "$hint$id", ty })
+    body.push(.Local(id, value.clone()))
+    body.function.local(id)
+}
+
+/// A local of the type `kind` with the value of `value`.
+pub fn Body.define(mut body: Body, hint: str, kind: IntKind, value: Expr) -> Expr {
+    body.new_local(hint, .Int(kind), .Some(value.to(kind)))
+}
+
+/// A local that points to `value`, a `pointee` in C.
+pub fn Body.define_pointer(mut body: Body, hint: str, pointee: str, value: Expr) -> Expr {
+    body.new_local(hint, .Pointer(pointee.clone()), .Some(value.clone()))
+}
+
+/// A local that has no value yet.
+pub fn Body.declare(mut body: Body, hint: str, kind: IntKind) -> Expr { body.new_local(hint, .Int(kind), .None) }
+
+pub fn Body.run(mut body: Body, value: Expr) { body.push(.Expr(value.clone())) }
+
+pub fn Body.set(mut body: Body, target: Expr, value: Expr) { body.push(.Expr(target.assign(value))) }
+
+pub fn Body.add_to(mut body: Body, target: Expr, value: Expr) { body.push(.Expr(target.update(.Add, value))) }
+
+pub fn Body.subtract_from(mut body: Body, target: Expr, value: Expr) { body.push(.Expr(target.update(.Sub, value))) }
+
+pub fn Body.keep_bits(mut body: Body, target: Expr, value: Expr) { body.push(.Expr(target.update(.And, value))) }
+
+/// Everything up to [[Body.close]] goes into a block of its own.
+pub fn Body.open(mut body: Body) { body.blocks.push([]) }
+
+pub fn Body.close(mut body: Body) -> Vec<Stmt> { body.blocks.try_pop() ?? [] }
+
+pub fn Body.block(mut body: Body, move block: Vec<Stmt>) { body.push(.Block(block)) }
+
+pub fn Body.when(mut body: Body, condition: Expr, move then: Vec<Stmt>) {
+    body.push(.If(condition.clone(), then, []))
+}
+
+pub fn Body.when_else(mut body: Body, condition: Expr, move then: Vec<Stmt>, move otherwise: Vec<Stmt>) {
+    body.push(.If(condition.clone(), then, otherwise))
+}
+
+pub fn Body.repeat_while(mut body: Body, condition: Expr, move block: Vec<Stmt>) {
+    body.push(.While(condition.clone(), block))
+}
+
+pub fn Body.leave(mut body: Body) { body.push(.Return(.None)) }
+
+pub fn Body.leave_with(mut body: Body, value: Expr) {
+    body.push(.Return(.Some(value.converted(body.function.declaration.ret.value_type()))))
+}
+
+pub fn Body.leave_for(mut body: Body, declaration: Declaration, args: [Expr]) {
+    body.push(.TailCall(declaration.call_of(args)))
+}
+
+/// Leaves for the function at `pointer`.
+pub fn Body.leave_for_pointer(mut body: Body, pointer: Expr, args: [Expr]) {
+    body.push(.TailCall(Call { callee: .Pointer(pointer.clone()), args: args.to_vec(), noreturn: false }))
+}
+
+pub fn call_pointer(pointer: Expr, args: [Expr]) -> Expr {
+    Expr { kind: .Call(Call { callee: .Pointer(pointer.clone()), args: args.to_vec(), noreturn: false }), ty: .Void }
+}
+
+pub fn Body.new_label(mut body: Body, move name: str) -> u32 {
+    body.function.labels.push(name)
+    body.function.labels.len().to_u32() - 1
+}
+
+pub fn Body.place_label(mut body: Body, label: u32) { body.push(.Label(label)) }
+
+pub fn Body.go_to(mut body: Body, label: u32) { body.push(.Goto(label)) }
+
+pub fn Body.switch(mut body: Body, value: Expr, move cases: Vec<Case>) {
+    let kind = value.ty.int_kind().promote()
+    body.push(.Switch(value.to(kind), cases))
+}
+
+pub fn Body.expand(mut body: Body, name: str, args: [Expr], move statements: Vec<Stmt>) {
+    body.push(.Macro(Call { callee: .Function(name.clone()), args: args.to_vec(), noreturn: false }, statements))
+}
+
+/// Whether nothing goes on after `block`.
+pub fn never_goes_on(block: Vec<Stmt>) -> bool {
+    if block.is_empty() { return false }
+    match block[block.len() - 1] {
+        .Goto(_) | .Return(_) | .TailCall(_) => true
+        .Expr(value) => value.kind is .Call(call) && call.noreturn
+        _ => false
+    }
+}

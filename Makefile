@@ -29,7 +29,7 @@ BLOOD := flock $(CURDIR)/build/.blood-lock blood
 FETCH := $(BLOOD) pkg fetch >/dev/null
 BLOOD_BUILD := $(BLOOD) build
 
-$(TRANSLATE): $(call blood_sources,tools/translator tools/wasm) tools/workspace.blood
+$(TRANSLATE): $(call blood_sources,tools/translator tools/code) tools/workspace.blood
 	@mkdir -p $(@D)
 	cd tools && $(FETCH) && $(BLOOD_BUILD) translator.main -o ../$@
 
@@ -134,7 +134,7 @@ $(SITE)/ristar-platform.wasm: $(call blood_sources,src/web src/platform) src/wor
 	@mkdir -p $(@D)
 	cd src && $(FETCH) && BLOOD_WASM_LD=$(CURDIR)/src/web/link.sh BLOOD_CPU=-mno-simd128 $(WASM_BUILD) web -o ../$@
 
-$(SITE)/ristar-translator.wasm: $(call blood_sources,tools/translator_web tools/translator tools/wasm) tools/workspace.blood
+$(SITE)/ristar-translator.wasm: $(call blood_sources,tools/translator_web tools/translator tools/code) tools/workspace.blood
 	@mkdir -p $(@D)
 	cd tools && $(FETCH) && $(WASM_BUILD) translator_web -o ../$@
 

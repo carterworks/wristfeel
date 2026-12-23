@@ -3,8 +3,8 @@
 Blood (https://github.com/anomalyco/blood) is the only compiled language we write: every line of C is generated, so add none.
 Before you write any, read `skills/blood/SKILL.md` in Blood's repository, or run `./dev -- blood guide`.
 
-There are two Blood workspaces. In `tools/`, `translator` turns the ROM into C, or with `wasm` into WebAssembly in the
-browser (`translator_web`), using the code addresses listed in `db/`; `dev` is the developers' program, `ristar-dev`, with one subcommand
+There are two Blood workspaces. In `tools/`, `translator` turns the ROM into the statements of `code`, which writes them
+as C, or as WebAssembly in the browser (`translator_web`), using the code addresses listed in `db/`; `dev` is the developers' program, `ristar-dev`, with one subcommand
 per script; `compare` runs a hand-written function beside the original.
 In `src/`, `platform` is the console's hardware, `native` what every program outside a browser shares, `window` the SDL
 window. `desktop` and `headless` are the programs with and without it, `decomp_*` the same in the decompiled build,

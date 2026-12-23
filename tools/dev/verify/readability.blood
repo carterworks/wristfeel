@@ -165,7 +165,7 @@ priv fn Rules.known(rules: Rules) -> Set<u32> {
         let is_instruction = translated[at].text == "INSN"
         if !is_instruction && !CLOCK_COUNTS.contains(" ${translated[at].text} ") { continue }
         let call = call_at(translated, at) ?? continue
-        if is_instruction { add_arguments(Call { name: at, arguments: [call.arguments[0]] }, mut addresses) }
+        if is_instruction { add_arguments(Call { name: at, arguments: [call.arguments[1]] }, mut addresses) }
         add_arguments(call, mut clock_counts)
     }
     let costs: Vec<u32> = []

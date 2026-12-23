@@ -143,13 +143,13 @@ void wr32(uint32_t addr, uint32_t value);
 void verify_leaf_original_insn(struct cpu *c, uint32_t pc);
 void verify_leaf_original_exit(struct cpu *c, uint32_t target);
 
-#define INSN(pc_, cost_) do { \
-  c->cycles += c->pending; \
-  c->pending = 0; \
-  verify_leaf_original_insn(c, (uint32_t)(pc_)); \
-  c->insn_pc = (uint32_t)(pc_); \
-  c->pending = (cost_); \
-} while (0);
+#define INSN(c_, pc_, cost_) do { \
+  c_->cycles += c_->pending; \
+  c_->pending = 0; \
+  verify_leaf_original_insn(c_, (uint32_t)(pc_)); \
+  c_->insn_pc = (uint32_t)(pc_); \
+  c_->pending = (cost_); \
+} while (0)
 "#
 
 /// The end of the original's C file: the names by which the harness calls the two functions, given their own.

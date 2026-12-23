@@ -1,5 +1,5 @@
 /// The part of WebAssembly's binary format that the module needs.
-namespace wasm
+namespace code
 
 const I32: u8 = 0x7F
 const I64: u8 = 0x7E
@@ -19,6 +19,7 @@ const BR_IF: u8 = 0x0D
 const BR_TABLE: u8 = 0x0E
 const RETURN: u8 = 0x0F
 const CALL: u8 = 0x10
+const CALL_INDIRECT: u8 = 0x11
 const RETURN_CALL: u8 = 0x12
 const RETURN_CALL_INDIRECT: u8 = 0x13
 const DROP: u8 = 0x1A
@@ -80,12 +81,17 @@ const IMPORTS: u8 = 2
 const FUNCTIONS: u8 = 3
 const GLOBALS: u8 = 6
 const EXPORTS: u8 = 7
-const START: u8 = 8
 const ELEMENTS: u8 = 9
 const CODE: u8 = 10
 const DATA: u8 = 11
 const DATA_COUNT: u8 = 12
 const CUSTOM: u8 = 0
+
+/// What an import or export can be.
+const FUNCTION: u8 = 0
+const FUNCTION_TABLE: u8 = 1
+const MEMORY: u8 = 2
+const GLOBAL: u8 = 3
 
 fn push_unsigned(mut out: std.bytes.Bytes, value: u64) {
     let rest = value

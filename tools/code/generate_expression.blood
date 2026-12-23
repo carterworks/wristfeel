@@ -1,77 +1,62 @@
 /// The code generator of expressions.
-namespace wasm
+namespace code
 
-priv fn Generator.symbol(mut g: Generator, within: Within, symbol: Symbol) fails { Error } {
-    let globals = within.resolver.globals
-    match within.symbol_place(symbol)? {
-        .Internal(offset) => {
-            g.indexed(GLOBAL_GET, globals.memory_base)
-            if offset != 0 {
-                g.i32_const(offset.to_i32())
-                g.op(I32_ADD)
-            }
-        }
-        .Platform(index) => g.indexed(GLOBAL_GET, globals.platform_data_base + index)
-    }
+/// Puts the address `offset` in the data area on the stack.
+priv fn Generator.data_address(mut g: Generator, offset: u32) {
+    g.indexed(GLOBAL_GET, MEMORY_BASE)
+    g.add(offset)
 }
 
-priv fn fits_offset(value: i64) -> bool { value >= 0 && value <= std.i32.MAX.to_i64() }
-
-/// Puts an address on the stack, all but the offset it returns.
-priv fn Generator.address(mut g: Generator, within: Within, address: Address) -> u64 fails { Error } {
-    let offset = address.offset
-    let done = false
-    match address.base.kind {
-        .Symbol(symbol) => {
-            if within.symbol_place(symbol)? is .Internal(at) {
-                offset += at.to_i64()
-                g.indexed(GLOBAL_GET, within.resolver.globals.memory_base)
-                done = true
-            }
-        }
-        .Binary(.Add, base, added) => {
-            if added.as_const() is .Some(constant) && fits_offset(constant) && base.ty is .Ptr {
-                offset += constant
-                g.expr(within, base)?
-                done = true
-            }
-        }
-        _ => {}
-    }
-    if !done { g.expr(within, address.base)? }
-    if fits_offset(offset) { return offset.to_u64() }
-    g.i32_const(offset.to_i32())
+priv fn Generator.add(mut g: Generator, value: u32) {
+    if value == 0 { return }
+    g.i32_const(value.to_i32())
     g.op(I32_ADD)
-    0
 }
 
-priv fn Generator.load(mut g: Generator, ty: VType, offset: u64) {
+/// Puts the address of `memory` on the stack, all but the offset it returns.
+priv fn Generator.address(mut g: Generator, within: Within, memory: Memory) -> u32 fails { Error } {
+    let offset = memory.field.offset
+    if memory.base.kind is .Object(name) {
+        g.indexed(GLOBAL_GET, MEMORY_BASE)
+        offset += within.place(within.resolver.objects, name)?
+    } else {
+        g.expr(within, memory.base)?
+    }
+    let .Some(index) = memory.index else { return offset }
+    let size = memory.field.kind.bytes()
+    if index.as_const() is .Some(value) { return offset + value.to_u32() * size }
+    g.expr(within, if size == 1 { index.to(.U32) } else { index.to(.U32).mul(bits(size)) })?
+    g.op(I32_ADD)
+    offset
+}
+
+priv fn Generator.load(mut g: Generator, ty: ValueType, offset: u32) {
     let (op, align): (u8, u8) = match ty {
         .Int(.U8) => (I32_LOAD8_U, 0)
         .Int(.I8) => (I32_LOAD8_S, 0)
         .Int(.U16) => (I32_LOAD16_U, 1)
         .Int(.I16) => (I32_LOAD16_S, 1)
-        .Int(.I32) | .Int(.U32) | .Ptr => (I32_LOAD, 2)
+        .Int(.I32) | .Int(.U32) | .Pointer => (I32_LOAD, 2)
         .Int(.I64) | .Int(.U64) => (I64_LOAD, 3)
         .Void => { return g.op(UNREACHABLE) }
     }
-    push_memory(mut g.code, op, align, offset)
+    push_memory(mut g.code, op, align, offset.to_u64())
 }
 
-priv fn Generator.store(mut g: Generator, ty: VType, offset: u64) {
+priv fn Generator.store(mut g: Generator, ty: ValueType, offset: u32) {
     let (op, align): (u8, u8) = match ty {
         .Int(.U8) | .Int(.I8) => (I32_STORE8, 0)
         .Int(.U16) | .Int(.I16) => (I32_STORE16, 1)
-        .Int(.I32) | .Int(.U32) | .Ptr => (I32_STORE, 2)
+        .Int(.I32) | .Int(.U32) | .Pointer => (I32_STORE, 2)
         .Int(.I64) | .Int(.U64) => (I64_STORE, 3)
         .Void => { return g.op(UNREACHABLE) }
     }
-    push_memory(mut g.code, op, align, offset)
+    push_memory(mut g.code, op, align, offset.to_u64())
 }
 
-priv fn Generator.convert(mut g: Generator, from_ty: VType, to_ty: VType) {
-    let from = int_kind(from_ty)
-    let to = int_kind(to_ty)
+priv fn Generator.convert(mut g: Generator, from_ty: ValueType, to_ty: ValueType) {
+    let from = from_ty.int_kind()
+    let to = to_ty.int_kind()
     if from == to { return }
     if to.is_wide() {
         if !from.is_wide() { g.op(if from.signed() { I64_EXTEND_I32_S } else { I64_EXTEND_I32_U }) }
@@ -97,7 +82,7 @@ priv fn Generator.mask(mut g: Generator, bits: i32) {
     g.op(I32_AND)
 }
 
-priv fn Generator.constant(mut g: Generator, value: i64, ty: VType) {
+priv fn Generator.constant(mut g: Generator, value: i64, ty: ValueType) {
     if ty.is_wide() { g.i64_const(value) } else { g.i32_const(value.to_i32()) }
 }
 
@@ -132,10 +117,8 @@ priv fn Generator.boolean(mut g: Generator, within: Within, e: Expr) fails { Err
 /// Computes `e` for what it does, not for its value.
 fn Generator.discard(mut g: Generator, within: Within, e: Expr) fails { Error } {
     match e.kind {
-        .Assign(place, value) => g.assign(within, place, value, false)?
+        .Assign(target, value) => g.assign(within, target, value, false)?
         .Update(update) => g.update(within, update)?
-        .Discard(inner) => g.discard(within, inner)?
-        .Const(_) | .Local(_) | .Symbol(_) => {}
         .Call(call) => {
             g.call(within, call)?
             if e.ty != .Void && !call.noreturn { g.op(DROP) }
@@ -148,65 +131,73 @@ fn Generator.discard(mut g: Generator, within: Within, e: Expr) fails { Error } 
 }
 
 priv fn Generator.call(mut g: Generator, within: Within, call: Call) fails { Error } {
-    let .Function(name) = call.target else {
-        fail within.error("a call through a pointer that is not a tail call")
-    }
-    let callee = within.callee(name)?
     for arg in call.args { g.expr(within, arg)? }
-    g.indexed(CALL, callee.index)
-    if callee.imported && callee.ret is .Int(kind) && kind.bits() < 32 { g.convert(.Int(.U32), callee.ret) }
+    match call.callee {
+        .Function(name) => {
+            let known = within.callee(name)?
+            g.indexed(CALL, known.index)
+            if known.imported && known.ret is .Int(kind) && kind.bits() < 32 { g.convert(.Int(.U32), known.ret) }
+        }
+        .Pointer(pointer) => g.call_pointer(within, CALL_INDIRECT, pointer)?
+    }
     if call.noreturn { g.op(UNREACHABLE) }
 }
 
-/// Stores `value` in `place`, and leaves it on the stack as well where `keep` says so.
-priv fn Generator.assign(mut g: Generator, within: Within, place: Place, value: Expr, keep: bool) fails { Error } {
-    match place {
-        .Local(id, _) => {
+/// Calls or leaves for, whichever `op` does, a function in the only table.
+fn Generator.call_pointer(mut g: Generator, within: Within, op: u8, pointer: Expr) fails { Error } {
+    g.expr(within, pointer)?
+    g.indexed(op, within.resolver.table_type)
+    push_unsigned(mut g.code, 0)
+}
+
+/// Stores `value` in `target`, and leaves it on the stack as well where `keep` says so.
+priv fn Generator.assign(mut g: Generator, within: Within, target: Expr, value: Expr, keep: bool) fails { Error } {
+    match target.kind {
+        .Local(id) => {
             let index = g.local(within, id)?
             g.expr(within, value)?
             g.indexed(if keep { LOCAL_TEE } else { LOCAL_SET }, index)
         }
-        .Memory(address, ty) => {
-            let offset = g.address(within, address)?
+        .Load(memory) => {
+            let offset = g.address(within, memory)?
             g.expr(within, value)?
-            if !keep { return g.store(ty, offset) }
-            let kept = g.temp(within.value_type(ty, "value")?)
+            if !keep { return g.store(target.ty, offset) }
+            let kept = g.temp(within.value_type(target.ty, "value")?)
             g.indexed(LOCAL_TEE, kept)
-            g.store(ty, offset)
+            g.store(target.ty, offset)
             g.indexed(LOCAL_GET, kept)
         }
+        _ => fail within.error("an assignment to a value")
     }
 }
 
 priv fn Generator.update(mut g: Generator, within: Within, update: Update) fails { Error } {
-    let ty = update.place.ty()
-    let op_ty: VType = .Int(update.op_ty)
+    let ty = update.target.ty
+    let calculated: ValueType = .Int(update.kind)
     g.open_scope()
-    let offset: u64 = 0
+    let offset: u32 = 0
     let index: u32 = 0
-    match update.place {
-        .Local(id, _) => {
-            index = g.local(within, id)?
-            g.indexed(LOCAL_GET, index)
-        }
-        .Memory(address, _) => {
-            offset = g.address(within, address)?
-            let base = g.temp(I32)
-            g.indexed(LOCAL_TEE, base)
-            g.indexed(LOCAL_GET, base)
-            g.load(ty, offset)
-        }
+    if update.target.kind is .Load(memory) {
+        offset = g.address(within, memory)?
+        let base = g.temp(I32)
+        g.indexed(LOCAL_TEE, base)
+        g.indexed(LOCAL_GET, base)
+        g.load(ty, offset)
+    } else {
+        let .Local(id) = update.target.kind else { fail within.error("an update of a value") }
+        index = g.local(within, id)?
+        g.indexed(LOCAL_GET, index)
     }
-    g.convert(ty, op_ty)
-    g.expr(within, update.rhs)?
-    g.binary_op(update.op, op_ty, update.rhs.ty)
-    g.convert(op_ty, ty)
-    if update.place is .Local(_, _) { g.indexed(LOCAL_SET, index) } else { g.store(ty, offset) }
+    g.convert(ty, calculated)
+    g.expr(within, update.value)?
+    g.binary_op(update.op, calculated, update.value.ty)
+    g.convert(calculated, ty)
+    if update.target.kind is .Local(_) { g.indexed(LOCAL_SET, index) } else { g.store(ty, offset) }
     g.release_scope()
 }
 
-priv fn Generator.binary_op(mut g: Generator, op: BinOp, ty: VType, rhs_ty: VType) {
-    let kind = int_kind(ty)
+priv fn Generator.binary_op(mut g: Generator, op: BinaryOp, ty: ValueType, rhs_ty: ValueType) {
+    let kind = ty.int_kind()
     let signed = kind.signed()
     let wide = kind.is_wide()
     if op is .Shl | .Shr {
@@ -228,8 +219,8 @@ priv fn Generator.binary_op(mut g: Generator, op: BinOp, ty: VType, rhs_ty: VTyp
     g.op(if wide { narrow + WIDE_ARITHMETIC } else { narrow })
 }
 
-priv fn Generator.compare_op(mut g: Generator, op: CmpOp, ty: VType) {
-    let kind = int_kind(ty)
+priv fn Generator.compare_op(mut g: Generator, op: CompareOp, ty: ValueType) {
+    let kind = ty.int_kind()
     let signed = kind.signed()
     let narrow = match op {
         .Eq => I32_EQ
@@ -267,19 +258,21 @@ fn Generator.expr(mut g: Generator, within: Within, e: Expr) fails { Error } {
     match e.kind {
         .Const(value) => g.constant(value, e.ty)
         .Local(id) => g.indexed(LOCAL_GET, g.local(within, id)?)
-        .Load(address) => {
-            let offset = g.address(within, address)?
+        .Load(memory) => {
+            let offset = g.address(within, memory)?
             g.load(e.ty, offset)
         }
-        .Symbol(symbol) => g.symbol(within, symbol)?
+        .AddressOf(memory) => g.add(g.address(within, memory)?)
+        .Object(name) => g.data_address(within.place(within.resolver.objects, name)?)
+        .Text(content) => g.data_address(within.place(within.resolver.texts, content)?)
+        .TableEntry(index) => {
+            g.indexed(GLOBAL_GET, TABLE_BASE)
+            g.expr(within, index)?
+            g.op(I32_ADD)
+        }
         .Convert(inner) => {
             g.expr(within, inner)?
             g.convert(inner.ty, e.ty)
-        }
-        .Neg(inner) => {
-            g.constant(0, e.ty)
-            g.expr(within, inner)?
-            g.binary_op(.Sub, e.ty, inner.ty)
         }
         .BitNot(inner) => {
             g.expr(within, inner)?
@@ -323,8 +316,7 @@ fn Generator.expr(mut g: Generator, within: Within, e: Expr) fails { Error } {
             }
         }
         .Call(call) => g.call(within, call)?
-        .Assign(place, value) => g.assign(within, place, value, true)?
+        .Assign(target, value) => g.assign(within, target, value, true)?
         .Update(_) => { fail within.error("the value of an update is used") }
-        .Discard(inner) => g.discard(within, inner)?
     }
 }

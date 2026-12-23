@@ -1,4 +1,4 @@
-/// Writes the C of one instruction, and what the instructions have in common.
+/// The code of one instruction, and what the instructions have in common.
 namespace translator
 
 @derive(Copy, Eq)
@@ -22,38 +22,32 @@ pub fn Size.mask(size: Size) -> u32 {
     }
 }
 
-/// The C of a function as it grows.
-pub struct Body {
-    text: str
-    /// The locals named in this instruction.
-    locals: u64 = 0
-    indent: str = "    "
+/// A function as it grows, instruction by instruction.
+struct Body {
+    code: code.Body
+    /// Where the address that the last call returns to lies on the stack, in a function that has calls.
+    return_slot: Option<code.Expr>
     /// Whether the cycles of this instruction depend on its data.
     extra: bool = false
-    last_line: u64 = 0
 }
 
-pub fn Body.line(mut body: Body, line: str) {
-    body.last_line = body.text.len()
-    body.text.push(body.indent)
-    body.text.push(line)
-    body.text.push("\n")
-}
+/// Defines a local with the value of `value`.
+fn Body.define(mut body: Body, hint: str, value: code.Expr) -> code.Expr { body.code.define(hint, .U32, value) }
 
-pub fn Body.nest(mut body: Body) { body.indent.push("  ") }
+fn Body.set(mut body: Body, target: code.Expr, value: code.Expr) { body.code.set(target, value) }
 
-pub fn Body.unnest(mut body: Body) { body.indent = body.indent[2..].clone() }
+fn Body.run(mut body: Body, call: code.Expr) { body.code.run(call) }
 
-pub fn Body.new_local(mut body: Body, hint: str) -> str {
-    let name = "$hint${body.locals}"
-    body.locals += 1
-    name
-}
+fn Body.clear(mut body: Body, flag: code.Field) { body.set(cpu(flag), code.int(0)) }
 
-pub fn Body.add_cycles(mut body: Body, amount: str) {
+fn Body.add_cycles(mut body: Body, amount: code.Expr) {
     body.extra = true
-    body.line("c->pending += ($amount) * 7;")
+    body.code.add_to(cpu(PENDING), amount.mul(code.int(CLOCKS)))
 }
+
+fn data_register(index: u8) -> code.Expr { cpu_pointer().element(DATA, code.int(index.to_i64())) }
+
+fn address_register(index: u8) -> code.Expr { cpu_pointer().element(ADDRESS, code.int(index.to_i64())) }
 
 /// An instruction where it stands.
 pub struct Place {
@@ -64,11 +58,15 @@ pub struct Place {
     following: Option<i64>
 }
 
-priv fn u32_literal(value: u32) -> str { "0x${hex(value.to_i64(), 8)}u" }
+fn literal(value: i64) -> code.Expr { code.bits(value.to_u32()) }
 
-priv fn address_literal(value: i64) -> str { u32_literal(value.to_u32()) }
+fn Size.mask_bits(size: Size) -> code.Expr { code.bits(size.mask()) }
 
-pub fn Size.mask_literal(size: Size) -> str { u32_literal(size.mask()) }
+/// How far the sign bit lies from the lowest.
+fn Size.sign_shift(size: Size) -> code.Expr { code.int(size.bits().to_i64() - 1) }
+
+/// The low word of `value` as a signed number.
+fn sign_extended_word(value: code.Expr) -> code.Expr { value.to(.I16).to(.U32) }
 
 pub fn Insn.lacks(insn: Insn, what: str) -> Error { Error { message: "${insn.op.name()} has no $what" } }
 
@@ -96,28 +94,28 @@ pub fn Place.size(at: Place) -> Size fails { Error } {
     }
 }
 
-priv const CONDITIONS: [str; 16] = [
-    "1",
-    "0",
-    "(!c->c && !c->z)",
-    "(c->c || c->z)",
-    "!c->c",
-    "c->c",
-    "!c->z",
-    "c->z",
-    "!c->v",
-    "c->v",
-    "!c->n",
-    "c->n",
-    "!(c->n ^ c->v)",
-    "(c->n ^ c->v)",
-    "(!c->z && !(c->n ^ c->v))",
-    "(c->z || (c->n ^ c->v))",
-]
-
-pub fn Place.condition(at: Place) -> str fails { Error } {
-    let .Some(cond) = at.insn.cond else { fail at.insn.lacks("condition") }
-    CONDITIONS[cond.to_u64()].clone()
+pub fn Place.condition(at: Place) -> code.Expr fails { Error } {
+    let .Some(number) = at.insn.cond else { fail at.insn.lacks("condition") }
+    let less = cpu(NEGATIVE).xor(cpu(OVERFLOW))
+    match number {
+        0 => code.int(1),
+        1 => code.int(0),
+        2 => cpu(CARRY).is_zero().both(cpu(ZERO).is_zero()),
+        3 => cpu(CARRY).either(cpu(ZERO)),
+        4 => cpu(CARRY).is_zero(),
+        5 => cpu(CARRY),
+        6 => cpu(ZERO).is_zero(),
+        7 => cpu(ZERO),
+        8 => cpu(OVERFLOW).is_zero(),
+        9 => cpu(OVERFLOW),
+        10 => cpu(NEGATIVE).is_zero(),
+        11 => cpu(NEGATIVE),
+        12 => less.is_zero(),
+        13 => less,
+        14 => cpu(ZERO).is_zero().both(less.is_zero()),
+        15 => cpu(ZERO).either(less),
+        _ => fail at.insn.lacks("condition"),
+    }
 }
 
 @derive(Copy)
@@ -136,154 +134,190 @@ pub fn Operand.address_step(operand: Operand) -> u64 {
     if operand.size == .Byte && operand.ea.reg == 7 { 2 } else { operand.size.bytes() }
 }
 
-priv fn index_term(ea: EA) -> str {
-    let base = if ea.xareg { "c->a[${ea.xreg}]" } else { "c->d[${ea.xreg}]" }
-    if ea.xlong { base } else { "(uint32_t)(int32_t)(int16_t)($base & 0xFFFFu)" }
+priv fn index_term(ea: EA) -> code.Expr {
+    let register = if ea.xareg { address_register(ea.xreg) } else { data_register(ea.xreg) }
+    if ea.xlong { register } else { sign_extended_word(register.and(code.bits(0xFFFF))) }
 }
 
 /// The address of `operand`, after any change to its address register.
-priv fn ea_addr(mut body: Body, at: Place, operand: Operand) -> str fails { Error } {
+priv fn ea_addr(mut body: Body, at: Place, operand: Operand) -> code.Expr fails { Error } {
     let ea = operand.ea
-    let reg = ea.reg
+    let register = address_register(ea.reg)
+    let step = code.bits(operand.address_step().to_u32())
     match ea.mode {
-        .Ind => "c->a[$reg]",
+        .Ind => register,
         .Postinc => {
-            let address = body.new_local("ea")
-            body.line("uint32_t $address = c->a[$reg];")
-            body.line("c->a[$reg] += ${operand.address_step()}u;")
-            address
+            let before = body.define("ea", register)
+            body.code.add_to(register, step)
+            before
         }
         .Predec => {
-            body.line("c->a[$reg] -= ${operand.address_step()}u;")
-            "c->a[$reg]"
+            body.code.subtract_from(register, step)
+            register
         }
-        .Disp => "(c->a[$reg] + ${u32_literal(ea.disp.to_u32())})",
-        .Index => "(c->a[$reg] + ${u32_literal(ea.disp.to_u32())} + ${index_term(ea)})",
-        .Pcdisp => address_literal(at.program.logical_pc(ea.value.to_i64())),
-        .Pcindex => "(${address_literal(at.program.logical_pc(ea.value.to_i64()))} + ${index_term(ea)})",
-        .Absw | .Absl => u32_literal(ea.value),
+        .Disp => register.add(code.bits(ea.disp.to_u32())),
+        .Index => register.add(code.bits(ea.disp.to_u32())).add(index_term(ea)),
+        .Pcdisp => literal(at.program.logical_pc(ea.value.to_i64())),
+        .Pcindex => literal(at.program.logical_pc(ea.value.to_i64())).add(index_term(ea)),
+        .Absw | .Absl => code.bits(ea.value),
         .Dreg | .Areg | .Imm => fail Error { message: "no address for mode ${ea.mode.name()}" },
     }
 }
 
-/// The value of `operand`, which lies at `addr` if that is known.
-priv fn ea_read(mut body: Body, at: Place, operand: Operand, addr: Option<str>) -> str fails { Error } {
-    let ea = operand.ea
-    let size = operand.size
-    match ea.mode {
-        .Dreg if size == .Long => return "c->d[${ea.reg}]",
-        .Dreg => return "(c->d[${ea.reg}] & ${size.mask_literal()})",
-        .Areg if size == .Long => return "c->a[${ea.reg}]",
-        .Areg => return "(c->a[${ea.reg}] & ${size.mask_literal()})",
-        .Imm => return "0x${hex((ea.value & size.mask()).to_i64(), size.bytes() * 2)}u",
-        _ => {}
+priv fn read_memory(size: Size, addr: code.Expr) -> code.Expr {
+    match size {
+        .Byte => READ8.call([addr.clone()]),
+        .Word => READ16.call([addr.clone()]),
+        .Long => READ32.call([addr.clone()]),
     }
-    if addr is .Some(addr) { return "rd${size.bits()}($addr)" }
-    "rd${size.bits()}(${ea_addr(mut body, at, operand)?})"
 }
 
-priv fn ea_write(mut body: Body, at: Place, operand: Operand, value: str, addr: Option<str>) fails { Error } {
-    let reg = operand.ea.reg
+priv fn write_memory(mut body: Body, size: Size, addr: code.Expr, value: code.Expr) {
+    body.run(match size {
+        .Byte => WRITE8.call([addr.clone(), value.clone()]),
+        .Word => WRITE16.call([addr.clone(), value.clone()]),
+        .Long => WRITE32.call([addr.clone(), value.clone()]),
+    })
+}
+
+/// The value of `operand`, which lies at `addr` if that is known.
+priv fn ea_read(mut body: Body, at: Place, operand: Operand, addr: Option<code.Expr>) -> code.Expr fails { Error } {
+    let ea = operand.ea
+    let size = operand.size
+    if ea.mode == .Imm { return code.bits(ea.value & size.mask()) }
+    if ea.mode is .Dreg | .Areg {
+        let register = if ea.mode == .Dreg { data_register(ea.reg) } else { address_register(ea.reg) }
+        return if size == .Long { register } else { register.and(size.mask_bits()) }
+    }
+    if addr is .Some(addr) { return read_memory(size, addr) }
+    read_memory(size, ea_addr(mut body, at, operand)?)
+}
+
+priv fn ea_write(
+    mut body: Body,
+    at: Place,
+    operand: Operand,
+    value: code.Expr,
+    addr: Option<code.Expr>,
+) fails { Error } {
     let size = operand.size
     match operand.ea.mode {
-        .Dreg if size == .Long => body.line("c->d[$reg] = $value;"),
+        .Dreg if size == .Long => body.set(data_register(operand.ea.reg), value),
         .Dreg => {
-            let mask = size.mask_literal()
-            body.line("c->d[$reg] = (c->d[$reg] & ${u32_literal(~size.mask())}) | (($value) & $mask);")
+            let register = data_register(operand.ea.reg)
+            body.set(register, register.and(code.bits(~size.mask())).or(value.and(size.mask_bits())))
         }
-        .Areg if size == .Long => body.line("c->a[$reg] = $value;"),
-        .Areg => body.line("c->a[$reg] = (uint32_t)(int32_t)(int16_t)($value);"),
+        .Areg if size == .Long => body.set(address_register(operand.ea.reg), value),
+        .Areg => body.set(address_register(operand.ea.reg), sign_extended_word(value)),
         .Imm => fail Error { message: "write to an immediate operand" },
         _ => {
             if addr is .Some(addr) {
-                body.line("wr${size.bits()}($addr, $value);")
+                write_memory(mut body, size, addr, value)
             } else {
                 let addr = ea_addr(mut body, at, operand)?
-                body.line("wr${size.bits()}($addr, $value);")
+                write_memory(mut body, size, addr, value)
             }
         }
     }
 }
 
-priv fn write_predecrement_long(mut body: Body, addr: str, value: str) {
+priv fn write_predecrement_long(mut body: Body, addr: code.Expr, value: code.Expr) {
     let stored = body.define("stored", value)
-    body.line("wr16(($addr) + 2u, (uint16_t)($stored));")
-    body.line("wr16($addr, (uint16_t)($stored >> 16));")
+    write_memory(mut body, .Word, addr.add(code.bits(2)), stored)
+    write_memory(mut body, .Word, addr, stored.shr(code.int(16)))
 }
 
-priv fn ea_preload_addr(mut body: Body, at: Place, operand: Operand) -> Option<str> fails { Error } {
+priv fn ea_preload_addr(mut body: Body, at: Place, operand: Operand) -> Option<code.Expr> fails { Error } {
     if operand.is_in_memory() { .Some(ea_addr(mut body, at, operand)?) } else { .None }
 }
 
 /// Defines a local with the value of `operand`.
-priv fn materialize(mut body: Body, at: Place, operand: Operand, addr: Option<str>, hint: str) -> str fails {
-    Error
-} {
-    let name = body.new_local(hint)
+priv fn materialize(
+    mut body: Body,
+    at: Place,
+    operand: Operand,
+    addr: Option<code.Expr>,
+    hint: str,
+) -> code.Expr fails { Error } {
     let value = ea_read(mut body, at, operand, addr)?
-    body.line("uint32_t $name = $value;")
-    name
+    body.define(hint, value)
 }
 
-/// Defines a local with the value of `expression`.
-pub fn Body.define(mut body: Body, hint: str, expression: str) -> str {
-    let name = body.new_local(hint)
-    body.line("uint32_t $name = $expression;")
-    name
+/// Defines a local with as much of `value` as an operand of this size holds.
+fn Body.mask_result(mut body: Body, value: code.Expr, size: Size) -> code.Expr {
+    body.define("res", value.to(.U32).and(size.mask_bits()))
 }
 
-pub fn Body.sign_extend_word(mut body: Body, hint: str, value: str) -> str {
-    body.define(hint, "(uint32_t)(int32_t)(int16_t)($value)")
+priv fn set_n(mut body: Body, value: code.Expr, size: Size) {
+    body.set(cpu(NEGATIVE), value.to(.U32).shr(size.sign_shift()).and(code.int(1)))
 }
 
-pub fn Body.mask_result(mut body: Body, expression: str, size: Size) -> str {
-    body.define("res", "(uint32_t)($expression) & ${size.mask_literal()}")
+priv fn is_result_zero(value: code.Expr, size: Size) -> code.Expr {
+    value.to(.U32).and(size.mask_bits()).eq(code.int(0))
 }
 
-priv fn set_nz(mut body: Body, value: str, size: Size) {
-    body.line("c->n = (uint8_t)(((uint32_t)($value) >> ${size.bits() - 1}) & 1);")
-    body.line("c->z = (uint8_t)((((uint32_t)($value) & ${size.mask_literal()}) == 0));")
+priv fn set_nz(mut body: Body, value: code.Expr, size: Size) {
+    set_n(mut body, value, size)
+    body.set(cpu(ZERO), is_result_zero(value, size))
 }
 
 /// As [[set_nz]], but Z stays clear if it is.
-priv fn set_n_keep_z(mut body: Body, value: str, size: Size) {
-    body.line("c->n = (uint8_t)(((uint32_t)($value) >> ${size.bits() - 1}) & 1);")
-    body.line("c->z = (uint8_t)(c->z && (((uint32_t)($value) & ${size.mask_literal()}) == 0));")
+priv fn set_n_keep_z(mut body: Body, value: code.Expr, size: Size) {
+    set_n(mut body, value, size)
+    body.set(cpu(ZERO), cpu(ZERO).both(is_result_zero(value, size)))
 }
 
 priv fn clear_vc(mut body: Body) {
-    body.line("c->v = 0;")
-    body.line("c->c = 0;")
+    body.clear(OVERFLOW)
+    body.clear(CARRY)
 }
 
-priv fn set_logic_flags(mut body: Body, value: str, size: Size) {
+/// Sets X and C to the same.
+priv fn set_xc(mut body: Body, value: code.Expr) { body.set(cpu(EXTEND), cpu(CARRY).assign(value.to(.U8))) }
+
+priv fn set_logic_flags(mut body: Body, value: code.Expr, size: Size) {
     set_nz(mut body, value, size)
     clear_vc(mut body)
 }
 
+/// Sets V to whether `a` and `b` have in common that their sign is another than that of `reference`.
+priv fn set_v(mut body: Body, a: code.Expr, b: code.Expr, reference: code.Expr, size: Size) {
+    let compared = reference.to(.U32)
+    let changed = a.to(.U32).xor(compared).and(b.to(.U32).xor(compared))
+    body.set(cpu(OVERFLOW), changed.shr(size.sign_shift()).and(code.int(1)))
+}
+
+/// The numbers that an addition, a subtraction or a comparison sets the flags for.
+priv struct Calculation {
+    src: code.Expr
+    dst: code.Expr
+    result: code.Expr
+    size: Size
+}
+
 /// With `extend`, the X flag that an instruction for long numbers carries over.
-priv fn flag_add(mut body: Body, src: str, dst: str, result: str, size: Size, extend: Option<str>) {
-    let extra = if extend is .Some(extend) { " + (uint64_t)($extend)" } else { "" }
-    let mask = size.mask_literal()
-    body.line("c->x = c->c = (uint8_t)(((uint64_t)($src) + (uint64_t)($dst)$extra) > $mask);")
-    let changed = "(((uint32_t)($src) ^ (uint32_t)($result)) & ((uint32_t)($dst) ^ (uint32_t)($result)))"
-    body.line("c->v = (uint8_t)((($changed >> ${size.bits() - 1}) & 1));")
-    if extend is .Some(_) { set_n_keep_z(mut body, result, size) } else { set_nz(mut body, result, size) }
+priv fn flag_add(mut body: Body, of: Calculation, extend: Option<code.Expr>) {
+    let sum = of.src.to(.U64).add(of.dst.to(.U64))
+    if extend is .Some(extend) { sum = sum.add(extend.to(.U64)) }
+    set_xc(mut body, sum.gt(of.size.mask_bits()))
+    set_v(mut body, of.src, of.dst, of.result, of.size)
+    if extend.is_some() {
+        set_n_keep_z(mut body, of.result, of.size)
+    } else {
+        set_nz(mut body, of.result, of.size)
+    }
 }
 
-priv fn flag_sub(mut body: Body, src: str, dst: str, result: str, size: Size) {
-    body.line("c->x = c->c = (uint8_t)((uint64_t)($dst) < ((uint64_t)($src)));")
-    set_v_of_difference(mut body, src, dst, result, size)
-    set_nz(mut body, result, size)
+priv fn Calculation.borrows(of: Calculation) -> code.Expr { of.dst.to(.U64).lt(of.src.to(.U64)) }
+
+priv fn flag_sub(mut body: Body, of: Calculation) {
+    set_xc(mut body, of.borrows())
+    set_v(mut body, of.src, of.result, of.dst, of.size)
+    set_nz(mut body, of.result, of.size)
 }
 
-priv fn flag_cmp(mut body: Body, src: str, dst: str, result: str, size: Size) {
-    body.line("c->c = (uint8_t)((uint64_t)($dst) < (uint64_t)($src));")
-    set_v_of_difference(mut body, src, dst, result, size)
-    set_nz(mut body, result, size)
-}
-
-priv fn set_v_of_difference(mut body: Body, src: str, dst: str, result: str, size: Size) {
-    let changed = "(((uint32_t)($src) ^ (uint32_t)($dst)) & ((uint32_t)($result) ^ (uint32_t)($dst)))"
-    body.line("c->v = (uint8_t)((($changed >> ${size.bits() - 1}) & 1));")
+priv fn flag_cmp(mut body: Body, of: Calculation) {
+    body.set(cpu(CARRY), of.borrows())
+    set_v(mut body, of.src, of.result, of.dst, of.size)
+    set_nz(mut body, of.result, of.size)
 }

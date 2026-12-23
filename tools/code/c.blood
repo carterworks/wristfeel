@@ -1,0 +1,308 @@
+/// Writes C.
+namespace code
+
+priv const TAIL_CALL: str = "__attribute__((musttail)) return "
+
+priv fn IntKind.c_name(kind: IntKind) -> str {
+    match kind {
+        .I8 => "int8_t"
+        .U8 => "uint8_t"
+        .I16 => "int16_t"
+        .U16 => "uint16_t"
+        .I32 => "int32_t"
+        .U32 => "uint32_t"
+        .I64 => "int64_t"
+        .U64 => "uint64_t"
+    }
+}
+
+/// The type, ready for the name of what has it.
+priv fn Type.c_start(ty: Type) -> str {
+    match ty {
+        .Void => "void "
+        .Int(kind) => "${kind.c_name()} "
+        .Size => "size_t "
+        .Pointer(pointee) => "$pointee *"
+    }
+}
+
+pub fn hexadecimal(value: u64) -> str { "0x${std.text.fmt_hex_u64_upper(value, 1)}" }
+
+priv fn number(value: i64, ty: ValueType) -> str {
+    match ty.int_kind() {
+        .U32 if value < 10 => "${value}u"
+        .U32 => "${hexadecimal(value.to_u64())}u"
+        .U64 => "${hexadecimal(value.to_u64())}ull"
+        .I64 if value < 0 => "(${value}ll)"
+        .I64 => "${value}ll"
+        _ if value == std.i32.MIN.to_i64() => "(-2147483647 - 1)"
+        _ if value < 0 => "($value)"
+        _ => "$value"
+    }
+}
+
+priv fn BinaryOp.c_name(op: BinaryOp) -> str {
+    match op {
+        .Add => "+"
+        .Sub => "-"
+        .Mul => "*"
+        .Div => "/"
+        .Rem => "%"
+        .And => "&"
+        .Or => "|"
+        .Xor => "^"
+        .Shl => "<<"
+        .Shr => ">>"
+    }
+}
+
+priv fn CompareOp.c_name(op: CompareOp) -> str {
+    match op {
+        .Eq => "=="
+        .Ne => "!="
+        .Lt => "<"
+        .Le => "<="
+        .Gt => ">"
+        .Ge => ">="
+    }
+}
+
+/// The text of a function, and where in it the writer is.
+priv struct Writer {
+    text: str
+    indent: str = "  "
+}
+
+pub fn quoted(content: str) -> str { "\"${content.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
+
+/// An operand. One with an operator between two others is in parentheses.
+priv fn Writer.expr(mut w: Writer, function: Function, e: Expr) {
+    let is_infix = e.kind is .Binary(_, _, _) | .Compare(_, _, _) || e.kind is .LogicalAnd(_, _) | .LogicalOr(_, _)
+    if is_infix { w.text.push("(") }
+    w.whole(function, e)
+    if is_infix { w.text.push(")") }
+}
+
+priv fn Writer.whole(mut w: Writer, function: Function, e: Expr) {
+    match e.kind {
+        .Const(value) => w.text.push(number(value, e.ty))
+        .Local(id) => w.text.push(function.locals[id.to_u64()].name)
+        .Load(memory) => w.memory(function, memory)
+        .AddressOf(memory) => {
+            w.text.push("&")
+            w.memory(function, memory)
+        }
+        .Object(name) => w.text.push(name)
+        .Text(content) => w.text.push(quoted(content))
+        .TableEntry(index) => {
+            w.text.push("$TABLE[")
+            w.whole(function, index)
+            w.text.push("]")
+        }
+        .Convert(inner) => w.unary(function, "(${e.ty.int_kind().c_name()})", inner)
+        .BitNot(inner) => w.unary(function, "~", inner)
+        .Not(inner) => w.unary(function, "!", inner)
+        .Binary(op, a, b) => w.binary(function, a, op.c_name(), b)
+        .Compare(op, a, b) => w.binary(function, a, op.c_name(), b)
+        .LogicalAnd(a, b) => w.binary(function, a, "&&", b)
+        .LogicalOr(a, b) => w.binary(function, a, "||", b)
+        .Cond(condition, a, b) => {
+            w.text.push("(")
+            w.expr(function, condition)
+            w.text.push(" ? ")
+            w.expr(function, a)
+            w.text.push(" : ")
+            w.expr(function, b)
+            w.text.push(")")
+        }
+        .Call(call) => w.call(function, call)
+        .Assign(target, value) => w.assignment(function, target, "=", value)
+        .Update(update) => w.assignment(function, update.target, "${update.op.c_name()}=", update.value)
+    }
+}
+
+priv fn Writer.unary(mut w: Writer, function: Function, op: str, e: Expr) {
+    w.text.push(op)
+    w.expr(function, e)
+}
+
+priv fn Writer.binary(mut w: Writer, function: Function, a: Expr, op: str, b: Expr) {
+    w.expr(function, a)
+    w.text.push(" $op ")
+    w.expr(function, b)
+}
+
+priv fn Writer.assignment(mut w: Writer, function: Function, target: Expr, op: str, value: Expr) {
+    w.expr(function, target)
+    w.text.push(" $op ")
+    w.whole(function, value)
+}
+
+priv fn Writer.memory(mut w: Writer, function: Function, memory: Memory) {
+    w.expr(function, memory.base)
+    if !memory.field.name.is_empty() {
+        w.text.push(if memory.base.kind is .Object(_) { "." } else { "->" })
+        w.text.push(memory.field.name)
+    }
+    if memory.index is .Some(index) {
+        w.text.push("[")
+        w.whole(function, index)
+        w.text.push("]")
+    }
+}
+
+priv fn Writer.call(mut w: Writer, function: Function, call: Call) {
+    match call.callee {
+        .Function(name) => w.text.push(name)
+        .Pointer(pointer) => w.expr(function, pointer)
+    }
+    w.text.push("(")
+    for i in 0..call.args.len() {
+        if i > 0 { w.text.push(", ") }
+        w.whole(function, call.args[i])
+    }
+    w.text.push(")")
+}
+
+/// A line that ends with an expression.
+priv fn Writer.line(mut w: Writer, function: Function, start: str, e: Expr, end: str) {
+    w.text.push(w.indent)
+    w.text.push(start)
+    w.whole(function, e)
+    w.text.push(end)
+}
+
+priv fn Writer.block(mut w: Writer, function: Function, block: Vec<Stmt>) {
+    let indent = w.indent.clone()
+    w.indent.push("  ")
+    for stmt in block { w.stmt(function, stmt) }
+    w.indent = indent
+}
+
+priv fn Writer.stmt(mut w: Writer, function: Function, stmt: Stmt) {
+    match stmt {
+        .Expr(e) => w.line(function, "", e, ";\n")
+        .Local(id, value) => {
+            let local = function.locals[id.to_u64()]
+            let start = "${local.ty.c_start()}${local.name}"
+            if value is .Some(e) {
+                w.line(function, "$start = ", e, ";\n")
+            } else {
+                w.text.push("${w.indent}$start;\n")
+            }
+        }
+        .Block(block) => {
+            w.text.push("${w.indent}{\n")
+            w.block(function, block)
+            w.text.push("${w.indent}}\n")
+        }
+        .If(condition, then, otherwise) => {
+            w.line(function, "if (", condition, ") {\n")
+            w.block(function, then)
+            if !otherwise.is_empty() {
+                w.text.push("${w.indent}} else {\n")
+                w.block(function, otherwise)
+            }
+            w.text.push("${w.indent}}\n")
+        }
+        .While(condition, block) => {
+            w.line(function, "while (", condition, ") {\n")
+            w.block(function, block)
+            w.text.push("${w.indent}}\n")
+        }
+        .Return(value) => {
+            if value is .Some(e) { w.line(function, "return ", e, ";\n") } else { w.text.push("${w.indent}return;\n") }
+        }
+        .TailCall(call) => {
+            w.text.push("${w.indent}$TAIL_CALL")
+            w.call(function, call)
+            w.text.push(";\n")
+        }
+        .Goto(label) => w.text.push("${w.indent}goto ${function.labels[label.to_u64()]};\n")
+        .Label(label) => w.text.push("${function.labels[label.to_u64()]}:;\n")
+        .Switch(value, cases) => {
+            w.line(function, "switch (", value, ") {\n")
+            for case in cases {
+                w.text.push("${w.indent}case ${hexadecimal(case.value.to_u64())}: goto ${function.labels[case.label.to_u64()]};\n")
+            }
+            w.text.push("${w.indent}}\n")
+        }
+        .Macro(call, _) => {
+            w.text.push(w.indent)
+            w.call(function, call)
+            w.text.push(";\n")
+        }
+    }
+}
+
+priv fn joined(parts: Vec<str>) -> str { if parts.is_empty() { "void" } else { std.text.join(parts, ", ") } }
+
+pub fn Declaration.prototype(declaration: Declaration) -> str {
+    let params = [param.c_start().trim_view().to_owned() for param in declaration.params]
+    let start = if declaration.noreturn { "_Noreturn " } else { "" }
+    "$start${declaration.ret.c_start()}${declaration.name}(${joined(params)});\n"
+}
+
+pub fn Function.c_text(function: Function) -> str {
+    let declaration = function.declaration
+    let count = declaration.params.len()
+    let params = ["${local.ty.c_start()}${local.name}" for local in function.locals.view_of()[..count]]
+    let start = match function.linkage {
+        .External => ""
+        .Static => "static "
+        .Inline => "static inline "
+    }
+    let w = Writer { text: "$start${declaration.ret.c_start()}${declaration.name}(${joined(params)})\n{\n" }
+    for stmt in function.body { w.stmt(function, stmt) }
+    w.text.push("}\n")
+    w.text
+}
+
+/// A macro that does what `function` does where it is used.
+pub fn Function.c_macro(function: Function) -> str {
+    let names = [local.name.clone() for local in function.locals]
+    let w = Writer { text: "#define ${function.declaration.name}(${std.text.join(names, ", ")})\ndo {\n" }
+    for stmt in function.body { w.stmt(function, stmt) }
+    "${w.text.replace("\n", " \\\n")}} while (0)\n"
+}
+
+/// WebAssembly has the places of the members as this program calculates them, which must be where C puts them.
+pub fn Record.c_text(record: Record) -> str {
+    let text = "struct ${record.name} {\n"
+    for member in record.members {
+        match member.ty {
+            .Int(kind) => text.push("  ${kind.c_name()} ${member.name};\n")
+            .Array(kind, count) => text.push("  ${kind.c_name()} ${member.name}[$count];\n")
+            .Struct(inner) => text.push("  struct ${inner.name} ${member.name};\n")
+        }
+    }
+    let size = "sizeof(struct ${record.name}) == ${record.size()}"
+    "$text};\n_Static_assert($size, \"$size\");\n"
+}
+
+priv fn write_numbers<T>(mut out: str, name: str, kind: IntKind, values: Vec<T>, show: fn(T) -> u64) {
+    out.push("static const ${kind.c_name()} $name[${values.len()}] = {")
+    for i in 0..values.len() {
+        out.push(if i % 16 == 0 { "\n  " } else { " " })
+        out.push("${hexadecimal(show(values[i]))},")
+    }
+    out.push("\n};\n")
+}
+
+pub fn Object.c_text(object: Object) -> str {
+    let out = ""
+    match object.contents {
+        .Bytes(values) => write_numbers(mut out, object.name, .U8, values, { value => value.to_u64() })
+        .Halves(values) => write_numbers(mut out, object.name, .U16, values, { value => value.to_u64() })
+        .Words(values) => write_numbers(mut out, object.name, .U32, values, { value => value.to_u64() })
+        .Zeros(record) => out.push("struct ${record.name} ${object.name};\n")
+    }
+    out
+}
+
+/// The definitions of the functions at each place in the table, which are all `void` and take a `param`.
+pub fn c_table(names: Vec<str>, param: str) -> str {
+    let out = "static void (*const $TABLE[${names.len()}])($param *) = {\n"
+    for name in names { out.push("  $name,\n") }
+    "$out};\n"
+}

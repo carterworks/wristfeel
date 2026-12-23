@@ -89,7 +89,7 @@ priv fn Checker.check(
     let text = dev.system.read_text("$start.blood")?
     let rules = Rules {
         entry,
-        translated: body.text,
+        translated: body.function.c_text(),
         instructions: function.body.insns.len(),
         registers: named_registers(function),
         sync,

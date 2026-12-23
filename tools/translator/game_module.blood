@@ -3,33 +3,96 @@ namespace translator
 
 priv const SUPPORTED_ROM_SHA1: str = "cf0215feddd38f19cd2d27bfa96dd4d742ba8bf7"
 
-priv fn module_sources(rom: [u8], database: Database) -> wasm.GeneratedC fails { Error } {
-    let sources = wasm.GeneratedC.new()
-    for symbol in wasm.GAME_EXPORTS { sources.add_export(symbol.clone()) }
-    for file in move translate(rom, database, false)? {
-        let File { name, text } = move file
-        if name.ends_with(".h") { sources.add_header(name, text) } else { sources.add_unit(name, text) }
-    }
-    sources.add_unit("z80_driver.c", translator.z80.driver_source(rom, database)?)
-    sources
+/// What the platform takes from the module.
+priv const EXPORTS: [str; 8] = [
+    "m68k_machine_bytes",
+    "m68k_resume",
+    "m68k_jump",
+    "m68k_must_not_interrupt",
+    "z80_is_driver_loaded",
+    "z80_is_translated_code",
+    "z80_run",
+    MACHINE_NAME,
+]
+
+/// The program, and the module that its functions go into, between `before` and `after`.
+priv struct Game {
+    program: Program
+    before: Vec<code.Function>
+    after: Vec<code.Function>
+    wasm: code.Module
 }
 
-priv fn emitted(move result: Result<Vec<u8>, wasm.Error>) -> Vec<u8> fails { Error } {
-    match move result {
-        .Ok(bytes) => bytes,
-        .Err(error) => fail Error { message: std.text.show(error) },
+priv fn failed(move error: code.Error) -> Error { Error { message: error.message } }
+
+priv fn imports() -> Vec<code.Declaration> {
+    let found = [MEMCMP]
+    for declaration in PLATFORM { found.push(declaration.clone()) }
+    for declaration in translator.z80.PLATFORM { found.push(declaration.clone()) }
+    found
+}
+
+priv fn Game.new(rom: [u8], database: Database) -> Game fails { Error } {
+    let program = analyzed(rom, database, [])?
+    let code.Unit { objects, functions: before, .. } = defer_set([])
+    before.append_move(status_functions())
+    before.append_move(memory_functions())
+    for index in segments_of(program, program.analysis.functions) {
+        objects.push(program.analysis.image.segments[index].expected_bytes())
     }
+    let code.Unit { objects: found, functions: after, .. } = jumps(program)?
+    objects.append_move(found)
+    let code.Unit { objects: sound, functions, .. } = translator.z80.driver(rom, database)?
+    objects.append_move(sound)
+    after.append_move(functions)
+
+    let declarations = [function.declaration.clone() for function in before]
+    for function in program.analysis.functions { declarations.push(translated(function.entry)) }
+    for function in after { declarations.push(function.declaration.clone()) }
+    let texts = program.trap_reasons()
+    texts.push(NOT_A_JUMP.clone())
+    let wasm = code.Module.new(code.Program {
+        imports: imports(), functions: declarations, objects, texts, table: program.table(), exports: EXPORTS.to_vec()
+    })
+    Game { program, before, after, wasm }
+}
+
+priv fn Game.encode(game: Game, function: code.Function) -> std.bytes.Bytes fails { Error } {
+    game.wasm.encode(function) catch { error => fail failed(move error) }
+}
+
+/// The code of the program's functions from one place up to another. No more than one is in memory at a time in
+/// any other form: all at once would be too much for the browser.
+priv fn Game.group(game: Game, group: (u64, u64)) -> std.bytes.Bytes fails { Error } {
+    let encoded = std.bytes.Bytes.new()
+    for i in group.0..group.1 {
+        let function = game.program.analysis.functions[i]
+        let body = game.program.function_body(function, translated(function.entry).name)?.function
+        encoded.push_bytes(game.encode(body)?)
+    }
+    encoded
+}
+
+priv fn Game.finish(game: Game, move groups: Vec<std.bytes.Bytes>) -> Vec<u8> fails { Error } {
+    let parts = [game.encode(function)? for function in game.before]
+    parts.append_move(groups)
+    for function in game.after { parts.push(game.encode(function)?) }
+    game.wasm.finish(parts) catch { error => fail failed(move error) }
 }
 
 /// Needs neither threads nor files, so that it can run in the browser, which brings the texts of [[DATABASE_FILES]].
 pub fn side_module(rom: [u8], database: Database) -> Vec<u8> fails { Error } {
-    emitted(try wasm.emit_side_module(module_sources(rom, database)?))?
+    let game = Game.new(rom, database)?
+    game.finish([game.group(group)? for group in game.program.groups()])?
 }
 
 /// The same module as [[side_module]], sooner.
 pub fn side_module_in_parallel(rom: [u8], database: Database) -> Vec<u8> needs { std.tasks.Tasks } fails { Error } {
-    let sources = module_sources(rom, database)?
-    emitted(try wasm.emit_side_module_in_parallel(sources))?
+    let game = Game.new(rom, database)?
+    let encoded = std.tasks.par_map_dynamic(game.program.groups(), 1) { group => try game.group(group) }
+    let groups: Vec<std.bytes.Bytes> = []
+    for group in move encoded { groups.push(group?) }
+    game.finish(groups)?
 }
 
 /// The [[side_module]] of a file that a player chose, which may be another ROM.

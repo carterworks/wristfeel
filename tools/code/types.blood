@@ -1,0 +1,130 @@
+/// The types of values and of what lies in memory.
+namespace code
+
+@derive(Copy, Eq, Hash)
+pub enum IntKind { I8, U8, I16, U16, I32, U32, I64, U64 }
+
+fn IntKind.bits(kind: IntKind) -> u32 {
+    match kind {
+        .I8 | .U8 => 8
+        .I16 | .U16 => 16
+        .I32 | .U32 => 32
+        .I64 | .U64 => 64
+    }
+}
+
+fn IntKind.signed(kind: IntKind) -> bool {
+    match kind {
+        .I8 | .I16 | .I32 | .I64 => true
+        .U8 | .U16 | .U32 | .U64 => false
+    }
+}
+
+fn IntKind.is_wide(kind: IntKind) -> bool { kind is .I64 | .U64 }
+
+fn IntKind.bytes(kind: IntKind) -> u32 { kind.bits() / 8 }
+
+fn IntKind.promote(kind: IntKind) -> IntKind { if kind.bits() < 32 { .I32 } else { kind } }
+
+/// The type in which C calculates with a `first` and a `second`.
+fn IntKind.common(first: IntKind, second: IntKind) -> IntKind {
+    let a = first.promote()
+    let b = second.promote()
+    if a == b { return a }
+    if a.signed() == b.signed() { return if a.bits() >= b.bits() { a } else { b } }
+    let (unsigned, signed) = if a.signed() { (b, a) } else { (a, b) }
+    if unsigned.bits() >= signed.bits() { unsigned } else { signed }
+}
+
+fn IntKind.normalize(kind: IntKind, value: i64) -> i64 {
+    match kind {
+        .I8 => value.to_i8().to_i64()
+        .U8 => value.to_u8().to_i64()
+        .I16 => value.to_i16().to_i64()
+        .U16 => value.to_u16().to_i64()
+        .I32 => value.to_i32().to_i64()
+        .U32 => value.to_u32().to_i64()
+        .I64 | .U64 => value
+    }
+}
+
+/// The type of a parameter, a local or a result. A pointer has the name of what it points to in C.
+pub enum Type { Void, Int(IntKind), Size, Pointer(str) }
+
+/// What an expression gives.
+@derive(Copy, Eq, Hash)
+enum ValueType { Void, Int(IntKind), Pointer }
+
+/// WebAssembly's memory has 32-bit addresses, and so sizes.
+fn Type.value_type(ty: Type) -> ValueType {
+    match ty {
+        .Void => .Void
+        .Int(kind) => .Int(kind)
+        .Size => .Int(.U32)
+        .Pointer(_) => .Pointer
+    }
+}
+
+fn ValueType.is_wide(ty: ValueType) -> bool { ty is .Int(kind) && kind.is_wide() }
+
+/// The type of a pointer counts as the number it is in WebAssembly.
+fn ValueType.int_kind(ty: ValueType) -> IntKind { if ty is .Int(kind) { kind } else { .U32 } }
+
+pub enum MemberType { Int(IntKind), Array(IntKind, u32), Struct(Record) }
+
+pub struct Member { pub name: str, pub ty: MemberType }
+
+/// A struct in C.
+pub struct Record { pub name: str, pub members: Vec<Member> }
+
+/// Where a member lies in its struct, and what one of its numbers is.
+pub struct Field { name: str, kind: IntKind, offset: u32 }
+
+fn align_up(value: u32, align: u32) -> u32 { (value + align - 1) / align * align }
+
+fn MemberType.align(ty: MemberType) -> u32 {
+    match ty {
+        .Int(kind) => kind.bytes()
+        .Array(kind, _) => kind.bytes()
+        .Struct(record) => record.align()
+    }
+}
+
+fn MemberType.size(ty: MemberType) -> u32 {
+    match ty {
+        .Int(kind) => kind.bytes()
+        .Array(kind, count) => kind.bytes() * count
+        .Struct(record) => record.size()
+    }
+}
+
+fn Record.align(record: Record) -> u32 {
+    let align: u32 = 1
+    for member in record.members { align = std.num.max(align, member.ty.align()) }
+    align
+}
+
+pub fn Record.size(record: Record) -> u32 {
+    let end: u32 = 0
+    for member in record.members { end = align_up(end, member.ty.align()) + member.ty.size() }
+    align_up(end, record.align())
+}
+
+/// For constants, where a name that is not a member's stops the build.
+pub fn Record.field(record: Record, name: str) -> Field {
+    let end: u32 = 0
+    for member in record.members {
+        let offset = align_up(end, member.ty.align())
+        if member.name == name {
+            let kind: IntKind = match member.ty {
+                .Int(kind) => kind
+                .Array(kind, _) => kind
+                .Struct(_) => .U8
+            }
+            return Field { name: name.clone(), kind, offset }
+        }
+        end = offset + member.ty.size()
+    }
+    assert false
+    Field { name: "", kind: .U8, offset: 0 }
+}

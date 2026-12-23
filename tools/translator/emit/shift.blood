@@ -4,88 +4,86 @@ namespace translator
 @derive(Copy, Eq)
 priv enum Shift { Asl, Asr, Lsl, Lsr, Rol, Ror, Roxl }
 
-priv fn set_cx(mut body: Body, expression: str) { body.line("c->x = c->c = (uint8_t)($expression);") }
-
-priv fn clear_v(mut body: Body) { body.line("c->v = 0;") }
-
 /// The `count` highest bits of `size`.
 priv fn top_bits(size: Size, count: u32) -> u32 {
     if count >= size.bits() { size.mask() } else { size.mask() ^ ((1u32 << (size.bits() - count)) - 1) }
 }
 
-priv fn top_bits_expression(size: Size, count: str) -> str {
-    "(${size.mask_literal()} ^ ((1u << (${size.bits()} - $count)) - 1u))"
+/// As [[top_bits]], for a number that only the running program knows.
+priv fn top_bits_of(size: Size, count: code.Expr) -> code.Expr {
+    let below = code.bits(1).shl(width(size).sub(count)).sub(code.bits(1))
+    size.mask_bits().xor(below)
 }
 
-priv fn sign_literal(size: Size) -> str { u32_literal(top_bits(size, 1)) }
+priv fn width(size: Size) -> code.Expr { code.int(size.bits().to_i64()) }
 
-priv fn rotate_through_x(mut body: Body, size: Size, count: u32, src: str) -> str {
-    let bits = size.bits()
-    let wide_mask = hex((2i64 << bits.to_i64()) - 1, 1)
-    let x = body.define("x", "c->x")
-    let wide = body.new_local("wide")
-    body.line("uint64_t $wide = (uint64_t)$src | ((uint64_t)$x << $bits);")
-    let result = body.new_local("wide_res")
-    let rotated = "($wide << $count) | ($wide >> ($bits + 1 - ($count)))"
-    body.line("uint64_t $result = ($rotated) & 0x${wide_mask}ull;")
-    set_cx(mut body, "($result >> $bits) & 1u")
-    clear_v(mut body)
-    body.mask_result("(uint32_t)$result", size)
+priv fn sign_bit(size: Size) -> code.Expr { code.bits(top_bits(size, 1)) }
+
+/// The bit of `value` that lies `distance` from the lowest.
+priv fn bit_at(value: code.Expr, distance: code.Expr) -> code.Expr { value.shr(distance).and(code.bits(1)) }
+
+priv fn rotate_through_x(mut body: Body, size: Size, count: u32, src: code.Expr) -> code.Expr {
+    let bits = width(size)
+    let left = code.int(count.to_i64())
+    let x = body.define("x", cpu(EXTEND))
+    let wide = body.code.define("wide", .U64, src.to(.U64).or(x.to(.U64).shl(bits)))
+    let rotated = wide.shl(left).or(wide.shr(bits.add(code.int(1)).sub(left)))
+    let result = body.code.define("wide_res", .U64, rotated.and(code.wide_bits((2u64 << size.bits().to_u64()) - 1)))
+    set_xc(mut body, bit_at(result, bits))
+    body.clear(OVERFLOW)
+    body.mask_result(result, size)
 }
 
-priv fn rotate(mut body: Body, left: bool, size: Size, count: u32, src: str) -> str {
+priv fn rotate(mut body: Body, left: bool, size: Size, count: u32, src: code.Expr) -> code.Expr {
     let bits = size.bits()
-    let amount = count % bits
-    let rest = bits - amount
-    let res = if amount == 0 {
+    let amount = code.int((count % bits).to_i64())
+    let rest = code.int((bits - count % bits).to_i64())
+    let res = if count % bits == 0 {
         src.clone()
     } else if left {
-        body.mask_result("($src << $amount) | ($src >> $rest)", size)
+        body.mask_result(src.shl(amount).or(src.shr(rest)), size)
     } else {
-        body.mask_result("($src >> $amount) | ($src << $rest)", size)
+        body.mask_result(src.shr(amount).or(src.shl(rest)), size)
     }
     let carry_bit = if left { bits.to_i64() - count.to_i64() } else { count.to_i64() - 1 }
-    body.line("c->c = (uint8_t)(($src >> $carry_bit) & 1u);")
-    clear_v(mut body)
+    body.set(cpu(CARRY), bit_at(src, code.int(carry_bit)))
+    body.clear(OVERFLOW)
     res
 }
 
 /// Defines and returns the result of a shift by a number known in advance.
-priv fn shift(mut body: Body, kind: Shift, size: Size, count: u32, src: str) -> str {
-    let bits = size.bits()
-    let out_of_top = bits.to_i64() - count.to_i64()
-    let below = count.to_i64() - 1
+priv fn shift(mut body: Body, kind: Shift, size: Size, count: u32, src: code.Expr) -> code.Expr {
+    let distance = code.int(count.to_i64())
+    let out_of_top = code.int(size.bits().to_i64() - count.to_i64())
+    let below = code.int(count.to_i64() - 1)
     let res = match kind {
         .Roxl => rotate_through_x(mut body, size, count, src),
         .Rol | .Ror => rotate(mut body, kind == .Rol, size, count, src),
         .Asl => {
-            let res = body.mask_result("$src << $count", size)
-            set_cx(mut body, "($src >> $out_of_top) & 1u")
-            let top = u32_literal(top_bits(size, count + 1))
-            if count >= bits {
-                body.line("c->v = (uint8_t)(($src & $top) != 0);")
-            } else {
-                body.line("c->v = (uint8_t)(($src & $top) != 0 && ($src & $top) != $top);")
-            }
+            let res = body.mask_result(src.shl(distance), size)
+            set_xc(mut body, bit_at(src, out_of_top))
+            let top = code.bits(top_bits(size, count + 1))
+            let changes = src.and(top).ne(code.int(0))
+            body.set(cpu(OVERFLOW), if count >= size.bits() { changes } else { changes.both(src.and(top).ne(top)) })
             res
         }
         .Asr => {
-            let fill = u32_literal(top_bits(size, count))
-            let res = body.mask_result("($src >> $count) | (($src & ${sign_literal(size)}) ? $fill : 0u)", size)
-            set_cx(mut body, "($src >> $below) & 1u")
-            clear_v(mut body)
+            let fill = src.and(sign_bit(size)).choose(code.bits(top_bits(size, count)), code.bits(0))
+            let res = body.mask_result(src.shr(distance).or(fill), size)
+            set_xc(mut body, bit_at(src, below))
+            body.clear(OVERFLOW)
             res
         }
         .Lsr => {
-            let res = body.mask_result("$src >> $count", size)
-            set_cx(mut body, "($src >> $below) & 1u")
-            clear_v(mut body)
+            let res = body.mask_result(src.shr(distance), size)
+            set_xc(mut body, bit_at(src, below))
+            body.clear(OVERFLOW)
             res
         }
         .Lsl => {
-            let res = body.mask_result("$src << $count", size)
-            set_cx(mut body, "($src >> $out_of_top) & 1u")
-            clear_v(mut body)
+            let res = body.mask_result(src.shl(distance), size)
+            set_xc(mut body, bit_at(src, out_of_top))
+            body.clear(OVERFLOW)
             res
         }
     }
@@ -94,58 +92,58 @@ priv fn shift(mut body: Body, kind: Shift, size: Size, count: u32, src: str) -> 
 }
 
 /// A shift by the local `count`, which is neither zero nor beyond the operand.
-priv fn shift_by_few(mut body: Body, kind: Shift, size: Size, count: str, src: str) -> str {
-    let bits = size.bits()
+priv fn shift_by_few(mut body: Body, kind: Shift, size: Size, count: code.Expr, src: code.Expr) -> code.Expr {
+    let out_of_top = width(size).sub(count)
+    let below = count.sub(code.int(1))
     match kind {
         .Asl => {
-            let res = body.mask_result("$src << $count", size)
-            set_cx(mut body, "($src >> ($bits - $count)) & 1u")
-            let top = top_bits_expression(size, "($count + 1)")
-            body.line("c->v = (uint8_t)(($src & $top) != 0 && ($src & $top) != $top);")
+            let res = body.mask_result(src.shl(count), size)
+            set_xc(mut body, bit_at(src, out_of_top))
+            let top = top_bits_of(size, count.add(code.int(1)))
+            body.set(cpu(OVERFLOW), src.and(top).ne(code.int(0)).both(src.and(top).ne(top)))
             res
         }
         .Asr => {
-            let fill = top_bits_expression(size, count)
-            let res = body.mask_result("($src >> $count) | (($src & ${sign_literal(size)}) ? $fill : 0u)", size)
-            set_cx(mut body, "($src >> ($count - 1)) & 1u")
-            clear_v(mut body)
+            let fill = src.and(sign_bit(size)).choose(top_bits_of(size, count), code.bits(0))
+            let res = body.mask_result(src.shr(count).or(fill), size)
+            set_xc(mut body, bit_at(src, below))
+            body.clear(OVERFLOW)
             res
         }
         .Lsr => {
-            let res = body.mask_result("(uint32_t)((uint64_t)$src >> $count)", size)
-            set_cx(mut body, "($src >> ($count - 1)) & 1u")
-            clear_v(mut body)
+            let res = body.mask_result(src.to(.U64).shr(count), size)
+            set_xc(mut body, bit_at(src, below))
+            body.clear(OVERFLOW)
             res
         }
         _ => {
-            let res = body.mask_result("(uint32_t)(((uint64_t)$src << $count) & ${size.mask_literal()})", size)
-            set_cx(mut body, "($src >> ($bits - $count)) & 1u")
-            clear_v(mut body)
+            let res = body.mask_result(src.to(.U64).shl(count).and(size.mask_bits()), size)
+            set_xc(mut body, bit_at(src, out_of_top))
+            body.clear(OVERFLOW)
             res
         }
     }
 }
 
 /// A shift by the local `count` that leaves nothing of the operand but its sign.
-priv fn shift_by_many(mut body: Body, kind: Shift, size: Size, count: str, src: str) -> str {
-    let bits = size.bits()
+priv fn shift_by_many(mut body: Body, kind: Shift, size: Size, count: code.Expr, src: code.Expr) -> code.Expr {
     match kind {
         .Asl => {
-            let res = body.mask_result("0u", size)
-            set_cx(mut body, "(($count == $bits) ? ($src & 1u) : 0u)")
-            body.line("c->v = (uint8_t)(($src != 0));")
+            let res = body.mask_result(code.bits(0), size)
+            set_xc(mut body, count.eq(width(size)).choose(src.and(code.bits(1)), code.bits(0)))
+            body.set(cpu(OVERFLOW), src.ne(code.int(0)))
             res
         }
         .Asr => {
-            let res = body.mask_result("($src & ${sign_literal(size)}) ? ${size.mask_literal()} : 0u", size)
-            set_cx(mut body, "($src >> ${bits - 1}) & 1u")
-            clear_v(mut body)
+            let res = body.mask_result(src.and(sign_bit(size)).choose(size.mask_bits(), code.bits(0)), size)
+            set_xc(mut body, bit_at(src, size.sign_shift()))
+            body.clear(OVERFLOW)
             res
         }
         _ => {
-            let res = body.mask_result("0u", size)
-            set_cx(mut body, "0u")
-            clear_v(mut body)
+            let res = body.mask_result(code.bits(0), size)
+            set_xc(mut body, code.bits(0))
+            body.clear(OVERFLOW)
             res
         }
     }
@@ -156,31 +154,35 @@ priv fn shift_by_register(mut body: Body, at: Place, kind: Shift) fails { Error 
     let size = at.size()?
     let destination = at.destination(size)?
     let count = materialize(mut body, at, at.source(.Long)?, .None, "count")?
-    body.line("$count &= 0x3Fu;")
-    body.add_cycles("2 * $count")
-    body.line("if ($count != 0) m68k_refresh_skip(c, 14 * $count);")
+    body.code.keep_bits(count, code.bits(0x3F))
+    body.add_cycles(code.int(2).mul(count))
+    body.code.open()
+    refresh_skip(mut body, code.int(2 * CLOCKS).mul(count))
+    let skip = body.code.close()
+    body.code.when(count.ne(code.int(0)), skip)
     let source = materialize(mut body, at, destination, .None, "src")?
 
-    body.line("if ($count == 0) {")
-    body.nest()
-    body.line("c->c = 0;")
-    clear_v(mut body)
+    body.code.open()
+    body.clear(CARRY)
+    body.clear(OVERFLOW)
     set_nz(mut body, source, size)
-    body.unnest()
-    let comparison = if kind is .Asl | .Asr { "<" } else { "<=" }
-    body.line("} else if ($count $comparison ${size.bits()}) {")
-    body.nest()
+    let by_none = body.code.close()
+    body.code.open()
     let few = shift_by_few(mut body, kind, size, count, source)
     set_nz(mut body, few, size)
     ea_write(mut body, at, destination, few, .None)?
-    body.unnest()
-    body.line("} else {")
-    body.nest()
+    let by_few = body.code.close()
+    body.code.open()
     let many = shift_by_many(mut body, kind, size, count, source)
     set_nz(mut body, many, size)
     ea_write(mut body, at, destination, many, .None)?
-    body.unnest()
-    body.line("}")
+    let by_many = body.code.close()
+
+    let is_few = if kind is .Asl | .Asr { count.lt(width(size)) } else { count.le(width(size)) }
+    body.code.open()
+    body.code.when_else(is_few, by_few, by_many)
+    let by_some = body.code.close()
+    body.code.when_else(count.eq(code.int(0)), by_none, by_some)
 }
 
 priv fn emit_shift(mut body: Body, at: Place, kind: Shift) fails { Error } {
@@ -197,7 +199,7 @@ priv fn emit_shift(mut body: Body, at: Place, kind: Shift) fails { Error } {
     }
     let size = at.size()?
     let destination = at.destination(size)?
-    body.add_cycles("${2 * by.value}")
+    body.add_cycles(code.int(2 * by.value.to_i64()))
     let source = materialize(mut body, at, destination, .None, "src")?
     let res = shift(mut body, kind, size, by.value, source)
     ea_write(mut body, at, destination, res, .None)?

@@ -1,4 +1,4 @@
-/// Writes the C of one Z80 instruction.
+/// The code of one Z80 instruction.
 namespace translator.z80
 
 priv const CARRY: u8 = 0x01
@@ -9,13 +9,42 @@ priv const HALF_CARRY: u8 = 0x10
 /// Two bits without a meaning, which most operations copy from their result.
 priv const COPIED: u8 = 0x28
 
-priv const BC: str = "(uint16_t)((z->b << 8) | z->c)"
-priv const DE: str = "(uint16_t)((z->d << 8) | z->e)"
-priv const HL: str = "(uint16_t)((z->h << 8) | z->l)"
+const PC: code.Field = translator.Z80.field("pc")
+const CYCLES: code.Field = translator.Z80.field("cycles")
+const STOP_AT: code.Field = translator.Z80.field("stop_at")
+priv const A: code.Field = translator.Z80.field("a")
+priv const F: code.Field = translator.Z80.field("f")
+priv const B: code.Field = translator.Z80.field("b")
+priv const C: code.Field = translator.Z80.field("c")
+priv const D: code.Field = translator.Z80.field("d")
+priv const E: code.Field = translator.Z80.field("e")
+priv const H: code.Field = translator.Z80.field("h")
+priv const L: code.Field = translator.Z80.field("l")
+priv const IX: code.Field = translator.Z80.field("ix")
+priv const IY: code.Field = translator.Z80.field("iy")
+priv const SP: code.Field = translator.Z80.field("sp")
+/// The register WZ, which no program reads directly.
+priv const WZ: code.Field = translator.Z80.field("wz")
+
+/// The registers that EX AF and EXX exchange with their second ones.
+priv const ACCUMULATOR_AND_FLAGS: [(code.Field, code.Field); 2] = [
+    (A, translator.Z80.field("a2"))
+    (F, translator.Z80.field("f2"))
+]
+priv const OTHERS: [(code.Field, code.Field); 6] = [
+    (B, translator.Z80.field("b2"))
+    (C, translator.Z80.field("c2"))
+    (D, translator.Z80.field("d2"))
+    (E, translator.Z80.field("e2"))
+    (H, translator.Z80.field("h2"))
+    (L, translator.Z80.field("l2"))
+]
+
+priv const LOGIC_FLAGS: str = "logic_flags"
 
 /// The flags for each result of a logical operation. The driver polls the sound chip with one, too often for a
 /// call to a function.
-priv fn logic_flags() -> Vec<u8> {
+fn logic_flags() -> code.Object {
     let flags: Vec<u8> = []
     for i in 0..256 {
         let result = i.to_u8()
@@ -23,31 +52,18 @@ priv fn logic_flags() -> Vec<u8> {
         let parity = if result.popcount() % 2 == 0 { PARITY } else { 0 }
         flags.push(result & (SIGN | COPIED) | zero | parity)
     }
-    flags
+    code.Object { name: LOGIC_FLAGS, contents: .Bytes(flags) }
 }
 
-priv fn hex8(value: i64) -> str { "0x${translator.hex(value, 2)}" }
+priv fn number(value: i64) -> code.Expr { code.int(value) }
 
-priv fn hex16(value: i64) -> str { "0x${translator.hex(value, 4)}" }
+/// `high` and `low` as one word.
+priv fn word(high: code.Expr, low: code.Expr) -> code.Expr { high.shl(number(8)).or(low).to(.U16) }
 
-priv fn label(addr: u16) -> str { "L_${translator.hex(addr.to_i64(), 4)}" }
-
-priv fn condition(cond: str) -> str fails { translator.Error } {
-    match cond {
-        "nz" => "!(z->f & ${hex8(ZERO.to_i64())})",
-        "z" => "(z->f & ${hex8(ZERO.to_i64())})",
-        "nc" => "!(z->f & ${hex8(CARRY.to_i64())})",
-        "c" => "(z->f & ${hex8(CARRY.to_i64())})",
-        "po" => "!(z->f & ${hex8(PARITY.to_i64())})",
-        "pe" => "(z->f & ${hex8(PARITY.to_i64())})",
-        "p" => "!(z->f & ${hex8(SIGN.to_i64())})",
-        "m" => "(z->f & ${hex8(SIGN.to_i64())})",
-        _ => fail translator.Error { message: "unknown condition $cond" },
-    }
-}
+priv fn read(addr: code.Expr) -> code.Expr { READ.call([addr.clone()]) }
 
 /// An instruction among the others.
-priv struct Place {
+struct Place {
     insn: view Insn
     /// Every translated address.
     labels: view Set<i64>
@@ -55,54 +71,66 @@ priv struct Place {
     mutable: view Set<i64>
 }
 
-/// The C of an instruction as it grows.
-priv struct Body {
-    text: str = ""
-    indent: str = "    "
-    /// The locals named so far.
-    locals: u64 = 0
-    /// The cycles every path through the instruction costs, charged once at its start.
-    base: i64
-    /// What the path that costs the least costs.
-    least: Option<i64> = .None
+/// The function as it grows, and an instruction in it.
+struct Body {
+    code: code.Body
+    /// The processor.
+    z: code.Expr
+    /// The label of each translated address.
+    labels: Map<i64, u32>
+    /// The cycles charged at the start of the instruction, for every path through it.
+    base: i64 = 0
 }
 
-priv fn Body.line(mut body: Body, line: str) {
-    body.text.push(body.indent)
-    body.text.push(line)
-    body.text.push("\n")
+fn Body.get(body: Body, field: code.Field) -> code.Expr { body.z.field(field) }
+
+fn Body.set(mut body: Body, field: code.Field, value: code.Expr) { body.code.set(body.z.field(field), value) }
+
+priv fn Body.write(mut body: Body, addr: code.Expr, value: code.Expr) { body.code.run(WRITE.call([addr.clone(), value.clone()])) }
+
+/// What a function of the platform's does with the processor.
+priv fn Body.call(body: Body, declaration: code.Declaration, args: [code.Expr]) -> code.Expr {
+    let all: Vec<code.Expr> = [body.z.clone()]
+    for arg in args { all.push(arg.clone()) }
+    declaration.call(all)
 }
 
-/// Opens a block that runs if `holds`.
-priv fn Body.open(mut body: Body, holds: str) {
-    body.line("if ($holds) {")
-    body.indent = "        "
+priv fn Body.flag(body: Body, flag: u8) -> code.Expr { body.get(F).and(number(flag.to_i64())) }
+
+priv fn Body.condition(body: Body, cond: str) -> code.Expr fails { translator.Error } {
+    match cond {
+        "nz" => body.flag(ZERO).is_zero(),
+        "z" => body.flag(ZERO),
+        "nc" => body.flag(CARRY).is_zero(),
+        "c" => body.flag(CARRY),
+        "po" => body.flag(PARITY).is_zero(),
+        "pe" => body.flag(PARITY),
+        "p" => body.flag(SIGN).is_zero(),
+        "m" => body.flag(SIGN),
+        _ => fail translator.Error { message: "unknown condition $cond" },
+    }
 }
 
-priv fn Body.close(mut body: Body) {
-    body.indent = "    "
-    body.line("}")
+fn Body.add_cycles(mut body: Body, cost: i64) {
+    if cost != 0 { body.code.add_to(body.get(CYCLES), number(cost)) }
 }
-
-priv fn Body.new_local(mut body: Body, hint: str) -> str {
-    let name = "$hint${body.locals}"
-    body.locals += 1
-    name
-}
-
-priv fn Body.add_cycles(mut body: Body, cost: i64) { if cost != 0 { body.line("z->cycles += $cost;") } }
 
 /// Charges what one path costs in all.
-priv fn Body.charge(mut body: Body, cost: i64) {
-    body.least = .Some(if body.least is .Some(least) { std.num.min(least, cost) } else { cost })
-    body.add_cycles(cost - body.base)
+priv fn Body.charge(mut body: Body, cost: i64) { body.add_cycles(cost - body.base) }
+
+priv fn Body.set_wz(mut body: Body, value: u16) { body.set(WZ, number(value.to_i64())) }
+
+/// Goes on at a translated instruction, whose code does not need PC to be right.
+priv fn Body.repeat(mut body: Body, target: u16) fails { translator.Error } {
+    let .Some(label) = body.labels.get_cloned(target.to_i64()) else {
+        fail translator.Error { message: "no label for ${translator.hex(target.to_i64(), 4)}" }
+    }
+    body.code.go_to(label)
 }
 
-priv fn Body.set_wz(mut body: Body, value: u16) { body.line("z->wz = ${hex16(value.to_i64())};") }
-
-priv fn Body.go_to(mut body: Body, target: u16) {
-    body.line("z->pc = ${hex16(target.to_i64())};")
-    body.line("goto ${label(target)};")
+priv fn Body.go_to(mut body: Body, target: u16) fails { translator.Error } {
+    body.set(PC, number(target.to_i64()))
+    body.repeat(target)?
 }
 
 priv fn Place.target(at: Place, what: str) -> u16 fails { translator.Error } {
@@ -115,126 +143,140 @@ priv fn Place.target(at: Place, what: str) -> u16 fails { translator.Error } {
 }
 
 priv fn Body.return_from_call(mut body: Body) {
-    body.line("uint8_t low = z80_read8(z->sp);")
-    body.line("z->sp++;")
-    body.line("z->pc = (uint16_t)(low | (z80_read8(z->sp) << 8));")
-    body.line("z->sp++;")
-    body.line("z->wz = z->pc;")
+    let low = body.code.define("low", .U8, read(body.get(SP)))
+    body.code.add_to(body.get(SP), number(1))
+    body.set(PC, word(read(body.get(SP)), low))
+    body.code.add_to(body.get(SP), number(1))
+    body.set(WZ, body.get(PC))
 }
 
-priv fn is_reg8(name: str) -> bool { name is "a" | "b" | "c" | "d" | "e" | "h" | "l" }
+priv fn register(name: str) -> Option<code.Field> {
+    match name {
+        "a" => .Some(A),
+        "b" => .Some(B),
+        "c" => .Some(C),
+        "d" => .Some(D),
+        "e" => .Some(E),
+        "h" => .Some(H),
+        "l" => .Some(L),
+        _ => .None,
+    }
+}
 
 priv fn is_indexed(name: str) -> bool { name is "(ix+d)" | "(iy+d)" }
 
-priv fn pair(name: str) -> str fails { translator.Error } {
+/// The two registers that make a pair.
+priv fn halves(name: str) -> Option<(code.Field, code.Field)> {
     match name {
-        "bc" => BC.clone(),
-        "de" => DE.clone(),
-        "hl" => HL.clone(),
-        "ix" | "iy" | "sp" => "z->$name",
+        "bc" => .Some((B, C)),
+        "de" => .Some((D, E)),
+        "hl" => .Some((H, L)),
+        _ => .None,
+    }
+}
+
+priv fn wide_register(name: str) -> code.Field fails { translator.Error } {
+    match name {
+        "ix" => IX,
+        "iy" => IY,
+        "sp" => SP,
         _ => fail translator.Error { message: "not a register pair: $name" },
     }
 }
 
-priv fn set_pair(mut body: Body, name: str, value: str) {
-    if !(name is "bc" | "de" | "hl") {
-        body.line("z->$name = $value;")
+priv fn Body.pair(body: Body, name: str) -> code.Expr fails { translator.Error } {
+    let .Some((high, low)) = halves(name) else { return body.get(wide_register(name)?) }
+    word(body.get(high), body.get(low))
+}
+
+priv fn Body.set_pair(mut body: Body, name: str, value: code.Expr) fails { translator.Error } {
+    let .Some((high, low)) = halves(name) else {
+        body.set(wide_register(name)?, value)
         return
     }
-    let local = body.new_local("pair")
-    body.line("uint16_t $local = $value;")
-    body.line("z->${name[..1]} = (uint8_t)($local >> 8);")
-    body.line("z->${name[1..]} = (uint8_t)$local;")
+    let pair = body.code.define("pair", .U16, value)
+    body.set(high, pair.shr(number(8)))
+    body.set(low, pair)
 }
 
 /// The address of a byte of the instruction, if the driver changes it.
-priv fn Place.mutable_byte(at: Place, offset: i64) -> Option<str> {
+priv fn Place.mutable_byte(at: Place, offset: i64) -> Option<code.Expr> {
     let addr = at.insn.addr.to_i64() + offset & 0xFFFF
-    if at.mutable.contains(addr) { .Some(hex16(addr)) } else { .None }
+    if at.mutable.contains(addr) { .Some(number(addr)) } else { .None }
 }
 
-priv fn Place.imm8(at: Place, offset: i64) -> str {
-    if at.mutable_byte(offset) is .Some(addr) { return "z80_read8($addr)" }
-    hex8(at.insn.imm.to_i64())
+priv fn Place.imm8(at: Place, offset: i64) -> code.Expr {
+    if at.mutable_byte(offset) is .Some(addr) { return read(addr) }
+    number(at.insn.imm.to_i64())
 }
 
 /// The word at the end of the instruction.
-priv fn Place.imm16(at: Place) -> str {
+priv fn Place.imm16(at: Place) -> code.Expr {
     let offset = at.insn.length.to_i64() - 2
     if at.mutable_byte(offset).is_some() || at.mutable_byte(offset + 1).is_some() {
-        let low = hex16(at.insn.addr.to_i64() + offset & 0xFFFF)
-        let high = hex16(at.insn.addr.to_i64() + offset + 1 & 0xFFFF)
-        return "(uint16_t)(z80_read8($low) | (z80_read8($high) << 8))"
+        let low = read(number(at.insn.addr.to_i64() + offset & 0xFFFF))
+        let high = read(number(at.insn.addr.to_i64() + offset + 1 & 0xFFFF))
+        return low.or(high.shl(number(8))).to(.U16)
     }
-    hex16(at.insn.imm.to_i64())
+    number(at.insn.imm.to_i64())
 }
 
-priv fn Place.address(at: Place, name: str) -> str fails { translator.Error } {
+priv fn Body.address(body: Body, at: Place, name: str) -> code.Expr fails { translator.Error } {
     match name {
-        "(hl)" => HL.clone(),
-        "(bc)" => BC.clone(),
-        "(de)" => DE.clone(),
+        "(hl)" => body.pair("hl")?,
+        "(bc)" => body.pair("bc")?,
+        "(de)" => body.pair("de")?,
         "(ix+d)" | "(iy+d)" => {
-            let disp = if at.mutable_byte(2) is .Some(addr) { "(int8_t)z80_read8($addr)" } else { "${at.insn.disp}" }
-            "(uint16_t)(z->${name[1..3]} + $disp)"
+            let disp = number(at.insn.disp.to_i64())
+            if at.mutable_byte(2) is .Some(addr) { disp = read(addr).to(.I8) }
+            body.pair(name[1..3])?.add(disp).to(.U16)
         }
         _ => fail translator.Error { message: "not a memory operand: $name" },
     }
 }
 
-/// Defines a local with the address of an operand on IX or IY.
-priv fn indexed_address(mut body: Body, at: Place, name: str) -> str fails { translator.Error } {
-    let local = body.new_local("ea")
-    body.line("uint16_t $local = ${at.address(name)?};")
-    body.line("z->wz = $local;")
-    local
+/// The address of an operand. One on IX or IY goes into WZ as well.
+priv fn Body.operand_address(mut body: Body, at: Place, name: str) -> code.Expr fails { translator.Error } {
+    let place = body.address(at, name)?
+    if !is_indexed(name) { return place }
+    let addr = body.code.define("ea", .U16, place)
+    body.set(WZ, addr)
+    addr
 }
 
-priv fn read_operand(mut body: Body, at: Place, name: str) -> str fails { translator.Error } {
-    if is_reg8(name) { return "z->$name" }
+priv fn read_operand(mut body: Body, at: Place, name: str) -> code.Expr fails { translator.Error } {
+    if register(name) is .Some(field) { return body.get(field) }
     if name == "n" { return at.imm8(1) }
-    let addr = if is_indexed(name) { indexed_address(mut body, at, name)? } else { at.address(name)? }
-    "z80_read8($addr)"
+    read(body.operand_address(at, name)?)
 }
 
-priv fn write_operand(mut body: Body, at: Place, name: str, value: str) fails { translator.Error } {
-    if is_reg8(name) {
-        body.line("z->$name = $value;")
+priv fn write_operand(mut body: Body, at: Place, name: str, value: code.Expr) fails { translator.Error } {
+    if register(name) is .Some(field) {
+        body.set(field, value)
         return
     }
-    let addr = if is_indexed(name) { indexed_address(mut body, at, name)? } else { at.address(name)? }
-    body.line("z80_write8($addr, $value);")
+    let addr = body.operand_address(at, name)?
+    body.write(addr, value)
 }
 
 /// Replaces the destination with what the function `change` makes of it.
-priv fn modify(mut body: Body, at: Place, change: str) fails { translator.Error } {
+priv fn modify(mut body: Body, at: Place, change: code.Declaration) fails { translator.Error } {
     let name: view str = at.insn.dst
-    if is_reg8(name) {
-        body.line("z->$name = $change(z, z->$name);")
+    if register(name) is .Some(field) {
+        body.set(field, body.call(change, [body.get(field)]))
         return
     }
-    let addr = body.new_local("ea")
-    let value = body.new_local("v")
-    body.line("uint16_t $addr = ${at.address(name)?};")
-    if is_indexed(name) { body.line("z->wz = $addr;") }
-    body.line("uint8_t $value = z80_read8($addr);")
-    body.line("z80_write8($addr, $change(z, $value));")
+    let addr = body.code.define("ea", .U16, body.address(at, name)?)
+    if is_indexed(name) { body.set(WZ, addr) }
+    let value = body.code.define("v", .U8, read(addr))
+    body.write(addr, body.call(change, [value]))
 }
 
-priv fn exchange_af(mut body: Body) {
-    body.line("uint8_t t = z->a;")
-    body.line("z->a = z->a2;")
-    body.line("z->a2 = t;")
-    body.line("t = z->f;")
-    body.line("z->f = z->f2;")
-    body.line("z->f2 = t;")
-}
-
-priv fn exchange_others(mut body: Body) {
-    for name in ["b", "c", "d", "e", "h", "l"] {
-        body.line("uint8_t t$name = z->$name;")
-        body.line("z->$name = z->${name}2;")
-        body.line("z->${name}2 = t$name;")
+priv fn exchange(mut body: Body, pairs: [(code.Field, code.Field)]) {
+    for (first, second) in pairs {
+        let kept = body.code.define("t", .U8, body.get(first))
+        body.set(first, body.get(second))
+        body.set(second, kept)
     }
 }
 
@@ -249,58 +291,55 @@ priv fn load(mut body: Body, at: Place) fails { translator.Error } {
 
 /// A load between A and an address that a pair or the instruction holds.
 priv fn load_a(mut body: Body, at: Place) fails { translator.Error } {
-    let place = if at.insn.src is "(bc)" | "(de)" { at.address(at.insn.src)? } else { at.imm16() }
-    let addr = body.new_local("addr")
-    body.line("uint16_t $addr = $place;")
+    let place = if at.insn.src is "(bc)" | "(de)" { body.address(at, at.insn.src)? } else { at.imm16() }
+    let addr = body.code.define("addr", .U16, place)
     if at.insn.dst == "(nn)" {
-        body.line("z80_write8($addr, z->a);")
-        body.line("z->wz = (uint16_t)((z->a << 8) | (($addr + 1) & 0xFF));")
+        body.write(addr, body.get(A))
+        body.set(WZ, word(body.get(A), addr.add(number(1)).and(number(0xFF))))
     } else {
-        body.line("z->a = z80_read8($addr);")
-        body.line("z->wz = (uint16_t)($addr + 1);")
+        body.set(A, read(addr))
+        body.set(WZ, addr.add(number(1)))
     }
 }
 
-priv fn step_pair(mut body: Body, at: Place, step: str) fails { translator.Error } {
-    set_pair(mut body, at.insn.dst, "(uint16_t)(${pair(at.insn.dst)?} $step 1)")
-}
-
 priv fn add_pairs(mut body: Body, at: Place) fails { translator.Error } {
-    let value = body.new_local("v")
-    body.line("uint16_t $value = ${pair(at.insn.dst)?};")
-    set_pair(mut body, at.insn.dst, "z80_add16(z, $value, ${pair(at.insn.src)?})")
-    body.line("z->wz = (uint16_t)($value + 1);")
+    let value = body.code.define("v", .U16, body.pair(at.insn.dst)?)
+    body.set_pair(at.insn.dst, body.call(ADD16, [value.clone(), body.pair(at.insn.src)?]))?
+    body.set(WZ, value.add(number(1)))
 }
 
-priv fn combine(mut body: Body, operator: str, value: str, more_flags: str) {
-    body.line("z->a = (uint8_t)(z->a $operator $value);")
-    body.line("z->f = logic_flags[z->a]$more_flags;")
+/// Sets A to the result of a logical operation.
+priv fn finish_logic(mut body: Body, result: code.Expr) {
+    body.set(A, result)
+    body.set(F, code.object(LOGIC_FLAGS).at(.U8, body.get(A)))
 }
 
 priv fn calculate(mut body: Body, at: Place) fails { translator.Error } {
     let value = read_operand(mut body, at, at.insn.src)?
-    let carry = "z->f & ${hex8(CARRY.to_i64())}"
+    let a = body.get(A)
     match at.insn.op {
-        "and" => combine(mut body, "&", value, " | ${hex8(HALF_CARRY.to_i64())}"),
-        "xor" => combine(mut body, "^", value, ""),
-        "or" => combine(mut body, "|", value, ""),
-        "cp" => body.line("z80_cp8(z, z->a, $value);"),
-        "add" => body.line("z->a = z80_add8(z, z->a, $value, 0);"),
-        "adc" => body.line("z->a = z80_add8(z, z->a, $value, $carry);"),
-        "sub" => body.line("z->a = z80_sub8(z, z->a, $value, 0);"),
-        _ => body.line("z->a = z80_sub8(z, z->a, $value, $carry);"),
+        "and" => {
+            body.set(A, a.and(value))
+            body.set(F, code.object(LOGIC_FLAGS).at(.U8, body.get(A)).or(number(HALF_CARRY.to_i64())))
+        }
+        "xor" => finish_logic(mut body, a.xor(value)),
+        "or" => finish_logic(mut body, a.or(value)),
+        "cp" => body.code.run(body.call(CP8, [a, value])),
+        "add" => body.set(A, body.call(ADD8, [a, value, number(0)])),
+        "adc" => body.set(A, body.call(ADD8, [a, value, body.flag(CARRY)])),
+        "sub" => body.set(A, body.call(SUB8, [a, value, number(0)])),
+        _ => body.set(A, body.call(SUB8, [a, value, body.flag(CARRY)])),
     }
 }
 
-priv fn test_bit(mut body: Body, at: Place) {
-    let bit = at.insn.bit
-    let name: view str = at.insn.dst
-    if name == "(hl)" {
-        body.line("uint8_t v = z80_read8($HL);")
-        body.line("z80_bit(z, v, $bit, (uint8_t)(z->wz >> 8));")
-    } else {
-        body.line("z80_bit(z, z->$name, $bit, z->$name);")
+priv fn test_bit(mut body: Body, at: Place) fails { translator.Error } {
+    let bit = number(at.insn.bit.to_i64())
+    if register(at.insn.dst) is .Some(field) {
+        body.code.run(body.call(BIT, [body.get(field), bit, body.get(field)]))
+        return
     }
+    let value = body.code.define("v", .U8, read(body.address(at, at.insn.dst)?))
+    body.code.run(body.call(BIT, [value, bit, body.get(WZ).shr(number(8))]))
 }
 
 /// An absolute jump sets WZ whether it jumps or not.
@@ -311,16 +350,17 @@ priv fn jump(mut body: Body, at: Place) fails { translator.Error } {
         let target = at.target("jump to")?
         body.set_wz(target)
         body.charge(insn.cost)
-        body.go_to(target)
+        body.go_to(target)?
         return
     }
     let target = at.target("branch to")?
     if !is_relative { body.set_wz(target) }
-    body.open(condition(cond)?)
+    body.code.open()
     if is_relative { body.set_wz(target) }
     body.charge(if is_relative { insn.cost_taken } else { insn.cost })
-    body.go_to(target)
-    body.close()
+    body.go_to(target)?
+    let taken = body.code.close()
+    body.code.when(body.condition(cond)?, taken)
     body.charge(insn.cost)
 }
 
@@ -329,84 +369,88 @@ priv fn call(mut body: Body, at: Place) fails { translator.Error } {
     let after = at.insn.next_addr()
     body.set_wz(target)
     for byte in [after >> 8, after & 0xFF] {
-        body.line("z->sp--;")
-        body.line("z80_write8(z->sp, ${hex8(byte.to_i64())});")
+        body.code.subtract_from(body.get(SP), number(1))
+        body.write(body.get(SP), number(byte.to_i64()))
     }
     body.charge(at.insn.cost)
-    body.go_to(target)
+    body.go_to(target)?
 }
 
 priv fn return_or_go_on(mut body: Body, at: Place) fails { translator.Error } {
     let .Some(cond) = at.insn.cond else {
         body.return_from_call()
         body.charge(at.insn.cost)
-        body.line("return;")
+        body.code.leave()
         return
     }
-    body.open(condition(cond)?)
+    body.code.open()
     body.return_from_call()
     body.charge(at.insn.cost_taken)
-    body.line("return;")
-    body.close()
+    body.code.leave()
+    let taken = body.code.close()
+    body.code.when(body.condition(cond)?, taken)
     body.charge(at.insn.cost)
 }
 
 /// Copies a byte, and runs again until BC is zero.
 priv fn copy_block(mut body: Body, at: Place) fails { translator.Error } {
-    let hl = body.new_local("hl")
-    let de = body.new_local("de")
-    let value = body.new_local("v")
-    body.line("uint16_t $hl = $HL;")
-    body.line("uint16_t $de = $DE;")
-    body.line("uint8_t $value = z80_read8($hl);")
-    body.line("z80_write8($de, $value);")
-    set_pair(mut body, "hl", "(uint16_t)($hl + 1)")
-    set_pair(mut body, "de", "(uint16_t)($de + 1)")
-    set_pair(mut body, "bc", "(uint16_t)($BC - 1)")
-    body.line("z80_ldi_flags(z, $value, $BC);")
+    let hl = body.code.define("hl", .U16, body.pair("hl")?)
+    let de = body.code.define("de", .U16, body.pair("de")?)
+    let value = body.code.define("v", .U8, read(hl))
+    body.write(de, value)
+    body.set_pair("hl", hl.add(number(1)))?
+    body.set_pair("de", de.add(number(1)))?
+    body.set_pair("bc", body.pair("bc")?.sub(number(1)))?
+    body.code.run(body.call(LDI_FLAGS, [value, body.pair("bc")?]))
     let again = at.target("repeat to")?
     body.charge(at.insn.cost)
-    body.open("(z->b | z->c) != 0")
+    body.code.open()
     body.set_wz(again.wrapping_add(1))
     body.add_cycles(at.insn.cost_repeat - at.insn.cost)
-    body.line("goto ${label(again)};")
-    body.close()
+    body.repeat(again)?
+    let repeat = body.code.close()
+    body.code.when(body.get(B).or(body.get(C)).ne(number(0)), repeat)
 }
 
-/// Writes the statements of an instruction after its cycles for every path.
-priv fn write_statements(mut body: Body, at: Place) fails { translator.Error } {
+/// What an instruction does after its cycles for every path.
+priv fn write_operation(mut body: Body, at: Place) fails { translator.Error } {
     match at.insn.op {
         "jp" | "jr" => return jump(mut body, at)?,
         "call" => return call(mut body, at)?,
         "ret" => return return_or_go_on(mut body, at)?,
         "ldir" => return copy_block(mut body, at)?,
         "di" => {}
-        "ex_af" => exchange_af(mut body),
-        "exx" => exchange_others(mut body),
+        "ex_af" => exchange(mut body, ACCUMULATOR_AND_FLAGS),
+        "exx" => exchange(mut body, OTHERS),
         "ld" => load(mut body, at)?,
-        "ld16" => set_pair(mut body, at.insn.dst, at.imm16()),
+        "ld16" => body.set_pair(at.insn.dst, at.imm16())?,
         "ld_mem_a" => load_a(mut body, at)?,
-        "inc" => modify(mut body, at, "z80_inc8")?,
-        "dec" => modify(mut body, at, "z80_dec8")?,
-        "inc16" => step_pair(mut body, at, "+")?,
-        "dec16" => step_pair(mut body, at, "-")?,
+        "inc" => modify(mut body, at, INC8)?,
+        "dec" => modify(mut body, at, DEC8)?,
+        "inc16" => body.set_pair(at.insn.dst, body.pair(at.insn.dst)?.add(number(1)))?,
+        "dec16" => body.set_pair(at.insn.dst, body.pair(at.insn.dst)?.sub(number(1)))?,
         "add16" => add_pairs(mut body, at)?,
-        "rrca" | "rla" | "rra" => body.line("z80_${at.insn.op}(z);"),
-        "rl" => modify(mut body, at, "z80_rl")?,
-        "bit" => test_bit(mut body, at),
+        "rrca" => body.code.run(body.call(RRCA, [])),
+        "rla" => body.code.run(body.call(RLA, [])),
+        "rra" => body.code.run(body.call(RRA, [])),
+        "rl" => modify(mut body, at, RL)?,
+        "bit" => test_bit(mut body, at)?,
         "add" | "adc" | "sub" | "sbc" | "and" | "xor" | "or" | "cp" => calculate(mut body, at)?,
         _ => fail translator.Error { message: "no emitter for ${at.insn.op}" },
     }
     body.charge(at.insn.cost)
 }
 
-/// The C statements of one instruction.
-priv fn statements(at: Place) -> str fails { translator.Error } {
-    let trial = Body { base: 0 }
-    write_statements(mut trial, at)?
-    let base = trial.least ?? 0
-    let body = Body { base }
-    body.add_cycles(base)
-    write_statements(mut body, at)?
-    body.text
+/// What the cheapest path through an instruction costs.
+priv fn Insn.least_cost(insn: Insn) -> i64 {
+    if insn.cond.is_some() && insn.op is "jr" | "ret" { std.num.min(insn.cost, insn.cost_taken) } else { insn.cost }
+}
+
+fn write_instruction(mut body: Body, at: Place) fails { translator.Error } {
+    body.base = at.insn.least_cost()
+    body.code.open()
+    body.add_cycles(body.base)
+    write_operation(mut body, at)?
+    let operation = body.code.close()
+    body.code.block(operation)
 }

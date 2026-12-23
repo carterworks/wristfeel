@@ -1,20 +1,22 @@
 /// The code generator: one function's statements, as WebAssembly.
-namespace wasm
+namespace code
 
+/// What a function can call.
 @derive(Copy)
-struct Callee { index: u32, ty: u32, ret: VType, imported: bool }
+struct Known { index: u32, ty: u32, ret: ValueType, imported: bool }
 
-/// The numbers of what a function refers to.
+/// The numbers of what a function refers to. The table's functions all have the type `table_type`.
 struct Resolver {
-    functions: Map<str, Callee>
-    data: Map<str, DataPlace>
-    strings: Vec<Vec<Option<u32>>>
-    globals: Globals
+    functions: Map<str, Known>
+    /// Where each object and each text lies in the data area.
+    objects: Map<str, u32>
+    texts: Map<str, u32>
+    table_type: u32
 }
 
 /// The function being generated, and what it can refer to.
 @derive(Copy)
-struct Within { resolver: view Resolver, unit: u64, function: view Function }
+struct Within { resolver: view Resolver, function: view Function }
 
 @derive(Copy, Eq)
 priv enum Frame { Plain, Label(u32), Dispatch }
@@ -36,31 +38,29 @@ struct Generator {
     segment: u64 = 0
 }
 
-fn val_type(ty: VType) -> Option<u8> {
+fn wasm_type(ty: ValueType) -> Option<u8> {
     match ty {
         .Void => .None
         .Int(kind) => .Some(if kind.is_wide() { I64 } else { I32 })
-        .Ptr => .Some(I32)
+        .Pointer => .Some(I32)
     }
 }
-
-fn int_kind(ty: VType) -> IntKind { if ty is .Int(kind) { kind } else { .U32 } }
 
 /// The function's entry in the code section, without its length.
 fn function_body(within: Within) -> std.bytes.Bytes fails { Error } {
     let function = within.function
-    let params = function.signature.params.len()
+    let params = function.declaration.params.len()
     let g = Generator {
         code: std.bytes.Bytes.with_capacity(256)
         params: params.to_u32()
         local_map: Vec.filled(function.locals.len(), .None)
         local_types: []
-        label_position: Vec.filled(function.labels.to_u64(), 0)
-        dispatch_slot: Vec.filled(function.labels.to_u64(), .None)
+        label_position: Vec.filled(function.labels.len(), 0)
+        dispatch_slot: Vec.filled(function.labels.len(), .None)
     }
     for id in 0..params { g.local_map[id] = .Some(id.to_u32()) }
     g.body(within, function.body)?
-    if function.signature.ret != .Void { g.code.push_byte(UNREACHABLE) }
+    if !(function.declaration.ret is .Void) { g.code.push_byte(UNREACHABLE) }
     g.code.push_byte(END)
     let body = std.bytes.Bytes.with_capacity(g.code.len() + 16)
     push_locals(mut body, g.local_types)
@@ -91,16 +91,13 @@ priv fn collect_gotos(stmts: [Stmt], mut found: Vec<u32>) {
             .Goto(label) => { found.push(label) }
             .Block(body) => collect_gotos(body, mut found)
             .While(_, body) => collect_gotos(body, mut found)
-            .Switch(switch) => {
-                for arm in switch.arms { collect_gotos(arm, mut found) }
+            .Macro(_, body) => collect_gotos(body, mut found)
+            .Switch(_, cases) => {
+                for case in cases { found.push(case.label) }
             }
             .If(_, then, otherwise) => {
                 collect_gotos(then, mut found)
                 collect_gotos(otherwise, mut found)
-            }
-            .For { init, body, .. } => {
-                collect_gotos(init, mut found)
-                collect_gotos(body, mut found)
             }
             .Expr(_) | .Return(_) | .TailCall(_) | .Label(_) => {}
             .Local(_, _) => {}
@@ -110,35 +107,22 @@ priv fn collect_gotos(stmts: [Stmt], mut found: Vec<u32>) {
 
 @cold
 fn Within.error(within: Within, move message: str) -> Error {
-    Error.general(.Invalid, message).in_function(within.function.c_name.clone())
+    Error { message: "${within.function.declaration.name}: $message" }
 }
 
-fn Within.callee(within: Within, name: str) -> Callee fails { Error } {
-    let .Some(callee) = within.resolver.functions.get_cloned(name) else {
-        fail within.error("$name has no function index")
-    }
-    callee
+fn Within.callee(within: Within, name: str) -> Known fails { Error } {
+    let .Some(known) = within.resolver.functions.get_cloned(name) else { fail within.error("$name has no index") }
+    known
 }
 
-fn Within.symbol_place(within: Within, symbol: Symbol) -> DataPlace fails { Error } {
-    match symbol {
-        .Data(name) => {
-            let .Some(place) = within.resolver.data.get_cloned(name) else {
-                fail within.error("$name has no address")
-            }
-            place
-        }
-        .Str(id) => {
-            let .Some(offset) = within.resolver.strings[within.unit][id.to_u64()] else {
-                fail within.error("string $id has no address")
-            }
-            .Internal(offset)
-        }
-    }
+/// Where `name` lies in the data area.
+fn Within.place(within: Within, places: Map<str, u32>, name: str) -> u32 fails { Error } {
+    let .Some(offset) = places.get_cloned(name) else { fail within.error("$name has no address") }
+    offset
 }
 
-fn Within.value_type(within: Within, ty: VType, what: str) -> u8 fails { Error } {
-    let .Some(val) = val_type(ty) else { fail within.error("void $what") }
+fn Within.value_type(within: Within, ty: ValueType, what: str) -> u8 fails { Error } {
+    let .Some(val) = wasm_type(ty) else { fail within.error("void $what") }
     val
 }
 
@@ -291,7 +275,7 @@ priv fn Generator.stmt(mut g: Generator, within: Within, stmt: Stmt) fails { Err
     match stmt {
         .Expr(e) => g.discard(within, e)?
         .Local(id, init) => {
-            let ty = within.value_type(within.function.locals[id.to_u64()], "local")?
+            let ty = within.value_type(within.function.locals[id.to_u64()].ty.value_type(), "local")?
             let index = g.temp(ty)
             g.local_map[id.to_u64()] = .Some(index)
             if init is .Some(value) {
@@ -311,21 +295,6 @@ priv fn Generator.stmt(mut g: Generator, within: Within, stmt: Stmt) fails { Err
             g.close()
             g.close()
         }
-        .For { init, cond, step, body } => {
-            g.open_scope()
-            for first in init { g.stmt(within, first)? }
-            g.open(BLOCK, .Plain, NO_RESULT)
-            g.open(LOOP, .Plain, NO_RESULT)
-            if cond is .Some(value) { g.leave_unless(within, value)? }
-            g.open(BLOCK, .Plain, NO_RESULT)
-            g.scoped(within, body)?
-            g.close()
-            if step is .Some(value) { g.discard(within, value)? }
-            g.indexed(BR, 0)
-            g.close()
-            g.close()
-            g.release_scope()
-        }
         .Return(value) => {
             if value is .Some(e) {
                 if e.ty is .Void { g.discard(within, e)? } else { g.expr(within, e)? }
@@ -334,19 +303,15 @@ priv fn Generator.stmt(mut g: Generator, within: Within, stmt: Stmt) fails { Err
         }
         .TailCall(call) => {
             for arg in call.args { g.expr(within, arg)? }
-            match call.target {
-                .Function(name) => { g.indexed(RETURN_CALL, within.callee(name)?.index) }
-                // A function can only leave through one that takes and returns the same.
-                .Pointer(pointer) => {
-                    g.expr(within, pointer)?
-                    g.indexed(RETURN_CALL_INDIRECT, within.callee(within.function.name)?.ty)
-                    push_unsigned(mut g.code, 0)
-                }
+            match call.callee {
+                .Function(name) => g.indexed(RETURN_CALL, within.callee(name)?.index)
+                .Pointer(pointer) => g.call_pointer(within, RETURN_CALL_INDIRECT, pointer)?
             }
         }
         .Goto(label) => g.goto(within, label)?
         .Label(_) => { fail within.error("label inside a nested statement") }
-        .Switch(switch) => g.switch(within, switch)?
+        .Switch(value, cases) => g.switch(within, value, cases)?
+        .Macro(_, body) => g.scoped(within, body)?
     }
 }
 
@@ -357,28 +322,23 @@ priv fn Generator.leave_unless(mut g: Generator, within: Within, cond: Expr) fai
     g.indexed(BR_IF, 1)
 }
 
-priv fn Generator.switch(mut g: Generator, within: Within, switch: Switch) fails { Error } {
-    let arms = switch.arms.len()
-    let CaseRange { min, span } = switch.range()
-    let default = (switch.default ?? arms).to_u32()
-    let targets: Vec<u32> = if switch.cases.is_empty() { [] } else { Vec.filled(span + 1, default) }
-    for case in switch.cases { targets[case.value.wrapping_sub(min).to_u64()] = case.arm.to_u32() }
+priv fn Generator.switch(mut g: Generator, within: Within, value: Expr, cases: Vec<Case>) fails { Error } {
+    if cases.is_empty() { fail within.error("a switch without cases") }
+    let min = std.u16.MAX
+    let max: u16 = 0
+    for case in cases {
+        min = std.num.min(min, case.value)
+        max = std.num.max(max, case.value)
+    }
     g.open(BLOCK, .Plain, NO_RESULT)
-    for _ in 0..arms { g.open(BLOCK, .Plain, NO_RESULT) }
-    g.open_scope()
-    g.expr(within, switch.value)?
+    let targets: Vec<u32> = Vec.filled((max - min).to_u64() + 1, 0)
+    for case in cases { targets[(case.value - min).to_u64()] = g.depth(within, .Label(case.label))? }
+    g.expr(within, value)?
     if min != 0 {
         g.i32_const(min.to_i32())
         g.op(I32_SUB)
     }
-    g.release_scope()
-    g.br_table(targets, default)
-    g.open_scope()
-    for arm in switch.arms {
-        g.close()
-        for stmt in arm { g.stmt(within, stmt)? }
-    }
-    g.release_scope()
+    g.br_table(targets, 0)
     g.close()
 }
 
