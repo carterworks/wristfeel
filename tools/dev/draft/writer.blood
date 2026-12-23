@@ -1,0 +1,243 @@
+/// The text of one hand-written file while it grows, and what is known where it ends so far. Registers, flags and
+/// clocks are written only where something can see them.
+namespace dev.draft
+
+pub struct Line { pub depth: u64, pub text: str }
+
+/// What a register holds: its low part of the size of `value`, which may not be in the machine yet.
+pub struct Held { pub value: Option<Value> = .None, pub is_written: bool = true }
+
+/// What is known at one point of the function.
+pub struct State {
+    /// d0 to d7 and a0 to a7.
+    pub registers: Vec<Held>
+    pub flags: Flags
+    /// The clocks charged since the last sync point or call, if every way here has the same.
+    pub since: Option<Vec<str>>
+}
+
+pub struct OwnConstant { pub name: str, pub value: u32 }
+
+pub struct Writer {
+    pub area: view Area
+    pub places: view NamedPlaces
+    pub scope: Scope
+    pub rom_size: u32
+    /// Master clocks of each instruction, before what depends on data.
+    pub costs: view Map<i64, i64>
+    /// The functions with files of their own, by the address where they start.
+    pub shared: view Map<i64, str>
+    pub lines: Vec<Line>
+    pub depth: u64
+    pub state: State
+    /// Not charged yet.
+    pub clocks: Vec<str>
+    pub constants: Vec<OwnConstant>
+    /// How often each instruction has been written.
+    pub times: Map<i64, u64>
+    /// The code with a file of its own that this one ends in.
+    pub used: Set<i64>
+    /// The heads of the loops around this point.
+    pub open_loops: Set<i64>
+    /// How often a local was named after each hint.
+    names: Map<str, u64>
+    /// What the states of the branches around this point still refer to.
+    pub outer: Vec<str>
+}
+
+/// Code of a function further away than this is probably shared with others.
+const NEAR: i64 = 0x800
+
+const KEYWORDS: str = " type match loop move view fn if else for in while break continue return mut true false let region recur struct enum trait impl test needs fails provide defer linear "
+
+pub fn State.new() -> State { State { registers: [Held {} for _ in 0..16], flags: Flags {}, since: .None } }
+
+pub fn State.texts(state: State) -> Vec<str> {
+    let texts = state.flags.texts()
+    for held in state.registers { if held.value is .Some(value) { texts.push(value.text.clone()) } }
+    texts
+}
+
+pub fn Writer.new(
+    area: Area,
+    places: NamedPlaces,
+    costs: Map<i64, i64>,
+    shared: Map<i64, str>,
+    rom_size: u32,
+) -> Writer {
+    let end = area.start
+    for address in area.insns { if address >= end && address < end + NEAR { end = address } }
+    Writer {
+        area,
+        places,
+        scope: Scope { start: area.start, end },
+        rom_size,
+        costs,
+        shared,
+        lines: [],
+        depth: 1,
+        state: State.new(),
+        clocks: [],
+        constants: [],
+        times: [],
+        used: [],
+        open_loops: [],
+        names: [],
+        outer: [],
+    }
+}
+
+pub fn Writer.line(mut writer: Writer, text: str) {
+    writer.lines.push(Line { depth: writer.depth, text: text.clone() })
+}
+
+/// A name for a local that no other has.
+pub fn Writer.fresh(mut writer: Writer, hint: str) -> str {
+    let hint = if KEYWORDS.contains(" $hint ") { "${hint}_value" } else { hint.clone() }
+    let count = (writer.names.get_cloned(hint) ?? 0) + 1
+    writer.names.insert(hint.clone(), count)
+    if count == 1 { hint } else { "${hint}_$count" }
+}
+
+/// `hint` itself, unless something still refers to the last local of that name.
+priv fn Writer.name_again(mut writer: Writer, hint: str) -> str {
+    let texts = writer.state.texts()
+    texts.append_cloned(writer.outer)
+    if texts.view_of().any({ text => mentions(text, hint) > 0 }) { return writer.fresh(hint) }
+    if !writer.names.contains(hint) { return writer.fresh(hint) }
+    hint.clone()
+}
+
+pub fn Writer.bind(mut writer: Writer, hint: str, value: Value) -> Value {
+    let name = writer.fresh(hint)
+    writer.line("let $name = ${value.text}")
+    let low: Option<Low> = if value.is_fixed { value.low.clone() } else { .None }
+    Value { text: name, size: value.size, low }
+}
+
+/// The value as a number or the name of a local, for use in several places.
+pub fn Writer.named(mut writer: Writer, value: Value, hint: str) -> Value {
+    if value.number.is_some() || is_name(value.text) && value.is_fixed { return value.clone() }
+    writer.bind(hint, value)
+}
+
+pub fn register_text(register: u8, size: u8) -> str {
+    let set = if register < 8 { "d" } else { "a" }
+    "m.cpu.$set[${register & 7}].${part(size)}()"
+}
+
+pub fn Writer.register(mut writer: Writer, register: u8, size: u8) -> Value {
+    let held = writer.state.registers[register.to_u64()].clone()
+    if held.value is .Some(value) && value.size >= size { return value.cast(size) }
+    if !held.is_written { writer.write_register(register) }
+    Value { text: register_text(register, size), size, is_fixed: false }
+}
+
+/// Keeps `value` for the low part of the register that it fills.
+pub fn Writer.set_register(mut writer: Writer, register: u8, value: Value) {
+    let value = if value.is_fixed { value.clone() } else { writer.bind("value", value) }
+    let held = writer.state.registers[register.to_u64()].clone()
+    if held.value is .Some(old) && old.size > value.size {
+        let is_high_clear = if old.number is .Some(number) {
+            number & ~mask_of(value.size) == 0
+        } else if old.low is .Some(low) {
+            low.is_zero_extended && low.size <= value.size
+        } else {
+            false
+        }
+        if is_high_clear {
+            value = value.cast(old.size)
+        } else if !held.is_written {
+            writer.write_register(register)
+        }
+    }
+    writer.state.registers[register.to_u64()] = Held { value: .Some(value), is_written: false }
+}
+
+pub fn Writer.write_register(mut writer: Writer, register: u8) {
+    let place = register.to_u64()
+    if writer.state.registers[place].is_written { return }
+    writer.state.registers[place].is_written = true
+    let .Some(value) = writer.state.registers[place].value.clone() else { return }
+    let set = if register < 8 { "d" } else { "a" }
+    writer.line("m.cpu.$set[${register & 7}].set_${part(value.size)}(${value.text})")
+}
+
+pub fn Writer.write_registers(mut writer: Writer) { for register in 0u8..16 { writer.write_register(register) } }
+
+pub fn Writer.write_flags(mut writer: Writer, live: u8) {
+    for statement in writer.state.flags.written(live) { writer.line(statement) }
+}
+
+pub fn Writer.charge(mut writer: Writer, clocks: i64) { if clocks != 0 { writer.clocks.push("$clocks") } }
+
+pub fn Writer.write_clocks(mut writer: Writer) {
+    if writer.clocks.is_empty() { return }
+    writer.line("m.charge(${std.text.join(writer.clocks, " + ")})")
+    let clocks = std.mem.take(mut writer.clocks)
+    if writer.state.since is .Some(since) {
+        let all = since.clone()
+        all.append_move(clocks)
+        writer.state.since = .Some(all)
+    }
+}
+
+/// Leaves the machine as the original does, for something that looks at it and at the flags in `live`.
+pub fn Writer.settle(mut writer: Writer, live: u8) {
+    writer.write_registers()
+    writer.write_flags(live)
+    writer.write_clocks()
+}
+
+/// A long instruction whose own `extra` clocks count too, but not what it always takes.
+pub fn Writer.refresh_skip(mut writer: Writer, extra: str) fails { dev.Failure } {
+    let .Some(since) = writer.state.since.clone() else {
+        fail dev.Failure { message: "clocks since the last sync point differ" }
+    }
+    since.append_cloned(writer.clocks)
+    since.push(extra.clone())
+    writer.line("m.refresh_skip(${std.text.join(since, " + ")})")
+}
+
+/// A constant of this file, for a place in ROM without a name.
+pub fn Writer.constant(mut writer: Writer, hint: str, value: u32) -> str {
+    let suffix = translator.hex06(writer.area.start)
+    let count: u64 = 1
+    while true {
+        let name = "$hint${if count == 1 { "" } else { "_$count" }}_$suffix"
+        let .Some(known) = writer.constants.find_index({ own => own.name == name }) else {
+            writer.constants.push(OwnConstant { name: name.clone(), value })
+            return name
+        }
+        if writer.constants[known].value == value { return name }
+        count += 1
+    }
+    ""
+}
+
+/// As [[Writer.base]], but never a name, for sums: the number they would make is none of the original's.
+pub fn Writer.pointer(mut writer: Writer, register: u8) -> str {
+    let base = writer.base(register)
+    let whole = writer.register(register + 8, 4)
+    if whole.text == base && !is_constant(base) { return base }
+    writer.bind("at_a$register", whole).text
+}
+
+/// What the address register points at, as a local or a name of db/names. A draft reads it once.
+pub fn Writer.base(mut writer: Writer, register: u8) -> str {
+    let value = writer.register(register + 8, 4)
+    let name = value.text.clone()
+    if name.starts_with("short_address(") && name.ends_with(")") && !name.contains(").") {
+        name = name["short_address(".len()..name.len() - 1].clone()
+    }
+    let is_plain = value.is_fixed && !name.contains("(") && !name.contains(" ") && value.number.is_none()
+    let is_own = writer.constants.view_of().any({ own => own.name == name })
+    if is_plain && !is_own { return name }
+    let hint = if register != 0 { "at_a$register" } else if writer.scope.is_player() { "player" } else { "object" }
+    let local = writer.name_again(hint)
+    writer.line("let $local = ${value.text}")
+    let place = register.to_u64() + 8
+    let is_written = writer.state.registers[place].is_written
+    writer.state.registers[place] = Held { value: .Some(Value { text: local.clone(), size: 4 }), is_written }
+    local
+}

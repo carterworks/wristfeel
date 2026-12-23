@@ -1,0 +1,356 @@
+/// Branches, loops and ends: what order the instructions of a draft come in.
+namespace dev.draft
+
+/// Where the way through the code stops for now: at the join of the branch around it, or at the ends of the loop.
+@derive(Copy)
+priv struct Around {
+    join: Option<i64> = .None
+    head: Option<i64> = .None
+    after: Option<i64> = .None
+}
+
+priv struct Way { target: i64, clocks: i64, question: str }
+
+/// What a branch takes, compared to what `cost` says, if it goes on after itself: it reads one word less or more.
+priv fn clocks_not_taken(insn: translator.Insn) -> i64 { if insn.length == 2 { -14 } else { 14 } }
+
+/// How often one instruction may be written before the drafter gives up.
+const MOST_TIMES: u64 = 32
+
+const DECREMENT_CONTINUES: i64 = 70
+const DECREMENT_EXPIRES: i64 = 98
+
+priv fn Writer.ends_at(writer: Writer, around: Around) -> Set<i64> {
+    let ends: Set<i64> = []
+    for end in [around.join, around.head, around.after] { if end is .Some(end) { ends.insert(end) } }
+    ends
+}
+
+/// Reads the object that the code at `address` works on, unless it is known or replaced first.
+priv fn Writer.meet_object(mut writer: Writer, address: i64) {
+    if writer.state.registers[8].value.is_some() { return }
+    let seen: Set<i64> = []
+    let work: Vec<i64> = [address]
+    while work.try_pop() is .Some(place) {
+        if !seen.insert(place) || writer.area.tails.contains(place) { continue }
+        let insn = writer.area.leaf.insn(place)
+        for operand in dev.verify.operands(insn) {
+            if operand.mode is .Ind | .Disp && operand.reg == 0 {
+                let _ = writer.base(0)
+                return
+            }
+        }
+        let is_replaced = dev.verify.is_call(insn) || insn.dst is .Some(to) && to.mode == .Areg && to.reg == 0
+        if !is_replaced { work.append_copy(writer.area.next(place)) }
+    }
+}
+
+priv fn Writer.jump_to(mut writer: Writer, target: i64, from: i64) {
+    writer.settle(ALL_FLAGS)
+    let name = writer.places.function(target) ?? hex_address(target)
+    writer.line("return m.jump($name, ${hex_address(from)})")
+}
+
+/// Where a jump or call that does not name its target goes.
+priv fn Writer.computed_target(mut writer: Writer, insn: translator.Insn) -> str fails { dev.Failure } {
+    let operand = insn.src ?? insn.dst ?? fail refused(insn)
+    match operand.mode {
+        .Ind => {
+            let target = writer.base(operand.reg)
+            if is_name(target) { return target }
+            writer.bind("target", Value { text: target, size: 4 }).text
+        }
+        .Pcindex => writer.bind("target", writer.table_entry(operand)).text,
+        .Index => writer.bind("target", writer.indexed(operand)).text,
+        _ => fail refused(insn),
+    }
+}
+
+priv fn Writer.call(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    writer.charge(writer.costs.get_cloned(insn.addr) ?? fail refused(insn))
+    let name = if insn.masked_target() is .Some(target) {
+        writer.places.function(target) ?? hex_address(target)
+    } else {
+        writer.computed_target(insn)?
+    }
+    writer.settle(ALL_FLAGS)
+    writer.line("m.call($name, ${hex_address(insn.next_addr())})?")
+    writer.state = State { flags: Flags { main: .Answer }, since: .Some([]), ..State.new() }
+}
+
+/// Both ways from a branch, the one that goes on after it first.
+priv fn Writer.ways(mut writer: Writer, insn: translator.Insn) -> (Way, Way) fails { dev.Failure } {
+    let target = insn.masked_target() ?? fail refused(insn)
+    let condition = insn.cond ?? fail refused(insn)
+    let next = insn.next_addr()
+    let cost = writer.costs.get_cloned(insn.addr) ?? fail refused(insn)
+    if insn.op == .Dbcc {
+        let counter = insn.src ?? insn.dst ?? fail refused(insn)
+        if condition != 1 { fail refused(insn) }
+        let count = writer.register(counter.reg, 2)
+        let remaining = Value { text: "${atom(count.text)}.wrapping_sub(1)", size: 2 }
+        let remaining = writer.bind("remaining", remaining)
+        writer.set_register(counter.reg, remaining)
+        return (
+            Way { target: next, clocks: DECREMENT_EXPIRES, question: "${remaining.text} == 0xFFFF" },
+            Way { target, clocks: DECREMENT_CONTINUES, question: "${remaining.text} != 0xFFFF" },
+        )
+    }
+    let taken = writer.state.flags.question(condition)
+    let other = writer.state.flags.question(condition ^ 1)
+    let .Some(taken) = taken else {
+        fail dev.Failure { message: "the branch at ${translator.hex06(insn.addr)} asks for flags set too far away" }
+    }
+    (
+        Way { target: next, clocks: cost + clocks_not_taken(insn), question: other ?? "" },
+        Way { target, clocks: cost, question: taken },
+    )
+}
+
+/// Writes one way from a branch up to the join. Returns whether control gets there.
+priv fn Writer.way(
+    mut writer: Writer,
+    way: Way,
+    from: i64,
+    around: Around,
+    mixes_flags: bool,
+) -> bool fails { dev.Failure } {
+    writer.clocks = ["${way.clocks}"]
+    if !writer.area.leaf.contains(way.target) {
+        writer.jump_to(way.target, from)
+        return false
+    }
+    if !writer.block(way.target, around, false)? { return false }
+    writer.write_registers()
+    if mixes_flags && around.join is .Some(join) { writer.write_flags(writer.area.live_before(join)) }
+    writer.write_clocks()
+    true
+}
+
+priv fn same_clocks(left: Vec<str>, right: Vec<str>) -> bool {
+    let left = left.clone()
+    let right = right.clone()
+    left.sort()
+    right.sort()
+    left == right
+}
+
+/// What is known after a branch: what was known before and still holds after every way that comes here.
+priv fn known_after(before: State, after: Vec<State>, mixes_flags: bool) -> State {
+    let state = before.clone()
+    for place in 0..state.registers.len() {
+        let is_kept = state.registers[place].value is .Some(value) && after.view_of().all({ other =>
+            other.registers[place].value is .Some(found) && found.same(value)
+        })
+        if !is_kept { state.registers[place] = Held {} }
+    }
+    if mixes_flags { state.flags = Flags {} }
+    state.since = .None
+    if !after.is_empty() && after[0].since is .Some(first) {
+        let is_same = after.view_of().all({ other => other.since is .Some(since) && same_clocks(since, first) })
+        if is_same { state.since = .Some(first.clone()) }
+    }
+    state
+}
+
+/// Whether control may come from `start` to the join; `size` is how much code there is before that.
+@derive(Copy)
+priv struct Shape { gets_there: bool, size: u64 }
+
+priv fn Writer.shape(writer: Writer, start: i64, join: Option<i64>, ends: Set<i64>) -> Shape {
+    if !writer.area.leaf.contains(start) { return Shape { gets_there: false, size: 0 } }
+    let reached = writer.area.reach(start, ends)
+    Shape { gets_there: if join is .Some(join) { reached.contains(join) } else { false }, size: reached.len() }
+}
+
+/// Writes a branch and both its ways. Returns where to go on, if control goes on anywhere.
+priv fn Writer.branch(mut writer: Writer, insn: translator.Insn, around: Around) -> Option<i64> fails { dev.Failure } {
+    let (first, second) = writer.ways(insn)?
+    let is_inside = [writer.area.leaf.contains(first.target), writer.area.leaf.contains(second.target)]
+    let live = [
+        if is_inside[0] { writer.area.live_before(first.target) } else { ALL_FLAGS },
+        if is_inside[1] { writer.area.live_before(second.target) } else { ALL_FLAGS },
+    ]
+    if live[0] & live[1] != 0 { writer.write_flags(live[0] | live[1]) }
+    writer.write_registers()
+    writer.write_clocks()
+
+    let ends = writer.ends_at(around)
+    let join: Option<i64> = if is_inside[0] && is_inside[1] {
+        writer.area.join(first.target, second.target, ends)
+    } else {
+        .None
+    }
+    let mixes_flags = join is .Some(join) && writer.area.mixes_flags(first.target, second.target, join)
+    // What ends comes first, so that the rest needs no `else`; what does nothing comes last.
+    let (one, other) = (writer.shape(first.target, join, ends), writer.shape(second.target, join, ends))
+    let is_second_first = if join.is_some() {
+        join == .Some(first.target) || one.gets_there && !other.gets_there
+    } else {
+        other.size < one.size
+    }
+    let (first, second) = if is_second_first { (second, first) } else { (first, second) }
+
+    let before = writer.state.clone()
+    let outer = writer.outer.len()
+    writer.outer.append_move(before.texts())
+    let inside = Around { join, ..around }
+    writer.line("if ${first.question} {")
+    writer.depth += 1
+    let after: Vec<State> = []
+    if writer.way(first, insn.addr, inside, mixes_flags)? { after.push(writer.state.clone()) }
+    writer.depth -= 1
+    writer.state = before.clone()
+    if after.is_empty() {
+        writer.outer.truncate(outer)
+        writer.line("}")
+        writer.clocks = ["${second.clocks}"]
+        if writer.area.leaf.contains(second.target) { return .Some(second.target) }
+        writer.jump_to(second.target, insn.addr)
+        return .None
+    }
+    writer.line("} else {")
+    writer.depth += 1
+    if writer.way(second, insn.addr, inside, mixes_flags)? { after.push(writer.state.clone()) }
+    writer.depth -= 1
+    writer.line("}")
+    writer.outer.truncate(outer)
+    writer.clocks = []
+    writer.state = known_after(before, after, mixes_flags)
+    join
+}
+
+/// Writes the loop that starts at `head`. Returns where to go on after it, if anything leaves it.
+priv fn Writer.cycle(mut writer: Writer, head: i64, around: Around) -> Option<i64> fails { dev.Failure } {
+    let body = (writer.area.loop_at(head) ?? return .None).body.clone()
+    writer.reach_head(head)
+    let after: Option<(u64, i64)> = .None
+    for from in body.items_view() {
+        for to in writer.area.next(from) {
+            if body.contains(to) { continue }
+            let size = writer.area.reach(to, writer.ends_at(around)).len()
+            if after is .Some(known) && known >= (size, to) { continue }
+            after = .Some((size, to))
+        }
+    }
+    let after: Option<i64> = if after is .Some((_, to)) { .Some(to) } else { .None }
+    writer.line("while true {")
+    writer.depth += 1
+    writer.state = State.new()
+    if writer.block(head, Around { head: .Some(head), after }, true)? {
+        fail dev.Failure { message: "a loop without an end" }
+    }
+    let last = writer.lines.len() - 1
+    if writer.lines[last].text == "continue" && writer.lines[last].depth == writer.depth { writer.lines.truncate(last) }
+    writer.depth -= 1
+    writer.line("}")
+    writer.state = State.new()
+    writer.clocks = []
+    after
+}
+
+priv fn Writer.let_interrupt_in(mut writer: Writer, address: i64) {
+    writer.settle(ALL_FLAGS)
+    writer.line("m.sync(${hex_address(address)})?")
+    // A blank line after the entry.
+    if writer.lines.len() == 1 && writer.area.leaf.entry == address { writer.lines.push(Line { depth: 0, text: "" }) }
+    writer.state.since = .Some([])
+}
+
+/// Leaves the machine as the original does where a loop starts again or ends. The sync point at the entry of a function
+/// is its first statement, so a loop back to there has it before the jump.
+priv fn Writer.reach_head(mut writer: Writer, address: i64) {
+    if address == writer.area.leaf.entry {
+        writer.let_interrupt_in(address)
+    } else {
+        writer.settle(writer.area.live_before(address))
+    }
+}
+
+/// Writes one instruction. Returns where to go on, if control goes on anywhere.
+priv fn Writer.instruction(mut writer: Writer, address: i64, around: Around) -> Option<i64> fails { dev.Failure } {
+    let insn = writer.area.leaf.insn(address).to_owned()
+    let times = (writer.times.get_cloned(address) ?? 0) + 1
+    if times > MOST_TIMES { fail dev.Failure { message: "a loop with two ways in, or too much code twice" } }
+    writer.times.insert(address, times)
+    let next = insn.next_addr()
+    match insn.flow {
+        .Cond => return writer.branch(insn, around)?,
+        .Call | .Callind => writer.call(insn)?,
+        .Ret | .Jump | .Jumpind => {
+            writer.charge(writer.costs.get_cloned(address) ?? fail refused(insn))
+            if insn.flow == .Jump {
+                next = insn.masked_target() ?? fail refused(insn)
+            } else {
+                let end = if insn.flow == .Ret {
+                    "m.rts()"
+                } else {
+                    "m.jump(${writer.computed_target(insn)?}, ${hex_address(address)})"
+                }
+                writer.settle(ALL_FLAGS)
+                writer.line("return $end")
+                return .None
+            }
+        }
+        _ => writer.step(insn)?,
+    }
+    if writer.area.leaf.contains(next) { return .Some(next) }
+    writer.jump_to(next, address)
+    .None
+}
+
+/// Writes the code from `start` on, which is the start of the file or of a loop if `is_start`. Returns whether control
+/// gets to the join around it.
+priv fn Writer.block(
+    mut writer: Writer,
+    start: i64,
+    around: Around,
+    is_start: bool,
+) -> bool fails { dev.Failure } {
+    let address = start
+    let is_first = is_start
+    while true {
+        if around.join == .Some(address) { return true }
+        if !is_first && (around.head == .Some(address) || around.after == .Some(address)) {
+            writer.reach_head(address)
+            writer.line(if around.head == .Some(address) { "continue" } else { "break" })
+            return false
+        }
+        if writer.area.tails.contains(address) {
+            writer.settle(writer.area.live_before(address))
+            writer.used.insert(address)
+            writer.line("return ${writer.shared.get_cloned(address) ?? unnamed(address)}(mut m)?")
+            return false
+        }
+        if !is_first && writer.area.loop_at(address).is_some() {
+            if writer.open_loops.contains(address) { fail dev.Failure { message: "a jump out of two loops at once" } }
+            writer.open_loops.insert(address)
+            let after = writer.cycle(address, around)?
+            let _ = writer.open_loops.remove(address)
+            address = after ?? return false
+            continue
+        }
+        let is_done = around.head == .Some(address) && address == writer.area.leaf.entry
+        if writer.area.sync.contains(address) && !is_done { writer.let_interrupt_in(address) }
+        let is_fresh = writer.clocks.is_empty() && writer.state.since is .Some(since) && since.is_empty()
+        if is_first || is_fresh { writer.meet_object(address) }
+        is_first = false
+        address = writer.instruction(address, around)? ?? return false
+    }
+    false
+}
+
+/// What code is called until someone knows what it does.
+pub fn unnamed(address: i64) -> str {
+    "${dev.hand_rules.UNNAMED}${std.text.ascii_lower_str(translator.hex06(address))}"
+}
+
+/// Writes the whole area.
+pub fn Writer.write_all(mut writer: Writer) fails { dev.Failure } {
+    let start = writer.area.start
+    let _ = writer.block(start, Around {}, writer.area.loop_at(start).is_none())?
+    let last = writer.lines.len() - 1
+    if writer.lines[last].depth == 1 && writer.lines[last].text.starts_with("return ") {
+        writer.lines[last].text = writer.lines[last].text["return ".len()..].clone()
+    }
+}

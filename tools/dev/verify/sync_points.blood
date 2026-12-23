@@ -151,7 +151,10 @@ priv fn Points.slowest(points: Points, sync: Vec<bool>) -> i64 fails { dev.Failu
 priv fn Points.suggestion(points: Points) -> Option<Vec<bool>> fails { dev.Failure } {
     let sync = points.is_other_entry.clone()
     sync[points.leaf.place(points.leaf.entry)] = true
-    for edge in points.leaf.loops { sync[points.leaf.place(edge.head)] = true }
+    for edge in points.leaf.loops {
+        let head = points.leaf.place(edge.head)
+        if points.may_sync[head] { sync[head] = true }
+    }
     let required = sync.clone()
     while points.slowest(sync)? > MOST_CLOCKS {
         let best: Option<Rank> = .None
@@ -178,11 +181,35 @@ priv fn Points.suggestion(points: Points) -> Option<Vec<bool>> fails { dev.Failu
     .Some(sync)
 }
 
+/// Where the function should let an interrupt in besides its entry: at the points in `required`, which it shares with
+/// other functions, at none in `forbidden`, and where it must to keep every lump short.
+pub fn chosen_points(
+    leaf: Leaf,
+    program: translator.Program,
+    required: Set<i64>,
+    forbidden: Set<i64>,
+) -> Vec<i64> fails { dev.Failure } {
+    let points = Points.new(leaf, program)?
+    for place in 0..points.may_sync.len() {
+        let address = points.address(place)
+        if forbidden.contains(address) { points.may_sync[place] = false }
+        if required.contains(address) { points.is_other_entry[place] = true }
+    }
+    let .Some(chosen) = points.suggestion()? else {
+        fail dev.Failure { message: "no choice of sync points is short enough" }
+    }
+    [address for address in points.addresses_of(chosen) if address != leaf.entry]
+}
+
+priv fn Points.addresses_of(points: Points, chosen: Vec<bool>) -> Vec<i64> {
+    [points.address(place) for place in 0..chosen.len() if chosen[place]]
+}
+
 priv fn Points.addresses(points: Points) -> Vec<i64> { [insn.addr for insn in points.leaf.body.insns] }
 
 /// The addresses that `chosen` marks.
 priv fn Points.list(points: Points, chosen: Vec<bool>) -> str {
-    let addresses = [points.address(place) for place in 0..chosen.len() if chosen[place]]
+    let addresses = points.addresses_of(chosen)
     if addresses.is_empty() { "-" } else { address_list(addresses) }
 }
 

@@ -1,0 +1,207 @@
+/// The code that one hand-written file covers: from its start to where it ends, or goes on in another file.
+namespace dev.draft
+
+pub const N: u8 = 1
+pub const Z: u8 = 2
+pub const V: u8 = 4
+pub const C: u8 = 8
+pub const X: u8 = 16
+pub const NZVC: u8 = 15
+pub const ALL_FLAGS: u8 = 31
+/// Code of so few instructions may stand in several places.
+const FEW: u64 = 2
+
+pub struct Area {
+    pub leaf: view dev.verify.Leaf
+    pub start: i64
+    /// Where the files of the code that it ends in start.
+    pub tails: Set<i64>
+    /// Where it lets an interrupt in.
+    pub sync: Set<i64>
+    /// In order.
+    pub insns: Vec<i64>
+    pub loops: Vec<Cycle>
+    /// For each instruction of the function, the flags that something may see after it before they are set again.
+    live: Map<i64, u8>
+}
+
+/// A loop: all ways into it go through its head.
+pub struct Cycle { pub head: i64, pub body: Set<i64> }
+
+/// The flags that an instruction sets.
+pub fn flags_set(insn: translator.Insn) -> u8 {
+    match insn.op {
+        .Movea | .Lea | .Adda | .Suba | .Movem | .Exg | .Nop | .Pea | .Link | .Unlk | .Scc => 0,
+        .Bra | .Bcc | .Dbcc | .Jmp | .Jsr | .Bsr | .Rts => 0,
+        .Btst | .Bset | .Bclr | .Bchg => Z,
+        .Add | .Addi | .Addq | .Sub | .Subi | .Subq if dev.verify.has_mode(insn.dst, .Areg) => 0,
+        .Add | .Addi | .Addq | .Sub | .Subi | .Subq | .Neg | .Lsr | .Lsl | .Asr | .Asl => ALL_FLAGS,
+        _ => NZVC,
+    }
+}
+
+/// Whether anything may look at the flags once this has run.
+priv fn shows_flags(insn: translator.Insn) -> bool { insn.flow is .Call | .Callind | .Ret | .Jumpind }
+
+priv fn Area.leaves(area: Area, address: i64) -> bool {
+    let insn = area.leaf.insn(address)
+    let goes_on = !(insn.flow is .Jump | .Ret | .Jumpind)
+    if goes_on && !area.leaf.contains(insn.next_addr()) { return true }
+    if insn.flow is .Jump | .Cond { !area.leaf.contains(insn.masked_target() ?? 0) } else { false }
+}
+
+/// The flags that something may see from `address` on.
+pub fn Area.live_before(area: Area, address: i64) -> u8 {
+    if area.sync.contains(address) { return ALL_FLAGS }
+    let insn = area.leaf.insn(address)
+    if shows_flags(insn) { return ALL_FLAGS }
+    area.live_after(address) & ~flags_set(insn)
+}
+
+pub fn Area.live_after(area: Area, address: i64) -> u8 { area.live.get_cloned(address) ?? ALL_FLAGS }
+
+pub fn Area.new(leaf: dev.verify.Leaf, start: i64, tails: Set<i64>, sync: Set<i64>) -> Area {
+    let area = Area { leaf, start, tails: tails.clone(), sync: sync.clone(), insns: [], loops: [], live: [] }
+    let _ = area.tails.remove(start)
+    area.insns = area.reach(start, []).items()
+    area.insns.retain { address => !area.tails.contains(address) }
+    area.insns.sort_unstable()
+    area.find_live()
+    area.find_loops()
+    area
+}
+
+priv fn Area.find_live(mut area: Area) {
+    let addresses = [insn.addr for insn in area.leaf.body.insns]
+    for address in addresses { area.live.insert(address, if area.leaves(address) { ALL_FLAGS } else { 0 }) }
+    let has_changed = true
+    while has_changed {
+        has_changed = false
+        for back in 1..=addresses.len() {
+            let address = addresses[addresses.len() - back]
+            let known = area.live_after(address)
+            let live = known
+            for next in area.leaf.successors(address) { live = live | area.live_before(next) }
+            if live == known { continue }
+            area.live.insert(address, live)
+            has_changed = true
+        }
+    }
+}
+
+pub fn Area.next(area: Area, address: i64) -> Vec<i64> {
+    if area.tails.contains(address) || area.leaf.insn(address).flow is .Jumpind | .Ret { return [] }
+    area.leaf.successors(address)
+}
+
+/// What control can come to from `start`, without going on from the places in `ends`.
+pub fn Area.reach(area: Area, start: i64, ends: Set<i64>) -> Set<i64> {
+    let seen: Set<i64> = []
+    let work: Vec<i64> = [start]
+    while work.try_pop() is .Some(address) {
+        if !seen.insert(address) || address != start && ends.contains(address) { continue }
+        work.append_copy(area.next(address))
+    }
+    seen
+}
+
+/// Finds the loops: a jump back to an instruction that every way to the jump goes through.
+priv fn Area.find_loops(mut area: Area) {
+    let cycles: Vec<Cycle> = []
+    for head in area.insns {
+        let ends: Set<i64> = [head]
+        let around = area.reach(area.start, ends)
+        let after = area.reach(head, [])
+        let body: Set<i64> = []
+        for from in area.insns {
+            let is_inside = head == area.start || !around.contains(from) || from == head
+            if is_inside && after.contains(from) && area.next(from).contains(head) { body.insert(from) }
+        }
+        if body.is_empty() { continue }
+        body.insert(head)
+        let is_growing = true
+        while is_growing {
+            is_growing = false
+            for from in area.insns {
+                if body.contains(from) || from == head { continue }
+                let leads_in = area.next(from).view_of().any({ next => next != head && body.contains(next) })
+                if leads_in && after.contains(from) {
+                    body.insert(from)
+                    is_growing = true
+                }
+            }
+        }
+        cycles.push(Cycle { head, body })
+    }
+    area.loops = cycles
+}
+
+pub fn Area.loop_at(area: Area, head: i64) -> Option<view Cycle> {
+    area.loops.get_view(area.loops.find_index({ cycle => cycle.head == head })?)
+}
+
+pub fn Area.is_in_loop(area: Area, address: i64) -> bool {
+    area.loops.view_of().any({ cycle => cycle.body.contains(address) })
+}
+
+/// Whether what follows `start` ends after a few instructions without a branch.
+priv fn Area.is_short_end(area: Area, start: i64, ends: Set<i64>) -> bool {
+    let address = start
+    for _ in 0..FEW {
+        if ends.contains(address) { return false }
+        let next = area.next(address)
+        if next.is_empty() { return true }
+        if next.len() > 1 || area.loop_at(address).is_some() { return false }
+        address = next[0]
+    }
+    false
+}
+
+/// What control comes to on the way from `start` to `join`, apart from short ends.
+priv fn Area.way(area: Area, start: i64, join: Option<i64>, ends: Set<i64>) -> Set<i64> {
+    let way: Set<i64> = []
+    if join == .Some(start) { return way }
+    let stops = ends.clone()
+    if join is .Some(join) { stops.insert(join) }
+    for address in area.reach(start, stops).items_view() {
+        if stops.contains(address) || area.tails.contains(address) { continue }
+        if !area.is_short_end(address, ends) { way.insert(address) }
+    }
+    way
+}
+
+/// Where the two ways from a branch come together again, if they do before they come to one of `ends`: the place that
+/// leaves the least code to write twice.
+pub fn Area.join(area: Area, first: i64, second: i64, ends: Set<i64>) -> Option<i64> {
+    let (whole_first, whole_second) = (area.way(first, .None, ends), area.way(second, .None, ends))
+    let best: Option<(u64, u64, i64)> = .None
+    for join in whole_first.items_view() {
+        if !whole_second.contains(join) { continue }
+        let (left, right) = (area.way(first, .Some(join), ends), area.way(second, .Some(join), ends))
+        let after = area.way(join, .None, ends)
+        let twice: u64 = 0
+        for address in left.items_view() {
+            if right.contains(address) || after.contains(address) { twice += 1 }
+        }
+        for address in right.items_view() { if after.contains(address) { twice += 1 } }
+        let rank = (twice, left.len() + right.len(), join)
+        if best is .Some(known) && known <= rank { continue }
+        best = .Some(rank)
+    }
+    let (_, _, join) = best?
+    .Some(join)
+}
+
+/// Whether anything between a branch and its join sets flags or lets other code run.
+pub fn Area.mixes_flags(area: Area, first: i64, second: i64, join: i64) -> bool {
+    let ends: Set<i64> = [join]
+    for start in [first, second] {
+        if start == join { continue }
+        for address in area.reach(start, ends).items_view() {
+            if address == join || area.tails.contains(address) { continue }
+            let insn = area.leaf.insn(address)
+            if flags_set(insn) != 0 || dev.verify.is_call(insn) { return true }
+        }
+    }
+    false
+}

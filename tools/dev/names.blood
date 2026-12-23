@@ -4,6 +4,23 @@ namespace dev.names
 priv struct Row {
     place: str
     fields: Vec<str>
+    evidence: str
+}
+
+@derive(Copy, Eq)
+pub enum Kind { Variable, Field, Rom }
+
+/// A place that has a name: `start` is its address, or its offset in the structure `group`.
+pub struct Named {
+    pub kind: Kind
+    pub group: str
+    pub start: u64
+    /// None if nobody knows where it ends.
+    pub bytes: Option<u64>
+    /// Whether it is one value that an instruction moves.
+    pub is_value: bool
+    pub name: str
+    pub evidence: str
 }
 
 @derive(Eq, Ord)
@@ -37,6 +54,7 @@ priv struct Structure {
 priv struct Names {
     constants: Vec<str>
     functions: Vec<str>
+    places: Vec<Named>
     /// Of each structure.
     fields: std.BTreeMap<str, Vec<str>>
     errors: Vec<str>
@@ -82,14 +100,15 @@ priv fn rows(mut names: Names, file: str, columns: u64) -> Vec<Row> needs { std.
         let place = "db/names/$file:$number"
         let fields = dev.system.words(line)
         if fields.len() == 2 && fields[0] == "struct" {
-            rows.push(Row { place, fields })
+            rows.push(Row { place, fields, evidence: "" })
         } else if fields.len() < columns {
             names.errors.push("$place: expected $columns fields")
         } else if names.evidence.captures(std.text.join(fields.slice(columns - 1, fields.len()), " ")) is .None {
             names.errors.push("$place: the evidence names no 6-digit address")
         } else {
+            let evidence = std.text.join(fields.slice(columns - 1, fields.len()), " ")
             fields.truncate(columns - 1)
-            rows.push(Row { place, fields })
+            rows.push(Row { place, fields, evidence })
         }
     }
     rows
@@ -132,7 +151,7 @@ priv fn variables(mut names: Names) needs { std.sys.Fs } fails { dev.Failure } {
     for row in rows(mut names, "ram.txt", 4)? {
         let fields: Vec<str> = [""]
         fields.append_cloned(row.fields)
-        found.push(Row { place: row.place.clone(), fields })
+        found.push(Row { place: row.place.clone(), fields, evidence: row.evidence.clone() })
     }
     found.append_move(rows(mut names, "overlays.txt", 5)?)
     let extents: Vec<Extent> = []
@@ -144,6 +163,15 @@ priv fn variables(mut names: Names) needs { std.sys.Fs } fails { dev.Failure } {
         let size = parse_size(row.fields[2])?
         let bytes = size_of_place(place, size)?
         let start = dev.system.parse_hex(row.fields[1])?
+        names.places.push(Named {
+            kind: .Variable,
+            group: row.fields[0].clone(),
+            start,
+            bytes: .Some(bytes),
+            is_value: bits(size).is_some(),
+            name: name.clone(),
+            evidence: row.evidence.clone(),
+        })
         let address = hex(start, 6)
         claim(mut names, place, name)
         names.constants.push(match bits(size) {
@@ -188,9 +216,19 @@ priv fn structures(mut names: Names) needs { std.sys.Fs } fails { dev.Failure } 
         let bytes = size_of_place(place, size)?
         structures[known].end = std.num.max(structures[known].end, start + bytes)
         claim(mut names, place, "${structure}_$name")
+        let is_value = bits(size).is_some() && size.count.is_none()
+        names.places.push(Named {
+            kind: .Field,
+            group: structure.clone(),
+            start,
+            bytes: .Some(bytes),
+            is_value,
+            name: name.clone(),
+            evidence: row.evidence.clone(),
+        })
         let offset = hex(start, 2)
         let line = match bits(size) {
-            .Some(bits) if size.count.is_none() => {
+            .Some(bits) if is_value => {
                 "pub const ${std.text.upper(name)}: game.Field<u$bits> = game.Field { offset: $offset }"
             }
             _ => constant(name, offset)
@@ -213,7 +251,17 @@ priv fn rom_symbols(mut names: Names) needs { std.sys.Fs } fails { dev.Failure }
         let name = row.fields[3].clone()
         check_name(mut names, place, name)
         let size = parse_size(row.fields[2])?
-        number(mut names, place, name, hex(dev.system.parse_hex(row.fields[0])?, 1))
+        let start = dev.system.parse_hex(row.fields[0])?
+        names.places.push(Named {
+            kind: .Rom,
+            group: "",
+            start,
+            bytes: size.bytes,
+            is_value: false,
+            name: name.clone(),
+            evidence: row.evidence.clone(),
+        })
+        number(mut names, place, name, hex(start, 1))
         if size.bytes is .Some(bytes) { number(mut names, place, "${name}_size", "$bytes") }
         if size.count is .Some(count) { number(mut names, place, "${name}_count", "$count") }
     }
@@ -223,6 +271,7 @@ priv fn read() -> Names needs { std.sys.Fs } fails { dev.Failure } {
     let names = Names {
         constants: []
         functions: []
+        places: []
         fields: std.BTreeMap.new()
         errors: []
         owners: Map.new()
@@ -247,5 +296,7 @@ pub fn text() -> str needs { std.sys.Fs } fails { dev.Failure } {
     text.push("\nnamespace game.code\n${std.text.join(names.functions, "\n")}\n")
     text
 }
+
+pub fn places() -> Vec<Named> needs { std.sys.Fs } fails { dev.Failure } { read()?.places }
 
 pub fn write() needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } { dev.system.print(text()?)? }

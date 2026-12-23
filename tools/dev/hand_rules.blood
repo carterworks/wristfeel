@@ -2,11 +2,12 @@
 namespace dev.hand_rules
 
 @derive(Copy, Eq)
-priv enum Rule { Item, Value, Path, Register, Sync, Call, Flag, Tail, Helper, Charge, Address }
+priv enum Rule { Item, Name, Value, Path, Register, Sync, Call, Flag, Tail, Helper, Charge, Address }
 
 priv fn Rule.message(rule: Rule) -> str {
     match rule {
         .Item => "only constants and functions, one of them public, and no attribute, which could make the game's function another than the checked one",
+        .Name => "name it after what it does",
         .Value => "state lives in registers, RAM and integers; tables are read from the ROM at run time",
         .Path => "only what the function defines itself, the steps of the machine and the names in db/names",
         .Register => "name a register by its number, as in m.cpu.d[0], and the machine mut m: Machine",
@@ -28,6 +29,8 @@ const TYPES: str = " u8 u16 u32 u64 i8 i16 i32 i64 "
 const FUNCTIONS: str = " read_byte read_word read_long write_byte write_word write_long sign_extended short_address negated mulu_extra_cycles muls_extra_cycles divu_cycles divs_cycles "
 const STEPS: str = " cpu sync call charge refresh_skip push rts jump divide_by_zero status flags_move flags_add flags_sub flags_cmp "
 const PARTS: str = " d a x n z v c "
+/// How the drafter calls what it has no name for.
+pub const UNNAMED: str = "unnamed_"
 /// The other words of a signature, each after what must stand before it.
 const SIGNATURE: str = "|: Machine|-> Exit|{ Game|{ Dropped|"
 
@@ -78,6 +81,7 @@ priv fn Hand.check_items(mut hand: Hand) {
         } else if kind == "fn" && (is_private || hand.text(at) == "pub") {
             hand.functions.insert(hand.text(at + 2))
             if !is_private { public += 1 }
+            if hand.text(at + 2).starts_with(UNNAMED) { hand.refuse(at, .Name) }
             end = hand.function_end(at)
             if is_private { hand.check_helper(at, end) }
         } else {
@@ -289,6 +293,7 @@ test "each rule refuses what it is for, and nothing else" {
         (.Item, with_item("@inline\npriv fn helper(mut m: Machine) { m.charge(4) }")),
         (.Item, with_item("priv struct Pair { low: u8 }")),
         (.Item, with_item("pub fn g(mut m: Machine) { m.charge(4) }")),
+        (.Name, with_body("m.charge(4)").replace("fn f(", "fn unnamed_006594(")),
         (.Value, with_body("let d0 = 1")),
         (.Value, with_body("let table = [1, 2]")),
         (.Value, with_body("let half = 0.5")),

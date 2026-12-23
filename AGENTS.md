@@ -27,8 +27,9 @@ Everything runs through `./dev`, which supplies the toolchain: `./dev TARGET`, o
 - `./dev verify`: check the hand-written functions you changed against the original (`FN="ADDR ..."` picks them).
 - `./dev sync-points FN=ADDR`: where a hand-written function must allow interrupts.
 
-To decompile a function: write it in `src/game/hand/fn_ADDR.blood`, under its name in `db/names/functions.txt`, add
-`ADDR sync=...` to `src/game/replacements.txt`, then `./dev verify` and `./dev test-movies`.
+To decompile a function: name it in `db/names/functions.txt`, then `./dev draft FN="ADDR ..."` writes a working
+`src/game/hand/fn_ADDR.blood` and its line in `src/game/replacements.txt`. Give everything it calls `unnamed` a name,
+make it say what the function is for, then `./dev verify` and `./dev test-movies`. What it refuses, write by hand.
 
 When the game stops at a trap, a jump target is missing from `db/`:
 `./dev trap-to-db REPORT=FILE.trap` adds it. Never work around a trap in code.

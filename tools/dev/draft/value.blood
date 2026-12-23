@@ -1,0 +1,147 @@
+/// Values as the text of a draft shows them.
+namespace dev.draft
+
+pub struct Value {
+    pub text: str
+    /// In bytes.
+    pub size: u8
+    pub number: Option<u32> = .None
+    /// Whether nothing that follows can change it, because it is made of locals and numbers.
+    pub is_fixed: bool = true
+    /// The narrower value it was made from.
+    pub low: Option<Low> = .None
+}
+
+pub struct Low { pub text: str, pub size: u8, pub is_zero_extended: bool }
+
+pub fn bits_of(size: u8) -> u32 { size.to_u32() * 8 }
+
+pub fn mask_of(size: u8) -> u32 { std.u32.MAX >> (32 - bits_of(size)) }
+
+/// The part of a register's name for the steps of the machine that move this many bytes.
+pub fn part(size: u8) -> str {
+    match size {
+        1 => "byte",
+        2 => "word",
+        _ => "long",
+    }
+}
+
+pub fn number_text(value: u32) -> str {
+    if value < 10 { return "$value" }
+    let width: u64 = if value < 0x100 { 2 } else if value < 0x1_0000 { 4 } else { 6 }
+    if value <= 0xFF_FFFF { return "0x${translator.hex06(value.to_i64())[6 - width..]}" }
+    let digits = translator.hex(value.to_i64(), 8)
+    "0x${digits[..4]}_${digits[4..]}"
+}
+
+pub fn hex_address(address: i64) -> str { "0x${translator.hex06(address)}" }
+
+/// As something that a method or an operator can follow.
+pub fn atom(text: str) -> str {
+    let depth: u64 = 0
+    let is_atom = !(text.starts_with("!") || text.starts_with("~") || text.starts_with("-"))
+    for byte in std.bytes.of_str(text) {
+        if byte == '(' || byte == '[' { depth += 1 }
+        if byte == ')' || byte == ']' { depth -= 1 }
+        if byte == ' ' && depth == 0 { is_atom = false }
+    }
+    if is_atom { text.clone() } else { "($text)" }
+}
+
+pub fn is_name(text: str) -> bool {
+    for byte in std.bytes.of_str(text) { if !std.text.is_ascii_alnum(byte) && byte != '_' { return false } }
+    !text.is_empty() && !std.text.is_ascii_digit(text.byte(0))
+}
+
+/// Whether it is a name for a number.
+pub fn is_constant(text: str) -> bool {
+    is_name(text.replace(".", "_")) && (text.contains(".") || text == std.text.upper(text))
+}
+
+/// How often `text` has the local `name`.
+pub fn mentions(text: str, name: str) -> u64 {
+    let count: u64 = 0
+    let at: u64 = 0
+    while (try text.find_from(name, at)) is .Ok(start) {
+        at = start + name.len()
+        let is_start = start == 0 || !is_word(text.byte(start - 1)) && text.byte(start - 1) != '.'
+        if is_start && (at == text.len() || !is_word(text.byte(at))) { count += 1 }
+    }
+    count
+}
+
+priv fn is_word(byte: u8) -> bool { std.text.is_ascii_alnum(byte) || byte == '_' }
+
+/// `text` with `value` in the place of the local `name`.
+pub fn substitute(text: str, name: str, value: str) -> str {
+    let result = ""
+    let copied: u64 = 0
+    let at: u64 = 0
+    while (try text.find_from(name, at)) is .Ok(start) {
+        at = start + name.len()
+        let is_start = start == 0 || !is_word(text.byte(start - 1)) && text.byte(start - 1) != '.'
+        if !is_start || at < text.len() && is_word(text.byte(at)) { continue }
+        result.push(text[copied..start])
+        result.push(value)
+        copied = at
+    }
+    result.push(text[copied..])
+    result
+}
+
+pub fn Value.of_number(number: u32, size: u8) -> Value {
+    let number = number & mask_of(size)
+    Value { text: number_text(number), size, number: .Some(number) }
+}
+
+pub fn Value.same(value: Value, other: Value) -> bool { value.text == other.text && value.size == other.size }
+
+/// Its text where nothing else says what type it has.
+pub fn Value.typed(value: Value) -> str {
+    if value.number.is_some() { "${value.text}u${bits_of(value.size)}" } else { value.text.clone() }
+}
+
+/// Its low part, or itself with zeros above.
+pub fn Value.cast(value: Value, size: u8) -> Value {
+    if value.size == size { return value.clone() }
+    if value.number is .Some(number) { return Value.of_number(number, size) }
+    let is_fixed = value.is_fixed
+    if size < value.size && value.low is .Some(low) {
+        if low.size == size { return Value { text: low.text.clone(), size, is_fixed } }
+        return Value { text: "${atom(low.text)}.to_u${bits_of(size)}()", size, is_fixed }
+    }
+    let low: Option<Low> = .None
+    if size > value.size { low = .Some(Low { text: value.text.clone(), size: value.size, is_zero_extended: true }) }
+    Value { text: "${atom(value.text)}.to_u${bits_of(size)}()", size, is_fixed, low }
+}
+
+/// As a long whose high word repeats the sign of this word.
+pub fn Value.sign_extended(value: Value) -> Value {
+    if value.number is .Some(number) { return Value.of_number(number.to_i16().to_u32(), 4) }
+    Value {
+        text: "sign_extended(${value.text})",
+        size: 4,
+        is_fixed: value.is_fixed,
+        low: .Some(Low { text: value.text.clone(), size: 2, is_zero_extended: false }),
+    }
+}
+
+pub fn Value.signed(value: Value) -> str {
+    let bits = bits_of(value.size)
+    let number = value.number ?? return "${atom(value.text)}.to_i$bits()"
+    if number >> (bits - 1) == 0 { return value.text.clone() }
+    "-${number_text(0u32.wrapping_sub(number) & mask_of(value.size))}"
+}
+
+test "values keep their meaning when their size changes" {
+    let word = Value { text: "speed", size: 2 }
+    let long = word.cast(4)
+    assert long.text == "speed.to_u32()" && long.cast(2).same(word) && long.cast(1).text == "speed.to_u8()"
+    assert word.sign_extended().cast(2).same(word)
+    let sum = Value { text: "a + b", size: 4 }
+    assert sum.cast(2).text == "(a + b).to_u16()" && sum.signed() == "(a + b).to_i32()"
+    let minus = Value.of_number(0xFFF0, 2)
+    assert minus.text == "0xFFF0" && minus.signed() == "-0x10" && minus.sign_extended().text == "0xFFFF_FFF0"
+    assert substitute("a.b + b + bb", "b", "(1)") == "a.b + (1) + bb" && mentions("a.b + b + bb", "b") == 1
+}

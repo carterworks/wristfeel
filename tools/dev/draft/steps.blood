@@ -1,0 +1,543 @@
+/// One instruction of the original as the statements that do the same.
+namespace dev.draft
+
+priv fn refused(insn: translator.Insn) -> dev.Failure {
+    dev.Failure { message: "no rule for ${translator.hex06(insn.addr)} ${dev.verify.instruction_text(insn)}" }
+}
+
+priv fn source(insn: translator.Insn) -> translator.EA fails { dev.Failure } { insn.src ?? fail refused(insn) }
+
+priv fn destination(insn: translator.Insn) -> translator.EA fails { dev.Failure } { insn.dst ?? fail refused(insn) }
+
+priv fn is_register(operand: translator.EA) -> bool { operand.mode is .Dreg | .Areg }
+
+/// An operand that is read, changed and written.
+priv struct Changed { value: Value, place: Option<Access> }
+
+priv fn Writer.open(mut writer: Writer, operand: translator.EA, size: u8) -> Changed fails { dev.Failure } {
+    if is_register(operand) {
+        let value = writer.register(operand.reg, size)
+        return Changed { value: writer.named(value, "value"), place: .None }
+    }
+    let place = writer.access(operand, size)?
+    Changed { value: writer.bind(place.hint, place.read), place: .Some(place) }
+}
+
+/// Writes `text` where `changed` was read, and returns it as a local.
+priv fn Writer.close(
+    mut writer: Writer,
+    operand: translator.EA,
+    changed: Changed,
+    hint: str,
+    move result: Value,
+) -> Value {
+    let result = writer.bind(hint, result)
+    if changed.place is .Some(place) {
+        writer.line("${place.write}${result.text})")
+    } else {
+        writer.set_register(operand.reg, result)
+    }
+    result
+}
+
+const STACK: u8 = 15
+const WORK_RAM_START: u32 = 0xFFFF_0000
+
+/// `new_state` after `state`.
+priv fn new_hint(value: Value) -> str {
+    let name = value.text.clone()
+    if name.starts_with("new_") || !is_name(name) { return "new_value" }
+    // The number that tells locals apart is no part of the hint.
+    let end = name.len()
+    while end > 0 && std.text.is_ascii_digit(name.byte(end - 1)) { end -= 1 }
+    if end < name.len() && end > 1 && name.byte(end - 1) == '_' { name = name[..end - 1].clone() }
+    "new_$name"
+}
+
+priv fn Writer.step_move(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    let from = source(insn)?
+    let to = destination(insn)?
+    let size: u8 = if insn.op == .Moveq { 4 } else { insn.size }
+    let value = writer.read(from, size)?
+    if insn.op == .Moveq { value = Value.of_number(from.value.to_u8().to_i8().to_u32(), 4) }
+    if insn.op == .Movea && size == 2 { value = value.sign_extended() }
+    if value.number is .Some(number) && value.size == 4 && from.mode == .Imm && insn.op != .Moveq {
+        let hint = writer.table_hint(insn)
+        // What goes to a data register or to memory is more often a number.
+        let is_address = insn.op == .Movea || hint != "TABLE" || number >= WORK_RAM_START
+        if is_address { value = writer.address_value(number, hint) }
+    }
+    if insn.op != .Movea { value = writer.named_or_constant(value, "value") }
+    writer.write(to, value)?
+    if insn.op != .Movea { writer.state.flags.set(.Result(value)) }
+}
+
+/// Names of ROM do not need a local.
+priv fn Writer.named_or_constant(mut writer: Writer, value: Value, hint: str) -> Value {
+    if value.is_fixed && !value.text.contains(" ") && !value.text.contains("(") { return value.clone() }
+    writer.named(value, hint)
+}
+
+/// The routines that take the addresses of tables in registers.
+const TABLE_USERS: [(i64, u8, str); 6] = [
+    (0x00_5176, 9, "ANIMATIONS"),
+    (0x00_52AA, 9, "ANIMATIONS"),
+    (0x00_524E, 9, "ANIMATIONS"),
+    (0x04_245C, 9, "SIZE_PAIRS"),
+    (0x04_248C, 9, "SPRITE_ATTRIBUTES"),
+    (0x04_248C, 2, "SPRITE_ART"),
+]
+
+/// What to call the table whose address `insn` loads: after the routine that it is for, or after its place in memory.
+priv fn Writer.table_hint(writer: Writer, insn: translator.Insn) -> str {
+    let to = insn.dst ?? return "TABLE"
+    if !is_register(to) {
+        if to.mode is .Disp && writer.places.field(writer.scope, to.reg, "", to.disp.to_u64(), 4) is .Some((name, _)) {
+            let parts = name.split(".")
+            return parts[parts.len() - 1].clone()
+        }
+        return "TABLE"
+    }
+    let register = to.reg + (if to.mode == .Areg { 8 } else { 0 })
+    let address = insn.next_addr()
+    for _ in 0..6 {
+        if !writer.area.leaf.contains(address) { break }
+        let next = writer.area.leaf.insn(address)
+        if next.masked_target() is .Some(target) {
+            for (user, taken, name) in TABLE_USERS { if user == target && taken == register { return name.clone() } }
+        }
+        address = next.next_addr()
+    }
+    "TABLE"
+}
+
+priv fn Writer.step_lea(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    let from = source(insn)?
+    let value = match from.mode {
+        .Absw | .Absl | .Pcdisp => writer.address_value(from.value, writer.table_hint(insn)),
+        .Ind | .Disp => {
+            let base = writer.pointer(from.reg)
+            let is_down = from.disp < 0
+            let distance = number_text((if is_down { 0 - from.disp } else { from.disp }).to_u32())
+            Value { text: "$base.wrapping_${if is_down { "sub" } else { "add" }}($distance)", size: 4 }
+        }
+        .Pcindex => writer.table_entry(from),
+        .Index => writer.indexed(from),
+        _ => fail refused(insn),
+    }
+    if insn.op == .Lea { return writer.set_register(destination(insn)?.reg + 8, value) }
+    let value = writer.named_or_constant(value, "address")
+    writer.push(value)
+}
+
+priv fn Writer.push(mut writer: Writer, value: Value) {
+    writer.write_register(STACK)
+    writer.line("m.push(${value.text})")
+    writer.state.registers[STACK.to_u64()] = Held {}
+}
+
+priv fn Writer.step_compare(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    let right = writer.read(source(insn)?, insn.size)?
+    if insn.op == .Cmpa && insn.size == 2 { right = right.sign_extended() }
+    if insn.op == .Cmpa && right.number is .Some(number) { right = writer.address_value(number, "LIMIT") }
+    right = writer.named_or_constant(right, "limit")
+    let left = writer.read(destination(insn)?, if insn.op == .Cmpa { 4 } else { insn.size })?
+    left = writer.named(left, "value")
+    writer.state.flags.set(.Compare { left, right })
+}
+
+/// Additions to an address register, which leave the flags alone.
+priv fn Writer.step_address(mut writer: Writer, insn: translator.Insn, method: str) fails { dev.Failure } {
+    let amount = writer.read(source(insn)?, insn.size)?
+    if insn.op is .Adda | .Suba && insn.size == 2 { amount = amount.sign_extended() }
+    if insn.op is .Addq | .Subq { amount = Value.of_number(source(insn)?.value, 4) }
+    let register = destination(insn)?.reg
+    let text = "${writer.pointer(register)}.$method(${amount.text})"
+    writer.set_register(register + 8, Value { text, size: 4, is_fixed: amount.is_fixed })
+}
+
+priv fn Writer.step_sum(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    let is_sum = insn.op is .Add | .Addi | .Addq | .Adda
+    let method = if is_sum { "wrapping_add" } else { "wrapping_sub" }
+    let to = destination(insn)?
+    if to.mode == .Areg { return writer.step_address(insn, method)? }
+    let amount = writer.read(source(insn)?, insn.size)?
+    amount = writer.named(amount, "amount")
+    let changed = writer.open(to, insn.size)?
+    let left = changed.value.clone()
+    let result = Value { text: "${atom(left.typed())}.$method(${amount.text})", size: insn.size }
+    if is_sum && left.number.is_some() && amount.number.is_none() {
+        result.text = "${amount.text}.$method(${left.text})"
+    }
+    let hint = new_hint(if left.number.is_none() { left } else { amount })
+    let result = writer.close(to, changed, hint, result)
+    writer.state.flags.set(
+        if is_sum { .Sum { left, right: amount, result } } else { .Difference { left, right: amount, result } }
+    )
+}
+
+priv fn Writer.step_logic(mut writer: Writer, insn: translator.Insn, operator: str) fails { dev.Failure } {
+    let to = destination(insn)?
+    let right = writer.read(source(insn)?, insn.size)?
+    right = writer.named(right, "mask")
+    let changed = writer.open(to, insn.size)?
+    let left = changed.value.clone()
+    let is_left_known = left.number.is_some()
+    let text = if is_left_known {
+        "${right.typed()} $operator ${left.text}"
+    } else {
+        "${left.text} $operator ${right.text}"
+    }
+    let hint = new_hint(if is_left_known { right } else { left })
+    let result = writer.close(to, changed, hint, Value { text, size: insn.size })
+    writer.state.flags.set(.Result(result))
+}
+
+priv fn Writer.step_bit(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    let to = destination(insn)?
+    let size: u8 = if to.mode == .Dreg { 4 } else { 1 }
+    let number = source(insn)?
+    let highest = bits_of(size) - 1
+    let is_long = to.mode == .Dreg && insn.op != .Btst
+    if number.mode != .Imm {
+        let bit = writer.register(number.reg, 1)
+        bit = writer.bind("bit", Value { text: "${atom(bit.text)} & $highest", size: 1 })
+        let mask = writer.bind("mask", Value { text: "1u${bits_of(size)} << ${bit.text}", size })
+        let changed = writer.open(to, size)?
+        if is_long {
+            let clocks = writer.fresh("bit_clocks")
+            writer.line("let $clocks = if ${bit.text} > 15 { 14 } else { 0 }")
+            writer.clocks.push(clocks)
+        }
+        writer.change_bit(insn, to, changed, mask.text, "~${mask.text}")
+        writer.state.flags.set_bit(changed.value, mask.text)
+        return
+    }
+    let mask = 1u32 << (number.value & highest)
+    let changed = writer.open(to, size)?
+    if is_long && mask > 0xFFFF { writer.charge(14) }
+    writer.change_bit(insn, to, changed, number_text(mask), number_text(~mask & mask_of(size)))
+    writer.state.flags.set_bit(changed.value, number_text(mask))
+}
+
+priv fn Writer.change_bit(
+    mut writer: Writer,
+    insn: translator.Insn,
+    to: translator.EA,
+    changed: Changed,
+    mask: str,
+    others: str,
+) {
+    let left = changed.value.typed()
+    let text = match insn.op {
+        .Bset => "$left | $mask",
+        .Bclr => "$left & $others",
+        .Bchg => "$left ^ $mask",
+        _ => return,
+    }
+    let _ = writer.close(to, changed, new_hint(changed.value), Value { text, size: changed.value.size })
+}
+
+priv fn Writer.step_single(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    let to = insn.dst ?? source(insn)?
+    match insn.op {
+        .Tst => {
+            let value = writer.read(to, insn.size)?
+            writer.state.flags.set(.Result(writer.named(value, "value")))
+        }
+        .Clr => {
+            let zero = Value.of_number(0, insn.size)
+            writer.write(to, zero)?
+            writer.state.flags.set(.Result(zero))
+        }
+        .Neg => {
+            let changed = writer.open(to, insn.size)?
+            let right = changed.value.clone()
+            let result = Value { text: "negated(${right.typed()})", size: insn.size }
+            let result = writer.close(to, changed, "negative", result)
+            writer.state.flags.set(.Difference { left: Value.of_number(0, insn.size), right, result })
+        }
+        .Not => {
+            let changed = writer.open(to, insn.size)?
+            let result = Value { text: "~${changed.value.typed()}", size: insn.size }
+            writer.state.flags.set(.Result(writer.close(to, changed, "inverse", result)))
+        }
+        .Ext => {
+            let half = insn.size / 2
+            let changed = writer.open(to, half)?
+            let text = "${atom(changed.value.typed())}.to_i${bits_of(half)}().to_u${bits_of(insn.size)}()"
+            writer.state.flags.set(.Result(writer.close(to, changed, "extended", Value { text, size: insn.size })))
+        }
+        _ => {
+            let changed = writer.open(to, 4)?
+            let text = "${changed.value.typed()} << 16 | ${changed.value.text} >> 16"
+            writer.state.flags.set(.Result(writer.close(to, changed, "swapped", Value { text, size: 4 })))
+        }
+    }
+}
+
+priv fn Writer.step_shift(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    let to = destination(insn)?
+    let by = insn.src
+    if by is .Some(by) && by.mode != .Imm { return writer.step_shift_by_register(insn, by, to)? }
+    let size: u8 = if by.is_none() { 2 } else { insn.size }
+    let bits = bits_of(size)
+    let count = if by is .Some(by) { by.value } else { 1 }
+    if by.is_some() { writer.charge(14 * count.to_i64()) }
+    let changed = writer.open(to, size)?
+    let value = changed.value.clone()
+    let left = value.typed()
+    let (text, hint) = match insn.op {
+        .Lsr => ("$left >> $count", "shifted"),
+        .Lsl | .Asl => ("$left << $count", "shifted"),
+        .Asr => ("(${value.signed()} >> $count).to_u$bits()", "shifted"),
+        .Rol if count < bits => ("$left << $count | ${value.text} >> ${bits - count}", "rotated"),
+        .Ror if count < bits => ("$left >> $count | ${value.text} << ${bits - count}", "rotated"),
+        _ => fail refused(insn),
+    }
+    let is_left = insn.op is .Lsl | .Asl | .Rol
+    if !is_left && count > bits || count >= bits { fail refused(insn) }
+    let distance = if is_left { bits - count } else { count - 1 }
+    let result = writer.close(to, changed, hint, Value { text, size })
+    let carry = if distance == 0 { "$left & 1 != 0" } else { "$left >> $distance & 1 != 0" }
+    let overflow = if insn.op != .Asl {
+        ""
+    } else if count == 1 {
+        "(${value.text} ^ ${result.text}) >> ${bits - 1} != 0"
+    } else {
+        "${result.signed()} >> $count != ${value.signed()}"
+    }
+    writer.state.flags.set(.Shift { result, carry, overflow, is_rotation: insn.op is .Rol | .Ror })
+}
+
+/// A shift whose count only the running program knows. One by nothing leaves X alone and clears C.
+priv fn Writer.step_shift_by_register(
+    mut writer: Writer,
+    insn: translator.Insn,
+    by: translator.EA,
+    to: translator.EA,
+) fails { dev.Failure } {
+    let bits = bits_of(insn.size)
+    let count = writer.register(by.reg, insn.size)
+    let count = writer.bind("count", Value { text: "${atom(count.typed())} & 0x3F", size: insn.size })
+    let clocks = writer.bind("shift_clocks", Value { text: "14 * ${count.text}.to_i64()", size: 4 }).text
+    let live = writer.area.live_after(insn.addr)
+    writer.write_flags(live & X)
+    writer.line("if ${count.text} != 0 {")
+    writer.depth += 1
+    writer.refresh_skip(clocks)?
+    writer.depth -= 1
+    writer.line("}")
+    writer.clocks.push(clocks)
+    let changed = writer.open(to, insn.size)?
+    let value = changed.value.clone()
+    let left = value.typed()
+    let is_some = "${count.text} > 0"
+    let is_few = "$is_some && ${count.text} <= $bits"
+    let (text, carry) = match insn.op {
+        .Lsr => (
+            "if ${count.text} < $bits { $left >> ${count.text} } else { 0 }",
+            "$is_few && $left >> (${count.text} - 1) & 1 != 0",
+        ),
+        .Lsl => (
+            "if ${count.text} < $bits { $left << ${count.text} } else { 0 }",
+            "$is_few && $left >> ($bits - ${count.text}) & 1 != 0",
+        ),
+        .Asr => (
+            "(${value.signed()} >> std.num.min(${count.text}, ${bits - 1}).to_i$bits()).to_u$bits()",
+            "$is_some && ${value.signed()} >> std.num.min(${count.text} - 1, ${bits - 1}).to_i$bits() & 1 != 0",
+        ),
+        _ => fail refused(insn),
+    }
+    let result = writer.close(to, changed, "shifted", Value { text, size: insn.size })
+    if live & X != 0 { writer.line("if ${count.text} != 0 { m.cpu.x.set($carry) }") }
+    writer.state.flags.set(.Shift { result, carry, overflow: "", is_rotation: true })
+}
+
+/// A quotient that does not fit leaves everything but V as it was.
+priv fn Writer.step_divide(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    let register = destination(insn)?.reg
+    let is_signed = insn.op == .Divs
+    let divisor = writer.read(source(insn)?, 2)?
+    divisor = writer.named(divisor, "divisor")
+    let dividend = writer.named(writer.register(register, 4), "dividend")
+    writer.write_registers()
+    writer.write_flags(ALL_FLAGS)
+    let function = if is_signed { "divs_cycles" } else { "divu_cycles" }
+    let clocks = writer.fresh("divide_clocks")
+    writer.line("let $clocks = 7 * $function(${dividend.text}, ${divisor.text})")
+    let may_be_zero = divisor.number.is_none()
+    if may_be_zero {
+        writer.line("if ${divisor.text} != 0 {")
+        writer.depth += 1
+    }
+    let left = if is_signed { dividend.signed() } else { dividend.text.clone() }
+    let right = wide(divisor, is_signed)
+    let set = "m.cpu.d[$register].set_long"
+    // The one quotient that does not fit in 32 bits.
+    let may_overflow = is_signed && divisor.number.is_none()
+    if may_overflow {
+        writer.line("if ${dividend.text} == 0x8000_0000 && ${divisor.text} == 0xFFFF {")
+        for text in ["$set(0)", "m.flags_move(0u16)"] { writer.line("    $text") }
+        writer.line("} else {")
+        writer.depth += 1
+    }
+    let quotient = writer.fresh("quotient")
+    writer.line("let $quotient = $left / $right")
+    let fits = if is_signed { "$quotient == $quotient.to_i16().to_i32()" } else { "$quotient <= 0xFFFF" }
+    let low = if is_signed { "$quotient.to_u16().to_u32()" } else { quotient.clone() }
+    let rest = if is_signed { "($left % $right).to_u32()" } else { "$left % $right" }
+    writer.line("if $fits {")
+    writer.depth += 1
+    writer.line("$set($low | $rest << 16)")
+    writer.line("m.flags_move($quotient.to_u16())")
+    if !is_signed { writer.refresh_skip(clocks)? }
+    writer.depth -= 1
+    for text in ["} else {", "    m.cpu.v.set(true)", "}"] { writer.line(text) }
+    if may_overflow {
+        writer.depth -= 1
+        writer.line("}")
+    }
+    if is_signed { writer.refresh_skip(clocks)? }
+    if may_be_zero {
+        writer.depth -= 1
+        for text in ["} else {", "    m.divide_by_zero(${hex_address(insn.addr)})", "}"] { writer.line(text) }
+    }
+    writer.clocks.push(clocks)
+    writer.state.registers[register.to_u64()] = Held {}
+    writer.state.flags = Flags {}
+}
+
+priv fn Writer.step_multiply(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    let to = destination(insn)?
+    let factor = writer.read(source(insn)?, 2)?
+    factor = writer.named(factor, "factor")
+    let value = writer.named(writer.register(to.reg, 2), "value")
+    let clocks = writer.fresh("multiply_clocks")
+    let is_signed = insn.op == .Muls
+    let function = if is_signed { "muls_extra_cycles" } else { "mulu_extra_cycles" }
+    writer.line("let $clocks = 7 * $function(${factor.text})")
+    writer.clocks.push(clocks)
+    let text = if is_signed {
+        "(${wide(value, true)} * ${wide(factor, true)}).to_u32()"
+    } else {
+        "${wide(value, false)} * ${wide(factor, false)}"
+    }
+    let product = writer.bind("product", Value { text, size: 4 })
+    writer.set_register(to.reg, product)
+    writer.state.flags.set(.Result(product))
+}
+
+/// As 32 bits.
+pub fn wide(value: Value, is_signed: bool) -> str {
+    if value.number.is_some() { return if is_signed { value.signed() } else { value.text.clone() } }
+    if is_signed { "${value.signed()}.to_i32()" } else { "${atom(value.text)}.to_u32()" }
+}
+
+/// Saves or loads the registers of a list, the lowest at the lowest address.
+priv fn Writer.step_list(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    let registers = dev.verify.listed_registers(insn)
+    registers.sort_unstable()
+    let size = insn.size
+    let is_store = insn.extra.to_mem is .Some(true)
+    let clocks = registers.len().to_i64() * (if size == 4 { 56 } else { 28 })
+    if size == 4 { writer.refresh_skip("$clocks")? }
+    writer.charge(clocks)
+    let place = if is_store { destination(insn)? } else { source(insn)? }
+    if place.mode == .Predec {
+        registers.reverse()
+        for register in registers {
+            let value = writer.register(register, size)
+            if place.reg + 8 == STACK && size == 4 { writer.push(value) } else { writer.write(place, value)? }
+        }
+        return
+    }
+    let last = ""
+    for index in 0..registers.len() {
+        let access = writer.list_entry(place, index * size.to_u64(), size, mut last)?
+        let register = registers[index]
+        if is_store {
+            writer.line("${access.write}${writer.register(register, size).text})")
+            continue
+        }
+        let value = writer.bind(access.hint, access.read)
+        if place.mode == .Postinc && register == place.reg + 8 { continue }
+        writer.set_register(register, if size == 2 { value.sign_extended() } else { value })
+    }
+    if place.mode != .Postinc { return }
+    writer.set_register(place.reg + 8, Value { text: "$last.wrapping_add($size)", size: 4 })
+}
+
+/// The place in a list `offset` bytes from its start; `last` is that of the entry before it, if it has no name.
+priv fn Writer.list_entry(
+    mut writer: Writer,
+    place: translator.EA,
+    offset: u64,
+    size: u8,
+    mut last: str,
+) -> Access fails { dev.Failure } {
+    match place.mode {
+        .Disp => writer.access(translator.EA { disp: place.disp + offset.to_i32(), ..place }, size)?,
+        .Absw | .Absl => {
+            let address = place.value + offset.to_u32()
+            let is_named = !(writer.places.ram(writer.scope, address & 0xFF_FFFF, .Some(size)) is .At(_))
+            if offset == 0 || is_named {
+                last = ""
+                return writer.access(translator.EA { value: address, ..place }, size)?
+            }
+            if last.is_empty() {
+                let before = writer.address_value(address - size.to_u32(), "TABLE")
+                last = writer.bind("list", before).text
+            }
+            last = writer.bind("next", Value { text: "$last.wrapping_add($size)", size: 4 }).text
+            raw(size, last, "saved")
+        }
+        .Postinc | .Ind => {
+            last = if offset == 0 {
+                writer.pointer(place.reg)
+            } else {
+                writer.bind("next", Value { text: "$last.wrapping_add($size)", size: 4 }).text
+            }
+            raw(size, last, "saved")
+        }
+        _ => fail dev.Failure { message: "no rule for this list of registers" },
+    }
+}
+
+priv fn full_register(operand: translator.EA) -> u8 { operand.reg + (if operand.mode == .Areg { 8 } else { 0 }) }
+
+priv fn Writer.step_exchange(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    let (left, right) = (full_register(source(insn)?), full_register(destination(insn)?))
+    let first = writer.named(writer.register(left, 4), "left")
+    let second = writer.named(writer.register(right, 4), "right")
+    writer.set_register(left, second)
+    writer.set_register(right, first)
+}
+
+/// An instruction that neither branches nor ends the function.
+pub fn Writer.step(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
+    // What depends on data counts for the refresh, but what the instruction itself takes does not.
+    let cost = writer.costs.get_cloned(insn.addr) ?? fail refused(insn)
+    let is_shift_by_register = insn.op is .Lsr | .Lsl | .Asr && dev.verify.has_mode(insn.src, .Dreg)
+    let is_long = insn.op is .Movem | .Divu | .Divs || is_shift_by_register
+    if !is_long { writer.charge(cost) }
+    match insn.op {
+        .Move | .Movea | .Moveq => writer.step_move(insn)?,
+        .Lea | .Pea => writer.step_lea(insn)?,
+        .Cmp | .Cmpi | .Cmpa => writer.step_compare(insn)?,
+        .Add | .Addi | .Addq | .Adda | .Sub | .Subi | .Subq | .Suba => writer.step_sum(insn)?,
+        .And | .Andi => writer.step_logic(insn, "&")?,
+        .Or | .Ori => writer.step_logic(insn, "|")?,
+        .Eor | .Eori => writer.step_logic(insn, "^")?,
+        .Btst | .Bset | .Bclr | .Bchg => writer.step_bit(insn)?,
+        .Tst | .Clr | .Neg | .Not | .Ext | .Swap => writer.step_single(insn)?,
+        .Lsr | .Lsl | .Asr | .Asl | .Rol | .Ror => writer.step_shift(insn)?,
+        .Muls | .Mulu => writer.step_multiply(insn)?,
+        .Movem => writer.step_list(insn)?,
+        .Divu | .Divs => writer.step_divide(insn)?,
+        .Exg => writer.step_exchange(insn)?,
+        .Nop => {}
+        _ => fail refused(insn),
+    }
+    if is_long { writer.charge(cost) }
+}

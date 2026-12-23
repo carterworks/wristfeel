@@ -4,7 +4,7 @@ namespace dev
 /// Why a command stopped, for the person who ran it.
 pub struct Failure { pub message: str }
 
-const USAGE: str = "usage: ristar-dev play [OPTION...] | test-sdl | test-web | names | functions | verify [--states N] [--seed N] [all | ADDR...] | next COUNT | sync-points ADDR | hand-rules | limits | rom-leaks | movies [--all | --record] | speed [--record] | serve [--port N] [--test-rom] [--plain-host] | notices page|download | trap-to-db REPORT"
+const USAGE: str = "usage: ristar-dev play [OPTION...] | test-sdl | test-web | names | functions | verify [--states N] [--seed N] [all | ADDR...] | next COUNT | draft ADDR... | sync-points ADDR | hand-rules | limits | rom-leaks | movies [--all | --record] | speed [--record] | serve [--port N] [--test-rom] [--plain-host] | notices page|download | trap-to-db REPORT"
 
 priv fn run(arguments: Vec<str>) needs { std.sys.Host, std.sys.ProcSys, std.tasks.Tasks } fails { Failure } {
     let command: str = arguments.get_cloned(0) ?? ""
@@ -18,6 +18,7 @@ priv fn run(arguments: Vec<str>) needs { std.sys.Host, std.sys.ProcSys, std.task
         ("functions", 0) => functions.write()?
         ("verify", _) => verify.run(options)?
         ("next", 1) => verify.print_next(options[0])?
+        ("draft", _) if !options.is_empty() => draft.run(options)?
         ("sync-points", 1) => verify.print_sync_points(options[0])?
         ("hand-rules", 0) => hand_rules.check()?
         ("limits", 0) => limits.check()?

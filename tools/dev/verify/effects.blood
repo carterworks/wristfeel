@@ -26,7 +26,7 @@ priv fn of_data(number: u8, size: u8) -> compare.Locations { of_registers(regist
 priv fn of_address(number: u8) -> compare.Locations { of_registers(register_bytes(8 + number, 4)) }
 
 /// The index register of an operand, 8 and up being the address registers.
-priv fn index_number(operand: translator.EA) -> u8 { operand.xreg + (if operand.xareg { 8 } else { 0 }) }
+pub fn index_number(operand: translator.EA) -> u8 { operand.xreg + (if operand.xareg { 8 } else { 0 }) }
 
 priv fn index_bytes(operand: translator.EA) -> u64 {
     register_bytes(index_number(operand), if operand.xlong { 4 } else { 2 })

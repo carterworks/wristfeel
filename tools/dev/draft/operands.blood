@@ -1,0 +1,164 @@
+/// The operands of instructions as reads and writes of named places.
+namespace dev.draft
+
+const RAM_START: u32 = 0xFF_0000
+/// The vectors and the header come before it.
+const ROM_DATA_START: u32 = 0x200
+
+/// A place in memory.
+pub struct Access {
+    pub read: Value
+    /// What comes before the value in a write.
+    pub write: str
+    /// What to name its value after.
+    pub hint: str
+}
+
+priv fn raw(size: u8, address: str, hint: str) -> Access {
+    Access {
+        read: Value { text: "read_${part(size)}(mut m, $address)", size, is_fixed: false },
+        write: "write_${part(size)}(mut m, $address, ",
+        hint: hint.clone(),
+    }
+}
+
+/// After `object_slot.STATE.address`, `state`.
+priv fn hint_of(name: str) -> str {
+    let parts = name.replace(".address", "").split(".")
+    std.text.ascii_lower_str(parts[parts.len() - 1])
+}
+
+priv fn field(size: u8, name: str, base: str) -> Access {
+    Access {
+        read: Value { text: "$name.read(mut m, $base)", size, is_fixed: false },
+        write: "$name.write(mut m, $base, ",
+        hint: hint_of(name),
+    }
+}
+
+priv fn Writer.at_address(mut writer: Writer, address: u32, size: u8) -> Access {
+    let address = address & 0xFF_FFFF
+    if address < RAM_START {
+        if writer.places.rom(address.to_i64()) is .Some(name) { return raw(size, name, hint_of(name)) }
+        let table = Value { text: writer.constant("DATA", address), size: 4 }
+        return raw(size, writer.bind("data", table).text, "value")
+    }
+    match writer.places.ram(writer.scope, address, .Some(size)) {
+        .Variable(name) => Access {
+            read: Value { text: "$name.read(mut m)", size, is_fixed: false },
+            write: "$name.write(mut m, ",
+            hint: hint_of(name),
+        },
+        .Field { name, base } => field(size, name, base),
+        .At(Address { name, offset }) => {
+            if offset == 0 { return raw(size, name, hint_of(name)) }
+            let place = Value { text: "$name + ${number_text(offset)}", size: 4 }
+            raw(size, writer.bind("${hint_of(name)}_place", place).text, "value")
+        }
+    }
+}
+
+priv fn Writer.at_offset(mut writer: Writer, register: u8, offset: i32, size: u8) -> Access {
+    if offset < 0 {
+        let base = writer.pointer(register)
+        let place = Value { text: "$base.wrapping_sub(${number_text((0 - offset).to_u32())})", size: 4 }
+        return raw(size, writer.bind("place_before", place).text, "value")
+    }
+    let base = writer.base(register)
+    let found = writer.places.field(writer.scope, register, base, offset.to_u64(), size)
+    if found is .Some((name, is_value)) {
+        return if is_value { field(size, name, base) } else { raw(size, "$name.of($base)", hint_of(name)) }
+    }
+    if offset == 0 { return raw(size, base, "value") }
+    let base = writer.pointer(register)
+    let place = Value { text: "$base.wrapping_add(${number_text(offset.to_u32())})", size: 4 }
+    raw(size, writer.bind("place_${translator.hex(offset.to_i64(), 2)}", place).text, "value")
+}
+
+/// The word or long that an indexed operand adds.
+priv fn Writer.index(mut writer: Writer, operand: translator.EA) -> Value {
+    let register = dev.verify.index_number(operand)
+    if operand.xlong { writer.register(register, 4) } else { writer.register(register, 2).sign_extended() }
+}
+
+/// The place that `operand` names, which moves the register that it steps through.
+pub fn Writer.access(mut writer: Writer, operand: translator.EA, size: u8) -> Access fails { dev.Failure } {
+    match operand.mode {
+        .Absw | .Absl | .Pcdisp => writer.at_address(operand.value, size),
+        .Ind => writer.at_offset(operand.reg, 0, size),
+        .Disp => writer.at_offset(operand.reg, operand.disp, size),
+        .Postinc | .Predec => {
+            if operand.reg == 7 && size == 1 { fail dev.Failure { message: "a byte on the stack" } }
+            let base = writer.pointer(operand.reg)
+            let step = if operand.mode == .Postinc { "add" } else { "sub" }
+            let after = Value { text: "$base.wrapping_$step($size)", size: 4 }
+            if operand.mode == .Predec {
+                after = writer.bind("place_before", after)
+                base = after.text.clone()
+            }
+            writer.set_register(operand.reg + 8, after)
+            raw(size, base, "value")
+        }
+        .Index => raw(size, writer.bind("entry", writer.indexed(operand)).text, "value"),
+        .Pcindex => raw(size, writer.bind("entry", writer.table_entry(operand)).text, "value"),
+        .Dreg | .Areg | .Imm => fail dev.Failure { message: "no place in memory" },
+    }
+}
+
+/// The address that an operand with a register and an index names.
+pub fn Writer.indexed(mut writer: Writer, operand: translator.EA) -> Value {
+    let base = writer.pointer(operand.reg)
+    let index = writer.index(operand)
+    let text = "$base.wrapping_add(${index.text})"
+    if operand.disp != 0 { text.push(".wrapping_add(${number_text(operand.disp.to_u32())})") }
+    Value { text, size: 4, is_fixed: index.is_fixed }
+}
+
+/// The address of an entry in a table that the instruction itself names.
+pub fn Writer.table_entry(mut writer: Writer, operand: translator.EA) -> Value {
+    let table = writer.places.rom(operand.value.to_i64()) ?? writer.constant("TABLE", operand.value)
+    let index = writer.index(operand)
+    Value { text: "$table.wrapping_add(${index.text})", size: 4, is_fixed: index.is_fixed }
+}
+
+/// A long that may be an address, as a name if it is.
+pub fn Writer.address_value(mut writer: Writer, number: u32, hint: str) -> Value {
+    let address = number & 0xFF_FFFF
+    let is_short = number >> 24 == 0xFF && address >= 0xFF_8000
+    if address >= RAM_START && (is_short || number == address) {
+        let (name, offset) = match writer.places.ram(writer.scope, address, .None) {
+            .Variable(name) => ("$name.address", 0u32),
+            .Field { name, base } => ("$name.of($base)", 0u32),
+            .At(Address { name, offset }) => (name.clone(), offset),
+        }
+        let text = if is_short { "short_address($name)" } else { name }
+        if offset != 0 { text.push(".wrapping_add(${number_text(offset)})") }
+        return Value { text, size: 4 }
+    }
+    if number < ROM_DATA_START || number >= writer.rom_size { return Value.of_number(number, 4) }
+    Value { text: writer.places.rom(number.to_i64()) ?? writer.constant(hint, number), size: 4 }
+}
+
+/// What the instruction reads from `operand`, as a number, a register or a new local.
+pub fn Writer.read(mut writer: Writer, operand: translator.EA, size: u8) -> Value fails { dev.Failure } {
+    match operand.mode {
+        .Dreg => writer.register(operand.reg, size),
+        .Areg => writer.register(operand.reg + 8, size),
+        .Imm => Value.of_number(operand.value, size),
+        _ => {
+            let Access { read, hint, .. } = writer.access(operand, size)?
+            writer.bind(hint, read)
+        }
+    }
+}
+
+pub fn Writer.write(mut writer: Writer, operand: translator.EA, value: Value) fails { dev.Failure } {
+    match operand.mode {
+        .Dreg => writer.set_register(operand.reg, value),
+        .Areg => writer.set_register(operand.reg + 8, value),
+        _ => {
+            let access = writer.access(operand, value.size)?
+            writer.line("${access.write}${value.text})")
+        }
+    }
+}

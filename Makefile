@@ -194,7 +194,7 @@ $(SITE_FILES): $(SITE)/%: web/%
 	cp $< $@
 
 # ---- checks ----
-.PHONY: test lint lint-blood lint-text test-blood test-movies test-speed test-sdl test-web rom-leaks movies-record speed-record verify next sync-points trap-to-db clean
+.PHONY: test lint lint-blood lint-text test-blood test-movies test-speed test-sdl test-web rom-leaks movies-record speed-record verify next draft sync-points trap-to-db clean
 test:
 	@$(MAKE) all web-site linux-download
 	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-blood test-movies test-speed rom-leaks
@@ -251,6 +251,9 @@ verify: $(DEV) $(ROM)
 
 next: $(DEV) $(ROM)
 	$(DEV) next $(or $(LIMIT),20)
+
+draft: $(DEV) $(ROM)
+	$(DEV) draft $(FN)
 
 sync-points: $(DEV) $(ROM)
 	$(DEV) sync-points $(FN)
