@@ -8,6 +8,7 @@ priv const MOST_BLOCKS: u64 = 4 * MOST_INSNS
 pub const MOST_SYNCS: u64 = 1 << 20
 pub const MOST_READS: u64 = 4096
 pub const MOST_ACCESSES: u64 = 256
+const MOST_VALUES: u64 = 256
 
 priv const ROM_END: u32 = 0x40_0000
 priv const RAM_START: u32 = 0xE0_0000
@@ -95,6 +96,11 @@ pub struct Read { pub offset: u32, pub size: u8, pub value: u32 }
 @derive(Copy)
 pub struct Access { pub address: u32, pub size: u8 }
 
+/// A value that the original read, and how much of its list of reads came before.
+@repr(C)
+@derive(Copy)
+pub struct Seen { pub value: u32, pub reads: u64 }
+
 /// What the original read from RAM, each address once, and where it touched RAM.
 @repr(C)
 pub struct Reads {
@@ -103,6 +109,9 @@ pub struct Reads {
     pub is_cut_short: bool
     pub access_count: u64
     pub accesses: [Access; 256]
+    /// What it read from RAM and from ROM.
+    pub value_count: u64
+    pub values: [Seen; 256]
     /// Which of those are writes.
     pub writes: Places
     /// The first divisor each divide took from a register, when it took one.
@@ -213,6 +222,7 @@ pub fn Machine.log_reads(mut m: Machine, is_logging: bool) {
         m.reads.count = 0
         m.reads.is_cut_short = false
         m.reads.access_count = 0
+        m.reads.value_count = 0
         m.reads.writes.clear()
         m.reads.with_divisor.clear()
         m.logged.clear()
@@ -262,6 +272,10 @@ priv fn Machine.settle_bytes(mut m: Machine, address: u32, size: u8) {
 }
 
 priv fn Machine.log_read(mut m: Machine, address: u32, size: u8, value: u32) {
+    if m.is_logging && m.reads.value_count < MOST_VALUES {
+        m.reads.values[m.reads.value_count] = Seen { value, reads: m.reads.count }
+        m.reads.value_count += 1
+    }
     if !is_ram(address) { return }
     let offset = address & 0xFFFF
     for index in 0u32..size.to_u32() { let _ = m.read_by_original.insert(further(offset, index)) }

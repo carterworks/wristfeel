@@ -57,7 +57,7 @@ pub fn Runner.compare(
         .None => try r.prepare(mut m, token),
     }
     if prepared is .Err(stop) { return .Invalid(invalid(stop)) }
-    if token.is_perturbed() { m.start_interrupts(token.number()) }
+    if token.is_perturbed() { m.start_interrupts(token.interrupts_of()) }
     let outcome = r.run_both(mut m, token)
     m.stop_interrupts()
     outcome
@@ -94,7 +94,7 @@ priv fn invalid(stop: Stop) -> Invalid {
 
 /// The RAM of both sides at the `index`th sync point of a state just compared.
 pub fn Runner.ram_at(mut r: Runner, mut m: Machine, token: Token, index: u64) -> [Vec<u8>; 2] needs { Native } {
-    if token.is_perturbed() { m.start_interrupts(token.number()) }
+    if token.is_perturbed() { m.start_interrupts(token.interrupts_of()) }
     m.is_sync_wanted = true
     m.wanted_sync = index
     // They stop there, as they did before.

@@ -1,4 +1,4 @@
-/// How often each loop of a function can run.
+/// What the runs of a function can do: which ways they go, and how often each loop runs.
 namespace dev.verify
 
 /// States of one instruction kept apart before they are joined.
@@ -31,18 +31,34 @@ priv fn Seen.add(mut seen: Seen, machine: Machine) -> Option<Machine> {
 
 priv struct Pending { moment: Moment, machine: Machine }
 
-priv struct Walk {
-    seen: Map<Moment, Seen>
-    work: Vec<Pending>
+/// Every jump and loop count of any run, and perhaps some of none.
+pub struct Runs {
+    passed: Set<Edge>
+    /// Where the computed jumps lead, or none when one may lead anywhere.
+    jumps: Map<i64, Option<Set<u32>>>
     /// The counts at the end of each kind of run.
     ends: Set<Vec<u8>>
 }
 
+pub fn Runs.can_pass(runs: Runs, edge: Edge) -> bool { runs.passed.contains(edge) }
+
+pub fn Runs.can_jump(runs: Runs, site: i64, target: u32) -> bool {
+    let .Some(targets) = runs.jumps.get_view(site) else { return false }
+    if targets is .Some(targets) { targets.contains(target) } else { true }
+}
+
+priv struct Walk {
+    seen: Map<Moment, Seen>
+    work: Vec<Pending>
+    runs: Runs
+}
+
 priv fn Walk.go(mut walk: Walk, leaf: Leaf, from: i64, to: i64, counts: Vec<u8>, machine: Machine) {
     if !leaf.contains(from) || !leaf.successors(from).contains(to) {
-        walk.ends.insert(counts.clone())
+        walk.runs.ends.insert(counts.clone())
         return
     }
+    walk.runs.passed.insert(Edge { from, to })
     let counts = counts.clone()
     for index in 0..counts.len() {
         let Loop { head, back } = leaf.loops[index]
@@ -81,7 +97,8 @@ priv fn Walk.step(mut walk: Walk, leaf: Leaf, counts: Vec<u8>, here: i64, before
     }
     let next = leaf.successors(here)
     if next.is_empty() {
-        walk.ends.insert(counts.clone())
+        if insn.flow == .Jumpind { walk.runs.add_jump(here, if insn.src is .Some(to) { machine.address(to) } else { .None }) }
+        walk.runs.ends.insert(counts.clone())
         return true
     }
     if insn.flow != .Next && !is_call(insn) { return false }
@@ -91,10 +108,21 @@ priv fn Walk.step(mut walk: Walk, leaf: Leaf, counts: Vec<u8>, here: i64, before
     true
 }
 
-/// The counts at the end of each kind of run, or none when that is not known.
-priv fn ends_of_runs(leaf: Leaf, rom: [u8]) -> Option<Set<Vec<u8>>> {
+priv fn Runs.add_jump(mut runs: Runs, site: i64, address: Option<u32>) {
+    let targets = runs.jumps.remove(site) ?? .Some([])
+    if targets is .Some(known) && address is .Some(address) {
+        known.insert(address & 0xFF_FFFF)
+        targets = .Some(known)
+    } else {
+        targets = .None
+    }
+    runs.jumps.insert(site, targets)
+}
+
+/// What can happen in a run, or none when that is not known. At `sync` points an interrupt may change RAM.
+pub fn runs_of(leaf: Leaf, sync: Vec<i64>, rom: [u8]) -> Option<Runs> {
     let entered: Vec<u8> = [if one.head == leaf.entry { 0 } else { NOT_ENTERED } for one in leaf.loops]
-    let walk = Walk { seen: [], work: [], ends: [] }
+    let walk = Walk { seen: [], work: [], runs: Runs { passed: [], jumps: [], ends: [] } }
     walk.work.push(Pending { moment: Moment { address: leaf.entry, counts: entered }, machine: Machine.unknown() })
     let steps: u64 = 0
     while walk.work.try_pop() is .Some(pending) {
@@ -102,21 +130,21 @@ priv fn ends_of_runs(leaf: Leaf, rom: [u8]) -> Option<Set<Vec<u8>>> {
         let Moment { address, counts } = moment
         steps += 1
         if steps > MOST_STEPS { return .None }
+        if sync.contains(address) { machine.forget_memory() }
         let insn = leaf.insn(address)
         if insn.op is .Divu | .Divs {
             let reader = machine
             let divisor = try reader.read(insn.src, 2, rom)
             let .Ok(divisor) = divisor else { continue }
-            if divisor.may_be_zero(16) { walk.ends.insert(counts.clone()) }
+            if divisor.may_be_zero(16) { walk.runs.ends.insert(counts.clone()) }
         }
         if !walk.step(leaf, counts, address, machine, rom) { return .None }
     }
-    .Some(walk.ends)
+    .Some(walk.runs)
 }
 
 /// The counts no run can give each loop.
-pub fn impossible_counts(leaf: Leaf, rom: [u8]) -> Vec<Vec<compare.Count>> {
-    let ends = ends_of_runs(leaf, rom)
+pub fn impossible_counts(leaf: Leaf, runs: Option<Runs>) -> Vec<Vec<compare.Count>> {
     let found: Vec<Vec<compare.Count>> = []
     for index in 0..leaf.loops.len() {
         let Loop { head, back } = leaf.loops[index]
@@ -126,7 +154,7 @@ pub fn impossible_counts(leaf: Leaf, rom: [u8]) -> Vec<Vec<compare.Count>> {
         }
         let least = counted_from_immediate(leaf, head, back) ?? 0
         let is_possible: [bool; 4] = [false; 4]
-        if ends is .Some(ends) { for counts in ends.items_view() { is_possible[counts[index].to_u64()] = true } }
+        if runs is .Some(runs) { for counts in runs.ends.items_view() { is_possible[counts[index].to_u64()] = true } }
         let is_known = is_possible[0] || is_possible[1] || is_possible[2]
         let impossible: Vec<compare.Count> = []
         for count in 0u64..3 {

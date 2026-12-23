@@ -1,14 +1,17 @@
 /// Turns a random draw into a state that the original can run from, and that is likely to show a difference.
 namespace compare
 
-priv const MOST_REPAIRS: u64 = 8
-/// After this many repairs the original is probably following a list, which has to end.
+priv const MOST_REPAIRS: u64 = 16
+/// After this many repairs the original is probably following a list. In half of the states it then finds the end.
 priv const LONG_LIST: u64 = 4
 priv const MOST_MUTATIONS: u64 = 3
 priv const MOST_ALIGNMENTS: u64 = 16
 /// One generated state in this many has two memory accesses moved onto each other, which random registers never do.
 priv const ALIAS_SHARE: u64 = 4
 priv const ALIAS_ATTEMPTS: u64 = 6
+/// One generated state in this many has one input made equal to another value that the original reads. It may compare
+/// the two, and only then does it matter whether that is `<` or `<=`.
+priv const EQUAL_SHARE: u64 = 4
 /// One generated state in this many is changed so that a divisor is zero.
 priv const DIVIDE_SHARE: u64 = 8
 priv const DIVIDE_ATTEMPTS: u64 = 6
@@ -22,7 +25,7 @@ pub struct About {
     pub capped: Vec<Option<bool>> = Vec.new()
 }
 
-/// Where the value of a divisor may be from.
+/// Where a value may be from.
 @derive(Copy)
 priv enum Home { Register(u64), Ram(u32, u8) }
 
@@ -47,6 +50,7 @@ pub fn Runner.prepare(mut r: Runner, mut m: Machine, token: Token) needs { Nativ
         r.about.mutations += 1
     }
     if token.is_generated() {
+        if mix(token.number() ^ 0xE9A1_5EED) % EQUAL_SHARE == 0 { r.make_equal(mut m, token) }
         if mix(token.number() ^ 0xA11A_5EED) % ALIAS_SHARE == 0 { r.about.is_aliased = r.alias(mut m, token) }
         if token.number() / 4 % DIVIDE_SHARE == 0 { r.divide_by_zero(mut m, mut random) }
     }
@@ -61,8 +65,12 @@ pub fn Runner.prepare_near(mut r: Runner, mut m: Machine, token: Token, pins: Pi
     let last_read: u64 = if pins.bytes.len() == 0 { 0 } else { pins.bytes[pins.bytes.len() - 1].event }
     let rounds: u64 = 0
     while true {
-        m.trace.start_reads(last_read + 1)
+        if !pins.is_interrupted { m.trace.start_reads(last_read + 1) }
         let result = try r.probe(mut m)
+        if pins.is_interrupted && result.is_ok() {
+            m.trace.start_reads(last_read + 1)
+            let _ = try r.run_interrupted(mut m, token)
+        }
         m.trace.stop()
         if result is .Err(stop) {
             if stop.kind == .Fault && r.repair(mut m, mut random) {
@@ -73,6 +81,14 @@ pub fn Runner.prepare_near(mut r: Runner, mut m: Machine, token: Token, pins: Pi
         if rounds >= MOST_ALIGNMENTS || !m.apply_pins(pins) { return result? }
         rounds += 1
     }
+}
+
+/// Runs the original with the state's interrupts, after a probe.
+pub fn Runner.run_interrupted(mut r: Runner, mut m: Machine, token: Token) needs { Native } fails { Stop } {
+    m.start_interrupts(token.interrupts_of())
+    let result = try r.run(mut m, ORIGINAL)
+    m.stop_interrupts()
+    result?
 }
 
 priv fn Machine.apply_pins(mut m: Machine, pins: Pins) -> bool {
@@ -89,7 +105,7 @@ priv fn Machine.apply_pins(mut m: Machine, pins: Pins) -> bool {
         } else {
             let _ = pinned.insert(offset, pin.value)
         }
-        m.mark(offset, FIXED)
+        m.mark(offset, if pin.is_repaired { FIXED | REPAIRED } else { FIXED })
         if m.start.ram.byte(offset) != pin.value {
             m.start.ram.put_byte(offset, pin.value)
             is_changed = true
@@ -141,7 +157,7 @@ priv fn Runner.repair(mut r: Runner, mut m: Machine, mut random: Random) -> bool
         if read.size == 1 || m.is_marked(read.offset, REPAIRED) || is_any_marked(m, read, FIXED) { continue }
         let displacement = fault.address.wrapping_sub(pointer(read.value, read.size))
         if displacement != pointer(displacement, 2) { continue }
-        if r.about.repairs >= LONG_LIST && random.flip() {
+        if r.about.repairs >= LONG_LIST && mix(m.token) & 1 != 0 {
             m.put_pointer(read, 0)
             r.about.repairs += 1
             return true
@@ -186,11 +202,37 @@ priv fn Runner.mutate_reads(r: Runner, mut m: Machine, mut random: Random) -> bo
         m.mark(read.offset, MUTATED)
         if random.next() & 3 != 0 {
             let value = random.one_of(r.case.pool)
+            // Some longs are two words.
+            if read.size == 4 && random.flip() { value = value << 16 | random.one_of(r.case.pool) & 0xFFFF }
             m.start.ram.put(read.offset, value, read.size)
             is_changed = true
         }
     }
     is_changed
+}
+
+priv fn Runner.make_equal(mut r: Runner, mut m: Machine, token: Token) needs { Native } {
+    let random = numbers_for(m, token, 0xE9A1_5ED2)
+    if m.reads.value_count == 0 { return }
+    let Seen { value, reads } = m.reads.values[random.below(m.reads.value_count)]
+    let place = random.below(m.reads.count + 8)
+    // Mostly the original compares two values just after it read them.
+    if random.flip() { place = std.num.min(reads + random.below(4) + 6, m.reads.count + 7) }
+    let home: Home = .Register(place)
+    if place >= 8 {
+        let Read { offset, size, .. } = m.reads.list[place - 8]
+        if m.is_marked(offset, REPAIRED) { return }
+        home = .Ram(offset, size)
+    }
+    let old = match home {
+        .Register(index) => m.start.cpu.d[index],
+        .Ram(offset, size) => m.start.ram.get(offset, size),
+    }
+    m.set_home(home, value)
+    if r.can_run(mut m) { return }
+    m.set_home(home, old)
+    // As at the end of `alias`.
+    let _ = r.can_run(mut m)
 }
 
 /// What the original read, and where it touched RAM, before the state was changed.

@@ -10,7 +10,7 @@ pub enum Token {
     Generated(u64)
     Directed { line: u64, attempt: u64, is_perturbed: bool }
     /// A state with the inputs that led `parent` along an edge, and all else random.
-    Focused { parent: Parent, attempt: u64 }
+    Focused { parent: Parent, attempt: u64, is_interrupted: bool }
 }
 
 @derive(Copy)
@@ -63,7 +63,15 @@ pub fn Token.is_perturbed(token: Token) -> bool {
     match token {
         .Generated(number) => number & 2 != 0,
         .Directed { is_perturbed, .. } => is_perturbed,
-        .Focused { attempt, .. } => attempt & 1 != 0,
+        .Focused { attempt, is_interrupted, .. } => is_interrupted || attempt & 1 != 0,
+    }
+}
+
+/// Which state's interrupts it has: its parent's if those led that along the edge.
+pub fn Token.interrupts_of(token: Token) -> u64 {
+    match token {
+        .Focused { parent, is_interrupted: true, .. } => parent.token().number(),
+        _ => token.number(),
     }
 }
 

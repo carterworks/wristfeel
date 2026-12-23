@@ -80,7 +80,7 @@ priv fn goes_on_in(leaf: Leaf, address: i64, places: Vec<i64>) -> bool {
     leaf.successors(address).view_of().any({ next => places.contains(next) })
 }
 
-priv fn Exits.of(leaf: Leaf, function: Function, database: translator.Database) -> Exits fails { translator.Error } {
+priv fn Exits.of(leaf: Leaf, facts: Facts, function: Function, database: translator.Database) -> Exits fails { translator.Error } {
     let found = Exits { exits: [], jump_targets: [], passed_tables: [], tables: [] }
     for exit in function.exits {
         let insn = leaf.insn(exit.site)
@@ -96,7 +96,10 @@ priv fn Exits.of(leaf: Leaf, function: Function, database: translator.Database) 
         if !is_computed { continue }
         let JumpTable { bases, targets } = table_of(database, exit.site)? ?? continue
         if has_mode(insn.src, .Index) { found.passed_tables.append_copy(bases) }
-        for target in targets { found.jump_targets.push(compare.JumpTarget { site, target: target.to_u32() }) }
+        for target in targets {
+            let is_dead = !facts.may_jump(exit.site, target.to_u32())
+            found.jump_targets.push(compare.JumpTarget { site, target: target.to_u32(), is_dead })
+        }
         found.tables.push(targets)
     }
     found.passed_tables.sort_unstable()
@@ -134,15 +137,15 @@ pub fn Original.case(
     seed: u64,
 ) -> compare.Case fails { dev.Failure } {
     let leaf = Leaf.new(function)
-    let facts = Facts.new(code, leaf, original.rom)
     let sync = original.sync.get_cloned(leaf.entry) ?? []
     sync.push(leaf.entry)
     check_sync(leaf, sync)?
+    let facts = Facts.new(code, leaf, sync, original.rom)
     let unknown = facts.unknown_counters()
     if !unknown.is_empty() {
         fail dev.Failure { message: "caller_counter_unknown\n${std.text.join(unknown, "\n")}" }
     }
-    let exits = Exits.of(leaf, function, original.database) catch { error => fail failed(move error) }
+    let exits = Exits.of(leaf, facts, function, original.database) catch { error => fail failed(move error) }
     let pool = interesting_numbers(leaf, exits.tables, literals, seed.wrapping_add(2))
     let paired = paired_states(leaf, literals, pool, seed)
     let repeats = if paired.is_empty() { 1 } else { VARIANTS }

@@ -68,7 +68,7 @@ pub struct Trace {
 
 /// A byte that a run read from RAM: which of its reads, and which byte of that.
 @derive(Copy)
-pub struct Pin { pub event: u64, pub place: u32, pub byte: u8, pub value: u8 }
+pub struct Pin { pub event: u64, pub place: u32, pub byte: u8, pub value: u8, pub is_repaired: bool = false }
 
 /// The inputs that led a run along an edge.
 pub struct Pins {
@@ -77,6 +77,8 @@ pub struct Pins {
     pub registers: u64
     pub flags: u8
     pub bytes: Vec<Pin>
+    /// Whether the run only took the edge because of its interrupts.
+    pub is_interrupted: bool = false
 }
 
 priv fn start(mut trace: Trace, mode: TraceMode) {

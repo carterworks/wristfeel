@@ -204,6 +204,38 @@ priv fn Problems.missing(mut problems: Problems, what: str) needs { std.sys.Stdi
     problems.is_missing = true
 }
 
+/// Whether something that a run can do was not done, or too rarely.
+pub fn Coverage.needs_more(c: Coverage, case: Case) -> bool {
+    for index in 0..case.edges.len() {
+        if !case.edges[index].is_dead && !(c.has_enough_states(index) && c.has_enough_roots(index)) { return true }
+    }
+    for index in 0..case.jump_targets.len() {
+        if !case.jump_targets[index].is_dead && c.jumps[index] == 0 { return true }
+    }
+    for index in 0..case.divides.len() {
+        if !case.divides[index].never_by_zero && c.zero_divides[index] == 0 { return true }
+    }
+    for index in 0..case.loops.len() {
+        if case.is_repeated(index) && c.missing_counts(case, index).len() > 0 { return true }
+    }
+    false
+}
+
+/// The counts that no generated state gave a loop, though they are possible.
+priv fn Coverage.missing_counts(c: Coverage, case: Case, index: u64) -> Vec<str> {
+    let generated = c.generated.loops[index]
+    let impossible = case.loops[index].impossible.clone()
+    [name.clone() for (count, name) in COUNTS if !impossible.contains(count) && generated.of(count) == 0]
+}
+
+/// Whether some run may go back in the loop.
+priv fn Case.is_repeated(case: Case, index: u64) -> bool {
+    let head = case.loops[index].head
+    let back = case.loops[index].back
+    !case.insns[case.place(head)].is_dead
+        && !case.edges.any(|edge| edge.is_dead && edge.from == back && edge.to == head)
+}
+
 /// Says what was covered, and fails with the reason when that is not enough.
 pub fn Coverage.report(c: Coverage, case: Case) -> Summary needs { std.sys.Stdio } fails { Refused } {
     let problems = Problems {}
@@ -211,7 +243,13 @@ pub fn Coverage.report(c: Coverage, case: Case) -> Summary needs { std.sys.Stdio
     let edges = c.report_edges(case, mut problems)
     for index in 0..case.jump_targets.len() {
         let jump = case.jump_targets[index]
-        if c.jumps[index] == 0 { problems.missing("jump target ${hex6(jump.site)} -> ${hex6(jump.target)}") }
+        let name = "jump target ${hex6(jump.site)} -> ${hex6(jump.target)}"
+        if jump.is_dead {
+            say("$name impossible (proven), states reaching it=${c.jumps[index]}")
+            if c.jumps[index] > 0 { problems.is_proof_wrong = true }
+        } else if c.jumps[index] == 0 {
+            problems.missing(name)
+        }
     }
     for index in 0..case.loops.len() { c.report_loop(case, index, mut problems) }
     c.report_divides(case, mut problems)
@@ -305,17 +343,12 @@ priv fn Coverage.report_loop(c: Coverage, case: Case, index: u64, mut problems: 
         say("$name: a state reached a count the tool proved impossible")
         problems.is_proof_wrong = true
     }
-    let is_never_repeated = case.edges.any(|edge| edge.is_dead && edge.from == back && edge.to == head)
-    if case.insns[case.place(head)].is_dead || is_never_repeated {
+    if !case.is_repeated(index) {
         say("$name unreachable or never repeated (proven), not required")
         return
     }
     if generated.entered() == 0 { problems.missing("$name: never entered") }
-    for (count, word) in COUNTS {
-        if !case.loops[index].impossible.contains(count) && generated.of(count) == 0 {
-            problems.missing("$name: no $word-iteration state")
-        }
-    }
+    for word in c.missing_counts(case, index) { problems.missing("$name: no $word-iteration state") }
 }
 
 priv fn Coverage.report_divides(c: Coverage, case: Case, mut problems: Problems) needs { std.sys.Stdio } {

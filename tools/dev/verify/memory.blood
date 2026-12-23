@@ -1,0 +1,61 @@
+/// The bytes of RAM that a function has just written, as far as they are known.
+namespace dev.verify
+
+const MOST_KEPT: u64 = 16
+
+/// A place in RAM: an offset, from what an address register holds if there is a base.
+@derive(Copy, Eq)
+pub struct Place { priv base: Option<u64>, priv offset: u32 }
+
+@derive(Copy, Eq)
+priv struct Kept { place: Place, value: Value }
+
+@derive(Copy, Eq)
+pub struct Memory { priv kept: [Option<Kept>; 16] = [.None; 16] }
+
+pub fn Place.at(base: Option<u64>, offset: u32) -> Place { Place { base, offset: offset & 0xFFFF } }
+
+priv fn Place.byte(place: Place, number: u32) -> Place { Place.at(place.base, place.offset.wrapping_add(number)) }
+
+pub fn Memory.join(memory: Memory, other: Memory) -> Memory {
+    let kept = memory.kept
+    for slot in 0..MOST_KEPT {
+        let Kept { place, value } = kept[slot] ?? continue
+        let joined = value.join(other.byte(place))
+        kept[slot] = if joined == Value.unknown() { .None } else { .Some(Kept { place, value: joined }) }
+    }
+    Memory { kept }
+}
+
+priv fn Memory.byte(memory: Memory, place: Place) -> Value {
+    for kept in memory.kept { if kept is .Some(kept) && kept.place == place { return kept.value } }
+    Value.unknown()
+}
+
+pub fn Memory.load(memory: Memory, place: Place, bytes: u32) -> Value {
+    let value = Value.unknown()
+    for number in 0..bytes { value = value.followed_by(memory.byte(place.byte(number))) }
+    value
+}
+
+/// Two places are only known to differ when they have the same base.
+pub fn Memory.store(mut memory: Memory, place: Place, bytes: u32, value: Value) {
+    for slot in 0..MOST_KEPT {
+        if memory.kept[slot] is .Some(kept) && kept.place.base != place.base { memory.kept[slot] = .None }
+    }
+    for number in 0..bytes { memory.keep(place.byte(number), value.byte(bytes - 1 - number)) }
+}
+
+priv fn Memory.keep(mut memory: Memory, place: Place, value: Value) {
+    let free = place.offset.to_u64() % MOST_KEPT
+    for slot in 0..MOST_KEPT { if memory.kept[slot].is_none() { free = slot } }
+    for slot in 0..MOST_KEPT { if memory.kept[slot] is .Some(kept) && kept.place == place { free = slot } }
+    memory.kept[free] = if value == Value.unknown() { .None } else { .Some(Kept { place, value }) }
+}
+
+/// The register now holds something else.
+pub fn Memory.forget_base(mut memory: Memory, register: u64) {
+    for slot in 0..MOST_KEPT {
+        if memory.kept[slot] is .Some(kept) && kept.place.base == .Some(register) { memory.kept[slot] = .None }
+    }
+}
