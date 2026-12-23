@@ -43,6 +43,10 @@ pub struct Writer {
     pub used: Set<i64>
     /// The heads of the loops around this point.
     pub open_loops: Set<i64>
+    /// What was last put in each register, as a word for names.
+    origins: Map<u8, str>
+    /// Whether a call came before.
+    has_called: bool
     /// How often a local was named after each hint.
     pub names: Map<str, u64>
     /// What the states of the branches around this point still refer to.
@@ -86,6 +90,8 @@ pub fn Writer.new(
         times: [],
         used: [],
         open_loops: [],
+        origins: [],
+        has_called: false,
         names: [],
         outer: [],
     }
@@ -98,6 +104,10 @@ priv fn changes_memory(text: str) -> bool {
 }
 
 pub fn Writer.line(mut writer: Writer, text: str) {
+    if text.starts_with("m.call(") {
+        writer.has_called = true
+        writer.origins = []
+    }
     if changes_memory(text) { writer.state.reads = [] }
     if text.starts_with("let ") {
         let name: str = text.split(" ")[1].clone()
@@ -151,16 +161,25 @@ pub fn register_text(register: u8, size: u8) -> str {
     "m.cpu.$set[${register & 7}].${part(size)}()"
 }
 
+/// The register as the machine has it.
+pub fn Writer.machine_register(writer: Writer, register: u8, size: u8) -> Value {
+    let set = if register < 8 { "d" } else { "a" }
+    let unknown = if writer.has_called { "left_in_$set${register & 7}" } else { "passed_$set${register & 7}" }
+    let origin = writer.origins.get_cloned(register) ?? unknown
+    Value { text: register_text(register, size), size, is_fixed: false, origin: .Some(origin) }
+}
+
 pub fn Writer.register(mut writer: Writer, register: u8, size: u8) -> Value {
     let held = writer.state.registers[register.to_u64()].clone()
     if held.value is .Some(value) && value.size >= size { return value.cast(size) }
     if !held.is_written { writer.write_register(register) }
-    Value { text: register_text(register, size), size, is_fixed: false }
+    writer.machine_register(register, size)
 }
 
 /// Keeps `value` for the low part of the register that it fills.
 pub fn Writer.set_register(mut writer: Writer, register: u8, value: Value) {
     let value = if value.is_fixed { value.clone() } else { writer.bind(value.hint(), value) }
+    writer.origins.insert(register, value.subject() ?? "value")
     let held = writer.state.registers[register.to_u64()].clone()
     if held.value is .Some(old) && old.size > value.size {
         let is_high_clear = if old.number is .Some(number) {
@@ -240,6 +259,16 @@ pub fn Writer.constant(mut writer: Writer, hint: str, value: u32) -> str {
     ""
 }
 
+/// Whether this code walks through memory with the register, instead of keeping an object in it.
+priv fn Writer.is_cursor(writer: Writer, register: u8) -> bool {
+    for insn in writer.area.leaf.body.insns {
+        for operand in dev.verify.operands(insn) {
+            if operand.reg == register && operand.mode is .Postinc | .Predec | .Index { return true }
+        }
+    }
+    writer.scope.is_sound()
+}
+
 /// As [[Writer.base]], but never a name, for sums: the number they would make is none of the original's.
 pub fn Writer.pointer(mut writer: Writer, register: u8) -> str {
     let base = writer.base(register)
@@ -258,7 +287,7 @@ pub fn Writer.base(mut writer: Writer, register: u8) -> str {
     let is_plain = value.is_fixed && !name.contains("(") && !name.contains(" ") && value.number.is_none()
     let is_own = writer.constants.view_of().any({ own => own.name == name })
     if is_plain && !is_own { return name }
-    let hint = if register != 0 { "at_a$register" } else if writer.scope.is_player() { "player" } else { "object" }
+    let hint = if register != 0 || writer.is_cursor(register) { "at_a$register" } else if writer.scope.is_player() { "player" } else { "object" }
     let local = writer.name_again(hint)
     writer.line("let $local = ${value.text}")
     let place = register.to_u64() + 8

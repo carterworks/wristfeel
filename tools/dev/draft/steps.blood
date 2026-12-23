@@ -26,7 +26,7 @@ priv fn Writer.open(
         // Two numbers would make one that the original does not have.
         if is_by_number && (value.number ?? 0) != 0 {
             writer.write_register(operand.reg)
-            value = Value { text: register_text(operand.reg, size), size, is_fixed: false }
+            value = writer.machine_register(operand.reg, size)
         }
         return Changed { value: writer.named(value, value.hint()), place: .None }
     }
