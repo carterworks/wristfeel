@@ -1,0 +1,168 @@
+/// Opens the sound device in another process first. The open can stall for ever inside the sound library when no sound
+/// server answers, and a stall in another process can be killed.
+namespace window
+
+priv const PROGRAM: str = "/proc/self/exe"
+priv const REQUEST: str = "--internal-audio-probe"
+priv const TIME_LIMIT_S: u64 = 3
+priv const TIME_TO_END_NS: u64 = 100_000_000
+priv const LONGEST_ERROR: u64 = 300
+priv const SIGKILL: i32 = 9
+priv const STANDARD_OUTPUT: i32 = 1
+priv const STANDARD_ERROR: i32 = 2
+priv const FIRST_OTHER_FILE: u32 = 3
+priv const DIE_WITH_PARENT: i32 = 1
+
+priv const STARTED: str = "probe"
+priv const DRIVER: str = "init "
+priv const NO_DRIVER: str = "nodriver "
+priv const FAILED: str = "fail "
+priv const OPENED: str = "ok"
+
+pub extern service Processes {
+    fn parent() -> i32 = "getppid"
+    fn kill(process: i32, signal: i32) -> i32 = "kill"
+    fn control(option: i32, ...value: u64) -> i32 = "prctl"
+    fn close_files(first: u32, last: u32, flags: i32) -> i32 = "close_range"
+    fn duplicate(file: i32) -> i32 = "dup"
+    fn replace(file: i32, by: i32) -> i32 = "dup2"
+}
+
+/// Every program with a window starts with this. It never returns in the process that `check_sound` starts.
+pub fn answer_if_requested()
+    needs { sdl.Library, sdl.Memory, std.sys.Env, std.sys.Fs, native.System, Processes } {
+    let arguments = std.os.args()
+    if arguments.len() != 2 || arguments[0] != REQUEST { return }
+    let parent = Processes.parent()
+    if arguments[1] != "$parent" { return }
+    let answers_go_to = std.sys.Fs.read_link("/proc/self/fd/$STANDARD_OUTPUT") ?? ""
+    if !answers_go_to.starts_with("pipe:") { return }
+    if belong_to(parent) { open_device(keep_answers_apart()) }
+    // The exit handlers of a stalled sound library could stall as well.
+    native.System.exit_at_once(0)
+}
+
+/// Ends this process with its parent, and closes every file besides the three standard ones. False when the parent has
+/// already ended.
+priv fn belong_to(parent: i32) -> bool needs { Processes } {
+    let _ = Processes.control(DIE_WITH_PARENT, SIGKILL.to_u64())
+    let _ = Processes.close_files(FIRST_OTHER_FILE, std.u32.MAX, 0)
+    Processes.parent() == parent
+}
+
+/// Sound libraries may print on the standard output, so the pipe moves to a file of its own.
+priv fn keep_answers_apart() -> i32 needs { Processes } {
+    let answers = Processes.duplicate(STANDARD_OUTPUT)
+    let _ = Processes.replace(STANDARD_ERROR, STANDARD_OUTPUT)
+    answers
+}
+
+/// A parent that is gone kills this process anyway, so nobody looks for a failed write.
+priv fn send(answers: i32, kind: str, detail: str) needs { native.System } {
+    let line = kind.clone()
+    let count = 0u64
+    for letter in detail.chars() {
+        if letter == '\n' || count == LONGEST_ERROR { break }
+        line.push_scalar(letter)
+        count += 1
+    }
+    native.append(answers, "$line\n")
+}
+
+priv fn open_device(answers: i32) needs { sdl.Library, sdl.Memory, native.System } {
+    send(answers, STARTED, "")
+    sdl.leave_signals_alone()
+    sdl.start(sdl.AUDIO) catch {
+        sdl.Problem { reason } => {
+            send(answers, NO_DRIVER, reason)
+            return
+        }
+    }
+    send(answers, DRIVER, sdl.audio_driver() ?? "")
+    let _ = open_speaker() catch {
+        sdl.Problem { reason } => {
+            send(answers, FAILED, reason)
+            return
+        }
+    }
+    send(answers, OPENED, "")
+}
+
+/// Whether the process ended by itself in that time, with an exit status.
+priv fn has_exited_within(mut child: std.sys.IoChild, time_ns: u64) -> bool {
+    let exit = child.wait_within(time_ns) catch { std.sys.IoError {} => return false }
+    exit is .Some(.Code(_))
+}
+
+priv fn kill(mut child: std.sys.IoChild) needs { Processes } {
+    // It fails only when the process has already ended.
+    let _ = Processes.kill(child.pid().to_i32(), SIGKILL)
+    let _ = has_exited_within(mut child, TIME_TO_END_NS)
+}
+
+/// Whether the sound device can be opened without a stall. Where no probe can run, the game opens the device without
+/// one.
+priv fn check_sound() needs { std.sys.Process, std.sys.Clock, native.ThisProcess, Processes } fails { NoSound } {
+    let deadline = std.sys.Clock.now() + TIME_LIMIT_S * 1_000_000_000
+    let command = std.sys.command(PROGRAM)
+    command.args = [REQUEST, "${native.ThisProcess.id()}"]
+    let options = std.sys.SpawnOptions {
+        stdin: .Null,
+        stdout: .Capture,
+        stderr: .Null,
+        own_group: false,
+        reset_sigpipe: true
+    }
+    let child = std.sys.spawn_io(command, options) catch { std.sys.IoError {} => return }
+    let failure = listen(mut child, deadline)
+    // Unlike a wait, this cannot stall on a process that not even a kill ends.
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(_) => {}
+        .Err(std.sys.IoDetachError { child, error: _ }) => std.sys.IoChild.abort(move child)
+    }
+    if failure is .Some(failure) { fail failure.clone() }
+}
+
+priv fn listen(mut child: std.sys.IoChild, deadline: u64) -> Option<NoSound> needs { std.sys.Clock, Processes } {
+    let told = std.bytes.Bytes.new()
+    let is_started = false
+    let driver = Option<str>.None
+    let lines_heard = 0u64
+    while true {
+        let is_late = false
+        let count = child.read_stdout_within(mut told, deadline.saturating_sub(std.sys.Clock.now())) catch {
+            problem => {
+                is_late = problem.kind is .TimedOut
+                0
+            }
+        }
+        if is_late {
+            kill(mut child)
+            let step = if driver.is_some() { "opening the audio device" } else { "starting the audio driver" }
+            return .Some(NoSound { driver, reason: "$step did not return in time ($TIME_LIMIT_S s)" })
+        }
+        if count == 0 {
+            if !is_started && has_exited_within(mut child, TIME_TO_END_NS) { return .None }
+            return .Some(NoSound { driver, reason: "the audio probe ended without an answer" })
+        }
+        let lines = std.text.from_utf8_lossy(told).split("\n")
+        for place in lines_heard..lines.len() - 1 {
+            let line = lines[place].clone()
+            if line == OPENED {
+                if !has_exited_within(mut child, deadline.saturating_sub(std.sys.Clock.now())) { kill(mut child) }
+                return .None
+            }
+            if line == STARTED { is_started = true }
+            if line.starts_with(DRIVER) { driver = .Some(line[DRIVER.len()..].clone()) }
+            for kind in [NO_DRIVER, FAILED] {
+                if line.starts_with(kind) {
+                    let reason = line[kind.len()..].clone()
+                    let _ = has_exited_within(mut child, TIME_TO_END_NS)
+                    return .Some(NoSound { driver, reason })
+                }
+            }
+        }
+        lines_heard = lines.len() - 1
+    }
+    .None
+}
