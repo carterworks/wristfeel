@@ -169,10 +169,11 @@ pub fn translate(rom: [u8], database: Database, hand: bool) -> Vec<File> fails {
     let analysis = analyze(loaded_image(rom, database)?, database, known)?
     let pc_highs = infer_pc_highs(analysis)
     let program = Program.new(analysis, by_hand, [LINE_INTERRUPT_JUMP], pc_highs)
+    let functions = function_files(program)?
     let deferred = validate_sync_lists(program, sync)?
     program.check_deferred(deferred)?
     let files = [File { name: "defer_set.c", text: defer_set(deferred) }, File { name: "gen.h", text: header(program) }]
-    files.append_move(function_files(program)?)
+    files.append_move(functions)
     files.push(File { name: "gen_functab.c", text: function_table(program)? })
     files
 }

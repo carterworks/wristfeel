@@ -56,7 +56,9 @@ priv fn movem_ea_cycles(mode: Mode) -> u32 fails { Error } {
 
 priv fn is_short_source(mode: Mode) -> bool { mode is .Dreg | .Areg | .Imm }
 
-priv fn memory_cycles(insn: Insn, dst: Mode) -> u32 { (if insn.is_long() { 12 } else { 8 }) + ea_cycles(dst, insn.size) }
+priv fn memory_cycles(insn: Insn, dst: Mode) -> u32 {
+    (if insn.is_long() { 12 } else { 8 }) + ea_cycles(dst, insn.size)
+}
 
 priv fn alu_cycles(insn: Insn) -> u32 fails { Error } {
     let dst = insn.dst_mode()?

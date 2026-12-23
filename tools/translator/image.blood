@@ -34,9 +34,8 @@ pub fn Image.add_segment(mut image: Image, base: i64, data: [u8], name: str) fai
     }
     for segment in image.segments {
         if start < segment.end() && segment.base < end {
-            fail Error {
-                message: "segment $name at 0x${hex06(start)} overlaps segment ${segment.name} at 0x${hex06(segment.base)}"
-            }
+            let other = "segment ${segment.name} at 0x${hex06(segment.base)}"
+            fail Error { message: "segment $name at 0x${hex06(start)} overlaps $other" }
         }
     }
     for i in 0..data.len() { image.flat[start.to_u64() + i] = data[i] }

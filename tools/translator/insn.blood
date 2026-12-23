@@ -136,12 +136,11 @@ priv fn snake_case(shown: str) -> str {
             start = true
             continue
         }
-        let capital = byte >= 'A' && byte <= 'Z'
-        if capital && !start { name.push("_") }
-        name.push_byte(if capital { byte + 32 } else { byte })
+        if byte >= 'A' && byte <= 'Z' && !start { name.push("_") }
+        std.text.push_scalar(mut name, byte.to_u32())
         start = false
     }
-    name
+    std.text.ascii_lower_str(name)
 }
 
 @derive(Copy, Eq, Hash, Show)

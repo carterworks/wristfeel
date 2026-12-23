@@ -52,7 +52,8 @@ pub fn Program.function_graph(program: Program, function: Function) -> FunctionG
             }
             .Jump => goes_to.push(insn.branch_target()?),
             .Call | .Callind => {
-                let target = if insn.flow == .Call { CallTarget.Direct(insn.branch_target()?) } else { CallTarget.Indirect }
+                let is_direct = insn.flow == .Call
+                let target = if is_direct { CallTarget.Direct(insn.branch_target()?) } else { CallTarget.Indirect }
                 calls.push(CallSite { site, target })
                 goes_to.push(insn.next_addr())
             }

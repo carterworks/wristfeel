@@ -56,7 +56,9 @@ priv fn combined_register(index: u8) -> str { if index < 8 { "c->d[$index]" } el
 
 priv fn operand_register(ea: EA) -> str { combined_register(if ea.mode == .Areg { ea.reg + 8 } else { ea.reg }) }
 
-priv fn offset_address(base: str, offset: u64) -> str { if offset == 0 { base.clone() } else { "($base + ${offset}u)" } }
+priv fn offset_address(base: str, offset: u64) -> str {
+    if offset == 0 { base.clone() } else { "($base + ${offset}u)" }
+}
 
 priv fn movem_store(mut body: Body, at: Place, operand: Operand, registers: [u8]) fails { Error } {
     let ea = operand.ea
