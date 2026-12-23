@@ -1,0 +1,25 @@
+namespace game
+
+priv const STATE_BRANCHES_03610A: u32 = 0x036126
+
+pub fn routine_6a0_dispatch_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(140)
+    if state & 0x80 == 0 {
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.charge(84 + 112)
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_byte(substate)
+    let substate_word = m.cpu.d[0].word()
+    let step = substate_word & 0x7F
+    m.cpu.d[0].set_word(step)
+    let target = STATE_BRANCHES_03610A.wrapping_add(sign_extended(step))
+    m.flags_move(step)
+    m.charge(84 + 56 + 98)
+    m.jump(target, 0x036122)
+}

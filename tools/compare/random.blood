@@ -12,6 +12,7 @@ pub fn mix(value: u64) -> u64 {
     mixed ^ (mixed >> 31)
 }
 
+@repr(C)
 @derive(Copy)
 pub struct Random { priv state: u64 }
 
@@ -24,6 +25,12 @@ pub fn Random.new(seed: u64, state: u64, purpose: u64) -> Random {
 pub fn Random.next(mut random: Random) -> u64 {
     random.state = random.state.wrapping_add(STEP)
     mix(random.state)
+}
+
+/// The number that `next` gives after `skipped` others.
+@inline
+pub fn Random.ahead(random: Random, skipped: u64) -> u64 {
+    mix(random.state.wrapping_add((skipped + 1).wrapping_mul(STEP)))
 }
 
 pub fn Random.word(mut random: Random) -> u32 { random.next().to_u32() }

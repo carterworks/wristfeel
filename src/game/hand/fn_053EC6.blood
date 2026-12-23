@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_154_state_10_blink(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053EC6)?
+
+    let object = m.cpu.a[0].long()
+    let next = object_slot.NEXT.read(mut m, object)
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, sign_extended(next), x)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, sign_extended(next), y)
+    m.cpu.a[2].set_long(sign_extended(next))
+    m.flags_move(y)
+    m.charge(70 + 84 + 140 + 140 + 126)
+    m.call(0x053D40, 0x053F56)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        let untouched_part = object_slot.NEXT.read(mut m, object)
+        m.cpu.a[2].set_long(sign_extended(untouched_part))
+        m.charge(70 + 84 + 70)
+        return routine_150_blink_fast(mut m)?
+    }
+    let touched_part = object_slot.NEXT.read(mut m, object)
+    m.cpu.a[2].set_long(sign_extended(touched_part))
+    m.charge(56 + 84 + 70)
+    routine_150_blink_slow(mut m)?
+}

@@ -1,4 +1,4 @@
-/// One function that calls no other, and the paths through it.
+/// One function on its own, and the paths through it.
 namespace dev.verify
 
 @derive(Copy, Eq, Ord, Hash)
@@ -91,7 +91,11 @@ pub fn is_data_register(operand: Option<translator.EA>, register: u8) -> bool {
     if operand is .Some(operand) { operand.mode == .Dreg && operand.reg == register } else { false }
 }
 
+/// Whether another function runs in the middle of it, which may change every register but the stack pointer.
+pub fn is_call(insn: translator.Insn) -> bool { insn.flow is .Call | .Callind }
+
 pub fn writes_data_register(insn: translator.Insn, register: u8) -> bool {
+    if is_call(insn) { return true }
     if insn.op == .Movem { return insn.extra.to_mem == .Some(false) && listed_registers(insn).contains(register) }
     if insn.op == .Exg { return is_data_register(insn.src, register) || is_data_register(insn.dst, register) }
     let only_reads = insn.op is .Cmp | .Cmpi | .Cmpm | .Tst | .Btst

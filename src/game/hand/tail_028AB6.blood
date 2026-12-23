@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_480_start_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    m.flags_move(5u8)
+    m.charge(112 + 112 + 112)
+    m.sync(0x028AC8)?
+    level_object.STATE.write(mut m, object, 0x14)
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    level_object.X.write(mut m, object, spawn_screen_x)
+    m.flags_move(spawn_screen_x)
+    m.charge(112 + 140)
+    m.sync(0x028AD4)?
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    level_object.Y.write(mut m, object, spawn_screen_y)
+    m.flags_move(spawn_screen_y)
+    m.charge(140)
+    routine_480_held(mut m)?
+}

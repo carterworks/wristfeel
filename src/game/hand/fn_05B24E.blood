@@ -1,0 +1,68 @@
+namespace game
+
+priv const RESULT_TABLE_05B24E: u32 = 0x05B670
+priv const RESULT_TEXT_05B24E: u32 = 0x05B690
+
+pub fn level_scene_event_countdown(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B24E)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        let frames_left = object_slot.BLINK_MASK.read(mut m, object)
+        m.charge(56 + 112)
+        if frames_left == 0x8C {
+            LEVEL_SCENE_EVENT_FLAG.write(mut m, 0xFF)
+            m.flags_move(0xFFu8)
+            m.charge(56 + 112)
+        } else {
+            m.flags_cmp(frames_left, 0x8C)
+            m.charge(70)
+        }
+        m.charge(112)
+        return m.rts()
+    }
+    LEVEL_SCENE_DISMISS_FLAG.write(mut m, 0xFF)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.cpu.d[0].set_word(velocity_y)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS + 2))
+    m.cpu.a[2].set_long(RESULT_TABLE_05B24E)
+    m.flags_move(velocity_y)
+    m.charge(70 + 112 + 56 + 56 + 84)
+    while true {
+        m.sync(0x05B640)?
+        let entry = m.cpu.a[2].long()
+        let least_velocity = read_word(mut m, entry)
+        let velocity = m.cpu.d[0].word()
+        m.cpu.a[2].set_long(entry.wrapping_add(2).wrapping_add(2))
+        m.charge(56 + 112)
+        if velocity > least_velocity {
+            m.flags_cmp(velocity, least_velocity)
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    let entry_offset = m.cpu.a[2].long().wrapping_sub(2)
+    let result_offset = read_word(mut m, entry_offset)
+    m.cpu.d[0].set_word(result_offset)
+    let result = RESULT_TABLE_05B24E.wrapping_add(sign_extended(result_offset))
+    let sound = read_byte(mut m, result)
+    m.cpu.d[0].set_byte(sound)
+    m.cpu.a[2].set_long(result.wrapping_add(1))
+    m.flags_move(sound)
+    m.charge(84 + 56 + 56 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x05B65C)?
+    m.cpu.a[4].set_long(RESULT_TEXT_05B24E)
+    m.charge(56 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR, 0x05B664)?
+    write_byte(mut m, SCROLL_EFFECT_CURRENT.address, 0xFF)
+    m.flags_move(0xFFu8)
+    m.charge(112 + 84)
+    m.jump(code.OBJECT_FREE, 0x05B66A)
+}

@@ -1,4 +1,4 @@
-/// Builds a rewrite and the original into one program that compares them, and runs it.
+/// Builds rewrites and their originals into programs that compare them, and runs those.
 namespace dev.verify
 
 const WORK: str = "build/work/verify"
@@ -10,12 +10,18 @@ const SHARED: [str; 3] = ["cpu.blood", "places.blood", "timing.blood"]
 
 const HOUR_HALF_NS: u64 = 1_800_000_000_000
 const LINES_SHOWN: u64 = 300
+/// Few enough that the compilers all have something to do.
+const ORIGINALS_IN_FILE: u64 = 32
 
 /// Each function is compared twice: once built as in the game, once with every check there is.
 @derive(Copy, Eq)
 priv enum Build { Optimized, Checked }
 
+const BUILDS: [Build; 2] = [.Optimized, .Checked]
+
 priv fn Build.name(build: Build) -> str { if build == .Checked { "sanitized-harness" } else { "harness" } }
+
+priv fn Build.place(build: Build) -> u64 { if build == .Checked { 1 } else { 0 } }
 
 priv struct Request { functions: Vec<i64>, states: u64, seed: u64 }
 
@@ -75,82 +81,160 @@ priv fn build_harness(work: str) -> str needs { std.sys.Host, std.tasks.Tasks } 
     object
 }
 
-/// Writes the package that holds the rewrite, and has Blood turn it into LLVM's language.
+/// A function to compare, and what its two sides are built from.
+pub struct Subject {
+    pub entry: i64
+    name: str
+    files: Vec<HandFile>
+    /// The original in C.
+    translated: str
+}
+
+/// Functions that one program compares, from one place in the list up to another; or why there is no program.
+priv struct Group { start: u64, end: u64, directory: str, problem: Option<str> }
+
+/// Where the group that has the function at `index` is.
+priv fn group_with(groups: Vec<Group>, index: u64) -> u64 {
+    let place: u64 = 0
+    while groups[place].end <= index || index < groups[place].start { place += 1 }
+    place
+}
+
+/// Builds the programs for all functions. A group that does not build is halved until that is the fault of one
+/// function, so that the others are compared all the same.
+priv fn build_groups(
+    subjects: Vec<Subject>,
+    names: str,
+    work: str,
+    harness: str,
+) -> Vec<Group> needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
+    let groups: Vec<Group> = []
+    let pending: Vec<(u64, u64)> = [(0, subjects.len())]
+    while pending.try_pop() is .Some((start, end)) {
+        if start == end { continue }
+        let directory = "$work/group-$start-$end"
+        dev.system.fresh_directory(directory)?
+        let built = try build_programs(subjects[start..end], names, directory, harness)
+        if built is .Err(_) && end - start > 1 {
+            let middle = (start + end) / 2
+            pending.push((middle, end))
+            pending.push((start, middle))
+            continue
+        }
+        let problem: Option<str> = if built is .Err(dev.Failure { message }) { .Some(message) } else { .None }
+        groups.push(Group { start, end, directory, problem })
+    }
+    groups
+}
+
+/// Writes the package that holds the rewrites, and has Blood turn it into LLVM's language.
 priv fn write_package(
     directory: str,
-    entry: i64,
-    name: str,
+    subjects: [Subject],
     names: str,
-    text: str,
 ) needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
     dev.system.fresh_directory(directory)?
-    for file in compare.rewrite_files(name, translator.hand_symbol(entry)) {
-        dev.system.write_text("$directory/${file.name}", file.text)?
+    let rewritten: Vec<compare.Rewritten> = []
+    for Subject { entry, name, files, .. } in subjects {
+        rewritten.push(compare.Rewritten { name: name.clone(), symbol: translator.hand_symbol(entry) })
+        for file in files { dev.system.write_text("$directory/${file.stem()}.blood", file.text)? }
     }
+    for file in compare.rewrite_files(rewritten) { dev.system.write_text("$directory/${file.name}", file.text)? }
     for file in SHARED {
         dev.system.write_text("$directory/$file", dev.system.read_text("src/platform/$file")?)?
     }
     dev.system.write_text("$directory/names.blood", names)?
-    dev.system.write_text("$directory/fn_${translator.hex06(entry)}.blood", text)?
     let _ = run_tool("blood", "build game.main --emit ir -o ir", [], directory)?
 }
 
-/// Compiles the rewrite, which the original's C calls `function`, into one object file, and checks what
-/// that holds.
-priv fn compile_rewrite(
-    work: str,
-    function: str,
-    build: Build,
-) -> str needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
-    let directory = "$work/source/ir"
-    let flags = compiler_flags(directory)?
-    let rewrite_flags = if build == .Checked { flags.replace("-O3", compare.CHECKED_REWRITE) } else { flags.clone() }
-    let objects: Vec<str> = []
-    for file in llvm_files(directory)? {
-        let is_entry = file.contains("entry")
-        let is_rewrite = !is_entry && dev.system.read_text("$directory/$file")?.contains("blood$$rewrite_")
-        if !is_entry && !is_rewrite { continue }
-        let object = "$file-${build.name()}.o"
-        run_tool("clang", "${if is_rewrite { rewrite_flags } else { flags }} -c source/ir/$file -o $object", [], work)?
-        if is_rewrite && build == .Optimized {
-            let sections = run_tool("llvm-readelf", "-SW $object", [], work)?
-            let symbols = run_tool("llvm-nm", "--format=posix $object", [], work)?
-            let problems = object_problems(sections, symbols, function)?
-            if !problems.is_empty() {
-                fail dev.Failure { message: "the compiled rewrite ${std.text.join(problems, "; ")}" }
-            }
-        }
-        objects.push(object)
+/// Fails when an object file with rewrites holds what those must not.
+priv fn check_object(directory: str, object: str) needs { std.sys.Process } fails { dev.Failure } {
+    let sections = run_tool("llvm-readelf", "-SW $object", [], directory)?
+    let symbols = run_tool("llvm-nm", "--format=posix $object", [], directory)?
+    let problems = object_problems(sections, symbols)?
+    if !problems.is_empty() {
+        fail dev.Failure { message: "the compiled rewrite ${std.text.join(problems, "; ")}" }
     }
-    let joined = "rewrite.o-${build.name()}"
-    run_tool("ld.lld", "-r -o $joined", objects, work)?
-    // The original's C defines some of the same functions.
-    run_tool("llvm-objcopy", "--weaken $joined", [], work)?
-    joined
+}
+
+/// Builds one program for each way to compare the functions.
+priv fn build_programs(
+    subjects: [Subject],
+    names: str,
+    directory: str,
+    harness: str,
+) needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
+    write_package("$directory/source", subjects, names)?
+    let flags = compiler_flags("$directory/source/ir")?
+    let checked_flags = flags.replace("-O3", compare.CHECKED_REWRITE)
+    // Each is what clang is given, the object it makes, and whether that holds rewrites as the game does.
+    let compiled: Vec<(str, str, bool)> = []
+    let rewrites: [Vec<str>; 2] = [[], []]
+    let originals: [Vec<str>; 2] = [[], []]
+    for file in llvm_files("$directory/source/ir")? {
+        let is_rewrite = dev.system.read_text("$directory/source/ir/$file")?.contains("blood$$rewrite_")
+        if !is_rewrite && !file.contains("entry") { continue }
+        let is_entry = file.contains("entry")
+        for build in BUILDS {
+            let is_checked = build == .Checked && !is_entry
+            let source = "-c source/ir/$file"
+            let arguments = if is_checked { "$checked_flags $source" } else { "$flags $source" }
+            let object = "$file-${build.name()}.o"
+            compiled.push((arguments, object.clone(), build == .Optimized && !is_entry))
+            rewrites[build.place()].push(object)
+        }
+    }
+    let pairs: Vec<(str, str, str)> = []
+    for Subject { entry, .. } in subjects {
+        pairs.push((translator.hex06(entry), original_name(entry), rewrite_name(entry)))
+    }
+    dev.system.write_text("$directory/pairs.c", compare.pairs_source(pairs))?
+    compiled.push(("-std=c11 -O2 -c pairs.c", "pairs.o", false))
+    let start: u64 = 0
+    while start < subjects.len() {
+        let end = std.num.min(start + ORIGINALS_IN_FILE, subjects.len())
+        dev.system.write_text("$directory/original-$start.c", original_source(subjects[start..end]))?
+        for build in BUILDS {
+            let own_flags = if build == .Checked { compare.CHECKED_ORIGINAL } else { "-O2" }
+            let object = "original-$start.c-${build.name()}.o"
+            compiled.push(("$own_flags -std=c11 -w -c original-$start.c", object.clone(), false))
+            originals[build.place()].push(object)
+        }
+        start = end
+    }
+    let results = std.tasks.for_n_bounded(compiled.len(), dev.parallel.jobs()) { index =>
+        let (arguments, object, is_as_in_game) = compiled[index]
+        try {
+            run_tool("clang", "$arguments -o $object", [], directory)?
+            if is_as_in_game { check_object(directory, object)? }
+        }
+    }
+    while results.try_pop() is .Some(result) { result? }
+    for build in BUILDS {
+        let joined = "rewrites-${build.name()}.o"
+        run_tool("ld.lld", "-r -o $joined", rewrites[build.place()], directory)?
+        // The original's C defines some of the same functions.
+        run_tool("llvm-objcopy", "--weaken $joined", [], directory)?
+        let objects: Vec<str> = [harness.clone(), "pairs.o", joined, "-lm"]
+        objects.append_cloned(originals[build.place()])
+        let link = if build == .Checked { compare.CHECKED_ORIGINAL } else { "" }
+        run_tool("clang", "$link -fuse-ld=lld -o ${build.name()}", objects, directory)?
+    }
 }
 
 /// Returns what the comparison covered.
 priv fn compare_with(
     build: Build,
-    function: str,
-    work: str,
-    harness: str,
+    directory: str,
+    case: str,
     request: Request,
-) -> str needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
-    let rewrite = compile_rewrite(work, function, build)?
-    let original = "original.o-${build.name()}"
-    let flags = if build == .Checked { compare.CHECKED_ORIGINAL } else { "-O2" }
-    run_tool("clang", "$flags -std=c11 -w -c original.c -o $original", [], work)?
-    let program = "$work/compare-${build.name()}"
-    let link = if build == .Checked { flags } else { "" }
-    run_tool("clang", "$link -fuse-ld=lld -o $program $harness $original $rewrite -lm", [], work)?
-
+) -> str needs { std.sys.Process } fails { dev.Failure } {
     let command = std.sys.command("env")
     command.args = [
         "ASAN_OPTIONS=detect_leaks=0:abort_on_error=1",
         "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=0",
-        program,
-        "$work/case.json",
+        "$directory/${build.name()}",
+        case.clone(),
         "${request.seed}",
         "${request.states}",
     ]

@@ -1,0 +1,151 @@
+/// The hand-written files of the game. Where two functions reach the same address, all that follows is the same, so
+/// code they share always runs to their end. It is written once: as another function of the game, or in a file
+/// `tail_ADDRESS.blood` of its own, and those that share it end with `return NAME(mut m)?`.
+namespace dev.verify
+
+const HAND_WRITTEN: str = "src/game/hand"
+const FUNCTION: str = "fn_"
+const TAIL: str = "tail_"
+
+pub struct HandFile {
+    pub address: i64
+    pub is_function: bool
+    pub text: str
+    /// Of its public function.
+    pub name: str
+}
+
+pub struct HandFiles {
+    pub all: Vec<HandFile>
+    places: Map<str, u64>
+}
+
+pub fn HandFile.stem(file: HandFile) -> str {
+    "${if file.is_function { FUNCTION } else { TAIL }}${translator.hex06(file.address)}"
+}
+
+/// The address in the name of a hand-written file, and whether it is a function of the game.
+priv fn named_in(stem: str) -> Option<(i64, bool)> {
+    for (start, is_function) in [(FUNCTION, true), (TAIL, false)] {
+        if !stem.starts_with(start) || stem.len() != start.len() + 6 { continue }
+        if (try translator.parse_hex(stem[start.len()..])) is .Ok(address) { return .Some((address, is_function)) }
+    }
+    .None
+}
+
+priv fn public_name(tokens: Vec<Token>) -> str {
+    for at in 0..tokens.len() { if reads(tokens, at, "pub fn") { return text_at(tokens, at + 2) } }
+    ""
+}
+
+pub fn HandFiles.new(move all: Vec<HandFile>) -> HandFiles {
+    let places: Map<str, u64> = []
+    for index in 0..all.len() { places.insert(all[index].name.clone(), index) }
+    HandFiles { all, places }
+}
+
+pub fn HandFiles.read() -> HandFiles needs { std.sys.Fs } fails { dev.Failure } {
+    let all: Vec<HandFile> = []
+    for entry in dev.system.list(HAND_WRITTEN)? {
+        if !entry.name.ends_with(".blood") { continue }
+        let path = "$HAND_WRITTEN/${entry.name}"
+        let .Some((address, is_function)) = named_in(entry.name[..entry.name.len() - ".blood".len()]) else {
+            fail dev.Failure { message: "$path: name it ${FUNCTION}ADDRESS.blood or ${TAIL}ADDRESS.blood" }
+        }
+        let text = dev.system.read_text(path)?
+        let name = public_name(blood_tokens(text))
+        all.push(HandFile { address, is_function, text, name })
+    }
+    HandFiles.new(move all)
+}
+
+pub fn HandFiles.names(files: HandFiles) -> Set<str> {
+    let names: Set<str> = []
+    for file in files.all { names.insert(file.name.clone()) }
+    names
+}
+
+/// The places of the files whose code the one at `place` ends in, in order.
+pub fn HandFiles.tails(files: HandFiles, place: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    let tokens = blood_tokens(files.all[place].text)
+    for at in 1..tokens.len() {
+        if !reads(tokens, at + 1, "( mut m ) ?") || tokens[at - 1].text is "." | "fn" { continue }
+        if files.places.lookup(tokens[at].text) is .Some(tail) { found.push(tail) }
+    }
+    found.sort_unstable()
+    found.dedup()
+    found
+}
+
+/// The files that make up the function at `entry`: its own first, then those of the code it shares.
+pub fn HandFiles.function(files: HandFiles, entry: i64) -> Vec<HandFile> fails { dev.Failure } {
+    let .Some(first) = files.all.find_index({ file => file.is_function && file.address == entry }) else {
+        fail dev.Failure { message: "write $HAND_WRITTEN/$FUNCTION${translator.hex06(entry)}.blood" }
+    }
+    let places: Vec<u64> = []
+    files.add(first, [], mut places)?
+    [files.all[place].clone() for place in places]
+}
+
+priv fn HandFiles.add(files: HandFiles, place: u64, above: Vec<u64>, mut places: Vec<u64>) fails { dev.Failure } {
+    if above.contains(place) {
+        fail dev.Failure { message: "${files.all[place].stem()} ends in itself: keep a loop inside one file" }
+    }
+    if places.contains(place) { return }
+    places.push(place)
+    let path = above.clone()
+    path.push(place)
+    for tail in files.tails(place) { files.add(tail, path, mut places)? }
+}
+
+/// The functions of the game that contain code of one of the files named.
+pub fn HandFiles.functions_with(files: HandFiles, stems: Set<str>) -> Vec<i64> {
+    let touched: Set<u64> = []
+    for place in 0..files.all.len() { if stems.contains(files.all[place].stem()) { touched.insert(place) } }
+    let tails = [files.tails(place) for place in 0..files.all.len()]
+    let before: u64 = 0
+    while touched.len() != before {
+        before = touched.len()
+        for place in 0..tails.len() {
+            if tails[place].view_of().any({ tail => touched.contains(tail) }) { touched.insert(place) }
+        }
+    }
+    sorted_set([files.all[place].address for place in touched.items() if files.all[place].is_function])
+}
+
+/// The tails that no function ends in.
+pub fn HandFiles.unused(files: HandFiles) -> Vec<str> {
+    let used: Set<u64> = []
+    for place in 0..files.all.len() { for tail in files.tails(place) { used.insert(tail) } }
+    [files.all[place].stem() for place in 0..files.all.len() if !files.all[place].is_function && !used.contains(place)]
+}
+
+test "a function is made of its own file and the shared code it ends in" {
+    let written: [(i64, bool, str, str); 6] = [
+        (0x10, true, "first", "return shared(mut m)?"),
+        (0x20, true, "second", "if low == 0 { return last(mut m)? }\n    shared(mut m)?"),
+        (0x30, false, "shared", "last(mut m)?"),
+        (0x40, true, "last", "m.rts()"),
+        (0x50, false, "unused", "helper(mut m)\n    m.rts()"),
+        (0x60, true, "circle", "circle(mut m)?"),
+    ]
+    let all: Vec<HandFile> = []
+    for (address, is_function, name, body) in written {
+        let text = "namespace game\npub fn $name(mut m: Machine) -> Exit needs { Game } {\n    $body\n}\n"
+        assert public_name(blood_tokens(text)) == name
+        all.push(HandFile { address, is_function, text, name: name.clone() })
+    }
+    let files = HandFiles.new(move all)
+    assert std.text.join([file.name.clone() for file in files.function(0x10)?], " ") == "first shared last"
+    assert files.function(0x20)?.len() == 3
+    let changed: [(str, str); 3] = [("tail_000030", "10 20"), ("fn_000040", "10 20 40"), ("fn_000020", "20")]
+    for (stem, expected) in changed {
+        let stems: Set<str> = [stem.clone()]
+        assert std.text.join([translator.hex(entry, 1) for entry in files.functions_with(stems)], " ") == expected
+    }
+    assert std.text.join(files.unused(), " ") == "tail_000050"
+    let circle: Vec<u64> = []
+    assert (try files.add(5, [], mut circle)).is_err()
+    assert named_in("tail_01AB2C") == .Some((0x1_AB2C, false)) && named_in("tail_1AB2C").is_none()
+}

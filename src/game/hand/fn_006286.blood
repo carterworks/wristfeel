@@ -1,0 +1,32 @@
+namespace game
+
+priv const LAST_LONG_INDEX: u32 = 0x1F
+
+pub fn palette_save_and_clear(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006286)?
+
+    m.cpu.d[0].set_long(LAST_LONG_INDEX)
+    m.cpu.a[0].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.a[1].set_long(short_address(PALETTE_SAVED_COPY))
+    m.flags_move(LAST_LONG_INDEX)
+    m.charge(28 + 56 + 56)
+
+    while true {
+        m.sync(0x006290)?
+        let colours = read_long(mut m, m.cpu.a[0].long())
+        write_long(mut m, m.cpu.a[1].long(), colours)
+        write_long(mut m, m.cpu.a[0].long(), 0)
+        m.cpu.a[0].advance(4)
+        m.cpu.a[1].advance(4)
+        m.flags_move(0u32)
+
+        let remaining = m.cpu.d[0].word().wrapping_sub(1)
+        m.cpu.d[0].set_word(remaining)
+        if remaining == 0xFFFF {
+            break
+        }
+        m.charge(140 + 140 + 70)
+    }
+    m.charge(140 + 140 + 98 + 112)
+    m.rts()
+}

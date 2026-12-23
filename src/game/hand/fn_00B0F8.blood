@@ -1,0 +1,15 @@
+namespace game
+
+pub fn camera_update_player_with_rows_30(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B0F8)?
+
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 126)
+    m.call(code.CAMERA_UPDATE_PLAYER, 0x00B100)?
+    m.cpu.d[0].set_word(0x30)
+    m.flags_move(0x30u16)
+    m.charge(56 + 126)
+    m.call(0x00B98C, 0x00B108)?
+    m.charge(112)
+    m.rts()
+}

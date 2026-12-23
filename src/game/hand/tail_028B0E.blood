@@ -1,0 +1,35 @@
+namespace game
+
+pub fn routine_480_steer_8_frames(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_480_start_held(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() >= 8 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.flags_cmp(blink_mask, 8)
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(0x028B9C, 0x028B2A)?
+    m.cpu.a[1].set_long(ROUTINE_480_ANIMATIONS)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x028B36)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x028B42)?
+    m.cpu.d[0].set_word(6)
+    m.flags_move(6u16)
+    m.charge(56 + 140)
+    m.call(0x02D196, 0x028B4C)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x028B4C)
+}

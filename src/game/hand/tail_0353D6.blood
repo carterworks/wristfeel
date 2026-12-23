@@ -1,0 +1,39 @@
+namespace game
+
+priv const ANIMATIONS_0353D6: u32 = 0x0356CE
+
+pub fn routine_4e0_fly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    m.charge(84 + 84)
+    if x.to_i16() < delay_frames.to_i16() {
+        m.flags_cmp(x, delay_frames)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0353E8)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x60)
+    m.charge(56 + 112)
+    if blink_mask.to_i16() >= 0x60 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0353E8)
+    }
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0353F4)?
+    m.cpu.a[1].set_long(ANIMATIONS_0353D6)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x035400)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x03540C)?
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[7].set_byte(state)
+    m.flags_move(state)
+    m.charge(84 + 140)
+    m.call(0x0336A2, 0x035416)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x035416)
+}

@@ -5,6 +5,8 @@ namespace compare
 priv const ROM: str = "rom/ristar.md"
 /// An edge needs one state in this many of those asked for, but at least two.
 priv const EDGE_SHARE: u64 = 1000
+/// A function that needs rare states gets up to this many times those asked for.
+priv const MOST_ROUNDS: u64 = 200
 priv const ATTEMPTS_FOR_EACH_STATE: u64 = 8
 priv const FOCUSED_FOR_EACH: u64 = 64
 priv const MOST_ENDLESS_SHOWN: u64 = 10
@@ -37,7 +39,7 @@ priv struct Focused { attempts: u64 = 0, valid: u64 = 0, by_hand: u64 = 0 }
 @derive(Copy, Eq, Hash)
 priv struct Way { edge: u64, parent: u64 }
 
-/// The inputs that led parents along edges; none if one only does so when perturbed, or after too long a way.
+/// The inputs that led parents along edges; none if one only does so after too long a way.
 priv struct PinCache { all: Map<Way, Option<Pins>> = Map.new() }
 
 priv fn failure_of(error: std.sys.IoError) -> Failure {
@@ -59,6 +61,7 @@ pub fn run(mut m: Machine, arguments: Vec<str>) -> bool needs { Native, std.sys.
     let states = number_of(arguments[2])?
     if states == 0 { fail Failure { message: "no states to run" } }
     let rom = std.sys.Fs.read(ROM) catch { error => fail failure_of(error) }
+    if !Native.choose(case.entry) { fail Failure { message: "the program does not have ${hex6(case.entry)}" } }
     m.set_up(case, rom, seed)?
     let least_states = std.num.max(states / EDGE_SHARE, 2)
     let coverage = Coverage.new(case, least_states)
@@ -89,10 +92,12 @@ priv fn Session.compare_all(
     mut s: Session, mut m: Machine,
 ) -> str needs { Native, std.sys.Stdio } fails { Refused } {
     s.run_directed(mut m)?
-    s.run_generated(mut m)?
     let pins = PinCache {}
-    if s.generated.valid == s.states {
+    for round in 1..=MOST_ROUNDS {
+        s.run_generated(mut m, round * s.states)?
+        if s.generated.valid < s.states { break }
         for edge in 0..s.runner.case.edges.len() { s.run_focused(mut m, edge, mut pins)? }
+        if !s.coverage.needs_more(s.runner.case) { break }
     }
     s.report_states(pins)
     if s.generated.valid < s.states {
@@ -150,8 +155,10 @@ priv fn Session.show_endless(mut s: Session, m: Machine, token: Token, why: Inva
     }
 }
 
-priv fn Session.run_generated(mut s: Session, mut m: Machine) needs { Native, std.sys.Stdio } fails { Refused } {
-    while s.generated.valid < s.states && s.generated.attempts < s.states * ATTEMPTS_FOR_EACH_STATE {
+priv fn Session.run_generated(
+    mut s: Session, mut m: Machine, states: u64,
+) needs { Native, std.sys.Stdio } fails { Refused } {
+    while s.generated.valid < states && s.generated.attempts < states * ATTEMPTS_FOR_EACH_STATE {
         let token = Token.Generated(s.generated.attempts)
         s.generated.attempts += 1
         if s.try_state(mut m, token, .None)? is .Some(_) { continue }
@@ -185,7 +192,7 @@ priv fn Session.run_focused(
             let _ = pins.all.insert(way, s.find_pins(mut m, edge, parent.token()))
         }
         let .Some(.Some(near)) = pins.all.get_view(way) else { continue }
-        let token = Token.Focused { parent, attempt: s.focused.attempts }
+        let token = Token.Focused { parent, attempt: s.focused.attempts, is_interrupted: near.is_interrupted }
         s.focused.attempts += 1
         if s.try_state(mut m, token, .Some(near))? is .None {
             s.focused.valid += 1
@@ -201,8 +208,22 @@ priv fn Session.find_pins(mut s: Session, mut m: Machine, edge: u64, token: Toke
     m.trace.start_until(edge)
     let result = try s.runner.probe(mut m)
     m.trace.stop()
-    if result is .Err(_) || !m.trace.is_complete() { return .None }
-    .Some(m.trace.pins(s.runner.case, m.start.cpu, m.start.ram))
+    if result is .Err(_) { return .None }
+    let is_interrupted = !m.trace.is_complete() && token.is_perturbed()
+    if is_interrupted {
+        m.trace.start_until(edge)
+        let _ = try s.runner.run_interrupted(mut m, token)
+        m.trace.stop()
+    }
+    if !m.trace.is_complete() { return .None }
+    let pins = m.trace.pins(s.runner.case, m.start.cpu, m.start.ram)
+    pins.is_interrupted = is_interrupted
+    for index in 0..pins.bytes.len() {
+        let Pin { event, byte, .. } = pins.bytes[index]
+        let offset = input_offset(m.trace.reads.list[event].address, byte.to_u32())
+        pins.bytes[index].is_repaired = m.is_marked(offset, REPAIRED)
+    }
+    .Some(pins)
 }
 
 priv fn mean(total: u64, count: u64) -> str {
@@ -226,7 +247,7 @@ priv fn Session.report_states(s: Session, pins: PinCache) needs { std.sys.Stdio 
             bytes += near.bytes.len()
         }
     }
-    let unusable = "without an unperturbed traced path to the edge=${pins.all.len() - usable}"
+    let unusable = "without a traced path to the edge=${pins.all.len() - usable}"
     let pinned = "register bytes=${mean(registers, usable)} of 64, read bytes=${mean(bytes, usable)}"
     say("focus parents usable=$usable $unusable; pinned per usable parent: $pinned")
     let invalid: u64 = 0

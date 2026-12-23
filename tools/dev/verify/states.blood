@@ -158,6 +158,7 @@ priv fn Reads.of(leaf: Leaf) -> Reads {
         if insn.dst is .Some(target) && target.mode is .Dreg | .Areg {
             registers.push(target.reg + (if target.mode == .Areg { 8 } else { 0 }))
         }
+        if is_call(insn) { registers = [register for register in 0u8..15] }
         for register in registers {
             if written[register.to_u64()].is_none() { written[register.to_u64()] = .Some(insn.addr) }
         }

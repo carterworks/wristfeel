@@ -1,0 +1,22 @@
+namespace game
+
+priv const ANIMATIONS_0472A2: u32 = 0x0474F6
+
+pub fn routine_2a4_next_phase_after_animation(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(112)
+    if flags & 4 != 0 {
+        let subphase = level_object.SUBPHASE.read(mut m, object)
+        level_object.SUBPHASE.write(mut m, object, subphase.wrapping_add(4))
+        m.flags_add(subphase, 4)
+        m.charge(56 + 112)
+    } else {
+        m.cpu.z.set(flags & 4 == 0)
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_0472A2)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0474B2)?
+    m.jump(0x0474B2, 0x0474AC)
+}

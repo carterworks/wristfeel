@@ -1,0 +1,43 @@
+namespace game
+
+priv const STATE_BRANCHES_02C8F2: u32 = 0x02C924
+
+pub fn routine_70_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C8F2)?
+
+    let object = m.cpu.a[0].long()
+    let level_flag = read_word(mut m, player_object_layout.LEVEL_FLAG.of(object))
+    let is_despawned = read_word(mut m, sign_extended(level_flag))
+    m.cpu.a[3].set_long(sign_extended(level_flag))
+    m.charge(84 + 56)
+    if is_despawned != 0 {
+        let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, object)
+        write_word(mut m, sign_extended(level_flag), signal_flags)
+        m.flags_move(signal_flags)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x02C8FE)
+    }
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.charge(70 + 84)
+    if contact_countdown == 0 {
+        let signal_flags_now = object_slot.SIGNAL_FLAGS.read(mut m, object)
+        m.charge(56 + 84)
+        if signal_flags_now != 0 {
+            level_object.STATE.write(mut m, object, 0x1C)
+            m.charge(56 + 112)
+        } else {
+            m.charge(70)
+        }
+    } else {
+        m.charge(70)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_add(1))
+    let state = level_object.STATE.read(mut m, object)
+    let target = STATE_BRANCHES_02C8F2.wrapping_add(sign_extended(state.to_u16()))
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_add(blink_mask, 1)
+    m.flags_move(state)
+    m.charge(112 + 28 + 84 + 98)
+    m.jump(target, 0x02C920)
+}

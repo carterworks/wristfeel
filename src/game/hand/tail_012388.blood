@@ -1,0 +1,16 @@
+namespace game
+
+pub fn kill_line_retreat_by_1(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    GAMEPLAY_B_PHASE.write(mut m, 2)
+    let kill_line_base_y = KILL_LINE_BASE_Y.read(mut m)
+    m.charge(112 + 112)
+    if kill_line_base_y.to_i16() >= 0x0200 {
+        m.charge(70)
+        return kill_line_end(mut m)?
+    }
+    let base_y = KILL_LINE_BASE_Y.read(mut m)
+    KILL_LINE_BASE_Y.write(mut m, base_y.wrapping_add(1))
+    m.flags_add(base_y, 1)
+    m.charge(84 + 112 + 70)
+    kill_line_bob_and_kill(mut m)?
+}

@@ -1,0 +1,36 @@
+namespace game
+
+priv const ANIMATIONS_04D96C: u32 = 0x04DCC4
+
+pub fn routine_678_state_18_fade_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D96C)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() < 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04DBBC)
+    }
+    let frames_left = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(frames_left, 5)
+    m.charge(56 + 112)
+    if frames_left.to_i16() <= 5 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags ^ 2)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04DBAA)?
+    m.cpu.a[1].set_long(ANIMATIONS_04D96C)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04DBB6)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04DBB6)
+}

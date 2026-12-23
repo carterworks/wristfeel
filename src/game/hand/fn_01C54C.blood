@@ -1,0 +1,47 @@
+namespace game
+
+priv const ANIMATIONS_01C54C: u32 = 0x01D190
+
+pub fn player_substate_5_lose_all_health(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C54C)?
+
+    let player = m.cpu.a[0].long()
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
+    m.charge(70 + 140)
+    if substate & 0x80 == 0 {
+        player_object_layout.TERRAIN.write(mut m, player, 5)
+        m.flags_move(5u8)
+        m.charge(56 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x01C7E0)?
+        let player = m.cpu.a[0].long()
+        object_slot.ANIMATION.write(mut m, player, 0x0A)
+        m.flags_move(0x0Au16)
+        m.charge(112)
+    } else {
+        m.cpu.z.set(substate & 0x80 == 0)
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_01C54C)
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE_WITH_TURN, 0x01C7F2)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01C7F8)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.charge(140)
+    if flags & 4 != 0 {
+        player_object_layout.HEALTH.write(mut m, player, 0)
+        HUD_WRITE_ONLY_FLAG.write(mut m, 1)
+        player_object_layout.STATE.write(mut m, player, 0x15)
+        player_object_layout.SUBSTATE.write(mut m, player, 0x0C)
+        LEVEL_PAN_MODE.write(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(70 + 112 + 112 + 112 + 112 + 140 + 112)
+        return m.rts()
+    }
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(56 + 112)
+    m.rts()
+}

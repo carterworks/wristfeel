@@ -10,7 +10,7 @@ pub enum Token {
     Generated(u64)
     Directed { line: u64, attempt: u64, is_perturbed: bool }
     /// A state with the inputs that led `parent` along an edge, and all else random.
-    Focused { parent: Parent, attempt: u64 }
+    Focused { parent: Parent, attempt: u64, is_interrupted: bool }
 }
 
 @derive(Copy)
@@ -63,7 +63,15 @@ pub fn Token.is_perturbed(token: Token) -> bool {
     match token {
         .Generated(number) => number & 2 != 0,
         .Directed { is_perturbed, .. } => is_perturbed,
-        .Focused { attempt, .. } => attempt & 1 != 0,
+        .Focused { attempt, is_interrupted, .. } => is_interrupted || attempt & 1 != 0,
+    }
+}
+
+/// Which state's interrupts it has: its parent's if those led that along the edge.
+pub fn Token.interrupts_of(token: Token) -> u64 {
+    match token {
+        .Focused { parent, is_interrupted: true, .. } => parent.token().number(),
+        _ => token.number(),
     }
 }
 
@@ -91,6 +99,11 @@ pub fn Token.constraints(token: Token, case: Case) -> Vec<Constraint> {
 priv const RAM_BASES: [u32; 3] = [0x00FF_0000, 0xFFFF_0000, 0x00E0_0000]
 
 priv fn ram_address(mut random: Random, offset: u32) -> u32 { RAM_BASES[random.below(3)] | offset }
+
+pub fn Random.address_in_ram(mut random: Random) -> u32 {
+    let offset = random.word() & 0xFFFE
+    ram_address(mut random, offset)
+}
 
 priv fn likely_address(mut random: Random, passed_tables: [u32], rom_size: u64) -> u32 {
     let choice = random.below(100)
@@ -126,7 +139,7 @@ priv fn Machine.randomise(mut m: Machine, mut random: Random, case: Case) {
     // Close enough for either outcome of a test for the next refresh.
     cpu.refresh_deadline = cpu.cycles + (cpu.cycles >> 8 & 0xFFF)
     m.start.cpu = cpu
-    m.start.ram.randomise(m.weights, mut random)
+    m.start.ram.draw(random)
 }
 
 pub fn Machine.draw(mut m: Machine, token: Token, case: Case) {
@@ -156,8 +169,8 @@ priv fn Machine.apply(mut m: Machine, constraint: Constraint, token: Token) {
 }
 
 priv fn Machine.fix(mut m: Machine, offset: u32, value: u32, size: u8) {
-    m.start.ram.put(m.weights, offset, value, size)
-    for byte in 0u32..size.to_u32() { m.mark(offset.wrapping_add(byte), FIXED) }
+    m.start.ram.put(offset, value, size)
+    for byte in 0u32..size.to_u32() { m.mark(further(offset, byte), FIXED) }
 }
 
 /// `register` with the bytes that four bits of `pinned` select from `parent`.

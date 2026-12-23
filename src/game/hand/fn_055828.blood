@@ -1,0 +1,27 @@
+namespace game
+
+priv const SCRIPT_OPERATION_BRANCHES: u32 = 0x05583C
+
+pub fn script_object_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055828)?
+
+    let callback = script_object.FRAME_CALLBACK.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[2].set_long(callback)
+    m.flags_move(callback)
+    m.charge(112)
+
+    m.sync(0x05582C)?
+    if callback == 0 {
+        m.charge(70)
+    } else {
+        m.cpu.a[1].set_long(callback)
+        m.charge(56 + 28 + 112)
+        m.call(callback, 0x055832)?
+    }
+
+    let jump_index = script_object.JUMP_INDEX.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[1].set_long(jump_index.to_u32())
+    m.flags_move(jump_index)
+    m.charge(28 + 84 + 98)
+    m.jump(SCRIPT_OPERATION_BRANCHES + jump_index.to_u32(), 0x055838)
+}

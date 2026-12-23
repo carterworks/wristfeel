@@ -52,6 +52,8 @@ struct linked_object_layout
 struct linked_object_setup_row
 struct linked_part_layout
 struct move_angle_pose_row
+struct object_animation_bytes
+field object_animation_bytes 0x07 1 animation_low 01BCA2 stores a byte from the table at 01BCB2 in the low half of the word animation 0x06
 struct object_list_heads_layout
 struct object_pair_position_layout
 struct object_size_bytes
@@ -244,6 +246,7 @@ field edge_bounce_object 0x11 1 bounce_count 0421A2 clears it at 0421D2 and read
 field edge_bounce_object 0x18 1 last_edge 0421A2 clears it at 0421D8; 0422FC compares the crossed edge code (3 left, 1 right, 2 top, 0 bottom) with it at 04233E and stores the new code at 042344, so the object turns once per edge
 field effect_step_bytes_layout 0x00 1 palette_step 04F474 picks the palette_line3_colour_12_15_table entry by this byte of effect_step_bytes FFE65A; step 8 of the 04F364 controller compares it with byte 1 at 04F3E6 and stores frame_step_controller_countdown's low byte here at 04F404
 field effect_step_bytes_layout 0x01 1 pending the frame step controller acts at 04F3E6-04F3EC only while this byte of effect_step_bytes FFE65A is not zero, then copies byte 0 into it at 04F3F0 and stores to it again at 04F408; 046080 (scene 3 controller, 045F36) sets it to 1 when scene_3_effect_step goes from 1 to 2
+field effect_step_bytes_layout 0x03 1 frame 04F340 copies this byte, FFE65D, to the frame +0x03 of the object it then draws; the writers of effect_step_bytes FFE65A store it with the whole long
 field falling_object_layout 0x43 1 fall_frames 017472, called by 01733E and 0191E8-019200, adds 1 to this byte each call while velocity_y 30(a0) is not negative and the byte is below 0x7F
 field flipped_animation_object 0x2D 1 base_flip 02BAAC keeps the low 6 bits of flags +0x02 and 02BAB2-02BAB6 OR this byte back in, so it holds the object's own mirror bits 7 and 6 before the frame byte flips them; the routine 0x5B8 states (02ADA4, 02B948) store 0x80 here
 field floor_rebound_object 0x34 2 rest_frames 0574E8 stores 0x0A in this word at 0574F8 when the object's y +0x24 is past 0xF0 (and clamps y to 0xF0), then while y is 0xF0 subtracts 1 at 057508 each call and negates velocity_y +0x1E once it goes negative
@@ -340,6 +343,7 @@ field move_angle_pose_row 0x02 1 facing 01A80C leaves the facing alone when this
 field move_angle_pose_row 0x03 1 upside_down 01A80C clears bit 6 of flags +0x02 at 01A852 and sets it again when this row byte is nonzero (01A858-01A85E)
 field object_list_heads_layout 0x04 2 routine_b8_list 007FF8-008002 links the routine 0xB8 object (003B84 handler 01E810) at the head of this list FFDFF4; 007978 runs it with 004EEA each frame and 011428 (scene 2 step 0) loads the head word into a6 to recolour that object
 field object_list_heads_layout 0x06 2 routine_bc_list 008006-008062 link the routine 0xBC, 0xC0 and four 0xC4 objects into this list FFDFF6; 0087F2 and 00859C run it with 004EEA and 01143E (scene 2 step 0) recolours six objects along its +0x46 links
+field object_list_heads_layout 0x08 2 object_list 008300, 009074 and 0097F2 pass FFDFF8 to object_alloc 00537A, which links the new object into the list whose head this is
 field object_list_heads_layout 0x0A 2 free 005348 stores the pool head FFC600 at FFDFFA and 00537A pops the first node of that list, so the sixth slot is the free list
 field object_pair_position_layout 0x02 1 flag 0573B6 tests the byte at FFE6A8 and stores 2 into scene_phase at FFEA02 when it is nonzero; 05784C, 05A96C, 05C5C0, 05E85E and 05FB2A test the same byte; 05844A stores 2 into the byte at FFE6A8
 field object_size_bytes 0x10 1 size_a_high the high byte of the size_a word +0x10 that 04245C loads from the object's map table; 050766 stores 0x10 here byte by byte when the routine 0x3D0 object starts
@@ -358,8 +362,10 @@ field object_slot 0x0D 1 frame_index 005176 increments this byte while the timer
 field object_slot 0x0E 2 tile_base 04248C takes the low 12 bits of this word as the tile index and 0126C4 writes 248D here
 field object_slot 0x10 2 size_a 04245C stores the second word of the (a1)+(4,a0)*4 pair here and the first at +0x12, so the pair is the object's width/height words
 field object_slot 0x12 2 size_b 04245C stores the first word of the (a1)+(4,a0)*4 pair here at 042468, the second goes to +0x10
+field object_slot 0x15 1 action 034C38 jumps through the table at 034C40 by it, and 02CAC4 chooses the next state of the routine 0x70 objects by it, which 02CFD8 and 02D004 set to 2 and 1
 field object_slot 0x16 2 state 00537A clears this word when the slot is allocated and 042026 tests it for the floor snap
 field object_slot 0x18 2 blink_mask 01045A ANDs this word with frame_counter FFEA0C and sets flags bit 1 (005050 then skips the sprite) while the result is non-zero, so 0x20 flashes the object every 32 frames; the 00FBB0-00FBBC spawners store 0x0020 or 0 here at 01005A/010086/010122/00FCD0, and those parent routines reuse the word as a countdown (00FD9A stores 0xB4, 00FDEE decrements it)
+field object_slot 0x1B 1 routine_scratch each routine keeps a byte of its own here: 04A58A saves the state, 027EC8 the frame, 0382A4 counts passes
 field object_slot 0x1C 2 velocity_x 0053FC sign-extends this word, shifts it left 8 and adds it to the +0x20 position
 field object_slot 0x1E 2 velocity_y 0053FC sign-extends this word, shifts it left 8 and adds it to the +0x24 position
 field object_slot 0x20 4 position_x 0053FC adds the shifted velocity to this long at 005404
@@ -465,10 +471,14 @@ field player_object_layout 0x48 2 next 041708 clears FFC048 and 004EEA follows t
 field player_object_layout 0x4E 1 level_flag 041692 returns early when FFC04E is nonzero and 04166C uses FFC000 itself as the player
 field player_object_layout 0x4F 1 slow_axis_flags 01A424 tests bit 1 of this player byte at 01A424: when it is set it brings velocity_y +0x1E 0x28 closer to zero (01A454-01A474), otherwise velocity_x +0x1C (01A42C-01A44C)
 field player_object_layout 0x50 1 launch_flags 01AB9E clears bit 1 of this player byte at 01ABD6 as it launches the player upward off the gameplay_shared_value line and sets the airborne bit 1 of motion_flags +0x2C
+field player_object_layout 0x51 1 launch_phase 015D82 sets it to 1 and 015D72 compares it with 7 before that; 01D4DA masks it with 0x7F and doubles it for the jump table of the launch
+field player_object_layout 0x52 1 launch_kind 015D6C sets it to 1 and 015D7C to 0 when launch_phase was 7; 01D616 doubles it for the jump table of the launch
 field player_object_layout 0x54 1 idle_action 016EAC and 016F42 set bit 7 of 84(a0) when the idle timer runs out, 016ED0 ors level_data_index FFE500+5 into it and 016F60 adds 3; 016EA4 and 016F28 clear it on input
 field player_object_layout 0x56 1 idle_timer 016E98 and 016F1C increment this byte each idle frame, 016E8E tests bit 7 and 016F12 bit 4 of it, and 016E9E/016F22 clear the word at 86(a0) on input or motion
+field player_object_layout 0x5A 2 turn_delay 0194BC clears it with the turn; 019C94 stores 0x0A in its high byte and 019E26 counts that down
 field player_object_layout 0x5E 1 animation_hold_frames 0175AA-0175B6 count this player byte down while it is positive and only refresh the animation (jmp 0158A2); while it is negative 0175BC-0175D6 step the 01EF72 animation and clear it when the animation ends; 018BBC stores 5 and 0159B0 clears it
 field player_object_layout 0x60 2 animation_id 0158AC compares this player word with object_anim_previous FFAED8 and 0158BC stores it there; 015ED6 indexes object_hotspot_table by it minus 0x47; 01806E saves it in object_caller_save; over 100 player sites (01594E, 015CBC, 01619A, ...) store animation numbers into it
+field player_object_layout 0x64 1 stun_flags 0159E4 and 017258 set bit 0, 017342 tests bit 0, 0173A8 bit 1; 015CC8 and 015D5C clear it
 field player_run_sequence_layout 0x3D 1 moving_right 01D9DC tests this player byte and 01D9E2 negates the row speed (moving left) when it is zero before 01D9E4 stores it in velocity_x +0x1C; player_object_layout names the same byte decay_frames for 01B596
 field player_run_sequence_row 0x00 2 animation_id 01DA0C copies this word of the player_run_sequence_table row for the frame that just ended into the player's animation_id +0x60
 field player_run_sequence_row 0x02 1 duration 01D9EA reads this byte of the row picked by frame_index +0x0D and 01D9EE compares frame_timer +0x0C with it
@@ -500,6 +510,7 @@ field region_animation_id_record 0x04 2 animation_ids the animation id words sta
 field release_wait_object 0x18 2 blink_countdown 0501C8 stores 0x3C here; the next state 050108 decrements it at 0501EC, toggles the hidden bit 1 of +0x02 at 0501F2 while it runs and goes on at 050266 when it reaches zero
 field rotating_object 0x2D 1 side_angle 01B1B0/01B1C0 store the angle +0x2E plus or minus 0x40 (a quarter turn) here, by the sign of turn_direction FFE536
 field rotating_object 0x2E 1 angle 019036 adds the byte in d1 to this byte each step, 018F0E stores it, and 018FA2 and 01B19C add or subtract 0x40 from it
+field rotating_object 0x2F 1 radius 0065DA loads this byte and 0065EC and 006608 multiply the cosine and the sine of the angle by it; 015F2C adds 8 to it for the call at 015F30 and 015F36 takes the 8 off again
 field rotating_object 0x3D 1 turn_match_frames 017C2A adds 1 to this byte at 017C42 while the magnitude of turn_direction FFE536 equals the byte at level_start_position FFAE9A, stops at 3 (017C3A) and clears it at 017C56 when they differ; 01779C-0177B2 and 017D2C also read it
 field rotating_object 0x58 1 status_bits a bit set that several routines set and clear one bit at a time: 017C48 sets bit 2 once turn_match_frames +0x3D reached 3 and 017C50 clears it; 015742, 01576C, 017B3A, 017C0E, 01913A, 0193FC and 019476 set or clear single bits, 017A26 and 01928A clear the byte
 field rotating_object 0x59 1 side_flags 01B19C clears bit 0 when turn_direction FFE536 is negative (side_angle = angle + 0x40) and sets it otherwise (side_angle = angle - 0x40)

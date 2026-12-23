@@ -13,6 +13,8 @@ pub struct Value { priv bits: u32 = 0, priv known: u32 = 0 }
 
 pub fn Value.exactly(bits: u32) -> Value { Value { bits, known: std.u32.MAX } }
 
+pub fn Value.unknown() -> Value { Value {} }
+
 /// Unknown when `bits` is none.
 priv fn Value.of(bits: Option<u32>) -> Value { if bits is .Some(bits) { Value.exactly(bits) } else { Value {} } }
 
@@ -30,9 +32,20 @@ priv fn Value.word_extended(value: Value) -> Value {
     if value.low(16) is .Some(low) { Value.exactly(low.to_i16().to_u32()) } else { Value {} }
 }
 
-priv fn Value.join(value: Value, other: Value) -> Value {
+pub fn Value.join(value: Value, other: Value) -> Value {
     let known = value.known & other.known & ~(value.bits ^ other.bits)
     Value { bits: value.bits & known, known }
+}
+
+/// The byte with this number, counted from the lowest.
+pub fn Value.byte(value: Value, number: u32) -> Value {
+    let known = value.known >> 8 * number & 0xFF
+    Value { bits: value.bits >> 8 * number & known, known }
+}
+
+/// These bits, with a byte after them.
+pub fn Value.followed_by(value: Value, byte: Value) -> Value {
+    Value { bits: value.bits << 8 | byte.bits, known: value.known << 8 | byte.known }
 }
 
 /// Whether a bit is set, when it is known.
@@ -71,6 +84,7 @@ pub struct Machine {
     /// D0-D7, then A0-A7.
     priv registers: [Value; 16]
     priv flags: KnownFlags
+    priv memory: Memory = Memory {}
 }
 
 /// Where an operand is, its address computed.
@@ -78,6 +92,8 @@ pub struct Machine {
 priv enum Located {
     Register(u64)
     Memory(u32)
+    /// So far from what an address register holds.
+    Near { register: u64, displacement: u32 }
     SomewhereInMemory
     Immediate(u32)
 }
@@ -101,8 +117,11 @@ pub fn Machine.join(machine: Machine, other: Machine) -> Machine {
         v: joined(one.v, two.v),
         c: joined(one.c, two.c),
     }
-    Machine { registers, flags }
+    Machine { registers, flags, memory: machine.memory.join(other.memory) }
 }
+
+/// Anything may have written to RAM.
+pub fn Machine.forget_memory(mut machine: Machine) { machine.memory = Memory {} }
 
 /// Whether every state `other` stands for is one of these.
 pub fn Machine.covers(machine: Machine, other: Machine) -> bool { machine.join(other) == machine }
@@ -136,7 +155,7 @@ priv fn Machine.index(machine: Machine, operand: translator.EA) -> Option<u32> {
     if operand.xlong { value.low(32) } else { value.word_extended().low(32) }
 }
 
-priv fn Machine.address(machine: Machine, operand: translator.EA) -> Option<u32> {
+pub fn Machine.address(machine: Machine, operand: translator.EA) -> Option<u32> {
     let base = machine.registers[address_register(operand.reg)].low(32)
     let displacement = operand.disp.to_u32()
     match operand.mode {
@@ -161,15 +180,25 @@ priv fn Machine.locate(mut machine: Machine, operand: Option<translator.EA>, byt
         .Imm => return .Immediate(operand.value),
         .Predec => {
             if address is .Some(old) { address = .Some(old.wrapping_sub(step)) }
-            machine.registers[register] = Value.of(address)
+            machine.set_address_register(register, Value.of(address))
         }
         .Postinc => {
             let next: Option<u32> = if address is .Some(old) { .Some(old.wrapping_add(step)) } else { .None }
-            machine.registers[register] = Value.of(next)
+            machine.set_address_register(register, Value.of(next))
         }
         _ => {}
     }
-    if address is .Some(address) { .Memory(address) } else { .SomewhereInMemory }
+    if address is .Some(address) { return .Memory(address) }
+    if operand.mode is .Ind | .Disp {
+        let displacement: u32 = if operand.mode == .Disp { operand.disp.to_u32() } else { 0 }
+        return .Near { register, displacement }
+    }
+    .SomewhereInMemory
+}
+
+priv fn Machine.set_address_register(mut machine: Machine, register: u64, value: Value) {
+    machine.registers[register] = value
+    machine.memory.forget_base(register)
 }
 
 priv fn Machine.load(machine: Machine, place: Located, bytes: u32, rom: [u8]) -> Value fails { Fault } {
@@ -177,10 +206,13 @@ priv fn Machine.load(machine: Machine, place: Located, bytes: u32, rom: [u8]) ->
         .Register(register) => return machine.registers[register],
         .Immediate(value) => return Value.exactly(value),
         .SomewhereInMemory => return Value {},
+        .Near { register, displacement } => {
+            return machine.memory.load(Place.at(.Some(register), displacement), bytes)
+        }
         .Memory(address) => address & 0xFF_FFFF,
     }
     if bytes > 1 && address & 1 != 0 || address >= LARGEST_ROM && address < RAM_START { fail Fault {} }
-    if address >= RAM_START { return Value {} }
+    if address >= RAM_START { return machine.memory.load(Place.at(.None, address), bytes) }
     let value: u32 = 0
     for place in address.to_u64()..address.to_u64() + bytes.to_u64() {
         value = value << 8 | (if place < rom.len() { rom[place].to_u32() } else { 0xFF })
@@ -195,8 +227,12 @@ priv fn Machine.store(mut machine: Machine, place: Located, bytes: u32, value: V
         }
         .Memory(address) => {
             if address & 0xFF_FFFF < RAM_START || bytes > 1 && address & 1 != 0 { fail Fault {} }
+            machine.memory.store(Place.at(.None, address), bytes, value)
         }
-        .SomewhereInMemory | .Immediate(_) => {}
+        .Near { register, displacement } => {
+            machine.memory.store(Place.at(.Some(register), displacement), bytes, value)
+        }
+        .SomewhereInMemory | .Immediate(_) => machine.forget_memory(),
     }
 }
 
@@ -260,21 +296,22 @@ priv fn Machine.run_on_address(mut machine: Machine, insn: translator.Insn, byte
     if insn.op == .Pea {
         let stack = machine.registers[15].low(32)
         if stack is .Some(old) { stack = .Some(old.wrapping_sub(4)) }
-        machine.registers[15] = Value.of(stack)
+        machine.set_address_register(15, Value.of(stack))
+        machine.forget_memory()
         return
     }
     let register = address_register(if insn.dst is .Some(operand) { operand.reg } else { 0 })
     if insn.op == .Lea {
         let address: Option<u32> = .None
         if insn.src is .Some(operand) { address = machine.address(operand) }
-        machine.registers[register] = Value.of(address)
+        machine.set_address_register(register, Value.of(address))
         return
     }
     let is_quick = insn.op is .Addq | .Subq
     let source = machine.read(insn.src, bytes, rom)?
     if bytes == 2 && !is_quick { source = source.word_extended() }
     if insn.op == .Movea {
-        machine.registers[register] = source
+        machine.set_address_register(register, source)
         return
     }
     let flags = machine.flags
@@ -282,7 +319,7 @@ priv fn Machine.run_on_address(mut machine: Machine, insn: translator.Insn, byte
     let old = machine.registers[register]
     let result = machine.arithmetic(source, old, 32, subtract)
     if insn.op != .Cmpa {
-        machine.registers[register] = result
+        machine.set_address_register(register, result)
         machine.flags = flags
     }
 }
@@ -392,9 +429,15 @@ priv fn Machine.bit_operation(mut machine: Machine, insn: translator.Insn, rom: 
 priv fn Machine.forget_operands(mut machine: Machine, insn: translator.Insn) {
     machine.flags = KnownFlags {}
     for operand in operands(insn) {
-        if operand.mode is .Postinc | .Predec { machine.registers[address_register(operand.reg)] = Value {} }
+        if operand.mode is .Postinc | .Predec {
+            machine.set_address_register(address_register(operand.reg), Value {})
+        }
     }
-    if insn.dst is .Some(operand) && operand.mode == .Dreg { machine.registers[operand.reg.to_u64()] = Value {} }
+    if insn.dst is .Some(operand) && operand.mode == .Dreg {
+        machine.registers[operand.reg.to_u64()] = Value {}
+    } else {
+        machine.forget_memory()
+    }
 }
 
 @derive(Copy)

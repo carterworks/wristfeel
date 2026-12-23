@@ -1,0 +1,56 @@
+namespace game
+
+priv const PALETTE_HOLD_FRAMES_010C76: u32 = 0x010DA4
+priv const FIRST_PALETTES_010C76: u32 = 0x010DAA
+priv const SECOND_PALETTES_010C76: u32 = 0x010E6A
+
+pub fn scene_palette_sequence_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010C76)?
+
+    let frames_before = read_byte(mut m, LEVEL_EFFECT_TIMER.address)
+    let frames_left = frames_before.wrapping_sub(1)
+    write_byte(mut m, LEVEL_EFFECT_TIMER.address, frames_left)
+    m.charge(70 + 112)
+    if frames_left.to_i8() < 0 {
+        let palette_step = GAMEPLAY_SHARED_COUNTER_0.read(mut m)
+        let hold_entry = PALETTE_HOLD_FRAMES_010C76.wrapping_add(sign_extended(palette_step))
+        let hold_frames = read_byte(mut m, hold_entry)
+        m.cpu.d[0].set_byte(hold_frames)
+        write_byte(mut m, LEVEL_EFFECT_TIMER.address, hold_frames)
+        let palette_offset = palette_step << 5
+        m.cpu.d[2].set_word(palette_offset)
+        m.cpu.a[0].set_long(FIRST_PALETTES_010C76.wrapping_add(sign_extended(palette_offset)))
+        m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+        m.cpu.a[4].set_long(PALETTE_HOLD_FRAMES_010C76)
+        m.flags_move(palette_offset)
+        m.cpu.c.set(palette_step >> 11 & 1 != 0)
+        m.cpu.x.set(palette_step >> 11 & 1 != 0)
+        m.charge(56 + 84 + 84 + 98 + 84 + 112 + 84 + 56 + 56 + 126)
+        m.call(code.PALETTE_LINE_COPY, 0x010D76)?
+        m.cpu.a[0].set_long(SECOND_PALETTES_010C76.wrapping_add(sign_extended(m.cpu.d[2].word())))
+        m.cpu.a[1].set_long(short_address(PALETTE_BUFFER + 0x20))
+        m.charge(84 + 56 + 56 + 126)
+        m.call(code.PALETTE_LINE_COPY, 0x010D86)?
+        let finished_step = GAMEPLAY_SHARED_COUNTER_0.read(mut m)
+        let next_step = finished_step.wrapping_add(1)
+        m.cpu.d[2].set_word(next_step)
+        GAMEPLAY_SHARED_COUNTER_0.write(mut m, next_step)
+        m.flags_add(finished_step, 1)
+        m.charge(84 + 28 + 84 + 56)
+        if next_step.to_i16() >= 6 {
+            SCENE_PALETTE_SEQUENCE_FLAGS.write(mut m, 0)
+            m.flags_move(0u8)
+            m.charge(56 + 112)
+        } else {
+            m.flags_cmp(next_step, 6)
+            m.charge(70)
+        }
+        m.charge(140)
+        m.call(0x01126E, 0x010DA2)?
+    } else {
+        m.flags_sub(frames_before, 1)
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

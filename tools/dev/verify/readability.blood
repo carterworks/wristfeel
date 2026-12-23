@@ -36,8 +36,24 @@ pub struct Judged {
     pub numbers: Vec<u32>
 }
 
-pub fn Rules.judge(rules: Rules, text: str) -> Judged fails { dev.Failure } {
-    let rewrite = Rewrite.read(text, rules.names)?
+/// Judges the files that make up a function, its own first.
+pub fn Rules.judge(rules: Rules, files: Vec<HandFile>) -> Judged fails { dev.Failure } {
+    let judged = Judged { problems: [], numbers: [] }
+    let source: Vec<Token> = []
+    for file in files {
+        source.append_cloned(blood_tokens(file.text))
+        let Judged { problems, numbers } = rules.judge_file(file)?
+        for problem in problems { judged.problems.push("${file.stem()}: $problem") }
+        judged.numbers.append_copy(numbers)
+    }
+    judged.problems.append_move(rules.sync_problems(source))
+    judged.numbers.sort_unstable()
+    judged.numbers.dedup()
+    judged
+}
+
+priv fn Rules.judge_file(rules: Rules, file: HandFile) -> Judged fails { dev.Failure } {
+    let rewrite = Rewrite.read(file.text, rules.names)?
     let folded = folded(rewrite.expanded)
     let charged: Set<u64> = []
     let clocks: Set<u64> = []
@@ -47,8 +63,7 @@ pub fn Rules.judge(rules: Rules, text: str) -> Judged fails { dev.Failure } {
         if is_charge(name) || name == "sync" { add_arguments(step, mut clocks) }
     }
     let problems = rules.register_problems(rewrite.source)
-    problems.append_move(rules.sync_problems(rewrite.source))
-    problems.append_move(rules.constant_problems(rewrite.constants))
+    problems.append_move(rules.constant_problems(rewrite.constants, file.address))
     problems.append_move(rules.flag_problems(rewrite.source))
     problems.append_move(rules.number_problems(rewrite, folded, clocks))
     let numbers: Vec<u32> = []
@@ -58,8 +73,6 @@ pub fn Rules.judge(rules: Rules, text: str) -> Judged fails { dev.Failure } {
         if number(token.text) is .Some(value) { numbers.push(value) }
     }
     for constant in folded { if !charged.contains(constant.start) { numbers.push(constant.value) } }
-    numbers.sort_unstable()
-    numbers.dedup()
     Judged { problems, numbers }
 }
 
@@ -118,10 +131,10 @@ priv fn body_start(source: Vec<Token>) -> u64 {
     source.len()
 }
 
-priv fn Rules.constant_problems(rules: Rules, constants: Vec<OwnConstant>) -> Vec<str> {
+priv fn Rules.constant_problems(rules: Rules, constants: Vec<OwnConstant>, address: i64) -> Vec<str> {
     let named: Set<str> = []
     for path in rules.names.keys_view() { named.insert(std.text.upper(path.replace(".", "_"))) }
-    let suffix = "_${translator.hex06(rules.entry)}"
+    let suffix = "_${translator.hex06(address)}"
     let problems: Vec<str> = []
     for own in constants {
         // Constants of several functions that share a name end in their function's address.
@@ -134,7 +147,7 @@ priv fn Rules.constant_problems(rules: Rules, constants: Vec<OwnConstant>) -> Ve
         let value = lone_number(own.value, 0, own.value.len()) ?? continue
         let in_ram = value >= RAM_START && value <= 0xFF_FFFF || value >= 0xFFE0_0000
         let is_data = value is 0xFFFF_FFFF | 0xFFFF_0000 | 0xFFFF_FF00
-        for data in DATA_CONSTANTS { is_data = is_data || data == (rules.entry, name.clone(), value) }
+        for data in DATA_CONSTANTS { is_data = is_data || data == (address, name.clone(), value) }
         if in_ram && !is_data {
             problems.push("line ${own.line}: $name is a RAM address: use its name in db/names, or add one there")
         }
@@ -148,10 +161,14 @@ priv fn Rules.flag_problems(rules: Rules, source: Vec<Token>) -> Vec<str> {
     for step in steps(source) {
         let name = source[step.name].text
         if name.starts_with("flags_") { sets += 1 }
-        if name is "rts" | "jump" | "sync" { seen += 1 }
+        if name is "rts" | "jump" | "sync" | "call" { seen += 1 }
+    }
+    for at in 1..source.len() {
+        let is_last = source[at - 1].text == "return" || reads(source, at + 6, "}") || reads(source, at + 6, "; }")
+        if is_last && reads(source, at + 1, "( mut m ) ?") { seen += 1 }
     }
     if rules.instructions <= 2 || sets <= 2 * seen { return [] }
-    ["$sets flags_ calls for $seen exits and syncs: set the flags once for each"]
+    ["$sets flags_ calls for $seen exits, calls and syncs: set the flags once for each"]
 }
 
 priv fn is_charge(name: str) -> bool { name is "charge" | "refresh_skip" }
@@ -241,7 +258,7 @@ priv fn sites_and_costs(source: Vec<Token>) -> Set<u64> {
     for step in steps(source) {
         let name = source[step.name].text
         if name is "sync" | "charge" { add_arguments(step, mut exempt) }
-        if !(name is "jump" | "divide_by_zero") { continue }
+        if !(name is "jump" | "call" | "divide_by_zero") { continue }
         for index in 0..step.arguments.len() {
             let Span { start, end } = step.arguments[index]
             if index == 0 && lone_number(source, start, end).is_none() { continue }

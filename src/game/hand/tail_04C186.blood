@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_250_wait_for_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let leave_flag = GRAB_OBJECTS_LEAVE_FLAG.read(mut m)
+    m.charge(84)
+    if leave_flag != 0 {
+        level_object.STATE.write(mut m, object, 0x14)
+        m.flags_move(0x14u8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(leave_flag)
+    m.charge(70 + 56 + 140)
+    m.call(code.GRAB_TARGET_IN_REACH, 0x04C19E)?
+    let object = m.cpu.a[0].long()
+    let grab_distance = m.cpu.d[5].word()
+    m.charge(28)
+    if grab_distance != 0 {
+        GRAB_SEARCH_ACTIVE.write(mut m, 0)
+        let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+        level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 1)
+        object_slot.COUNTDOWN.write(mut m, m.cpu.a[1].long(), object.to_u16())
+        level_object.STATE.write(mut m, m.cpu.a[1].long(), 0x16)
+        level_object.STATE.write(mut m, object, 0x0C)
+        script_object.TABLE_INDEX.write(mut m, m.cpu.a[1].long(), 0x0E)
+        m.flags_move(0x0Eu8)
+        m.charge(56 + 140 + 140 + 84 + 112 + 112 + 112)
+    } else {
+        m.flags_move(grab_distance)
+        m.charge(70)
+    }
+    let level_script_flags = LEVEL_SCRIPT_FLAGS.read(mut m)
+    LEVEL_SCRIPT_FLAGS.write(mut m, level_script_flags & 0x7F)
+    m.cpu.z.set(level_script_flags & 0x80 == 0)
+    m.charge(140 + 70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C254)
+}

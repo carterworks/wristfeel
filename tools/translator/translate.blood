@@ -137,8 +137,8 @@ pub fn translate(rom: [u8], database: Database, hand: bool) -> Vec<File> fails {
     for entry in sync.keys_view() { by_hand.insert(entry) }
     let program = analyzed(rom, database, by_hand)?
     let files = function_files(program)?
-    let deferred = validate_sync_lists(program, sync)?
-    program.check_deferred(deferred)?
+    // A hand-written function goes on into code that another one owns here.
+    let deferred = deferred_points(original_program(rom, database)?, sync)?
     let table = code.c_table(program.table(), CPU_TYPE)
     files.push(File { name: "gen.h", text: header(program) })
     files.push(File { name: "defer_set.c", text: "$INCLUDE_HEADER\n${unit_text(defer_set(deferred))}" })

@@ -28,6 +28,8 @@ priv struct Points {
     /// A branch target, a join or the instruction after a conditional branch.
     is_block_start: Vec<bool>
     may_sync: Vec<bool>
+    /// Where another function starts, which always lets an interrupt in.
+    is_other_entry: Vec<bool>
 }
 
 /// Of the possible points to add, the lowest is the best.
@@ -64,10 +66,26 @@ priv fn Points.new(leaf: Leaf, program: translator.Program) -> Points fails { de
     let may_sync = [insn.addr != leaf.entry && insn.op != .Rts for insn in body.insns]
     for place in 0..count { is_block_start[place] = is_block_start[place] && may_sync[place] }
     let clocks = [clocks_of(body.insns[place], costs[place])? for place in 0..count]
-    Points { leaf, clocks, next, is_block_start, may_sync }
+    let is_other_entry = [insn.addr != leaf.entry && program.is_entry(insn.addr) for insn in body.insns]
+    Points { leaf, clocks, next, is_block_start, may_sync, is_other_entry }
 }
 
 priv fn Points.address(points: Points, place: u64) -> i64 { points.leaf.body.insns[place].addr }
+
+/// Where the instruction at `place` goes on before the next chance for an interrupt. A callee's entry is one.
+priv fn Points.in_lump(points: Points, sync: Vec<bool>, place: u64) -> Vec<u64> {
+    if is_call(points.leaf.body.insns[place]) { return [] }
+    [next for next in points.next[place] if !sync[next]]
+}
+
+/// Where lumps start: at the sync points and after calls.
+priv fn Points.starts(points: Points, sync: Vec<bool>) -> Vec<u64> {
+    let is_start = sync.clone()
+    for place in 0..sync.len() {
+        if is_call(points.leaf.body.insns[place]) { for next in points.next[place] { is_start[next] = true } }
+    }
+    [place for place in 0..sync.len() if is_start[place]]
+}
 
 priv fn Points.lump(points: Points, sync: Vec<bool>, start: u64) -> Lump fails { dev.Failure } {
     let progress = [Progress.New for _ in sync]
@@ -76,8 +94,7 @@ priv fn Points.lump(points: Points, sync: Vec<bool>, start: u64) -> Lump fails {
         let place = work[work.len() - 1]
         if progress[place] is .New {
             progress[place] = .Open
-            for next in points.next[place] {
-                if sync[next] { continue }
+            for next in points.in_lump(sync, place) {
                 match progress[next] {
                     .New => work.push(next),
                     .Done(_) => {}
@@ -92,8 +109,7 @@ priv fn Points.lump(points: Points, sync: Vec<bool>, start: u64) -> Lump fails {
         let _ = work.try_pop()
         if progress[place] is .Done(_) { continue }
         let rest: Option<Bounds> = .None
-        for next in points.next[place] {
-            if sync[next] { continue }
+        for next in points.in_lump(sync, place) {
             if progress[next] is .Done(bounds) {
                 let known = rest ?? bounds
                 rest = .Some(Bounds {
@@ -118,8 +134,7 @@ priv fn Points.lump(points: Points, sync: Vec<bool>, start: u64) -> Lump fails {
 
 priv fn Points.slowest_next(points: Points, sync: Vec<bool>, bounds: Vec<Bounds>, place: u64) -> Option<u64> {
     let found: Option<u64> = .None
-    for next in points.next[place] {
-        if sync[next] { continue }
+    for next in points.in_lump(sync, place) {
         if found is .Some(slowest) && bounds[next].most <= bounds[slowest].most { continue }
         found = .Some(next)
     }
@@ -128,15 +143,14 @@ priv fn Points.slowest_next(points: Points, sync: Vec<bool>, bounds: Vec<Bounds>
 
 priv fn Points.slowest(points: Points, sync: Vec<bool>) -> i64 fails { dev.Failure } {
     let slowest: i64 = 0
-    for place in 0..sync.len() {
-        if sync[place] { slowest = std.num.max(slowest, points.lump(sync, place)?.bounds.most) }
-    }
+    for place in points.starts(sync) { slowest = std.num.max(slowest, points.lump(sync, place)?.bounds.most) }
     slowest
 }
 
 /// The fewest points that keep every lump short, at block starts where that is enough.
 priv fn Points.suggestion(points: Points) -> Option<Vec<bool>> fails { dev.Failure } {
-    let sync = [address == points.leaf.entry for address in points.addresses()]
+    let sync = points.is_other_entry.clone()
+    sync[points.leaf.place(points.leaf.entry)] = true
     for edge in points.leaf.loops { sync[points.leaf.place(edge.head)] = true }
     let required = sync.clone()
     while points.slowest(sync)? > MOST_CLOCKS {
@@ -179,8 +193,7 @@ priv fn address_list(addresses: Vec<i64>) -> str {
 priv fn Points.lumps_text(points: Points, sync: Vec<bool>) -> str fails { dev.Failure } {
     let text = ""
     let all_short = true
-    for start in 0..sync.len() {
-        if !sync[start] { continue }
+    for start in points.starts(sync) {
         let Lump { bounds, last, length } = points.lump(sync, start)?
         let name = "lump ${translator.hex06(points.address(start))}..${translator.hex06(last)}"
         text.push("\n$name instructions=$length min=${bounds.least} max=${bounds.most}\n")
@@ -230,6 +243,7 @@ priv fn print_points(
     let starts = points.list(points.is_block_start)
     dev.system.print("""
         loop heads (a sync point is required in every cycle): ${points.list(heads)}
+        entries of other functions (each must be a sync point): ${points.list(points.is_other_entry)}
         natural sync points ($what): $starts
 
         """)?

@@ -1,0 +1,27 @@
+namespace game
+
+priv const WAVE_START_ANGLE: u16 = 0x4000
+
+pub fn effect_part_start_wave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let started_parts = m.cpu.d[6].long()
+    let part = 1u32 << (m.cpu.d[7].long() & 31)
+    m.cpu.d[6].set_long(started_parts | part)
+    m.cpu.z.set(started_parts & part == 0)
+    // The 68000 takes longer to reach a bit of the high word.
+    let high_word_clocks = if part > 0xFFFF { 14 } else { 0 }
+    m.charge(42 + high_word_clocks)
+
+    if started_parts & part == 0 {
+        COMPANION_SHARED_STATE.write(mut m, started_parts | part)
+        object_slot.TIMER_LIMIT.write(mut m, object, WAVE_START_ANGLE)
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, 0)
+        m.flags_move(0u16)
+        m.charge(84 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x036AC8)?
+    m.charge(70)
+    effect_part_draw(mut m)?
+}

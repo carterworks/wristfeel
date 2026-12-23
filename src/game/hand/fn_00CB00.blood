@@ -1,0 +1,15 @@
+namespace game
+
+priv const FIRST_TILE_ANIMATION_00CB00: u32 = 0x00D14C
+priv const SECOND_TILE_ANIMATION_00CB00: u32 = 0x00D162
+
+pub fn tile_animations_step_two(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00CB00)?
+
+    m.cpu.a[2].set_long(FIRST_TILE_ANIMATION_00CB00)
+    m.charge(56 + 126)
+    m.call(0x00CD4C, 0x00CB08)?
+    m.cpu.a[2].set_long(SECOND_TILE_ANIMATION_00CB00)
+    m.charge(56 + 70)
+    m.jump(0x00CD4C, 0x00CB0C)
+}

@@ -67,7 +67,7 @@ GAME_CFLAGS := -O0 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
 objects = $(patsubst %.c,build/obj/%.o,$(1))
 
 EXACT := $(call objects,$(wildcard $(GEN)/*.c) $(GEN)/z80/z80_driver.c)
-DECOMP := $(call objects,$(filter-out %/defer_set.c,$(wildcard build/gen-decomp/*.c)) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c)
+DECOMP := $(call objects,$(wildcard build/gen-decomp/*.c) $(GEN)/z80/z80_driver.c)
 # The original code, but interruptible only where the hand-written functions are: what they must equal.
 REFERENCE := $(filter-out %/defer_set.o,$(EXACT)) build/obj/build/gen-decomp/defer_set.o
 

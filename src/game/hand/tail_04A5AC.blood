@@ -1,0 +1,29 @@
+namespace game
+
+priv const STATE_BRANCHES_04A5AC: u32 = 0x04A5D6
+priv const THIRD_OBJECT: u32 = 2
+
+pub fn routine_244_run(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let held_flag = short_address(ROUTINE_11C_HELD_FLAGS.address).wrapping_add(THIRD_OBJECT)
+    let held_state = read_byte(mut m, held_flag)
+    m.cpu.a[3].set_long(held_flag)
+    m.charge(56 + 84)
+    if held_state == 3 {
+        let pointer = short_address(ROUTINE_11C_OBJECT_POINTERS).wrapping_add(2 * THIRD_OBJECT)
+        let holder = read_word(mut m, pointer)
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        let target = STATE_BRANCHES_04A5AC.wrapping_add(sign_extended(substate.to_u16()))
+        m.cpu.a[1].set_long(sign_extended(holder))
+        m.cpu.d[0].set_long(substate.to_u32())
+        m.flags_move(substate)
+        m.charge(70 + 56 + 56 + 28 + 84 + 154)
+        m.call(target, 0x04A5D0)?
+    } else {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112 + 70)
+    }
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A5D0)
+}

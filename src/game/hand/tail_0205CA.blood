@@ -1,0 +1,16 @@
+namespace game
+
+pub fn patrol_object_move_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0205D0)?
+    m.cpu.a[1].set_long(THROWN_OBJECT_ANIMATIONS)
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0205DA)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x0205E6)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x0205EC)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0205EC)
+}

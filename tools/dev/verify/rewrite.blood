@@ -10,7 +10,7 @@ pub struct OwnConstant {
 
 pub struct Rewrite {
     pub source: Vec<Token>
-    /// With the value of each constant in its place, and of each jump only a target that is computed.
+    /// With the value of each constant in its place, and of each jump and call only a target that is computed.
     pub expanded: Vec<Token>
     pub constants: Vec<OwnConstant>
 }
@@ -99,7 +99,7 @@ priv fn without_jumps(tokens: Vec<Token>) -> Vec<Token> {
     let kept: Vec<Token> = []
     let at: u64 = 0
     for jump in steps(tokens) {
-        if tokens[jump.name].text != "jump" { continue }
+        if !(tokens[jump.name].text is "jump" | "call") { continue }
         for place in at..jump.name - 2 { kept.push(tokens[place].clone()) }
         let target = jump.arguments[0]
         let is_named = lone_number(tokens, target.start, target.end).is_some() || target.end - target.start == 1

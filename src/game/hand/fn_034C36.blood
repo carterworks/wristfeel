@@ -1,0 +1,15 @@
+namespace game
+
+priv const STATE_BRANCHES_034C36: u32 = 0x034C40
+
+pub fn routine_4e4_state_c_dispatch_action(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x034C36)?
+
+    let object = m.cpu.a[0].long()
+    let action = object_slot.ACTION.read(mut m, object)
+    let target = STATE_BRANCHES_034C36.wrapping_add(sign_extended(action.to_u16()))
+    m.cpu.d[0].set_long(action.to_u32())
+    m.flags_move(action)
+    m.charge(28 + 84 + 98)
+    m.jump(target, 0x034C3C)
+}

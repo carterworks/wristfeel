@@ -1,0 +1,45 @@
+namespace game
+
+pub fn object_probe_pair(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01FE98)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let offset_x = m.cpu.d[1].word()
+    m.cpu.d[1].set_word(offset_x.wrapping_add(x))
+    let y = level_object.Y.read(mut m, object)
+    let offset_y = m.cpu.d[2].word()
+    m.cpu.d[2].set_word(offset_y.wrapping_add(y))
+    m.cpu.d[7].set_word(0x0D)
+    let probe = m.cpu.a[5].long()
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.flags_add(offset_y, y)
+    m.flags_move(0x0Du16)
+    m.charge(84 + 84 + 56 + 56 + 112)
+    m.call(probe, 0x01FEAA)?
+    let object = m.cpu.a[0].long()
+    let first_distance = m.cpu.d[3].word()
+    let saved_distance_place = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, saved_distance_place, first_distance)
+    let probe_offset_x = PROBE_OFFSET_X.read(mut m)
+    let probe_offset_y = PROBE_OFFSET_Y.read(mut m)
+    let object_x = level_object.X.read(mut m, object)
+    m.cpu.d[1].set_long(sign_extended(probe_offset_x))
+    m.cpu.d[1].set_word(probe_offset_x.wrapping_add(object_x))
+    let object_y = level_object.Y.read(mut m, object)
+    m.cpu.d[2].set_long(sign_extended(probe_offset_y))
+    m.cpu.d[2].set_word(probe_offset_y.wrapping_add(object_y))
+    let second_probe = m.cpu.a[5].long()
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_SECOND_HIT.address))
+    m.cpu.a[7].set_long(saved_distance_place)
+    m.flags_add(probe_offset_y, object_y)
+    m.charge(56 + 196 + 84 + 84 + 56 + 112)
+    m.call(second_probe, 0x01FEC2)?
+    let saved_place = m.cpu.a[7].long()
+    let saved_distance = read_word(mut m, saved_place)
+    m.cpu.d[4].set_word(saved_distance)
+    m.cpu.a[7].set_long(saved_place.wrapping_add(2))
+    m.flags_move(saved_distance)
+    m.charge(56 + 84)
+    m.jump(code.TERRAIN_PROBE_PICK_NEARER_HIT, 0x01FEC4)
+}

@@ -1,0 +1,14 @@
+namespace game
+
+priv const STATE_BRANCHES_012230: u32 = 0x01223E
+
+pub fn kill_line_dispatch_phase(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let gameplay_b_phase = GAMEPLAY_B_PHASE.read(mut m)
+    let half_offset = 2 * gameplay_b_phase.to_u16()
+    let offset = 2 * half_offset
+    let target = STATE_BRANCHES_012230.wrapping_add(sign_extended(offset))
+    m.cpu.d[0].set_long(offset.to_u32())
+    m.flags_add(half_offset, half_offset)
+    m.charge(28 + 84 + 28 + 28 + 98)
+    m.jump(target, 0x01223A)
+}

@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_408_copy_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let x = read_word(mut m, OBJECT_X_FIXED.address)
+    OBJECT_SCREEN_X.write(mut m, x)
+    level_object.X.write(mut m, object, x)
+    let y = read_word(mut m, OBJECT_Y_FIXED.address)
+    m.cpu.d[0].set_word(y)
+    OBJECT_SCREEN_Y.write(mut m, y)
+    m.flags_move(y)
+    m.charge(84 + 84 + 84 + 84 + 84)
+    m.sync(0x035FBA)?
+    level_object.Y.write(mut m, object, y)
+    m.charge(84 + 70)
+    routine_408_place_sides(mut m)?
+}

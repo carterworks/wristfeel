@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_174_claim_4_and_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x047AA4)?
+
+    m.cpu.d[7].set_long(4)
+    m.flags_move(4u32)
+    m.charge(28 + 126)
+    m.call(0x047A18, 0x047AAA)?
+    let object = m.cpu.a[0].long()
+    level_object.SUBSTATE.write(mut m, object, 0x18)
+    blend_object.FIRST_VALUE.write(mut m, object, 5)
+    level_object.STATE.write(mut m, object, 0x0C)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.charge(112 + 112 + 112 + 112)
+    routine_174_dispatch_substate(mut m)?
+}

@@ -1,21 +1,22 @@
 /// Compares rewrites with the original from many starting states.
 namespace dev.verify
 
-const HAND_WRITTEN: str = "src/game/hand"
-
 priv struct Checker {
     original: view Original
     code: view Code
     checkable: Checkable
-    /// The names in db/names, in Blood, and the numbers they stand for.
-    names: str
+    files: HandFiles
+    /// What the names in db/names stand for.
     numbers: Map<str, str>
-    harness: str
     work: str
     request: Request
 }
 
-priv fn Request.read(arguments: Vec<str>, original: Original) -> Request needs { std.sys.Host } fails { dev.Failure } {
+priv fn Request.read(
+    arguments: Vec<str>,
+    original: Original,
+    files: HandFiles,
+) -> Request needs { std.sys.Host } fails { dev.Failure } {
     let seed: u64 = 0
     let bytes = std.sys.Random.bytes(8) catch { _ => fail dev.Failure { message: "no random numbers" } }
     for byte in bytes { seed = seed << 8 | byte.to_u64() }
@@ -36,19 +37,16 @@ priv fn Request.read(arguments: Vec<str>, original: Original) -> Request needs {
         request.functions.push(translator.parse_hex(argument) catch { error => fail failed(move error) })
         at += 1
     }
-    if request.functions.is_empty() { request.functions = changed_functions()? }
+    if request.functions.is_empty() { request.functions = changed_functions(files)? }
     request
 }
 
-/// The hand-written functions git sees as changed.
-priv fn changed_functions() -> Vec<i64> needs { std.sys.Process } fails { dev.Failure } {
+/// The hand-written functions with code that git sees as changed.
+priv fn changed_functions(files: HandFiles) -> Vec<i64> needs { std.sys.Process } fails { dev.Failure } {
     let listed = dev.system.output_of("git", ["status", "--porcelain", "-uall", "--", HAND_WRITTEN])?
-    let entries: Vec<i64> = []
-    for name in listed.split("$HAND_WRITTEN/fn_") {
-        let address = name.split(".")[0]
-        if address.len() == 6 && (try translator.parse_hex(address)) is .Ok(entry) { entries.push(entry) }
-    }
-    sorted_set(move entries)
+    let stems: Set<str> = []
+    for name in listed.split("$HAND_WRITTEN/") { stems.insert(name.split(".")[0].clone()) }
+    files.functions_with(stems)
 }
 
 /// The registers the instructions name, and the stack pointer.
@@ -68,11 +66,8 @@ priv fn named_registers(function: Function) -> Set<str> {
     registers
 }
 
-/// Returns what the harness covered.
-priv fn Checker.check(
-    checker: Checker,
-    entry: i64,
-) -> str needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
+/// Checks what can be told without running the function, and writes its case for the harness.
+priv fn Checker.prepare(checker: Checker, entry: i64) -> Subject needs { std.sys.Fs } fails { dev.Failure } {
     let original = checker.original
     let problems = checker.checkable.problems(entry)
     let .Some(function) = checker.code.function(entry) else { fail dev.Failure { message: "not eligible: ${problems[0]}" } }
@@ -84,9 +79,14 @@ priv fn Checker.check(
     let .Some(sync) = original.sync.lookup(entry) else {
         fail dev.Failure { message: "add '$address sync=...' to src/game/replacements.txt" }
     }
-    let body = original.program.function_body(function.body, "orig_$address") catch { error => fail failed(move error) }
-    let start = "$HAND_WRITTEN/fn_$address"
-    let text = dev.system.read_text("$start.blood")?
+    let body = original.program.function_body(function.body, original_name(entry)) catch {
+        error => fail failed(move error)
+    }
+    let files = checker.files.function(entry)?
+    for file in files {
+        if function.body.contains(file.address) { continue }
+        fail dev.Failure { message: "${file.stem()} is no part of $address, which never gets there" }
+    }
     let rules = Rules {
         entry,
         translated: body.function.c_text(),
@@ -95,53 +95,94 @@ priv fn Checker.check(
         sync,
         names: checker.numbers,
     }
-    let judged = rules.judge(text)?
+    let judged = rules.judge(files)?
     if !judged.problems.is_empty() { fail dev.Failure { message: std.text.join(judged.problems, "\n") } }
 
-    let has_states = std.sys.Fs.exists("$start.states.txt") catch { error => fail dev.system.failed(error) }
-    let by_hand = if has_states { states_by_hand(dev.system.read_text("$start.states.txt")?)? } else { [] }
+    let states = "$HAND_WRITTEN/${files[0].stem()}.states.txt"
+    let has_states = std.sys.Fs.exists(states) catch { error => fail dev.system.failed(error) }
+    let by_hand = if has_states { states_by_hand(dev.system.read_text(states)?)? } else { [] }
     let case = original.case(checker.code, function, judged.numbers, by_hand, checker.request.seed)?
-    let work = "${checker.work}/$address"
-    dev.system.fresh_directory(work)?
-    dev.system.write_text("$work/case.json", std.json.encode(case))?
-    dev.system.write_text("$work/original.c", original_source(rules.translated, entry))?
-    write_package("$work/source", entry, name, checker.names, text)?
-    let symbol = translator.hand_symbol(entry)
-    let covered = compare_with(.Optimized, symbol, work, checker.harness, checker.request)?
-    let _ = compare_with(.Checked, symbol, work, checker.harness, checker.request)?
-    covered
+    dev.system.write_text(checker.case_file(entry), std.json.encode(case))?
+    Subject { entry, name, files, translated: rules.translated }
+}
+
+priv fn Checker.case_file(checker: Checker, entry: i64) -> str {
+    "${checker.work}/${translator.hex06(entry)}.json"
+}
+
+/// Compares one function in one way.
+priv fn Checker.compare(
+    checker: Checker,
+    entry: i64,
+    group: Group,
+    build: Build,
+) -> str needs { std.sys.Process } fails { dev.Failure } {
+    if group.problem is .Some(message) { fail dev.Failure { message: message.clone() } }
+    compare_with(build, group.directory, checker.case_file(entry), checker.request)?
+}
+
+/// Returns whether the function passed.
+priv fn Checker.report(
+    checker: Checker,
+    entry: i64,
+    result: Result<str, dev.Failure>,
+) -> bool needs { std.sys.Stdio } {
+    let name = "verify ${translator.hex06(entry)}"
+    let seed = checker.request.seed
+    let line = match result {
+        .Ok(covered) => "PASS: $name seed=$seed $covered\n",
+        .Err(dev.Failure { message }) => "FAIL: $name seed=$seed $message\n",
+    }
+    (try dev.system.print(line)).is_ok() && line.starts_with("PASS")
 }
 
 /// Compares hand-written functions with the original: `all`, those named, or those git sees as changed.
 pub fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
     let original = Original.read()?
-    let request = Request.read(arguments, original)?
+    let files = HandFiles.read()?
+    let request = Request.read(arguments, original, files)?
     let code = original.code()?
+    // The decompiled build would refuse what this does.
+    let _ = translator.deferred_points(original.program, original.sync) catch { error => fail failed(move error) }
     std.sys.Fs.make_dir_all(WORK) catch { error => fail dev.system.failed(error) }
     let work = std.sys.Fs.resolve(WORK) catch { error => fail dev.system.failed(error) }
-    let harness = std.sys.Fs.with_lock(BUILD_LOCK, .Exclusive) { build_harness(work)? } catch {
-        dev.Failure { message } => fail dev.Failure { message }
-        std.sys.IoError { kind, path } => fail dev.system.failed(std.sys.IoError { kind, path })
-    }
     let names = dev.names.text()?
     let numbers = numbers_by_name(names)
     let checkable = Checkable.new(code, original.rom.len())
-    let checker = Checker { original, code, checkable, names, numbers, harness, work, request }
+    let checker = Checker { original, code, checkable, files, numbers, work, request }
     let functions = checker.request.functions.clone()
-    let seed = checker.request.seed
-    let passed = std.tasks.for_n_bounded(functions.len(), dev.parallel.jobs()) { index =>
-        let started = std.sys.Clock.now()
-        let result = try checker.check(functions[index])
-        let tenths = (std.sys.Clock.now() - started) / 100_000_000
-        let name = "verify ${translator.hex06(functions[index])}"
-        let line = match result {
-            .Ok(covered) => "PASS: $name $covered seed=$seed ${tenths / 10}.${tenths % 10}s\n",
-            .Err(dev.Failure { message }) => "FAIL: $name seed=$seed $message\n",
+    let jobs = dev.parallel.jobs()
+    let prepared = std.tasks.for_n_bounded(functions.len(), jobs) { index => try checker.prepare(functions[index]) }
+    let subjects: Vec<Subject> = []
+    prepared.reverse()
+    for index in 0..functions.len() {
+        let .Some(result) = prepared.try_pop() else { break }
+        match result {
+            .Ok(subject) => subjects.push(subject),
+            .Err(failure) => {
+                let _ = checker.report(functions[index], .Err(failure))
+            }
         }
-        (try dev.system.print(line)).is_ok() && line.starts_with("PASS")
     }
-    let failed: u64 = 0
-    for passed in passed { if !passed { failed += 1 } }
+    let groups = std.sys.Fs.with_lock(BUILD_LOCK, .Exclusive) {
+        let harness = build_harness(checker.work)?
+        build_groups(subjects, names, checker.work, harness)?
+    } catch {
+        dev.Failure { message } => fail dev.Failure { message }
+        std.sys.IoError { kind, path } => fail dev.system.failed(std.sys.IoError { kind, path })
+    }
+    let compared = std.tasks.for_n_bounded(BUILDS.len() * subjects.len(), jobs) { index =>
+        let subject = index / BUILDS.len()
+        let group = groups[group_with(groups, subject)]
+        try checker.compare(subjects[subject].entry, group, BUILDS[index % BUILDS.len()])
+    }
+    compared.reverse()
+    let failed = functions.len()
+    for Subject { entry, .. } in subjects {
+        let .Some(first) = compared.try_pop() else { break }
+        let .Some(second) = compared.try_pop() else { break }
+        if checker.report(entry, if second is .Err(_) && first is .Ok(_) { second } else { first }) { failed -= 1 }
+    }
     if failed > 0 { fail dev.Failure { message: "$failed of ${functions.len()} functions failed" } }
     dev.system.print("PASS: verify functions=${functions.len()}\n")?
 }

@@ -1,0 +1,18 @@
+namespace game
+
+pub fn object_next_step_after_animation(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(112)
+    if flags & 4 != 0 {
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+        m.flags_add(substate, 4)
+        m.charge(56 + 112)
+    } else {
+        m.cpu.z.set(flags & 4 == 0)
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

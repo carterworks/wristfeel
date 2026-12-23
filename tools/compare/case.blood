@@ -41,6 +41,7 @@ pub struct Insn {
     pub address: u32
     pub effects: Effects
     pub is_sync: bool
+    pub is_call: bool
     /// No run gets here.
     pub is_dead: bool
 }
@@ -77,7 +78,7 @@ pub struct Exit { pub site: u32 = 0, pub target: u32 = 0, pub kind: ExitKind = .
 
 /// Where a jump through a table leads.
 @derive(Copy, std.Json)
-pub struct JumpTarget { pub site: u32, pub target: u32 }
+pub struct JumpTarget { pub site: u32, pub target: u32, pub is_dead: bool }
 
 @derive(Copy, std.Json)
 pub struct Divide {
@@ -130,6 +131,7 @@ pub struct ByHand {
 
 @derive(std.Json)
 pub struct Case {
+    pub entry: u32
     /// In the order of their addresses.
     pub insns: Vec<Insn>
     /// In the order of where they start, then of where they end.

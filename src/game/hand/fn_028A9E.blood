@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_480_action_0_steer_16_frames(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x028A9E)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 8)
+    m.charge(70 + 112 + 112 + 112 + 112)
+    routine_480_steer_16_frames(mut m)?
+}

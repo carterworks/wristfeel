@@ -1,0 +1,8 @@
+namespace game
+
+pub fn swing_object_state_c_grabbed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F6AC)?
+
+    m.charge(70)
+    swing_object_start_swing(mut m)?
+}

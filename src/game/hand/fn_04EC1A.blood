@@ -1,0 +1,8 @@
+namespace game
+
+pub fn object_step_2c_dive(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04EC1A)?
+
+    m.charge(70)
+    object_dive(mut m)?
+}

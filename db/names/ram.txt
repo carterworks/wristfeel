@@ -6,6 +6,7 @@ FF6500 10*32 digit_tile_buffer scene_load 00796C decompresses the graphics at 1F
 FF7000 512 frame_decompress_buffer 055E3E sets a1 to FF7000 at 055E62 before decompressor_save_context 004C24 (055E68); level_upload_frame_swap 055E76 passes FF7000 in d0 as the DMA source to dma_source_registers 006D58 at 055ED8; scene_load 00796C loads it as a1/a4/a0 at 00F034, 00F0BA, 00F128 and reads its first word at 00F098 and 00F11E; it ends where nibble_pair_packed_buffer FF7200 starts
 FF7200 512 nibble_pair_packed_buffer 043F5E writes 0x200 bytes here, each the OR of a nibble_pair_source_buffer byte and the high nibble of the next byte shifted down 4 (043F70-043F78); 00F842 reads its first word at 00F8A4 and 045A32 loads its address
 FF7C00 1024 nibble_pair_source_buffer 043F5E reads its 0x400 bytes as 4 columns of 8 bytes in each of 32 rows of 0x20 bytes (a1 steps 0x18 after each 8 bytes at 043F7E and back 0x3F8 per column at 043F86); scene_load 00796C loads it as an address at 00F0A2 and 00F140, and 043CEA and 044980 also load its address
+FF9FE2 2 objects_updated 004F14 adds 1 to this word for each further object that 004EEA updates
 FFA000 8*128 object_draw_buckets eight 0x80-byte buckets, one per object_slot layer +0x05: 005324 shifts the layer left 7 to pick the bucket, keeps its count in the first word (capped at 0x3F at 005334) and appends the object address word after it (005344); sprite_table_build_from_objects 004FCA copies the eight counts at FFA000+n*0x80 to FFE618 and walks each bucket
 FFA400 512 sprite_mapping_buffer FFA400: 01430A expands the 0x188796 mapping rows here and 006E88/006ECA OR bits into the buffer
 FFAE04 1 scene_reload_limit 007944 stores 1 when bit 3 of FFFE05 is set and 00847A compares the reload counter at FFAE05 against it [size forced: 052112 and 0521F4 write the word 0100 and 0000, which initialise the limit and counter bytes together, so a separate one-byte declaration is right]
@@ -63,6 +64,7 @@ FFAEE8 2 target_position_y 0502E6 packs 36(a0) here and 01E2DA subtracts 36(a1) 
 FFAEEA 2 player_delta_x 041FD8 stores the x delta that 041FDE adds to 32(a1), and 017178 tests its sign to pick the probe direction
 FFAEEC 1 level_end_state 0085B8 leaves the level loop when it is 2, 0191C4 sets 1 and 01925E/01931C set 2 after a 0x78 frame count, and 041688 refuses interactions while nonzero
 FFAEED 1 level_end_stage 019282 sets bit 0 with bset and 019300 clears it; 008522 and 01E9F6 compare it with 1 and 01EB10 loads 2
+FFAEF0 1 launch_phase_saved 0159F0 and 01725E copy launch_phase +0x51 here, 01D752 sets bit 7 of it when the stun begins and 01D78A reads it
 FFAEF1 1 level_exit_request 007E28 and 0086B2 store FF here on the level exit path and 041760/01EC34 test its sign to skip the normal update
 FFAEF2 1 player_death_latch 041BA8 sets bit 0 and enters 041C8E only when it was clear; 01243E sets it and then sets state 0x0E and decrements 56(a1)
 FFAEF3 1 object_attach_state 016E6A compares it with 1 and 5 to choose the held object path, 016F38 changes 3 to 4, and 01CD8E expects 0x14
@@ -117,7 +119,10 @@ FFE57E 2 level_progress_index 007968 copies it to FFFF FE98 and looks up the nex
 FFE580 4 gameplay_shared_value 70 readers across scene, collision and gameplay_b..f (00796C, 00D3BA, 011A9C, 04166C and others) and 24 writers (007B44, 00796C, 0091F0, 0092AA, 00931C, 009402, 011616, 011632, 011E42, 011E4E, 0134AE and others) store 0x108/0x150/0x260/0x2A0/0x2FF/0x340/0x4000 and read it as a word/long, so gameplay_shared_value names the shared value
 FFE586 2 kill_line_y 012430 sets the player state to 0x14 and decrements its health once the player y FFC024 reaches this word minus 0x14 (01241E); 0122A2-0122D0 and 00A768-00A79C move it up or down and clamp it (0x2F0 at 0122A6, 0x400 at 00A760), and the vint code reads it against camera_y at 00D604-00D60A
 FFE588 2 kill_line_screen_y level_init 007B44 (007BF0) and scene_load 00796C (00EDC8) store it with the same value as gameplay_shared_value FFE580 and kill_line_y FFE586; 04861E compares it with the screen heights 0xE0 and 0xF0 (is_pal FFFFFF picks, 04865C-04866A) before placing its object at kill_line_y minus 10, and 01200E skips its palette step when it is 0xE0 or more
+FFE58A 2 kill_line_base_y 012354 starts it at 0x340, 012380 raises the line by 1 per second frame, 012398 and 0123B0 lower it by 1 or 8, and 0123F0 adds the bob to it for kill_line_y FFE586
+FFE58C 2 kill_line_bob_phase 0123DA adds 1 every 32 frames and masks it to 0..31; 0123E6 indexes the byte table at 0123FE with it
 FFE58E 1 gameplay_b_phase 1 reader 012212 at 012220/012232/012330/012338 and 9 writers (0094F2, 012212, 01223E, 012242, 012246, 01224A, 01224E, 012252, 012278) store 0..5; 012212 switches on it and 012278 stores 5, so gameplay_b_phase names the phase byte
+FFE58F 1 kill_line_mode 012216 and 012320 choose the steps of the kill line by it: 1 is the first pool, 2 the second (012286), 0 none (0123BE)
 FFE590 2 view_height 00796C and 007B44 write 0xE0 and 011616 writes 0xF0; 014D62 compares a row against it at 01515E
 FFE592 2 view_row_scroll 014586 subtracts the FFFFF024 delta from it, advances it when FFEA0C matches FFE594 and masks it to 0x3F at 014DA8; 014D62 uses it as the row base
 FFE594 2 view_row_speed_mask 014586 tests the frame counter FFEA0C against it at 014D9E to decide whether the row advances
@@ -141,6 +146,7 @@ FFE5B2 2 object_state_timer 00A30E decrements it at 00A3D4 and sets FFEA02 to 6 
 FFE5B4 1 sound_driver_hold 004284 clears it at 0042BE, runs the frame callback and calls the Z80 driver 0C8018 only while it is still zero at 0042D0; 00E142 to 00E30E read it
 FFE5B5 1 hud_bonus_number 006B60 reads it at 006B7E, multiplies by 100 and converts it to decimal digits for VRAM 0x4760; 007944 and 05367A write it
 FFE5B6 2 view_prev_scroll 014586 saves FFFFF024 here at 014D90 after using the old value to compute the FFE592 delta
+FFE5B8 1 object_event_unread_flag 021AF8, 02AB82, 031E68, 0358A0 and 03F104 set it to 1 and 025796, 02B66E and 0329AC clear it; no instruction of the 68000 program reads it
 FFE5B9 1 pad_override_flag 007944 clears bit 0 at 008276 and, when it was set, clears pad1_state FFEA3A at 00827E; 00A1D2 sets it at 00A210
 FFE5BC 1 decompressor_save_flag 004284 tests bit 7, 00430A sets 1 after saving and 006C84 sets 0xFF while resuming
 FFE5BD 1 level_init_variant 00796C writes 0xFF at 00ECBA; 007B44 writes 0xFE at 007B72 for levels 0x15..0x27 and tests it against 0xFE at 007D14; 007944 tests it at 008544

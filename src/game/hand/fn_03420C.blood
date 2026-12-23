@@ -1,0 +1,12 @@
+namespace game
+
+pub fn routine_5c_step_10_start_drop(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03420C)?
+
+    let object = m.cpu.a[0].long()
+    let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
+    write_byte(mut m, object_slot.COUNTDOWN.of(object), countdown.wrapping_add(4))
+    object_slot.FRAME.write(mut m, object, 3)
+    m.charge(70 + 112 + 112)
+    routine_5c_drop_to_ground(mut m)?
+}

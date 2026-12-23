@@ -1,0 +1,129 @@
+/// What an interrupt may do to RAM at each sync point: change what the function reads, and write below its stack
+/// pointer. A byte is only changed when something next uses it, but as if that had happened at every sync point.
+namespace compare
+
+/// What an interrupt may write below the stack pointer.
+priv const FRAME_SIZE: u32 = 32
+
+@repr(C)
+pub struct Interrupts {
+    /// Whether there are any.
+    pub is_on: bool
+    /// Picks the random numbers, together with the number of the interrupt.
+    priv key: u64
+    /// The last interrupt, and the last before this run. The numbers go on from run to run.
+    priv last: u32
+    priv before: u32
+    /// The last interrupt whose changes a byte has.
+    priv settled: [u32; 0x1_0000]
+    /// The bytes that the original read; each belongs to the first read that had it.
+    priv is_read: Stamps
+    priv owners: [Owner; 0x1_0000]
+    /// Where the stack is, once there was an interrupt.
+    priv has_frame: bool
+    priv stack: u32
+}
+
+@repr(C)
+@derive(Copy)
+priv struct Owner {
+    read: u32
+    /// How far the byte is from the lowest of the read's value, in bits.
+    shift: u8
+    /// 1 if the read is of a pointer that must stay one to nearby.
+    keeps_pointer: u8
+}
+
+/// From here on, what the original read from this state changes at every sync point.
+pub fn Machine.start_interrupts(mut m: Machine, state: u64) {
+    m.interrupts.is_on = true
+    m.interrupts.key = mix(m.seed ^ mix(state ^ 0x632B_E59B_D9B4_E019))
+    m.interrupts.is_read.clear()
+    for index in 0..m.reads.count {
+        let Read { offset, size, .. } = m.reads.list[index]
+        let keeps_pointer: u8 = if m.is_marked(offset, REPAIRED) { 1 } else { 0 }
+        for byte in 0u32..size.to_u32() {
+            let at = (offset + byte) & 0xFFFF
+            if !m.interrupts.is_read.insert(at) { continue }
+            let shift = 8 * (size - 1 - byte.to_u8())
+            m.interrupts.owners[at] = Owner { read: index.to_u32(), shift, keeps_pointer }
+        }
+    }
+}
+
+pub fn Machine.stop_interrupts(mut m: Machine) { m.interrupts.is_on = false }
+
+pub fn Machine.forget_interrupts(mut m: Machine) {
+    m.interrupts.before = m.interrupts.last
+    m.interrupts.has_frame = false
+}
+
+priv fn Machine.settle_frame(mut m: Machine, stack: u32) {
+    for below in 1u32..FRAME_SIZE + 1 { m.settle(stack.wrapping_sub(below)) }
+}
+
+pub fn Machine.interrupt(mut m: Machine, stack: u32) {
+    if !m.interrupts.has_frame || m.interrupts.stack != stack {
+        if m.interrupts.has_frame {
+            let old = m.interrupts.stack
+            m.settle_frame(old)
+        }
+        m.settle_frame(stack)
+        m.interrupts.has_frame = true
+        m.interrupts.stack = stack
+    }
+    m.interrupts.last += 1
+}
+
+/// Gives a byte of RAM what the interrupts since it was last used have made of it.
+pub fn Machine.settle(mut m: Machine, address: u32) {
+    let at = address & 0xFFFF
+    let last = m.interrupts.last
+    let from = std.num.max(m.interrupts.settled[at], m.interrupts.before)
+    if from == last { return }
+    m.interrupts.settled[at] = last
+    let below = m.interrupts.stack.wrapping_sub(at) & 0xFFFF
+    if m.interrupts.has_frame && below >= 1 && below <= FRAME_SIZE {
+        let value = m.random_of(last, at.to_u64() | 1 << 32)
+        m.runs[m.side].ram.change_byte(mut m.start.ram, at, value.to_u8())
+        return
+    }
+    if !m.interrupts.is_read.has(at) { return }
+    let Owner { read, shift, keeps_pointer } = m.interrupts.owners[at]
+    let number = last
+    while number > from {
+        let random = Random.new(m.random_of(number, read.to_u64()), 0, 0)
+        number -= 1
+        let choice = random.next()
+        if choice & 1 != 0 { continue }
+        if keeps_pointer != 0 {
+            if shift == 0 {
+                let old = m.runs[m.side].ram.byte(mut m.start.ram, at)
+                m.runs[m.side].ram.change_byte(mut m.start.ram, at, old ^ ((choice >> 8).to_u8() & 0x7F) << 1)
+            }
+            continue
+        }
+        // Whatever the interrupts before did, this one put something else there.
+        let value = if choice & 2 != 0 { random.one_of(m.tables.pool[0..m.tables.pool_count]) } else { random.word() }
+        m.runs[m.side].ram.change_byte(mut m.start.ram, at, (value >> shift.to_u32()).to_u8())
+        return
+    }
+}
+
+/// The random number that interrupt `number` of a run has for `purpose`: the same for both sides.
+priv fn Machine.random_of(m: Machine, number: u32, purpose: u64) -> u64 {
+    mix(m.interrupts.key ^ mix((number - m.interrupts.before).to_u64() << 40 ^ purpose))
+}
+
+/// Settles all that may be changed, before RAM as a whole is looked at.
+pub fn Machine.settle_all(mut m: Machine) {
+    if !m.interrupts.is_on { return }
+    for index in 0..m.reads.count {
+        let Read { offset, size, .. } = m.reads.list[index]
+        for byte in 0u32..size.to_u32() { m.settle(offset + byte) }
+    }
+    if m.interrupts.has_frame {
+        let stack = m.interrupts.stack
+        m.settle_frame(stack)
+    }
+}

@@ -1,0 +1,8 @@
+namespace game
+
+pub fn sound_command_skip_block(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D32)?
+
+    m.charge(70)
+    sound_sequence_jump_relative(mut m)?
+}

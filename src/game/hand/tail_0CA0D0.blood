@@ -1,0 +1,20 @@
+namespace game
+
+pub fn sound_sequence_jump_relative(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let offset_place = m.cpu.a[4].long()
+    let high_byte = read_byte(mut m, offset_place)
+    m.cpu.d[0].set_byte(high_byte)
+    let high_word = m.cpu.d[0].word()
+    let offset_high = high_word << 8
+    m.cpu.d[0].set_word(offset_high)
+    let low_place = offset_place.wrapping_add(1)
+    let low_byte = read_byte(mut m, low_place)
+    m.cpu.d[0].set_byte(low_byte)
+    m.cpu.a[4].set_long(low_place.wrapping_add(1).wrapping_add(sign_extended(m.cpu.d[0].word())))
+    m.flags_move(offset_high)
+    m.cpu.c.set(high_word >> 8 & 1 != 0)
+    m.cpu.x.set(high_word >> 8 & 1 != 0)
+    m.flags_move(low_byte)
+    m.charge(56 + 154 + 56 + 56 + 112)
+    m.rts()
+}

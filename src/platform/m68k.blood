@@ -12,8 +12,8 @@ extern service Code {
     fn resume(mut m: game.Machine) -> i32 = "m68k_resume"
     /// Goes where the last jump leads, which must be a function.
     fn jump(mut m: game.Machine) = "m68k_jump"
-    /// Whether the hand-written version of the code at `address` cannot be interrupted there. Only the build that the
-    /// hand-written code is compared with has any.
+    /// Whether the hand-written version of the code at `address` cannot be interrupted there. Then no function that
+    /// shares the code can be, so that the decompiled build and the one it is compared with do the same.
     fn must_not_interrupt(address: u32) -> i32 = "m68k_must_not_interrupt"
 }
 
@@ -75,6 +75,20 @@ pub fn catch_up(mut m: game.Machine, pc: u32) -> i32
         }
         if interrupt(mut m, pc, false) { return 1 }
     }
+    0
+}
+
+/// Goes on until the callee comes back to `return_to`, as the translated calls do.
+@c_fn("m68k_call")
+pub fn call(mut m: game.Machine, return_to: u32) -> i32 needs { Code } {
+    let return_slot = m.cpu.a[7].long() & game.ADDRESS_BITS
+    m.cpu.jump_from = m.cpu.instruction
+    m.cpu.jump_kind = 'c'
+    Code.jump(mut m)
+    while target(m) != return_to & game.ADDRESS_BITS {
+        if m.cpu.a[7].long() & game.ADDRESS_BITS > return_slot || Code.resume(mut m) == 0 { return 1 }
+    }
+    m.settle_pending()
     0
 }
 
