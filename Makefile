@@ -16,7 +16,7 @@ build decomp all: $(GEN)/.stamp build/gen-decomp/.stamp
 	@$(MAKE) -j$(JOBS) link-$@
 
 # ---- translation ----
-blood_sources = $(shell find $(1) -name '*.blood' -not -path '*/.blood/*') $(wildcard $(firstword $(subst /, ,$(1)))/package.lock)
+blood_sources = $(shell find $(1) -type f -name '*.blood' -not -path '*/.blood/*') $(wildcard $(firstword $(subst /, ,$(1)))/package.lock)
 DB := $(wildcard db/*.txt db/z80/*) src/game/replacements.txt
 TRANSLATE := build/ristar-translator
 DEV := build/ristar-dev
@@ -92,10 +92,11 @@ build/ristar-decomp-headless: ENTRY := decomp_headless
 build/tests/ristar-sdl: ENTRY := window_test
 build/ristar build/ristar-headless build/tests/ristar-sdl: build/lib/exact/libgame.a
 build/ristar-reference: build/lib/reference/libgame.a
-build/ristar-decomp build/ristar-decomp-headless: build/lib/decomp/libgame.a
+build/ristar-decomp build/ristar-decomp-headless: build/lib/decomp/libgame.a \
+  $(call blood_sources,src/game src/decomp_headless src/decomp_desktop) $(NAMES)
 
 # Blood does not notice a changed libgame.a, so the old program goes first.
-$(PROGRAMS): $(call blood_sources,src) src/workspace.blood $(NAMES)
+$(PROGRAMS): $(call blood_sources,src/platform src/native src/window src/headless src/desktop src/window_test) src/workspace.blood
 	@mkdir -p $(@D)
 	@rm -f $@
 	cd src && $(FETCH) && LIBRARY_PATH=$(CURDIR)/$(dir $(filter %/libgame.a,$^)) $(BLOOD_BUILD) $(ENTRY).main -o ../$@
