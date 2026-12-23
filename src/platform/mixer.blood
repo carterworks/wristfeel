@@ -134,7 +134,7 @@ pub fn Mixer.push_psg(mut mixer: Mixer, sample: i16) {
 struct Place {
     start: u64
     row: u64
-    weight: i32
+    weight: i64
 }
 
 priv fn place_of(window: Window, output: u64, input_mclk: u64) -> Place {
@@ -144,27 +144,47 @@ priv fn place_of(window: Window, output: u64, input_mclk: u64) -> Place {
     Place {
         start: time / period - window.dropped
         row: phase / period
-        weight: (phase % period * 1024 / period).to_i32()
+        weight: (phase % period * 1024 / period).to_i64()
     }
 }
 
-/// The coefficients between two rows of a filter.
+/// The coefficient at `tap` between two rows of a filter.
+@inline
 @overflow(wrap)
-priv fn weigh(mut row: [i32], first: [i32], second: [i32], weight: i32) {
-    let near = (1024 - weight).to_i64()
-    let far = weight.to_i64()
-    let count = std.num.min(row.len(), std.num.min(first.len(), second.len()))
-    for tap in 0..count { row[tap] = ((first[tap].to_i64() * near + second[tap].to_i64() * far) / 1024).to_i32() }
+priv fn weighed(first: [i32], second: [i32], tap: u64, weight: i64) -> i64 {
+    (first[tap].to_i64() * (1024 - weight) + second[tap].to_i64() * weight) / 1024
+}
+
+@inline
+@overflow(wrap)
+priv fn rounded(sum: i64) -> i64 { (sum + UNITY / 2) / UNITY }
+
+@inline
+priv fn window(samples: [i16], held: u64, place: Place, taps: u64) -> [i16] {
+    let first = std.num.min(place.start, held)
+    samples[first..std.num.min(first + taps, held)]
 }
 
 @overflow(wrap)
-priv fn filtered(samples: [i16], held: u64, start: u64, row: [i32]) -> i64 {
-    let first = std.num.min(start, held)
-    let input = samples[first..std.num.min(first + row.len(), held)]
+priv fn filtered(input: [i16], first: [i32], second: [i32], weight: i64) -> i64 {
+    let count = std.num.min(input.len(), std.num.min(first.len(), second.len()))
     let sum: i64 = 0
-    let count = std.num.min(input.len(), row.len())
-    for tap in 0..count { sum += input[tap].to_i64() * row[tap].to_i64() }
-    (sum + UNITY / 2) / UNITY
+    for tap in 0..count { sum += input[tap].to_i64() * weighed(first, second, tap, weight) }
+    rounded(sum)
+}
+
+/// Both sides at once, because working out a coefficient takes longer than using it.
+@overflow(wrap)
+priv fn both_filtered(left: [i16], right: [i16], first: [i32], second: [i32], weight: i64) -> (i64, i64) {
+    let count = std.num.min(std.num.min(left.len(), right.len()), std.num.min(first.len(), second.len()))
+    let left_sum: i64 = 0
+    let right_sum: i64 = 0
+    for tap in 0..count {
+        let coefficient = weighed(first, second, tap, weight)
+        left_sum += left[tap].to_i64() * coefficient
+        right_sum += right[tap].to_i64() * coefficient
+    }
+    (rounded(left_sum), rounded(right_sum))
 }
 
 @inline
@@ -184,28 +204,24 @@ pub fn Mixer.render(mut mixer: Mixer, mclk: u64, mut out: [[i16; 2]]) -> u32 {
     mixer.elapsed_mclk += mclk
     let end = (mixer.elapsed_mclk * OUTPUT_RATE + MASTER_CLOCK - 1) / MASTER_CLOCK
     let count = std.num.min(end - mixer.next_output, out.len())
-    let psg_taps = [0i32; 351]
-    let fm_taps = [0i32; 87]
     for slot in 0..count {
         let of_psg = place_of(mixer.psg, mixer.next_output, PSG_MCLK)
         let of_fm = place_of(mixer.fm, mixer.next_output, FM_MCLK)
         let psg_row = of_psg.row * PSG_TAPS
         let fm_row = of_fm.row * FM_TAPS
-        weigh(
-            mut psg_taps,
+        let psg = filtered(
+            window(mixer.mono, mixer.psg.held, of_psg, PSG_TAPS),
             mixer.psg_filter[psg_row..psg_row + PSG_TAPS],
             mixer.psg_filter[psg_row + PSG_TAPS..psg_row + 2 * PSG_TAPS],
             of_psg.weight,
         )
-        weigh(
-            mut fm_taps,
+        let (left, right) = both_filtered(
+            window(mixer.left, mixer.fm.held, of_fm, FM_TAPS),
+            window(mixer.right, mixer.fm.held, of_fm, FM_TAPS),
             mixer.fm_filter[fm_row..fm_row + FM_TAPS],
             mixer.fm_filter[fm_row + FM_TAPS..fm_row + 2 * FM_TAPS],
             of_fm.weight,
         )
-        let psg = filtered(mixer.mono, mixer.psg.held, of_psg.start, psg_taps)
-        let left = filtered(mixer.left, mixer.fm.held, of_fm.start, fm_taps)
-        let right = filtered(mixer.right, mixer.fm.held, of_fm.start, fm_taps)
         out[slot] = [clamped(left + psg), clamped(right + psg)]
         mixer.next_output += 1
     }
