@@ -1,0 +1,63 @@
+/// The keys and gamepads of the page, as buttons of the console's controller.
+namespace launcher_web.input
+
+/// By their names in KeyboardEvent.code, which go by the place of a key.
+priv const KEYS: [(str, u32); 11] = [
+    ("ArrowUp", platform.buttons.UP),
+    ("ArrowDown", platform.buttons.DOWN),
+    ("ArrowLeft", platform.buttons.LEFT),
+    ("ArrowRight", platform.buttons.RIGHT),
+    ("KeyA", platform.buttons.A),
+    ("KeyZ", platform.buttons.A),
+    ("KeyS", platform.buttons.B),
+    ("KeyX", platform.buttons.B),
+    ("KeyD", platform.buttons.C),
+    ("KeyC", platform.buttons.C),
+    ("Enter", platform.buttons.START),
+]
+/// By their places in a gamepad of the standard layout.
+priv const GAMEPAD: [(u32, u32); 8] = [
+    (12, platform.buttons.UP),
+    (13, platform.buttons.DOWN),
+    (14, platform.buttons.LEFT),
+    (15, platform.buttons.RIGHT),
+    (2, platform.buttons.A),
+    (0, platform.buttons.B),
+    (1, platform.buttons.C),
+    (9, platform.buttons.START),
+]
+/// Of the way a stick can go, which is 127.
+priv const DEAD_ZONE: i32 = 44
+
+@derive(Copy)
+pub struct Held {
+    keys: u32 = 0
+    gamepads: u32 = 0
+}
+
+pub fn Held.buttons(held: Held) -> u32 { held.keys | held.gamepads }
+
+/// Whether the key is one of the game's.
+pub fn Held.note_key(mut held: Held, code: str, is_down: bool) -> bool {
+    for (key, button) in KEYS {
+        if key == code {
+            held.keys = if is_down { held.keys | button } else { held.keys & ~button }
+            return true
+        }
+    }
+    false
+}
+
+/// `state` has the buttons in its lower half, and the left stick in two signed bytes above them: across, then down.
+pub fn Held.note_gamepad(mut held: Held, state: u32) {
+    for (place, button) in GAMEPAD {
+        if state >> place & 1 != 0 { held.gamepads |= button }
+    }
+    held.gamepads |= direction(state >> 16, platform.buttons.LEFT, platform.buttons.RIGHT)
+        | direction(state >> 24, platform.buttons.UP, platform.buttons.DOWN)
+}
+
+priv fn direction(byte: u32, back: u32, ahead: u32) -> u32 {
+    let way = byte.to_u8().to_i8().to_i32()
+    if way < -DEAD_ZONE { back } else if way > DEAD_ZONE { ahead } else { 0 }
+}

@@ -4,6 +4,7 @@ namespace launcher_web
 struct Page {
     state: launcher.State
     surface: ui.web.Surface<launcher.Msg>
+    held: input.Held = input.Held {}
 }
 
 /// What the page tells the launcher, as the command of an edit of no field.
@@ -23,6 +24,46 @@ enum Word {
     Idle
     /// Asks whether the request of this number waits.
     Ask
+    /// A key of this name goes down, with Alt when the number is not 0. Asks whether it means something here.
+    KeyDown
+    KeyUp
+    /// The keyboard is another window's now.
+    KeysLost
+    /// The gamepads follow, as they are now.
+    Gamepads
+    Gamepad
+    /// Asks whether the game's button of this bit is held.
+    Holds
+}
+
+/// None for a word about something else.
+fn hear_input(mut p: Page, word: Word, number: u32, text: str) -> Option<bool> {
+    let is_playing = p.state.stage is .Playing
+    match word {
+        .KeyDown => {
+            if text == "F11" || text == "Enter" && number != 0 {
+                p.state.request = .Some(.Fullscreen)
+                return .Some(true)
+            }
+            if text == "Escape" && is_playing { p.state.request = .Some(.Stop) }
+            .Some(is_playing && p.held.note_key(text, true))
+        }
+        .KeyUp => .Some(p.held.note_key(text, false) && is_playing)
+        .KeysLost => {
+            p.held.keys = 0
+            .Some(true)
+        }
+        .Gamepads => {
+            p.held.gamepads = 0
+            .Some(true)
+        }
+        .Gamepad => {
+            p.held.note_gamepad(number)
+            .Some(true)
+        }
+        .Holds => .Some(p.held.buttons() >> number & 1 != 0)
+        _ => .None
+    }
 }
 
 fn hear(mut s: launcher.State, word: Word, number: u32, text: str) -> bool {
@@ -60,6 +101,7 @@ fn hear(mut s: launcher.State, word: Word, number: u32, text: str) -> bool {
             if asked { s.request = .None }
             return asked
         }
+        .KeyDown | .KeyUp | .KeysLost | .Gamepads | .Gamepad | .Holds => {}
     }
     true
 }
@@ -96,8 +138,10 @@ pub fn edit_surface(
     defer { std.hot.box_put<Page>(handle, move p) }
     if id == 0 {
         let .Ok(text) = try std.text.from_utf8_slice(data) else { return false }
+        let word = Word.of(command.to_u64())
+        if hear_input(mut p, word, anchor, text) is .Some(answer) { return answer }
         p.surface.win.invalidate()
-        return hear(mut p.state, Word.of(command.to_u64()), anchor, text)
+        return hear(mut p.state, word, anchor, text)
     }
     p.surface.edit_with(mut p.state, id, time_ns, basis, command, anchor, caret, data, launcher.draw, on)
 }

@@ -133,7 +133,7 @@ pub fn Program.record(mut program: Program, m: game.Machine, buttons: u32) needs
     if program.last_buttons == .Some(buttons) { return }
     program.last_buttons = .Some(buttons)
     let started = wall_ms()
-    append(m.ending.movie, "${m.frames_done} ${letters(buttons)}\n")
+    append(m.ending.movie, "${m.frames_done} ${platform.letters(buttons)}\n")
     program.times.note_write(wall_ms() - started)
 }
 

@@ -50,7 +50,8 @@ priv fn start(mut m: game.Machine, options: Options)
         })
     }
     if options.movie is .Some(path) {
-        program.movie = .Some(Movie.load(path) catch { _ => fail StartFailed { problem: "cannot read movie $path" } })
+        let movie = std.sys.Fs.read(path) catch { _ => fail StartFailed { problem: "cannot read movie $path" } }
+        program.movie = .Some(platform.Movie.parse(movie))
     }
     if options.out is .Some(directory) {
         program.log = .Some(FrameLog.create(directory, options.frame_every) catch {

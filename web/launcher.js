@@ -6,7 +6,8 @@ import { drawQuads2d } from "./ui/render.js";
 import { openWindow } from "./ui/window.js";
 
 // The order is that of Word in src/launcher_web/surface.blood and of Request in src/launcher/launcher.blood.
-const WORDS = ["height", "file", "progress", "seconds", "frame rate", "playing", "problem", "idle", "ask"];
+const WORDS = ["height", "file", "progress", "seconds", "frame rate", "playing", "problem", "idle", "ask",
+  "key down", "key up", "keys lost", "gamepads", "gamepad", "holds"];
 const REQUESTS = ["choose", "check", "cancel", "play", "forget", "stop", "fullscreen"];
 const SLOTS = { 1: "screen", 4: "links" };
 const NOTE = 2;
@@ -43,7 +44,8 @@ function fill(parent, items) {
   while (parent.children.length > items.length) parent.lastElementChild.remove();
 }
 
-// Resolves to `tell(word, number, text)`, whose answer is the launcher's. `perform` gets each request.
+// Resolves to `tell(word, number, text)`, whose answer is the launcher's, and to `ask`, which does the same without
+// a look at what changed. `perform` gets each request.
 export async function openLauncher(perform) {
   const root = el("launcher");
   const canvas = el("paint");
@@ -164,5 +166,5 @@ export async function openLauncher(perform) {
     return answer;
   }
   tell("height", innerHeight);
-  return tell;
+  return { tell, ask };
 }

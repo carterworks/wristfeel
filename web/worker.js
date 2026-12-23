@@ -2,24 +2,13 @@ importScripts("shared.js");
 importScripts("version.js");
 
 const W = self.RISTAR_WEB;
-const FRAME_MS = 1000 * 1000 / 59920;
-const MOVIE_BUTTONS = {
-  U: W.PAD_UP, D: W.PAD_DOWN, L: W.PAD_LEFT, R: W.PAD_RIGHT,
-  A: W.PAD_A, B: W.PAD_B, C: W.PAD_C, S: W.PAD_START,
-};
-
 let control = null;
 let pixels = null;
 let audio = null;
-let audioLevel = W.AUDIO_TARGET_FRAMES;
 let platform = null;
 let machine = 0;
-let pacing = true;
-let frameLimit = 0;
 let wantHash = false;
 let lastPrinted = "";
-let movieEvents = null;
-let nextDeadline = 0;
 
 self.onmessage = (event) => {
   const message = event.data;
@@ -157,30 +146,22 @@ function textAt(pointer, length) {
 }
 
 const page = {
-  page_present(pointer, width, frame) {
-    const source = new Uint32Array(platform.memory.buffer, pointer, W.SCREEN_W * W.SCREEN_H);
-    pixels.set(source);
-    if (width < W.SCREEN_W) {
-      for (let y = 0; y < W.SCREEN_H; y++)
-        pixels.fill(0, y * W.SCREEN_W + width, (y + 1) * W.SCREEN_W);
-    }
-    Atomics.store(control, W.WIDTH, width);
+  page_present(pointer, frame) {
+    pixels.set(new Uint32Array(platform.memory.buffer, pointer, W.SCREEN_W * W.SCREEN_H));
     Atomics.store(control, W.FRAME, frame + 1);
     Atomics.notify(control, W.FRAME);
   },
 
-  page_buttons(player, frame) {
-    if (player !== 0) return 0;
-    const pad = (movieEvents ? movieButtons(frame) : Atomics.load(control, W.PAD)) >>> 0;
-    Atomics.store(control, W.LAST_PAD, pad | 0);
+  page_buttons() {
+    const pad = Atomics.load(control, W.PAD);
+    Atomics.store(control, W.LAST_PAD, pad);
     return pad;
   },
 
   page_play(pointer, frames) {
     if (!Atomics.load(control, W.AUDIO_ON)) return;
     const write = Atomics.load(control, W.AUDIO_WRITE);
-    const queued = (write - Atomics.load(control, W.AUDIO_READ)) | 0;
-    if (queued + frames > W.AUDIO_RING_FRAMES) return;
+    if (queuedSound() + frames > W.AUDIO_RING_FRAMES) return;
     const samples = new Int16Array(platform.memory.buffer, pointer, frames * 2);
     const at = (write & (W.AUDIO_RING_FRAMES - 1)) * 2;
     const first = Math.min(samples.length, audio.length - at);
@@ -191,22 +172,17 @@ const page = {
 
   page_wants_to_quit: () => (Atomics.load(control, W.STOP) ? 1 : 0),
 
-  page_wait_for_next_frame() {
-    if (!pacing) return;
-    if (Atomics.load(control, W.PAUSE)) {
-      while (Atomics.load(control, W.PAUSE))
-        Atomics.wait(control, W.PAUSE, 1, 100);
-      nextDeadline = performance.now();
-    }
-    const now = performance.now();
-    if (now > nextDeadline + 100) nextDeadline = now;
-    nextDeadline += frameInterval();
-    for (;;) {
-      const remain = nextDeadline - performance.now();
-      if (remain <= 0) break;
-      Atomics.wait(control, W.WAKE, 0, Math.max(1, Math.ceil(remain)));
-    }
+  page_queued_sound: () => (Atomics.load(control, W.AUDIO_ON) ? queuedSound() : -1),
+
+  page_wait_while_hidden() {
+    const isHidden = Atomics.load(control, W.PAUSE);
+    while (Atomics.load(control, W.PAUSE)) Atomics.wait(control, W.PAUSE, 1, 100);
+    return isHidden;
   },
+
+  page_milliseconds: () => performance.now(),
+
+  page_sleep: (milliseconds) => void Atomics.wait(control, W.WAKE, 0, milliseconds),
 
   page_print(pointer, length) {
     lastPrinted = textAt(pointer, length);
@@ -224,45 +200,12 @@ const page = {
   },
 };
 
-// The sound device's clock is the real one, as in src/window/pacing.blood: a frame lasts as long
-// as its sound plays, so the frame time follows how much sound is queued.
-function frameInterval() {
-  if (!Atomics.load(control, W.AUDIO_ON)) {
-    audioLevel = W.AUDIO_TARGET_FRAMES;
-    return FRAME_MS;
-  }
-  const queued = (Atomics.load(control, W.AUDIO_WRITE) - Atomics.load(control, W.AUDIO_READ)) | 0;
-  audioLevel += (queued - audioLevel) / 16;
-  const correction = (audioLevel - W.AUDIO_TARGET_FRAMES) / (W.AUDIO_RATE / 2);
-  return FRAME_MS * (1 + Math.max(-0.02, Math.min(0.02, correction)));
-}
-
-function parseMovie(text) {
-  const events = [];
-  for (const line of text.split("\n")) {
-    const match = line.trim().match(/^(\d+)\s+(\S+)/);
-    if (!match) continue;
-    let buttons = 0;
-    for (const key of match[2]) buttons |= MOVIE_BUTTONS[key] || 0;
-    events.push([Number(match[1]), buttons]);
-  }
-  events.sort((a, b) => a[0] - b[0]);
-  return events;
-}
-
-function movieButtons(frame) {
-  let buttons = 0;
-  for (let i = 0; i < movieEvents.length && movieEvents[i][0] <= frame; i++)
-    buttons = movieEvents[i][1];
-  return buttons;
+function queuedSound() {
+  return (Atomics.load(control, W.AUDIO_WRITE) - Atomics.load(control, W.AUDIO_READ)) | 0;
 }
 
 function start(message) {
-  pacing = message.pacing !== false;
-  frameLimit = message.frames | 0;
   wantHash = !!message.hash;
-  movieEvents = message.movieText ? parseMovie(message.movieText) : null;
-  nextDeadline = 0;
   Atomics.store(control, W.STOP, 0);
   Atomics.store(control, W.PAUSE, 0);
 
@@ -270,7 +213,8 @@ function start(message) {
   let error = "";
   try {
     const rom = given(platform, new Uint8Array(message.rom));
-    platform.start_game(machine, ...rom, frameLimit, wantHash);
+    const movie = given(platform, new TextEncoder().encode(message.movieText ?? ""));
+    platform.start_game(machine, ...rom, ...movie, message.frames, wantHash, message.pacing);
   } catch (failure) {
     if (!(failure instanceof GameOver)) error = String(failure);
   }

@@ -1,6 +1,6 @@
 /// Input movie: lines of a frame and the buttons held from then on, letters of UDLRABCS or "." for none.
 /// A line that starts with "#" is a comment.
-namespace native
+namespace platform
 
 @derive(Copy)
 struct Change {
@@ -12,8 +12,7 @@ pub struct Movie {
     changes: Vec<Change>
 }
 
-pub fn Movie.load(path: str) -> Movie needs { std.sys.Fs } fails { std.sys.IoError } {
-    let bytes = std.sys.Fs.read(path)?
+pub fn Movie.parse(bytes: [u8]) -> Movie {
     Movie { changes: [found for line in std.text.from_utf8_lossy(bytes).lines() if change(line) is .Some(found)] }
 }
 
@@ -40,14 +39,14 @@ priv fn change(line: str) -> Option<Change> {
 }
 
 priv const BUTTONS: [(u8, u32); 8] = [
-    ('U', 0x01),
-    ('D', 0x02),
-    ('L', 0x04),
-    ('R', 0x08),
-    ('A', 0x40),
-    ('B', 0x10),
-    ('C', 0x20),
-    ('S', 0x80),
+    ('U', buttons.UP),
+    ('D', buttons.DOWN),
+    ('L', buttons.LEFT),
+    ('R', buttons.RIGHT),
+    ('A', buttons.A),
+    ('B', buttons.B),
+    ('C', buttons.C),
+    ('S', buttons.START),
 ]
 
 priv fn button(letter: u8) -> u32 {

@@ -5,7 +5,6 @@ namespace window_test.controller
 priv const EDGE: i16 = 13107
 priv const LEAST: i16 = -32768
 priv const MOST: i16 = 32767
-priv const START_BIT: u32 = 0x80
 priv const ONE: str = "Ristar Test Pad 1"
 priv const TWO: str = "Ristar Test Pad 2"
 priv const UP_LEFT: window_test.console.Port = window_test.console.Port { first: 0x3A, second: 0x32 }
@@ -295,7 +294,7 @@ priv fn after_the_switch(mut m: game.Machine, mut session: Session, pad: window_
     }
     window_test.keys.RETURN.press()
     settle(mut m)
-    let has_start = native.Window.buttons(mut m, 0) & START_BIT != 0
+    let has_start = native.Window.buttons(mut m, 0) & platform.buttons.START != 0
     session.cases.check("return-does-not-pause-after-switch", !has_start, "in the pad state")
     session.check_port(mut m, "return-not-on-the-port-after-switch", window_test.console.IDLE)
     window_test.keys.RETURN.release()

@@ -5,14 +5,14 @@ priv const STICK_THRESHOLD: i16 = 13107
 priv const NO_NAME: str = "(no name)"
 
 priv const BINDINGS: [(i32, u32); 8] = [
-    (window.sdl.BUTTON_UP, window.buttons.UP),
-    (window.sdl.BUTTON_DOWN, window.buttons.DOWN),
-    (window.sdl.BUTTON_LEFT, window.buttons.LEFT),
-    (window.sdl.BUTTON_RIGHT, window.buttons.RIGHT),
-    (window.sdl.BUTTON_X, window.buttons.A),
-    (window.sdl.BUTTON_A, window.buttons.B),
-    (window.sdl.BUTTON_B, window.buttons.C),
-    (window.sdl.BUTTON_START, window.buttons.START),
+    (window.sdl.BUTTON_UP, platform.buttons.UP),
+    (window.sdl.BUTTON_DOWN, platform.buttons.DOWN),
+    (window.sdl.BUTTON_LEFT, platform.buttons.LEFT),
+    (window.sdl.BUTTON_RIGHT, platform.buttons.RIGHT),
+    (window.sdl.BUTTON_X, platform.buttons.A),
+    (window.sdl.BUTTON_A, platform.buttons.B),
+    (window.sdl.BUTTON_B, platform.buttons.C),
+    (window.sdl.BUTTON_START, platform.buttons.START),
 ]
 /// In Steam's desktop layout Y opens Steam's keyboard, so a button without a binding counts as use too.
 priv const UNBOUND: [i32; 13] = [
@@ -121,8 +121,8 @@ pub fn Controllers.buttons(c: Controllers) -> u32 needs { window.sdl.Library } {
     let x = controller.stick(window.sdl.LEFT_STICK_X)
     let y = controller.stick(window.sdl.LEFT_STICK_Y)
     pressed
-        | direction(x, window.buttons.LEFT, window.buttons.RIGHT)
-        | direction(y, window.buttons.UP, window.buttons.DOWN)
+        | direction(x, platform.buttons.LEFT, platform.buttons.RIGHT)
+        | direction(y, platform.buttons.UP, platform.buttons.DOWN)
 }
 
 pub fn Controllers.is_used(c: Controllers) -> bool needs { window.sdl.Library } {

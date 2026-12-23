@@ -10,7 +10,7 @@ pub struct NoSound {
 }
 
 priv fn open_speaker() -> sdl.Speaker needs { sdl.Library, sdl.Memory } fails { sdl.Problem } {
-    sdl.Speaker.open(pacing.SAMPLE_RATE, pacing.DEVICE_BUFFER_FRAMES)?
+    sdl.Speaker.open(platform.pacing.SAMPLE_RATE, platform.pacing.DEVICE_BUFFER_FRAMES)?
 }
 
 priv fn report_failure(failure: NoSound) needs { std.sys.Env, native.System } {
@@ -73,7 +73,7 @@ pub fn Sound.submit(mut s: Sound, samples: [[i16; 2]], mut notes: native.FrameNo
     let .Some(speaker) = s.speaker else { return }
     let queued = speaker.queued_frames()
     notes.queued_before = queued
-    let .Some(silence) = pacing.silence_before(queued, samples.len().to_u32()) else {
+    let .Some(silence) = platform.pacing.silence_before(queued, samples.len().to_u32()) else {
         notes.audio_dropped += 1
         notes.queued_after = queued
         return

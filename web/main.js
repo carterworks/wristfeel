@@ -34,8 +34,7 @@ let shownSeconds = 0;
 let sound = null;
 let lastFrame = -1;
 let movieText = null;
-let keyMask = 0;
-let gamepadMask = 0;
+let gamepads = "";
 let drawCount = 0;
 let fpsMark = performance.now();
 let fpsValue = 0;
@@ -51,7 +50,7 @@ function fail(message) {
   Object.assign(window.__testState, { running: false, done: true, error: message });
 }
 
-const tell = await openLauncher((request) => PERFORM[request]?.()).catch((error) => {
+const { tell, ask } = await openLauncher((request) => PERFORM[request]?.()).catch((error) => {
   document.body.classList.add("broken");
   document.getElementById("rom-status").textContent = "This browser cannot show the page: " + error.message;
   fail(String(error));
@@ -92,7 +91,6 @@ function createWorker() {
   starting = false;
   running = false;
   lastFrame = -1;
-  keyMask = 0;
   for (let i = 0; i < W.CONTROL_INTS; i++) Atomics.store(control, i, 0);
   worker.onmessage = onWorkerMessage;
   worker.onerror = (event) => complain("Worker error: " + event.message);
@@ -277,23 +275,23 @@ function stopGame() {
 }
 
 function setPad() {
-  Atomics.store(control, W.PAD, keyMask | gamepadMask);
+  let held = 0;
+  for (let bit = 0; bit < 8; bit++) held |= ask("holds", bit) << bit;
+  Atomics.store(control, W.PAD, held);
 }
 
 function readGamepads() {
-  let mask = 0;
-  for (const pad of navigator.getGamepads ? navigator.getGamepads() : []) {
-    if (!pad || !pad.connected || pad.mapping !== "standard") continue;
-    for (const [index, button] of W.GAMEPAD_BUTTONS)
-      if (pad.buttons[index]?.pressed) mask |= button;
-    const [x, y] = pad.axes;
-    if (x < -W.GAMEPAD_DEAD_ZONE) mask |= W.PAD_LEFT;
-    if (x > W.GAMEPAD_DEAD_ZONE) mask |= W.PAD_RIGHT;
-    if (y < -W.GAMEPAD_DEAD_ZONE) mask |= W.PAD_UP;
-    if (y > W.GAMEPAD_DEAD_ZONE) mask |= W.PAD_DOWN;
+  const states = [];
+  for (const pad of navigator.getGamepads?.() ?? []) {
+    if (!pad?.connected || pad.mapping !== "standard") continue;
+    const [across, down] = pad.axes.map((way) => (way * 127) & 0xff);
+    const buttons = pad.buttons.slice(0, 16).reduce((held, button, place) => held | button.pressed << place, 0);
+    states.push((buttons | across << 16 | down << 24) >>> 0);
   }
-  if (mask === gamepadMask) return;
-  gamepadMask = mask;
+  if (states.join() === gamepads) return;
+  gamepads = states.join();
+  ask("gamepads");
+  for (const state of states) ask("gamepad", state);
   setPad();
 }
 
@@ -303,35 +301,16 @@ function toggleFullscreen() {
 }
 
 function listen() {
-  window.addEventListener("keydown", (event) => {
-    if (running) startSound();
-    if (event.code === "Escape") {
-      stopGame();
-      return;
-    }
-    if (event.code === "F11" || (event.code === "Enter" && event.altKey)) {
-      event.preventDefault();
-      toggleFullscreen();
-      return;
-    }
-    if (!running) return;
-    const button = W.KEY_BUTTONS[event.code];
-    if (button === undefined) return;
+  const press = (word) => (event) => {
+    if (word === "key down" && running) startSound();
+    if (!tell(word, event.altKey ? 1 : 0, event.code)) return;
     event.preventDefault();
-    if (!event.repeat) {
-      keyMask |= button;
-      setPad();
-    }
-  });
-  window.addEventListener("keyup", (event) => {
-    const button = W.KEY_BUTTONS[event.code];
-    if (button === undefined || !running) return;
-    event.preventDefault();
-    keyMask &= ~button;
     setPad();
-  });
+  };
+  window.addEventListener("keydown", press("key down"));
+  window.addEventListener("keyup", press("key up"));
   window.addEventListener("blur", () => {
-    keyMask = 0;
+    ask("keys lost");
     setPad();
   });
   document.addEventListener("visibilitychange", () => {

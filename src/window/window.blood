@@ -33,7 +33,7 @@ pub struct Open {
     keeps_keyboard: bool
     keyboard: keyboard.Keyboard = keyboard.Keyboard {}
     controllers: controllers.Controllers = controllers.Controllers {}
-    pace: Option<pacing.Pace> = .None
+    pace: Option<platform.pacing.Pace> = .None
     quit_reason: Option<str> = .None
     is_keyboard_ignored: bool = false
     notes: native.FrameNotes = native.FrameNotes {}
@@ -167,7 +167,7 @@ pub layer Sdl: native.Window
 
     fn wait_for_next_frame(mut m: game.Machine) {
         let open = std.hot.box_take<Open>(m.window)
-        let pace = open.pace ?? pacing.Pace.starting(sdl.Library.ticks(), sdl.Library.ticks_per_second())
+        let pace = open.pace ?? platform.pacing.Pace.starting(sdl.Library.ticks(), sdl.Library.ticks_per_second())
         pace.end_frame(sdl.Library.ticks(), open.sound.queued_frames())
         open.pace = .Some(pace)
         std.hot.box_put(m.window, open)

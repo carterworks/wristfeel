@@ -2,12 +2,17 @@
 namespace web
 
 pub extern service Page {
-    /// Shows the frame, whose lines are 320 pixels long however wide the picture is.
-    fn present(@ptr pixels: [[u32; 320]], width: u32, frame: u32) = "page_present"
-    fn buttons(player: u32, frame: u32) -> u32 = "page_buttons"
+    fn present(@ptr pixels: [[u32; 320]], frame: u32) = "page_present"
+    /// The buttons that the player holds.
+    fn buttons() -> u32 = "page_buttons"
     fn play(samples: [[i16; 2]]) = "page_play"
+    /// How many frames of sound wait to be played, or -1 without sound.
+    fn queued_sound() -> i32 = "page_queued_sound"
     fn wants_to_quit() -> i32 = "page_wants_to_quit"
-    fn wait_for_next_frame() = "page_wait_for_next_frame"
+    /// Returns when the page is shown, and whether it was hidden.
+    fn wait_while_hidden() -> i32 = "page_wait_while_hidden"
+    fn milliseconds() -> f64 = "page_milliseconds"
+    fn sleep(milliseconds: u32) = "page_sleep"
     fn print(text: [u8]) = "page_print"
     fn print_error(text: [u8]) = "page_print_error"
     /// Never returns: it throws, past every function here.

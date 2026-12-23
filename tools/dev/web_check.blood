@@ -5,6 +5,11 @@ const RUN: str = "build/run/web"
 const ROM: str = "rom/ristar.md"
 const ARROW_UP: u32 = 38
 const ARROW_RIGHT: u32 = 39
+/// A gamepad with its Start button down and its stick to the left, and a little up.
+const HOLD_START_AND_LEFT: str = """
+    navigator.getGamepads = () => [{ connected: true, mapping: "standard", axes: [-1, -0.2, 0, 0],
+      buttons: Array.from({ length: 17 }, (_, place) => ({ pressed: place === 9 })) }]; 0
+    """
 const MEASURED_SECONDS: i64 = 10
 /// The movies and how many frames of them the page plays as well.
 const COMPARED: [(str, u64); 4] = [("idle", 600), ("idle", 900), ("level1", 1200), ("level1", 2000)]
@@ -123,6 +128,10 @@ priv fn compare_frames(mut browser: dev.browser.Browser, base: str) needs { Mach
     browser.wait_for("ArrowRight to reach the game", "window.__lastPad() & 8", 5)?
     browser.key("keyUp", "ArrowRight", ARROW_RIGHT)?
     browser.wait_for("ArrowRight's release", "!(window.__lastPad() & 8)", 5)?
+    let _ = browser.evaluate(HOLD_START_AND_LEFT)?
+    browser.wait_for("the gamepad to reach the game", "window.__lastPad() === (128 | 4)", 5)?
+    let _ = browser.evaluate("navigator.getGamepads = () => []; 0")?
+    browser.wait_for("the gamepad to go away", "window.__lastPad() === 0", 5)?
     let speed = measure(mut browser)?
     dev.system.print("fps=${speed.frames}\n")?
     if speed.frames < 59.0 || speed.frames > 61.0 {
