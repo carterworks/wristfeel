@@ -1,0 +1,310 @@
+/// Which functions may reach the hardware ports on some caller's path.
+namespace dev.verify
+
+const FIRST_PORT: u32 = 0xA0_0000
+const SITES_SHOWN: u64 = 8
+
+/// The kinds of address a register may hold, as a set of bits.
+const IN_MEMORY: u8 = 1
+const IN_HARDWARE: u8 = 2
+const SOMEWHERE: u8 = 4
+
+@derive(Copy, Eq)
+priv enum Address {
+    /// No path has brought a value here yet.
+    Unreached
+    Exactly(u32)
+    AnyOf(u8)
+}
+
+/// What the address registers hold. A7 is always the stack.
+@derive(Copy, Eq)
+priv struct Pointers { registers: [Address; 8] }
+
+priv struct Access { site: i64, kind: u8, why: str }
+
+/// What is known of the pointers of each function, in the order of `code.functions`.
+priv struct PointerFlow {
+    /// The address registers it changes, one bit each, its callees included.
+    changed: Vec<u8>
+    /// The places of the functions that call it.
+    called_by: Vec<Set<u64>>
+    at_entry: Vec<Pointers>
+    at_return: Vec<Pointers>
+    is_pending: Vec<bool>
+}
+
+priv fn is_port(address: u32) -> bool {
+    let address = address & 0xFF_FFFF
+    address >= FIRST_PORT && address < RAM_START
+}
+
+priv fn Address.kinds(address: Address) -> u8 {
+    match address {
+        .Unreached => 0,
+        .Exactly(value) => if is_port(value) { IN_HARDWARE } else { IN_MEMORY },
+        .AnyOf(kinds) => kinds,
+    }
+}
+
+priv fn Address.or(one: Address, other: Address) -> Address {
+    if one == .Unreached || one == other { return other }
+    if other == .Unreached { one } else { .AnyOf(one.kinds() | other.kinds()) }
+}
+
+priv fn Address.plus(address: Address, distance: u32) -> Address {
+    if address is .Exactly(value) { .Exactly(value.wrapping_add(distance)) } else { address }
+}
+
+/// A 32-bit index can leave memory; a 16-bit one is trusted to stay in its structure.
+priv fn Address.indexed(address: Address, long: bool) -> Address {
+    if address is .AnyOf(kinds) && long && kinds & IN_MEMORY != 0 {
+        return .AnyOf(kinds & ~IN_MEMORY | SOMEWHERE)
+    }
+    address
+}
+
+priv fn Pointers.all(address: Address) -> Pointers { Pointers { registers: [address; 8] } }
+
+priv fn Pointers.with_stack(pointers: Pointers) -> Pointers {
+    let registers = pointers.registers
+    registers[7] = .AnyOf(IN_MEMORY)
+    Pointers { registers }
+}
+
+priv fn Pointers.anything() -> Pointers { Pointers.all(.AnyOf(SOMEWHERE)).with_stack() }
+
+priv fn Pointers.or(pointers: Pointers, other: Pointers) -> Pointers {
+    let registers = pointers.registers
+    for index in 0u64..8 { registers[index] = registers[index].or(other.registers[index]) }
+    Pointers { registers }
+}
+
+priv fn Pointers.effective(pointers: Pointers, operand: translator.EA) -> Address {
+    let base = pointers.registers[operand.reg.to_u64()]
+    match operand.mode {
+        .Absw | .Absl | .Pcdisp => .Exactly(operand.value),
+        .Ind => base,
+        .Disp => base.plus(operand.disp.to_u32()),
+        .Index => base.indexed(operand.xlong),
+        .Dreg | .Areg | .Postinc | .Predec | .Pcindex | .Imm => .AnyOf(SOMEWHERE),
+    }
+}
+
+priv fn Pointers.after(before: Pointers, insn: translator.Insn) -> Pointers {
+    let registers = before.registers
+    if insn.op == .Movem && insn.extra.to_mem == .Some(false) {
+        for register in listed_registers(insn) {
+            if register >= 8 { registers[register.to_u64() - 8] = .AnyOf(SOMEWHERE) }
+        }
+    }
+    if insn.op is .Exg | .Link | .Unlk | .MoveUsp {
+        for operand in operands(insn) {
+            if operand.mode == .Areg { registers[operand.reg.to_u64()] = .AnyOf(SOMEWHERE) }
+        }
+    } else if insn.src is .Some(source) && insn.dst is .Some(target) && target.mode == .Areg {
+        let old = registers[target.reg.to_u64()]
+        registers[target.reg.to_u64()] = before.result(insn, source, old)
+    }
+    Pointers { registers }.with_stack()
+}
+
+/// What `insn` leaves in the address register that held `old`.
+priv fn Pointers.result(before: Pointers, insn: translator.Insn, source: translator.EA, old: Address) -> Address {
+    let is_immediate = source.mode == .Imm
+    match insn.op {
+        .Cmpa => old,
+        .Adda | .Suba if source.mode == .Dreg && insn.size == 2 => old,
+        .Movea if is_immediate => .Exactly(source.value),
+        .Movea if source.mode == .Areg => before.registers[source.reg.to_u64()],
+        .Lea => before.effective(source),
+        .Adda | .Addq if is_immediate => old.plus(source.value),
+        .Suba | .Subq if is_immediate => old.plus(0u32.wrapping_sub(source.value)),
+        _ => .AnyOf(SOMEWHERE),
+    }
+}
+
+/// The address registers `insn` changes, one bit each.
+priv fn changed_by(insn: translator.Insn) -> u8 {
+    let bits: u8 = 0
+    if insn.extra.to_mem == .Some(false) {
+        for register in listed_registers(insn) { if register >= 8 { bits |= 1 << (register - 8) } }
+    }
+    let exchanges = insn.op is .Exg | .Link | .Unlk
+    for operand in operands(insn) {
+        let is_result = insn.dst == .Some(operand) && insn.op != .Cmpa
+        let steps = operand.mode is .Postinc | .Predec
+        if steps || operand.mode == .Areg && (exchanges || is_result) { bits |= 1 << operand.reg }
+    }
+    bits
+}
+
+priv fn Pointers.access(pointers: Pointers, insn: translator.Insn) -> Option<Access> {
+    if insn.op is .Lea | .Pea | .Jmp | .Jsr { return .None }
+    let site = insn.addr
+    let unknown: Option<Access> = .None
+    for operand in operands(insn) {
+        let register = "a${operand.reg}"
+        if operand.mode is .Absw | .Absl && is_port(operand.value) {
+            let port = translator.hex06((operand.value & 0xFF_FFFF).to_i64())
+            return .Some(Access { site, kind: IN_HARDWARE, why: "absolute $port" })
+        }
+        if !(operand.mode is .Ind | .Postinc | .Predec | .Disp | .Index) { continue }
+        // Only the modes with a displacement have one that is not zero.
+        let address = pointers.registers[operand.reg.to_u64()].plus(operand.disp.to_u32())
+        let kinds = address.kinds()
+        if kinds & IN_HARDWARE != 0 {
+            let what = if address is .Exactly(value) {
+                "$register=${translator.hex06((value & 0xFF_FFFF).to_i64())}"
+            } else {
+                "$register=a hardware address from a caller"
+            }
+            return .Some(Access { site, kind: IN_HARDWARE, why: what })
+        }
+        if kinds & SOMEWHERE != 0 || kinds == 0 {
+            unknown = .Some(Access { site, kind: SOMEWHERE, why: "$register not proven RAM or ROM" })
+        }
+    }
+    unknown
+}
+
+priv fn PointerFlow.new(code: Code) -> PointerFlow {
+    let count = code.functions.len()
+    let open = code.entered_from_anywhere()
+    let changed: Vec<u8> = []
+    let at_entry: Vec<Pointers> = []
+    let called_by: Vec<Set<u64>> = [[] for _ in 0..count]
+    for index in 0..count {
+        let function = code.functions[index]
+        let bits: u8 = 0
+        if !function.ram { for insn in function.body.insns { bits |= changed_by(insn) } }
+        changed.push(bits)
+        let is_open = open.contains(function.entry())
+        at_entry.push(if is_open { Pointers.anything() } else { Pointers.all(.Unreached).with_stack() })
+        for call in function.calls {
+            for callee in code.callees(call) {
+                if code.index_of(callee) is .Some(place) { called_by[place].insert(index) }
+            }
+        }
+    }
+    let at_return = [Pointers.all(.Unreached) for _ in 0..count]
+    let flow = PointerFlow { changed, called_by, at_entry, at_return, is_pending: [true for _ in 0..count] }
+    while flow.add_changes_of_callees(code) {}
+    flow
+}
+
+priv fn PointerFlow.add_changes_of_callees(mut flow: PointerFlow, code: Code) -> bool {
+    let any = false
+    for index in 0..code.functions.len() {
+        let bits = flow.changed[index]
+        for call in code.functions[index].calls { bits |= flow.changed_by_call(code, call) }
+        any = any || bits != flow.changed[index]
+        flow.changed[index] = bits
+    }
+    any
+}
+
+priv fn PointerFlow.changed_by_call(flow: PointerFlow, code: Code, call: translator.CallSite) -> u8 {
+    if code.may_go_anywhere(call) { return std.u8.MAX }
+    let bits: u8 = 0
+    for callee in code.callees(call) {
+        bits |= if code.index_of(callee) is .Some(place) { flow.changed[place] } else { std.u8.MAX }
+    }
+    bits
+}
+
+priv fn PointerFlow.enter(mut flow: PointerFlow, code: Code, target: i64, pointers: Pointers) {
+    let .Some(place) = code.index_of(target) else { return }
+    let merged = flow.at_entry[place].or(pointers.with_stack())
+    if merged != flow.at_entry[place] {
+        flow.at_entry[place] = merged
+        flow.is_pending[place] = true
+    }
+}
+
+priv fn PointerFlow.after_call(flow: PointerFlow, code: Code, call: translator.CallSite, before: Pointers) -> Pointers {
+    if code.may_go_anywhere(call) { return Pointers.anything() }
+    let changed = flow.changed_by_call(code, call)
+    let callees = code.callees(call)
+    let is_plain = callees.view_of().all({ callee => code.returns_plainly(callee) })
+    let returned = Pointers.all(.Unreached)
+    if is_plain {
+        for callee in callees {
+            if code.index_of(callee) is .Some(place) { returned = returned.or(flow.at_return[place]) }
+        }
+    }
+    let registers = before.registers
+    for register in 0u64..8 {
+        if changed >> register.to_u8() & 1 == 0 { continue }
+        let left = returned.registers[register]
+        registers[register] = if left == .Unreached { .AnyOf(SOMEWHERE) } else { left }
+    }
+    Pointers { registers }.with_stack()
+}
+
+/// Follows every path of a function and passes what it finds to the functions it enters. Returns what
+/// is known at each of its instructions that a path gets to.
+priv fn PointerFlow.run(mut flow: PointerFlow, code: Code, index: u64) -> Vec<Option<Pointers>> {
+    let function = code.functions[index]
+    let at: Vec<Option<Pointers>> = [.None for _ in 0..function.body.insns.len()]
+    let first = function.body.index_of(function.entry()) ?? return at
+    at[first] = .Some(flow.at_entry[index])
+    let work: Vec<u64> = [first]
+    while work.try_pop() is .Some(place) {
+        let before = at[place] ?? continue
+        let insn = function.body.insns[place]
+        let after = before.after(insn)
+        for call in function.calls {
+            if call.site != insn.addr { continue }
+            for callee in code.callees(call) { flow.enter(code, callee, before) }
+            after = flow.after_call(code, call, after)
+        }
+        for exit in function.exits {
+            if exit.site != insn.addr { continue }
+            if exit.kind == .Return(.Rts) { flow.leave(index, before) }
+            for target in code.left_to(exit) { flow.enter(code, target, after) }
+        }
+        for next in function.successors[place] {
+            let next = function.body.index_of(next) ?? continue
+            let merged = if at[next] is .Some(known) { known.or(after) } else { after }
+            if at[next] == .Some(merged) { continue }
+            at[next] = .Some(merged)
+            work.push(next)
+        }
+    }
+    at
+}
+
+priv fn PointerFlow.leave(mut flow: PointerFlow, index: u64, pointers: Pointers) {
+    let merged = flow.at_return[index].or(pointers)
+    if merged == flow.at_return[index] { return }
+    flow.at_return[index] = merged
+    for caller in flow.called_by[index].items() { flow.is_pending[caller] = true }
+}
+
+/// For each function, how it may reach the hardware, if it may: "SITES(why)".
+pub fn hardware_accesses(code: Code) -> Vec<Option<str>> {
+    let flow = PointerFlow.new(code)
+    let reached: Vec<Vec<Option<Pointers>>> = [[] for _ in code.functions]
+    while flow.is_pending.contains(true) {
+        let pending = [index for index in 0..code.functions.len() if flow.is_pending[index]]
+        for index in pending { flow.is_pending[index] = false }
+        for index in pending {
+            if !code.functions[index].ram { reached[index] = flow.run(code, index) }
+        }
+    }
+    [described(code.functions[index], reached[index]) for index in 0..code.functions.len()]
+}
+
+priv fn described(function: Function, reached: Vec<Option<Pointers>>) -> Option<str> {
+    if function.ram { return .None }
+    let sites: Vec<str> = []
+    let deciding: Option<str> = .None
+    for index in 0..reached.len() {
+        let pointers = reached[index] ?? Pointers.anything()
+        let Access { site, kind, why } = pointers.access(function.body.insns[index]) ?? continue
+        if sites.len() < SITES_SHOWN { sites.push(translator.hex06(site)) }
+        if kind == IN_HARDWARE && deciding.is_none() { deciding = .Some(why) }
+    }
+    .Some("${std.text.join(sites, ",")}(${(deciding?).replace(" ", "_")})")
+}

@@ -1,0 +1,249 @@
+/// Where a hand-written function must let an interrupt in: often enough that no stretch between two such
+/// points, a lump, takes too long.
+namespace dev.verify
+
+const MOST_CLOCKS: i64 = 1120
+
+@derive(Copy)
+priv struct Clocks { base: i64, least_extra: i64 = 0, most_extra: i64 = 0 }
+
+@derive(Copy)
+priv struct Bounds { least: i64 = 0, most: i64 = 0 }
+
+@derive(Copy)
+priv enum Progress { New, Open, Done(Bounds) }
+
+priv struct Lump {
+    bounds: Bounds
+    last: i64
+    /// The instructions of its slowest path.
+    length: u64
+}
+
+/// All lists are parallel to the instructions of the function.
+priv struct Points {
+    leaf: view Leaf
+    clocks: Vec<Clocks>
+    next: Vec<Vec<u64>>
+    /// A branch target, a join or the instruction after a conditional branch.
+    is_block_start: Vec<bool>
+    may_sync: Vec<bool>
+}
+
+/// Of the possible points to add, the lowest is the best.
+@derive(Copy, Eq, Ord)
+priv struct Rank { is_too_slow: bool, is_inside_block: bool, slowest: i64, place: u64 }
+
+/// What an instruction may take beyond its base cost, which is at most `bound`.
+priv fn clocks_of(insn: translator.Insn, cost: translator.InstructionCost) -> Clocks fails { dev.Failure } {
+    let base = cost.cost
+    if !cost.extra { return Clocks { base } }
+    let .Some(bound) = cost.max_extra else {
+        let what = "has a data-dependent extra this tool cannot bound; make it a sync point"
+        fail dev.Failure { message: "instruction ${translator.hex06(cost.addr)} $what" }
+    }
+    let is_shift = insn.op is .Asl | .Asr | .Lsl | .Lsr | .Rol | .Ror | .Roxl | .Roxr
+    if insn.op == .Bcc && insn.length == 2 { return Clocks { base, least_extra: -14 } }
+    if insn.op == .Dbcc { return Clocks { base, least_extra: -14, most_extra: bound } }
+    let is_certain = insn.op == .Movem || is_shift && has_mode(insn.src, .Imm)
+    Clocks { base, least_extra: if is_certain { bound } else { 0 }, most_extra: bound }
+}
+
+priv fn Points.new(leaf: Leaf, program: translator.Program) -> Points fails { dev.Failure } {
+    let body = leaf.body
+    let costs = (program.function_body(body, "") catch { error => fail dev.Failure { message: error.message } }).costs
+    let count = body.insns.len()
+    let next: Vec<Vec<u64>> = []
+    let is_block_start = [leaf.predecessors(insn.addr).len() > 1 for insn in body.insns]
+    for insn in body.insns {
+        let places: Vec<u64> = []
+        for target in leaf.successors(insn.addr) { if body.index_of(target) is .Some(place) { places.push(place) } }
+        if insn.target.is_some() { for place in places { is_block_start[place] = true } }
+        next.push(places)
+    }
+    let may_sync = [insn.addr != leaf.entry && insn.op != .Rts for insn in body.insns]
+    for place in 0..count { is_block_start[place] = is_block_start[place] && may_sync[place] }
+    let clocks = [clocks_of(body.insns[place], costs[place])? for place in 0..count]
+    Points { leaf, clocks, next, is_block_start, may_sync }
+}
+
+priv fn Points.address(points: Points, place: u64) -> i64 { points.leaf.body.insns[place].addr }
+
+priv fn Points.lump(points: Points, sync: Vec<bool>, start: u64) -> Lump fails { dev.Failure } {
+    let progress = [Progress.New for _ in sync]
+    let work: Vec<u64> = [start]
+    while !work.is_empty() {
+        let place = work[work.len() - 1]
+        if progress[place] is .New {
+            progress[place] = .Open
+            for next in points.next[place] {
+                if sync[next] { continue }
+                match progress[next] {
+                    .New => work.push(next),
+                    .Done(_) => {}
+                    .Open => {
+                        let cycle = "the control-flow cycle through ${translator.hex06(points.address(next))}"
+                        fail dev.Failure { message: "$cycle has no sync point" }
+                    }
+                }
+            }
+            continue
+        }
+        let _ = work.try_pop()
+        if progress[place] is .Done(_) { continue }
+        let rest: Option<Bounds> = .None
+        for next in points.next[place] {
+            if sync[next] { continue }
+            if progress[next] is .Done(bounds) {
+                let known = rest ?? bounds
+                rest = .Some(Bounds {
+                    least: std.num.min(known.least, bounds.least),
+                    most: std.num.max(known.most, bounds.most),
+                })
+            }
+        }
+        let rest = rest ?? Bounds {}
+        let Clocks { base, least_extra, most_extra } = points.clocks[place]
+        progress[place] = .Done(Bounds { least: base + least_extra + rest.least, most: base + most_extra + rest.most })
+    }
+    let bounds_at = [if state is .Done(bounds) { bounds } else { Bounds {} } for state in progress]
+    let length: u64 = 1
+    let here = start
+    while points.slowest_next(sync, bounds_at, here) is .Some(next) {
+        here = next
+        length += 1
+    }
+    Lump { bounds: bounds_at[start], last: points.address(here), length }
+}
+
+priv fn Points.slowest_next(points: Points, sync: Vec<bool>, bounds: Vec<Bounds>, place: u64) -> Option<u64> {
+    let found: Option<u64> = .None
+    for next in points.next[place] {
+        if sync[next] { continue }
+        if found is .Some(slowest) && bounds[next].most <= bounds[slowest].most { continue }
+        found = .Some(next)
+    }
+    found
+}
+
+priv fn Points.slowest(points: Points, sync: Vec<bool>) -> i64 fails { dev.Failure } {
+    let slowest: i64 = 0
+    for place in 0..sync.len() {
+        if sync[place] { slowest = std.num.max(slowest, points.lump(sync, place)?.bounds.most) }
+    }
+    slowest
+}
+
+/// The fewest points that keep every lump short, at block starts where that is enough.
+priv fn Points.suggestion(points: Points) -> Option<Vec<bool>> fails { dev.Failure } {
+    let sync = [address == points.leaf.entry for address in points.addresses()]
+    for edge in points.leaf.loops { sync[points.leaf.place(edge.head)] = true }
+    let required = sync.clone()
+    while points.slowest(sync)? > MOST_CLOCKS {
+        let best: Option<Rank> = .None
+        for place in 0..sync.len() {
+            if sync[place] || !points.may_sync[place] { continue }
+            sync[place] = true
+            let slowest = points.slowest(sync)?
+            sync[place] = false
+            let is_inside_block = !points.is_block_start[place]
+            let rank = Rank { is_too_slow: slowest > MOST_CLOCKS, is_inside_block, slowest, place }
+            if best is .Some(known) && known <= rank { continue }
+            best = .Some(rank)
+        }
+        sync[(best ?? return .None).place] = true
+    }
+    for from_block_start in [false, true] {
+        for back in 1..=sync.len() {
+            let place = sync.len() - back
+            if !sync[place] || required[place] || points.is_block_start[place] != from_block_start { continue }
+            sync[place] = false
+            sync[place] = points.slowest(sync)? > MOST_CLOCKS
+        }
+    }
+    .Some(sync)
+}
+
+priv fn Points.addresses(points: Points) -> Vec<i64> { [insn.addr for insn in points.leaf.body.insns] }
+
+/// The addresses that `chosen` marks.
+priv fn Points.list(points: Points, chosen: Vec<bool>) -> str {
+    let addresses = [points.address(place) for place in 0..chosen.len() if chosen[place]]
+    if addresses.is_empty() { "-" } else { address_list(addresses) }
+}
+
+priv fn address_list(addresses: Vec<i64>) -> str {
+    std.text.join([translator.hex06(address) for address in addresses], ",")
+}
+
+priv fn Points.lumps_text(points: Points, sync: Vec<bool>) -> str fails { dev.Failure } {
+    let text = ""
+    let all_short = true
+    for start in 0..sync.len() {
+        if !sync[start] { continue }
+        let Lump { bounds, last, length } = points.lump(sync, start)?
+        let name = "lump ${translator.hex06(points.address(start))}..${translator.hex06(last)}"
+        text.push("\n$name instructions=$length min=${bounds.least} max=${bounds.most}\n")
+        if bounds.most > MOST_CLOCKS {
+            all_short = false
+            text.push("TOO LONG $name max=${bounds.most} limit=$MOST_CLOCKS\n")
+        }
+    }
+    text.push(if all_short { "\nOK\n" } else { "\n" })
+    text
+}
+
+priv fn signed(value: i64) -> str { if value < 0 { "$value" } else { "+$value" } }
+
+priv fn left_aligned(text: str, width: u64) -> str { "$text${" ".repeat(width.saturating_sub(text.len()))}" }
+
+priv fn right_aligned(text: str, width: u64) -> str { "${" ".repeat(width.saturating_sub(text.len()))}$text" }
+
+priv fn Points.instructions_text(points: Points) -> str {
+    let text = "${left_aligned("ADDR", 6)} ${left_aligned("instruction", 32)} ${right_aligned("base", 6)} extra\n"
+    for place in 0..points.clocks.len() {
+        let Clocks { base, least_extra, most_extra } = points.clocks[place]
+        let insn = points.leaf.body.insns[place]
+        let extra = signed(least_extra)
+        if least_extra != most_extra { extra.push("..${signed(most_extra)}") }
+        let name = "${translator.hex06(insn.addr)} ${left_aligned(instruction_text(insn), 32)}"
+        text.push("$name ${right_aligned("$base", 6)} $extra\n")
+    }
+    text
+}
+
+/// Prints where the function of `leaf` may let an interrupt in, and how long it runs between those
+/// points; `listed` are those it has besides its entry.
+priv fn print_points(
+    leaf: Leaf,
+    program: translator.Program,
+    name: str,
+    listed: Vec<i64>,
+) needs { std.sys.Stdio } fails { dev.Failure } {
+    let points = Points.new(leaf, program)?
+    let entry = translator.hex06(leaf.entry)
+    let plus = if listed.is_empty() { "" } else { " plus ${address_list(listed)}" }
+    dev.system.print("$entry $name\nsync=entry $entry$plus\n\n${points.instructions_text()}\n")?
+    let heads = [false for _ in points.clocks]
+    for edge in leaf.loops { heads[leaf.place(edge.head)] = true }
+    let what = "block starts: branch targets, joins and the instruction after a conditional branch"
+    let starts = points.list(points.is_block_start)
+    dev.system.print("""
+        loop heads (a sync point is required in every cycle): ${points.list(heads)}
+        natural sync points ($what): $starts
+
+        """)?
+    let sync = [address == leaf.entry || listed.contains(address) for address in points.addresses()]
+    if points.suggestion()? is .Some(suggestion) {
+        let besides_entry = [points.address(place) for place in 0..sync.len() if suggestion[place]]
+        besides_entry.retain { address => address != leaf.entry }
+        dev.system.print("suggest sync=${address_list(besides_entry)}\n")?
+        if listed.is_empty() {
+            dev.system.print("lumps below use the suggested set\n")?
+            sync = suggestion
+        }
+    } else {
+        dev.system.print("suggest: none found (an instruction alone exceeds the limit)\n")?
+    }
+    dev.system.print(points.lumps_text(sync)?)?
+}

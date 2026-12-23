@@ -1,0 +1,56 @@
+/// Checks hand-written functions against the original.
+namespace dev.verify
+
+pub struct Original {
+    pub rom: Vec<u8>
+    pub database: translator.Database
+    pub program: translator.Program
+    /// Where each hand-written function lets an interrupt in, besides its entry.
+    pub sync: Map<i64, Vec<i64>>
+    /// Those in db/names/functions.txt.
+    pub names: Map<i64, str>
+}
+
+pub fn failed(move error: translator.Error) -> dev.Failure { dev.Failure { message: error.message } }
+
+pub fn Original.read() -> Original needs { std.sys.Fs } fails { dev.Failure } {
+    let rom = dev.system.read("rom/ristar.md")?
+    let listed_names = dev.system.read_text("db/names/functions.txt")?
+    try {
+        let database = translator.Database.from_repository(".")?
+        let program = translator.original_program(rom, database)?
+        let names: Map<i64, str> = []
+        for line in translator.content_lines(listed_names) {
+            let fields = dev.system.words(line.text)
+            if fields.len() > 1 { names.insert(translator.parse_hex(fields[0])?, fields[1].clone()) }
+        }
+        let sync = translator.sync_lists(database.replacements)?
+        Original { rom, database, program, sync, names }
+    } catch { error => fail failed(move error) }
+}
+
+pub fn Original.code(original: Original) -> Code fails { dev.Failure } {
+    Code.new(original.program, original.database) catch { error => fail failed(move error) }
+}
+
+/// Prints the functions that can be converted now, easiest first.
+pub fn print_next(most: str) needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+    let most = dev.system.parse_number(most)?
+    let original = Original.read()?
+    let code = original.code()?
+    let done: Set<i64> = []
+    for entry in original.sync.keys_view() { done.insert(entry) }
+    Checkable.new(code, original.rom.len()).print_next(done, original.names, most)?
+}
+
+/// Prints where a function may let an interrupt in, and how long it runs between those points.
+pub fn print_sync_points(entry: str) needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+    let original = Original.read()?
+    let entry = translator.parse_hex(entry) catch { error => fail failed(move error) }
+    let code = original.code()?
+    let problems = Checkable.new(code, original.rom.len()).problems(entry)
+    let .Some(function) = code.function(entry) else { fail dev.Failure { message: "not eligible: ${problems[0]}" } }
+    if !problems.is_empty() { fail dev.Failure { message: "not eligible: ${std.text.join(problems, "; ")}" } }
+    let name = original.names.get_cloned(entry) ?? "-"
+    print_points(Leaf.new(function), original.program, name, original.sync.get_cloned(entry) ?? [])?
+}

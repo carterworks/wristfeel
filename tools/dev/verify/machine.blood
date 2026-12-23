@@ -1,0 +1,427 @@
+/// Runs instructions on a machine of which only some bits are known.
+namespace dev.verify
+
+const RAM_START: u32 = 0xE0_0000
+const LARGEST_ROM: u32 = 0x40_0000
+
+/// The original faults here, so no valid run gets any further.
+@derive(Copy)
+pub struct Fault {}
+
+@derive(Copy, Eq)
+pub struct Value { priv bits: u32 = 0, priv known: u32 = 0 }
+
+pub fn Value.exactly(bits: u32) -> Value { Value { bits, known: std.u32.MAX } }
+
+/// Unknown when `bits` is none.
+priv fn Value.of(bits: Option<u32>) -> Value { if bits is .Some(bits) { Value.exactly(bits) } else { Value {} } }
+
+pub fn Value.low(value: Value, width: u32) -> Option<u32> {
+    let mask = low_bits(width)
+    if value.known & mask == mask { .Some(value.bits & mask) } else { .None }
+}
+
+pub fn Value.with_low(value: Value, low: Value, width: u32) -> Value {
+    let mask = low_bits(width)
+    Value { bits: value.bits & ~mask | low.bits & mask, known: value.known & ~mask | low.known & mask }
+}
+
+priv fn Value.word_extended(value: Value) -> Value {
+    if value.low(16) is .Some(low) { Value.exactly(low.to_i16().to_u32()) } else { Value {} }
+}
+
+priv fn Value.join(value: Value, other: Value) -> Value {
+    let known = value.known & other.known & ~(value.bits ^ other.bits)
+    Value { bits: value.bits & known, known }
+}
+
+/// Whether a bit is set, when it is known.
+priv fn Value.bit(value: Value, number: u32) -> Option<bool> {
+    if value.known >> number & 1 != 0 { .Some(value.bits >> number & 1 != 0) } else { .None }
+}
+
+pub fn Value.may_be_zero(value: Value, width: u32) -> bool { value.bits & value.known & low_bits(width) == 0 }
+
+priv fn Value.and(value: Value, other: Value) -> Value {
+    let zeros = value.known & ~value.bits | other.known & ~other.bits
+    Value { bits: value.bits & other.bits, known: value.known & other.known | zeros }
+}
+
+priv fn Value.or(value: Value, other: Value) -> Value {
+    let bits = value.bits | other.bits
+    Value { bits, known: value.known & other.known | bits }
+}
+
+priv fn Value.xor(value: Value, other: Value) -> Value {
+    let known = value.known & other.known
+    Value { bits: (value.bits ^ other.bits) & known, known }
+}
+
+@derive(Copy, Eq)
+priv struct KnownFlags {
+    x: Option<bool> = .None
+    n: Option<bool> = .None
+    z: Option<bool> = .None
+    v: Option<bool> = .None
+    c: Option<bool> = .None
+}
+
+@derive(Copy, Eq)
+pub struct Machine {
+    /// D0-D7, then A0-A7.
+    priv registers: [Value; 16]
+    priv flags: KnownFlags
+}
+
+/// Where an operand is, its address computed.
+@derive(Copy)
+priv enum Located {
+    Register(u64)
+    Memory(u32)
+    SomewhereInMemory
+    Immediate(u32)
+}
+
+priv fn address_register(number: u8) -> u64 { 8 + number.to_u64() }
+
+priv fn joined(one: Option<bool>, other: Option<bool>) -> Option<bool> { if one == other { one } else { .None } }
+
+priv fn fits(known: Option<bool>, flag: bool) -> bool { (known ?? flag) == flag }
+
+pub fn Machine.unknown() -> Machine { Machine { registers: [Value {}; 16], flags: KnownFlags {} } }
+
+pub fn Machine.join(machine: Machine, other: Machine) -> Machine {
+    let (one, two) = (machine.flags, other.flags)
+    let registers = machine.registers
+    for index in 0u64..16 { registers[index] = registers[index].join(other.registers[index]) }
+    let flags = KnownFlags {
+        x: joined(one.x, two.x),
+        n: joined(one.n, two.n),
+        z: joined(one.z, two.z),
+        v: joined(one.v, two.v),
+        c: joined(one.c, two.c),
+    }
+    Machine { registers, flags }
+}
+
+/// Whether every state `other` stands for is one of these.
+pub fn Machine.covers(machine: Machine, other: Machine) -> bool { machine.join(other) == machine }
+
+/// The ways a branch on `condition` can go.
+pub fn Machine.outcomes(machine: Machine, condition: u8) -> Vec<bool> {
+    let KnownFlags { n, z, v, c, .. } = machine.flags
+    let can_be = [false, false]
+    for flags in Flags.all() {
+        if fits(n, flags.n) && fits(z, flags.z) && fits(v, flags.v) && fits(c, flags.c) {
+            can_be[if flags.meet(condition) { 1u64 } else { 0u64 }] = true
+        }
+    }
+    let outcomes: Vec<bool> = []
+    if can_be[0] { outcomes.push(false) }
+    if can_be[1] { outcomes.push(true) }
+    outcomes
+}
+
+/// The decrement of DBcc. Returns each answer there is to whether that ends the loop.
+pub fn Machine.count_down(mut machine: Machine, register: u8) -> Vec<bool> {
+    let old = machine.registers[register.to_u64()]
+    let counter: Option<u32> = .None
+    if old.low(16) is .Some(count) { counter = .Some(count.wrapping_sub(1) & 0xFFFF) }
+    machine.registers[register.to_u64()] = old.with_low(Value.of(counter), 16)
+    if counter is .Some(count) { [count == 0xFFFF] } else { [true, false] }
+}
+
+priv fn Machine.index(machine: Machine, operand: translator.EA) -> Option<u32> {
+    let value = machine.registers[operand.xreg.to_u64() + (if operand.xareg { 8 } else { 0 })]
+    if operand.xlong { value.low(32) } else { value.word_extended().low(32) }
+}
+
+priv fn Machine.address(machine: Machine, operand: translator.EA) -> Option<u32> {
+    let base = machine.registers[address_register(operand.reg)].low(32)
+    let displacement = operand.disp.to_u32()
+    match operand.mode {
+        .Absw | .Absl | .Pcdisp => .Some(operand.value),
+        .Pcindex => .Some(operand.value.wrapping_add(machine.index(operand)?)),
+        .Index => .Some((base?).wrapping_add(displacement).wrapping_add(machine.index(operand)?)),
+        .Disp => .Some((base?).wrapping_add(displacement)),
+        .Dreg | .Areg | .Imm => .None,
+        .Ind | .Postinc | .Predec => base,
+    }
+}
+
+/// Computes the address of an operand of `bytes` bytes, stepping its register.
+priv fn Machine.locate(mut machine: Machine, operand: Option<translator.EA>, bytes: u32) -> Located {
+    let .Some(operand) = operand else { return .SomewhereInMemory }
+    let register = address_register(operand.reg)
+    let step: u32 = if bytes == 1 && operand.reg == 7 { 2 } else { bytes }
+    let address = machine.address(operand)
+    match operand.mode {
+        .Dreg => return .Register(operand.reg.to_u64()),
+        .Areg => return .Register(register),
+        .Imm => return .Immediate(operand.value),
+        .Predec => {
+            if address is .Some(old) { address = .Some(old.wrapping_sub(step)) }
+            machine.registers[register] = Value.of(address)
+        }
+        .Postinc => {
+            let next: Option<u32> = if address is .Some(old) { .Some(old.wrapping_add(step)) } else { .None }
+            machine.registers[register] = Value.of(next)
+        }
+        _ => {}
+    }
+    if address is .Some(address) { .Memory(address) } else { .SomewhereInMemory }
+}
+
+priv fn Machine.load(machine: Machine, place: Located, bytes: u32, rom: [u8]) -> Value fails { Fault } {
+    let address: u32 = match place {
+        .Register(register) => return machine.registers[register],
+        .Immediate(value) => return Value.exactly(value),
+        .SomewhereInMemory => return Value {},
+        .Memory(address) => address & 0xFF_FFFF,
+    }
+    if bytes > 1 && address & 1 != 0 || address >= LARGEST_ROM && address < RAM_START { fail Fault {} }
+    if address >= RAM_START { return Value {} }
+    let value: u32 = 0
+    for place in address.to_u64()..address.to_u64() + bytes.to_u64() {
+        value = value << 8 | (if place < rom.len() { rom[place].to_u32() } else { 0xFF })
+    }
+    Value.exactly(value)
+}
+
+priv fn Machine.store(mut machine: Machine, place: Located, bytes: u32, value: Value) fails { Fault } {
+    match place {
+        .Register(register) => {
+            machine.registers[register] = machine.registers[register].with_low(value, bytes * 8)
+        }
+        .Memory(address) => {
+            if address & 0xFF_FFFF < RAM_START || bytes > 1 && address & 1 != 0 { fail Fault {} }
+        }
+        .SomewhereInMemory | .Immediate(_) => {}
+    }
+}
+
+pub fn Machine.read(
+    mut machine: Machine,
+    operand: Option<translator.EA>,
+    bytes: u32,
+    rom: [u8],
+) -> Value fails { Fault } {
+    let place = machine.locate(operand, bytes)
+    machine.load(place, bytes, rom)?
+}
+
+priv fn Machine.set_result_flags(mut machine: Machine, result: Value, width: u32) {
+    let is_zero: Option<bool> = if result.may_be_zero(width) { .None } else { .Some(false) }
+    if result.low(width) is .Some(low) { is_zero = .Some(low == 0) }
+    let flags = KnownFlags { x: machine.flags.x, n: result.bit(width - 1), z: is_zero, v: .Some(false), c: .Some(false) }
+    machine.flags = flags
+}
+
+/// Destination plus or minus source, with the flags it sets except X.
+priv fn Machine.arithmetic(mut machine: Machine, source: Value, old: Value, width: u32, subtract: bool) -> Value {
+    let x = machine.flags.x
+    machine.flags = KnownFlags { x }
+    let .Some(source) = source.low(width) else { return Value {} }
+    let .Some(old) = old.low(width) else { return Value {} }
+    let set = if subtract { Flags.of_difference(source, old, width) } else { Flags.of_sum(source, old, width) }
+    machine.flags = KnownFlags { x, n: .Some(set.n), z: .Some(set.z), v: .Some(set.v), c: .Some(set.c) }
+    Value.exactly(if subtract { old.wrapping_sub(source) } else { old.wrapping_add(source) })
+}
+
+/// Runs one instruction that does not branch.
+pub fn Machine.run(mut machine: Machine, insn: translator.Insn, rom: [u8]) fails { Fault } {
+    let bytes = width_of(insn) / 8
+    match insn.op {
+        .Nop => {}
+        .Movea | .Lea | .Pea | .Adda | .Suba | .Cmpa => machine.run_on_address(insn, bytes, rom)?,
+        .Addq | .Subq if has_mode(insn.dst, .Areg) => machine.run_on_address(insn, bytes, rom)?,
+        .Add | .Addi | .Addq | .Sub | .Subi | .Subq | .Neg => machine.add_or_subtract(insn, bytes, rom)?,
+        .Moveq | .Move | .Clr | .Tst | .Not => machine.move_or_test(insn, bytes, rom)?,
+        .Cmp | .Cmpi => {
+            let source = machine.read(insn.src, bytes, rom)?
+            let old = machine.read(insn.dst, bytes, rom)?
+            let _ = machine.arithmetic(source, old, bytes * 8, true)
+        }
+        .And | .Andi | .Or | .Ori | .Eor | .Eori => machine.logic(insn, bytes, rom)?,
+        .Lsl | .Lsr | .Asl | .Asr => machine.shift(insn, bytes, rom)?,
+        .Btst | .Bset | .Bclr | .Bchg => machine.bit_operation(insn, rom)?,
+        .Ext | .Swap | .Mulu | .Muls | .Divu | .Divs | .Scc | .Rol | .Ror | .Roxl | .Roxr | .Addx | .Subx | .Negx
+        | .Abcd | .Sbcd | .Nbcd | .Tas | .Cmpm | .Chk | .MoveFromSr | .MoveToCcr | .OriCcr | .AndiCcr | .EoriCcr => {
+            machine.forget_operands(insn)
+        }
+        .Exg | .Movem | .Illegal | .OriSr | .AndiSr | .EoriSr | .MoveToSr | .MoveUsp | .Movep | .Link | .Unlk | .Reset
+        | .Stop | .Trap | .Trapv | .Jsr | .Jmp | .Bsr | .Bra | .Bcc | .Dbcc | .Rts | .Rte | .Rtr => {
+            machine = Machine.unknown()
+        }
+    }
+}
+
+priv fn Machine.run_on_address(mut machine: Machine, insn: translator.Insn, bytes: u32, rom: [u8]) fails { Fault } {
+    if insn.op == .Pea {
+        let stack = machine.registers[15].low(32)
+        if stack is .Some(old) { stack = .Some(old.wrapping_sub(4)) }
+        machine.registers[15] = Value.of(stack)
+        return
+    }
+    let register = address_register(if insn.dst is .Some(operand) { operand.reg } else { 0 })
+    if insn.op == .Lea {
+        let address: Option<u32> = .None
+        if insn.src is .Some(operand) { address = machine.address(operand) }
+        machine.registers[register] = Value.of(address)
+        return
+    }
+    let is_quick = insn.op is .Addq | .Subq
+    let source = machine.read(insn.src, bytes, rom)?
+    if bytes == 2 && !is_quick { source = source.word_extended() }
+    if insn.op == .Movea {
+        machine.registers[register] = source
+        return
+    }
+    let flags = machine.flags
+    let subtract = insn.op is .Suba | .Subq | .Cmpa
+    let old = machine.registers[register]
+    let result = machine.arithmetic(source, old, 32, subtract)
+    if insn.op != .Cmpa {
+        machine.registers[register] = result
+        machine.flags = flags
+    }
+}
+
+priv fn Machine.add_or_subtract(mut machine: Machine, insn: translator.Insn, bytes: u32, rom: [u8]) fails { Fault } {
+    let source = machine.read(insn.src, bytes, rom)?
+    let subtract = insn.op is .Sub | .Subi | .Subq | .Neg
+    let place = machine.locate(insn.dst, bytes)
+    let old = machine.load(place, bytes, rom)?
+    if insn.op == .Neg {
+        source = old
+        old = Value.exactly(0)
+    }
+    let result = machine.arithmetic(source, old, bytes * 8, subtract)
+    machine.flags.x = machine.flags.c
+    machine.store(place, bytes, result)?
+}
+
+priv fn Machine.move_or_test(mut machine: Machine, insn: translator.Insn, bytes: u32, rom: [u8]) fails { Fault } {
+    let width: u32 = if insn.op == .Moveq { 32 } else { bytes * 8 }
+    if insn.op == .Not {
+        let place = machine.locate(insn.dst, bytes)
+        let old = machine.load(place, bytes, rom)?
+        let result = Value { bits: ~old.bits & old.known, known: old.known }
+        machine.set_result_flags(result, width)
+        machine.store(place, bytes, result)?
+        return
+    }
+    let value = Value.exactly(0)
+    // TST has only a destination, and the moves have a source.
+    if insn.op != .Clr { value = machine.read(if insn.src.is_some() { insn.src } else { insn.dst }, bytes, rom)? }
+    if insn.op != .Tst {
+        let place = machine.locate(insn.dst, width / 8)
+        machine.store(place, width / 8, value)?
+    }
+    machine.set_result_flags(value, width)
+}
+
+priv fn Machine.logic(mut machine: Machine, insn: translator.Insn, bytes: u32, rom: [u8]) fails { Fault } {
+    let source = machine.read(insn.src, bytes, rom)?
+    let place = machine.locate(insn.dst, bytes)
+    let old = machine.load(place, bytes, rom)?
+    let result = match insn.op {
+        .And | .Andi => old.and(source),
+        .Or | .Ori => old.or(source),
+        _ => old.xor(source),
+    }
+    machine.set_result_flags(result, bytes * 8)
+    machine.store(place, bytes, result)?
+}
+
+/// The number that counts bits, of which only the lowest `width` matter.
+priv fn Machine.count(machine: Machine, operand: translator.EA, width: u32) -> Option<u32> {
+    if operand.mode == .Imm { return .Some(operand.value) }
+    machine.registers[operand.reg.to_u64()].low(width)
+}
+
+priv fn Machine.shift(mut machine: Machine, insn: translator.Insn, bytes: u32, rom: [u8]) fails { Fault } {
+    let width = bytes * 8
+    let count: Option<u32> = .Some(1)
+    if insn.src is .Some(source) { count = machine.count(source, 6) }
+    let place = machine.locate(insn.dst, bytes)
+    let old = machine.load(place, bytes, rom)?
+    let .Some(count) = count else {
+        machine.flags = KnownFlags {}
+        machine.store(place, bytes, Value {})?
+        return
+    }
+    let mask = low_bits(width)
+    let Shifted { value, out, overflow } = shifted(
+        insn.op,
+        Value { bits: old.bits & mask, known: old.known & mask },
+        width,
+        count & 63,
+    )
+    machine.set_result_flags(value, width)
+    machine.flags.v = overflow
+    if count & 63 > 0 {
+        machine.flags.c = out
+        machine.flags.x = out
+    }
+    machine.store(place, bytes, value)?
+}
+
+priv fn Machine.bit_operation(mut machine: Machine, insn: translator.Insn, rom: [u8]) fails { Fault } {
+    let bytes: u32 = if has_mode(insn.dst, .Dreg) { 4 } else { 1 }
+    let number: Option<u32> = .None
+    if insn.src is .Some(source) { number = machine.count(source, 8) }
+    let place = machine.locate(insn.dst, bytes)
+    let old = machine.load(place, bytes, rom)?
+    let result = Value {}
+    machine.flags.z = .None
+    if number is .Some(number) {
+        let number = number % (bytes * 8)
+        if old.bit(number) is .Some(is_set) { machine.flags.z = .Some(!is_set) }
+        let bit: u32 = 1 << number
+        result = match insn.op {
+            .Bset => old.or(Value.exactly(bit)),
+            .Bclr => old.and(Value.exactly(~bit)),
+            _ => old.xor(Value.exactly(bit)),
+        }
+    }
+    if insn.op != .Btst { machine.store(place, bytes, result)? }
+}
+
+/// For an instruction that changes only its operands and the flags, but whose result is not modelled.
+priv fn Machine.forget_operands(mut machine: Machine, insn: translator.Insn) {
+    machine.flags = KnownFlags {}
+    for operand in operands(insn) {
+        if operand.mode is .Postinc | .Predec { machine.registers[address_register(operand.reg)] = Value {} }
+    }
+    if insn.dst is .Some(operand) && operand.mode == .Dreg { machine.registers[operand.reg.to_u64()] = Value {} }
+}
+
+@derive(Copy)
+priv struct Shifted {
+    value: Value
+    /// The last bit shifted out.
+    out: Option<bool> = .Some(false)
+    overflow: Option<bool> = .Some(false)
+}
+
+priv fn shifted(op: translator.Op, value: Value, width: u32, count: u32) -> Shifted {
+    let done = Shifted { value }
+    let mask = low_bits(width)
+    let top: u32 = 1 << (width - 1)
+    for _ in 0..count {
+        let Value { bits, known } = done.value
+        if op is .Lsl | .Asl {
+            done.out = done.value.bit(width - 1)
+            done.value = Value { bits: bits << 1 & mask, known: (known << 1 | 1) & mask }
+            let new = done.value.bit(width - 1)
+            let changes_sign: Option<bool> = if done.out.is_some() && new.is_some() { .Some(done.out != new) } else { .None }
+            if op == .Asl && done.overflow != .Some(true) && changes_sign != .Some(false) { done.overflow = changes_sign }
+        } else {
+            done.out = done.value.bit(0)
+            let sign = if op == .Asr { Value { bits: bits & top, known: known & top } } else { Value { bits: 0, known: top } }
+            done.value = Value { bits: bits >> 1 | sign.bits, known: known >> 1 | sign.known }
+        }
+    }
+    done
+}
