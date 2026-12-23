@@ -1,0 +1,67 @@
+/// The 68000's memory as the game sees it: ROM, RAM, and the devices in between.
+namespace game
+
+pub const ROM_SPACE: u32 = 0x40_0000
+pub const RAM_BYTES: u32 = 0x1_0000
+priv const DEVICES: u32 = 0xA0_0000
+priv const RAM_START: u32 = 0xE0_0000
+priv const NOTHING: u8 = 0xFF
+
+@inline
+priv fn rom_byte(m: Machine, address: u32) -> u8 {
+    if address < m.rom_size { m.rom[address & (ROM_SPACE - 1)] } else { NOTHING }
+}
+
+@inline
+pub fn word_of(high: u8, low: u8) -> u16 { high.to_u16() << 8 | low.to_u16() }
+
+@inline
+pub fn read_byte(mut m: Machine, address: u32) -> u8 needs { Game } {
+    let place = address & ADDRESS_BITS
+    if place >= RAM_START { return m.ram[place & 0xFFFF] }
+    if place < ROM_SPACE { return rom_byte(m, place) }
+    if place < DEVICES { return NOTHING }
+    Game.read_device_byte(mut m, place)
+}
+
+@inline
+pub fn read_word(mut m: Machine, address: u32) -> u16 needs { Game } {
+    let place = address & ADDRESS_BITS
+    if place >= RAM_START { return word_of(m.ram[place & 0xFFFF], m.ram[(place + 1) & 0xFFFF]) }
+    if place < ROM_SPACE { return word_of(rom_byte(m, place), rom_byte(m, place + 1)) }
+    if place < DEVICES { return 0xFFFF }
+    Game.read_device_word(mut m, place)
+}
+
+@inline
+pub fn read_long(mut m: Machine, address: u32) -> u32 needs { Game } {
+    let high = read_word(mut m, address).to_u32()
+    high << 16 | read_word(mut m, address.wrapping_add(2)).to_u32()
+}
+
+@inline
+pub fn write_byte(mut m: Machine, address: u32, value: u8) needs { Game } {
+    let place = address & ADDRESS_BITS
+    if place >= RAM_START {
+        m.ram[place & 0xFFFF] = value
+    } else if place >= DEVICES {
+        Game.write_device_byte(mut m, place, value)
+    }
+}
+
+@inline
+pub fn write_word(mut m: Machine, address: u32, value: u16) needs { Game } {
+    let place = address & ADDRESS_BITS
+    if place >= RAM_START {
+        m.ram[place & 0xFFFF] = (value >> 8).to_u8()
+        m.ram[(place + 1) & 0xFFFF] = value.to_u8()
+    } else if place >= DEVICES {
+        Game.write_device_word(mut m, place, value)
+    }
+}
+
+@inline
+pub fn write_long(mut m: Machine, address: u32, value: u32) needs { Game } {
+    write_word(mut m, address, (value >> 16).to_u16())
+    write_word(mut m, address.wrapping_add(2), value.to_u16())
+}

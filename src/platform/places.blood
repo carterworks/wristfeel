@@ -1,0 +1,100 @@
+/// The types of the names in db/names: a name knows its address and its size.
+namespace game
+
+/// A value of the size that an instruction works on.
+pub trait Operand {
+    fn sign_bit(value: Self) -> u32
+    fn zero_extended(value: Self) -> u32
+    fn truncated(value: u32) -> Self
+}
+
+impl Operand for u8 {
+    @inline
+    fn sign_bit(_value: u8) -> u32 { 0x80 }
+    @inline
+    fn zero_extended(value: u8) -> u32 { value.to_u32() }
+    @inline
+    fn truncated(value: u32) -> u8 { value.to_u8() }
+}
+
+impl Operand for u16 {
+    @inline
+    fn sign_bit(_value: u16) -> u32 { 0x8000 }
+    @inline
+    fn zero_extended(value: u16) -> u32 { value.to_u32() }
+    @inline
+    fn truncated(value: u32) -> u16 { value.to_u16() }
+}
+
+impl Operand for u32 {
+    @inline
+    fn sign_bit(_value: u32) -> u32 { 0x8000_0000 }
+    @inline
+    fn zero_extended(value: u32) -> u32 { value }
+    @inline
+    fn truncated(value: u32) -> u32 { value }
+}
+
+@inline
+priv fn load<T: std.Copy + Operand>(mut m: Machine, address: u32) -> T needs { Game } {
+    let nothing: T = Operand.truncated(0)
+    let sign = Operand.sign_bit(nothing)
+    Operand.truncated(if sign == 0x80 {
+        read_byte(mut m, address).to_u32()
+    } else if sign == 0x8000 {
+        read_word(mut m, address).to_u32()
+    } else {
+        read_long(mut m, address)
+    })
+}
+
+@inline
+priv fn store<T: std.Copy + Operand>(mut m: Machine, address: u32, value: T) needs { Game } {
+    let sign = Operand.sign_bit(value)
+    let bits = Operand.zero_extended(value)
+    if sign == 0x80 {
+        write_byte(mut m, address, bits.to_u8())
+    } else if sign == 0x8000 {
+        write_word(mut m, address, bits.to_u16())
+    } else {
+        write_long(mut m, address, bits)
+    }
+}
+
+/// A variable in RAM.
+@derive(Copy)
+pub struct Variable<T> { pub address: u32 }
+
+@inline
+pub fn Variable.read<T: std.Copy + Operand>(variable: Variable<T>, mut m: Machine) -> T needs { Game } {
+    load(mut m, variable.address)
+}
+
+@inline
+pub fn Variable.write<T: std.Copy + Operand>(variable: Variable<T>, mut m: Machine, value: T) needs { Game } {
+    store(mut m, variable.address, value)
+}
+
+/// A field of the records that begin at a `base`.
+@derive(Copy)
+pub struct Field<T> { pub offset: u32 }
+
+/// The field's address, for an instruction of another size.
+@inline
+pub fn Field.of<T>(field: Field<T>, base: u32) -> u32 { base.wrapping_add(field.offset) }
+
+@inline
+pub fn Field.read<T: std.Copy + Operand>(field: Field<T>, mut m: Machine, base: u32) -> T needs { Game } {
+    load(mut m, field.of(base))
+}
+
+@inline
+pub fn Field.write<T: std.Copy + Operand>(field: Field<T>, mut m: Machine, base: u32, value: T) needs { Game } {
+    store(mut m, field.of(base), value)
+}
+
+/// `value` with its sign changed. The lowest number stays as it is.
+@inline
+pub fn negated<T: std.Copy + Operand>(value: T) -> T {
+    Operand.truncated(0u32.wrapping_sub(Operand.zero_extended(value)))
+}

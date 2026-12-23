@@ -1,0 +1,212 @@
+/// The 68000's registers and flags, and the steps that hand-written functions are made of.
+namespace game
+
+pub const REFRESH_PERIOD_MCLK: i64 = 128 * 7
+pub const ADDRESS_BITS: u32 = 0xFF_FFFF
+
+@repr(C)
+@derive(Copy)
+pub struct Register { value: u32 = 0 }
+
+@inline
+pub fn Register.long(register: Register) -> u32 { register.value }
+
+@inline
+pub fn Register.word(register: Register) -> u16 { register.value.to_u16() }
+
+@inline
+pub fn Register.byte(register: Register) -> u8 { register.value.to_u8() }
+
+@inline
+pub fn Register.set_long(mut register: Register, value: u32) { register.value = value }
+
+/// Keeps the high word.
+@inline
+pub fn Register.set_word(mut register: Register, value: u16) {
+    register.value = register.value & 0xFFFF_0000 | value.to_u32()
+}
+
+/// Keeps the other three bytes.
+@inline
+pub fn Register.set_byte(mut register: Register, value: u8) {
+    register.value = register.value & 0xFFFF_FF00 | value.to_u32()
+}
+
+@inline
+pub fn Register.advance(mut register: Register, bytes: u32) {
+    register.value = register.value.wrapping_add(bytes)
+}
+
+/// Hand-written functions compare values, not flags, so they can set one but not read it.
+@repr(C)
+@derive(Copy)
+pub struct Flag { bit: u8 = 0 }
+
+@inline
+pub fn Flag.set(mut flag: Flag, is_set: bool) { flag.bit = if is_set { 1 } else { 0 } }
+
+/// `value` shifted left by one, with this flag as its new lowest bit.
+@inline
+pub fn Flag.shifted_into(flag: Flag, value: u32) -> u32 { value << 1 | flag.bit.to_u32() }
+
+/// The translator declares it as `struct cpu`.
+@repr(C)
+pub struct Cpu {
+    pub d: [Register; 8] = [Register {}; 8]
+    pub a: [Register; 8] = [Register {}; 8]
+    pc: u32 = 0
+    user_stack: u32 = 0
+    pub x: Flag = Flag {}
+    pub n: Flag = Flag {}
+    pub z: Flag = Flag {}
+    pub v: Flag = Flag {}
+    pub c: Flag = Flag {}
+    interrupt_mask: u8 = 0
+    is_supervisor: u8 = 0
+    irq: u8 = 0
+    /// Master clocks since the start of the frame.
+    cycles: i64 = 0
+    cycle_end: i64 = 0
+    pending: i64 = 0
+    refresh_deadline: i64 = 0
+    instruction: u32 = 0
+    jump_from: u32 = 0
+    jump_kind: u8 = 0
+}
+
+/// What the program around the game does for the functions of the game.
+pub extern service Game {
+    /// Lets the machine catch up before the instruction at `pc`. Returns whether an interrupt handler dropped the
+    /// caller's return address, so that the caller must return at once.
+    fn catch_up(mut m: Machine, pc: u32) -> i32 = "m68k_sync"
+    fn stop_at_divide(mut m: Machine, pc: u32) = "game_divide_by_zero"
+    fn read_device_byte(mut m: Machine, address: u32) -> u8 = "io_read8"
+    fn read_device_word(mut m: Machine, address: u32) -> u16 = "io_read16"
+    fn write_device_byte(mut m: Machine, address: u32, value: u8) = "io_write8"
+    fn write_device_word(mut m: Machine, address: u32, value: u16) = "io_write16"
+}
+
+/// How a function ends. Only `rts` and `jump` make one, so none can forget to.
+@derive(Copy)
+pub struct Exit { priv is_jump: bool }
+
+/// Whether the caller is to jump to `pc`.
+@inline
+pub fn Exit.goes_on(exit: Exit) -> bool { exit.is_jump }
+
+/// An interrupt handler dropped the return address, so every function up to the handler's caller returns at once.
+@derive(Copy)
+pub struct Dropped {}
+
+@inline
+pub fn Machine.settle_pending(mut m: Machine) {
+    m.cpu.cycles += m.cpu.pending
+    m.cpu.pending = 0
+}
+
+/// Where the original's instruction at `pc` starts: an interrupt may run here.
+@inline
+pub fn Machine.sync(mut m: Machine, pc: u32) needs { Game } fails { Dropped } {
+    m.settle_pending()
+    if m.cpu.cycles >= m.cpu.cycle_end {
+        if Game.catch_up(mut m, pc) != 0 { fail Dropped {} }
+    }
+    m.cpu.instruction = pc
+}
+
+@inline
+pub fn Machine.charge(mut m: Machine, master_clocks: i64) { m.cpu.pending += master_clocks }
+
+/// The reference's refresh model, not a published 68000 timing: a long instruction, which ends `busy` master clocks
+/// after the last sync point, moves the deadline on without a charge.
+@inline
+pub fn Machine.refresh_skip(mut m: Machine, busy: i64) {
+    if m.cpu.cycles + busy >= m.cpu.refresh_deadline { m.cpu.refresh_deadline += REFRESH_PERIOD_MCLK }
+}
+
+@inline
+pub fn Machine.push(mut m: Machine, value: u32) needs { Game } {
+    let stack = m.cpu.a[7].long().wrapping_sub(4)
+    m.cpu.a[7].set_long(stack)
+    write_long(mut m, stack, value)
+}
+
+@inline
+pub fn Machine.rts(mut m: Machine) -> Exit needs { Game } {
+    let stack = m.cpu.a[7].long()
+    m.cpu.pc = read_long(mut m, stack)
+    m.cpu.a[7].advance(4)
+    Exit { is_jump: false }
+}
+
+/// Goes on at `target`, as the original's instruction at `from` does.
+@inline
+pub fn Machine.jump(mut m: Machine, target: u32, from: u32) -> Exit {
+    m.cpu.pc = target & ADDRESS_BITS
+    m.cpu.jump_from = from
+    m.cpu.jump_kind = 'j'
+    Exit { is_jump: true }
+}
+
+/// Stops the program as the original's divide at `pc` would.
+@cold
+pub fn Machine.divide_by_zero(mut m: Machine, pc: u32) needs { Game } {
+    m.cpu.instruction = pc
+    Game.stop_at_divide(mut m, pc)
+}
+
+@inline
+priv fn flag_result<T: std.Copy + Operand>(mut m: Machine, result: T) {
+    let bits = Operand.sign_bit(result)
+    m.cpu.n.set(Operand.zero_extended(result) & bits != 0)
+    m.cpu.z.set(Operand.zero_extended(result) == 0)
+}
+
+/// The flags after a move, a test or a logic instruction with this result.
+@inline
+pub fn Machine.flags_move<T: std.Copy + Operand>(mut m: Machine, result: T) {
+    flag_result(mut m, result)
+    m.cpu.v.set(false)
+    m.cpu.c.set(false)
+}
+
+/// The flags after `left + right`.
+@inline
+pub fn Machine.flags_add<T: std.Copy + Operand>(mut m: Machine, left: T, right: T) {
+    let sign = Operand.sign_bit(left)
+    let (first, second) = (Operand.zero_extended(left), Operand.zero_extended(right))
+    let sum = first.to_u64() + second.to_u64()
+    let result = sum.to_u32()
+    let is_carried = sum >= sign.to_u64() * 2
+    m.cpu.x.set(is_carried)
+    m.cpu.c.set(is_carried)
+    m.cpu.v.set((first ^ result) & (second ^ result) & sign != 0)
+    m.cpu.n.set(result & sign != 0)
+    m.cpu.z.set(result & (sign | (sign - 1)) == 0)
+}
+
+/// The flags after comparing: those of `left - right`, but X stays.
+@inline
+pub fn Machine.flags_cmp<T: std.Copy + Operand>(mut m: Machine, left: T, right: T) {
+    let sign = Operand.sign_bit(left)
+    let (first, second) = (Operand.zero_extended(left), Operand.zero_extended(right))
+    let result = first.wrapping_sub(second)
+    m.cpu.c.set(first < second)
+    m.cpu.v.set((first ^ second) & (first ^ result) & sign != 0)
+    m.cpu.n.set(result & sign != 0)
+    m.cpu.z.set(first == second)
+}
+
+/// The flags after `left - right`.
+@inline
+pub fn Machine.flags_sub<T: std.Copy + Operand>(mut m: Machine, left: T, right: T) {
+    m.flags_cmp(left, right)
+    m.cpu.x.set(Operand.zero_extended(left) < Operand.zero_extended(right))
+}
+
+@inline
+pub fn sign_extended(word: u16) -> u32 { word.to_i16().to_u32() }
+
+/// What `lea` or `movea.w` leaves in a register for an address in RAM: it extends the sign of the low word.
+@inline
+pub fn short_address(address: u32) -> u32 { sign_extended(address.to_u16()) }

@@ -1,0 +1,10 @@
+/// The whole console in one flat record, which the translated C keeps and passes to every function.
+namespace game
+
+@repr(C)
+pub struct Machine {
+    pub cpu: Cpu
+    pub ram: [u8; 0x1_0000]
+    pub rom: [u8; 0x40_0000]
+    pub rom_size: u32
+}
