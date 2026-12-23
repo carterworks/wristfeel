@@ -1,0 +1,55 @@
+namespace game
+
+pub fn routine_550_state_40_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031DF0)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(70 + 112 + 70)
+        return routine_550_map_and_draw(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(56 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x032822)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    m.cpu.d[0].set_byte(contact_countdown)
+    m.charge(84 + 84)
+    if contact_countdown == byte_37 {
+        m.flags_cmp(contact_countdown, byte_37)
+        m.charge(70)
+        m.sync(0x032852)?
+        m.charge(70)
+        return routine_550_map_and_draw(mut m)?
+    }
+    let place_37 = object.wrapping_add(0x37)
+    write_byte(mut m, place_37, contact_countdown)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let countdown_reload = read_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object), countdown_reload.wrapping_add(1))
+    level_object.STATE.write(mut m, object, 0x0E)
+    m.flags_add(countdown_reload, 1)
+    m.flags_move(contact_countdown)
+    m.charge(56 + 84 + 112 + 112 + 112 + 28)
+    if contact_countdown != 0 {
+        m.charge(70)
+        m.sync(0x032852)?
+        m.charge(70)
+        return routine_550_map_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x12)
+    LEVEL_SCRIPT_STATE.write(mut m, 0x10)
+    m.flags_move(0x10u8)
+    m.charge(56 + 112 + 140)
+    m.sync(0x032852)?
+    m.charge(70)
+    routine_550_map_and_draw(mut m)?
+}

@@ -1,0 +1,98 @@
+namespace game
+
+priv const ROUTINE_1F0_PATTERN_INDEX_BY_INDEX: u32 = 0x022882
+priv const NEXT_PATTERN_INDEXES: u32 = 0x0228A6
+priv const LIST_FOR_LEVEL_EFFECT_RECORDS_RANK_BY_WAVE_HEIGHT: u32 = 0x0228CA
+
+pub fn routine_1f0_state_18_wait_then_pick_pattern(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0226D6)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        LEVEL_EFFECT_TIMER.write(mut m, 0xB4)
+        write_byte(mut m, ROUTINE_510_PART_STATES.address, 6)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let level_effect_timer = LEVEL_EFFECT_TIMER.read(mut m)
+    let new_level_effect_timer = level_effect_timer.wrapping_sub(1)
+    LEVEL_EFFECT_TIMER.write(mut m, new_level_effect_timer)
+    m.flags_sub(level_effect_timer, 1)
+    m.charge(112)
+    if new_level_effect_timer == 0 {
+        m.charge(56 + 140)
+        m.call(code.RANDOM_NEXT_A, 0x02281C)?
+        let new_left_in_d0 = m.cpu.d[0].word() & 3
+        let routine_1f0_pattern_index = ROUTINE_1F0_PATTERN_INDEX.read(mut m)
+        let scaled_routine_1f0_pattern_index = routine_1f0_pattern_index.to_u16() << 2
+        let new_left_in_d0_2 = new_left_in_d0.wrapping_add(scaled_routine_1f0_pattern_index)
+        let entry = ROUTINE_1F0_PATTERN_INDEX_BY_INDEX.wrapping_add(sign_extended(new_left_in_d0_2))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_word(new_left_in_d0_2)
+        m.cpu.d[0].set_byte(listed)
+        let listed = m.cpu.d[0].word()
+        let new_routine_1f0_pattern_index = scaled_routine_1f0_pattern_index.wrapping_add(listed)
+        let entry = NEXT_PATTERN_INDEXES.wrapping_add(sign_extended(new_routine_1f0_pattern_index))
+        let listed_3 = read_byte(mut m, entry)
+        m.cpu.d[1].set_long(new_routine_1f0_pattern_index.to_u32())
+        m.cpu.d[5].set_byte(listed_3)
+        m.flags_add(scaled_routine_1f0_pattern_index, listed)
+        m.flags_move(listed_3)
+        m.charge(56 + 28 + 84 + 28 + 28 + 28 + 98 + 28 + 98 + 126)
+        m.call(code.ROUTINE_1F0_LOAD_COUNTER_PAIR, 0x02283A)?
+        let object_2 = m.cpu.a[0].long()
+        ROUTINE_1F0_PATTERN_INDEX.write(mut m, m.cpu.d[5].byte())
+        let left_in_d0 = m.cpu.d[0].byte()
+        level_object.SUBSTATE.write(mut m, object_2, left_in_d0.wrapping_add(1))
+        level_object.STATE.write(mut m, object_2, 5)
+        write_byte(mut m, ROUTINE_510_PART_STATES.address, 5)
+        let scene_flags = SCENE_FLAGS.read(mut m)
+        SCENE_FLAGS.write(mut m, scene_flags | 8)
+        CAMERA_Y_EFFECT_WORD.write(mut m, 0x10)
+        m.cpu.d[0].set_long(0)
+        m.cpu.d[1].set_word(9)
+        m.cpu.a[2].set_long(short_address(LEVEL_EFFECT_RECORDS))
+        m.cpu.a[3].set_long(LIST_FOR_LEVEL_EFFECT_RECORDS_RANK_BY_WAVE_HEIGHT)
+        m.flags_add(left_in_d0, 1)
+        m.flags_move(9u16)
+        m.charge(84 + 28 + 84 + 112 + 112 + 140 + 112 + 56 + 84 + 28 + 56)
+        while true {
+            m.sync(0x02286C)?
+            let at_a3 = m.cpu.a[3].long()
+            let item = read_byte(mut m, at_a3)
+            let at_a2 = m.cpu.a[2].long()
+            write_byte(mut m, at_a2, item)
+            let value = m.cpu.d[0].byte()
+            let at_a2_2 = at_a2.wrapping_add(1)
+            write_byte(mut m, at_a2_2, value)
+            let value = m.cpu.d[0].word()
+            let at_a2 = at_a2_2.wrapping_add(1)
+            write_word(mut m, at_a2, value)
+            let remaining = m.cpu.d[1].word().wrapping_sub(1)
+            m.flags_move(value)
+            m.cpu.d[1].set_word(remaining)
+            m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+            m.cpu.a[3].set_long(at_a3.wrapping_add(1))
+            m.charge(84 + 56 + 56)
+            if remaining == 0xFFFF {
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+        }
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.LEVEL_EFFECT_RECORDS_RANK_BY_WAVE_HEIGHT, 0x02287A)?
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, m.cpu.a[5].long())
+    object_slot.LAYER.write(mut m, object, frame)
+    m.flags_move(frame)
+    m.charge(140 + 112)
+    m.rts()
+}

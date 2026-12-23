@@ -1,0 +1,27 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_0312B4: u32 = 0x1DD204
+priv const SPRITE_ART_0312B4: u32 = 0x1936BA
+
+pub fn routine_448_touch_and_draw_group_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0312B4)?
+
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x0312C0)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x0312C6)?
+    let object = m.cpu.a[0].long()
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    let frame = object_slot.FRAME.read(mut m, object)
+    object_slot.FRAME.write(mut m, object, frame.wrapping_add(subphase))
+    m.cpu.d[0].set_byte(subphase)
+    m.cpu.d[2].set_long(SPRITE_ART_0312B4)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_0312B4)
+    m.flags_add(frame, subphase)
+    m.flags_move(SPRITE_ART_0312B4)
+    m.charge(84 + 112 + 84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x0312E0)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0312E0)
+}

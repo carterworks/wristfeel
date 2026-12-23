@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_4fc_dart(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x034A46)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x10)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x10 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x034A5A)?
+    m.charge(70)
+    object_interact_animate_and_draw_unless_hidden(mut m)?
+}

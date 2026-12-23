@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_94_straight_throw_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02FB86)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate | 0x80)
+    m.charge(140)
+    if substate & 0x80 == 0 {
+        object_slot.FRAME.write(mut m, object, 1)
+        object_slot.SPRITE_RECORD.write(mut m, object, 0x14)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let new_sprite_record = sprite_record.wrapping_sub(1)
+    object_slot.SPRITE_RECORD.write(mut m, object, new_sprite_record)
+    m.flags_sub(sprite_record, 1)
+    m.charge(112)
+    if new_sprite_record != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02FBA6)
+    }
+    level_object.SUBSTATE.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(56 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02FBA6)
+}

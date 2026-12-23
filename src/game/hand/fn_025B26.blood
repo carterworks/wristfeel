@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_514_state_08_knocked_away_for_good(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x025B26)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 != 0 {
+        m.charge(70)
+        return routine_514_knocked_move(mut m)?
+    }
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(56)
+    m.sync(0x025BCA)?
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFB80)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(0x0600)
+    m.charge(112 + 56 + 112)
+    if flags & 0x80 == 0 {
+        object_slot.VELOCITY_X.write(mut m, object, 0x0600)
+        m.charge(70 + 84)
+        return routine_514_knocked_move(mut m)?
+    }
+    let negative = negated(m.cpu.d[0].word())
+    object_slot.VELOCITY_X.write(mut m, object, negative)
+    m.cpu.d[0].set_word(negative)
+    m.charge(56 + 28 + 84)
+    routine_514_knocked_move(mut m)?
+}

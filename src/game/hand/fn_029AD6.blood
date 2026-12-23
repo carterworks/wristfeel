@@ -1,0 +1,56 @@
+namespace game
+
+pub fn routine_2d4_part_index_00_drift_to_player_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029AD6)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 4)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 112 + 112 + 112 + 56 + 140)
+    m.call(code.SEGMENT_ANGLE_TO_OBJECT, 0x029C66)?
+    m.cpu.d[3].set_long(0xE000)
+    m.flags_move(0xE000u32)
+    m.charge(84 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x029C72)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.flags_move(shifted_left_in_d1)
+    m.cpu.c.set(left_in_d1 >> 7 & 1 != 0)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.charge(56 + 112 + 56 + 112)
+    m.sync(0x029C76)?
+    object_slot.VELOCITY_Y.write(mut m, object, shifted_left_in_d1.to_u16())
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(84 + 84 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_2d4_held_start(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x40)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() >= 0x40 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.LAYOUT_REGION_STOP_AT_EDGES, 0x029C9E)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x029CA4)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    routine_2d4_animate_touch_and_draw(mut m)?
+}

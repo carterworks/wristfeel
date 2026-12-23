@@ -1,0 +1,24 @@
+namespace game
+
+pub fn routine_478_state_1c_hop_or_shoot(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x028378)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_478_held_start(mut m)?
+    }
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    let target = code.LEVEL_OBJECT_SUBPHASE_4_AFTER_STEP_8.wrapping_add(sign_extended(subphase.to_u16()))
+    m.cpu.d[0].set_long(subphase.to_u32())
+    m.flags_move(subphase)
+    m.charge(70 + 28 + 84 + 154)
+    m.call(target, 0x02840C)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    m.jump(code.ROUTINE_478_MOVE_TOUCH_AND_DRAW, 0x028416)
+}

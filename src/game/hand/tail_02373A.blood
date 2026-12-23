@@ -1,0 +1,21 @@
+namespace game
+
+pub fn routine_30_landed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let state_frames = state_timer_object.STATE_FRAMES.read(mut m, object)
+    m.charge(112)
+    if state_frames.to_i16() >= 2 {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        m.flags_add(state, 4)
+        m.charge(56 + 112)
+    } else {
+        m.flags_cmp(state_frames, 2)
+        m.charge(70)
+    }
+    m.sync(0x023746)?
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.flags_move(1u32)
+    m.charge(196 + 70)
+    routine_30_set_sprite_touch_and_draw(mut m)?
+}

@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_560_bounce_first_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0330F4)?
+
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0330FA)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(velocity_y, 0x58)
+    m.flags_cmp(0x01CCu16, y)
+    m.cpu.d[0].set_word(0x01CC)
+    m.charge(140 + 56 + 84)
+    if 0x01CC > y.to_i16() {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x033120)
+    }
+    level_object.Y.write(mut m, object, 0x01CC)
+    level_object.SUBSTATE.write(mut m, object, 4)
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 8)
+    m.flags_move(8u16)
+    m.charge(56 + 84 + 112 + 140 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x033120)
+}

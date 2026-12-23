@@ -1,0 +1,36 @@
+namespace game
+
+priv const ANIMATIONS_03413E: u32 = 0x034790
+
+pub fn routine_5c_scene_c_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let held_object_released = routine_5c_object.HELD_OBJECT_RELEASED.read(mut m, object)
+    m.charge(84)
+    if held_object_released != 0 {
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 70)
+    } else {
+        let player_action_phase = PLAYER_ACTION_PHASE.read(mut m)
+        m.charge(70 + 112)
+        if player_action_phase == 2 {
+            m.charge(70)
+            return routine_5c_scene_c_restart_and_draw(mut m)?
+        }
+        let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+        m.flags_cmp(blink_mask, 0x012C)
+        m.charge(56 + 112)
+        if blink_mask.to_i16() >= 0x012C {
+            m.charge(56)
+            return routine_5c_scene_c_restart_and_draw(mut m)?
+        }
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_5C_PLACE_HELD_OBJECT, 0x034168)?
+    m.cpu.a[1].set_long(ANIMATIONS_03413E)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x034174)?
+    m.charge(70)
+    routine_5c_draw(mut m)?
+}

@@ -1,0 +1,50 @@
+namespace game
+
+pub fn routine_458_stomp_jump(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x80))
+    m.flags_add(velocity_y, 0x80)
+    m.charge(140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x031B24)?
+    let object = m.cpu.a[0].long()
+    object_slot.FRAME.write(mut m, object, 0)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.cpu.d[0].set_word(velocity_y)
+    m.charge(112 + 84)
+    if velocity_y.to_i16() < 0 {
+        m.cpu.d[0].set_word(negated(velocity_y))
+        m.flags_sub(0u16, velocity_y)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let velocity_y = m.cpu.d[0].word()
+    m.flags_cmp(velocity_y, 0x0100)
+    m.charge(56)
+    if velocity_y.to_i16() < 0x0100 {
+        object_slot.FRAME.write(mut m, object, 1)
+        m.flags_move(1u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x031B3E)?
+    let y = level_object.Y.read(mut m, object)
+    let rest_y = hop_object.REST_Y.read(mut m, object)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() >= rest_y.to_i16() {
+        level_object.Y.write(mut m, object, rest_y)
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+        m.flags_add(substate, 4)
+        m.charge(56 + 140 + 112)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(196 + 70)
+    routine_458_touch_and_draw(mut m)?
+}

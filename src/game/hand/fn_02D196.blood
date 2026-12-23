@@ -1,0 +1,60 @@
+namespace game
+
+pub fn object_check_grab_or_hurt_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02D196)?
+
+    let object_next_action = OBJECT_NEXT_ACTION.read(mut m)
+    m.flags_move(object_next_action)
+    m.charge(112)
+    if object_next_action != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let passed_d0 = m.cpu.d[0].byte()
+    OBJECT_NEXT_ACTION.write(mut m, passed_d0)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(passed_d0)
+    m.charge(70 + 112 + 56 + 140)
+    m.call(code.GRAB_TARGET_IN_REACH, 0x02D1B0)?
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 != 0 {
+        GRAB_SEARCH_ACTIVE.write(mut m, 0)
+        let player_death_latch = PLAYER_DEATH_LATCH.read(mut m)
+        PLAYER_DEATH_LATCH.write(mut m, player_death_latch | 1)
+        m.flags_move(0u8)
+        m.cpu.z.set(player_death_latch & 1 == 0)
+        m.charge(56 + 140 + 168)
+        if player_death_latch & 1 == 0 {
+            m.charge(56 + 84)
+            return m.jump(code.PLAYER_HURT_BY_OBJECT, 0x02D1C6)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.TERRAIN_TILE_LOOKUP, 0x02D1D2)?
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        OBJECT_NEXT_ACTION.write(mut m, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    let player_death_latch = PLAYER_DEATH_LATCH.read(mut m)
+    PLAYER_DEATH_LATCH.write(mut m, player_death_latch | 1)
+    m.cpu.z.set(player_death_latch & 1 == 0)
+    m.charge(56 + 168)
+    if player_death_latch & 1 == 0 {
+        m.charge(56 + 84)
+        return m.jump(code.PLAYER_HURT_BY_OBJECT, 0x02D1E0)
+    }
+    OBJECT_NEXT_ACTION.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 140 + 112)
+    m.rts()
+}

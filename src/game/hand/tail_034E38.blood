@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_4e4_return_to_camera_height(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    m.cpu.d[0].set_word(camera_y)
+    m.charge(84 + 56)
+    if camera_y.to_i16() > 0x01C0 {
+        write_byte(mut m, object_slot.BLINK_MASK.of(object), 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let new_camera_y = camera_y.wrapping_add(0xE8)
+    level_object.Y.write(mut m, object, new_camera_y)
+    level_object.SUBSTATE.write(mut m, object, 0)
+    m.cpu.d[0].set_word(new_camera_y)
+    m.flags_add(camera_y, 0xE8)
+    m.flags_move(0u8)
+    m.charge(56 + 56 + 84 + 112 + 70 + 112)
+    m.rts()
+}

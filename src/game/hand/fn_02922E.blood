@@ -1,0 +1,12 @@
+namespace game
+
+priv const ANIMATIONS_02922E: u32 = 0x029252
+
+pub fn object_animate_touch_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02922E)?
+
+    m.cpu.a[1].set_long(ANIMATIONS_02922E)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02923A)?
+    object_touch_and_draw(mut m)?
+}

@@ -1,0 +1,38 @@
+namespace game
+
+priv const SCRIPT_024A22: u32 = 0x1F5E44
+
+pub fn routine_48_state_00_init_with_child(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x024A22)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_024A22)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x4000))
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.LAYER.write(mut m, object, 2)
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_add(tile_base, 0x4000)
+    m.flags_move(4u8)
+    m.charge(70 + 168 + 140 + 140 + 112 + 112 + 112)
+    m.sync(0x024BCA)?
+    object_slot.TIMER.write(mut m, object, 0x14)
+    object_slot.ANIMATION.write(mut m, object, 4)
+    object_slot.STEP_OFFSET.write(mut m, object, 3)
+    object_slot.FRAME.write(mut m, object, 0)
+    let next = object_slot.NEXT.read(mut m, object)
+    m.cpu.a[0].set_long(sign_extended(next))
+    m.cpu.a[1].set_long(sign_extended(object.to_u16()))
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 112 + 112 + 70 + 28 + 84 + 126)
+    m.call(code.ROUTINE_4C_INIT, 0x024BF0)?
+    let object = m.cpu.a[0].long()
+    object_slot.ROUTINE.write(mut m, object, 0x01FC)
+    object_slot.LAYER.write(mut m, object, 5)
+    m.cpu.a[0].set_long(sign_extended(m.cpu.a[1].word()))
+    m.flags_move(5u8)
+    m.charge(84 + 112 + 28 + 112)
+    m.rts()
+}

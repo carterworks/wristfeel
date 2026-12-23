@@ -1,0 +1,9 @@
+namespace game
+
+pub fn routine_464_state_14_free_when_area_flag_3(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03017A)?
+
+    m.cpu.a[1].set_long(short_address(LEVEL_SCRIPT_STEP.address))
+    m.charge(56)
+    routine_464_free_when_area_flag_3_body(mut m)?
+}

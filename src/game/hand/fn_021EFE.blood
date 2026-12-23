@@ -1,0 +1,36 @@
+namespace game
+
+pub fn routine_6d4_state_0c_step_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021EFE)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.BLINK_MASK.write(mut m, object, 0)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0xFE00_0000)
+        m.flags_move(0xFE00_0000u32)
+        m.charge(56 + 112 + 168)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.OBJECT_CLAMP_X_AND_STOP_AT_EDGES, 0x02205E)?
+    m.charge(126)
+    m.call(code.ROUTINE_6D4_STEP_WALK_CYCLE, 0x022062)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x10)
+    m.charge(112)
+    if blink_mask.to_i16() < 0x10 {
+        m.charge(70 + 70)
+        return routine_6d4_map_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 8)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    m.flags_move(0u32)
+    m.charge(56 + 112 + 168 + 70)
+    routine_6d4_map_and_draw(mut m)?
+}

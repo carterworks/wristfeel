@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_508_splash_fall_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F2F6)?
+    let object = m.cpu.a[0].long()
+    object_slot.FRAME.write(mut m, object, m.cpu.d[1].byte())
+    write_long(mut m, object_slot.SCREEN_X.of(object), 0)
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    m.flags_cmp(screen_y, 0x0168)
+    m.charge(84 + 168 + 112)
+    if screen_y.to_i16() >= 0x0168 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x02F30A)
+    }
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x02F31C)?
+    m.charge(140)
+    m.call(code.OBJECT_DRAW_LIST_ADD, 0x02F322)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x40))
+    m.flags_add(velocity_y, 0x40)
+    m.charge(140 + 84)
+    m.jump(code.OBJECT_INTEGRATE_VELOCITY, 0x02F328)
+}

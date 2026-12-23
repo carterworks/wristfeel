@@ -1,0 +1,70 @@
+namespace game
+
+priv const SCRIPT_02F128: u32 = 0x1FAE2C
+
+pub fn routine_98_fly_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F128)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_02F128)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        object_slot.FLAGS.write(mut m, object, 0x10)
+        object_slot.FRAME.write(mut m, object, 0)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        object_slot.TILE_BASE.write(mut m, object, 0x040E)
+        m.flags_move(0x040Eu16)
+        m.charge(56 + 168 + 168 + 112 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02F156)?
+    let start_delay = routine_98_object.START_DELAY.read(mut m, object)
+    m.charge(84)
+    if start_delay != 0 {
+        let new_start_delay = start_delay.wrapping_sub(1)
+        routine_98_object.START_DELAY.write(mut m, object, new_start_delay)
+        m.flags_sub(start_delay, 1)
+        m.charge(56 + 112)
+        if new_start_delay != 0 {
+            let object_draw_enable = read_word(mut m, OBJECT_DRAW_ENABLE.address)
+            let at_a5 = sign_extended(object_draw_enable)
+            let state = level_object.STATE.read(mut m, at_a5)
+            m.flags_cmp(state, 0x15)
+            m.cpu.a[5].set_long(at_a5)
+            m.charge(56 + 84 + 112)
+            if state != 0x15 {
+                m.charge(56 + 112)
+                return m.rts()
+            }
+            m.charge(70 + 84)
+            return m.jump(code.OBJECT_FREE, 0x02F18C)
+        }
+        m.charge(70)
+    } else {
+        m.flags_move(start_delay)
+        m.charge(70)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(112)
+    if flags & 1 != 0 {
+        m.cpu.z.set(flags & 1 == 0)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x02F18C)
+    }
+    let acceleration_x = routine_98_object.ACCELERATION_X.read(mut m, object)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_add(acceleration_x))
+    m.cpu.d[0].set_word(acceleration_x)
+    m.flags_add(velocity_x, acceleration_x)
+    m.charge(56 + 84 + 112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02F186)?
+    m.charge(126)
+    m.call(0x02F192, 0x02F18A)?
+    m.charge(112)
+    m.rts()
+}

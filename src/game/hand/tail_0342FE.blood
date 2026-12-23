@@ -1,0 +1,53 @@
+namespace game
+
+pub fn routine_5c_scene_a_chase(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let at_a1 = sign_extended(timer_limit)
+    let x = level_object.X.read(mut m, at_a1)
+    let x_2 = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_sub(x_2)
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.d[1].set_word(0x0400)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 56 + 84 + 84)
+    if x.to_i16() <= x_2.to_i16() {
+        let value = m.cpu.d[1].word()
+        m.cpu.d[0].set_word(negated(new_x))
+        m.cpu.d[1].set_word(negated(value))
+        m.flags_sub(0u16, new_x)
+        m.charge(56 + 28 + 28)
+    } else {
+        m.flags_sub(x, x_2)
+        m.charge(70)
+    }
+    let x = m.cpu.d[0].word()
+    m.flags_cmp(x, 0x10)
+    m.charge(56)
+    if x.to_i16() <= 0x10 {
+        level_object.SUBSTATE.write(mut m, object, 0x14)
+        m.cpu.d[1].set_word(0)
+        m.flags_move(0x14u8)
+        m.charge(56 + 56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x034324)?
+    let x = level_object.X.read(mut m, object)
+    m.charge(112)
+    if x.to_i16() >= 0x16EB {
+        level_object.SUBSTATE.write(mut m, object, 0x14)
+        level_object.X.write(mut m, object, 0x16EB)
+        m.cpu.d[1].set_word(0)
+        m.charge(56 + 56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[1].word()
+    object_slot.VELOCITY_X.write(mut m, object, value)
+    m.flags_move(value)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x034346)?
+    m.charge(70)
+    routine_5c_draw(mut m)?
+}

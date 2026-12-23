@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_450_slot_10_throw_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0212BC)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    level_object.SUBPHASE.write(mut m, object, subphase.wrapping_add(4))
+    object_slot.VELOCITY_X.write(mut m, object, 0xFFC0)
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFA00)
+    m.flags_add(subphase, 4)
+    m.charge(70 + 112 + 112 + 112 + 112)
+    routine_450_throw_until_floor(mut m)?
+}

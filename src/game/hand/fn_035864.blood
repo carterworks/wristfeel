@@ -1,0 +1,53 @@
+namespace game
+
+pub fn routine_408_state_28_defeated_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035864)?
+
+    let object = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, object)
+    player_object_layout.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.cpu.d[0].set_byte(0x0A)
+        m.flags_move(0x0Au8)
+        m.charge(84 + 56 + 126)
+        m.call(code.SET_OBJECT_STATE, 0x035EA4)?
+        PLAYER_ACTION_PHASE.write(mut m, 2)
+        m.flags_move(2u8)
+        m.charge(112 + 126)
+        m.call(code.OBJECT_PALETTE_LINE1_COLOURS_12_14_FROM_SIGNAL, 0x035EAE)?
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x035EAE)?
+    let object = m.cpu.a[0].long()
+    let scene_13_zone_push_disabled = read_word(mut m, SCENE_13_ZONE_PUSH_DISABLED)
+    let at_a3 = sign_extended(scene_13_zone_push_disabled)
+    let state = player_object_layout.STATE.read(mut m, at_a3)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(84 + 112)
+    if state != 0x8C {
+        let pad_override_flag = PAD_OVERRIDE_FLAG.read(mut m)
+        PAD_OVERRIDE_FLAG.write(mut m, pad_override_flag | 1)
+        m.charge(70 + 140 + 70)
+        return routine_408_copy_position(mut m)?
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010000)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 196 + 112 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x035ED0)?
+    let object = m.cpu.a[0].long()
+    let status = player_object_layout.STATUS.read(mut m, object)
+    m.charge(112)
+    if status & 1 == 0 {
+        m.charge(70 + 70)
+        return routine_408_copy_position(mut m)?
+    }
+    player_object_layout.STATE.write(mut m, object, 0x0B)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    ACTION_REPEAT_COUNT.write(mut m, 1)
+    m.charge(56 + 112 + 112 + 140 + 70)
+    routine_408_copy_position(mut m)?
+}

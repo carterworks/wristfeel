@@ -1,0 +1,9 @@
+namespace game
+
+pub fn routine_38_tick_and_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020C56)?
+
+    m.charge(126)
+    m.call(code.STATE_TIMER_OBJECT_TICK, 0x020C5A)?
+    routine_38_dispatch_on_state(mut m)?
+}

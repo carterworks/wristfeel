@@ -1,0 +1,17 @@
+namespace game
+
+pub fn object_shift_x_by_parallax(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021B9E)?
+
+    let object = m.cpu.a[0].long()
+    let passed_d0 = m.cpu.d[0].word()
+    let shifted_passed_d0 = m.cpu.d[0].word() >> 3
+    let new_passed_d0 = passed_d0.wrapping_sub(shifted_passed_d0)
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(new_passed_d0))
+    m.cpu.d[0].set_word(shifted_passed_d0)
+    m.cpu.d[1].set_word(new_passed_d0)
+    m.flags_add(x, new_passed_d0)
+    m.charge(28 + 42 + 42 + 28 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_430_state_08_float_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020ED6)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x0206FE)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 == 0 {
+        m.charge(70)
+        return patrol_object_float_up_to_range(mut m)?
+    }
+    m.charge(56 + 70)
+    patrol_object_held(mut m)?
+}

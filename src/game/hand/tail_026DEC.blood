@@ -1,0 +1,30 @@
+namespace game
+
+priv const Y_BY_BLINK_MASK_026DEC: u32 = 0x026E1A
+
+pub fn routine_298_hop(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026DEC)?
+    let object = m.cpu.a[0].long()
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    level_object.Y.write(mut m, object, state_scratch_b)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(140 + 84 + 56)
+    if blink_mask.to_i16() >= 0x0F {
+        level_object.STATE.write(mut m, object, 0x1C)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let scaled_blink_mask = blink_mask << 1
+    let entry = Y_BY_BLINK_MASK_026DEC.wrapping_add(sign_extended(scaled_blink_mask))
+    let listed = read_word(mut m, entry)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(listed))
+    INTERACTION_FLAGS.write(mut m, 0)
+    m.cpu.d[0].set_word(listed)
+    m.flags_sub(y, listed)
+    m.flags_move(0u32)
+    m.charge(28 + 98 + 112 + 196 + 70)
+    thrown_object_move_and_draw(mut m)?
+}

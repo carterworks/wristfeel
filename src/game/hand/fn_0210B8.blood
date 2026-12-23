@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_46c_thrown_leave_group(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0210B8)?
+
+    let timer = object_slot.TIMER.read(mut m, m.cpu.a[0].long())
+    m.charge(112)
+    if timer & 0x80 != 0 {
+        m.cpu.z.set(timer & 0x80 == 0)
+        m.charge(70 + 70)
+        return m.jump(code.THROWN_OBJECT_FLICKER_STEP, 0x0210C4)
+    }
+    let sprite_entry_count = SPRITE_ENTRY_COUNT.read(mut m)
+    SPRITE_ENTRY_COUNT.write(mut m, sprite_entry_count.wrapping_sub(1))
+    m.flags_sub(sprite_entry_count, 1)
+    m.charge(56 + 112 + 70)
+    m.jump(code.THROWN_OBJECT_FLICKER_STEP, 0x0210C4)
+}

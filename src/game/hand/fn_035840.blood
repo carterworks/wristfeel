@@ -1,0 +1,55 @@
+namespace game
+
+pub fn routine_408_state_04_drop_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035840)?
+
+    let object = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, object)
+    player_object_layout.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        m.flags_move(0u32)
+        m.charge(84 + 168 + 126)
+        m.call(0x037038, 0x035954)?
+    } else {
+        m.charge(70)
+    }
+    OBJECT_DRAW_ENABLE.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(112 + 140)
+    m.call(code.OBJECT_FIXED_POSITION_APPLY_VELOCITY, 0x035960)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    let object_y_fixed = read_word(mut m, OBJECT_Y_FIXED.address)
+    m.cpu.d[0].set_word(0x8C)
+    m.charge(140 + 56 + 84)
+    if 0x8C > object_y_fixed.to_i16() {
+        m.charge(70 + 70)
+        return routine_408_copy_fixed_position(mut m)?
+    }
+    level_object.Y.write(mut m, object, 0x8C)
+    write_word(mut m, OBJECT_Y_FIXED.address, 0x8C)
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x5020)
+    m.cpu.d[0].set_word(0x30)
+    m.flags_add(velocity_y, 0x58)
+    m.flags_move(0x30u8)
+    m.charge(56 + 84 + 84 + 140 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x03598E)?
+    player_object_layout.STATE.write(mut m, m.cpu.a[0].long(), 2)
+    let frame_step_controller_countdown = read_byte(mut m, FRAME_STEP_CONTROLLER_COUNTDOWN.address)
+    m.charge(112 + 84)
+    if frame_step_controller_countdown == 0 {
+        m.charge(70 + 70)
+        return routine_408_copy_fixed_position(mut m)?
+    }
+    m.cpu.d[0].set_byte(2)
+    m.flags_move(2u8)
+    m.charge(56 + 56 + 126)
+    m.call(code.SET_OBJECT_STATE, 0x0359A2)?
+    m.charge(70)
+    routine_408_copy_fixed_position(mut m)?
+}

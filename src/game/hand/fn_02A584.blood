@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_4a8_state_08_wait_in_water(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02A584)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(56 + 70)
+        return counted_group_object_held_start(mut m)?
+    }
+    let y = level_object.Y.read(mut m, object)
+    let new_y = y.wrapping_sub(0x18)
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    m.flags_sub(y, 0x18)
+    m.flags_cmp(new_y, gameplay_shared_value)
+    m.cpu.d[0].set_word(new_y)
+    m.charge(70 + 84 + 56 + 84)
+    if new_y.to_i16() < gameplay_shared_value.to_i16() {
+        m.charge(70 + 70)
+        return routine_4a8_move_touch_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 112 + 70)
+    routine_4a8_move_touch_and_draw(mut m)?
+}

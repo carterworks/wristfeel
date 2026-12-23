@@ -1,0 +1,38 @@
+namespace game
+
+pub fn routine_298_state_24_hop_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026B90)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x40)
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    level_object.Y.write(mut m, object, state_scratch)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 140 + 140 + 168 + 112 + 112)
+    m.sync(0x026DBA)?
+    level_object.STATE.write(mut m, object, 0x28)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xEF)
+    object_slot.LAYER.write(mut m, object, 3)
+    object_slot.VELOCITY_X.write(mut m, object, 0xFF00)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.charge(112 + 140 + 112 + 112 + 112 + 84)
+    if substate != 0 {
+        m.flags_move(substate)
+        m.charge(70)
+        return routine_298_hop(mut m)?
+    }
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+    m.cpu.d[0].set_byte(0x37)
+    m.flags_sub(0u16, velocity_x)
+    m.flags_move(0x37u8)
+    m.charge(56 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x026DEC)?
+    routine_298_hop(mut m)?
+}

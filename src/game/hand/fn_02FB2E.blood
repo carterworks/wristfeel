@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_94_start_throw_from_body(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02FB2E)?
+
+    let object = m.cpu.a[0].long()
+    level_object.SUBSTATE.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[1].set_word(0xB8)
+    m.charge(112 + 56 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[0].set_word(m.cpu.d[2].word())
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x0F
+    let new_random_value_2 = new_random_value.wrapping_sub(8)
+    let new_passed_d2 = m.cpu.d[0].word().wrapping_add(new_random_value_2)
+    let saved_camera_x = SAVED_CAMERA_X.read(mut m)
+    let saved_camera_y = SAVED_CAMERA_Y.read(mut m)
+    m.cpu.d[0].set_word(new_passed_d2.wrapping_add(saved_camera_x))
+    m.cpu.d[1].set_word(saved_camera_y.wrapping_add(0xB8))
+    m.cpu.d[2].set_word(new_random_value_2)
+    m.cpu.d[7].set_long(0x088000)
+    m.flags_add(0xB8u16, saved_camera_y)
+    m.flags_move(0x088000u32)
+    m.charge(84 + 56 + 28 + 28 + 84 + 84 + 84 + 126)
+    m.call(code.OBJECT_LAUNCH_TOWARD_WITH_RETURN_SPEED, 0x02FB60)?
+    let object = m.cpu.a[0].long()
+    let at_a5 = m.cpu.a[5].long()
+    let x = level_object.X.read(mut m, at_a5)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a5)
+    level_object.Y.write(mut m, object, y)
+    m.flags_move(y)
+    m.charge(140 + 140 + 112)
+    m.rts()
+}

@@ -1,0 +1,20 @@
+namespace game
+
+priv const ANIMATIONS_02C498: u32 = 0x02C4B8
+
+pub fn routine_5c8_play_once_then_free(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C498)?
+
+    m.cpu.a[1].set_long(ANIMATIONS_02C498)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x02C4A4)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x02C4AC)
+    }
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C4B2)
+}

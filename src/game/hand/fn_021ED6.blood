@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_6d4_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021ED6)?
+
+    let object = m.cpu.a[0].long()
+    write_byte(mut m, SCENE_2_WAVE_AMPLITUDE.address, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_state)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(new_state)
+    m.charge(112 + 56 + 140 + 84 + 56 + 98)
+    m.jump(code.ROUTINE_6D4_STATE_00_INIT.wrapping_add(sign_extended(new_state)), 0x021EEE)
+}

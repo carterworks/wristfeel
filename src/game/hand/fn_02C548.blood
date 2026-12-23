@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_68_state_00_init_from_parent(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C548)?
+
+    let object = m.cpu.a[0].long()
+    let previous = object_slot.PREVIOUS.read(mut m, object)
+    let at_a1 = sign_extended(previous)
+    let substate = level_object.SUBSTATE.read(mut m, at_a1)
+    level_object.SUBSTATE.write(mut m, object, substate)
+    let script = object_slot.SCRIPT.read(mut m, at_a1)
+    object_slot.SCRIPT.write(mut m, object, script)
+    let tile_base = object_slot.TILE_BASE.read(mut m, at_a1)
+    object_slot.TILE_BASE.write(mut m, object, tile_base)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(tile_base)
+    m.charge(70 + 84 + 140 + 196 + 140)
+    m.sync(0x02C66A)?
+    let layer = object_slot.LAYER.read(mut m, at_a1)
+    object_slot.LAYER.write(mut m, object, layer)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, object, y)
+    m.flags_move(y)
+    m.charge(140 + 112 + 112 + 140 + 140 + 84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x02C688)
+}

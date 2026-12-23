@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_518_follow_parent(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.OBJECT_SLOT_COPY_MIRROR_FLAG, 0x025CF2)?
+    m.charge(126)
+    m.call(code.OBJECT_PLACE_ABOVE_PARENT_BY_PARENT_MIRROR, 0x025CF6)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025CF6)
+}

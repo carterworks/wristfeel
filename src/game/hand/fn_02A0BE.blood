@@ -1,0 +1,48 @@
+namespace game
+
+pub fn routine_494_state_10_fall_until_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02A0BE)?
+
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_494_held_start(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x02A114)?
+    m.charge(140)
+    m.call(code.COUNTED_GROUP_OBJECT_SIGNAL_IF_ACT_BYTE, 0x02A11A)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if state_scratch_b != 0 {
+        m.charge(56 + 84)
+        if y.to_i16() <= state_scratch_b.to_i16() {
+            m.charge(70)
+            return routine_494_fall_speed_up_and_draw(mut m)?
+        }
+        level_object.STATE.write(mut m, object, 0x14)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+        level_object.Y.write(mut m, object, state_scratch_b)
+        m.flags_move(state_scratch_b)
+        m.charge(84 + 112 + 168 + 140 + 70 + 70)
+        return counted_group_object_move_touch_and_draw(mut m)?
+    }
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    m.cpu.d[0].set_word(y)
+    m.charge(70 + 84 + 84)
+    if y.to_i16() < gameplay_shared_value.to_i16() {
+        m.charge(70)
+        return routine_494_fall_speed_up_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x14)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    m.flags_move(0u32)
+    m.charge(56 + 112 + 168 + 70 + 70)
+    counted_group_object_move_touch_and_draw(mut m)?
+}

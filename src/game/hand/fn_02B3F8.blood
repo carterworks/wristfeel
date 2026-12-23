@@ -1,0 +1,66 @@
+namespace game
+
+pub fn object_bounce_inside_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02B3F8)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_x = x.wrapping_sub(camera_x)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.flags_sub(x, camera_x)
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.d[3].set_word(camera_x)
+    m.charge(84 + 84 + 28 + 84)
+    if velocity_x.to_i16() < 0 {
+        m.charge(56 + 56)
+        if new_x.to_i16() <= 0x10 {
+            m.charge(70)
+            return object_bounce_off_screen_side(mut m)?
+        }
+        m.flags_cmp(new_x, 0x10)
+        m.charge(56 + 70)
+    } else {
+        m.charge(70 + 56)
+        if new_x.to_i16() > 0x0130 {
+            m.charge(56)
+            return object_bounce_off_screen_side(mut m)?
+        }
+        m.flags_cmp(new_x, 0x0130)
+        m.charge(70)
+    }
+    m.sync(0x02B424)?
+    let y = level_object.Y.read(mut m, object)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_y = y.wrapping_sub(camera_y)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_sub(y, camera_y)
+    m.cpu.d[0].set_word(new_y)
+    m.cpu.d[3].set_word(camera_y)
+    m.charge(84 + 84 + 28 + 84)
+    if velocity_y.to_i16() < 0 {
+        m.charge(56 + 56)
+        if new_y.to_i16() > 0x10 {
+            m.flags_cmp(new_y, 0x10)
+            m.charge(56 + 70 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70 + 56)
+        if new_y.to_i16() <= 0xD0 {
+            m.flags_cmp(new_y, 0xD0)
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(56)
+    }
+    object_slot.VELOCITY_Y.write(mut m, object, negated(velocity_y))
+    m.cpu.d[0].set_byte(0x2A)
+    m.flags_sub(0u16, velocity_y)
+    m.flags_move(0x2Au8)
+    m.charge(112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x02B450)?
+    m.charge(112)
+    m.rts()
+}

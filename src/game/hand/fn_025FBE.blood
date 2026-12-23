@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_520_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x025FBE)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 1)
+    let scene_3_done_flag = read_word(mut m, SCENE_3_DONE_FLAG.address)
+    level_object.X.write(mut m, object, scene_3_done_flag)
+    let routine_514_base_y = ROUTINE_514_BASE_Y.read(mut m)
+    level_object.Y.write(mut m, object, routine_514_base_y)
+    object_slot.FRAME.write(mut m, object, 0)
+    let facing = object_slot.FACING.read(mut m, object)
+    m.charge(112 + 140 + 140 + 112 + 84)
+    if facing == 0 {
+        let wide_object = object.to_u16()
+        SCENE_3_MOVING_Y.write(mut m, wide_object)
+        m.flags_move(wide_object)
+        m.charge(56 + 84 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025FE0)
+    }
+    let wide_object = object.to_u16()
+    write_word(mut m, LEVEL_EFFECT_RECORDS, wide_object)
+    m.flags_move(wide_object)
+    m.charge(70 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025FEA)
+}

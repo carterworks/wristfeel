@@ -1,0 +1,53 @@
+namespace game
+
+pub fn routine_30_lunge_until_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(0x40)
+    m.charge(56 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[0].set_word(negated(m.cpu.d[0].word()))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let negative = m.cpu.d[0].word()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_sub(negative))
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x40))
+    m.flags_add(velocity_y, 0x40)
+    m.charge(112 + 140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0234CA)?
+    let object = m.cpu.a[0].long()
+    let place_13 = object.wrapping_add(0x13)
+    let byte_13 = read_byte(mut m, place_13)
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let wide_byte = byte_13.to_u16()
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_long(wide_byte.wrapping_add(y).to_u32())
+    m.cpu.d[7].set_word(0x0E)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.flags_add(wide_byte, y)
+    m.flags_move(0x0Eu16)
+    m.charge(28 + 84 + 84 + 84 + 56 + 56 + 140)
+    m.call(0x01FBBA, 0x0234E6)?
+    let object = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() <= 0 {
+        let left_in_d3 = m.cpu.d[3].word()
+        let y = level_object.Y.read(mut m, object)
+        level_object.Y.write(mut m, object, y.wrapping_add(left_in_d3))
+        level_object.STATE.write(mut m, object, 0x14)
+        m.flags_add(y, left_in_d3)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.flags_move(1u32)
+    m.charge(196 + 70)
+    routine_30_set_sprite_touch_and_draw(mut m)?
+}

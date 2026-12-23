@@ -1,0 +1,61 @@
+namespace game
+
+pub fn routine_2d4_part_index_0c_rush_to_player_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029AE2)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 4)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let launch_velocity = read_word(mut m, routine_2d4_object.LAUNCH_VELOCITY.of(object))
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    m.cpu.d[0].set_word(launch_velocity)
+    m.cpu.d[1].set_word(countdown)
+    m.flags_move(countdown)
+    m.charge(70 + 112 + 112 + 112 + 112 + 84 + 84 + 140)
+    m.call(0x054446, 0x029B98)?
+    m.cpu.d[3].set_long(0x080000)
+    m.flags_move(0x080000u32)
+    m.charge(84 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x029BA4)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    let wide_left_in_d1 = shifted_left_in_d1.to_u16()
+    object_slot.VELOCITY_Y.write(mut m, object, wide_left_in_d1)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(wide_left_in_d1)
+    m.charge(56 + 112 + 56 + 112 + 84)
+    m.sync(0x029BAC)?
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(84 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_2d4_held_start(mut m)?
+    }
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(countdown, y)
+    m.cpu.d[0].set_word(countdown)
+    m.charge(70 + 84 + 84)
+    if countdown.to_i16() >= y.to_i16() {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.LAYOUT_REGION_STOP_AT_EDGES, 0x029BD2)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x029BD8)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    routine_2d4_animate_touch_and_draw(mut m)?
+}

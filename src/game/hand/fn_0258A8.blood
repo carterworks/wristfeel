@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_514_slot_2c_rise_above(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0258A8)?
+
+    let object = m.cpu.a[0].long()
+    let at_a4 = m.cpu.a[4].long()
+    let first_byte = read_byte(mut m, at_a4)
+    write_byte(mut m, at_a4, first_byte | 0x80)
+    m.charge(70 + 112)
+    if first_byte & 0x80 == 0 {
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        m.charge(56 + 168)
+    } else {
+        m.charge(70)
+    }
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    m.cpu.d[0].set_word(screen_y)
+    m.charge(84 + 56)
+    if screen_y.to_i16() < 0xA8 {
+        ROUTINE_510_PART_STATES.write(mut m, 0x0202_0202)
+        m.charge(56 + 168)
+    } else {
+        m.charge(70)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_sub(4))
+    m.flags_sub(velocity_y, 4)
+    m.charge(112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0259B6)?
+    let y = level_object.Y.read(mut m, m.cpu.a[0].long())
+    ROUTINE_514_BASE_Y.write(mut m, y)
+    m.cpu.d[0].set_word(y)
+    m.flags_move(y)
+    m.charge(84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0259BE)
+}

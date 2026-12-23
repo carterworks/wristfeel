@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_51c_hold_frame_0(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    object_slot.FRAME.write(mut m, m.cpu.a[0].long(), 0)
+    m.flags_move(0u8)
+    m.charge(112 + 70)
+    routine_51c_place_beside_body_and_draw(mut m)?
+}

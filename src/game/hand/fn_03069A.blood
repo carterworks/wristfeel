@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_460_slot_14_enter_play_animation(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03069A)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 112)
+    if flags & 4 == 0 {
+        m.charge(70 + 70)
+        return m.jump(code.ROUTINE_460_ANIMATE_AND_DRAW, 0x0307BC)
+    }
+    level_object.STATE.write(mut m, object, 0x10)
+    routine_460_cue_pattern_layout.CUE_VALUE.write(mut m, ROUTINE_460_CUE_PATTERN.address, 6)
+    m.cpu.a[1].set_long(short_address(ROUTINE_460_CUE_PATTERN.address))
+    m.flags_move(6u8)
+    m.charge(56 + 112 + 56 + 112 + 70)
+    m.jump(code.ROUTINE_460_ANIMATE_AND_DRAW, 0x0307BC)
+}

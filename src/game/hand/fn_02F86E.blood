@@ -1,0 +1,75 @@
+namespace game
+
+pub fn routine_94_state_08_throw_wait_for_return(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F86E)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate | 0x80)
+    m.charge(70 + 140)
+    if substate & 0x80 == 0 {
+        let at_a5 = m.cpu.a[5].long()
+        let x = level_object.X.read(mut m, at_a5)
+        level_object.X.write(mut m, object, x)
+        let y = level_object.Y.read(mut m, at_a5)
+        level_object.Y.write(mut m, object, y)
+        let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+        m.cpu.d[0].set_word(0x10)
+        m.charge(56 + 140 + 140 + 56 + 84)
+        if countdown_reload != 0 {
+            m.cpu.d[0].set_word(negated(m.cpu.d[0].word()))
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let negative = m.cpu.d[0].word()
+        let x = level_object.X.read(mut m, object)
+        level_object.X.write(mut m, object, x.wrapping_add(negative))
+        object_slot.SPRITE_RECORD.write(mut m, object, 0x0F)
+        m.flags_add(x, negative)
+        m.flags_move(0x0Fu16)
+        m.charge(112 + 112)
+    } else {
+        m.cpu.z.set(substate & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x02F984)?
+    let state = level_object.STATE.read(mut m, m.cpu.a[1].long())
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_state)
+    m.charge(84 + 56 + 56)
+    if new_state.to_u8() == 0x0A {
+        m.charge(70)
+        return routine_94_throw_cancelled_by_hit(mut m)?
+    }
+    let low_byte_of_state = new_state.to_u8()
+    m.flags_cmp(low_byte_of_state, 0x1B)
+    m.charge(84 + 56)
+    if low_byte_of_state == 0x1B {
+        m.charge(70)
+        return routine_94_throw_cancelled_by_hit(mut m)?
+    }
+    m.charge(84)
+    m.sync(0x02F99C)?
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let new_sprite_record = sprite_record.wrapping_sub(1)
+    object_slot.SPRITE_RECORD.write(mut m, object, new_sprite_record)
+    m.flags_sub(sprite_record, 1)
+    m.charge(112)
+    if new_sprite_record != 0 {
+        m.charge(84 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02F9A4)
+    }
+    level_object.STATE.write(mut m, object, 6)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFB)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x80)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFE)
+    write_long(mut m, SPAWN_SCREEN_X.address, 0)
+    m.flags_move(0u32)
+    m.charge(70 + 112 + 140 + 140 + 140 + 168 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02F9CA)
+}

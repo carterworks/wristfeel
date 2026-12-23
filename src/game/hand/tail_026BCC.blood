@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_298_surface_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 8)
+    m.charge(112)
+    if blink_mask.to_i16() >= 8 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(THROWN_OBJECT_ANIMATIONS)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x026BE6)?
+    m.charge(70)
+    surface_object_set_sprite_and_draw(mut m)?
+}

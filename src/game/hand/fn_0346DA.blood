@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_5c_slot_0346da_guard_step_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0346DA)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.FRAME.write(mut m, object, 1)
+    level_object.SUBSTATE.write(mut m, object, 8)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 112 + 112)
+    m.sync(0x033D68)?
+    let act_parameter_bytes_place = ACT_PARAMETER_BYTES.address + 3
+    write_byte(mut m, act_parameter_bytes_place, 1)
+    m.charge(112)
+    routine_5c_guard_step(mut m)?
+}

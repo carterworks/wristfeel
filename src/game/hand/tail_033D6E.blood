@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_5c_guard_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    INTERACTION_FLAGS.write(mut m, 1)
+    let scene_13_zone_push_disabled = read_byte(mut m, SCENE_13_ZONE_PUSH_DISABLED)
+    m.flags_move(scene_13_zone_push_disabled)
+    m.charge(196 + 84)
+    if scene_13_zone_push_disabled != 0 {
+        let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(56 + 112)
+        if touch_flags & 1 != 0 {
+            m.charge(56 + 70)
+            return routine_5c_guard_held_start(mut m)?
+        }
+        INTERACTION_FLAGS.write(mut m, 0x020001)
+        m.flags_move(0x020001u32)
+        m.charge(70 + 196)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.OBJECT_SUBSTATE_CLEAR_AFTER_LAST_STEP, 0x033D98)?
+    m.charge(70)
+    routine_5c_attr_and_draw(mut m)?
+}

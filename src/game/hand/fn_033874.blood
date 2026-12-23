@@ -1,0 +1,21 @@
+namespace game
+
+pub fn routine_54_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x033874)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, x)
+    object_slot.LAYER.write(mut m, object, 2)
+    object_slot.STEP_OFFSET.write(mut m, object, 0x0B)
+    object_slot.TIMER.write(mut m, object, 0x18)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    m.flags_add(tile_base, 0x6000)
+    m.charge(70 + 140 + 112 + 112 + 112 + 140)
+    m.sync(0x033A88)?
+    object_slot.SPRITE_RECORD.write(mut m, object, 0)
+    level_object.SUBPHASE.write(mut m, object, 0xFF)
+    m.charge(112 + 112)
+    routine_54_set_script_and_stop(mut m)?
+}

@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_30_state_24_pause_flipped_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02345A)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x40)
+    object_slot.FRAME.write(mut m, object, 5)
+    state_timer_object.STATE_FRAMES.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    m.flags_move(0u32)
+    m.charge(70 + 140 + 112 + 112 + 112 + 168)
+    m.sync(0x0236EC)?
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_add(state, 4)
+    m.charge(112 + 112)
+    if touch_flags & 1 != 0 {
+        level_object.STATE.write(mut m, object, 0x38)
+        m.flags_move(0x38u8)
+        m.charge(56 + 112 + 70)
+        return routine_30_held_start(mut m)?
+    }
+    let state_frames = state_timer_object.STATE_FRAMES.read(mut m, object)
+    m.charge(70 + 112)
+    if state_frames.to_i16() >= 8 {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        m.flags_add(state, 4)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.flags_move(1u32)
+    m.charge(196 + 70)
+    routine_30_set_sprite_touch_and_draw(mut m)?
+}

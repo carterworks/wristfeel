@@ -1,0 +1,25 @@
+namespace game
+
+priv const BRANCH_OFFSET_BY_SUBSTATE_029A60: u32 = 0x029AE6
+
+pub fn routine_2d4_state_04_choose_next_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029A60)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let new_substate = substate.wrapping_add(1).to_u16() & 0x0F
+    level_object.SUBSTATE.write(mut m, object, new_substate.to_u8())
+    let part_index = routine_2d4_object.PART_INDEX.read(mut m, object)
+    let scaled_part_index = part_index.to_u16() << 4
+    let new_substate_3 = new_substate.wrapping_add(scaled_part_index)
+    let entry = BRANCH_OFFSET_BY_SUBSTATE_029A60.wrapping_add(sign_extended(new_substate_3))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(new_substate_3.to_u32())
+    m.cpu.d[0].set_byte(listed)
+    let target = code.ROUTINE_2D4_PART_INDEX_00_DRIFT_TO_PLAYER_START.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    m.cpu.d[1].set_long(scaled_part_index.to_u32())
+    m.flags_add(new_substate, scaled_part_index)
+    m.flags_move(listed)
+    m.charge(70 + 28 + 28 + 84 + 28 + 56 + 84 + 84 + 42 + 56 + 28 + 98 + 98)
+    m.jump(target, 0x029AD2)
+}

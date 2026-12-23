@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_88_hidden(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    INTERACTION_FLAGS.write(mut m, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 2)
+    m.flags_move(0u32)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(112 + 196 + 140 + 112)
+    m.rts()
+}

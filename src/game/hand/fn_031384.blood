@@ -1,0 +1,65 @@
+namespace game
+
+pub fn routine_45c_state_10_carried_by_owner(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031384)?
+
+    let object = m.cpu.a[0].long()
+    let countdown_reload = read_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    m.charge(70 + 112)
+    if countdown_reload.to_i8() >= 1 {
+        m.charge(56)
+        if countdown_reload.to_i8() <= 1 {
+            level_object.STATE.write(mut m, object, 0x1C)
+            INTERACTION_FLAGS.write(mut m, 1)
+            m.flags_move(1u32)
+            m.charge(56 + 112 + 196 + 70)
+            return m.jump(code.ROUTINE_45C_TOUCH_AND_DRAW, 0x031562)
+        }
+        level_object.STATE.write(mut m, object, 0x14)
+        INTERACTION_FLAGS.write(mut m, 1)
+        m.flags_move(1u32)
+        m.charge(70 + 112 + 196 + 70)
+        return m.jump(code.ROUTINE_45C_TOUCH_AND_DRAW, 0x031576)
+    }
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let state = level_object.STATE.read(mut m, at_a1)
+    m.flags_cmp(state, 0x0C)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 84 + 112)
+    if state != 0x0C {
+        INTERACTION_FLAGS.write(mut m, 0x030001)
+        m.flags_move(0x030001u32)
+        m.charge(56 + 196 + 70)
+        return m.jump(code.ROUTINE_45C_TOUCH_AND_DRAW, 0x031590)
+    }
+    m.charge(70)
+    m.sync(0x031594)?
+    object_slot.MAPPING.write(mut m, object, 0x53)
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, y)
+    let place_before_2 = place_before.wrapping_sub(2)
+    write_word(mut m, place_before_2, x)
+    INTERACTION_FLAGS.write(mut m, 0x030001)
+    m.cpu.d[0].set_word(x)
+    m.cpu.d[1].set_word(y)
+    m.cpu.a[7].set_long(place_before_2)
+    m.flags_move(0x030001u32)
+    m.charge(112 + 84 + 84 + 56 + 56 + 196 + 126)
+    m.call(code.ROUTINE_45C_TOUCH_AND_DRAW, 0x0315B4)?
+    let object = m.cpu.a[0].long()
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let next = at_a7.wrapping_add(2)
+    let saved_2 = read_word(mut m, next)
+    level_object.X.write(mut m, object, saved)
+    level_object.Y.write(mut m, object, saved_2)
+    m.cpu.d[0].set_long(sign_extended(saved))
+    m.cpu.d[1].set_long(sign_extended(saved_2))
+    m.cpu.a[7].set_long(next.wrapping_add(2))
+    m.flags_move(saved_2)
+    m.charge(56 + 84 + 84 + 84 + 112)
+    m.rts()
+}

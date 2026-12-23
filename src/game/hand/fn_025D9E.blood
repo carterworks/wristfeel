@@ -1,0 +1,31 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_025D9E: u32 = 0x1D7B1C
+priv const SPRITE_ART_025D9E: u32 = 0x1AABB2
+
+pub fn routine_51c_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x025D9E)?
+
+    let object = m.cpu.a[0].long()
+    let scene_3_done_flag = read_word(mut m, SCENE_3_DONE_FLAG.address)
+    level_object.X.write(mut m, object, scene_3_done_flag)
+    let routine_514_base_y = ROUTINE_514_BASE_Y.read(mut m)
+    level_object.Y.write(mut m, object, routine_514_base_y)
+    object_slot.FRAME.write(mut m, object, 1)
+    let facing = object_slot.FACING.read(mut m, object)
+    m.charge(140 + 140 + 112 + 84)
+    if facing == 0 {
+        OBJECT_SCREEN_Y.write(mut m, object.to_u16())
+        object_slot.SPRITE_RECORD.write(mut m, object, 0xE820)
+        m.charge(56 + 84 + 112 + 70)
+    } else {
+        SCENE_3_MOVING_STATE.write(mut m, object.to_u16())
+        object_slot.SPRITE_RECORD.write(mut m, object, 0xE840)
+        m.charge(70 + 84 + 112)
+    }
+    m.cpu.d[2].set_long(SPRITE_ART_025D9E)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_025D9E)
+    m.flags_move(SPRITE_ART_025D9E)
+    m.charge(84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x025DD8)
+}

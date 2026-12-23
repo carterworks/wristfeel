@@ -1,0 +1,80 @@
+namespace game
+
+pub fn object_launch_toward_player_or_ahead(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026632)?
+
+    let object = m.cpu.a[0].long()
+    let level_effect_timer = LEVEL_EFFECT_TIMER.read(mut m)
+    let at_a5 = sign_extended(level_effect_timer)
+    let x = level_object.X.read(mut m, at_a5)
+    let x_2 = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    let new_x = x_2.wrapping_sub(x)
+    m.cpu.d[0].set_word(x)
+    m.cpu.d[1].set_word(y)
+    m.cpu.d[2].set_word(new_x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(56 + 84 + 84 + 84 + 84 + 28)
+    if new_x.to_i16() < 0 {
+        m.cpu.d[2].set_word(negated(new_x))
+        m.flags_sub(0u16, new_x)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(x_2, x)
+        m.charge(70)
+    }
+    m.sync(0x02664C)?
+    let x_3 = m.cpu.d[2].word()
+    m.charge(56)
+    if x_3.to_i16() < 0x38 {
+        let flags = object_slot.FLAGS.read(mut m, at_a5)
+        m.cpu.d[0].set_word(0x0160)
+        m.charge(70 + 56 + 112)
+        if flags & 0x80 == 0 {
+            let value = m.cpu.d[0].word()
+            m.cpu.d[0].set_word(negated(value))
+            m.flags_sub(0u16, value)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[0].word())
+        object_slot.VELOCITY_Y.write(mut m, object, 0x0200)
+        m.flags_move(0x0200u16)
+        m.charge(84 + 112 + 112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, at_a5)
+    m.charge(84 + 112)
+    if flags & 0x80 == 0 {
+        let x_4 = m.cpu.d[2].word()
+        m.cpu.d[0].set_word(x.wrapping_sub(x_4))
+        m.flags_sub(x, x_4)
+        m.charge(56 + 28 + 70)
+    } else {
+        let x_5 = m.cpu.d[2].word()
+        m.cpu.d[0].set_word(x.wrapping_add(x_5))
+        m.flags_add(x, x_5)
+        m.charge(70 + 28)
+    }
+    m.charge(140)
+    m.call(0x054446, 0x026668)?
+    m.cpu.d[3].set_long(0x038000)
+    m.flags_move(0x038000u32)
+    m.charge(84 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x026674)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    let wide_left_in_d1 = shifted_left_in_d1.to_u16()
+    object_slot.VELOCITY_Y.write(mut m, object, wide_left_in_d1)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(wide_left_in_d1)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 112)
+    m.rts()
+}

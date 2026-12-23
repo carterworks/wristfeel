@@ -1,0 +1,12 @@
+namespace game
+
+priv const ANIMATIONS_031CF2: u32 = 0x031D28
+
+pub fn routine_458_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031CF2)?
+
+    m.cpu.a[1].set_long(ANIMATIONS_031CF2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x031CFE)?
+    routine_458_touch_and_draw(mut m)?
+}

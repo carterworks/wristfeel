@@ -1,0 +1,38 @@
+namespace game
+
+priv const SCRIPT_023436: u32 = 0x1F7136
+priv const SPRITE_ATTRIBUTES_023436: u32 = 0x1D7A80
+priv const SPRITE_ART_023436: u32 = 0x18A000
+
+pub fn routine_30_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023436)?
+
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, frame)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_023436)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.LAYER.write(mut m, object, 2)
+    object_slot.FRAME.write(mut m, object, 4)
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(4u8)
+    m.charge(70 + 140 + 168 + 140 + 112 + 112 + 112 + 140)
+    m.call(code.OBJECT_STOP_MOTION, 0x023780)?
+    let object = m.cpu.a[0].long()
+    object_slot.SPRITE_RECORD.write(mut m, object, 0xE800)
+    object_slot.STEP_OFFSET.write(mut m, object, 4)
+    object_slot.TIMER.write(mut m, object, 0x34)
+    let x = level_object.X.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, object)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, y)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 4)
+    m.cpu.d[2].set_long(SPRITE_ART_023436)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_023436)
+    m.flags_move(SPRITE_ART_023436)
+    m.charge(112 + 112 + 112 + 140 + 140 + 140 + 84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x0237B0)
+}

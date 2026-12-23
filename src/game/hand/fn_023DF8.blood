@@ -1,0 +1,44 @@
+namespace game
+
+priv const SCRIPT_023DF8: u32 = 0x1F719E
+priv const SPRITE_RECORD_BY_INDEX: u32 = 0x024180
+priv const SPRITE_ATTRIBUTES_023DF8: u32 = 0x1D7AD0
+priv const SPRITE_ART_023DF8: u32 = 0x18C740
+
+pub fn routine_424_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023DF8)?
+
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_023DF8)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    m.cpu.d[0].set_long(frame.to_u32())
+    m.flags_add(tile_base, 0x6000)
+    m.charge(70 + 28 + 84 + 168 + 140 + 140)
+    m.sync(0x02413C)?
+    object_slot.FRAME.write(mut m, object, 1)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.LAYER.write(mut m, object, 2)
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(112 + 112 + 112 + 112 + 140)
+    m.call(code.OBJECT_STOP_MOTION, 0x02415A)?
+    let object = m.cpu.a[0].long()
+    object_slot.TIMER.write(mut m, object, 0x24)
+    object_slot.STEP_OFFSET.write(mut m, object, 0x0F)
+    let left_in_d0 = m.cpu.d[0].word()
+    let scaled_left_in_d0 = left_in_d0 << 1
+    let entry = SPRITE_RECORD_BY_INDEX.wrapping_add(sign_extended(scaled_left_in_d0))
+    let listed = read_word(mut m, entry)
+    object_slot.SPRITE_RECORD.write(mut m, object, listed)
+    m.cpu.d[0].set_word(scaled_left_in_d0)
+    m.cpu.d[2].set_long(SPRITE_ART_023DF8)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_023DF8)
+    m.flags_add(left_in_d0, left_in_d0)
+    m.flags_move(SPRITE_ART_023DF8)
+    m.charge(112 + 112 + 28 + 154 + 84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x02417A)
+}

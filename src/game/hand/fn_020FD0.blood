@@ -1,0 +1,38 @@
+namespace game
+
+pub fn routine_7c_state_08_fall_to_y_max(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020FD0)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return patrol_object_held(mut m)?
+    }
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[0].set_word(y)
+    m.flags_move(y)
+    m.charge(70 + 84)
+    m.sync(0x021046)?
+    let y_max = patrol_object.Y_MAX.read(mut m, object)
+    m.charge(84)
+    if y.to_i16() >= y_max.to_i16() {
+        level_object.STATE.write(mut m, object, 0x0C)
+        let y_max = patrol_object.Y_MAX.read(mut m, object)
+        level_object.Y.write(mut m, object, y_max)
+        let y_max = patrol_object.Y_MAX.read(mut m, object)
+        patrol_object.Y_MIN.write(mut m, object, y_max)
+        m.charge(56 + 112 + 140 + 140)
+    } else {
+        m.charge(70)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x20))
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_add(velocity_y, 0x20)
+    m.flags_move(0x020001u32)
+    m.charge(140 + 196 + 70)
+    patrol_object_move_and_draw(mut m)?
+}

@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_408_substate_04_leave_rise(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035F28)?
+
+    OBJECT_DRAW_ENABLE.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(70 + 112 + 140)
+    m.call(code.OBJECT_FIXED_POSITION_APPLY_VELOCITY, 0x035F6A)?
+    let object = m.cpu.a[0].long()
+    let object_y_fixed = read_word(mut m, OBJECT_Y_FIXED.address)
+    m.charge(112)
+    if object_y_fixed.to_i16() > -0xA0 {
+        m.charge(70 + 70)
+        return routine_408_copy_position(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 112 + 140)
+    m.call(code.OBJECT_DEFEAT, 0x035F7E)?
+    m.cpu.d[0].set_byte(0x1D)
+    m.flags_move(0x1Du8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x035F88)?
+    m.charge(70)
+    routine_408_copy_position(mut m)?
+}

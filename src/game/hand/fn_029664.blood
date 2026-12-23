@@ -1,0 +1,56 @@
+namespace game
+
+pub fn routine_2c8_slot_14_wait_for_grab_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029664)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.ANIMATION.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_add(state, 4)
+    m.flags_move(0u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 140 + 112 + 112 + 112 + 112 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        m.sync(0x029726)?
+        object_slot.BLINK_MASK.write(mut m, object, 0)
+        level_object.STATE.write(mut m, object, 0x1C)
+        object_slot.ANIMATION.write(mut m, object, 0)
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+        m.charge(112 + 112 + 112 + 112)
+        return routine_2c8_held(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x0297F8)?
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    level_object.CONTACT_COUNTDOWN.write(mut m, object, byte_37)
+    EFFECT_STEP_BYTES.write(mut m, 0x0101_0100)
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    let wide_byte_37 = byte_37.to_u16()
+    m.flags_cmp(wide_byte_37, 1)
+    m.cpu.d[0].set_long(byte_37.to_u32())
+    m.charge(140 + 168 + 28 + 84 + 56)
+    if wide_byte_37 == 1 {
+        m.charge(70)
+        return routine_2c8_animate_and_draw(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x029812)?
+    EFFECT_STEP_BYTES.write(mut m, 0x0101_0000)
+    m.charge(168 + 56)
+    if byte_37.to_u16() == 2 {
+        m.charge(70)
+        return routine_2c8_animate_and_draw(mut m)?
+    }
+    EFFECT_STEP_BYTES.write(mut m, 0x0100_0000)
+    m.charge(56 + 168)
+    routine_2c8_animate_and_draw(mut m)?
+}

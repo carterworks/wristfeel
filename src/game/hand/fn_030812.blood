@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_128_state_20_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x030812)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        level_object.STATE.write(mut m, object, 0x0C)
+        m.flags_move(0x0Cu8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x030844)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x030850)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x030860)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_move(contact_countdown)
+    m.charge(84)
+    if contact_countdown != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03086C)
+    }
+    level_object.STATE.write(mut m, object, 0x14)
+    m.flags_move(0x14u8)
+    m.charge(56 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03086C)
+}

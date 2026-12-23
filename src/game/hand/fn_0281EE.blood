@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_47c_state_04_fly_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0281EE)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 3)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(0xFE00)
+    m.charge(70 + 112 + 112 + 112 + 112 + 56 + 112)
+    if flags & 0x80 == 0 {
+        object_slot.VELOCITY_X.write(mut m, object, 0xFE00)
+        m.flags_add(state, 4)
+        m.flags_move(0xFE00u16)
+        m.charge(70 + 84)
+        return routine_47c_fly_until_wall(mut m)?
+    }
+    let value = m.cpu.d[0].word()
+    let negative = negated(value)
+    object_slot.VELOCITY_X.write(mut m, object, negative)
+    m.cpu.d[0].set_word(negative)
+    m.flags_sub(0u16, value)
+    m.flags_move(negative)
+    m.charge(56 + 28 + 84)
+    routine_47c_fly_until_wall(mut m)?
+}

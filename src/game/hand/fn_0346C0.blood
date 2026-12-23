@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_5c_slot_0346c0_scene_c_cheer_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0346C0)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    level_object.SUBSTATE.write(mut m, object, 0x20)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    m.flags_move(2u16)
+    m.charge(70 + 140 + 112 + 168 + 112)
+    m.sync(0x034022)?
+    level_object.Y.write(mut m, object, 0xB0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.charge(112 + 112)
+    routine_5c_scene_c_cheer(mut m)?
+}

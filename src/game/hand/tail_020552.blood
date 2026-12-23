@@ -1,0 +1,31 @@
+namespace game
+
+pub fn patrol_object_grabbed_at_spawn_point(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020552)?
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    level_object.X.write(mut m, object, spawn_screen_x)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    level_object.Y.write(mut m, object, spawn_screen_y)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    level_object.STATE.write(mut m, object, 0x14)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0x14u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 140 + 140 + 112 + 168 + 112 + 112)
+    if touch_flags & 1 == 0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x020586)?
+    object_slot.FRAME_TIMER.write(mut m, object, 0x7F)
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(112 + 196 + 70)
+    patrol_object_move_and_draw(mut m)?
+}

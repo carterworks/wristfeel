@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_48c_wait_for_child_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.flags_move(timer_limit)
+    m.charge(84)
+    if timer_limit == 0 {
+        level_object.STATE.write(mut m, object, 0x0C)
+        m.flags_move(0x0Cu8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(THROWN_OBJECT_ANIMATIONS)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0277F2)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    thrown_object_move_and_draw(mut m)?
+}

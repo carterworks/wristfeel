@@ -1,0 +1,42 @@
+namespace game
+
+pub fn routine_5b8_substate_04_attack_c_to_middle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02AE6A)?
+
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02AE96)?
+    let object = m.cpu.a[0].long()
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let routine_5b8_side_choice = ROUTINE_5B8_SIDE_CHOICE.read(mut m)
+    m.cpu.d[0].set_word(camera_x)
+    m.charge(84 + 84)
+    if routine_5b8_side_choice == 0 {
+        let new_camera_x = camera_x.wrapping_add(0xF0)
+        let x = level_object.X.read(mut m, object)
+        m.cpu.d[0].set_word(new_camera_x)
+        m.charge(56 + 56 + 84)
+        if new_camera_x.to_i16() >= x.to_i16() {
+            m.charge(56 + 70)
+            return routine_5b8_attack_c_stop_in_middle(mut m)?
+        }
+        m.flags_add(camera_x, 0xF0)
+        m.flags_cmp(new_camera_x, x)
+        m.charge(70)
+    } else {
+        let new_camera_x = camera_x.wrapping_add(0x50)
+        let x = level_object.X.read(mut m, object)
+        m.cpu.d[0].set_word(new_camera_x)
+        m.charge(70 + 56 + 84)
+        if new_camera_x.to_i16() <= x.to_i16() {
+            m.charge(56)
+            return routine_5b8_attack_c_stop_in_middle(mut m)?
+        }
+        m.flags_add(camera_x, 0x50)
+        m.flags_cmp(new_camera_x, x)
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_5B8_CHECK_PLAYER_GRAB, 0x02AED0)?
+    m.charge(70)
+    routine_5b8_animate_and_draw(mut m)?
+}

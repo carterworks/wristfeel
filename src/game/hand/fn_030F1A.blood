@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_448_state_14_fly_off_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x030F1A)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.ANIMATION.write(mut m, object, 2)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.VELOCITY_Y.write(mut m, object, 0x0100)
+    object_slot.VELOCITY_X.write(mut m, object, 0xFE00)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_add(state, 4)
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 112 + 112 + 112 + 112 + 112)
+    routine_448_fly_off(mut m)?
+}

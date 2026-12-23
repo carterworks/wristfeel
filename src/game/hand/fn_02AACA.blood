@@ -1,0 +1,44 @@
+namespace game
+
+priv const LISTED_BY_INDEX_02AACA: u32 = 0x02AB0A
+
+pub fn routine_5b8_follow_camera_by_layer_body(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02AACA)?
+
+    let object = m.cpu.a[0].long()
+    let new_passed_d0 = m.cpu.d[0].word() & 0x1F
+    let entry = LISTED_BY_INDEX_02AACA.wrapping_add(sign_extended(new_passed_d0))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_passed_d0)
+    let at_a1 = short_address(SCENE_3_MOVING_Y_FIXED.address).wrapping_add(3)
+    write_byte(mut m, at_a1, listed)
+    m.flags_move(listed)
+    m.cpu.d[0].set_byte(listed)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(56 + 98 + 56 + 56)
+    if listed == 0 {
+        object_slot.LAYER.write(mut m, object, 3)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xEF)
+        m.flags_move(3u8)
+        m.cpu.z.set(flags & 0x10 == 0)
+        m.charge(56 + 112 + 140 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x02AAE8)?
+    object_slot.LAYER.write(mut m, object, 6)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x10)
+    let camera_dx = CAMERA_DX.read(mut m)
+    let shifted_camera_dx = (negated(camera_dx).to_i32() >> 3).to_u32()
+    let new_camera_dx = shifted_camera_dx.wrapping_add(camera_dx)
+    let position_x = object_slot.POSITION_X.read(mut m, object)
+    object_slot.POSITION_X.write(mut m, object, position_x.wrapping_add(new_camera_dx))
+    m.cpu.d[0].set_long(new_camera_dx)
+    m.cpu.d[1].set_long(camera_dx)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.flags_add(position_x, new_camera_dx)
+    m.charge(112 + 140 + 56 + 112 + 28 + 42 + 56 + 42 + 56 + 168 + 112)
+    m.rts()
+}

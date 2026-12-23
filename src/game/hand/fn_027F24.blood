@@ -1,0 +1,105 @@
+namespace game
+
+priv const ANIMATIONS_027F24: u32 = 0x0292AE
+
+pub fn routine_484_state_0c_jump_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x027F24)?
+
+    m.charge(70)
+    while true {
+        m.sync(0x0280CA)?
+        let object = m.cpu.a[0].long()
+        let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(112)
+        if touch_flags & 1 != 0 {
+            m.charge(56 + 70)
+            m.sync(0x027FA4)?
+            object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+            object_slot.ANIMATION.write(mut m, object, 2)
+            let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+            level_object.X.write(mut m, object, spawn_screen_x)
+            let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+            level_object.Y.write(mut m, object, spawn_screen_y)
+            write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+            let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+            m.flags_move(0u32)
+            m.cpu.z.set(touch_flags & 1 == 0)
+            m.charge(112 + 112 + 140 + 140 + 168 + 112)
+            if touch_flags & 1 != 0 {
+                m.cpu.a[1].set_long(ANIMATIONS_027F24)
+                m.charge(70 + 84 + 140)
+                m.call(code.OBJECT_ANIM_UPDATE, 0x027FDA)?
+                INTERACTION_FLAGS.write(mut m, 0x010001)
+                m.flags_move(0x010001u32)
+                m.charge(196 + 70)
+                return m.jump(code.ROUTINE_484_MOVE_TOUCH_AND_DRAW, 0x027FE4)
+            }
+            m.charge(56 + 70)
+            m.sync(0x027F7C)?
+            object_slot.VELOCITY_X.write(mut m, object, 0)
+            object_slot.VELOCITY_Y.write(mut m, object, 0x40)
+            object_slot.FRAME.write(mut m, object, 1)
+            object_slot.BLINK_MASK.write(mut m, object, 0)
+            level_object.STATE.write(mut m, object, 0x0C)
+            object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+            m.flags_move(0u8)
+            m.charge(112 + 112 + 112 + 112 + 112 + 112 + 70)
+            continue
+        }
+        m.charge(70)
+        break
+    }
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.charge(84)
+    if velocity_y.to_i16() <= 0 {
+        let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+        let new_blink_mask = blink_mask & 7
+        object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+        m.charge(56 + 140)
+        if new_blink_mask == 0 {
+            m.flags_move(new_blink_mask)
+            m.charge(56 + 126)
+            m.call(0x028190, 0x0280E8)?
+        } else {
+            m.charge(70)
+        }
+        let object_2 = m.cpu.a[0].long()
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object_2)
+        object_slot.VELOCITY_Y.write(mut m, object_2, velocity_y.wrapping_add(0x40))
+        INTERACTION_FLAGS.write(mut m, 0)
+        m.flags_add(velocity_y, 0x40)
+        m.flags_move(0u32)
+        m.charge(140 + 196 + 70)
+        return m.jump(code.ROUTINE_484_MOVE_TOUCH_AND_DRAW, 0x0280F8)
+    }
+    object_slot.FRAME.write(mut m, object, 1)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x18))
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_sub(8))
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_sub(velocity_x, 8)
+    m.flags_move(0x010001u32)
+    m.charge(70 + 112 + 140 + 112 + 196 + 126)
+    m.call(code.ROUTINE_484_MOVE_TOUCH_AND_DRAW, 0x02811A)?
+    m.charge(140)
+    m.call(0x04AA32, 0x028120)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.FRAME.write(mut m, object, 3)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    level_object.Y.write(mut m, object, state_scratch_b)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    object_slot.STATE_SCRATCH_B.write(mut m, object, state_scratch_b.wrapping_add(8))
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(56 + 112 + 168 + 140 + 112 + 112 + 112)
+    m.rts()
+}

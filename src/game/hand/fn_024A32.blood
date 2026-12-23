@@ -1,0 +1,27 @@
+namespace game
+
+priv const ANIMATIONS_024A32: u32 = 0x024E32
+
+pub fn routine_48_state_10_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x024A32)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112 + 70)
+        return routine_48_patrol_start(mut m)?
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_024A32)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x024B7A)?
+    m.charge(126)
+    m.call(code.OBJECT_PATROL_TURN_AT_X_BOUNDS, 0x024B7E)?
+    INTERACTION_FLAGS.write(mut m, 0x200001)
+    m.flags_move(0x200001u32)
+    m.charge(196 + 70)
+    routine_48_move_with_child_and_draw(mut m)?
+}

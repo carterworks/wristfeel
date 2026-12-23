@@ -1,0 +1,50 @@
+namespace game
+
+priv const ANIMATIONS_02C970: u32 = 0x02D150
+
+pub fn routine_70_slot_1c_bob(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C970)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_70_start_held(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x02C9CA)?
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x20 {
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+        m.flags_add(substate, 4)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask & 7
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.charge(84 + 56)
+    if new_blink_mask == 0 {
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        object_slot.VELOCITY_Y.write(mut m, object, negated(velocity_y))
+        m.flags_sub(0u16, velocity_y)
+        m.charge(56 + 112)
+    } else {
+        m.flags_move(new_blink_mask)
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02C9EA)?
+    m.cpu.a[1].set_long(ANIMATIONS_02C970)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02C9F6)?
+    INTERACTION_FLAGS.write(mut m, 0x020000)
+    m.flags_move(0x020000u32)
+    m.charge(196 + 70)
+    routine_70_touch_and_draw(mut m)?
+}

@@ -1,0 +1,38 @@
+namespace game
+
+pub fn routine_460_enter_descend(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    PAD_OVERRIDE_FLAG.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0306CC)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 56)
+    if y.to_i16() < 0x0343 {
+        let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+        object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_sub(1))
+        m.flags_sub(blink_mask, 1)
+        m.charge(70 + 112 + 70)
+        return m.jump(code.ROUTINE_460_ANIMATE_AND_DRAW, 0x0306FA)
+    }
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x78)
+    m.charge(56 + 168 + 112)
+    if blink_mask.to_i16() < 0x78 {
+        m.charge(70 + 70)
+        return m.jump(code.ROUTINE_460_ANIMATE_AND_DRAW, 0x0306FA)
+    }
+    m.cpu.d[0].set_byte(0xC3)
+    m.flags_move(0xC3u8)
+    m.charge(56 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x0306F0)?
+    let object = m.cpu.a[0].long()
+    level_object.SUBSTATE.write(mut m, object, 8)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_sub(1))
+    m.flags_sub(blink_mask, 1)
+    m.charge(112 + 112 + 70)
+    m.jump(code.ROUTINE_460_ANIMATE_AND_DRAW, 0x0306FA)
+}

@@ -1,0 +1,13 @@
+namespace game
+
+priv const BRANCHES_BY_SUBPHASE: u32 = 0x0212AC
+
+pub fn routine_450_carry_partner(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.ROUTINE_450_HOLD_PARTNER, 0x0212A2)?
+    let subphase = level_object.SUBPHASE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(subphase.to_u32())
+    m.flags_move(subphase)
+    m.charge(28 + 84 + 98)
+    m.jump(BRANCHES_BY_SUBPHASE.wrapping_add(sign_extended(subphase.to_u16())), 0x0212A8)
+}

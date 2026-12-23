@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_550_reappear_facing_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    level_object.X.write(mut m, object, m.cpu.d[0].word())
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    write_word(mut m, object_slot.FACING.of(object), facing & 0xFF)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(84 + 112 + 140 + 112)
+    if new_facing.to_i16() < 0 {
+        level_object.STATE.write(mut m, object, 0x17)
+        m.flags_move(0x17u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_550_CHECK_PLAYER_GRAB, 0x032284)?
+    m.charge(70)
+    routine_550_animate_and_draw(mut m)?
+}

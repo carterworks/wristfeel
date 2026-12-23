@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_448_state_1c_wait_closed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x030F22)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(70)
+        return routine_448_stay_open(mut m)?
+    }
+    object_slot.FRAME.write(mut m, object, 1)
+    INTERACTION_FLAGS.write(mut m, 1)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x20)
+    m.charge(56 + 112 + 196 + 112)
+    if blink_mask.to_i16() >= 0x20 {
+        m.charge(56)
+        m.sync(0x0311A2)?
+        level_object.STATE.write(mut m, object, 4)
+        m.charge(112)
+        return routine_448_stay_open(mut m)?
+    }
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_448_TOUCH_AND_DRAW_GROUP_FRAME, 0x0311C2)?
+    object_slot.SIGNAL_FLAGS.write(mut m, m.cpu.a[0].long(), 0x0101)
+    m.flags_move(0x0101u16)
+    m.charge(112 + 112)
+    m.rts()
+}

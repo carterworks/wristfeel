@@ -1,0 +1,22 @@
+namespace game
+
+priv const ANIMATIONS_023C40: u32 = 0x024EB8
+
+pub fn routine_428_play_animation_4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x20)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x20 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_023C40)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x023C5A)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x023C5A)
+}

@@ -1,0 +1,52 @@
+namespace game
+
+priv const SCRIPT_02F1CC: u32 = 0x1FAE2C
+priv const ANIMATIONS_02F1CC: u32 = 0x02F230
+
+pub fn routine_9c_play_once(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F1CC)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_02F1CC)
+        object_slot.FLAGS.write(mut m, object, 0x10)
+        object_slot.FRAME.write(mut m, object, 0)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+        object_slot.TILE_BASE.write(mut m, object, 0x040E)
+        m.flags_move(0x040Eu16)
+        m.charge(56 + 168 + 112 + 112 + 112 + 140 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02F1F8)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x02F200)
+    }
+    let step_offset = object_slot.STEP_OFFSET.read(mut m, object)
+    m.flags_move(step_offset)
+    m.charge(70 + 84)
+    if step_offset != 0 {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_HURT_PLAYER_THEN_FREE, 0x02F212)?
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_02F1CC)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02F21E)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x02F22A)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02F22A)
+}

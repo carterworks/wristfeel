@@ -1,0 +1,46 @@
+namespace game
+
+pub fn routine_564_state_04_rise_circling(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03321E)?
+
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_564_CIRCLE_STEP, 0x033284)?
+    let object = m.cpu.a[0].long()
+    let position_y = object_slot.POSITION_Y.read(mut m, object)
+    object_slot.POSITION_Y.write(mut m, object, position_y.wrapping_sub(0xE000))
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    m.flags_sub(position_y, 0xE000)
+    m.flags_cmp(difficulty_level, 2)
+    m.charge(224 + 112)
+    if difficulty_level == 2 {
+        m.charge(70)
+        return routine_564_rise_until_y_f8(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x033294)?
+    let routine_550_pass_count = ROUTINE_550_PASS_COUNT.read(mut m)
+    m.charge(112)
+    if routine_550_pass_count.to_i8() >= 5 {
+        m.charge(70)
+        return routine_564_rise_until_y_f8(mut m)?
+    }
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[0].set_word(0x0130)
+    m.charge(56 + 56 + 84)
+    if 0x0130 < y.to_i16() {
+        m.flags_cmp(0x0130u16, y)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0332C0)
+    }
+    level_object.Y.write(mut m, object, 0x0130)
+    level_object.STATE.write(mut m, object, 8)
+    let scene_3_moving_y_fixed_place = SCENE_3_MOVING_Y_FIXED.address + 3
+    let scene_3_moving_y_fixed_03 = read_byte(mut m, scene_3_moving_y_fixed_place)
+    write_byte(mut m, scene_3_moving_y_fixed_place, scene_3_moving_y_fixed_03.wrapping_add(1))
+    write_byte(mut m, ROUTINE_5B8_COUNTDOWN.address, 0)
+    OBJECT_SCREEN_X.write(mut m, 0x14)
+    m.flags_add(scene_3_moving_y_fixed_03, 1)
+    m.flags_move(0x14u16)
+    m.charge(56 + 84 + 112 + 112 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0332C0)
+}

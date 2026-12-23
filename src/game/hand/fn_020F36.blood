@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_344_dispatch_state_at_stored_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020F36)?
+
+    m.charge(126)
+    m.call(code.OBJECT_TICK_OR_FREE_WHEN_SPAWN_ENDED, 0x020F3A)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.charge(70 + 84)
+    if state != 0 {
+        let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+        level_object.X.write(mut m, object, countdown_reload)
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        level_object.Y.write(mut m, object, timer_limit)
+        m.charge(56 + 140 + 140)
+    } else {
+        m.charge(70)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    let target = code.ROUTINE_344_STATE_00_INIT_OBJECT.wrapping_add(sign_extended(state.to_u16()))
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(28 + 84 + 154)
+    m.call(target, 0x020F5A)?
+    m.charge(84)
+    routine_344_store_position_and_offset(mut m)?
+}

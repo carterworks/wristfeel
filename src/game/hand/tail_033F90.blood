@@ -1,0 +1,12 @@
+namespace game
+
+pub fn routine_5c_scene_c_stop_with_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    level_object.SUBSTATE.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(168 + 112 + 126)
+    m.call(code.ROUTINE_5C_PLACE_HELD_OBJECT, 0x033FA2)?
+    m.charge(70)
+    routine_5c_draw(mut m)?
+}

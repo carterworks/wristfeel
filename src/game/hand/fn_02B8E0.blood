@@ -1,0 +1,39 @@
+namespace game
+
+priv const LISTED_BY_STATE_02B8E0: u32 = 0x02B92C
+priv const LISTED_BY_ROUTINE_5B8_STAGE: u32 = 0x02B936
+
+pub fn routine_5b8_set_random_y_for_stage(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02B8E0)?
+
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let entry = LISTED_BY_STATE_02B8E0.wrapping_add(sign_extended(new_state))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_state)
+    m.flags_move(listed)
+    m.cpu.d[0].set_byte(listed)
+    m.charge(84 + 56 + 98)
+    if listed == 0 {
+        m.charge(56)
+        return m.jump(code.ROUTINE_5B8_SET_Y_FOR_STAGE_LOWER, 0x02B8EC)
+    }
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_5B8_SET_Y_FOR_STAGE_LOWER, 0x02B916)?
+    m.charge(140)
+    m.call(code.RANDOM_NEXT_A, 0x02B91C)?
+    let object = m.cpu.a[0].long()
+    let routine_5b8_stage = ROUTINE_5B8_STAGE.read(mut m)
+    let entry = LISTED_BY_ROUTINE_5B8_STAGE.wrapping_add(sign_extended(routine_5b8_stage))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[1].set_word(routine_5b8_stage)
+    m.cpu.d[1].set_byte(listed)
+    let new_left_in_d0 = m.cpu.d[0].word() & m.cpu.d[1].word()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(new_left_in_d0))
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.flags_add(y, new_left_in_d0)
+    m.charge(84 + 98 + 28 + 112 + 112)
+    m.rts()
+}

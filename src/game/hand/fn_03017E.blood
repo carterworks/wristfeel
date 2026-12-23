@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_464_free_when_area_flag_3_body(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03017E)?
+
+    let at_a1 = m.cpu.a[1].long()
+    let first_byte = read_byte(mut m, at_a1)
+    m.flags_cmp(first_byte, 3)
+    m.charge(84)
+    if first_byte != 3 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a3 = m.cpu.a[3].long()
+    write_word(mut m, at_a3, 0xFFFF)
+    m.flags_move(0xFFFFu16)
+    m.charge(56 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x030188)
+}

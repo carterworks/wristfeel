@@ -1,0 +1,33 @@
+namespace game
+
+priv const ANIMATIONS_023472: u32 = 0x023950
+
+pub fn routine_30_state_3c_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023472)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        m.charge(56)
+        m.sync(0x0238DA)?
+        level_object.STATE.write(mut m, object, 0x2C)
+        object_slot.FRAME.write(mut m, object, 0)
+        m.charge(112 + 112 + 70)
+    } else {
+        m.charge(70)
+        m.sync(0x0238EA)?
+        m.charge(126)
+        m.call(code.STATE_TIMER_OBJECT_PATROL_STEP, 0x0238EE)?
+        m.charge(140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0238F4)?
+        m.cpu.a[1].set_long(ANIMATIONS_023472)
+        m.charge(84 + 140)
+        m.call(code.OBJECT_ANIM_UPDATE, 0x023900)?
+    }
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(196 + 70)
+    routine_30_set_sprite_touch_and_draw(mut m)?
+}

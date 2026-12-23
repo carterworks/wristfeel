@@ -1,0 +1,58 @@
+namespace game
+
+pub fn routine_424_hover_until_player_below(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let x = level_object.X.read(mut m, object)
+    let x_2 = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let new_x = x.wrapping_sub(x_2)
+    m.flags_sub(x, x_2)
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(140 + 56 + 84 + 84)
+    if x.to_i16() < x_2.to_i16() {
+        m.charge(56)
+        m.sync(0x023E5E)?
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x80)
+        m.cpu.d[0].set_word(negated(new_x))
+        m.flags_sub(0u16, new_x)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(28 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x023E66)?
+    let x = m.cpu.d[0].word()
+    m.charge(56)
+    if x.to_i16() > 0x34 {
+        m.charge(70)
+        return routine_424_hover_bob(mut m)?
+    }
+    m.flags_cmp(x, 0x34)
+    m.charge(56)
+    m.sync(0x023E6C)?
+    let y = level_object.Y.read(mut m, object)
+    let y_2 = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    let new_y = y.wrapping_sub(y_2)
+    m.cpu.d[0].set_word(new_y)
+    m.charge(84 + 84)
+    if y.to_i16() < y_2.to_i16() {
+        m.charge(70)
+        return routine_424_hover_bob(mut m)?
+    }
+    m.charge(56 + 56)
+    if new_y.to_i16() > 0x80 {
+        m.charge(70)
+        return routine_424_hover_bob(mut m)?
+    }
+    object_slot.FRAME.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    INTERACTION_FLAGS.write(mut m, 0)
+    m.flags_add(state, 4)
+    m.flags_move(0u32)
+    m.charge(56 + 112 + 112 + 70 + 196 + 70)
+    m.jump(code.ROUTINE_424_MOVE_TOUCH_AND_DRAW, 0x023EAE)
+}

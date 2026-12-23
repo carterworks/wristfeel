@@ -1,0 +1,76 @@
+namespace game
+
+priv const VELOCITY_Y_BY_BLINK_MASK_026B8C: u32 = 0x026D16
+
+pub fn routine_298_state_20_stand(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026B8C)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        m.charge(70)
+        m.sync(0x026CE0)?
+        let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+        level_object.Y.write(mut m, object, state_scratch_b)
+        let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+        m.flags_move(state_scratch_b)
+        m.cpu.z.set(low_byte & 0x40 == 0)
+        m.charge(140 + 112)
+        if low_byte & 0x40 != 0 {
+            let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+            let new_blink_mask = blink_mask & 0x0E
+            let entry = VELOCITY_Y_BY_BLINK_MASK_026B8C.wrapping_add(sign_extended(new_blink_mask))
+            let listed = read_word(mut m, entry)
+            object_slot.VELOCITY_Y.write(mut m, object, listed)
+            m.cpu.d[0].set_word(new_blink_mask)
+            m.flags_move(listed)
+            m.charge(56 + 84 + 56 + 154)
+        } else {
+            m.charge(70)
+        }
+        m.cpu.a[1].set_long(THROWN_OBJECT_ANIMATIONS)
+        m.charge(84 + 140)
+        m.call(code.OBJECT_ANIM_UPDATE, 0x026D08)?
+        INTERACTION_FLAGS.write(mut m, 0x020001)
+        m.flags_move(0x020001u32)
+        m.charge(196 + 70)
+        return thrown_object_move_and_draw(mut m)?
+    }
+    m.charge(56 + 70)
+    m.sync(0x026C4A)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x40)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    level_object.STATE.write(mut m, object, 0x14)
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    level_object.X.write(mut m, object, spawn_screen_x)
+    m.flags_move(spawn_screen_x)
+    m.charge(140 + 112 + 112 + 112 + 112 + 140)
+    m.sync(0x026C6E)?
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    level_object.Y.write(mut m, object, spawn_screen_y)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFB)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0u32)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(140 + 140 + 168 + 112)
+    if touch_flags & 1 == 0 {
+        m.charge(56 + 70)
+        return routine_298_stand_start(mut m)?
+    }
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 0x7F)
+    m.cpu.a[1].set_long(THROWN_OBJECT_ANIMATIONS)
+    m.flags_move(0x7Fu16)
+    m.charge(70 + 112 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x026CA0)?
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(196 + 70)
+    thrown_object_move_and_draw(mut m)?
+}

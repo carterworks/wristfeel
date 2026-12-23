@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_454_leave_above_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let y = level_object.Y.read(mut m, m.cpu.a[0].long())
+    m.flags_move(y)
+    m.charge(84)
+    if y.to_i16() < 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0217F8)
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x0217F6)?
+    if !m.cpu.z.is_set() {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0217F8)
+    }
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x021804)?
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.flags_move(1u32)
+    m.charge(196 + 70)
+    patrol_object_move_and_draw(mut m)?
+}

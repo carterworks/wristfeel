@@ -1,0 +1,44 @@
+namespace game
+
+pub fn routine_514_slot_20_defeat_rise_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02589C)?
+
+    let object = m.cpu.a[0].long()
+    let at_a4 = m.cpu.a[4].long()
+    let first_byte = read_byte(mut m, at_a4)
+    write_byte(mut m, at_a4, first_byte | 0x80)
+    m.cpu.z.set(first_byte & 0x80 == 0)
+    m.charge(70 + 112)
+    if first_byte & 0x80 == 0 {
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        m.flags_move(0u32)
+        m.charge(56 + 168)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x025AC6)?
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    m.cpu.d[0].set_word(screen_y)
+    m.charge(84 + 56)
+    if screen_y.to_i16() >= 0x40 {
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_sub(2))
+        m.flags_sub(velocity_y, 2)
+        m.charge(70 + 112 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x025AFC)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025AFC)
+    }
+    ROUTINE_510_PART_STATES.write(mut m, 0x0909_0909)
+    let scene_3_moving_y = SCENE_3_MOVING_Y.read(mut m)
+    let place_16 = sign_extended(scene_3_moving_y).wrapping_add(0x16)
+    write_byte(mut m, place_16, 2)
+    let level_effect_records = read_word(mut m, LEVEL_EFFECT_RECORDS)
+    let at_a3 = sign_extended(level_effect_records)
+    let place_16 = at_a3.wrapping_add(0x16)
+    write_byte(mut m, place_16, 2)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(2u8)
+    m.charge(56 + 168 + 84 + 112 + 84 + 112 + 84)
+    m.jump(code.OBJECT_FREE, 0x025AEC)
+}

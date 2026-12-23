@@ -1,0 +1,49 @@
+namespace game
+
+priv const SCRIPT_0350D8: u32 = 0x1F8CE2
+priv const SPRITE_ATTRIBUTES_0350D8: u32 = 0x1DD874
+priv const SPRITE_ART_0350D8: u32 = 0x19E33A
+
+pub fn routine_4d8_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0350D8)?
+
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, frame)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    m.cpu.d[0].set_word(camera_x)
+    m.charge(70 + 140 + 84 + 112)
+    if routine_scratch != 2 {
+        m.cpu.d[0].set_word(camera_x.wrapping_add(0x0150))
+        m.flags_add(camera_x, 0x0150)
+        m.charge(56 + 56 + 70)
+    } else {
+        m.cpu.d[0].set_word(camera_x.wrapping_sub(0x10))
+        m.flags_sub(camera_x, 0x10)
+        m.charge(70 + 56)
+    }
+    m.sync(0x0352E4)?
+    level_object.X.write(mut m, object, m.cpu.d[0].word())
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_0350D8)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.LAYER.write(mut m, object, 3)
+    object_slot.FRAME.write(mut m, object, 1)
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(4u8)
+    m.charge(84 + 168 + 140 + 112 + 112 + 112 + 140)
+    m.call(code.OBJECT_STOP_MOTION, 0x03530E)?
+    let object = m.cpu.a[0].long()
+    object_slot.STEP_OFFSET.write(mut m, object, 0x2F)
+    object_slot.TIMER.write(mut m, object, 0x10)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 4)
+    object_slot.SPRITE_RECORD.write(mut m, object, 0xE800)
+    m.cpu.d[2].set_long(SPRITE_ART_0350D8)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_0350D8)
+    m.flags_move(SPRITE_ART_0350D8)
+    m.charge(112 + 112 + 140 + 112 + 84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x035332)
+}

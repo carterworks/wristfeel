@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_484_state_20_vanish_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x027F38)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_484_held_start(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x02815C)?
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(112 + 168 + 112)
+    routine_484_vanish(mut m)?
+}

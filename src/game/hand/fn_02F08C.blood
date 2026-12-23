@@ -1,0 +1,22 @@
+namespace game
+
+priv const INIT_RECORD_02F08C: u32 = 0x02F0BE
+
+pub fn routine_98_spawn_with_signal(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F08C)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x02F096)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[2].set_long(INIT_RECORD_02F08C)
+    m.charge(56 + 56 + 126)
+    m.call(code.ROUTINE_98_INIT_FROM_RECORD, 0x02F0A0)?
+    object_slot.SIGNAL_FLAGS.write(mut m, m.cpu.a[1].long(), 0x0101)
+    m.flags_move(0x0101u16)
+    m.charge(112 + 112)
+    m.rts()
+}

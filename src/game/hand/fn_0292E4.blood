@@ -1,0 +1,43 @@
+namespace game
+
+pub fn routine_21c_state_04_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0292E4)?
+
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(blink_mask, 0x20)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() >= 0x20 {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ON_SCREEN_TEST, 0x029350)?
+        if !m.cpu.z.is_set() {
+            m.charge(56 + 84)
+            return m.jump(code.OBJECT_FREE, 0x029352)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let at_a1 = sign_extended(timer_limit)
+    let first_byte = read_byte(mut m, at_a1)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 84)
+    if first_byte == 2 {
+        m.flags_cmp(first_byte, 2)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x029362)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x0C))
+    m.flags_add(velocity_y, 0x0C)
+    m.charge(70 + 140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x029374)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x029380)?
+    m.charge(140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_FREE, 0x029386)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x029386)
+}

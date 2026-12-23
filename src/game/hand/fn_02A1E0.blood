@@ -1,0 +1,36 @@
+namespace game
+
+pub fn routine_494_slot_0c_pause_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02A1E0)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 0x1C)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(70 + 168 + 112 + 112 + 112)
+    m.sync(0x02A308)?
+    object_slot.FRAME.write(mut m, object, 3)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFB)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(3u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 140 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_494_held_start(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x20)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() < 0x20 {
+        m.charge(70 + 70)
+        return counted_group_object_move_touch_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x14)
+    m.flags_move(0x14u8)
+    m.charge(56 + 112 + 70)
+    counted_group_object_move_touch_and_draw(mut m)?
+}

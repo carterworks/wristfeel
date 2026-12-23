@@ -1,0 +1,36 @@
+namespace game
+
+pub fn routine_30_lunge_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023476)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        level_object.STATE.write(mut m, object, 0x38)
+        m.flags_move(0x38u8)
+        m.charge(56 + 112 + 84)
+        return routine_30_held_start(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(0x0400)
+    m.charge(70 + 56 + 112)
+    if flags & 0x80 != 0 {
+        let value = m.cpu.d[0].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.flags_move(0x0400u16)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x023498)?
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[0].word())
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.FRAME.write(mut m, object, 4)
+    m.charge(84 + 112 + 112 + 112)
+    routine_30_lunge_until_floor(mut m)?
+}

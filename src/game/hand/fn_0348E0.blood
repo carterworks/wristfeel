@@ -1,0 +1,32 @@
+namespace game
+
+priv const SCRIPT_0348E0: u32 = 0x1FB8F0
+
+pub fn routine_4ec_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0348E0)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_0348E0)
+    object_slot.TILE_BASE.write(mut m, object, 0x6456)
+    object_slot.LAYER.write(mut m, object, 2)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    object_slot.TIMER.write(mut m, object, 0x18)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(70 + 168 + 112 + 112 + 112 + 112 + 112 + 112 + 28 + 84)
+    m.sync(0x03499A)?
+    let wide_substate = substate.to_u16()
+    let multiply_clocks = 7 * muls_extra_cycles(0x20)
+    let product = (wide_substate.wrapping_add(1).to_i16().to_i32() * 0x20).to_u32()
+    object_slot.TIMER_LIMIT.write(mut m, object, product.to_u16())
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 4)
+    write_long(mut m, object_slot.SIZE_A.of(object), 0x0606_0606)
+    m.cpu.d[0].set_long(product)
+    m.flags_add(wide_substate, 1)
+    m.flags_move(0x0606_0606u32)
+    m.charge(28 + 294 + multiply_clocks + 84 + 112 + 168 + 84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x0349B2)
+}

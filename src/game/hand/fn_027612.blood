@@ -1,0 +1,58 @@
+namespace game
+
+priv const Y_LIST_027612: u32 = 0x32
+
+pub fn routine_48c_state_14_sink_slow_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x027612)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    let shifted_velocity_y = velocity_y >> 2
+    object_slot.VELOCITY_Y.write(mut m, object, shifted_velocity_y)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_add(state, 4)
+    m.flags_move(0u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.cpu.d[0].set_word(shifted_velocity_y)
+    m.charge(70 + 112 + 84 + 42 + 28 + 84 + 112 + 112 + 112 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_48c_start_held(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x02782C)?
+    let y = level_object.Y.read(mut m, object)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    m.flags_cmp(y, state_scratch_b)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() >= state_scratch_b.to_i16() {
+        let data = Y_LIST_027612
+        let data_word = read_word(mut m, data)
+        level_object.Y.write(mut m, object, data_word)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        level_object.STATE.write(mut m, object, 0x24)
+        m.flags_move(0x24u8)
+        m.charge(56 + 140 + 168 + 112 + 70)
+    } else {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_CHANGE_STATE_WHEN_PLAYER_NEAR_BELOW, 0x027854)?
+        let object = m.cpu.a[0].long()
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(8))
+        m.flags_add(velocity_y, 8)
+        m.charge(112)
+    }
+    m.cpu.a[1].set_long(THROWN_OBJECT_ANIMATIONS)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x027864)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    thrown_object_move_and_draw(mut m)?
+}

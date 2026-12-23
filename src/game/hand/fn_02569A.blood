@@ -1,0 +1,46 @@
+namespace game
+
+priv const Y_BY_OBJECT_STATE_TIMER: u32 = 0x02572E
+
+pub fn routine_510_substate_04_throw_player_recoil(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02569A)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x0256E6)?
+    let object_state_timer = OBJECT_STATE_TIMER.read(mut m)
+    m.cpu.d[1].set_word(object_state_timer)
+    m.charge(84 + 56)
+    if object_state_timer.to_i16() >= 0x10 {
+        level_object.STATE.write(mut m, object, 1)
+        write_byte(mut m, LINKED_PART_OFFSET_X.address, 3)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        m.cpu.d[0].set_word(0x0180)
+        m.charge(56 + 112 + 112 + 56 + 112)
+        if flags & 0x80 == 0 {
+            let value = m.cpu.d[0].word()
+            m.cpu.d[0].set_word(negated(value))
+            m.flags_sub(0u16, value)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let negative = m.cpu.d[0].word()
+        object_slot.VELOCITY_X.write(mut m, m.cpu.a[5].long(), negative)
+        m.flags_move(negative)
+        m.charge(84 + 70)
+        return routine_510_animate_and_draw(mut m)?
+    }
+    let entry = Y_BY_OBJECT_STATE_TIMER.wrapping_add(sign_extended(object_state_timer))
+    let listed = read_byte(mut m, entry)
+    let routine_514_base_y = ROUTINE_514_BASE_Y.read(mut m)
+    let new_listed = listed.to_i8().to_u16().wrapping_add(routine_514_base_y)
+    level_object.Y.write(mut m, object, new_listed)
+    level_object.Y.write(mut m, m.cpu.a[5].long(), new_listed)
+    let object_state_timer = OBJECT_STATE_TIMER.read(mut m)
+    OBJECT_STATE_TIMER.write(mut m, object_state_timer.wrapping_add(1))
+    m.cpu.d[0].set_long(new_listed.to_u32())
+    m.flags_add(object_state_timer, 1)
+    m.charge(70 + 28 + 98 + 28 + 84 + 84 + 84 + 112 + 70)
+    routine_510_animate_and_draw(mut m)?
+}

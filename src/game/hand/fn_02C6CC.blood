@@ -1,0 +1,21 @@
+namespace game
+
+pub fn routine_64_state_14_defeat_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C6CC)?
+
+    let object = m.cpu.a[0].long()
+    let next = object_slot.NEXT.read(mut m, object)
+    let at_a1 = sign_extended(next)
+    write_word(mut m, at_a1, 0x01FC)
+    object_slot.FRAME.write(mut m, at_a1, 4)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(state, 4)
+    m.flags_move(0u16)
+    m.charge(70 + 84 + 84 + 112 + 112 + 112 + 112 + 140)
+    m.call(code.OBJECT_DEFEAT, 0x02C7E6)?
+    routine_64_defeat_flicker(mut m)?
+}

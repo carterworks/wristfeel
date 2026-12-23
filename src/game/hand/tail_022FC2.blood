@@ -1,0 +1,89 @@
+namespace game
+
+priv const FRAME_BY_STATE_022FC2: u32 = 0x023040
+priv const FLAGS_BY_STATE: u32 = 0x023048
+
+pub fn routine_1f4_advance_wave_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let at_a5 = m.cpu.a[5].long()
+    let high_byte = object_y_fixed_layout.HIGH_BYTE.read(mut m, at_a5)
+    let new_high_byte = high_byte & 0x7F
+    object_y_fixed_layout.HIGH_BYTE.write(mut m, at_a5, new_high_byte)
+    m.charge(140)
+    if new_high_byte == 0 {
+        level_object.STATE.write(mut m, object, 6)
+        let facing = read_word(mut m, object_slot.FACING.of(object))
+        m.flags_cmp(facing, 9)
+        m.charge(56 + 112 + 112)
+        if facing != 9 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        LEVEL_EFFECT_TIMER.write(mut m, 0x3C)
+        m.flags_move(0x3Cu16)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let frame = object_slot.FRAME.read(mut m, at_a5)
+    object_slot.LAYER.write(mut m, object, frame)
+    let layer = object_slot.LAYER.read(mut m, object)
+    m.flags_cmp(layer, 7)
+    m.charge(70 + 140 + 112)
+    if layer.to_i8() > 7 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x022FF0)?
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let entry = FRAME_BY_STATE_022FC2.wrapping_add(sign_extended(new_state))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_state)
+    object_slot.FRAME.write(mut m, object, listed)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let high_byte = object_y_fixed_layout.HIGH_BYTE.read(mut m, at_a5)
+    m.flags_cmp(high_byte, 0x40)
+    m.cpu.d[0].set_byte(listed)
+    m.charge(84 + 56 + 98 + 84 + 140 + 112)
+    if high_byte.to_i8() < 0x40 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x80)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x023014)?
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.charge(112)
+    if facing != 9 {
+        m.flags_cmp(facing, 9)
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_1F4_CHECK_PLAYER_HIT, 0x02303A)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02303A)
+    }
+    let frame = object_slot.FRAME.read(mut m, object)
+    object_slot.FRAME.write(mut m, object, frame.wrapping_add(2))
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let entry = FLAGS_BY_STATE.wrapping_add(sign_extended(new_state))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_state)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x3F)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    let new_flags = flags | listed
+    object_slot.FLAGS.write(mut m, object, new_flags)
+    m.cpu.d[0].set_byte(listed)
+    m.flags_add(frame, 2)
+    m.flags_move(new_flags)
+    m.charge(56 + 112 + 84 + 56 + 98 + 140 + 112 + 126)
+    m.call(code.ROUTINE_1F4_CHECK_PLAYER_HIT, 0x02303A)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02303A)
+}

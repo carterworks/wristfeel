@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_550_aim_fast_leap(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0324A4)?
+
+    let object = m.cpu.a[0].long()
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[7].set_long(0x050000)
+    m.charge(84 + 84)
+    if is_pal != 0 {
+        m.cpu.d[7].set_long(0x060000)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    object_slot.ANIMATION.write(mut m, object, 8)
+    m.flags_move(8u16)
+    m.charge(112 + 126)
+    m.call(code.ROUTINE_550_FACE_PLAYER_AND_PICK_LANDING, 0x0324C0)?
+    m.charge(84)
+    m.jump(code.ROUTINE_550_SET_VELOCITY_TOWARD_POINT, 0x0324C0)
+}

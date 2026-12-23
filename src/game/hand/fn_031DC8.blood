@@ -1,0 +1,70 @@
+namespace game
+
+priv const Y_BY_SLOT_ROW_031DC8: u32 = 0x03263E
+
+pub fn routine_550_state_18_shake_side_to_side(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031DC8)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 0x0C)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        let y = level_object.Y.read(mut m, object)
+        object_slot.DELAY_FRAMES.write(mut m, object, y)
+        write_word(mut m, object_slot.FACING.of(object), 0x7800)
+        m.cpu.d[0].set_byte(0x5F)
+        m.flags_move(0x5Fu8)
+        m.charge(56 + 112 + 112 + 140 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x0325F4)?
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let facing = object_slot.FACING.read(mut m, object)
+    let new_facing = facing.wrapping_sub(1)
+    object_slot.FACING.write(mut m, object, new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(112)
+    if new_facing == 0 {
+        level_object.STATE.write(mut m, object, 3)
+        let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+        level_object.Y.write(mut m, object, delay_frames)
+        m.flags_move(delay_frames)
+        m.charge(56 + 112 + 140 + 70)
+        return routine_550_animate_and_draw(mut m)?
+    }
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 7
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(70 + 84 + 56)
+    if new_frame_counter == 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags ^ 0x80)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x03261A)?
+    let slot_row = level_object.SLOT_ROW.read(mut m, object)
+    let entry = Y_BY_SLOT_ROW_031DC8.wrapping_add(sign_extended(slot_row.to_u16()))
+    let listed = read_byte(mut m, entry)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_listed = listed.to_i8().to_u16().wrapping_add(delay_frames)
+    level_object.Y.write(mut m, object, new_listed)
+    let slot_row_2 = level_object.SLOT_ROW.read(mut m, object)
+    level_object.SLOT_ROW.write(mut m, object, slot_row_2.wrapping_add(1))
+    let slot_row_3 = level_object.SLOT_ROW.read(mut m, object)
+    let new_slot_row = slot_row_3 & 7
+    level_object.SLOT_ROW.write(mut m, object, new_slot_row)
+    m.cpu.d[0].set_long(new_listed.to_u32())
+    m.cpu.d[1].set_long(slot_row.to_u32())
+    m.flags_add(slot_row_2, 1)
+    m.flags_move(new_slot_row)
+    m.charge(28 + 84 + 28 + 98 + 28 + 84 + 84 + 112 + 140 + 70)
+    routine_550_animate_and_draw(mut m)?
+}

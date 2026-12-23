@@ -1,0 +1,41 @@
+namespace game
+
+priv const BRANCH_OFFSET_BY_SUBSTATE_027A78: u32 = 0x027ABE
+
+pub fn routine_488_choose_next_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x027A78)?
+
+    let object = m.cpu.a[0].long()
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    m.flags_cmp(timer_limit, 0x70)
+    m.charge(112)
+    if timer_limit.to_i8() > 0x70 {
+        m.cpu.d[0].set_word(8)
+        m.flags_move(8u16)
+        m.charge(56 + 56 + 70 + 98)
+        return m.jump(code.ROUTINE_488_SLOT_00_SWIM_TO_PLAYER_START.wrapping_add(8), 0x027AAE)
+    }
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_488_PLAYER_OUTSIDE_X_RANGE, 0x027A8C)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        m.cpu.d[0].set_word(8)
+        m.flags_move(8u16)
+        m.charge(56 + 56 + 70 + 98)
+        return m.jump(code.ROUTINE_488_SLOT_00_SWIM_TO_PLAYER_START.wrapping_add(8), 0x027AAE)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let new_substate = substate.wrapping_add(1).to_u16() & 0x0F
+    level_object.SUBSTATE.write(mut m, object, new_substate.to_u8())
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), timer_limit.wrapping_add(1))
+    let entry = BRANCH_OFFSET_BY_SUBSTATE_027A78.wrapping_add(sign_extended(new_substate))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(new_substate.to_u32())
+    m.cpu.d[0].set_byte(listed)
+    let target = code.ROUTINE_488_SLOT_00_SWIM_TO_PLAYER_START.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    m.flags_add(timer_limit, 1)
+    m.flags_move(listed)
+    m.charge(70 + 28 + 84 + 28 + 56 + 84 + 112 + 98 + 98)
+    m.jump(target, 0x027AAE)
+}

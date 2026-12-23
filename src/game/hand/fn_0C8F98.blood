@@ -1,0 +1,8 @@
+namespace game
+
+pub fn sound_command_dispatch_slot_04_sound_stop_music_channels(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8F98)?
+
+    m.charge(70)
+    m.jump(code.SOUND_STOP_MUSIC_CHANNELS, 0x0C8F98)
+}

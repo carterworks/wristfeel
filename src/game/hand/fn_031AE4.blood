@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_458_substate_0c_stomp_land_and_shake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031AE4)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let y = level_object.Y.read(mut m, object)
+    hop_object.REST_Y.write(mut m, object, y)
+    object_slot.FRAME.write(mut m, object, 2)
+    m.cpu.d[0].set_byte(0x30)
+    m.flags_add(substate, 4)
+    m.flags_move(0x30u8)
+    m.charge(70 + 168 + 112 + 112 + 140 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x031B88)?
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x2014)
+    m.flags_move(0x2014u16)
+    m.charge(140 + 112 + 140)
+    m.call(0x0316CC, 0x031B9A)?
+    routine_458_stomp_rest(mut m)?
+}

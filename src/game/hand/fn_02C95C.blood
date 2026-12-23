@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_70_slot_08_fly_left_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C95C)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0xFE40_0000)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    m.flags_add(substate, 4)
+    m.charge(70 + 168 + 112)
+    routine_70_fly_left(mut m)?
+}

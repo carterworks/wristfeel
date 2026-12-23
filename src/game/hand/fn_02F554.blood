@@ -1,0 +1,43 @@
+namespace game
+
+pub fn routine_94_state_20_throw_wide_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F554)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 != 0 {
+        m.charge(70 + 70)
+        return routine_94_throw_dispatch_step(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x02F7DE)?
+    let object = m.cpu.a[0].long()
+    let new_left_in_d0 = m.cpu.d[0].word() & 0x0F
+    let new_left_in_d0_2 = new_left_in_d0.wrapping_sub(8)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(0x10)
+    m.cpu.d[1].set_word(0x68)
+    m.cpu.d[2].set_word(new_left_in_d0_2)
+    m.cpu.d[7].set_long(0x0A0000)
+    m.charge(28 + 56 + 28 + 84 + 56 + 56 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[0].set_word(0x0130)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let new_value = m.cpu.d[0].word().wrapping_add(new_left_in_d0_2)
+    let effect_delay = EFFECT_DELAY.read(mut m)
+    let saved_camera_y = SAVED_CAMERA_Y.read(mut m)
+    m.cpu.d[0].set_word(new_value.wrapping_add(effect_delay))
+    m.cpu.d[1].set_word(saved_camera_y.wrapping_add(0x68))
+    m.flags_add(0x68u16, saved_camera_y)
+    m.charge(28 + 84 + 84 + 126)
+    m.call(code.OBJECT_LAUNCH_TOWARD_WITH_RETURN_SPEED, 0x02F80E)?
+    m.charge(70)
+    routine_94_throw_dispatch_step(mut m)?
+}

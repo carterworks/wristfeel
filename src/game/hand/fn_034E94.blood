@@ -1,0 +1,20 @@
+namespace game
+
+priv const VELOCITY_X_034E94: u32 = 0x0300
+
+pub fn routine_4e4_slot_0c_sink_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x034E94)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.ANIMATION.write(mut m, object, 6)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 4)
+    level_object.SUBSTATE.write(mut m, object, 0x10)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), VELOCITY_X_034E94)
+    m.flags_move(VELOCITY_X_034E94)
+    m.charge(70 + 112 + 112 + 112 + 112 + 168)
+    m.sync(0x034D0A)?
+    routine_4e4_object.X_TURN_ARMED.write(mut m, object, 0)
+    m.charge(112)
+    routine_4e4_sink(mut m)?
+}

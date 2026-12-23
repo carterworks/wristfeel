@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_4a8_tick_and_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02A56C)?
+
+    m.charge(140)
+    m.call(code.STATE_TIMER_OBJECT_TICK, 0x02A572)?
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(28 + 84 + 98)
+    m.jump(code.ROUTINE_4A8_STATE_00_INIT_WITH_SUBSTATE.wrapping_add(sign_extended(state.to_u16())), 0x02A578)
+}

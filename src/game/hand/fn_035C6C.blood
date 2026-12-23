@@ -1,0 +1,49 @@
+namespace game
+
+priv const OBJECT_Y_FIXED_BY_TIMER_LIMIT: u32 = 0x035CB8
+priv const VELOCITY_X_035C6C: u32 = 0xF200
+
+pub fn routine_408_leap_shake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035C6C)?
+
+    let object = m.cpu.a[0].long()
+    let scene_3_moving_state = SCENE_3_MOVING_STATE.read(mut m)
+    OBJECT_SCREEN_X.write(mut m, scene_3_moving_state)
+    level_object.X.write(mut m, object, scene_3_moving_state)
+    let object_y_fixed = read_word(mut m, OBJECT_Y_FIXED.address)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let shifted_timer_limit = timer_limit >> 2
+    let entry = OBJECT_Y_FIXED_BY_TIMER_LIMIT.wrapping_add(sign_extended(shifted_timer_limit))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[3].set_word(shifted_timer_limit)
+    let extended_listed = listed.to_i8().to_u16()
+    m.cpu.d[0].set_word(object_y_fixed)
+    m.cpu.d[3].set_word(extended_listed)
+    m.cpu.x.set(timer_limit >> 1 & 1 != 0)
+    m.flags_move(extended_listed)
+    m.charge(84 + 84 + 84 + 84 + 84 + 42 + 28 + 98 + 28)
+    m.sync(0x035C88)?
+    let new_object_y_fixed = object_y_fixed.wrapping_add(extended_listed)
+    OBJECT_SCREEN_Y.write(mut m, new_object_y_fixed)
+    level_object.Y.write(mut m, object, new_object_y_fixed)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, timer_limit.wrapping_add(1))
+    let timer_limit_3 = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.flags_add(timer_limit, 1)
+    m.flags_cmp(timer_limit_3, 0x40)
+    m.cpu.d[0].set_word(new_object_y_fixed)
+    m.charge(28 + 84 + 84 + 112 + 112)
+    if timer_limit_3.to_i16() >= 0x40 {
+        level_object.SUBSTATE.write(mut m, object, 4)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), VELOCITY_X_035C6C)
+        m.flags_move(VELOCITY_X_035C6C)
+        m.charge(56 + 112 + 168 + 126)
+        m.call(0x037038, 0x035CB0)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(0x03600A, 0x035CB4)?
+    m.charge(70)
+    routine_408_place_sides(mut m)?
+}

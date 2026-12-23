@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_1f0_start_offset_0(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022A54)?
+
+    let gameplay_shared_counter_0 = GAMEPLAY_SHARED_COUNTER_0.read(mut m)
+    GAMEPLAY_SHARED_COUNTER_0.write(mut m, gameplay_shared_counter_0.wrapping_add(0x38))
+    object_y_fixed_layout.HIGH_BYTE.write(mut m, m.cpu.a[5].long(), 0x7E)
+    m.flags_add(gameplay_shared_counter_0, 0x38)
+    m.flags_move(0x7Eu8)
+    m.charge(140 + 112 + 112)
+    m.rts()
+}

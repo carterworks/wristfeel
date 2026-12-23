@@ -1,0 +1,42 @@
+namespace game
+
+priv const SCRIPT_029678: u32 = 0x1F5E5E
+
+pub fn routine_2c8_defeat_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029678)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_029678)
+    object_slot.TILE_BASE.write(mut m, object, 0x45ED)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.TIMER.write(mut m, object, 0x24)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    object_slot.BLINK_MASK.write(mut m, object, 1)
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    let entry = short_address(AREA_STATE_FLAGS).wrapping_add(sign_extended(subphase.to_u16()))
+    let listed_area_state_flags = read_byte(mut m, entry)
+    write_byte(mut m, entry, listed_area_state_flags & 0xFE)
+    m.cpu.d[0].set_long(subphase.to_u32())
+    m.cpu.a[1].set_long(short_address(AREA_STATE_FLAGS))
+    m.flags_add(state, 4)
+    m.flags_move(subphase)
+    m.cpu.z.set(listed_area_state_flags & 1 == 0)
+    m.charge(168 + 112 + 112 + 112 + 112 + 112 + 56 + 28 + 84 + 154)
+    m.sync(0x0296AC)?
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let place_0F = at_a1.wrapping_add(0x0F)
+    let byte_0F = read_byte(mut m, place_0F)
+    write_byte(mut m, place_0F, byte_0F | 0x80)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0x0200_FD00)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0xFFFF)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    object_slot.STATE_SCRATCH_B.write(mut m, object, state_scratch_b.wrapping_add(0x18))
+    EFFECT_STEP_BYTES.write(mut m, 0x0202_0200)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(state_scratch_b, 0x18)
+    m.flags_move(0x0202_0200u32)
+    m.charge(84 + 140 + 168 + 112 + 140 + 168)
+    routine_2c8_defeat_bounce(mut m)?
+}

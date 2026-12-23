@@ -1,0 +1,35 @@
+namespace game
+
+pub fn routine_1f4_state_08_wave_x_forward(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022DFC)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_y_fixed_layout.HIGH_BYTE.write(mut m, m.cpu.a[5].long(), 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_1F4_WAVE_X_OFFSET, 0x022F66)?
+    let object = m.cpu.a[0].long()
+    let at_a5 = m.cpu.a[5].long()
+    let high_byte = object_y_fixed_layout.HIGH_BYTE.read(mut m, at_a5)
+    object_y_fixed_layout.HIGH_BYTE.write(mut m, at_a5, high_byte.wrapping_add(2))
+    let gameplay_shared_counter_0 = GAMEPLAY_SHARED_COUNTER_0.read(mut m)
+    let left_in_d1 = m.cpu.d[1].word()
+    let new_left_in_d1 = left_in_d1.wrapping_add(gameplay_shared_counter_0)
+    level_object.X.write(mut m, object, new_left_in_d1)
+    m.cpu.d[1].set_word(new_left_in_d1)
+    m.flags_add(left_in_d1, gameplay_shared_counter_0)
+    m.flags_move(new_left_in_d1)
+    m.charge(112 + 84 + 84 + 126)
+    m.call(code.ROUTINE_1F0_Y_FROM_WAVE_PHASE, 0x022F76)?
+    m.charge(70)
+    routine_1f4_advance_wave_and_draw(mut m)?
+}

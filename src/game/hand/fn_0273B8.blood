@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_490_slot_04_fall_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0273B8)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, 0x0600)
+    level_object.STATE.write(mut m, object, 0x0C)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 4)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    level_object.Y.write(mut m, object, 0)
+    m.cpu.a[1].set_long(sign_extended(sprite_record))
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 112 + 112 + 112 + 112 + 84 + 112)
+    m.sync(0x0274D4)?
+    let x = level_object.X.read(mut m, sign_extended(sprite_record))
+    level_object.X.write(mut m, object, x)
+    m.charge(140)
+    routine_490_fall(mut m)?
+}

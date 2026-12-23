@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_5c_scene_a_ambush_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0341E8)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    write_byte(mut m, object_slot.COUNTDOWN.of(object), 0)
+    m.flags_add(substate, 4)
+    m.charge(112 + 112)
+    routine_5c_scene_a_ambush_dispatch(mut m)?
+}

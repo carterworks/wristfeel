@@ -1,0 +1,59 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_025F08: u32 = 0x1D7B1C
+priv const SPRITE_ART_025F08: u32 = 0x1AABB2
+
+pub fn routine_51c_place_beside_body_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let level_effect_timer = LEVEL_EFFECT_TIMER.read(mut m)
+    m.cpu.a[5].set_long(sign_extended(level_effect_timer))
+    m.charge(84 + 126)
+    m.call(code.OBJECT_SLOT_COPY_MIRROR_FLAG, 0x025F10)?
+    let object = m.cpu.a[0].long()
+    let facing = object_slot.FACING.read(mut m, object)
+    m.cpu.d[1].set_word(0xFFE4)
+    m.cpu.d[2].set_byte(2)
+    m.cpu.d[3].set_byte(5)
+    m.charge(56 + 56 + 56 + 84)
+    if facing == 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags ^ 0x80)
+        let value = m.cpu.d[1].word()
+        let left = m.cpu.d[2].long()
+        let right = m.cpu.d[3].long()
+        m.cpu.d[1].set_word(negated(value))
+        m.cpu.d[2].set_long(right)
+        m.cpu.d[3].set_long(left)
+        m.flags_sub(0u16, value)
+        m.charge(56 + 140 + 28 + 42)
+    } else {
+        m.flags_move(facing)
+        m.charge(70)
+    }
+    m.sync(0x025F2C)?
+    let at_a5 = m.cpu.a[5].long()
+    let flags = object_slot.FLAGS.read(mut m, at_a5)
+    m.charge(112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[1].set_word(negated(m.cpu.d[1].word()))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    object_slot.LAYER.write(mut m, object, m.cpu.d[2].byte())
+    let x = level_object.X.read(mut m, at_a5)
+    let new_negative = m.cpu.d[1].word().wrapping_add(x)
+    level_object.X.write(mut m, object, new_negative)
+    let y = level_object.Y.read(mut m, at_a5)
+    let new_y = y.wrapping_add(0xFFB8)
+    level_object.Y.write(mut m, object, new_y)
+    m.cpu.d[0].set_word(new_y)
+    m.cpu.d[1].set_word(new_negative)
+    m.cpu.d[2].set_long(SPRITE_ART_025F08)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_025F08)
+    m.flags_add(0xFFB8u16, y)
+    m.flags_move(SPRITE_ART_025F08)
+    m.charge(84 + 84 + 84 + 56 + 84 + 84 + 84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x025F60)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025F60)
+}

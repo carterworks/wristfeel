@@ -1,0 +1,27 @@
+namespace game
+
+pub fn plane_cell_tile_lookup(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02007E)?
+
+    let plane_tile_flags = PLANE_TILE_FLAGS.read(mut m)
+    m.cpu.a[1].set_long(plane_tile_flags)
+    m.charge(112 + 140)
+    m.call(code.LEVEL_BLOCK_CELL_ADDRESS, 0x020088)?
+    let at_a1 = m.cpu.a[1].long()
+    let first_word = read_word(mut m, at_a1)
+    let new_first_word = first_word & 0x01FF
+    let tilemap_base = TILEMAP_BASE.read(mut m)
+    let entry = tilemap_base.wrapping_add(sign_extended(new_first_word))
+    let listed = read_byte(mut m, entry)
+    let scaled_first_word = new_first_word << 1
+    let entry = short_address(TILEMAP_TILE_ATTRIBUTES).wrapping_add(sign_extended(scaled_first_word))
+    let listed_tilemap_tile_attributes = read_word(mut m, entry)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.cpu.d[1].set_word(scaled_first_word)
+    m.cpu.d[5].set_long(listed_tilemap_tile_attributes.to_u32())
+    m.cpu.a[1].set_long(short_address(TILEMAP_TILE_ATTRIBUTES))
+    m.flags_add(new_first_word, new_first_word)
+    m.flags_move(listed_tilemap_tile_attributes)
+    m.charge(56 + 56 + 112 + 28 + 98 + 28 + 28 + 56 + 98 + 112)
+    m.rts()
+}

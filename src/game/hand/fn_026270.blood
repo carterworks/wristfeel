@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_52c_state_04_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026270)?
+
+    let object = m.cpu.a[0].long()
+    let scene_3_player_trail_place = SCENE_3_PLAYER_TRAIL + 5
+    write_byte(mut m, scene_3_player_trail_place, 1)
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    m.flags_move(screen_y)
+    m.cpu.d[0].set_word(screen_y)
+    m.charge(70 + 112 + 84)
+    if screen_y == 0 {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0262CE)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0262CE)
+    }
+    m.flags_cmp(screen_y, 0x78)
+    m.charge(56 + 56)
+    if screen_y.to_i16() < 0x78 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0262C2)
+    }
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0262CE)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0262CE)
+}

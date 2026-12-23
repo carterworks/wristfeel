@@ -1,0 +1,42 @@
+namespace game
+
+priv const STATE_SCRATCH_B_BY_CONTACT_COUNTDOWN: u32 = 0x02B390
+priv const DELAY_FRAMES_BY_CONTACT_COUNTDOWN: u32 = 0x02B392
+
+pub fn routine_5b8_launch_to_stage_exit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02B352)?
+
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let scaled_contact_countdown = contact_countdown.to_u16() << 1
+    let scaled_contact_countdown_2 = scaled_contact_countdown << 1
+    let entry = STATE_SCRATCH_B_BY_CONTACT_COUNTDOWN.wrapping_add(sign_extended(scaled_contact_countdown_2))
+    let listed = read_word(mut m, entry)
+    object_slot.STATE_SCRATCH_B.write(mut m, object, listed)
+    let entry = DELAY_FRAMES_BY_CONTACT_COUNTDOWN.wrapping_add(sign_extended(scaled_contact_countdown_2))
+    let listed = read_word(mut m, entry)
+    object_slot.DELAY_FRAMES.write(mut m, object, listed)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.cpu.d[1].set_word(0x01D8)
+    m.flags_add(scaled_contact_countdown, scaled_contact_countdown)
+    m.flags_move(0x01D8u16)
+    m.charge(28 + 84 + 28 + 28 + 98 + 84 + 98 + 84 + 56 + 140)
+    m.call(0x054446, 0x02B376)?
+    m.cpu.d[3].set_long(0x158000)
+    m.flags_move(0x158000u32)
+    m.charge(84 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x02B382)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    let wide_left_in_d1 = shifted_left_in_d1.to_u16()
+    object_slot.VELOCITY_Y.write(mut m, object, wide_left_in_d1)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(wide_left_in_d1)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,20 @@
+namespace game
+
+priv const LEVEL_PAN_SPEED_BY_SAVED_CAMERA_Y: u32 = 0x035B8E
+
+pub fn routine_408_pull_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035B70)?
+    let saved_camera_y = SAVED_CAMERA_Y.read(mut m)
+    let new_saved_camera_y = saved_camera_y.wrapping_sub(2) & 7
+    let scaled_saved_camera_y = new_saved_camera_y << 1
+    let entry = LEVEL_PAN_SPEED_BY_SAVED_CAMERA_Y.wrapping_add(sign_extended(scaled_saved_camera_y))
+    let listed = read_word(mut m, entry)
+    LEVEL_PAN_SPEED.write(mut m, listed)
+    m.cpu.d[0].set_word(listed)
+    m.flags_add(new_saved_camera_y, new_saved_camera_y)
+    m.flags_move(listed)
+    m.charge(84 + 28 + 56 + 28 + 98 + 112 + 126)
+    m.call(0x03600A, 0x035B8A)?
+    m.charge(70)
+    routine_408_copy_fixed_position(mut m)?
+}

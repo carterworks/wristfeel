@@ -1,0 +1,15 @@
+namespace game
+
+pub fn counted_group_object_move_touch_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02A51A)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x02A530)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x02A536)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02A536)
+}

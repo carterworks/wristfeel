@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_70_held_walk(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02CBAE)?
+
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    let target = code.ROUTINE_70_HELD_WALK_SUBSTATE_00_WALK_RIGHT_START.wrapping_add(sign_extended(substate.to_u16()))
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(28 + 84 + 154)
+    m.call(target, 0x02CBB8)?
+    object_slot.FRAME_TIMER.write(mut m, m.cpu.a[0].long(), 0x7F)
+    m.flags_move(0x7Fu8)
+    m.charge(112 + 112)
+    m.rts()
+}

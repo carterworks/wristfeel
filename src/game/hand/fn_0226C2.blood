@@ -1,0 +1,24 @@
+namespace game
+
+pub fn routine_1f0_state_04_wave_x_backward(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0226C2)?
+
+    let at_a5 = m.cpu.a[5].long()
+    let high_byte = object_y_fixed_layout.HIGH_BYTE.read(mut m, at_a5)
+    object_y_fixed_layout.HIGH_BYTE.write(mut m, at_a5, high_byte.wrapping_sub(2))
+    m.flags_sub(high_byte, 2)
+    m.charge(70 + 112 + 126)
+    m.call(code.ROUTINE_1F0_WAVE_X_OFFSET, 0x0228DC)?
+    let object = m.cpu.a[0].long()
+    let gameplay_shared_counter_0 = GAMEPLAY_SHARED_COUNTER_0.read(mut m)
+    let left_in_d1 = m.cpu.d[1].word()
+    let new_left_in_d1 = left_in_d1.wrapping_add(gameplay_shared_counter_0)
+    level_object.X.write(mut m, object, new_left_in_d1)
+    m.cpu.d[1].set_word(new_left_in_d1)
+    m.flags_add(left_in_d1, gameplay_shared_counter_0)
+    m.flags_move(new_left_in_d1)
+    m.charge(84 + 84 + 126)
+    m.call(code.ROUTINE_1F0_Y_FROM_WAVE_PHASE, 0x0228E8)?
+    m.charge(70)
+    routine_1f0_advance_wave_and_draw(mut m)?
+}

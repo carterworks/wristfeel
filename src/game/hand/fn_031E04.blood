@@ -1,0 +1,87 @@
+namespace game
+
+priv const VELOCITY_X_BY_CONTACT_COUNTDOWN: u32 = 0x032288
+
+pub fn routine_550_state_54_float_side_to_side(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031E04)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.charge(56)
+        m.sync(0x0321F8)?
+        object_slot.ANIMATION.write(mut m, object, 0)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+        let at_a2 = VELOCITY_X_BY_CONTACT_COUNTDOWN
+        let entry = at_a2.wrapping_add(sign_extended(contact_countdown.to_u16()))
+        let listed = read_byte(mut m, entry)
+        let wide_listed = listed.to_u16()
+        let scaled_listed = wide_listed << 4
+        object_slot.VELOCITY_X.write(mut m, object, scaled_listed)
+        object_slot.VELOCITY_Y.write(mut m, object, 0)
+        m.cpu.d[0].set_long(scaled_listed.to_u32())
+        m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+        m.cpu.a[2].set_long(at_a2)
+        m.cpu.x.set(wide_listed >> 12 & 1 != 0)
+        m.flags_move(0u16)
+        m.charge(112 + 112 + 28 + 84 + 84 + 98 + 42 + 56 + 84 + 112 + 56 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03222A)?
+        let object_2 = m.cpu.a[0].long()
+        write_word(mut m, object_slot.FACING.of(object_2), 0x50)
+        let frame_counter = FRAME_COUNTER.read(mut m)
+        let new_frame_counter = frame_counter & 0x3F
+        write_word(mut m, object_slot.FACING.of(object_2), new_frame_counter)
+        let y = bob_object.Y.read(mut m, object_2)
+        bob_object.BASE_Y.write(mut m, object_2, y)
+        bob_object.BOB_PHASE.write(mut m, object_2, 0)
+        m.cpu.d[0].set_word(new_frame_counter)
+        m.flags_move(0u16)
+        m.charge(112 + 84 + 56 + 84 + 140 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03224E)?
+    m.charge(126)
+    m.call(code.BOB_OBJECT_STEP, 0x032252)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(0x013C)
+    m.charge(56 + 84)
+    if 0x013C < x.to_i16() {
+        m.charge(70)
+        return routine_550_reappear_facing_player(mut m)?
+    }
+    m.flags_cmp(0x013Cu16, x)
+    m.charge(56)
+    m.sync(0x03225C)?
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(0x80)
+    m.charge(56 + 84)
+    if 0x80 > x.to_i16() {
+        m.charge(56)
+        return routine_550_reappear_facing_player(mut m)?
+    }
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    write_word(mut m, object_slot.FACING.of(object), facing & 0xFF)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(70 + 140 + 112)
+    if new_facing.to_i16() < 0 {
+        level_object.STATE.write(mut m, object, 0x17)
+        m.flags_move(0x17u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_550_CHECK_PLAYER_GRAB, 0x032284)?
+    m.charge(70)
+    routine_550_animate_and_draw(mut m)?
+}

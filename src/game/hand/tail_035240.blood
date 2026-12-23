@@ -1,0 +1,36 @@
+namespace game
+
+pub fn routine_4d8_held_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, y)
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    level_object.X.write(mut m, object, spawn_screen_x)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    level_object.Y.write(mut m, object, spawn_screen_y)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 0x14)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0x14u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(140 + 140 + 140 + 112 + 112 + 112 + 112)
+    if touch_flags & 1 == 0 {
+        m.charge(56)
+        m.sync(0x03526C)?
+        level_object.STATE.write(mut m, object, 4)
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        level_object.Y.write(mut m, object, timer_limit)
+        m.flags_move(timer_limit)
+        m.charge(112 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x035278)?
+    m.charge(126)
+    m.call(code.ROUTINE_4D8_PACE_BETWEEN_BOUNDS, 0x03527C)?
+    object_slot.FRAME_TIMER.write(mut m, m.cpu.a[0].long(), 0x7F)
+    m.flags_move(0x7Fu8)
+    m.charge(112 + 70)
+    routine_4d8_animate_and_draw(mut m)?
+}

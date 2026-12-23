@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_5c_dispatch_guard_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x033B70)?
+
+    let object = m.cpu.a[0].long()
+    let linked_part_offset_x = read_byte(mut m, LINKED_PART_OFFSET_X.address)
+    m.flags_move(linked_part_offset_x)
+    m.charge(84)
+    if linked_part_offset_x == 0 {
+        let next = object_slot.NEXT.read(mut m, object)
+        let at_a1 = sign_extended(next)
+        write_word(mut m, at_a1, 0x0208)
+        write_byte(mut m, LINKED_PART_OFFSET_X.address, 1)
+        m.cpu.a[1].set_long(at_a1)
+        m.flags_move(1u8)
+        m.charge(56 + 84 + 84 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x033B84)?
+    let timer = object_slot.TIMER.read(mut m, object)
+    m.charge(84)
+    if timer == 0 {
+        let x = level_object.X.read(mut m, object)
+        OBJECT_LIMIT_X_MIN.write(mut m, x)
+        let object_limit_x_min = OBJECT_LIMIT_X_MIN.read(mut m)
+        OBJECT_LIMIT_X_MIN.write(mut m, object_limit_x_min.wrapping_sub(0x1E))
+        m.flags_sub(object_limit_x_min, 0x1E)
+        m.charge(56 + 140 + 140)
+    } else {
+        m.charge(70)
+    }
+    object_slot.LAYER.write(mut m, object, 4)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(112 + 28 + 84 + 98)
+    m.jump(code.ROUTINE_5C_SUBSTATE_00_GUARD_CHOOSE_OR_WATCH.wrapping_add(sign_extended(substate.to_u16())), 0x033BA2)
+}

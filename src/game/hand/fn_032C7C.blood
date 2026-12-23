@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_554_substate_04_jump_rest(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x032C7C)?
+
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(70 + 112)
+    if new_facing != 0 {
+        m.charge(70 + 70)
+        return routine_554_animate_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 3)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xBF)
+    m.flags_move(3u8)
+    m.cpu.z.set(flags & 0x40 == 0)
+    m.charge(56 + 112 + 140 + 70)
+    routine_554_animate_and_draw(mut m)?
+}

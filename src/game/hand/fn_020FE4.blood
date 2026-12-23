@@ -1,0 +1,20 @@
+namespace game
+
+priv const VELOCITY_X_020FE4: u32 = 0x10FC00
+
+pub fn routine_7c_leave_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020FE4)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(56 + 70)
+        return patrol_object_held(mut m)?
+    }
+    write_long(mut m, object_slot.VELOCITY_X.of(object), VELOCITY_X_020FE4)
+    level_object.STATE.write(mut m, object, 0x10)
+    m.charge(70 + 168 + 112)
+    routine_7c_leave_fall(mut m)?
+}

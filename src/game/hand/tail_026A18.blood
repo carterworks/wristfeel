@@ -1,0 +1,46 @@
+namespace game
+
+pub fn routine_290_fall_until_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xBF)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x30))
+    m.flags_add(velocity_y, 0x30)
+    m.charge(140 + 140 + 140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x026A30)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() <= state_scratch_b.to_i16() {
+        m.charge(70)
+        return routine_290_draw_with_flip_by_frame(mut m)?
+    }
+    object_slot.SIZE_B.write(mut m, object, 0x0A0A)
+    m.flags_move(0x0A0Au16)
+    m.charge(56 + 112 + 140)
+    m.call(0x04AA32, 0x026A46)?
+    if m.cpu.z.is_set() {
+        m.charge(70)
+        return routine_290_draw_with_flip_by_frame(mut m)?
+    }
+    m.cpu.d[0].set_byte(0x37)
+    m.flags_move(0x37u8)
+    m.charge(56 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x026A52)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    object_slot.STATE_SCRATCH_B.write(mut m, object, y)
+    level_object.STATE.write(mut m, object, 0x1C)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let entry = short_address(EFFECT_STEP_BYTES.address).wrapping_add(sign_extended(substate.to_u16()))
+    write_byte(mut m, entry, 0)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.a[1].set_long(short_address(EFFECT_STEP_BYTES.address))
+    m.charge(140 + 112 + 56 + 28 + 84 + 126)
+    routine_290_draw_with_flip_by_frame(mut m)?
+}

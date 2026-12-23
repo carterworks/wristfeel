@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_5c_slot_0346bc_scene_c_walk_right_alone_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0346BC)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    level_object.X.write(mut m, object, 0x0200)
+    level_object.Y.write(mut m, object, 0xB0)
+    level_object.SUBSTATE.write(mut m, object, 0x1C)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0x0200_0000)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(70 + 140 + 112 + 112 + 112 + 112 + 168 + 112)
+    routine_5c_scene_c_walk_right_alone(mut m)?
+}

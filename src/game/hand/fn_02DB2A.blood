@@ -1,0 +1,55 @@
+namespace game
+
+pub fn routine_90_dispatch_state_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02DB2A)?
+
+    write_byte(mut m, FORMATION_WAVE_PHASE.address, 0)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    SAVED_CAMERA_X.write(mut m, camera_x)
+    SAVED_CAMERA_Y.write(mut m, camera_y)
+    m.cpu.d[0].set_word(camera_x)
+    m.cpu.d[1].set_word(camera_y)
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.flags_move(camera_y)
+    m.charge(112 + 84 + 84 + 84 + 84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x02DB4C)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x10)
+    let y = level_object.Y.read(mut m, object)
+    m.charge(140 + 112)
+    if y.to_i16() < 0xA8 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xEF)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
+    m.charge(84)
+    if countdown != 0 {
+        write_byte(mut m, object_slot.COUNTDOWN.of(object), countdown.wrapping_sub(1))
+        m.flags_sub(countdown, 1)
+        m.charge(56 + 112)
+    } else {
+        m.flags_move(countdown)
+        m.charge(70)
+    }
+    m.sync(0x02DB6A)?
+    let side_part_right_object = SIDE_PART_RIGHT_OBJECT.read(mut m)
+    let side_part_left_object = SIDE_PART_LEFT_OBJECT.read(mut m)
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let scaled_state = new_state << 1
+    let scaled_state_2 = scaled_state << 1
+    let target = code.ROUTINE_90_STATE_00_INIT.wrapping_add(sign_extended(scaled_state_2))
+    m.cpu.d[0].set_word(scaled_state_2)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.cpu.a[4].set_long(sign_extended(side_part_right_object))
+    m.cpu.a[5].set_long(sign_extended(side_part_left_object))
+    m.flags_add(scaled_state, scaled_state)
+    m.charge(56 + 84 + 84 + 84 + 56 + 28 + 28 + 98)
+    m.jump(target, 0x02DB82)
+}

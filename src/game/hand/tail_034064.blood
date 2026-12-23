@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_5c_scene_c_throw_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let velocity_trail_place = VELOCITY_TRAIL + 0x1F
+    let velocity_trail_1F = read_byte(mut m, velocity_trail_place)
+    m.flags_cmp(velocity_trail_1F, 0x28)
+    m.charge(112)
+    if velocity_trail_1F != 0x28 {
+        m.charge(56 + 126)
+        m.call(code.ROUTINE_5C_PLACE_HELD_OBJECT, 0x034070)?
+        m.charge(70)
+        return routine_5c_draw(mut m)?
+    }
+    m.cpu.d[0].set_byte(0xE0)
+    m.flags_move(0xE0u8)
+    m.charge(70 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x03407E)?
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.FRAME.write(mut m, object, 5)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(0x10))
+    routine_5c_object.HELD_OBJECT_RELEASED.write(mut m, object, 1)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let at_a1 = sign_extended(countdown_reload)
+    level_object.STATE.write(mut m, at_a1, 0x14)
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, at_a1, y.wrapping_sub(0x14))
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_sub(y, 0x14)
+    m.charge(112 + 112 + 140 + 112 + 84 + 112 + 140)
+    m.sync(0x0340A6)?
+    write_long(mut m, object_slot.VELOCITY_X.of(at_a1), 0x0400_FB00)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    m.flags_add(substate, 4)
+    m.charge(168 + 112)
+    routine_5c_scene_c_rest(mut m)?
+}

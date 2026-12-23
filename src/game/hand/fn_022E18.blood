@@ -1,0 +1,51 @@
+namespace game
+
+pub fn routine_1f4_check_player_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022E18)?
+
+    let object = m.cpu.a[0].long()
+    let scene_3_moving_state = SCENE_3_MOVING_STATE.read(mut m)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.flags_cmp(scene_3_moving_state, facing)
+    m.cpu.d[0].set_word(scene_3_moving_state)
+    m.charge(84 + 84)
+    if scene_3_moving_state != facing {
+        m.charge(70)
+        m.sync(0x022E58)?
+        let delay_frames = read_byte(mut m, object_slot.DELAY_FRAMES.of(object))
+        m.flags_move(delay_frames)
+        m.charge(84)
+        if delay_frames != 0 {
+            m.charge(84 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+        return routine_1f4_advance_wave_and_draw(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(84 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x022E3A)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    m.cpu.d[0].set_byte(contact_countdown)
+    m.charge(84 + 84)
+    if contact_countdown == byte_37 {
+        m.flags_cmp(contact_countdown, byte_37)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x022E52)
+    }
+    let place_37 = object.wrapping_add(0x37)
+    write_byte(mut m, place_37, contact_countdown)
+    let place_36 = m.cpu.a[3].long().wrapping_add(0x36)
+    let byte_36 = read_byte(mut m, place_36)
+    write_byte(mut m, place_36, byte_36.wrapping_sub(1))
+    LEVEL_EFFECT_RECORD_MODE.write(mut m, 0)
+    m.flags_sub(byte_36, 1)
+    m.flags_move(0u16)
+    m.charge(56 + 84 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x022E52)
+}

@@ -1,0 +1,60 @@
+namespace game
+
+priv const SPAWN_RECORDS_02BB3E: u32 = 0x02BBD2
+
+pub fn routine_5bc_drop_two_every_few_frames(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02BB3E)?
+
+    let screen_x = object_slot.SCREEN_X.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(screen_x, 0x01C0)
+    m.charge(112)
+    if screen_x.to_i16() >= 0x01C0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(screen_x, 0x80)
+    m.charge(56 + 112)
+    if screen_x.to_i16() <= 0x80 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 7
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(56 + 84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[5].set_long(2)
+    m.cpu.d[6].set_long(1)
+    m.cpu.a[2].set_long(SPAWN_RECORDS_02BB3E)
+    m.flags_move(2u32)
+    m.charge(56 + 84 + 28 + 28)
+    while true {
+        m.sync(0x02BB62)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x02BB6C)?
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        m.charge(56 + 126)
+        m.call(0x02BB7A, 0x02BB72)?
+        let left_in_d6 = m.cpu.d[6].byte()
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.flags_add(left_in_d6, 2)
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.d[6].set_byte(left_in_d6.wrapping_add(2))
+        m.charge(28)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

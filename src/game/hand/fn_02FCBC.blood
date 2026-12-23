@@ -1,0 +1,39 @@
+namespace game
+
+priv const SCRIPT_02FCBC: u32 = 0x1FAE2C
+priv const ANIMATIONS_02FCBC: u32 = 0x02FD0A
+
+pub fn routine_1f8_play_once(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02FCBC)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_02FCBC)
+        object_slot.FLAGS.write(mut m, object, 0x10)
+        object_slot.ANIMATION.write(mut m, object, 0)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+        object_slot.TILE_BASE.write(mut m, object, 0x440E)
+        m.flags_move(0x440Eu16)
+        m.charge(84 + 168 + 112 + 112 + 140 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x02FCEA)?
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_02FCBC)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x02FCF6)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x02FCFE)
+    }
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02FD04)
+}

@@ -1,0 +1,38 @@
+namespace game
+
+priv const ANIMATIONS_024F30: u32 = 0x025824
+
+pub fn routine_510_state_0c_play_animation_4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x024F30)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 4)
+        m.flags_move(4u16)
+        m.charge(56 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x0251F8)?
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 != 0 {
+        level_object.STATE.write(mut m, object, 6)
+        m.flags_move(6u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_024F30)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x025212)?
+    m.charge(126)
+    m.call(code.OBJECT_TOUCH_PLAYER_AND_NOTE_GRAB, 0x025216)?
+    m.charge(70)
+    routine_510_map_and_draw(mut m)?
+}

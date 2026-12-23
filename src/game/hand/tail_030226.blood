@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_464_wait_for_countdown_change(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let entry = short_address(FRAME_STEP_CONTROLLER_COUNTDOWN.address).wrapping_add(sign_extended(substate.to_u16()))
+    let listed_frame_step_controller_countdown = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.d[1].set_byte(listed_frame_step_controller_countdown)
+    m.cpu.a[2].set_long(short_address(FRAME_STEP_CONTROLLER_COUNTDOWN.address))
+    m.charge(56 + 28 + 84 + 98 + 56)
+    if listed_frame_step_controller_countdown.to_i8() >= 1 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(substate.to_u16()))
+    let listed = read_byte(mut m, entry)
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    m.flags_cmp(listed, timer_limit)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.charge(56 + 98 + 84)
+    if listed == timer_limit {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

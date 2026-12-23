@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_534_spawn_every_few_frames(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02669C)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 7
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x0266B0)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(code.ROUTINE_534_SPAWN_AT_RANDOM_X, 0x0266B6)?
+    let spawn_variant_counter = SPAWN_VARIANT_COUNTER.read(mut m)
+    SPAWN_VARIANT_COUNTER.write(mut m, spawn_variant_counter.wrapping_add(1))
+    m.flags_add(spawn_variant_counter, 1)
+    m.charge(112 + 112)
+    m.rts()
+}

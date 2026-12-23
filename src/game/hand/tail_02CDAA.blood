@@ -1,0 +1,32 @@
+namespace game
+
+priv const ANIMATIONS_02CDAA: u32 = 0x02D150
+
+pub fn routine_70_walk_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    object_slot.VELOCITY_X.write(mut m, m.cpu.a[0].long(), 0xFE00)
+    m.flags_move(0xFE00u16)
+    m.charge(112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02CDB6)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 84)
+    if x.to_i16() <= delay_frames.to_i16() {
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+        m.flags_add(substate, 4)
+        m.charge(56 + 168 + 112)
+    } else {
+        m.flags_cmp(x, delay_frames)
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_02CDAA)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02CDD8)?
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(196 + 70)
+    routine_70_touch_and_draw(mut m)?
+}

@@ -1,0 +1,15 @@
+namespace game
+
+priv const ANIMATIONS_0236AC: u32 = 0x023950
+
+pub fn routine_30_return_home_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0236B2)?
+    m.cpu.a[1].set_long(ANIMATIONS_0236AC)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0236BE)?
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.flags_move(1u32)
+    m.charge(196 + 70)
+    routine_30_set_sprite_touch_and_draw(mut m)?
+}

@@ -1,0 +1,80 @@
+namespace game
+
+priv const ANIMATIONS_02C0FA: u32 = 0x02BF9C
+
+pub fn routine_5c4_fly_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C0FA)?
+
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02C100)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_camera_x = camera_x.wrapping_add(0x0190)
+    m.cpu.d[0].set_long(new_camera_x.to_u32())
+    m.cpu.d[1].set_word(x)
+    m.charge(28 + 84 + 84 + 56 + 28)
+    if x.to_i16() < new_camera_x.to_i16() {
+        let new_camera_x_2 = camera_x.wrapping_add(0xFFB0)
+        m.flags_add(camera_x, 0xFFB0)
+        m.flags_cmp(x, new_camera_x_2)
+        m.cpu.d[0].set_long(new_camera_x_2.to_u32())
+        m.charge(56 + 84 + 56 + 28)
+        if x.to_i16() > new_camera_x_2.to_i16() {
+            m.cpu.a[1].set_long(ANIMATIONS_02C0FA)
+            m.charge(56 + 84 + 140)
+            m.call(code.OBJECT_ANIM_STEP_WITH_FLIP, 0x02C12A)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C12A)
+        }
+        m.charge(70)
+    } else {
+        m.flags_add(camera_x, 0x0190)
+        m.flags_cmp(x, new_camera_x)
+        m.charge(70)
+    }
+    m.sync(0x02C130)?
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.TILE_BASE.write(mut m, object, 0x0392)
+    object_slot.ANIMATION.write(mut m, object, 4)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    object_slot.LAYER.write(mut m, object, 4)
+    let alternate_flag = routine_5c4_object.ALTERNATE_FLAG.read(mut m, object)
+    routine_5c4_object.ALTERNATE_FLAG.write(mut m, object, alternate_flag ^ 0x80)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xEF)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let screen_y_offset = routine_5c4_object.SCREEN_Y_OFFSET.read(mut m, object)
+    let new_camera_y = camera_y.wrapping_add(screen_y_offset)
+    m.cpu.d[0].set_word(new_camera_y)
+    m.flags_add(camera_y, screen_y_offset)
+    m.charge(112 + 112 + 112 + 112 + 112 + 140 + 140 + 84 + 84)
+    m.sync(0x02C162)?
+    level_object.Y.write(mut m, object, new_camera_y)
+    let spawn_index = routine_5c4_object.SPAWN_INDEX.read(mut m, object)
+    m.cpu.d[0].set_word(0xFFB0)
+    m.cpu.d[1].set_word(0x0500)
+    m.charge(84 + 56 + 56 + 112)
+    if spawn_index & 1 != 0 {
+        let value = m.cpu.d[1].word()
+        m.cpu.d[0].set_word(0x0190)
+        m.cpu.d[1].set_word(negated(value))
+        m.charge(56 + 56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let value = m.cpu.d[0].word()
+    let new_value = value.wrapping_add(camera_x)
+    level_object.X.write(mut m, object, new_value)
+    let negative = m.cpu.d[1].word()
+    object_slot.VELOCITY_X.write(mut m, object, negative)
+    m.cpu.d[0].set_word(new_value)
+    m.cpu.a[1].set_long(ANIMATIONS_02C0FA)
+    m.flags_add(value, camera_x)
+    m.flags_move(negative)
+    m.charge(84 + 84 + 84 + 84 + 140)
+    m.call(code.OBJECT_ANIM_STEP_WITH_FLIP, 0x02C194)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C194)
+}

@@ -1,0 +1,54 @@
+namespace game
+
+pub fn routine_488_state_08_hide_at_home(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x027A58)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56)
+        m.sync(0x027D22)?
+        m.charge(70)
+        return routine_488_held_start(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x027D26)?
+    let x = level_object.X.read(mut m, object)
+    let x_2 = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let new_x = x.wrapping_sub(x_2)
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84 + 84)
+    if x.to_i16() < x_2.to_i16() {
+        m.cpu.d[0].set_word(negated(new_x))
+        m.flags_sub(0u16, new_x)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(x, x_2)
+        m.charge(70)
+    }
+    let x = m.cpu.d[0].word()
+    m.charge(56)
+    if x.to_i16() > 0x60 {
+        m.flags_cmp(x, 0x60)
+        m.charge(70)
+        return routine_488_wait_at_home(mut m)?
+    }
+    let y = level_object.Y.read(mut m, object)
+    let new_y = y.wrapping_sub(0x0100)
+    let y_2 = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    m.flags_sub(y, 0x0100)
+    m.flags_cmp(new_y, y_2)
+    m.cpu.d[0].set_word(new_y)
+    m.charge(56 + 84 + 56 + 84)
+    if new_y.to_i16() > y_2.to_i16() {
+        m.charge(70)
+        return routine_488_wait_at_home(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 112)
+    routine_488_wait_at_home(mut m)?
+}

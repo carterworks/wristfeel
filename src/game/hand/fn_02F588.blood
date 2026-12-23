@@ -1,0 +1,44 @@
+namespace game
+
+pub fn routine_94_state_54_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F588)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let velocity_trail_place = VELOCITY_TRAIL + 0x1C
+    write_word(mut m, velocity_trail_place, x)
+    let y = level_object.Y.read(mut m, object)
+    FRAME_STEP_CONTROLLER_COUNTDOWN.write(mut m, y)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 140 + 140 + 112)
+    if touch_flags & 1 == 0 {
+        m.charge(70)
+        return routine_94_release_player(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(56 + 112 + 196 + 140)
+    m.call(code.SIDE_ATTACHED_APPLY_FRAME_OFFSET, 0x02FC5A)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x02FC60)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let previous_contact_countdown = side_attached_object_layout.PREVIOUS_CONTACT_COUNTDOWN.read(mut m, object)
+    m.cpu.d[0].set_byte(contact_countdown)
+    m.charge(84 + 84)
+    if contact_countdown != previous_contact_countdown {
+        side_attached_object_layout.PREVIOUS_CONTACT_COUNTDOWN.write(mut m, object, contact_countdown)
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+        m.charge(56 + 84 + 112)
+        return routine_94_release_player(mut m)?
+    }
+    let velocity_trail_place = VELOCITY_TRAIL + 0x1C
+    let velocity_trail_1C = read_word(mut m, velocity_trail_place)
+    level_object.X.write(mut m, object, velocity_trail_1C)
+    let frame_step_controller_countdown = FRAME_STEP_CONTROLLER_COUNTDOWN.read(mut m)
+    level_object.Y.write(mut m, object, frame_step_controller_countdown)
+    m.flags_move(frame_step_controller_countdown)
+    m.charge(70 + 140 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02FC86)
+}

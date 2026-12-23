@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_90_substate_0c_defeat_rise(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02E676)?
+
+    m.cpu.d[1].set_long(3)
+    m.cpu.d[2].set_word(0x3F)
+    m.flags_move(0x3Fu16)
+    m.charge(70 + 28 + 56 + 140)
+    m.call(0x048A2C, 0x02E81C)?
+    let object = m.cpu.a[0].long()
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    m.flags_cmp(screen_y, 0x40)
+    m.charge(112)
+    if screen_y.to_i16() < 0x40 {
+        level_object.STATE.write(mut m, object, 1)
+        m.flags_move(1u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02E830)?
+    m.charge(70)
+    routine_90_animate_and_draw(mut m)?
+}

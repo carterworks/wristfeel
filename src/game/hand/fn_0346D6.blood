@@ -1,0 +1,60 @@
+namespace game
+
+pub fn routine_5c_slot_0346d6_guard_walk_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0346D6)?
+
+    let object = m.cpu.a[0].long()
+    let act_parameter_bytes_place = ACT_PARAMETER_BYTES.address + 3
+    write_byte(mut m, act_parameter_bytes_place, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    level_object.SUBSTATE.write(mut m, object, 4)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0xFE00_0000)
+    let x_turn_armed = routine_4e4_object.X_TURN_ARMED.read(mut m, object)
+    m.charge(70 + 112 + 112 + 112 + 112 + 168 + 84)
+    if x_turn_armed != 0 {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+        routine_4e4_object.X_TURN_ARMED.write(mut m, object, 1)
+        m.flags_sub(0u16, velocity_x)
+        m.flags_move(1u8)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.flags_move(x_turn_armed)
+        m.charge(70)
+    }
+    m.sync(0x033DCC)?
+    let x = level_object.X.read(mut m, object)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    m.flags_move(velocity_x)
+    m.charge(84 + 84)
+    m.sync(0x033DD4)?
+    if velocity_x.to_i16() >= 0 {
+        let x_turn_above = routine_4e4_object.X_TURN_ABOVE.read(mut m, object)
+        m.flags_cmp(x, x_turn_above)
+        m.charge(56 + 84)
+        if x.to_i16() < x_turn_above.to_i16() {
+            m.charge(70)
+            return routine_5c_guard_walk(mut m)?
+        }
+        m.charge(56 + 70)
+    } else {
+        let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+        m.flags_cmp(x, delay_frames)
+        m.charge(70 + 84)
+        if x.to_i16() > delay_frames.to_i16() {
+            m.charge(70)
+            return routine_5c_guard_walk(mut m)?
+        }
+        m.charge(56)
+    }
+    m.sync(0x033DE6)?
+    let x_turn_armed = routine_4e4_object.X_TURN_ARMED.read(mut m, object)
+    routine_4e4_object.X_TURN_ARMED.write(mut m, object, x_turn_armed ^ 1)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+    m.flags_sub(0u16, velocity_x)
+    m.charge(140 + 112)
+    routine_5c_guard_walk(mut m)?
+}

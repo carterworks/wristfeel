@@ -1,0 +1,28 @@
+namespace game
+
+priv const RECORD_BY_SWING_ARM_ANGLE: u32 = 0x02DF0C
+
+pub fn routine_90_state_14_choose_attack_from_list_1(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02DB9A)?
+
+    let object = m.cpu.a[0].long()
+    let swing_arm_angle = SWING_ARM_ANGLE.read(mut m)
+    let at_a2 = RECORD_BY_SWING_ARM_ANGLE
+    let entry = at_a2.wrapping_add(sign_extended(swing_arm_angle))
+    let listed = read_word(mut m, entry)
+    let level_effect_toggle = read_word(mut m, LEVEL_EFFECT_TOGGLE.address)
+    write_word(mut m, LEVEL_EFFECT_TOGGLE.address, level_effect_toggle.wrapping_add(1))
+    let at_a2_2 = at_a2.wrapping_add(sign_extended(listed))
+    let entry = at_a2_2.wrapping_add(sign_extended(level_effect_toggle))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(level_effect_toggle)
+    level_object.STATE.write(mut m, object, listed)
+    m.cpu.d[0].set_byte(listed)
+    m.cpu.a[2].set_long(at_a2_2)
+    m.flags_add(level_effect_toggle, 1)
+    m.flags_move(listed)
+    m.charge(70 + 84 + 84 + 126 + 84 + 112 + 98 + 84 + 140)
+    m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x02DF08)?
+    m.charge(70)
+    routine_90_animate_and_draw(mut m)?
+}

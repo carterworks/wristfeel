@@ -1,0 +1,33 @@
+namespace game
+
+priv const ANIMATIONS_023BD6: u32 = 0x024EB8
+
+pub fn routine_428_state_10_play_animation_2_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023BD6)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.flags_add(state, 4)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 112 + 112 + 112 + 112 + 140 + 112)
+    if flags & 4 != 0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x023C8A)?
+    m.cpu.a[1].set_long(ANIMATIONS_023BD6)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x023C96)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x023C96)
+}

@@ -1,0 +1,21 @@
+namespace game
+
+priv const BRANCH_OFFSET_BY_SUBSTATE_028384: u32 = 0x0283A8
+
+pub fn routine_478_choose_next_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x028384)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let new_substate = substate.wrapping_add(1).to_u16() & 0x0F
+    level_object.SUBSTATE.write(mut m, object, new_substate.to_u8())
+    let entry = BRANCH_OFFSET_BY_SUBSTATE_028384.wrapping_add(sign_extended(new_substate))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(new_substate.to_u32())
+    m.cpu.d[0].set_byte(listed)
+    let target = code.ROUTINE_478_SUBSTATE_00_WALK_START.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    m.flags_add(substate, 1)
+    m.flags_move(listed)
+    m.charge(28 + 84 + 28 + 56 + 84 + 98 + 98)
+    m.jump(target, 0x028398)
+}

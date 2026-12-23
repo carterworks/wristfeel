@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_5cc_state_04_burst(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C27E)?
+
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x103C)
+    m.cpu.d[1].set_long(0)
+    m.cpu.d[2].set_word(1)
+    m.flags_move(1u16)
+    m.charge(70 + 140 + 112 + 28 + 56 + 140)
+    m.call(0x048A2C, 0x02C2A0)?
+    m.charge(84)
+    m.jump(code.OBJECT_FREE, 0x02C2A0)
+}

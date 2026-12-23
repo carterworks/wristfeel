@@ -1,0 +1,65 @@
+namespace game
+
+priv const ANIMATIONS_02D59E: u32 = 0x02DAB2
+
+pub fn routine_84_slot_00_flicker_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02D59E)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    m.charge(70 + 112)
+    if state & 0x80 == 0 {
+        let place_before = m.cpu.a[7].long().wrapping_sub(2)
+        write_word(mut m, place_before, object.to_u16())
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        m.flags_move(sprite_record)
+        m.cpu.a[7].set_long(place_before)
+        m.charge(56 + 28 + 56 + 84)
+        if sprite_record != 0 {
+            m.cpu.a[0].set_long(sign_extended(sprite_record))
+            m.charge(56 + 84 + 140)
+            m.call(code.OBJECT_FREE, 0x02D732)?
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x02D732)?
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_word(mut m, at_a7)
+        let object_3 = sign_extended(saved)
+        object_slot.SPRITE_RECORD.write(mut m, object_3, 0)
+        m.cpu.a[0].set_long(object_3)
+        m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+        m.charge(28 + 84 + 112)
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let terrain_offset = object_slot.TERRAIN_OFFSET.read(mut m, object)
+    m.flags_move(terrain_offset)
+    m.charge(84)
+    if terrain_offset == 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags ^ 2)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x02D74E)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+        let at_a3 = sign_extended(spawn_state_slot)
+        write_word(mut m, at_a3, 0xFFFE)
+        m.cpu.a[3].set_long(at_a3)
+        m.flags_move(0xFFFEu16)
+        m.charge(56 + 84 + 84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x02D758)
+    }
+    m.charge(70 + 140)
+    m.call(0x0421A2, 0x02D764)?
+    m.cpu.a[1].set_long(ANIMATIONS_02D59E)
+    m.charge(84 + 84)
+    m.jump(code.OBJECT_ANIM_UPDATE, 0x02D76A)
+}

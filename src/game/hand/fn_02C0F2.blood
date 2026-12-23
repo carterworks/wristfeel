@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_5c4_state_08_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C0F2)?
+
+    object_slot.TERRAIN_OFFSET.write(mut m, m.cpu.a[0].long(), 5)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(70 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x02C1EE)?
+    let object = m.cpu.a[0].long()
+    let health = routine_5c4_object.HEALTH.read(mut m, object)
+    let shown_health = routine_5c4_object.SHOWN_HEALTH.read(mut m, object)
+    m.flags_cmp(health, shown_health)
+    m.cpu.d[0].set_byte(health)
+    m.charge(84 + 84)
+    if health == shown_health {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C208)
+    }
+    routine_5c4_object.SHOWN_HEALTH.write(mut m, object, health)
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 84 + 112 + 140)
+    m.call(code.OBJECT_DEFEAT, 0x02C208)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C208)
+}

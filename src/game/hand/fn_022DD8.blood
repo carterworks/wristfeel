@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_1f4_level_effect_record_mode_08_sink_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022DD8)?
+
+    let object = m.cpu.a[0].long()
+    let layer = object_slot.LAYER.read(mut m, object)
+    m.charge(70 + 112)
+    if layer.to_i8() > 7 {
+        object_slot.LAYER.write(mut m, object, 7)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let at_a5 = m.cpu.a[5].long()
+    let first_byte = read_byte(mut m, at_a5)
+    let new_first_byte = first_byte.wrapping_sub(1)
+    write_byte(mut m, at_a5, new_first_byte)
+    m.flags_sub(first_byte, 1)
+    m.charge(112)
+    if new_first_byte == 0 {
+        m.charge(70)
+        return m.jump(0x022E84, 0x022E7A)
+    }
+    m.charge(84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x022E7E)
+}

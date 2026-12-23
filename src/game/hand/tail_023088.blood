@@ -1,0 +1,20 @@
+namespace game
+
+pub fn wave_offset_from_phase(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let high_byte = object_y_fixed_layout.HIGH_BYTE.read(mut m, m.cpu.a[5].long())
+    m.cpu.d[0].set_long(high_byte.to_u32())
+    m.flags_move(high_byte)
+    m.charge(28 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x023094)?
+    let factor = m.cpu.d[7].word()
+    let left_in_d1 = m.cpu.d[1].word()
+    let multiply_clocks = 7 * muls_extra_cycles(factor)
+    let product = (left_in_d1.to_i16().to_i32() * factor.to_i16().to_i32()).to_u32()
+    let shifted_product = (product.to_i32() >> 8).to_u32()
+    m.cpu.d[1].set_long(shifted_product)
+    m.flags_move(shifted_product)
+    m.cpu.c.set(product >> 7 & 1 != 0)
+    m.cpu.x.set(product >> 7 & 1 != 0)
+    m.charge(266 + multiply_clocks + 56 + 112)
+    m.jump(code.GAMEPLAY_D_CALLER_EXIT_NO_OP, 0x023096)
+}

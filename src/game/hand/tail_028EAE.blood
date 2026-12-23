@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_470_held_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x028EAE)?
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    level_object.X.write(mut m, object, spawn_screen_x)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    level_object.Y.write(mut m, object, spawn_screen_y)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    level_object.STATE.write(mut m, object, 0x1C)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0x1Cu8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 112 + 140 + 140 + 168 + 112 + 112)
+    if touch_flags & 1 == 0 {
+        m.charge(56)
+        m.sync(0x028EDC)?
+        m.charge(70)
+        return routine_470_choose_next_move(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x028EE0)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    m.jump(code.OBJECT_ANIMATE_TOUCH_AND_DRAW, 0x028EEA)
+}

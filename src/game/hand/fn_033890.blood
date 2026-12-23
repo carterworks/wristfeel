@@ -1,0 +1,38 @@
+namespace game
+
+priv const ANIMATIONS_033890: u32 = 0x0347D6
+
+pub fn routine_54_held_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x033890)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    level_object.X.write(mut m, object, spawn_screen_x)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    level_object.Y.write(mut m, object, spawn_screen_y)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    level_object.STATE.write(mut m, object, 0x14)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0x14u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 112 + 140 + 140 + 168 + 112 + 112)
+    if touch_flags & 1 == 0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0338C4)?
+    object_slot.FRAME_TIMER.write(mut m, object, 0x7F)
+    m.cpu.a[1].set_long(ANIMATIONS_033890)
+    m.flags_move(0x7Fu8)
+    m.charge(112 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0338D6)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    m.jump(code.OBJECT_MAP_TOUCH_AND_DRAW, 0x0338E0)
+}

@@ -1,0 +1,61 @@
+namespace game
+
+priv const X_BY_FRAME_02495A: u32 = 0x0249C4
+priv const Y_BY_FRAME_02495A: u32 = 0x0249B6
+priv const SPRITE_ATTRIBUTES_02495A: u32 = 0x1D7B00
+priv const SPRITE_ART_02495A: u32 = 0x18E640
+
+pub fn routine_3c_touch_at_frame_offset_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02495A)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, y)
+    let place_before_2 = place_before.wrapping_sub(2)
+    write_word(mut m, place_before_2, x)
+    let frame = object_slot.FRAME.read(mut m, object)
+    let scaled_frame = frame.to_u16() << 1
+    let entry = X_BY_FRAME_02495A.wrapping_add(sign_extended(scaled_frame))
+    let listed = read_word(mut m, entry)
+    let entry = Y_BY_FRAME_02495A.wrapping_add(sign_extended(scaled_frame))
+    let listed_2 = read_word(mut m, entry)
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(listed))
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(listed_2))
+    m.cpu.d[0].set_long(scaled_frame.to_u32())
+    m.cpu.d[1].set_word(listed)
+    m.cpu.d[2].set_word(listed_2)
+    m.cpu.a[7].set_long(place_before_2)
+    m.flags_add(y, listed_2)
+    m.charge(84 + 84 + 56 + 56 + 28 + 84 + 28 + 98 + 98 + 112 + 112 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x024984)?
+    let object = m.cpu.a[0].long()
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let next = at_a7.wrapping_add(2)
+    let saved_2 = read_word(mut m, next)
+    level_object.X.write(mut m, object, saved)
+    level_object.Y.write(mut m, object, saved_2)
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[1].set_long(sign_extended(saved))
+    m.cpu.d[2].set_long(sign_extended(saved_2))
+    m.cpu.a[7].set_long(next.wrapping_add(2))
+    m.charge(56 + 84 + 84 + 84 + 112)
+    if state.to_i8() >= 0x0C {
+        let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+        object_slot.FRAME.write(mut m, object, timer_limit)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[2].set_long(SPRITE_ART_02495A)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_02495A)
+    m.flags_move(SPRITE_ART_02495A)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x0249B0)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0249B0)
+}

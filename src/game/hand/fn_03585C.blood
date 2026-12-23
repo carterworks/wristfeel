@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_408_state_20_grabbed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03585C)?
+
+    let object = m.cpu.a[0].long()
+    let status = player_object_layout.STATUS.read(mut m, object)
+    m.charge(70 + 112)
+    if status & 1 == 0 {
+        let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+        write_word(mut m, player_object_layout.STATE.of(object), state_scratch)
+        m.charge(70 + 140 + 70)
+        return routine_408_copy_fixed_position(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(56 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x035DD2)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    m.cpu.d[0].set_byte(contact_countdown)
+    m.charge(84 + 84)
+    if contact_countdown == byte_37 {
+        m.charge(70 + 70)
+        return routine_408_copy_fixed_position(mut m)?
+    }
+    m.flags_cmp(contact_countdown, byte_37)
+    m.charge(56)
+    m.sync(0x035DDC)?
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    level_object.CONTACT_COUNTDOWN.write(mut m, object, byte_37)
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    write_word(mut m, player_object_layout.STATE.of(object), state_scratch)
+    SPRITE_LIST1_FRAME.write(mut m, 0)
+    m.charge(140 + 140 + 112 + 70)
+    routine_408_copy_fixed_position(mut m)?
+}

@@ -1,0 +1,76 @@
+namespace game
+
+pub fn routine_454_fly_left_bobbing(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(blink_mask, 0x0100)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x0100 {
+        m.charge(56)
+        m.sync(0x021700)?
+        m.charge(140)
+        m.call(code.OBJECT_ON_SCREEN_TEST, 0x021706)?
+        if !m.cpu.z.is_set() {
+            m.charge(56 + 84)
+            return m.jump(code.OBJECT_FREE, 0x021708)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02170E)?
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return patrol_object_held(mut m)?
+    }
+    let y = level_object.Y.read(mut m, object)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_move(velocity_y)
+    m.cpu.d[0].set_word(y)
+    m.charge(70 + 84 + 84)
+    if velocity_y.to_i16() < 0 {
+        m.charge(70)
+        m.sync(0x02184C)?
+        let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+        m.charge(84)
+        if y.to_i16() <= state_scratch.to_i16() {
+            object_slot.VELOCITY_Y.write(mut m, object, 0x0100)
+            m.cpu.d[1].set_word(0)
+            m.charge(56 + 112 + 56 + 70)
+            return patrol_object_accelerate_y_and_draw(mut m)?
+        }
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        m.cpu.d[1].set_word(0xFFE0)
+        m.charge(70 + 56 + 84)
+        if y.to_i16() > timer_limit.to_i16() {
+            m.charge(70)
+            return patrol_object_accelerate_y_and_draw(mut m)?
+        }
+        m.cpu.d[1].set_word(negated(m.cpu.d[1].word()))
+        m.charge(56 + 28)
+        return patrol_object_accelerate_y_and_draw(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x021828)?
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    m.charge(84)
+    if y.to_i16() >= state_scratch_b.to_i16() {
+        object_slot.VELOCITY_Y.write(mut m, object, 0xFF00)
+        m.cpu.d[1].set_word(0)
+        m.charge(56 + 112 + 56 + 70)
+        return patrol_object_accelerate_y_and_draw(mut m)?
+    }
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.cpu.d[1].set_word(0x20)
+    m.charge(70 + 56 + 84)
+    if y.to_i16() < timer_limit.to_i16() {
+        m.charge(70 + 70)
+        return patrol_object_accelerate_y_and_draw(mut m)?
+    }
+    m.cpu.d[1].set_word(negated(m.cpu.d[1].word()))
+    m.charge(56 + 28 + 70)
+    patrol_object_accelerate_y_and_draw(mut m)?
+}

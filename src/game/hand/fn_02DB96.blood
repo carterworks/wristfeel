@@ -1,0 +1,20 @@
+namespace game
+
+priv const STATE_BY_SPRITE_LIST0_FRAME: u32 = 0x02DF50
+
+pub fn routine_90_state_10_choose_attack_from_list_0(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02DB96)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_list0_frame = read_word(mut m, SPRITE_LIST0_FRAME.address)
+    write_word(mut m, SPRITE_LIST0_FRAME.address, sprite_list0_frame.wrapping_add(1))
+    let at_a2 = STATE_BY_SPRITE_LIST0_FRAME
+    let entry = at_a2.wrapping_add(sign_extended(sprite_list0_frame))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(sprite_list0_frame)
+    level_object.STATE.write(mut m, object, listed)
+    m.cpu.d[0].set_byte(listed)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(70 + 84 + 84 + 112 + 98 + 84 + 70)
+    routine_90_animate_and_draw(mut m)?
+}

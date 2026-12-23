@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_5b8_start_crossing_at_c00(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02B9F8)?
+
+    m.cpu.d[0].set_byte(0x49)
+    m.flags_move(0x49u8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x02BA02)?
+    let object = m.cpu.a[0].long()
+    object_slot.ANIMATION.write(mut m, object, 0x10)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 126)
+    m.call(code.ROUTINE_5B8_SET_RANDOM_Y_FOR_STAGE, 0x02BA12)?
+    let object = m.cpu.a[0].long()
+    let routine_5b8_side_choice = ROUTINE_5B8_SIDE_CHOICE.read(mut m)
+    m.charge(84)
+    if routine_5b8_side_choice == 0 {
+        level_object.SLOT_ROW.write(mut m, object, 0)
+        let camera_x = read_word(mut m, CAMERA_X.address)
+        let new_camera_x = camera_x.wrapping_add(0x0190)
+        level_object.X.write(mut m, object, new_camera_x)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0xF400_0000)
+        m.cpu.d[0].set_word(new_camera_x)
+        m.flags_add(camera_x, 0x0190)
+        m.flags_move(0xF400_0000u32)
+        m.charge(56 + 112 + 84 + 56 + 84 + 168 + 112)
+        return m.rts()
+    }
+    level_object.SLOT_ROW.write(mut m, object, 0x80)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_camera_x = camera_x.wrapping_add(0xFFB0)
+    level_object.X.write(mut m, object, new_camera_x)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0x0C00_0000)
+    m.cpu.d[0].set_word(new_camera_x)
+    m.flags_add(camera_x, 0xFFB0)
+    m.flags_move(0x0C00_0000u32)
+    m.charge(70 + 112 + 84 + 56 + 84 + 168 + 112)
+    m.rts()
+}

@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_514_bob(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let gameplay_shared_counter_1 = GAMEPLAY_SHARED_COUNTER_1.read(mut m)
+    let at_a1 = sign_extended(gameplay_shared_counter_1)
+    let state = level_object.STATE.read(mut m, at_a1)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let low_byte_of_state = new_state.to_u8()
+    m.flags_cmp(low_byte_of_state, 7)
+    m.cpu.d[0].set_word(new_state)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 84 + 56 + 56)
+    if low_byte_of_state != 7 {
+        let low_byte_of_state = new_state.to_u8()
+        m.flags_cmp(low_byte_of_state, 9)
+        m.charge(56 + 56)
+        if low_byte_of_state != 9 {
+            m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+            m.charge(56 + 56 + 140)
+            m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x025A58)?
+            m.charge(126)
+            m.call(code.ROUTINE_514_BOB_Y, 0x025A5C)?
+            m.charge(126)
+            m.call(code.ROUTINE_514_CHECK_PLAYER_GRAB, 0x025A60)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025A60)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_514_BOB_Y, 0x025A5C)?
+    m.charge(126)
+    m.call(code.ROUTINE_514_CHECK_PLAYER_GRAB, 0x025A60)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025A60)
+}

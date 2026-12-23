@@ -1,0 +1,12 @@
+namespace game
+
+priv const ANIMATIONS_029828: u32 = 0x02AA2C
+
+pub fn routine_2c8_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.cpu.a[1].set_long(ANIMATIONS_029828)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02991A)?
+    m.jump(code.ROUTINE_2C8_MAP_TOUCH_AND_DRAW, 0x029914)
+}

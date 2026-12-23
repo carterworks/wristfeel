@@ -1,0 +1,11 @@
+namespace game
+
+pub fn object_shift_x_by_camera_parallax(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021B9A)?
+
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    m.cpu.d[0].set_word(camera_x)
+    m.flags_move(camera_x)
+    m.charge(84)
+    object_shift_x_by_parallax(mut m)?
+}

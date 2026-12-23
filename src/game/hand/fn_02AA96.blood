@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_5b8_state_14_attack_dash_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02AA96)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        level_object.SUBSTATE.write(mut m, object, 0)
+        object_slot.ANIMATION.write(mut m, object, 6)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        object_slot.DELAY_FRAMES.write(mut m, object, 0x2D)
+        m.flags_move(0x2Du16)
+        m.charge(56 + 112 + 112 + 112 + 112)
+        m.sync(0x02AD9E)?
+        flipped_animation_object.BASE_FLIP.write(mut m, object, 0)
+        let routine_5b8_side_choice = ROUTINE_5B8_SIDE_CHOICE.read(mut m)
+        m.charge(112 + 84)
+        if routine_5b8_side_choice == 0 {
+            flipped_animation_object.BASE_FLIP.write(mut m, object, 0x80)
+            object_slot.TIMER_LIMIT.write(mut m, object, 2)
+            let substate = level_object.SUBSTATE.read(mut m, object)
+            let target = code.ROUTINE_5B8_SUBSTATE_00_DASH_WAIT.wrapping_add(sign_extended(substate.to_u16()))
+            m.cpu.d[0].set_long(substate.to_u32())
+            m.flags_move(substate)
+            m.charge(56 + 112 + 112 + 28 + 84 + 98)
+            return m.jump(target, 0x02ADBC)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(28 + 84 + 98)
+    m.jump(code.ROUTINE_5B8_SUBSTATE_00_DASH_WAIT.wrapping_add(sign_extended(substate.to_u16())), 0x02ADBC)
+}

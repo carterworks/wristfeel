@@ -1,0 +1,38 @@
+namespace game
+
+pub fn routine_440_dispatch_state_in_player_x_range(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0210C8)?
+
+    let object = m.cpu.a[0].long()
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[0].set_word(x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84 + 56)
+    if x.to_i16() <= 0x1160 {
+        m.flags_cmp(x, 0x0F00)
+        m.charge(56 + 56)
+        if x.to_i16() <= 0x0F00 {
+            let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+            let at_a1 = sign_extended(sprite_record)
+            write_byte(mut m, at_a1, 0)
+            m.cpu.a[1].set_long(at_a1)
+            m.flags_move(0u8)
+            m.charge(56 + 84 + 84 + 84)
+            return m.jump(code.OBJECT_FREE, 0x0210E4)
+        }
+        m.charge(70 + 126)
+        m.call(code.STATE_TIMER_OBJECT_TICK, 0x0210EE)?
+        let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+        m.cpu.d[0].set_long(state.to_u32())
+        m.flags_move(state)
+        m.charge(28 + 84 + 98)
+        return m.jump(code.ROUTINE_440_STATE_00_INIT.wrapping_add(sign_extended(state.to_u16())), 0x0210F4)
+    }
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    write_byte(mut m, at_a1, 0)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(0u8)
+    m.charge(70 + 84 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x0210E4)
+}

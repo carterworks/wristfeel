@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_5b8_state_38_defeat_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02AABA)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 0x12)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 112 + 112 + 140)
+        m.call(code.OBJECT_DEFEAT, 0x02B472)?
+        let object = m.cpu.a[0].long()
+        level_object.SLOT_ROW.write(mut m, object, 0x80)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0x0400_F800)
+        let x = level_object.X.read(mut m, object)
+        m.charge(112 + 168 + 112)
+        if x.to_i16() > 0x058E {
+            level_object.SLOT_ROW.write(mut m, object, 0)
+            write_long(mut m, object_slot.VELOCITY_X.of(object), 0xFC00_F800)
+            let substate = level_object.SUBSTATE.read(mut m, object)
+            let target = code.ROUTINE_5B8_SUBSTATE_00_DEFEAT_FALL.wrapping_add(sign_extended(substate.to_u16()))
+            m.cpu.d[0].set_long(substate.to_u32())
+            m.flags_move(substate)
+            m.charge(56 + 112 + 168 + 28 + 84 + 98)
+            return m.jump(target, 0x02B49C)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(28 + 84 + 98)
+    m.jump(code.ROUTINE_5B8_SUBSTATE_00_DEFEAT_FALL.wrapping_add(sign_extended(substate.to_u16())), 0x02B49C)
+}

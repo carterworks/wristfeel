@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_550_state_14_pause(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031DC4)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 0x16)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        write_word(mut m, object_slot.FACING.of(object), 0x1E)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+        m.flags_move(0x1Eu16)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(56 + 112 + 112 + 112 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x031F8A)?
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(112)
+    if new_facing != 0 {
+        m.charge(70 + 70)
+        return routine_550_animate_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 2)
+    m.flags_move(2u8)
+    m.charge(56 + 112 + 70)
+    routine_550_animate_and_draw(mut m)?
+}

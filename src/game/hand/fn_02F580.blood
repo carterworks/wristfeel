@@ -1,0 +1,21 @@
+namespace game
+
+pub fn routine_94_state_4c_throw_low_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F580)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 != 0 {
+        m.charge(70 + 70)
+        return routine_94_straight_throw_dispatch_step(mut m)?
+    }
+    m.cpu.d[0].set_word(0x98)
+    m.cpu.d[2].set_word(0xA8)
+    m.flags_move(0xA8u16)
+    m.charge(56 + 56 + 56 + 126)
+    m.call(code.ROUTINE_94_START_THROW_FROM_BODY, 0x02FB12)?
+    m.charge(70)
+    routine_94_straight_throw_dispatch_step(mut m)?
+}

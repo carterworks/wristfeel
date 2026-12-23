@@ -1,0 +1,32 @@
+namespace game
+
+priv const SCRIPT_02D230: u32 = 0x1F7EE4
+
+pub fn routine_404_init_or_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02D230)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_02D230)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+        object_slot.TILE_BASE.write(mut m, object, 0x63F0)
+        object_slot.STEP_OFFSET.write(mut m, object, 1)
+        object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+        m.charge(56 + 168 + 140 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let scaled_state = new_state << 1
+    let scaled_state_2 = scaled_state << 1
+    m.cpu.d[0].set_word(scaled_state_2)
+    m.flags_add(scaled_state, scaled_state)
+    m.charge(84 + 56 + 28 + 28 + 98)
+    m.jump(code.ROUTINE_404_STATE_00_FRONT_HAND.wrapping_add(sign_extended(scaled_state_2)), 0x02D262)
+}

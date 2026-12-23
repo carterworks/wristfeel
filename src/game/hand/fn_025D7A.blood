@@ -1,0 +1,60 @@
+namespace game
+
+priv const ANIMATIONS_025D7A: u32 = 0x025F66
+
+pub fn routine_51c_slot_10_throw_debris(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x025D7A)?
+
+    let object = m.cpu.a[0].long()
+    let at_a4 = m.cpu.a[4].long()
+    let first_byte = read_byte(mut m, at_a4)
+    write_byte(mut m, at_a4, first_byte | 0x80)
+    m.cpu.z.set(first_byte & 0x80 == 0)
+    m.charge(70 + 112)
+    if first_byte & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 4)
+        let facing = object_slot.FACING.read(mut m, object)
+        m.charge(56 + 112 + 84)
+        if facing != 0 {
+            m.cpu.d[0].set_byte(0x8E)
+            m.flags_move(0x8Eu8)
+            m.charge(56 + 56 + 140)
+            m.call(code.SOUND_COMMAND_PUSH, 0x025E7E)?
+            m.charge(126)
+            m.call(code.ROUTINE_52C_SPAWN_DEBRIS, 0x025E82)?
+        } else {
+            m.charge(70)
+        }
+        let object = m.cpu.a[0].long()
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+        object_slot.FRAME_TIMER.write(mut m, object, 0)
+        m.flags_move(0u8)
+        m.charge(112 + 140 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_025D7A)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x025EA0)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.charge(70 + 70)
+        return routine_51c_place_beside_body_and_draw(mut m)?
+    }
+    ROUTINE_510_PART_STATES.write(mut m, 0x0202_0202)
+    let routine_514_base_y = ROUTINE_514_BASE_Y.read(mut m)
+    m.flags_cmp(routine_514_base_y, 0x0350)
+    m.charge(56 + 168 + 112)
+    if routine_514_base_y.to_i16() >= 0x0350 {
+        m.charge(70 + 70)
+        return routine_51c_place_beside_body_and_draw(mut m)?
+    }
+    ROUTINE_510_PART_STATES.write(mut m, 0x0C0C_0C0C)
+    m.flags_move(0x0C0C_0C0Cu32)
+    m.charge(56 + 168 + 70)
+    routine_51c_place_beside_body_and_draw(mut m)?
+}

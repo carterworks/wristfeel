@@ -1,0 +1,12 @@
+namespace game
+
+pub fn counted_group_object_flicker_in_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.FRAME.write(mut m, object, 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(112 + 112 + 112)
+    counted_group_object_flicker_in(mut m)?
+}

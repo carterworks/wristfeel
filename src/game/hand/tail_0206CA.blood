@@ -1,0 +1,52 @@
+namespace game
+
+pub fn patrol_object_float_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0206CA)?
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let state_2 = player_object_layout.STATE.read(mut m, PLAYER_OBJECT)
+    let new_state = state_2 & 0x7F
+    m.flags_add(state, 4)
+    m.flags_cmp(new_state, 0x1C)
+    m.cpu.d[0].set_long(new_state.to_u32())
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(168 + 112 + 112 + 112 + 56 + 28 + 84 + 56)
+    if new_state != 0x1C {
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        m.flags_move(substate)
+        m.charge(56 + 84)
+        if substate == 0 {
+            let x_max = patrol_object.X_MAX.read(mut m, object)
+            level_object.X.write(mut m, object, x_max)
+            m.flags_move(x_max)
+            m.charge(56 + 140)
+            m.sync(0x0206FE)?
+            let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+            m.cpu.z.set(touch_flags & 1 == 0)
+            m.charge(112)
+            if touch_flags & 1 == 0 {
+                m.charge(70)
+                return patrol_object_float_up_to_range(mut m)?
+            }
+            m.charge(56 + 70)
+            return patrol_object_held(mut m)?
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0206FE)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 == 0 {
+        m.charge(70)
+        return patrol_object_float_up_to_range(mut m)?
+    }
+    m.charge(56 + 70)
+    patrol_object_held(mut m)?
+}

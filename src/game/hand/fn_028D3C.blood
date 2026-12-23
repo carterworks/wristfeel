@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_474_state_04_curve_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x028D3C)?
+
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(1))
+    m.flags_add(velocity_y, 1)
+    m.charge(70 + 112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x028D9E)?
+    m.charge(140)
+    m.call(0x04AA32, 0x028DA4)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

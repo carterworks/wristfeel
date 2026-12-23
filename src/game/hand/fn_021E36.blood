@@ -1,0 +1,67 @@
+namespace game
+
+pub fn routine_214_fall_until_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021E36)?
+
+    let object = m.cpu.a[0].long()
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[7].set_word(0x40)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[7].set_word(0x50)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[7].word()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(value))
+    m.flags_add(velocity_y, value)
+    m.charge(112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x021E4E)?
+    let object = m.cpu.a[0].long()
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_camera_y = camera_y.wrapping_add(0xE0)
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(camera_y, 0xE0)
+    m.flags_cmp(new_camera_y, y)
+    m.cpu.d[0].set_word(new_camera_y)
+    m.charge(84 + 56 + 84)
+    if new_camera_y.to_i16() <= y.to_i16() {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x021E5C)
+    }
+    m.charge(70 + 140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_FREE, 0x021E68)?
+    let object = m.cpu.a[0].long()
+    let place_13 = object.wrapping_add(0x13)
+    let byte_13 = read_byte(mut m, place_13)
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let wide_byte = byte_13.to_u16()
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_long(wide_byte.wrapping_add(y).to_u32())
+    m.cpu.d[7].set_word(0x0E)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.flags_add(wide_byte, y)
+    m.flags_move(0x0Eu16)
+    m.charge(28 + 84 + 84 + 84 + 56 + 56 + 140)
+    m.call(0x01FBBA, 0x021E84)?
+    let object = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.flags_move(left_in_d3)
+    m.charge(28)
+    if left_in_d3.to_i16() < 0 {
+        level_object.STATE.write(mut m, object, 4)
+        object_slot.TIMER_LIMIT.write(mut m, object, 0x0F)
+        m.flags_move(0x0Fu16)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x021EA0)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x021EA0)
+}

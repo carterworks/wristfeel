@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_68_state_04_closed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C54C)?
+
+    let object = m.cpu.a[0].long()
+    let place_1B = m.cpu.a[2].long().wrapping_add(0x1B)
+    let byte_1B = read_byte(mut m, place_1B)
+    m.flags_cmp(byte_1B, 1)
+    m.charge(70 + 112)
+    if byte_1B == 1 {
+        m.charge(56 + 70)
+        return routine_68_open_start(mut m)?
+    }
+    object_slot.FRAME.write(mut m, object, 2)
+    m.flags_move(2u8)
+    m.charge(70 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C64E)
+}

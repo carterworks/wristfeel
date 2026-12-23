@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_518_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x025CD0)?
+
+    let object = m.cpu.a[0].long()
+    LEVEL_EFFECT_RECORD_MODE.write(mut m, object.to_u16())
+    let scene_3_done_flag = read_word(mut m, SCENE_3_DONE_FLAG.address)
+    level_object.X.write(mut m, object, scene_3_done_flag)
+    let routine_514_base_y = ROUTINE_514_BASE_Y.read(mut m)
+    level_object.Y.write(mut m, object, routine_514_base_y)
+    m.flags_move(routine_514_base_y)
+    m.charge(84 + 140 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025CE0)
+}

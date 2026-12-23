@@ -1,0 +1,26 @@
+namespace game
+
+priv const ANIMATIONS_028CDE: u32 = 0x029252
+
+pub fn routine_474_fly_until_wall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x028CE4)?
+    if !m.cpu.z.is_set() {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x028CE6)
+    }
+    m.charge(70 + 140)
+    m.call(code.ROUTINE_474_MOVE_BY_STATE, 0x028CF2)?
+    m.cpu.a[1].set_long(ANIMATIONS_028CDE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x028CFE)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x028D0A)?
+    m.cpu.d[7].set_byte(0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_SET_STATE, 0x028D14)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x028D14)
+}

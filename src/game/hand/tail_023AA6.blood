@@ -1,0 +1,68 @@
+namespace game
+
+pub fn routine_42c_fall_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 4)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    let shifted_velocity_x = (velocity_x.to_i16() >> 1).to_u16()
+    m.cpu.d[0].set_word(shifted_velocity_x)
+    m.flags_move(shifted_velocity_x)
+    m.cpu.c.set(velocity_x & 1 != 0)
+    m.cpu.x.set(velocity_x & 1 != 0)
+    m.charge(140 + 112 + 112 + 84 + 42 + 14)
+    m.sync(0x023ABC)?
+    object_slot.VELOCITY_X.write(mut m, object, shifted_velocity_x)
+    object_slot.VELOCITY_Y.write(mut m, object, 0x80)
+    object_slot.FRAME.write(mut m, object, 1)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xEF)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(1u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(84 + 112 + 112 + 140 + 112)
+    if touch_flags & 1 != 0 {
+        level_object.STATE.write(mut m, object, 0x1C)
+        m.flags_move(0x1Cu8)
+        m.charge(56 + 112 + 70)
+        return routine_42c_held_start(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x023AE4)?
+    let y = level_object.Y.read(mut m, object)
+    m.charge(112)
+    if y.to_i16() > 0x0400 {
+        m.charge(70)
+        return routine_42c_land_and_quake(mut m)?
+    }
+    m.flags_cmp(y, 0x0400)
+    m.charge(56 + 140)
+    m.call(0x04AA32, 0x023AF2)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        m.charge(56)
+        return routine_42c_land_and_quake(mut m)?
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x20))
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_add(velocity_y, 0x20)
+    m.flags_move(0x010001u32)
+    m.charge(70 + 140 + 196 + 70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x023B68)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x023B74)?
+    m.cpu.d[7].set_byte(0x14)
+    m.flags_move(0x14u8)
+    m.charge(56 + 140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_SET_STATE, 0x023B7E)?
+    QUAKE_ACTIVE.write(mut m, 1)
+    m.cpu.a[2].set_long(short_address(LEVEL_EFFECT_RECORDS))
+    m.flags_move(1u8)
+    m.charge(56 + 84 + 70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x023B90)
+}

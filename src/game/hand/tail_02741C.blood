@@ -1,0 +1,70 @@
+namespace game
+
+priv const VELOCITY_X_BY_BLINK_MASK_02741C: u32 = 0x02748C
+
+pub fn routine_490_drop(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.charge(112)
+    if velocity_y.to_i16() < 0x0400 {
+        object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x20))
+        m.flags_add(velocity_y, 0x20)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(0x80)
+    m.charge(56 + 112)
+    if flags & 0x80 != 0 {
+        let value = m.cpu.d[0].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.flags_move(0x80u16)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x027438)?
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[0].word())
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let scaled_blink_mask = blink_mask << 1
+    let new_blink_mask = scaled_blink_mask & 0x0F
+    let entry = VELOCITY_X_BY_BLINK_MASK_02741C.wrapping_add(sign_extended(new_blink_mask))
+    let listed = read_word(mut m, entry)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_add(listed))
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(velocity_x, listed)
+    m.flags_cmp(y, 0x0300)
+    m.cpu.d[0].set_word(listed)
+    m.charge(84 + 84 + 28 + 56 + 98 + 112 + 112)
+    if y.to_i16() > 0x0300 {
+        m.charge(70)
+        return routine_490_drop_landed(mut m)?
+    }
+    m.charge(56 + 140)
+    m.call(0x04AA32, 0x02745C)?
+    if !m.cpu.z.is_set() {
+        m.charge(56)
+        return routine_490_drop_landed(mut m)?
+    }
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_490_MOVE_TOUCH_AND_DRAW, 0x027478)?
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    m.flags_cmp(state, 4)
+    m.charge(112)
+    if state != 4 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    object_slot.TIMER_LIMIT.write(mut m, at_a1, 3)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(3u16)
+    m.charge(56 + 84 + 112 + 112)
+    m.rts()
+}

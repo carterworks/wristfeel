@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_550_count_down_then_choose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(112)
+    if new_facing != 0 {
+        m.charge(70 + 70)
+        return routine_550_animate_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 2)
+    m.flags_move(2u8)
+    m.charge(56 + 112 + 70)
+    routine_550_animate_and_draw(mut m)?
+}

@@ -387,6 +387,7 @@ field object_slot 0x42 2 countdown_reload 0103CC and 01047C copy this word into 
 field object_slot 0x44 2 countdown 0103E8 decrements this word each frame and acts when it goes negative at 0103EC; 0103CC and 01047C reload it from +0x42
 field object_slot 0x46 2 next 00537A and 0053B4 relink this word as the forward list link and 004EEA follows it
 field object_slot 0x48 2 previous 00537A and 0053B4 relink this word as the backward list link
+field object_slot 0x4E 2 spawn_state_slot 005652 stores the address of the 4-byte level_object_spawn_state FFC200 entry that the object was spawned from here; the object writes FFFF there when it is defeated and FFFE when it leaves the screen
 field object_y_fixed_layout 0x01 1 high_byte 022A48 writes 0 to the byte at a5+1 (a5 is object_y_fixed) at 022A68; 022A4C writes 0 and 022A50 writes 0x7E to the same byte at 022A76/022A84; db/names names object_y_fixed (FFE640, size 4) but no field at offset 1
 field offset_source_object 0x2C 1 offset_x 05E8C8 stores 0x39 here and 05E8EE adds 1 every fourth frame; 05E974 sign-extends the byte into the x +0x20 of the object that follows level_scene_offset_source_object
 field offset_source_object 0x2D 1 offset_y 05E8CE stores 0x4C here; 05E97E sign-extends the byte into the y +0x24 of the object that follows level_scene_offset_source_object

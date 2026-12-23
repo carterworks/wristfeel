@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_50_state_04_fall_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020C3E)?
+
+    m.charge(70)
+    patrol_object_fall_start(mut m)?
+}

@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_90_check_grab_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.ROUTINE_90_CHECK_PLAYER_GRAB, 0x02E416)?
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.charge(112)
+    if state != 0x15 {
+        m.charge(70 + 70)
+        return routine_90_animate_and_draw(mut m)?
+    }
+    ROUTINE_40C_PHASE.write(mut m, 7)
+    m.charge(56 + 112 + 70)
+    routine_90_animate_and_draw(mut m)?
+}

@@ -1,0 +1,53 @@
+namespace game
+
+priv const ANIMATIONS_031E0C: u32 = 0x0321B0
+priv const ANIMATIONS_2: u32 = 0x0321D0
+
+pub fn routine_550_state_5c_choose_flight_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031E0C)?
+
+    let object = m.cpu.a[0].long()
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let x_2 = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_sub(x_2)
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(70 + 56 + 84 + 84)
+    if new_x.to_i16() < 0 {
+        m.cpu.d[0].set_word(negated(new_x))
+        m.flags_sub(0u16, new_x)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(x, x_2)
+        m.charge(70)
+    }
+    let x = m.cpu.d[0].word()
+    m.flags_cmp(x, 0x50)
+    m.cpu.a[2].set_long(ANIMATIONS_031E0C)
+    m.charge(84 + 56)
+    if x.to_i16() > 0x50 {
+        m.cpu.a[2].set_long(ANIMATIONS_2)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x032188)?
+    let part_object_1 = PART_OBJECT_1.read(mut m)
+    PART_OBJECT_1.write(mut m, part_object_1.wrapping_add(1))
+    let part_object_1_2 = PART_OBJECT_1.read(mut m)
+    PART_OBJECT_1.write(mut m, part_object_1_2 & 7)
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let shifted_contact_countdown = contact_countdown.wrapping_sub(1).to_u16() >> 1
+    let scaled_contact_countdown = shifted_contact_countdown << 3
+    let new_part_object = part_object_1.wrapping_add(scaled_contact_countdown)
+    let entry = m.cpu.a[2].long().wrapping_add(sign_extended(new_part_object))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_part_object)
+    level_object.STATE.write(mut m, object, listed)
+    m.cpu.d[0].set_byte(listed)
+    m.cpu.d[1].set_long(scaled_contact_countdown.to_u32())
+    m.flags_add(part_object_1, scaled_contact_countdown)
+    m.flags_move(listed)
+    m.charge(84 + 112 + 140 + 28 + 84 + 28 + 42 + 14 + 42 + 42 + 28 + 98 + 84 + 70)
+    routine_550_animate_and_draw(mut m)?
+}

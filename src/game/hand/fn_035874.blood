@@ -1,0 +1,86 @@
+namespace game
+
+pub fn routine_408_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035874)?
+
+    let object = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, object)
+    player_object_layout.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(140)
+    if state & 0x80 == 0 {
+        m.charge(84)
+        m.sync(0x03587E)?
+        CURRENT_OBJECT.write(mut m, object.to_u16())
+        object_slot.STEP_OFFSET.write(mut m, object, 0x17)
+        object_slot.SIZE_B.write(mut m, object, 0x2840)
+        object_slot.SIZE_A.write(mut m, object, 0x2840)
+        let status = player_object_layout.STATUS.read(mut m, object)
+        player_object_layout.STATUS.write(mut m, object, status | 0x40)
+        object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0505)
+        OBJECT_EVENT_UNREAD_FLAG.write(mut m, 1)
+        OBJECT_DRAW_ENABLE.write(mut m, 0)
+        FRAME_STEP_CONTROLLER_PHASE.write(mut m, 0)
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u16)
+        m.charge(84 + 112 + 112 + 112 + 140 + 112 + 112 + 28 + 84 + 84)
+        m.sync(0x0358B0)?
+        OBJECT_REMOVE_PENDING.write(mut m, 0)
+        SPRITE_LIST1_FRAME.write(mut m, 0)
+        SPRITE_LIST1_FRAME_TIMER.write(mut m, 0)
+        PLAYER_CONTROL_MODE.write(mut m, 0)
+        write_byte(mut m, FRAME_STEP_CONTROLLER_COUNTDOWN.address, 0)
+        m.flags_move(0u8)
+        m.charge(84 + 84 + 84 + 84 + 84)
+        m.sync(0x0358C4)?
+        let velocity_trail_place = VELOCITY_TRAIL + 0x1F
+        write_byte(mut m, velocity_trail_place, 0)
+        level_effect_timer_layout.LOW_BYTE.write(mut m, LEVEL_EFFECT_TIMER.address, 0)
+        write_long(mut m, SAVED_CAMERA_Y.address, 0)
+        PLAYER_ACTION_PHASE.write(mut m, 0)
+        LEVEL_PAN_MODE.write(mut m, 0)
+        OBJECT_SCREEN_X.write(mut m, 0x0320)
+        OBJECT_SCREEN_Y.write(mut m, 0xFFB0)
+        write_word(mut m, OBJECT_X_FIXED.address, 0x0320)
+        write_word(mut m, OBJECT_Y_FIXED.address, 0xFFB0)
+        m.flags_move(0xFFB0u16)
+        m.charge(84 + 84 + 112 + 112 + 140 + 112 + 112 + 112 + 112 + 126)
+        m.call(0x035738, 0x0358FA)?
+        m.charge(126)
+        m.call(0x03579C, 0x0358FE)?
+        let object_2 = m.cpu.a[0].long()
+        COMPANION_SHARED_STATE.write(mut m, 0)
+        let scene_act = SCENE_ACT.read(mut m)
+        m.flags_move(scene_act)
+        m.charge(168 + 84)
+        if scene_act != 0 {
+            m.charge(56)
+            m.sync(0x03590C)?
+            write_byte(mut m, FRAME_STEP_CONTROLLER_COUNTDOWN.address, 1)
+            object_slot.SIGNAL_FLAGS.write(mut m, object_2, 0x0404)
+            PLAYER_CONTROL_MODE.write(mut m, 3)
+            m.charge(112 + 112 + 112 + 70)
+            return routine_408_copy_fixed_position(mut m)?
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x035922)?
+    let object = m.cpu.a[0].long()
+    let player_control_mode = PLAYER_CONTROL_MODE.read(mut m)
+    m.charge(112)
+    if player_control_mode != 3 {
+        m.charge(70 + 70)
+        return routine_408_copy_fixed_position(mut m)?
+    }
+    player_object_layout.STATE.write(mut m, object, 1)
+    m.cpu.d[0].set_byte(1)
+    m.flags_move(1u8)
+    m.charge(56 + 56 + 84 + 126)
+    m.call(code.SET_OBJECT_STATE, 0x035936)?
+    m.charge(126)
+    m.call(code.OBJECT_PALETTE_LINE1_COLOURS_12_14_FROM_SIGNAL, 0x03593A)?
+    m.charge(70)
+    routine_408_copy_fixed_position(mut m)?
+}

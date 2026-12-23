@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_460_finish_wait_then_leave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(blink_mask, 0x40)
+    m.charge(112)
+    if blink_mask.to_i16() < 0x40 {
+        m.charge(70 + 70)
+        return m.jump(code.ROUTINE_460_ANIMATE_AND_DRAW, 0x0305EE)
+    }
+    m.charge(56)
+    if blink_mask != 0x40 {
+        m.charge(70)
+        return routine_460_leave_upward(mut m)?
+    }
+    let velocity_trail_place = VELOCITY_TRAIL + 0x1C
+    write_byte(mut m, velocity_trail_place, 2)
+    LEVEL_AREA_INDEX.write(mut m, 5)
+    let level_effect_state = LEVEL_EFFECT_STATE.read(mut m)
+    m.charge(56 + 112 + 112 + 84)
+    if level_effect_state == 0 {
+        m.charge(70)
+        return routine_460_leave_upward(mut m)?
+    }
+    LEVEL_AREA_INDEX_SOUNDED.write(mut m, 0)
+    m.charge(56 + 112)
+    routine_460_leave_upward(mut m)?
+}

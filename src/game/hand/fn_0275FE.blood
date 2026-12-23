@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_48c_state_00_init_with_child(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0275FE)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, ROUTINE_40_PATROL_SPRITE_SCRIPT)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.LAYER.write(mut m, object, 3)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 4)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(0u8)
+    m.cpu.z.set(touch_flags & 4 == 0)
+    m.charge(70 + 168 + 140 + 112 + 112 + 140)
+    m.sync(0x027A12)?
+    object_slot.STEP_OFFSET.write(mut m, object, 2)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.TIMER.write(mut m, object, 0x2C)
+    object_slot.TIMER_LIMIT.write(mut m, object, 3)
+    let next = object_slot.NEXT.read(mut m, object)
+    let at_a1 = sign_extended(next)
+    object_slot.SPRITE_RECORD.write(mut m, at_a1, object.to_u16())
+    write_word(mut m, at_a1, 0x0490)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(0x0490u16)
+    m.charge(112 + 112 + 112 + 112 + 84 + 84 + 84 + 84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x027A36)
+}

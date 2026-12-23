@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_454_slot_04_fly_right_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0216A2)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.VELOCITY_X.write(mut m, object, 0x0180)
+    object_slot.VELOCITY_Y.write(mut m, object, 0x0300)
+    object_slot.ANIMATION.write(mut m, object, 4)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let new_state_scratch = state_scratch.wrapping_add(state_scratch_b)
+    m.cpu.d[0].set_word(new_state_scratch)
+    m.flags_add(state_scratch, state_scratch_b)
+    m.charge(70 + 112 + 112 + 112 + 112 + 84 + 84)
+    m.sync(0x021732)?
+    let shifted_state_scratch = new_state_scratch >> 1
+    object_slot.TIMER_LIMIT.write(mut m, object, shifted_state_scratch)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let place_35 = object.wrapping_add(0x35)
+    let byte_35 = read_byte(mut m, place_35)
+    write_byte(mut m, place_35, byte_35.wrapping_add(0x10))
+    m.cpu.d[0].set_word(shifted_state_scratch)
+    m.flags_add(byte_35, 0x10)
+    m.charge(42 + 14 + 84 + 112 + 140)
+    routine_454_fly_right_bobbing(mut m)?
+}

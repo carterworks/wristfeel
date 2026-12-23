@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_128_touch_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03096E)?
+
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x03097A)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x03098A)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 1 == 0)
+    m.charge(112)
+    if flags & 1 != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03099C)
+    }
+    m.cpu.d[7].set_byte(0x14)
+    m.flags_move(0x14u8)
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_SET_STATE, 0x03099C)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03099C)
+}

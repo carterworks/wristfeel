@@ -1,0 +1,61 @@
+namespace game
+
+priv const RECORD_BY_ROUTINE_5B8_STAGE: u32 = 0x02C01E
+
+pub fn routine_5c4_spawn_group(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02BFDA)?
+
+    let routine_5b8_stage = ROUTINE_5B8_STAGE.read(mut m)
+    m.cpu.d[0].set_word(routine_5b8_stage)
+    m.charge(84 + 56)
+    if routine_5b8_stage == 4 {
+        m.flags_cmp(routine_5b8_stage, 4)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let scaled_routine_5b8_stage = routine_5b8_stage << 1
+    let at_a2 = RECORD_BY_ROUTINE_5B8_STAGE
+    let entry = at_a2.wrapping_add(sign_extended(scaled_routine_5b8_stage))
+    let listed = read_word(mut m, entry)
+    let at_a2_2 = at_a2.wrapping_add(sign_extended(listed))
+    let item = read_word(mut m, at_a2_2)
+    m.cpu.d[0].set_word(scaled_routine_5b8_stage)
+    m.cpu.d[3].set_long(0xFC00_0000)
+    m.cpu.d[4].set_long(0x0400_0000)
+    m.cpu.d[5].set_word(item)
+    m.cpu.d[6].set_long(0)
+    m.cpu.d[7].set_long(0)
+    m.cpu.a[2].set_long(at_a2_2.wrapping_add(2))
+    m.flags_add(routine_5b8_stage, routine_5b8_stage)
+    m.flags_move(item)
+    m.charge(56 + 28 + 84 + 126 + 84 + 84 + 28 + 28 + 56)
+    while true {
+        m.sync(0x02C002)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x02C00C)?
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        m.charge(56 + 126)
+        m.call(code.ROUTINE_5C4_CHILD_SETUP, 0x02C012)?
+        let left = m.cpu.d[3].long()
+        let right = m.cpu.d[4].long()
+        let left_in_d7 = m.cpu.d[7].long()
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.cpu.z.set(left_in_d7 & 0x80 == 0)
+        m.cpu.d[3].set_long(right)
+        m.cpu.d[4].set_long(left)
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.d[7].set_long(left_in_d7 ^ 0x80)
+        m.charge(42 + 70)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

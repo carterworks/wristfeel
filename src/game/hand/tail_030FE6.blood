@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_448_wait_for_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 6)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0x010001u32)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 196 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(70)
+        return routine_448_animate_and_draw_with_signal(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x030FFE)?
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(112 + 112)
+    if blink_mask.to_i16() <= 0x10 {
+        m.charge(70)
+        return routine_448_animate_and_draw_with_signal(mut m)?
+    }
+    INTERACTION_FLAGS.write(mut m, 1)
+    level_object.STATE.write(mut m, object, 0x14)
+    m.charge(56 + 196 + 112)
+    routine_448_animate_and_draw_with_signal(mut m)?
+}

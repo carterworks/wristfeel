@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_5c_scene_a_walk(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.OBJECT_SUBSTATE_CLEAR_AFTER_LAST_STEP, 0x034396)?
+    m.charge(126)
+    m.call(code.ROUTINE_5C_BOB_AND_INTEGRATE, 0x03439A)?
+    m.charge(70)
+    routine_5c_draw(mut m)?
+}

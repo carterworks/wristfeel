@@ -1,0 +1,54 @@
+namespace game
+
+pub fn routine_90_state_08_drop_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02DB8E)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 2)
+        m.flags_move(2u16)
+        m.charge(56 + 112 + 126)
+        m.call(code.OBJECT_LAUNCH_UP_FROM_SAVED_CAMERA, 0x02DD0C)?
+        let object_2 = m.cpu.a[0].long()
+        write_word(mut m, SPRITE_LIST0_FRAME.address, 0)
+        write_word(mut m, LEVEL_EFFECT_TOGGLE.address, 0)
+        object_slot.LAYER.write(mut m, object_2, 4)
+        let frame_counter = FRAME_COUNTER.read(mut m)
+        let new_frame_counter = frame_counter & 3
+        let scaled_frame_counter = new_frame_counter << 1
+        SWING_ARM_ANGLE.write(mut m, scaled_frame_counter)
+        m.cpu.d[0].set_word(scaled_frame_counter)
+        m.flags_add(new_frame_counter, new_frame_counter)
+        m.flags_move(scaled_frame_counter)
+        m.charge(112 + 112 + 112 + 84 + 56 + 28 + 84 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x02DD32)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(0x02F250, 0x02DD36)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_move(velocity_y)
+    m.charge(84)
+    if velocity_y.to_i16() < 0 {
+        m.charge(70)
+        return routine_90_fall_and_draw(mut m)?
+    }
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    m.flags_cmp(screen_y, 0xA8)
+    m.charge(56 + 112)
+    if screen_y.to_i16() < 0xA8 {
+        m.charge(70)
+        return routine_90_fall_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 3)
+    object_slot.LAYER.write(mut m, object, 3)
+    m.flags_move(3u8)
+    m.charge(56 + 112 + 112)
+    routine_90_fall_and_draw(mut m)?
+}

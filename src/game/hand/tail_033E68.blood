@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_5c_run_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.ROUTINE_5C_BOB_AND_INTEGRATE, 0x033E6C)?
+    let object = m.cpu.a[0].long()
+    let step = level_object.STEP.read(mut m, object)
+    m.charge(112)
+    if step != 0x0F {
+        m.charge(70 + 70)
+        return routine_5c_draw(mut m)?
+    }
+    level_object.STEP.write(mut m, object, 0)
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    m.charge(56 + 112 + 84 + 56)
+    if x.to_i16() < 0x1F20 {
+        m.charge(70 + 70)
+        return routine_5c_draw(mut m)?
+    }
+    RELEASE_WAIT_FLAG.write(mut m, 1)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, 0xFFFF)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0xFFFFu16)
+    m.charge(56 + 112 + 168 + 84 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x033E9A)
+}

@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_5d8_substate_04_pair_position_publish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D2A4)?
+
+    m.charge(70 + 70)
+    m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D2DC)
+}

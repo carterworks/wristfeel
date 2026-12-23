@@ -1,0 +1,52 @@
+namespace game
+
+pub fn routine_5b8_substate_08_dash_across(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02ADC8)?
+
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02ADFE)?
+    m.charge(126)
+    m.call(code.OBJECT_X_OUTSIDE_CAMERA_WINDOW, 0x02AE02)?
+    let object = m.cpu.a[0].long()
+    let left_in_d0 = m.cpu.d[0].byte()
+    m.charge(28)
+    if left_in_d0 != 0 {
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        let new_timer_limit = timer_limit.wrapping_sub(1)
+        object_slot.TIMER_LIMIT.write(mut m, object, new_timer_limit)
+        m.flags_sub(timer_limit, 1)
+        m.charge(56 + 112)
+        if new_timer_limit.to_i16() < 0 {
+            level_object.STATE.write(mut m, object, 1)
+            let routine_5b8_side_choice = ROUTINE_5B8_SIDE_CHOICE.read(mut m)
+            m.flags_move(routine_5b8_side_choice)
+            m.charge(70 + 112 + 84)
+            if routine_5b8_side_choice != 0 {
+                level_object.STATE.write(mut m, object, 2)
+                m.flags_move(2u8)
+                m.charge(56 + 112)
+            } else {
+                m.charge(70)
+            }
+            m.charge(126)
+            m.call(code.ROUTINE_5B8_CHECK_PLAYER_GRAB, 0x02AE38)?
+            m.charge(70)
+            return routine_5b8_animate_and_draw(mut m)?
+        }
+        m.charge(56 + 126)
+        m.call(code.ROUTINE_5B8_START_MOVING_X_700_BY_SIDE, 0x02AE10)?
+        m.charge(126)
+        m.call(code.ROUTINE_5B8_SET_Y_FOR_STAGE, 0x02AE14)?
+        m.charge(126)
+        m.call(code.ROUTINE_5B8_PLACE_BY_SIDE, 0x02AE18)?
+        level_object.SUBSTATE.write(mut m, m.cpu.a[0].long(), 4)
+        m.flags_move(4u8)
+        m.charge(112 + 70)
+        return routine_5b8_animate_and_draw(mut m)?
+    }
+    m.flags_move(left_in_d0)
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_5B8_CHECK_PLAYER_GRAB, 0x02AE38)?
+    m.charge(70)
+    routine_5b8_animate_and_draw(mut m)?
+}
