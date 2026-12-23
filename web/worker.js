@@ -2,7 +2,6 @@ importScripts("shared.js");
 importScripts("version.js");
 
 const W = self.RISTAR_WEB;
-const TRANSLATED = 0;
 const FRAME_MS = 1000 * 1000 / 59920;
 const MOVIE_BUTTONS = {
   U: W.PAD_UP, D: W.PAD_DOWN, L: W.PAD_LEFT, R: W.PAD_RIGHT,
@@ -14,6 +13,7 @@ let pixels = null;
 let audio = null;
 let audioLevel = W.AUDIO_TARGET_FRAMES;
 let platform = null;
+let machine = 0;
 let pacing = true;
 let frameLimit = 0;
 let wantHash = false;
@@ -88,41 +88,68 @@ async function saveModule(saved, url, game) {
   }
 }
 
+async function siteFile(name) {
+  const response = await fetch(name);
+  if (!response.ok) throw new Error("cannot load " + name + ": HTTP " + response.status);
+  return response;
+}
+
+// A copy in the memory of a Blood module, as the pointer and the length by which it takes bytes.
+function given(module, bytes) {
+  const pointer = module.blood_alloc(bytes.length, 16) >>> 0;
+  if (!pointer) throw new Error("not enough memory");
+  new Uint8Array(module.memory.buffer, pointer, bytes.length).set(bytes);
+  return [pointer, bytes.length];
+}
+
 async function translate(rom) {
-  const response = await fetch("ristar-translator.wasm");
-  if (!response.ok) throw new Error("cannot load the translator: HTTP " + response.status);
-  const { instance } = await WebAssembly.instantiateStreaming(response, {});
-  const translator = instance.exports;
-  const address = translator.rom_buffer(rom.length);
-  new Uint8Array(translator.memory.buffer, address, rom.length).set(rom);
-  const status = translator.translate_rom();
-  // Copied out, so that the translator's whole memory is freed before the game runs.
-  const output = new Uint8Array(translator.memory.buffer, translator.output_pointer(),
-    translator.output_length()).slice();
-  if (status !== TRANSLATED) throw new Error(new TextDecoder().decode(output));
-  return output.buffer;
+  let translator = null;
+  let game = null;
+  const env = {
+    page_finish_translation(isTranslated, pointer, length) {
+      // Copied out, so that the translator's whole memory is freed before the game runs.
+      const result = new Uint8Array(translator.memory.buffer, pointer, length).slice();
+      if (!isTranslated) throw new Error(new TextDecoder().decode(result));
+      game = result.buffer;
+    },
+  };
+  const [{ instance }, database] = await Promise.all([
+    WebAssembly.instantiateStreaming(siteFile("ristar-translator.wasm"), { env }),
+    siteFile("ristar-database.txt").then((response) => response.arrayBuffer()),
+  ]);
+  translator = instance.exports;
+  translator.translate_rom(...given(translator, rom), ...given(translator, new Uint8Array(database)));
+  return game;
 }
 
 class GameOver extends Error {}
 
-// The platform owns the memory and the function table. The game gets a place in both, and finds the
-// platform's functions and data by name.
-async function boot(game) {
-  const response = await fetch("ristar-platform.wasm");
-  if (!response.ok) throw new Error("cannot load the platform: HTTP " + response.status);
-  const { instance } = await WebAssembly.instantiateStreaming(response, { page });
+// The platform owns the memory, in which the game keeps the console. Each calls the other's functions
+// by name. The platform is there first, so what it calls are functions that find the game later.
+async function boot(bytes) {
+  const module = await WebAssembly.compile(bytes);
+  let game = null;
+  const env = { ...page };
+  for (const { name, kind } of WebAssembly.Module.exports(module))
+    if (kind === "function") env[name] = (first, second) => game[name](first, second);
+  const { instance } = await WebAssembly.instantiateStreaming(siteFile("ristar-platform.wasm"), { env });
   platform = instance.exports;
-  const module = await WebAssembly.compile(game);
   const [layout] = WebAssembly.Module.customSections(module, "layout");
   const [size, align, slots] = new Uint32Array(layout);
-  const memoryBase = platform.game_memory(size, align);
+  const memoryBase = platform.blood_alloc(size, align) >>> 0;
   if (!memoryBase) throw new Error("not enough memory for the game");
-  const tableBase = platform.__indirect_function_table.grow(slots);
-  const { exports } = await WebAssembly.instantiate(module, {
-    env: { ...platform, __memory_base: memoryBase, __table_base: tableBase },
+  // The module holds only the start of the game's memory, and the game takes the rest to be zero.
+  new Uint8Array(platform.memory.buffer, memoryBase, size).fill(0);
+  const translated = await WebAssembly.instantiate(module, {
+    env: {
+      ...platform,
+      __memory_base: memoryBase,
+      __table_base: 0,
+      __indirect_function_table: new WebAssembly.Table({ element: "anyfunc", initial: slots }),
+    },
   });
-  platform.load_game(...["m68k_functab", "m68k_functab_len", "m68k_defer_set", "m68k_defer_len",
-    "z80_driver_image"].map((name) => memoryBase + exports[name].value));
+  game = translated.exports;
+  machine = memoryBase + game.m68k_machine.value;
 }
 
 function textAt(pointer, length) {
@@ -130,7 +157,7 @@ function textAt(pointer, length) {
 }
 
 const page = {
-  present(pointer, width, frame) {
+  page_present(pointer, width, frame) {
     const source = new Uint32Array(platform.memory.buffer, pointer, W.SCREEN_W * W.SCREEN_H);
     pixels.set(source);
     if (width < W.SCREEN_W) {
@@ -142,14 +169,14 @@ const page = {
     Atomics.notify(control, W.FRAME);
   },
 
-  buttons(player, frame) {
+  page_buttons(player, frame) {
     if (player !== 0) return 0;
     const pad = (movieEvents ? movieButtons(frame) : Atomics.load(control, W.PAD)) >>> 0;
     Atomics.store(control, W.LAST_PAD, pad | 0);
     return pad;
   },
 
-  play(pointer, frames) {
+  page_play(pointer, frames) {
     if (!Atomics.load(control, W.AUDIO_ON)) return;
     const write = Atomics.load(control, W.AUDIO_WRITE);
     const queued = (write - Atomics.load(control, W.AUDIO_READ)) | 0;
@@ -162,9 +189,9 @@ const page = {
     Atomics.store(control, W.AUDIO_WRITE, (write + frames) | 0);
   },
 
-  wants_to_quit: () => (Atomics.load(control, W.STOP) ? 1 : 0),
+  page_wants_to_quit: () => (Atomics.load(control, W.STOP) ? 1 : 0),
 
-  wait_for_next_frame() {
+  page_wait_for_next_frame() {
     if (!pacing) return;
     if (Atomics.load(control, W.PAUSE)) {
       while (Atomics.load(control, W.PAUSE))
@@ -181,23 +208,23 @@ const page = {
     }
   },
 
-  print(pointer, length) {
+  page_print(pointer, length) {
     lastPrinted = textAt(pointer, length);
     console.log(lastPrinted);
   },
 
-  print_error(pointer, length) {
+  page_print_error(pointer, length) {
     const text = textAt(pointer, length);
     console.error(text);
     postMessage({ type: "log", text });
   },
 
-  exit(status) {
+  page_exit(status) {
     throw new GameOver("exit status " + status);
   },
 };
 
-// The sound device's clock is the real one, as in src/window/pacing.rs: a frame lasts as long
+// The sound device's clock is the real one, as in src/window/pacing.blood: a frame lasts as long
 // as its sound plays, so the frame time follows how much sound is queued.
 function frameInterval() {
   if (!Atomics.load(control, W.AUDIO_ON)) {
@@ -239,13 +266,11 @@ function start(message) {
   Atomics.store(control, W.STOP, 0);
   Atomics.store(control, W.PAUSE, 0);
 
-  const rom = new Uint8Array(message.rom);
-  new Uint8Array(platform.memory.buffer).set(rom, platform.rom_buffer());
-
   postMessage({ type: "started" });
   let error = "";
   try {
-    platform.start_game(rom.length, frameLimit, wantHash);
+    const rom = given(platform, new Uint8Array(message.rom));
+    platform.start_game(machine, ...rom, frameLimit, wantHash);
   } catch (failure) {
     if (!(failure instanceof GameOver)) error = String(failure);
   }

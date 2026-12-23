@@ -1,0 +1,15 @@
+/// The browser page as the window: what worker.js offers the game.
+namespace web
+
+pub extern service Page {
+    /// Shows the frame, whose lines are 320 pixels long however wide the picture is.
+    fn present(@ptr pixels: [[u32; 320]], width: u32, frame: u32) = "page_present"
+    fn buttons(player: u32, frame: u32) -> u32 = "page_buttons"
+    fn play(samples: [[i16; 2]]) = "page_play"
+    fn wants_to_quit() -> i32 = "page_wants_to_quit"
+    fn wait_for_next_frame() = "page_wait_for_next_frame"
+    fn print(text: [u8]) = "page_print"
+    fn print_error(text: [u8]) = "page_print_error"
+    /// Never returns: it throws, past every function here.
+    fn exit(status: i32) = "page_exit"
+}

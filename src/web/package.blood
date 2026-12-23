@@ -1,0 +1,8 @@
+Package {
+    name: "web"
+    deps: [Dep { name: "platform", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["host_*", "page_*", "m68k_*", "game_*", "io_*", "z80_*", "start_game"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}

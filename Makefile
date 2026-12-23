@@ -106,11 +106,7 @@ link-all: link-build link-decomp build/ristar-reference
 # ---- web page (build/site): built without the ROM ----
 SITE := build/site
 SITE_FILES := $(addprefix $(SITE)/,$(notdir $(wildcard web/*)))
-WASM_CARGO := build/cargo/wasm32-unknown-unknown/release
-# The remapped prefixes keep the builder's home directory out of the published files.
-CARGO_WASM = cd translator && CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="\
-  --remap-path-prefix=$(or $(CARGO_HOME),$(HOME)/.cargo)=/cargo --remap-path-prefix=$(CURDIR)=/ristar" \
-  cargo build --release --locked -j$(JOBS) --lib --target wasm32-unknown-unknown
+WASM_BUILD := $(BLOOD_BUILD) --emit cdylib --target wasm32-unknown-unknown
 
 .PHONY: web-site web-serve
 web-site: $(SITE_FILES) $(SITE)/ristar-platform.wasm $(SITE)/version.js $(SITE)/licenses.txt
@@ -118,22 +114,24 @@ web-site: $(SITE_FILES) $(SITE)/ristar-platform.wasm $(SITE)/version.js $(SITE)/
 web-serve: web-site
 	$(DEV) serve
 
-# The game module is loaded into the platform's table and calls memcmp.
-$(SITE)/ristar-platform.wasm: $(PLATFORM_SOURCES)
+# Without SIMD the page plays a tenth faster: V8 is slow at the mixer's 64-bit products in vectors.
+$(SITE)/ristar-platform.wasm: $(call blood_sources,src/web src/platform) src/workspace.blood src/web/link.sh $(NAMES)
 	@mkdir -p $(@D)
-	$(subst cargo build,cargo rustc,$(CARGO_WASM)) -p ristar-platform --crate-type cdylib -- \
-	  -C link-args="--export-table --growable-table --export=memcmp"
-	cp $(WASM_CARGO)/ristar_platform.wasm $@
+	cd src && BLOOD_WASM_LD=$(CURDIR)/src/web/link.sh BLOOD_CPU=-mno-simd128 $(WASM_BUILD) web -o ../$@
 
-$(SITE)/ristar-translator.wasm: $(RUST_SOURCES) $(DB)
+$(SITE)/ristar-translator.wasm: $(call blood_sources,tools/translator_web tools/translator tools/wasm) tools/workspace.blood
 	@mkdir -p $(@D)
-	$(CARGO_WASM) -p ristar-translator
-	cp $(WASM_CARGO)/ristar_translator.wasm $@
+	cd tools && $(WASM_BUILD) translator_web -o ../$@
 
-$(SITE)/version.js: $(SITE)/ristar-translator.wasm
-	printf 'self.RISTAR_TRANSLATOR_ID = "%s";\n' "$$(sha256sum $< | cut -c1-16)" > $@
+# Each file's name and text, both ended by a zero.
+$(SITE)/ristar-database.txt: $(DB)
+	@mkdir -p $(@D)
+	for file in $^; do printf '%s\0' $$file; cat $$file; printf '\0'; done > $@
 
-$(SITE)/licenses.txt: $(CARGO)/.stamp
+$(SITE)/version.js: $(SITE)/ristar-translator.wasm $(SITE)/ristar-database.txt
+	printf 'self.RISTAR_TRANSLATOR_ID = "%s";\n' "$$(cat $^ | sha256sum | cut -c1-16)" > $@
+
+$(SITE)/licenses.txt: $(DEV)
 	@mkdir -p $(@D)
 	$(DEV) notices > $@
 
