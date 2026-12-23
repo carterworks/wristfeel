@@ -59,7 +59,8 @@ pub fn counters(code: Code, leaf: Leaf, rom: [u8]) -> Vec<Counter> {
         counter.unknown = unknown.clone()
         for caller in callers {
             let .Some(function) = code.function(caller.entry) else { continue }
-            counter.look_before(Leaf.new(function), caller.site)
+            let falls_in = [exit.site for exit in function.exits if exit.target == .Some(caller.site)]
+            counter.look_before(Leaf.new(function), caller.site, falls_in)
         }
         counter.values = sorted_set_of_words(counter.values)
         let count = counter.values.len()
@@ -75,9 +76,10 @@ priv fn sorted_set_of_words(words: Vec<u16>) -> Vec<u16> {
     sorted
 }
 
-priv fn Counter.look_before(mut counter: Counter, caller: Leaf, site: i64) {
+/// `falls_in` has the instructions that go on at `site` when that is outside the caller.
+priv fn Counter.look_before(mut counter: Counter, caller: Leaf, site: i64, falls_in: Vec<i64>) {
     let name = translator.hex06(caller.entry)
-    let work: Vec<i64> = caller.predecessors(site)
+    let work = if caller.contains(site) { caller.predecessors(site) } else { falls_in.clone() }
     if work.is_empty() { counter.unknown.push("nothing in $name runs before ${translator.hex06(site)}") }
     let seen: Set<i64> = []
     while work.try_pop() is .Some(address) {

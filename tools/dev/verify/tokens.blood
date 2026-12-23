@@ -125,6 +125,8 @@ pub fn number(text: str) -> Option<u32> {
     let digits = text.replace("_", "")
     if digits.is_empty() || digits.byte(0) < '0' || digits.byte(0) > '9' { return .None }
     let suffix = "u"
+    // That of a long number in C.
+    if digits.ends_with("ll") { suffix = "ll" }
     for name in TYPES { if digits.ends_with(name) { suffix = name.clone() } }
     if digits.ends_with(suffix) { digits = digits[..digits.len() - suffix.len()].clone() }
     let radix: u8 = 10
@@ -202,4 +204,9 @@ pub fn add_arguments(call: Call, mut places: Set<u64>) {
     for argument in call.arguments {
         for at in argument.start..argument.end { places.insert(at) }
     }
+}
+
+test "numbers of C and of Blood are read alike" {
+    for text in ["840", "840ll", "840u", "840i64", "0x348", "0x0348u32"] { assert number(text) == .Some(840) }
+    assert number("ll").is_none()
 }
