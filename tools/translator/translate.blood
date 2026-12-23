@@ -110,11 +110,47 @@ priv fn jumps() -> str fails { Error } {
     let cost = base_cost(jump)?.to_i64() * CLOCKS
     """
 
+    struct machine m68k_machine = { .rom_size = 0 };
+
+    static m68k_fn *function_at(uint32_t addr)
+    {
+      uint32_t low = 0, high = functions_len;
+      while (low < high) {
+        uint32_t middle = (low + high) / 2;
+        if (functions[middle].addr < addr) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+      if (low == functions_len || functions[low].addr != addr) return 0;
+      return functions[low].fn;
+    }
+
     void m68k_jump(struct cpu *c)
     {
-      m68k_fn *target = m68k_jump_target(c);
+      m68k_fn *target = function_at(c->pc & 0xFFFFFFu);
+      m68k_note_jump(c);
+      if (!target) m68k_unknown_target(c);
       __attribute__((musttail)) return target(c);
     }
+
+    static void enter(struct cpu *c)
+    {
+      m68k_fn *target = function_at(c->pc & 0xFFFFFFu);
+      __attribute__((musttail)) return target(c);
+    }
+
+    int m68k_resume(struct cpu *c)
+    {
+      if (!function_at(c->pc & 0xFFFFFFu)) return 0;
+      enter(c);
+      return 1;
+    }
+
+    uint32_t m68k_function_count(void) { return functions_len; }
+
+    uint32_t m68k_machine_bytes(void) { return sizeof m68k_machine; }
 
     void fn_$place(struct cpu *c)
     {
@@ -130,12 +166,12 @@ priv fn jumps() -> str fails { Error } {
 }
 
 priv fn function_table(program: Program) -> str fails { Error } {
-    let out = "$INCLUDE_HEADER\nconst struct m68k_func m68k_functab[] = {\n"
+    let out = "$INCLUDE_HEADER\nstatic const struct m68k_func functions[] = {\n"
     for entry in program.entries {
         let name = hex06(entry)
         out.push("  { 0x${name}u, fn_$name },\n")
     }
-    out.push("};\nconst unsigned m68k_functab_len = sizeof m68k_functab / sizeof m68k_functab[0];\n")
+    out.push("};\nstatic const uint32_t functions_len = sizeof functions / sizeof functions[0];\n")
     out.push(jumps()?)
     out
 }
@@ -143,10 +179,27 @@ priv fn function_table(program: Program) -> str fails { Error } {
 /// The instructions inside hand-written functions, where the original code must not be
 /// interrupted either when the two are compared.
 priv fn defer_set(addresses: [i64]) -> str {
-    let out = "#include <stdint.h>\n\nconst uint32_t m68k_defer_set[] = {\n"
+    let out = "#include <stdint.h>\n\nstatic const uint32_t defer_set[] = {\n"
     for address in addresses { out.push("  0x${hex06(address)}u,\n") }
     if addresses.is_empty() { out.push("  0,\n") }
-    out.push("};\nconst unsigned m68k_defer_len = ${addresses.len()}u;\n")
+    out.push("""
+        };
+
+        int32_t m68k_must_not_interrupt(uint32_t addr)
+        {
+          uint32_t low = 0, high = ${addresses.len()}u;
+          while (low < high) {
+            uint32_t middle = (low + high) / 2;
+            if (defer_set[middle] < addr) {
+              low = middle + 1;
+            } else {
+              high = middle;
+            }
+          }
+          return low < ${addresses.len()}u && defer_set[low] == addr;
+        }
+
+        """)
     out
 }
 
@@ -176,6 +229,19 @@ pub fn translate(rom: [u8], database: Database, hand: bool) -> Vec<File> fails {
     files.append_move(functions)
     files.push(File { name: "gen_functab.c", text: function_table(program)? })
     files
+}
+
+/// How a native program gets at the machine. A web page hands its address over instead.
+pub fn machine_user() -> File {
+    let text = """
+        $INCLUDE_HEADER
+        void m68k_use_machine(void (*use)(struct machine *, int32_t), int32_t number)
+        {
+          use(&m68k_machine, number);
+        }
+
+        """
+    File { name: "use_machine.c", text }
 }
 
 /// The program as the ROM holds it, before anything replaces a function.

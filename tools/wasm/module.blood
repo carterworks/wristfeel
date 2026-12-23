@@ -122,7 +122,7 @@ fn Outline.finish(outline: Outline, program: Program, bodies: Vec<std.bytes.Byte
     let globals = outline.resolver.globals
     let code_size: u64 = 0
     for body in bodies { code_size += body.len() + 5 }
-    let out = std.bytes.Bytes.with_capacity(code_size + program.memory.len() + 65536)
+    let out = std.bytes.Bytes.with_capacity(code_size + program.initialized + 65536)
     out.push_bytes(b"\0asm\x01\0\0\0")
     push_layout(mut out, program)?
     let types = std.bytes.Bytes.new()
@@ -159,11 +159,11 @@ fn Outline.finish(outline: Outline, program: Program, bodies: Vec<std.bytes.Byte
     for body in bodies { push_body(mut code, body) }
     if !program.pointers.is_empty() { push_body(mut code, relocations(program, globals)) }
     push_section(mut out, CODE, outline.function_count, code)
-    if !program.memory.is_empty() {
-        let section = std.bytes.Bytes.with_capacity(program.memory.len() + 16)
+    if program.initialized > 0 {
+        let section = std.bytes.Bytes.with_capacity(program.initialized + 16)
         push_active_segment(mut section, globals.memory_base)
-        push_unsigned(mut section, program.memory.len())
-        section.push_bytes(program.memory)
+        push_unsigned(mut section, program.initialized)
+        section.push_bytes(program.memory.view_of()[0..program.initialized])
         push_section(mut out, DATA, 1, section)
     }
     out.into_vec()

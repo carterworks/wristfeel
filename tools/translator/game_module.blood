@@ -5,7 +5,7 @@ priv const SUPPORTED_ROM_SHA1: str = "cf0215feddd38f19cd2d27bfa96dd4d742ba8bf7"
 
 priv fn module_sources(rom: [u8], database: Database) -> wasm.GeneratedC fails { Error } {
     let sources = wasm.GeneratedC.new()
-    for symbol in wasm.PLATFORM_EXPORTS { sources.add_export(symbol.clone()) }
+    for symbol in wasm.GAME_EXPORTS { sources.add_export(symbol.clone()) }
     for file in move translate(rom, database, false)? {
         let File { name, text } = move file
         if name.ends_with(".h") { sources.add_header(name, text) } else { sources.add_unit(name, text) }

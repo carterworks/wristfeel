@@ -2,7 +2,7 @@
 /// the rest are calls to the platform.
 namespace translator
 
-/// `struct cpu` is `Cpu` in src/platform/cpu.blood, and the functions are those of m68k.blood and timing_exports.blood
+/// `struct machine` is the front of `Machine` in src/platform/machine.blood, and the functions are those of m68k.blood
 /// beside it.
 pub const PROCESSOR: str = r"#include <stdint.h>
 #include <string.h>
@@ -23,6 +23,23 @@ struct cpu {
   uint8_t jump_kind;
 };
 
+struct z80 {
+  uint8_t a, f, b, c, d, e, h, l;
+  uint8_t a2, f2, b2, c2, d2, e2, h2, l2;
+  uint16_t ix, iy, sp, pc, wz;
+  int64_t cycles, stop_at;
+};
+
+struct machine {
+  struct cpu cpu;
+  struct z80 z80;
+  uint8_t ram[0x10000];
+  uint8_t rom[0x400000];
+  uint32_t rom_size;
+  uint32_t what_only_the_platform_reads[0x100000];
+};
+extern struct machine m68k_machine;
+
 typedef void m68k_fn(struct cpu *c);
 struct m68k_func {
   uint32_t addr;
@@ -31,9 +48,10 @@ struct m68k_func {
 
 __attribute__((warn_unused_result)) int m68k_sync(struct cpu *c, uint32_t pc);
 __attribute__((warn_unused_result)) int m68k_irq_in_insn(struct cpu *c, uint32_t ret_pc);
-m68k_fn *m68k_jump_target(struct cpu *c);
 void m68k_jump(struct cpu *c);
 int m68k_resume(struct cpu *c);
+void m68k_note_jump(struct cpu *c);
+_Noreturn void m68k_unknown_target(struct cpu *c);
 _Noreturn void m68k_trap(struct cpu *c, uint32_t pc, const char *reason);
 void m68k_set_sr(struct cpu *c, uint16_t sr);
 int64_t m68k_mulu_extra_cycles(uint16_t factor);
@@ -72,31 +90,27 @@ priv const INSTRUCTION: str = r"
 
 /// As src/platform/bus.blood has it. The devices are Blood.
 priv const MEMORY: str = r"
-extern uint8_t rom[0x400000];
-extern uint32_t rom_size;
-extern uint8_t ram[0x10000];
-
-uint8_t io_read8(uint32_t addr);
-uint16_t io_read16(uint32_t addr);
-void io_write8(uint32_t addr, uint8_t value);
-void io_write16(uint32_t addr, uint16_t value);
+uint8_t io_read8(struct cpu *c, uint32_t addr);
+uint16_t io_read16(struct cpu *c, uint32_t addr);
+void io_write8(struct cpu *c, uint32_t addr, uint8_t value);
+void io_write16(struct cpu *c, uint32_t addr, uint16_t value);
 
 static inline uint8_t rd8(uint32_t addr)
 {
   addr &= 0xFFFFFF;
-  if (addr < 0x400000) return addr < rom_size ? rom[addr] : 0xFF;
-  if (addr >= 0xE00000) return ram[addr & 0xFFFF];
-  if (addr >= 0xA00000) return io_read8(addr);
+  if (addr < 0x400000) return addr < m68k_machine.rom_size ? m68k_machine.rom[addr] : 0xFF;
+  if (addr >= 0xE00000) return m68k_machine.ram[addr & 0xFFFF];
+  if (addr >= 0xA00000) return io_read8(&m68k_machine.cpu, addr);
   return 0xFF;
 }
 
 static inline uint16_t rd16(uint32_t addr)
 {
   addr &= 0xFFFFFF;
-  if (addr >= 0xE00000) return (uint16_t)((ram[addr & 0xFFFF] << 8) | ram[(addr + 1) & 0xFFFF]);
+  if (addr >= 0xE00000) return (uint16_t)((m68k_machine.ram[addr & 0xFFFF] << 8) | m68k_machine.ram[(addr + 1) & 0xFFFF]);
   if (addr < 0x400000) return (uint16_t)((rd8(addr) << 8) | rd8(addr + 1));
   if (addr < 0xA00000) return 0xFFFF;
-  return io_read16(addr);
+  return io_read16(&m68k_machine.cpu, addr);
 }
 
 static inline uint32_t rd32(uint32_t addr) { return ((uint32_t)rd16(addr) << 16) | rd16(addr + 2); }
@@ -105,9 +119,9 @@ static inline void wr8(uint32_t addr, uint8_t value)
 {
   addr &= 0xFFFFFF;
   if (addr >= 0xE00000) {
-    ram[addr & 0xFFFF] = value;
+    m68k_machine.ram[addr & 0xFFFF] = value;
   } else if (addr >= 0xA00000) {
-    io_write8(addr, value);
+    io_write8(&m68k_machine.cpu, addr, value);
   }
 }
 
@@ -115,10 +129,10 @@ static inline void wr16(uint32_t addr, uint16_t value)
 {
   addr &= 0xFFFFFF;
   if (addr >= 0xE00000) {
-    ram[addr & 0xFFFF] = (uint8_t)(value >> 8);
-    ram[(addr + 1) & 0xFFFF] = (uint8_t)value;
+    m68k_machine.ram[addr & 0xFFFF] = (uint8_t)(value >> 8);
+    m68k_machine.ram[(addr + 1) & 0xFFFF] = (uint8_t)value;
   } else if (addr >= 0xA00000) {
-    io_write16(addr, value);
+    io_write16(&m68k_machine.cpu, addr, value);
   }
 }
 

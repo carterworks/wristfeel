@@ -23,6 +23,8 @@ struct Program {
     platform_data: Vec<str>
     strings: Vec<Vec<Option<u32>>>
     memory: std.bytes.Bytes
+    /// Everything in `memory` from here on is zero, as the page's memory is already.
+    initialized: u64
     memory_align: u32
     exported_functions: Vec<str>
     exported_data: Vec<ExportedData>
@@ -159,25 +161,33 @@ priv fn Reached.follow_object(mut reached: Reached, all: Definitions, defined: D
 /// The data area, and where everything in it went.
 priv struct Layout {
     memory: std.bytes.Bytes
+    initialized: u64
     align: u32
     data: Map<str, DataPlace>
     strings: Vec<Vec<Option<u32>>>
 }
 
 priv fn Layout.new(all: Definitions, reached: Reached, platform_data: Vec<str>) -> Layout fails { Error } {
-    let layout = Layout { memory: std.bytes.Bytes.new(), align: 1, data: Map.new(), strings: [] }
+    let layout = Layout { memory: std.bytes.Bytes.new(), initialized: 0, align: 1, data: Map.new(), strings: [] }
+    layout.place_objects(all, reached, false)?
+    layout.place_strings(all.strings, reached.strings)?
+    layout.initialized = layout.memory.len()
+    layout.place_objects(all, reached, true)?
+    for i in 0..platform_data.len() { layout.data.insert(platform_data[i].clone(), .Platform(i.to_u32())) }
+    layout
+}
+
+/// Places the objects that start as zeros, or those that do not.
+priv fn Layout.place_objects(mut layout: Layout, all: Definitions, reached: Reached, zeros: bool) fails { Error } {
     for i in 0..all.objects.len() {
-        if !reached.objects[i] { continue }
         let object = all.objects[i].object
+        if !reached.objects[i] || object.starts_as_zeros() != zeros { continue }
         let offset = align_up(layout.end()?, object.align)
         layout.memory.resize(offset.to_u64(), 0)
         layout.memory.push_bytes(object.bytes)
         if object.align > layout.align { layout.align = object.align }
         layout.data.insert(object.name.clone(), .Internal(offset))
     }
-    layout.place_strings(all.strings, reached.strings)?
-    for i in 0..platform_data.len() { layout.data.insert(platform_data[i].clone(), .Platform(i.to_u32())) }
-    layout
 }
 
 priv fn Layout.end(layout: Layout) -> u32 fails { Error } {
@@ -291,9 +301,9 @@ fn link(move units: Vec<Unit>, exports: Vec<str>) -> Program fails { Error } {
         if reached.functions[index] { functions.push(defined) }
         index += 1
     }
-    let Layout { memory, align, data, strings } = move layout
+    let Layout { memory, initialized, align, data, strings } = move layout
     Program {
-        functions, imports, data, platform_data, strings, memory, memory_align: align
+        functions, imports, data, platform_data, strings, memory, initialized, memory_align: align
         exported_functions, exported_data, table: table.keys(), pointers
     }
 }

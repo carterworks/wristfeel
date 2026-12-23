@@ -115,9 +115,9 @@ priv fn Place.target(at: Place, what: str) -> u16 fails { translator.Error } {
 }
 
 priv fn Body.return_from_call(mut body: Body) {
-    body.line("uint8_t low = z80_read8(z, z->sp);")
+    body.line("uint8_t low = z80_read8(z->sp);")
     body.line("z->sp++;")
-    body.line("z->pc = (uint16_t)(low | (z80_read8(z, z->sp) << 8));")
+    body.line("z->pc = (uint16_t)(low | (z80_read8(z->sp) << 8));")
     body.line("z->sp++;")
     body.line("z->wz = z->pc;")
 }
@@ -154,7 +154,7 @@ priv fn Place.mutable_byte(at: Place, offset: i64) -> Option<str> {
 }
 
 priv fn Place.imm8(at: Place, offset: i64) -> str {
-    if at.mutable_byte(offset) is .Some(addr) { return "z80_read8(z, $addr)" }
+    if at.mutable_byte(offset) is .Some(addr) { return "z80_read8($addr)" }
     hex8(at.insn.imm.to_i64())
 }
 
@@ -164,7 +164,7 @@ priv fn Place.imm16(at: Place) -> str {
     if at.mutable_byte(offset).is_some() || at.mutable_byte(offset + 1).is_some() {
         let low = hex16(at.insn.addr.to_i64() + offset & 0xFFFF)
         let high = hex16(at.insn.addr.to_i64() + offset + 1 & 0xFFFF)
-        return "(uint16_t)(z80_read8(z, $low) | (z80_read8(z, $high) << 8))"
+        return "(uint16_t)(z80_read8($low) | (z80_read8($high) << 8))"
     }
     hex16(at.insn.imm.to_i64())
 }
@@ -175,7 +175,7 @@ priv fn Place.address(at: Place, name: str) -> str fails { translator.Error } {
         "(bc)" => BC.clone(),
         "(de)" => DE.clone(),
         "(ix+d)" | "(iy+d)" => {
-            let disp = if at.mutable_byte(2) is .Some(addr) { "(int8_t)z80_read8(z, $addr)" } else { "${at.insn.disp}" }
+            let disp = if at.mutable_byte(2) is .Some(addr) { "(int8_t)z80_read8($addr)" } else { "${at.insn.disp}" }
             "(uint16_t)(z->${name[1..3]} + $disp)"
         }
         _ => fail translator.Error { message: "not a memory operand: $name" },
@@ -194,7 +194,7 @@ priv fn read_operand(mut body: Body, at: Place, name: str) -> str fails { transl
     if is_reg8(name) { return "z->$name" }
     if name == "n" { return at.imm8(1) }
     let addr = if is_indexed(name) { indexed_address(mut body, at, name)? } else { at.address(name)? }
-    "z80_read8(z, $addr)"
+    "z80_read8($addr)"
 }
 
 priv fn write_operand(mut body: Body, at: Place, name: str, value: str) fails { translator.Error } {
@@ -203,7 +203,7 @@ priv fn write_operand(mut body: Body, at: Place, name: str, value: str) fails { 
         return
     }
     let addr = if is_indexed(name) { indexed_address(mut body, at, name)? } else { at.address(name)? }
-    body.line("z80_write8(z, $addr, $value);")
+    body.line("z80_write8($addr, $value);")
 }
 
 /// Replaces the destination with what the function `change` makes of it.
@@ -217,8 +217,8 @@ priv fn modify(mut body: Body, at: Place, change: str) fails { translator.Error 
     let value = body.new_local("v")
     body.line("uint16_t $addr = ${at.address(name)?};")
     if is_indexed(name) { body.line("z->wz = $addr;") }
-    body.line("uint8_t $value = z80_read8(z, $addr);")
-    body.line("z80_write8(z, $addr, $change(z, $value));")
+    body.line("uint8_t $value = z80_read8($addr);")
+    body.line("z80_write8($addr, $change(z, $value));")
 }
 
 priv fn exchange_af(mut body: Body) {
@@ -253,10 +253,10 @@ priv fn load_a(mut body: Body, at: Place) fails { translator.Error } {
     let addr = body.new_local("addr")
     body.line("uint16_t $addr = $place;")
     if at.insn.dst == "(nn)" {
-        body.line("z80_write8(z, $addr, z->a);")
+        body.line("z80_write8($addr, z->a);")
         body.line("z->wz = (uint16_t)((z->a << 8) | (($addr + 1) & 0xFF));")
     } else {
-        body.line("z->a = z80_read8(z, $addr);")
+        body.line("z->a = z80_read8($addr);")
         body.line("z->wz = (uint16_t)($addr + 1);")
     }
 }
@@ -296,7 +296,7 @@ priv fn test_bit(mut body: Body, at: Place) {
     let bit = at.insn.bit
     let name: view str = at.insn.dst
     if name == "(hl)" {
-        body.line("uint8_t v = z80_read8(z, $HL);")
+        body.line("uint8_t v = z80_read8($HL);")
         body.line("z80_bit(z, v, $bit, (uint8_t)(z->wz >> 8));")
     } else {
         body.line("z80_bit(z, z->$name, $bit, z->$name);")
@@ -330,7 +330,7 @@ priv fn call(mut body: Body, at: Place) fails { translator.Error } {
     body.set_wz(target)
     for byte in [after >> 8, after & 0xFF] {
         body.line("z->sp--;")
-        body.line("z80_write8(z, z->sp, ${hex8(byte.to_i64())});")
+        body.line("z80_write8(z->sp, ${hex8(byte.to_i64())});")
     }
     body.charge(at.insn.cost)
     body.go_to(target)
@@ -358,8 +358,8 @@ priv fn copy_block(mut body: Body, at: Place) fails { translator.Error } {
     let value = body.new_local("v")
     body.line("uint16_t $hl = $HL;")
     body.line("uint16_t $de = $DE;")
-    body.line("uint8_t $value = z80_read8(z, $hl);")
-    body.line("z80_write8(z, $de, $value);")
+    body.line("uint8_t $value = z80_read8($hl);")
+    body.line("z80_write8($de, $value);")
     set_pair(mut body, "hl", "(uint16_t)($hl + 1)")
     set_pair(mut body, "de", "(uint16_t)($de + 1)")
     set_pair(mut body, "bc", "(uint16_t)($BC - 1)")

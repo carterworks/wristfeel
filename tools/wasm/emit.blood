@@ -2,12 +2,15 @@
 /// memory and with the functions of another, here the platform's.
 namespace wasm
 
-pub const PLATFORM_EXPORTS: [str; 5] = [
-    "m68k_functab",
-    "m68k_functab_len",
-    "m68k_defer_set",
-    "m68k_defer_len",
-    "z80_driver_image",
+pub const GAME_EXPORTS: [str; 8] = [
+    "m68k_machine",
+    "m68k_machine_bytes",
+    "m68k_resume",
+    "m68k_jump",
+    "m68k_must_not_interrupt",
+    "z80_is_driver_loaded",
+    "z80_is_translated_code",
+    "z80_run",
 ]
 
 priv struct SourceUnit { name: str, text: str }

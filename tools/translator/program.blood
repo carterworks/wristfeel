@@ -132,7 +132,7 @@ priv fn segment_array_name(segment: Segment) -> str { "seg_${hex06(segment.base)
 
 priv fn segment_guard(function: Function, segment: Segment) -> str {
     let reason = c_string("RAM code differs from the translated segment ${segment.name}")
-    let place = "&ram[(0x${hex06(segment.base)}) & 0xFFFF]"
+    let place = "&m68k_machine.ram[(0x${hex06(segment.base)}) & 0xFFFF]"
     let differs = "memcmp($place, ${segment_array_name(segment)}, ${segment.data.len()}u) != 0"
     "  if ($differs) m68k_trap(c, 0x${hex06(function.entry)}u, \"$reason\");\n"
 }

@@ -17,6 +17,7 @@ priv fn write(path: str, contents: Vec<u8>) needs { std.sys.Fs } fails { Error }
 
 priv fn write_program(rom: [u8], database: Database, hand: bool, out: str) needs { std.sys.Fs } fails { Error } {
     let files = translate(rom, database, hand)?
+    files.push(machine_user())
     std.sys.Fs.make_dir_all(out) catch { std.sys.IoError { kind, .. } => fail Error { message: "$out: $kind" } }
     for file in files { write(std.path.join(out, file.name), std.bytes.of_str(file.text))? }
     for block in read_blocks(database.ramcode)? {

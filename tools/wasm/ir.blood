@@ -121,6 +121,11 @@ struct DataObject {
     origin: Origin
 }
 
+fn DataObject.starts_as_zeros(object: DataObject) -> bool {
+    for byte in object.bytes { if byte != 0 { return false } }
+    true
+}
+
 struct FunctionDecl { name: str, signature: Signature, origin: Origin }
 
 struct Unit {
