@@ -1,4 +1,4 @@
-/// Prints build/gen/names.blood: the names in db/names.
+/// The names in db/names, in Blood: src/game/generated/names.blood.
 namespace dev.names
 
 priv struct Row {
@@ -237,12 +237,15 @@ priv fn read() -> Names needs { std.sys.Fs } fails { dev.Failure } {
     names
 }
 
-pub fn write() needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+/// The names in db/names, in Blood.
+pub fn text() -> str needs { std.sys.Fs } fails { dev.Failure } {
     let names = read()?
     let text = "namespace game\n${std.text.join(names.constants, "\n")}\n"
     for (structure, fields) in names.fields.entries_cloned() {
         text.push("\nnamespace game.$structure\n${std.text.join(fields, "\n")}\n")
     }
     text.push("\nnamespace game.code\n${std.text.join(names.functions, "\n")}\n")
-    dev.system.print(text)?
+    text
 }
+
+pub fn write() needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } { dev.system.print(text()?)? }

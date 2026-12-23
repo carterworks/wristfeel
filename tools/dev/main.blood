@@ -12,7 +12,7 @@ priv fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails {
     match (command.clone(), options.len()) {
         ("names", 0) => names.write()?
         ("functions", 0) => functions.write()?
-        ("verify", _) => not_ported(command)?
+        ("verify", _) => verify.run(options)?
         ("next", 1) => verify.print_next(options[0])?
         ("sync-points", 1) => verify.print_sync_points(options[0])?
         ("limits", 0) => limits.check()?
@@ -25,10 +25,6 @@ priv fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails {
         ("trap-to-db", 1) => trap_to_db.run(options[0])?
         _ => fail Failure { message: USAGE }
     }
-}
-
-priv fn not_ported(command: str) fails { Failure } {
-    fail Failure { message: "$command is not ported yet" }
 }
 
 pub fn main() -> u8 {

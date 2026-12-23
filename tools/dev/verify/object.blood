@@ -1,0 +1,88 @@
+/// Checks a compiled rewrite: no data of its own, and nothing it calls but the machine.
+namespace dev.verify
+
+const CONSTANT_BYTES: u64 = 64
+
+/// What a rewrite may call. Blood checks its arithmetic in the game too, also in the machine's own steps, so
+/// every rewrite can stop at an overflow; the comparison reports one that does. A rewrite that stops for
+/// any other reason has something in it that the original has not, such as a list.
+const CALLABLE: str = " m68k_sync game_divide_by_zero io_read8 io_read16 io_write8 io_write16 memset memcpy __blood_trap_integer_overflow "
+/// What stands beside every rewrite in its package.
+const BESIDE: str = " m68k_mulu_extra_cycles m68k_muls_extra_cycles m68k_divu_cycles m68k_divs_cycles "
+const BESIDE_STARTS: [str; 3] = ["blood$$std.Vec.new_", "blood$$std.mem.replace_", "blood$$std.ffi.Ptr.raw_"]
+const OWN: str = "blood$$rewrite_"
+/// Where in the source an overflow is.
+const SITE: str = ".site_."
+const SITE_FUNCTION: str = ".fn_"
+
+/// A section that is loaded and is not code.
+priv struct DataSection {
+    name: str
+    size: u64
+    entry_size: u64
+    flags: str
+    /// How many addresses the linker puts in it.
+    relocations: u64
+}
+
+/// The number between brackets, the name, the type, the address, the offset, the size, the size of an entry
+/// and, unless there are none, the flags.
+priv fn data_sections(listed: str) -> Vec<DataSection> fails { dev.Failure } {
+    let found: Vec<DataSection> = []
+    for line in listed.lines() {
+        let fields = dev.system.words(line.split("]").slice(1, line.split("]").len()).get_cloned(0) ?? "")
+        if fields.len() < 9 || fields[0] == "Name" { continue }
+        let size = dev.system.parse_hex(fields[4])?
+        let entry_size = dev.system.parse_hex(fields[5])?
+        if fields[1] == "RELA" {
+            for section in mut found {
+                if fields[0] == ".rela${section.name}" { section.relocations = size / entry_size }
+            }
+        }
+        let flags = if fields.len() == 10 { fields[6].clone() } else { "" }
+        let is_loaded = flags.contains("A") || flags.contains("W")
+        if !is_loaded || flags == "AX" || flags == "AXG" || flags.contains("I") { continue }
+        found.push(DataSection { name: fields[0].clone(), size, entry_size, flags, relocations: 0 })
+    }
+    found
+}
+
+priv fn data_problems(sections: Vec<DataSection>) -> Vec<str> {
+    let problems: Vec<str> = []
+    let constant_bytes: u64 = 0
+    for section in sections {
+        let DataSection { name, size, entry_size, flags, relocations } = section
+        let is_constant = flags == "AM" && name == ".rodata.cst$entry_size"
+        if is_constant { constant_bytes += size }
+        // A `match` becomes a table of the function's own addresses.
+        let is_jump_table = relocations > 0 && (size == 4 * relocations || size == 8 * relocations)
+        let is_table = flags == "A" && name.starts_with(".rodata") && is_jump_table
+        if !is_constant && !is_table && name != ".eh_frame" {
+            problems.push("has data of its own in section $name")
+        }
+    }
+    if constant_bytes > CONSTANT_BYTES {
+        problems.push("has $constant_bytes bytes of constants, at most $CONSTANT_BYTES")
+    }
+    problems
+}
+
+/// What an object file holds that a rewrite of one function must not, from what llvm-readelf and llvm-nm
+/// say of it.
+pub fn object_problems(sections: str, symbols: str, function: str) -> Vec<str> fails { dev.Failure } {
+    let problems = data_problems(data_sections(sections)?)
+    for line in symbols.lines() {
+        let fields = dev.system.words(line)
+        if fields.len() < 2 { continue }
+        let name = fields[0].clone()
+        if name.starts_with(OWN) || name.starts_with(".L") { continue }
+        if fields[1] is "U" | "w" {
+            if !CALLABLE.contains(" $name ") && !name.starts_with(SITE_FUNCTION) { problems.push("uses $name") }
+            continue
+        }
+        let is_beside = BESIDE.contains(" $name ") || name.starts_with(SITE)
+        for start in BESIDE_STARTS { is_beside = is_beside || name.starts_with(start) }
+        if name != function && !is_beside { problems.push("defines $name") }
+    }
+    problems
+}
