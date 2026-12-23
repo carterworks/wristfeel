@@ -1,0 +1,52 @@
+/// Builds the game when needed and plays it. Without a ROM, opens the window that asks for one.
+namespace dev.play
+
+const LAUNCHER: str = "build/ristar-launcher"
+const KEYS: str = """
+    Keyboard:   arrows = D-pad   A or Z = A   S or X = B   D or C = C   Return = Start
+                F11 or Alt+Return = fullscreen   Ctrl+Q = quit
+    Controller: D-pad or left stick   X = A   A = B   B = C   Start = Start
+                Once it is used, the keyboard is ignored; ./play --keyboard-too keeps both.
+
+    """
+
+pub fn run(options: Vec<str>) needs { std.sys.Host, std.sys.ProcSys } fails { dev.Failure } {
+    if !has_rom()? {
+        make(LAUNCHER)?
+        become(LAUNCHER, [])?
+    }
+    make("build")?
+    dev.system.print(KEYS)?
+    let arguments: Vec<str> = ["--rom", "rom/ristar.md"]
+    arguments.append_cloned(options)
+    become("build/ristar", arguments)?
+}
+
+priv fn has_rom() -> bool needs { std.sys.Process } fails { dev.Failure } {
+    let command = std.sys.command("sha1sum")
+    command.cwd = "rom"
+    command.args = ["-c", "--status", "SHA1SUMS"]
+    let output = std.sys.Process.run_status(command) catch { error => fail dev.system.failed(error) }
+    output.status is .Code(0)
+}
+
+priv fn make(target: str) needs { std.sys.Process } fails { dev.Failure } {
+    let command = std.sys.command("make")
+    command.args = ["--silent", target.clone()]
+    command.stdout = .Inherit
+    command.stderr = .Inherit
+    let output = std.sys.Process.run_status(command) catch { error => fail dev.system.failed(error) }
+    if !(output.status is .Code(0)) { fail dev.Failure { message: "the build of $target failed" } }
+}
+
+/// The game takes this process over, so that a signal reaches it and its exit status is the one of `./play`.
+priv fn become(program: str, arguments: Vec<str>) needs { std.sys.Env, std.sys.ProcSys } fails { dev.Failure } {
+    let words: Vec<str> = [program.clone()]
+    words.append_cloned(arguments)
+    let environment = std.sys.EnvMap.from_entries_in(.Exact, std.sys.Env.vars_bytes()) catch {
+        std.Malformed { .. } => fail dev.Failure { message: "the environment cannot be read" }
+    }
+    std.sys.exec_replace(program, words, environment) catch {
+        std.os.Errno { code } => fail dev.Failure { message: "$program cannot be started: errno $code" }
+    }
+}

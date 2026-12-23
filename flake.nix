@@ -24,7 +24,7 @@
         };
       in {
         default = shell [ ];
-        web = shell [ pkgs.nodejs pkgs.chromium ];
+        web = shell [ pkgs.chromium ];
       });
 
       # rom/ and build/ never enter the nix store, so `nix run` plays from the checkout it is started in.

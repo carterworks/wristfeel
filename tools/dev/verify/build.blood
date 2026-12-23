@@ -48,13 +48,6 @@ priv fn llvm_files(directory: str) -> Vec<str> needs { std.sys.Fs } fails { dev.
     [entry.name.clone() for entry in dev.system.list(directory)? if entry.name.ends_with(".ll")]
 }
 
-priv fn make_directory(path: str) needs { std.sys.Fs } fails { dev.Failure } {
-    try {
-        std.sys.Fs.remove_tree(path)?
-        std.sys.Fs.make_dir_all(path)?
-    } catch { error => fail dev.system.failed(error) }
-}
-
 /// Builds the comparison itself, unless that is done, and returns its object file.
 priv fn build_harness(work: str) -> str needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
     let directory = "$work/harness"
@@ -66,7 +59,7 @@ priv fn build_harness(work: str) -> str needs { std.sys.Host, std.tasks.Tasks } 
     let digest = translator.sha1_hex(std.bytes.of_str(sources))
     let known = "$directory/digest"
     if (try std.sys.Fs.read_text(known)).ok() == .Some(digest.clone()) { return object }
-    make_directory(directory)?
+    dev.system.fresh_directory(directory)?
     run_tool("blood", "build compare.main --emit ir -o $directory/ir", [], "tools")?
     let flags = compiler_flags("$directory/ir")?
     dev.system.write_text("$directory/glue.c", compare.glue_source())?
@@ -90,7 +83,7 @@ priv fn write_package(
     names: str,
     text: str,
 ) needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
-    make_directory(directory)?
+    dev.system.fresh_directory(directory)?
     for file in compare.rewrite_files(name, translator.hand_symbol(entry)) {
         dev.system.write_text("$directory/${file.name}", file.text)?
     }

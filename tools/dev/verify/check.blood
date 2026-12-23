@@ -102,7 +102,7 @@ priv fn Checker.check(
     let by_hand = if has_states { states_by_hand(dev.system.read_text("$start.states.txt")?)? } else { [] }
     let case = original.case(checker.code, function, judged.numbers, by_hand, checker.request.seed)?
     let work = "${checker.work}/$address"
-    make_directory(work)?
+    dev.system.fresh_directory(work)?
     dev.system.write_text("$work/case.json", std.json.encode(case))?
     dev.system.write_text("$work/original.c", original_source(rules.translated, entry))?
     write_package("$work/source", entry, name, checker.names, text)?

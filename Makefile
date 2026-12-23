@@ -199,10 +199,10 @@ lint-text: $(DEV)
 
 test-sdl: all
 	@$(MAKE) build/tests/ristar-sdl
-	tests/sdl/check.sh
+	$(DEV) test-sdl
 
 test-web: build web-site
-	tests/web/check.sh
+	$(DEV) test-web
 
 rom-leaks: web-site
 	$(DEV) rom-leaks
