@@ -1,0 +1,46 @@
+namespace game
+
+priv const STATUS_PROBE_X_PAST: u8 = 0x10
+priv const STATUS_PROBE_Y_AT_OR_BELOW: u8 = 0x20
+
+pub fn terrain_collision_test(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041F34)?
+
+    let object = m.cpu.a[0].long()
+    let probe_x = m.cpu.d[1].word()
+    let probe_y = m.cpu.d[2].word()
+    let position_x = read_word(mut m, object_slot.POSITION_X.of(object))
+    let position_y = read_word(mut m, object_slot.POSITION_Y.of(object))
+
+    let probe_x_past = probe_x > position_x
+    let probe_y_at_or_below = probe_y <= position_y
+
+    let status = read_byte(mut m, object_slot.STATUS.of(object))
+    status &= ~(STATUS_PROBE_X_PAST | STATUS_PROBE_Y_AT_OR_BELOW)
+    if probe_x_past {
+        status |= STATUS_PROBE_X_PAST
+    }
+    if probe_y_at_or_below {
+        status |= STATUS_PROBE_Y_AT_OR_BELOW
+    }
+    write_byte(mut m, object_slot.STATUS.of(object), status)
+
+    m.flags_cmp(probe_y, position_y)
+    // bset #5 runs after the compare and sees bit 5 clear (bclr #5 just before), so Z is 1 on this
+    // path.
+    if probe_y_at_or_below {
+        m.cpu.z.set(true)
+    }
+
+    if probe_x_past {
+        m.charge(140 + 84 + 140 + 84 + 112 + 70)
+    } else {
+        m.charge(140 + 84 + 140 + 84 + 112 + 56 + 140)
+    }
+    if probe_y_at_or_below {
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.rts()
+}

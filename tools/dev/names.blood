@@ -1,9 +1,6 @@
 /// Prints build/gen/names.blood: the names in db/names.
 namespace dev.names
 
-/// A name that is one of these is written with `r#` before it.
-const KEYWORDS: str = "namespace priv fn struct enum const test requires ensures view mut move let if else match loop for recur continue while return break region self true false assert fail try provide scope fork all race quote race_ok with_timeout dyn buf simd is as in where from needs fails catch extern service layer bundle default trait impl type linear defer copy errdefer shareable pub prop"
-
 priv struct Row {
     place: str
     fields: Vec<str>
@@ -48,15 +45,8 @@ priv struct Names {
     name: regex.Matcher
 }
 
-priv fn identifier(name: str) -> str {
-    for keyword in KEYWORDS.split(" ") {
-        if keyword == name { return "r#$name" }
-    }
-    name.clone()
-}
-
 priv fn constant(name: str, value: str) -> str {
-    "pub const ${identifier(name)}: u32 = $value"
+    "pub const ${std.text.upper(name)}: u32 = $value"
 }
 
 priv fn hex(value: u64, width: u64) -> str {
@@ -251,7 +241,7 @@ pub fn write() needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
     let names = read()?
     let text = "namespace game\n${std.text.join(names.constants, "\n")}\n"
     for (structure, fields) in names.fields.entries_cloned() {
-        text.push("\nnamespace game.${identifier(structure)}\n${std.text.join(fields, "\n")}\n")
+        text.push("\nnamespace game.$structure\n${std.text.join(fields, "\n")}\n")
     }
     text.push("\nnamespace game.code\n${std.text.join(names.functions, "\n")}\n")
     dev.system.print(text)?

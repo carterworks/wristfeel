@@ -1,0 +1,17 @@
+namespace game
+
+priv const CONTACT_KIND_MASK_015BA2: u8 = 0x0F
+
+pub fn player_floor_push_tile_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015BA2)?
+
+    let contact_kind = (read_byte(mut m, player_object_layout.CONTACT_TILE_ATTRIBUTES.of(m.cpu.a[0].long())) & CONTACT_KIND_MASK_015BA2).to_u16()
+    let doubled = contact_kind + contact_kind
+    let entry_offset = doubled + doubled
+    m.cpu.d[0].set_word(entry_offset)
+    m.flags_add(doubled, doubled)
+
+    let target = 0x015BB2 + entry_offset.to_u32()
+    m.charge(84 + 56 + 28 + 28 + 98)
+    m.jump(target, 0x015BAE)
+}

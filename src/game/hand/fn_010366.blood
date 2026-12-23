@@ -1,0 +1,16 @@
+namespace game
+
+priv const ENTERED_STATE_010366: u8 = 8
+
+pub fn level_object_enter_state_8_reload_countdown(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010366)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, ENTERED_STATE_010366)
+    let reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    object_slot.COUNTDOWN.write(mut m, object, reload)
+    m.flags_move(reload)
+
+    m.charge(70 + 112 + 140 + 112)
+    m.rts()
+}

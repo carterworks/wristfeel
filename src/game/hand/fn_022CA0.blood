@@ -1,0 +1,28 @@
+namespace game
+
+priv const PHASE_MASK_022CA0: u8 = 0x7F
+priv const HALF_TURN_022CA0: u16 = 0x40
+priv const MIRROR_BASE: u16 = 0x7F
+
+pub fn routine_1f0_y_from_wave_phase(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022CA0)?
+
+    let phase = (object_y_fixed_layout.HIGH_BYTE.read(mut m, m.cpu.a[5].long()) & PHASE_MASK_022CA0).to_u16()
+    if phase < HALF_TURN_022CA0 {
+        m.charge(28 + 84 + 56 + 56 + 70 + 42 + 14 + 98 + 28 + 84 + 84 + 112)
+    } else {
+        phase = MIRROR_BASE.wrapping_sub(phase)
+        m.charge(28 + 84 + 56 + 56 + 56 + 56 + 28 + 42 + 14 + 98 + 28 + 84 + 84 + 112)
+    }
+    let wave_index = phase / 2
+    let offset = read_byte(mut m, ROUTINE_1F0_WAVE_OFFSET_TABLE + wave_index.to_u32()).to_i8().to_u16()
+    let base_y = GAMEPLAY_SHARED_COUNTER_1.read(mut m)
+    let y = offset.wrapping_add(base_y)
+    write_word(mut m, object_slot.POSITION_Y.of(m.cpu.a[0].long()), y)
+
+    m.cpu.d[0].set_long(y.to_u32())
+    m.flags_move(y)
+    // X comes from the add of the base y: ext and move leave it alone.
+    m.cpu.x.set(offset.to_u32() + base_y.to_u32() > 0xFFFF)
+    m.rts()
+}

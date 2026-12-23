@@ -1,0 +1,57 @@
+namespace game
+
+priv const MAP_COLUMN_SHIFT_01429C: u16 = 8
+priv const MAP_ROW_SHIFT_01429C: u16 = 2
+priv const MAP_ROW_MASK_01429C: u16 = 0xFFC0
+priv const CELL_COLUMN_SHIFT_01429C: u16 = 3
+priv const CELL_COLUMN_MASK_01429C: u16 = 0x001E
+priv const CELL_ROW_MASK_01429C: u16 = 0x01E0
+priv const BLOCK_ROTATE_01429C: u32 = 7
+
+pub fn level_block_cell_address(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01429C)?
+
+    let x = m.cpu.d[1].word()
+    let y = m.cpu.d[2].word()
+    let map_column = x >> MAP_COLUMN_SHIFT_01429C
+    let map_row = y >> MAP_ROW_SHIFT_01429C & MAP_ROW_MASK_01429C
+    let map_offset = map_row + map_column
+    m.cpu.d[3].set_word(map_column)
+    m.cpu.d[4].set_word(map_offset)
+    m.flags_add(map_row, map_column)
+    let block = read_byte(mut m, m.cpu.a[1].long().wrapping_add(map_offset.to_u32()))
+    m.cpu.d[0].set_long(block.to_u32())
+    m.flags_move(block)
+    m.charge(28 + 28 + 154 + 70 + 56 + 28 + 28 + 98)
+    if block == 0 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.cpu.a[1].set_long(short_address(EMPTY_LEVEL_BLOCK))
+        m.charge(70 + 28 + 28 + 28 + 28 + 56 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+
+    m.sync(0x0142B2)?
+    if block & 0x80 != 0 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        // lea of an absolute short address sign-extends it, so a1 carries the high byte.
+        m.cpu.a[1].set_long(short_address(EMPTY_LEVEL_BLOCK))
+        m.charge(70 + 28 + 28 + 28 + 28 + 56 + 112)
+        return m.rts()
+    }
+    let index = block.to_u16().wrapping_sub(1)
+    let block_offset = index.rotate_right(BLOCK_ROTATE_01429C.to_u16())
+    let cell_column = x >> CELL_COLUMN_SHIFT_01429C & CELL_COLUMN_MASK_01429C
+    let cell_row = y.wrapping_add(y) & CELL_ROW_MASK_01429C
+    let partial = block_offset.wrapping_add(cell_column)
+    let offset = partial.wrapping_add(cell_row).to_u32()
+    m.cpu.d[3].set_word(cell_column)
+    m.cpu.d[4].set_word(cell_row)
+    m.cpu.d[0].set_long(offset)
+    m.flags_add(partial, cell_row)
+    m.cpu.a[1].set_long(LEVEL_BLOCK_TILES.wrapping_add(short_address(offset)))
+    m.charge(56 + 28 + 140 + 28 + 28 + 84 + 56 + 28 + 28 + 56 + 28 + 84 + 84 + 112)
+    m.rts()
+}

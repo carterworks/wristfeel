@@ -1,0 +1,46 @@
+namespace game
+
+priv const LOWEST_PLAYER_Y: u16 = 0xE0
+priv const NEAR_DISTANCE_027F1C: u16 = 0x40
+priv const NEAR_STATE_027F1C: u8 = 8
+
+pub fn object_wait_for_player_near(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x027F1C)?
+
+    let object = m.cpu.a[0].long()
+    // lea of a short address: the register holds it sign-extended.
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    let player_y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    if player_y.to_i16() > LOWEST_PLAYER_Y.to_i16() {
+        m.cpu.d[0].set_word(player_y)
+        m.flags_cmp(player_y, LOWEST_PLAYER_Y)
+        m.charge(70 + 56 + 84 + 56 + 70 + 112)
+        return m.rts()
+    }
+
+    let player_x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let object_x = read_word(mut m, object_slot.POSITION_X.of(object))
+    let distance = player_x.wrapping_sub(object_x)
+    m.charge(70 + 56 + 84 + 56 + 56 + 84 + 84)
+    // X comes from the sub, or from the neg when the difference is negated; cmp and move leave it.
+    m.flags_sub(player_x, object_x)
+    if player_x.to_i16() < object_x.to_i16() {
+        distance = negated(distance)
+        m.cpu.x.set(distance != 0)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[0].set_word(distance)
+    m.charge(56)
+
+    if distance.to_i16() > NEAR_DISTANCE_027F1C.to_i16() {
+        m.flags_cmp(distance, NEAR_DISTANCE_027F1C)
+        m.charge(70 + 112)
+    } else {
+        write_byte(mut m, object_slot.STATE.of(object), NEAR_STATE_027F1C)
+        m.flags_move(NEAR_STATE_027F1C)
+        m.charge(56 + 112 + 112)
+    }
+    m.rts()
+}

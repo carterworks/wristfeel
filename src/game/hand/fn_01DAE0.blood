@@ -1,0 +1,47 @@
+namespace game
+
+priv const LAST_ROW_INDEX: u8 = 6
+priv const ROW_BYTES_01DAE0: u8 = TIMED_ANIMATION_ROW_SIZE.to_u8()
+
+pub fn player_timed_animation_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01DAE0)?
+
+    let player = m.cpu.a[0].long()
+    let row_index = object_slot.FRAME_INDEX.read(mut m, player)
+    m.flags_cmp(row_index, LAST_ROW_INDEX)
+    if row_index == LAST_ROW_INDEX {
+        m.charge(112 + 56 + 112)
+        return m.rts()
+    }
+
+    m.cpu.a[1].set_long(PLAYER_TIMED_ANIMATION_TABLE)
+    m.cpu.d[0].set_long(row_index.to_u32())
+    let row = PLAYER_TIMED_ANIMATION_TABLE + row_index.to_u32()
+    let duration = timed_animation_row.DURATION.read(mut m, row)
+    m.cpu.d[1].set_long(duration.to_u32())
+    let timer = object_slot.FRAME_TIMER.read(mut m, player)
+    m.flags_cmp(duration, timer)
+    m.charge(112 + 70 + 84 + 28 + 84 + 28 + 98 + 84)
+    if duration != timer {
+        let counted = timer.wrapping_add(1)
+        object_slot.FRAME_TIMER.write(mut m, player, counted)
+        m.flags_add(timer, 1)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x01DB08)?
+
+    let player = m.cpu.a[0].long()
+    let finished_index = object_slot.FRAME_INDEX.read(mut m, player)
+    let next_index = finished_index.wrapping_add(ROW_BYTES_01DAE0)
+    object_slot.FRAME_INDEX.write(mut m, player, next_index)
+    m.flags_add(finished_index, ROW_BYTES_01DAE0)
+    object_slot.FRAME_TIMER.write(mut m, player, 0)
+    let animation = timed_animation_row.ANIMATION_ID.read(mut m, m.cpu.a[1].long().wrapping_add(sign_extended(m.cpu.d[0].word()))).to_u16()
+    m.cpu.d[0].set_long(animation.to_u32())
+    player_object_layout.ANIMATION_ID.write(mut m, player, animation)
+    m.flags_move(animation)
+    m.charge(112 + 112 + 98 + 56 + 84 + 112)
+    m.rts()
+}

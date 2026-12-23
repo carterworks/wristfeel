@@ -1,0 +1,51 @@
+namespace game
+
+priv const STARTED_BIT_02F534: u8 = 0x80
+priv const HIDDEN_BIT_02F534: u8 = 0x02
+priv const PRIORITY_BIT: u8 = 0x10
+priv const START_TILE_BASE_02F534: u16 = 0x6314
+priv const START_UNREAD_WORD: u16 = 0x15
+priv const CONTACT_PAIR_START: u16 = 0x7F7F
+priv const START_FRAME_02F534: u8 = 2
+
+pub fn routine_94_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F534)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | STARTED_BIT_02F534)
+    m.cpu.z.set(state & STARTED_BIT_02F534 == 0)
+    if state & STARTED_BIT_02F534 != 0 {
+        m.charge(70 + 140 + 70 + 112)
+        return m.rts()
+    }
+    object_slot.SCRIPT.write(mut m, object, ROUTINE_94_SPRITE_SCRIPT)
+    object_slot.TILE_BASE.write(mut m, object, START_TILE_BASE_02F534)
+    side_attached_object_layout.UNREAD_1.write(mut m, object, START_UNREAD_WORD)
+    write_word(mut m, level_object.CONTACT_COUNTDOWN.of(object), CONTACT_PAIR_START)
+    m.flags_move(CONTACT_PAIR_START)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & ~HIDDEN_BIT_02F534)
+    m.cpu.z.set(flags & HIDDEN_BIT_02F534 == 0)
+    m.charge(70 + 140 + 56 + 168 + 112 + 112 + 112 + 140)
+
+    m.sync(0x02F61A)?
+
+    let object = m.cpu.a[0].long()
+    let new_flags = object_slot.FLAGS.read(mut m, object) | PRIORITY_BIT
+    object_slot.FLAGS.write(mut m, object, new_flags)
+    let frame = object_slot.FRAME.read(mut m, object)
+    m.cpu.d[0].set_long(frame.to_u32())
+    object_slot.FRAME.write(mut m, object, START_FRAME_02F534)
+    side_attached_object_layout.LEFT_SIDE.write(mut m, object, frame.to_u16())
+    let object_word = object.to_u16()
+    if frame != 0 {
+        SIDE_PART_LEFT_OBJECT.write(mut m, object_word)
+        m.charge(140 + 28 + 84 + 112 + 84 + 84 + 56 + 84 + 70 + 112)
+    } else {
+        SIDE_PART_RIGHT_OBJECT.write(mut m, object_word)
+        m.charge(140 + 28 + 84 + 112 + 84 + 84 + 70 + 84 + 112)
+    }
+    m.flags_move(object_word)
+    m.rts()
+}

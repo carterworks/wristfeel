@@ -1,0 +1,80 @@
+namespace game
+
+priv const SETTLED_STEP: u8 = 6
+
+pub fn player_aim_angle_ease(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019C08)?
+    let player = m.cpu.a[0].long()
+    let target = OBJECT_ANGLE_TARGET.read(mut m)
+    let angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+    m.cpu.d[0].set_long(target.to_u32())
+    m.flags_cmp(target, angle)
+    m.charge(28 + 112 + 84)
+    if target == angle {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    let hold = OBJECT_ANGLE_HOLD.read(mut m)
+    m.flags_move(hold)
+    m.charge(112)
+    if hold != 0 {
+        m.charge(56)
+        if hold.to_i8() < 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let counted = hold.wrapping_sub(1)
+        OBJECT_ANGLE_HOLD.write(mut m, counted)
+        m.flags_sub(hold, 1)
+        m.charge(56 + 140 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    let turn = target.wrapping_sub(angle)
+    m.flags_sub(target, angle)
+    m.cpu.d[0].set_long(turn.to_u32())
+    let distance = turn
+    m.flags_move(distance)
+    m.charge(84 + 28 + 28)
+    if turn.to_i8() < 0 {
+        distance = negated(turn)
+        m.flags_sub(0u8, turn)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[1].set_long(distance.to_u32())
+    m.sync(0x019C34)?
+
+    let player = m.cpu.a[0].long()
+    let distance = m.cpu.d[1].byte()
+    let step = OBJECT_ANGLE_STEP.read(mut m)
+    m.flags_cmp(distance, step)
+    if distance <= step {
+        let settled = OBJECT_ANGLE_TARGET.read(mut m)
+        player_object_layout.AIM_ANGLE.write(mut m, player, settled)
+        OBJECT_ANGLE_STEP.write(mut m, SETTLED_STEP)
+        m.flags_move(SETTLED_STEP)
+        m.charge(112 + 70 + 168 + 140 + 112)
+        return m.rts()
+    }
+    let signed_step = step
+    let turn = m.cpu.d[0].byte()
+    m.flags_move(turn)
+    m.charge(112 + 56 + 28 + 112 + 28)
+    if turn.to_i8() < 0 {
+        signed_step = negated(step)
+        m.flags_sub(0u8, step)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[5].set_long(signed_step.to_u32())
+    let current = player_object_layout.AIM_ANGLE.read(mut m, player)
+    let turned = current.wrapping_add(signed_step)
+    player_object_layout.AIM_ANGLE.write(mut m, player, turned)
+    m.flags_add(current, signed_step)
+    m.charge(112 + 112)
+    m.rts()
+}

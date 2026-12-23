@@ -1,0 +1,11 @@
+namespace game
+
+pub fn level_object_step_offset_clear(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05751E)?
+
+    object_slot.STEP_OFFSET.write(mut m, m.cpu.a[0].long(), 0)
+    m.flags_move(0u16)
+
+    m.charge(112 + 112)
+    m.rts()
+}

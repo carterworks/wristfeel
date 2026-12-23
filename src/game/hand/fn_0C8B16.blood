@@ -1,0 +1,28 @@
+namespace game
+
+pub fn sound_apply_gate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8B16)?
+
+    let channel = m.cpu.a[5].long()
+    let staccato = sound_channel.STACCATO.read(mut m, channel)
+    m.charge(84)
+
+    if staccato != 0 {
+        let duration = sound_channel.DURATION_RELOAD.read(mut m, channel)
+        let shortened = duration.wrapping_sub(staccato)
+        m.cpu.d[0].set_byte(shortened)
+        sound_channel.GATE_RELOAD.write(mut m, channel, shortened)
+        // X keeps the borrow of the shortening: the moves after it leave X alone.
+        m.cpu.x.set(duration < staccato)
+        m.charge(84 + 84 + 84 + 84)
+    } else {
+        m.charge(70)
+    }
+
+    let gate = sound_channel.GATE_RELOAD.read(mut m, channel)
+    sound_channel.GATE.write(mut m, channel, gate)
+    m.flags_move(gate)
+
+    m.charge(140 + 112)
+    m.rts()
+}

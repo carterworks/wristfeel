@@ -1,0 +1,62 @@
+namespace game
+
+priv const DEPTH_BAND_SHIFT: u8 = 5
+priv const PALETTE_INDEX_MASK: u8 = 3
+priv const PALETTE_BYTES_SHIFT: u16 = 7
+priv const PALETTE_LONGS_011A9C: u16 = 32
+
+pub fn scene_3_palette_by_depth(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011A9C)?
+
+    let player_y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    let surface_y = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    let depth = player_y.wrapping_sub(surface_y)
+    m.cpu.d[0].set_word(depth)
+    m.flags_sub(player_y, surface_y)
+    if depth.to_i16() < 0 {
+        m.charge(84 + 84 + 70 + 112)
+        return m.rts()
+    }
+
+    let band = depth >> DEPTH_BAND_SHIFT.to_u16()
+    m.cpu.x.set(depth >> (DEPTH_BAND_SHIFT - 1).to_u16() & 1 != 0)
+    let table_byte = read_byte(mut m, SCENE_3_DEPTH_PALETTE_TABLE + band.to_u32())
+    let index = table_byte & PALETTE_INDEX_MASK
+    m.cpu.d[0].set_word(index.to_u16())
+    let current = SCENE_3_DEPTH_PALETTE.read(mut m)
+    m.flags_cmp(index, current)
+    m.charge(84 + 84 + 56 + 42 + 70 + 98 + 56 + 84)
+    if index == current {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x011AB6)?
+
+    SCENE_3_DEPTH_PALETTE.write(mut m, index)
+    let palette_offset = index.to_u16() << PALETTE_BYTES_SHIFT
+    m.cpu.d[0].set_word(palette_offset)
+    m.cpu.x.set(false)
+    m.cpu.a[0].set_long(SCENE_3_DEPTH_PALETTES + palette_offset.to_u32())
+    m.cpu.a[1].set_long(short_address(HINT_PALETTE_BUFFER))
+    m.cpu.d[5].set_word(PALETTE_LONGS_011A9C - 1)
+    m.flags_move(PALETTE_LONGS_011A9C - 1)
+    m.charge(84 + 42 + 98 + 84 + 56 + 56 + 56)
+
+    while true {
+        m.sync(0x011ACC)?
+        let colours = read_long(mut m, m.cpu.a[0].long())
+        m.cpu.a[0].advance(4)
+        write_long(mut m, m.cpu.a[1].long(), colours)
+        m.cpu.a[1].advance(4)
+        m.flags_move(colours)
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.cpu.d[5].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(140 + 98 + 112)
+            break
+        }
+        m.charge(140 + 70)
+    }
+    m.rts()
+}

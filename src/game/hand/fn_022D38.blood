@@ -1,0 +1,44 @@
+namespace game
+
+priv const LAST_RECORD_022D38: u16 = 9
+priv const RECORD_BYTES_022D38: u32 = 4
+priv const RANKED_KEY: u8 = 0xFF
+
+pub fn level_effect_rank_record_if_lowest(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022D38)?
+
+    m.cpu.a[3].set_long(short_address(LEVEL_EFFECT_RECORDS))
+    m.cpu.d[1].set_word(LAST_RECORD_022D38)
+    m.flags_move(LAST_RECORD_022D38)
+    m.charge(56 + 56)
+
+    let key = m.cpu.d[0].byte()
+    while true {
+        m.sync(0x022D40)?
+        let other_key = level_effect_record.ORDER_KEY.read(mut m, m.cpu.a[3].long())
+        m.flags_cmp(key, other_key)
+        if key.to_i8() < other_key.to_i8() {
+            m.charge(84 + 70 + 112)
+            return m.rts()
+        }
+        m.cpu.a[3].advance(RECORD_BYTES_022D38)
+        let remaining = m.cpu.d[1].word().wrapping_sub(1)
+        m.cpu.d[1].set_word(remaining)
+        if remaining == 0xFFFF {
+            break
+        }
+        m.charge(84 + 56 + 84 + 70)
+    }
+
+    let record = m.cpu.a[2].long()
+    let rank = m.cpu.d[6].byte()
+    level_effect_record.ORDER_RANK.write(mut m, record, rank)
+    let next_rank = rank.wrapping_add(1)
+    m.cpu.d[6].set_byte(next_rank)
+    m.flags_add(rank, 1)
+    level_effect_record.ORDER_KEY.write(mut m, record, RANKED_KEY)
+    m.flags_move(RANKED_KEY)
+
+    m.charge(84 + 56 + 84 + 98 + 84 + 28 + 112 + 112)
+    m.rts()
+}

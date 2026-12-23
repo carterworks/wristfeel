@@ -1,0 +1,30 @@
+namespace game
+
+pub fn camera_outside_object_window(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0423F0)?
+
+    let object = m.cpu.a[0].long()
+    let outside: u32 = 1
+    let view_x = read_word(mut m, CAMERA_X.address).to_i16()
+    m.cpu.d[0].set_word(view_x.to_u16())
+    if view_x > camera_window_object.CAMERA_X_MAX.read(mut m, object).to_i16() {
+        m.charge(84 + 84 + 70 + 28 + 112)
+    } else if view_x < camera_window_object.CAMERA_X_MIN.read(mut m, object).to_i16() {
+        m.charge(84 + 84 + 56 + 84 + 70 + 28 + 112)
+    } else {
+        let view_y = read_word(mut m, CAMERA_Y.address).to_i16()
+        m.cpu.d[0].set_word(view_y.to_u16())
+        if view_y > camera_window_object.CAMERA_Y_MAX.read(mut m, object).to_i16() {
+            m.charge(84 + 84 + 56 + 84 + 56 + 84 + 84 + 70 + 28 + 112)
+        } else if view_y < camera_window_object.CAMERA_Y_MIN.read(mut m, object).to_i16() {
+            m.charge(84 + 84 + 56 + 84 + 56 + 84 + 84 + 56 + 84 + 70 + 28 + 112)
+        } else {
+            outside = 0
+            m.charge(84 + 84 + 56 + 84 + 56 + 84 + 84 + 56 + 84 + 56 + 28 + 112)
+        }
+    }
+
+    m.cpu.d[0].set_long(outside)
+    m.flags_move(outside)
+    m.rts()
+}

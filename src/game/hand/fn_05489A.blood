@@ -1,0 +1,61 @@
+namespace game
+
+priv const ALLOC_FRAME_MASK: u16 = 7
+priv const ALLOC_FRAME: u16 = 7
+priv const RECORD_COUNT: u16 = 40
+priv const RECORD_BYTES_05489A: u32 = 8
+priv const RECORD_IN_USE: u8 = 1
+priv const PARITY_BIT: u8 = 0x02
+priv const PARITY_MASK: u8 = 0x01
+
+pub fn sprite_records_alloc(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05489A)?
+
+    let frame_phase = FRAME_COUNTER.read(mut m) & ALLOC_FRAME_MASK
+    m.cpu.d[0].set_word(frame_phase)
+    m.flags_cmp(frame_phase, ALLOC_FRAME)
+    if frame_phase != ALLOC_FRAME {
+        m.charge(84 + 56 + 56 + 70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[0].set_long(short_address(SPRITE_RECORD_BUFFER.to_u16().to_u32()))
+    m.cpu.d[7].set_word(RECORD_COUNT - 1)
+    m.flags_move(RECORD_COUNT - 1)
+    m.charge(84 + 56 + 56 + 56 + 56 + 56)
+
+    while true {
+        m.sync(0x0548B0)?
+
+        let record_flags = sprite_record.FLAGS.read(mut m, m.cpu.a[0].long())
+        m.flags_move(record_flags)
+        if record_flags == 0 {
+            break
+        }
+        m.cpu.a[0].advance(RECORD_BYTES_05489A)
+        let records_left = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(records_left)
+        if records_left == 0xFFFF {
+            m.charge(56 + 56 + 56 + 98 + 112)
+            return m.rts()
+        }
+        m.charge(56 + 56 + 56 + 70)
+    }
+
+    let record = m.cpu.a[0].long()
+    let parity = SPRITE_RECORD_PARITY.read(mut m)
+    m.charge(56 + 70 + 112 + 84)
+    if parity == 0 {
+        sprite_record.FLAGS.write(mut m, record, RECORD_IN_USE & ~PARITY_BIT)
+        m.charge(56 + 140 + 70)
+    } else {
+        sprite_record.FLAGS.write(mut m, record, RECORD_IN_USE | PARITY_BIT)
+        m.charge(70 + 140)
+    }
+    sprite_record.PARITY_COPY.write(mut m, record, parity)
+    let next_parity = ~parity & PARITY_MASK
+    m.cpu.d[0].set_byte(next_parity)
+    SPRITE_RECORD_PARITY.write(mut m, next_parity)
+    m.flags_move(next_parity)
+    m.charge(84 + 28 + 56 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,59 @@
+namespace game
+
+priv const STEP_LATCH_BIT: u8 = 0x01
+priv const PALETTE_LINE_MASK: u16 = 0x6000
+priv const PALETTE_LINE_3: u16 = 0x6000
+priv const RECOLOURED_LIST_COUNT: u32 = 6
+priv const NEXT_STEP_011402: u16 = 1
+
+priv fn put_on_palette_line_3(mut m: Machine, object: u32) -> u16 needs { Game } {
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    let tile_base = tile_base & ~PALETTE_LINE_MASK | PALETTE_LINE_3
+    object_slot.TILE_BASE.write(mut m, object, tile_base)
+    m.cpu.d[0].set_word(tile_base)
+    m.flags_move(tile_base)
+    tile_base
+}
+
+pub fn scene_2_step_recolour_listed_objects(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011402)?
+
+    let latch = read_byte(mut m, SCENE_2_WAVE_AMPLITUDE.address)
+    write_byte(mut m, SCENE_2_WAVE_AMPLITUDE.address, latch | STEP_LATCH_BIT)
+    if latch & STEP_LATCH_BIT == 0 {
+        m.cpu.z.set(true)
+        m.charge(70 + 140 + 70 + 112)
+        return m.rts()
+    }
+    SCENE_2_WAVE_AMPLITUDE.write(mut m, 0)
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS.to_u16().wrapping_add(object_list_heads_layout.ROUTINE_B8_LIST.offset.to_u16()).to_u32()))
+    let new_word = sign_extended(read_word(mut m, m.cpu.a[1].long()))
+    m.cpu.a[6].set_long(new_word)
+    put_on_palette_line_3(mut m, m.cpu.a[6].long())
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS.to_u16().wrapping_add(object_list_heads_layout.ROUTINE_BC_LIST.offset.to_u16()).to_u32()))
+    let new_word_2 = sign_extended(read_word(mut m, m.cpu.a[1].long()))
+    m.cpu.a[6].set_long(new_word_2)
+    m.cpu.d[7].set_long(RECOLOURED_LIST_COUNT - 1)
+    m.flags_move(m.cpu.d[7].long())
+    m.charge(70 + 140 + 56 + 112 + 56 + 56 + 84 + 56 + 56 + 84 + 56 + 56 + 28)
+
+    while true {
+        m.sync(0x011446)?
+
+        put_on_palette_line_3(mut m, m.cpu.a[6].long())
+        let next = sign_extended(object_slot.NEXT.read(mut m, m.cpu.a[6].long()))
+        m.cpu.a[6].set_long(next)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            break
+        }
+        m.charge(84 + 56 + 56 + 84 + 84 + 70)
+    }
+    SCENE_2_STEP.write(mut m, NEXT_STEP_011402)
+    m.flags_move(NEXT_STEP_011402)
+    m.charge(84 + 56 + 56 + 84 + 84 + 98 + 112 + 112)
+    m.rts()
+}

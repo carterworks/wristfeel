@@ -1,0 +1,86 @@
+namespace game
+
+priv const ANGLE_MASK: u16 = 0xFF
+priv const QUARTER_TURN_BYTES_0065D8: u16 = 0x80
+priv const WHOLE_PART_MASK: u32 = 0xFFFF_FF00
+priv const ROUND_TOWARD_ZERO: u32 = 0x100
+priv const FRACTION_BITS_0065D8: u32 = 8
+
+priv fn scale(mut m: Machine, index: u16) -> i32 needs { Game } {
+    let unit = read_word(mut m, SINE_TABLE + index.to_u32()).to_i16()
+    let factor = m.cpu.d[5].word()
+    let product = unit.to_i32() * factor.to_i16().to_i32()
+    m.flags_move(product.to_u32())
+    let multiply = muls_extra_cycles(factor)
+    m.charge(98 + 266 + 7 * multiply)
+    product
+}
+
+/// Returns a negative product rounded so that dropping its fraction rounds it toward zero.
+priv fn round_up(mut m: Machine, product: i32) -> i32 {
+    m.charge(28)
+    if product.to_u8() == 0 {
+        m.flags_move(0u8)
+        m.charge(70)
+        return product
+    }
+    let whole = product.to_u32() & WHOLE_PART_MASK
+    m.flags_add(whole, ROUND_TOWARD_ZERO)
+    m.charge(56 + 56 + 112)
+    whole.wrapping_add(ROUND_TOWARD_ZERO).to_i32()
+}
+
+priv fn drop_fraction(mut m: Machine, product: i32) -> u32 {
+    let whole = (product >> FRACTION_BITS_0065D8.to_i32()).to_u32()
+    m.flags_move(whole)
+    let is_carried = product >> (FRACTION_BITS_0065D8 - 1).to_i32() & 1 != 0
+    m.cpu.x.set(is_carried)
+    m.cpu.c.set(is_carried)
+    whole
+}
+
+pub fn sine_scaled(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0065D8)?
+
+    let object = m.cpu.a[0].long()
+    let mode = player_object_layout.INTERACTION_MODE.read(mut m, object)
+    m.cpu.d[5].set_long(mode.to_u32())
+    let cosine_index = (m.cpu.d[0].word() & ANGLE_MASK) * 2 + QUARTER_TURN_BYTES_0065D8
+    m.cpu.d[0].set_word(cosine_index)
+    m.cpu.x.set(false)
+    m.charge(28 + 84 + 56 + 28 + 56)
+    let cosine = scale(mut m, cosine_index)
+    m.cpu.d[1].set_long(cosine.to_u32())
+    if cosine < 0 {
+        m.charge(56)
+        m.sync(0x0065F0)?
+        cosine = round_up(mut m, cosine)
+        m.cpu.d[1].set_long(cosine.to_u32())
+    } else {
+        m.charge(70)
+    }
+
+    m.sync(0x0065FE)?
+    let value = drop_fraction(mut m, cosine)
+    m.cpu.d[1].set_long(value)
+    let sine_index = cosine_index - QUARTER_TURN_BYTES_0065D8
+    m.cpu.d[0].set_word(sine_index)
+    m.cpu.x.set(false)
+    m.charge(56 + 112 + 56)
+    let sine = scale(mut m, sine_index)
+    m.cpu.d[2].set_long(sine.to_u32())
+    if sine < 0 {
+        m.charge(56)
+        m.sync(0x00660C)?
+        sine = round_up(mut m, sine)
+        m.cpu.d[2].set_long(sine.to_u32())
+    } else {
+        m.charge(70)
+    }
+
+    m.sync(0x00661A)?
+    let new_value = drop_fraction(mut m, sine)
+    m.cpu.d[2].set_long(new_value)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

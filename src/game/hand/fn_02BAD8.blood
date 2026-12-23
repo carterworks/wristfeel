@@ -1,0 +1,90 @@
+namespace game
+
+priv const ANIMATION_ENDED_BIT_02BAD8: u8 = 0x04
+priv const KEPT_FLAG_BITS_02BAD8: u8 = 0x3F
+priv const MIRROR_BIT_02BAD8: u8 = 0x80
+priv const VERTICAL_FLIP_BIT_02BAD8: u8 = 0x40
+
+pub fn object_anim_step_with_flip_once(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02BAD8)?
+    let object = m.cpu.a[0].long()
+    let animation = object_slot.ANIMATION.read(mut m, object)
+    let animation_entry = m.cpu.a[1].long().wrapping_add(sign_extended(animation))
+    let record = m.cpu.a[1].long().wrapping_add(sign_extended(read_word(mut m, animation_entry)))
+    m.cpu.a[1].set_long(record)
+    let timer = object_slot.FRAME_TIMER.read(mut m, object)
+    let counted = timer.wrapping_add(1)
+    m.flags_add(timer, 1)
+    m.cpu.d[0].set_word(animation & 0xFF00 | counted.to_u16())
+    let duration = animation_record.FRAME_DURATION.read(mut m, record)
+    m.flags_cmp(counted, duration)
+    m.charge(84 + 126 + 84 + 28 + 84)
+    if counted < duration {
+        m.charge(70)
+    } else {
+        let index = object_slot.FRAME_INDEX.read(mut m, object)
+        let next_index = index.wrapping_add(1)
+        object_slot.FRAME_INDEX.write(mut m, object, next_index)
+        m.flags_add(index, 1)
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(56 + 112 + 28)
+    }
+
+    m.sync(0x02BAF2)?
+    object_slot.FRAME_TIMER.write(mut m, object, m.cpu.d[0].byte())
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, object)
+    m.cpu.d[0].set_long(frame_index.to_u32())
+    let frame_count = animation_record.FRAME_COUNT.read(mut m, m.cpu.a[1].long())
+    m.flags_cmp(frame_index, frame_count)
+    m.charge(84 + 28 + 84 + 56)
+    if frame_index >= frame_count {
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        m.cpu.d[0].set_long(0)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        m.flags_move(0u32)
+        m.cpu.z.set(flags & ANIMATION_ENDED_BIT_02BAD8 == 0)
+        object_slot.FLAGS.write(mut m, object, flags | ANIMATION_ENDED_BIT_02BAD8)
+        m.charge(56 + 112 + 28 + 140 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+
+    m.sync(0x02BB0E)?
+    let frame_entry = animation_record.FRAMES.of(m.cpu.a[1].long().wrapping_add(sign_extended(m.cpu.d[0].word())))
+    let frame = read_byte(mut m, frame_entry)
+    let new_flags = object_slot.FLAGS.read(mut m, object) & KEPT_FLAG_BITS_02BAD8
+    object_slot.FLAGS.write(mut m, object, new_flags)
+    let base_flip = flipped_animation_object.BASE_FLIP.read(mut m, object)
+    m.cpu.d[1].set_byte(base_flip)
+    let oriented = object_slot.FLAGS.read(mut m, object) | base_flip
+    object_slot.FLAGS.write(mut m, object, oriented)
+    m.flags_move(oriented)
+    m.cpu.z.set(frame & MIRROR_BIT_02BAD8 == 0)
+    m.cpu.d[0].set_byte(frame & ~MIRROR_BIT_02BAD8)
+    m.charge(98 + 140 + 84 + 112 + 84)
+    if frame & MIRROR_BIT_02BAD8 != 0 {
+        m.charge(56)
+        m.sync(0x02BB26)?
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags ^ MIRROR_BIT_02BAD8)
+        m.charge(140)
+    } else {
+        m.charge(70)
+    }
+    let flipped_frame = m.cpu.d[0].byte()
+    m.cpu.d[0].set_byte(flipped_frame & ~VERTICAL_FLIP_BIT_02BAD8)
+    m.charge(84)
+    if flipped_frame & VERTICAL_FLIP_BIT_02BAD8 != 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags ^ VERTICAL_FLIP_BIT_02BAD8)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let shown_frame = m.cpu.d[0].byte()
+    object_slot.FRAME.write(mut m, object, shown_frame)
+    m.flags_move(shown_frame)
+    m.charge(84 + 112)
+    m.rts()
+}

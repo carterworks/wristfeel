@@ -1,0 +1,32 @@
+namespace game
+
+priv const TRIGGER_X: u16 = 0x60
+priv const STATE_STEP_04D958: u8 = 4
+priv const WAIT_FRAMES_04D958: u16 = 0x78
+priv const HELD_CONTROL_MODE: u8 = 1
+
+pub fn level_object_start_wait_when_player_past_60(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D958)?
+
+    let player_x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+
+    if player_x.to_i16() < TRIGGER_X.to_i16() {
+        m.flags_cmp(player_x, TRIGGER_X)
+        m.charge(70 + 112 + 70 + 112)
+        return m.rts()
+    }
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    let advanced = state.wrapping_add(STATE_STEP_04D958)
+    level_object.STATE.write(mut m, object, advanced)
+    timed_object_layout.COUNTDOWN.write(mut m, object, WAIT_FRAMES_04D958)
+    PLAYER_CONTROL_MODE.write(mut m, HELD_CONTROL_MODE)
+
+    m.flags_move(HELD_CONTROL_MODE)
+    // X keeps the carry of the state step: the stores after it leave X alone.
+    m.cpu.x.set(advanced < state)
+
+    m.charge(70 + 112 + 56 + 112 + 112 + 112 + 112)
+    m.rts()
+}

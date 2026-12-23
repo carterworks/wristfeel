@@ -2,12 +2,13 @@
 namespace headless
 
 pub fn main() -> u8 {
-    provide { native.Console, native.Symbols, platform.ForTheGame } {
-        platform.offer_to_game()
-        native.offer_to_game()
-        native.Console.use_machine(native.Symbols.power_on(), 0)
-    }
+    provide { native.Console, native.Symbols, platform.ForTheGame } { start() }
     0
+}
+
+pub fn start() needs { native.Console, native.Symbols, platform.ForTheGame } {
+    native.offer_to_game()
+    native.Console.use_machine(native.Symbols.power_on(), 0)
 }
 
 @c_fn("host_power_on")

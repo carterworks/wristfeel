@@ -1,0 +1,29 @@
+namespace game
+
+priv const MIRRORED_OCTANT_BIT: u16 = 0x40
+priv const OCTANT_SPAN: u16 = 0x40
+
+pub fn angle_from_octant_ratio(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05451A)?
+
+    let octant = m.cpu.d[2].byte()
+    let row_offset = octant.to_u16() * 2
+    let base_angle = read_word(mut m, OCTANT_BASE_ANGLE_TABLE + row_offset.to_u32())
+    let within = m.cpu.d[1].byte().to_u16()
+    m.charge(28 + 28 + 28 + 28 + 56 + 98 + 28 + 70)
+
+    if base_angle & MIRRORED_OCTANT_BIT != 0 {
+        within = OCTANT_SPAN.wrapping_sub(within)
+        m.charge(56 + 28 + 56)
+    } else {
+        m.charge(70)
+    }
+    let angle = base_angle.wrapping_add(within)
+
+    m.cpu.d[0].set_long(angle.to_u32())
+    m.cpu.d[3].set_word(within)
+    m.cpu.a[3].set_long(OCTANT_BASE_ANGLE_TABLE)
+    m.flags_add(base_angle, within)
+    m.charge(28 + 112)
+    m.rts()
+}

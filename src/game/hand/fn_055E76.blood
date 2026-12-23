@@ -1,0 +1,64 @@
+namespace game
+
+priv const PENDING_BIT_055E76: u8 = 0x80
+priv const ANIMATION_ENDED_BIT_055E76: u8 = 0x04
+priv const DMA_PENDING: u8 = 0xFF
+priv const TILE_INDEX_MASK: u16 = 0x0FFF
+priv const LENGTH_REGISTERS: u32 = 0x9300_9400
+
+pub fn level_upload_frame_swap(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055E76)?
+
+    let object = m.cpu.a[0].long()
+    let record = short_address(LEVEL_UPLOAD_RECORDS)
+    m.cpu.a[2].set_long(record)
+    let record_pending = tile_stream_record.PENDING.read(mut m, record)
+    tile_stream_record.PENDING.write(mut m, record, record_pending & ~PENDING_BIT_055E76)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & ~ANIMATION_ENDED_BIT_055E76)
+    m.cpu.d[0].set_long(0)
+    m.flags_move(0u32)
+    // bclr leaves N, V and C from the moveq and sets Z from the old bit.
+    m.cpu.z.set(flags & ANIMATION_ENDED_BIT_055E76 == 0)
+    if flags & ANIMATION_ENDED_BIT_055E76 == 0 {
+        m.charge(56 + 140 + 28 + 140 + 70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140 + 28 + 140 + 56)
+
+    m.sync(0x055E8A)?
+    HINT_DMA_PENDING.write(mut m, DMA_PENDING)
+    let object_frame = object_slot.FRAME.read(mut m, object)
+    let record_frame = tile_stream_record.FRAME.read(mut m, record)
+    object_slot.FRAME.write(mut m, object, record_frame)
+    tile_stream_record.FRAME.write(mut m, record, object_frame)
+    let tile_index = object_slot.TILE_BASE.read(mut m, object) & TILE_INDEX_MASK
+    m.cpu.d[1].set_word(tile_index)
+    tile_stream_record.TILE_BASE.write(mut m, record, tile_index)
+    let record_pending = tile_stream_record.PENDING.read(mut m, record)
+    tile_stream_record.PENDING.write(mut m, record, record_pending | PENDING_BIT_055E76)
+
+    let doubled_frame = object_frame.to_u16() * 2
+    let row_offset = doubled_frame.to_u32() * 2
+    m.cpu.d[0].set_long(row_offset)
+    m.cpu.d[1].set_long(0)
+    m.cpu.a[1].set_long(LEVEL_UPLOAD_FRAME_TABLE)
+    // X stays from the second add.w d0,d0; the moveq sets the rest.
+    m.flags_add(doubled_frame, doubled_frame)
+    m.flags_move(0u32)
+    m.charge(112 + 84 + 84 + 84 + 84 + 84 + 56 + 84 + 140 + 28 + 28 + 28 + 84)
+
+    m.sync(0x055EBE)?
+    let row = LEVEL_UPLOAD_FRAME_TABLE + row_offset
+    let length = level_upload_frame_row.LENGTH.read(mut m, row).to_u32()
+    let length_registers = LENGTH_REGISTERS | (length & 0xFF) << 16 | length >> 8
+    tile_stream_record.LENGTH_REGISTERS.write(mut m, record, length_registers)
+    m.cpu.d[0].set_long(FRAME_DECOMPRESS_BUFFER)
+    m.cpu.a[1].set_long(short_address(HINT_DMA_BLOCK.address))
+    // X is the last bit the lsr.w #8 shifted out, a bit the lsl.l #8 had cleared.
+    m.cpu.x.set(false)
+    m.flags_move(FRAME_DECOMPRESS_BUFFER)
+
+    m.charge(98 + 112 + 168 + 154 + 28 + 112 + 112 + 84 + 56 + 84)
+    m.jump(code.DMA_SOURCE_REGISTERS, 0x055EE2)
+}

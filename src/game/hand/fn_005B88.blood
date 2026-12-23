@@ -1,0 +1,23 @@
+namespace game
+
+priv const PIECE_ENTRY_BYTES: u32 = 6
+
+pub fn text_piece_close(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x005B88)?
+
+    let size_offset = m.cpu.d[7].word().wrapping_sub(1).wrapping_mul(2)
+    let piece = m.cpu.a[3].long()
+    let piece_count = m.cpu.d[4].word()
+    let next_count = piece_count.wrapping_add(1)
+
+    let size = read_word(mut m, TEXT_PIECE_SIZE_TABLE.wrapping_add(sign_extended(size_offset)))
+    write_word(mut m, piece, size)
+
+    m.cpu.d[7].set_word(size_offset)
+    m.cpu.a[3].set_long(piece.wrapping_add(PIECE_ENTRY_BYTES))
+    m.cpu.d[4].set_word(next_count)
+    m.flags_add(piece_count, 1)
+
+    m.charge(28 + 28 + 154 + 84 + 28 + 112)
+    m.rts()
+}

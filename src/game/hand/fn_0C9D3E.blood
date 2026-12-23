@@ -1,0 +1,22 @@
+namespace game
+
+priv const CALL_OPERAND_BYTES: u32 = 2
+priv const STACK_ENTRY_BYTES: u8 = 4
+
+pub fn sound_channel_return_from_subroutine(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D3E)?
+
+    let channel = m.cpu.a[5].long()
+    let stack_top = sound_channel.STACK_POINTER.read(mut m, channel)
+    let return_point = read_long(mut m, channel.wrapping_add(stack_top.to_u32()))
+    let popped = stack_top.wrapping_add(STACK_ENTRY_BYTES)
+    sound_channel.STACK_POINTER.write(mut m, channel, popped)
+
+    m.cpu.a[4].set_long(return_point.wrapping_add(CALL_OPERAND_BYTES))
+    m.cpu.d[0].set_long(popped.to_u32())
+    m.flags_add(stack_top, STACK_ENTRY_BYTES)
+    m.flags_move(popped)
+
+    m.charge(70 + 28 + 84 + 126 + 56 + 28 + 84 + 112)
+    m.rts()
+}

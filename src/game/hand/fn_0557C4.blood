@@ -1,0 +1,39 @@
+namespace game
+
+priv const SET_REQUEST: u8 = 0x80
+priv const BIT_NUMBER_MASK_0557C4: u8 = 0x7F
+priv const BYTE_BIT_COUNT: u8 = 8
+
+pub fn level_bytecode_op_set_or_clear_flags_bit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0557C4)?
+
+    let object = m.cpu.a[0].long()
+    let operand = read_byte(mut m, m.cpu.a[2].long())
+    m.cpu.a[2].advance(1)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(70 + 56 + 112 + 140 + 112)
+
+    let bit_number = operand
+    if operand & SET_REQUEST != 0 {
+        bit_number = operand & BIT_NUMBER_MASK_0557C4
+        m.flags_move(bit_number)
+        m.charge(56 + 56)
+    } else {
+        m.flags_move(operand)
+        m.charge(70)
+    }
+    m.cpu.d[1].set_byte(bit_number)
+
+    let mask: u8 = 1 << (bit_number % BYTE_BIT_COUNT)
+    m.cpu.z.set(flags & mask == 0)
+    if operand & SET_REQUEST != 0 {
+        object_slot.FLAGS.write(mut m, object, flags | mask)
+    } else {
+        object_slot.FLAGS.write(mut m, object, flags & ~mask)
+    }
+
+    // Pushing the continuation makes the rts resume the interpreter instead of returning.
+    m.push(code.LEVEL_BYTECODE_CONTINUE)
+
+    m.rts()
+}

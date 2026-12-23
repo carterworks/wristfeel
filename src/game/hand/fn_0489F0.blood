@@ -1,0 +1,18 @@
+namespace game
+
+pub fn object_size_from_pair_table(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0489F0)?
+
+    let object = m.cpu.a[0].long()
+    let pair = OBJECT_SIZE_PAIR_TABLE.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let new_word = read_word(mut m, pair)
+    object_slot.SIZE_B.write(mut m, object, new_word)
+    pair = pair.wrapping_add(2)
+    let size_a = read_word(mut m, pair)
+    object_slot.SIZE_A.write(mut m, object, size_a)
+    m.cpu.a[2].set_long(pair)
+    m.flags_move(size_a)
+
+    m.charge(84 + 56 + 112 + 112 + 112)
+    m.rts()
+}

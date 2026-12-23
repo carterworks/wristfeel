@@ -1,0 +1,57 @@
+namespace game
+
+priv const DIRECTION_NEGATIVE_FROM: u8 = 2
+priv const DIRECTION_VERTICAL_BIT: u8 = 0x01
+priv const DIRECTION_UP: u8 = 3
+priv const LEVEL_FLAG_BIT_3: u8 = 0x08
+priv const ANGLE_TARGET_AFTER_UP: u8 = 0xC0
+
+pub fn player_step_position_by_direction(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019A4C)?
+
+    let object = m.cpu.a[0].long()
+    let direction = m.cpu.d[0].byte()
+    let step = m.cpu.d[3].word()
+    m.charge(56)
+    if direction < DIRECTION_NEGATIVE_FROM {
+        m.charge(70)
+    } else {
+        step = negated(step)
+        m.cpu.d[3].set_word(step)
+        m.charge(56 + 28)
+    }
+    m.charge(70)
+
+    if direction & DIRECTION_VERTICAL_BIT == 0 {
+        let x = player_object_layout.X.read(mut m, object)
+        let moved_x = x.wrapping_add(step)
+        player_object_layout.X.write(mut m, object, moved_x)
+        m.flags_add(x, step)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+
+    let y = player_object_layout.Y.read(mut m, object)
+    let moved_y = y.wrapping_add(step)
+    player_object_layout.Y.write(mut m, object, moved_y)
+    m.flags_add(y, step)
+    m.charge(70 + 112)
+    m.flags_cmp(direction, DIRECTION_UP)
+    if direction != DIRECTION_UP {
+        m.charge(56 + 70 + 112)
+        return m.rts()
+    }
+
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, object)
+    player_object_layout.LEVEL_FLAG.write(mut m, object, level_flag & ~LEVEL_FLAG_BIT_3)
+    m.cpu.z.set(level_flag & LEVEL_FLAG_BIT_3 == 0)
+    if level_flag & LEVEL_FLAG_BIT_3 == 0 {
+        m.charge(56 + 56 + 140 + 70 + 112)
+        return m.rts()
+    }
+
+    OBJECT_ANGLE_TARGET.write(mut m, ANGLE_TARGET_AFTER_UP)
+    m.flags_move(ANGLE_TARGET_AFTER_UP)
+    m.charge(56 + 56 + 140 + 56 + 140 + 112)
+    m.rts()
+}

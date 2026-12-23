@@ -1,0 +1,50 @@
+namespace game
+
+priv const MIRRORED_024C8A: u8 = 0x80
+
+pub fn object_place_linked_by_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x024C8A)?
+
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object).to_u32()
+    let linked = sign_extended(object_slot.NEXT.read(mut m, object))
+    m.cpu.a[1].set_long(linked)
+    let index = frame + frame
+    m.cpu.d[0].set_long(index)
+
+    let word = read_word(mut m, LINKED_OBJECT_ROUTINE_BY_FRAME_TABLE + index)
+    object_slot.ROUTINE.write(mut m, linked, word)
+    let new_x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, linked, new_x)
+    let new_y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, linked, new_y)
+    let x_offset = read_word(mut m, LINKED_OBJECT_X_OFFSET_BY_FRAME_TABLE + index)
+    let y_offset = read_word(mut m, LINKED_OBJECT_Y_OFFSET_BY_FRAME_TABLE + index)
+    m.flags_move(y_offset)
+    // add.w d0,d0 doubled a byte, so its carry, kept in X, is clear.
+    m.cpu.x.set(false)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & MIRRORED_024C8A == 0)
+    m.charge(28 + 84 + 84 + 28 + 126 + 140 + 140 + 98 + 98 + 112)
+    if flags & MIRRORED_024C8A != 0 {
+        let negated_value = negated(x_offset)
+        m.flags_sub(0u16, x_offset)
+        x_offset = negated_value
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[1].set_word(x_offset)
+    m.cpu.d[2].set_word(y_offset)
+
+    m.sync(0x024CB8)?
+    let x = level_object.X.read(mut m, linked)
+    let moved_x = x.wrapping_add(x_offset)
+    level_object.X.write(mut m, linked, moved_x)
+    let y = level_object.Y.read(mut m, linked)
+    let moved_y = y.wrapping_add(y_offset)
+    level_object.Y.write(mut m, linked, moved_y)
+    m.flags_add(y, y_offset)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

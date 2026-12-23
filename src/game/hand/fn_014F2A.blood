@@ -1,0 +1,64 @@
+namespace game
+
+priv const OFFSET_LINES: u16 = 32
+priv const REPEATED_LINES: u16 = 0xD0
+priv const REPEAT_PERIOD_LINES: u32 = 16
+priv const WORK_RAM_BANK: u32 = 0x00FF_0000
+
+priv fn charge_dbf(mut m: Machine, counter: u32) {
+    if counter.to_u16() != 0xFFFF {
+        m.charge(70)
+    } else {
+        m.charge(98)
+    }
+}
+
+pub fn scanline_scroll_fill_offset_lines(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x014F2A)?
+
+    let offsets_low = scanline_scroll_band.LINE_OFFSETS.read(mut m, m.cpu.a[3].long())
+    m.cpu.d[2].set_long(m.cpu.d[2].long() & 0xFFFF_0000 | offsets_low.to_u32() | WORK_RAM_BANK)
+    m.cpu.a[4].set_long(m.cpu.d[2].long())
+    m.cpu.d[7].set_word(OFFSET_LINES - 1)
+    m.flags_move(OFFSET_LINES - 1)
+    m.charge(70 + 84 + 112 + 28 + 56)
+
+    let plane_a = m.cpu.d[6].word()
+    for _ in 0..OFFSET_LINES {
+        m.sync(0x015332)?
+        let offset = read_word(mut m, m.cpu.a[4].long())
+        m.cpu.a[4].advance(2)
+        m.cpu.d[1].set_word(offset)
+        let entry = m.cpu.a[1].long()
+        scanline_scroll_entry.PLANE_A.write(mut m, entry, plane_a)
+        let plane_b = scanline_scroll_entry.PLANE_B.read(mut m, entry)
+        let moved = plane_b.wrapping_add(offset)
+        scanline_scroll_entry.PLANE_B.write(mut m, entry, moved)
+        m.flags_add(plane_b, offset)
+        m.cpu.a[1].advance(SCANLINE_SCROLL_ENTRY_SIZE)
+        m.cpu.d[7].set_word(m.cpu.d[7].word().wrapping_sub(1))
+        m.charge(56 + 56 + 84)
+        charge_dbf(mut m, m.cpu.d[7].long())
+    }
+
+    m.cpu.d[7].set_word(REPEATED_LINES - 1)
+    m.flags_move(REPEATED_LINES - 1)
+    m.charge(56)
+    for _ in 0..REPEATED_LINES {
+        m.sync(0x015340)?
+        let earlier = m.cpu.a[1].long().wrapping_sub(REPEAT_PERIOD_LINES * SCANLINE_SCROLL_ENTRY_SIZE)
+        let plane_a_copy = scanline_scroll_entry.PLANE_A.read(mut m, earlier)
+        let plane_b_copy = scanline_scroll_entry.PLANE_B.read(mut m, earlier)
+        m.cpu.d[1].set_word(plane_a_copy)
+        m.cpu.d[2].set_word(plane_b_copy)
+        scanline_scroll_entry.PLANE_A.write(mut m, m.cpu.a[1].long(), plane_a_copy)
+        scanline_scroll_entry.PLANE_B.write(mut m, m.cpu.a[1].long(), plane_b_copy)
+        m.flags_move(plane_b_copy)
+        m.cpu.a[1].advance(SCANLINE_SCROLL_ENTRY_SIZE)
+        m.cpu.d[7].set_word(m.cpu.d[7].word().wrapping_sub(1))
+        m.charge(84 + 84 + 56 + 56)
+        charge_dbf(mut m, m.cpu.d[7].long())
+    }
+    m.charge(112)
+    m.rts()
+}

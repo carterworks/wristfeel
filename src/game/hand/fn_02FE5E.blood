@@ -1,0 +1,33 @@
+namespace game
+
+priv const MIRROR_BIT_02FE5E: u8 = 0x80
+
+pub fn side_attached_apply_frame_offset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02FE5E)?
+
+    let row_offset = object_slot.FRAME.read(mut m, m.cpu.a[0].long()).to_u32() * FRAME_OFFSET_ROW_SIZE
+    let row = SIDE_ATTACHED_FRAME_OFFSET_TABLE + row_offset
+    m.cpu.a[2].set_long(row)
+
+    let dx = frame_offset_row.DX.read(mut m, row)
+    m.charge(28 + 84 + 42 + 28 + 84 + 84 + 112)
+    if object_slot.FLAGS.read(mut m, m.cpu.a[0].long()) & MIRROR_BIT_02FE5E != 0 {
+        dx = negated(dx)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+
+    let x = level_object.X.read(mut m, m.cpu.a[0].long())
+    level_object.X.write(mut m, m.cpu.a[0].long(), x.wrapping_add(dx))
+
+    let dy = frame_offset_row.DY.read(mut m, row)
+    m.cpu.d[0].set_long(dy.to_u32())
+    let y = level_object.Y.read(mut m, m.cpu.a[0].long())
+    let new_y = y.wrapping_add(dy)
+    level_object.Y.write(mut m, m.cpu.a[0].long(), new_y)
+    m.flags_add(y, dy)
+
+    m.charge(112 + 84 + 112 + 112)
+    m.rts()
+}

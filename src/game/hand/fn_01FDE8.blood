@@ -1,0 +1,66 @@
+namespace game
+
+priv const FACING_BIT_01FDE8: u8 = 0x01
+priv const PREFERRED_TILE_ATTRIBUTES: u16 = 2
+
+priv fn prefer_other_attributes(mut m: Machine, other_hit: u32) needs { Game } {
+    let other_attributes = terrain_probe_hit.TILE_ATTRIBUTES.read(mut m, other_hit)
+    m.flags_cmp(other_attributes, PREFERRED_TILE_ATTRIBUTES)
+    if other_attributes != PREFERRED_TILE_ATTRIBUTES {
+        m.charge(112 + 70)
+        return
+    }
+    m.cpu.d[5].set_word(other_attributes)
+    m.flags_move(other_attributes)
+    m.charge(112 + 56 + 84)
+}
+
+pub fn terrain_probe_pick_nearer_hit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01FDE8)?
+
+    let first_hit = TERRAIN_PROBE_FIRST_HIT.address
+    let second_hit = TERRAIN_PROBE_SECOND_HIT.address
+    let terrain_class = terrain_probe_hit.TERRAIN_CLASS.read(mut m, second_hit)
+    m.cpu.d[0].set_byte(terrain_class)
+    let tile_attributes = terrain_probe_hit.TILE_ATTRIBUTES.read(mut m, second_hit)
+    m.cpu.d[5].set_word(tile_attributes)
+    let second_distance = m.cpu.d[3].word()
+    let first_distance = m.cpu.d[4].word()
+    m.flags_cmp(second_distance, first_distance)
+    m.charge(84 + 84 + 28)
+    let take_first: bool = false
+    if second_distance == first_distance {
+        let facing = object_slot.FACING.read(mut m, m.cpu.a[0].long())
+        m.cpu.z.set(facing & FACING_BIT_01FDE8 == 0)
+        take_first = facing & FACING_BIT_01FDE8 != 0
+        m.charge(70 + 112)
+        if take_first {
+            m.charge(56 + 70)
+        } else {
+            m.charge(70)
+        }
+    } else if second_distance.to_i16() < first_distance.to_i16() {
+        m.charge(56 + 70)
+        take_first = false
+    } else {
+        m.charge(56 + 56)
+        take_first = true
+    }
+
+    if take_first {
+        m.cpu.d[6].set_long(0)
+        m.cpu.d[3].set_word(first_distance)
+        let new_terrain_class = terrain_probe_hit.TERRAIN_CLASS.read(mut m, first_hit)
+        m.cpu.d[0].set_byte(new_terrain_class)
+        let new_tile_attributes = terrain_probe_hit.TILE_ATTRIBUTES.read(mut m, first_hit)
+        m.cpu.d[5].set_word(new_tile_attributes)
+        m.charge(28 + 28 + 84 + 84)
+        prefer_other_attributes(mut m, second_hit)
+    } else {
+        m.cpu.d[6].set_long(1)
+        m.charge(28)
+        prefer_other_attributes(mut m, first_hit)
+    }
+    m.charge(112)
+    m.rts()
+}

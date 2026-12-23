@@ -1,0 +1,78 @@
+namespace game
+
+priv const NO_EDGE: u8 = 0
+priv const LOW_EDGE: u8 = 1
+priv const HIGH_EDGE: u8 = 2
+
+priv fn low_bound(mut m: Machine, object: u32, vertical: bool) -> u16 needs { Game } {
+    if vertical {
+        layout_region_object.TOP_Y.read(mut m, object)
+    } else {
+        layout_region_object.LEFT_X.read(mut m, object)
+    }
+}
+
+priv fn high_bound(mut m: Machine, object: u32, vertical: bool) -> u16 needs { Game } {
+    if vertical {
+        layout_region_object.BOTTOM_Y.read(mut m, object)
+    } else {
+        layout_region_object.RIGHT_X.read(mut m, object)
+    }
+}
+
+priv fn edge_reached(mut m: Machine, object: u32, vertical: bool, position: u16, velocity: u16) -> u8 needs { Game } {
+    m.cpu.d[0].set_word(position)
+    m.flags_move(velocity)
+    if velocity == 0 {
+        m.charge(84 + 84 + 70)
+        return NO_EDGE
+    }
+    if velocity.to_i16() > 0 {
+        let high = high_bound(mut m, object, vertical)
+        m.flags_cmp(position, high)
+        if position.to_i16() < high.to_i16() {
+            m.charge(84 + 84 + 56 + 84 + 56 + 70)
+            return NO_EDGE
+        }
+        m.charge(84 + 84 + 56 + 84 + 56 + 56 + 112 + 140 + 70)
+        return HIGH_EDGE
+    }
+    let low = low_bound(mut m, object, vertical)
+    m.flags_cmp(position, low)
+    if position.to_i16() > low.to_i16() {
+        m.charge(84 + 84 + 56 + 84 + 70 + 70)
+        return NO_EDGE
+    }
+    m.charge(84 + 84 + 56 + 84 + 70 + 56 + 112 + 140)
+    LOW_EDGE
+}
+
+priv fn edge_position(mut m: Machine, object: u32, vertical: bool, reached: u8) -> u16 needs { Game } {
+    let edge = if reached == HIGH_EDGE { high_bound(mut m, object, vertical) } else { low_bound(mut m, object, vertical) }
+    m.flags_move(edge)
+    edge
+}
+
+pub fn layout_region_stop_at_edges(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029D8C)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let reached = edge_reached(mut m, object, false, x, object_slot.VELOCITY_X.read(mut m, object))
+    if reached != NO_EDGE {
+        object_slot.VELOCITY_X.write(mut m, object, 0)
+        let new_x = edge_position(mut m, object, false, reached)
+        level_object.X.write(mut m, object, new_x)
+    }
+    m.sync(0x029DC0)?
+
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let reached = edge_reached(mut m, object, true, y, object_slot.VELOCITY_Y.read(mut m, object))
+    if reached != NO_EDGE {
+        object_slot.VELOCITY_Y.write(mut m, object, 0)
+        let new_y = edge_position(mut m, object, true, reached)
+        level_object.Y.write(mut m, object, new_y)
+    }
+    m.charge(112)
+    m.rts()
+}

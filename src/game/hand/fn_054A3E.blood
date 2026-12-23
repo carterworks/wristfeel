@@ -1,0 +1,9 @@
+namespace game
+
+pub fn level_scene_install_vdp_dma_callback(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054A3E)?
+    VINT_FRAME_CALLBACK.write(mut m, code.VINT_VDP_DMA)
+    m.flags_move(code.VINT_VDP_DMA)
+    m.charge(168)
+    m.jump(code.LEVEL_SCENE_ENTER_MODE_8, 0x054A3E)
+}

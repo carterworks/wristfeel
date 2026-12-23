@@ -1,0 +1,7 @@
+namespace game
+
+pub fn decompressor_loop_enter(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C42)?
+    m.charge(70)
+    m.jump(code.DECOMPRESSOR_COMMAND_BIT_COUNT, 0x004C42)
+}

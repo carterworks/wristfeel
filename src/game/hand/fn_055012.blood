@@ -1,0 +1,7 @@
+namespace game
+
+pub fn level_graphics_spans_slot_4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055012)?
+    m.charge(70)
+    m.jump(code.LEVEL_GRAPHICS_SPANS_DECOMPRESS, 0x055012)
+}

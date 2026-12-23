@@ -1,0 +1,27 @@
+namespace game
+
+priv const STATE_SIGNALLED: u8 = 0x0C
+
+pub fn gameplay_f_object_state_3_on_low_signal(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049DBA)?
+
+    let object = m.cpu.a[0].long()
+    let high_signal = read_byte(mut m, object_slot.SIGNAL_FLAGS.of(object))
+    if high_signal != 0 {
+        m.flags_move(high_signal)
+        m.charge(84 + 70 + 112)
+        return m.rts()
+    }
+
+    let signals = object_slot.SIGNAL_FLAGS.read(mut m, object)
+    if signals == 0 {
+        m.flags_move(signals)
+        m.charge(84 + 56 + 84 + 70 + 112)
+        return m.rts()
+    }
+
+    write_byte(mut m, object_slot.STATE.of(object), STATE_SIGNALLED)
+    m.flags_move(STATE_SIGNALLED)
+    m.charge(84 + 56 + 84 + 56 + 112 + 112)
+    m.rts()
+}

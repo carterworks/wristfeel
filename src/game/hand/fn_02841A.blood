@@ -1,0 +1,20 @@
+namespace game
+
+priv const STEP_LIMIT: u16 = 8
+priv const NEXT_SUBPHASE: u8 = 4
+
+pub fn level_object_subphase_4_after_step_8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02841A)?
+
+    let object = m.cpu.a[0].long()
+    let step = level_object.STEP.read(mut m, object)
+    if step.to_i16() < STEP_LIMIT.to_i16() {
+        m.flags_cmp(step, STEP_LIMIT)
+        m.charge(70 + 112 + 70 + 112)
+    } else {
+        level_object.SUBPHASE.write(mut m, object, NEXT_SUBPHASE)
+        m.flags_move(NEXT_SUBPHASE)
+        m.charge(70 + 112 + 56 + 112 + 112)
+    }
+    m.rts()
+}

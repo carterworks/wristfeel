@@ -1,0 +1,33 @@
+namespace game
+
+priv const START_TILE_BASE_02A0AE: u16 = 0x63F0
+priv const START_LAYER_02A0AE: u8 = 3
+priv const SCORE_RECORD_02A0AE: u16 = 0x23
+priv const RUNNING_STATE_02A0AE: u8 = 4
+priv const RESUME_STATE_02A0AE: u8 = 0x2C
+
+pub fn routine_494_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02A0AE)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, ROUTINE_494_SPRITE_SCRIPT)
+    object_slot.TILE_BASE.write(mut m, object, START_TILE_BASE_02A0AE)
+    object_slot.LAYER.write(mut m, object, START_LAYER_02A0AE)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    state_timer_object.SCORE_INDEX.write(mut m, object, SCORE_RECORD_02A0AE)
+    m.flags_move(SCORE_RECORD_02A0AE)
+    m.charge(70 + 168 + 112 + 112 + 112 + 112)
+
+    m.sync(0x02A4C2)?
+
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    level_object.X_FRACTION.write(mut m, object, 0)
+    level_object.Y_FRACTION.write(mut m, object, 0)
+    write_byte(mut m, object_slot.STATE.of(object), RUNNING_STATE_02A0AE)
+    state_timer_object.RESUME_STATE.write(mut m, object, RESUME_STATE_02A0AE)
+    counted_group_object.AGE_FRAMES.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(168 + 112 + 112 + 112 + 112 + 112 + 112)
+    m.rts()
+}

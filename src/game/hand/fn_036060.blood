@@ -1,0 +1,27 @@
+namespace game
+
+priv const FRACTION_BITS_036060: u32 = 8
+
+priv fn scaled_velocity_036060(velocity: u16) -> u32 {
+    sign_extended(velocity) << FRACTION_BITS_036060
+}
+
+pub fn object_fixed_position_apply_velocity(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036060)?
+
+    let object = m.cpu.a[0].long()
+    let step_x = scaled_velocity_036060(object_slot.VELOCITY_X.read(mut m, object))
+    m.cpu.d[1].set_long(step_x)
+    let object_x_fixed = OBJECT_X_FIXED.read(mut m).wrapping_add(step_x)
+    OBJECT_X_FIXED.write(mut m, object_x_fixed)
+
+    let step_y = scaled_velocity_036060(object_slot.VELOCITY_Y.read(mut m, object))
+    m.cpu.d[2].set_long(step_y)
+    let y = OBJECT_Y_FIXED.read(mut m)
+    let moved_y = y.wrapping_add(step_y)
+    OBJECT_Y_FIXED.write(mut m, moved_y)
+    m.flags_add(y, step_y)
+
+    m.charge(2 * (84 + 28 + 56 + 112 + 168) + 112)
+    m.rts()
+}

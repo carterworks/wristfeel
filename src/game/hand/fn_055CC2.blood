@@ -1,0 +1,7 @@
+namespace game
+
+pub fn script_object_mode_accelerate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055CC2)?
+    m.charge(70)
+    m.jump(code.OBJECT_ACCELERATE_AND_MOVE, 0x055CC2)
+}

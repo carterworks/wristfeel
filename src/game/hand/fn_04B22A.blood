@@ -1,0 +1,20 @@
+namespace game
+
+pub fn paired_object_test_partner_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04B22A)?
+
+    let pair_index = paired_object.PAIR_INDEX.read(mut m, m.cpu.a[0].long())
+    let slot_offset = pair_index.wrapping_add(pair_index)
+    // lea of a short address: the register holds it sign-extended.
+    let slots = short_address(PAIRED_OBJECT_SLOTS.address)
+    let partner = sign_extended(read_word(mut m, slots.wrapping_add(sign_extended(slot_offset))))
+    let partner_frame = object_slot.FRAME.read(mut m, partner)
+
+    m.cpu.d[0].set_word(slot_offset)
+    m.cpu.a[1].set_long(partner)
+    m.flags_move(partner_frame)
+    // X survives from doubling the index: tst leaves X alone.
+    m.cpu.x.set(pair_index >> 15 != 0)
+    m.charge(84 + 28 + 56 + 98 + 84 + 112)
+    m.rts()
+}

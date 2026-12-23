@@ -1,0 +1,12 @@
+namespace game
+
+pub fn level_load_score_d4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B4A2)?
+
+    let current_score = SCORE.read(mut m)
+    m.cpu.d[4].set_long(current_score)
+    m.flags_move(current_score)
+
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

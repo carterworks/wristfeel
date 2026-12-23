@@ -1,0 +1,59 @@
+namespace game
+
+priv const NEAR_X: i16 = 0x80
+priv const NEAR_Y: i16 = 0x40
+priv const FAR: u16 = 1
+
+priv fn distance_042e9c(mut m: Machine, from_value: u16, to: u16) -> u16 {
+    let difference = from_value.wrapping_sub(to)
+    if from_value.to_i16() >= to.to_i16() {
+        // sub.w leaves its borrow in X.
+        m.cpu.x.set(from_value < to)
+        m.charge(70)
+        return difference
+    }
+    // neg.w leaves X set unless the operand was zero, which it cannot be here.
+    m.cpu.x.set(true)
+    m.charge(56 + 28)
+    negated(difference)
+}
+
+pub fn routine_330_player_far_from_home(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x042E9C)?
+
+    let object = m.cpu.a[0].long()
+    let player_x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let player_y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    m.charge(84 + 84 + 84)
+    let far = false
+
+    let dx = distance_042e9c(mut m, player_x, routine_330_object.HOME_X.read(mut m, object))
+    m.cpu.d[0].set_word(dx)
+    m.cpu.d[1].set_word(player_y)
+    m.charge(56)
+    if dx.to_i16() > NEAR_X {
+        far = true
+        m.charge(70)
+    } else {
+        m.charge(56 + 84)
+        let dy = distance_042e9c(mut m, player_y, routine_330_object.HOME_Y.read(mut m, object))
+        m.cpu.d[1].set_word(dy)
+        m.charge(56)
+        if dy.to_i16() > NEAR_Y {
+            far = true
+            m.charge(70)
+        } else {
+            m.charge(56)
+        }
+    }
+
+    if far {
+        m.cpu.d[0].set_word(FAR)
+        m.flags_move(FAR)
+    } else {
+        m.cpu.d[0].set_long(m.cpu.d[0].long() & 0xFFFF_FF00)
+        m.flags_move(0u8)
+    }
+    m.charge(56 + 112)
+    m.rts()
+}

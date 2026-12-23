@@ -1,0 +1,9 @@
+namespace game
+
+pub fn level_script_camera_wait_latch_test(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A1E2)?
+    let latch = LEVEL_EVENT_LATCH.read(mut m)
+    m.flags_move(latch)
+    m.charge(84)
+    m.jump(code.LEVEL_SCRIPT_CAMERA_WAIT_LATCH_BRANCH, 0x00A1E2)
+}

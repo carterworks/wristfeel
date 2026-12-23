@@ -1,0 +1,11 @@
+namespace game
+
+priv const FILL_ZERO: u32 = 0
+
+pub fn vdp_fill_rect_zero(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0048B6)?
+    m.cpu.d[1].set_long(FILL_ZERO)
+    m.flags_move(FILL_ZERO)
+    m.charge(28)
+    m.jump(code.VDP_FILL_RECT, 0x0048B6)
+}

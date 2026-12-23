@@ -1,0 +1,21 @@
+namespace game
+
+priv const HALF_SECTOR: u8 = 8
+
+pub fn player_set_animation_by_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01618E)?
+
+    let player = m.cpu.a[0].long()
+    let rounded_angle = player_object_layout.MOVE_ANGLE.read(mut m, player).wrapping_add(HALF_SECTOR)
+    let sector = (rounded_angle >> 4).to_u16()
+    let offset_index = (sector * 2).to_u32()
+    let animation = read_word(mut m, PLAYER_ANGLE_ANIMATION_TABLE + offset_index)
+    m.cpu.d[0].set_long(offset_index)
+    player_object_layout.ANIMATION_ID.write(mut m, player, animation)
+    // X stays from the add.w that doubled the sector; the move.w sets the rest.
+    m.flags_add(sector, sector)
+    m.flags_move(animation)
+
+    m.charge(28 + 84 + 28 + 42 + 56 + 28 + 154 + 84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x0161A0)
+}

@@ -1,0 +1,84 @@
+namespace game
+
+priv const SEGMENT_ANGLE_MASK: u32 = 0xFF
+priv const PAIR_SHIFT_054562: u32 = 2
+priv const SPEED_FRACTION_BITS: u8 = 8
+priv const SWAP_AXES_BIT: u8 = 0x04
+priv const NEGATE_FIRST_BIT: u8 = 0x02
+priv const NEGATE_SECOND_BIT: u8 = 0x01
+
+priv fn scale_down(mut m: Machine, product: u32) -> u32 {
+    let scaled = (product.to_i32() >> SPEED_FRACTION_BITS.to_i32()).to_u32()
+    let is_carried = product >> (SPEED_FRACTION_BITS - 1).to_u32() & 1 != 0
+    m.cpu.x.set(is_carried)
+    m.cpu.c.set(is_carried)
+    m.cpu.n.set(scaled >> 31 != 0)
+    m.cpu.z.set(scaled == 0)
+    m.cpu.v.set(false)
+    scaled
+}
+
+priv fn negate_054562(mut m: Machine, value: u32) -> u32 {
+    let negated_value = negated(value)
+    m.flags_sub(0u32, value)
+    negated_value
+}
+
+pub fn velocity_from_segment_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054562)?
+
+    let pair_offset = (m.cpu.d[1].long() & SEGMENT_ANGLE_MASK) << PAIR_SHIFT_054562
+    m.cpu.a[3].set_long(ANGLE_SEGMENT_COS_SIN_TABLE)
+    let pair_cursor = ANGLE_SEGMENT_COS_SIN_TABLE + pair_offset
+    let cosine = read_word(mut m, pair_cursor)
+    pair_cursor = pair_cursor.wrapping_add(2)
+    let sine = read_word(mut m, pair_cursor).to_u32()
+    m.cpu.d[1].set_long(sine)
+    m.cpu.d[3].set_long(m.cpu.d[3].long().rotate_left(24))
+    let speed = m.cpu.d[3].word()
+    let multiply = mulu_extra_cycles(speed)
+    let first_product = cosine.to_u32() * speed.to_u32()
+    m.cpu.d[0].set_long(first_product)
+    // X comes from the lsl.w #2, which shifts out bit 14 of a byte value: always 0.
+    m.cpu.x.set(false)
+    m.flags_move(first_product)
+    m.charge(28 + 112 + 70 + 56 + 98 + 98 + 168 + 266 + 7 * multiply)
+
+    m.sync(0x05457C)?
+
+    let scaled_cosine = (first_product.to_i32() >> SPEED_FRACTION_BITS.to_i32()).to_u32()
+    let scaled_sine = scale_down(mut m, sine * speed.to_u32())
+    let segment_code = m.cpu.d[2].byte()
+    m.cpu.z.set(segment_code & SWAP_AXES_BIT == 0)
+    m.charge(168 + 266 + 7 * multiply + 168 + 70)
+    let (first, second) = if segment_code & SWAP_AXES_BIT != 0 {
+        m.charge(56 + 42)
+        (scaled_sine, scaled_cosine)
+    } else {
+        m.charge(70)
+        (scaled_cosine, scaled_sine)
+    }
+    m.cpu.d[0].set_long(first)
+    m.cpu.d[1].set_long(second)
+
+    m.sync(0x05458A)?
+
+    m.charge(70 + 70)
+    if segment_code & NEGATE_FIRST_BIT != 0 {
+        first = negate_054562(mut m, first)
+        m.charge(56 + 42)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.z.set(true)
+    if segment_code & NEGATE_SECOND_BIT != 0 {
+        second = negate_054562(mut m, second)
+        m.charge(56 + 42)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[0].set_long(second)
+    m.cpu.d[1].set_long(first)
+    m.charge(42 + 112)
+    m.rts()
+}

@@ -1,0 +1,86 @@
+namespace game
+
+priv const QUAKE_MIN_X: u16 = 0x40
+priv const QUAKE_MAX_X: u16 = 0x80
+priv const SHAKE_BIT: u8 = 0x08
+priv const SHAKE_WORD: u16 = 0x1E
+priv const QUAKE_SOUND_MODE: u8 = 2
+priv const QUAKE_TEMPO: u8 = 0x1D
+priv const QUIET_SOUND_MODE: u8 = 0
+priv const QUIET_TEMPO: u8 = 0x0A
+priv const RANDOM_STEP_MASK: u16 = 0x01FF
+priv const RANDOM_STEP_BIAS: u16 = 0x00C0
+priv const STRENGTH_LIMIT: u16 = 0x4000
+priv const STRENGTH_DECAY: u16 = 0x0100
+
+pub fn quake_scene_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012DBC)?
+
+    write_word(mut m, CAMERA_MIN_X.address, QUAKE_MIN_X)
+    write_word(mut m, CAMERA_MAX_X.address, QUAKE_MAX_X)
+    let active = QUAKE_ACTIVE.read(mut m)
+    m.flags_move(active)
+    // lea of an absolute short address sign-extends it, so a1 carries the high byte.
+    let strength_base = short_address(HUD_TILE_COORD.address)
+    if active == 0 {
+        m.charge(70 + 112 + 112 + 84 + 56)
+
+        m.sync(0x012E48)?
+        sound_state_layout.MODE.write(mut m, SOUND_STATE, QUIET_SOUND_MODE)
+        sound_state_layout.TEMPO.write(mut m, SOUND_STATE, QUIET_TEMPO)
+        m.cpu.a[1].set_long(strength_base)
+        let strength = QUAKE_STRENGTH.read(mut m)
+        let lowered = strength.wrapping_sub(STRENGTH_DECAY)
+        m.flags_sub(strength, STRENGTH_DECAY)
+        m.charge(140 + 140 + 70 + 56 + 84 + 56)
+        if lowered.to_i16() < 0 {
+            m.cpu.d[0].set_long(0)
+            lowered = 0
+            m.charge(56 + 28)
+        } else {
+            m.cpu.d[0].set_word(lowered)
+            m.charge(70)
+        }
+        QUAKE_STRENGTH.write(mut m, lowered)
+        m.flags_move(lowered)
+        m.charge(84 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 112 + 112 + 84 + 70)
+
+    m.sync(0x012E5A)?
+    let scene = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene | SHAKE_BIT)
+    CAMERA_Y_EFFECT_WORD.write(mut m, SHAKE_WORD)
+    sound_state_layout.MODE.write(mut m, SOUND_STATE, QUAKE_SOUND_MODE)
+    sound_state_layout.TEMPO.write(mut m, SOUND_STATE, QUAKE_TEMPO)
+    m.cpu.a[1].set_long(strength_base)
+    let strength = QUAKE_STRENGTH.read(mut m)
+    let random = read_word(mut m, random_value_layout.LOW_WORD_HIGH_BYTE.of(RANDOM_VALUE.address))
+    let masked = random & RANDOM_STEP_MASK
+    let step = masked.wrapping_sub(RANDOM_STEP_BIAS)
+    m.cpu.d[1].set_word(step)
+    let raised = strength.wrapping_add(step)
+    m.flags_add(strength, step)
+    m.charge(140 + 112 + 140 + 140 + 56 + 84 + 84 + 56 + 56 + 28)
+    if raised.to_i16() < 0 {
+        m.cpu.d[0].set_long(0)
+        raised = 0
+        m.flags_move(0u32)
+        m.charge(56 + 28)
+    } else {
+        m.cpu.d[0].set_word(raised)
+        m.charge(70)
+    }
+
+    m.sync(0x012E90)?
+    m.flags_cmp(raised, STRENGTH_LIMIT)
+    if raised.to_i16() > STRENGTH_LIMIT.to_i16() {
+        m.charge(56 + 70 + 112)
+        return m.rts()
+    }
+    QUAKE_STRENGTH.write(mut m, raised)
+    m.flags_move(raised)
+    m.charge(56 + 56 + 84 + 112)
+    m.rts()
+}

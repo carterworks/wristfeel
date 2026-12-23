@@ -1,0 +1,14 @@
+namespace game
+
+priv const FADE_MODE_FADE_IN: u8 = 0x80
+
+pub fn sound_start_fade_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D70)?
+
+    let sound = m.cpu.a[6].long()
+    sound_state_layout.FADE_MODE.write(mut m, sound, FADE_MODE_FADE_IN)
+    m.flags_move(FADE_MODE_FADE_IN)
+
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

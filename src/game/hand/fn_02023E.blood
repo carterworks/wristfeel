@@ -1,0 +1,15 @@
+namespace game
+
+pub fn object_stop_motion(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02023E)?
+
+    let object = m.cpu.a[0].long()
+    // One long store clears velocity_x and velocity_y together.
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    level_object.X_FRACTION.write(mut m, object, 0)
+    level_object.Y_FRACTION.write(mut m, object, 0)
+    m.flags_move(0u16)
+
+    m.charge(168 + 112 + 112 + 112)
+    m.rts()
+}

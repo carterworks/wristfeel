@@ -1,0 +1,76 @@
+namespace game
+
+priv const COORD_STEP_04D98C: u16 = 8
+priv const TILE_ROW_HEIGHT_04D98C: u32 = 0x18
+priv const CURRENT_OBJECT_READY_STATE: u8 = 6
+priv const WAIT_FRAMES_04D98C: u16 = 0x3C
+priv const STATE_STEP_04D98C: u8 = 4
+priv const ROW_PENDING: u16 = 0xFFFF
+
+pub fn hud_tile_coord_step_up_or_finish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D98C)?
+
+    let pending = HUD_ROW_PENDING.read(mut m)
+    m.flags_move(pending)
+    if pending.to_i16() < 0 {
+        // movea.w sign-extends the stored word address, so a1 carries the high byte.
+        let current_object = sign_extended(CURRENT_OBJECT.read(mut m))
+        m.cpu.a[1].set_long(current_object)
+        let state = level_object.STATE.read(mut m, m.cpu.a[1].long())
+        m.cpu.d[0].set_byte(state)
+        m.flags_cmp(state, CURRENT_OBJECT_READY_STATE)
+        m.charge(70 + 84 + 56 + 84 + 84 + 56)
+        if state != CURRENT_OBJECT_READY_STATE {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        HUD_ROW_PENDING.write(mut m, 0)
+        timed_object_layout.COUNTDOWN.write(mut m, m.cpu.a[0].long(), WAIT_FRAMES_04D98C)
+        let own_state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+        let next_state = own_state.wrapping_add(STATE_STEP_04D98C)
+        level_object.STATE.write(mut m, m.cpu.a[0].long(), next_state)
+        m.flags_add(own_state, STATE_STEP_04D98C)
+        m.charge(56 + 112 + 112 + 112 + 112)
+        return m.rts()
+    }
+
+    let old_coord = HUD_TILE_COORD.read(mut m)
+    let coord = old_coord.wrapping_add(COORD_STEP_04D98C)
+    m.cpu.d[0].set_word(coord)
+    m.flags_add(old_coord, COORD_STEP_04D98C)
+    if coord.to_i16() >= 0 {
+        HUD_TILE_COORD.write(mut m, 0)
+        HUD_TILE_ROW.write(mut m, 0)
+        HUD_TILE_ROW_SHADOW.write(mut m, 0)
+        HUD_ROW_PENDING.write(mut m, ROW_PENDING)
+        m.flags_move(ROW_PENDING)
+        m.charge(70 + 84 + 70 + 84 + 28 + 70 + 112 + 112 + 112 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 84 + 70 + 84 + 28 + 56)
+
+    m.sync(0x04DF82)?
+    HUD_TILE_COORD.write(mut m, coord)
+    let distance = negated(coord)
+    m.cpu.d[0].set_word(distance)
+    m.flags_sub(0u16, coord)
+    let dividend = m.cpu.d[0].long()
+    let divide = divu_cycles(dividend, TILE_ROW_HEIGHT_04D98C.to_u16())
+    let row = dividend / TILE_ROW_HEIGHT_04D98C
+    if row <= 0xFFFF {
+        m.cpu.d[0].set_long(row | (dividend % TILE_ROW_HEIGHT_04D98C) << 16)
+        m.flags_move(row.to_u16())
+        m.refresh_skip(84 + 28 + 7 * divide)
+    } else {
+        m.cpu.v.set(true)
+    }
+    m.charge(84 + 28 + 28 + 7 * divide)
+
+    m.sync(0x04DF8C)?
+    let stored_row = m.cpu.d[0].word()
+    HUD_TILE_ROW.write(mut m, stored_row)
+    HUD_TILE_ROW_SHADOW.write(mut m, stored_row)
+    m.flags_move(stored_row)
+    m.charge(84 + 84 + 112)
+    m.rts()
+}

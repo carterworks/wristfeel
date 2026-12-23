@@ -1,0 +1,10 @@
+namespace game
+
+pub fn scene_layer_scroll_rows_scene_0(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x014658)?
+
+    m.cpu.a[3].set_long(SCENE_0_SCROLL_BANDS)
+
+    m.charge(70 + 84 + 70)
+    m.jump(code.SCENE_LAYER_SCROLL_ROWS_RUN, 0x014834)
+}

@@ -1,0 +1,17 @@
+namespace game
+
+priv const BASE_SPEED: u16 = 0xFFE0
+priv const NO_SHIFT: u16 = 0
+priv const SPEED_STEP: u16 = 0xFFFF
+
+pub fn level_scene_2_ramp_scroll_setup(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05666E)?
+
+    RAMP_SCROLL_BASE_SPEED.write(mut m, BASE_SPEED)
+    RAMP_SCROLL_SHIFT.write(mut m, NO_SHIFT)
+    RAMP_SCROLL_SPEED_STEP.write(mut m, SPEED_STEP)
+    m.flags_move(SPEED_STEP)
+
+    m.charge(112 + 112 + 112 + 112)
+    m.rts()
+}

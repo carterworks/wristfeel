@@ -1,0 +1,21 @@
+namespace game
+
+priv const ANIMATION_ENDED_BIT_05581C: u8 = 0x04
+
+pub fn level_bytecode_op_set_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05581C)?
+
+    let object = m.cpu.a[0].long()
+    let frame = read_byte(mut m, m.cpu.a[2].long())
+    m.cpu.a[2].advance(1)
+    object_slot.FRAME.write(mut m, object, frame)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | ANIMATION_ENDED_BIT_05581C)
+    m.flags_move(frame)
+    m.cpu.z.set(flags & ANIMATION_ENDED_BIT_05581C == 0)
+    // Pushing the continuation makes the rts resume the interpreter instead of returning.
+    m.push(code.LEVEL_BYTECODE_CONTINUE)
+
+    m.charge(70 + 112 + 140 + 140 + 112)
+    m.rts()
+}

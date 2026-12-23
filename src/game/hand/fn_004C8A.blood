@@ -1,0 +1,11 @@
+namespace game
+
+pub fn decompressor_long_word_low_fetch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C8A)?
+    let low_byte = read_byte(mut m, m.cpu.a[0].long())
+    m.cpu.a[0].advance(1)
+    m.cpu.d[6].set_byte(low_byte)
+    m.flags_move(low_byte)
+    m.charge(56)
+    m.jump(code.DECOMPRESSOR_LONG_WORD_HIGH_FETCH, 0x004C8A)
+}

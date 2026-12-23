@@ -1,0 +1,35 @@
+namespace game
+
+priv const VIBRATO_ENABLE: u8 = 0x80
+
+priv fn next_sequence_byte(mut m: Machine) -> u8 needs { Game } {
+    let value = read_byte(mut m, m.cpu.a[4].long())
+    m.cpu.a[4].advance(1)
+    value
+}
+
+pub fn sound_channel_set_vibrato(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D1A)?
+
+    let channel = m.cpu.a[5].long()
+    let modulation_control = sound_channel.MODULATION_CONTROL.read(mut m, channel) | VIBRATO_ENABLE
+    sound_channel.MODULATION_CONTROL.write(mut m, channel, modulation_control)
+    sound_channel.VIBRATO_POINTER.write(mut m, channel, m.cpu.a[4].long())
+    let new_vibrato_delay = next_sequence_byte(mut m)
+    sound_channel.VIBRATO_DELAY.write(mut m, channel, new_vibrato_delay)
+    let new_vibrato_speed = next_sequence_byte(mut m)
+    sound_channel.VIBRATO_SPEED.write(mut m, channel, new_vibrato_speed)
+    let new_vibrato_delta = next_sequence_byte(mut m)
+    sound_channel.VIBRATO_DELTA.write(mut m, channel, new_vibrato_delta)
+    let step_byte = next_sequence_byte(mut m)
+    let step = step_byte >> 1
+    m.cpu.d[0].set_byte(step)
+    // X keeps the bit the lsr.b shifted out.
+    m.cpu.x.set(step_byte & 1 != 0)
+    sound_channel.VIBRATO_STEP.write(mut m, channel, step)
+    sound_channel.VIBRATO_ACCUMULATOR.write(mut m, channel, 0)
+    m.flags_move(0u16)
+
+    m.charge(70 + 140 + 112 + 112 + 112 + 112 + 56 + 42 + 14 + 84 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,77 @@
+namespace game
+
+priv fn distance_between(mut m: Machine, other: u16, own: u16) -> u16 {
+    let distance = other.wrapping_sub(own)
+    m.flags_sub(other, own)
+    if other.to_i16() < own.to_i16() {
+        let negated_value = negated(distance)
+        m.flags_sub(0u16, distance)
+        m.charge(56 + 28)
+        return negated_value
+    }
+    m.charge(70)
+    distance
+}
+
+priv fn beyond_reach(mut m: Machine, distance: u16, own_half: u8, other_half: u8) -> bool {
+    let reach = own_half.wrapping_add(other_half)
+    m.flags_add(own_half, other_half)
+    m.cpu.d[1].set_long(reach.to_u32())
+    m.flags_cmp(distance, reach.to_u16())
+    distance.to_i16() > reach.to_i16()
+}
+
+pub fn routine_448_clear_contact_on_11c_overlap(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031252)?
+    let object = m.cpu.a[0].long()
+    let slot = level_object.SUBSTATE.read(mut m, object).to_u16()
+    let slot_offset = (slot + slot).to_u32()
+    m.flags_add(slot, slot)
+    m.cpu.d[0].set_long(slot_offset)
+    let pointer_entry = short_address(ROUTINE_11C_OBJECT_POINTERS).wrapping_add(slot_offset)
+    let other = sign_extended(read_word(mut m, pointer_entry))
+    m.cpu.a[1].set_long(other)
+    let other_routine = object_slot.ROUTINE.read(mut m, other)
+    m.flags_move(other_routine)
+    m.charge(28 + 84 + 28 + 56 + 98 + 56)
+    if other_routine == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 84 + 84)
+    let other_x = level_object.X.read(mut m, other)
+    let own_x = level_object.X.read(mut m, object)
+    let distance_x = distance_between(mut m, other_x, own_x)
+    m.cpu.d[0].set_word(distance_x)
+    let own_half_width = object_size_bytes.SIZE_B_HIGH.read(mut m, object)
+    let other_half_width = object_size_bytes.SIZE_B_HIGH.read(mut m, other)
+    let apart = beyond_reach(mut m, distance_x, own_half_width, other_half_width)
+    m.charge(28 + 84 + 84 + 28)
+    if apart {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x031280)?
+
+    let object = m.cpu.a[0].long()
+    let other = m.cpu.a[1].long()
+    m.charge(84 + 84)
+    let other_y = level_object.Y.read(mut m, other)
+    let own_y = level_object.Y.read(mut m, object)
+    let distance_y = distance_between(mut m, other_y, own_y)
+    m.cpu.d[0].set_word(distance_y)
+    let own_half_height = object_size_bytes.SIZE_B_LOW.read(mut m, object)
+    let other_half_height = object_size_bytes.SIZE_B_LOW.read(mut m, other)
+    let apart = beyond_reach(mut m, distance_y, own_half_height, other_half_height)
+    m.charge(28 + 84 + 84 + 28)
+    if apart {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.CONTACT_COUNTDOWN.write(mut m, other, 0)
+    level_object.CONTACT_COUNTDOWN.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 112 + 112)
+    m.rts()
+}

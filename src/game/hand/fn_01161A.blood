@@ -1,0 +1,39 @@
+namespace game
+
+priv const RISE_SPEED_FIXED: u32 = 0x18000
+priv const STATE_RISEN: u16 = 0x0C
+
+pub fn scene_3_raise_moving_y(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01161A)?
+
+    let old_y_fixed = SCENE_3_MOVING_Y_FIXED.read(mut m)
+    let y_fixed = old_y_fixed.wrapping_sub(RISE_SPEED_FIXED)
+    SCENE_3_MOVING_Y_FIXED.write(mut m, y_fixed)
+    m.cpu.x.set(old_y_fixed < RISE_SPEED_FIXED)
+
+    let y = read_word(mut m, SCENE_3_MOVING_Y_FIXED.address)
+    m.cpu.d[0].set_word(y)
+    SCENE_3_MOVING_Y.write(mut m, y)
+
+    let top: u16 = 0x240
+    m.charge(70 + 224 + 84 + 84 + 56 + 84)
+    if SCENE_3_MOVED_ONCE.read(mut m) != 0 {
+        top = 0x210
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[1].set_word(top)
+
+    m.flags_cmp(y, top)
+    m.charge(28)
+    if y.to_i16() > top.to_i16() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+
+    SCENE_3_MOVING_STATE.write(mut m, STATE_RISEN)
+    m.flags_move(STATE_RISEN)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

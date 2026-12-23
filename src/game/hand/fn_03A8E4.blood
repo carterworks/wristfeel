@@ -1,0 +1,18 @@
+namespace game
+
+priv fn set_part_state(mut m: Machine, part_object: u16) needs { Game } {
+    m.cpu.a[3].set_long(sign_extended(part_object))
+    level_object.STATE.write(mut m, m.cpu.a[3].long(), m.cpu.d[0].byte())
+}
+
+pub fn linked_part_objects_set_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A8E4)?
+
+    set_part_state(mut m, LINKED_PART_OBJECT_2.read(mut m))
+    set_part_state(mut m, LINKED_PART_OBJECT_3.read(mut m))
+    set_part_state(mut m, LINKED_PART_OBJECT_0.read(mut m))
+    set_part_state(mut m, LINKED_PART_OBJECT_1.read(mut m))
+    m.flags_move(m.cpu.d[0].byte())
+    m.charge(8 * 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,23 @@
+namespace game
+
+priv const TRAIL_INDEX_MASK: u16 = 7
+
+pub fn velocity_trail_record(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C59E)?
+
+    let head = VELOCITY_TRAIL_HEAD.read(mut m).wrapping_add(1) & TRAIL_INDEX_MASK
+    VELOCITY_TRAIL_HEAD.write(mut m, head)
+    m.cpu.x.set(false)
+
+    let entry = short_address(VELOCITY_TRAIL).wrapping_add(head.to_u32() * VELOCITY_TRAIL_ENTRY_SIZE)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, m.cpu.a[0].long())
+    velocity_trail_entry.VELOCITY_X.write(mut m, entry, velocity_x)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, m.cpu.a[0].long())
+    velocity_trail_entry.VELOCITY_Y.write(mut m, entry, velocity_y)
+
+    m.cpu.a[2].set_long(velocity_trail_entry.VELOCITY_Y.of(entry))
+    m.cpu.d[0].set_word(velocity_y)
+    m.flags_move(velocity_y)
+    m.charge(56 + 56 + 28 + 56 + 56 + 42 + 28 + 56 + 84 + 56 + 84 + 56 + 112)
+    m.rts()
+}

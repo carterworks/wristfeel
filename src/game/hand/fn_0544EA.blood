@@ -1,0 +1,56 @@
+namespace game
+
+priv const RATIO_MASK: u32 = 0xFF
+priv const AXES_SWAPPED_BIT: u32 = 0x04
+priv const SECANT_FRACTION_BITS: u8 = 8
+
+pub fn distance_from_octant_ratio(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0544EA)?
+
+    let ratio = m.cpu.d[1].long() & RATIO_MASK
+    let secant_address = OCTANT_RATIO_SECANT_TABLE + ratio * 2
+    m.cpu.a[3].set_long(secant_address)
+    let secant = read_word(mut m, secant_address)
+    let major_end: u16 = 0
+    let major_start: u16 = 0
+    m.charge(56 + 56 + 28 + 56 + 28 + 28 + 56 + 70)
+    if m.cpu.d[2].long() & AXES_SWAPPED_BIT != 0 {
+        major_end = m.cpu.d[6].word()
+        major_start = m.cpu.d[4].word()
+        m.charge(56 + 28 + 28 + 70)
+    } else {
+        major_end = m.cpu.d[5].word()
+        major_start = m.cpu.d[3].word()
+        m.charge(70 + 28 + 28)
+    }
+    let difference = major_end.wrapping_sub(major_start)
+    m.flags_sub(major_end, major_start)
+    let major_distance = difference
+    m.charge(28)
+    if difference.to_i16() < 0 {
+        major_distance = negated(difference)
+        m.flags_sub(0u16, difference)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[0].set_word(secant)
+    m.cpu.d[1].set_word(major_distance)
+    m.cpu.d[2].set_word(major_start)
+
+    m.sync(0x054514)?
+
+    let product = secant.to_u32() * major_distance.to_u32()
+    let distance = product >> SECANT_FRACTION_BITS.to_u32()
+    m.cpu.d[0].set_long(distance)
+    let is_carried = product >> (SECANT_FRACTION_BITS - 1).to_u32() & 1 != 0
+    m.cpu.x.set(is_carried)
+    m.cpu.c.set(is_carried)
+    m.cpu.n.set(false)
+    m.cpu.z.set(distance == 0)
+    m.cpu.v.set(false)
+    // mulu takes 2 more CPU cycles for every 1 bit of its source operand.
+    let multiply = mulu_extra_cycles(major_distance)
+    m.charge(266 + 7 * multiply + 168 + 112)
+    m.rts()
+}

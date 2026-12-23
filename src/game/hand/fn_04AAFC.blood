@@ -1,0 +1,57 @@
+namespace game
+
+priv const SWAY_SPEED_04AAFC: u16 = 0x100
+priv const SWAY_LEFT_FRAME_BIT_04AAFC: u8 = 0x04
+priv const BOB_LOWEST_BELOW_ZONE_TOP: u16 = 0x40
+
+pub fn routine_11c_sway_and_bob_below_zone_top(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04AAFC)?
+    let sway = SWAY_SPEED_04AAFC
+    let frame_low = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    if frame_low & SWAY_LEFT_FRAME_BIT_04AAFC != 0 {
+        sway = negated(SWAY_SPEED_04AAFC)
+        m.flags_sub(0u16, SWAY_SPEED_04AAFC)
+        m.charge(56 + 112 + 56 + 28)
+    } else {
+        m.flags_move(sway)
+        m.cpu.z.set(true)
+        m.charge(56 + 112 + 70)
+    }
+    m.cpu.d[0].set_word(sway)
+    m.sync(0x04AB0A)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[0].word())
+    let zone = routine_11c_object.ZONE.read(mut m, object)
+    m.cpu.a[1].set_long(zone)
+    let y = read_word(mut m, object_slot.POSITION_Y.of(object))
+    m.cpu.d[0].set_word(y)
+    let zone_top = routine_11c_zone.Y_MIN.read(mut m, zone)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.charge(84 + 112 + 84 + 84 + 84)
+
+    let turn_y: u16 = 0
+    let reached = if velocity_y.to_i16() > 0 {
+        turn_y = zone_top.wrapping_add(BOB_LOWEST_BELOW_ZONE_TOP)
+        // addi sets X like C
+        m.cpu.x.set((zone_top.to_u32() + BOB_LOWEST_BELOW_ZONE_TOP.to_u32()) >> 16 != 0)
+        m.charge(70 + 56 + 28)
+        y.to_i16() >= turn_y.to_i16()
+    } else {
+        turn_y = zone_top
+        m.charge(56 + 28)
+        y.to_i16() <= turn_y.to_i16()
+    }
+    m.cpu.d[1].set_word(turn_y)
+
+    if !reached {
+        m.flags_cmp(y, turn_y)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let reversed = negated(velocity_y)
+    object_slot.VELOCITY_Y.write(mut m, object, reversed)
+    m.flags_sub(0u16, velocity_y)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,65 @@
+namespace game
+
+priv const PALETTE_REQUEST_BIT: u8 = 0x01
+priv const CYCLE_MASK: u16 = 0x7F
+priv const FOLLOW_PHASE: u16 = 2
+priv const ALTERNATE_LINE_BIT: u8 = 0x10
+priv const PALETTE_LINE_BYTES_051D92: u32 = 0x20
+priv const LINE_LONGS: u32 = 8
+
+pub fn palette_request_apply(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x051D92)?
+
+    let requests = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, requests & ~PALETTE_REQUEST_BIT)
+    m.cpu.z.set(requests & PALETTE_REQUEST_BIT == 0)
+    if requests & PALETTE_REQUEST_BIT == 0 {
+        m.charge(140 + 70 + 112)
+        return m.rts()
+    }
+    let phase = FRAME_COUNTER.read(mut m) & CYCLE_MASK
+    m.cpu.d[0].set_word(phase)
+    m.charge(140 + 84 + 84 + 56)
+    if phase != 0 {
+        m.flags_cmp(phase, FOLLOW_PHASE)
+        if phase != FOLLOW_PHASE {
+            m.charge(56 + 56 + 56 + 112)
+            return m.rts()
+        }
+        m.cpu.a[1].set_long(PALETTE_REQUEST_FOLLOW_TABLE)
+        m.charge(56 + 56 + 70 + 84 + 70)
+    } else {
+        m.cpu.a[1].set_long(PALETTE_REQUEST_START_TABLES)
+        m.charge(70 + 84 + 112)
+        let options = GAME_OPTION_FLAGS.read(mut m)
+        m.cpu.z.set(options & ALTERNATE_LINE_BIT == 0)
+        if options & ALTERNATE_LINE_BIT != 0 {
+            m.cpu.a[1].advance(PALETTE_LINE_BYTES_051D92)
+            m.charge(84 + 56)
+        } else {
+            m.charge(70)
+        }
+    }
+    m.cpu.a[2].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.d[7].set_long(LINE_LONGS - 1)
+    m.flags_move(LINE_LONGS - 1)
+    m.charge(56 + 28)
+
+    while true {
+        m.sync(0x051DD2)?
+
+        let colours = read_long(mut m, m.cpu.a[1].long())
+        write_long(mut m, m.cpu.a[2].long(), colours)
+        m.cpu.a[1].advance(4)
+        m.cpu.a[2].advance(4)
+        m.flags_move(colours)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(140 + 98 + 112)
+            break
+        }
+        m.charge(140 + 70)
+    }
+    m.rts()
+}

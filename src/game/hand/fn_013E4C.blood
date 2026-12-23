@@ -1,0 +1,142 @@
+namespace game
+
+priv const PALETTE_STEP_REQUEST: u8 = 0x01
+priv const BACKDROP_FADE_FRAMES: u16 = 5
+priv const BACKDROP_FADE_STEP: u16 = 2
+priv const LINE0_CYCLE_FRAME_MASK: u16 = 0x3
+priv const LINE1_CYCLE_FRAME_MASK: u16 = 0x7
+priv const LAST_CYCLE_STEP: i16 = 2
+priv const LINE0_ENTRY_SHIFT: u8 = 3
+priv const LINE1_ENTRY_SHIFT: u8 = 4
+
+priv fn fade_backdrop(mut m: Machine) needs { Game } {
+    let timer = SCENE_20_BACKDROP_FADE_TIMER.read(mut m)
+    let counted = timer.wrapping_sub(1)
+    SCENE_20_BACKDROP_FADE_TIMER.write(mut m, counted)
+    // subq sets X like C
+    m.cpu.x.set(timer == 0)
+    m.charge(140)
+    if counted.to_i16() >= 0 {
+        m.charge(70)
+    } else {
+        SCENE_20_BACKDROP_FADE_TIMER.write(mut m, BACKDROP_FADE_FRAMES)
+        let colour = SCENE_20_BACKDROP_COLOUR.read(mut m)
+        let faded = colour.wrapping_sub(BACKDROP_FADE_STEP)
+        // subq sets X like C
+        m.cpu.x.set(colour < BACKDROP_FADE_STEP)
+        m.charge(84 + 140 + 112 + 28)
+        if faded.to_i16() >= 0 {
+            m.charge(70)
+        } else {
+            faded = 0
+            m.charge(56 + 56)
+        }
+        m.cpu.d[0].set_word(faded)
+        SCENE_20_BACKDROP_COLOUR.write(mut m, faded)
+        write_word(mut m, PALETTE_BUFFER, faded)
+        m.charge(112 + 84)
+    }
+}
+
+priv fn cycle_line0(mut m: Machine) needs { Game } {
+    let line0 = PALETTE_BUFFER
+    // lea ($EF00).w sign-extends the short address
+    m.cpu.a[0].set_long(short_address(line0))
+    let next = SCENE_20_LINE0_CYCLE_STEP.read(mut m).wrapping_add(1)
+    m.charge(56 + 112 + 28 + 56)
+    if next.to_i16() <= LAST_CYCLE_STEP {
+        m.cpu.d[0].set_word(next)
+        m.charge(70)
+    } else {
+        next = 0
+        m.cpu.d[0].set_long(0)
+        m.charge(56 + 28)
+    }
+    SCENE_20_LINE0_CYCLE_STEP.write(mut m, next)
+    let offset = next << LINE0_ENTRY_SHIFT.to_u16()
+    m.cpu.d[0].set_word(offset)
+    // asl sets X to the last bit shifted out
+    m.cpu.x.set(next >> (16 - LINE0_ENTRY_SHIFT).to_u16() & 1 != 0)
+    let entry = SCENE_20_LINE0_CYCLE_TABLE.wrapping_add(sign_extended(offset))
+    write_long(mut m, palette_line_layout.COLOUR13.of(line0), line0_cycle_entry.COLOURS_13_14.read(mut m, entry))
+    let colour15 = line0_cycle_entry.COLOUR15.read(mut m, entry)
+    palette_line_layout.COLOUR15.write(mut m, line0, colour15)
+    m.flags_move(colour15)
+    m.charge(112 + 84 + 210 + 154)
+}
+
+priv fn show_line1_step(mut m: Machine) needs { Game } {
+    let next = m.cpu.d[0].word()
+    let line1 = PALETTE_BUFFER + PALETTE_LINE_LAYOUT_SIZE
+    SCENE_20_LINE1_CYCLE_STEP.write(mut m, next)
+    let offset = next << LINE1_ENTRY_SHIFT.to_u16()
+    m.cpu.d[0].set_word(offset)
+    // asl sets X to the last bit shifted out
+    m.cpu.x.set(next >> (16 - LINE1_ENTRY_SHIFT).to_u16() & 1 != 0)
+    let entry = SCENE_20_LINE1_CYCLE_TABLE.wrapping_add(sign_extended(offset))
+    write_long(mut m, palette_line_layout.COLOUR9.of(line1), line1_cycle_entry.COLOURS_9_10.read(mut m, entry))
+    let colour11 = line1_cycle_entry.COLOUR11.read(mut m, entry)
+    palette_line_layout.COLOUR11.write(mut m, line1, colour11)
+    write_long(mut m, palette_line_layout.COLOUR13.of(line1), line1_cycle_entry.COLOURS_13_14.read(mut m, entry))
+    let colour15 = line1_cycle_entry.COLOUR15.read(mut m, entry)
+    palette_line_layout.COLOUR15.write(mut m, line1, colour15)
+    m.flags_move(colour15)
+    m.charge(112 + 98 + 210 + 154 + 210 + 154 + 112)
+}
+
+pub fn scene_20_palette_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x013E4C)?
+    let flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, flags & ~PALETTE_STEP_REQUEST)
+    m.cpu.z.set(flags & PALETTE_STEP_REQUEST == 0)
+    if flags & PALETTE_STEP_REQUEST == 0 {
+        m.charge(140 + 70 + 112)
+        return m.rts()
+    }
+    m.charge(140 + 84)
+    m.sync(0x013E56)?
+
+    fade_backdrop(mut m)
+    let line0_phase = FRAME_COUNTER.read(mut m) & LINE0_CYCLE_FRAME_MASK
+    m.cpu.d[1].set_word(line0_phase)
+    m.flags_move(line0_phase)
+    m.charge(84 + 56)
+    if line0_phase != 0 {
+        m.charge(70)
+    } else {
+        m.charge(56)
+        m.sync(0x013E8A)?
+
+        cycle_line0(mut m)
+    }
+    m.sync(0x013EB2)?
+
+    let line1_phase = FRAME_COUNTER.read(mut m) & LINE1_CYCLE_FRAME_MASK
+    m.cpu.d[1].set_word(line1_phase)
+    if line1_phase != 0 {
+        m.flags_move(line1_phase)
+        m.charge(84 + 56 + 70 + 112)
+        return m.rts()
+    }
+    let line1 = PALETTE_BUFFER + PALETTE_LINE_LAYOUT_SIZE
+    // lea ($EF20).w sign-extends the short address
+    m.cpu.a[0].set_long(short_address(line1))
+    let step = SCENE_20_LINE1_CYCLE_STEP.read(mut m)
+    let raised = step.wrapping_add(1)
+    // addq sets X like C
+    m.cpu.x.set(step == 0xFFFF)
+    m.charge(84 + 56 + 56 + 56 + 112 + 28 + 56)
+    if raised.to_i16() <= LAST_CYCLE_STEP {
+        m.cpu.d[0].set_word(raised)
+        m.flags_cmp(raised, LAST_CYCLE_STEP.to_u16())
+        m.charge(70)
+    } else {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(56 + 28)
+    }
+    m.sync(0x013ED0)?
+
+    show_line1_step(mut m)
+    m.rts()
+}

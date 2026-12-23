@@ -1,0 +1,84 @@
+namespace game
+
+priv const AREA_RIGHT: u16 = 0x180
+priv const AREA_LEFT: u16 = 0x80
+priv const AREA_BOTTOM: u16 = 0x80
+priv const AREA_TOP: u16 = 0x20
+priv const CLAMPED: u32 = 1
+priv const INSIDE_03F36E: u32 = 0
+
+priv fn compare_limit(mut m: Machine, limit: u16, coordinate: u16) {
+    m.cpu.d[0].set_word(limit)
+    m.flags_cmp(limit, coordinate)
+}
+
+priv fn stop(mut m: Machine, object: u32) needs { Game } {
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    m.cpu.d[0].set_long(CLAMPED)
+    m.flags_move(CLAMPED)
+}
+
+pub fn routine_570_clamp_to_play_area(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F36E)?
+    let object = m.cpu.a[0].long()
+    let x = read_word(mut m, OBJECT_03F0_X_FIXED.address)
+    m.cpu.d[1].set_word(x)
+    compare_limit(mut m, AREA_RIGHT, x)
+    m.charge(84 + 56 + 28)
+    let clamped_x = AREA_RIGHT
+    let out_of_area = AREA_RIGHT.to_i16() < x.to_i16()
+    if out_of_area {
+        m.charge(70)
+    } else {
+        compare_limit(mut m, AREA_LEFT, x)
+        m.charge(56 + 56 + 28)
+        clamped_x = AREA_LEFT
+        out_of_area = AREA_LEFT.to_i16() > x.to_i16()
+        if out_of_area {
+            m.charge(70)
+        } else {
+            m.charge(56)
+        }
+    }
+    if out_of_area {
+        write_word(mut m, OBJECT_03F0_X_FIXED.address, clamped_x)
+        level_object.X.write(mut m, object, clamped_x)
+        stop(mut m, object)
+        m.charge(84 + 84 + 168 + 28 + 112)
+        return m.rts()
+    }
+    m.sync(0x03F382)?
+
+    let object = m.cpu.a[0].long()
+    let y = read_word(mut m, OBJECT_03F0_Y_FIXED.address)
+    m.cpu.d[1].set_word(y)
+    compare_limit(mut m, AREA_BOTTOM, y)
+    m.charge(84 + 56 + 28)
+    let clamped_y = AREA_BOTTOM
+    let out_of_area = AREA_BOTTOM.to_i16() < y.to_i16()
+    if out_of_area {
+        m.charge(70)
+    } else {
+        compare_limit(mut m, AREA_TOP, y)
+        m.charge(56 + 56 + 28)
+        clamped_y = AREA_TOP
+        out_of_area = AREA_TOP.to_i16() > y.to_i16()
+        if out_of_area {
+            m.charge(70)
+        } else {
+            m.charge(56)
+        }
+    }
+    if out_of_area {
+        write_word(mut m, OBJECT_03F0_Y_FIXED.address, clamped_y)
+        level_object.Y.write(mut m, object, clamped_y)
+        stop(mut m, object)
+        m.charge(84 + 84 + 168 + 28 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_long(INSIDE_03F36E)
+    m.flags_move(INSIDE_03F36E)
+    m.charge(28 + 112)
+    m.rts()
+}

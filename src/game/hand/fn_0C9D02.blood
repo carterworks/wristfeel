@@ -1,0 +1,17 @@
+namespace game
+
+pub fn sound_load_tempo(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D02)?
+
+    let driver = m.cpu.a[6].long()
+    let tempo = read_byte(mut m, m.cpu.a[4].long())
+    sound_state_layout.TEMPO.write(mut m, driver, tempo)
+    // The original reads the stream byte a second time for the fraction.
+    let tempo_fraction = read_byte(mut m, m.cpu.a[4].long())
+    m.cpu.a[4].advance(1)
+    sound_state_layout.TEMPO_FRACTION.write(mut m, driver, tempo_fraction)
+    m.flags_move(tempo_fraction)
+
+    m.charge(70 + 112 + 112 + 112)
+    m.rts()
+}

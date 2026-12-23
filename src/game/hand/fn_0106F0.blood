@@ -1,0 +1,62 @@
+namespace game
+
+priv const STATE_STEP_0106F0: u8 = 4
+priv const LAUNCH_FRAME: u8 = 4
+priv const LAUNCH_VELOCITY_X: u16 = 0xF400
+priv const LAUNCH_Y_BELOW_X: u16 = 0x80
+priv const RELEASE_FRAME: u8 = 0
+priv const OWNER_RELEASED: u8 = 0xFF
+
+priv fn launch(mut m: Machine, object: u32) needs { Game } {
+    object_slot.FRAME.write(mut m, object, LAUNCH_FRAME)
+    object_slot.VELOCITY_X.write(mut m, object, LAUNCH_VELOCITY_X)
+    object_slot.VELOCITY_Y.write(mut m, object, negated(LAUNCH_VELOCITY_X))
+    let x = level_object.X.read(mut m, object)
+    let y = x.wrapping_add(LAUNCH_Y_BELOW_X)
+    m.cpu.d[0].set_word(y)
+    level_object.Y.write(mut m, object, y)
+    m.flags_add(x, LAUNCH_Y_BELOW_X)
+    m.flags_move(y)
+    m.charge(112 + 56 + 84 + 28 + 84 + 84 + 56 + 84 + 112)
+}
+
+pub fn routine_668_launch_or_release(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0106F0)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    let next_state = state.wrapping_add(STATE_STEP_0106F0)
+    level_object.STATE.write(mut m, object, next_state)
+    m.flags_add(state, STATE_STEP_0106F0)
+    let owner = sign_extended(routine_668_object.OWNER.read(mut m, object))
+    m.cpu.a[1].set_long(owner)
+    let owner_substate = level_object.SUBSTATE.read(mut m, owner)
+    m.flags_move(owner_substate)
+    m.charge(70 + 112 + 84 + 84)
+    if owner_substate != 0 {
+        m.charge(70)
+        launch(mut m, object)
+        return m.rts()
+    }
+    m.charge(56)
+
+    m.sync(0x0107F8)?
+
+    let chance = random_value_layout.LOW_BYTE.read(mut m, RANDOM_VALUE.address)
+    if chance.to_i8() >= 0 {
+        m.charge(84 + 56)
+        launch(mut m, object)
+        return m.rts()
+    }
+    object_slot.FRAME.write(mut m, object, RELEASE_FRAME)
+    let velocity = object_slot.VELOCITY_X.read(mut m, object)
+    let halved = (velocity.to_i16() >> 1).to_u16()
+    m.cpu.d[0].set_word(halved)
+    object_slot.VELOCITY_X.write(mut m, object, halved)
+    level_object.SUBSTATE.write(mut m, owner, OWNER_RELEASED)
+    // X keeps the bit the asr.w shifted out: the moves after it leave X alone.
+    m.cpu.x.set(velocity & 1 != 0)
+    m.flags_move(OWNER_RELEASED)
+    m.charge(84 + 70 + 112 + 84 + 56 + 84 + 112 + 112)
+    m.rts()
+}

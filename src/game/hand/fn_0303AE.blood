@@ -1,0 +1,70 @@
+namespace game
+
+priv const SEQUENCE_COMMAND_SHORT_ADDRESS: u32 = 0xE02B
+priv const FINAL_CUE: u8 = 0x1C
+priv const FINAL_SUBSTATE: u8 = 4
+priv const PATTERN_CUE: u8 = 1
+priv const PATTERN_STEP_MASK: u8 = 7
+
+pub fn routine_460_follow_music_cue(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0303AE)?
+    let object = m.cpu.a[0].long()
+    m.cpu.a[1].set_long(short_address(SEQUENCE_COMMAND_SHORT_ADDRESS))
+    let cue = sound_state_layout.SEQUENCE_COMMAND_STATE.read(mut m, SOUND_STATE)
+    m.cpu.d[0].set_long(cue.to_u32())
+    m.flags_move(cue)
+    if cue == 0 {
+        m.charge(70 + 56 + 28 + 56 + 70 + 112)
+        return m.rts()
+    }
+    sound_state_layout.SEQUENCE_COMMAND_STATE.write(mut m, SOUND_STATE, 0)
+    m.flags_cmp(cue, FINAL_CUE)
+    m.charge(70 + 56 + 28 + 56 + 56 + 84 + 56)
+    if cue == FINAL_CUE {
+        level_object.SUBSTATE.write(mut m, object, FINAL_SUBSTATE)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let cue_index = cue.to_u16().wrapping_sub(1).to_u32()
+    m.cpu.d[0].set_long(cue_index)
+    let cue_value = read_byte(mut m, ROUTINE_460_CUE_VALUE_TABLE + cue_index)
+    m.cpu.d[1].set_long(cue_value.to_u32())
+    m.cpu.a[1].set_long(short_address(ROUTINE_460_CUE_PATTERN.address))
+    m.flags_sub(cue.to_u16(), 1)
+    m.flags_cmp(cue_value.to_u16(), PATTERN_CUE.to_u16())
+    m.charge(28 + 28 + 98 + 56 + 56)
+    if cue_value == PATTERN_CUE {
+        m.charge(56)
+        m.sync(0x03044A)?
+        object = m.cpu.a[0].long()
+        routine_460_object.CUE_STARTED.write(mut m, object, 1)
+        let step = routine_460_object.PATTERN_STEP.read(mut m, object)
+        let step_index = step & PATTERN_STEP_MASK
+        let pattern_offset = read_byte(mut m, ROUTINE_460_PATTERN_OFFSET_TABLE + step_index.to_u32())
+        let pattern = read_long(mut m, ROUTINE_460_PATTERN_TABLE + pattern_offset.to_u32())
+        m.cpu.d[0].set_long(pattern)
+        write_long(mut m, m.cpu.a[1].long(), pattern)
+        let next_step = routine_460_object.PATTERN_STEP.read(mut m, object).wrapping_add(1)
+        routine_460_object.PATTERN_STEP.write(mut m, object, next_step)
+        m.flags_add(next_step.wrapping_sub(1), 1)
+        m.charge(112 + 84 + 56 + 98 + 126 + 84 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x030466)?
+
+    let object = m.cpu.a[0].long()
+    let cue_pattern = m.cpu.a[1].long()
+    routine_460_cue_pattern_layout.CUE_VALUE.write(mut m, cue_pattern, m.cpu.d[1].byte())
+    let started = routine_460_object.CUE_STARTED.read(mut m, object)
+    m.flags_move(started)
+    if started != 0 {
+        m.charge(84 + 84 + 70 + 112)
+        return m.rts()
+    }
+    write_long(mut m, cue_pattern, 0)
+    m.flags_move(0u32)
+    m.charge(84 + 84 + 56 + 140 + 112)
+    m.rts()
+}

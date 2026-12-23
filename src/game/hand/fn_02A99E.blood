@@ -1,0 +1,71 @@
+namespace game
+
+priv fn negate_velocity_02a99e(mut m: Machine, field: u32) needs { Game } {
+    let velocity = read_word(mut m, field)
+    let reversed = negated(velocity)
+    write_word(mut m, field, reversed)
+    m.flags_sub(0u16, velocity)
+}
+
+pub fn patrol_object_bounce_at_bounds(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02A99E)?
+
+    let object = m.cpu.a[0].long()
+    let x = read_word(mut m, object_slot.POSITION_X.of(object))
+    m.cpu.d[0].set_word(x)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object).to_i16()
+    m.charge(84 + 84)
+    if velocity_x > 0 {
+        let x_max = patrol_object.X_MAX.read(mut m, object)
+        m.flags_cmp(x, x_max)
+        m.charge(56 + 84)
+        if x.to_i16() < x_max.to_i16() {
+            m.charge(70)
+        } else {
+            negate_velocity_02a99e(mut m, object_slot.VELOCITY_X.of(object))
+            m.charge(56 + 112 + 70)
+        }
+    } else {
+        let x_min = patrol_object.X_MIN.read(mut m, object)
+        m.flags_cmp(x, x_min)
+        m.charge(70 + 84)
+        if x.to_i16() > x_min.to_i16() {
+            m.charge(70)
+        } else {
+            negate_velocity_02a99e(mut m, object_slot.VELOCITY_X.of(object))
+            m.charge(56 + 112)
+        }
+    }
+
+    m.sync(0x02A9C0)?
+
+    let y = read_word(mut m, object_slot.POSITION_Y.of(object))
+    m.cpu.d[0].set_word(y)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object).to_i16()
+    m.charge(84 + 84)
+    if velocity_y > 0 {
+        let y_max = patrol_object.Y_MAX.read(mut m, object)
+        m.flags_cmp(y, y_max)
+        m.charge(56 + 84)
+        if y.to_i16() < y_max.to_i16() {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        negate_velocity_02a99e(mut m, object_slot.VELOCITY_Y.of(object))
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+
+    let y_min = patrol_object.Y_MIN.read(mut m, object)
+    m.flags_cmp(y, y_min)
+    m.charge(84)
+    if y.to_i16() > y_min.to_i16() {
+        m.charge(70)
+    } else {
+        negate_velocity_02a99e(mut m, object_slot.VELOCITY_Y.of(object))
+        m.charge(56 + 112)
+    }
+    m.charge(112)
+    m.rts()
+}

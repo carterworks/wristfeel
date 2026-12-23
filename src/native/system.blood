@@ -40,8 +40,9 @@ pub extern service Symbols {
     fn stop() -> std.ffi.CFn<fn()>;
 }
 
-/// As `platform.offer_to_game`.
-pub fn offer_to_game() needs { Symbols } {
+/// The program contains what the translated game calls only if it asks for it.
+pub fn offer_to_game() needs { Symbols, platform.ForTheGame } {
+    platform.offer_to_game()
     let _ = Symbols.buttons()
     let _ = Symbols.finish_frame()
     let _ = Symbols.stop()

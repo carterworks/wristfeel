@@ -1,0 +1,69 @@
+namespace game
+
+priv const HALF_DIRECTION_0169E0: u8 = 4
+priv const DIRECTION_SHIFT_0169E0: u8 = 3
+priv const FRAME_ROW_BYTES: u32 = 4
+priv const KEPT_FLAG_BITS_0169E0: u8 = 0x3F
+priv const MODE_SHIFT: u8 = 4
+priv const SHARED_MODE: u8 = 4
+priv const SHARED_MODE_COLUMN: u8 = 3
+priv const FIRST_UPRIGHT_FRAME: u8 = 3
+priv const UPSIDE_DOWN_BIT_0169E0: u8 = 0x40
+
+pub fn routine_2c_pose_from_owner_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0169E0)?
+
+    let object = m.cpu.a[0].long()
+    // movea.w sign-extends the owner's word address, so a1 carries the high byte.
+    let owner = sign_extended(level_object.OWNER.read(mut m, object))
+    m.cpu.a[1].set_long(owner)
+    let angle = player_object_layout.MOVE_ANGLE.read(mut m, owner).wrapping_add(HALF_DIRECTION_0169E0)
+    let direction = (angle >> DIRECTION_SHIFT_0169E0).to_u32()
+    m.cpu.d[1].set_long(direction)
+    m.cpu.d[0].set_long(direction * FRAME_ROW_BYTES)
+    let kept = object_slot.FLAGS.read(mut m, object) & KEPT_FLAG_BITS_0169E0
+    m.cpu.a[2].set_long(OWNER_ANGLE_FLIP_TABLE)
+    let flip = read_byte(mut m, OWNER_ANGLE_FLIP_TABLE + direction)
+    m.cpu.d[3].set_long(flip.to_u32())
+    let oriented = kept | flip
+    m.cpu.d[2].set_long(oriented.to_u32())
+    object_slot.FLAGS.write(mut m, object, oriented)
+    m.cpu.a[2].set_long(OWNER_ANGLE_FRAME_TABLE)
+    let mode = player_object_layout.INTERACTION_MODE.read(mut m, owner)
+    m.cpu.d[2].set_long(mode.to_u32())
+    m.flags_move(mode)
+    m.cpu.x.set(false)
+    m.charge(84 + 28 + 28 + 84 + 28 + 84 + 28 + 28 + 28 + 28 + 84 + 84 + 28 + 98 + 28 + 84 + 84 + 28 + 84)
+
+    m.sync(0x016A1A)?
+    let column = mode >> MODE_SHIFT
+    m.charge(98 + 56)
+    if column == SHARED_MODE {
+        column = SHARED_MODE_COLUMN
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[2].set_long(column.to_u32())
+    let frame_offset = m.cpu.d[0].word().wrapping_add(column.to_u16())
+    m.cpu.d[0].set_word(frame_offset)
+    let frame = read_byte(mut m, m.cpu.a[2].long().wrapping_add(sign_extended(frame_offset)))
+    object_slot.FRAME.write(mut m, object, frame)
+    m.flags_cmp(frame, FIRST_UPRIGHT_FRAME)
+    m.charge(28 + 154 + 112)
+    if frame >= FIRST_UPRIGHT_FRAME {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let enable = routine_2c_object.VERTICAL_FLIP_ENABLE.read(mut m, object)
+    m.flags_move(enable)
+    if enable == 0 {
+        m.charge(56 + 84 + 70 + 112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | UPSIDE_DOWN_BIT_0169E0)
+    m.cpu.z.set(flags & UPSIDE_DOWN_BIT_0169E0 == 0)
+    m.charge(56 + 84 + 56 + 140 + 112)
+    m.rts()
+}

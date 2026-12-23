@@ -1,0 +1,35 @@
+namespace game
+
+priv const STATE_STEP_0106D8: u8 = 4
+priv const NEXT_FRAME_0106D8: u8 = 1
+priv const MIRROR_BIT_0106D8: u8 = 0x80
+
+pub fn object_advance_state_doubling_velocity_x_random_mirror(mut m: Machine) -> Exit
+    needs { Game } fails { Dropped } {
+    m.sync(0x0106D8)?
+
+    let object = m.cpu.a[0].long()
+    let state = read_byte(mut m, object_slot.STATE.of(object))
+    write_byte(mut m, object_slot.STATE.of(object), state.wrapping_add(STATE_STEP_0106D8))
+    object_slot.FRAME.write(mut m, object, NEXT_FRAME_0106D8)
+
+    let velocity = object_slot.VELOCITY_X.read(mut m, object)
+    let doubled = velocity << 1
+    m.cpu.d[0].set_word(doubled)
+    object_slot.VELOCITY_X.write(mut m, object, doubled)
+    // X keeps the bit asl.w shifted out; the tests after it leave X alone.
+    m.cpu.x.set(velocity >> 15 != 0)
+
+    let random_byte = random_value_layout.LOW_WORD_HIGH_BYTE.read(mut m, RANDOM_VALUE.address)
+    m.flags_move(random_byte)
+    if random_byte & 0x80 != 0 {
+        m.charge(70 + 112 + 112 + 84 + 56 + 84 + 84 + 70 + 112)
+        return m.rts()
+    }
+
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | MIRROR_BIT_0106D8)
+    m.cpu.z.set(flags & MIRROR_BIT_0106D8 == 0)
+    m.charge(70 + 112 + 112 + 84 + 56 + 84 + 84 + 56 + 140 + 112)
+    m.rts()
+}

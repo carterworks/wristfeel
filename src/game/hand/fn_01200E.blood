@@ -1,0 +1,66 @@
+namespace game
+
+priv const LOWEST_VISIBLE_SCREEN_Y: u16 = 0xE0
+priv const PHASE_MASK_01200E: u8 = 0x03
+priv const CHOICE_BIT: u8 = 0x01
+priv const PALETTE_LONGS_01200E: u16 = 16
+priv const LONG_BYTES: u32 = 4
+
+pub fn kill_line_palette_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01200E)?
+
+    let screen_y = KILL_LINE_SCREEN_Y.read(mut m)
+    m.flags_cmp(screen_y, LOWEST_VISIBLE_SCREEN_Y)
+    if screen_y.to_i16() >= LOWEST_VISIBLE_SCREEN_Y.to_i16() {
+        m.charge(112 + 70 + 112)
+        return m.rts()
+    }
+
+    let phase = SPRITE_LIST2_PHASE_TIMER.read(mut m)
+    let counted = phase.wrapping_add(1)
+    SPRITE_LIST2_PHASE_TIMER.write(mut m, counted)
+    m.flags_add(phase, 1)
+    let masked = counted & PHASE_MASK_01200E
+    SPRITE_LIST2_PHASE_TIMER.write(mut m, masked)
+    m.flags_move(masked)
+    m.charge(112 + 56 + 112 + 140)
+    if masked != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+
+    let source = KILL_LINE_PALETTE_EVEN_TABLE
+    let choice = KILL_LINE_PALETTE_CHOICE.read(mut m)
+    KILL_LINE_PALETTE_CHOICE.write(mut m, choice ^ CHOICE_BIT)
+    m.cpu.z.set(choice & CHOICE_BIT == 0)
+    m.charge(56 + 84 + 140)
+    if choice & CHOICE_BIT != 0 {
+        source = KILL_LINE_PALETTE_ODD_TABLE
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[0].set_long(source)
+    m.cpu.a[1].set_long(short_address(HINT_PALETTE_BUFFER))
+    m.cpu.d[0].set_word(PALETTE_LONGS_01200E - 1)
+    m.flags_move(PALETTE_LONGS_01200E - 1)
+    m.charge(56 + 56)
+
+    while true {
+        m.sync(0x01203E)?
+        let value = read_long(mut m, m.cpu.a[0].long())
+        m.cpu.a[0].advance(LONG_BYTES)
+        write_long(mut m, m.cpu.a[1].long(), value)
+        m.cpu.a[1].advance(LONG_BYTES)
+        m.flags_move(value)
+        let remaining = m.cpu.d[0].word().wrapping_sub(1)
+        m.cpu.d[0].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(140 + 98)
+            break
+        }
+        m.charge(140 + 70)
+    }
+    m.charge(112)
+    m.rts()
+}

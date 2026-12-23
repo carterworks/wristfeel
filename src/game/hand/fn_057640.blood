@@ -1,0 +1,13 @@
+namespace game
+
+pub fn level_object_slot_4_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057640)?
+
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+
+    let target = 0x05764A + state.to_u32()
+    m.charge(28 + 84 + 98)
+    m.jump(target, 0x057646)
+}

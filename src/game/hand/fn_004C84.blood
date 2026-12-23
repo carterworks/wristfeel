@@ -1,0 +1,14 @@
+namespace game
+
+pub fn decompressor_match_copy_count(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C84)?
+    let bytes_left = m.cpu.d[3].word().wrapping_sub(1)
+    m.cpu.d[3].set_word(bytes_left)
+    if bytes_left != 0xFFFF {
+        m.charge(70)
+        m.jump(code.DECOMPRESSOR_MATCH_COPY_BYTE, 0x004C84)
+    } else {
+        m.charge(84 + 14)
+        m.jump(code.DECOMPRESSOR_MATCH_DONE, 0x004C84)
+    }
+}

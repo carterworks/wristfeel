@@ -1,0 +1,59 @@
+namespace game
+
+priv const NEXT_STEP_04F376: u8 = 4
+priv const PHASE_FRAME_MASK_04F376: u16 = 7
+priv const PHASE_COUNT_MASK_04F376: u16 = 7
+
+pub fn frame_step_controller_step_8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F376)?
+
+    let palette_step = effect_step_bytes_layout.PALETTE_STEP.read(mut m, EFFECT_STEP_BYTES.address)
+    m.cpu.d[0].set_byte(palette_step)
+    m.charge(70 + 84 + 84)
+    if palette_step == effect_step_bytes_layout.PENDING.read(mut m, EFFECT_STEP_BYTES.address) {
+        m.charge(70)
+    } else {
+        let frame_step_controller_step = FRAME_STEP_CONTROLLER_STEP.read(mut m).wrapping_add(NEXT_STEP_04F376)
+        FRAME_STEP_CONTROLLER_STEP.write(mut m, frame_step_controller_step)
+        effect_step_bytes_layout.PENDING.write(mut m, EFFECT_STEP_BYTES.address, palette_step)
+        let countdown_before = FRAME_STEP_CONTROLLER_COUNTDOWN.read(mut m)
+        let countdown = countdown_before.wrapping_sub(1)
+        FRAME_STEP_CONTROLLER_COUNTDOWN.write(mut m, countdown)
+        m.cpu.d[0].set_word(countdown)
+        let step_bytes_word = read_word(mut m, EFFECT_STEP_BYTES.address)
+        m.flags_sub(countdown_before, 1)
+        m.flags_cmp(countdown, step_bytes_word)
+        m.charge(56 + 112 + 140 + 112 + 84 + 84)
+
+        m.sync(0x04F402)?
+
+        if countdown == step_bytes_word {
+            m.charge(70)
+        } else {
+            let new_step = countdown.to_u8()
+            effect_step_bytes_layout.PALETTE_STEP.write(mut m, EFFECT_STEP_BYTES.address, new_step)
+            effect_step_bytes_layout.PENDING.write(mut m, EFFECT_STEP_BYTES.address, new_step)
+            let frame_step_controller_object = sign_extended(FRAME_STEP_CONTROLLER_OBJECT.read(mut m))
+            m.cpu.a[1].set_long(frame_step_controller_object)
+            write_byte(mut m, object_slot.SIGNAL_FLAGS.of(m.cpu.a[1].long()), new_step)
+            m.charge(56 + 84 + 84 + 56 + 56 + 84)
+        }
+    }
+
+    let frame_phase = FRAME_COUNTER.read(mut m) & PHASE_FRAME_MASK_04F376
+    m.cpu.d[0].set_word(frame_phase)
+    m.charge(84 + 56)
+    if frame_phase != 0 {
+        m.flags_move(frame_phase)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let phase_before = FRAME_STEP_CONTROLLER_PHASE.read(mut m)
+    let phase = phase_before.wrapping_add(1)
+    m.flags_add(phase_before, 1)
+    phase &= PHASE_COUNT_MASK_04F376
+    FRAME_STEP_CONTROLLER_PHASE.write(mut m, phase)
+    m.flags_move(phase)
+    m.charge(56 + 112 + 140 + 112)
+    m.rts()
+}

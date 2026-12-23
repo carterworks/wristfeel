@@ -1,0 +1,21 @@
+namespace game
+
+priv const NEXT_STATE_STEP_0500F8: u8 = 4
+
+pub fn release_wait_object_wait_flag(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0500F8)?
+
+    let released = RELEASE_WAIT_FLAG.read(mut m)
+    if released == 0 {
+        m.flags_move(released)
+        m.charge(70 + 84 + 70 + 112)
+    } else {
+        let object = m.cpu.a[0].long()
+        let state = read_byte(mut m, object_slot.STATE.of(object))
+        let next_state = state.wrapping_add(NEXT_STATE_STEP_0500F8)
+        write_byte(mut m, object_slot.STATE.of(object), next_state)
+        m.flags_add(state, NEXT_STATE_STEP_0500F8)
+        m.charge(70 + 84 + 56 + 112 + 112)
+    }
+    m.rts()
+}

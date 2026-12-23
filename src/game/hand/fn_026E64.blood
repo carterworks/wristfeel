@@ -1,0 +1,34 @@
+namespace game
+
+priv const SPEED_INDEX_MASK_026E64: u8 = 0x07
+
+pub fn object_velocity_x_toward_player_random_speed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026E64)?
+
+    let object = m.cpu.a[0].long()
+    let player = short_address(PLAYER_OBJECT)
+    m.cpu.a[1].set_long(player)
+    let offset = player_object_layout.X.read(mut m, player).wrapping_sub(level_object.X.read(mut m, object))
+    let scaled_offset = offset << 2
+
+    let speed_index = random_value_layout.HIGH_WORD_LOW_BYTE.read(mut m, RANDOM_VALUE.address) &
+        SPEED_INDEX_MASK_026E64
+    let speed = read_word(mut m, RANDOM_CHASE_SPEED_TABLE + (speed_index + speed_index).to_u32())
+    m.charge(56 + 84 + 84 + 70 + 84 + 56 + 28 + 98 + 28)
+    if scaled_offset.to_i16() < 0 {
+        speed = negated(speed)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+
+    let sum = scaled_offset.wrapping_add(speed)
+    m.cpu.d[0].set_word(sum)
+    m.cpu.d[1].set_word(speed)
+    // X is the carry out of the final add.w d1,d0.
+    m.cpu.x.set((scaled_offset.to_u32() + speed.to_u32()) >> 16 != 0)
+    object_slot.VELOCITY_X.write(mut m, object, speed)
+    m.flags_move(speed)
+    m.charge(28 + 84 + 112)
+    m.rts()
+}

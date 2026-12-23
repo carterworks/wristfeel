@@ -1,0 +1,7 @@
+namespace game
+
+pub fn level_frame_phase_level_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x007940)?
+    m.charge(70)
+    m.jump(code.LEVEL_INIT, 0x007940)
+}

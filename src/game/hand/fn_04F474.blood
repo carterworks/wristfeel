@@ -1,0 +1,25 @@
+namespace game
+
+priv fn copy_long_04f474(mut m: Machine) -> u32 needs { Game } {
+    let colours = read_long(mut m, m.cpu.a[1].long())
+    write_long(mut m, m.cpu.a[2].long(), colours)
+    m.cpu.a[1].advance(4)
+    m.cpu.a[2].advance(4)
+    colours
+}
+
+pub fn palette_line3_colour_12_15_load(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F474)?
+
+    // lea of an absolute short address sign-extends it, so a2 carries the high byte.
+    m.cpu.a[2].set_long(short_address(palette_buffer_layout.LINE3_COLOURS_12_13.of(PALETTE_BUFFER)))
+    let effect_step = read_byte(mut m, EFFECT_STEP_BYTES.address)
+    let entry_offset = read_byte(mut m, PALETTE_LINE3_COLOUR_12_15_OFFSET_TABLE + effect_step.to_u32()).to_u32()
+    m.cpu.d[0].set_long(entry_offset)
+    m.cpu.a[1].set_long(PALETTE_LINE3_COLOUR_12_15_TABLE + entry_offset)
+
+    copy_long_04f474(mut m)
+    m.flags_move(copy_long_04f474(mut m))
+    m.charge(84 + 56 + 28 + 84 + 98 + 56 + 140 + 140 + 112)
+    m.rts()
+}

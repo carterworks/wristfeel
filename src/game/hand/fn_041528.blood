@@ -1,0 +1,20 @@
+namespace game
+
+priv const START_ANGLE_041528: u16 = 0x6000
+
+pub fn orbit_object_offset_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041528)?
+
+    let radius = m.cpu.d[3].word()
+    let centre_y = m.cpu.d[6].word()
+    let moved = centre_y.wrapping_add(radius)
+    m.cpu.d[6].set_word(moved)
+    orbit_object_layout.ANGLE.write(mut m, m.cpu.a[0].long(), START_ANGLE_041528)
+
+    // X keeps the carry of the centre update: the angle store leaves X alone.
+    m.cpu.x.set(moved < centre_y)
+    m.flags_move(START_ANGLE_041528)
+
+    m.charge(70 + 28 + 112 + 112)
+    m.rts()
+}

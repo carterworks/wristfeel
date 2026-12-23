@@ -1,0 +1,112 @@
+namespace game
+
+priv const PATROL_SPEED: u16 = 0x0180
+priv const CHASE_FRAME_BIT: u8 = 0x08
+priv const CHASE_RANGE: u16 = 0x40
+priv const FACING_RIGHT_BIT: u8 = 0x80
+
+priv fn keeps_right(mut m: Machine, object: u32, x: u16) -> bool needs { Game } {
+    let limit = patrol_object.X_MAX.read(mut m, object)
+    m.flags_cmp(x, limit)
+    m.charge(84)
+    if x.to_i16() < limit.to_i16() {
+        m.charge(70)
+        return true
+    }
+    m.charge(56 + 70)
+    false
+}
+
+priv fn keeps_left(mut m: Machine, object: u32, x: u16) -> bool needs { Game } {
+    let limit = patrol_object.X_MIN.read(mut m, object)
+    m.flags_cmp(x, limit)
+    m.charge(84)
+    if x.to_i16() > limit.to_i16() {
+        m.charge(70)
+        return true
+    }
+    m.charge(56 + 70)
+    false
+}
+
+priv fn patrol_heads_right(mut m: Machine, object: u32) -> bool needs { Game } {
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 112)
+    if object_slot.FLAGS.read(mut m, object) & FACING_RIGHT_BIT != 0 {
+        m.charge(56)
+        return keeps_right(mut m, object, x)
+    }
+    m.charge(70)
+    !keeps_left(mut m, object, x)
+}
+
+pub fn patrol_or_chase_player_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02A286)?
+
+    let object = m.cpu.a[0].long()
+    m.cpu.d[1].set_word(PATROL_SPEED)
+    m.charge(56 + 112)
+    let heads_right = if frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address) & CHASE_FRAME_BIT == 0 {
+        m.cpu.z.set(true)
+        m.charge(70)
+        patrol_heads_right(mut m, object)
+    } else {
+        // lea of an absolute short address sign-extends it, so a1 carries the high byte.
+        m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+        let x = level_object.X.read(mut m, object)
+        m.cpu.d[0].set_word(x)
+        let player_x = player_object_layout.X.read(mut m, m.cpu.a[1].long())
+        let gap = x.wrapping_sub(player_x)
+        m.flags_sub(x, player_x)
+        m.charge(56 + 56 + 84 + 28 + 84)
+        if x.to_i16() > player_x.to_i16() {
+            m.charge(70)
+        } else {
+            let negated_value = negated(gap)
+            m.flags_sub(0u16, gap)
+            gap = negated_value
+            m.charge(56 + 28)
+        }
+        m.cpu.d[2].set_word(gap)
+
+        m.sync(0x02A2A4)?
+        m.flags_cmp(gap, CHASE_RANGE)
+        m.charge(56)
+        if gap.to_i16() > CHASE_RANGE.to_i16() {
+            m.charge(70)
+            patrol_heads_right(mut m, object)
+        } else {
+            player_x = player_object_layout.X.read(mut m, m.cpu.a[1].long())
+            m.flags_cmp(x, player_x)
+            m.charge(56 + 84)
+            if x.to_i16() < player_x.to_i16() {
+                m.charge(70)
+                keeps_right(mut m, object, x)
+            } else {
+                m.charge(56 + 70)
+                !keeps_left(mut m, object, x)
+            }
+        }
+    }
+
+    let flags = object_slot.FLAGS.read(mut m, object)
+    if heads_right {
+        object_slot.VELOCITY_X.write(mut m, object, PATROL_SPEED)
+        object_slot.FLAGS.write(mut m, object, flags | FACING_RIGHT_BIT)
+        m.flags_move(PATROL_SPEED)
+        m.cpu.z.set(flags & FACING_RIGHT_BIT == 0)
+        m.charge(84 + 140 + 112)
+        return m.rts()
+    }
+    let speed = negated(PATROL_SPEED)
+    m.cpu.d[1].set_word(speed)
+    // neg.w of the nonzero speed always sets X.
+    m.cpu.x.set(true)
+    object_slot.VELOCITY_X.write(mut m, object, speed)
+    object_slot.FLAGS.write(mut m, object, flags & ~FACING_RIGHT_BIT)
+    m.flags_move(speed)
+    m.cpu.z.set(flags & FACING_RIGHT_BIT == 0)
+    m.charge(28 + 84 + 140 + 112)
+    m.rts()
+}

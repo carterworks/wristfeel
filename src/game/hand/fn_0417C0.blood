@@ -1,0 +1,16 @@
+namespace game
+
+pub fn terrain_slope_stop_x_and_shift_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0417C0)?
+
+    let object = m.cpu.a[1].long()
+    let shift = m.cpu.d[1].word()
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    let x = read_word(mut m, object_slot.POSITION_X.of(object))
+    let shifted_x = x.wrapping_add(shift)
+    write_word(mut m, object_slot.POSITION_X.of(object), shifted_x)
+    m.flags_add(x, shift)
+
+    m.charge(70 + 112 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,20 @@
+namespace game
+
+priv const SCENE_MARKER: u8 = 0x80
+
+pub fn vdp_script_run_scene(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04266A)?
+
+    let scene = SCENE_ID.read(mut m).to_u16()
+    VDP_SCRIPT_SCENE_ID_COPY.write(mut m, scene.to_u8())
+    VDP_SCRIPT_SCENE_MARKER.write(mut m, SCENE_MARKER)
+
+    let offset_index = (scene * 2).to_u32()
+    m.cpu.d[0].set_long(offset_index)
+    m.flags_add(scene, scene)
+    let script_offset = read_word(mut m, SCENE_UPLOAD_SCRIPT_TABLE + offset_index).to_i16()
+    m.cpu.a[1].set_long(SCENE_UPLOAD_SCRIPT_TABLE.wrapping_add(script_offset.to_u32()))
+
+    m.charge(140 + 112 + 28 + 84 + 28 + 56 + 126 + 84)
+    m.jump(code.VDP_SCRIPT_RUN, 0x042686)
+}

@@ -1,0 +1,49 @@
+namespace game
+
+priv const DEAD_ZONE: i16 = 2
+priv const CHASE_SPEED: u16 = 0x400
+
+pub fn object_set_velocity_x_toward_object_x_fixed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C578)?
+
+    let object = m.cpu.a[0].long()
+    let target_x = read_word(mut m, OBJECT_X_FIXED.address)
+    let own_x = level_object.X.read(mut m, object)
+    let offset = target_x.wrapping_sub(own_x)
+    // X holds the borrow of sub.w, then the neg.w that runs after it (always 1, its operand is
+    // non-zero).
+    m.cpu.x.set(own_x > target_x)
+    m.cpu.d[0].set_word(offset)
+    m.charge(28 + 84 + 84 + 28)
+
+    let distance = offset
+    if offset.to_i16() < 0 {
+        distance = negated(offset)
+        m.cpu.x.set(true)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[1].set_word(distance)
+    m.charge(56)
+
+    let velocity: u16 = 0
+    if distance.to_i16() <= DEAD_ZONE {
+        m.charge(70)
+    } else {
+        velocity = CHASE_SPEED
+        m.charge(56 + 56 + 28)
+        if offset.to_i16() < 0 {
+            velocity = negated(CHASE_SPEED)
+            m.cpu.x.set(true)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+    }
+    m.cpu.d[2].set_long(velocity.to_u32())
+    object_slot.VELOCITY_X.write(mut m, object, velocity)
+    m.flags_move(velocity)
+    m.charge(84 + 112)
+    m.rts()
+}

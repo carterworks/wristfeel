@@ -1,0 +1,25 @@
+namespace game
+
+priv const NEXT_STATE_STEP_05D3CC: u8 = 4
+
+pub fn level_object_advance_when_decoder_idle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05D3CC)?
+
+    let object = m.cpu.a[0].long()
+    let decoder_busy = DECOMPRESSOR_SAVE_FLAG.read(mut m) != 0
+
+    if decoder_busy {
+        m.charge(70 + 84 + 70 + 112 + 112)
+    } else {
+        let state = read_byte(mut m, object_slot.STATE.of(object))
+        write_byte(mut m, object_slot.STATE.of(object), state.wrapping_add(NEXT_STATE_STEP_05D3CC))
+        m.charge(70 + 84 + 56 + 112 + 112 + 112)
+    }
+
+    let countdown = object_slot.BLINK_MASK.read(mut m, object)
+    let decremented = countdown.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, decremented)
+    m.flags_sub(countdown, 1)
+
+    m.rts()
+}

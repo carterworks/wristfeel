@@ -1,0 +1,13 @@
+namespace game
+
+priv const ADVANCE_REQUEST: u8 = 2
+
+pub fn level_object_set_a_y_high_byte(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05844A)?
+
+    object_pair_position_layout.FLAG.write(mut m, OBJECT_PAIR_POSITION.address, ADVANCE_REQUEST)
+    m.flags_move(ADVANCE_REQUEST)
+
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,23 @@
+namespace game
+
+priv const ROW_SIZE: u32 = 4
+
+pub fn routine_1f0_load_counter_pair(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02309A)?
+
+    let index = ROUTINE_1F0_PATTERN_INDEX.read(mut m)
+    let row_offset = index.to_u32() * ROW_SIZE
+    let row = ROUTINE_1F0_COUNTER_PAIR_TABLE + row_offset
+    let first = counter_pair_row.COUNTER_0.read(mut m, row)
+    GAMEPLAY_SHARED_COUNTER_0.write(mut m, first)
+    let second = counter_pair_row.COUNTER_1.read(mut m, row)
+    GAMEPLAY_SHARED_COUNTER_1.write(mut m, second)
+
+    m.cpu.d[1].set_long(row_offset)
+    m.cpu.a[2].set_long(row)
+    m.flags_move(second)
+    // X survives from doubling the offset: an index byte times 4 never carries out of 16 bits.
+    m.cpu.x.set(false)
+    m.charge(28 + 84 + 28 + 28 + 84 + 140 + 140 + 112)
+    m.rts()
+}

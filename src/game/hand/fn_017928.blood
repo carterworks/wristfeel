@@ -1,0 +1,11 @@
+namespace game
+
+pub fn level_object_clear_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x017928)?
+
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), 0)
+    m.flags_move(0u8)
+
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

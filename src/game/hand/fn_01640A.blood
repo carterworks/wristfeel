@@ -1,0 +1,17 @@
+namespace game
+
+priv const TILE_KIND_MASK: u16 = 0xFF
+
+pub fn player_tile_attribute_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01640A)?
+
+    let tile_kind = m.cpu.d[5].word() & TILE_KIND_MASK
+    let doubled = tile_kind + tile_kind
+    let entry_offset = doubled + doubled
+    m.cpu.d[0].set_word(entry_offset)
+    m.flags_add(doubled, doubled)
+
+    let target = 0x016418 + entry_offset.to_u32()
+    m.charge(28 + 56 + 28 + 28 + 98)
+    m.jump(target, 0x016414)
+}

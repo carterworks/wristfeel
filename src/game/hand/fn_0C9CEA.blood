@@ -1,0 +1,37 @@
+namespace game
+
+priv const PAN_REGISTER: u8 = 0xB4
+
+priv fn next_byte(mut m: Machine) -> u8 needs { Game } {
+    let value = read_byte(mut m, m.cpu.a[4].long())
+    m.cpu.a[4].advance(1)
+    value
+}
+
+pub fn sound_channel_load_pan_envelope(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9CEA)?
+
+    let channel = m.cpu.a[5].long()
+    let kind = next_byte(mut m)
+    sound_channel.PAN_ENVELOPE_TYPE.write(mut m, channel, kind)
+    if kind == 0 {
+        let pan = sound_channel.PAN_SHADOW.read(mut m, channel)
+        m.cpu.d[0].set_byte(PAN_REGISTER)
+        m.cpu.d[1].set_byte(pan)
+        m.flags_move(pan)
+        m.charge(70 + 112 + 70 + 56 + 84 + 70)
+        return m.jump(code.SOUND_CHANNEL_WRITE_REGISTER, 0x0C9DE0)
+    }
+    let new_pan_envelope_index = next_byte(mut m)
+    sound_channel.PAN_ENVELOPE_INDEX.write(mut m, channel, new_pan_envelope_index)
+    let new_pan_position = next_byte(mut m)
+    sound_channel.PAN_POSITION.write(mut m, channel, new_pan_position)
+    let new_pan_end = next_byte(mut m)
+    sound_channel.PAN_END.write(mut m, channel, new_pan_end)
+    let speed = next_byte(mut m)
+    sound_channel.PAN_SPEED_RELOAD.write(mut m, channel, speed)
+    sound_channel.PAN_SPEED.write(mut m, channel, speed)
+    m.flags_move(speed)
+    m.charge(70 + 112 + 56 + 5 * 112 + 112)
+    m.rts()
+}

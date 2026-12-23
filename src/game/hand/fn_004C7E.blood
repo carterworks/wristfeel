@@ -1,0 +1,8 @@
+namespace game
+
+pub fn decompressor_match_source_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C7E)?
+    m.cpu.a[2].set_long(m.cpu.a[1].long())
+    m.charge(28)
+    m.jump(code.DECOMPRESSOR_MATCH_SOURCE_OFFSET, 0x004C7E)
+}

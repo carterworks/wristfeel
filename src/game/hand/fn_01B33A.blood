@@ -1,0 +1,81 @@
+namespace game
+
+priv const DIRECTION_BITS_01B33A: u8 = 0x0F
+priv const SPEED_INDEX_SHIFT: u8 = 8
+
+pub fn player_turn_aim_toward_pad(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01B33A)?
+    let player = m.cpu.a[0].long()
+    let direction = pad_state_bytes.HELD.read(mut m, PAD1_STATE.address) & DIRECTION_BITS_01B33A
+    m.cpu.d[0].set_long(direction.to_u32())
+    m.flags_move(direction)
+    m.charge(28 + 84)
+    let already_there = direction == 0
+    if already_there {
+        m.charge(56)
+    } else {
+        m.cpu.a[1].set_long(PAD_DIRECTION_TURN_ANGLE_TABLE)
+        let target = read_byte(mut m, PAD_DIRECTION_TURN_ANGLE_TABLE + direction.to_u32())
+        m.cpu.d[2].set_long(target.to_u32())
+        let angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+        m.flags_cmp(target, angle)
+        m.charge(70 + 84 + 28 + 98 + 84)
+        already_there = target == angle
+        if already_there {
+            m.charge(70)
+        } else {
+            let turn = target.wrapping_sub(angle)
+            m.flags_sub(target, angle)
+            m.cpu.d[0].set_long(m.cpu.d[2].long() & 0xFFFF_FF00 | turn.to_u32())
+            let distance = turn
+            m.charge(56 + 28 + 84 + 28 + 28)
+            if turn.to_i8() < 0 {
+                distance = negated(turn)
+                m.flags_sub(0u8, turn)
+                m.charge(56 + 28)
+            } else {
+                m.flags_move(distance)
+                m.charge(70)
+            }
+            m.cpu.d[1].set_long(distance.to_u32())
+        }
+    }
+    if already_there {
+        m.charge(112)
+        return m.rts()
+    }
+    m.sync(0x01B364)?
+
+    let player = m.cpu.a[0].long()
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    let speed_index = ground_speed >> SPEED_INDEX_SHIFT.to_u16()
+    m.cpu.x.set(ground_speed >> (SPEED_INDEX_SHIFT - 1).to_u16() & 1 != 0)
+    m.cpu.d[4].set_word(speed_index)
+    let step = read_byte(mut m, AIM_TURN_STEP_BY_SPEED_TABLE + speed_index.to_u32())
+    let distance = m.cpu.d[1].byte()
+    m.flags_cmp(distance, step)
+    m.charge(84 + 42 + 112 + 28 + 98 + 28)
+    if distance <= step {
+        let target = m.cpu.d[2].byte()
+        m.cpu.d[5].set_long(step.to_u32())
+        player_object_layout.AIM_ANGLE.write(mut m, player, target)
+        m.flags_move(target)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    let signed_step = step
+    m.charge(56 + 28)
+    if m.cpu.d[0].byte().to_i8() < 0 {
+        signed_step = negated(step)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[5].set_long(signed_step.to_u32())
+    let angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+    let turned = angle.wrapping_add(signed_step)
+    player_object_layout.AIM_ANGLE.write(mut m, player, turned)
+    m.flags_add(angle, signed_step)
+    m.charge(112 + 112)
+    m.rts()
+}

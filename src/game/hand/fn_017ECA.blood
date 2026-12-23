@@ -1,0 +1,63 @@
+namespace game
+
+priv const LAUNCH_KINDS: u8 = 3
+priv const LAUNCH_ROW_SHIFT: u16 = 5
+priv const ANGLE_ROUNDING_017ECA: u8 = 0x10
+priv const DIRECTION_SHIFT_017ECA: u8 = 5
+priv const FACING_BIT_017ECA: u8 = 0x01
+
+priv fn quadruple(mut m: Machine, value: u16) -> u16 {
+    let doubled = value.wrapping_add(value)
+    let quadrupled = doubled.wrapping_add(doubled)
+    m.flags_add(doubled, doubled)
+    quadrupled
+}
+
+pub fn player_set_launch_velocity(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x017ECA)?
+    let player = m.cpu.a[0].long()
+    let kind = m.cpu.d[5].byte()
+    m.flags_cmp(kind, LAUNCH_KINDS)
+    if kind < LAUNCH_KINDS {
+        let row_offset = m.cpu.d[5].word() << LAUNCH_ROW_SHIFT
+        let row = PLAYER_LAUNCH_VELOCITY_TABLE.wrapping_add(sign_extended(row_offset))
+        m.cpu.a[1].set_long(row)
+        let rounded_angle = player_object_layout.MOVE_ANGLE.read(mut m, player).wrapping_add(ANGLE_ROUNDING_017ECA)
+        let direction = (rounded_angle >> DIRECTION_SHIFT_017ECA).to_u16()
+        let pair_offset = quadruple(mut m, direction)
+        let pair = row.wrapping_add(sign_extended(pair_offset))
+        let velocity_x = velocity_pair.X.read(mut m, pair)
+        let velocity_y = velocity_pair.Y.read(mut m, pair)
+        let velocity = velocity_x.to_u32() << 16 | velocity_y.to_u32()
+        m.cpu.d[5].set_long(velocity)
+        object_slot.VELOCITY_X.write(mut m, player, velocity_x)
+        object_slot.VELOCITY_Y.write(mut m, player, velocity_y)
+        m.flags_move(velocity)
+        m.charge(56 + 56 + 84 + 42 + 70 + 56 + 28 + 84 + 56 + 42 + 70 + 28 + 28 + 126 + 112 + 112)
+        return m.rts()
+    }
+
+    m.cpu.a[1].set_long(PLAYER_FIXED_VELOCITY_TABLE)
+    let fixed_index = m.cpu.d[5].word().wrapping_sub(LAUNCH_KINDS.to_u16())
+    let pair_offset = quadruple(mut m, fixed_index)
+    m.cpu.d[5].set_word(pair_offset)
+    let pair = PLAYER_FIXED_VELOCITY_TABLE.wrapping_add(sign_extended(pair_offset))
+    let velocity_x = velocity_pair.X.read(mut m, pair)
+    let velocity_y = velocity_pair.Y.read(mut m, pair)
+    m.charge(56 + 70 + 84 + 28 + 28 + 28 + 98 + 98 + 112)
+    if player_object_layout.MOTION_FLAGS.read(mut m, player) & FACING_BIT_017ECA != 0 {
+        let mirrored = negated(velocity_x)
+        m.flags_sub(0u16, velocity_x)
+        velocity_x = mirrored
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[1].set_word(velocity_x)
+    m.cpu.d[2].set_word(velocity_y)
+    object_slot.VELOCITY_X.write(mut m, player, velocity_x)
+    object_slot.VELOCITY_Y.write(mut m, player, velocity_y)
+    m.flags_move(velocity_y)
+    m.charge(84 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,26 @@
+namespace game
+
+priv const JUMP_INDEX_MASK: u8 = 0x1F
+priv const TABLE_INDEX_SHIFT: u8 = 4
+
+pub fn level_bytecode_op_set_indices(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0557B8)?
+
+    let object = m.cpu.a[0].long()
+    let operand = read_byte(mut m, m.cpu.a[2].long())
+    m.cpu.a[2].advance(1)
+    let jump_index = operand & JUMP_INDEX_MASK
+    let table_index = operand >> TABLE_INDEX_SHIFT
+    m.cpu.d[0].set_byte(jump_index)
+    m.cpu.d[1].set_byte(table_index)
+    script_object.JUMP_INDEX.write(mut m, object, jump_index)
+    script_object.TABLE_INDEX.write(mut m, object, table_index)
+    // X keeps the last bit the lsr.b #4 shifted out.
+    m.cpu.x.set(operand >> (TABLE_INDEX_SHIFT - 1) & 1 != 0)
+    m.flags_move(table_index)
+    // Pushing the continuation makes the rts resume the interpreter instead of returning.
+    m.push(code.LEVEL_BYTECODE_CONTINUE)
+
+    m.charge(70 + 56 + 28 + 56 + 84 + 42 + 56 + 84 + 140 + 112)
+    m.rts()
+}

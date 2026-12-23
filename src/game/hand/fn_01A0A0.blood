@@ -1,0 +1,48 @@
+namespace game
+
+priv const TOP_GROUND_SPEED: u16 = 0x0600
+
+pub fn player_ground_speed_step_by_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01A0A0)?
+
+    let player = m.cpu.a[0].long()
+    let timer = object_slot.FRAME_TIMER.read(mut m, player)
+    m.flags_move(timer)
+    if timer != 0 {
+        m.charge(84 + 70 + 112)
+        return m.rts()
+    }
+
+    m.cpu.d[1].set_long(0)
+    let index = (object_slot.FRAME_INDEX.read(mut m, player).to_u16() * 2).to_u32()
+    m.cpu.a[1].set_long(PLAYER_GROUND_SPEED_STEP_BY_FRAME_TABLE)
+    let step = read_word(mut m, PLAYER_GROUND_SPEED_STEP_BY_FRAME_TABLE + index)
+    m.cpu.d[0].set_long(step.to_u32())
+    let speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    let stepped = speed.wrapping_add(step)
+    player_object_layout.GROUND_SPEED.write(mut m, player, stepped)
+    m.flags_add(speed, step)
+    m.charge(84 + 56 + 28 + 28 + 84 + 28 + 84 + 98 + 112)
+    if stepped.to_i16() < 0 {
+        player_object_layout.GROUND_SPEED.write(mut m, player, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+
+    m.sync(0x01A0C6)?
+    let clamped = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.cpu.d[4].set_word(clamped)
+    m.flags_cmp(clamped, TOP_GROUND_SPEED)
+    m.charge(84 + 56)
+    if clamped < TOP_GROUND_SPEED {
+        m.charge(70)
+    } else {
+        player_object_layout.GROUND_SPEED.write(mut m, player, TOP_GROUND_SPEED)
+        m.flags_move(TOP_GROUND_SPEED)
+        m.charge(56 + 112)
+    }
+    m.charge(112)
+    m.rts()
+}

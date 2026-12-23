@@ -1,0 +1,23 @@
+namespace game
+
+priv const HOLD_BIT: u8 = 0x10
+priv const SUPPRESSED_BIT: u8 = 0x04
+
+pub fn sound_key_off(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C993E)?
+
+    let flags = sound_channel.FLAGS.read(mut m, m.cpu.a[5].long())
+    // btst leaves N, V and C alone and sets Z from the tested bit.
+    m.cpu.z.set(flags & HOLD_BIT == 0)
+    if flags & HOLD_BIT != 0 {
+        m.charge(84 + 70 + 112)
+        return m.rts()
+    }
+    m.cpu.z.set(flags & SUPPRESSED_BIT == 0)
+    if flags & SUPPRESSED_BIT != 0 {
+        m.charge(84 + 56 + 84 + 70 + 112)
+        return m.rts()
+    }
+    m.charge(84 + 56 + 84 + 56)
+    m.jump(code.SOUND_KEY_OFF_CHANNEL, 0x0C9948)
+}

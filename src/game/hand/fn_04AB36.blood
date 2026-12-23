@@ -1,0 +1,64 @@
+namespace game
+
+priv const SWAY_SPEED_04AB36: u16 = 0x100
+priv const SWAY_LEFT_FRAME_BIT_04AB36: u8 = 0x08
+priv const BOB_LOWEST_ABOVE_ZONE_BOTTOM: u16 = 0x30
+priv const BOB_HIGHEST_ABOVE_ZONE_BOTTOM: u16 = 0x70
+
+priv fn reverse_velocity_y(mut m: Machine, object: u32) needs { Game } {
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    let reversed = negated(velocity_y)
+    object_slot.VELOCITY_Y.write(mut m, object, reversed)
+    m.flags_sub(0u16, velocity_y)
+}
+
+pub fn routine_11c_sway_and_bob_in_zone(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04AB36)?
+
+    let object = m.cpu.a[0].long()
+    let sway = SWAY_SPEED_04AB36
+    m.flags_move(sway)
+    let frame_low = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    if frame_low & SWAY_LEFT_FRAME_BIT_04AB36 != 0 {
+        sway = negated(SWAY_SPEED_04AB36)
+        m.flags_sub(0u16, SWAY_SPEED_04AB36)
+        m.charge(56 + 112 + 56 + 28)
+    } else {
+        m.cpu.z.set(true)
+        m.charge(56 + 112 + 70)
+    }
+    m.cpu.d[0].set_word(sway)
+
+    m.sync(0x04AB44)?
+
+    object_slot.VELOCITY_X.write(mut m, object, sway)
+    let zone = routine_11c_object.ZONE.read(mut m, object)
+    m.cpu.a[1].set_long(zone)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[0].set_word(y)
+    let zone_bottom = routine_11c_zone.Y_MAX.read(mut m, zone)
+    m.charge(84 + 112 + 84 + 84 + 84)
+
+    let turn_y: u16 = 0
+    let reached = if object_slot.VELOCITY_Y.read(mut m, object).to_i16() >= 0 {
+        turn_y = zone_bottom.wrapping_sub(BOB_LOWEST_ABOVE_ZONE_BOTTOM)
+        m.flags_sub(zone_bottom, BOB_LOWEST_ABOVE_ZONE_BOTTOM)
+        m.charge(56 + 56 + 28)
+        y.to_i16() >= turn_y.to_i16()
+    } else {
+        turn_y = zone_bottom.wrapping_sub(BOB_HIGHEST_ABOVE_ZONE_BOTTOM)
+        m.flags_sub(zone_bottom, BOB_HIGHEST_ABOVE_ZONE_BOTTOM)
+        m.charge(70 + 56 + 28)
+        y.to_i16() <= turn_y.to_i16()
+    }
+    m.cpu.d[1].set_word(turn_y)
+    m.flags_cmp(y, turn_y)
+
+    if !reached {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    reverse_velocity_y(mut m, object)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

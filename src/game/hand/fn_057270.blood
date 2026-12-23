@@ -1,0 +1,43 @@
+namespace game
+
+/// muls.w takes 2 extra cycles for each 01 or 10 bit pair in its source with a 0 appended below bit
+/// 0.
+priv fn muls_clocks(source: u16) -> i32 {
+    let transitions: i32 = 0
+    let pairs = (source.to_u32() << 1 ^ source.to_u32()) & 0xFFFF
+    while pairs != 0 {
+        transitions += 1
+        pairs &= pairs.wrapping_sub(1)
+    }
+    266 + transitions * 2 * 7
+}
+
+priv fn square(value: i16) -> u32 {
+    value.to_u32().wrapping_mul(value.to_u32())
+}
+
+pub fn squared_distance(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057270)?
+
+    let dx = m.cpu.d[1].word().to_i16().wrapping_sub(m.cpu.d[3].word().to_i16())
+    let dy = m.cpu.d[2].word().to_i16().wrapping_sub(m.cpu.d[4].word().to_i16())
+    // X survives from the sub.w of the y coordinates: muls leaves it alone.
+    m.cpu.x.set(m.cpu.d[2].word() < m.cpu.d[4].word())
+    let dx_squared = square(dx)
+    m.cpu.d[1].set_long(dx_squared)
+    m.cpu.d[2].set_word(dy.to_u16())
+    m.flags_move(dx_squared)
+    let multiply_x = muls_clocks(dx.to_u16()).to_i64()
+    m.charge(28 + 28 + multiply_x)
+    m.sync(0x057276)?
+
+    let dy = m.cpu.d[2].word().to_i16()
+    let dy_squared = square(dy)
+    let distance_squared = m.cpu.d[1].long().wrapping_add(dy_squared)
+    m.flags_add(m.cpu.d[1].long(), dy_squared)
+    m.cpu.d[1].set_long(distance_squared)
+    m.cpu.d[2].set_long(dy_squared)
+    let multiply_y = muls_clocks(dy.to_u16()).to_i64()
+    m.charge(multiply_y + 56 + 112)
+    m.rts()
+}

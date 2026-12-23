@@ -1,0 +1,122 @@
+namespace game
+
+priv const PAD_TUNE_SCENE: u8 = 0x11
+priv const DRIFT_FRAME_MASK: u16 = 0x3
+priv const PAD_UP: u8 = 0
+priv const PAD_DOWN: u8 = 1
+priv const PAD_LEFT_05E8DA: u8 = 2
+priv const PAD_RIGHT_05E8DA: u8 = 3
+priv const PAD_C: u8 = 5
+priv const PAD_A: u8 = 6
+priv const TUNE_STEP: u16 = 4
+
+priv fn raise_byte(mut m: Machine, address: u32) needs { Game } {
+    let old = read_byte(mut m, address)
+    write_byte(mut m, address, old.wrapping_add(1))
+    m.flags_add(old, 1)
+}
+
+priv fn lower_byte(mut m: Machine, address: u32) needs { Game } {
+    let old = read_byte(mut m, address)
+    write_byte(mut m, address, old.wrapping_sub(1))
+    m.flags_sub(old, 1)
+}
+
+priv fn raise_word(mut m: Machine, address: u32) needs { Game } {
+    let old = read_word(mut m, address)
+    write_word(mut m, address, old.wrapping_add(TUNE_STEP))
+    m.flags_add(old, TUNE_STEP)
+}
+
+priv fn lower_word(mut m: Machine, address: u32) needs { Game } {
+    let old = read_word(mut m, address)
+    write_word(mut m, address, old.wrapping_sub(TUNE_STEP))
+    m.flags_sub(old, TUNE_STEP)
+}
+
+priv fn pad_bit(mut m: Machine, pad: u32, button: u8) -> bool needs { Game } {
+    read_byte(mut m, pad) >> button & 1 != 0
+}
+
+/// Charges for the step that follows when the button is held.
+priv fn is_held(mut m: Machine, pad: u32, button: u8) -> bool needs { Game } {
+    if pad_bit(mut m, pad, button) {
+        m.charge(112 + 56 + 112)
+        return true
+    }
+    // btst sets only Z, so N, V and C stay from the last addq or subq that ran.
+    m.cpu.z.set(true)
+    m.charge(112 + 70)
+    false
+}
+
+pub fn offset_source_drift_or_pad_tune(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05E8DA)?
+    let object = m.cpu.a[0].long()
+    let scene = SCENE_ID.read(mut m)
+    if scene != PAD_TUNE_SCENE {
+        let phase = FRAME_COUNTER.read(mut m) & DRIFT_FRAME_MASK
+        m.cpu.d[0].set_word(phase)
+        m.charge(112 + 84 + 84 + 56)
+        if phase != 0 {
+            m.flags_move(phase)
+            m.charge(70)
+        } else {
+            raise_byte(mut m, offset_source_object.OFFSET_X.of(object))
+            m.charge(56 + 112)
+        }
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(scene, PAD_TUNE_SCENE)
+    m.charge(112 + 70)
+    if is_held(mut m, PAD2_STATE.address, PAD_RIGHT_05E8DA) {
+        lower_word(mut m, offset_source_object.PAD_TUNED_X.of(object))
+    }
+    m.sync(0x05E902)?
+
+    if pad_bit(mut m, PAD2_STATE.address, PAD_LEFT_05E8DA) {
+        m.cpu.z.set(false)
+        m.charge(112 + 56)
+        m.sync(0x05E90A)?
+        let object = m.cpu.a[0].long()
+        raise_word(mut m, offset_source_object.PAD_TUNED_X.of(object))
+        m.charge(112)
+    } else {
+        m.cpu.z.set(true)
+        m.charge(112 + 70)
+    }
+    let object = m.cpu.a[0].long()
+    if is_held(mut m, PAD2_STATE.address, PAD_UP) {
+        raise_word(mut m, offset_source_object.PAD_TUNED_Y.of(object))
+    }
+    if is_held(mut m, PAD2_STATE.address, PAD_DOWN) {
+        lower_word(mut m, offset_source_object.PAD_TUNED_Y.of(object))
+    }
+    if is_held(mut m, PAD1_STATE.address, PAD_A) {
+        raise_word(mut m, offset_source_object.PAD_TUNED_Z.of(object))
+    }
+    m.sync(0x05E932)?
+
+    let object = m.cpu.a[0].long()
+    if is_held(mut m, PAD1_STATE.address, PAD_C) {
+        lower_word(mut m, offset_source_object.PAD_TUNED_Z.of(object))
+    }
+    if is_held(mut m, PAD1_STATE.address, PAD_RIGHT_05E8DA) {
+        raise_byte(mut m, offset_source_object.OFFSET_X.of(object))
+    }
+    m.sync(0x05E94A)?
+
+    let object = m.cpu.a[0].long()
+    if is_held(mut m, PAD1_STATE.address, PAD_LEFT_05E8DA) {
+        lower_byte(mut m, offset_source_object.OFFSET_X.of(object))
+    }
+    if is_held(mut m, PAD1_STATE.address, PAD_UP) {
+        raise_byte(mut m, offset_source_object.OFFSET_Y.of(object))
+    }
+    if is_held(mut m, PAD1_STATE.address, PAD_DOWN) {
+        lower_byte(mut m, offset_source_object.OFFSET_Y.of(object))
+    }
+    m.charge(112)
+    m.rts()
+}

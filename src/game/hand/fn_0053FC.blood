@@ -1,0 +1,25 @@
+namespace game
+
+priv fn scaled_velocity_0053fc(velocity: u16) -> u32 {
+    sign_extended(velocity) << 8
+}
+
+pub fn object_integrate_velocity(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0053FC)?
+
+    let object = m.cpu.a[0].long()
+    let velocity_x = scaled_velocity_0053fc(object_slot.VELOCITY_X.read(mut m, object))
+    let velocity_y = scaled_velocity_0053fc(object_slot.VELOCITY_Y.read(mut m, object))
+
+    let position_x = object_slot.POSITION_X.read(mut m, object).wrapping_add(velocity_x)
+    object_slot.POSITION_X.write(mut m, object, position_x)
+    let position_y = object_slot.POSITION_Y.read(mut m, object)
+    let next_y = position_y.wrapping_add(velocity_y)
+    object_slot.POSITION_Y.write(mut m, object, next_y)
+
+    m.cpu.d[1].set_long(velocity_x)
+    m.cpu.d[2].set_long(velocity_y)
+    m.flags_add(position_y, velocity_y)
+    m.charge(1008)
+    m.rts()
+}

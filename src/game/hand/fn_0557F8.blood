@@ -1,0 +1,75 @@
+namespace game
+
+priv const WAIT_BIT: u8 = 0x01
+priv const PAL_NUMERATOR: u16 = 5
+priv const PAL_DENOMINATOR: u16 = 6
+
+/// Six frames of NTSC last as long as five of PAL.
+priv fn scale_to_pal(mut m: Machine) -> i64 {
+    let dividend = m.cpu.d[1].long()
+    let cycles = divu_cycles(dividend, PAL_DENOMINATOR)
+    let quotient = dividend / PAL_DENOMINATOR.to_u32()
+    let remainder = dividend % PAL_DENOMINATOR.to_u32()
+    if quotient <= 0xFFFF {
+        m.cpu.d[1].set_long(quotient | remainder << 16)
+        m.flags_move(quotient.to_u16())
+    } else {
+        m.cpu.v.set(true)
+    }
+    m.refresh_skip(7 * cycles)
+    7 * cycles
+}
+
+pub fn level_bytecode_op_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0557F8)?
+
+    let object = m.cpu.a[0].long()
+    let frames_operand = read_byte(mut m, m.cpu.a[2].long())
+    m.cpu.a[2].advance(1)
+    m.cpu.d[1].set_long(frames_operand.to_u32())
+    let wait_flags = script_object.WAIT_FLAGS.read(mut m, object)
+    script_object.WAIT_FLAGS.write(mut m, object, wait_flags | WAIT_BIT)
+
+    if wait_flags & WAIT_BIT == 0 {
+        let pal = IS_PAL.read(mut m)
+        m.flags_move(pal)
+        if pal == 0 {
+            m.charge(70 + 28 + 56 + 140 + 56 + 84 + 70)
+        } else {
+            let scaled = PAL_NUMERATOR.to_u32() * frames_operand.to_u32()
+            m.cpu.d[1].set_long(scaled)
+            m.flags_move(scaled)
+            let extra = mulu_extra_cycles(PAL_NUMERATOR)
+            m.charge(70 + 28 + 56 + 140 + 56 + 84 + 84 + 294 + 7 * extra)
+
+            m.sync(0x055B12)?
+            let clocks = scale_to_pal(mut m)
+            m.charge(28 + clocks)
+        }
+
+        m.sync(0x055B16)?
+        script_object.WAIT_FRAMES.write(mut m, object, m.cpu.d[1].word())
+        m.charge(84)
+    } else {
+        m.charge(70 + 28 + 56 + 140 + 70)
+    }
+
+    let frames = script_object.WAIT_FRAMES.read(mut m, object)
+    let frames_left = frames.wrapping_sub(1)
+    script_object.WAIT_FRAMES.write(mut m, object, frames_left)
+    m.flags_sub(frames, 1)
+    if frames_left.to_i16() >= 0 {
+        // The cursor is not saved, so the next frame runs this opcode again.
+        m.push(code.SCRIPT_OBJECT_UPDATE)
+        m.charge(112 + 56 + 140 + 112)
+        return m.rts()
+    }
+    let waiting = script_object.WAIT_FLAGS.read(mut m, object)
+    script_object.WAIT_FLAGS.write(mut m, object, waiting & ~WAIT_BIT)
+    // bclr sets Z from the old bit; N, V, C and X stay from the subq.
+    m.cpu.z.set(waiting & WAIT_BIT == 0)
+    // Pushing the continuation makes the rts resume the interpreter instead of returning.
+    m.push(code.LEVEL_BYTECODE_CONTINUE)
+    m.charge(112 + 70 + 140 + 140 + 112)
+    m.rts()
+}

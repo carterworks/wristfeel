@@ -1,0 +1,44 @@
+namespace game
+
+priv const INSIDE_027BAC: u8 = 0
+priv const OUTSIDE: u8 = 1
+
+pub fn routine_488_player_outside_x_range(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x027BAC)?
+
+    let object = m.cpu.a[0].long()
+    // lea of an absolute short address sign-extends it, so a1 carries the high byte.
+    let player = short_address(PLAYER_OBJECT)
+    m.cpu.a[1].set_long(player)
+    let player_x = player_object_layout.X.read(mut m, player)
+    let entry_offset = routine_488_object.RANGE_INDEX.read(mut m, object).to_u32() * PLAYER_X_RANGE_SIZE
+    m.cpu.d[1].set_long(entry_offset)
+    let range = ROUTINE_488_PLAYER_X_RANGE_TABLE + entry_offset
+    m.cpu.a[2].set_long(range)
+    // lsl.w #2 of a byte shifts out only zero bits, so X is clear.
+    m.cpu.x.set(false)
+    m.charge(56 + 84 + 84 + 28 + 84 + 42 + 28 + 56)
+
+    let result = INSIDE_027BAC
+    let lowest = player_x_range.LEFT_X.read(mut m, range)
+    m.flags_cmp(player_x, lowest)
+    m.charge(56)
+    if player_x.to_i16() < lowest.to_i16() {
+        result = OUTSIDE
+        m.charge(70)
+    } else {
+        let highest = player_x_range.RIGHT_X.read(mut m, range)
+        m.flags_cmp(player_x, highest)
+        m.charge(56 + 84)
+        if player_x.to_i16() > highest.to_i16() {
+            result = OUTSIDE
+            m.charge(70)
+        } else {
+            m.charge(56)
+        }
+    }
+    m.cpu.d[0].set_word(result.to_u16())
+    m.flags_move(result.to_u16())
+    m.charge(56 + 112)
+    m.rts()
+}

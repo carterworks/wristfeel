@@ -1,0 +1,136 @@
+namespace game
+
+priv const DOUBLE_COUNTDOWN_BIT: u8 = 0x01
+priv const VELOCITY_SHIFT: u32 = 8
+priv const DEPTH_BIAS: u16 = 0x80
+priv const PROJECTION_SCALE: u32 = 0x40_0000
+priv const SCREEN_CENTRE_X: u16 = 0xA0
+priv const SCREEN_CENTRE_Y: u16 = 0x70
+priv const DEPTH_FRAME_SHIFT: u32 = 6
+priv const LAST_FRAME: u16 = 7
+
+priv fn count_down_lifetime(mut m: Machine, particle: u32) -> u16 needs { Game } {
+    let lifetime = perspective_particle.LIFETIME.read(mut m, particle)
+    let left = lifetime.wrapping_sub(1)
+    perspective_particle.LIFETIME.write(mut m, particle, left)
+    m.flags_sub(lifetime, 1)
+    left
+}
+
+priv fn velocity_step(velocity: u16) -> u32 {
+    sign_extended(velocity) << VELOCITY_SHIFT
+}
+
+priv fn scaled(position: u16, scale: u16) -> u32 {
+    (position.to_i16().to_i32() * scale.to_i16().to_i32()).to_u32()
+}
+
+/// Doubles the 16.16 number, and swaps its words so that the whole part is the low one.
+priv fn doubled_and_swapped(value: u32) -> u32 {
+    (value << 1).rotate_left(16)
+}
+
+pub fn perspective_particle_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x061D8C)?
+
+    let particle = m.cpu.a[0].long()
+    if object_slot.FLAGS.read(mut m, particle) & DOUBLE_COUNTDOWN_BIT != 0 {
+        count_down_lifetime(mut m, particle)
+        m.charge(112 + 56 + 112)
+    } else {
+        m.cpu.z.set(true)
+        m.charge(112 + 70)
+    }
+
+    m.sync(0x061D98)?
+    if count_down_lifetime(mut m, particle).to_i16() < 0 {
+        let count = LEVEL_SCENE_PARTICLE_COUNT.read(mut m)
+        LEVEL_SCENE_PARTICLE_COUNT.write(mut m, count.wrapping_sub(1))
+        m.flags_sub(count, 1)
+        m.charge(112 + 70 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x061E14)
+    }
+    let velocity_depth = perspective_particle.VELOCITY_DEPTH.read(mut m, particle)
+    let step_x = velocity_step(perspective_particle.VELOCITY_X.read(mut m, particle))
+    let step_y = velocity_step(perspective_particle.VELOCITY_Y.read(mut m, particle))
+    let step_depth = velocity_step(velocity_depth)
+    m.cpu.d[1].set_long(step_x)
+    m.cpu.d[2].set_long(step_y)
+    m.cpu.d[3].set_long(step_depth)
+    m.flags_move(step_depth)
+    // asl.l #8 of a sign-extended word shifts out a copy of the sign into C and X and never changes the sign, so V stays clear.
+    m.cpu.c.set(velocity_depth.to_i16() < 0)
+    m.cpu.x.set(velocity_depth.to_i16() < 0)
+    m.charge(112 + 84 + 112 + 84 + 28 + 28 + 28 + 56 + 112 + 56 + 112 + 56 + 112)
+
+    m.sync(0x061DB2)?
+    let x = perspective_particle.X.read(mut m, particle)
+    let y = perspective_particle.Y.read(mut m, particle)
+    let depth = perspective_particle.DEPTH.read(mut m, particle)
+    m.refresh_skip(168)
+    let moved_x = x.wrapping_add(step_x)
+    let moved_y = y.wrapping_add(step_y)
+    let moved_depth = depth.wrapping_add(step_depth)
+    perspective_particle.X.write(mut m, particle, moved_x)
+    perspective_particle.Y.write(mut m, particle, moved_y)
+    perspective_particle.DEPTH.write(mut m, particle, moved_depth)
+    m.refresh_skip(112 + 168 + 56 + 56 + 56 + 168)
+    m.cpu.d[4].set_long(moved_x.rotate_left(16))
+    m.cpu.d[5].set_long(moved_y.rotate_left(16))
+    m.cpu.d[6].set_long(moved_depth.rotate_left(16))
+    let whole_depth = (moved_depth >> 16).to_u16()
+    // X is the carry out of add.l d3,d6; swap and tst leave it.
+    m.flags_add(depth, step_depth)
+    m.flags_move(whole_depth)
+    m.charge(112 + 168 + 56 + 56 + 56 + 84 + 168 + 28 + 28 + 28 + 28)
+    if whole_depth.to_i16() <= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+
+    m.sync(0x061DCE)?
+    let divisor = whole_depth + DEPTH_BIAS
+    m.cpu.d[6].set_word(divisor)
+    let divide = divu_cycles(PROJECTION_SCALE, divisor)
+    let scale = (PROJECTION_SCALE / divisor.to_u32()).to_u16()
+    let remainder = PROJECTION_SCALE % divisor.to_u32()
+    m.cpu.d[7].set_long(scale.to_u32() | remainder << 16)
+    m.flags_move(scale)
+    // X is the carry out of addi.w #$80, which a positive depth never has; divu leaves it.
+    m.cpu.x.set(false)
+    m.refresh_skip(56 + 84 + 7 * divide)
+    m.charge(56 + 84 + 7 * divide)
+
+    m.sync(0x061DDA)?
+    m.cpu.d[4].set_long(scaled(m.cpu.d[4].word(), scale))
+    m.cpu.d[5].set_long(scaled(m.cpu.d[5].word(), scale))
+    m.flags_move(m.cpu.d[5].long())
+    let extra = muls_extra_cycles(scale)
+    m.charge(266 + 7 * extra + 266 + 7 * extra)
+
+    m.sync(0x061DDE)?
+    m.cpu.d[4].set_long(doubled_and_swapped(m.cpu.d[4].long()))
+    m.cpu.d[5].set_long(doubled_and_swapped(m.cpu.d[5].long()))
+    m.cpu.d[4].set_word(m.cpu.d[4].word().wrapping_add(SCREEN_CENTRE_X))
+    m.cpu.d[5].set_word(m.cpu.d[5].word().wrapping_add(SCREEN_CENTRE_Y))
+    level_object.X.write(mut m, particle, m.cpu.d[4].word())
+    level_object.Y.write(mut m, particle, m.cpu.d[5].word())
+
+    let frame = whole_depth >> DEPTH_FRAME_SHIFT.to_u16()
+    // asr.w #6 leaves the last bit shifted out in X.
+    m.cpu.x.set(whole_depth >> (DEPTH_FRAME_SHIFT - 1).to_u16() & 1 != 0)
+    m.charge(56 + 56 + 28 + 28 + 56 + 56 + 84 + 84 + 56 + 42 + 84 + 56)
+    if frame < LAST_FRAME {
+        m.cpu.d[6].set_word(frame)
+        m.charge(70)
+    } else {
+        m.cpu.d[6].set_long(LAST_FRAME.to_u32())
+        m.charge(56 + 28)
+    }
+    let shown_frame = m.cpu.d[6].byte()
+    object_slot.FRAME.write(mut m, particle, shown_frame)
+    m.flags_move(shown_frame)
+    m.charge(84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x061E08)
+}

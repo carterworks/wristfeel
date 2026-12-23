@@ -1,0 +1,15 @@
+namespace game
+
+priv const ENTERED_STATE_0162F8: u8 = 4
+priv const PENDING_ACTION: u8 = 1
+
+pub fn level_object_enter_state_4_with_pending_action(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0162F8)?
+
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), ENTERED_STATE_0162F8)
+    OBJECT_PENDING_ACTION.write(mut m, PENDING_ACTION)
+    m.flags_move(PENDING_ACTION)
+
+    m.charge(70 + 112 + 140 + 112)
+    m.rts()
+}

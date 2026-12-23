@@ -1,0 +1,13 @@
+namespace game
+
+pub fn hud_flags_set(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006A7E)?
+
+    HUD_REFRESH_REQUEST.write(mut m, 1)
+    HUD_REDRAW_FLAG.write(mut m, 1)
+    HUD_WRITE_ONLY_FLAG.write(mut m, 1)
+    m.flags_move(1u8)
+
+    m.charge(4 * 112)
+    m.rts()
+}

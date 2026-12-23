@@ -1,0 +1,56 @@
+namespace game
+
+priv const RIGHT_MARGIN_053A84: u16 = 0x140
+priv const BOTTOM_MARGIN: u16 = 0xE0
+
+pub fn object_free_on_return_outside_level_bounds(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053A84)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(84)
+    let outside = true
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    if x.to_i16() < 0 {
+        m.charge(70)
+    } else {
+        let camera_right = read_word(mut m, CAMERA_MAX_X.address)
+        let right_limit = camera_right.wrapping_add(RIGHT_MARGIN_053A84)
+        // X is the carry out of addi.w; the cmp.w that follows leaves it.
+        m.cpu.x.set((camera_right.to_u32() + RIGHT_MARGIN_053A84.to_u32()) >> 16 != 0)
+        m.cpu.d[1].set_word(right_limit)
+        m.charge(56 + 84 + 56 + 28)
+        if x.to_i16() > right_limit.to_i16() {
+            m.charge(70)
+        } else {
+            let y = level_object.Y.read(mut m, object)
+            m.cpu.d[0].set_word(y)
+            m.charge(56 + 84)
+            if y.to_i16() < 0 {
+                m.charge(70)
+            } else {
+                let camera_bottom = read_word(mut m, CAMERA_MAX_Y.address)
+                let bottom_limit = camera_bottom.wrapping_add(BOTTOM_MARGIN)
+                m.cpu.x.set((camera_bottom.to_u32() + BOTTOM_MARGIN.to_u32()) >> 16 != 0)
+                m.cpu.d[1].set_word(bottom_limit)
+                m.charge(56 + 84 + 56 + 28)
+                if y.to_i16() < bottom_limit.to_i16() {
+                    outside = false
+                    m.flags_cmp(y, bottom_limit)
+                    m.charge(70)
+                } else {
+                    m.charge(56)
+                }
+            }
+        }
+    }
+
+    if outside {
+        // Replacing the return address makes the rts below free the object.
+        write_long(mut m, m.cpu.a[7].long(), code.OBJECT_FREE_JUMP_B)
+        m.flags_move(code.OBJECT_FREE_JUMP_B)
+        m.charge(140)
+    }
+    m.charge(112)
+    m.rts()
+}

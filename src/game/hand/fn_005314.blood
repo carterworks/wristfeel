@@ -1,0 +1,17 @@
+namespace game
+
+priv const ANIMATION_ENDED_BIT_005314: u8 = 0x04
+
+pub fn object_animation_restart(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x005314)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & ~ANIMATION_ENDED_BIT_005314)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    object_slot.FRAME_TIMER.write(mut m, object, 0)
+    m.flags_move(0u8)
+
+    m.charge(140 + 112 + 112 + 112)
+    m.rts()
+}

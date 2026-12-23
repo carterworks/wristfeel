@@ -1,0 +1,89 @@
+namespace game
+
+priv const TURNED_FLAG_BIT: u8 = 0x80
+
+priv fn negate_velocity_034faa(mut m: Machine, address: u32) needs { Game } {
+    let velocity = read_word(mut m, address)
+    let negated_value = negated(velocity)
+    write_word(mut m, address, negated_value)
+    m.flags_sub(0u16, velocity)
+}
+
+pub fn routine_4e4_bounce_in_box(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x034FAA)?
+
+    let object = m.cpu.a[0].long()
+    let x = read_word(mut m, object_slot.POSITION_X.of(object))
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 84 + 84)
+    let armed = routine_4e4_object.X_TURN_ARMED.read(mut m, object) != 0
+    let x_limit = if armed { routine_4e4_object.X_TURN_ABOVE.read(mut m, object) } else { routine_4e4_object.X_REARM_BELOW.read(mut m, object) }
+    m.flags_cmp(x, x_limit)
+    let arm: bool = false
+    if armed {
+        arm = x.to_i16() <= x_limit.to_i16()
+        m.charge(56)
+        if arm {
+            m.charge(56)
+        } else {
+            m.charge(70)
+        }
+    } else {
+        arm = x.to_i16() < x_limit.to_i16()
+        m.charge(70)
+        if arm {
+            m.charge(70)
+        } else {
+            m.charge(56)
+        }
+    }
+
+    if arm {
+        let flags = object_slot.FLAGS.read(mut m, object) | TURNED_FLAG_BIT
+        object_slot.FLAGS.write(mut m, object, flags)
+        routine_4e4_object.X_TURN_ARMED.write(mut m, object, 1)
+        m.flags_move(1u8)
+        m.charge(140 + 112 + 70)
+    } else {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+        m.cpu.x.set(velocity_x != 0)
+        let new_flags = object_slot.FLAGS.read(mut m, object) & (0xFF ^ TURNED_FLAG_BIT)
+        object_slot.FLAGS.write(mut m, object, new_flags)
+        routine_4e4_object.X_TURN_ARMED.write(mut m, object, 0)
+        m.flags_move(0u8)
+        m.charge(112 + 140 + 112)
+    }
+
+    m.sync(0x034FE0)?
+    let y = read_word(mut m, object_slot.POSITION_Y.of(object))
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    let rising = object_slot.VELOCITY_Y.read(mut m, object).to_i16() < 0
+    let y_limit = if rising { routine_4e4_object.Y_TURN_BELOW.read(mut m, object) } else { routine_4e4_object.Y_TURN_ABOVE.read(mut m, object) }
+    m.flags_cmp(y, y_limit)
+    let turn: bool = false
+    if rising {
+        turn = y.to_i16() <= y_limit.to_i16()
+        m.charge(70 + 84)
+        if turn {
+            m.charge(56)
+        } else {
+            m.charge(70)
+        }
+    } else {
+        turn = y.to_i16() > y_limit.to_i16()
+        m.charge(56 + 84)
+        if turn {
+            m.charge(70)
+        } else {
+            m.charge(56 + 70)
+        }
+    }
+    if turn {
+        negate_velocity_034faa(mut m, object_slot.VELOCITY_Y.of(object))
+        m.charge(112)
+    }
+    m.charge(112)
+    m.rts()
+}

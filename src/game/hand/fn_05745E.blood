@@ -1,0 +1,63 @@
+namespace game
+
+priv const TIMER_RELOAD_05745E: u16 = 1
+priv const LAST_STEP_05745E: i16 = 1
+priv const ROW_LONGS_05745E: u32 = 8
+priv const PALETTE_CHANGED_BIT_05745E: u8 = 0x01
+
+pub fn level_hook_toggle_line0_palette(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05745E)?
+
+    let timer = PALETTE_TOGGLE_TIMER.read(mut m)
+    let remaining = timer.wrapping_sub(1)
+    m.cpu.d[0].set_word(remaining)
+    m.flags_sub(timer, 1)
+    if remaining.to_i16() >= 0 {
+        PALETTE_TOGGLE_TIMER.write(mut m, remaining)
+        m.flags_move(remaining)
+        m.charge(84 + 28 + 70 + 84 + 112)
+        return m.rts()
+    }
+    PALETTE_TOGGLE_TIMER.write(mut m, TIMER_RELOAD_05745E)
+    let step = PALETTE_TOGGLE_STEP.read(mut m)
+    let next_step = step.wrapping_add(1)
+    m.charge(84 + 28 + 56 + 112 + 84 + 28 + 56)
+    if next_step.to_i16() > LAST_STEP_05745E {
+        next_step = 0
+        m.cpu.d[0].set_long(0)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    PALETTE_TOGGLE_STEP.write(mut m, next_step)
+    let pointer_offset = next_step.wrapping_mul(4)
+    m.cpu.d[0].set_word(pointer_offset)
+    m.flags_add(next_step.wrapping_mul(2), next_step.wrapping_mul(2))
+    let new_long = read_long(mut m, PALETTE_TOGGLE_LINE0_TABLE.wrapping_add(sign_extended(pointer_offset)))
+    m.cpu.a[1].set_long(new_long)
+    m.cpu.a[2].set_long(short_address(PALETTE_SAVED_COPY.to_u16().to_u32()))
+    m.cpu.d[7].set_long(ROW_LONGS_05745E - 1)
+    m.flags_move(m.cpu.d[7].long())
+    m.charge(84 + 28 + 28 + 126 + 56 + 28)
+
+    while true {
+        m.sync(0x05748C)?
+
+        let colours = read_long(mut m, m.cpu.a[1].long())
+        m.cpu.a[1].advance(4)
+        write_long(mut m, m.cpu.a[2].long(), colours)
+        m.cpu.a[2].advance(4)
+        m.flags_move(colours)
+        let longs_left = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(longs_left)
+        if longs_left == 0xFFFF {
+            break
+        }
+        m.charge(140 + 70)
+    }
+    let slot_bits = LEVEL_SCENE_SLOT_BITS.read(mut m)
+    LEVEL_SCENE_SLOT_BITS.write(mut m, slot_bits | PALETTE_CHANGED_BIT_05745E)
+    m.cpu.z.set(slot_bits & PALETTE_CHANGED_BIT_05745E == 0)
+    m.charge(140 + 98 + 140 + 112)
+    m.rts()
+}

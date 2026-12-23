@@ -1,0 +1,22 @@
+namespace game
+
+priv const PATROL_ROUTINE_034854: u16 = 0x4F4
+priv const START_FRAME_034854: u8 = 1
+
+pub fn chain_object_make_routine_4f4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x034854)?
+
+    let source = m.cpu.a[0].long()
+    let object = m.cpu.a[1].long()
+    object_slot.ROUTINE.write(mut m, object, PATROL_ROUTINE_034854)
+    let x = level_object.X.read(mut m, source)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, source)
+    level_object.Y.write(mut m, object, y)
+    write_long(mut m, patrol_object.Y_MIN.of(object), read_long(mut m, patrol_object.Y_MIN.of(source)))
+    write_long(mut m, patrol_object.X_MAX.of(object), read_long(mut m, patrol_object.X_MAX.of(source)))
+    object_slot.FRAME.write(mut m, object, START_FRAME_034854)
+    m.flags_move(START_FRAME_034854)
+    m.charge(84 + 140 + 140 + 196 + 196 + 112 + 112)
+    m.rts()
+}

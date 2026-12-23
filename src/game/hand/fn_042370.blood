@@ -1,0 +1,30 @@
+namespace game
+
+priv fn coordinate_outside(mut m: Machine, coordinate: u16) -> bool {
+    m.charge(112)
+    if coordinate.to_i16() < 5 {
+        m.charge(70)
+        return true
+    }
+    m.charge(56 + 112)
+    if coordinate.to_i16() > 0x1F0 {
+        m.charge(70)
+        return true
+    }
+    m.charge(56)
+    false
+}
+
+pub fn object_outside_screen_margin(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x042370)?
+
+    let outside = coordinate_outside(mut m, object_slot.SCREEN_X.read(mut m, m.cpu.a[0].long())) || coordinate_outside(
+        mut m,
+        object_slot.SCREEN_Y.read(mut m, m.cpu.a[0].long())
+    )
+
+    m.cpu.d[0].set_long(if outside { 1 } else { 0 })
+    m.flags_move(m.cpu.d[0].long())
+    m.charge(28 + 112)
+    m.rts()
+}

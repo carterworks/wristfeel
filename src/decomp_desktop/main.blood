@@ -1,0 +1,11 @@
+/// The game in a window with the hand-written functions in it.
+namespace decomp_desktop
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, native.C, window.C } { window.answer_if_requested() }
+    provide { native.Console, native.Symbols, platform.ForTheGame, game.HandWritten } {
+        game.offer_to_translated_code()
+        desktop.start()
+    }
+    0
+}

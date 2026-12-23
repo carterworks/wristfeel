@@ -1,0 +1,36 @@
+namespace game
+
+priv const MOVE_STEP_FIXED: u32 = 0x120000
+priv const BOTTOM_Y: u16 = 0x2B0
+priv const CAMERA_Y_EFFECT_BIT: u8 = 0x08
+priv const CAMERA_Y_EFFECT: u16 = 8
+priv const NEXT_MOVING_STATE: u16 = 0x20
+priv const WAIT_FRAMES_01162E: u16 = 0xB4
+
+pub fn scene_3_move_down_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01162E)?
+
+    let moving_y = SCENE_3_MOVING_Y_FIXED.read(mut m)
+    let moved_y = moving_y.wrapping_add(MOVE_STEP_FIXED)
+    SCENE_3_MOVING_Y_FIXED.write(mut m, moved_y)
+    m.flags_add(moving_y, MOVE_STEP_FIXED)
+    let y = (moved_y >> 16).to_u16()
+    m.cpu.d[0].set_word(y)
+    SCENE_3_MOVING_Y.write(mut m, y)
+    m.flags_cmp(y, BOTTOM_Y)
+    if y.to_i16() < BOTTOM_Y.to_i16() {
+        m.charge(70 + 224 + 84 + 84 + 56 + 70 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 224 + 84 + 84 + 56 + 56)
+
+    m.sync(0x0117CC)?
+    let scene_flags = SCENE_FLAGS.read(mut m) | CAMERA_Y_EFFECT_BIT
+    SCENE_FLAGS.write(mut m, scene_flags)
+    CAMERA_Y_EFFECT_WORD.write(mut m, CAMERA_Y_EFFECT)
+    SCENE_3_MOVING_STATE.write(mut m, NEXT_MOVING_STATE)
+    write_word(mut m, SCENE_3_MOVING_Y_FIXED.address, WAIT_FRAMES_01162E)
+    m.flags_move(WAIT_FRAMES_01162E)
+    m.charge(140 + 112 + 112 + 112 + 112)
+    m.rts()
+}

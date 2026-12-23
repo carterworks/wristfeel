@@ -1,0 +1,23 @@
+namespace game
+
+priv const LONGS_PER_HALF_006130: u8 = 4
+
+priv fn copy_longs_006130(mut m: Machine) needs { Game } {
+    for _ in 0..LONGS_PER_HALF_006130 {
+        let value = read_long(mut m, m.cpu.a[3].long())
+        write_long(mut m, m.cpu.a[4].long(), value)
+        m.cpu.a[3].advance(4)
+        m.cpu.a[4].advance(4)
+        m.flags_move(value)
+    }
+    m.charge(4 * 140)
+}
+
+pub fn copy_32_bytes_unrolled(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006130)?
+    copy_longs_006130(mut m)
+    m.sync(0x006138)?
+    copy_longs_006130(mut m)
+    m.charge(112)
+    m.rts()
+}

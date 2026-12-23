@@ -1,0 +1,138 @@
+namespace game
+
+priv const STATE_NUMBER_MASK: u8 = 0x7F
+priv const STATE_SPECIAL_A: u8 = 0x07
+priv const STATE_SPECIAL_B: u8 = 0x1A
+priv const STATUS_SECOND_TABLE: u8 = 0x80
+priv const TERRAIN_ALTERNATE_TABLES: u8 = 0x01
+priv const FRAME_TABLE_BYTES: u32 = 0x20
+priv const FLIP_TABLE_BYTES: u32 = 0x10
+priv const KEEP_LOW_FLAGS: u8 = 0x3F
+priv const ANGLE_ROUNDING_016AF2: u8 = 8
+priv const ANGLE_SECTOR_SHIFT_016AF2: u8 = 4
+priv const SECOND_ROW_OFFSET: u16 = 0x10
+priv const ALTERNATE_FRAME_ENABLED: u8 = 0x02
+priv const ALTERNATE_FRAME_PHASE: u8 = 0x02
+priv const ALTERNATE_FRAME_STEP: u8 = 3
+
+priv fn is_special(mut m: Machine, state: u8) -> bool {
+    m.flags_cmp(state, STATE_SPECIAL_A)
+    m.charge(56)
+    if state == STATE_SPECIAL_A {
+        m.charge(70)
+        return true
+    }
+    m.flags_cmp(state, STATE_SPECIAL_B)
+    m.charge(56 + 56)
+    if state == STATE_SPECIAL_B {
+        m.charge(70)
+        return true
+    }
+    m.charge(56 + 70)
+    false
+}
+
+/// Every other pair of frames shows the slot's second picture.
+priv fn alternate_frame(mut m: Machine, slot: u32) needs { Game } {
+    let alternate = grid_slot_object.ALTERNATE_FRAME_FLAGS.read(mut m, slot)
+    m.cpu.z.set(alternate & ALTERNATE_FRAME_ENABLED == 0)
+    m.charge(112)
+    if alternate & ALTERNATE_FRAME_ENABLED != 0 {
+        let frames = grid_slot_object.FRAME_COUNT.read(mut m, slot)
+        m.cpu.z.set(frames & ALTERNATE_FRAME_PHASE == 0)
+        m.charge(56 + 112)
+        if frames & ALTERNATE_FRAME_PHASE != 0 {
+            let shown = object_slot.FRAME.read(mut m, slot)
+            let alternate_frame = shown.wrapping_add(ALTERNATE_FRAME_STEP)
+            object_slot.FRAME.write(mut m, slot, alternate_frame)
+            m.flags_add(shown, ALTERNATE_FRAME_STEP)
+            m.charge(56 + 112)
+        } else {
+            m.charge(70)
+        }
+    } else {
+        m.charge(70)
+    }
+}
+
+pub fn grid_slot_pick_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x016AF2)?
+    let slot = m.cpu.a[0].long()
+    let player = sign_extended(level_object.OWNER.read(mut m, slot))
+    m.cpu.a[1].set_long(player)
+    m.cpu.a[2].set_long(GRID_SLOT_FRAME_TABLE)
+    m.cpu.a[3].set_long(GRID_SLOT_FLIP_TABLE)
+    let state = player_object_layout.STATE.read(mut m, player) & STATE_NUMBER_MASK
+    m.cpu.d[1].set_long(state.to_u32())
+    m.charge(84 + 84 + 84 + 28 + 84)
+    let check_terrain = true
+    if is_special(mut m, state) {
+        m.sync(0x016B16)?
+        player = m.cpu.a[1].long()
+        m.cpu.a[2].set_long(GRID_SLOT_FRAME_SPECIAL_TABLES)
+        m.cpu.a[3].set_long(GRID_SLOT_FLIP_SPECIAL_TABLES)
+        let status = player_object_layout.STATUS.read(mut m, player)
+        m.cpu.z.set(status & STATUS_SECOND_TABLE == 0)
+        m.charge(84 + 84 + 112)
+        if status & STATUS_SECOND_TABLE != 0 {
+            m.cpu.a[2].advance(FRAME_TABLE_BYTES)
+            m.cpu.a[3].advance(FLIP_TABLE_BYTES)
+            m.charge(56 + 84 + 84 + 70)
+            check_terrain = false
+        } else {
+            m.charge(70)
+        }
+    }
+    if check_terrain {
+        let terrain_bits = player_object_layout.TERRAIN_RESPONSE_BITS.read(mut m, player)
+        m.cpu.z.set(terrain_bits & TERRAIN_ALTERNATE_TABLES == 0)
+        m.charge(112)
+        if terrain_bits & TERRAIN_ALTERNATE_TABLES != 0 {
+            m.cpu.a[2].set_long(GRID_SLOT_FRAME_TERRAIN_TABLE)
+            m.cpu.a[3].set_long(GRID_SLOT_FLIP_TERRAIN_TABLE)
+            m.charge(56 + 84 + 84)
+        } else {
+            m.charge(70)
+        }
+    }
+    m.sync(0x016B48)?
+    let slot = m.cpu.a[0].long()
+    let player = m.cpu.a[1].long()
+    let rounded_angle = player_object_layout.MOVE_ANGLE.read(mut m, player).wrapping_add(ANGLE_ROUNDING_016AF2)
+    m.cpu.x.set(rounded_angle >> (ANGLE_SECTOR_SHIFT_016AF2 - 1) & 1 != 0)
+    let index = (rounded_angle >> ANGLE_SECTOR_SHIFT_016AF2).to_u16()
+    let flip_bits = read_byte(mut m, m.cpu.a[3].long().wrapping_add(index.to_u32()))
+    let slot_flags = object_slot.FLAGS.read(mut m, slot) & KEEP_LOW_FLAGS | flip_bits
+    m.cpu.d[1].set_long(slot_flags.to_u32())
+    object_slot.FLAGS.write(mut m, slot, slot_flags)
+    let row = level_object.SLOT_ROW.read(mut m, slot)
+    m.flags_move(row)
+    m.charge(28 + 84 + 28 + 98 + 28 + 84 + 98 + 84 + 84)
+    if row == 0 {
+        m.charge(70)
+    } else {
+        let row_index = index.wrapping_add(SECOND_ROW_OFFSET)
+        m.flags_add(index, SECOND_ROW_OFFSET)
+        index = row_index
+        m.charge(56 + 56)
+    }
+    m.cpu.d[0].set_long(index.to_u32())
+    m.sync(0x016B6A)?
+    let slot = m.cpu.a[0].long()
+    let player = m.cpu.a[1].long()
+    let index = m.cpu.d[0].word()
+    let frame = read_byte(mut m, m.cpu.a[2].long().wrapping_add(index.to_u32()))
+    object_slot.FRAME.write(mut m, slot, frame)
+    m.flags_move(frame)
+    let terrain_bits = player_object_layout.TERRAIN_RESPONSE_BITS.read(mut m, player)
+    m.cpu.z.set(terrain_bits & TERRAIN_ALTERNATE_TABLES == 0)
+    m.charge(154 + 112)
+    if terrain_bits & TERRAIN_ALTERNATE_TABLES != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    alternate_frame(mut m, slot)
+    m.charge(112)
+    m.rts()
+}

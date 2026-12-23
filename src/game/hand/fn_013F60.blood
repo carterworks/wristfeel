@@ -1,0 +1,20 @@
+namespace game
+
+pub fn tilemap_set_base(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x013F60)?
+
+    let level = read_byte(mut m, LEVEL_DATA_INDEX.address).to_u16()
+    let offset_index = (level * 2).to_u32()
+    let source_offset = read_word(mut m, LEVEL_TILE_BYTES_SOURCE_TABLE + offset_index).to_i16()
+    let buffer = short_address(TILEMAP_TILE_BYTES)
+    m.cpu.d[0].set_long(offset_index)
+    m.cpu.a[0].set_long(LEVEL_TILE_BYTES_SOURCE_TABLE.wrapping_add(source_offset.to_u32()))
+    m.cpu.a[1].set_long(buffer)
+    TILEMAP_BASE.write(mut m, buffer)
+    // X stays from the add.w that doubled the level; the move.l sets the rest.
+    m.flags_add(level, level)
+    m.flags_move(buffer)
+
+    m.charge(84 + 28 + 84 + 28 + 126 + 56 + 112 + 84)
+    m.jump(code.DECOMPRESSOR_RUN, 0x013F7A)
+}

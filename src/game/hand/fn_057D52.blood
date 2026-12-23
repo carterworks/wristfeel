@@ -1,0 +1,26 @@
+namespace game
+
+priv const HIDDEN_FLAG_057D52: u8 = 0x02
+priv const WHITE: u16 = 0x0EEE
+
+pub fn level_object_hide_unless_palette_white(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057D52)?
+
+    let flags_address = object_slot.FLAGS.of(m.cpu.a[0].long())
+    let flags = read_byte(mut m, flags_address) & ~HIDDEN_FLAG_057D52
+    write_byte(mut m, flags_address, flags)
+
+    let colour = palette_buffer_layout.LINE0_COLOUR2.read(mut m, PALETTE_BUFFER)
+    m.cpu.d[1].set_word(colour)
+    m.flags_cmp(colour, WHITE)
+
+    if colour == WHITE {
+        m.charge(140 + 84 + 56 + 70 + 112)
+    } else {
+        write_byte(mut m, flags_address, flags | HIDDEN_FLAG_057D52)
+        // bset reports the bit bclr has just cleared, so Z ends set.
+        m.cpu.z.set(true)
+        m.charge(140 + 84 + 56 + 56 + 140 + 112)
+    }
+    m.rts()
+}

@@ -1,0 +1,14 @@
+namespace game
+
+pub fn sound_queue_command_from_sequence(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D06)?
+
+    let sound = m.cpu.a[6].long()
+    let value = read_byte(mut m, m.cpu.a[4].long())
+    m.cpu.a[4].advance(1)
+    write_byte(mut m, sound_state_layout.COMMAND_QUEUE.of(sound), value)
+    m.flags_move(value)
+
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

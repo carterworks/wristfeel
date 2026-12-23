@@ -1,0 +1,18 @@
+namespace game
+
+pub fn sound_channel_load_gate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9CFA)?
+
+    let channel = m.cpu.a[5].long()
+    let byte = read_byte(mut m, m.cpu.a[4].long())
+    sound_channel.GATE.write(mut m, channel, byte)
+    // The original reads the stream byte a second time for the reload.
+    let gate_reload = read_byte(mut m, m.cpu.a[4].long())
+    m.cpu.a[4].advance(1)
+    sound_channel.GATE_RELOAD.write(mut m, channel, gate_reload)
+    sound_channel.STACCATO.write(mut m, channel, 0)
+    m.flags_move(0u8)
+
+    m.charge(70 + 112 + 112 + 112 + 112)
+    m.rts()
+}

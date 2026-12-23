@@ -1,0 +1,85 @@
+namespace game
+
+priv const NO_RESPAWN_BIT: u8 = 0x80
+priv const RESPAWN_READY: u16 = 0x0001
+priv const RESPAWN_PENDING: u16 = 0x0101
+priv const NEVER_RESPAWN: u16 = 0xFFFF
+
+priv fn absolute_distance(mut m: Machine, position: u16, centre: u16) -> u16 {
+    let distance = position.wrapping_sub(centre)
+    m.flags_sub(position, centre)
+    if distance.to_i16() < 0 {
+        let negated_value = negated(distance)
+        m.flags_sub(0u16, distance)
+        m.charge(56 + 28)
+        return negated_value
+    }
+    m.charge(70)
+    distance
+}
+
+pub fn level_stream_mark_out_of_reach(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0057BA)?
+    let record = m.cpu.a[4].long()
+    let new_spawn_state = level_stream_entry.SPAWN_STATE.read(mut m, m.cpu.a[3].long())
+    m.cpu.d[0].set_word(new_spawn_state)
+    let reach_x = level_stream_record.REACH_X.read(mut m, record)
+    m.charge(56 + 84 + 28)
+    let distance_x = absolute_distance(mut m, m.cpu.d[4].word(), m.cpu.d[1].word())
+    m.cpu.d[4].set_word(distance_x)
+    m.cpu.d[6].set_word(reach_x)
+    m.flags_cmp(distance_x, reach_x)
+    m.charge(28)
+    let out_of_reach = distance_x.to_i16() > reach_x.to_i16()
+    if out_of_reach {
+        m.charge(70)
+    } else {
+        m.charge(56 + 84 + 84 + 28)
+        let reach_y = level_stream_record.REACH_Y.read(mut m, record)
+        let distance_y = absolute_distance(mut m, level_stream_record.Y.read(mut m, record), m.cpu.d[2].word())
+        m.cpu.d[5].set_word(distance_y)
+        m.cpu.d[6].set_word(reach_y)
+        m.flags_cmp(distance_y, reach_y)
+        m.charge(28)
+        out_of_reach = distance_y.to_i16() > reach_y.to_i16()
+        if out_of_reach {
+            m.charge(56)
+        } else {
+            m.charge(70)
+        }
+    }
+
+    if out_of_reach {
+        m.sync(0x0057DC)?
+        let spawn_state = m.cpu.d[0].word()
+        m.flags_move(spawn_state)
+        m.charge(28)
+        if spawn_state == 0 {
+            let flags = level_stream_record.FLAGS.read(mut m, m.cpu.a[4].long())
+            m.flags_move(flags)
+            m.charge(70 + 84)
+            if flags & NO_RESPAWN_BIT == 0 {
+                level_stream_entry.SPAWN_STATE.write(mut m, m.cpu.a[3].long(), RESPAWN_READY)
+                m.flags_move(RESPAWN_READY)
+                m.charge(56 + 84 + 112)
+                return m.rts()
+            }
+            m.charge(70)
+        } else if spawn_state.to_i16() > 0 {
+            m.charge(56 + 70)
+        } else {
+            m.flags_cmp(spawn_state, NEVER_RESPAWN)
+            m.charge(56 + 84 + 70 + 56)
+            if spawn_state != NEVER_RESPAWN {
+                level_stream_entry.SPAWN_STATE.write(mut m, m.cpu.a[3].long(), RESPAWN_PENDING)
+                m.flags_move(RESPAWN_PENDING)
+                m.charge(56 + 84 + 112)
+                return m.rts()
+            }
+            m.charge(70)
+        }
+    }
+    m.sync(0x0057E8)?
+    m.charge(112)
+    m.rts()
+}

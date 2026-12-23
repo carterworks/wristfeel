@@ -11,7 +11,7 @@ priv fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails {
     let options: Vec<str> = if arguments.is_empty() { [] } else { arguments.slice(1, arguments.len()) }
     match (command.clone(), options.len()) {
         ("names", 0) => names.write()?
-        ("functions", 0) => not_ported(command)?
+        ("functions", 0) => functions.write()?
         ("verify", _) => not_ported(command)?
         ("next", 1) => not_ported(command)?
         ("sync-points", 1) => not_ported(command)?

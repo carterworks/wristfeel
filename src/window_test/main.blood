@@ -20,7 +20,6 @@ layer Desktop = { std.sys.Host, native.C, window.C, keys.Library, pads.Library, 
 pub fn main() -> u8 {
     provide { std.sys.Host, native.C, window.C } { window.answer_if_requested() }
     provide { std.sys.Host, native.Console, native.Symbols, platform.ForTheGame, Checks } {
-        platform.offer_to_game()
         native.offer_to_game()
         let words = std.os.args()
         let work = native.Symbols.power_on()

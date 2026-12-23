@@ -1,0 +1,7 @@
+namespace game
+
+pub fn script_object_update_mode_only(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05584C)?
+    m.charge(70 + 70)
+    m.jump(code.SCRIPT_OBJECT_MODE_STEP, 0x0558C2)
+}

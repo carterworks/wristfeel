@@ -1,0 +1,52 @@
+namespace game
+
+priv fn initialize_slot_fields(mut m: Machine, slot: u32, handler: u16, row: u8, column: u8) needs { Game } {
+    level_object.HANDLER.write(mut m, slot, handler)
+    level_object.SLOT_ROW.write(mut m, slot, row)
+    level_object.SLOT_COLUMN.write(mut m, slot, column)
+}
+
+pub fn level_object_spawn_grid(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015AFC)?
+
+    let owner = m.cpu.a[0].word()
+    let slot = short_address(LEVEL_OBJECT_SLOTS)
+    m.cpu.a[1].set_long(slot)
+    initialize_slot_fields(mut m, slot, 0x28, 0, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 84 + 112 + 112)
+    m.sync(0x015B10)?
+
+    level_object.OWNER.write(mut m, slot, owner)
+    slot = slot.wrapping_add(LEVEL_OBJECT_SIZE)
+    m.cpu.a[1].set_long(slot)
+    initialize_slot_fields(mut m, slot, 0x28, 1, 0)
+    level_object.OWNER.write(mut m, slot, owner)
+    let slot = level_object_slots_layout.UPPER_SLOTS.of(short_address(LEVEL_OBJECT_SLOTS))
+    m.cpu.a[1].set_long(slot)
+    initialize_slot_fields(mut m, slot, 0x2C, 0, 1)
+    level_object.OWNER.write(mut m, slot, owner)
+    slot = slot.wrapping_add(LEVEL_OBJECT_SIZE)
+    m.cpu.a[1].set_long(slot)
+    m.flags_move(owner)
+    m.charge(84 + 56 + 84 + 112 + 112 + 84 + 56 + 84 + 112 + 112 + 84 + 56)
+    m.sync(0x015B48)?
+
+    initialize_slot_fields(mut m, slot, 0x2C, 0, 2)
+    m.flags_move(2u8)
+    m.charge(84 + 112 + 112)
+    m.sync(0x015B58)?
+
+    level_object.OWNER.write(mut m, slot, owner)
+    slot = slot.wrapping_add(LEVEL_OBJECT_SIZE)
+    m.cpu.a[1].set_long(slot)
+    initialize_slot_fields(mut m, slot, 0x2C, 1, 1)
+    level_object.OWNER.write(mut m, slot, owner)
+    slot = slot.wrapping_add(LEVEL_OBJECT_SIZE)
+    m.cpu.a[1].set_long(slot)
+    initialize_slot_fields(mut m, slot, 0x2C, 1, 2)
+    level_object.OWNER.write(mut m, slot, owner)
+    m.flags_move(owner)
+    m.charge(84 + 56 + 84 + 112 + 112 + 84 + 56 + 84 + 112 + 112 + 84 + 112)
+    m.rts()
+}

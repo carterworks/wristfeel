@@ -1,0 +1,18 @@
+namespace game
+
+pub fn sound_channel_add_transpose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D46)?
+
+    let channel = m.cpu.a[5].long()
+    let delta = read_byte(mut m, m.cpu.a[4].long())
+    m.cpu.a[4].advance(1)
+    let transpose = sound_channel.TRANSPOSE.read(mut m, channel)
+    let adjusted = transpose.wrapping_add(delta)
+    sound_channel.TRANSPOSE.write(mut m, channel, adjusted)
+
+    m.cpu.d[0].set_byte(delta)
+    m.flags_add(transpose, delta)
+
+    m.charge(70 + 56 + 112 + 112)
+    m.rts()
+}

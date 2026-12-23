@@ -4,7 +4,6 @@ endif
 
 ROM := rom/ristar.md
 GEN := build/gen
-CARGO := build/cargo/release
 JOBS ?= 4
 .DEFAULT_GOAL := build
 .SECONDARY:
@@ -17,27 +16,35 @@ build decomp all: $(GEN)/.stamp build/gen-decomp/.stamp
 	@$(MAKE) -j$(JOBS) link-$@
 
 # ---- translation ----
-RUST_SOURCES := $(shell find translator tools -name '*.rs' -o -name '*.toml') translator/Cargo.lock
+blood_sources = $(shell find $(1) -name '*.blood' -not -path '*/.blood/*') $(wildcard $(firstword $(subst /, ,$(1)))/package.lock)
 DB := $(wildcard db/*.txt db/z80/*) src/game/replacements.txt
+TRANSLATE := build/ristar-translator
+DEV := build/ristar-dev
+NAMES := src/game/generated/names.blood src/game/generated/functions.blood
+export BLOOD_JOBS ?= $(JOBS)
+# A second build in the same workspace would cancel the first.
+BLOOD_BUILD := flock $(CURDIR)/build/.blood-lock blood build
 
-$(CARGO)/.stamp: $(RUST_SOURCES)
-	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-translator -p ristar-dev
-	@touch $@
+$(TRANSLATE): $(call blood_sources,tools/translator tools/wasm) tools/workspace.blood
+	@mkdir -p $(@D)
+	cd tools && $(BLOOD_BUILD) translator.main -o ../$@
+
+$(DEV): $(call blood_sources,tools) tools/workspace.blood
+	@mkdir -p $(@D)
+	cd tools && $(BLOOD_BUILD) dev.main -o ../$@
 
 $(ROM):
 	$(error copy your own dump of Ristar (USA, Europe) to $(ROM))
 
-TRANSLATE := $(CARGO)/ristar-translator
-DEV := $(CARGO)/ristar-dev
-$(GEN)/names.rs: $(CARGO)/.stamp $(wildcard db/names/*.txt)
+src/game/generated/names.blood: $(DEV) $(wildcard db/names/*.txt)
 	@mkdir -p $(@D)
 	$(DEV) names > $@
 
-$(GEN)/functions.rs: $(CARGO)/.stamp src/game/replacements.txt db/names/functions.txt
+src/game/generated/functions.blood: $(DEV) src/game/replacements.txt db/names/functions.txt
 	@mkdir -p $(@D)
 	$(DEV) functions > $@
 
-$(GEN)/.stamp: $(CARGO)/.stamp $(DB) $(ROM)
+$(GEN)/.stamp: $(TRANSLATE) $(DB) $(ROM)
 	cd rom && sha1sum -c --quiet SHA1SUMS
 	@mkdir -p $(GEN)/z80
 	$(TRANSLATE) exact $(ROM) $(GEN)
@@ -50,31 +57,12 @@ build/gen-decomp/.stamp: $(GEN)/.stamp
 
 # ---- native binaries ----
 CC := clang
-PLATFORM_SOURCES := $(wildcard src/platform/*.rs) src/platform/Cargo.toml translator/Cargo.toml translator/Cargo.lock Makefile
-# Each holds all the Rust of its program.
-DESKTOP := $(CARGO)/libristar_desktop.a
-HEADLESS := $(CARGO)/libristar_headless.a
-WINDOW_TEST := $(CARGO)/libristar_window_test.a
-DECOMP_DESKTOP := $(CARGO)/libristar_decomp_desktop.a
-DECOMP_HEADLESS := $(CARGO)/libristar_decomp_headless.a
-HAND := $(wildcard src/game/hand/*.rs)
-GAME_SOURCES := $(HAND) $(wildcard src/game/*.rs) src/game/Cargo.toml $(GEN)/names.rs $(GEN)/functions.rs
-
-$(DESKTOP) $(HEADLESS) $(WINDOW_TEST) &: $(PLATFORM_SOURCES) $(wildcard src/window/* src/desktop/* src/headless/* tests/sdl/*.rs tests/sdl/Cargo.toml)
-	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-desktop -p ristar-headless -p ristar-window-test
-	@touch $(DESKTOP) $(HEADLESS) $(WINDOW_TEST)
-
-# After the others, because cargo locks out a second cargo and both would build the platform.
-$(DECOMP_DESKTOP) $(DECOMP_HEADLESS) &: $(DESKTOP) $(HEADLESS) $(GAME_SOURCES) $(wildcard src/decomp-desktop/* src/decomp-headless/*)
-	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-decomp-desktop -p ristar-decomp-headless
-	@touch $(DECOMP_DESKTOP) $(DECOMP_HEADLESS)
-
 GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
   -Wno-unused-but-set-variable -I$(GEN)
 objects = $(patsubst %.c,build/obj/%.o,$(1))
 
-EXACT := $(call objects,$(wildcard $(GEN)/gen_*.c) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c)
-DECOMP := $(call objects,$(wildcard build/gen-decomp/gen_*.c) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c)
+EXACT := $(call objects,$(wildcard $(GEN)/*.c) $(GEN)/z80/z80_driver.c)
+DECOMP := $(call objects,$(filter-out %/defer_set.c,$(wildcard build/gen-decomp/*.c)) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c)
 # The original code, but interruptible only where the hand-written functions are: what they must equal.
 REFERENCE := $(filter-out %/defer_set.o,$(EXACT)) build/obj/build/gen-decomp/defer_set.o
 
@@ -85,18 +73,29 @@ build/obj/%.o: %.c Makefile
 	@echo CC $<
 	@$(CC) $(GAME_CFLAGS) -MMD -MP -c $< -o $@
 
-build/ristar: $(EXACT) $(DESKTOP)
-build/ristar-headless: $(EXACT) $(HEADLESS)
-build/ristar-decomp: $(DECOMP) $(DECOMP_DESKTOP)
-build/ristar-decomp-headless: $(DECOMP) $(DECOMP_HEADLESS)
-build/ristar-reference: $(REFERENCE) $(HEADLESS)
-build/tests/ristar-sdl: $(EXACT) $(WINDOW_TEST)
-build/ristar build/ristar-decomp build/tests/ristar-sdl: LIBS = $(shell pkg-config --libs sdl2)
-build/tests/ristar-sdl: LIBS += -Wl,--wrap=SDL_SetWindowFullscreen
-build/ristar build/ristar-headless build/ristar-decomp build/ristar-decomp-headless build/ristar-reference build/tests/ristar-sdl:
+build/lib/exact/libgame.a: $(EXACT)
+build/lib/decomp/libgame.a: $(DECOMP)
+build/lib/reference/libgame.a: $(REFERENCE)
+build/lib/%/libgame.a:
 	@mkdir -p $(@D)
-	@echo LINK $@
-	@$(CC) -g $(filter %.o,$^) $(filter %.a,$^) $(LIBS) -lm -o $@
+	@rm -f $@
+	@llvm-ar rcs $@ $^
+
+PROGRAMS := $(addprefix build/,ristar ristar-headless ristar-reference ristar-decomp ristar-decomp-headless tests/ristar-sdl)
+build/ristar: ENTRY := desktop
+build/ristar-headless build/ristar-reference: ENTRY := headless
+build/ristar-decomp: ENTRY := decomp_desktop
+build/ristar-decomp-headless: ENTRY := decomp_headless
+build/tests/ristar-sdl: ENTRY := window_test
+build/ristar build/ristar-headless build/tests/ristar-sdl: build/lib/exact/libgame.a
+build/ristar-reference: build/lib/reference/libgame.a
+build/ristar-decomp build/ristar-decomp-headless: build/lib/decomp/libgame.a
+
+# Blood does not notice a changed libgame.a, so the old program goes first.
+$(PROGRAMS): $(call blood_sources,src) src/workspace.blood $(NAMES)
+	@mkdir -p $(@D)
+	@rm -f $@
+	cd src && LIBRARY_PATH=$(CURDIR)/$(dir $(filter %/libgame.a,$^)) $(BLOOD_BUILD) $(ENTRY).main -o ../$@
 
 link-build: build/ristar build/ristar-headless
 link-decomp: build/ristar-decomp build/ristar-decomp-headless

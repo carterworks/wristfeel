@@ -1,0 +1,47 @@
+namespace game
+
+priv const NORMAL_STEP: u32 = 0x4000
+priv const FAST_STAGE: u16 = 4
+priv const FAST_STEP: u32 = 0x12000
+
+pub fn scene_5_raise_shared_value(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011F10)?
+
+    let stage = SCENE_5_STAGE.read(mut m)
+    let step = NORMAL_STEP
+    m.charge(84 + 84 + 56)
+    if stage == FAST_STAGE {
+        step = FAST_STEP
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[1].set_long(step)
+
+    let row_offset = stage.wrapping_add(stage)
+    let limit = read_word(mut m, SCENE_5_STAGE_LIMIT_TABLE.wrapping_add(sign_extended(row_offset)))
+    let shared = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    m.charge(28 + 98 + 84)
+    if limit.to_i16() <= shared.to_i16() {
+        m.cpu.d[0].set_word(limit)
+        m.flags_cmp(limit, shared)
+        // X survives from doubling the stage: cmp leaves X alone.
+        m.cpu.x.set(stage >> 15 != 0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+
+    let fixed = SCENE_5_SHARED_VALUE_FIXED.read(mut m)
+    let raised = fixed.wrapping_add(step)
+    SCENE_5_SHARED_VALUE_FIXED.write(mut m, raised)
+    m.flags_add(fixed, step)
+    let value = read_word(mut m, SCENE_5_SHARED_VALUE_FIXED.address)
+    write_word(mut m, GAMEPLAY_SHARED_VALUE.address, value)
+
+    m.cpu.d[0].set_word(value)
+    m.flags_move(value)
+    // X survives from the long add: the moves after it leave X alone.
+    m.cpu.x.set(raised < step)
+    m.charge(56 + 168 + 84 + 84 + 112)
+    m.rts()
+}

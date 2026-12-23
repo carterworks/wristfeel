@@ -1,0 +1,92 @@
+namespace game
+
+pub fn level_parameters_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015DC8)?
+
+    LEVEL_EFFECT_MODE.write(mut m, 0x06)
+    LEVEL_EFFECT_SPEED.write(mut m, 0x40)
+    LEVEL_SCROLL_DELTA.write(mut m, 0x0C00)
+    m.flags_move(0x0C00u16)
+    m.charge(112 + 112 + 112)
+    m.sync(0x015DDA)?
+
+    SCENE_START_TIMER.write(mut m, 0)
+    DMA_UPLOAD_A_INDEX.write(mut m, 0xFF)
+    DMA_UPLOAD_B_INDEX.write(mut m, 0xFF)
+    OBJECT_ANIM_PREVIOUS.write(mut m, 0)
+    LEVEL_END_STATE.write(mut m, 0)
+    LEVEL_SCRIPT_STATE.write(mut m, 0)
+    LEVEL_FROZEN.write(mut m, 0)
+    let pal = IS_PAL.read(mut m)
+    m.flags_move(pal)
+
+    if pal != 0 {
+        m.charge(112 + 6 * 140 + 84 + 70)
+        m.sync(0x015E56)?
+
+        LEVEL_BOUND_X_SPAN.write(mut m, 0xC0)
+        m.flags_move(0xC0u16)
+        m.charge(112)
+        m.sync(0x015E5C)?
+
+        LEVEL_BOUND_Y_SPAN.write(mut m, 0x30)
+        LEVEL_BOUND_X_MAX.write(mut m, 0x270)
+        LEVEL_START_Y.write(mut m, 0x200)
+        LEVEL_BOUND_Y_MAX.write(mut m, 0xE00)
+        LEVEL_START_POSITION.write(mut m, 0x0E06_0F00)
+        LEVEL_BOUND_Y_OFFSET.write(mut m, 0xFB80)
+        let level = read_byte(mut m, LEVEL_DATA_INDEX.address)
+        m.flags_cmp(level, 0x1A)
+        if level == 0x1A {
+            m.charge(112 + 112 + 140 + 112 + 196 + 112 + 112 + 70 + 112)
+            return m.rts()
+        }
+        m.charge(112 + 112 + 140 + 112 + 196 + 112 + 112 + 56)
+        m.sync(0x015E8E)?
+
+        let level = read_byte(mut m, LEVEL_DATA_INDEX.address)
+        m.flags_cmp(level, 0x1B)
+        if level == 0x1B {
+            m.charge(112 + 70 + 112)
+            return m.rts()
+        }
+        LEVEL_BOUND_Y_OFFSET.write(mut m, 0xFC00)
+        m.flags_move(0xFC00u16)
+        m.charge(112 + 56 + 112 + 112)
+        return m.rts()
+    }
+
+    m.charge(112 + 6 * 140 + 84 + 56)
+    m.sync(0x015E0E)?
+
+    LEVEL_BOUND_X_SPAN.write(mut m, 0xC0)
+    m.flags_move(0xC0u16)
+    m.charge(112)
+    m.sync(0x015E14)?
+
+    LEVEL_BOUND_Y_SPAN.write(mut m, 0x30)
+    LEVEL_BOUND_X_MAX.write(mut m, 0x200)
+    LEVEL_START_Y.write(mut m, 0x200)
+    LEVEL_BOUND_Y_MAX.write(mut m, 0xE00)
+    LEVEL_START_POSITION.write(mut m, 0x0C04_0D00)
+    LEVEL_BOUND_Y_OFFSET.write(mut m, 0xFB80)
+    let level = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    m.flags_cmp(level, 0x1A)
+    if level == 0x1A {
+        m.charge(112 + 112 + 140 + 112 + 196 + 112 + 112 + 70 + 112)
+        return m.rts()
+    }
+    m.charge(112 + 112 + 140 + 112 + 196 + 112 + 112 + 56)
+    m.sync(0x015E46)?
+
+    let level = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    m.flags_cmp(level, 0x1B)
+    if level == 0x1B {
+        m.charge(112 + 70 + 112)
+        return m.rts()
+    }
+    LEVEL_BOUND_Y_OFFSET.write(mut m, 0xFC00)
+    m.flags_move(0xFC00u16)
+    m.charge(112 + 56 + 112 + 112)
+    m.rts()
+}

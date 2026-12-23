@@ -1,0 +1,101 @@
+namespace game
+
+priv const AIRBORNE_BIT_01AE8E: u8 = 0x02
+priv const FRICTION_STEP: u16 = 0x20
+priv const PAN_STEP: u16 = 4
+
+priv fn swap_d0_d2(mut m: Machine) {
+    let held = m.cpu.d[0].long()
+    m.cpu.d[0].set_long(m.cpu.d[2].long())
+    m.cpu.d[2].set_long(held)
+}
+
+pub fn player_velocity_x_follow_pan(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01AE8E)?
+
+    let player = m.cpu.a[0].long()
+    let airborne = player_object_layout.MOTION_FLAGS.read(mut m, player) & AIRBORNE_BIT_01AE8E != 0
+    m.cpu.z.set(!airborne)
+    if airborne {
+        m.charge(112 + 70 + 112)
+        return m.rts()
+    }
+    m.charge(112 + 56)
+
+    m.sync(0x01AE96)?
+    let pan_mode = LEVEL_PAN_MODE.read(mut m)
+    m.flags_move(pan_mode)
+    m.charge(112)
+    if pan_mode == 0 {
+        let velocity = object_slot.VELOCITY_X.read(mut m, player)
+        m.flags_move(velocity)
+        m.charge(56 + 84)
+        if velocity == 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let slowed: u16 = 0
+        let crossed = if velocity.to_i16() < 0 {
+            slowed = velocity.wrapping_add(FRICTION_STEP)
+            m.flags_add(velocity, FRICTION_STEP)
+            m.charge(56 + 70 + 140)
+            slowed.to_i16() >= 0
+        } else {
+            slowed = velocity.wrapping_sub(FRICTION_STEP)
+            m.flags_sub(velocity, FRICTION_STEP)
+            m.charge(56 + 56 + 140)
+            slowed.to_i16() < 0
+        }
+        object_slot.VELOCITY_X.write(mut m, player, slowed)
+        if !crossed {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        object_slot.VELOCITY_X.write(mut m, player, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+
+    let velocity = object_slot.VELOCITY_X.read(mut m, player)
+    m.cpu.d[0].set_word(velocity)
+    let pan_speed = LEVEL_PAN_SPEED.read(mut m)
+    m.cpu.d[2].set_word(pan_speed)
+    m.flags_move(pan_speed)
+    m.charge(70 + 84 + 112)
+    if pan_speed == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    if pan_speed.to_i16() < 0 {
+        let stepped = velocity.wrapping_sub(PAN_STEP)
+        m.flags_sub(velocity, PAN_STEP)
+        m.cpu.d[0].set_word(stepped)
+        m.flags_cmp(stepped, pan_speed)
+        m.charge(70 + 28 + 28)
+        if stepped.to_i16() > pan_speed.to_i16() {
+            m.charge(70)
+        } else {
+            swap_d0_d2(mut m)
+            m.charge(56 + 42)
+        }
+    } else {
+        let stepped = velocity.wrapping_add(PAN_STEP)
+        m.flags_add(velocity, PAN_STEP)
+        m.cpu.d[0].set_word(stepped)
+        m.flags_cmp(stepped, pan_speed)
+        m.charge(56 + 28 + 28)
+        if stepped.to_i16() < pan_speed.to_i16() {
+            m.charge(70)
+        } else {
+            swap_d0_d2(mut m)
+            m.charge(56 + 42 + 70)
+        }
+    }
+    let stored = m.cpu.d[0].word()
+    object_slot.VELOCITY_X.write(mut m, player, stored)
+    m.flags_move(stored)
+    m.charge(84 + 112)
+    m.rts()
+}

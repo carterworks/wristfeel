@@ -1,0 +1,35 @@
+namespace game
+
+priv const LOW_NIBBLE: u8 = 0x0F
+priv const HIGH_NIBBLE: u8 = 0xF0
+priv const SLOT_ROTATE_RIGHT: u32 = 5
+priv const BIT_NUMBER_MASK_05580C: u8 = 7
+
+pub fn level_bytecode_op_claim_slot(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05580C)?
+
+    let object = m.cpu.a[0].long()
+    let operand = read_byte(mut m, m.cpu.a[2].long())
+    m.cpu.a[2].advance(1)
+    let step_count = operand & LOW_NIBBLE
+    let slot_nibble = operand & HIGH_NIBBLE
+    script_object.SLOT_NIBBLE.write(mut m, object, slot_nibble)
+    script_object.STEP_COUNT.write(mut m, object, step_count)
+    m.cpu.d[2].set_byte(step_count)
+
+    let rotated = slot_nibble.rotate_right(SLOT_ROTATE_RIGHT.to_u8())
+    m.cpu.d[1].set_byte(rotated)
+    m.flags_move(rotated)
+    // ror leaves the last bit rotated out, the new bit 7, in C; X is untouched.
+    m.cpu.c.set(rotated >> 7 != 0)
+
+    let slot_bit: u8 = 1 << (rotated & BIT_NUMBER_MASK_05580C)
+    let slots = LEVEL_SCENE_SLOT_BITS.read(mut m)
+    LEVEL_SCENE_SLOT_BITS.write(mut m, slots | slot_bit)
+    m.cpu.z.set(slots & slot_bit == 0)
+
+    // Pushing the continuation makes the rts resume the interpreter instead of returning.
+    m.push(code.LEVEL_BYTECODE_CONTINUE)
+    m.charge(70 + 56 + 28 + 56 + 56 + 84 + 84 + 42 + 70 + 112 + 140 + 112)
+    m.rts()
+}

@@ -1,0 +1,44 @@
+namespace game
+
+priv const OFFSET_ROW_SHIFT: u16 = 2
+priv const QUARTER_PERIOD_BYTES_03A1C2: u32 = 0x80
+priv const SWING_SCALE_SHIFT: i16 = 6
+
+pub fn routine_4c8_place_part_on_owner(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A1C2)?
+
+    let part = m.cpu.a[0].long()
+    let owner = m.cpu.a[1].long()
+    let row_offset = level_object.SUBSTATE.read(mut m, part).to_u16() << OFFSET_ROW_SHIFT
+    let offset_row = ROUTINE_4C8_PART_OFFSET_TABLE + row_offset.to_u32()
+    let x = level_object.X.read(mut m, owner).wrapping_add(read_word(mut m, offset_row))
+    offset_row = offset_row.wrapping_add(2)
+    let y = level_object.Y.read(mut m, owner).wrapping_add(read_word(mut m, offset_row))
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    let angle = read_byte(mut m, routine_4c8_object.ANGLE.of(part)).to_u16()
+    let cosine_offset = (angle + angle).to_u32()
+    m.cpu.d[0].set_long(cosine_offset)
+    m.flags_add(angle, angle)
+    m.cpu.a[2].set_long(SINE_TABLE + QUARTER_PERIOD_BYTES_03A1C2)
+    m.charge(28 + 84 + 70 + 84 + 84 + 98 + 98 + 28 + 84 + 28 + 84)
+
+    m.sync(0x03A1E8)?
+
+    let cosine = read_word(mut m, m.cpu.a[2].long().wrapping_add(cosine_offset))
+    let swing = (0i16.wrapping_sub(cosine.to_i16()) >> SWING_SCALE_SHIFT).to_u16()
+    m.cpu.d[3].set_word(swing)
+    let x = x.wrapping_add(swing)
+    m.cpu.d[1].set_word(x)
+    let owner_offset = routine_4c8_owner.PART_Y_OFFSET.read(mut m, owner)
+    let half_offset = (owner_offset.to_i16() >> 1).to_u16()
+    m.cpu.d[4].set_word(half_offset)
+    let placed_y = y.wrapping_add(half_offset)
+    m.cpu.d[2].set_word(placed_y)
+    level_object.X.write(mut m, part, x)
+    level_object.Y.write(mut m, part, placed_y)
+    m.flags_add(y, half_offset)
+    m.flags_move(placed_y)
+    m.charge(98 + 28 + 126 + 28 + 84 + 56 + 28 + 84 + 84 + 112)
+    m.rts()
+}

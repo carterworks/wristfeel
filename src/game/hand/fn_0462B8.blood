@@ -1,0 +1,36 @@
+namespace game
+
+priv const DRIFT_X_BIT: u8 = 0x08
+priv const DRIFT_Y_BIT: u8 = 0x80
+priv const DRIFT_SPEED_X: u16 = 0x40
+priv const DRIFT_SPEED_Y: u16 = 0x30
+
+priv fn charge_drift(mut m: Machine, bit_set: bool) {
+    m.charge(112)
+    if bit_set {
+        m.charge(56 + 112 + 70)
+    } else {
+        m.charge(70 + 112)
+    }
+}
+
+pub fn drift_velocity_from_frame_counter(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0462B8)?
+
+    let moving_right = read_byte(mut m, FRAME_COUNTER.address) & DRIFT_X_BIT != 0
+    object_slot.VELOCITY_X.write(
+        mut m,
+        m.cpu.a[0].long(),
+        if moving_right { DRIFT_SPEED_X } else { negated(DRIFT_SPEED_X) }
+    )
+
+    let moving_down = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address) & DRIFT_Y_BIT != 0
+    let velocity_y = if moving_down { DRIFT_SPEED_Y } else { negated(DRIFT_SPEED_Y) }
+    object_slot.VELOCITY_Y.write(mut m, m.cpu.a[0].long(), velocity_y)
+    m.flags_move(velocity_y)
+
+    m.charge(70 + 112)
+    charge_drift(mut m, moving_right)
+    charge_drift(mut m, moving_down)
+    m.rts()
+}

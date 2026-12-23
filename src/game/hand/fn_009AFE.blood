@@ -1,0 +1,74 @@
+namespace game
+
+priv const VARIANT_LEVEL_FLAGS: u16 = 0x11
+priv const CLEARED_LONGS: u8 = 3
+priv const LEADING_PRESETS: i32 = 4
+priv const LEADING_PRESET: u32 = 0x000F_0000
+priv const PRESETS_BEFORE_SYNC: i32 = 7
+priv const LAST_PRESET_STEP: i32 = 7
+
+priv fn preset_value(index: i32) -> u32 {
+    if index < LEADING_PRESETS {
+        return LEADING_PRESET
+    }
+    index.to_u32().wrapping_sub(LEADING_PRESETS.to_u32()) << 16
+}
+
+priv fn preset_step(index: i32) -> i32 {
+    index - LEADING_PRESETS
+}
+
+priv fn store_presets(mut m: Machine, first: i32, end: i32) needs { Game } {
+    let stored: i64 = 0
+    for index in first..end {
+        write_long(mut m, m.cpu.a[1].long(), preset_value(index))
+        m.cpu.a[1].advance(4)
+        stored += 1
+    }
+    m.flags_move(preset_value(end - 1))
+    m.charge(stored * 140)
+}
+
+priv fn presets_end() -> i32 {
+    let index = PRESETS_BEFORE_SYNC
+    while preset_step(index) <= LAST_PRESET_STEP {
+        index += 1
+    }
+    index
+}
+
+pub fn level_spawn_state_reset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x009AFE)?
+
+    let cleared_long = LEVEL_SPAWN_CLEARED_LONGS
+    for _ in 0..CLEARED_LONGS {
+        write_long(mut m, cleared_long, 0)
+        cleared_long = cleared_long.wrapping_add(4)
+    }
+    m.flags_move(0u32)
+    LEVEL_FLAGS.write(mut m, 0)
+    LEVEL_SCRIPT_TIMER.write(mut m, 0)
+    let variant = LEVEL_INIT_VARIANT.read(mut m)
+    m.flags_move(variant)
+    m.charge(168 + 168 + 168 + 112 + 112 + 84)
+    if variant != 0 {
+        LEVEL_FLAGS.write(mut m, VARIANT_LEVEL_FLAGS)
+        m.flags_move(VARIANT_LEVEL_FLAGS)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+
+    m.sync(0x009B2E)?
+    // lea of an absolute short address sign-extends it, so a1 carries the high byte.
+    m.cpu.a[1].set_long(short_address(LEVEL_SPAWN_PRESET_LONGS))
+    m.charge(56)
+    store_presets(mut m, 0, PRESETS_BEFORE_SYNC)
+
+    m.sync(0x009B5C)?
+    store_presets(mut m, PRESETS_BEFORE_SYNC, presets_end())
+    write_word(mut m, PALETTE_CYCLE_MODE.address, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112)
+    m.rts()
+}

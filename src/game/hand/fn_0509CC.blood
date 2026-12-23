@@ -1,0 +1,42 @@
+namespace game
+
+priv const STATE_STEP_0509CC: u8 = 4
+priv const TERRAIN_OFFSET_0509CC: u8 = 1
+priv const BOX_LAYER_0509CC: u8 = 4
+priv const STATUS_HIGH_BIT_6_0509CC: u8 = 0x40
+priv const WIDE_EXTENT_0509CC: u8 = 0x10
+priv const NARROW_EXTENT_0509CC: u8 = 8
+priv const TILE_STEP_0509CC: u16 = 0x4EE
+
+pub fn routine_68c_set_sprite_and_box(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0509CC)?
+
+    let object = m.cpu.a[0].long()
+    let state = read_byte(mut m, object_slot.STATE.of(object))
+    let next_state = state.wrapping_add(STATE_STEP_0509CC)
+    write_byte(mut m, object_slot.STATE.of(object), next_state)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, TERRAIN_OFFSET_0509CC)
+    object_slot.SCRIPT.write(mut m, object, ROUTINE_68C_SPRITE_SCRIPT)
+    object_slot.FRAME.write(mut m, object, 0)
+    object_slot.LAYER.write(mut m, object, BOX_LAYER_0509CC)
+    let old_status = read_byte(mut m, object_slot.STATUS.of(object))
+    write_byte(mut m, object_slot.STATUS.of(object), old_status | STATUS_HIGH_BIT_6_0509CC)
+    // X comes from the addq; the moves and the bset after it leave X alone.
+    m.flags_add(state, STATE_STEP_0509CC)
+    m.flags_move(BOX_LAYER_0509CC)
+    m.cpu.z.set(old_status & STATUS_HIGH_BIT_6_0509CC == 0)
+    m.charge(70 + 112 + 112 + 168 + 112 + 112 + 140)
+
+    m.sync(0x050AA0)?
+
+    object_size_bytes.SIZE_B_HIGH.write(mut m, object, WIDE_EXTENT_0509CC)
+    object_size_bytes.SIZE_A_HIGH.write(mut m, object, WIDE_EXTENT_0509CC)
+    object_size_bytes.SIZE_B_LOW.write(mut m, object, NARROW_EXTENT_0509CC)
+    object_size_bytes.SIZE_A_LOW.write(mut m, object, NARROW_EXTENT_0509CC)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    let moved_tile_base = tile_base.wrapping_add(TILE_STEP_0509CC)
+    object_slot.TILE_BASE.write(mut m, object, moved_tile_base)
+    m.flags_add(tile_base, TILE_STEP_0509CC)
+    m.charge(112 + 112 + 112 + 112 + 140 + 112)
+    m.rts()
+}

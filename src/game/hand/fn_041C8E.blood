@@ -1,0 +1,33 @@
+namespace game
+
+priv const RESPONSE_BIT_2: u8 = 0x04
+priv const HURT_TERRAIN_041C8E: u8 = 3
+priv const LEVEL_FLAG_BIT_0: u8 = 0x01
+priv const HURT_STATE_041C8E: u8 = 0x14
+priv const HURT_SUBSTATE: u8 = 0x0B
+
+pub fn player_hurt_by_object(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041C8E)?
+
+    let player = m.cpu.a[1].long()
+    let health = player_object_layout.HEALTH.read(mut m, player)
+    let lowered = health.wrapping_sub(1)
+    player_object_layout.HEALTH.write(mut m, player, lowered)
+    m.flags_sub(health, 1)
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    object_slot.NEXT.write(mut m, player, m.cpu.a[0].word())
+    let terrain_response_bits = player_object_layout.TERRAIN_RESPONSE_BITS.read(mut m, player) & ~RESPONSE_BIT_2
+    player_object_layout.TERRAIN_RESPONSE_BITS.write(mut m, player, terrain_response_bits)
+    player_object_layout.TERRAIN.write(mut m, player, HURT_TERRAIN_041C8E)
+    m.charge(112 + 140 + 84 + 140 + 112 + 112)
+    if player_object_layout.LEVEL_FLAG.read(mut m, player) & LEVEL_FLAG_BIT_0 != 0 {
+        player_object_layout.SUBSTATE.write(mut m, player, HURT_SUBSTATE)
+        m.flags_move(HURT_SUBSTATE)
+        m.charge(70 + 112 + 112)
+    } else {
+        player_object_layout.STATE.write(mut m, player, HURT_STATE_041C8E)
+        m.flags_move(HURT_STATE_041C8E)
+        m.charge(56 + 112 + 112)
+    }
+    m.rts()
+}

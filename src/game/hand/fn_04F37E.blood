@@ -1,0 +1,38 @@
+namespace game
+
+priv const PHASE_FRAME_MASK_04F37E: u16 = 7
+priv const PHASE_COUNT_MASK_04F37E: u16 = 7
+
+pub fn frame_step_controller_step_10(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F37E)?
+
+    m.charge(70 + 84)
+    if read_byte(mut m, EFFECT_STEP_BYTES.address) == 0 {
+        m.charge(70)
+    } else {
+        m.charge(56 + 84)
+        if FRAME_STEP_CONTROLLER_OBJECT_FLAG.read(mut m) == 0 {
+            m.charge(70)
+        } else {
+            FRAME_STEP_CONTROLLER_STEP.write(mut m, 0)
+            m.charge(56 + 112)
+        }
+    }
+
+    let phase_frame = FRAME_COUNTER.read(mut m) & PHASE_FRAME_MASK_04F37E
+    m.cpu.d[0].set_word(phase_frame)
+    m.charge(84 + 56)
+    if phase_frame != 0 {
+        m.flags_move(phase_frame)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+
+    let phase = FRAME_STEP_CONTROLLER_PHASE.read(mut m)
+    m.cpu.x.set(phase == 0xFFFF)
+    let next_phase = phase.wrapping_add(1) & PHASE_COUNT_MASK_04F37E
+    FRAME_STEP_CONTROLLER_PHASE.write(mut m, next_phase)
+    m.flags_move(next_phase)
+    m.charge(56 + 112 + 140 + 112)
+    m.rts()
+}

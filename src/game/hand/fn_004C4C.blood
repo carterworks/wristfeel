@@ -1,0 +1,11 @@
+namespace game
+
+priv const BITS_AFTER_FIRST_004C4C: u32 = 7
+
+pub fn decompressor_command_flags_count_reset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C4C)?
+    m.cpu.d[1].set_long(BITS_AFTER_FIRST_004C4C)
+    m.flags_move(BITS_AFTER_FIRST_004C4C)
+    m.charge(28)
+    m.jump(code.DECOMPRESSOR_COMMAND_BIT_SHIFT, 0x004C4C)
+}

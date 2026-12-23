@@ -1,0 +1,14 @@
+namespace game
+
+pub fn nametable_cell_pair_store_last(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00765A)?
+
+    let cell_pair = m.cpu.d[4].long()
+    let destination = m.cpu.a[2].long()
+    write_long(mut m, destination, cell_pair)
+    m.cpu.a[2].set_long(destination.wrapping_add(4))
+    m.flags_move(cell_pair)
+
+    m.charge(84 + 112)
+    m.rts()
+}

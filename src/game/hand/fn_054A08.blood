@@ -1,0 +1,16 @@
+namespace game
+
+pub fn level_scene_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054A08)?
+
+    RANDOM_ENABLED.write(mut m, 1)
+    let phase = SCENE_PHASE.read(mut m)
+    let doubled = phase.wrapping_add(phase)
+    let entry_offset = doubled.wrapping_add(doubled)
+    m.cpu.d[0].set_word(entry_offset)
+    m.flags_add(doubled, doubled)
+
+    let target = sign_extended(entry_offset).wrapping_add(0x054A1A) & 0xFFFFFF
+    m.charge(112 + 84 + 28 + 28 + 98)
+    m.jump(target, 0x054A16)
+}

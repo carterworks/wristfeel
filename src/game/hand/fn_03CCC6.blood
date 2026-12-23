@@ -1,0 +1,24 @@
+namespace game
+
+priv const OFFSET_X_03CCC6: u16 = 0x0C
+priv const OFFSET_Y_03CCC6: u16 = 0x14
+
+pub fn level_object_place_at_pair_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03CCC6)?
+
+    let object = m.cpu.a[0].long()
+    let pair_x = position_words_layout.X.read(mut m, OBJECT_PAIR_POSITION.address)
+    let x = pair_x.wrapping_sub(OFFSET_X_03CCC6)
+    level_object.X.write(mut m, object, x)
+    let pair_y = position_words_layout.Y.read(mut m, OBJECT_PAIR_POSITION.address)
+    let y = pair_y.wrapping_sub(OFFSET_Y_03CCC6)
+    level_object.Y.write(mut m, object, y)
+
+    m.cpu.d[0].set_word(y)
+    m.flags_move(y)
+    // X keeps the borrow of the y offset: the store after it leaves X alone.
+    m.cpu.x.set(pair_y < OFFSET_Y_03CCC6)
+
+    m.charge(84 + 56 + 84 + 84 + 56 + 84 + 112)
+    m.rts()
+}

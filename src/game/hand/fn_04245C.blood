@@ -1,0 +1,25 @@
+namespace game
+
+pub fn object_sprite_map_set(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04245C)?
+
+    let object = m.cpu.a[0].long()
+    let entry_offset = (object_slot.MAPPING.read(mut m, object).to_u16() * 4).to_u32()
+    m.cpu.d[0].set_long(entry_offset)
+    m.cpu.a[1].advance(entry_offset)
+
+    let word = read_word(mut m, m.cpu.a[1].long())
+    object_slot.SIZE_B.write(mut m, object, word)
+    m.cpu.a[1].advance(2)
+    // Read after the write above: the table may overlap the object, and the original reads the
+    // second word last.
+    let size_a = read_word(mut m, m.cpu.a[1].long())
+    object_slot.SIZE_A.write(mut m, object, size_a)
+
+    m.flags_move(size_a)
+    // X comes from the second add.w d0,d0, which never carries: the byte times 4 stays below 0x400.
+    m.cpu.x.set(false)
+
+    m.charge(28 + 84 + 28 + 28 + 56 + 112 + 112 + 112)
+    m.rts()
+}

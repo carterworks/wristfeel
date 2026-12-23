@@ -1,0 +1,10 @@
+namespace game
+
+priv const DESCRIPTOR_SIZE: u32 = 0x14
+
+pub fn text_object_from_descriptor_after_string(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B314)?
+    m.cpu.a[2].set_long(m.cpu.a[4].long().wrapping_add(DESCRIPTOR_SIZE))
+    m.charge(56)
+    m.jump(code.TEXT_OBJECT_FROM_DESCRIPTOR, 0x05B314)
+}
