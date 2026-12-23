@@ -92,9 +92,9 @@ _Noreturn void m68k_trap(struct cpu *c, uint32_t pc, const char *reason)
   longjmp(end, 1);
 }
 
-_Noreturn void game_divide_by_zero(struct cpu *c, uint32_t pc)
+_Noreturn void game_stop(struct cpu *c, uint32_t pc, bool is_divide)
 {
-  compare_trap(machine, pc, true);
+  compare_trap(machine, pc, is_divide);
   longjmp(end, 1);
 }
 

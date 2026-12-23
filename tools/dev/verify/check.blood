@@ -101,7 +101,7 @@ priv fn Checker.prepare(checker: Checker, entry: i64) -> Subject needs { std.sys
     let states = "$HAND_WRITTEN/${files[0].stem()}.states.txt"
     let has_states = std.sys.Fs.exists(states) catch { error => fail dev.system.failed(error) }
     let by_hand = if has_states { states_by_hand(dev.system.read_text(states)?)? } else { [] }
-    let case = original.case(checker.code, function, judged.numbers, by_hand, checker.request.seed)?
+    let case = original.case(checker.code, function, judged.numbers, stops_in(files)?, by_hand, checker.request.seed)?
     dev.system.write_text(checker.case_file(entry), std.json.encode(case))?
     Subject { entry, name, files, translated: rules.translated }
 }

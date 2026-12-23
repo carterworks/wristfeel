@@ -3,6 +3,9 @@ namespace dev.verify
 
 const MOST_NUMBERS: u64 = 512
 const MOST_STATES: u64 = 16384
+/// Of a range or a map.
+const PARTS: u32 = 16
+const WIDEST_RANGE: u32 = 0x200
 const TELLING: [u32; 13] = [0, 1, 2, 3, 0x7F, 0x80, 0xFF, 0x100, 0x7FFF, 0x8000, 0xFFFF, 0x1_0000, 0x7FFF_FFFF]
 
 priv fn size_mask(size: u8) -> u32 { low_bits(8 * size.to_u32()) }
@@ -35,6 +38,41 @@ priv fn add_immediate(mut found: Set<u32>, insn: translator.Insn, value: u32) {
     if insn.op is .Andi | .Ori | .Eori | .And | .Or | .Eor { let _ = found.insert(~narrow) }
 }
 
+/// Adds positions in the ranges that the original asks for, and in each part of a map that starts at a position and has
+/// parts of a power of two: the original takes the start away and shifts the rest to look the part up in a table. A
+/// random position is rarely in either.
+priv fn add_positions(mut found: Set<u32>, leaf: Leaf) {
+    let insns = leaf.body.insns
+    let has_map = insns.any(|insn| has_mode(insn.src, .Pcindex))
+    let limits: Set<u32> = []
+    let starts: Set<u32> = []
+    let shifts: Set<u32> = []
+    for insn in insns {
+        let source = insn.src ?? continue
+        if source.mode != .Imm || insn.size != 2 { continue }
+        let value = source.value & 0xFFFF
+        match insn.op {
+            .Cmpi => limits.insert(value),
+            .Subi => starts.insert(value),
+            .Lsr => shifts.insert(value),
+            _ => false,
+        }
+    }
+    let limits = limits.items()
+    limits.sort_unstable()
+    for index in 1..limits.len() {
+        let (low, high) = (limits[index - 1], limits[index])
+        if high - low > WIDEST_RANGE { continue }
+        for part in 1..PARTS { found.insert(low + (high - low) * part / PARTS) }
+    }
+    if !has_map { return }
+    for start in starts.items_view() {
+        for shift in shifts.items_view() {
+            for part in 0..PARTS { found.insert(start.wrapping_add(part << shift) & 0xFFFF) }
+        }
+    }
+}
+
 /// The numbers to put where the original reads: its own, the rewrite's, and their neighbours.
 pub fn interesting_numbers(leaf: Leaf, tables: Vec<Vec<i64>>, literals: Vec<u32>, seed: u64) -> Vec<u32> {
     let found: Set<u32> = []
@@ -42,6 +80,7 @@ pub fn interesting_numbers(leaf: Leaf, tables: Vec<Vec<i64>>, literals: Vec<u32>
     for insn in leaf.body.insns {
         if insn.src is .Some(source) && source.mode == .Imm { add_immediate(mut found, insn, source.value) }
     }
+    add_positions(mut found, leaf)
     // A random word rarely picks an entry of a jump table, and every entry must be reached.
     for targets in tables {
         for index in 0..4 * targets.len().to_u32() {

@@ -1,0 +1,30 @@
+namespace game
+
+priv const CHOICE_BRANCHES_02CB3E: u32 = 0x02CD1E
+
+pub fn routine_70_stand(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02CB3E)?
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0u16)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112 + 112 + 112 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_70_start_held(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    if blink_mask.to_i16() > 0x7C {
+        m.flags_cmp(blink_mask, 0x7C)
+        m.charge(70 + 112)
+        m.impossible(0x02CD0C, 0x02CD0E)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(70 + 112 + 70 + 28 + 84 + 98)
+    m.jump(CHOICE_BRANCHES_02CB3E.wrapping_add(sign_extended(substate.to_u16())), 0x02CD1A)
+}

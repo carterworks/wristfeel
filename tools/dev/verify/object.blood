@@ -6,7 +6,7 @@ const CONSTANT_BYTES: u64 = 64
 /// What a rewrite may call. Blood checks its arithmetic in the game too, also in the machine's own steps, so
 /// every rewrite can stop at an overflow; the comparison reports one that does. A rewrite that stops for
 /// any other reason has something in it that the original has not, such as a list.
-const CALLABLE: str = " m68k_sync m68k_call game_divide_by_zero io_read8 io_read16 io_write8 io_write16 memset memcpy __blood_trap_integer_overflow "
+const CALLABLE: str = " m68k_sync m68k_call game_stop io_read8 io_read16 io_write8 io_write16 memset memcpy __blood_trap_integer_overflow "
 /// What stands beside every rewrite in its package.
 const BESIDE: str = " m68k_mulu_extra_cycles m68k_muls_extra_cycles m68k_divu_cycles m68k_divs_cycles "
 const BESIDE_STARTS: [str; 3] = ["blood$$std.Vec.new_", "blood$$std.mem.replace_", "blood$$std.ffi.Ptr.raw_"]

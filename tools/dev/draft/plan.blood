@@ -1,0 +1,232 @@
+/// Drafts hand-written functions: right in what they do, as the harness then shows, and with names from db/names, but
+/// still to be read, named and shortened by someone who knows what they are for.
+namespace dev.draft
+
+const HAND_WRITTEN: str = "src/game/hand"
+const REPLACEMENTS: str = "src/game/replacements.txt"
+/// Shared code of fewer instructions is written where it is used.
+const LEAST_SHARED: u64 = 3
+/// How often code that a draft has twice may move to a file of its own before the drafter gives up.
+const MOST_ROUNDS: u64 = 12
+
+priv struct Drafter {
+    original: view dev.verify.Original
+    checkable: dev.verify.Checkable
+    places: NamedPlaces
+    /// The functions with each instruction.
+    owners: Map<i64, Vec<i64>>
+    /// Sync points of the hand-written functions, and of those drafted now.
+    sync: Map<i64, Vec<i64>>
+    /// The public functions of the files, by address.
+    files: Map<i64, str>
+    drafted: Vec<i64>
+    refused: Vec<str>
+}
+
+priv struct Draft { address: i64, is_function: bool, name: str, text: str }
+
+priv fn path_of(address: i64, is_function: bool) -> str {
+    "$HAND_WRITTEN/${if is_function { "fn_" } else { "tail_" }}${translator.hex06(address)}.blood"
+}
+
+priv fn constants_text(constants: Vec<OwnConstant>) -> str {
+    let text = ""
+    for own in constants { text.push("priv const ${own.name}: u32 = ${number_text(own.value)}\n") }
+    if text.is_empty() { text } else { "$text\n" }
+}
+
+priv fn file_text(writer: Writer, name: str) -> str {
+    let signature = "pub fn $name(mut m: Machine) -> Exit needs { Game } fails { Dropped } {"
+    let text = "namespace game\n\n${constants_text(writer.constants)}$signature\n"
+    for Line { depth, text: line } in writer.lines { text.push("${"    ".repeat(depth)}$line\n") }
+    "$text}\n"
+}
+
+/// Whether what follows `start` asks for flags that something before it set.
+priv fn asks_for_flags(leaf: dev.verify.Leaf, start: i64) -> bool {
+    let seen: Set<i64> = []
+    let work: Vec<i64> = [start]
+    while work.try_pop() is .Some(address) {
+        if !seen.insert(address) { continue }
+        let insn = leaf.insn(address)
+        if insn.op is .Bcc | .Scc | .Addx | .Subx | .Negx | .Roxl { return true }
+        if flags_set(insn) & NZVC != NZVC && !dev.verify.is_call(insn) { work.append_copy(leaf.successors(address)) }
+    }
+    false
+}
+
+priv fn Drafter.owners_of(drafter: Drafter, address: i64) -> Vec<i64> { drafter.owners.get_cloned(address) ?? [] }
+
+/// Where code that other functions have too starts in this one, each with a file of its own.
+priv fn Drafter.tails(drafter: Drafter, leaf: dev.verify.Leaf) -> Set<i64> {
+    let tails: Set<i64> = []
+    let whole = Area.new(leaf, leaf.entry, [], [], drafter.original.impossible)
+    for insn in leaf.body.insns {
+        let address = insn.addr
+        if address == leaf.entry { continue }
+        if drafter.files.contains(address) {
+            tails.insert(address)
+            continue
+        }
+        let owners = drafter.owners_of(address)
+        let is_start = leaf.predecessors(address).view_of().any({ from => drafter.owners_of(from) != owners })
+        if owners.len() < 2 || !is_start || whole.is_in_loop(address) && whole.loop_at(address).is_none() { continue }
+        if whole.reach(address, []).len() >= LEAST_SHARED && !asks_for_flags(leaf, address) { tails.insert(address) }
+    }
+    tails
+}
+
+/// Sync points for the function: those of the functions that it shares code with, where it does.
+priv fn Drafter.sync_points(drafter: Drafter, leaf: dev.verify.Leaf) -> Vec<i64> fails { dev.Failure } {
+    let required: Set<i64> = []
+    let forbidden: Set<i64> = []
+    for insn in leaf.body.insns {
+        for owner in drafter.owners_of(insn.addr) {
+            let points = drafter.sync.get_view(owner) ?? continue
+            let is_point = owner == insn.addr || points.contains(insn.addr)
+            if is_point { required.insert(insn.addr) } else { forbidden.insert(insn.addr) }
+        }
+    }
+    dev.verify.chosen_points(leaf, drafter.original.program, required, forbidden)?
+}
+
+/// Writes the file that starts at `start`. Code that would be in it twice becomes another of `tails`.
+priv fn Drafter.write(
+    drafter: Drafter,
+    leaf: dev.verify.Leaf,
+    start: i64,
+    mut tails: Set<i64>,
+    sync: Set<i64>,
+    costs: Map<i64, i64>,
+) -> (str, Set<i64>) fails { dev.Failure } {
+    let name = drafter.files.get_cloned(start) ?? drafter.original.names.get_cloned(start) ?? unnamed(start)
+    for _ in 0..MOST_ROUNDS {
+        let area = Area.new(leaf, start, tails, sync, drafter.original.impossible)
+        let writer = Writer.new(area, drafter.places, costs, drafter.files, drafter.original.rom.len().to_u32())
+        writer.write_all()?
+        let twice: Option<(u64, i64)> = .None
+        for address in writer.times.keys_view() {
+            if (writer.times.get_cloned(address) ?? 0) < 2 || address == start { continue }
+            if area.is_in_loop(address) || asks_for_flags(leaf, address) { continue }
+            let size = area.reach(address, []).len()
+            if size > LEAST_SHARED && (twice is .None || twice is .Some(known) && known < (size, address)) {
+                twice = .Some((size, address))
+            }
+        }
+        if twice is .Some((_, address)) {
+            tails.insert(address)
+            continue
+        }
+        tidy(mut writer.lines)
+        return (file_text(writer, name), writer.used.clone())
+    }
+    fail dev.Failure { message: "too much code would be there twice" }
+}
+
+/// Makes a function of code that others already end in: its file only needs another name.
+priv fn Drafter.promote(drafter: Drafter, entry: i64) needs { std.sys.Fs } fails { dev.Failure } {
+    let name = drafter.files.get_cloned(entry) ?? ""
+    let known = drafter.original.names.get_cloned(entry) ?? ""
+    if name != known {
+        let address = translator.hex06(entry)
+        fail dev.Failure { message: "tail_$address calls it $name: add that for $address to db/names/functions.txt" }
+    }
+    let path = path_of(entry, false)
+    dev.system.write_text(path_of(entry, true), dev.system.read_text(path)?)?
+    std.sys.Fs.remove(path) catch { error => fail dev.system.failed(error) }
+}
+
+/// Drafts a function, after those that start inside its code, and the code that it shares.
+priv fn Drafter.draft(
+    mut drafter: Drafter,
+    code: dev.verify.Code,
+    entry: i64,
+) needs { std.sys.Fs } fails { dev.Failure } {
+    if drafter.sync.contains(entry) { return }
+    let problems = drafter.checkable.problems(entry)
+    if !problems.is_empty() { fail dev.Failure { message: std.text.join(problems, "; ") } }
+    let function = code.function(entry) ?? fail dev.Failure { message: "not a function in the analysis" }
+    let leaf = dev.verify.Leaf.new(function)
+    for back in 1..=leaf.body.insns.len() {
+        let address = leaf.body.insns[leaf.body.insns.len() - back].addr
+        if address != entry && code.function(address).is_some() { drafter.draft(code, address)? }
+    }
+    let points = drafter.sync_points(leaf)?
+    let sync: Set<i64> = [entry]
+    for point in points { sync.insert(point) }
+    let costs: Map<i64, i64> = []
+    let body = drafter.original.program.function_body(leaf.body, "") catch {
+        error => fail dev.verify.failed(move error)
+    }
+    for cost in body.costs { costs.insert(cost.addr, cost.cost) }
+
+    if drafter.files.contains(entry) {
+        drafter.promote(entry)?
+        drafter.sync.insert(entry, points)
+        drafter.drafted.push(entry)
+        return
+    }
+    let tails = drafter.tails(leaf)
+    let drafts: Vec<Draft> = []
+    let work: Vec<i64> = [entry]
+    while work.try_pop() is .Some(start) {
+        let is_known = drafter.files.contains(start) || drafts.view_of().any({ draft => draft.address == start })
+        if is_known { continue }
+        let (text, used) = drafter.write(leaf, start, mut tails, sync, costs)?
+        let name = drafter.original.names.get_cloned(start) ?? unnamed(start)
+        drafts.push(Draft { address: start, is_function: start == entry, name, text })
+        work.append_copy(used.items())
+    }
+    for draft in drafts {
+        dev.system.write_text(path_of(draft.address, draft.is_function), draft.text)?
+        drafter.files.insert(draft.address, draft.name.clone())
+    }
+    drafter.sync.insert(entry, points)
+    drafter.drafted.push(entry)
+}
+
+/// Adds the drafted functions to the list of those that replace translated ones, which is in order.
+priv fn Drafter.list_drafted(drafter: Drafter) needs { std.sys.Fs } fails { dev.Failure } {
+    let lines = dev.system.read_text(REPLACEMENTS)?.lines()
+    for entry in drafter.drafted {
+        let points = [translator.hex06(point) for point in drafter.sync.get_cloned(entry) ?? []]
+        lines.push("${translator.hex06(entry)} sync=${std.text.join(points, ",")}")
+    }
+    lines.sort()
+    dev.system.write_text(REPLACEMENTS, "${std.text.join(lines, "\n")}\n")?
+}
+
+/// Drafts the functions named. Those it cannot draft stay translated.
+pub fn run(arguments: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+    let original = dev.verify.Original.read()?
+    let code = original.code()?
+    let owners: Map<i64, Vec<i64>> = []
+    for function in code.functions {
+        for insn in function.body.insns {
+            let known = owners.remove(insn.addr) ?? []
+            known.push(function.entry())
+            owners.insert(insn.addr, known)
+        }
+    }
+    let files: Map<i64, str> = []
+    for file in dev.verify.HandFiles.read()?.all { files.insert(file.address, file.name.clone()) }
+    let drafter = Drafter {
+        original,
+        checkable: dev.verify.Checkable.new(code, original.rom.len()),
+        places: NamedPlaces.new(dev.names.places()?, original.names),
+        owners,
+        sync: original.sync.clone(),
+        files,
+        drafted: [],
+        refused: [],
+    }
+    for argument in arguments {
+        let entry = translator.parse_hex(argument) catch { error => fail dev.verify.failed(move error) }
+        drafter.draft(code, entry) catch { dev.Failure { message } =>
+            drafter.refused.push("${translator.hex06(entry)}: $message")
+        }
+    }
+    drafter.list_drafted()?
+    let refused = std.text.join(["refused $why\n" for why in drafter.refused], "")
+    dev.system.print("${refused}drafted ${drafter.drafted.len()}, refused ${drafter.refused.len()}\n")?
+}

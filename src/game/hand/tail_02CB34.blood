@@ -1,0 +1,59 @@
+namespace game
+
+pub fn routine_70_start_dive(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    level_object.SUBSTATE.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_70_start_held(mut m)?
+    }
+    m.cpu.d[0].set_byte(0x38)
+    m.flags_move(0x38u8)
+    m.charge(70 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x02CF88)?
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 140)
+    m.call(code.SEGMENT_ANGLE_TO_OBJECT, 0x02CF92)?
+    m.cpu.d[3].set_long(0x0A0000)
+    m.flags_move(0x0A0000u32)
+    m.charge(84 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x02CF9E)?
+    let object = m.cpu.a[0].long()
+    let fine_x = m.cpu.d[0].long()
+    let new_velocity_x = fine_x >> 8
+    m.cpu.d[0].set_long(new_velocity_x)
+    m.flags_move(new_velocity_x)
+    m.cpu.c.set(fine_x >> 7 & 1 != 0)
+    m.cpu.x.set(fine_x >> 7 & 1 != 0)
+    m.charge(56 + 112)
+    m.sync(0x02CFA0)?
+    let fine_y = m.cpu.d[1].long()
+    let new_velocity_y = fine_y >> 8
+    object_slot.VELOCITY_Y.write(mut m, object, new_velocity_y.to_u16())
+    object_slot.VELOCITY_X.write(mut m, object, new_velocity_x.to_u16())
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 0x0C)
+    object_slot.FRAME.write(mut m, object, 6)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.cpu.x.set(fine_y >> 7 & 1 != 0)
+    m.flags_move(velocity_x)
+    m.cpu.d[1].set_long(new_velocity_y)
+    m.charge(56 + 112 + 84 + 84 + 112 + 112 + 112 + 140 + 84)
+    if velocity_x.to_i16() < 0 {
+        m.charge(70)
+        return routine_70_dive(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x02CFC8)?
+    let frame = object_slot.FRAME.read(mut m, object)
+    object_slot.FRAME.write(mut m, object, frame.wrapping_add(7))
+    m.flags_add(frame, 7)
+    m.charge(112)
+    routine_70_dive(mut m)?
+}

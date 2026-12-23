@@ -1,0 +1,196 @@
+/// What the flags stand for while a draft compares values instead.
+namespace dev.draft
+
+/// What set N, V and C, and Z unless a bit test did.
+pub enum Setter {
+    /// Something that went two ways, or that came before the draft starts.
+    Unknown
+    /// The function called last.
+    Answer
+    Result(Value)
+    Compare { left: Value, right: Value }
+    Sum { left: Value, right: Value, result: Value }
+    Difference { left: Value, right: Value, result: Value }
+    /// With what C and V are, as conditions. A rotation leaves X alone.
+    Shift { result: Value, carry: str, overflow: str, is_rotation: bool }
+}
+
+pub struct Bit { pub value: Value, pub mask: str }
+
+pub struct Flags {
+    pub main: Setter = .Unknown
+    pub is_written: bool = true
+    /// What set X, if that is not `main` and X is not yet written.
+    pub older: Option<Setter> = .None
+    /// The bit test since `main`.
+    pub bit: Option<Bit> = .None
+    pub is_bit_written: bool = false
+}
+
+pub fn Setter.sets_x(setter: Setter) -> bool {
+    setter is .Sum { .. } | .Difference { .. } | .Shift { is_rotation: false, .. }
+}
+
+pub fn Flags.set(mut flags: Flags, move setter: Setter) {
+    if setter.sets_x() {
+        flags.older = .None
+    } else if flags.main.sets_x() && !flags.is_written {
+        flags.older = .Some(flags.main.clone())
+    }
+    flags.main = setter
+    flags.is_written = false
+    flags.bit = .None
+}
+
+pub fn Flags.set_bit(mut flags: Flags, move value: Value, move mask: str) {
+    flags.bit = .Some(Bit { value, mask })
+    flags.is_bit_written = false
+}
+
+/// The values that writing the flags or a condition may still need.
+pub fn Flags.texts(flags: Flags) -> Vec<str> {
+    let texts = flags.main.texts()
+    if flags.older is .Some(older) { texts.append_move(older.texts()) }
+    if flags.bit is .Some(bit) {
+        texts.push(bit.value.text.clone())
+        texts.push(bit.mask.clone())
+    }
+    texts
+}
+
+priv fn Setter.texts(setter: Setter) -> Vec<str> {
+    match setter {
+        .Unknown | .Answer => [],
+        .Result(result) => [result.text.clone()],
+        .Compare { left, right } => [left.text.clone(), right.text.clone()],
+        .Sum { left, right, result } | .Difference { left, right, result } => {
+            [left.text.clone(), right.text.clone(), result.text.clone()]
+        }
+        .Shift { result, carry, overflow, .. } => [result.text.clone(), carry.clone(), overflow.clone()],
+    }
+}
+
+priv fn pair(left: Value, right: Value) -> str {
+    let is_plain = left.number.is_none() || right.number.is_none()
+    "${left.typed()}, ${if is_plain && left.number.is_none() { right.text.clone() } else { right.typed() }}"
+}
+
+priv fn Setter.statements(setter: Setter, live: u8) -> Vec<str> {
+    match setter {
+        .Unknown | .Answer => [],
+        .Result(result) => ["m.flags_move(${result.typed()})"],
+        .Compare { left, right } => ["m.flags_cmp(${pair(left, right)})"],
+        .Sum { left, right, .. } => ["m.flags_add(${pair(left, right)})"],
+        .Difference { left, right, .. } => ["m.flags_sub(${pair(left, right)})"],
+        .Shift { result, carry, overflow, .. } => {
+            let statements: Vec<str> = []
+            if live & NZVC != 0 { statements.push("m.flags_move(${result.typed()})") }
+            if live & C != 0 { statements.push("m.cpu.c.set($carry)") }
+            if live & V != 0 && !overflow.is_empty() { statements.push("m.cpu.v.set($overflow)") }
+            if live & X != 0 && setter.sets_x() { statements.push("m.cpu.x.set($carry)") }
+            statements
+        }
+    }
+}
+
+/// Statements that put in the machine what is not there yet of the flags in `live`.
+pub fn Flags.written(mut flags: Flags, live: u8) -> Vec<str> {
+    let statements: Vec<str> = []
+    if live & X != 0 && flags.older is .Some(older) {
+        statements.append_move(older.statements(if older is .Shift { .. } { X } else { live }))
+        flags.older = .None
+        flags.is_written = false
+    }
+    let needed = live & (if flags.bit.is_some() { N | V | C } else { NZVC })
+    if flags.main.sets_x() { needed = needed | live & X }
+    if needed != 0 && !flags.is_written {
+        statements.append_move(flags.main.statements(live))
+        flags.is_written = true
+        flags.is_bit_written = false
+    }
+    if live & Z != 0 && !flags.is_bit_written && flags.bit is .Some(bit) {
+        statements.push("m.cpu.z.set(${bit.value.text} & ${bit.mask} == 0)")
+        flags.is_bit_written = true
+    }
+    statements
+}
+
+priv fn equality(is_equal: bool) -> str { if is_equal { "==" } else { "!=" } }
+
+/// What a branch on the 68000's condition number `condition` asks, in terms of values. None if no value tells.
+pub fn Flags.question(flags: Flags, condition: u8) -> Option<str> {
+    let holds = condition & 1 == 1
+    let kind = condition >> 1
+    if kind == 3 && flags.bit is .Some(bit) {
+        return .Some("${bit.value.text} & ${bit.mask} ${equality(holds)} 0")
+    }
+    let signed = ["", "", "", "", "", "", if holds { "<" } else { ">=" }, if holds { "<=" } else { ">" }]
+    let unsigned = ["", if holds { "<=" } else { ">" }, if holds { "<" } else { ">=" }]
+    let minus = if holds { "<" } else { ">=" }
+    match flags.main {
+        .Unknown => .None,
+        .Answer => answer(kind, holds),
+        .Result(result) => match kind {
+            1 | 3 => .Some("${result.text} ${equality(holds)} 0"),
+            5 | 6 => .Some("${result.signed()} $minus 0"),
+            7 => .Some("${result.signed()} ${signed[7]} 0"),
+            _ => .None,
+        },
+        .Shift { result, carry, overflow, .. } => match kind {
+            3 => .Some("${result.text} ${equality(holds)} 0"),
+            5 => .Some("${result.signed()} $minus 0"),
+            6 if overflow.is_empty() => .Some("${result.signed()} $minus 0"),
+            2 => .Some(if holds { carry.clone() } else { carry.replace("!= 0", "== 0") }),
+            _ => .None,
+        },
+        .Sum { left, right, result } => match kind {
+            3 => .Some("${result.text} ${equality(holds)} 0"),
+            5 => .Some("${result.signed()} $minus 0"),
+            2 => .Some("${result.text} ${unsigned[2]} ${left.text}"),
+            6 | 7 if left.size < 4 => {
+                .Some("${wide(left, true)} + ${wide(right, true)} ${signed[kind.to_u64()]} 0")
+            }
+            _ => .None,
+        },
+        .Compare { left, right } => match kind {
+            5 => .Some("${atom(left.text)}.wrapping_sub(${right.text}).to_i${bits_of(left.size)}() $minus 0"),
+            _ => compared(left, right, kind, signed, unsigned, holds),
+        },
+        .Difference { left, right, result } => match kind {
+            3 => .Some("${result.text} ${equality(holds)} 0"),
+            5 => .Some("${result.signed()} $minus 0"),
+            _ => compared(left, right, kind, signed, unsigned, holds),
+        },
+    }
+}
+
+priv fn compared(
+    left: Value,
+    right: Value,
+    kind: u8,
+    signed: [str; 8],
+    unsigned: [str; 3],
+    holds: bool,
+) -> Option<str> {
+    match kind {
+        1 | 2 => .Some("${left.text} ${unsigned[kind.to_u64()]} ${right.text}"),
+        3 => .Some("${left.text} ${equality(holds)} ${right.text}"),
+        6 | 7 => .Some("${left.signed()} ${signed[kind.to_u64()]} ${right.signed()}"),
+        _ => .None,
+    }
+}
+
+/// As [[Flags.question]], for the flags that a function left as its answer.
+priv fn answer(kind: u8, holds: bool) -> Option<str> {
+    let not = if holds { "" } else { "!" }
+    match kind {
+        2 => .Some("${not}m.cpu.c.is_set()"),
+        3 => .Some("${not}m.cpu.z.is_set()"),
+        4 => .Some("${not}m.cpu.v.is_set()"),
+        5 => .Some("${not}m.cpu.n.is_set()"),
+        6 => .Some("m.cpu.n.is_set() ${equality(!holds)} m.cpu.v.is_set()"),
+        1 if holds => .Some("m.cpu.c.is_set() || m.cpu.z.is_set()"),
+        1 => .Some("!m.cpu.c.is_set() && !m.cpu.z.is_set()"),
+        _ => .None,
+    }
+}

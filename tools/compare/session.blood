@@ -106,12 +106,12 @@ priv fn Session.compare_all(
         say("only $valid valid generated states after $attempts attempts $cap")
         fail Refused { reason: "not_enough_valid_states" }
     }
-    let Summary { insns, edges, rarest_edge } = s.coverage.report(s.runner.case)?
+    let Summary { insns, edges, rarest_edge, declared } = s.coverage.report(s.runner.case)?
     s.coverage.report_perturbed()?
     s.coverage.report_counters(s.runner.case)
     let insns_total = s.runner.case.insns.len()
     let edges_total = s.runner.case.edges.len()
-    let covered = "insns=$insns insns_total=$insns_total edges=$edges edges_total=$edges_total"
+    let covered = "insns=$insns insns_total=$insns_total edges=$edges edges_total=$edges_total declared=$declared"
     "valid=${s.generated.valid} $covered rarest_edge=$rarest_edge"
 }
 

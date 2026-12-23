@@ -1,0 +1,11 @@
+namespace game
+
+priv const CHOICE_BRANCHES_02C94A: u32 = 0x02C954
+
+pub fn routine_70_choice(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(28 + 84 + 98)
+    m.jump(CHOICE_BRANCHES_02C94A.wrapping_add(sign_extended(substate.to_u16())), 0x02C950)
+}

@@ -48,7 +48,14 @@ pub struct Insn {
 
 @repr(C)
 @derive(Copy, std.Json)
-pub struct Edge { pub from: u32, pub to: u32, pub is_dead: bool }
+pub struct Edge {
+    pub from: u32
+    pub to: u32
+    /// No run takes it.
+    pub is_dead: bool
+    /// Someone says so; nothing proves it.
+    pub is_declared: bool
+}
 
 /// How often a loop repeats.
 @derive(Copy, Eq, Ord, std.Json)

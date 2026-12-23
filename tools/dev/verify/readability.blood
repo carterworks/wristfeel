@@ -258,7 +258,7 @@ priv fn sites_and_costs(source: Vec<Token>) -> Set<u64> {
     for step in steps(source) {
         let name = source[step.name].text
         if name is "sync" | "charge" { add_arguments(step, mut exempt) }
-        if !(name is "jump" | "call" | "divide_by_zero") { continue }
+        if !(name is "jump" | "call" | "divide_by_zero" | "impossible") { continue }
         for index in 0..step.arguments.len() {
             let Span { start, end } = step.arguments[index]
             if index == 0 && lone_number(source, start, end).is_none() { continue }

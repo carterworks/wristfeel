@@ -1,0 +1,161 @@
+/// The names in db/names for the addresses and offsets of a function. Scenes share RAM and objects share offsets,
+/// so one place has several names: the best is the one whose evidence is nearest to the function.
+namespace dev.draft
+
+/// What any object in a slot has.
+const OBJECT_FIELDS: [str; 2] = ["object_slot", "level_object"]
+const PLAYER_FIELDS: str = "player_object_layout"
+const SOUND_FIELDS: str = "sound_channel"
+const PLAYER_CODE_START: i64 = 0x01_4E00
+const PLAYER_CODE_END: i64 = 0x01_FC00
+const SOUND_CODE_START: i64 = 0x0C_8000
+/// How the name of a structure ends when it is that of one variable.
+const LAYOUT: str = "_layout"
+
+pub struct NamedPlaces {
+    all: Vec<dev.names.Named>
+    /// The addresses that the evidence of each cites.
+    cited: Vec<Vec<i64>>
+    functions: view Map<i64, str>
+}
+
+/// Of the names for a place, the lowest is the best.
+@derive(Copy, Eq, Ord)
+priv struct Rank { is_elsewhere: bool, fit: u64, distance: i64, index: u64 }
+
+/// The code that names are for.
+@derive(Copy)
+pub struct Scope { pub start: i64, pub end: i64 }
+
+pub fn Scope.is_player(scope: Scope) -> bool { scope.start >= PLAYER_CODE_START && scope.start < PLAYER_CODE_END }
+
+priv fn Scope.distance(scope: Scope, address: i64) -> i64 {
+    if address < scope.start { scope.start - address } else { std.num.max(address - scope.end, 0) }
+}
+
+priv fn cited_addresses(evidence: str) -> Vec<i64> {
+    let found: Vec<i64> = []
+    let start: u64 = 0
+    for at in 0..=evidence.len() {
+        if at < evidence.len() && std.text.is_ascii_alnum(evidence.byte(at)) { continue }
+        if at - start == 6 && (try translator.parse_hex(evidence[start..at])) is .Ok(address) { found.push(address) }
+        start = at + 1
+    }
+    found
+}
+
+pub fn NamedPlaces.new(move all: Vec<dev.names.Named>, functions: Map<i64, str>) -> NamedPlaces {
+    let cited = [cited_addresses(place.evidence) for place in all]
+    NamedPlaces { all, cited, functions }
+}
+
+priv fn NamedPlaces.rank(places: NamedPlaces, scope: Scope, index: u64, fit: u64) -> Rank {
+    let distance = std.i64.MAX
+    for address in places.cited[index] { distance = std.num.min(distance, scope.distance(address)) }
+    Rank { is_elsewhere: distance != 0, fit, distance, index }
+}
+
+pub fn NamedPlaces.function(places: NamedPlaces, address: i64) -> Option<str> {
+    .Some("code.${std.text.upper(places.functions.lookup(address)?)}")
+}
+
+/// A constant for the address in ROM, if it has a name.
+pub fn NamedPlaces.rom(places: NamedPlaces, address: i64) -> Option<str> {
+    if places.function(address) is .Some(name) { return .Some(name) }
+    for place in places.all {
+        if place.kind == .Rom && place.start.to_i64() == address { return .Some(std.text.upper(place.name)) }
+    }
+    .None
+}
+
+/// An address as a name and what to add to it.
+pub struct Address { pub name: str, pub offset: u32 }
+
+/// Something to read or write at a fixed address.
+pub enum Target {
+    /// Name.read(mut m)
+    Variable(str)
+    /// Name.read(mut m, base)
+    Field { name: str, base: str }
+    At(Address)
+}
+
+priv fn constant(place: dev.names.Named) -> str {
+    "${std.text.upper(place.name)}${if place.is_value { ".address" } else { "" }}"
+}
+
+/// The field of `structure` at `offset`: one value of `size` bytes, or anything if that is None.
+priv fn NamedPlaces.field_of(places: NamedPlaces, structure: str, offset: u64, size: Option<u8>) -> Option<str> {
+    for place in places.all {
+        if place.kind != .Field || place.start != offset || place.group != structure { continue }
+        if size is .Some(size) && !(place.is_value && place.bytes == .Some(size.to_u64())) { continue }
+        return .Some("$structure.${std.text.upper(place.name)}")
+    }
+    .None
+}
+
+/// The best name for `size` bytes of RAM at `address`; for the address alone, `size` is None.
+pub fn NamedPlaces.ram(places: NamedPlaces, scope: Scope, address: u32, size: Option<u8>) -> Target {
+    let best: Option<Rank> = .None
+    for index in 0..places.all.len() {
+        let place = places.all[index]
+        let start = place.start.to_u32()
+        if place.kind != .Variable || address < start || address >= start + (place.bytes ?? 1).to_u32() { continue }
+        let offset = (address - start).to_u64()
+        let is_whole = offset == 0 && place.is_value && size is .Some(size) && place.bytes == .Some(size.to_u64())
+        let has_field = places.field_of("${place.name}$LAYOUT", offset, size).is_some()
+        let fit: u64 = if is_whole { 0 } else if has_field && size.is_some() { 1 } else if offset == 0 { 2 } else { 3 }
+        let rank = places.rank(scope, index, fit)
+        if best is .Some(known) && known <= rank { continue }
+        best = .Some(rank)
+    }
+    let .Some(Rank { fit, index, .. }) = best else {
+        return .At(Address { name: "UNNAMED_${translator.hex06(address.to_i64())}", offset: 0 })
+    }
+    let place = places.all[index]
+    let offset = address - place.start.to_u32()
+    if fit == 0 { return .Variable(std.text.upper(place.name)) }
+    if offset > 0 || fit == 1 {
+        if places.field_of("${place.name}$LAYOUT", offset.to_u64(), size) is .Some(name) {
+            return .Field { name, base: constant(place) }
+        }
+    }
+    .At(Address { name: constant(place), offset })
+}
+
+/// The best name for the field at `offset` of what the address register `register` points at, and whether it is a
+/// value of `size` bytes. `base` is the constant that the register holds, if it holds one.
+pub fn NamedPlaces.field(
+    places: NamedPlaces,
+    scope: Scope,
+    register: u8,
+    base: str,
+    offset: u64,
+    size: u8,
+) -> Option<(str, bool)> {
+    let best: Option<(Rank, bool)> = .None
+    let of_base = "${std.text.ascii_lower_str(base)}$LAYOUT"
+    let is_object = register == 0 || register == 1 || register == 5
+    for index in 0..places.all.len() {
+        let place = places.all[index]
+        if place.kind != .Field || place.start != offset { continue }
+        let is_value = place.is_value && place.bytes == .Some(size.to_u64())
+        let known: u64 = if place.group == of_base {
+            0
+        } else if register == 5 && scope.start >= SOUND_CODE_START && place.group == SOUND_FIELDS {
+            1
+        } else if register == 0 && scope.is_player() && place.group == PLAYER_FIELDS {
+            1
+        } else {
+            2 + (OBJECT_FIELDS.find_index({ name => name == place.group }) ?? 2)
+        }
+        let rank = places.rank(scope, index, known + (if is_value { 0 } else { 8 }))
+        if known <= 1 { rank.is_elsewhere = false }
+        if rank.is_elsewhere && !is_object { continue }
+        if best is .Some((other, _)) && other <= rank { continue }
+        best = .Some((rank, is_value))
+    }
+    let (rank, is_value) = best?
+    let place = places.all[rank.index]
+    .Some(("${place.group}.${std.text.upper(place.name)}", is_value))
+}

@@ -65,7 +65,13 @@ pub struct Coverage {
 }
 
 @derive(Copy)
-pub struct Summary { pub insns: u64, pub edges: u64, pub rarest_edge: u64 }
+pub struct Summary {
+    pub insns: u64
+    pub edges: u64
+    pub rarest_edge: u64
+    /// The edges that no run takes only because someone says so.
+    pub declared: u64
+}
 
 pub fn Coverage.new(case: Case, least_states: u64) -> Coverage {
     let ways: Vec<Ways> = []
@@ -256,14 +262,16 @@ pub fn Coverage.report(c: Coverage, case: Case) -> Summary needs { std.sys.Stdio
     let rarest_edge = c.rarest_edge(case)
     if problems.is_proof_wrong {
         let kinds = "a state (generated, focused or directed) reached an edge, instruction, loop count or zero divisor"
-        say("$kinds the tool proved impossible: the proof is wrong")
+        say("$kinds the tool proved impossible, or that is declared so: that is wrong")
     }
     let reached = "insns=$insns/${case.insns.len()} edges=$edges/${case.edges.len()}"
     let least = "min_edge_states=${c.least_states} min_edge_roots=${c.least_roots}"
     say("coverage $reached $least rarest_edge_states=$rarest_edge (generated states only)")
     if problems.is_proof_wrong { fail Refused { reason: "proof_contradicted" } }
     if problems.is_missing { fail Refused { reason: "coverage" } }
-    Summary { insns, edges, rarest_edge }
+    let declared: u64 = 0
+    for edge in case.edges { if edge.is_declared { declared += 1 } }
+    Summary { insns, edges, rarest_edge, declared }
 }
 
 priv fn Coverage.rarest_edge(c: Coverage, case: Case) -> u64 {
@@ -284,7 +292,7 @@ priv fn Coverage.report_insns(c: Coverage, case: Case, mut problems: Problems) -
         let address = hex6(case.insns[index].address)
         if case.insns[index].is_dead {
             let reached = generated + directed
-            say("instruction $address unreachable (proven), states reaching it=$reached")
+            say("instruction $address unreachable, states reaching it=$reached")
             if reached > 0 { problems.is_proof_wrong = true }
         } else if generated == 0 {
             problems.missing("instruction $address (generated states: 0, directed: $directed)")
@@ -307,7 +315,7 @@ priv fn Coverage.report_edges(c: Coverage, case: Case, mut problems: Problems) -
         let by_hand = c.ways[index].by_hand_roots.len()
         say("$name generated=$generated (focused=${c.ways[index].focused}) directed=$directed roots=$drawn+$by_hand")
         if edge.is_dead {
-            say("$name infeasible (proven), not required")
+            say("$name infeasible (${if edge.is_declared { "declared" } else { "proven" }}), not required")
             if generated + directed > 0 { problems.is_proof_wrong = true }
         } else if !(c.has_enough_states(index) && c.has_enough_roots(index)) {
             let sources = "($drawn generated, $by_hand writer lines, at most ${c.least_roots / 2} of them counted)"
