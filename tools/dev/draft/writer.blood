@@ -14,7 +14,11 @@ pub struct State {
     pub flags: Flags
     /// The clocks charged since the last sync point or call, if every way here has the same.
     pub since: Option<Vec<str>>
+    /// What was read from memory since the last write to it, each with the local that has it.
+    pub reads: Vec<Loaded>
 }
+
+pub struct Loaded { pub text: str, pub value: Value }
 
 pub struct OwnConstant { pub name: str, pub value: u32 }
 
@@ -50,7 +54,7 @@ const NEAR: i64 = 0x800
 
 const KEYWORDS: str = " type match loop move view fn if else for in while break continue return mut true false let region recur struct enum trait impl test needs fails provide defer linear "
 
-pub fn State.new() -> State { State { registers: [Held {} for _ in 0..16], flags: Flags {}, since: .None } }
+pub fn State.new() -> State { State { registers: [Held {} for _ in 0..16], flags: Flags {}, since: .None, reads: [] } }
 
 pub fn State.texts(state: State) -> Vec<str> {
     let texts = state.flags.texts()
@@ -87,7 +91,18 @@ pub fn Writer.new(
     }
 }
 
+/// Whether memory may be another after this statement.
+priv fn changes_memory(text: str) -> bool {
+    for step in ["write_", ".write(mut m", "m.push(", "m.sync(", "m.call("] { if text.contains(step) { return true } }
+    false
+}
+
 pub fn Writer.line(mut writer: Writer, text: str) {
+    if changes_memory(text) { writer.state.reads = [] }
+    if text.starts_with("let ") {
+        let name: str = text.split(" ")[1].clone()
+        writer.state.reads.retain { read => mentions(read.text, name) == 0 }
+    }
     writer.lines.push(Line { depth: writer.depth, text: text.clone() })
 }
 
@@ -113,6 +128,16 @@ pub fn Writer.bind(mut writer: Writer, hint: str, value: Value) -> Value {
     writer.line("let $name = ${value.text}")
     let low: Option<Low> = if value.is_fixed { value.low.clone() } else { .None }
     Value { text: name, size: value.size, low }
+}
+
+/// What is in memory, as the local that has it already or a new one.
+pub fn Writer.load(mut writer: Writer, read: Value, hint: str) -> Value {
+    if writer.state.reads.find_index({ known => known.text == read.text }) is .Some(place) {
+        return writer.state.reads[place].value.clone()
+    }
+    let value = writer.bind(hint, read)
+    writer.state.reads.push(Loaded { text: read.text.clone(), value: value.clone() })
+    value
 }
 
 /// The value as a number or the name of a local, for use in several places.
@@ -220,7 +245,7 @@ pub fn Writer.pointer(mut writer: Writer, register: u8) -> str {
     let base = writer.base(register)
     let whole = writer.register(register + 8, 4)
     if whole.text == base && !is_constant(base) { return base }
-    writer.bind("at_a$register", whole).text
+    writer.load(whole, "at_a$register").text
 }
 
 /// What the address register points at, as a local or a name of db/names. A draft reads it once.

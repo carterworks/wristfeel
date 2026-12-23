@@ -65,9 +65,22 @@ priv fn Writer.at_offset(mut writer: Writer, register: u8, offset: i32, size: u8
         return raw(size, writer.bind("place_before", place).text, "value")
     }
     let base = writer.base(register)
+    if writer.places.address_of(base) is .Some(start) {
+        let address = start + offset.to_u32()
+        let is_inside = if writer.places.ram(writer.scope, address, .Some(size)) is .At(Address { name, .. }) {
+            name == base
+        } else {
+            false
+        }
+        if !is_inside { return writer.at_address(address, size) }
+    }
     let found = writer.places.field(writer.scope, register, base, offset.to_u64(), size)
-    if found is .Some((name, is_value)) {
-        return if is_value { field(size, name, base) } else { raw(size, "$name.of($base)", hint_of(name)) }
+    if found is .Some(found) {
+        return match found {
+            .Value(name) => field(size, name, base),
+            .Part(name) => raw(size, "$name.of($base)", hint_of(name)),
+            .Offset(name) => raw(size, "$base.wrapping_add($name)", hint_of(name)),
+        }
     }
     if offset == 0 { return raw(size, base, "value") }
     let base = writer.pointer(register)
@@ -147,7 +160,7 @@ pub fn Writer.read(mut writer: Writer, operand: translator.EA, size: u8) -> Valu
         .Imm => Value.of_number(operand.value, size),
         _ => {
             let Access { read, hint, .. } = writer.access(operand, size)?
-            writer.bind(hint, read)
+            writer.load(read, hint)
         }
     }
 }

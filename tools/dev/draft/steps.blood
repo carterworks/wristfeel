@@ -14,13 +14,24 @@ priv fn is_register(operand: translator.EA) -> bool { operand.mode is .Dreg | .A
 /// An operand that is read, changed and written.
 priv struct Changed { value: Value, place: Option<Access> }
 
-priv fn Writer.open(mut writer: Writer, operand: translator.EA, size: u8) -> Changed fails { dev.Failure } {
+/// `is_by_number`: whether only numbers change it.
+priv fn Writer.open(
+    mut writer: Writer,
+    operand: translator.EA,
+    size: u8,
+    is_by_number: bool = true,
+) -> Changed fails { dev.Failure } {
     if is_register(operand) {
         let value = writer.register(operand.reg, size)
+        // Two numbers would make one that the original does not have.
+        if is_by_number && (value.number ?? 0) != 0 {
+            writer.write_register(operand.reg)
+            value = Value { text: register_text(operand.reg, size), size, is_fixed: false }
+        }
         return Changed { value: writer.named(value, "value"), place: .None }
     }
     let place = writer.access(operand, size)?
-    Changed { value: writer.bind(place.hint, place.read), place: .Some(place) }
+    Changed { value: writer.load(place.read, place.hint), place: .Some(place) }
 }
 
 /// Writes `text` where `changed` was read, and returns it as a local.
@@ -92,11 +103,9 @@ const TABLE_USERS: [(i64, u8, str); 6] = [
 priv fn Writer.table_hint(writer: Writer, insn: translator.Insn) -> str {
     let to = insn.dst ?? return "TABLE"
     if !is_register(to) {
-        if to.mode is .Disp && writer.places.field(writer.scope, to.reg, "", to.disp.to_u64(), 4) is .Some((name, _)) {
-            let parts = name.split(".")
-            return parts[parts.len() - 1].clone()
-        }
-        return "TABLE"
+        if to.mode != .Disp { return "TABLE" }
+        let found = writer.places.field(writer.scope, to.reg, "", to.disp.to_u64(), 4) ?? return "TABLE"
+        match found { .Value(name) | .Part(name) | .Offset(name) => return std.text.upper(hint_of(name)) }
     }
     let register = to.reg + (if to.mode == .Areg { 8 } else { 0 })
     let address = insn.next_addr()
@@ -162,10 +171,16 @@ priv fn Writer.step_sum(mut writer: Writer, insn: translator.Insn) fails { dev.F
     let to = destination(insn)?
     if to.mode == .Areg { return writer.step_address(insn, method)? }
     let amount = writer.read(source(insn)?, insn.size)?
-    amount = writer.named(amount, "amount")
-    let changed = writer.open(to, insn.size)?
+    let is_doubled = is_sum && to.mode == .Dreg && source(insn)? == to
+    amount = writer.named(amount, if is_doubled { "value" } else { "amount" })
+    let changed = if is_doubled {
+        Changed { value: amount.clone(), place: .None }
+    } else {
+        writer.open(to, insn.size, amount.number.is_some())?
+    }
     let left = changed.value.clone()
     let result = Value { text: "${atom(left.typed())}.$method(${amount.text})", size: insn.size }
+    if is_doubled { result.text = "${atom(left.typed())} << 1" }
     if is_sum && left.number.is_some() && amount.number.is_none() {
         result.text = "${amount.text}.$method(${left.text})"
     }
@@ -180,7 +195,7 @@ priv fn Writer.step_logic(mut writer: Writer, insn: translator.Insn, operator: s
     let to = destination(insn)?
     let right = writer.read(source(insn)?, insn.size)?
     right = writer.named(right, "mask")
-    let changed = writer.open(to, insn.size)?
+    let changed = writer.open(to, insn.size, right.number.is_some())?
     let left = changed.value.clone()
     let is_left_known = left.number.is_some()
     let text = if is_left_known {
