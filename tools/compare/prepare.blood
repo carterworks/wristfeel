@@ -89,7 +89,7 @@ priv fn Machine.apply_pins(mut m: Machine, pins: Pins) -> bool {
         }
         m.mark(offset, FIXED)
         if m.start.ram.byte(offset) != pin.value {
-            m.start.ram.put_byte(m.weights, offset, pin.value)
+            m.start.ram.put_byte(offset, pin.value)
             is_changed = true
         }
     }
@@ -146,7 +146,7 @@ priv fn Runner.repair(mut r: Runner, mut m: Machine, mut random: Random) -> bool
             value ^= pointer(value, read.size).wrapping_add(displacement) & 1
             let target = pointer(value, read.size).wrapping_add(displacement) & 0xFFFF_FFFE
             if is_ram(target) && target & 0xFFFF <= 0xFFF0 {
-                m.start.ram.put(m.weights, read.offset, value, read.size)
+                m.start.ram.put(read.offset, value, read.size)
                 m.mark(read.offset, REPAIRED)
                 r.about.repairs += 1
                 return true
@@ -175,7 +175,7 @@ priv fn Runner.mutate_reads(r: Runner, mut m: Machine, mut random: Random) -> bo
         m.mark(read.offset, MUTATED)
         if random.next() & 3 != 0 {
             let value = random.one_of(r.case.pool)
-            m.start.ram.put(m.weights, read.offset, value, read.size)
+            m.start.ram.put(read.offset, value, read.size)
             is_changed = true
         }
     }
@@ -196,7 +196,7 @@ priv fn Runner.alias(mut r: Runner, mut m: Machine, token: Token) -> bool needs 
         if m.reads.writes.has(index.to_u32()) { writes.push(index) }
     }
     if before.accesses.len() < 2 || writes.len() == 0 { return false }
-    let start = m.start
+    let cpu = m.start.cpu
     let random = numbers_for(m, token, 0xA11A_5ED2)
     for _ in 0..ALIAS_ATTEMPTS {
         let write = random.pick(writes)
@@ -210,7 +210,8 @@ priv fn Runner.alias(mut r: Runner, mut m: Machine, token: Token) -> bool needs 
             let is_alike = m.reads.access_count == before.accesses.len()
             if is_alike && overlap(m.reads.accesses[moved], m.reads.accesses[onto]) { return true }
         }
-        m.start = start
+        m.start.cpu = cpu
+        if r.moved_index is .Some(Read { offset, size, value }) { m.start.ram.put(offset, value, size) }
     }
     // The caller looks at what the last probe read. It succeeded before.
     let _ = r.can_run(mut m)
@@ -226,6 +227,7 @@ priv fn Runner.can_run(mut r: Runner, mut m: Machine) -> bool needs { Native } {
 priv fn Runner.move_access(
     mut r: Runner, mut m: Machine, before: Before, moved: u64, target: u32, mut random: Random,
 ) -> bool needs { Native } {
+    r.moved_index = .None
     let address = before.accesses[moved].address
     let is_register_first = random.flip()
     if is_register_first && m.move_register(address, target) { return true }
@@ -260,15 +262,16 @@ priv fn Runner.move_index(
     let Read { offset, size, .. } = random.pick(before.reads)
     if size == 4 || m.is_marked(offset, REPAIRED) { return false }
     let value = m.start.ram.get(offset, size)
-    m.start.ram.put(m.weights, offset, value.wrapping_add(1), size)
+    m.start.ram.put(offset, value.wrapping_add(1), size)
     let is_valid = r.can_run(mut m)
-    m.start.ram.put(m.weights, offset, value, size)
+    m.start.ram.put(offset, value, size)
     if !is_valid || m.reads.access_count != before.accesses.len() { return false }
     let address = before.accesses[moved].address
     let step = distance(m.reads.accesses[moved].address, address)
     let wanted = distance(target, address)
     if !(step == 1 || step == 2 || step == 4) || wanted % step != 0 { return false }
-    m.start.ram.put(m.weights, offset, value.wrapping_add((wanted / step).to_u32()), size)
+    m.start.ram.put(offset, value.wrapping_add((wanted / step).to_u32()), size)
+    r.moved_index = .Some(Read { offset, size, value })
     true
 }
 
@@ -315,7 +318,7 @@ priv fn Runner.divide_by_zero(mut r: Runner, mut m: Machine, mut random: Random)
 priv fn Machine.set_home(mut m: Machine, home: Home, value: u32) {
     match home {
         .Register(index) => m.start.cpu.d[index] = value,
-        .Ram(offset, size) => m.start.ram.put(m.weights, offset, value, size),
+        .Ram(offset, size) => m.start.ram.put(offset, value, size),
     }
 }
 

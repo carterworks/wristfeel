@@ -30,10 +30,14 @@ pub struct Tables {
     pub insns: [u32; 0x400]
     pub syncs: Places
     pub edge_count: u64
+    /// In the order of where they start.
     priv edges: [Link; 0x400]
+    /// The first edge of each instruction.
+    priv first_edge: [u32; 0x400]
+    /// Where each edge leads, and the loop that it goes back in, if it does.
+    pub leads_to: [u32; 0x400]
+    pub loop_of: [u32; 0x400]
     pub loop_count: u64
-    /// The edge back to the head of each loop.
-    pub loops: [Link; 0x400]
     /// Where it goes on in another function.
     priv direct_count: u64
     priv direct: [Link; 0x400]
@@ -65,9 +69,18 @@ pub fn Tables.fill(mut tables: Tables, case: Case) fails { Failure } {
     for place in 0..case.edges.len() {
         tables.edges[place] = Link { from: case.edges[place].from, to: case.edges[place].to }
     }
+    for place in 0..case.insns.len() {
+        let first = case.edges.find_index(|edge| edge.from >= case.insns[place].address) ?? case.edges.len()
+        tables.first_edge[place] = first.to_u32()
+    }
+    for edge in 0..case.edges.len() {
+        tables.leads_to[edge] = tables.place(case.edges[edge].to)
+        tables.loop_of[edge] = NOWHERE
+    }
     tables.loop_count = case.loops.len()
     for place in 0..case.loops.len() {
-        tables.loops[place] = Link { from: case.loops[place].back, to: case.loops[place].head }
+        let edge = tables.edge(tables.place(case.loops[place].back), case.loops[place].head)
+        if edge != NOWHERE { tables.loop_of[edge] = place.to_u32() }
     }
     for exit in case.exits { tables.add_exit(exit) }
     tables.divide_count = case.divides.len()
@@ -109,9 +122,14 @@ pub fn Tables.place(tables: Tables, address: u32) -> u32 {
     if low < tables.insn_count && tables.insns[low] == address { low.to_u32() } else { NOWHERE }
 }
 
-pub fn Tables.edge(tables: Tables, from: u32, to: u32) -> u32 {
-    for place in 0..tables.edge_count {
-        if tables.edges[place].from == from && tables.edges[place].to == to { return place.to_u32() }
+/// The edge from the instruction at `place` to the address `to`.
+@inline
+pub fn Tables.edge(tables: Tables, place: u32, to: u32) -> u32 {
+    let from = tables.insns[place]
+    let edge = tables.first_edge[place]
+    while edge.to_u64() < tables.edge_count && tables.edges[edge].from == from {
+        if tables.edges[edge].to == to { return edge }
+        edge += 1
     }
     NOWHERE
 }

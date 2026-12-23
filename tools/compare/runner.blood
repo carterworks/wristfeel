@@ -23,6 +23,8 @@ pub struct Runner {
     /// What the last run left.
     pub cpu: Cpu = Cpu {}
     pub about: About = About {}
+    /// What the last access moved by an index had there before.
+    priv moved_index: Option<Read> = .None
 }
 
 /// Runs one side from the start; any way out that the original has is fine.
@@ -78,12 +80,11 @@ priv fn Runner.run_both(mut r: Runner, mut m: Machine, token: Token) -> Outcome 
     let rewrite = try r.run(mut m, REWRITE)
     if rewrite is .Err(stop) { return .Different(.RewriteStopped(stop)) }
     m.keep_result(r.cpu)
-    if difference(m.runs[ORIGINAL], m.runs[REWRITE]) is .Some(found) { .Different(found) } else { .Same }
+    if difference(m.runs[ORIGINAL], m.runs[REWRITE], m.start.ram) is .Some(found) { .Different(found) } else { .Same }
 }
 
 priv fn Machine.keep_result(mut m: Machine, cpu: Cpu) {
     m.runs[m.side].cpu = cpu
-    m.runs[m.side].ram = m.ram
 }
 
 priv fn invalid(stop: Stop) -> Invalid {
@@ -103,9 +104,9 @@ pub fn Runner.ram_at(mut r: Runner, mut m: Machine, token: Token, index: u64) ->
     m.wanted_sync = index
     // They stop there, as they did before.
     let _ = try r.run(mut m, ORIGINAL)
-    let original = m.ram.bytes.to_vec()
+    let original = m.runs[ORIGINAL].ram.now(m.start.ram)
     let _ = try r.run(mut m, REWRITE)
-    let rewrite = m.ram.bytes.to_vec()
+    let rewrite = m.runs[REWRITE].ram.now(m.start.ram)
     m.is_sync_wanted = false
     m.is_perturbing = false
     [original, rewrite]

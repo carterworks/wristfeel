@@ -126,7 +126,7 @@ priv fn Machine.randomise(mut m: Machine, mut random: Random, case: Case) {
     // Close enough for either outcome of a test for the next refresh.
     cpu.refresh_deadline = cpu.cycles + (cpu.cycles >> 8 & 0xFFF)
     m.start.cpu = cpu
-    m.start.ram.randomise(m.weights, mut random)
+    m.start.ram.draw(random)
 }
 
 pub fn Machine.draw(mut m: Machine, token: Token, case: Case) {
@@ -156,7 +156,7 @@ priv fn Machine.apply(mut m: Machine, constraint: Constraint, token: Token) {
 }
 
 priv fn Machine.fix(mut m: Machine, offset: u32, value: u32, size: u8) {
-    m.start.ram.put(m.weights, offset, value, size)
+    m.start.ram.put(offset, value, size)
     for byte in 0u32..size.to_u32() { m.mark(offset.wrapping_add(byte), FIXED) }
 }
 

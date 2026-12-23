@@ -40,10 +40,10 @@ pub fn long_wait(original: Run) -> Option<Difference> {
     wait(original.syncs[count - 1].pc, 0, original.cpu.time() - original.syncs[count - 1].cpu.cycles)
 }
 
-pub fn difference(original: Run, rewrite: Run) -> Option<Difference> {
+pub fn difference(original: Run, rewrite: Run, start: Fill) -> Option<Difference> {
     let found = sync_difference(original, rewrite)
     if found is .Some(_) { return found }
-    let found_at_end = exit_difference(original, rewrite)
+    let found_at_end = exit_difference(original, rewrite, start)
     if found_at_end is .Some(_) { return found_at_end }
     if rewrite.has_extra_read { .Some(.ExtraRead(rewrite.extra_read)) } else { .None }
 }
@@ -91,11 +91,11 @@ priv fn cpu_at_end(run: Run) -> Cpu {
     cpu
 }
 
-priv fn exit_difference(original: Run, rewrite: Run) -> Option<Difference> {
+priv fn exit_difference(original: Run, rewrite: Run, start: Fill) -> Option<Difference> {
     if original.exit.kind != rewrite.exit.kind { return .Some(.ExitKind) }
     if original.exit.target != rewrite.exit.target { return .Some(.ExitTarget) }
     // The game ends there, so nobody sees what is left.
     if original.exit.kind == .DivideByZero { return .None }
-    let is_ram_same = original.ram.bytes == rewrite.ram.bytes
+    let is_ram_same = original.ram.difference(rewrite.ram, start) is .None
     cpu_difference(cpu_at_end(original), cpu_at_end(rewrite), is_ram_same, Moment { index: .None, pc: 0 })
 }

@@ -6,6 +6,8 @@ namespace compare
 pub extern service Native {
     /// Calls `compare_body` with a machine of `size` bytes, all zero.
     fn start(size: u64) -> i32 = "compare_start"
+    /// Picks the function that `call` runs both sides of. Returns whether this program has it.
+    fn choose(entry: u32) -> bool = "compare_choose"
     /// Runs a side until it returns or a callback stops it. After a minute without either, reports that and exits.
     fn call(token: u64, side: u32, mut m: Machine, mut cpu: Cpu) = "compare_call"
 }

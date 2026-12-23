@@ -41,7 +41,7 @@ pub fn print(found: Difference, token: Token, mut r: Runner, mut m: Machine) nee
             let ram = r.ram_at(mut m, token, index)
             print_ram(ram[0], ram[1])
         } else {
-            print_ram(m.runs[ORIGINAL].ram.bytes, m.runs[REWRITE].ram.bytes)
+            print_ram(m.runs[ORIGINAL].ram.now(m.start.ram), m.runs[REWRITE].ram.now(m.start.ram))
         }
     }
 }

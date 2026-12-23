@@ -1,7 +1,9 @@
-/// Work RAM, with two running sums that tell whether two copies are equal.
+/// Work RAM. A state touches little of it, so each line of it is made only when something first does.
 namespace compare
 
 pub const RAM_SIZE: u64 = 0x1_0000
+/// A line is eight words of eight bytes, the first byte lowest.
+priv const LINE_SIZE: u32 = 64
 
 /// What a byte at each offset is multiplied by in the sums.
 @repr(C)
@@ -15,50 +17,179 @@ pub fn Weights.fill(mut weights: Weights, seed: u64) {
     }
 }
 
+/// The lines that were made, forgotten all at once.
 @repr(C)
-@derive(Copy)
-pub struct Ram {
-    pub bytes: [u8; 0x1_0000]
-    pub sums: [u64; 2]
-}
-
-pub fn Ram.randomise(mut ram: Ram, weights: Weights, mut random: Random) {
-    for eight in 0u64..RAM_SIZE / 8 {
-        let value = random.next()
-        for index in 0u64..8 { ram.bytes[eight * 8 + index] = (value >> (index * 8)).to_u8() }
-    }
-    for which in 0u64..2 {
-        let sum: u64 = 0
-        for offset in 0u64..RAM_SIZE {
-            sum = sum.wrapping_add(weights.of[which][offset].wrapping_mul(ram.bytes[offset].to_u64()))
-        }
-        ram.sums[which] = sum
-    }
+priv struct Lines {
+    current: u32
+    of: [u32; 0x400]
+    count: u64
+    list: [u32; 0x400]
 }
 
 @inline
-pub fn Ram.byte(ram: Ram, offset: u32) -> u8 { ram.bytes[offset & 0xFFFF] }
+priv fn line_of(offset: u32) -> u32 { (offset & 0xFFFF) / LINE_SIZE }
+
+@inline
+priv fn byte_in(line: [u64; 8], at: u32) -> u8 { (line[at / 8 % 8] >> (at % 8 * 8)).to_u8() }
+
+@inline
+priv fn put_in(mut line: [u64; 8], at: u32, value: u8) {
+    let shift = at % 8 * 8
+    line[at / 8 % 8] = line[at / 8 % 8] & ~(0xFFu64 << shift) | value.to_u64() << shift
+}
+
+@inline
+priv fn Lines.has(lines: Lines, line: u32) -> bool { lines.of[line] == lines.current }
+
+priv fn Lines.add(mut lines: Lines, line: u32) {
+    lines.of[line] = lines.current
+    lines.list[lines.count] = line
+    lines.count += 1
+}
+
+/// Must come before anything else, because all is zero at first.
+priv fn Lines.clear(mut lines: Lines) {
+    lines.current += 1
+    lines.count = 0
+}
+
+/// The RAM a state starts from: random, but for what was put there.
+@repr(C)
+pub struct Fill {
+    priv random: Random
+    priv lines: Lines
+    priv words: [[u64; 8]; 0x400]
+}
+
+pub fn Fill.draw(mut fill: Fill, random: Random) {
+    fill.random = random
+    fill.lines.clear()
+}
+
+priv fn Fill.make(mut fill: Fill, line: u32) {
+    for index in 0u32..8 { fill.words[line][index] = fill.random.ahead((line * 8 + index).to_u64()) }
+    fill.lines.add(line)
+}
+
+/// Also right for a line that nothing has touched.
+pub fn Fill.byte(fill: Fill, offset: u32) -> u8 {
+    let at = offset & 0xFFFF
+    if fill.lines.has(line_of(at)) { return byte_in(fill.words[line_of(at)], at) }
+    (fill.random.ahead((at / 8).to_u64()) >> (at % 8 * 8)).to_u8()
+}
 
 /// Up to four bytes, the highest first.
-pub fn Ram.get(ram: Ram, offset: u32, size: u8) -> u32 {
+pub fn Fill.get(fill: Fill, offset: u32, size: u8) -> u32 {
     let value: u32 = 0
-    for index in 0u32..size.to_u32() { value = value << 8 | ram.byte(offset.wrapping_add(index)).to_u32() }
+    for index in 0u32..size.to_u32() { value = value << 8 | fill.byte(offset.wrapping_add(index)).to_u32() }
     value
 }
 
-pub fn Ram.put_byte(mut ram: Ram, weights: Weights, offset: u32, value: u8) {
+pub fn Fill.put_byte(mut fill: Fill, offset: u32, value: u8) {
     let at = offset & 0xFFFF
-    let change = value.wrapping_sub(ram.bytes[at]).to_u64()
+    if !fill.lines.has(line_of(at)) { fill.make(line_of(at)) }
+    put_in(mut fill.words[line_of(at)], at, value)
+}
+
+pub fn Fill.put(mut fill: Fill, offset: u32, value: u32, size: u8) {
+    let count = size.to_u32()
+    for index in 0u32..count {
+        fill.put_byte(offset.wrapping_add(index), (value >> (8 * (count - 1 - index))).to_u8())
+    }
+}
+
+/// The RAM of one run. Two running sums over what was written tell whether two runs from one state are equal.
+@repr(C)
+pub struct Ram {
+    pub sums: [u64; 2]
+    priv lines: Lines
+    priv words: [[u64; 8]; 0x400]
+}
+
+/// Goes back to what the state starts from.
+pub fn Ram.reset(mut ram: Ram) {
+    ram.sums = [0, 0]
+    ram.lines.clear()
+}
+
+priv fn Ram.make(mut ram: Ram, mut fill: Fill, line: u32) {
+    if !fill.lines.has(line) { fill.make(line) }
+    ram.words[line] = fill.words[line]
+    ram.lines.add(line)
+}
+
+@inline
+pub fn Ram.byte(mut ram: Ram, mut fill: Fill, offset: u32) -> u8 {
+    let at = offset & 0xFFFF
+    if !ram.lines.has(line_of(at)) { ram.make(mut fill, line_of(at)) }
+    byte_in(ram.words[line_of(at)], at)
+}
+
+/// Up to four bytes, the highest first.
+pub fn Ram.get(mut ram: Ram, mut fill: Fill, offset: u32, size: u8) -> u32 {
+    let value: u32 = 0
+    for index in 0u32..size.to_u32() {
+        value = value << 8 | ram.byte(mut fill, offset.wrapping_add(index)).to_u32()
+    }
+    value
+}
+
+pub fn Ram.put_byte(mut ram: Ram, mut fill: Fill, weights: Weights, offset: u32, value: u8) {
+    let at = offset & 0xFFFF
+    let change = value.wrapping_sub(ram.byte(mut fill, at)).to_u64()
     // The sums wrap at 2^64, but a byte's change at 2^8: they compare writes, not only what is left.
     for which in 0u64..2 {
         ram.sums[which] = ram.sums[which].wrapping_add(weights.of[which][at].wrapping_mul(change))
     }
-    ram.bytes[at] = value
+    put_in(mut ram.words[line_of(at)], at, value)
 }
 
-pub fn Ram.put(mut ram: Ram, weights: Weights, offset: u32, value: u32, size: u8) {
+pub fn Ram.put(mut ram: Ram, mut fill: Fill, weights: Weights, offset: u32, value: u32, size: u8) {
     let count = size.to_u32()
     for index in 0u32..count {
-        ram.put_byte(weights, offset.wrapping_add(index), (value >> (8 * (count - 1 - index))).to_u8())
+        let byte = (value >> (8 * (count - 1 - index))).to_u8()
+        ram.put_byte(mut fill, weights, offset.wrapping_add(index), byte)
     }
 }
+
+/// Becomes a copy of `other`.
+pub fn Ram.become(mut ram: Ram, other: Ram) {
+    ram.reset()
+    ram.sums = other.sums
+    for index in 0..other.lines.count {
+        let line = other.lines.list[index]
+        ram.words[line] = other.words[line]
+        ram.lines.add(line)
+    }
+}
+
+priv fn Ram.byte_now(ram: Ram, fill: Fill, offset: u32) -> u8 {
+    if ram.lines.has(line_of(offset)) { byte_in(ram.words[line_of(offset)], offset) } else { fill.byte(offset) }
+}
+
+/// The first offset where two runs from the same state differ, looking only at the lines `ram` has.
+priv fn Ram.difference_in_lines(ram: Ram, other: Ram, fill: Fill) -> Option<u32> {
+    let first: Option<u32> = .None
+    for index in 0..ram.lines.count {
+        let line = ram.lines.list[index]
+        if other.lines.has(line) && ram.words[line] == other.words[line] { continue }
+        let start = line * LINE_SIZE
+        for at in start..start + LINE_SIZE {
+            if ram.byte_now(fill, at) != other.byte_now(fill, at) {
+                first = .Some(std.num.min(first ?? at, at))
+                break
+            }
+        }
+    }
+    first
+}
+
+/// The first offset where two runs from the same state differ.
+pub fn Ram.difference(ram: Ram, other: Ram, fill: Fill) -> Option<u32> {
+    let one = ram.difference_in_lines(other, fill)
+    let two = other.difference_in_lines(ram, fill)
+    if one is .Some(one) && two is .Some(two) { return .Some(std.num.min(one, two)) }
+    if one is .Some(_) { one } else { two }
+}
+
+pub fn Ram.now(ram: Ram, fill: Fill) -> Vec<u8> { [ram.byte_now(fill, at) for at in 0u32..RAM_SIZE.to_u32()] }

@@ -59,6 +59,7 @@ pub fn run(mut m: Machine, arguments: Vec<str>) -> bool needs { Native, std.sys.
     let states = number_of(arguments[2])?
     if states == 0 { fail Failure { message: "no states to run" } }
     let rom = std.sys.Fs.read(ROM) catch { error => fail failure_of(error) }
+    if !Native.choose(case.entry) { fail Failure { message: "the program does not have ${hex6(case.entry)}" } }
     m.set_up(case, rom, seed)?
     let least_states = std.num.max(states / EDGE_SHARE, 2)
     let coverage = Coverage.new(case, least_states)

@@ -154,7 +154,7 @@ pub fn Trace.write(mut trace: Trace, address: u32, size: u8, place: u32) {
 
 /// Goes back from the edge and keeps the inputs of every decision on the way: what each needs, what that was
 /// computed from, and so on to the start. A byte of ROM is given by its address, so that is needed instead.
-pub fn Trace.pins(trace: Trace, case: Case, cpu: Cpu, ram: Ram) -> Pins {
+pub fn Trace.pins(trace: Trace, case: Case, cpu: Cpu, ram: Fill) -> Pins {
     let slice = Slice {}
     let step = trace.steps_to_edge
     while step > 0 {
@@ -219,7 +219,7 @@ priv fn writes_needed(slice: Slice, trace: Trace, writes: Span) -> bool {
     false
 }
 
-priv fn Slice.step_back(mut slice: Slice, trace: Trace, ram: Ram, effects: Effects, step: u64) {
+priv fn Slice.step_back(mut slice: Slice, trace: Trace, ram: Fill, effects: Effects, step: u64) {
     let reads = events_of(trace.reads, step)
     let writes = events_of(trace.writes, step)
     let active: Vec<Step> = []
@@ -255,7 +255,7 @@ priv fn Slice.step_back(mut slice: Slice, trace: Trace, ram: Ram, effects: Effec
     slice.flags |= effects.decides.flags
 }
 
-priv fn Slice.need_read(mut slice: Slice, trace: Trace, ram: Ram, index: u64) {
+priv fn Slice.need_read(mut slice: Slice, trace: Trace, ram: Fill, index: u64) {
     let read = trace.reads.list[index]
     for byte in 0u32..read.size.to_u32() {
         let offset = offset_in(read, byte)

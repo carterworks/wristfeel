@@ -17,25 +17,32 @@ priv struct Exits {
     tables: Vec<Vec<i64>>
 }
 
-/// The C file that holds the original, with every function it leaves for reporting that instead.
-pub fn original_source(translated: str, entry: i64) -> str {
-    let layout = compare.cpu_layout_check()
-    let source = "${translator.processor()}${compare.ORIGINAL_DECLARATIONS}$layout"
+/// A C file that holds the originals of these functions, with every function they leave for reporting that instead.
+pub fn original_source(functions: [Subject]) -> str {
+    let source = "${translator.processor()}${compare.ORIGINAL_DECLARATIONS}${compare.cpu_layout_check()}"
     let left_for: Vec<str> = []
-    for token in c_tokens(translated) {
-        if token.kind == .Word && token.text.starts_with("fn_") && token.text.len() == 9 { left_for.push(token.text.clone()) }
+    for function in functions {
+        for token in c_tokens(function.translated) {
+            let is_function = token.text.starts_with("fn_") && token.text.len() == 9
+            if token.kind == .Word && is_function { left_for.push(token.text.clone()) }
+        }
     }
     left_for.sort()
     left_for.dedup()
     for function in left_for {
         let target = function[3..]
-        source.push("\nvoid $function(struct cpu *c)\n{\n  verify_leaf_original_exit(c, 0x${target}u);\n}\n")
+        source.push("\nstatic void $function(struct cpu *c)\n{\n  verify_leaf_original_exit(c, 0x${target}u);\n}\n")
     }
-    let declared = translator.prototype(entry)
-    let wrapper = translator.wrapper("rewrite", entry).c_text()
-    let ending = compare.ending("orig_${translator.hex06(entry)}", "rewrite")
-    "$source\n$translated\n$declared\n$wrapper$ending"
+    for function in functions {
+        let wrapper = translator.wrapper(rewrite_name(function.entry), function.entry).c_text()
+        source.push("\n${function.translated}\n${translator.prototype(function.entry)}\n$wrapper")
+    }
+    source
 }
+
+pub fn original_name(entry: i64) -> str { "orig_${translator.hex06(entry)}" }
+
+pub fn rewrite_name(entry: i64) -> str { "rewrite_${translator.hex06(entry)}" }
 
 priv fn table_of(database: translator.Database, site: i64) -> Option<JumpTable> fails { translator.Error } {
     let found: Option<JumpTable> = .None
@@ -156,6 +163,7 @@ pub fn Original.case(
     }
     let Exits { exits, jump_targets, passed_tables, .. } = exits
     compare.Case {
+        entry: leaf.entry.to_u32(),
         insns: case_insns(leaf, facts, sync),
         edges: case_edges(leaf, facts),
         loops,
