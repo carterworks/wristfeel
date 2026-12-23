@@ -1,0 +1,64 @@
+/// Work RAM, with two running sums that tell whether two copies are equal.
+namespace compare
+
+pub const RAM_SIZE: u64 = 0x1_0000
+
+/// What a byte at each offset is multiplied by in the sums.
+@repr(C)
+pub struct Weights { priv of: [[u64; 0x1_0000]; 2] }
+
+pub fn Weights.fill(mut weights: Weights, seed: u64) {
+    let kinds: [u64; 2] = [0xA5A5_A5A5_A5A5_A5A5, 0x5A5A_5A5A_5A5A_5A5A]
+    for which in 0u64..2 {
+        let start = mix(seed ^ kinds[which])
+        for offset in 0u64..RAM_SIZE { weights.of[which][offset] = mix(start.wrapping_add(offset)) | 1 }
+    }
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Ram {
+    pub bytes: [u8; 0x1_0000]
+    pub sums: [u64; 2]
+}
+
+pub fn Ram.randomise(mut ram: Ram, weights: Weights, mut random: Random) {
+    for eight in 0u64..RAM_SIZE / 8 {
+        let value = random.next()
+        for index in 0u64..8 { ram.bytes[eight * 8 + index] = (value >> (index * 8)).to_u8() }
+    }
+    for which in 0u64..2 {
+        let sum: u64 = 0
+        for offset in 0u64..RAM_SIZE {
+            sum = sum.wrapping_add(weights.of[which][offset].wrapping_mul(ram.bytes[offset].to_u64()))
+        }
+        ram.sums[which] = sum
+    }
+}
+
+@inline
+pub fn Ram.byte(ram: Ram, offset: u32) -> u8 { ram.bytes[offset & 0xFFFF] }
+
+/// Up to four bytes, the highest first.
+pub fn Ram.get(ram: Ram, offset: u32, size: u8) -> u32 {
+    let value: u32 = 0
+    for index in 0u32..size.to_u32() { value = value << 8 | ram.byte(offset.wrapping_add(index)).to_u32() }
+    value
+}
+
+pub fn Ram.put_byte(mut ram: Ram, weights: Weights, offset: u32, value: u8) {
+    let at = offset & 0xFFFF
+    let change = value.wrapping_sub(ram.bytes[at]).to_u64()
+    // The sums wrap at 2^64, but a byte's change at 2^8: they compare writes, not only what is left.
+    for which in 0u64..2 {
+        ram.sums[which] = ram.sums[which].wrapping_add(weights.of[which][at].wrapping_mul(change))
+    }
+    ram.bytes[at] = value
+}
+
+pub fn Ram.put(mut ram: Ram, weights: Weights, offset: u32, value: u32, size: u8) {
+    let count = size.to_u32()
+    for index in 0u32..count {
+        ram.put_byte(weights, offset.wrapping_add(index), (value >> (8 * (count - 1 - index))).to_u8())
+    }
+}

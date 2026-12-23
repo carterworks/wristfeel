@@ -1,0 +1,17 @@
+/// What the harness writes; `ristar-dev verify` reads it.
+namespace compare
+
+pub fn say(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$line\n") catch {
+        error => std.sys.Stdio.eprintln("standard output: ${error.kind.message()}")
+    }
+}
+
+/// In at least `width` digits.
+pub fn hex(value: u32, width: u64) -> str {
+    let text = ""
+    std.text.push_hex_u64_upper(mut text, value.to_u64(), width)
+    text
+}
+
+pub fn hex6(address: u32) -> str { hex(address, 6) }

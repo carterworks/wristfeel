@@ -1,0 +1,144 @@
+/// The part of a case that the running functions need, where the callbacks from C can reach it.
+namespace compare
+
+/// The most instructions, edges, loops, exits or divides that a function may have.
+priv const MOST_PLACES: u64 = 0x400
+priv const MOST_NUMBERS: u64 = 0x1000
+
+/// A set of places. Whenever C calls Blood with a machine, each bool and enum in it is checked, those in lists too,
+/// so the lists only hold numbers.
+@repr(C)
+pub struct Places { priv of: [u64; 16] }
+
+@inline
+pub fn Places.has(places: Places, place: u32) -> bool { places.of[place / 64] >> (place % 64).to_u64() & 1 != 0 }
+
+@inline
+pub fn Places.add(mut places: Places, place: u32) { places.of[place / 64] |= 1u64 << (place % 64).to_u64() }
+
+pub fn Places.clear(mut places: Places) {
+    for index in 0u64..16 { places.of[index] = 0 }
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Link { pub from: u32, pub to: u32 }
+
+@repr(C)
+pub struct Tables {
+    pub insn_count: u64
+    pub insns: [u32; 0x400]
+    pub syncs: Places
+    pub edge_count: u64
+    priv edges: [Link; 0x400]
+    pub loop_count: u64
+    /// The edge back to the head of each loop.
+    pub loops: [Link; 0x400]
+    /// Where it goes on in another function.
+    priv direct_count: u64
+    priv direct: [Link; 0x400]
+    /// Those that run on into it.
+    pub falls: Places
+    /// The jumps to a computed address.
+    priv computed_count: u64
+    priv computed: [u32; 0x400]
+    pub divide_count: u64
+    pub divides: [u32; 0x400]
+    /// The divides by a data register, and which one.
+    pub with_register: Places
+    pub registers: [u8; 0x400]
+    pub pool_count: u64
+    pub pool: [u32; 0x1000]
+}
+
+pub fn Tables.fill(mut tables: Tables, case: Case) fails { Failure } {
+    for count in [case.insns.len(), case.edges.len(), case.loops.len(), case.exits.len(), case.divides.len()] {
+        if count > MOST_PLACES { fail Failure { message: "the function is too large for the harness" } }
+    }
+    if case.pool.len() > MOST_NUMBERS { fail Failure { message: "too many numbers for the harness" } }
+    tables.insn_count = case.insns.len()
+    for place in 0..case.insns.len() {
+        tables.insns[place] = case.insns[place].address
+        if case.insns[place].is_sync { tables.syncs.add(place.to_u32()) }
+    }
+    tables.edge_count = case.edges.len()
+    for place in 0..case.edges.len() {
+        tables.edges[place] = Link { from: case.edges[place].from, to: case.edges[place].to }
+    }
+    tables.loop_count = case.loops.len()
+    for place in 0..case.loops.len() {
+        tables.loops[place] = Link { from: case.loops[place].back, to: case.loops[place].head }
+    }
+    for exit in case.exits { tables.add_exit(exit) }
+    tables.divide_count = case.divides.len()
+    for place in 0..case.divides.len() {
+        let divide = case.divides[place]
+        tables.divides[place] = divide.site
+        if divide.register is .Some(register) {
+            tables.with_register.add(place.to_u32())
+            tables.registers[place] = register
+        }
+    }
+    tables.pool_count = case.pool.len()
+    for index in 0..case.pool.len() { tables.pool[index] = case.pool[index] }
+}
+
+priv fn Tables.add_exit(mut tables: Tables, exit: Exit) {
+    match exit.kind {
+        .Jump | .Fall => {
+            if exit.kind == .Fall { tables.falls.add(tables.direct_count.to_u32()) }
+            tables.direct[tables.direct_count] = Link { from: exit.site, to: exit.target }
+            tables.direct_count += 1
+        }
+        .Computed => {
+            tables.computed[tables.computed_count] = exit.site
+            tables.computed_count += 1
+        }
+        .Return | .DivideByZero => {}
+    }
+}
+
+/// Where the instruction at `address` is in the case.
+pub fn Tables.place(tables: Tables, address: u32) -> u32 {
+    let low: u64 = 0
+    let high = tables.insn_count
+    while low < high {
+        let middle = (low + high) / 2
+        if tables.insns[middle] < address { low = middle + 1 } else { high = middle }
+    }
+    if low < tables.insn_count && tables.insns[low] == address { low.to_u32() } else { NOWHERE }
+}
+
+pub fn Tables.edge(tables: Tables, from: u32, to: u32) -> u32 {
+    for place in 0..tables.edge_count {
+        if tables.edges[place].from == from && tables.edges[place].to == to { return place.to_u32() }
+    }
+    NOWHERE
+}
+
+pub fn Tables.is_divide(tables: Tables, site: u32) -> bool {
+    for place in 0..tables.divide_count {
+        if tables.divides[place] == site { return true }
+    }
+    false
+}
+
+pub fn Tables.is_computed(tables: Tables, site: u32) -> bool {
+    for place in 0..tables.computed_count {
+        if tables.computed[place] == site { return true }
+    }
+    false
+}
+
+/// How the original goes to `target`: from `site` if it does, or else from anywhere.
+pub fn Tables.direct_exit(tables: Tables, site: u32, target: u32) -> u32 {
+    let found = NOWHERE
+    for place in 0..tables.direct_count {
+        let exit = tables.direct[place]
+        if exit.to == target {
+            if exit.from == site { return place.to_u32() }
+            if found == NOWHERE { found = place.to_u32() }
+        }
+    }
+    found
+}

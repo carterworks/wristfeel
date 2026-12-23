@@ -1,0 +1,338 @@
+/// Turns a random draw into a state that the original can run from, and that is likely to show a difference.
+namespace compare
+
+priv const MOST_REPAIRS: u64 = 8
+priv const MOST_MUTATIONS: u64 = 3
+priv const MOST_ALIGNMENTS: u64 = 16
+/// One generated state in this many has two memory accesses moved onto each other, which random registers never do.
+priv const ALIAS_SHARE: u64 = 4
+priv const ALIAS_ATTEMPTS: u64 = 6
+/// One generated state in this many is changed so that a divisor is zero.
+priv const DIVIDE_SHARE: u64 = 8
+priv const DIVIDE_ATTEMPTS: u64 = 6
+
+/// How the state was changed after it was drawn.
+pub struct About {
+    pub repairs: u64 = 0
+    pub mutations: u64 = 0
+    pub is_aliased: bool = false
+    /// For each counter: whether it was too high, and whether a paired state had set it.
+    pub capped: Vec<Option<bool>> = Vec.new()
+}
+
+/// Where the value of a divisor may be from.
+@derive(Copy)
+priv enum Home { Register(u64), Ram(u32, u8) }
+
+priv fn numbers_for(m: Machine, token: Token, purpose: u64) -> Random { Random.new(m.seed, token.number(), purpose) }
+
+/// Makes the state `token` names, or tells why the original cannot run from it.
+pub fn Runner.prepare(mut r: Runner, mut m: Machine, token: Token) needs { Native } fails { Stop } {
+    r.about = About {}
+    m.draw(token, r.case)
+    let random = numbers_for(m, token, 0xB0D4_A11E)
+    if token.is_boundary() { r.mutate_registers(mut m, mut random) }
+    let source = token.source(r.case)
+    if source is .None || source == .Some(.Paired) { r.cap_counters(mut m, token) }
+    while true {
+        let result = try r.probe(mut m)
+        if result is .Err(stop) {
+            if stop.kind == .Fault && r.repair(mut m, mut random) { continue }
+            fail stop
+        }
+        if !token.is_boundary() || r.about.mutations >= MOST_MUTATIONS { break }
+        if !r.mutate_reads(mut m, mut random) { break }
+        r.about.mutations += 1
+    }
+    if token.is_generated() {
+        if mix(token.number() ^ 0xA11A_5EED) % ALIAS_SHARE == 0 { r.about.is_aliased = r.alias(mut m, token) }
+        if token.number() / 4 % DIVIDE_SHARE == 0 { r.divide_by_zero(mut m, mut random) }
+    }
+}
+
+/// Draws the state, and puts the parent's bytes of RAM wherever this run reads them.
+pub fn Runner.prepare_near(mut r: Runner, mut m: Machine, token: Token, pins: Pins) needs { Native } fails { Stop } {
+    r.about = About {}
+    m.draw_near(token, pins, r.case)
+    r.cap_counters(mut m, token)
+    let random = numbers_for(m, token, 0xA116_7EED)
+    let last_read: u64 = if pins.bytes.len() == 0 { 0 } else { pins.bytes[pins.bytes.len() - 1].event }
+    let rounds: u64 = 0
+    while true {
+        m.trace.start_reads(last_read + 1)
+        let result = try r.probe(mut m)
+        m.trace.stop()
+        if result is .Err(stop) {
+            if stop.kind == .Fault && r.repair(mut m, mut random) {
+                rounds += 1
+                continue
+            }
+        }
+        if rounds >= MOST_ALIGNMENTS || !m.apply_pins(pins) { return result? }
+        rounds += 1
+    }
+}
+
+priv fn Machine.apply_pins(mut m: Machine, pins: Pins) -> bool {
+    let is_changed = false
+    let pinned: Map<u32, u8> = Map.new()
+    for pin in pins.bytes {
+        // From the first read that is not the parent's, the rest no longer correspond.
+        if pin.event >= m.trace.reads.count { break }
+        let read = m.trace.reads.list[pin.event]
+        if !is_ram(read.address) || read.place != pin.place || read.from_start >> pin.byte & 1 == 0 { break }
+        let offset = (read.address + pin.byte.to_u32()) & 0xFFFF
+        if pinned.get_view(offset) is .Some(value) {
+            if value != pin.value { break }
+        } else {
+            let _ = pinned.insert(offset, pin.value)
+        }
+        m.mark(offset, FIXED)
+        if m.start.ram.byte(offset) != pin.value {
+            m.start.ram.put_byte(m.weights, offset, pin.value)
+            is_changed = true
+        }
+    }
+    is_changed
+}
+
+priv fn Runner.cap_counters(mut r: Runner, mut m: Machine, token: Token) {
+    let fixed = token.constraints(r.case)
+    let capped: Vec<Option<bool>> = []
+    for counter in r.case.counters {
+        let register = counter.register.to_u32()
+        if m.start.cpu.d[register] & 0xFFFF > COUNTER_CAP {
+            m.start.cpu.d[register] = m.start.cpu.d[register] & 0xFFFF_00FF
+            capped.push(.Some(fixed.any(|each| {
+                (each.place == .Data || each.place == .DataWord) && each.at == register
+            })))
+        } else {
+            capped.push(.None)
+        }
+    }
+    r.about.capped = move capped
+}
+
+/// The address that a value read from RAM stands for.
+priv fn pointer(value: u32, size: u8) -> u32 { if size == 2 { value.to_u16().to_i16().to_u32() } else { value } }
+
+priv fn is_any_marked(m: Machine, read: Read, mark: u8) -> bool {
+    for byte in 0u32..read.size.to_u32() {
+        if m.is_marked(read.offset + byte, mark) { return true }
+    }
+    false
+}
+
+/// After a fault: the pointer that led there was probably read from RAM, so puts a valid one there.
+priv fn Runner.repair(mut r: Runner, mut m: Machine, mut random: Random) -> bool {
+    let fault = m.runs[ORIGINAL].fault
+    if fault.kind == .None || r.about.repairs >= MOST_REPAIRS { return false }
+    let index = m.reads.count
+    while index > 0 {
+        index -= 1
+        let read = m.reads.list[index]
+        if read.size == 1 || m.is_marked(read.offset, REPAIRED) || is_any_marked(m, read, FIXED) { continue }
+        let displacement = fault.address.wrapping_sub(pointer(read.value, read.size))
+        if displacement != pointer(displacement, 2) { continue }
+        for _ in 0u32..16 {
+            let drawn = random.word()
+            let value = if read.size == 2 {
+                0x8000 | drawn & 0x7FFF
+            } else if drawn & 0x1_0000 == 0 {
+                0x00FF_0000 | drawn & 0xFFFF
+            } else {
+                0xFFFF_0000 | drawn & 0xFFFF
+            }
+            value ^= pointer(value, read.size).wrapping_add(displacement) & 1
+            let target = pointer(value, read.size).wrapping_add(displacement) & 0xFFFF_FFFE
+            if is_ram(target) && target & 0xFFFF <= 0xFFF0 {
+                m.start.ram.put(m.weights, read.offset, value, read.size)
+                m.mark(read.offset, REPAIRED)
+                r.about.repairs += 1
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv const MASKS: [u32; 3] = [0xFF, 0xFFFF, 0xFFFF_FFFF]
+
+priv fn Runner.mutate_registers(r: Runner, mut m: Machine, mut random: Random) {
+    for index in 0u64..8 {
+        let choice = random.next()
+        if choice & 1 != 0 { continue }
+        let value = random.one_of(r.case.pool)
+        m.start.cpu.d[index] = replaced(m.start.cpu.d[index], MASKS[choice / 2 % 3], value)
+    }
+}
+
+priv fn Runner.mutate_reads(r: Runner, mut m: Machine, mut random: Random) -> bool {
+    let is_changed = false
+    for index in 0..m.reads.count {
+        let read = m.reads.list[index]
+        if m.is_marked(read.offset, MUTATED | REPAIRED) { continue }
+        m.mark(read.offset, MUTATED)
+        if random.next() & 3 != 0 {
+            let value = random.one_of(r.case.pool)
+            m.start.ram.put(m.weights, read.offset, value, read.size)
+            is_changed = true
+        }
+    }
+    is_changed
+}
+
+/// What the original read, and where it touched RAM, before the state was changed.
+priv struct Before { reads: Vec<Read>, accesses: Vec<Access> }
+
+/// Tries to make a write and another access overlap, and leaves the state as it was if it cannot.
+priv fn Runner.alias(mut r: Runner, mut m: Machine, token: Token) -> bool needs { Native } {
+    let before = Before {
+        reads: m.reads.list[0..m.reads.count].to_vec(),
+        accesses: m.reads.accesses[0..m.reads.access_count].to_vec(),
+    }
+    let writes: Vec<u64> = []
+    for index in 0..before.accesses.len() {
+        if m.reads.writes.has(index.to_u32()) { writes.push(index) }
+    }
+    if before.accesses.len() < 2 || writes.len() == 0 { return false }
+    let start = m.start
+    let random = numbers_for(m, token, 0xA11A_5ED2)
+    for _ in 0..ALIAS_ATTEMPTS {
+        let write = random.pick(writes)
+        let other = random.below(before.accesses.len())
+        if overlap(before.accesses[write], before.accesses[other]) { continue }
+        let is_write_moved = random.flip()
+        let moved = if is_write_moved { write } else { other }
+        let onto = if is_write_moved { other } else { write }
+        let target = overlapping_address(before.accesses[moved], before.accesses[onto], mut random)
+        if r.move_access(mut m, before, moved, target, mut random) && r.can_run(mut m) {
+            let is_alike = m.reads.access_count == before.accesses.len()
+            if is_alike && overlap(m.reads.accesses[moved], m.reads.accesses[onto]) { return true }
+        }
+        m.start = start
+    }
+    // The caller looks at what the last probe read. It succeeded before.
+    let _ = r.can_run(mut m)
+    false
+}
+
+/// Whether the original can run from the state; what it reads is recorded.
+priv fn Runner.can_run(mut r: Runner, mut m: Machine) -> bool needs { Native } {
+    let result = try r.probe(mut m)
+    result is .Ok(_)
+}
+
+priv fn Runner.move_access(
+    mut r: Runner, mut m: Machine, before: Before, moved: u64, target: u32, mut random: Random,
+) -> bool needs { Native } {
+    let address = before.accesses[moved].address
+    let is_register_first = random.flip()
+    if is_register_first && m.move_register(address, target) { return true }
+    if r.move_index(mut m, before, moved, target, mut random) { return true }
+    !is_register_first && m.move_register(address, target)
+}
+
+/// Moves the address register that is nearest to `address`: its operand is most likely formed from that one.
+priv fn Machine.move_register(mut m: Machine, address: u32, target: u32) -> bool {
+    let nearest: Option<u64> = .None
+    let least: i32 = 0x8000
+    for index in 0u64..8 {
+        let register = m.start.cpu.a[index]
+        if !is_ram(register) { continue }
+        let gap = distance(address, register).abs()
+        if gap < least {
+            least = gap
+            nearest = .Some(index)
+        }
+    }
+    let .Some(index) = nearest else { return false }
+    m.start.cpu.a[index] = m.start.cpu.a[index].wrapping_add(distance(target, address).to_u32())
+    true
+}
+
+/// Takes one value read from RAM for an index: sees how far the access moves when it grows by one, and solves for
+/// the target.
+priv fn Runner.move_index(
+    mut r: Runner, mut m: Machine, before: Before, moved: u64, target: u32, mut random: Random,
+) -> bool needs { Native } {
+    if before.reads.len() == 0 { return false }
+    let Read { offset, size, .. } = random.pick(before.reads)
+    if size == 4 || m.is_marked(offset, REPAIRED) { return false }
+    let value = m.start.ram.get(offset, size)
+    m.start.ram.put(m.weights, offset, value.wrapping_add(1), size)
+    let is_valid = r.can_run(mut m)
+    m.start.ram.put(m.weights, offset, value, size)
+    if !is_valid || m.reads.access_count != before.accesses.len() { return false }
+    let address = before.accesses[moved].address
+    let step = distance(m.reads.accesses[moved].address, address)
+    let wanted = distance(target, address)
+    if !(step == 1 || step == 2 || step == 4) || wanted % step != 0 { return false }
+    m.start.ram.put(m.weights, offset, value.wrapping_add((wanted / step).to_u32()), size)
+    true
+}
+
+/// The places that hold what the original divided by, as far as the state shows.
+priv fn homes_of(m: Machine, divisor: u16) -> Vec<Home> {
+    let homes: Vec<Home> = []
+    for index in 0u64..8 {
+        if m.start.cpu.d[index].to_u16() == divisor { homes.push(.Register(index)) }
+    }
+    for index in 0..m.reads.count {
+        let read = m.reads.list[index]
+        let (offset, size) = if read.size == 4 { (read.offset + 2, 2u8) } else { (read.offset, read.size) }
+        if m.start.ram.get(offset, size) == divisor.to_u32() { homes.push(.Ram(offset, size)) }
+    }
+    homes.truncate(DIVIDE_ATTEMPTS)
+    homes
+}
+
+/// Clears the register or RAM that a divisor seems to come from, and keeps that if the original then divides by zero.
+priv fn Runner.divide_by_zero(mut r: Runner, mut m: Machine, mut random: Random) needs { Native } {
+    let reached: Vec<(u32, u16)> = []
+    for place in 0..r.case.divides.len() {
+        if !r.case.divides[place].never_by_zero && m.reads.with_divisor.has(place.to_u32()) {
+            reached.push((r.case.divides[place].site, m.reads.divisors[place]))
+        }
+    }
+    if reached.len() == 0 { return }
+    let (site, divisor) = random.pick(reached)
+    if divisor == 0 { return }
+    let homes = homes_of(m, divisor)
+    for home in homes {
+        let old = match home {
+            .Register(index) => m.start.cpu.d[index],
+            .Ram(_, _) => divisor.to_u32(),
+        }
+        m.set_home(home, old & 0xFFFF_0000)
+        if r.can_run(mut m) && m.divided_by_zero() == .Some(site) { return }
+        m.set_home(home, old)
+    }
+    // As at the end of `alias`.
+    if homes.len() > 0 { let _ = r.can_run(mut m) }
+}
+
+priv fn Machine.set_home(mut m: Machine, home: Home, value: u32) {
+    match home {
+        .Register(index) => m.start.cpu.d[index] = value,
+        .Ram(offset, size) => m.start.ram.put(m.weights, offset, value, size),
+    }
+}
+
+/// How far `to` is from `from` in RAM.
+priv fn distance(to: u32, from: u32) -> i32 { to.wrapping_sub(from).to_i16().to_i32() }
+
+priv fn overlap(one: Access, other: Access) -> bool {
+    let gap = distance(other.address, one.address)
+    gap < one.size.to_i32() && -gap < other.size.to_i32()
+}
+
+/// An address at which `moved` overlaps `onto`.
+priv fn overlapping_address(moved: Access, onto: Access, mut random: Random) -> u32 {
+    let offset: i32 = 0
+    if !random.flip() {
+        offset = random.below((moved.size + onto.size - 1).to_u64()).to_i32() - (moved.size.to_i32() - 1)
+    }
+    let address = onto.address.wrapping_add(offset.to_u32())
+    if moved.size > 1 { address & 0xFFFF_FFFE } else { address }
+}

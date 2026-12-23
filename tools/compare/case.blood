@@ -1,0 +1,185 @@
+/// What the harness knows about a function; `ristar-dev verify` writes it to a file for the harness to read.
+namespace compare
+
+/// Where an instruction gets or puts something: register bytes, flags, and which of its memory accesses.
+@derive(Copy, std.Json)
+pub struct Locations {
+    /// Four bits for each of D0-D7, then of A0-A7: one for each byte.
+    pub registers: u64 = 0
+    /// X, N, Z, V and C, from the lowest bit.
+    pub flags: u8 = 0
+    /// 0 for none, `ALL_ACCESSES`, or which one, from 1.
+    pub memory: u8 = 0
+}
+
+pub const ALL_ACCESSES: u8 = 0xFF
+
+pub fn Locations.with(one: Locations, other: Locations) -> Locations {
+    Locations {
+        registers: one.registers | other.registers,
+        flags: one.flags | other.flags,
+        memory: one.memory | other.memory,
+    }
+}
+
+@derive(Copy, std.Json)
+pub struct Step { pub sets: Locations, pub uses: Locations }
+
+/// What an instruction computes from what.
+@derive(std.Json)
+pub struct Effects {
+    pub steps: Vec<Step> = Vec.new()
+    /// What decides where it goes on, or whether it traps.
+    pub decides: Locations = Locations {}
+    pub address_registers: u64 = 0
+    pub reads: u64 = 0
+    pub writes: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Insn {
+    pub address: u32
+    pub effects: Effects
+    pub is_sync: bool
+    /// No run gets here.
+    pub is_dead: bool
+}
+
+@repr(C)
+@derive(Copy, std.Json)
+pub struct Edge { pub from: u32, pub to: u32, pub is_dead: bool }
+
+/// How often a loop repeats.
+@derive(Copy, Eq, Ord, std.Json)
+pub enum Count { Zero, One, Many }
+
+@derive(std.Json)
+pub struct Loop {
+    pub head: u32
+    pub back: u32
+    pub impossible: Vec<Count>
+}
+
+@repr(u8)
+@derive(Copy, Eq, std.Json)
+pub enum ExitKind {
+    Return
+    Jump
+    /// Runs on into the next function.
+    Fall
+    Computed
+    DivideByZero
+}
+
+@repr(C)
+@derive(Copy, Eq, std.Json)
+pub struct Exit { pub site: u32 = 0, pub target: u32 = 0, pub kind: ExitKind = .Return }
+
+/// Where a jump through a table leads.
+@derive(Copy, std.Json)
+pub struct JumpTarget { pub site: u32, pub target: u32 }
+
+@derive(Copy, std.Json)
+pub struct Divide {
+    pub site: u32
+    /// The data register that holds the divisor, when one does.
+    pub register: Option<u8>
+    pub never_by_zero: bool
+}
+
+/// A data register that callers load with how often a loop runs.
+@derive(std.Json)
+pub struct Counter {
+    pub register: u8
+    pub loops: Vec<u64>
+    /// How many different values callers load.
+    pub values: u64
+    pub highest: u16
+}
+
+/// What a directed state fixes.
+@derive(Copy, Eq, Ord, Hash, std.Json)
+pub enum Place {
+    Data
+    DataWord
+    DataByte
+    Address
+    AddressInRam
+    AddressInRom
+    Flags
+    RamByte
+    RamWord
+    RamLong
+}
+
+@derive(Copy, Eq, Ord, Hash, std.Json)
+pub struct Constraint {
+    pub place: Place
+    /// A register's number, or an offset in RAM.
+    pub at: u32
+    pub value: u32
+}
+
+/// The lines of the function's states.txt.
+@derive(std.Json)
+pub struct ByHand {
+    pub states: Vec<Vec<Constraint>> = Vec.new()
+    /// How often the harness goes through the lines.
+    pub repeats: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Case {
+    /// In the order of their addresses.
+    pub insns: Vec<Insn>
+    /// In the order of where they start, then of where they end.
+    pub edges: Vec<Edge>
+    pub loops: Vec<Loop>
+    pub exits: Vec<Exit>
+    pub jump_targets: Vec<JumpTarget>
+    /// The tables that jumps index with an address register.
+    pub passed_tables: Vec<u32>
+    pub divides: Vec<Divide>
+    pub counters: Vec<Counter>
+    /// The numbers worth trying as input.
+    pub pool: Vec<u32>
+    pub by_hand: ByHand
+    /// One state for each value that a caller loads into a counter.
+    pub counted: Vec<Vec<Constraint>>
+    /// States that put two related values together.
+    pub paired: Vec<Vec<Constraint>>
+    /// How many states to try for each directed one.
+    pub variants: u64
+}
+
+@derive(Copy, Eq)
+pub enum Source { ByHand, Counted, Paired }
+
+/// Which of the lines a directed state is from.
+pub fn ByHand.line(by_hand: ByHand, directed: u64) -> u64 { directed % by_hand.states.len() }
+
+/// Where the instruction at `address` is in the list; past its end when there is none.
+pub fn Case.place(case: Case, address: u32) -> u64 {
+    case.insns.find_index(|insn| insn.address == address) ?? case.insns.len()
+}
+
+pub fn Case.first_counted(case: Case) -> u64 { case.by_hand.states.len() * case.by_hand.repeats }
+
+pub fn Case.first_paired(case: Case) -> u64 { case.first_counted() + case.counted.len() }
+
+/// How many directed states there are: those written by hand, the counted, and the paired, in this order.
+pub fn Case.directed_lines(case: Case) -> u64 { case.first_paired() + case.paired.len() }
+
+pub fn Case.source(case: Case, line: u64) -> Source {
+    if line < case.first_counted() { return .ByHand }
+    if line < case.first_paired() { .Counted } else { .Paired }
+}
+
+/// What the directed state fixes.
+pub fn Case.directed(case: Case, line: u64) -> Vec<Constraint> {
+    match case.source(line) {
+        .ByHand => case.by_hand.states[case.by_hand.line(line)].clone(),
+        .Counted => case.counted[line - case.first_counted()].clone(),
+        .Paired => case.paired[line - case.first_paired()].clone(),
+    }
+}

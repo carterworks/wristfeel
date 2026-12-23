@@ -1,0 +1,131 @@
+/// Runs the original and the rewrite from one starting state.
+namespace compare
+
+/// Why a state is of no use: the original cannot run from it.
+@derive(Copy)
+pub enum Invalid {
+    Fault
+    Trap
+    TooLong(StopKind)
+    Left
+    WhilePerturbed
+    Endless
+}
+
+pub enum Outcome {
+    Same
+    Invalid(Invalid)
+    Different(Difference)
+}
+
+pub struct Runner {
+    pub case: Case
+    /// What the last run left.
+    pub cpu: Cpu = Cpu {}
+    pub about: About = About {}
+}
+
+/// Runs one side from the start; any way out that the original has is fine.
+pub fn Runner.run(mut r: Runner, mut m: Machine, side: u32) needs { Native } fails { Stop } {
+    m.begin(side)
+    let cpu = m.start.cpu
+    Native.call(m.token, side, mut m, mut cpu)
+    r.cpu = cpu
+    if m.stop.kind != .None && m.stop.kind != .Exit { fail m.stop }
+}
+
+/// Runs the original to see what it reads.
+pub fn Runner.probe(mut r: Runner, mut m: Machine) needs { Native } fails { Stop } {
+    m.log_reads(true)
+    let result = try r.run(mut m, ORIGINAL)
+    m.log_reads(false)
+    result?
+}
+
+/// Runs both sides from the state and compares them.
+pub fn Runner.compare(
+    mut r: Runner,
+    mut m: Machine,
+    token: Token,
+    pins: Option<view Pins>,
+) -> Outcome needs { Native } {
+    m.token = token.number()
+    let prepared = match pins {
+        .Some(near) => try r.prepare_near(mut m, token, near),
+        .None => try r.prepare(mut m, token),
+    }
+    if prepared is .Err(stop) { return .Invalid(invalid(stop)) }
+    m.perturb(token)
+    let outcome = r.run_both(mut m, token)
+    m.is_perturbing = false
+    outcome
+}
+
+/// Changes what the original read from this state at every sync point of the runs to come, if the state is such.
+priv fn Machine.perturb(mut m: Machine, token: Token) {
+    m.is_perturbing = token.is_perturbed()
+    m.perturbing_state = token.number()
+}
+
+priv fn Runner.run_both(mut r: Runner, mut m: Machine, token: Token) -> Outcome needs { Native } {
+    m.expect_reads_of_original()
+    let original = try r.run(mut m, ORIGINAL)
+    if original is .Err(stop) {
+        return .Invalid(if token.is_perturbed() { .WhilePerturbed } else { invalid(stop) })
+    }
+    m.keep_result(r.cpu)
+    if long_wait(m.runs[ORIGINAL]) is .Some(found) { return .Different(found) }
+    let rewrite = try r.run(mut m, REWRITE)
+    if rewrite is .Err(stop) { return .Different(.RewriteStopped(stop)) }
+    m.keep_result(r.cpu)
+    if difference(m.runs[ORIGINAL], m.runs[REWRITE]) is .Some(found) { .Different(found) } else { .Same }
+}
+
+priv fn Machine.keep_result(mut m: Machine, cpu: Cpu) {
+    m.runs[m.side].cpu = cpu
+    m.runs[m.side].ram = m.ram
+}
+
+priv fn invalid(stop: Stop) -> Invalid {
+    match stop.kind {
+        .Fault => .Fault,
+        .Trap => .Trap,
+        .Endless => .Endless,
+        .TooManyInsns | .TooManySyncs | .TooManyBlocks => .TooLong(stop.kind),
+        .None | .Left | .Exit | .Reached => .Left,
+    }
+}
+
+/// The RAM of both sides at the `index`th sync point of a state just compared.
+pub fn Runner.ram_at(mut r: Runner, mut m: Machine, token: Token, index: u64) -> [Vec<u8>; 2] needs { Native } {
+    m.perturb(token)
+    m.is_sync_wanted = true
+    m.wanted_sync = index
+    // They stop there, as they did before.
+    let _ = try r.run(mut m, ORIGINAL)
+    let original = m.ram.bytes.to_vec()
+    let _ = try r.run(mut m, REWRITE)
+    let rewrite = m.ram.bytes.to_vec()
+    m.is_sync_wanted = false
+    m.is_perturbing = false
+    [original, rewrite]
+}
+
+/// Where the original divided by zero, if it did.
+pub fn Machine.divided_by_zero(m: Machine) -> Option<u32> {
+    let exit = m.runs[ORIGINAL].exit
+    if exit.kind == .DivideByZero { .Some(exit.site) } else { .None }
+}
+
+/// Whether the state was perturbed at only some of its sync points, or only some of what it read.
+pub fn Machine.is_perturbed_in_part(m: Machine, token: Token) -> bool {
+    token.is_perturbed() && (m.runs[ORIGINAL].is_perturbed_in_part || m.reads.is_cut_short)
+}
+
+pub fn Machine.why_in_part(m: Machine) -> str {
+    if m.runs[ORIGINAL].is_perturbed_in_part {
+        "its later sync points were past the perturbation budget"
+    } else {
+        "it read more addresses than the perturbation set holds"
+    }
+}

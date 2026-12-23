@@ -1,0 +1,42 @@
+/// Random numbers that are the same on every machine for the same seed.
+namespace compare
+
+priv const STEP: u64 = 0x9E37_79B9_7F4A_7C15
+
+/// SplitMix64's output function.
+@inline
+pub fn mix(value: u64) -> u64 {
+    let mixed = value.wrapping_add(STEP)
+    mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+    mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB)
+    mixed ^ (mixed >> 31)
+}
+
+@derive(Copy)
+pub struct Random { priv state: u64 }
+
+/// The numbers for one `purpose` in one state.
+pub fn Random.new(seed: u64, state: u64, purpose: u64) -> Random {
+    Random { state: mix(seed ^ mix(state ^ purpose)) }
+}
+
+@inline
+pub fn Random.next(mut random: Random) -> u64 {
+    random.state = random.state.wrapping_add(STEP)
+    mix(random.state)
+}
+
+pub fn Random.word(mut random: Random) -> u32 { random.next().to_u32() }
+
+pub fn Random.flip(mut random: Random) -> bool { random.next() & 1 != 0 }
+
+pub fn Random.below(mut random: Random, limit: u64) -> u64 { random.next() % limit }
+
+pub fn Random.pick<T: std.Copy>(mut random: Random, from: [T]) -> T { from[random.below(from.len())] }
+
+/// One of the numbers worth trying, or zero.
+pub fn Random.one_of(mut random: Random, pool: [u32]) -> u32 {
+    let pick = random.next()
+    if pick & 3 == 0 || pool.len() == 0 { return 0 }
+    pool[(pick >> 8) % pool.len()]
+}

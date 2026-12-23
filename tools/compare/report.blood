@@ -1,0 +1,191 @@
+/// Describes a state in which the rewrite did something else than the original.
+namespace compare
+
+priv const MOST_READS_SHOWN: u64 = 24
+
+/// The name that `ristar-dev verify` gives as the reason.
+pub fn Difference.reason(found: Difference) -> str {
+    match found {
+        .SyncAddress { .. } => "sync_sequence",
+        .ExtraSync(_) => "extra_sync",
+        .MissingSync(_) => "missing_sync",
+        .Field(_, field) => "${class_name(field)}_${field.name}",
+        .Time { .. } => "time",
+        .Ram(_) => "ram",
+        .LongWait { .. } => "lump",
+        .RewriteStopped(stop) => match stop.kind {
+            .Fault => "candidate_fault",
+            .Trap => "candidate_trap",
+            .TooManyInsns | .TooManySyncs | .TooManyBlocks => "candidate_budget",
+            .None | .Endless | .Left | .Exit | .Reached => "left_function",
+        },
+        .ExtraRead(_) => "extra_read",
+        .ExitKind => "exit_kind",
+        .ExitTarget => "exit_target",
+    }
+}
+
+priv fn class_name(field: FieldDifference) -> str {
+    match field.class {
+        .Register => "register",
+        .Flag => "flag",
+        .Other => if field.name == "pc" { "register" } else { "cpu" },
+    }
+}
+
+pub fn print(found: Difference, token: Token, mut r: Runner, mut m: Machine) needs { Native, std.sys.Stdio } {
+    print_state(token, r, m)
+    print_difference(found, m)
+    if found is .Ram(at) {
+        if at.index is .Some(index) {
+            let ram = r.ram_at(mut m, token, index)
+            print_ram(ram[0], ram[1])
+        } else {
+            print_ram(m.runs[ORIGINAL].ram.bytes, m.runs[REWRITE].ram.bytes)
+        }
+    }
+}
+
+priv fn bit(is_set: bool) -> str { if is_set { "1" } else { "0" } }
+
+priv fn print_state(token: Token, r: Runner, m: Machine) needs { std.sys.Stdio } {
+    let kind = match token {
+        .Generated(_) => "generated",
+        .Directed { .. } => "directed",
+        .Focused { .. } => "focused (a neighbour of a generated or writer state)",
+    }
+    say("state token=${token.number()} (seed=${m.seed}) $kind")
+    if token is .Focused { parent, .. } {
+        let of = if parent is .Generated(_) { "generated" } else { "writer directed" }
+        say("  parent $of state token=${parent.token().number()}")
+    }
+    print_registers(m.start.cpu)
+    let changes = "pointer_repairs=${r.about.repairs} mutation_rounds=${r.about.mutations}"
+    let kinds = "boundary=${bit(token.is_boundary())} perturbed=${bit(token.is_perturbed())}"
+    say("  state: $kinds $changes aliased=${bit(r.about.is_aliased)}")
+    let line = "  RAM the original read (offset=value before the call):"
+    for index in 0..std.num.min(m.reads.count, MOST_READS_SHOWN) {
+        let read = m.reads.list[index]
+        let value = m.start.ram.get(read.offset, read.size)
+        line.push(" ${hex(read.offset, 4)}=${hex(value, read.size.to_u64() * 2)}")
+    }
+    if m.reads.count > MOST_READS_SHOWN { line.push(" ...") }
+    say(line)
+}
+
+priv fn print_registers(cpu: Cpu) needs { std.sys.Stdio } {
+    let data = "  registers before:"
+    let addresses = "                  "
+    for index in 0u64..8 {
+        data.push(" d$index=${hex(cpu.d[index], 8)}")
+        addresses.push(" a$index=${hex(cpu.a[index], 8)}")
+    }
+    say(data)
+    say(addresses)
+    let line = "  pc=${hex(cpu.pc, 8)} sr=${hex(cpu.sr(), 4)} s=${cpu.s} imask=${cpu.imask} irq=${cpu.irq}"
+    line.push(" usp=${hex(cpu.usp, 8)} ccr=${hex(cpu.ccr().to_u32(), 4)}")
+    line.push(" x=${cpu.x} n=${cpu.n} z=${cpu.z} v=${cpu.v} c=${cpu.c}")
+    say(line)
+}
+
+/// Names a moment, after the line that locates a sync point.
+priv fn moment(at: Moment, exit: Exit) -> str needs { std.sys.Stdio } {
+    if at.index is .Some(index) {
+        say("  record index $index pc=${hex6(at.pc)}")
+        return "this sync point"
+    }
+    if exit.kind == .Return { "the return" } else { "the exit" }
+}
+
+priv fn exit_name(exit: Exit) -> str {
+    match exit.kind {
+        .Return => "return",
+        .Jump => "jump",
+        .Fall => "fall",
+        .Computed => "computed",
+        .DivideByZero => "divide_by_zero",
+    }
+}
+
+/// A number of any field, in at least eight digits.
+priv fn hex_of_field(value: u64) -> str {
+    let text = ""
+    std.text.push_hex_u64_upper(mut text, value, 8)
+    text
+}
+
+priv fn print_field(at: str, field: FieldDifference) needs { std.sys.Stdio } {
+    let FieldDifference { name, original, rewrite, .. } = field
+    let kind = class_name(field)
+    if kind == "flag" {
+        say("  first difference at $at: flag $name original=$original candidate=$rewrite")
+        return
+    }
+    let what = if kind == "cpu" { "cpu field" } else { "register" }
+    let values = "original=${hex_of_field(original)} candidate=${hex_of_field(rewrite)}"
+    say("  first difference at $at: $what $name $values")
+}
+
+priv fn print_difference(found: Difference, m: Machine) needs { std.sys.Stdio } {
+    match found {
+        .SyncAddress { at, rewrite } => {
+            let where = "#${at.index ?? 0} original pc=${hex6(at.pc)}"
+            say("  sync sequence differs at $where candidate pc=${hex6(rewrite)}")
+        }
+        .ExtraSync(at) => say("  extra SYNC at #${at.index ?? 0} candidate pc=${hex6(at.pc)}"),
+        .MissingSync(at) => say("  missing SYNC at #${at.index ?? 0} original pc=${hex6(at.pc)}"),
+        .Field(at, field) => print_field(moment(at, m.runs[ORIGINAL].exit), field),
+        .Time { at, original, rewrite } => {
+            let where = moment(at, m.runs[ORIGINAL].exit)
+            say("  first difference at $where: time original=$original candidate=$rewrite")
+        }
+        .Ram(at) => say("  first difference at ${moment(at, m.runs[ORIGINAL].exit)}: RAM differs"),
+        .LongWait { from, to, clocks } => {
+            say("  lump from ${hex6(from)} to ${hex6(to)} is $clocks clocks, more than $LONGEST_WAIT")
+        }
+        .RewriteStopped(stop) => print_stop(stop, m.runs[REWRITE].fault),
+        .ExtraRead(address) => {
+            let what = "a byte the original did not read in this state; read only what the original reads"
+            say("  candidate read RAM at ${hex(address, 8)}, $what")
+        }
+        .ExitKind | .ExitTarget => {
+            let original = m.runs[ORIGINAL].exit
+            let rewrite = m.runs[REWRITE].exit
+            let one = "kind=${exit_name(original)} target=${hex6(original.target)}"
+            let other = "kind=${exit_name(rewrite)} target=${hex6(rewrite.target)}"
+            say("  exit differs: original $one candidate $other")
+        }
+    }
+}
+
+priv fn print_stop(stop: Stop, fault: Fault) needs { std.sys.Stdio } {
+    match stop.kind {
+        .Fault => {
+            let what = match fault.kind {
+                .None => "no fault",
+                .Odd => "odd word/long address",
+                .WritesRom => "write to ROM",
+                .Outside => "address outside ROM/RAM",
+            }
+            say("  candidate access fault: $what at ${hex(fault.address, 8)} (the original state is valid)")
+        }
+        .Trap => say("  candidate trapped at ${hex6(stop.pc)}"),
+        .TooManyInsns | .TooManySyncs | .TooManyBlocks => {
+            let budget = "the instruction, sync or perturbation budget"
+            say("  candidate exceeded $budget (the original stayed within them)")
+        }
+        .None | .Endless | .Left | .Exit | .Reached => say("  candidate left the function"),
+    }
+}
+
+priv fn print_ram(original: [u8], rewrite: [u8]) needs { std.sys.Stdio } {
+    for offset in 0..original.len() {
+        if original[offset] != rewrite[offset] {
+            let one = hex(original[offset].to_u32(), 2)
+            let other = hex(rewrite[offset].to_u32(), 2)
+            say("  first difference: ram[0x${hex(offset.to_u32(), 4)}] original=$one candidate=$other")
+            return
+        }
+    }
+    say("  first difference: the RAM hashes differ but the bytes are equal")
+}

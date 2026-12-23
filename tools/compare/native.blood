@@ -1,0 +1,261 @@
+/// The text of the C and Blood that stand between the harness and the two functions.
+namespace compare
+
+/// How long a function may run on without calling the harness, which nothing but the clock could then stop.
+pub const SECONDS: u32 = 60
+
+/// Each function is compared twice: optimised as in the game, and with what else clang can check. These are its flags
+/// for the second time, for the C of the original (when linking too) and for the rewrite.
+pub const CHECKED_ORIGINAL: str = "-O1 -fsanitize=undefined,address -fno-sanitize-recover=all"
+/// Without `no-prune` a loop of one block is not counted, so nothing would stop it.
+pub const CHECKED_REWRITE: str = "-O1 -fsanitize-coverage=trace-pc-guard,no-prune"
+
+/// One C file, the same for every function. It offers the two functions what they call, and calls them.
+pub fn glue_source() -> str { GLUE.replace("SECONDS", "$SECONDS") }
+
+priv const GLUE: str = r#"#include <setjmp.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+struct machine;
+struct cpu;
+
+int64_t compare_read(struct machine *m, uint32_t address, uint8_t size);
+bool compare_write(struct machine *m, uint32_t address, uint8_t size, uint32_t value);
+bool compare_sync(struct machine *m, const struct cpu *c, uint32_t pc);
+bool compare_insn(struct machine *m, const struct cpu *c, uint32_t pc);
+bool compare_block(struct machine *m);
+void compare_jump(struct machine *m, const struct cpu *c);
+void compare_leave(struct machine *m, const struct cpu *c, uint32_t target);
+void compare_trap(struct machine *m, uint32_t pc, bool is_divide);
+int32_t compare_body(struct machine *m);
+
+void compare_original(struct cpu *c);
+void compare_rewrite(struct cpu *c);
+
+static struct machine *machine;
+static jmp_buf end;
+
+static void check(bool must_end)
+{
+  if (must_end) longjmp(end, 1);
+}
+
+static uint32_t read_bytes(uint32_t address, uint8_t size)
+{
+  int64_t value = compare_read(machine, address, size);
+  check(value < 0);
+  return (uint32_t)value;
+}
+
+uint8_t rd8(uint32_t address) { return (uint8_t)read_bytes(address, 1); }
+uint16_t rd16(uint32_t address) { return (uint16_t)read_bytes(address, 2); }
+uint32_t rd32(uint32_t address) { return read_bytes(address, 4); }
+void wr8(uint32_t address, uint8_t value) { check(compare_write(machine, address, 1, value)); }
+void wr16(uint32_t address, uint16_t value) { check(compare_write(machine, address, 2, value)); }
+void wr32(uint32_t address, uint32_t value) { check(compare_write(machine, address, 4, value)); }
+
+uint8_t io_read8(struct cpu *c, uint32_t address) { return rd8(address); }
+uint16_t io_read16(struct cpu *c, uint32_t address) { return rd16(address); }
+void io_write8(struct cpu *c, uint32_t address, uint8_t value) { wr8(address, value); }
+void io_write16(struct cpu *c, uint32_t address, uint16_t value) { wr16(address, value); }
+
+int m68k_sync(struct cpu *c, uint32_t pc)
+{
+  check(compare_sync(machine, c, pc));
+  return 0;
+}
+
+_Noreturn void m68k_jump(struct cpu *c)
+{
+  compare_jump(machine, c);
+  longjmp(end, 1);
+}
+
+_Noreturn void m68k_trap(struct cpu *c, uint32_t pc, const char *reason)
+{
+  compare_trap(machine, pc, strcmp(reason, "division by zero") == 0);
+  longjmp(end, 1);
+}
+
+_Noreturn void game_divide_by_zero(struct cpu *c, uint32_t pc)
+{
+  compare_trap(machine, pc, true);
+  longjmp(end, 1);
+}
+
+void verify_leaf_original_insn(struct cpu *c, uint32_t pc) { check(compare_insn(machine, c, pc)); }
+
+_Noreturn void verify_leaf_original_exit(struct cpu *c, uint32_t target)
+{
+  compare_leave(machine, c, target);
+  longjmp(end, 1);
+}
+
+/* An instrumented rewrite calls this in each of its basic blocks. */
+void __sanitizer_cov_trace_pc_guard(uint32_t *guard) { check(compare_block(machine)); }
+void __sanitizer_cov_trace_pc_guard_init(uint32_t *start, uint32_t *stop) {}
+
+static uint64_t running_state;
+static const char *running_side;
+
+static void time_out(int number)
+{
+  dprintf(1, "state token=%llu\n  the %s did not end within SECONDS seconds\n", (unsigned long long)running_state,
+          running_side);
+  dprintf(1, "RESULT FAIL status=FAIL reason=%s_timeout\n", running_side);
+  _exit(1);
+}
+
+void compare_call(uint64_t token, uint32_t side, struct machine *m, struct cpu *c)
+{
+  running_state = token;
+  running_side = side == 0 ? "original" : "candidate";
+  if (setjmp(end) == 0) {
+    alarm(SECONDS);
+    if (side == 0) compare_original(c); else compare_rewrite(c);
+  }
+  alarm(0);
+}
+
+int32_t compare_start(uint64_t size)
+{
+  signal(SIGALRM, time_out);
+  machine = calloc(1, size);
+  return machine ? compare_body(machine) : 2;
+}
+"#
+
+/// What the translated C of the original calls, instead of what the game gives it. `cycle_end` is in the past in every
+/// state, so the real INSN would call the machine at each instruction; this one tells the harness where it is.
+pub const ORIGINAL_DECLARATIONS: str = r#"
+uint8_t rd8(uint32_t addr);
+uint16_t rd16(uint32_t addr);
+uint32_t rd32(uint32_t addr);
+void wr8(uint32_t addr, uint8_t value);
+void wr16(uint32_t addr, uint16_t value);
+void wr32(uint32_t addr, uint32_t value);
+void verify_leaf_original_insn(struct cpu *c, uint32_t pc);
+void verify_leaf_original_exit(struct cpu *c, uint32_t target);
+
+#define INSN(pc_, cost_) do { \
+  c->cycles += c->pending; \
+  c->pending = 0; \
+  verify_leaf_original_insn(c, (uint32_t)(pc_)); \
+  c->insn_pc = (uint32_t)(pc_); \
+  c->pending = (cost_); \
+} while (0);
+"#
+
+/// The end of the original's C file: the names by which the harness calls the two functions, given their own.
+pub fn ending(original: str, rewrite: str) -> str {
+    "\nvoid compare_original(struct cpu *c) { $original(c); }\nvoid compare_rewrite(struct cpu *c) { $rewrite(c); }\n"
+}
+
+/// The package that a rewrite is built in: these files, copies of src/platform/{cpu,places,timing}.blood, the names and
+/// the function itself. `main` only makes the compiler keep what C calls.
+pub struct RewriteFile { pub name: str, pub text: str }
+
+/// `function` is what the hand-written function is called, and `symbol` what the translator's C calls it.
+pub fn rewrite_files(function: str, symbol: str) -> Vec<RewriteFile> {
+    [
+        RewriteFile { name: "package.blood", text: PACKAGE.replace("SYMBOL", symbol) },
+        RewriteFile { name: "machine.blood", text: MACHINE },
+        RewriteFile { name: "bus.blood", text: BUS },
+        RewriteFile { name: "main.blood", text: MAIN.replace("FUNCTION", function).replace("SYMBOL", symbol) },
+    ]
+}
+
+priv const PACKAGE: str = r#"Package {
+    name: "rewrite"
+    entry: "game.main"
+    ffi: Ffi { symbols: ["game_*", "io_*", "m68k_*", "SYMBOL"] }
+}
+"#
+
+priv const MACHINE: str = r#"namespace game
+
+@repr(C)
+pub struct Machine { pub cpu: Cpu }
+"#
+
+/// Every access goes to the harness, which checks its address.
+priv const BUS: str = r#"namespace game
+
+@inline
+pub fn read_byte(mut m: Machine, address: u32) -> u8 needs { Game } { Game.read_device_byte(mut m, address) }
+
+@inline
+pub fn read_word(mut m: Machine, address: u32) -> u16 needs { Game } { Game.read_device_word(mut m, address) }
+
+@inline
+pub fn read_long(mut m: Machine, address: u32) -> u32 needs { Game } {
+    let high = read_word(mut m, address).to_u32()
+    high << 16 | read_word(mut m, address.wrapping_add(2)).to_u32()
+}
+
+@inline
+pub fn write_byte(mut m: Machine, address: u32, value: u8) needs { Game } {
+    Game.write_device_byte(mut m, address, value)
+}
+
+@inline
+pub fn write_word(mut m: Machine, address: u32, value: u16) needs { Game } {
+    Game.write_device_word(mut m, address, value)
+}
+
+@inline
+pub fn write_long(mut m: Machine, address: u32, value: u32) needs { Game } {
+    write_word(mut m, address, (value >> 16).to_u16())
+    write_word(mut m, address.wrapping_add(2), value.to_u16())
+}
+"#
+
+priv const MAIN: str = r#"namespace game
+
+@c_fn("SYMBOL", signal_safe: true)
+pub fn rewrite(mut m: Machine) -> bool needs { Game } {
+    let exit = FUNCTION(mut m) catch { Dropped {} => return false }
+    exit.goes_on()
+}
+
+@c_fn("m68k_mulu_extra_cycles", signal_safe: true)
+pub fn mulu_for_c(factor: u16) -> i64 { mulu_extra_cycles(factor) }
+
+@c_fn("m68k_muls_extra_cycles", signal_safe: true)
+pub fn muls_for_c(factor: u16) -> i64 { muls_extra_cycles(factor) }
+
+@c_fn("m68k_divu_cycles", signal_safe: true)
+pub fn divu_for_c(dividend: u32, divisor: u16) -> i64 { divu_cycles(dividend, divisor) }
+
+@c_fn("m68k_divs_cycles", signal_safe: true)
+pub fn divs_for_c(dividend: u32, divisor: u16) -> i64 { divs_cycles(dividend, divisor) }
+
+extern service Kept {
+    @c_symbol("SYMBOL")
+    fn rewrite() -> std.ffi.CFn<fn(mut Machine) -> bool>;
+    @c_symbol("m68k_mulu_extra_cycles")
+    fn mulu() -> std.ffi.CFn<fn(u16) -> i64>;
+    @c_symbol("m68k_muls_extra_cycles")
+    fn muls() -> std.ffi.CFn<fn(u16) -> i64>;
+    @c_symbol("m68k_divu_cycles")
+    fn divu() -> std.ffi.CFn<fn(u32, u16) -> i64>;
+    @c_symbol("m68k_divs_cycles")
+    fn divs() -> std.ffi.CFn<fn(u32, u16) -> i64>;
+}
+
+pub fn main() {
+    provide { Kept } {
+        let _ = Kept.rewrite()
+        let _ = Kept.mulu()
+        let _ = Kept.muls()
+        let _ = Kept.divu()
+        let _ = Kept.divs()
+    }
+}
+"#
