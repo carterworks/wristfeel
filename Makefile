@@ -11,8 +11,8 @@ MAKEFLAGS += --no-print-directory
 .DELETE_ON_ERROR:
 
 # The generated file list exists only after translation, so linking is a second make.
-.PHONY: build decomp all link-build link-decomp link-all
-build decomp all: $(GEN)/.stamp build/gen-decomp/.stamp
+.PHONY: build decomp headless all link-build link-decomp link-headless link-all
+build decomp headless all: $(GEN)/.stamp build/gen-decomp/.stamp
 	@$(MAKE) -j$(JOBS) link-$@
 
 # ---- translation ----
@@ -105,6 +105,7 @@ $(PROGRAMS): $(call blood_sources,src/platform src/native src/window src/headles
 
 link-build: build/ristar build/ristar-headless
 link-decomp: build/ristar-decomp build/ristar-decomp-headless
+link-headless: $(addprefix build/,ristar-headless ristar-decomp-headless ristar-reference)
 link-all: link-build link-decomp build/ristar-reference
 
 # Shows the way from a ROM to the game: takes the file, runs `make build` and starts what comes out.
@@ -173,7 +174,7 @@ test:
 	@echo "PASS: test"
 
 # ALL=1 replays every movie instead of the short ones.
-test-movies: all
+test-movies: headless
 	$(DEV) movies $(if $(ALL),--all)
 
 # Only for a new movie: what the exact build plays never changes.
