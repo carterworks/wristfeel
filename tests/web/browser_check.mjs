@@ -89,7 +89,9 @@ async function playerJourney({ cdp, evaluate, base, profile }) {
   const stats = () => evaluate("window.__stats()");
   const statusText = () => evaluate("document.getElementById('rom-status').textContent");
   const progress = () => evaluate("window.__testState.progress.join(' | ')");
-  const click = (id) => evaluate("document.getElementById('" + id + "').click()");
+  const button = (name) => "document.querySelector('button[aria-label=\"" + name + "\"]')";
+  const isOffered = (name) => evaluate("!!" + button(name));
+  const click = (name) => evaluate(button(name) + ".click()");
   const loadPage = async () => {
     await evaluate("window.__stale = true; location.href = " + JSON.stringify(base + "/"));
     await waitFor("the page", () => evaluate("!window.__stale && !!window.__stats"), 20000);
@@ -112,7 +114,8 @@ async function playerJourney({ cdp, evaluate, base, profile }) {
   await loadPage();
   await evaluate("caches.delete('ristar-game')");
   await loadPage();
-  expect("Play is offered with nothing saved", await evaluate("document.getElementById('saved').hidden"));
+  await waitFor("the button for the ROM", () => isOffered("Choose the ROM file"), 5000);
+  expect("Play is offered with nothing saved", !(await isOffered("Play")));
 
   const wrong = path.join(profile, "wrong.md");
   fs.writeFileSync(wrong, "not a ROM");
@@ -145,19 +148,19 @@ async function playerJourney({ cdp, evaluate, base, profile }) {
   expect("with sound the game runs at " + soundFps.toFixed(2) + " fps", soundFps > 58.5 && soundFps < 61.5);
 
   await loadPage();
-  await waitFor("Play to be offered", () => evaluate("!document.getElementById('saved').hidden"), 5000);
+  await waitFor("Play to be offered", () => isOffered("Play"), 5000);
   const secondStart = Date.now();
-  await click("play");
+  await click("Play");
   await playing("the second visit's game");
   const secondSeconds = (Date.now() - secondStart) / 1000;
   expect("the second visit translated again", !(await progress()).includes("Translating"));
 
   await loadPage();
-  await waitFor("Play to be offered", () => evaluate("!document.getElementById('saved').hidden"), 5000);
+  await waitFor("Play to be offered", () => isOffered("Play"), 5000);
   const page = await cdp.send("Page.captureScreenshot", { format: "png" });
   fs.writeFileSync(path.join(run, "page.png"), Buffer.from(page.data, "base64"));
-  await click("forget");
-  await waitFor("Play to go away", () => evaluate("document.getElementById('saved').hidden"), 5000);
+  await click("Delete the saved ROM");
+  await waitFor("Play to go away", async () => !(await isOffered("Play")), 5000);
   expect("something is still saved", !(await evaluate("caches.has('ristar-game')")));
   console.log("journey first_visit=" + firstSeconds.toFixed(1) + " second_visit="
     + secondSeconds.toFixed(1));
