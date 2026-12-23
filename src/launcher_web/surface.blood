@@ -1,0 +1,147 @@
+/// The launcher drawn in a browser: what the toolkit's own window.js calls, and nothing else.
+namespace launcher_web
+
+struct Page {
+    state: launcher.State
+    surface: ui.web.Surface<launcher.Msg>
+}
+
+/// What the page tells the launcher, as the command of an edit of no field.
+@derive(Copy, Eq, std.arena.Ordinal)
+enum Word {
+    /// The window is so many pixels high.
+    Height
+    /// A file of so many bytes, with this SHA-1, is to be played.
+    File
+    /// The worker says this.
+    Progress
+    Seconds
+    FrameRate
+    Playing
+    Problem
+    /// No game runs. A ROM is saved here, or not, and this is to be said.
+    Idle
+    /// Asks whether the request of this number waits.
+    Ask
+}
+
+fn hear(mut s: launcher.State, word: Word, number: u32, text: str) -> bool {
+    match word {
+        .Height => s.window_h = number.to_f32()
+        .File => {
+            s.work()
+            let problem = launcher.wrong_rom(number.to_u64(), text)
+            if problem is .Some(why) {
+                s.stage = .Choosing
+                s.complain(why)
+                return false
+            }
+        }
+        .Progress => {
+            s.reach(if text.starts_with("Starting") { 2u64 } else { 1u64 })
+            s.say(text)
+        }
+        .Seconds => s.elapsed_s = number.to_u64()
+        .FrameRate => s.frame_rate = text.clone()
+        .Playing => {
+            s.stage = .Playing
+            s.say("")
+        }
+        .Problem => {
+            if !(s.stage is .Playing) { s.stage = .Choosing }
+            s.complain(text)
+        }
+        .Idle => {
+            s.stage = if number == 0 { .Choosing } else { .Ready }
+            s.say(text)
+        }
+        .Ask => {
+            let asked = s.request is .Some(request) && request.index() == number.to_u64()
+            if asked { s.request = .None }
+            return asked
+        }
+    }
+    true
+}
+
+fn on(mut s: launcher.State, move msg: launcher.Msg, move cmds: ui.Cmds<launcher.Msg>) -> ui.Cmds<launcher.Msg> {
+    launcher.on(mut s, move msg)
+    move cmds
+}
+
+@export("open_surface")
+pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
+    std.hot.box_new<Page>(Page {
+        state: launcher.State { place: .Browser }
+        surface: ui.web.Surface.open<launcher.Msg>(width, height, reduced)
+    })
+}
+
+@export("close_surface")
+pub fn close_surface(handle: u64) -> bool { std.hot.try_box_drop<Page>(handle) }
+
+@export("step_surface")
+pub fn step_surface(handle: u64, now_ns: u64, kind: u32, mods: u32, a: i32, b: i32, mut header: [u32]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move p) }
+    let frame = p.surface.step_with(mut p.state, now_ns, kind, mods, a, b, launcher.draw, on)
+    ui.web.write_header(frame, mut header)
+}
+
+@export("edit_surface")
+pub fn edit_surface(
+    handle: u64, id: u64, time_ns: u64, basis: u64, command: u32, anchor: u32, caret: u32, data: [u8],
+) -> bool {
+    let .Some(p) = std.hot.try_box_take<Page>(handle) else { return false }
+    defer { std.hot.box_put<Page>(handle, move p) }
+    if id == 0 {
+        let .Ok(text) = try std.text.from_utf8_slice(data) else { return false }
+        p.surface.win.invalidate()
+        return hear(mut p.state, Word.of(command.to_u64()), anchor, text)
+    }
+    p.surface.edit_with(mut p.state, id, time_ns, basis, command, anchor, caret, data, launcher.draw, on)
+}
+
+/// Copies one part of the last frame to where the page reads it.
+priv fn copy<T>(handle: u64, mut out: [T], part: |mut ui.web.Surface<launcher.Msg>, mut [T]| -> u32) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Page>(handle, move p) }
+    let len = out.len()
+    part(mut p.surface, mut out[0u64..len])
+}
+
+@export("read_surface_text")
+pub fn read_text(h: u64, mut out: [u8]) -> u32 { copy(h, mut out) { mut s, mut to => s.copy_text(mut to) } }
+
+@export("read_surface_quads")
+pub fn read_quads(h: u64, mut out: [ui.engine.QuadInst]) -> u32 { copy(h, mut out) { mut s, mut to => s.copy_quads(mut to) } }
+
+@export("read_surface_tris")
+pub fn read_tris(h: u64, mut out: [ui.engine.TriInst]) -> u32 { copy(h, mut out) { mut s, mut to => s.copy_tris(mut to) } }
+
+@export("read_surface_icons")
+pub fn read_icons(h: u64, mut out: [ui.engine.IconRun]) -> u32 { copy(h, mut out) { mut s, mut to => s.copy_icons(mut to) } }
+
+@export("read_surface_runs")
+pub fn read_runs(h: u64, mut out: [ui.engine.TextRun]) -> u32 { copy(h, mut out) { mut s, mut to => s.copy_runs(mut to) } }
+
+@export("read_surface_glyphs")
+pub fn read_glyphs(h: u64, mut out: [ui.engine.GlyphInst]) -> u32 { copy(h, mut out) { mut s, mut to => s.copy_glyphs(mut to) } }
+
+@export("read_surface_strokes")
+pub fn read_strokes(h: u64, mut out: [ui.engine.StrokeInst]) -> u32 { copy(h, mut out) { mut s, mut to => s.copy_strokes(mut to) } }
+
+@export("read_surface_images")
+pub fn read_images(h: u64, mut out: [ui.engine.ImageInst]) -> u32 { copy(h, mut out) { mut s, mut to => s.copy_images(mut to) } }
+
+@export("read_surface_clips")
+pub fn read_clips(h: u64, mut out: [ui.engine.ClipRect]) -> u32 { copy(h, mut out) { mut s, mut to => s.copy_clips(mut to) } }
+
+@export("read_surface_controls")
+pub fn read_controls(h: u64, mut out: [ui.engine.A11yNode]) -> u32 { copy(h, mut out) { mut s, mut to => s.copy_controls(mut to) } }
+
+@export("read_surface_names")
+pub fn read_names(h: u64, mut out: [u8]) -> u32 { copy(h, mut out) { mut s, mut to => s.copy_names(mut to) } }
+
+@export("read_surface_surfaces")
+pub fn read_surfaces(h: u64, mut out: [ui.web.SurfaceWire]) -> u32 { copy(h, mut out) { mut s, mut to => s.copy_surfaces(mut to) } }

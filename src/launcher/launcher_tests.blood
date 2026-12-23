@@ -1,0 +1,72 @@
+namespace launcher
+
+test "a file is judged by its size and its SHA-1" {
+    assert wrong_rom(ROM_SIZE, ROM_SHA1) is .None
+    for (size, sha1, reason) in [
+        (ROM_SIZE, "00", "another version"),
+        (ROM_SIZE + 512, "", "a header before the ROM"),
+        (9u64, "", "has 9 bytes; the ROM has 2,097,152"),
+    ] {
+        let .Some(said) = wrong_rom(size, sha1) else {
+            assert false
+            return
+        }
+        assert said.starts_with("This is not the ROM")
+        assert said.contains(reason)
+    }
+}
+
+priv fn state(place: Place, stage: Stage) -> State {
+    let s = State { place, stage, step: 2u64, elapsed_s: 754u64, window_h: 700.0, can_browse: true, frame_rate: "59.9 fps" }
+    s.done = 32u64
+    s.of = 51u64
+    if stage is .Choosing || stage is .Failed { s.complain(wrong_rom(ROM_SIZE, ROM_SHA1[1..]) ?? "") }
+    if stage is .Failed { s.output = "build/gen/sub_1.c:12:5: error: a line that is long enough to need a second one, whatever the width" }
+    s
+}
+
+priv fn react(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    on(mut s, move msg)
+    move cmds
+}
+
+test "every screen fits a phone, a small window and a wide page, and can be read" {
+    for place in [Place.Desktop, Place.Browser] {
+        for stage in [Stage.Choosing, .Working, .Failed, .Ready, .Playing] {
+            for width in [320.0f32, 480.0, 680.0, 1280.0] {
+                if place is .Browser && stage is .Failed { continue }
+                let s = state(place, stage)
+                let scene = ui.Scene.new<Msg>(width, 900.0)
+                scene.prefer(.Reduced)
+                let shell = ui.FakeShell {}
+                let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+                let found = ui.lint_layout(scene, ui.LayoutLintConfig { min_hit_pt: 44.0 })
+                ui.lint_contrast(scene, ui.ContrastConfig {}, mut found)
+                for finding in found {
+                    assert "$place $stage at $width: ${finding.rule.slug()} ${finding.detail}" == ""
+                }
+            }
+        }
+    }
+}
+
+test "on every screen the next step is one key away" {
+    for (place, stage, asked) in [
+        (Place.Desktop, Stage.Choosing, Request.Check),
+        (.Desktop, .Working, .Cancel),
+        (.Desktop, .Failed, .Check),
+        (.Desktop, .Ready, .Play),
+        (.Browser, .Choosing, .Choose),
+        (.Browser, .Ready, .Play),
+        (.Browser, .Playing, .Fullscreen),
+    ] {
+        let s = state(place, stage)
+        s.path = "ristar.md"
+        let scene = ui.Scene.new<Msg>(680.0, 900.0)
+        let shell = ui.FakeShell {}
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+        scene.input_with(mut s, .Key { key: .Tab }, draw, react)
+        scene.input_with(mut s, .Key { key: .Enter }, draw, react)
+        assert s.request == .Some(asked)
+    }
+}

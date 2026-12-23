@@ -101,6 +101,12 @@ link-build: build/ristar build/ristar-headless
 link-decomp: build/ristar-decomp build/ristar-decomp-headless
 link-all: link-build link-decomp build/ristar-reference
 
+# Shows the way from a ROM to the game: takes the file, runs `make build` and starts what comes out.
+LAUNCHER := build/ristar-launcher
+$(LAUNCHER): $(call blood_sources,src/launcher src/launcher_desktop) src/workspace.blood src/package.lock
+	@mkdir -p $(@D)
+	cd src && $(BLOOD_BUILD) launcher_desktop.main -o ../$@
+
 -include $(shell find build/obj -name '*.d' 2>/dev/null)
 
 # ---- web page (build/site): built without the ROM ----
