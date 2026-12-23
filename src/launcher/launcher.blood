@@ -115,9 +115,9 @@ pub fn State.fraction(s: State) -> f32 {
         .Ready | .Playing => return 1.0
         .Working | .Failed => {}
     }
-    // Shares of the time of a first build that took 199 seconds, and of a first visit.
+    // Shares of the time of a first build that took 46 seconds, and of a first visit.
     let begins: [f32; 5] = match s.place {
-        .Desktop => [0.0, 0.1, 0.11, 0.84, 1.0]
+        .Desktop => [0.0, 0.45, 0.49, 0.83, 1.0]
         .Browser => [0.0, 0.05, 0.9, 1.0, 1.0]
     }
     let step = std.num.min(s.step, 3u64)
