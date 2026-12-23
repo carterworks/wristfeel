@@ -19,11 +19,6 @@ extern service Code {
 
 pub fn target(m: game.Machine) -> u32 { m.cpu.pc & game.ADDRESS_BITS }
 
-pub fn status(m: game.Machine) -> u16 {
-    let flags = m.cpu.c.shifted_into(m.cpu.v.shifted_into(m.cpu.z.shifted_into(m.cpu.n.shifted_into(m.cpu.x.shifted_into(0)))))
-    m.cpu.is_supervisor.to_u16() << 13 | m.cpu.interrupt_mask.to_u16() << 8 | flags.to_u16()
-}
-
 priv fn set_flags(mut m: game.Machine, flags: u16) {
     m.cpu.c.set(flags & 0x01 != 0)
     m.cpu.v.set(flags & 0x02 != 0)
@@ -85,7 +80,7 @@ pub fn catch_up(mut m: game.Machine, pc: u32) -> i32
 
 priv fn enter_interrupt(mut m: game.Machine, return_to: u32, is_inside_instruction: bool) needs { game.Game } {
     let level = m.cpu.irq
-    let status = status(m)
+    let status = m.status()
     m.push(return_to)
     let stack = m.cpu.a[7].long().wrapping_sub(2)
     m.cpu.a[7].set_long(stack)

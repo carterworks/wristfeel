@@ -4,7 +4,7 @@ pub fn decompressor_save_context(mut m: Machine) -> Exit needs { Game } fails { 
     m.sync(0x004C24)?
 
     let context = DECOMPRESSOR_SAVED_CONTEXT
-    decompressor_context.SR.write(mut m, context, platform.m68k.status(m))
+    decompressor_context.SR.write(mut m, context, m.status())
     decompressor_context.PC.write(mut m, context, code.DECOMPRESSOR_RESUME)
     decompressor_context.A0.write(mut m, context, m.cpu.a[0].long())
     decompressor_context.A1.write(mut m, context, m.cpu.a[1].long())

@@ -83,7 +83,7 @@ priv fn scene_line(m: game.Machine) -> str {
 
 priv fn cpu_lines(m: game.Machine) -> str {
     let lines = "registers:\n  pc ${platform.hex(platform.m68k.target(m), 6)}"
-    lines.push("  sr ${platform.hex(platform.m68k.status(m).to_u32(), 4)}\n ")
+    lines.push("  sr ${platform.hex(m.status().to_u32(), 4)}\n ")
     for number in 0u32..8 { lines.push(" d$number ${platform.hex(m.cpu.d[number].long(), 8)}") }
     lines.push("\n ")
     for number in 0u32..8 { lines.push(" a$number ${platform.hex(m.cpu.a[number].long(), 8)}") }
