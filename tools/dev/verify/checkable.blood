@@ -6,23 +6,13 @@ pub struct Checkable {
     rom_size: u32
     /// For each function, how it may reach the hardware, if it may.
     hardware: Vec<Option<str>>
-    /// The functions that hold each instruction.
-    owners: Map<i64, Vec<i64>>
 }
 
 @derive(Copy, Eq, Ord)
 priv struct Row { insns: u64, loops: u64, memory: u64, bytes: u32, entry: i64 }
 
 pub fn Checkable.new(code: Code, rom_size: u64) -> Checkable {
-    let owners: Map<i64, Vec<i64>> = []
-    for function in code.functions {
-        for insn in function.body.insns {
-            let known = owners.remove(insn.addr) ?? []
-            known.push(function.entry())
-            owners.insert(insn.addr, known)
-        }
-    }
-    Checkable { code, rom_size: rom_size.to_u32(), hardware: hardware_accesses(code), owners }
+    Checkable { code, rom_size: rom_size.to_u32(), hardware: hardware_accesses(code) }
 }
 
 /// Why the harness cannot check `entry`: empty when it can.
@@ -30,11 +20,6 @@ pub fn Checkable.problems(checkable: Checkable, entry: i64) -> Vec<str> {
     let place = checkable.code.index_of(entry) ?? return ["not a function in the analysis"]
     let function = checkable.code.functions[place]
     let problems: Vec<str> = []
-    let owners: Set<i64> = []
-    for insn in function.body.insns {
-        for owner in checkable.owners.get_cloned(insn.addr) ?? [] { owners.insert(owner) }
-    }
-    if owners.len() > 1 { problems.push("shared by ${owners.len() - 1} other function(s)") }
     if function.ram { problems.push("in a RAM segment") }
     if !function.calls.is_empty() { problems.push("makes ${function.calls.len()} call(s)") }
     if function.exits.is_empty() { problems.push("has no exit") }

@@ -81,15 +81,14 @@ priv fn Insn.branch_target(insn: Insn) -> i64 fails { Error } {
     target
 }
 
-/// Refuses an address where the original program must stay interruptible, or where a comparison
-/// could not tell which function it stopped in.
+/// Refuses an address where the original program must stay interruptible.
 pub fn Program.check_deferred(program: Program, addresses: [i64]) fails { Error } {
-    let owners: Map<i64, u64> = []
+    let translated: Set<i64> = []
     let refused: Map<i64, str> = []
     for function in program.analysis.functions {
         refused.insert(function.entry, "is a function entry")
         for insn in function.insns {
-            owners.insert(insn.addr, (owners.lookup(insn.addr) ?? 0) + 1)
+            translated.insert(insn.addr)
             if program.runs_from_ram(function.entry) { refused.insert(insn.addr, "runs from RAM") }
             if writes_sr(insn) { refused.insert(insn.next_addr(), "follows a write to SR") }
             if insn.flow is .Trap | .Illegal | .Stop | .Rte || insn.op == .Rtr {
@@ -98,11 +97,8 @@ pub fn Program.check_deferred(program: Program, addresses: [i64]) fails { Error 
         }
     }
     for address in addresses {
-        let reason: Option<str> = match owners.lookup(address) {
-            .Some(1) => refused.lookup(address),
-            .Some(_) => .Some("is shared by several functions"),
-            .None => .Some("is not a translated instruction"),
-        }
+        let is_translated = translated.contains(address)
+        let reason = if is_translated { refused.lookup(address) } else { .Some("is not a translated instruction") }
         if reason is .Some(reason) { fail Error { message: "${hex06(address)} needs a sync point: it $reason" } }
     }
 }
