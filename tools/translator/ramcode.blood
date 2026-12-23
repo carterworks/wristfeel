@@ -1,0 +1,87 @@
+/// The code the game decompresses into work RAM and runs there.
+namespace translator
+
+pub struct Block {
+    pub name: str
+    pub destination: i64
+    pub source: u64
+    pub size: u64
+}
+
+pub fn Block.decompress(block: Block, rom: [u8]) -> Vec<u8> fails { Error } {
+    let data = decompressed_at(rom, block.source)?
+    if data.len() != block.size {
+        fail Error { message: "ramcode.txt: ${block.name} is ${data.len()} bytes long, not ${block.size}" }
+    }
+    data
+}
+
+pub fn read_blocks(text: str) -> Vec<Block> fails { Error } {
+    let blocks: Vec<Block> = []
+    for line in content_lines(text) {
+        let fields = line.text.words_views()
+        if fields.len() != 4 {
+            fail Error { message: "ramcode.txt:${line.number}: expected SOURCE DESTINATION SIZE NAME" }
+        }
+        blocks.push(Block {
+            name: fields[3].to_owned(),
+            destination: parse_hex(fields[1])?,
+            source: parse_hex(fields[0])?.to_u64(),
+            size: parse_decimal(fields[2])?.to_u64(),
+        })
+    }
+    blocks
+}
+
+priv struct BitReader {
+    rom: [u8]
+    position: u64
+    byte_value: u8 = 0
+    bits_left: u8 = 0
+}
+
+priv fn BitReader.next_byte(mut reader: BitReader) -> u8 fails { Error } {
+    if reader.position >= reader.rom.len() {
+        fail Error { message: "a compressed stream runs past the end of the ROM" }
+    }
+    reader.position += 1
+    reader.rom[reader.position - 1]
+}
+
+priv fn BitReader.bit(mut reader: BitReader) -> u64 fails { Error } {
+    if reader.bits_left == 0 {
+        reader.byte_value = reader.next_byte()?
+        reader.bits_left = 8
+    }
+    reader.bits_left -= 1
+    (reader.byte_value >> reader.bits_left & 1).to_u64()
+}
+
+priv fn decompressed_at(rom: [u8], source: u64) -> Vec<u8> fails { Error } {
+    let reader = BitReader { rom, position: source }
+    let out: Vec<u8> = []
+    loop {
+        if reader.bit()? == 1 {
+            out.push(reader.next_byte()?)
+            continue
+        }
+        let distance: u64 = 0
+        let length: u64 = 0
+        if reader.bit()? == 1 {
+            let low = reader.next_byte()?.to_u64()
+            let word = reader.next_byte()?.to_u64() << 8 | low
+            if word == 0 { return out }
+            distance = 8192 - (word >> 3)
+            let code = word & 7
+            length = if code != 0 { code + 2 } else { reader.next_byte()?.to_u64() + 1 }
+        } else {
+            let high = reader.bit()?
+            length = (high << 1 | reader.bit()?) + 2
+            distance = 256 - reader.next_byte()?.to_u64()
+        }
+        if distance > out.len() {
+            fail Error { message: "back-reference $distance bytes back at output offset ${out.len()}" }
+        }
+        for _ in 0..length { out.push(out[out.len() - distance]) }
+    }
+}

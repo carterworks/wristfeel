@@ -1,0 +1,299 @@
+/// Moves, single bits and the status register.
+namespace translator
+
+priv fn emit_move(mut body: Body, at: Place) fails { Error } {
+    let size = at.size()?
+    let destination = at.destination(size)?
+    let source = materialize(mut body, at, at.source(size)?, .None, "src")?
+    let addr = ea_preload_addr(mut body, at, destination)?
+    if size == .Long && destination.ea.mode == .Predec && addr is .Some(addr) {
+        write_predecrement_long(mut body, addr, source)
+    } else {
+        ea_write(mut body, at, destination, source, addr)?
+    }
+    set_logic_flags(mut body, source, size)
+}
+
+priv fn emit_movea(mut body: Body, at: Place) fails { Error } {
+    let size = at.size()?
+    let source = materialize(mut body, at, at.source(size)?, .None, "src")?
+    ea_write(mut body, at, at.destination(size)?, source, .None)?
+}
+
+priv fn emit_moveq(mut body: Body, at: Place) fails { Error } {
+    let value = body.define("src", u32_literal(at.src()?.value))
+    body.line("c->d[${at.dst()?.reg}] = $value;")
+    set_logic_flags(mut body, value, .Long)
+}
+
+priv fn emit_lea(mut body: Body, at: Place) fails { Error } {
+    let address = ea_addr(mut body, at, at.source(.Long)?)?
+    body.line("c->a[${at.dst()?.reg}] = $address;")
+}
+
+priv fn emit_pea(mut body: Body, at: Place) fails { Error } {
+    let expression = ea_addr(mut body, at, at.source(.Long)?)?
+    let address = body.define("addr", expression)
+    body.line("c->a[7] -= 4;")
+    body.line("wr32(c->a[7], $address);")
+}
+
+priv fn emit_clr(mut body: Body, at: Place) fails { Error } {
+    ea_write(mut body, at, at.destination(at.size()?)?, "0u", .None)?
+    body.line("c->n = 0;")
+    body.line("c->z = 1;")
+    clear_vc(mut body)
+}
+
+priv fn emit_tst(mut body: Body, at: Place) fails { Error } {
+    let size = at.size()?
+    let value = materialize(mut body, at, at.destination(size)?, .None, "value")?
+    set_logic_flags(mut body, value, size)
+}
+
+/// Data and address registers in one row, as MOVEM numbers them.
+priv fn combined_register(index: u8) -> str { if index < 8 { "c->d[$index]" } else { "c->a[${index - 8}]" } }
+
+priv fn operand_register(ea: EA) -> str { combined_register(if ea.mode == .Areg { ea.reg + 8 } else { ea.reg }) }
+
+priv fn offset_address(base: str, offset: u64) -> str {
+    if offset == 0 { base.clone() } else { "($base + ${offset}u)" }
+}
+
+priv fn movem_store(mut body: Body, at: Place, operand: Operand, registers: [u8]) fails { Error } {
+    let ea = operand.ea
+    let is_word = operand.size == .Word
+    let width = operand.size.bytes()
+    if ea.mode == .Predec {
+        let base = body.define("base", "c->a[${ea.reg}]")
+        for i in 0..registers.len() {
+            let address = "($base - ${(i + 1) * width}u)"
+            let value = combined_register(registers[i])
+            if is_word {
+                body.line("wr16($address, (uint16_t)($value));")
+            } else {
+                write_predecrement_long(mut body, address, value)
+            }
+        }
+        if registers.len() > 0 { body.line("c->a[${ea.reg}] = $base - ${registers.len() * width}u;") }
+        return
+    }
+    let expression = ea_addr(mut body, at, operand)?
+    let base = body.define("base", expression)
+    for i in 0..registers.len() {
+        let address = offset_address(base, i * width)
+        let value = combined_register(registers[i])
+        body.line(if is_word { "wr16($address, (uint16_t)($value));" } else { "wr32($address, $value);" })
+    }
+}
+
+priv fn movem_load(mut body: Body, at: Place, operand: Operand, registers: [u8]) fails { Error } {
+    let ea = operand.ea
+    let width = operand.size.bytes()
+    let expression = if ea.mode == .Postinc { "c->a[${ea.reg}]" } else { ea_addr(mut body, at, operand)? }
+    let base = body.define("base", expression)
+    for i in 0..registers.len() {
+        let address = offset_address(base, i * width)
+        let register = combined_register(registers[i])
+        body.line(if operand.size == .Word {
+            "$register = (uint32_t)(int32_t)(int16_t)rd16($address);"
+        } else {
+            "$register = rd32($address);"
+        })
+    }
+    if ea.mode == .Postinc && registers.len() > 0 {
+        body.line("c->a[${ea.reg}] = $base + ${registers.len() * width}u;")
+    }
+}
+
+priv fn emit_movem(mut body: Body, at: Place) fails { Error } {
+    let size = at.size()?
+    let .Some(registers) = at.insn.extra.regs else { fail at.insn.lacks("regs") }
+    let .Some(to_memory) = at.insn.extra.to_mem else { fail at.insn.lacks("to_mem") }
+    let cycles: u64 = registers.len() * (if size == .Long { 8 } else { 4 })
+    if cycles != 0 { body.add_cycles("$cycles") }
+    if to_memory {
+        movem_store(mut body, at, at.destination(size)?, registers)?
+    } else {
+        movem_load(mut body, at, at.source(size)?, registers)?
+    }
+    if size == .Long { refresh_skip(mut body, "${7 * cycles}") }
+}
+
+priv fn emit_swap(mut body: Body, at: Place) fails { Error } {
+    let target = operand_register(at.dst()?)
+    let value = body.define("value", target)
+    let result = body.define("res", "($value << 16) | ($value >> 16)")
+    body.line("$target = $result;")
+    set_logic_flags(mut body, result, .Long)
+}
+
+priv fn emit_ext(mut body: Body, at: Place) fails { Error } {
+    let size = at.size()?
+    let target = operand_register(at.dst()?)
+    let value = body.define("value", target)
+    let expression = if size == .Word {
+        "($value & 0xFFFF0000u) | ((uint32_t)(int32_t)(int8_t)($value) & 0x0000FFFFu)"
+    } else {
+        "(uint32_t)(int32_t)(int16_t)($value)"
+    }
+    let result = body.define("res", expression)
+    body.line("$target = $result;")
+    set_logic_flags(mut body, result, size)
+}
+
+priv fn emit_exg(mut body: Body, at: Place) fails { Error } {
+    let source = operand_register(at.src()?)
+    let destination = operand_register(at.dst()?)
+    let temporary = body.define("tmp", source)
+    body.line("$source = $destination;")
+    body.line("$destination = $temporary;")
+}
+
+/// An expression with the bit that the source operand numbers.
+priv fn bit_mask(mut body: Body, at: Place) -> str fails { Error } {
+    let source = at.source(at.size()?)?
+    let bits: u32 = if source.size == .Long { 0x1F } else { 7 }
+    if source.ea.mode == .Imm { return u32_literal(1u32 << (source.ea.value & bits)) }
+    let value = materialize(mut body, at, source, .None, "bit")?
+    body.define("mask", "1u << ($value & 0x${hex(bits.to_i64(), 1)}u)")
+}
+
+priv fn emit_btst(mut body: Body, at: Place) fails { Error } {
+    let mask = bit_mask(mut body, at)?
+    let value = materialize(mut body, at, at.destination(at.size()?)?, .None, "src")?
+    body.line("c->z = (uint8_t)(($value & $mask) == 0);")
+}
+
+/// BCHG, BCLR and BSET, by what they do with the bit.
+priv fn emit_bit_change(mut body: Body, at: Place, operator: str) fails { Error } {
+    let mask = bit_mask(mut body, at)?
+    let source = at.src()?
+    if at.dst()?.mode == .Dreg {
+        if source.mode != .Imm {
+            body.add_cycles("($mask >> 16) != 0 ? 2u : 0u")
+        } else if source.value & 0x10 != 0 {
+            body.add_cycles("2")
+        }
+    }
+    let size = at.size()?
+    let destination = at.destination(size)?
+    let (addr, value) = read_to_modify(mut body, at, destination)?
+    body.line("c->z = (uint8_t)(($value & $mask) == 0);")
+    let res = body.mask_result("$value $operator$mask", size)
+    ea_write(mut body, at, destination, res, addr)?
+}
+
+priv fn apply_sr(mut body: Body, sr: str) {
+    body.line("m68k_set_sr(c, (uint16_t)$sr);")
+    // struct cpu has no trace bit.  m68k_get_sr shifts c->s by 13, so bit 2 of
+    // c->s reproduces the 68000's T1 bit in every SR read; the game never sets
+    // it, and nothing but m68k_get_sr reads c->s.
+    body.line("if ($sr & 0x8000u) c->s = (uint8_t)(c->s | 4u);")
+}
+
+priv fn write_sr(mut body: Body, at: Place, value: str) {
+    let sr = body.define("sr", "(uint16_t)($value)")
+    apply_sr(mut body, sr)
+    after_sr_write(mut body, address_literal(at.program.logical_pc(at.insn.next_addr())))
+}
+
+priv fn emit_move_to_sr(mut body: Body, at: Place) fails { Error } {
+    let value = materialize(mut body, at, at.source(.Word)?, .None, "src")?
+    write_sr(mut body, at, value)
+}
+
+priv fn emit_sr_immediate(mut body: Body, at: Place, operator: str) fails { Error } {
+    let value = at.src()?.value & 0xFFFF
+    write_sr(mut body, at, "m68k_get_sr(c) $operator 0x${hex(value.to_i64(), 4)}u")
+}
+
+priv fn emit_rte(mut body: Body) {
+    let pc = body.new_local("pc")
+    let sr = body.new_local("sr")
+    body.line("uint16_t $sr = rd16(c->a[7]);")
+    body.line("uint32_t $pc = rd32(c->a[7] + 2u);")
+    body.line("c->a[7] += 6u;")
+    apply_sr(mut body, sr)
+    after_sr_write(mut body, pc)
+    return_to(mut body, pc)
+}
+
+priv fn emit_trap(mut body: Body, at: Place) fails { Error } {
+    let .Some(vector) = at.insn.extra.vector else { fail at.insn.lacks("vector") }
+    trap(mut body, at, "trap #$vector")
+}
+
+priv fn emit_move_usp(mut body: Body, at: Place) fails { Error } {
+    if at.insn.extra.to_usp is .Some(true) {
+        body.line("c->usp = ${ea_read(mut body, at, at.source(.Long)?, .None)?};")
+    } else {
+        ea_write(mut body, at, at.destination(.Long)?, "c->usp", .None)?
+    }
+}
+
+/// Writes what `at.insn` does, and where it goes on.
+priv fn emit_operation(mut body: Body, at: Place) fails { Error } {
+    match at.insn.op {
+        .Move => emit_move(mut body, at)?,
+        .Movea => emit_movea(mut body, at)?,
+        .Moveq => emit_moveq(mut body, at)?,
+        .Lea => emit_lea(mut body, at)?,
+        .Pea => emit_pea(mut body, at)?,
+        .Clr => emit_clr(mut body, at)?,
+        .Tst => emit_tst(mut body, at)?,
+        .Add | .Addi => emit_binary(mut body, at, .Add)?,
+        .Adda => emit_address_binary(mut body, at, .Add)?,
+        .Addq => emit_quick(mut body, at, .Add)?,
+        .Addx => emit_addx(mut body, at)?,
+        .Sub | .Subi => emit_binary(mut body, at, .Subtract)?,
+        .Suba => emit_address_binary(mut body, at, .Subtract)?,
+        .Subq => emit_quick(mut body, at, .Subtract)?,
+        .Cmp => emit_compare(mut body, at)?,
+        .Cmpa => emit_cmpa(mut body, at)?,
+        .Cmpi => emit_cmpi(mut body, at)?,
+        .Neg => emit_neg(mut body, at)?,
+        .Bra => go_to(mut body, at, at.target()?),
+        .Bcc => emit_bcc(mut body, at)?,
+        .Bsr => call(mut body, at, at.target()?),
+        .Dbcc => emit_dbcc(mut body, at)?,
+        .Scc => emit_scc(mut body, at)?,
+        .Jmp => emit_jmp(mut body, at)?,
+        .Jsr => emit_jsr(mut body, at)?,
+        .Rts => emit_rts(mut body),
+        .Nop => {}
+        .And | .Andi => emit_logic(mut body, at, "&")?,
+        .Or | .Ori => emit_logic(mut body, at, "|")?,
+        .Eor | .Eori => emit_logic(mut body, at, "^")?,
+        .Not => emit_not(mut body, at)?,
+        .Asl => emit_shift(mut body, at, .Asl)?,
+        .Asr => emit_shift(mut body, at, .Asr)?,
+        .Lsl => emit_shift(mut body, at, .Lsl)?,
+        .Lsr => emit_shift(mut body, at, .Lsr)?,
+        .Rol => emit_shift(mut body, at, .Rol)?,
+        .Ror => emit_shift(mut body, at, .Ror)?,
+        .Roxl => emit_shift(mut body, at, .Roxl)?,
+        .Btst => emit_btst(mut body, at)?,
+        .Bchg => emit_bit_change(mut body, at, "^ ")?,
+        .Bclr => emit_bit_change(mut body, at, "& ~")?,
+        .Bset => emit_bit_change(mut body, at, "| ")?,
+        .Mulu => emit_multiply(mut body, at, false)?,
+        .Muls => emit_multiply(mut body, at, true)?,
+        .Divu => emit_divide(mut body, at, false)?,
+        .Divs => emit_divide(mut body, at, true)?,
+        .Movem => emit_movem(mut body, at)?,
+        .Swap => emit_swap(mut body, at)?,
+        .Ext => emit_ext(mut body, at)?,
+        .Exg => emit_exg(mut body, at)?,
+        .MoveFromSr => ea_write(mut body, at, at.destination(.Word)?, "m68k_get_sr(c)", .None)?,
+        .MoveToSr => emit_move_to_sr(mut body, at)?,
+        .MoveUsp => emit_move_usp(mut body, at)?,
+        .OriSr => emit_sr_immediate(mut body, at, "|")?,
+        .AndiSr => emit_sr_immediate(mut body, at, "&")?,
+        .Rte => emit_rte(mut body),
+        .Trap => emit_trap(mut body, at)?,
+        // The game never uses the others.
+        _ => fail Error { message: "${hex06(at.insn.addr)}: no emitter for ${at.insn.op.name()}" },
+    }
+    if at.insn.flow == .Next { fall_through(mut body, at) }
+}

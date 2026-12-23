@@ -1,0 +1,238 @@
+/// Decodes the instructions that the game's sound driver uses.
+namespace translator.z80
+
+/// An operand is a register, a pair, `n`, or an address in parentheses.
+pub struct Insn {
+    pub addr: u16
+    pub length: u16
+    pub op: str
+    pub dst: str = ""
+    pub src: str = ""
+    pub imm: u16 = 0
+    pub disp: i16 = 0
+    pub cond: Option<str> = .None
+    pub target: Option<u16> = .None
+    pub bit: u8 = 0
+    pub cost: i64
+    /// If the condition holds.
+    pub cost_taken: i64 = 0
+    /// If the instruction runs again.
+    pub cost_repeat: i64 = 0
+}
+
+pub fn Insn.next_addr(insn: Insn) -> u16 { insn.addr.wrapping_add(insn.length) }
+
+priv const CONDITIONS: [str; 8] = ["nz", "z", "nc", "c", "po", "pe", "p", "m"]
+priv const R8: [str; 8] = ["b", "c", "d", "e", "h", "l", "(hl)", "a"]
+priv const RP: [str; 4] = ["bc", "de", "hl", "sp"]
+priv const ALU: [str; 8] = ["add", "adc", "sub", "sbc", "and", "xor", "or", "cp"]
+priv const ROT: [str; 8] = ["rlc", "rrc", "rl", "rr", "sla", "sra", "", "srl"]
+priv const ON_A: [str; 8] = ["rlca", "rrca", "rla", "rra", "daa", "cpl", "scf", "ccf"]
+
+/// The code of the driver, and the instruction in it that is being decoded.
+priv struct Code {
+    data: [u8]
+    base: i64
+    addr: u16
+}
+
+priv fn Code.byte(code: Code, offset: i64) -> u8 fails { translator.Error } {
+    let addr = code.addr.to_i64() + offset
+    let index = (addr - code.base & 0xFFFF).to_u64()
+    if index >= code.data.len() {
+        fail translator.Error { message: "truncated instruction at ${translator.hex(addr, 4)}" }
+    }
+    code.data[index]
+}
+
+priv fn Code.word(code: Code, offset: i64) -> u16 fails { translator.Error } {
+    code.byte(offset)?.to_u16() | code.byte(offset + 1)?.to_u16() << 8
+}
+
+priv fn Code.displacement(code: Code, offset: i64) -> i16 fails { translator.Error } {
+    code.byte(offset)?.to_i8().to_i16()
+}
+
+/// An instruction the game's sound driver never uses.
+priv fn Code.unsupported(code: Code, opcode: str) -> translator.Error {
+    translator.Error { message: "unsupported opcode at ${translator.hex(code.addr.to_i64(), 4)}: $opcode" }
+}
+
+priv fn Code.insn(code: Code, length: u16, op: str, cost: i64) -> Insn {
+    Insn { addr: code.addr, length, op: op.clone(), cost }
+}
+
+priv fn Code.insn_on(code: Code, op: str, dst: str, src: str, cost: i64) -> Insn {
+    Insn { addr: code.addr, length: 1, op: op.clone(), dst: dst.clone(), src: src.clone(), cost }
+}
+
+priv fn Code.with_word(code: Code, op: str, dst: str, src: str, cost: i64) -> Insn fails { translator.Error } {
+    let insn = code.insn_on(op, dst, src, cost)
+    insn.imm = code.word(1)?
+    insn.length = 3
+    insn
+}
+
+priv fn Code.with_byte(code: Code, op: str, dst: str, cost: i64) -> Insn fails { translator.Error } {
+    let insn = code.insn_on(op, dst, "n", cost)
+    insn.imm = code.byte(1)?.to_u16()
+    insn.length = 2
+    insn
+}
+
+priv fn Code.relative(code: Code, cost: i64) -> Insn fails { translator.Error } {
+    let insn = code.insn(2, "jr", cost)
+    let target = code.addr.to_i64() + 2 + code.displacement(1)?.to_i64()
+    insn.target = .Some((target & 0xFFFF).to_u16())
+    insn
+}
+
+priv fn Code.to_target(code: Code, op: str, cost: i64) -> Insn fails { translator.Error } {
+    let insn = code.insn(3, op, cost)
+    insn.target = .Some(code.word(1)?)
+    insn
+}
+
+/// The three bits of `opcode` that name a register, an operation or a condition.
+priv fn middle(opcode: u8) -> u64 { (opcode >> 3 & 7).to_u64() }
+
+priv fn low(opcode: u8) -> u64 { (opcode & 7).to_u64() }
+
+/// Opcodes 00 to 3F: relative jumps, 16-bit loads and arithmetic, increments, rotates of A.
+priv fn decode_low(code: Code, opcode: u8) -> Insn fails { translator.Error } {
+    let pair = RP[(opcode >> 4 & 3).to_u64()].clone()
+    let reg = R8[middle(opcode)].clone()
+    let in_memory = reg == "(hl)"
+    match opcode {
+        0x08 => return code.insn(1, "ex_af", 4),
+        0x18 => return code.relative(12)?,
+        0x20 | 0x28 | 0x30 | 0x38 => {
+            let insn = code.relative(7)?
+            insn.cond = .Some(CONDITIONS[middle(opcode) & 3].clone())
+            insn.cost_taken = 12
+            return insn
+        }
+        0x01 | 0x11 | 0x21 | 0x31 => return code.with_word("ld16", pair, "", 10)?,
+        0x09 | 0x19 | 0x29 | 0x39 => return code.insn_on("add16", "hl", pair, 11),
+        0x0A => return code.insn_on("ld_mem_a", "a", "(bc)", 7),
+        0x1A => return code.insn_on("ld_mem_a", "a", "(de)", 7),
+        0x00 | 0x02 | 0x10 | 0x12 | 0x22 | 0x2A => fail code.unsupported(translator.hex(opcode.to_i64(), 2)),
+        0x32 => return code.with_word("ld_mem_a", "(nn)", "a", 13)?,
+        0x3A => return code.with_word("ld_mem_a", "a", "(nn)", 13)?,
+        _ => {}
+    }
+    match low(opcode) {
+        3 => code.insn_on(if opcode & 8 == 0 { "inc16" } else { "dec16" }, pair, "", 6),
+        4 => code.insn_on("inc", reg, "", if in_memory { 11 } else { 4 }),
+        5 => code.insn_on("dec", reg, "", if in_memory { 11 } else { 4 }),
+        6 => code.with_byte("ld", reg, if in_memory { 10 } else { 7 })?,
+        _ => code.insn(1, ON_A[middle(opcode)], 4),
+    }
+}
+
+/// Opcodes C0 to FF: returns, jumps, calls, the stack, immediates and the prefixes.
+priv fn decode_high(code: Code, opcode: u8) -> Insn fails { translator.Error } {
+    match opcode {
+        0xCB => return decode_cb(code)?,
+        0xDD => return decode_indexed(code, "ix")?,
+        0xED => return decode_ed(code)?,
+        0xFD => return decode_indexed(code, "iy")?,
+        0xC3 => return code.to_target("jp", 10)?,
+        0xCD => return code.to_target("call", 17)?,
+        0xC9 => return code.insn(1, "ret", 10),
+        0xD9 => return code.insn(1, "exx", 4),
+        0xF3 => return code.insn(1, "di", 4),
+        _ => {}
+    }
+    match low(opcode) {
+        0 => {
+            let insn = code.insn(1, "ret", 5)
+            insn.cond = .Some(CONDITIONS[middle(opcode)].clone())
+            insn.cost_taken = 11
+            insn
+        }
+        2 => {
+            let insn = code.to_target("jp", 10)?
+            insn.cond = .Some(CONDITIONS[middle(opcode)].clone())
+            insn
+        }
+        6 => code.with_byte(ALU[middle(opcode)], "a", 7)?,
+        _ => fail code.unsupported(translator.hex(opcode.to_i64(), 2)),
+    }
+}
+
+priv fn decode_cb(code: Code) -> Insn fails { translator.Error } {
+    let opcode = code.byte(1)?
+    let in_memory = low(opcode) == 6
+    let rotation = ROT[middle(opcode)].clone()
+    let insn = if opcode >> 6 == 0 && !rotation.is_empty() {
+        code.insn(2, rotation, if in_memory { 15 } else { 8 })
+    } else if opcode >> 6 == 1 {
+        code.insn(2, "bit", if in_memory { 12 } else { 8 })
+    } else {
+        fail code.unsupported("CB ${translator.hex(opcode.to_i64(), 2)}")
+    }
+    insn.dst = R8[low(opcode)].clone()
+    insn.bit = middle(opcode).to_u8()
+    insn
+}
+
+priv fn decode_ed(code: Code) -> Insn fails { translator.Error } {
+    let opcode = code.byte(1)?
+    if opcode != 0xB0 { fail code.unsupported("ED ${translator.hex(opcode.to_i64(), 2)}") }
+    let insn = code.insn(2, "ldir", 16)
+    insn.cost_repeat = 21
+    insn
+}
+
+priv fn Code.on_memory(code: Code, op: str, dst: str, src: str, cost: i64) -> Insn fails { translator.Error } {
+    let insn = code.insn_on(op, dst, src, cost)
+    insn.length = 3
+    insn.disp = code.displacement(2)?
+    insn
+}
+
+/// An instruction on `reg`, which is IX or IY.
+priv fn decode_indexed(code: Code, reg: str) -> Insn fails { translator.Error } {
+    let opcode = code.byte(1)?
+    let place = "($reg+d)"
+    match opcode {
+        0x09 | 0x19 | 0x39 => {
+            let insn = code.insn_on("add16", reg, RP[(opcode >> 4 & 3).to_u64()], 15)
+            insn.length = 2
+            insn
+        }
+        0x21 => {
+            let insn = code.insn_on("ld16", reg, "", 14)
+            insn.length = 4
+            insn.imm = code.word(2)?
+            insn
+        }
+        0x34 => code.on_memory("inc", place, "", 23)?,
+        0x36 => {
+            let insn = code.on_memory("ld", place, "n", 19)?
+            insn.length = 4
+            insn.imm = code.byte(3)?.to_u16()
+            insn
+        }
+        0x46 | 0x4E | 0x56 | 0x5E | 0x66 | 0x6E | 0x7E => code.on_memory("ld", R8[middle(opcode)], place, 19)?,
+        0x70 | 0x71 | 0x72 | 0x73 | 0x74 | 0x75 | 0x77 => code.on_memory("ld", place, R8[low(opcode)], 19)?,
+        0x86 | 0x8E | 0x96 | 0x9E | 0xA6 | 0xAE | 0xB6 | 0xBE => {
+            code.on_memory(ALU[middle(opcode)], "a", place, 19)?
+        }
+        _ => fail code.unsupported("$reg ${translator.hex(opcode.to_i64(), 2)}"),
+    }
+}
+
+/// The instruction at `addr` in `data`, which begins at `base`.
+pub fn decode(data: [u8], addr: i64, base: i64) -> Insn fails { translator.Error } {
+    let code = Code { data, base, addr: (addr & 0xFFFF).to_u16() }
+    let opcode = code.byte(0)?
+    if opcode < 0x40 { return decode_low(code, opcode)? }
+    if opcode >= 0xC0 { return decode_high(code, opcode)? }
+    if opcode == 0x76 { fail code.unsupported("halt") }
+    let src = R8[low(opcode)].clone()
+    let dst = if opcode < 0x80 { R8[middle(opcode)].clone() } else { "a" }
+    let op = if opcode < 0x80 { "ld" } else { ALU[middle(opcode)].clone() }
+    code.insn_on(op, dst, src, if dst == "(hl)" || src == "(hl)" { 7 } else { 4 })
+}

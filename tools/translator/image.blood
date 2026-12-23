@@ -1,0 +1,72 @@
+namespace translator
+
+pub const ADDRESS_SPACE: i64 = 0x100_0000
+
+pub fn mask(addr: i64) -> i64 { addr & (ADDRESS_SPACE - 1) }
+
+@derive(Eq)
+pub struct Segment {
+    pub base: i64
+    pub data: Vec<u8>
+    pub name: str
+}
+
+pub fn Segment.end(segment: Segment) -> i64 { segment.base + segment.data.len().to_i64() }
+
+pub struct Image {
+    pub flat: Vec<u8>
+    pub segments: Vec<Segment>
+}
+
+pub fn Image.new() -> Image { Image { flat: Vec.zeroed_u8(ADDRESS_SPACE.to_u64()), segments: [] } }
+
+pub fn Image.from_rom(data: [u8]) -> Image fails { Error } {
+    let image = Image.new()
+    image.add_segment(0, data, "rom")?
+    image
+}
+
+pub fn Image.add_segment(mut image: Image, base: i64, data: [u8], name: str) fails { Error } {
+    let start = mask(base)
+    let end = start + data.len().to_i64()
+    if end > ADDRESS_SPACE {
+        fail Error { message: "segment $name at 0x${hex06(start)} does not fit in the 24-bit address space" }
+    }
+    for segment in image.segments {
+        if start < segment.end() && segment.base < end {
+            let other = "segment ${segment.name} at 0x${hex06(segment.base)}"
+            fail Error { message: "segment $name at 0x${hex06(start)} overlaps $other" }
+        }
+    }
+    for i in 0..data.len() { image.flat[start.to_u64() + i] = data[i] }
+    image.segments.push(Segment { base: start, data: data.to_vec(), name: name.clone() })
+}
+
+pub fn Image.segment_index_of(image: Image, addr: i64) -> Option<u64> {
+    let addr = mask(addr)
+    for i in 0..image.segments.len() {
+        if image.segments[i].base <= addr && addr < image.segments[i].end() { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Image.segment_of(image: Image, addr: i64) -> Option<view Segment> {
+    image.segments.get_view(image.segment_index_of(addr)?)
+}
+
+pub fn Image.contains(image: Image, addr: i64) -> bool { image.segment_index_of(addr).is_some() }
+
+pub fn Image.contains_range(image: Image, addr: i64, length: i64) -> bool {
+    if image.segment_of(addr) is .Some(segment) { mask(addr) + length <= segment.end() } else { false }
+}
+
+/// The big-endian value of `size` bytes, or nothing where no segment holds them all.
+pub fn Image.read(image: Image, addr: i64, size: u64) -> Option<u64> requires size <= 8 {
+    if !image.contains_range(addr, size.to_i64()) { return .None }
+    let start = mask(addr).to_u64()
+    let value: u64 = 0
+    for i in start..start + size { value = value << 8 | image.flat[i].to_u64() }
+    .Some(value)
+}
+
+pub fn Image.read_long(image: Image, addr: i64) -> Option<u32> { .Some(image.read(addr, 4)?.to_u32()) }
