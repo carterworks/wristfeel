@@ -166,6 +166,7 @@ priv fn build_programs(
 ) needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
     write_package("$directory/source", subjects, names)?
     let flags = compiler_flags("$directory/source/ir")?
+    let checked_flags = flags.replace("-O3", compare.CHECKED_REWRITE)
     // Each is what clang is given, the object it makes, and whether that holds rewrites as the game does.
     let compiled: Vec<(str, str, bool)> = []
     let rewrites: [Vec<str>; 2] = [[], []]
@@ -176,9 +177,10 @@ priv fn build_programs(
         let is_entry = file.contains("entry")
         for build in BUILDS {
             let is_checked = build == .Checked && !is_entry
-            let own_flags = if is_checked { flags.replace("-O3", compare.CHECKED_REWRITE) } else { flags.clone() }
+            let source = "-c source/ir/$file"
+            let arguments = if is_checked { "$checked_flags $source" } else { "$flags $source" }
             let object = "$file-${build.name()}.o"
-            compiled.push(("$own_flags -c source/ir/$file", object.clone(), build == .Optimized && !is_entry))
+            compiled.push((arguments, object.clone(), build == .Optimized && !is_entry))
             rewrites[build.place()].push(object)
         }
     }

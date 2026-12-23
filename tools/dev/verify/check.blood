@@ -172,8 +172,8 @@ pub fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails { 
     compared.reverse()
     let failed = functions.len()
     for Subject { entry, .. } in subjects {
-        let first = compared.pop() catch { _ => break }
-        let second = compared.pop() catch { _ => break }
+        let .Some(first) = compared.try_pop() else { break }
+        let .Some(second) = compared.try_pop() else { break }
         if checker.report(entry, if second is .Err(_) && first is .Ok(_) { second } else { first }) { failed -= 1 }
     }
     if failed > 0 { fail dev.Failure { message: "$failed of ${functions.len()} functions failed" } }
