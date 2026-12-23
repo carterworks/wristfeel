@@ -1,0 +1,324 @@
+/// The parser of types: specifiers, structs, enums and declarators.
+namespace wasm
+
+priv enum Suffix { Array(Option<u32>), Function(Vec<Param>) }
+
+fn Parser.starts_type(p: Parser) -> bool {
+    if p.pos >= p.tokens.len() { return false }
+    let token = p.tokens[p.pos]
+    if !(token.kind is .Ident) { return false }
+    match token.word {
+        .Void | .Char | .Short | .Int | .Long | .Signed | .Unsigned | .Struct | .Const | .Volatile | .Static | .Extern => true
+        .Typedef | .Inline | .Noreturn | .Union | .Enum | .Float | .Double | .Bool | .Register | .Auto => true
+        .Attribute => p.names_type(token.text) || p.type_follows_attribute()
+        _ => p.names_type(token.text)
+    }
+}
+
+priv fn Parser.names_type(p: Parser, name: u32) -> bool { p.typedefs.contains(name) && p.variable(name).is_none() }
+
+priv fn Parser.type_follows_attribute(p: Parser) -> bool {
+    let nesting: u64 = 0
+    for index in p.pos + 1..p.tokens.len() {
+        match p.tokens[index].word {
+            .LeftParen => { nesting += 1 }
+            .RightParen if nesting <= 1 => {
+                return index + 1 < p.tokens.len() && !(p.tokens[index + 1].word is .Return)
+            }
+            .RightParen => { nesting -= 1 }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn Parser.attributes(mut p: Parser) -> Vec<Token> fails { Error } {
+    p.expect(.Attribute)?
+    p.expect(.LeftParen)?
+    p.expect(.LeftParen)?
+    let names: Vec<Token> = []
+    loop {
+        let name = p.ident()?
+        if p.peek() is .LeftParen { fail p.refuse(name, "attribute ${p.text(name)} with arguments") }
+        names.push(name)
+        if !p.eat(.Comma) { break }
+    }
+    p.expect(.RightParen)?
+    p.expect(.RightParen)?
+    names
+}
+
+@derive(Copy)
+priv struct TypeWords {
+    count: u64 = 0
+    void: u64 = 0
+    char: u64 = 0
+    short: u64 = 0
+    int: u64 = 0
+    long: u64 = 0
+    signed: u64 = 0
+    unsigned: u64 = 0
+}
+
+priv fn TypeWords.add(mut words: TypeWords, word: Word) {
+    words.count += 1
+    match word {
+        .Void => { words.void += 1 }
+        .Char => { words.char += 1 }
+        .Short => { words.short += 1 }
+        .Int => { words.int += 1 }
+        .Long => { words.long += 1 }
+        .Signed => { words.signed += 1 }
+        _ => { words.unsigned += 1 }
+    }
+}
+
+/// The type the words name together, unless they contradict each other.
+priv fn TypeWords.ty(words: TypeWords) -> Option<CType> {
+    if words.unsigned + words.signed > 1 || words.int > 1 || words.char + words.short + words.void > 1 { return .None }
+    if words.void == 1 { return if words.count == 1 { .Some(.Void) } else { .None } }
+    let unsigned = words.unsigned == 1
+    let kind: IntKind = if words.char == 1 {
+        if unsigned { .U8 } else { .I8 }
+    } else if words.short == 1 {
+        if unsigned { .U16 } else { .I16 }
+    } else if words.long <= 1 {
+        if unsigned { .U32 } else { .I32 }
+    } else if words.long == 2 {
+        if unsigned { .U64 } else { .I64 }
+    } else {
+        return .None
+    }
+    .Some(.Int(kind))
+}
+
+fn Parser.specifiers(mut p: Parser) -> Specifiers fails { Error } {
+    let start = p.here()
+    let storage: Storage = .None
+    let noreturn = false
+    let words = TypeWords {}
+    let base: Option<CType> = .None
+    loop {
+        let token = p.here()
+        match token.word {
+            .Typedef | .Extern | .Static => {
+                if storage != .None { fail p.invalid(token, "two storage classes") }
+                storage = match token.word {
+                    .Typedef => .Typedef
+                    .Extern => .Extern
+                    _ => .Static
+                }
+                let _ = p.next()?
+            }
+            .Inline | .Const => { let _ = p.next()? }
+            .Noreturn => {
+                noreturn = true
+                let _ = p.next()?
+            }
+            .Attribute => {
+                for name in p.attributes()? {
+                    match name.word {
+                        .NoreturnAttribute => { noreturn = true }
+                        .WarnUnusedResult | .Unused => {}
+                        _ => { fail p.refuse(name, "attribute ${p.text(name)}") }
+                    }
+                }
+            }
+            .Void | .Char | .Short | .Int | .Long | .Signed | .Unsigned => {
+                words.add(token.word)
+                let _ = p.next()?
+            }
+            .Struct | .Enum => {
+                if base.is_some() || words.count > 0 { fail p.invalid(token, "two types in one declaration") }
+                base = .Some(if token.word is .Struct { p.struct_specifier()? } else { p.enum_definition()? })
+            }
+            .Volatile | .Union | .Float | .Double | .Bool | .Register | .Auto | .Restrict | .ThreadLocal | .Atomic => {
+                fail p.refuse(token, "${p.text(token)} declarations")
+            }
+            _ => {
+                if !(token.kind is .Ident) || base.is_some() || words.count > 0 || !p.names_type(token.text) { break }
+                base = p.typedefs.get_cloned(token.text)
+                p.pos += 1
+            }
+        }
+    }
+    if base is .Some(_) {
+        if words.count > 0 { fail p.invalid(start, "two types in one declaration") }
+    } else if words.count == 0 {
+        fail p.invalid(start, "expected a type, found ${quoted(p.text(start))}")
+    } else {
+        base = words.ty()
+    }
+    let .Some(ty) = move base else { fail p.invalid(start, "malformed type") }
+    Specifiers { storage, noreturn, ty }
+}
+
+priv fn Parser.struct_specifier(mut p: Parser) -> CType fails { Error } {
+    p.expect(.Struct)?
+    let name = p.ident()?
+    let id: u32 = p.struct_ids.get_cloned(name.text) ?? p.structs.len().to_u32()
+    let index = id.to_u64()
+    if index == p.structs.len() {
+        p.structs.push(StructDef { fields: .None, size: 0, align: 1 })
+        p.struct_ids.insert(name.text, id)
+    }
+    if !p.eat(.LeftBrace) { return .Struct(id) }
+    if p.structs[index].fields.is_some() { fail p.invalid(name, "struct ${p.text(name)} defined twice") }
+    let fields: Vec<Field> = []
+    let offset: u32 = 0
+    let align: u32 = 1
+    while !p.eat(.RightBrace) {
+        let specifiers = p.specifiers()?
+        if specifiers.storage != .None { fail p.invalid(name, "storage class on a struct member") }
+        loop {
+            let Declarator { name: member_name, ty, params: _ } = p.declarator(specifiers.ty.clone(), false)?
+            let .Some(member) = member_name else { fail p.invalid(name, "unnamed member") }
+            let .Some(space) = extent(ty, p.structs) else { fail p.refuse(member, "member of incomplete type") }
+            offset = align_up(offset, space.align)
+            fields.push(Field { name: member.text, ty, offset })
+            let .Some(end) = (try offset.checked_add(space.size)).ok() else {
+                fail p.invalid(member, "struct too large")
+            }
+            offset = end
+            if space.align > align { align = space.align }
+            if !p.eat(.Comma) { break }
+        }
+        p.expect(.Semicolon)?
+    }
+    p.structs[index] = StructDef { size: align_up(offset, align), align, fields: .Some(fields) }
+    .Struct(id)
+}
+
+priv fn Parser.enum_definition(mut p: Parser) -> CType fails { Error } {
+    let at = p.here()
+    p.expect(.Enum)?
+    if p.peek_kind() is .Some(.Ident) { p.pos += 1 }
+    if !p.eat(.LeftBrace) { fail p.refuse(at, "enum types") }
+    let next: i64 = 0
+    while !p.eat(.RightBrace) {
+        let name = p.ident()?
+        if p.eat(.Assign) { next = p.constant_expression()? }
+        if next.to_i32().to_i64() != next { fail p.refuse(name, "an enum constant that does not fit in int") }
+        if p.enum_constants.contains(name.text) || p.globals.contains(name.text) {
+            fail p.invalid(name, "${p.text(name)} redefined")
+        }
+        p.enum_constants.insert(name.text, next)
+        next += 1
+        if !p.eat(.Comma) {
+            p.expect(.RightBrace)?
+            break
+        }
+    }
+    if !(p.peek() is .Semicolon) { fail p.refuse(p.here(), "objects and members of enum type") }
+    .Int(.I32)
+}
+
+priv fn Parser.pointers(mut p: Parser, move base: CType) -> CType fails { Error } {
+    let ty = move base
+    while p.eat(.Star) {
+        ty = .Pointer(ty)
+        while p.eat(.Const) {}
+        if p.peek() is .Volatile | .Restrict {
+            let token = p.here()
+            fail p.refuse(token, "${p.text(token)} pointers")
+        }
+    }
+    ty
+}
+
+fn Parser.declarator(mut p: Parser, move base: CType, abstract_ok: bool) -> Declarator fails { Error } {
+    let ty = p.pointers(base)?
+    let token = p.here()
+    let inner_pointers: u64 = 0
+    let name: Option<Token> = .None
+    if token.word is .LeftParen && p.peek_at(1) is .Star {
+        p.pos += 1
+        while p.eat(.Star) {
+            inner_pointers += 1
+            while p.eat(.Const) {}
+        }
+        let inner = p.here()
+        if inner.kind is .Ident {
+            p.pos += 1
+            name = .Some(inner)
+        } else if !abstract_ok {
+            fail p.not_a_name(inner)
+        }
+        if !(p.peek() is .RightParen) { fail p.refuse(p.here(), "this parenthesized declarator") }
+        p.pos += 1
+    } else if token.kind is .Ident && !p.starts_type() {
+        p.pos += 1
+        name = .Some(token)
+    } else if token.word is .LeftParen && !abstract_ok {
+        fail p.refuse(token, "parenthesized declarators")
+    }
+    if name.is_none() && !abstract_ok { fail p.not_a_name(token) }
+    let suffixes = p.declarator_suffixes()?
+    let params: Option<Vec<Param>> = .None
+    while suffixes.try_pop() is .Some(suffix) {
+        ty = match move suffix {
+            .Array(size) => .Array(ty, size)
+            .Function(list) => {
+                let function = FuncType { ret: ty, params: [param.ty.clone() for param in list] }
+                if suffixes.is_empty() && inner_pointers == 0 { params = .Some(list) }
+                .Function(function)
+            }
+        }
+    }
+    for _ in 0..inner_pointers { ty = .Pointer(ty) }
+    Declarator { name, ty, params }
+}
+
+priv fn Parser.declarator_suffixes(mut p: Parser) -> Vec<Suffix> fails { Error } {
+    let suffixes: Vec<Suffix> = []
+    loop {
+        if p.eat(.LeftBracket) {
+            if p.eat(.RightBracket) {
+                suffixes.push(.Array(.None))
+                continue
+            }
+            let at = p.here()
+            let size = p.constant_expression()?
+            if size.to_u32().to_i64() != size { fail p.invalid(at, "array size out of range") }
+            p.expect(.RightBracket)?
+            suffixes.push(.Array(.Some(size.to_u32())))
+        } else if p.eat(.LeftParen) {
+            suffixes.push(.Function(p.parameters()?))
+        } else {
+            return suffixes
+        }
+    }
+}
+
+priv fn Parser.parameters(mut p: Parser) -> Vec<Param> fails { Error } {
+    let params: Vec<Param> = []
+    if p.eat(.RightParen) { return params }
+    if p.peek() is .Void && p.peek_at(1) is .RightParen {
+        p.pos += 2
+        return params
+    }
+    loop {
+        let at = p.here()
+        let Specifiers { storage, noreturn: _, ty: base } = p.specifiers()?
+        if storage != .None { fail p.invalid(at, "storage class on a parameter") }
+        let Declarator { name, ty: declared, params: _ } = p.declarator(base, true)?
+        let ty: CType = match move declared {
+            .Array(element, _) => .Pointer(element)
+            .Function(function) => .Pointer(.Function(function))
+            .Void => { fail p.invalid(at, "void parameter") }
+            other => other
+        }
+        params.push(Param { name: if name is .Some(token) { .Some(token.text) } else { .None }, ty })
+        if p.eat(.RightParen) { return params }
+        p.expect(.Comma)?
+    }
+}
+
+fn Parser.type_name(mut p: Parser) -> CType fails { Error } {
+    let at = p.here()
+    let Specifiers { storage, noreturn: _, ty: base } = p.specifiers()?
+    if storage != .None { fail p.invalid(at, "storage class in a type name") }
+    let Declarator { name, ty, params: _ } = p.declarator(base, true)?
+    if name is .Some(token) { fail p.invalid(token, "a type name has no declarator name") }
+    ty
+}

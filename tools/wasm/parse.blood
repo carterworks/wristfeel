@@ -1,0 +1,189 @@
+/// The parser: its state, and what its parts (`parse_*.blood`) read tokens and report errors with.
+namespace wasm
+
+/// The largest difference between the cases of a switch: each value between them takes a branch table entry.
+const SWITCH_SPAN: u64 = 65536
+
+/// Whether a unit's function bodies are kept. Linking needs none of them, and all of them at once are large.
+@derive(Copy, Eq)
+enum Bodies { Keep, Drop }
+
+@derive(Copy, Eq)
+enum Storage { None, Static, Extern, Typedef }
+
+struct Specifiers { storage: Storage, noreturn: bool, ty: CType }
+
+@derive(Copy)
+enum GlobalKind { Function { noreturn: bool, defined: bool }, Object { defined: bool } }
+
+struct Global { ty: CType, link: str, kind: GlobalKind }
+
+struct Value { expr: Expr, ty: CType }
+
+enum Operand {
+    Value(Expr, CType)
+    Local(u32, CType)
+    Memory(Address, CType)
+    Function(u32)
+}
+
+struct Param { name: Option<u32>, ty: CType }
+
+struct Declarator { name: Option<Token>, ty: CType, params: Option<Vec<Param>> }
+
+/// The bytes of an initialized object, and the addresses to fill in when it is placed.
+struct Image { bytes: Vec<u8>, relocations: Vec<Relocation> }
+
+struct Variable { name: u32, id: u32, ty: CType }
+
+@derive(Copy)
+struct Label { defined: bool, first_use: Token }
+
+/// `variables` holds those in scope, and `scopes` how many there were when each open scope began.
+struct FnState {
+    name: u32 = 0
+    ret: CType = .Void
+    variables: Vec<Variable> = []
+    scopes: Vec<u64> = []
+    locals: Vec<VType> = []
+    labels: Vec<Label> = []
+    label_ids: Map<u32, u32> = Map.new()
+    callees: Set<str> = Set.new()
+    symbols: Set<Symbol> = Set.new()
+}
+
+struct Parser {
+    tokens: Vec<Token>
+    files: Vec<str>
+    names: Names
+    pos: u64
+    unit_index: u64
+    typedefs: Map<u32, CType>
+    structs: Vec<StructDef>
+    struct_ids: Map<u32, u32>
+    enum_constants: Map<u32, i64>
+    globals: Map<u32, Global>
+    declared: Set<str>
+    strings: Map<str, ()>
+    unit: Unit
+    in_function: bool
+    func: FnState
+    bodies: Bodies
+}
+
+const BUILTIN_TYPEDEFS: [(str, IntKind); 11] = [
+    ("int8_t", .I8), ("uint8_t", .U8), ("int16_t", .I16), ("uint16_t", .U16), ("int32_t", .I32), ("uint32_t", .U32),
+    ("int64_t", .I64), ("uint64_t", .U64), ("size_t", .U32), ("uintptr_t", .U32), ("intptr_t", .I32),
+]
+
+fn parse_unit(move pre: Preprocessed, unit_index: u64, bodies: Bodies) -> Unit fails { Error } {
+    let p = Parser.new(pre, unit_index, bodies)
+    while p.pos < p.tokens.len() { p.external_declaration()? }
+    let Parser { unit, strings, .. } = move p
+    for entry in move strings.into_entries() {
+        let (text, _) = move entry
+        unit.strings.push(text)
+    }
+    unit
+}
+
+priv fn Parser.new(move pre: Preprocessed, unit_index: u64, bodies: Bodies) -> Parser {
+    let Preprocessed { tokens, files, names } = move pre
+    let typedefs: Map<u32, CType> = Map.new()
+    for builtin in BUILTIN_TYPEDEFS { typedefs.insert(names.id(builtin.0), .Int(builtin.1)) }
+    let globals: Map<u32, Global> = Map.new()
+    let memcmp = FuncType { ret: .Int(.I32), params: [.Pointer(.Void), .Pointer(.Void), .Int(.U32)] }
+    globals.insert(names.id("memcmp"), Global {
+        ty: .Function(memcmp)
+        link: "memcmp"
+        kind: .Function { noreturn: false, defined: false }
+    })
+    Parser {
+        tokens, files, names, pos: 0, unit_index, typedefs
+        structs: [], struct_ids: Map.new(), enum_constants: Map.new(), globals
+        declared: Set.new(), strings: Map.new(), unit: Unit {}
+        in_function: false, func: FnState {}, bodies
+    }
+}
+
+@inline
+fn Parser.peek(p: Parser) -> Word { if p.pos < p.tokens.len() { p.tokens[p.pos].word } else { .Other } }
+
+@inline
+fn Parser.peek_at(p: Parser, ahead: u64) -> Word {
+    if p.pos + ahead < p.tokens.len() { p.tokens[p.pos + ahead].word } else { .Other }
+}
+
+fn Parser.peek_kind(p: Parser) -> Option<TokenKind> {
+    if p.pos < p.tokens.len() { .Some(p.tokens[p.pos].kind) } else { .None }
+}
+
+/// The next token, or the last one at the end of the unit.
+@inline
+fn Parser.here(p: Parser) -> Token {
+    if p.pos < p.tokens.len() { return p.tokens[p.pos] }
+    p.tokens[p.tokens.len() - 1]
+}
+
+fn Parser.next(mut p: Parser) -> Token fails { Error } {
+    let token = p.here()
+    if p.pos >= p.tokens.len() { fail p.invalid(token, "unexpected end of file") }
+    p.pos += 1
+    token
+}
+
+@inline
+fn Parser.eat(mut p: Parser, word: Word) -> bool {
+    if p.peek() != word { return false }
+    p.pos += 1
+    true
+}
+
+fn Parser.expect(mut p: Parser, word: Word) fails { Error } {
+    let token = p.here()
+    if !p.eat(word) {
+        fail p.invalid(token, "expected ${quoted(word.spelling())}, found ${quoted(p.text(token))}")
+    }
+}
+
+fn Parser.ident(mut p: Parser) -> Token fails { Error } {
+    let token = p.next()?
+    if !(token.kind is .Ident) { fail p.not_a_name(token) }
+    token
+}
+
+fn Parser.not_a_name(p: Parser, token: Token) -> Error {
+    p.invalid(token, "expected a name, found ${quoted(p.text(token))}")
+}
+
+fn Parser.text(p: Parser, token: Token) -> view str { p.names.text(token.text) }
+
+priv fn Parser.error_at(p: Parser, kind: ErrorKind, token: Token, move message: str) -> Error {
+    let error = Error.at(kind, p.files[token.file.to_u64()], token.line, message)
+    if p.in_function { error.in_function(p.names.text(p.func.name).to_owned()) } else { error }
+}
+
+/// C the generated code does not use, or that cannot be translated.
+@cold
+fn Parser.refuse(p: Parser, token: Token, move what: str) -> Error { p.error_at(.Unsupported, token, what) }
+
+@cold
+fn Parser.invalid(p: Parser, token: Token, move what: str) -> Error { p.error_at(.Invalid, token, what) }
+
+fn Parser.origin(p: Parser, token: Token) -> Origin {
+    Origin { file: p.files[token.file.to_u64()].clone(), line: token.line }
+}
+
+fn Parser.require_function(p: Parser) fails { Error } {
+    if !p.in_function { fail Error.at(.Unsupported, "?", p.here().line, "code outside a function") }
+}
+
+fn Parser.variable(p: Parser, name: u32) -> Option<view Variable> {
+    if !p.in_function { return .None }
+    let index = p.func.variables.len()
+    while index > 0 {
+        index -= 1
+        if p.func.variables[index].name == name { return .Some(p.func.variables[index]) }
+    }
+    .None
+}

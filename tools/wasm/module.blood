@@ -1,0 +1,238 @@
+/// The module's sections, and the numbers its functions and globals have.
+namespace wasm
+
+const WASM_PAGE: u64 = 65536
+
+/// The indices of the imported globals, in the order they are imported.
+@derive(Copy)
+struct Globals { memory_base: u32, table_base: Option<u32>, platform_data_base: u32, first_defined: u32 }
+
+/// What is settled before any code is generated.
+struct Outline {
+    resolver: Resolver
+    types: Map<Vec<u8>, ()>
+    imports: std.bytes.Bytes
+    import_count: u64
+    function_types: std.bytes.Bytes
+    function_count: u64
+}
+
+/// The number of a function type, whose encoding is all that tells it from the others.
+priv fn Outline.type_of(mut outline: Outline, params: Vec<VType>, ret: VType) -> u32 {
+    let encoded = std.bytes.Bytes.new()
+    encoded.push_byte(0x60)
+    push_unsigned(mut encoded, params.len())
+    for param in params { encoded.push_byte(val_type(param) ?? I32) }
+    if val_type(ret) is .Some(result) {
+        encoded.push_byte(1)
+        encoded.push_byte(result)
+    } else {
+        encoded.push_byte(0)
+    }
+    outline.types.ensure(encoded.into_vec(), ()).to_u32()
+}
+
+priv fn Outline.import(mut outline: Outline, name: str) {
+    push_name(mut outline.imports, "env")
+    push_name(mut outline.imports, name)
+    outline.import_count += 1
+}
+
+priv fn Outline.import_memory_and_table(mut outline: Outline, program: Program) {
+    let without_maximum: u8 = 0
+    outline.import("memory")
+    outline.imports.push_byte(2)
+    outline.imports.push_byte(without_maximum)
+    push_unsigned(mut outline.imports, (program.memory.len() + WASM_PAGE - 1) / WASM_PAGE)
+    if program.table.is_empty() { return }
+    outline.import("__indirect_function_table")
+    outline.imports.push_byte(1)
+    outline.imports.push_byte(FUNCREF)
+    outline.imports.push_byte(without_maximum)
+    push_unsigned(mut outline.imports, program.table.len())
+}
+
+/// Constant 32-bit addresses, each a global.
+priv fn Outline.import_address(mut outline: Outline, name: str) {
+    outline.import(name)
+    outline.imports.push_byte(3)
+    push_address_type(mut outline.imports)
+}
+
+priv fn push_address_type(mut out: std.bytes.Bytes) {
+    let constant: u8 = 0
+    out.push_byte(I32)
+    out.push_byte(constant)
+}
+
+/// Numbers the functions: the imported ones first, then the defined ones.
+fn Outline.new(program: Program) -> Outline {
+    let has_table = !program.table.is_empty()
+    let platform_data_base: u32 = if has_table { 2 } else { 1 }
+    let outline = Outline {
+        resolver: Resolver {
+            functions: Map.new(), data: program.data.clone(), strings: program.strings.clone()
+            globals: Globals {
+                memory_base: 0, table_base: if has_table { .Some(1) } else { .None }, platform_data_base
+                first_defined: platform_data_base + program.platform_data.len().to_u32()
+            }
+        }
+        types: Map.new()
+        imports: std.bytes.Bytes.new(), import_count: 0
+        function_types: std.bytes.Bytes.new(), function_count: 0
+    }
+    outline.import_memory_and_table(program)
+    outline.import_address("__memory_base")
+    if has_table { outline.import_address("__table_base") }
+    for name in program.platform_data { outline.import_address(name) }
+    for decl in program.imports {
+        let ty = outline.type_of(decl.signature.params, decl.signature.ret)
+        outline.import(decl.name)
+        outline.imports.push_byte(0)
+        push_unsigned(mut outline.imports, ty.to_u64())
+        outline.number(decl.name, ty, decl.signature.ret, true)
+    }
+    for defined in program.functions {
+        let function = defined.function
+        let ty = outline.type_of(function.signature.params, function.signature.ret)
+        outline.define(ty)
+        outline.number(function.name, ty, function.signature.ret, false)
+    }
+    if !program.pointers.is_empty() { outline.define(outline.type_of([], .Void)) }
+    outline
+}
+
+priv fn Outline.number(mut outline: Outline, name: str, ty: u32, ret: VType, imported: bool) {
+    let index = outline.resolver.functions.len().to_u32()
+    outline.resolver.functions.insert(name.clone(), Callee { index, ty, ret, imported })
+}
+
+priv fn Outline.define(mut outline: Outline, ty: u32) {
+    push_unsigned(mut outline.function_types, ty.to_u64())
+    outline.function_count += 1
+}
+
+priv fn Outline.function_index(outline: Outline, name: str) -> u64 fails { Error } {
+    let .Some(callee) = outline.resolver.functions.get_view(name) else { fail link_error("$name has no index") }
+    callee.index.to_u64()
+}
+
+/// The module, `bodies` being the code of the program's functions in their order.
+fn Outline.finish(outline: Outline, program: Program, bodies: Vec<std.bytes.Bytes>) -> Vec<u8> fails { Error } {
+    let globals = outline.resolver.globals
+    let code_size: u64 = 0
+    for body in bodies { code_size += body.len() + 5 }
+    let out = std.bytes.Bytes.with_capacity(code_size + program.memory.len() + 65536)
+    out.push_bytes(b"\0asm\x01\0\0\0")
+    push_layout(mut out, program)?
+    let types = std.bytes.Bytes.new()
+    for encoded in outline.types.keys_view() { types.push_bytes(encoded) }
+    push_section(mut out, TYPES, outline.types.len(), types)
+    push_section(mut out, IMPORTS, outline.import_count, outline.imports)
+    push_section(mut out, FUNCTIONS, outline.function_count, outline.function_types)
+    if !program.exported_data.is_empty() {
+        let section = std.bytes.Bytes.new()
+        for exported in program.exported_data {
+            push_address_type(mut section)
+            push_i32_const(mut section, exported.offset.to_i32())
+            section.push_byte(END)
+        }
+        push_section(mut out, GLOBALS, program.exported_data.len(), section)
+    }
+    outline.push_exports(mut out, program)?
+    if !program.pointers.is_empty() {
+        let index = std.bytes.Bytes.new()
+        push_unsigned(mut index, outline.resolver.functions.len())
+        out.push_byte(START)
+        push_unsigned(mut out, index.len())
+        out.push_bytes(index)
+    }
+    if globals.table_base is .Some(table_base) {
+        let section = std.bytes.Bytes.new()
+        push_active_segment(mut section, table_base)
+        push_unsigned(mut section, program.table.len())
+        for name in program.table { push_unsigned(mut section, outline.function_index(name)?) }
+        push_section(mut out, ELEMENTS, 1, section)
+    }
+    if !program.memory.is_empty() { push_section(mut out, DATA_COUNT, 1, std.bytes.Bytes.new()) }
+    let code = std.bytes.Bytes.with_capacity(code_size)
+    for body in bodies { push_body(mut code, body) }
+    if !program.pointers.is_empty() { push_body(mut code, relocations(program, globals)) }
+    push_section(mut out, CODE, outline.function_count, code)
+    if !program.memory.is_empty() {
+        let section = std.bytes.Bytes.with_capacity(program.memory.len() + 16)
+        push_active_segment(mut section, globals.memory_base)
+        push_unsigned(mut section, program.memory.len())
+        section.push_bytes(program.memory)
+        push_section(mut out, DATA, 1, section)
+    }
+    out.into_vec()
+}
+
+/// What the page must set aside before it can load the module, as three little-endian numbers.
+priv fn push_layout(mut out: std.bytes.Bytes, program: Program) fails { Error } {
+    let limit = std.u32.MAX.to_u64()
+    if program.memory.len() > limit { fail link_error("data area too large") }
+    if program.table.len() > limit { fail link_error("table too large") }
+    let section = std.bytes.Bytes.new()
+    push_name(mut section, "layout")
+    section.push_u32_le(program.memory.len().to_u32())
+    section.push_u32_le(program.memory_align)
+    section.push_u32_le(program.table.len().to_u32())
+    out.push_byte(CUSTOM)
+    push_unsigned(mut out, section.len())
+    out.push_bytes(section)
+}
+
+priv fn Outline.push_exports(outline: Outline, mut out: std.bytes.Bytes, program: Program) fails { Error } {
+    let function: u8 = 0
+    let global: u8 = 3
+    let section = std.bytes.Bytes.new()
+    for name in program.exported_functions {
+        push_name(mut section, name)
+        push_indexed(mut section, function, outline.function_index(name)?.to_u32())
+    }
+    let index = outline.resolver.globals.first_defined
+    for exported in program.exported_data {
+        push_name(mut section, exported.name)
+        push_indexed(mut section, global, index)
+        index += 1
+    }
+    push_section(mut out, EXPORTS, program.exported_functions.len() + program.exported_data.len(), section)
+}
+
+/// The head of a segment of the only table or memory that begins where the global `base` says.
+priv fn push_active_segment(mut section: std.bytes.Bytes, base: u32) {
+    section.push_byte(0)
+    push_indexed(mut section, GLOBAL_GET, base)
+    section.push_byte(END)
+}
+
+priv fn push_body(mut code: std.bytes.Bytes, body: std.bytes.Bytes) {
+    push_unsigned(mut code, body.len())
+    code.push_bytes(body)
+}
+
+/// Runs when the module is loaded, once its data is in place.
+priv fn relocations(program: Program, globals: Globals) -> std.bytes.Bytes {
+    let body = std.bytes.Bytes.new()
+    push_unsigned(mut body, 0)
+    for placed in program.pointers {
+        push_indexed(mut body, GLOBAL_GET, globals.memory_base)
+        match placed.pointer {
+            .Slot(slot) => push_address(mut body, globals.table_base ?? 0, slot)
+            .Data(.Internal(target)) => push_address(mut body, globals.memory_base, target)
+            .Data(.Platform(index)) => push_indexed(mut body, GLOBAL_GET, globals.platform_data_base + index)
+        }
+        push_memory(mut body, I32_STORE, 2, placed.at.to_u64())
+    }
+    body.push_byte(END)
+    body
+}
+
+priv fn push_address(mut body: std.bytes.Bytes, base: u32, offset: u32) {
+    push_indexed(mut body, GLOBAL_GET, base)
+    if offset == 0 { return }
+    push_i32_const(mut body, offset.to_i32())
+    body.push_byte(I32_ADD)
+}

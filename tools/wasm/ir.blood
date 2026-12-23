@@ -1,0 +1,149 @@
+namespace wasm
+
+/// Something in memory a function or an object names: a global, or one of its unit's string literals.
+@derive(Eq, Ord, Hash)
+enum Symbol { Data(str), Str(u32) }
+
+@derive(Copy, Eq)
+enum BinOp { Add, Sub, Mul, Div, Rem, And, Or, Xor, Shl, Shr }
+
+@derive(Copy, Eq)
+enum CmpOp { Eq, Ne, Lt, Le, Gt, Ge }
+
+struct Expr { kind: ExprKind, ty: VType }
+
+enum ExprKind {
+    Const(i64)
+    Local(u32)
+    Load(Address)
+    Symbol(Symbol)
+    Convert(Expr)
+    Neg(Expr)
+    BitNot(Expr)
+    Not(Expr)
+    Binary(BinOp, Expr, Expr)
+    Compare(CmpOp, Expr, Expr)
+    LogicalAnd(Expr, Expr)
+    LogicalOr(Expr, Expr)
+    Cond(Expr, Expr, Expr)
+    Call(Call)
+    Assign(Place, Expr)
+    Update(Update)
+    Discard(Expr)
+}
+
+struct Address { base: Expr, offset: i64 }
+
+enum Place { Local(u32, VType), Memory(Address, VType) }
+
+fn Place.ty(place: Place) -> VType {
+    match place {
+        .Local(_, ty) => ty
+        .Memory(_, ty) => ty
+    }
+}
+
+struct Update { place: Place, op: BinOp, op_ty: IntKind, rhs: Expr }
+
+enum CallTarget { Function(str), Pointer(Expr) }
+
+struct Call { target: CallTarget, args: Vec<Expr>, noreturn: bool }
+
+enum Stmt {
+    Expr(Expr)
+    Local(u32, Option<Expr>)
+    Block(Vec<Stmt>)
+    If(Expr, Vec<Stmt>, Vec<Stmt>)
+    While(Expr, Vec<Stmt>)
+    For { init: Vec<Stmt>, cond: Option<Expr>, step: Option<Expr>, body: Vec<Stmt> }
+    Return(Option<Expr>)
+    TailCall(Call)
+    Goto(u32)
+    Label(u32)
+    Switch(Switch)
+}
+
+@derive(Copy)
+struct SwitchCase { value: i64, arm: u64 }
+
+struct Switch { value: Expr, cases: Vec<SwitchCase>, default: Option<u64>, arms: Vec<Vec<Stmt>> }
+
+@derive(Copy)
+struct CaseRange { min: i64, span: u64 }
+
+/// The lowest case, in the order of the switch's type, and how far the highest lies above it.
+fn Switch.range(switch: Switch) -> CaseRange {
+    if switch.cases.is_empty() { return CaseRange { min: 0, span: 0 } }
+    let unsigned = switch.value.ty is .Int(kind) && !kind.signed()
+    let sign: u64 = if unsigned { 0 } else { 1 << 63 }
+    let min = switch.cases[0].value
+    let max = min
+    for case in switch.cases {
+        if (case.value.to_u64() ^ sign) < (min.to_u64() ^ sign) { min = case.value }
+        if (case.value.to_u64() ^ sign) > (max.to_u64() ^ sign) { max = case.value }
+    }
+    CaseRange { min, span: (max.to_u64() ^ sign) - (min.to_u64() ^ sign) }
+}
+
+@derive(Eq)
+struct Origin { file: str, line: u32 }
+
+impl std.Show for Origin {
+    fn show(origin: Self, mut s: str) { s.push("${origin.file}:${origin.line}") }
+}
+
+@derive(Eq)
+struct Signature { params: Vec<VType>, ret: VType }
+
+struct Function {
+    name: str
+    c_name: str
+    external: bool
+    signature: Signature
+    locals: Vec<VType>
+    body: Vec<Stmt>
+    labels: u32
+    origin: Origin
+    callees: Vec<str>
+    symbols: Vec<Symbol>
+}
+
+enum Target { Function(str), Data(Symbol) }
+
+struct Relocation { offset: u32, target: Target }
+
+struct DataObject {
+    name: str
+    external: bool
+    align: u32
+    bytes: Vec<u8>
+    relocations: Vec<Relocation>
+    origin: Origin
+}
+
+struct FunctionDecl { name: str, signature: Signature, origin: Origin }
+
+struct Unit {
+    functions: Vec<Function> = []
+    data: Vec<DataObject> = []
+    declarations: Vec<FunctionDecl> = []
+    strings: Vec<str> = []
+}
+
+fn Expr.constant(value: i64, kind: IntKind) -> Expr { Expr { kind: .Const(kind.normalize(value)), ty: .Int(kind) } }
+
+fn Expr.as_const(e: Expr) -> Option<i64> { if e.kind is .Const(value) { .Some(value) } else { .None } }
+
+/// Whether computing `e` when it is not needed changes nothing and cannot trap.
+fn Expr.is_speculatable(e: Expr) -> bool {
+    match e.kind {
+        .Const(_) | .Local(_) | .Symbol(_) => true
+        .Convert(a) | .Neg(a) | .BitNot(a) | .Not(a) => a.is_speculatable()
+        .Binary(op, a, b) => !(op is .Div | .Rem) && a.is_speculatable() && b.is_speculatable()
+        .Compare(_, a, b) => a.is_speculatable() && b.is_speculatable()
+        .LogicalAnd(a, b) | .LogicalOr(a, b) => a.is_speculatable() && b.is_speculatable()
+        .Cond(c, a, b) => c.is_speculatable() && a.is_speculatable() && b.is_speculatable()
+        .Load(_) | .Call(_) | .Update(_) | .Discard(_) => false
+        .Assign(_, _) => false
+    }
+}

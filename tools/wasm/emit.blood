@@ -1,0 +1,109 @@
+/// Turns the C the translator writes into a WebAssembly side module: a module that runs in the
+/// memory and with the functions of another, here the platform's.
+namespace wasm
+
+pub const PLATFORM_EXPORTS: [str; 5] = [
+    "m68k_functab",
+    "m68k_functab_len",
+    "m68k_defer_set",
+    "m68k_defer_len",
+    "z80_driver_image",
+]
+
+priv struct SourceUnit { name: str, text: str }
+
+pub struct GeneratedC {
+    priv headers: Map<str, str>
+    priv units: Vec<SourceUnit>
+    priv exports: Vec<str>
+}
+
+pub fn GeneratedC.new() -> GeneratedC { GeneratedC { headers: Map.new(), units: [], exports: [] } }
+
+pub fn GeneratedC.add_export(mut sources: GeneratedC, move name: str) { sources.exports.push(name) }
+
+pub fn GeneratedC.add_header(mut sources: GeneratedC, move name: str, move text: str) {
+    sources.headers.insert(name, text)
+}
+
+pub fn GeneratedC.add_unit(mut sources: GeneratedC, move name: str, move text: str) {
+    sources.units.push(SourceUnit { name, text })
+}
+
+/// Needs no threads, so that it can run in the browser.
+pub fn emit_side_module(sources: GeneratedC) -> Vec<u8> fails { Error } {
+    let units = sources.unit_numbers()
+    let program = link(all_of([try sources.parse(unit, .Drop) for unit in units])?, sources.exports)?
+    let outline = Outline.new(program)
+    let positions = function_positions(program, units.len())
+    let bodies = all_of([try sources.generate(unit, outline.resolver, positions) for unit in units])?
+    outline.finish(program, in_order(bodies, program.functions.len())?)?
+}
+
+/// The same module as `emit_side_module`, sooner.
+pub fn emit_side_module_in_parallel(sources: GeneratedC) -> Vec<u8> needs { std.tasks.Tasks } fails { Error } {
+    let units = sources.unit_numbers()
+    let parsed = std.tasks.par_map_dynamic(units, 1) { unit => try sources.parse(unit, .Drop) }
+    let program = link(all_of(parsed)?, sources.exports)?
+    let outline = Outline.new(program)
+    let positions = function_positions(program, units.len())
+    let generated = std.tasks.par_map_dynamic(units, 1) { unit => try sources.generate(unit, outline.resolver, positions) }
+    outline.finish(program, in_order(all_of(generated)?, program.functions.len())?)?
+}
+
+priv fn GeneratedC.unit_numbers(sources: GeneratedC) -> Vec<u64> { [i for i in 0..sources.units.len()] }
+
+/// What the units came to, or the error of the first that has one.
+priv fn all_of<T>(move results: Vec<Result<T, Error>>) -> Vec<T> fails { Error } {
+    let all: Vec<T> = Vec.with_capacity(results.len())
+    for result in move results { all.push(result?) }
+    all
+}
+
+priv fn GeneratedC.parse(sources: GeneratedC, unit: u64, bodies: Bodies) -> Unit fails { Error } {
+    let source = sources.units[unit]
+    parse_unit(preprocess(sources.headers, source.name, source.text)?, unit, bodies)?
+}
+
+/// The code of a function, and which of the program's functions it is.
+priv struct Body { position: u64, code: std.bytes.Bytes }
+
+/// Parses a unit again, now for its functions' bodies: those of all units at once would not fit in the browser's memory.
+priv fn GeneratedC.generate(
+    sources: GeneratedC,
+    unit: u64,
+    resolver: Resolver,
+    positions: Vec<Map<str, u64>>,
+) -> Vec<Body> fails { Error } {
+    let bodies: Vec<Body> = []
+    for function in sources.parse(unit, .Keep)?.functions {
+        if positions[unit].get_cloned(function.name) is .Some(position) {
+            bodies.push(Body { position, code: function_body(Within { resolver, unit, function })? })
+        }
+    }
+    bodies
+}
+
+/// For each unit, where the functions it gives the program are among the program's.
+priv fn function_positions(program: Program, units: u64) -> Vec<Map<str, u64>> {
+    let positions: Vec<Map<str, u64>> = Vec.from_fn(units) { _ => Map.new() }
+    for i in 0..program.functions.len() {
+        let defined = program.functions[i]
+        positions[defined.unit].insert(defined.function.name.clone(), i)
+    }
+    positions
+}
+
+priv fn in_order(move units: Vec<Vec<Body>>, count: u64) -> Vec<std.bytes.Bytes> fails { Error } {
+    let ordered: Vec<std.bytes.Bytes> = Vec.from_fn(count) { _ => std.bytes.Bytes.new() }
+    for bodies in move units {
+        for body in move bodies {
+            let Body { position, code } = move body
+            ordered[position] = code
+        }
+    }
+    for code in ordered {
+        if code.is_empty() { fail link_error("a function has no body") }
+    }
+    ordered
+}
