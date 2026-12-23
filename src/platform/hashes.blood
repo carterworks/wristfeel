@@ -1,0 +1,95 @@
+/// One line of checksums for a frame, by which two runs are compared.
+namespace platform.hashes
+
+priv const POLYNOMIAL: u32 = 0xEDB8_8320
+
+/// Eight bytes at a time: checksums are a third of a replay's time otherwise.
+@repr(C)
+pub struct Tables {
+    of: [[u32; 256]; 8]
+}
+
+pub fn Tables.prepare(mut tables: Tables) {
+    for byte in 0u32..256 {
+        let sum = byte
+        for table in 0u32..8 {
+            for _ in 0..8 { sum = (sum >> 1) ^ (if sum & 1 != 0 { POLYNOMIAL } else { 0 }) }
+            tables.of[table][byte] = sum
+        }
+    }
+}
+
+@inline
+priv fn add(tables: Tables, sum: u32, first: u32, second: u32) -> u32 {
+    let low = first ^ sum
+    tables.of[7][low & 255] ^ tables.of[6][(low >> 8) & 255] ^ tables.of[5][(low >> 16) & 255] ^ tables.of[4][low >> 24]
+        ^ tables.of[3][second & 255]
+        ^ tables.of[2][(second >> 8) & 255]
+        ^ tables.of[1][(second >> 16) & 255]
+        ^ tables.of[0][second >> 24]
+}
+
+priv fn of_bytes(tables: Tables, bytes: [u8]) -> u32 {
+    let sum = ~0u32
+    let place = 0u32
+    while place.to_u64() + 8 <= bytes.len() {
+        let first = little_endian(bytes, place)
+        let second = little_endian(bytes, place + 4)
+        sum = add(tables, sum, first, second)
+        place += 8
+    }
+    ~sum
+}
+
+@inline
+priv fn little_endian(bytes: [u8], place: u32) -> u32 {
+    let low = bytes[place].to_u32() | bytes[place + 1].to_u32() << 8
+    low | bytes[place + 2].to_u32() << 16 | bytes[place + 3].to_u32() << 24
+}
+
+/// The colours and scrolls are summed as the 68000 stores them.
+priv fn of_words(tables: Tables, words: [u16]) -> u32 {
+    let sum = ~0u32
+    let place = 0u32
+    while place.to_u64() + 4 <= words.len() {
+        let first = swapped(words[place]) | swapped(words[place + 1]) << 16
+        let second = swapped(words[place + 2]) | swapped(words[place + 3]) << 16
+        sum = add(tables, sum, first, second)
+        place += 4
+    }
+    ~sum
+}
+
+@inline
+priv fn swapped(word: u16) -> u32 { (word >> 8 | word << 8).to_u32() }
+
+priv fn of_pixels(tables: Tables, picture: platform.picture.Picture) -> u32 {
+    let sum = ~0u32
+    for line in picture.frame {
+        let place = 0u32
+        while place.to_u64() + 2 <= line.len() {
+            sum = add(tables, sum, line[place], line[place + 1])
+            place += 2
+        }
+    }
+    ~sum
+}
+
+priv fn push_sum(mut line: str, sum: u32) {
+    line.push(" ")
+    for place in 0u32..8 {
+        let digit = (sum >> (28 - 4 * place)) & 15
+        line.push_scalar(if digit < 10 { 48 + digit } else { 87 + digit })
+    }
+}
+
+pub fn line(m: game.Machine) -> str {
+    let line = "${m.frames_done}"
+    push_sum(mut line, of_pixels(m.checksums, m.vdp.picture))
+    push_sum(mut line, of_bytes(m.checksums, m.ram))
+    push_sum(mut line, of_bytes(m.checksums, m.vdp.picture.vram))
+    push_sum(mut line, of_words(m.checksums, m.vdp.picture.cram))
+    push_sum(mut line, of_words(m.checksums, m.vdp.picture.vsram))
+    push_sum(mut line, of_bytes(m.checksums, m.vdp.picture.registers))
+    line
+}

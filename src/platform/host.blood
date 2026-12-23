@@ -1,0 +1,28 @@
+/// What the program around the console does for it: src/native for the command line, src/web for the page.
+namespace platform
+
+pub extern service Host {
+    /// Player 1 is 0. Up, down, left, right, B, C, A and Start, from the lowest bit.
+    fn buttons(mut m: game.Machine, player: u32) -> u32 = "host_buttons"
+    /// Shows the picture, plays the frame's sound and waits for the next frame. It may end the program.
+    fn finish_frame(mut m: game.Machine) = "host_finish_frame"
+    /// Prints why the game cannot go on, and ends the program.
+    fn stop(mut m: game.Machine, line: [u8]) = "host_stop"
+}
+
+/// The number in upper-case hexadecimal digits, at least `digits` of them.
+pub fn hex(number: u32, digits: u32) -> str {
+    let text = ""
+    let place = 8u32
+    let is_started = false
+    while place > 0 {
+        place -= 1
+        let digit = ((number >> (4 * place)) & 15).to_u8()
+        if digit != 0 || place < digits || is_started {
+            is_started = true
+            let letter: u8 = if digit < 10 { '0' + digit } else { 'A' + (digit - 10) }
+            text.push_scalar(letter.to_u32())
+        }
+    }
+    text
+}

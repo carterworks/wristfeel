@@ -1,0 +1,185 @@
+/// The player's session: a movie of the inputs, a log of the sound's gaps, and one last line that says why the game
+/// ended. Nothing is recorded or printed unless `guard` and `open_session` have run.
+namespace native
+
+pub const MOVIE_SUFFIX: str = ".movie"
+pub const SOUND_SUFFIX: str = ".audio"
+priv const KEPT: u64 = 20
+
+pub extern service ThisProcess { fn id() -> i32 = "getpid" }
+
+/// Beside the program, or in the build directory when the system does not say where the program is.
+pub fn program_directory() -> str needs { std.sys.Fs } { std.path.parent(program_path()) ?? "build" }
+
+pub fn program_path() -> str needs { std.sys.Fs } { std.sys.Fs.read_link("/proc/self/exe") ?? "unknown" }
+
+/// In the repository, whose build directory holds the program. No build step touches it, unlike build/.
+priv fn default_directory() -> str needs { std.sys.Fs } {
+    let repository = std.path.parent(program_directory()) ?? "."
+    "$repository/local/sessions"
+}
+
+/// As "2026-01-31 23:59:59".
+pub fn local_time() -> str needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    let time = std.time.local(now) catch { std.sys.IoError {} => std.time.utc(now) }
+    std.time.format_civil(time, "%Y-%m-%d %H:%M:%S")
+}
+
+/// The start of a name such as "20260131-235959-1234.movie".
+pub fn stamp(time: str) -> str needs { ThisProcess } {
+    let digits = time.replace("-", "").replace(":", "").replace(" ", "-")
+    "$digits-${ThisProcess.id()}"
+}
+
+priv fn is_stamped(name: str, suffix: str) -> bool {
+    if !name.ends_with(suffix) || name.len() <= suffix.len() + 16 { return false }
+    for place in 0..name.len() - suffix.len() {
+        let byte = name.byte(place)
+        let is_right = if place == 8 || place == 15 { byte == '-' } else { byte >= '0' && byte <= '9' }
+        if !is_right { return false }
+    }
+    true
+}
+
+/// Makes room for one more file of that kind.
+pub fn keep_newest(directory: str, suffix: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let entries = std.sys.Fs.list(directory) catch { std.sys.IoError {} => return }
+    let names = [entry.name.clone() for entry in entries if is_stamped(entry.name, suffix)]
+    names.sort()
+    for place in 0..names.len().saturating_sub(KEPT - 1) {
+        std.sys.Fs.remove("$directory/${names[place]}") catch {
+            problem => {
+                let reason = problem.kind.message()
+                std.sys.Stdio.eprintln("ristar: session: cannot remove the old ${names[place]}: $reason")
+            }
+        }
+    }
+}
+
+pub fn open_session(mut m: game.Machine, chosen: Option<str>)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, System, ThisProcess } {
+    let directory = chosen ?? default_directory()
+    std.sys.Fs.make_dir_all(directory) catch {
+        problem => {
+            let reason = problem.kind.message()
+            std.sys.Stdio.eprintln("ristar: session: not recorded: cannot create $directory: $reason")
+            return
+        }
+    }
+    keep_newest(directory, MOVIE_SUFFIX)
+    let started = local_time()
+    let stem = "$directory/${stamp(started)}"
+    let path = "$stem$MOVIE_SUFFIX"
+    m.ending.movie = create(path, movie_header(started)) catch {
+        problem => {
+            let reason = problem.kind.message()
+            std.sys.Stdio.eprintln("ristar: session: not recorded: cannot create $path: $reason")
+            return
+        }
+    }
+    m.ending.movie_path_length = std.num.min(path.len(), 1024).to_u32()
+    for place in 0..m.ending.movie_path_length { m.ending.movie_path[place] = path.byte(place.to_u64()) }
+    std.sys.Stdio.eprintln("ristar: session: recording inputs to $path")
+    keep_newest(directory, SOUND_SUFFIX)
+    m.ending.sound = create("$stem$SOUND_SUFFIX", sound_header(started)) catch {
+        // Failing here costs only a diagnosis, so the game goes on.
+        problem => {
+            let reason = problem.kind.message()
+            std.sys.Stdio.eprintln("ristar: session: no audio log: cannot create $stem$SOUND_SUFFIX: $reason")
+            0
+        }
+    }
+}
+
+priv fn create(path: str, header: str) -> i32 needs { std.sys.Fs, System } fails { std.sys.IoError } {
+    let file = std.os.into_raw(std.sys.Fs.open(path, .CreateNew)?)
+    append(file, header)
+    file
+}
+
+priv fn movie_header(started: str) -> str needs { ThisProcess } {
+    """
+    # ristar session started $started, pid ${ThisProcess.id()}: player 1's pad as the game sampled it,
+    # one line per change. Replay: build/ristar-headless --rom rom/ristar.md --movie THIS_FILE
+    # --frames N with N from the frames: line at the end (absent after a kill: the last
+    # line holds until then).
+
+    """
+}
+
+priv fn sound_header(started: str) -> str needs { ThisProcess } {
+    """
+    # ristar audio log, session started $started, pid ${ThisProcess.id()}.
+    # One line per audio refill (the sound device ran dry: an audible gap) and per frame
+    # whose work took longer than the ${fixed(FRAME_BUDGET_MS, 2)} ms frame budget; totals at the end. Times in ms,
+    # audio queue levels in 48 kHz sample frames (the game aims at 3072).
+
+    """
+}
+
+pub fn movie_path(m: game.Machine) -> Option<str> {
+    if m.ending.movie == 0 { return .None }
+    .Some(std.text.from_utf8_lossy(m.ending.movie_path[..m.ending.movie_path_length]))
+}
+
+priv fn sound_path(m: game.Machine) -> str {
+    let movie = movie_path(m) ?? ""
+    "${movie.strip_suffix(MOVIE_SUFFIX) ?? movie}$SOUND_SUFFIX"
+}
+
+pub fn Program.record(mut program: Program, m: game.Machine, buttons: u32) needs { std.sys.Clock, System } {
+    if m.ending.movie == 0 { return }
+    if program.last_buttons == .Some(buttons) { return }
+    program.last_buttons = .Some(buttons)
+    let started = wall_ms()
+    append(m.ending.movie, "${m.frames_done} ${letters(buttons)}\n")
+    program.times.note_write(wall_ms() - started)
+}
+
+pub fn Program.finish_frame_work(mut program: Program, mut m: game.Machine, notes: FrameNotes)
+    needs { std.sys.Clock, System } {
+    let lines = program.times.finish_work(m.frames_done, notes)
+    if m.ending.sound != 0 {
+        m.ending.sound_refills += notes.audio_refills
+        append(m.ending.sound, lines)
+    }
+}
+
+pub fn Program.note_trap(mut program: Program, line: str) {
+    program.trap = .Some(if line.starts_with("TRAP ") { line.clone() } else { "TRAP $line" })
+}
+
+/// The last thing the program does. An exit from inside a library finds the box empty.
+@c_fn("host_print_exit_line")
+pub fn on_exit_with_machine(mut m: game.Machine, _number: i32) {
+    provide { std.sys.Host, System } { print_exit_line(mut m) }
+}
+
+priv fn print_exit_line(mut m: game.Machine) needs { std.sys.Stdio, System } {
+    let program = match std.hot.try_box_claim<Program>(m.program) {
+        .Claimed { value } => value
+        _ => Program {}
+    }
+    let refills = m.ending.sound_refills
+    let is_normal = false
+    let reason = program.trap ?? "exit() with no recorded reason"
+    if program.exit is .Some(exit) {
+        is_normal = exit.status == EXIT_QUIT
+        reason = exit.reason.clone()
+    }
+    let line = "ristar: exit: $reason"
+    if movie_path(m) is .Some(path) {
+        if !is_normal { line.push("; inputs recorded in $path") }
+        append(m.ending.movie, "# exit: $reason\n# frames: ${m.ending.frames}\n")
+    }
+    if program.trap_report is .Some(report) { line.push("; report in $report") }
+    if m.ending.sound != 0 {
+        append(m.ending.sound, "${program.times.totals(refills)}\n# exit: $reason\n")
+        let plural = if refills == 1 { "" } else { "s" }
+        if refills > 0 { line.push("; $refills audio refill$plural, see ${sound_path(m)}") }
+    }
+    m.ending.movie = 0
+    m.ending.sound = 0
+    std.sys.Stdio.eprintln(line)
+}

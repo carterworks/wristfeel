@@ -1,0 +1,58 @@
+/// Writes the game's sound as a 48 kHz stereo WAV file.
+namespace native
+
+priv const BYTES_PER_FRAME: u32 = 4
+priv const HEADER_BYTES: u32 = 44
+priv const MOST_BYTES: u64 = 0xFFFF_FFFF
+
+pub struct Wav {
+    path: str
+    file: File
+    data_bytes: u64
+}
+
+pub fn Wav.create(path: str) -> Wav needs { std.sys.Fs, System } fails { std.sys.IoError } {
+    let wav = Wav { path: path.clone(), file: File.create(path)?, data_bytes: 0 }
+    wav.file.write(header(0))
+    wav
+}
+
+priv fn header(data_bytes: u32) -> Vec<u8> {
+    let rate = platform.mixer.OUTPUT_RATE.to_u32()
+    let header: Vec<u8> = []
+    header.push_str("RIFF")
+    header.push_u32_le(HEADER_BYTES - 8 + data_bytes)
+    header.push_str("WAVEfmt ")
+    header.push_u32_le(16)
+    header.push_u16_le(1)
+    header.push_u16_le(2)
+    header.push_u32_le(rate)
+    header.push_u32_le(rate * BYTES_PER_FRAME)
+    header.push_u16_le(BYTES_PER_FRAME.to_u16())
+    header.push_u16_le(16)
+    header.push_str("data")
+    header.push_u32_le(data_bytes)
+    header
+}
+
+/// Returns false when a WAV file cannot hold any more.
+pub fn Wav.write(mut wav: Wav, samples: [[i16; 2]]) -> bool needs { System } {
+    let bytes: Vec<u8> = []
+    for sample in samples {
+        bytes.push_u16_le(sample[0].to_u16())
+        bytes.push_u16_le(sample[1].to_u16())
+    }
+    if HEADER_BYTES.to_u64() + wav.data_bytes + bytes.len() > MOST_BYTES { return false }
+    wav.data_bytes += bytes.len()
+    wav.file.write(bytes)
+    true
+}
+
+/// The header says how long the sound is, so it is written again at the end.
+pub fn Wav.finish(mut wav: Wav) needs { std.sys.Fs, System } fails { std.sys.IoError } {
+    wav.file.flush()
+    let file = std.sys.Fs.open(wav.path, .ReadWrite)?
+    let written = try std.sys.Fs.write_at(file, 0, header(wav.data_bytes.to_u32()))
+    std.sys.Fs.close(file)?
+    let _ = written?
+}

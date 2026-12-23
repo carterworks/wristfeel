@@ -1,0 +1,46 @@
+/// Writes the checksums of every frame, and some of the pictures, into a directory.
+namespace native
+
+priv const TITLE: str = "# frame fb ram vram cram vsram regs\n"
+
+pub struct FrameLog {
+    hashes: File
+    pictures: str
+    /// Every how many frames a picture is written; 0 is never.
+    picture_every: u32
+}
+
+pub fn FrameLog.create(directory: str, picture_every: u32) -> FrameLog
+    needs { std.sys.Fs, System } fails { std.sys.IoError } {
+    let pictures = "$directory/frames"
+    std.sys.Fs.make_dir_all(pictures)?
+    let hashes = File.create("$directory/hashes.txt")?
+    hashes.write(TITLE)
+    FrameLog { hashes, pictures, picture_every }
+}
+
+pub fn FrameLog.record(mut log: FrameLog, m: game.Machine) needs { std.sys.Fs, std.sys.Stdio, System } {
+    let line = platform.hashes.line(m)
+    log.hashes.write("$line\n")
+    if log.picture_every == 0 || m.frames_done % log.picture_every != 0 { return }
+    let number = ""
+    number.push_u64_pad_start(m.frames_done.to_u64(), 6, std.text.Char('0'))
+    std.sys.Fs.write("${log.pictures}/$number.ppm", portable_pixmap(m)) catch {
+        problem => std.sys.Stdio.eprintln("ristar: frame ${m.frames_done} is not in the log: ${problem.kind.message()}")
+    }
+}
+
+priv fn portable_pixmap(m: game.Machine) -> Vec<u8> {
+    let width = m.vdp.picture.width()
+    let file: Vec<u8> = []
+    file.push_str("P6\n$width ${platform.picture.VISIBLE_LINES}\n255\n")
+    for line in 0..platform.picture.VISIBLE_LINES {
+        for place in 0..width {
+            let pixel = m.vdp.picture.frame[line][place]
+            file.push((pixel >> 16).to_u8())
+            file.push((pixel >> 8).to_u8())
+            file.push(pixel.to_u8())
+        }
+    }
+    file
+}

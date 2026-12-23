@@ -1,0 +1,41 @@
+/// What shows and plays the game and reads the player, if anything does.
+namespace native
+
+/// What the window did in a frame.
+@derive(Copy)
+pub struct FrameNotes {
+    pub audio_refills: u32 = 0
+    pub audio_dropped: u32 = 0
+    pub queued_before: u32 = 0
+    pub queued_after: u32 = 0
+    pub events: u32 = 0
+    pub events_ms: f64 = 0.0
+    pub present_ms: f64 = 0.0
+}
+
+pub service Window {
+    /// Whether a player sits in front of it.
+    fn is_there() -> bool
+    /// Says what went wrong before it returns false.
+    fn open(mut m: game.Machine, scale: i32, keeps_keyboard: bool) -> bool
+    fn close(mut m: game.Machine)
+    fn present(mut m: game.Machine)
+    fn buttons(mut m: game.Machine, player: u32) -> u32
+    fn quit_reason(mut m: game.Machine) -> Option<str>
+    fn play(mut m: game.Machine)
+    fn wait_for_next_frame(mut m: game.Machine)
+    /// What it did since the last call.
+    fn take_notes(mut m: game.Machine) -> FrameNotes
+}
+
+pub layer Window.None: Window {
+    fn is_there() -> bool { false }
+    fn open(mut _m: game.Machine, _scale: i32, _keeps_keyboard: bool) -> bool { true }
+    fn close(mut _m: game.Machine) {}
+    fn present(mut _m: game.Machine) {}
+    fn buttons(mut _m: game.Machine, _player: u32) -> u32 { 0 }
+    fn quit_reason(mut _m: game.Machine) -> Option<str> { .None }
+    fn play(mut _m: game.Machine) {}
+    fn wait_for_next_frame(mut _m: game.Machine) {}
+    fn take_notes(mut _m: game.Machine) -> FrameNotes { FrameNotes {} }
+}

@@ -1,0 +1,99 @@
+/// The functions here that the translated game calls. A program contains them only if it asks for them.
+namespace platform
+
+pub extern service ForTheGame {
+    @c_symbol("io_read8")
+    fn io_read8() -> std.ffi.CFn<fn()>;
+    @c_symbol("io_read16")
+    fn io_read16() -> std.ffi.CFn<fn()>;
+    @c_symbol("io_write8")
+    fn io_write8() -> std.ffi.CFn<fn()>;
+    @c_symbol("io_write16")
+    fn io_write16() -> std.ffi.CFn<fn()>;
+    @c_symbol("m68k_note_jump")
+    fn m68k_note_jump() -> std.ffi.CFn<fn()>;
+    @c_symbol("m68k_set_sr")
+    fn m68k_set_sr() -> std.ffi.CFn<fn()>;
+    @c_symbol("m68k_sync")
+    fn m68k_sync() -> std.ffi.CFn<fn()>;
+    @c_symbol("m68k_irq_in_insn")
+    fn m68k_irq_in_insn() -> std.ffi.CFn<fn()>;
+    @c_symbol("m68k_unknown_target")
+    fn m68k_unknown_target() -> std.ffi.CFn<fn()>;
+    @c_symbol("m68k_trap")
+    fn m68k_trap() -> std.ffi.CFn<fn()>;
+    @c_symbol("game_divide_by_zero")
+    fn game_divide_by_zero() -> std.ffi.CFn<fn()>;
+    @c_symbol("m68k_mulu_extra_cycles")
+    fn m68k_mulu_extra_cycles() -> std.ffi.CFn<fn()>;
+    @c_symbol("m68k_muls_extra_cycles")
+    fn m68k_muls_extra_cycles() -> std.ffi.CFn<fn()>;
+    @c_symbol("m68k_divu_cycles")
+    fn m68k_divu_cycles() -> std.ffi.CFn<fn()>;
+    @c_symbol("m68k_divs_cycles")
+    fn m68k_divs_cycles() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_untranslated")
+    fn z80_untranslated() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_machine_read8")
+    fn z80_machine_read8() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_machine_write8")
+    fn z80_machine_write8() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_add8")
+    fn z80_add8() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_sub8")
+    fn z80_sub8() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_cp8")
+    fn z80_cp8() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_inc8")
+    fn z80_inc8() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_dec8")
+    fn z80_dec8() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_rrca")
+    fn z80_rrca() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_rla")
+    fn z80_rla() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_rra")
+    fn z80_rra() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_rl")
+    fn z80_rl() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_bit")
+    fn z80_bit() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_add16")
+    fn z80_add16() -> std.ffi.CFn<fn()>;
+    @c_symbol("z80_ldi_flags")
+    fn z80_ldi_flags() -> std.ffi.CFn<fn()>;
+}
+
+/// Every program with the game in it must call this.
+pub fn offer_to_game() needs { ForTheGame } {
+    let _ = ForTheGame.io_read8()
+    let _ = ForTheGame.io_read16()
+    let _ = ForTheGame.io_write8()
+    let _ = ForTheGame.io_write16()
+    let _ = ForTheGame.m68k_note_jump()
+    let _ = ForTheGame.m68k_set_sr()
+    let _ = ForTheGame.m68k_sync()
+    let _ = ForTheGame.m68k_irq_in_insn()
+    let _ = ForTheGame.m68k_unknown_target()
+    let _ = ForTheGame.m68k_trap()
+    let _ = ForTheGame.game_divide_by_zero()
+    let _ = ForTheGame.m68k_mulu_extra_cycles()
+    let _ = ForTheGame.m68k_muls_extra_cycles()
+    let _ = ForTheGame.m68k_divu_cycles()
+    let _ = ForTheGame.m68k_divs_cycles()
+    let _ = ForTheGame.z80_untranslated()
+    let _ = ForTheGame.z80_machine_read8()
+    let _ = ForTheGame.z80_machine_write8()
+    let _ = ForTheGame.z80_add8()
+    let _ = ForTheGame.z80_sub8()
+    let _ = ForTheGame.z80_cp8()
+    let _ = ForTheGame.z80_inc8()
+    let _ = ForTheGame.z80_dec8()
+    let _ = ForTheGame.z80_rrca()
+    let _ = ForTheGame.z80_rla()
+    let _ = ForTheGame.z80_rra()
+    let _ = ForTheGame.z80_rl()
+    let _ = ForTheGame.z80_bit()
+    let _ = ForTheGame.z80_add16()
+    let _ = ForTheGame.z80_ldi_flags()
+}

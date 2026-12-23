@@ -1,10 +1,47 @@
-/// The whole console in one flat record, which the translated C keeps and passes to every function.
+/// The whole console in one flat record, which the translated C keeps and passes to every function. The translator
+/// declares its front, up to the size of the ROM.
 namespace game
 
 @repr(C)
 pub struct Machine {
     pub cpu: Cpu
+    pub z80: platform.z80.Z80
     pub ram: [u8; 0x1_0000]
     pub rom: [u8; 0x40_0000]
     pub rom_size: u32
+    pub frames_done: u32
+    pub clock: platform.clock.FrameClock
+    pub controllers: platform.controllers.Controllers
+    pub vdp: platform.vdp.Vdp
+    pub board: platform.sound.SoundBoard
+    pub jumps: platform.jumps.Jumps
+    pub checksums: platform.hashes.Tables
+    pub ending: platform.Ending
+    /// What the program around the game keeps, as `std.hot` hands it out.
+    pub program: u64
+    pub window: u64
+}
+
+/// Master clocks since the start of the first frame.
+pub fn Machine.time(m: Machine) -> i64 { m.frames_done.to_i64() * platform.clock.FRAME_MCLK + m.cpu.cycles }
+
+/// Lets time pass without the CPU, up to `time`.
+pub fn Machine.hold_cpu_until(mut m: Machine, time: i64) { m.cpu.cycles = std.num.max(m.cpu.cycles, time) }
+
+pub fn Machine.refresh_interrupt_level(mut m: Machine) { m.cpu.irq = m.vdp.interrupt_level() }
+
+/// What is made once and which every reset keeps.
+pub fn Machine.prepare(mut m: Machine) {
+    m.board.fm.prepare()
+    m.board.mixer.prepare()
+    m.checksums.prepare()
+}
+
+pub fn Machine.reset(mut m: Machine) {
+    m.vdp.reset()
+    m.controllers.reset()
+    m.z80.reset()
+    m.board.reset()
+    for byte in mut m.ram { byte = 0 }
+    platform.clock.reset(mut m)
 }

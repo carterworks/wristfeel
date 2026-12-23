@@ -1,0 +1,175 @@
+/// The 68000 around the translated code: interrupts, jumps to computed addresses, and traps.
+namespace platform.m68k
+
+priv const REFRESH_COST_MCLK: i64 = 2 * 7
+priv const INTERRUPT_VECTORS: u32 = 0x60
+/// A real reset leaves the flags undefined; the reference emulator starts with Z set.
+priv const FLAGS_AFTER_RESET: u16 = 0x04
+
+/// The translated code, whose functions the translator finds by their address.
+extern service Code {
+    /// Runs the function at `pc`. Returns 0 if there is none.
+    fn resume(mut m: game.Machine) -> i32 = "m68k_resume"
+    /// Goes where the last jump leads, which must be a function.
+    fn jump(mut m: game.Machine) = "m68k_jump"
+    /// Whether the hand-written version of the code at `address` cannot be interrupted there. Only the build that the
+    /// hand-written code is compared with has any.
+    fn must_not_interrupt(address: u32) -> i32 = "m68k_must_not_interrupt"
+}
+
+pub fn target(m: game.Machine) -> u32 { m.cpu.pc & game.ADDRESS_BITS }
+
+pub fn status(m: game.Machine) -> u16 {
+    let flags = m.cpu.c.shifted_into(m.cpu.v.shifted_into(m.cpu.z.shifted_into(m.cpu.n.shifted_into(m.cpu.x.shifted_into(0)))))
+    m.cpu.is_supervisor.to_u16() << 13 | m.cpu.interrupt_mask.to_u16() << 8 | flags.to_u16()
+}
+
+priv fn set_flags(mut m: game.Machine, flags: u16) {
+    m.cpu.c.set(flags & 0x01 != 0)
+    m.cpu.v.set(flags & 0x02 != 0)
+    m.cpu.z.set(flags & 0x04 != 0)
+    m.cpu.n.set(flags & 0x08 != 0)
+    m.cpu.x.set(flags & 0x10 != 0)
+}
+
+/// Never returns: the program ends inside.
+pub fn start(mut m: game.Machine) needs { game.Game, platform.Host, Code } {
+    m.cpu.is_supervisor = 1
+    m.cpu.interrupt_mask = 7
+    set_flags(mut m, FLAGS_AFTER_RESET)
+    let stack = game.read_long(mut m, 0)
+    m.cpu.a[7].set_long(stack)
+    m.cpu.pc = game.read_long(mut m, 4) & game.ADDRESS_BITS
+    while Code.resume(mut m) != 0 {}
+    m.cpu.jump_kind = 'r'
+    stop_at_unknown_target(mut m)
+}
+
+@c_fn("m68k_set_sr")
+pub fn set_status(mut m: game.Machine, status: u16) needs { platform.Host } {
+    let pc = m.cpu.instruction
+    if status & 0x8000 != 0 { stop(mut m, pc, "trace mode") }
+    let is_supervisor = status & 0x2000 != 0
+    m.cpu.is_supervisor = if is_supervisor { 1 } else { 0 }
+    m.cpu.interrupt_mask = ((status >> 8) & 7).to_u8()
+    set_flags(mut m, status)
+    if !is_supervisor { stop(mut m, pc, "left supervisor mode") }
+}
+
+priv fn refresh_memory(mut m: game.Machine) {
+    let now = m.cpu.cycles
+    if now >= m.cpu.refresh_deadline {
+        m.cpu.refresh_deadline = now + game.REFRESH_PERIOD_MCLK
+        m.cpu.cycles = now + REFRESH_COST_MCLK
+    }
+}
+
+/// Lets the machine catch up before the instruction at `pc`. Returns whether an interrupt handler dropped the
+/// caller's return address, so that the caller must return at once.
+@c_fn("m68k_sync")
+pub fn catch_up(mut m: game.Machine, pc: u32) -> i32
+    needs { game.Game, platform.Host, platform.z80.Driver, Code } {
+    m.cpu.pc = pc
+    if Code.must_not_interrupt(pc & game.ADDRESS_BITS) != 0 { return 0 }
+    while true {
+        m.settle_pending()
+        if m.cpu.cycles >= m.cpu.cycle_end { platform.clock.catch_up(mut m) }
+        if m.cpu.irq <= m.cpu.interrupt_mask {
+            refresh_memory(mut m)
+            return 0
+        }
+        if interrupt(mut m, pc, false) { return 1 }
+    }
+    0
+}
+
+priv fn enter_interrupt(mut m: game.Machine, return_to: u32, is_inside_instruction: bool) needs { game.Game } {
+    let level = m.cpu.irq
+    let status = status(m)
+    m.push(return_to)
+    let stack = m.cpu.a[7].long().wrapping_sub(2)
+    m.cpu.a[7].set_long(stack)
+    game.write_word(mut m, stack, status)
+    m.cpu.interrupt_mask = level
+    m.vdp.acknowledge_interrupt()
+    m.refresh_interrupt_level()
+    m.cpu.cycles += interrupt_entry_mclk(m.cpu.cycles)
+    m.settle_pending()
+    if !is_inside_instruction {
+        refresh_memory(mut m)
+        m.cpu.cycle_end = std.num.max(m.cpu.cycle_end, m.cpu.cycles + 1)
+    }
+    m.cpu.jump_from = return_to
+    m.cpu.jump_kind = 'v'
+    m.cpu.pc = game.read_long(mut m, INTERRUPT_VECTORS + 4 * level.to_u32()) & game.ADDRESS_BITS
+}
+
+/// Runs the handler. Returns whether it dropped the return address instead of using it.
+priv fn interrupt(mut m: game.Machine, return_to: u32, is_inside_instruction: bool) -> bool
+    needs { game.Game, platform.Host, Code } {
+    let return_slot = m.cpu.a[7].long().wrapping_sub(4) & game.ADDRESS_BITS
+    enter_interrupt(mut m, return_to, is_inside_instruction)
+    Code.jump(mut m)
+    while target(m) != return_to & game.ADDRESS_BITS {
+        if m.cpu.a[7].long() & game.ADDRESS_BITS > return_slot {
+            m.cpu.jump_from = m.cpu.instruction
+            m.cpu.jump_kind = 'u'
+            return true
+        }
+        if Code.resume(mut m) == 0 {
+            let place = platform.hex(target(m), 6)
+            stop(mut m, return_to, "interrupt handler returned to $place instead")
+        }
+    }
+    m.settle_pending()
+    false
+}
+
+@c_fn("m68k_irq_in_insn")
+pub fn interrupt_inside_instruction(mut m: game.Machine, return_to: u32) -> i32
+    needs { game.Game, platform.Host, Code } {
+    if interrupt(mut m, return_to, true) { 1 } else { 0 }
+}
+
+priv fn interrupt_entry_mclk(accepted_at: i64) -> i64 {
+    let phase = accepted_at / 7 % 10
+    (50 + (10 - phase) % 10) * 7
+}
+
+@cold
+priv fn stop(mut m: game.Machine, pc: u32, reason: str) needs { platform.Host } {
+    let line = "TRAP pc=${platform.hex(pc & game.ADDRESS_BITS, 6)}: $reason"
+    platform.Host.stop(mut m, line)
+}
+
+@c_fn("m68k_unknown_target")
+pub fn stop_at_unknown_jump(mut m: game.Machine) needs { platform.Host } { stop_at_unknown_target(mut m) }
+
+@cold
+priv fn stop_at_unknown_target(mut m: game.Machine) needs { platform.Host } {
+    let kind = ""
+    kind.push_scalar(m.cpu.jump_kind.to_u32())
+    let line = "UNKNOWN TARGET ${platform.hex(target(m), 6)} from ${platform.hex(m.cpu.jump_from, 6)} kind $kind"
+    platform.Host.stop(mut m, line)
+}
+
+@c_fn("m68k_trap")
+pub fn trap(mut m: game.Machine, pc: u32, reason: std.ffi.CStr) needs { platform.Host } {
+    let text = reason.to_str() ?? "a reason that is not text"
+    stop(mut m, pc, text)
+}
+
+@c_fn("game_divide_by_zero")
+pub fn stop_at_divide(mut m: game.Machine, pc: u32) needs { platform.Host } { stop(mut m, pc, "division by zero") }
+
+@c_fn("m68k_mulu_extra_cycles", signal_safe: true)
+pub fn mulu_extra_cycles(factor: u16) -> i64 { game.mulu_extra_cycles(factor) }
+
+@c_fn("m68k_muls_extra_cycles", signal_safe: true)
+pub fn muls_extra_cycles(factor: u16) -> i64 { game.muls_extra_cycles(factor) }
+
+@c_fn("m68k_divu_cycles", signal_safe: true)
+pub fn divu_cycles(dividend: u32, divisor: u16) -> i64 { game.divu_cycles(dividend, divisor) }
+
+@c_fn("m68k_divs_cycles", signal_safe: true)
+pub fn divs_cycles(dividend: u32, divisor: u16) -> i64 { game.divs_cycles(dividend, divisor) }

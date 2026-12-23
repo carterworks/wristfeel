@@ -1,0 +1,68 @@
+/// Input movie: lines of a frame and the buttons held from then on, letters of UDLRABCS or "." for none.
+/// A line that starts with "#" is a comment.
+namespace native
+
+@derive(Copy)
+struct Change {
+    frame: u32
+    buttons: u32
+}
+
+pub struct Movie {
+    changes: Vec<Change>
+}
+
+pub fn Movie.load(path: str) -> Movie needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    Movie { changes: [found for line in std.text.from_utf8_lossy(bytes).lines() if change(line) is .Some(found)] }
+}
+
+pub fn Movie.buttons(movie: Movie, frame: u32) -> u32 {
+    let held = 0u32
+    for change in movie.changes {
+        if change.frame > frame { break }
+        held = change.buttons
+    }
+    held
+}
+
+priv fn change(line: str) -> Option<Change> {
+    if line.starts_with("#") { return .None }
+    let words = line.split_whitespace()
+    if words.len() < 2 { return .None }
+    let frame = std.num.parse_u32(words[0]) catch {
+        std.Malformed {} => return .None
+        std.Overflow {} => return .None
+    }
+    let buttons = 0u32
+    for place in 0..words[1].len() { buttons |= button(words[1].byte(place)) }
+    .Some(Change { frame, buttons })
+}
+
+priv const BUTTONS: [(u8, u32); 8] = [
+    ('U', 0x01),
+    ('D', 0x02),
+    ('L', 0x04),
+    ('R', 0x08),
+    ('A', 0x40),
+    ('B', 0x10),
+    ('C', 0x20),
+    ('S', 0x80),
+]
+
+priv fn button(letter: u8) -> u32 {
+    for (name, bit) in BUTTONS {
+        if name == letter { return bit }
+    }
+    0
+}
+
+/// How a movie writes the buttons held.
+pub fn letters(buttons: u32) -> str {
+    if buttons == 0 { return "." }
+    let held = ""
+    for (name, bit) in BUTTONS {
+        if buttons & bit != 0 { held.push_scalar(name.to_u32()) }
+    }
+    held
+}

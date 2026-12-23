@@ -1,0 +1,41 @@
+/// The sound processor, as far as Ristar's sound driver uses it: no interrupts and no refresh counter.
+/// Its translated driver is C, so the translator declares the structure too.
+namespace platform.z80
+
+@repr(C)
+@derive(Copy)
+pub struct Z80 {
+    pub a: u8
+    pub f: u8
+    /// B, C, D, E, H, L, and then the second set of all eight.
+    others: [u8; 14]
+    ix: u16
+    iy: u16
+    sp: u16
+    pub pc: u16
+    wz: u16
+    /// Clock cycles since the last reset.
+    pub cycles: i64
+    pub stop_at: i64
+}
+
+pub fn Z80.reset(mut z: Z80) {
+    z.a = 0xFF
+    z.f = 0xFF
+    z.others = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0]
+    z.ix = 0xFFFF
+    z.iy = 0xFFFF
+    z.sp = 0xFFFF
+    z.pc = 0
+    z.wz = 0
+    z.cycles = 0
+    z.stop_at = 0
+}
+
+/// The sound driver, translated from the ROM. The translation holds only while its code stays as it is in the ROM.
+pub extern service Driver {
+    fn is_loaded_in(ram: [u8]) -> i32 = "z80_is_driver_loaded"
+    fn is_translated_code(address: u16) -> i32 = "z80_is_translated_code"
+    /// Runs the driver until the Z80's `stop_at`.
+    fn run(mut m: game.Machine) = "z80_run"
+}

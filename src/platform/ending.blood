@@ -1,0 +1,17 @@
+/// What the last line of the program says when a signal ends it: a signal handler can only read flat memory.
+namespace platform
+
+@repr(C)
+pub struct Ending {
+    pub is_guarded: platform.Switch
+    pub is_running: platform.Switch
+    /// The signal that asked the running game to quit, or 0.
+    pub quit_signal: i32
+    pub frames: u32
+    pub sound_refills: u32
+    /// The open files of the session, or 0.
+    pub movie: i32
+    pub sound: i32
+    pub movie_path: [u8; 1024]
+    pub movie_path_length: u32
+}

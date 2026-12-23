@@ -1,0 +1,114 @@
+/// What a developer needs to find the code that the translation lacks. `ristar-dev trap-to-db` reads it.
+namespace native
+
+priv const STACK_LONGS: u32 = 8
+priv const SCENE_ID: u32 = 0xFF_E57D
+priv const SCENE_ACT: u32 = 0xFF_E5A2
+priv const SCENE_LOADED_ID: u32 = 0xFF_E5BE
+priv const TRAP_SUFFIX: str = ".trap"
+
+priv fn report_path(m: game.Machine, program: Program) -> str
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, ThisProcess } {
+    if movie_path(m) is .Some(movie) { return "${movie.strip_suffix(MOVIE_SUFFIX) ?? movie}$TRAP_SUFFIX" }
+    if program.out is .Some(out) { return "${out.strip_suffix("/") ?? out}$TRAP_SUFFIX" }
+    let directory = "${program_directory()}/traps"
+    std.sys.Fs.make_dir_all(directory) catch {
+        problem => std.sys.Stdio.eprintln("ristar: cannot create $directory: ${problem.kind.message()}")
+    }
+    keep_newest(directory, TRAP_SUFFIX)
+    "$directory/${stamp(local_time())}$TRAP_SUFFIX"
+}
+
+pub fn Program.write_trap_report(mut program: Program, m: game.Machine, line: str)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, ThisProcess, Console } {
+    let path = report_path(m, program)
+    let report: Vec<u8> = []
+    report.push_str(report_text(m, program, line))
+    std.sys.Fs.write(path, report) catch {
+        problem => {
+            std.sys.Stdio.eprintln("ristar: no trap report: cannot write $path: ${problem.kind.message()}")
+            return
+        }
+    }
+    if !m.ending.is_guarded.is_on() { std.sys.Stdio.eprintln("ristar: trap report written to $path") }
+    program.trap_report = .Some(path)
+}
+
+priv fn report_text(m: game.Machine, program: Program, line: str) -> str needs { std.sys.Fs, Console } {
+    let is_jump = line.starts_with("UNKNOWN TARGET ")
+    let site = if is_jump { m.cpu.jump_from } else { m.cpu.instruction }
+    let target = if is_jump { platform.hex(platform.m68k.target(m), 6) } else { "none" }
+    let kind = if is_jump { letter(m.cpu.jump_kind) } else { "none" }
+    let report = "# ristar trap report\ntrap: $line\nsite: ${platform.hex(site & game.ADDRESS_BITS, 6)}\n"
+    report.push("target: $target\nkind: $kind\nframe: ${m.frames_done}\n")
+    report.push(movie_lines(m, program))
+    report.push("binary: ${program_path()}\nfunctions: ${Console.function_count()}\n")
+    report.push(scene_line(m))
+    report.push(cpu_lines(m))
+    report.push(transfer_lines(m))
+    report
+}
+
+priv fn letter(byte: u8) -> str {
+    let text = ""
+    text.push_scalar(byte.to_u32())
+    text
+}
+
+priv fn movie_lines(m: game.Machine, program: Program) -> str needs { std.sys.Fs } {
+    if movie_path(m) is .Some(movie) {
+        return "session: ${absolute(movie)}\nmovie kind: inputs recorded by this run\n"
+    }
+    if program.replayed is .Some(movie) {
+        return "session: ${absolute(movie)}\nmovie kind: the --movie this run replayed\n"
+    }
+    "session: none\nmovie kind: none (no movie and no session)\n"
+}
+
+priv fn absolute(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.resolve(path) ?? path.clone() }
+
+priv fn ram_long(m: game.Machine, address: u32) -> u32 {
+    let long = 0u32
+    for offset in 0u32..4 { long = long << 8 | m.ram[address.wrapping_add(offset) & 0xFFFF].to_u32() }
+    long
+}
+
+priv fn scene_line(m: game.Machine) -> str {
+    let line = "scene:"
+    for (name, address) in [("scene_id", SCENE_ID), ("scene_act", SCENE_ACT), ("scene_loaded_id", SCENE_LOADED_ID)] {
+        line.push(" $name ${platform.hex(address, 6)}=${platform.hex(ram_long(m, address) >> 24, 2)}")
+    }
+    "$line\n"
+}
+
+priv fn cpu_lines(m: game.Machine) -> str {
+    let lines = "registers:\n  pc ${platform.hex(platform.m68k.target(m), 6)}"
+    lines.push("  sr ${platform.hex(platform.m68k.status(m).to_u32(), 4)}\n ")
+    for number in 0u32..8 { lines.push(" d$number ${platform.hex(m.cpu.d[number].long(), 8)}") }
+    lines.push("\n ")
+    for number in 0u32..8 { lines.push(" a$number ${platform.hex(m.cpu.a[number].long(), 8)}") }
+    lines.push("\n")
+    let stack = m.cpu.a[7].long()
+    if stack & game.ADDRESS_BITS >= 0xE0_0000 {
+        lines.push("stack ($STACK_LONGS longwords from a7, raw: return addresses are among them):\n ")
+        for place in 0..STACK_LONGS {
+            let address = stack.wrapping_add(4 * place)
+            let long = platform.hex(ram_long(m, address), 8)
+            lines.push(" ${platform.hex(address & game.ADDRESS_BITS, 6)}:$long")
+        }
+        lines.push("\n")
+    }
+    lines
+}
+
+priv fn transfer_lines(m: game.Machine) -> str {
+    let total = m.jumps.count
+    let kept = std.num.min(total, platform.jumps.KEPT)
+    let about = "the last $kept indirect transfers through m68k_jump, oldest first; $total in this run"
+    let lines = "transfers ($about):\n"
+    for age in 0..kept {
+        let jump = m.jumps.last[(total - kept + age) % platform.jumps.KEPT]
+        lines.push("  ${letter(jump.kind)} ${platform.hex(jump.from, 6)} -> ${platform.hex(jump.to, 6)}\n")
+    }
+    lines
+}

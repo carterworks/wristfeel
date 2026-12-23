@@ -1,0 +1,144 @@
+/// What the 68000 reaches above its ROM: the sound board, the controllers and the graphics chip.
+namespace platform.devices
+
+priv const CPU_CYCLE_MCLK: i64 = 7
+priv const NOTHING: u8 = 0xFF
+
+@derive(Copy, Eq)
+enum Device {
+    Sound
+    Controllers
+    SoundBusRequest
+    SoundReset
+    Graphics
+    Psg
+    Nothing
+}
+
+priv fn device_at(address: u32) -> Device {
+    let place = address & 0xFFFF
+    match (address >> 16) & 0xFF {
+        0xA0 => .Sound
+        0xA1 => {
+            if place < 0x20 {
+                .Controllers
+            } else if place >= 0x1100 && place < 0x1200 {
+                .SoundBusRequest
+            } else if place >= 0x1200 && place < 0x1300 {
+                .SoundReset
+            } else {
+                .Nothing
+            }
+        }
+        0xC0 | 0xC8 | 0xD0 | 0xD8 => {
+            if place >= 0x20 { .Nothing } else if place >= 0x10 && place < 0x18 { .Psg } else { .Graphics }
+        }
+        _ => .Nothing
+    }
+}
+
+priv fn controller_register(address: u32) -> u32 { (address >> 1) & 15 }
+
+priv fn read_sound(mut m: game.Machine, address: u32) -> u8 {
+    if !m.board.is_bus_granted() { return NOTHING }
+    m.cpu.cycles += CPU_CYCLE_MCLK
+    platform.sound.read_from_68000(mut m, (address & 0x7FFF).to_u16())
+}
+
+priv fn write_sound(mut m: game.Machine, address: u32, value: u8) needs { platform.Host, platform.z80.Driver } {
+    if m.board.is_bus_granted() {
+        m.cpu.cycles += CPU_CYCLE_MCLK
+        platform.sound.write_from_68000(mut m, (address & 0x7FFF).to_u16(), value)
+    }
+}
+
+priv fn read_graphics(mut m: game.Machine, address: u32) -> u16 {
+    let now = m.cpu.cycles
+    match address & 0x1C {
+        0x00 => m.vdp.read_data()
+        0x04 => m.vdp.read_status(now)
+        0x08 | 0x0C => m.vdp.read_counters(now)
+        _ => 0xFFFF
+    }
+}
+
+priv fn write_graphics(mut m: game.Machine, address: u32, value: u16) needs { game.Game } {
+    match address & 0x1C {
+        0x00 => platform.vdp.write_data(mut m, value)
+        0x04 => platform.vdp.write_control(mut m, value)
+        _ => {}
+    }
+}
+
+priv fn read_word(mut m: game.Machine, address: u32) -> u16 {
+    match device_at(address) {
+        .Sound | .Controllers => {
+            let byte = read_byte(mut m, address)
+            game.word_of(byte, byte)
+        }
+        .SoundBusRequest => if m.board.is_bus_granted() { 0x0000 } else { 0x0100 }
+        .Graphics => read_graphics(mut m, address)
+        _ => 0xFFFF
+    }
+}
+
+priv fn read_byte(mut m: game.Machine, address: u32) -> u8 {
+    let is_even = address & 1 == 0
+    match device_at(address) {
+        .Sound => read_sound(mut m, address)
+        .Controllers => m.controllers.read(controller_register(address))
+        .SoundBusRequest if !is_even => NOTHING
+        _ => {
+            let word = read_word(mut m, address)
+            if is_even { (word >> 8).to_u8() } else { word.to_u8() }
+        }
+    }
+}
+
+priv fn write_word(mut m: game.Machine, address: u32, value: u16)
+    needs { game.Game, platform.Host, platform.z80.Driver } {
+    let high = (value >> 8).to_u8()
+    let low = value.to_u8()
+    match device_at(address) {
+        .Sound => write_sound(mut m, address, high)
+        .Controllers => m.controllers.write(controller_register(address), low)
+        .SoundBusRequest => platform.sound.request_bus(mut m, high & 1 != 0)
+        .SoundReset => platform.sound.release_reset(mut m, high & 1 != 0)
+        .Graphics => write_graphics(mut m, address, value)
+        .Psg => {
+            let time = m.time()
+            m.board.write_psg(low, time)
+        }
+        .Nothing => {}
+    }
+}
+
+priv fn write_byte(mut m: game.Machine, address: u32, value: u8)
+    needs { game.Game, platform.Host, platform.z80.Driver } {
+    let is_even = address & 1 == 0
+    // Each of these listens to one half of the bus only.
+    let is_heard = match device_at(address) {
+        .Controllers | .Psg => !is_even
+        .SoundBusRequest | .SoundReset => is_even
+        _ => true
+    }
+    if is_heard { write_word(mut m, address, game.word_of(value, value)) }
+}
+
+@c_fn("io_read8", signal_safe: true)
+pub fn game_reads_byte(mut m: game.Machine, address: u32) -> u8 { read_byte(mut m, address) }
+
+@c_fn("io_read16", signal_safe: true)
+pub fn game_reads_word(mut m: game.Machine, address: u32) -> u16 { read_word(mut m, address) }
+
+@c_fn("io_write8", signal_safe: true)
+pub fn game_writes_byte(mut m: game.Machine, address: u32, value: u8)
+    needs { game.Game, platform.Host, platform.z80.Driver } {
+    write_byte(mut m, address, value)
+}
+
+@c_fn("io_write16", signal_safe: true)
+pub fn game_writes_word(mut m: game.Machine, address: u32, value: u16)
+    needs { game.Game, platform.Host, platform.z80.Driver } {
+    write_word(mut m, address, value)
+}

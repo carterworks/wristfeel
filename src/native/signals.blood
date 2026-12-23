@@ -1,0 +1,160 @@
+/// The signals that end the program, and its last line when one does.
+namespace native
+
+priv const HANGUP_BASE: i32 = 128
+priv const SIGINT: i32 = 2
+priv const SIGILL: i32 = 4
+priv const SIGABRT: i32 = 6
+priv const SIGBUS: i32 = 7
+priv const SIGFPE: i32 = 8
+priv const SIGSEGV: i32 = 11
+priv const SIGTERM: i32 = 15
+priv const DEFAULT_ACTION: u64 = 0
+priv const STANDARD_ERROR: i32 = 2
+
+pub extern service DefaultAction {
+    fn restore(signal: i32, action: u64) -> u64 = "signal"
+}
+
+pub extern service Handlers {
+    @c_symbol("host_quit_signal")
+    fn quit() -> std.ffi.CFn<fn(i32)>;
+    @c_symbol("host_crash_signal")
+    fn crash() -> std.ffi.CFn<fn(i32)>;
+    @c_symbol("host_quit")
+    fn quit_with_machine() -> std.ffi.CFn<fn(mut game.Machine, i32)>;
+    @c_symbol("host_crash")
+    fn crash_with_machine() -> std.ffi.CFn<fn(mut game.Machine, i32)>;
+    @c_symbol("host_at_exit")
+    fn at_exit() -> std.ffi.CFn<fn()>;
+    @c_symbol("host_print_exit_line")
+    fn print_exit_line() -> std.ffi.CFn<fn(mut game.Machine, i32)>;
+}
+
+priv fn signal_name(signal: i32) -> str {
+    match signal {
+        2 => "SIGINT"
+        4 => "SIGILL"
+        6 => "SIGABRT"
+        7 => "SIGBUS"
+        8 => "SIGFPE"
+        11 => "SIGSEGV"
+        15 => "SIGTERM"
+        _ => "an unexpected signal"
+    }
+}
+
+/// Why the player's signal ends the run, if there was one.
+pub fn quit_request(m: game.Machine, frames: u32) -> Option<Exit> {
+    let signal = m.ending.quit_signal
+    if signal == 0 { return .None }
+    .Some(Exit { status: HANGUP_BASE + signal, reason: "signal ${signal_name(signal)} at frame $frames" })
+}
+
+@c_fn("host_quit_signal", signal_safe: true)
+pub fn on_quit(signal: i32) needs { Console, Handlers } { Console.use_machine(Handlers.quit_with_machine(), signal) }
+
+@c_fn("host_crash_signal", signal_safe: true)
+pub fn on_crash(signal: i32) needs { Console, Handlers } { Console.use_machine(Handlers.crash_with_machine(), signal) }
+
+@c_fn("host_at_exit")
+pub fn on_exit() needs { Console, Handlers } { Console.use_machine(Handlers.print_exit_line(), 0) }
+
+/// The first request ends the game after its frame. Before the game runs, or if it is asked again, it ends here.
+@c_fn("host_quit", signal_safe: true)
+pub fn quit(mut m: game.Machine, signal: i32) needs { System } {
+    if m.ending.is_running.is_on() && m.ending.quit_signal == 0 {
+        m.ending.quit_signal = signal
+        return
+    }
+    end_by_signal(m, signal)
+    System.exit_at_once(HANGUP_BASE + signal)
+}
+
+/// The default action comes back, so that a core dump shows where the fault was.
+@c_fn("host_crash", signal_safe: true)
+pub fn crash(mut m: game.Machine, signal: i32) needs { System, DefaultAction } {
+    end_by_signal(m, signal)
+    let _ = DefaultAction.restore(signal, DEFAULT_ACTION)
+    let _ = System.raise(signal)
+}
+
+/// Must run before anything else asks to be called at the exit, so that the exit line is the last one printed.
+pub fn guard(mut m: game.Machine) needs { System, Handlers } {
+    m.ending.is_guarded.set(true)
+    for signal in [SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT] { let _ = System.on_signal(signal, Handlers.crash()) }
+    for signal in [SIGINT, SIGTERM] { let _ = System.on_signal(signal, Handlers.quit()) }
+    let _ = System.at_exit(Handlers.at_exit())
+}
+
+/// Text in memory of its own: a signal may have interrupted whatever hands out memory.
+struct Line {
+    bytes: [u8; 4096]
+    length: u32
+}
+
+priv fn Line.push(mut line: Line, text: [u8]) {
+    for byte in text {
+        if line.length < 4096 {
+            line.bytes[line.length] = byte
+            line.length += 1
+        }
+    }
+}
+
+priv fn Line.push_number(mut line: Line, number: u32) {
+    let place = 1_000_000_000u32
+    while place > 1 && number < place { place /= 10 }
+    while place > 0 {
+        line.push([48 + (number / place % 10).to_u8()])
+        place /= 10
+    }
+}
+
+priv fn Line.send(mut line: Line, file: i32) needs { System } {
+    append(file, line.bytes[..line.length])
+    line.length = 0
+}
+
+priv fn end_by_signal(m: game.Machine, signal: i32) needs { System } {
+    let name = signal_name(signal)
+    let line = Line { bytes: [0; 4096], length: 0 }
+    if m.ending.movie != 0 {
+        line.push("# exit: signal ")
+        line.push(name)
+        line.push("\n# frames: ")
+        line.push_number(m.ending.frames)
+        line.push("\n")
+        line.send(m.ending.movie)
+    }
+    let refills = m.ending.sound_refills
+    if m.ending.sound != 0 {
+        line.push("# totals: ")
+        line.push_number(refills)
+        line.push(" audio refill(s); exit by signal ")
+        line.push(name)
+        line.push("\n")
+        line.send(m.ending.sound)
+    }
+    line.push("ristar: exit: signal ")
+    line.push(name)
+    if m.ending.is_running.is_on() {
+        line.push(" at frame ")
+        line.push_number(m.ending.frames)
+    } else {
+        line.push(" during start-up")
+    }
+    if m.ending.movie != 0 {
+        line.push("; inputs recorded in ")
+        line.push(m.ending.movie_path[..m.ending.movie_path_length])
+    }
+    if m.ending.sound != 0 && refills > 0 {
+        line.push("; ")
+        line.push_number(refills)
+        line.push(if refills == 1 { " audio refill, see " } else { " audio refills, see " })
+        line.push(m.ending.movie_path[..m.ending.movie_path_length - MOVIE_SUFFIX.len().to_u32()])
+        line.push(SOUND_SUFFIX)
+    }
+    line.push("\n")
+    line.send(STANDARD_ERROR)
+}

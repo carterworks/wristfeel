@@ -1,0 +1,359 @@
+/// The graphics chip as the 68000 sees it: its ports, registers, interrupts and write queue.
+namespace platform.vdp
+
+pub const LINE_MCLK: i64 = 3420
+pub const FRAME_LINES: i64 = 262
+priv const CPU_CYCLE_MCLK: i64 = 7
+priv const PICTURE_LINES: i64 = 224
+priv const LAST_LINE: i64 = FRAME_LINES - 1
+priv const LAST_COUNTED_LINE: i64 = 0xEA
+/// How far into a line a colour change still shows on that line.
+priv const RECOLOUR_MCLK: i64 = 860
+
+priv const DMA_BUSY: u16 = 0x02
+priv const IN_HBLANK: u16 = 0x04
+priv const IN_VBLANK: u16 = 0x08
+priv const VINT_HAPPENED: u16 = 0x80
+priv const QUEUE_FULL: u16 = 0x100
+priv const QUEUE_EMPTY: u16 = 0x200
+
+priv const COLOUR_BITS: u16 = 0x0EEE
+priv const SCROLL_BITS: u16 = 0x07FF
+
+priv const NARROW_SLOTS: [i64; 16] = [
+    230, 510, 810, 970, 1130, 1450, 1610, 1770, 2090, 2250, 2410, 2730, 2890, 3050, 3350, 3370
+]
+priv const WIDE_SLOTS: [i64; 18] = [
+    352, 820, 948, 1076, 1332, 1460, 1588, 1844, 1972, 2100, 2356, 2484, 2612, 2868, 2996, 3124, 3364, 3380
+]
+priv const WIDE_SYNC_RUNS: [i64; 19] = [16, 17, 20, 20, 20, 18, 20, 20, 20, 19, 19, 20, 20, 20, 18, 20, 20, 20, 17]
+
+/// Holds up to four writes, which reach memory only at certain times while a line is shown.
+@repr(C)
+@derive(Copy)
+pub struct WriteQueue {
+    words: [u16; 4]
+    done_at: [i64; 4]
+    next: u32
+    last_used: i64
+}
+
+/// The CPU's clock starts again at each frame, which makes the old times useless.
+priv fn WriteQueue.enter_frame(mut q: WriteQueue, now: i64) {
+    if now < q.last_used { q.done_at = [0; 4] }
+    q.last_used = now
+}
+
+@inline
+priv fn WriteQueue.oldest(q: WriteQueue) -> i64 { q.done_at[q.next & 3] }
+
+@inline
+priv fn WriteQueue.newest(q: WriteQueue) -> i64 { q.done_at[(q.next + 3) & 3] }
+
+@repr(C)
+pub struct Vdp {
+    pub picture: platform.picture.Picture
+    hint_counter: u8
+    status: u16
+    is_vint_pending: platform.Switch
+    is_hint_pending: platform.Switch
+    has_half_command: platform.Switch
+    pub code: u8
+    pub address: u16
+    address_latch: u16
+    is_counter_latched: platform.Switch
+    latched_counters: u16
+    queue: WriteQueue
+    pub dma: platform.dma.Dma
+}
+
+pub fn Vdp.reset(mut v: Vdp) {
+    v.picture.reset()
+    v.hint_counter = 0
+    v.status = 0
+    v.is_vint_pending.set(false)
+    v.is_hint_pending.set(false)
+    v.has_half_command.set(false)
+    v.code = 0
+    v.address = 0
+    v.address_latch = 0
+    v.is_counter_latched.set(false)
+    v.queue.words = [0; 4]
+    v.queue.done_at = [0; 4]
+    v.queue.next = 0
+    v.queue.last_used = 0
+    v.dma.reset()
+}
+
+pub fn Vdp.is_mode_5(v: Vdp) -> bool { v.picture.register_bit(1, 0x04) }
+
+priv fn is_display_on(v: Vdp) -> bool { v.picture.register_bit(1, 0x40) }
+
+pub fn Vdp.is_blanking(v: Vdp) -> bool { v.is_in_vblank() || !is_display_on(v) }
+
+pub fn Vdp.is_in_vblank(v: Vdp) -> bool { v.status & IN_VBLANK != 0 }
+
+pub fn Vdp.mark_dma_busy(mut v: Vdp) { v.status |= DMA_BUSY }
+
+pub fn Vdp.last_queued(v: Vdp) -> u16 { v.queue.words[(v.queue.next + 3) & 3] }
+
+pub fn Vdp.next_queued(v: Vdp) -> u16 { v.queue.words[v.queue.next & 3] }
+
+@inline
+pub fn Vdp.advance_address(mut v: Vdp) { v.address = v.address.wrapping_add(v.picture.registers[15].to_u16()) }
+
+priv fn horizontal_counter(v: Vdp, now: i64) -> i64 {
+    if !v.is_mode_5() { return 0 }
+    let place = now % LINE_MCLK
+    if v.picture.is_wide() { return wide_horizontal_counter(place) }
+    let count = (0x85 + place / 20) % 171
+    if count <= 0x93 { count } else { count + 0x55 }
+}
+
+pub fn Vdp.read_counters(v: Vdp, now: i64) -> u16 {
+    if v.is_counter_latched.is_on() { return v.latched_counters }
+    let line = shown_line(now)
+    let vertical = if line <= LAST_COUNTED_LINE { line } else { line - FRAME_LINES }
+    (vertical << 8 | horizontal_counter(v, now)).to_u16()
+}
+
+pub fn Vdp.read_status(mut v: Vdp, now: i64) -> u16 {
+    v.queue.enter_frame(now)
+    if v.dma.is_finished(now) { v.status &= ~DMA_BUSY }
+    let is_wide = v.picture.is_wide()
+    let hblank_start: i64 = if is_wide { 228 } else { 280 }
+    let hblank_end: i64 = if is_wide { 872 } else { 860 }
+    let place = now % LINE_MCLK
+    let value = v.status
+    if place >= hblank_start && place < hblank_end { value |= IN_HBLANK }
+    if !is_display_on(v) { value |= IN_VBLANK }
+    if now >= v.queue.newest() {
+        value |= QUEUE_EMPTY
+    } else if now < v.queue.oldest() {
+        value |= QUEUE_FULL
+    }
+    v.has_half_command.set(false)
+    value
+}
+
+priv fn may_interrupt_at_vblank(v: Vdp) -> bool { v.is_vint_pending.is_on() && v.picture.register_bit(1, 0x20) }
+
+pub fn Vdp.interrupt_level(v: Vdp) -> u8 {
+    if may_interrupt_at_vblank(v) {
+        6
+    } else if v.is_hint_pending.is_on() && v.picture.register_bit(0, 0x10) {
+        4
+    } else {
+        0
+    }
+}
+
+pub fn Vdp.acknowledge_interrupt(mut v: Vdp) {
+    if may_interrupt_at_vblank(v) {
+        v.is_vint_pending.set(false)
+        v.status &= ~VINT_HAPPENED
+    } else {
+        v.is_hint_pending.set(false)
+    }
+}
+
+/// Where in the first line below the picture the vertical interrupt comes.
+pub fn Vdp.interrupt_place(v: Vdp) -> i64 { if v.picture.is_wide() { 788 } else { 770 } }
+
+pub fn Vdp.request_vertical_interrupt(mut v: Vdp) {
+    v.status |= VINT_HAPPENED
+    v.is_vint_pending.set(true)
+}
+
+priv fn count_line(mut v: Vdp) -> bool {
+    if v.hint_counter > 0 {
+        v.hint_counter -= 1
+        return false
+    }
+    v.hint_counter = v.picture.registers[10]
+    v.is_hint_pending.set(true)
+    true
+}
+
+/// Counts lines from the first one below the picture. Returns whether the line requests an interrupt.
+pub fn start_line(mut m: game.Machine, index: i64) -> bool needs { game.Game } {
+    let start = index * LINE_MCLK
+    let line = shown_line(start)
+    if line < PICTURE_LINES {
+        platform.dma.start_line(mut m, start)
+        m.vdp.picture.draw_line(line.to_i32())
+        return count_line(mut m.vdp)
+    }
+    if line == PICTURE_LINES {
+        m.vdp.status = m.vdp.status & ~DMA_BUSY | IN_VBLANK
+        platform.dma.set_picture_lines(mut m.vdp)
+        platform.dma.start_line(mut m, start)
+        return count_line(mut m.vdp)
+    }
+    if line == LAST_LINE {
+        m.vdp.hint_counter = m.vdp.picture.registers[10]
+        m.vdp.status &= ~IN_VBLANK
+        platform.dma.start_line(mut m, start)
+    }
+    false
+}
+
+/// Stops the CPU while the queue is full.
+priv fn queue_write(mut m: game.Machine, now: i64) {
+    if m.vdp.is_blanking() { return }
+    let oldest = m.vdp.queue.oldest()
+    let newest = m.vdp.queue.newest()
+    if now < newest && now < oldest {
+        m.hold_cpu_until((oldest + CPU_CYCLE_MCLK - 1) / CPU_CYCLE_MCLK * CPU_CYCLE_MCLK)
+    }
+    let slots: u64 = if m.vdp.code & 0x06 == 0 { 2 } else { 1 }
+    let start = std.num.max(now, newest)
+    m.vdp.queue.done_at[m.vdp.queue.next & 3] = if m.vdp.picture.is_wide() {
+        write_done_at(WIDE_SLOTS, start, slots)
+    } else {
+        write_done_at(NARROW_SLOTS, start, slots)
+    }
+}
+
+priv fn write_done_at(places: [i64], start: i64, slots: u64) -> i64 {
+    let place = start % LINE_MCLK
+    let index = slots - 1
+    for slot in places {
+        if slot <= place { index += 1 }
+    }
+    let lines = (index / places.len()).to_i64()
+    start - place + lines * LINE_MCLK + places[index % places.len()]
+}
+
+pub fn Vdp.write_word(mut v: Vdp, word: u16) {
+    v.queue.words[v.queue.next & 3] = word
+    v.queue.next = (v.queue.next + 1) & 3
+    match v.code & 0x0F {
+        1 => {
+            v.picture.vram[v.address] = (word >> 8).to_u8()
+            v.picture.vram[v.address ^ 1] = word.to_u8()
+        }
+        3 => v.write_colour(word)
+        5 => v.write_scroll(word)
+        _ => {}
+    }
+    v.advance_address()
+}
+
+pub fn Vdp.write_colour(mut v: Vdp, word: u16) { v.picture.cram[colour_index(v)] = word & COLOUR_BITS }
+
+pub fn Vdp.write_scroll(mut v: Vdp, word: u16) {
+    let index = colour_index(v)
+    if index < v.picture.vsram.len() { v.picture.vsram[index] = word & SCROLL_BITS }
+}
+
+@inline
+priv fn colour_index(v: Vdp) -> u16 { (v.address & 0x7E) >> 1 }
+
+/// Draws the line being shown again when its colours change early enough in it.
+priv fn recolour_shown_line(mut v: Vdp, issued: i64, written: i64) {
+    let line = shown_line(issued)
+    let since_line_start = written - (issued - issued % LINE_MCLK)
+    if line < PICTURE_LINES && since_line_start >= 0 && since_line_start <= RECOLOUR_MCLK {
+        v.picture.recolour_if_last_drawn(line.to_i32())
+    }
+}
+
+priv fn write_register(mut m: game.Machine, index: u16, value: u8) {
+    // Registers 11 to 23 do not exist in Mode 4; the game selects Mode 5 during boot.
+    if index > 23 || index > 10 && !m.vdp.is_mode_5() { return }
+    let level = m.vdp.interrupt_level()
+    let changed = value ^ m.vdp.picture.registers[index]
+    m.vdp.picture.registers[index] = value
+
+    let selects_mode = index == 1 && changed & 0x04 != 0
+    let switches_latch = index == 0 && changed & 0x02 != 0 && m.vdp.is_mode_5()
+    let now = m.cpu.cycles
+    if selects_mode || switches_latch {
+        m.vdp.is_counter_latched.set(false)
+        if m.vdp.is_mode_5() && m.vdp.picture.register_bit(0, 0x02) {
+            m.vdp.latched_counters = m.vdp.read_counters(now)
+            m.vdp.is_counter_latched.set(true)
+        }
+    }
+    if index == 7 && changed & platform.picture.COLOUR_INDEX != 0 && m.vdp.is_mode_5() {
+        recolour_shown_line(mut m.vdp, now, now)
+    }
+    if m.vdp.interrupt_level() != level { platform.clock.note_stale_interrupt_level(mut m) }
+}
+
+pub fn write_control(mut m: game.Machine, value: u16) needs { game.Game } {
+    if m.vdp.has_half_command.is_on() {
+        m.vdp.has_half_command.set(false)
+        m.vdp.address_latch = value << 14
+        m.vdp.address = m.vdp.address_latch | m.vdp.address & 0x3FFF
+        m.vdp.code = m.vdp.code & 0x03 | ((value >> 2) & 0x3C).to_u8()
+        if m.vdp.code & 0x20 != 0 { platform.dma.start(mut m) }
+        return
+    }
+    m.vdp.address = m.vdp.address_latch | value & 0x3FFF
+    m.vdp.code = m.vdp.code & 0x3C | (value >> 14).to_u8()
+    if value & 0xC000 == 0x8000 {
+        write_register(mut m, (value >> 8) & 0x1F, value.to_u8())
+    } else {
+        m.vdp.has_half_command.set(m.vdp.is_mode_5())
+    }
+}
+
+/// Whether the picture shows the colour about to be written, and it is a new one.
+priv fn changes_shown_colour(v: Vdp, value: u16) -> bool {
+    let index = colour_index(v)
+    v.code & 0x0F == 3
+        && v.is_mode_5()
+        && v.picture.cram[index] != value & COLOUR_BITS
+        && (is_display_on(v) || index == (v.picture.registers[7] & platform.picture.COLOUR_INDEX).to_u16())
+}
+
+pub fn write_data(mut m: game.Machine, value: u16) needs { game.Game } {
+    let now = m.cpu.cycles
+    let recolours = changes_shown_colour(m.vdp, value)
+    m.vdp.has_half_command.set(false)
+    m.vdp.queue.enter_frame(now)
+    queue_write(mut m, now)
+    m.vdp.write_word(value)
+    if recolours { recolour_shown_line(mut m.vdp, now, m.cpu.cycles) }
+    platform.dma.start_waiting_fill(mut m)
+}
+
+/// The chip leaves the bits that a memory does not have as they were in its queue.
+priv fn mixed(v: Vdp, word: u16, bits: u16) -> u16 { word & bits | v.next_queued() & ~bits }
+
+pub fn Vdp.read_data(mut v: Vdp) -> u16 {
+    v.has_half_command.set(false)
+    let index = colour_index(v)
+    let data = match v.code & 0x1F {
+        0x00 => {
+            let even = v.address & ~1
+            game.word_of(v.picture.vram[even], v.picture.vram[even | 1])
+        }
+        0x04 => mixed(v, if index < v.picture.vsram.len() { v.picture.vsram[index] } else { v.picture.vsram[0] }, SCROLL_BITS)
+        0x08 => mixed(v, v.picture.cram[index], COLOUR_BITS)
+        0x0C => mixed(v, v.picture.vram[v.address].to_u16(), 0xFF)
+        _ => 0
+    }
+    v.advance_address()
+    data
+}
+
+/// The CPU's clock starts at the first line below the picture.
+priv fn shown_line(time: i64) -> i64 { (time / LINE_MCLK + PICTURE_LINES) % FRAME_LINES }
+
+priv fn wide_horizontal_counter(place: i64) -> i64 {
+    if place < 272 { return 0xA5 + place / 16 }
+    if place < 280 { return 0xB6 }
+    if place < 288 { return 0xE4 }
+    if place >= 652 { return (0xF8 + (place - 652) / 16) & 0xFF }
+    let run_end: i64 = 288
+    let count: i64 = 0
+    for run in WIDE_SYNC_RUNS {
+        run_end += run
+        if run_end > place { break }
+        count += 1
+    }
+    0xE5 + count
+}

@@ -1,0 +1,46 @@
+/// The chip that the two controllers are plugged into.
+namespace platform.controllers
+
+priv const VERSION: u32 = 0
+priv const DATA: u32 = 1
+priv const CONTROL: u32 = 4
+priv const EXPANSION_PORT: u32 = 2
+priv const SELECT: u8 = 0x40
+priv const AMERICAN_60_HZ: u8 = 0xA0
+
+@repr(C)
+@derive(Copy)
+pub struct Controllers {
+    registers: [u8; 16]
+    /// Up, down, left, right, B, C, A and Start, from the lowest bit.
+    pub buttons: [u8; 2]
+}
+
+pub fn Controllers.reset(mut c: Controllers) {
+    c.registers = [AMERICAN_60_HZ, 0, 0, 0, 0, 0, 0, 0xFF, 0, 0, 0xFF, 0, 0, 0xFB, 0, 0]
+    c.buttons = [0, 0]
+}
+
+/// A controller has more buttons than wires, so the game selects which half it sends.
+priv fn wires(c: Controllers, port: u32) -> u8 {
+    if port >= EXPANSION_PORT { return 0x7F }
+    let buttons = c.buttons[port]
+    let is_first_half = c.registers[CONTROL + port] & SELECT == 0 || c.registers[DATA + port] & SELECT != 0
+    if is_first_half { 0x7F & ~(buttons & 0x3F) } else { 0x33 & ~((buttons >> 2) & 0x30 | buttons & 0x03) }
+}
+
+pub fn Controllers.read(c: Controllers, register: u32) -> u8 {
+    let value = c.registers[register]
+    if register < DATA || register > DATA + EXPANSION_PORT { return value }
+    let port = register - DATA
+    let written = 0x80 | c.registers[CONTROL + port]
+    value & written | wires(c, port) & ~written
+}
+
+pub fn Controllers.write(mut c: Controllers, register: u32, value: u8) {
+    match register {
+        VERSION | 8 | 11 | 14 => {}
+        9 | 12 | 15 => { c.registers[register] = value & 0xF8 }
+        _ => { c.registers[register] = value }
+    }
+}
