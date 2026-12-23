@@ -1,0 +1,20 @@
+namespace game
+
+priv const STATE_BRANCHES_028A86: u32 = 0x028A9E
+
+pub fn routine_480_next_action(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let new_substate = substate.wrapping_add(1)
+    let next_substate = new_substate.to_u16()
+    let choice = next_substate & 0x0F
+    level_object.SUBSTATE.write(mut m, object, choice.to_u8())
+    let action = read_byte(mut m, ROUTINE_480_ACTION_CHOICES.wrapping_add(sign_extended(choice)))
+    m.cpu.d[0].set_long(choice.to_u32())
+    m.cpu.d[0].set_byte(action)
+    let target = STATE_BRANCHES_028A86.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    m.flags_add(substate, 1)
+    m.flags_move(action)
+    m.charge(28 + 84 + 28 + 56 + 84 + 98 + 98)
+    m.jump(target, 0x028A9A)
+}

@@ -1,0 +1,10 @@
+namespace game
+
+pub fn swing_object_turn_round(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, negated(substate))
+    m.flags_sub(0u8, substate)
+    m.charge(112)
+    swing_object_swing(mut m)?
+}

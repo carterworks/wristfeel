@@ -1,0 +1,55 @@
+namespace game
+
+priv const SCRIPT_0440EC: u32 = 0x1F9BE4
+
+pub fn routine_1e8_init_pair(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0440EC)?
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_0440EC)
+    m.flags_move(SCRIPT_0440EC)
+    m.charge(112 + 168)
+    m.sync(0x0440FA)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0))
+    object_slot.LAYER.write(mut m, object, 1)
+    let y = level_object.Y.read(mut m, object)
+    object_slot.DELAY_FRAMES.write(mut m, object, y)
+    patrol_object.X_MAX.write(mut m, object, 0)
+    let frame = object_slot.FRAME.read(mut m, object)
+    object_slot.FRAME.write(mut m, object, 1)
+    let frame_word = frame.to_u16()
+    object_slot.STATE_SCRATCH.write(mut m, object, frame_word)
+    m.cpu.a[2].set_long(short_address(SPRITE_LIST1_FRAME_TIMER.address))
+    m.cpu.d[0].set_long(frame.to_u32())
+    m.flags_add(tile_base, 0)
+    m.flags_move(frame_word)
+    m.charge(140 + 140 + 112 + 140 + 112 + 28 + 84 + 112 + 84 + 56)
+    m.sync(0x04412C)?
+    let frame_timer = short_address(SPRITE_LIST1_FRAME_TIMER.address).wrapping_add(sign_extended(frame.to_u16()))
+    write_byte(mut m, frame_timer, 0)
+    let next = object_slot.NEXT.read(mut m, object)
+    let part_address = sign_extended(next).to_u16()
+    object_slot.TIMER_LIMIT.write(mut m, object, part_address)
+    m.cpu.a[3].set_long(sign_extended(next))
+    m.flags_move(part_address)
+    m.charge(126 + 84 + 84)
+    m.sync(0x04413A)?
+    write_word(mut m, sign_extended(next), 0x01FC)
+    object_slot.SCRIPT.write(mut m, sign_extended(next), 0x1F9BE4)
+    object_slot.FRAME.write(mut m, sign_extended(next), 0)
+    let part_flags = object_slot.FLAGS.read(mut m, sign_extended(next))
+    object_slot.FLAGS.write(mut m, sign_extended(next), part_flags & 0xFD)
+    let tile_base_now = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, sign_extended(next), tile_base_now)
+    object_slot.LAYER.write(mut m, sign_extended(next), 6)
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, sign_extended(next), x)
+    let y_now = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, sign_extended(next), y_now)
+    m.flags_move(y_now)
+    m.charge(84 + 168 + 112 + 140 + 140 + 112 + 140 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04416A)
+}

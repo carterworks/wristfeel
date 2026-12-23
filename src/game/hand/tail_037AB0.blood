@@ -1,0 +1,36 @@
+namespace game
+
+pub fn guard_object_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_sub(1))
+    let state = object_slot.STATE.read(mut m, object)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, state)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_sub(blink_mask, 1)
+    m.charge(112 + 140 + 112)
+    if touch_flags & 1 == 0 {
+        let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+        object_slot.STATE.write(mut m, object, countdown_reload)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 126)
+    m.call(0x037B86, 0x037AD6)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.charge(84)
+    if contact_countdown.to_i8() <= 0 {
+        level_object.STATE.write(mut m, object, 0x18)
+        m.flags_move(0x18u8)
+        m.charge(56 + 112)
+    } else {
+        m.flags_move(contact_countdown)
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

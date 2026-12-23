@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_70_touch_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.OBJECT_FRAME_FOLD_MIRRORED, 0x02D022)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x02D02E)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x02D034)?
+    m.charge(70)
+    routine_70_draw(mut m)?
+}

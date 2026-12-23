@@ -1,0 +1,8 @@
+namespace game
+
+pub fn player_state_6_ground(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01ECC8)?
+
+    m.charge(70)
+    player_update_on_ground(mut m)?
+}

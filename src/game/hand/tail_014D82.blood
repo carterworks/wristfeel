@@ -1,0 +1,35 @@
+namespace game
+
+pub fn scroll_rows_advance(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x014D82)?
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    m.cpu.d[0].set_word(camera_y)
+    let view_prev_scroll = VIEW_PREV_SCROLL.read(mut m)
+    let new_view_prev_scroll = view_prev_scroll.wrapping_sub(camera_y)
+    m.cpu.d[2].set_word(new_view_prev_scroll)
+    let view_row_scroll = VIEW_ROW_SCROLL.read(mut m)
+    VIEW_ROW_SCROLL.write(mut m, view_row_scroll.wrapping_sub(new_view_prev_scroll))
+    VIEW_PREV_SCROLL.write(mut m, camera_y)
+    VIEW_ROW_UPDATED.write(mut m, 1)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    m.cpu.d[0].set_word(frame_counter)
+    let view_row_speed_mask = VIEW_ROW_SPEED_MASK.read(mut m)
+    let new_frame_counter = frame_counter & view_row_speed_mask
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 84 + 28 + 112 + 84 + 112 + 84 + 84)
+    if new_frame_counter == 0 {
+        let row_scroll = VIEW_ROW_SCROLL.read(mut m)
+        VIEW_ROW_SCROLL.write(mut m, row_scroll.wrapping_add(1))
+        m.flags_add(row_scroll, 1)
+        m.charge(56 + 112)
+    } else {
+        m.flags_sub(view_row_scroll, new_view_prev_scroll)
+        m.charge(70)
+    }
+    let row_scroll_now = VIEW_ROW_SCROLL.read(mut m)
+    let wrapped_scroll = row_scroll_now & 0x3F
+    VIEW_ROW_SCROLL.write(mut m, wrapped_scroll)
+    m.flags_move(wrapped_scroll)
+    m.charge(140 + 70)
+    scroll_rows_write_records(mut m)?
+}

@@ -1,0 +1,9 @@
+namespace game
+
+priv const STEER_VELOCITIES_02073E: u32 = 0x02187E
+
+pub fn patrol_object_patrol(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(STEER_VELOCITIES_02073E)
+    m.charge(84 + 70)
+    patrol_object_steer(mut m)?
+}

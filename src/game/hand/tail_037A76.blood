@@ -1,0 +1,26 @@
+namespace game
+
+pub fn guard_object_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112 + 112)
+    if touch_flags & 1 == 0 {
+        let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+        m.charge(70 + 112)
+        if blink_mask.to_i16() >= 0x20 {
+            level_object.STATE.write(mut m, object, 4)
+            m.charge(56 + 112)
+        } else {
+            m.charge(70)
+        }
+        INTERACTION_FLAGS.write(mut m, 0x010001)
+        m.flags_move(0x010001u32)
+        m.charge(196 + 70)
+        return m.jump(0x037B86, 0x037AA0)
+    }
+    m.flags_move(0u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(56 + 70)
+    guard_object_start_held(mut m)?
+}

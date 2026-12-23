@@ -1,0 +1,32 @@
+namespace game
+
+pub fn swing_object_move_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F864)?
+    m.cpu.a[1].set_long(SWING_OBJECT_ANIMATIONS)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04F870)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04F876)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x04F882)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x04F888)?
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        let x = level_object.X.read(mut m, object)
+        m.cpu.d[1].set_word(x)
+        let y = level_object.Y.read(mut m, object)
+        m.cpu.d[2].set_word(y)
+        m.flags_move(y)
+        m.charge(56 + 84 + 84 + 140)
+        m.call(code.OBJECT_DRAW_HOOK_NO_OP, 0x04F89E)?
+    } else {
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(70)
+    }
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04F89E)
+}

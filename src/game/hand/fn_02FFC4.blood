@@ -1,0 +1,40 @@
+namespace game
+
+priv const SCRIPT_02FFC4: u32 = 0x1F84D8
+priv const SPRITE_ATTRIBUTES_02FFC4: u32 = 0x1DD204
+priv const SPRITE_ART_02FFC4: u32 = 0x1936BA
+
+pub fn routine_468_state_0_spawn_carrier(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02FFC4)?
+
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(70 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x03006A)?
+    if m.cpu.z.is_set() {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 126)
+    m.call(code.CARRIER_SPAWN_CARRIED, 0x030072)?
+    let object = m.cpu.a[0].long()
+    level_object.X.write(mut m, object, 0x1710)
+    level_object.Y.write(mut m, object, 0x0380)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_02FFC4)
+    object_slot.TILE_BASE.write(mut m, object, 0x6680)
+    object_slot.LAYER.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(112 + 112 + 168 + 112 + 112 + 140)
+    m.call(code.OBJECT_STOP_MOTION, 0x030098)?
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.FRAME.write(mut m, object, 1)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    object_slot.SPRITE_RECORD.write(mut m, object, 0xE800)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_02FFC4)
+    m.cpu.d[2].set_long(SPRITE_ART_02FFC4)
+    m.flags_move(SPRITE_ART_02FFC4)
+    m.charge(112 + 112 + 112 + 140 + 112 + 84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x0300C2)
+}

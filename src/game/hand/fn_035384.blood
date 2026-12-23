@@ -1,0 +1,28 @@
+namespace game
+
+priv const SCRIPT_035384: u32 = 0x1FB8B8
+
+pub fn routine_4e0_launch_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035384)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0xFDC0_0000)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_035384)
+    object_slot.TILE_BASE.write(mut m, object, 0x2420)
+    object_slot.LAYER.write(mut m, object, 2)
+    level_object.STATE.write(mut m, object, 4)
+    level_object.X_FRACTION.write(mut m, object, 0)
+    level_object.Y_FRACTION.write(mut m, object, 0)
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    m.flags_move(0x0101u16)
+    m.charge(168 + 168 + 112 + 112 + 112 + 112 + 112 + 112 + 112)
+    m.sync(0x0353BE)?
+    object_slot.ANIMATION.write(mut m, object, 6)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.charge(112 + 112 + 140 + 112)
+    routine_4e0_fly(mut m)?
+}

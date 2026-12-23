@@ -1,0 +1,13 @@
+namespace game
+
+pub fn surface_object_moving_y_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x027210)?
+
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x02721C)?
+    m.charge(126)
+    m.call(code.SURFACE_OBJECT_STAND_ON_MOVING_Y, 0x027220)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x027220)
+}

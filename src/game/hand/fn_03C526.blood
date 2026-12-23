@@ -1,0 +1,24 @@
+namespace game
+
+pub fn object_rise_to_y_c8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C526)?
+
+    m.charge(126)
+    m.call(code.REVERSE_VELOCITY_X_PAST_X_LIMITS, 0x03C52A)?
+    let object = m.cpu.a[0].long()
+    m.cpu.d[0].set_word(0xC8)
+    let y = level_object.Y.read(mut m, object)
+    m.charge(56 + 84)
+    if 0xC8 <= y.to_i16() {
+        level_object.Y.write(mut m, object, 0xC8)
+        level_object.STATE.write(mut m, object, 8)
+        write_long(mut m, m.cpu.a[7].long(), 0x03C56A)
+        m.flags_move(0x03C56Au32)
+        m.charge(56 + 84 + 112 + 140)
+    } else {
+        m.flags_cmp(0xC8u16, y)
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

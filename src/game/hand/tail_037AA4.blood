@@ -1,0 +1,10 @@
+namespace game
+
+pub fn guard_object_start_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037AA4)?
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    level_object.STATE.write(mut m, object, 0x14)
+    m.charge(112 + 112)
+    guard_object_held(mut m)?
+}

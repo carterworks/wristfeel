@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_2d4_flicker_32_frames(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(140 + 112)
+    if blink_mask.to_i16() >= 0x20 {
+        level_object.STATE.write(mut m, object, 4)
+        let flags_now = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags_now & 0xFD)
+        m.flags_move(4u8)
+        m.cpu.z.set(flags_now & 2 == 0)
+        m.charge(56 + 112 + 140)
+    } else {
+        m.flags_cmp(blink_mask, 0x20)
+        m.charge(70)
+    }
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x029AAE)
+}

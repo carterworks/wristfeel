@@ -1,0 +1,28 @@
+namespace game
+
+priv const STATE_BRANCHES_02CB84: u32 = 0x02CB9E
+
+pub fn routine_70_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 == 0 {
+        m.charge(56)
+        m.sync(0x02CB8C)?
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02CB92)?
+    let first_value = blend_object.FIRST_VALUE.read(mut m, object)
+    let state_before = first_value.to_u16()
+    let resume_offset = state_before.wrapping_sub(8)
+    let target = STATE_BRANCHES_02CB84.wrapping_add(sign_extended(resume_offset))
+    m.cpu.d[0].set_long(resume_offset.to_u32())
+    m.flags_sub(state_before, 8)
+    m.charge(28 + 84 + 28 + 98)
+    m.jump(target, 0x02CB9A)
+}

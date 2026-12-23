@@ -1,0 +1,66 @@
+namespace game
+
+priv const SWING_REACH: u32 = 0x036B50
+
+/// How far a part swings along one axis, as `asr.l #8` leaves it.
+priv fn swing_distance(mut m: Machine, sine: u16, reach: u16) -> u32 {
+    let product = (sine.to_i16().to_i32() * reach.to_i16().to_i32()).to_u32()
+    let distance = (product.to_i32() >> 8).to_u32()
+    m.flags_move(distance)
+    m.cpu.c.set(product >> 7 & 1 != 0)
+    m.cpu.x.set(product >> 7 & 1 != 0)
+    let extra_cycles = muls_extra_cycles(reach)
+    m.charge(266 + 7 * extra_cycles + 56 + 112)
+    distance
+}
+
+pub fn effect_part_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let angle = object_slot.TIMER_LIMIT.read(mut m, object)
+    let drawn_angle = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.cpu.d[0].set_word(angle)
+    m.charge(84 + 84)
+    if angle != drawn_angle {
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, angle)
+        m.charge(56 + 84 + 70)
+    } else {
+        let is_drawn = OBJECT_DRAW_ENABLE.read(mut m)
+        m.charge(70 + 84)
+        if is_drawn == 0 {
+            m.flags_move(is_drawn)
+            m.charge(84 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x036B02)
+        }
+        m.charge(70)
+    }
+
+    let center_x = OBJECT_PROBE_RIGHT_X.read(mut m)
+    level_object.X.write(mut m, object, center_x)
+    let center_y = OBJECT_PROBE_RIGHT_Y.read(mut m)
+    level_object.Y.write(mut m, object, center_y)
+    let turn = (angle >> 8).to_u8()
+    m.cpu.d[0].set_long(turn.to_u32())
+    m.flags_move(turn)
+    m.charge(140 + 140 + 28 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x036B30)?
+
+    let object = m.cpu.a[0].long()
+    let part = patrol_object.X_MAX.read(mut m, object)
+    let part_reach = SWING_REACH.wrapping_add(sign_extended(part))
+    let reach = read_byte(mut m, part_reach).to_i8().to_u16()
+    m.cpu.d[0].set_word(reach)
+    let distance_x = swing_distance(mut m, m.cpu.d[1].word(), reach)
+    m.cpu.d[1].set_long(distance_x)
+    m.charge(84 + 98 + 28)
+
+    m.sync(0x036B3E)?
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(distance_x.to_u16()))
+    let distance_y = swing_distance(mut m, m.cpu.d[2].word(), reach)
+    m.cpu.d[2].set_long(distance_y)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(distance_y.to_u16()))
+    m.flags_add(y, distance_y.to_u16())
+    m.charge(112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x036B4A)
+}

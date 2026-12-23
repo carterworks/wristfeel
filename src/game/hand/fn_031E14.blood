@@ -1,0 +1,56 @@
+namespace game
+
+priv const SCRIPT_031E14: u32 = 0x1F84A0
+priv const SPRITE_ATTRIBUTES_031E14: u32 = 0x1DD1A0
+priv const SPRITE_ART_031E14: u32 = 0x1B0078
+
+pub fn routine_550_state_0_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031E14)?
+
+    let object = m.cpu.a[0].long()
+    let own_address = object.to_u16()
+    LINKED_PART_OBJECT_2.write(mut m, own_address)
+    m.flags_move(own_address)
+    m.charge(84)
+    m.sync(0x031E18)?
+    level_object.STATE.write(mut m, object, 1)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_031E14)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.LAYER.write(mut m, object, 3)
+    object_slot.STEP_OFFSET.write(mut m, object, 0x16)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0808)
+    object_slot.SPRITE_RECORD.write(mut m, object, 0xE800)
+    object_slot.FRAME.write(mut m, object, 0x0E)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(0x0Eu8)
+    m.charge(112 + 168 + 140 + 140 + 112 + 112 + 112 + 112 + 112)
+    m.sync(0x031E50)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    m.cpu.z.set(touch_flags & 0x40 == 0)
+    m.charge(140)
+    m.sync(0x031E56)?
+    blend_object.THIRD_VALUE.write(mut m, object, 0)
+    level_object.X.write(mut m, object, 0x0100)
+    level_object.Y.write(mut m, object, 0xE0)
+    OBJECT_EVENT_UNREAD_FLAG.write(mut m, 1)
+    ROUTINE_550_PASS_COUNT.write(mut m, 0)
+    level_effect_timer_layout.LOW_BYTE.write(mut m, LEVEL_EFFECT_TIMER.address, 0)
+    LINKED_PART_OBJECT_0.write(mut m, 0)
+    LINKED_PART_OBJECT_1.write(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112 + 112 + 112 + 112 + 112 + 112 + 126)
+    m.call(0x032DAC, 0x031E8A)?
+    m.charge(126)
+    m.call(code.OBJECT_PALETTE_LINE3_COLOURS_7_10_FROM_SIGNAL, 0x031E8E)?
+    write_word(mut m, SCENE_5_SHARED_VALUE_FIXED.address, 0)
+    write_byte(mut m, LINKED_PART_Y_FIXED.address, 0)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_031E14)
+    m.cpu.d[2].set_long(SPRITE_ART_031E14)
+    m.flags_move(SPRITE_ART_031E14)
+    m.charge(112 + 112 + 84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x031EA6)
+}

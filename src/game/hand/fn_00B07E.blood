@@ -1,0 +1,15 @@
+namespace game
+
+pub fn level_script_step_4_choose_by_player_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B07E)?
+
+    let player_x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(player_x, 0x1D48)
+    m.charge(112)
+    if player_x.to_i16() < 0x1D48 {
+        m.charge(70)
+        return m.jump(0x00B092, 0x00B084)
+    }
+    m.charge(56)
+    m.jump(0x00B086, 0x00B084)
+}

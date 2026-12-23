@@ -1,0 +1,10 @@
+namespace game
+
+pub fn camera_update_player_with_plane_b_at_0(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B870)?
+
+    write_word(mut m, PLANE_B_Y.address, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 70)
+    m.jump(code.CAMERA_UPDATE_PLAYER, 0x00B876)
+}

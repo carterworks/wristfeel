@@ -1,0 +1,10 @@
+namespace game
+
+pub fn sound_pan_next_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    sound_channel.PAN_SPEED.write(mut m, m.cpu.a[5].long(), 0)
+    let pan_position = sound_channel.PAN_POSITION.read(mut m, m.cpu.a[5].long())
+    sound_channel.PAN_POSITION.write(mut m, m.cpu.a[5].long(), pan_position.wrapping_add(1))
+    m.flags_add(pan_position, 1)
+    m.charge(112 + 112)
+    sound_pan_write_position(mut m)?
+}

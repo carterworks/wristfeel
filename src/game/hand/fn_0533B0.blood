@@ -1,0 +1,53 @@
+namespace game
+
+pub fn routine_f8_state_4_offer_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0533B0)?
+
+    m.charge(140)
+    m.call(code.OBJECT_OUTSIDE_SCREEN_MARGIN, 0x0533B6)?
+    if !m.cpu.z.is_set() {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let grab_search_active = GRAB_SEARCH_ACTIVE.read(mut m)
+    m.flags_move(grab_search_active)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(70 + 56 + 112)
+    if grab_search_active == 0 {
+        m.cpu.a[1].set_long(ROUTINE_F8_ANIMATIONS)
+        m.charge(70 + 84 + 84)
+        return m.jump(code.OBJECT_ANIM_UPDATE, 0x05340E)
+    }
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    m.cpu.d[1].set_long(sign_extended(spawn_screen_x))
+    m.cpu.d[2].set_long(sign_extended(spawn_screen_y))
+    m.charge(56 + 168 + 140)
+    m.call(code.GRAB_TARGET_IN_REACH, 0x0533D2)?
+    let object = m.cpu.a[0].long()
+    let grab_distance = m.cpu.d[5].word()
+    m.flags_move(grab_distance)
+    m.charge(28)
+    if grab_distance == 0 {
+        m.cpu.a[1].set_long(ROUTINE_F8_ANIMATIONS)
+        m.charge(70 + 84 + 84)
+        return m.jump(code.OBJECT_ANIM_UPDATE, 0x05340E)
+    }
+    m.charge(56)
+    m.sync(0x0533D6)?
+    let object_state_flags = OBJECT_STATE_FLAGS.read(mut m)
+    OBJECT_STATE_FLAGS.write(mut m, object_state_flags | 2)
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 1)
+    object_slot.COUNTDOWN.write(mut m, m.cpu.a[1].long(), object.to_u16())
+    level_object.STATE.write(mut m, m.cpu.a[1].long(), 0x16)
+    level_object.STATE.write(mut m, object, 1)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let timer = object_slot.TIMER.read(mut m, object)
+    script_object.TABLE_INDEX.write(mut m, m.cpu.a[1].long(), timer)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(timer)
+    m.charge(140 + 140 + 140 + 84 + 112 + 112 + 28 + 84 + 140 + 70)
+    m.jump(code.ROUTINE_F8_STATE_0_BECOME_CARRIED, 0x053404)
+}

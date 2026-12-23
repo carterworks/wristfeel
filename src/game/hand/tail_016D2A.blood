@@ -1,0 +1,132 @@
+namespace game
+
+pub fn player_update_on_ground(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(140)
+    if state & 0x80 == 0 {
+        m.charge(56)
+        m.sync(0x016D32)?
+        script_object.WAIT_FLAGS.write(mut m, player, 0)
+        player_object_layout.IDLE_ACTION.write(mut m, player, 0)
+        write_word(mut m, player_object_layout.IDLE_TIMER.of(player), 0)
+        OBJECT_SCREEN_UPDATE_MODE.write(mut m, 0)
+        GRAB_SEARCH_ACTIVE.write(mut m, 0)
+        let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+        player_object_layout.LAUNCH_FLAGS.write(mut m, player, launch_flags & 0xFD)
+        LEVEL_OBJECT_INIT_BITS.write(mut m, 0)
+        let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, player)
+        m.flags_move(signal_flags)
+        m.charge(112 + 112 + 112 + 140 + 140 + 140 + 140 + 84)
+        if signal_flags == 0 {
+            m.charge(56)
+            m.sync(0x016D64)?
+            player_object_layout.TERRAIN.write(mut m, player, 0)
+            m.flags_move(0u8)
+            m.charge(112)
+        } else {
+            m.charge(70)
+        }
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x016D6A)?
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0x7F)
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    m.cpu.z.set(level_flag & 1 == 0)
+    m.charge(140 + 112)
+    if level_flag & 1 != 0 {
+        m.charge(70)
+        return player_update_on_wall(mut m)?
+    }
+    m.charge(84)
+    m.sync(0x016D7A)?
+    let launch_flags_now = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+    m.cpu.z.set(launch_flags_now & 1 == 0)
+    m.charge(112)
+    if launch_flags_now & 1 != 0 {
+        m.charge(70 + 126)
+        m.call(0x01D4D8, 0x01D4BA)?
+        m.charge(126)
+        m.call(code.PLAYER_GROUND_SPEED_SETTLE_TO_CRUISE, 0x01D4BE)?
+        m.charge(126)
+        m.call(code.PLAYER_GROUND_SPEED_BY_AIM_ANGLE, 0x01D4C2)?
+        m.charge(126)
+        m.call(0x015DA2, 0x01D4C6)?
+        m.charge(126)
+        m.call(code.OBJECT_APPLY_LIMITS, 0x01D4CA)?
+        m.charge(126)
+        m.call(0x01720C, 0x01D4CE)?
+        m.charge(126)
+        m.call(0x01716A, 0x01D4D2)?
+        m.charge(126)
+        m.call(0x01D5BA, 0x01D4D6)?
+        m.charge(112)
+        return m.rts()
+    }
+    let level_flag_now = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    player_object_layout.LEVEL_FLAG.write(mut m, player, level_flag_now & 0xFD)
+    let motion_flags_now = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags_now & 2 == 0)
+    m.charge(84 + 140 + 112)
+    if motion_flags_now & 2 != 0 {
+        m.charge(70)
+        return player_update_in_air(mut m)?
+    }
+    let status = player_object_layout.STATUS.read(mut m, player)
+    m.charge(84 + 112)
+    if status & 2 != 0 {
+        let next = player_object_layout.NEXT.read(mut m, player)
+        m.flags_move(next)
+        m.charge(70 + 84)
+        if next == 0 {
+            let status_now = player_object_layout.STATUS.read(mut m, player)
+            player_object_layout.STATUS.write(mut m, player, status_now & 0xFD)
+            m.cpu.z.set(status_now & 2 == 0)
+            m.charge(56 + 140 + 84)
+            return m.jump(0x017276, 0x016E1A)
+        }
+        m.charge(70 + 126)
+        m.call(0x016F76, 0x016E24)?
+        m.charge(126)
+        m.call(code.LEVEL_PAN_UPDATE, 0x016E28)?
+        m.charge(126)
+        m.call(0x015DA2, 0x016E2C)?
+        m.charge(140)
+        m.call(0x015782, 0x016E32)?
+        m.charge(126)
+        m.call(code.PLAYER_LOSE_HEALTH_NEAR_PREVIOUS, 0x016E36)?
+        m.charge(126)
+        m.call(0x01716A, 0x016E3A)?
+        m.charge(126)
+        m.call(0x017276, 0x016E3E)?
+        m.charge(112)
+        return m.rts()
+    }
+    m.cpu.z.set(status & 2 == 0)
+    m.charge(84 + 126)
+    m.call(code.PLAYER_IDLE_UPDATE, 0x016DA2)?
+    m.charge(126)
+    m.call(0x016F76, 0x016DA6)?
+    m.charge(126)
+    m.call(code.LEVEL_PAN_UPDATE, 0x016DAA)?
+    m.charge(126)
+    m.call(code.PLAYER_GROUND_SPEED_BY_AIM_ANGLE, 0x016DAE)?
+    m.charge(126)
+    m.call(0x015DA2, 0x016DB2)?
+    m.charge(126)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x016DB6)?
+    m.charge(126)
+    m.call(code.PLAYER_SET_STATE_904_AT_PAN_TARGET, 0x016DBA)?
+    m.charge(126)
+    m.call(0x01720C, 0x016DBE)?
+    m.charge(126)
+    m.call(0x01716A, 0x016DC2)?
+    m.charge(126)
+    m.call(0x017276, 0x016DC6)?
+    m.charge(112)
+    m.rts()
+}

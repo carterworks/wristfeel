@@ -1,0 +1,42 @@
+namespace game
+
+priv const OCTANT_START_ANGLES: u32 = 0x0544D2
+priv const RUNS_BACKWARDS: u8 = 0x01
+
+pub fn angle_from_positions(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0544A4)?
+
+    m.charge(140)
+    m.call(code.OCTANT_RATIO_FROM_POSITIONS, 0x0544AA)?
+    let ratio = m.cpu.d[1].long()
+    let octant = m.cpu.d[2].long()
+    m.push(octant)
+    m.push(ratio)
+    m.refresh_skip(112)
+
+    let start_entry = OCTANT_START_ANGLES + (octant & 0xFF)
+    let start = read_byte(mut m, start_entry)
+    let start_angle = start & ~RUNS_BACKWARDS
+    let within = (ratio.to_u16() >> 1).to_u8()
+    m.charge(56 + 112 + 56 + 112 + 112 + 28 + 98 + 84)
+    if start & RUNS_BACKWARDS != 0 {
+        within = negated(within)
+        m.refresh_skip(56 + 112 + 56 + 112 + 112 + 28 + 98 + 84 + 56 + 28 + 28 + 112)
+        m.charge(56 + 28)
+    } else {
+        m.refresh_skip(56 + 112 + 56 + 112 + 112 + 28 + 98 + 84 + 70 + 28 + 112)
+        m.charge(70)
+    }
+    m.cpu.d[0].set_long(start_angle.wrapping_add(within).to_u32())
+    m.flags_add(start_angle, within)
+
+    let stack = m.cpu.a[7].long()
+    let saved_ratio = read_long(mut m, stack)
+    let below = stack.wrapping_add(4)
+    let saved_octant = read_long(mut m, below)
+    m.cpu.d[1].set_long(saved_ratio)
+    m.cpu.d[2].set_long(saved_octant)
+    m.cpu.a[7].advance(8)
+    m.charge(28 + 84 + 112 + 112)
+    m.rts()
+}

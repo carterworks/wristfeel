@@ -1,0 +1,10 @@
+namespace game
+
+pub fn dive_object_draw_with_effect_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let frame = effect_step_bytes_layout.FRAME.read(mut m, EFFECT_STEP_BYTES.address)
+    object_slot.FRAME.write(mut m, object, frame)
+    m.flags_move(frame)
+    m.charge(140)
+    dive_object_move_and_draw(mut m)?
+}

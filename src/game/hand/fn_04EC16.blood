@@ -1,0 +1,42 @@
+namespace game
+
+priv const DIVE_SPEED_04EC16: u32 = 0x060000
+
+pub fn object_step_28_start_dive(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04EC16)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 6
+    let target_x = read_word(mut m, DIVE_TARGET_X_TABLE.wrapping_add(sign_extended(new_frame_counter)))
+    m.cpu.d[0].set_word(target_x)
+    m.cpu.d[1].set_word(0x0398)
+    m.flags_add(substate, 4)
+    m.flags_move(0x0398u16)
+    m.charge(70 + 112 + 112 + 84 + 56 + 98 + 56 + 140)
+    m.call(0x054446, 0x04ED84)?
+    m.cpu.d[3].set_long(DIVE_SPEED_04EC16)
+    m.flags_move(DIVE_SPEED_04EC16)
+    m.charge(84 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x04ED90)?
+    let object = m.cpu.a[0].long()
+    let product_x = m.cpu.d[0].long()
+    let velocity_x_long = product_x >> 8
+    let product_y = m.cpu.d[1].long()
+    let velocity_y_long = product_y >> 8
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y_long.to_u16())
+    object_slot.VELOCITY_X.write(mut m, object, velocity_x_long.to_u16())
+    let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+    routine_2d4_object.LAUNCH_VELOCITY.write(mut m, object, velocity_x)
+    m.cpu.d[0].set_long(velocity_x_long)
+    m.cpu.d[1].set_long(velocity_y_long)
+    m.flags_move(velocity_y_long)
+    m.cpu.c.set(product_y >> 7 & 1 != 0)
+    m.cpu.x.set(product_y >> 7 & 1 != 0)
+    m.flags_move(velocity_x)
+    m.charge(168 + 168 + 84 + 84 + 196 + 70)
+    object_dive(mut m)?
+}

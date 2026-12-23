@@ -1,0 +1,19 @@
+namespace game
+
+pub fn kill_line_bob_and_kill(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0123E4)?
+    let kill_line_bob_phase = KILL_LINE_BOB_PHASE.read(mut m)
+    m.cpu.d[1].set_word(kill_line_bob_phase)
+    let bob_offset = read_byte(mut m, KILL_LINE_BOB_TABLE.wrapping_add(sign_extended(kill_line_bob_phase)))
+    let offset = bob_offset.to_i8().to_u16()
+    let kill_line_base_y = KILL_LINE_BASE_Y.read(mut m)
+    let kill_line_y = offset.wrapping_add(kill_line_base_y)
+    KILL_LINE_Y.write(mut m, kill_line_y)
+    m.cpu.d[0].set_long(kill_line_y.to_u32())
+    m.flags_add(offset, kill_line_base_y)
+    m.flags_move(kill_line_y)
+    m.charge(28 + 84 + 98 + 28 + 84 + 84 + 126)
+    m.call(code.PLAYER_KILL_BELOW_KILL_LINE, 0x0123FC)?
+    m.charge(112)
+    m.rts()
+}

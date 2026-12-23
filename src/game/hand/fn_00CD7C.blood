@@ -1,0 +1,39 @@
+namespace game
+
+pub fn dma_queue_push(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00CD7C)?
+
+    let record = m.cpu.a[2].long()
+    let frame_word = read_word(mut m, record)
+    let next_frame_word = frame_word.wrapping_add(1)
+    m.cpu.d[7].set_word(next_frame_word & 0xFE)
+    let frame_timer = object_slot.FRAME_TIMER.read(mut m, m.cpu.a[1].long())
+    object_slot.FRAME_TIMER.write(mut m, m.cpu.a[1].long(), frame_timer | 1)
+    let address_cursor = record.wrapping_add(2)
+    let vram_address = read_word(mut m, address_cursor)
+    m.cpu.d[0].set_word(vram_address)
+    m.cpu.a[2].set_long(address_cursor.wrapping_add(2))
+    m.flags_add(frame_word, 1)
+    m.flags_move(vram_address)
+    m.charge(56 + 28 + 56 + 140 + 56 + 140)
+    m.call(code.VDP_ADDRESS_COMMAND, 0x00CD92)?
+    script_object.SCRIPT_CURSOR.write(mut m, m.cpu.a[1].long(), m.cpu.d[0].long())
+    let length_cursor = m.cpu.a[2].long()
+    let length = read_word(mut m, length_cursor)
+    let split_length = length.to_u32() << 8
+    let length_high = split_length.to_u16()
+    let length_low = length_high >> 8
+    m.cpu.d[0].set_long(split_length)
+    m.cpu.d[0].set_word(length_low)
+    let length_pair = m.cpu.d[0].long()
+    let swapped_lengths = length_pair << 16 | length_pair >> 16
+    let length_registers = swapped_lengths | 0x9300_9400
+    m.cpu.a[2].set_long(length_cursor.wrapping_add(2))
+    m.cpu.d[0].set_long(length_registers)
+    m.flags_move(length_low)
+    m.cpu.c.set(length_high >> 7 & 1 != 0)
+    m.cpu.x.set(length_high >> 7 & 1 != 0)
+    m.flags_move(length_registers)
+    m.charge(112 + 28 + 56 + 168 + 154 + 28 + 112)
+    m.jump(0x00CDA6, 0x00CDA0)
+}

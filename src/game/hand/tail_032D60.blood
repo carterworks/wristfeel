@@ -1,0 +1,21 @@
+namespace game
+
+priv const ANIMATIONS_032D60: u32 = 0x032D90
+priv const SPRITE_ATTRIBUTES_032D60: u32 = 0x1DD1DC
+priv const SPRITE_ART_032D60: u32 = 0x197C1A
+
+pub fn routine_554_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_032D60)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x032D6C)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x032D78)?
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_032D60)
+    m.cpu.d[2].set_long(SPRITE_ART_032D60)
+    m.flags_move(SPRITE_ART_032D60)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x032D8A)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x032D8A)
+}

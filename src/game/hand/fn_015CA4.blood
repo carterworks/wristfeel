@@ -1,0 +1,135 @@
+namespace game
+
+pub fn player_landing_tile_4_launch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015CA4)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    let new_state = state & 0x7F
+    m.cpu.d[0].set_long(new_state.to_u32())
+    m.charge(70 + 28 + 84 + 56)
+    if new_state != 0 {
+        player_object_layout.STATE.write(mut m, player, 0)
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFB)
+        m.flags_move(0u8)
+        m.cpu.z.set(motion_flags & 4 == 0)
+        m.charge(56 + 112 + 140)
+        if motion_flags & 4 != 0 {
+            m.charge(56 + 140)
+            m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x015D00)?
+        } else {
+            m.charge(70)
+        }
+    } else {
+        m.flags_cmp(new_state, 0)
+        m.charge(70)
+    }
+    m.sync(0x015D00)?
+    let player = m.cpu.a[0].long()
+    object_slot.VELOCITY_Y.write(mut m, player, 0)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+    m.cpu.d[0].set_word(velocity_x)
+    m.charge(112 + 84)
+    if velocity_x == 0 {
+        player_object_layout.GROUND_SPEED.write(mut m, player, 0x80)
+        let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+        m.flags_move(aim_angle)
+        m.charge(70 + 112 + 84)
+        if aim_angle == 0 {
+            let aimless_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+            m.charge(70 + 112)
+            if aimless_flags & 1 != 0 {
+                let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+                player_object_layout.GROUND_SPEED.write(mut m, player, negated(ground_speed))
+                m.flags_sub(0u16, ground_speed)
+                m.charge(56 + 112 + 70)
+            } else {
+                m.cpu.z.set(aimless_flags & 1 == 0)
+                m.charge(70)
+            }
+        } else {
+            m.charge(56)
+            if aim_angle.to_i8() < 0 {
+                let right_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+                player_object_layout.GROUND_SPEED.write(mut m, player, negated(right_speed))
+                m.flags_sub(0u16, right_speed)
+                m.charge(56 + 112 + 70)
+            } else {
+                m.charge(70)
+            }
+        }
+    } else {
+        m.charge(84)
+        if velocity_x.to_i16() < 0 {
+            m.cpu.d[0].set_word(negated(velocity_x))
+            m.flags_sub(0u16, velocity_x)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let speed = m.cpu.d[0].word()
+        m.charge(56)
+        if speed > 0x0C00 {
+            m.cpu.d[0].set_word(0x0C00)
+            m.charge(56 + 56)
+        } else {
+            m.charge(70)
+        }
+        let signed_velocity = object_slot.VELOCITY_X.read(mut m, player)
+        m.charge(84)
+        if signed_velocity.to_i16() < 0 {
+            let capped_speed = m.cpu.d[0].word()
+            m.cpu.d[0].set_word(negated(capped_speed))
+            m.flags_sub(0u16, capped_speed)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let ground_speed_now = m.cpu.d[0].word()
+        player_object_layout.GROUND_SPEED.write(mut m, player, ground_speed_now)
+        m.flags_move(ground_speed_now)
+        m.charge(84 + 70)
+    }
+    m.sync(0x015D50)?
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0xDE)
+    let flags_before = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, flags_before & 0xFD)
+    player_object_layout.STUN_FLAGS.write(mut m, player, 0)
+    let flags_after = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, flags_after | 0x80)
+    let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+    player_object_layout.LAUNCH_FLAGS.write(mut m, player, launch_flags | 1)
+    player_object_layout.LAUNCH_KIND.write(mut m, player, 1)
+    let launch_phase = player_object_layout.LAUNCH_PHASE.read(mut m, player)
+    m.charge(112 + 140 + 112 + 140 + 140 + 112 + 112)
+    if launch_phase == 7 {
+        player_object_layout.LAUNCH_KIND.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(84 + 112)
+    } else {
+        m.flags_cmp(launch_phase, 7)
+        m.charge(70)
+    }
+    m.sync(0x015D82)?
+    player_object_layout.LAUNCH_PHASE.write(mut m, player, 1)
+    let angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+    m.charge(112 + 112)
+    if angle == 0x20 {
+        player_object_layout.LAUNCH_KIND.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let angle_again = player_object_layout.AIM_ANGLE.read(mut m, player)
+    m.charge(56 + 112)
+    if angle_again == 0xE0 {
+        player_object_layout.LAUNCH_KIND.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(angle_again, 0xE0)
+    m.charge(56 + 112)
+    m.rts()
+}

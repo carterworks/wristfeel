@@ -1,0 +1,21 @@
+namespace game
+
+pub fn held_object_flicker_and_free(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(140 + 112)
+    if blink_mask.to_i16() >= 0x28 {
+        object_slot.ROUTINE.write(mut m, object, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 84 + 140)
+        m.call(code.OBJECT_FREE, 0x047114)?
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x0101)
+    m.flags_move(0x0101u32)
+    m.charge(196 + 70)
+    m.jump(0x047160, 0x04711E)
+}

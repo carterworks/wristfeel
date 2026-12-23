@@ -1,0 +1,8 @@
+namespace game
+
+pub fn object_state_c_guard(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037544)?
+
+    m.charge(70)
+    guard_object_wait(mut m)?
+}

@@ -1,0 +1,11 @@
+namespace game
+
+priv const SCROLL_RECORDS_0146DC: u32 = 0x01493A
+
+pub fn scene_layer_scroll_rows_scene_21(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0146DC)?
+
+    m.cpu.a[3].set_long(SCROLL_RECORDS_0146DC)
+    m.charge(84 + 70)
+    scroll_rows_advance(mut m)?
+}

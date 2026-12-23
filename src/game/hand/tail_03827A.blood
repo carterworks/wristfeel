@@ -1,0 +1,54 @@
+namespace game
+
+priv const NEAR_PLAYER: i16 = 0x40
+priv const STATE_LEFT_BEHIND: u8 = 4
+
+/// How far the object is right of the player, or the player right of it.
+priv fn distance_to_player(mut m: Machine, object: u32) -> u16 needs { Game } {
+    let x = level_object.X.read(mut m, object)
+    let player_x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let distance = x.wrapping_sub(player_x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84 + 84)
+    if x.to_i16() >= player_x.to_i16() {
+        m.cpu.x.set(x < player_x)
+        m.charge(70)
+        return distance
+    }
+    m.cpu.x.set(distance != 0)
+    m.charge(56 + 28)
+    negated(distance)
+}
+
+pub fn object_approach_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(camera_x)
+    m.charge(84 + 84)
+    if camera_x.to_i16() > x.to_i16() {
+        level_object.STATE.write(mut m, object, STATE_LEFT_BEHIND)
+        m.flags_move(STATE_LEFT_BEHIND)
+        m.charge(56 + 112 + 70 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(camera_x, x)
+    m.charge(70)
+
+    m.sync(0x03828E)?
+    let distance = distance_to_player(mut m, object)
+    m.cpu.d[0].set_word(distance)
+    m.charge(56)
+    if distance.to_i16() > NEAR_PLAYER {
+        m.flags_cmp(distance, NEAR_PLAYER.to_u16())
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let passes = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, passes.wrapping_add(1))
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    m.flags_add(substate, 4)
+    m.charge(56 + 112 + 112 + 112)
+    m.rts()
+}

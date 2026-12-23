@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_408_place_sides(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let x = OBJECT_SCREEN_X.read(mut m)
+    let right_x = x.wrapping_add(0x1C)
+    m.cpu.d[0].set_word(right_x)
+    OBJECT_PROBE_RIGHT_X.write(mut m, right_x)
+    let right_y = OBJECT_SCREEN_Y.read(mut m)
+    OBJECT_PROBE_RIGHT_Y.write(mut m, right_y)
+    let center_x = OBJECT_SCREEN_X.read(mut m)
+    let left_x = center_x.wrapping_sub(0x14)
+    m.cpu.d[0].set_word(left_x)
+    OBJECT_PROBE_LEFT_X.write(mut m, left_x)
+    let left_y = OBJECT_SCREEN_Y.read(mut m)
+    OBJECT_PROBE_LEFT_Y.write(mut m, left_y)
+    m.flags_sub(center_x, 0x14)
+    m.flags_move(left_y)
+    m.charge(84 + 56 + 84 + 140 + 84 + 56 + 84 + 140 + 112)
+    m.rts()
+}

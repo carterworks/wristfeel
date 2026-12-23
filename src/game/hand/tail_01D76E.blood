@@ -1,0 +1,18 @@
+namespace game
+
+pub fn player_update_stunned(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(0x01D804, 0x01D772)?
+    m.charge(126)
+    m.call(code.FALL_WITH_SPEED_CAP, 0x01D776)?
+    m.charge(126)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x01D77A)?
+    m.charge(126)
+    m.call(0x01D84E, 0x01D77E)?
+    m.charge(126)
+    m.call(0x017498, 0x01D782)?
+    m.charge(126)
+    m.call(0x01D892, 0x01D786)?
+    m.charge(112)
+    m.rts()
+}

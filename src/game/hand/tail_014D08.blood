@@ -1,0 +1,65 @@
+namespace game
+
+priv const WRITERS_014D08: u32 = 0x014D62
+
+pub fn scroll_rows_write_records(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x014D08)?
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    m.cpu.a[1].set_long(short_address(SCANLINE_SCROLL_TABLE))
+    m.cpu.d[1].set_long(0)
+    m.charge(28 + 56 + 84)
+    if camera_y.to_i16() < 0 {
+        camera_y = 0
+        m.cpu.d[7].set_long(0)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let row = camera_y >> 5 & 0x1F
+    m.charge(84)
+    if IS_PAL.read(mut m) != 0 {
+        row = camera_y >> 6 & 0x0F
+        m.charge(70 + 126 + 56)
+    } else {
+        m.charge(84 + 112 + 56 + 70)
+    }
+    let plane_y = row.wrapping_add(PLANE_B_SCROLL_DELTA.read(mut m))
+    m.cpu.d[7].set_word(plane_y)
+    PLANE_B_SCROLL_DELTA.write(mut m, 0)
+    write_word(mut m, PLANE_B_Y.address, plane_y)
+
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    m.cpu.d[6].set_word(camera_x)
+    let camera_x_long = m.cpu.d[6].long()
+    let plane_x = sign_extended(negated(camera_x))
+    m.cpu.d[6].set_long(plane_x)
+    m.flags_sub(0u32, camera_x_long)
+    m.flags_move(plane_x)
+    m.charge(84 + 112 + 84 + 84 + 42 + 28)
+    while true {
+        m.sync(0x014D44)?
+        let writer = read_byte(mut m, m.cpu.a[3].long())
+        m.cpu.d[0].set_long(writer.to_u32())
+        m.cpu.d[5].set_long(0)
+        m.charge(28 + 28 + 84)
+        if writer.to_i8() < 0 {
+            m.flags_move(writer)
+            m.charge(70)
+            break
+        }
+        let row_count = m.cpu.a[3].long().wrapping_add(1)
+        let rows = read_byte(mut m, row_count)
+        let half_offset = 2 * writer.to_u16()
+        let offset = 2 * half_offset
+        let target = WRITERS_014D08.wrapping_add(sign_extended(offset))
+        m.cpu.d[0].set_long(offset.to_u32())
+        m.cpu.d[5].set_long(rows.to_u32())
+        m.flags_add(half_offset, half_offset)
+        m.charge(56 + 84 + 28 + 28 + 154)
+        m.call(target, 0x014D5A)?
+        m.cpu.a[3].set_long(m.cpu.a[3].long().wrapping_add(6))
+        m.charge(84 + 70)
+    }
+    m.charge(112)
+    m.rts()
+}

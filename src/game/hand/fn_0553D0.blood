@@ -1,0 +1,19 @@
+namespace game
+
+priv const SCENE_HOOK_OFFSETS_0553D0: u32 = 0x0553E6
+
+pub fn scene_hook_jump(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0553D0)?
+
+    let scene_id = SCENE_ID.read(mut m)
+    let offset = 2 * scene_id.to_u16()
+    let hook_entry = SCENE_HOOK_OFFSETS_0553D0.wrapping_add(sign_extended(offset))
+    let hook_offset = read_word(mut m, hook_entry)
+    let hook = SCENE_HOOK_OFFSETS_0553D0.wrapping_add(hook_offset.to_u32())
+    m.cpu.a[1].set_long(SCENE_HOOK_OFFSETS_0553D0.wrapping_add(hook_offset.to_u32()))
+    m.cpu.d[0].set_long(hook_offset.to_u32())
+    m.flags_add(scene_id.to_u16(), scene_id.to_u16())
+    m.flags_move(hook_offset)
+    m.charge(28 + 84 + 28 + 84 + 98 + 56 + 56)
+    m.jump(hook, 0x0553E4)
+}

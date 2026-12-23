@@ -1,0 +1,106 @@
+namespace game
+
+priv const MIRRORED_X: u32 = 1
+priv const MIRRORED_Y: u32 = 2
+priv const STEEP: u32 = 4
+priv const RATIO_SHIFT: u32 = 6
+priv const SIGN_05444E: u16 = 0x8000
+
+/// `longer` is not 0.
+priv fn divide_by_longer(mut m: Machine, dividend: u32, longer: u16) -> i64 {
+    if longer == 0 { return 0 }
+    let clocks = 7 * divu_cycles(dividend, longer)
+    let quotient = dividend / longer.to_u32()
+    if quotient <= 0xFFFF {
+        m.cpu.d[1].set_long(quotient | dividend % longer.to_u32() << 16)
+        m.flags_move(quotient.to_u16())
+        m.refresh_skip(clocks)
+    } else {
+        m.cpu.v.set(true)
+    }
+    clocks
+}
+
+pub fn octant_ratio_from_positions(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05444E)?
+
+    let x = m.cpu.d[0].word()
+    let origin_x = m.cpu.d[5].word()
+    let distance_x = x.wrapping_sub(origin_x)
+    let sign_difference = (x ^ origin_x) & SIGN_05444E
+    m.cpu.d[0].set_word(distance_x)
+    m.cpu.d[2].set_long(0)
+    m.cpu.d[3].set_word(sign_difference)
+    m.flags_sub(x, origin_x)
+    m.flags_move(sign_difference)
+    let borrow_branch = if x < origin_x { 56 } else { 70 }
+    let sign_branch = if sign_difference == 0 { 56 } else { 70 }
+    m.charge(4 * 28 + borrow_branch + 56 + sign_branch)
+    if x.to_i16() < origin_x.to_i16() {
+        m.cpu.d[2].set_long(MIRRORED_X)
+        m.cpu.d[0].set_word(negated(distance_x))
+        m.flags_sub(0u16, distance_x)
+        m.charge(70 + 28 + 70)
+    }
+
+    m.sync(0x05446C)?
+    let y = m.cpu.d[1].word()
+    let origin_y = m.cpu.d[6].word()
+    let distance_y = y.wrapping_sub(origin_y)
+    m.cpu.d[1].set_word(distance_y)
+    if distance_y.to_i16() >= 0 {
+        m.charge(28 + 70)
+    } else if origin_y.to_i16() < 0 {
+        m.charge(28 + 56 + 28 + 70)
+    } else {
+        m.cpu.d[2].set_long(m.cpu.d[2].long() | MIRRORED_Y)
+        m.cpu.d[1].set_word(negated(distance_y))
+        m.charge(28 + 56 + 28 + 56 + 70 + 28)
+    }
+
+    if m.cpu.d[1].word() < m.cpu.d[0].word() {
+        m.charge(28 + 70)
+    } else {
+        m.cpu.d[2].set_long(m.cpu.d[2].long() | STEEP)
+        let steep_x = m.cpu.d[0].long()
+        m.cpu.d[0].set_long(m.cpu.d[1].long())
+        m.cpu.d[1].set_long(steep_x)
+        m.charge(28 + 56 + 70 + 42)
+    }
+
+    let shorter = sign_extended(m.cpu.d[1].word())
+    m.cpu.d[1].set_long(shorter << RATIO_SHIFT)
+    m.cpu.x.set(shorter >> (32 - RATIO_SHIFT) & 1 != 0)
+    let longer = m.cpu.d[0].word()
+    m.flags_move(longer)
+    m.charge(28 + 56 + 84 + 28)
+    if longer == 0 {
+        m.cpu.d[1].set_word(0)
+        m.charge(56 + 28 + 70)
+    } else {
+        m.charge(70)
+        m.sync(0x054490)?
+        let clocks = divide_by_longer(mut m, shorter << RATIO_SHIFT, longer)
+        m.charge(clocks)
+
+        m.sync(0x054492)?
+        let ratio = m.cpu.d[1].long()
+        let remainder = (ratio >> 16).to_u16()
+        let doubled = remainder << 1
+        m.cpu.d[3].set_long(ratio << 16 | doubled.to_u32())
+        m.flags_add(remainder, remainder)
+        m.charge(4 * 28)
+        if doubled >= longer {
+            m.cpu.d[1].set_word(ratio.to_u16().wrapping_add(1))
+            m.flags_add(ratio.to_u16(), 1)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+    }
+    let ratio = m.cpu.d[1].word() & 0xFF
+    m.cpu.d[1].set_word(ratio)
+    m.flags_move(ratio)
+    m.charge(56 + 112)
+    m.rts()
+}

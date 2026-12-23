@@ -1,0 +1,40 @@
+namespace game
+
+priv const STATE_BRANCHES_0194A8: u32 = 0x0194F6
+
+pub fn player_update_on_wall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    player_object_layout.LEVEL_FLAG.write(mut m, player, level_flag | 2)
+    m.charge(140)
+    if level_flag & 2 == 0 {
+        m.cpu.z.set(level_flag & 2 == 0)
+        m.charge(56)
+        m.sync(0x0194B0)?
+        player_object_layout.IDLE_ACTION.write(mut m, player, 0)
+        player_object_layout.TERRAIN.write(mut m, player, 0)
+        player_object_layout.TURN_DELAY.write(mut m, player, 0)
+        level_object.END_COUNTDOWN.write(mut m, player, 0)
+        player_object_layout.SUBSTATE.write(mut m, player, 0)
+        OBJECT_ANGLE_STEP.write(mut m, 6)
+        OBJECT_ANGLE_HOLD.write(mut m, 0)
+        m.flags_move(0u8)
+        m.charge(112 + 112 + 112 + 112 + 112 + 140 + 140 + 126)
+        m.call(0x01952E, 0x0194E2)?
+    } else {
+        m.charge(70)
+    }
+    let substate = player_object_layout.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    let new_substate = substate & 0x7F
+    let half_offset = 2 * new_substate.to_u16()
+    let offset = 2 * half_offset
+    let target = STATE_BRANCHES_0194A8.wrapping_add(sign_extended(offset))
+    m.cpu.d[0].set_long(offset.to_u32())
+    m.flags_add(half_offset, half_offset)
+    m.charge(28 + 84 + 28 + 28 + 154)
+    m.call(target, 0x0194F0)?
+    m.charge(126)
+    m.call(code.PLAYER_AIM_ANGLE_EASE, 0x0194F4)?
+    m.charge(112)
+    m.rts()
+}
