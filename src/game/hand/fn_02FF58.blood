@@ -1,0 +1,35 @@
+namespace game
+
+pub fn object_launch_toward_point(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02FF58)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[5].set_word(x)
+    m.cpu.d[6].set_word(y)
+    m.flags_move(y)
+    m.charge(84 + 84 + 140)
+    m.call(code.OCTANT_RATIO_FROM_POSITIONS, 0x02FF66)?
+    m.charge(140)
+    m.call(code.ANGLE_FROM_OCTANT_RATIO, 0x02FF6C)?
+    object_slot.STATE_SCRATCH.write(mut m, m.cpu.a[0].long(), m.cpu.d[0].word())
+    let left_in_d7 = m.cpu.d[7].long()
+    m.cpu.d[3].set_long(left_in_d7)
+    m.flags_move(left_in_d7)
+    m.charge(84 + 28 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x02FF78)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    let wide_left_in_d1 = shifted_left_in_d1.to_u16()
+    object_slot.VELOCITY_Y.write(mut m, object, wide_left_in_d1)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(wide_left_in_d1)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 112)
+    m.rts()
+}

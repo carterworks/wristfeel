@@ -1,0 +1,58 @@
+namespace game
+
+pub fn routine_550_substate_04_leap_fall_and_land(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0322FE)?
+
+    let object = m.cpu.a[0].long()
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[7].set_word(0x80)
+    m.charge(70 + 56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[7].set_word(0x99)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[7].word()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(value))
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(velocity_y, value)
+    m.flags_cmp(0x01B8u16, y)
+    m.cpu.d[0].set_word(0x01B8)
+    m.charge(112 + 56 + 84)
+    if 0x01B8 > y.to_i16() {
+        m.charge(70)
+        return routine_550_grab_map_and_draw(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x032344)?
+    level_object.Y.write(mut m, object, 0x01B8)
+    level_object.STATE.write(mut m, object, 4)
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x5018)
+    m.cpu.d[0].set_byte(0x30)
+    m.flags_move(0x30u8)
+    m.charge(84 + 112 + 140 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x032364)?
+    let x = level_object.X.read(mut m, m.cpu.a[0].long())
+    let x_2 = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[1].set_word(x_2)
+    m.cpu.d[6].set_word(0xFFF0)
+    m.cpu.d[7].set_word(x.wrapping_sub(0x20))
+    m.charge(84 + 56 + 56 + 84 + 84)
+    if x_2.to_i16() < x.to_i16() {
+        m.flags_sub(x, 0x20)
+        m.flags_cmp(x_2, x)
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_568_SPAWN_FIVE, 0x032380)?
+        return routine_550_grab_map_and_draw(mut m)?
+    }
+    let left_in_d6 = m.cpu.d[6].word()
+    m.cpu.d[6].set_word(negated(left_in_d6))
+    m.flags_sub(0u16, left_in_d6)
+    m.charge(56 + 28 + 126)
+    m.call(code.ROUTINE_568_SPAWN_FIVE, 0x032380)?
+    routine_550_grab_map_and_draw(mut m)?
+}

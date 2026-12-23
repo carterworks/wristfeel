@@ -1,0 +1,116 @@
+namespace game
+
+priv const ANIMATIONS_023536: u32 = 0x023950
+
+pub fn routine_30_dash_until_wall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56)
+        m.sync(0x023544)?
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 6)
+        m.flags_move(6u8)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02354A)?
+    let state_frames = state_timer_object.STATE_FRAMES.read(mut m, object)
+    m.flags_cmp(state_frames, 0x20)
+    m.charge(112)
+    if state_frames == 0x20 {
+        object_slot.ANIMATION.write(mut m, object, 4)
+        m.flags_move(4u16)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x023558)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(8)
+    m.charge(56 + 112)
+    if flags & 0x80 != 0 {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_sub(8))
+        let velocity_x_2 = object_slot.VELOCITY_X.read(mut m, object)
+        m.charge(56 + 112 + 84)
+        if velocity_x_2.to_i16() < 0 {
+            m.flags_sub(velocity_x, 8)
+            m.charge(70)
+            return routine_30_stop_dash(mut m)?
+        }
+        let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+        let x = level_object.X.read(mut m, object)
+        let wide_size_b = size_b.to_u16()
+        let y = level_object.Y.read(mut m, object)
+        m.cpu.d[1].set_long(wide_size_b.wrapping_add(x).to_u32())
+        m.cpu.d[2].set_word(y)
+        m.cpu.d[7].set_word(0x0D)
+        m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+        m.flags_add(wide_size_b, x)
+        m.flags_move(0x0Du16)
+        m.charge(56 + 28 + 84 + 84 + 84 + 56 + 56 + 140)
+        m.call(0x01FCEC, 0x02358A)?
+        let object_2 = m.cpu.a[0].long()
+        let left_in_d3 = m.cpu.d[3].word()
+        m.charge(28)
+        if left_in_d3.to_i16() < 0 {
+            let left_in_d3_2 = m.cpu.d[3].word()
+            let x = level_object.X.read(mut m, object_2)
+            level_object.X.write(mut m, object_2, x.wrapping_add(left_in_d3_2))
+            m.flags_add(x, left_in_d3_2)
+            m.charge(84 + 112 + 70)
+            return routine_30_stop_dash(mut m)?
+        }
+        m.flags_move(left_in_d3)
+        m.charge(70)
+    } else {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_add(8))
+        let velocity_x_4 = object_slot.VELOCITY_X.read(mut m, object)
+        m.charge(70 + 112 + 84)
+        if velocity_x_4.to_i16() > 0 {
+            m.flags_add(velocity_x, 8)
+            m.charge(70)
+            return routine_30_stop_dash(mut m)?
+        }
+        let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+        let negative_size_b = negated(size_b.to_u16())
+        let x = level_object.X.read(mut m, object)
+        let y = level_object.Y.read(mut m, object)
+        m.cpu.d[1].set_long(negative_size_b.wrapping_add(x).to_u32())
+        m.cpu.d[2].set_word(y)
+        m.cpu.d[7].set_word(0x0D)
+        m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+        m.flags_add(negative_size_b, x)
+        m.flags_move(0x0Du16)
+        m.charge(56 + 28 + 84 + 28 + 84 + 84 + 56 + 56 + 140)
+        m.call(0x01FD3C, 0x0235C0)?
+        let object = m.cpu.a[0].long()
+        let left_in_d3 = m.cpu.d[3].word()
+        m.charge(28)
+        if left_in_d3.to_i16() < 0 {
+            let left_in_d3_4 = m.cpu.d[3].word()
+            let x = level_object.X.read(mut m, object)
+            level_object.X.write(mut m, object, x.wrapping_sub(left_in_d3_4))
+            m.flags_sub(x, left_in_d3_4)
+            m.charge(84 + 112)
+            return routine_30_stop_dash(mut m)?
+        }
+        m.flags_move(left_in_d3)
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0235DC)?
+    m.cpu.a[1].set_long(ANIMATIONS_023536)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0235E8)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    routine_30_set_sprite_touch_and_draw(mut m)?
+}

@@ -1,0 +1,55 @@
+namespace game
+
+priv const SCRIPT_0281FE: u32 = 0x1F628A
+
+pub fn routine_47c_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0281FE)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_0281FE)
+    object_slot.TILE_BASE.write(mut m, object, 0x64B4)
+    object_slot.LAYER.write(mut m, object, 2)
+    object_slot.FRAME.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 6)
+    m.flags_move(6u16)
+    m.charge(168 + 112 + 112 + 112 + 112 + 140)
+    m.call(code.OBJECT_STOP_MOTION, 0x028224)?
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.TIMER.write(mut m, object, 0x18)
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(4))
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_word(0x18)
+    m.charge(112 + 112 + 112 + 56 + 112 + 84)
+    if substate != 0 {
+        let y_2 = level_object.Y.read(mut m, object)
+        level_object.Y.write(mut m, object, y_2.wrapping_add(4))
+        m.cpu.d[0].set_word(0x14)
+        m.flags_add(y_2, 4)
+        m.charge(56 + 56 + 112)
+    } else {
+        m.flags_add(y, 4)
+        m.flags_move(substate)
+        m.charge(70)
+    }
+    m.sync(0x02824C)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(112)
+    if flags & 0x80 == 0 {
+        let value = m.cpu.d[0].word()
+        let x = level_object.X.read(mut m, object)
+        level_object.X.write(mut m, object, x.wrapping_sub(value))
+        m.flags_sub(x, value)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let negative = negated(m.cpu.d[0].word())
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_sub(negative))
+    m.cpu.d[0].set_word(negative)
+    m.flags_sub(x, negative)
+    m.charge(56 + 28 + 112 + 112)
+    m.rts()
+}

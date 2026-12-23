@@ -1,0 +1,18 @@
+namespace game
+
+pub fn object_hurt_player_while_healthy(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x033656)?
+
+    let part_object_2 = PART_OBJECT_2.read(mut m)
+    let at_a5 = sign_extended(part_object_2)
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, at_a5)
+    m.flags_move(contact_countdown)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(84 + 84)
+    if contact_countdown != 0 {
+        m.charge(56 + 70)
+        return m.jump(code.OBJECT_HURT_PLAYER_THEN_FREE, 0x033660)
+    }
+    m.charge(70 + 112)
+    m.rts()
+}

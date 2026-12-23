@@ -1,0 +1,37 @@
+namespace game
+
+priv const ANIMATIONS_034694: u32 = 0x034790
+
+pub fn routine_5c_slot_034694_scene_b_animate_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x034694)?
+
+    let object = m.cpu.a[0].long()
+    level_object.SUBSTATE.write(mut m, object, 8)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 1)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x10)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    m.cpu.d[0].set_byte(0xE3)
+    m.flags_move(0xE3u8)
+    m.charge(70 + 112 + 112 + 112 + 140 + 140 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x034560)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 != 0 {
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_034694)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x03457A)?
+    m.charge(70)
+    routine_5c_draw(mut m)?
+}

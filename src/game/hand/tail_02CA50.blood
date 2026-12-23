@@ -1,0 +1,36 @@
+namespace game
+
+priv const ANIMATIONS_02CA50: u32 = 0x02D150
+
+pub fn routine_70_fly_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02CA56)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let slot_column = level_object.SLOT_COLUMN.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 84)
+    if slot_column != 0 {
+        m.cpu.d[1].set_word(0x0B50)
+        m.charge(56 + 56 + 70)
+    } else {
+        m.cpu.d[1].set_word(0x05A7)
+        m.charge(70 + 56)
+    }
+    let limit = m.cpu.d[1].word()
+    m.charge(28)
+    if x.to_i16() <= limit.to_i16() {
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+        m.flags_add(substate, 4)
+        m.charge(56 + 112)
+    } else {
+        m.flags_cmp(x, limit)
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_02CA50)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02CA80)?
+    m.charge(70)
+    routine_70_fold_and_draw(mut m)?
+}

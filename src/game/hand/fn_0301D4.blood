@@ -1,0 +1,21 @@
+namespace game
+
+pub fn routine_464_substate_0c_set_countdown_entry_1(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0301D4)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let at_a1 = m.cpu.a[1].long()
+    let entry = at_a1.wrapping_add(sign_extended(substate.to_u16()))
+    write_byte(mut m, entry, 1)
+    let entry = at_a1.wrapping_add(sign_extended(substate.to_u16()))
+    let listed = read_byte(mut m, entry)
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), listed)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(listed)
+    m.charge(70 + 28 + 84 + 126 + 154)
+    m.sync(0x030220)?
+    level_object.STATE.write(mut m, object, 8)
+    m.charge(112)
+    routine_464_wait_for_countdown_change(mut m)?
+}

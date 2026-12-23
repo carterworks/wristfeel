@@ -1,0 +1,44 @@
+namespace game
+
+pub fn routine_4e8_free_chain(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03480A)?
+
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    let at_a1 = sign_extended(next)
+    let first_word = read_word(mut m, at_a1)
+    m.flags_cmp(first_word, 0x04F4)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 84)
+    if first_word == 0x04F4 {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_FREE_A1, 0x03481A)?
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[7].set_long(5)
+    m.flags_move(5u32)
+    m.charge(28)
+    while true {
+        m.sync(0x03481C)?
+        let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+        m.cpu.a[1].set_long(sign_extended(next))
+        m.charge(84 + 140)
+        m.call(code.OBJECT_FREE_A1, 0x034826)?
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let active = chain_object_layout.ACTIVE.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, active)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(active)
+    m.charge(84 + 112 + 84)
+    m.jump(code.OBJECT_FREE, 0x034832)
+}

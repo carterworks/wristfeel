@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_90_substate_04_hurt_descend(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02E35A)?
+
+    let object = m.cpu.a[0].long()
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    m.charge(70 + 112)
+    if screen_y.to_i16() >= 0x98 {
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+        m.flags_add(substate, 4)
+        m.charge(56 + 112 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x02E38A)?
+        object_slot.DELAY_FRAMES.write(mut m, m.cpu.a[0].long(), 0x3C)
+        m.flags_move(0x3Cu16)
+        m.charge(112)
+    } else {
+        m.flags_cmp(screen_y, 0x98)
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02E396)?
+    m.charge(70)
+    routine_90_check_grab_animate_and_draw(mut m)?
+}

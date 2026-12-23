@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_490_dispatch_order(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0273A4)?
+
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, m.cpu.a[0].long())
+    let at_a1 = sign_extended(sprite_record)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, at_a1)
+    let scaled_timer_limit = timer_limit << 1
+    let scaled_timer_limit_2 = scaled_timer_limit << 1
+    m.cpu.d[0].set_word(scaled_timer_limit_2)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(scaled_timer_limit, scaled_timer_limit)
+    m.charge(84 + 84 + 28 + 28 + 98)
+    m.jump(code.ROUTINE_490_SLOT_00_CARRY_START.wrapping_add(sign_extended(scaled_timer_limit_2)), 0x0273B0)
+}

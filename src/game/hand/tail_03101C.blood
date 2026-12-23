@@ -1,0 +1,12 @@
+namespace game
+
+priv const ANIMATIONS_03101C: u32 = 0x03131A
+
+pub fn routine_448_animate_and_draw_with_signal(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    object_slot.SIGNAL_FLAGS.write(mut m, m.cpu.a[0].long(), 0x0100)
+    m.cpu.a[1].set_long(ANIMATIONS_03101C)
+    m.flags_move(0x0100u16)
+    m.charge(112 + 70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0312B4)?
+    m.jump(code.ROUTINE_448_TOUCH_AND_DRAW_GROUP_FRAME, 0x0312AE)
+}

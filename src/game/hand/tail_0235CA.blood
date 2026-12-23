@@ -1,0 +1,19 @@
+namespace game
+
+priv const ANIMATIONS_0235CA: u32 = 0x023950
+
+pub fn routine_30_stop_dash(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 0x24)
+    m.flags_move(0x24u8)
+    m.charge(112 + 112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0235DC)?
+    m.cpu.a[1].set_long(ANIMATIONS_0235CA)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0235E8)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    routine_30_set_sprite_touch_and_draw(mut m)?
+}

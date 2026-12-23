@@ -1,0 +1,12 @@
+namespace game
+
+pub fn routine_94_throw_cancelled_by_hit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    let place_45 = object.wrapping_add(0x45)
+    write_byte(mut m, place_45, state)
+    level_object.STATE.write(mut m, object, 0x15)
+    m.flags_move(0x15u8)
+    m.charge(140 + 112 + 70)
+    routine_94_check_grab_and_draw(mut m)?
+}

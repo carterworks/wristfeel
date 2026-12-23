@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_408_copy_fixed_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let object_x_fixed = read_word(mut m, OBJECT_X_FIXED.address)
+    OBJECT_SCREEN_X.write(mut m, object_x_fixed)
+    level_object.X.write(mut m, object, object_x_fixed)
+    let object_y_fixed = read_word(mut m, OBJECT_Y_FIXED.address)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 8
+    let shifted_frame_counter = new_frame_counter >> 3
+    m.cpu.d[0].set_word(object_y_fixed)
+    m.cpu.d[1].set_word(shifted_frame_counter)
+    m.flags_move(shifted_frame_counter)
+    m.cpu.c.set(new_frame_counter >> 2 & 1 != 0)
+    m.cpu.x.set(new_frame_counter >> 2 & 1 != 0)
+    m.charge(84 + 84 + 84 + 84 + 84 + 56 + 42 + 42)
+    m.sync(0x035FDA)?
+    let new_object_y_fixed = object_y_fixed.wrapping_add(shifted_frame_counter)
+    OBJECT_SCREEN_Y.write(mut m, new_object_y_fixed)
+    level_object.Y.write(mut m, object, new_object_y_fixed)
+    m.cpu.d[0].set_word(new_object_y_fixed)
+    m.charge(28 + 84 + 84)
+    routine_408_place_sides(mut m)?
+}

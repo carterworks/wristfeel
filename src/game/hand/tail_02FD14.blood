@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_94_hurt_player_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x02FD20)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let velocity_trail_place = VELOCITY_TRAIL + 0x1C
+    write_word(mut m, velocity_trail_place, x)
+    let y = level_object.Y.read(mut m, object)
+    FRAME_STEP_CONTROLLER_COUNTDOWN.write(mut m, y)
+    m.flags_move(y)
+    m.charge(140 + 140 + 126)
+    m.call(code.SIDE_ATTACHED_APPLY_FRAME_OFFSET, 0x02FD30)?
+    object_slot.TERRAIN_OFFSET.write(mut m, m.cpu.a[0].long(), 0)
+    INTERACTION_FLAGS.write(mut m, 0x030001)
+    m.flags_move(0x030001u32)
+    m.charge(112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x02FD46)?
+    let object = m.cpu.a[0].long()
+    let velocity_trail_place = VELOCITY_TRAIL + 0x1C
+    let velocity_trail_1C = read_word(mut m, velocity_trail_place)
+    level_object.X.write(mut m, object, velocity_trail_1C)
+    let frame_step_controller_countdown = FRAME_STEP_CONTROLLER_COUNTDOWN.read(mut m)
+    level_object.Y.write(mut m, object, frame_step_controller_countdown)
+    m.flags_move(frame_step_controller_countdown)
+    m.charge(140 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02FD52)
+}

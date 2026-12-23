@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_550_substate_04_pick_side(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x032098)?
+
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(70 + 112)
+    if new_facing != 0 {
+        m.charge(70 + 70)
+        return routine_550_animate_and_draw(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 8)
+    m.flags_move(8u8)
+    m.charge(56 + 112 + 126)
+    m.call(code.ROUTINE_550_AIM_DIVE_TO_CORNER, 0x0320D4)?
+    m.charge(70)
+    routine_550_animate_and_draw(mut m)?
+}

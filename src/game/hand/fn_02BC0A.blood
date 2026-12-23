@@ -1,0 +1,28 @@
+namespace game
+
+priv const ANIMATIONS_02BC0A: u32 = 0x02BCE8
+
+pub fn routine_5bc_state_08_wait_then_burst(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02BC0A)?
+
+    let object = m.cpu.a[0].long()
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let new_state_scratch_b = state_scratch_b.wrapping_sub(1)
+    object_slot.STATE_SCRATCH_B.write(mut m, object, new_state_scratch_b)
+    m.flags_sub(state_scratch_b, 1)
+    m.charge(70 + 112)
+    if new_state_scratch_b != 0 {
+        m.cpu.a[1].set_long(ANIMATIONS_02BC0A)
+        m.charge(56 + 84 + 140)
+        m.call(code.OBJECT_ANIM_STEP_WITH_FLIP, 0x02BC9E)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02BC9E)
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    m.flags_move(2u16)
+    m.charge(70 + 112 + 112 + 140)
+    m.call(code.OBJECT_ANIMATION_RESTART, 0x02BCB6)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02BCB6)
+}

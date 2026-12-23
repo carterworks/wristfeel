@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_454_slot_20_leave_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0216BE)?
+
+    let object = m.cpu.a[0].long()
+    level_object.SUBSTATE.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 4)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let place_35 = object.wrapping_add(0x35)
+    let byte_35 = read_byte(mut m, place_35)
+    write_byte(mut m, place_35, byte_35.wrapping_add(4))
+    m.flags_add(byte_35, 4)
+    m.charge(70 + 112 + 112 + 112 + 112 + 112)
+    routine_454_leave_above_screen(mut m)?
+}

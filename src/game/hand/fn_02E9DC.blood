@@ -1,0 +1,85 @@
+namespace game
+
+priv const ANIMATIONS_02E9DC: u32 = 0x02EA5A
+
+pub fn routine_1b4_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02E9DC)?
+
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    m.charge(84)
+    if delay_frames != 0 {
+        let new_delay_frames = delay_frames.wrapping_sub(1)
+        object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+        m.flags_sub(delay_frames, 1)
+        m.charge(56 + 112)
+        if new_delay_frames != 0 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.flags_move(delay_frames)
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02E9F0)?
+    let object = m.cpu.a[0].long()
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[7].set_word(0x58)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[7].set_word(0x69)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[7].word()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(value))
+    let place_13 = object.wrapping_add(0x13)
+    let byte_13 = read_byte(mut m, place_13)
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let wide_byte = byte_13.to_u16()
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_long(wide_byte.wrapping_add(y).to_u32())
+    m.cpu.d[7].set_word(0x0E)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.flags_add(wide_byte, y)
+    m.flags_move(0x0Eu16)
+    m.charge(112 + 28 + 84 + 84 + 84 + 56 + 56 + 140)
+    m.call(0x01FBBA, 0x02EA1E)?
+    let object = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() < 0 {
+        let left_in_d3 = m.cpu.d[3].word()
+        let y = level_object.Y.read(mut m, object)
+        level_object.Y.write(mut m, object, y.wrapping_add(left_in_d3))
+        level_object.STATE.write(mut m, object, 4)
+        let scene_flags = SCENE_FLAGS.read(mut m)
+        SCENE_FLAGS.write(mut m, scene_flags | 8)
+        CAMERA_Y_EFFECT_WORD.write(mut m, 0x0C)
+        m.cpu.d[0].set_byte(0x30)
+        m.flags_add(y, left_in_d3)
+        m.flags_move(0x30u8)
+        m.charge(56 + 112 + 112 + 140 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x02EA42)?
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.flags_move(facing)
+    m.charge(84)
+    if facing != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02EA54)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_02E9DC)
+    m.charge(56 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02EA54)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02EA54)
+}

@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_46c_free_off_screen_after_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021072)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    m.flags_move(state)
+    m.charge(84)
+    if state == 0 {
+        m.charge(70)
+        return routine_46c_tick_and_dispatch(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x20)
+    m.charge(56 + 112)
+    if blink_mask.to_i16() < 0x20 {
+        m.charge(70)
+        return routine_46c_tick_and_dispatch(mut m)?
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x021086)?
+    if !m.cpu.z.is_set() {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x021088)
+    }
+    m.charge(70)
+    routine_46c_tick_and_dispatch(mut m)?
+}

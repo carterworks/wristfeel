@@ -1,0 +1,42 @@
+namespace game
+
+priv const REACHED_SLOT_OFFSETS: u32 = 0x02314A
+priv const REACH_XS: u32 = 0x023142
+
+pub fn object_press_slot_in_reach_of_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023118)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let entry = REACHED_SLOT_OFFSETS.wrapping_add(sign_extended(substate.to_u16()))
+    let listed = read_byte(mut m, entry)
+    let scaled_substate = substate.to_u16() << 1
+    let entry = REACH_XS.wrapping_add(sign_extended(scaled_substate))
+    let listed_2 = read_word(mut m, entry)
+    let new_listed = listed_2.wrapping_sub(x)
+    m.cpu.d[0].set_long(new_listed.to_u32())
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_long(listed.to_u32())
+    m.charge(84 + 28 + 28 + 84 + 98 + 28 + 98 + 28)
+    if listed_2.to_i16() < x.to_i16() {
+        m.cpu.d[0].set_long(negated(new_listed).to_u32())
+        m.flags_sub(0u16, new_listed)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(listed_2, x)
+        m.charge(70)
+    }
+    let listed_3 = m.cpu.d[0].word()
+    m.flags_cmp(listed_3, 0x10)
+    m.charge(56)
+    if listed_3.to_i16() > 0x10 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(listed.to_u16()))
+    write_byte(mut m, entry, 1)
+    m.flags_move(1u8)
+    m.charge(56 + 126 + 112)
+    m.rts()
+}

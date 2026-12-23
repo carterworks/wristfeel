@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_510_hurt_launch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0254B0)?
+
+    m.cpu.d[0].set_byte(0x62)
+    m.flags_move(0x62u8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x0254BA)?
+    let object = m.cpu.a[0].long()
+    level_object.SUBSTATE.write(mut m, object, 4)
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[0].set_word(0x1800)
+    m.charge(112 + 56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[0].set_word(0x1CCC)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let x_2 = level_object.X.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.charge(84 + 84)
+    if x.to_i16() >= x_2.to_i16() {
+        let value = m.cpu.d[0].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.flags_cmp(x, x_2)
+        m.charge(70)
+    }
+    m.sync(0x0254DA)?
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[0].word())
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFA00)
+    m.flags_move(0xFA00u16)
+    m.charge(84 + 112 + 70)
+    routine_510_animate_and_draw(mut m)?
+}

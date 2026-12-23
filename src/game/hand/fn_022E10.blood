@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_1f4_state_1c_wait_behind(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022E10)?
+
+    let object = m.cpu.a[0].long()
+    let delay_frames = read_byte(mut m, object_slot.DELAY_FRAMES.of(object))
+    m.charge(70 + 84)
+    if delay_frames == 0 {
+        m.charge(70)
+        return routine_1f4_advance_wave_and_draw(mut m)?
+    }
+    object_slot.LAYER.write(mut m, object, 7)
+    m.flags_move(7u8)
+    m.charge(84 + 112 + 112)
+    m.rts()
+}

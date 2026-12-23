@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_90_check_player_grab_while_pausing(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02EDC6)?
+
+    let object = m.cpu.a[0].long()
+    let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
+    m.flags_move(countdown)
+    m.charge(84)
+    if countdown != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_move(contact_countdown)
+    m.charge(56 + 84)
+    if contact_countdown == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(56 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x02EDE8)?
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 0x15)
+    write_byte(mut m, object_slot.COUNTDOWN.of(object), 0x3C)
+    m.flags_move(0x3Cu8)
+    m.charge(56 + 112 + 112 + 112)
+    m.rts()
+}

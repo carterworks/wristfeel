@@ -1,0 +1,11 @@
+namespace game
+
+pub fn routine_464_set_countdown_entry_3(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(substate.to_u16()))
+    write_byte(mut m, entry, 3)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(3u8)
+    m.charge(28 + 84 + 126 + 112)
+    m.rts()
+}

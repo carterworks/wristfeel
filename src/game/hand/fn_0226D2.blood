@@ -1,0 +1,82 @@
+namespace game
+
+priv const ANIMATIONS_0226D2: u32 = 0x0229F2
+priv const X_BY_FRAME_0226D2: u32 = 0x0229CA
+priv const Y_BY_FRAME_0226D2: u32 = 0x0229CC
+priv const SPRITE_ATTRIBUTES_0226D2: u32 = 0x1D7AA8
+priv const SPRITE_ART_0226D2: u32 = 0x18BB40
+
+pub fn routine_1f0_state_14_play_move_animation(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0226D2)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.charge(56 + 126)
+        m.call(code.ROUTINE_1F0_START_POSITION_BY_SUBSTATE, 0x022944)?
+        let object_2 = m.cpu.a[0].long()
+        let substate = level_object.SUBSTATE.read(mut m, object_2)
+        let wide_substate = substate.to_u16()
+        let scaled_substate = wide_substate << 1
+        object_slot.ANIMATION.write(mut m, object_2, scaled_substate)
+        let x = level_object.X.read(mut m, object_2)
+        object_slot.STATE_SCRATCH.write(mut m, object_2, x)
+        let y = level_object.Y.read(mut m, object_2)
+        object_slot.STATE_SCRATCH_B.write(mut m, object_2, y)
+        m.cpu.d[0].set_long(scaled_substate.to_u32())
+        m.flags_add(wide_substate, wide_substate)
+        m.flags_move(y)
+        m.charge(28 + 84 + 28 + 84 + 140 + 140 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x022962)?
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_0226D2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x02296E)?
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    let scaled_frame = frame.to_u16() << 2
+    let entry = X_BY_FRAME_0226D2.wrapping_add(sign_extended(scaled_frame))
+    let listed = read_word(mut m, entry)
+    let entry = Y_BY_FRAME_0226D2.wrapping_add(sign_extended(scaled_frame))
+    let listed_2 = read_word(mut m, entry)
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let new_listed = listed.wrapping_add(state_scratch)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let new_listed_2 = listed_2.wrapping_add(state_scratch_b)
+    level_object.X.write(mut m, object, new_listed)
+    level_object.Y.write(mut m, object, new_listed_2)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.flags_add(listed_2, state_scratch_b)
+    m.flags_move(new_listed_2)
+    m.cpu.z.set(flags & 4 == 0)
+    m.cpu.d[0].set_long(new_listed_2.to_u32())
+    m.cpu.d[1].set_word(new_listed)
+    m.charge(28 + 84 + 28 + 28 + 98 + 98 + 84 + 84 + 84 + 84 + 112)
+    if flags & 4 != 0 {
+        m.charge(56)
+        m.sync(0x022998)?
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, substate)
+        write_byte(mut m, ROUTINE_510_PART_STATES.address, substate)
+        m.cpu.d[0].set_byte(0x78)
+        m.flags_move(0x78u8)
+        m.charge(84 + 84 + 84 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x0229AE)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_1F0_CHECK_PLAYER_HIT, 0x0229B2)?
+    m.cpu.d[2].set_long(SPRITE_ART_0226D2)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_0226D2)
+    m.flags_move(SPRITE_ART_0226D2)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x0229C4)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0229C4)
+}

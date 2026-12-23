@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_550_set_velocity_toward_point(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0325AE)?
+
+    m.charge(140)
+    m.call(0x054446, 0x0325B4)?
+    let left_in_d7 = m.cpu.d[7].long()
+    m.cpu.d[3].set_long(left_in_d7)
+    m.flags_move(left_in_d7)
+    m.charge(28 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x0325BC)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    let wide_left_in_d1 = shifted_left_in_d1.to_u16()
+    object_slot.VELOCITY_Y.write(mut m, object, wide_left_in_d1)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(wide_left_in_d1)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 112)
+    m.rts()
+}

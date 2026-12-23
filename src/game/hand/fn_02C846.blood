@@ -1,0 +1,14 @@
+namespace game
+
+pub fn routine_64_subphase_04_wait_open_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C846)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 0x0C)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, 1)
+    m.charge(70 + 112 + 112 + 112 + 112 + 112)
+    routine_64_wait_open(mut m)?
+}

@@ -1,0 +1,44 @@
+namespace game
+
+priv const ANIMATIONS_025FB6: u32 = 0x02603C
+priv const X_BY_FACING: u32 = 0x026034
+priv const Y_BY_FACING_025FB6: u32 = 0x026036
+
+pub fn routine_520_state_04_follow_body_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x025FB6)?
+
+    m.cpu.a[1].set_long(ANIMATIONS_025FB6)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x025FFC)?
+    let level_effect_timer = LEVEL_EFFECT_TIMER.read(mut m)
+    let at_a5 = sign_extended(level_effect_timer)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, at_a5)
+    m.flags_move(delay_frames)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(84 + 84)
+    if delay_frames != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 126)
+    m.call(code.OBJECT_SLOT_COPY_MIRROR_FLAG, 0x02600C)?
+    let object = m.cpu.a[0].long()
+    let facing = object_slot.FACING.read(mut m, object)
+    let scaled_facing = facing.to_u16() << 2
+    let entry = X_BY_FACING.wrapping_add(sign_extended(scaled_facing))
+    let listed = read_word(mut m, entry)
+    let at_a5 = m.cpu.a[5].long()
+    let x = level_object.X.read(mut m, at_a5)
+    level_object.X.write(mut m, object, listed.wrapping_add(x))
+    let entry = Y_BY_FACING_025FB6.wrapping_add(sign_extended(scaled_facing))
+    let listed = read_word(mut m, entry)
+    let y = level_object.Y.read(mut m, at_a5)
+    let new_listed = listed.wrapping_add(y)
+    level_object.Y.write(mut m, object, new_listed)
+    m.cpu.d[0].set_word(new_listed)
+    m.cpu.d[1].set_long(scaled_facing.to_u32())
+    m.flags_add(listed, y)
+    m.flags_move(new_listed)
+    m.charge(28 + 84 + 28 + 28 + 98 + 84 + 84 + 98 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02602E)
+}

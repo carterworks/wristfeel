@@ -1,0 +1,73 @@
+namespace game
+
+pub fn routine_5d0_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C360)?
+
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    m.charge(84)
+    if delay_frames != 0 {
+        let new_delay_frames = delay_frames.wrapping_sub(1)
+        object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+        m.flags_sub(delay_frames, 1)
+        m.charge(56 + 112)
+        if new_delay_frames != 0 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(gameplay_shared_value, y)
+    m.cpu.d[0].set_word(gameplay_shared_value)
+    m.charge(84 + 84)
+    if gameplay_shared_value.to_i16() <= y.to_i16() {
+        level_object.STATE.write(mut m, object, 8)
+        let surface_screen_line = SURFACE_SCREEN_LINE.read(mut m)
+        m.charge(56 + 112 + 84)
+        if surface_screen_line == 0 {
+            object_slot.VELOCITY_Y.write(mut m, object, 0x0100)
+            m.flags_move(0x0100u16)
+            m.charge(70 + 112 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C394)
+        }
+        m.cpu.d[0].set_byte(0x81)
+        m.flags_move(0x81u8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x02C38E)?
+        object_slot.VELOCITY_Y.write(mut m, m.cpu.a[0].long(), 0x0100)
+        m.flags_move(0x0100u16)
+        m.charge(112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C394)
+    }
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02C3A0)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(velocity_y, 0x58)
+    m.flags_cmp(0x01DCu16, y)
+    m.cpu.d[0].set_word(0x01DC)
+    m.charge(140 + 56 + 84)
+    if 0x01DC > y.to_i16() {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_HURT_PLAYER_THEN_FREE, 0x02C3D2)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C3D2)
+    }
+    level_object.Y.write(mut m, object, 0x01DC)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.DELAY_FRAMES.write(mut m, object, 0x0F)
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x0C)
+    m.flags_move(0x0Cu16)
+    m.charge(56 + 84 + 112 + 112 + 140 + 112 + 140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_FREE, 0x02C3D2)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C3D2)
+}

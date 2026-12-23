@@ -1,0 +1,36 @@
+namespace game
+
+priv const ANIMATIONS_034B68: u32 = 0x035724
+priv const SPRITE_ATTRIBUTES_034B68: u32 = 0x1DD884
+priv const SPRITE_ART_034B68: u32 = 0x198E7A
+
+pub fn object_interact_animate_and_draw_unless_hidden(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x034B68)?
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 3)
+    INTERACTION_FLAGS.write(mut m, 0x030001)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.flags_move(0x0101u16)
+    m.charge(112 + 196 + 112 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x034B8A)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x034B90)?
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.flags_move(substate)
+    m.charge(84)
+    if substate != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x034BB4)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_034B68)
+    m.charge(56 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x034BA2)?
+    m.cpu.d[2].set_long(SPRITE_ART_034B68)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_034B68)
+    m.flags_move(SPRITE_ART_034B68)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x034BB4)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x034BB4)
+}

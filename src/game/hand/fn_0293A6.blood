@@ -1,0 +1,56 @@
+namespace game
+
+priv const BRANCH_OFFSET_BY_SUBSTATE_0293A6: u32 = 0x029588
+
+pub fn routine_2d0_state_0c_choose_next_action(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0293A6)?
+
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let at_a1 = sign_extended(timer_limit)
+    let first_byte = read_byte(mut m, at_a1)
+    m.flags_move(first_byte)
+    m.cpu.d[0].set_long(0)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 28 + 84 + 56)
+    if first_byte == 0 {
+        m.charge(70 + 98)
+        return m.jump(code.ROUTINE_2D0_SLOT_00_HOLD_FRAME_START.wrapping_add(0), 0x02957C)
+    }
+    m.charge(56)
+    m.sync(0x029552)?
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let new_substate = substate.wrapping_add(1).to_u16() & 7
+    level_object.SUBSTATE.write(mut m, object, new_substate.to_u8())
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    m.flags_add(substate, 1)
+    m.cpu.d[0].set_long(new_substate.to_u32())
+    m.cpu.a[1].set_long(BRANCH_OFFSET_BY_SUBSTATE_0293A6)
+    m.charge(84 + 28 + 56 + 84 + 84 + 112)
+    if player_area_index.to_i16() < 8 {
+        let entry = BRANCH_OFFSET_BY_SUBSTATE_0293A6.wrapping_add(sign_extended(new_substate))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_byte(listed)
+        let target = code.ROUTINE_2D0_SLOT_00_HOLD_FRAME_START.wrapping_add(sign_extended(m.cpu.d[0].word()))
+        m.flags_move(listed)
+        m.charge(70 + 98 + 98)
+        return m.jump(target, 0x02957C)
+    }
+    m.charge(56)
+    if player_area_index != 8 {
+        let at_a1 = BRANCH_OFFSET_BY_SUBSTATE_0293A6
+        m.cpu.a[1].set_long(at_a1.wrapping_add(8))
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let at_a1 = m.cpu.a[1].long()
+    let entry = BRANCH_OFFSET_BY_SUBSTATE_0293A6.wrapping_add(sign_extended(new_substate))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_byte(listed)
+    let target = code.ROUTINE_2D0_SLOT_00_HOLD_FRAME_START.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    m.cpu.a[1].set_long(at_a1.wrapping_add(8))
+    m.flags_move(listed)
+    m.charge(84 + 98 + 98)
+    m.jump(target, 0x02957C)
+}

@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_1f4_wave_offset_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let at_a5 = m.cpu.a[5].long()
+    let first_byte = read_byte(mut m, at_a5)
+    m.charge(84)
+    if first_byte != 0 {
+        let new_first_byte = first_byte.wrapping_sub(1)
+        write_byte(mut m, at_a5, new_first_byte)
+        m.flags_sub(first_byte, 1)
+        m.charge(56 + 112)
+        if new_first_byte != 0 {
+            write_byte(mut m, object_slot.DELAY_FRAMES.of(object), 1)
+            let at_a7 = m.cpu.a[7].long()
+            write_long(mut m, at_a7, 0x023098)
+            m.flags_move(0x023098u32)
+            m.charge(56 + 112 + 140 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    write_byte(mut m, object_slot.DELAY_FRAMES.of(object), 0)
+    m.charge(112 + 70)
+    wave_offset_from_phase(mut m)?
+}

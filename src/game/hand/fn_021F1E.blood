@@ -1,0 +1,48 @@
+namespace game
+
+pub fn routine_6d4_state_2c_knocked_back(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021F1E)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 != 0 {
+        m.charge(70)
+        return routine_6d4_fall_and_lose_health(mut m)?
+    }
+    object_slot.ANIMATION.write(mut m, object, 0x0E)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0x0200_FB80)
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_cmp(contact_countdown, 1)
+    m.cpu.d[0].set_byte(0x2A)
+    m.charge(56 + 112 + 112 + 168 + 56 + 112)
+    if contact_countdown.to_i8() <= 1 {
+        m.cpu.d[0].set_byte(0x6F)
+        m.flags_move(0x6Fu8)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x022360)?
+    let object = m.cpu.a[0].long()
+    let level_script_flags = LEVEL_SCRIPT_FLAGS.read(mut m)
+    LEVEL_SCRIPT_FLAGS.write(mut m, level_script_flags & 0xBF)
+    m.cpu.z.set(level_script_flags & 0x40 == 0)
+    m.charge(140)
+    if level_script_flags & 0x40 == 0 {
+        m.charge(70)
+        return routine_6d4_fall_and_lose_health(mut m)?
+    }
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let at_a3 = sign_extended(delay_frames)
+    let place_1C = at_a3.wrapping_add(0x1C)
+    write_long(mut m, place_1C, 0x0200_FE40)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0x0200_FE40u32)
+    m.charge(56 + 84 + 168)
+    routine_6d4_fall_and_lose_health(mut m)?
+}

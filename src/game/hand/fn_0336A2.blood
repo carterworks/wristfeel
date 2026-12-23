@@ -1,0 +1,36 @@
+namespace game
+
+pub fn object_hurt_player_then_set_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0336A2)?
+
+    m.charge(140)
+    m.call(code.TERRAIN_TILE_LOOKUP, 0x0336A8)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.charge(28)
+    if left_in_d5 == 0 {
+        OBJECT_NEXT_ACTION.write(mut m, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    let player_death_latch = PLAYER_DEATH_LATCH.read(mut m)
+    PLAYER_DEATH_LATCH.write(mut m, player_death_latch | 1)
+    m.charge(56 + 168)
+    if player_death_latch & 1 != 0 {
+        OBJECT_NEXT_ACTION.write(mut m, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    let at_a1 = m.cpu.a[1].long()
+    level_object.STATE.write(mut m, at_a1, 0x14)
+    object_slot.NEXT.write(mut m, at_a1, object.to_u16())
+    let left_in_d7 = m.cpu.d[7].byte()
+    level_object.STATE.write(mut m, object, left_in_d7)
+    m.flags_move(left_in_d7)
+    m.charge(56 + 112 + 84 + 84 + 140)
+    m.call(code.PLAYER_HURT_BY_OBJECT, 0x0336CA)?
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,56 @@
+namespace game
+
+priv const STATE_SCRATCH_B_BY_BLINK_MASK_027F2C: u32 = 0x028074
+priv const ANIMATIONS_027F2C: u32 = 0x0292AE
+
+pub fn routine_484_state_14_walk_right(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x027F2C)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_484_held_start(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x0258)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() >= 0x0258 {
+        level_object.STATE.write(mut m, object, 0x20)
+        m.flags_move(0x20u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x028032)?
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask & 0x0E
+    let entry = STATE_SCRATCH_B_BY_BLINK_MASK_027F2C.wrapping_add(sign_extended(new_blink_mask))
+    let listed = read_word(mut m, entry)
+    let new_state_scratch_b = state_scratch_b.wrapping_sub(listed)
+    level_object.Y.write(mut m, object, new_state_scratch_b)
+    let x = level_object.X.read(mut m, object)
+    m.flags_sub(state_scratch_b, listed)
+    m.flags_cmp(x, 0x1460)
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.cpu.d[1].set_word(new_state_scratch_b)
+    m.charge(84 + 84 + 56 + 98 + 84 + 112)
+    if x.to_i16() >= 0x1460 {
+        object_slot.VELOCITY_X.write(mut m, object, 0)
+        level_object.X.write(mut m, object, 0x1460)
+        m.flags_move(0x1460u16)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_027F2C)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x028066)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    m.jump(code.ROUTINE_484_MOVE_TOUCH_AND_DRAW, 0x028070)
+}

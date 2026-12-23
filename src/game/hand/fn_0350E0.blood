@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_4d8_state_08_walk(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0350E0)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56)
+        m.sync(0x0351D6)?
+        m.charge(70)
+        return routine_4d8_held_start(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x0351DA)?
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x10)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x10 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_4D8_PACE_BETWEEN_BOUNDS, 0x0351EC)?
+    m.charge(70)
+    routine_4d8_animate_and_draw(mut m)?
+}

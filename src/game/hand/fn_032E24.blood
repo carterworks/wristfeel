@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_558_state_08_wait_for_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x032E24)?
+
+    let object = m.cpu.a[0].long()
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(70 + 196 + 112 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x032F1A)?
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x032F30)
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    ACTION_REPEAT_COUNT.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(56 + 112 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x032F30)
+}

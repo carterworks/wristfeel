@@ -1,0 +1,35 @@
+namespace game
+
+priv const SPAWN_RECORDS_032F98: u32 = 0x033064
+
+pub fn routine_560_spawn_three(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x032F98)?
+
+    m.cpu.d[5].set_long(2)
+    m.cpu.a[2].set_long(SPAWN_RECORDS_032F98)
+    m.flags_move(2u32)
+    m.charge(84 + 28)
+    while true {
+        m.sync(0x032FA0)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x032FAA)?
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        m.charge(56 + 126)
+        m.call(code.OBJECT_INIT_AS_ROUTINE_560_VISIBLE, 0x032FB0)?
+        m.charge(126)
+        m.call(0x03301E, 0x032FB4)?
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.cpu.d[5].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

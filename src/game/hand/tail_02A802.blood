@@ -1,0 +1,36 @@
+namespace game
+
+pub fn routine_4a8_thrown_clear_area_flag(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.THROWN_OBJECT_FLICKER_STEP, 0x02A808)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, 0xFFFF)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(56 + 84 + 84 + 28 + 84 + 56)
+    if substate.to_i8() >= 2 {
+        m.cpu.d[1].set_word(6)
+        m.flags_move(6u16)
+        m.charge(56 + 56 + 70)
+    } else {
+        m.cpu.d[1].set_word(2)
+        m.flags_move(2u16)
+        m.charge(70 + 56)
+    }
+    let value = short_address(AREA_STATE_FLAGS).wrapping_add(sign_extended(m.cpu.d[1].word()))
+    let bit = substate & 7
+    let mask = 1u8 << bit
+    let first_byte = read_byte(mut m, value)
+    write_byte(mut m, value, first_byte & ~mask)
+    m.cpu.a[2].set_long(value)
+    m.cpu.z.set(first_byte & mask == 0)
+    m.charge(56 + 56 + 84 + 112)
+    m.rts()
+}

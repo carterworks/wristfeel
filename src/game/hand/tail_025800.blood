@@ -1,0 +1,17 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_025800: u32 = 0x1D7B40
+priv const SPRITE_ART_025800: u32 = 0x1AC4D2
+
+pub fn routine_510_map_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x02580C)?
+    m.cpu.d[2].set_long(SPRITE_ART_025800)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_025800)
+    m.flags_move(SPRITE_ART_025800)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x02581E)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02581E)
+}

@@ -1,0 +1,10 @@
+namespace game
+
+priv const ANIMATIONS_02FDF0: u32 = 0x02FEAA
+
+pub fn routine_94_animate_touch_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_02FDF0)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02FDFC)?
+    routine_94_touch_and_draw(mut m)?
+}

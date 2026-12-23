@@ -1,0 +1,9 @@
+namespace game
+
+pub fn routine_1f0_wave_y_offset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023084)?
+
+    m.cpu.d[7].set_word(0x40)
+    m.charge(56)
+    wave_offset_from_phase(mut m)?
+}

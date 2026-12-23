@@ -1,0 +1,59 @@
+namespace game
+
+pub fn routine_34c_substate_14_go_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02A5F8)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_34c_patrol_square_held_start(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x02A766)?
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    m.flags_cmp(x, delay_frames)
+    m.cpu.d[0].set_word(x)
+    m.cpu.d[1].set_word(y)
+    m.charge(84 + 84 + 84)
+    if x.to_i16() <= delay_frames.to_i16() {
+        m.charge(56)
+        m.sync(0x02A774)?
+        let subphase = level_object.SUBPHASE.read(mut m, object)
+        level_object.SUBPHASE.write(mut m, object, subphase.wrapping_add(4))
+        m.flags_add(subphase, 4)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.charge(84)
+    if velocity_y.to_i16() <= 0 {
+        let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+        m.charge(56 + 84)
+        if y.to_i16() <= state_scratch.to_i16() {
+            object_slot.VELOCITY_Y.write(mut m, object, negated(velocity_y))
+            m.flags_sub(0u16, velocity_y)
+            m.charge(56 + 70 + 112 + 70)
+            return counted_group_object_animate_and_draw(mut m)?
+        }
+        m.flags_cmp(y, state_scratch)
+        m.charge(70 + 70)
+        return counted_group_object_animate_and_draw(mut m)?
+    }
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    m.charge(70 + 84)
+    if y.to_i16() < state_scratch_b.to_i16() {
+        m.flags_cmp(y, state_scratch_b)
+        m.charge(70 + 70)
+        return counted_group_object_animate_and_draw(mut m)?
+    }
+    object_slot.VELOCITY_Y.write(mut m, object, negated(velocity_y))
+    m.flags_sub(0u16, velocity_y)
+    m.charge(56 + 112 + 70)
+    counted_group_object_animate_and_draw(mut m)?
+}

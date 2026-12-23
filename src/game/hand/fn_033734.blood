@@ -1,0 +1,22 @@
+namespace game
+
+priv const ANIMATIONS_033734: u32 = 0x0347D6
+
+pub fn routine_58_state_18_shatter(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x033734)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 140)
+    if flags & 4 != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0337F6)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_033734)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x033808)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x033808)
+}

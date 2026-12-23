@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_1f4_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022DE4)?
+
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let scaled_state = new_state << 1
+    let scaled_state_2 = scaled_state << 1
+    m.cpu.d[0].set_word(scaled_state_2)
+    m.flags_add(scaled_state, scaled_state)
+    m.charge(84 + 56 + 28 + 28 + 98)
+    m.jump(code.ROUTINE_1F4_OBJECT_APPEAR.wrapping_add(sign_extended(scaled_state_2)), 0x022DF0)
+}

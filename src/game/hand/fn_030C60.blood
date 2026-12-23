@@ -1,0 +1,21 @@
+namespace game
+
+pub fn routine_44c_stomp_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x030C60)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    object_slot.FRAME.write(mut m, object, 0)
+    let state = object_slot.STATE.read(mut m, object)
+    m.charge(168 + 112 + 112)
+    if state.to_i16() < 0x20 {
+        m.flags_cmp(state, 0x20)
+        m.charge(70 + 70)
+        return routine_44c_touch_and_draw(mut m)?
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    m.flags_add(substate, 4)
+    m.charge(56 + 112 + 70)
+    routine_44c_touch_and_draw(mut m)?
+}

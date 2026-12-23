@@ -1,0 +1,60 @@
+namespace game
+
+pub fn routine_474_free_above_water_or_at_wall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x028DAE)?
+
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() < gameplay_shared_value.to_i16() {
+        m.flags_cmp(y, gameplay_shared_value)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x028DB8)
+    }
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.charge(70 + 84)
+    if velocity_x.to_i16() < 0 {
+        let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+        let x = level_object.X.read(mut m, object)
+        let wide_size_b = size_b.to_u16()
+        m.cpu.d[1].set_long(wide_size_b.wrapping_add(x).to_u32())
+        m.cpu.d[2].set_word(y)
+        m.cpu.d[7].set_word(0x0D)
+        m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+        m.flags_add(wide_size_b, x)
+        m.flags_move(0x0Du16)
+        m.charge(56 + 28 + 84 + 84 + 84 + 56 + 56 + 140)
+        m.call(0x01FCEC, 0x028DE0)?
+        let left_in_d3 = m.cpu.d[3].word()
+        m.flags_move(left_in_d3)
+        m.charge(28)
+        if left_in_d3.to_i16() <= 0 {
+            m.charge(56 + 84)
+            return m.jump(code.OBJECT_FREE, 0x028DE4)
+        }
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+    let negative_size_b = negated(size_b.to_u16())
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[1].set_long(negative_size_b.wrapping_add(x).to_u32())
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[7].set_word(0x0D)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.flags_add(negative_size_b, x)
+    m.flags_move(0x0Du16)
+    m.charge(70 + 28 + 84 + 28 + 84 + 84 + 56 + 56 + 140)
+    m.call(0x01FD3C, 0x028E08)?
+    let left_in_d3 = m.cpu.d[3].word()
+    m.flags_move(left_in_d3)
+    m.charge(28)
+    if left_in_d3.to_i16() <= 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x028E0C)
+    }
+    m.charge(70 + 112)
+    m.rts()
+}

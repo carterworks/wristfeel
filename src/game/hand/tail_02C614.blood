@@ -1,0 +1,32 @@
+namespace game
+
+priv const ANIMATIONS_02C614: u32 = 0x02D12E
+
+pub fn routine_68_closing(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let place_1B = m.cpu.a[2].long().wrapping_add(0x1B)
+    let byte_1B = read_byte(mut m, place_1B)
+    m.flags_cmp(byte_1B, 2)
+    m.charge(112)
+    if byte_1B == 2 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C636)
+    }
+    m.charge(56)
+    m.sync(0x02C61C)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 != 0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_02C614)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02C636)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C636)
+}

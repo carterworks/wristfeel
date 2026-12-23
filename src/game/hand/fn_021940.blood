@@ -1,0 +1,150 @@
+namespace game
+
+pub fn routine_684_state_04_walk_and_turn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021940)?
+
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.charge(70 + 84)
+    if contact_countdown == 0 {
+        level_object.STATE.write(mut m, object, 0x0C)
+        m.flags_move(0x0Cu8)
+        m.charge(56 + 112 + 140)
+        m.call(code.OBJECT_DEFEAT, 0x0219B0)?
+        m.charge(70)
+        return patrol_object_move_and_draw(mut m)?
+    }
+    object_slot.TIMER.write(mut m, object, 0x0C)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0x0Cu8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112 + 112)
+    if touch_flags & 1 != 0 {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+        let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+        level_object.X.write(mut m, object, spawn_screen_x)
+        m.flags_move(spawn_screen_x)
+        m.charge(56 + 112 + 140)
+        m.sync(0x0219CE)?
+        let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+        level_object.Y.write(mut m, object, spawn_screen_y)
+        object_slot.ANIMATION.write(mut m, object, 2)
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, velocity_x)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        level_object.STATE.write(mut m, object, 8)
+        m.flags_move(8u8)
+        m.charge(140 + 112 + 140 + 168 + 112 + 70)
+        return patrol_object_move_and_draw(mut m)?
+    }
+    m.refresh_skip(70 + 84 + 70 + 112 + 112 + 70 + 112)
+    let position_x = object_slot.POSITION_X.read(mut m, object)
+    let position_y = object_slot.POSITION_Y.read(mut m, object)
+    m.cpu.d[3].set_long(position_x)
+    m.cpu.d[4].set_long(position_y)
+    m.charge(70 + 112 + 112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0219FE)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.flags_move(y)
+    m.charge(84 + 84 + 126)
+    m.call(code.LEVEL_BLOCK_FLAGS_AT_POINT, 0x021A0A)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+        object_slot.POSITION_X.write(mut m, object, m.cpu.d[3].long())
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let place_13 = object.wrapping_add(0x13)
+    let byte_13 = read_byte(mut m, place_13)
+    let x = level_object.X.read(mut m, object)
+    let wide_byte = byte_13.to_u16()
+    let left_in_d2 = m.cpu.d[2].word()
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(left_in_d2.wrapping_add(wide_byte))
+    m.cpu.d[3].set_long(byte_13.to_u32())
+    m.cpu.d[7].set_word(0x0E)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.flags_add(left_in_d2, wide_byte)
+    m.flags_move(0x0Eu16)
+    m.charge(28 + 84 + 84 + 28 + 56 + 56 + 140)
+    m.call(0x01FBBA, 0x021A2E)?
+    let object = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() < 0 {
+        object_slot.VELOCITY_Y.write(mut m, object, 0)
+        let left_in_d3 = m.cpu.d[3].word()
+        let y = level_object.Y.read(mut m, object)
+        level_object.Y.write(mut m, object, y.wrapping_add(left_in_d3))
+        m.flags_add(y, left_in_d3)
+        m.charge(56 + 112 + 112 + 70)
+    } else {
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        let new_velocity_y = velocity_y.wrapping_add(0x20)
+        m.flags_add(velocity_y, 0x20)
+        m.cpu.d[4].set_word(new_velocity_y)
+        m.charge(70 + 84 + 56 + 56)
+        if new_velocity_y.to_i16() > 0x0800 {
+            m.cpu.d[4].set_word(0x0800)
+            m.charge(56 + 56)
+        } else {
+            m.charge(70)
+        }
+        object_slot.VELOCITY_Y.write(mut m, object, m.cpu.d[4].word())
+        m.charge(84)
+    }
+    let x = level_object.X.read(mut m, object)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.charge(84 + 84)
+    if x.to_i16() <= delay_frames.to_i16() {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+        m.flags_sub(0u16, velocity_x)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.charge(84)
+    if x.to_i16() >= facing.to_i16() {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+        m.flags_sub(0u16, velocity_x)
+        m.charge(56 + 112)
+    } else {
+        m.flags_cmp(x, facing)
+        m.charge(70)
+    }
+    m.sync(0x021A6C)?
+    object_slot.ANIMATION.write(mut m, object, 2)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.charge(112 + 84)
+    if velocity_x.to_i16() >= 0 {
+        object_slot.ANIMATION.write(mut m, object, 4)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.cpu.a[1].set_long(THROWN_OBJECT_ANIMATIONS)
+    m.flags_move(0x020001u32)
+    m.charge(140 + 196 + 56 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x021A98)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x021AA4)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x021AAA)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x021AAA)
+}

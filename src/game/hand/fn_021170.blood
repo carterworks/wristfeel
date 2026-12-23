@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_450_state_08_fall_until_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021170)?
+
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return patrol_object_grabbed_at_spawn_point(mut m)?
+    }
+    m.charge(70 + 140)
+    m.call(0x04AA32, 0x020528)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        object_slot.VELOCITY_Y.write(mut m, object, 0x0400)
+        m.charge(56 + 112 + 70)
+    } else {
+        let left_in_d3 = m.cpu.d[3].word()
+        let y = level_object.Y.read(mut m, object)
+        level_object.Y.write(mut m, object, y.wrapping_add(left_in_d3))
+        level_object.STATE.write(mut m, object, 0x0C)
+        object_slot.VELOCITY_Y.write(mut m, object, 0)
+        m.flags_add(y, left_in_d3)
+        m.charge(70 + 112 + 112 + 112)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(196 + 70)
+    patrol_object_move_and_draw(mut m)?
+}

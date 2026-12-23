@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_51c_dispatch_boss_phase(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x025D42)?
+
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x025D4E)?
+    let facing = object_slot.FACING.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[4].set_long(short_address(ROUTINE_510_PART_STATES.address).wrapping_add(2))
+    m.charge(56 + 84)
+    if facing != 0 {
+        m.cpu.a[4].set_long(short_address(ROUTINE_510_PART_STATES.address).wrapping_add(3))
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let at_a4 = m.cpu.a[4].long()
+    let first_byte = read_byte(mut m, at_a4)
+    m.cpu.d[0].set_byte(first_byte)
+    let new_first_byte = m.cpu.d[0].word() & 0x3F
+    let scaled_first_byte = new_first_byte << 1
+    let scaled_first_byte_2 = scaled_first_byte << 1
+    m.cpu.d[0].set_word(scaled_first_byte_2)
+    m.flags_add(scaled_first_byte, scaled_first_byte)
+    m.charge(56 + 56 + 28 + 28 + 98)
+    m.jump(code.ROUTINE_51C_SLOT_00_INIT.wrapping_add(sign_extended(scaled_first_byte_2)), 0x025D66)
+}

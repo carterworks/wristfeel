@@ -1,0 +1,21 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_02991A: u32 = 0x1D9C06
+priv const SPRITE_ART_02991A: u32 = 0x19041A
+
+pub fn routine_2c8_map_touch_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02991A)?
+
+    m.cpu.d[2].set_long(SPRITE_ART_02991A)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_02991A)
+    m.flags_move(SPRITE_ART_02991A)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x02992C)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x029938)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x02993E)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02993E)
+}

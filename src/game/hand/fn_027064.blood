@@ -1,0 +1,21 @@
+namespace game
+
+priv const BRANCH_OFFSET_BY_SUBPHASE_027064: u32 = 0x027084
+
+pub fn routine_2a0_pick_next_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x027064)?
+
+    let object = m.cpu.a[0].long()
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    let new_subphase = subphase.wrapping_add(1).to_u16() & 7
+    level_object.SUBPHASE.write(mut m, object, new_subphase.to_u8())
+    let entry = BRANCH_OFFSET_BY_SUBPHASE_027064.wrapping_add(sign_extended(new_subphase))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(new_subphase.to_u32())
+    m.cpu.d[0].set_byte(listed)
+    let target = code.ROUTINE_2A0_SUBPHASE_00_SURFACE_ANIMATE_START.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    m.flags_add(subphase, 1)
+    m.flags_move(listed)
+    m.charge(28 + 84 + 28 + 56 + 84 + 98 + 98)
+    m.jump(target, 0x027078)
+}

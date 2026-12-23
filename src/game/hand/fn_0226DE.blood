@@ -1,0 +1,20 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_0226DE: u32 = 0x1D7AA8
+priv const SPRITE_ART_0226DE: u32 = 0x18BB40
+
+pub fn routine_1f0_enter_defeat(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0226DE)?
+
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), 7)
+    m.flags_move(7u8)
+    m.charge(112 + 126)
+    m.call(code.LEVEL_EFFECT_RECORDS_INIT, 0x0226E8)?
+    m.cpu.d[2].set_long(SPRITE_ART_0226DE)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_0226DE)
+    m.flags_move(SPRITE_ART_0226DE)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x0226FA)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0226FA)
+}

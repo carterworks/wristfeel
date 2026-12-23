@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_478_subphase_1c_pause_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x028436)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.FRAME.write(mut m, object, 3)
+    level_object.SUBPHASE.write(mut m, object, 0x20)
+    m.charge(70 + 168 + 112 + 112 + 112)
+    object_enter_state_10_after_8_frames(mut m)?
+}

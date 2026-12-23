@@ -1,0 +1,10 @@
+namespace game
+
+priv const ANIMATIONS_032A32: u32 = 0x032A62
+
+pub fn routine_550_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_032A32)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x032A3E)?
+    routine_550_map_and_draw(mut m)?
+}

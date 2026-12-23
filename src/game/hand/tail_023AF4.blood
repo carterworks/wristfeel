@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_42c_land_and_quake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 0x14)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x20))
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_add(velocity_y, 0x20)
+    m.flags_move(0x010001u32)
+    m.charge(112 + 140 + 196 + 70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x023B68)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x023B74)?
+    m.cpu.d[7].set_byte(0x14)
+    m.flags_move(0x14u8)
+    m.charge(56 + 140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_SET_STATE, 0x023B7E)?
+    QUAKE_ACTIVE.write(mut m, 1)
+    m.cpu.a[2].set_long(short_address(LEVEL_EFFECT_RECORDS))
+    m.flags_move(1u8)
+    m.charge(56 + 84 + 70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x023B90)
+}

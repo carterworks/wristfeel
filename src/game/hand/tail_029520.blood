@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_2d0_hold_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let at_a1 = sign_extended(timer_limit)
+    let first_byte = read_byte(mut m, at_a1)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 84)
+    if first_byte == 2 {
+        level_object.STATE.write(mut m, object, 0x18)
+        m.flags_move(0x18u8)
+        m.charge(56 + 112 + 70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x029542)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x20)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() < 0x20 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x029542)
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x029542)
+}

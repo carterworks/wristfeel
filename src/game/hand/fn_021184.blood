@@ -1,0 +1,24 @@
+namespace game
+
+pub fn routine_450_state_1c_carry_partner_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021184)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(56 + 126)
+        m.call(code.ROUTINE_450_RELEASE_PARTNER, 0x021288)?
+        m.charge(70)
+        return patrol_object_grabbed_at_spawn_point(mut m)?
+    }
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    level_object.SUBPHASE.write(mut m, object, 0)
+    m.flags_add(state, 4)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 112 + 112)
+    routine_450_carry_partner(mut m)?
+}

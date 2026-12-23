@@ -1,0 +1,67 @@
+namespace game
+
+pub fn routine_550_state_4c_leap_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031DFC)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 4)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0xFE00_FA00)
+        m.flags_move(0xFE00_FA00u32)
+        m.charge(56 + 112 + 112 + 168)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x032778)?
+    let object = m.cpu.a[0].long()
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[7].set_word(0x80)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[7].set_word(0x99)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[7].word()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(value))
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(velocity_y, value)
+    m.flags_cmp(0x01B8u16, y)
+    m.cpu.d[0].set_word(0x01B8)
+    m.charge(112 + 56 + 84)
+    if 0x01B8 > y.to_i16() {
+        m.charge(70 + 70)
+        return routine_550_animate_and_draw(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x032794)?
+    level_object.Y.write(mut m, object, 0x01B8)
+    level_object.STATE.write(mut m, object, 0x13)
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x1018)
+    m.cpu.d[0].set_byte(0x30)
+    m.flags_move(0x30u8)
+    m.charge(84 + 112 + 140 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x0327B4)?
+    let object = m.cpu.a[0].long()
+    let screen_x = object_slot.SCREEN_X.read(mut m, object)
+    m.flags_cmp(screen_x, 0xA8)
+    m.charge(112)
+    if screen_x.to_i16() > 0xA8 {
+        m.charge(70 + 70)
+        return routine_550_animate_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x0D)
+    m.flags_move(0x0Du8)
+    m.charge(56 + 112 + 70)
+    routine_550_animate_and_draw(mut m)?
+}

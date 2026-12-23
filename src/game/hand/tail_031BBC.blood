@@ -1,0 +1,111 @@
+namespace game
+
+priv const X_BY_FRAME_031BBC: u32 = 0x031954
+
+pub fn routine_458_held_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.ANIMATION.write(mut m, object, 0)
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    level_object.X.write(mut m, object, spawn_screen_x)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    level_object.Y.write(mut m, object, spawn_screen_y)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    level_object.STATE.write(mut m, object, 0x18)
+    let countdown_reload = read_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    m.flags_move(countdown_reload)
+    m.charge(112 + 112 + 168 + 140 + 140 + 112 + 112 + 84)
+    if countdown_reload == 0 {
+        m.charge(56)
+        m.sync(0x031BEE)?
+        object_slot.ANIMATION.write(mut m, object, 6)
+        m.charge(112 + 70)
+    } else {
+        m.charge(70)
+        m.sync(0x031BF8)?
+        object_slot.ANIMATION.write(mut m, object, 2)
+        m.charge(112)
+    }
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 1 == 0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    object_slot.FRAME_TIMER.write(mut m, object, 0x7F)
+    m.flags_move(0x7Fu8)
+    m.charge(196 + 112 + 126)
+    m.call(code.ROUTINE_458_ANIMATE_AND_DRAW, 0x031C20)?
+    let object = m.cpu.a[0].long()
+    let countdown_reload = read_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    m.charge(84)
+    if countdown_reload == 0 {
+        m.flags_move(countdown_reload)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let frame = object_slot.FRAME.read(mut m, object)
+    let new_frame = frame.wrapping_sub(7)
+    m.cpu.d[0].set_long(new_frame.to_u32())
+    m.charge(56 + 28 + 84 + 28)
+    if frame.to_i8() < 7 {
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        m.flags_sub(frame, 7)
+        m.flags_move(timer_limit)
+        m.cpu.d[0].set_long(timer_limit.to_u32())
+        m.charge(70 + 84)
+        if timer_limit == 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let at_a1 = sign_extended(timer_limit)
+        write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(at_a1), 1)
+        m.cpu.a[1].set_long(at_a1)
+        m.flags_move(1u8)
+        m.charge(56 + 28 + 112 + 112)
+        return m.rts()
+    }
+    let wide_frame = new_frame.to_u16()
+    let scaled_frame = wide_frame << 3
+    m.cpu.d[0].set_long(scaled_frame.to_u32())
+    m.flags_move(scaled_frame)
+    m.cpu.c.set(wide_frame >> 13 & 1 != 0)
+    m.cpu.x.set(wide_frame >> 13 & 1 != 0)
+    m.charge(56 + 42 + 42)
+    m.sync(0x031C32)?
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let at_a1 = X_BY_FRAME_031BBC
+    let entry = at_a1.wrapping_add(sign_extended(scaled_frame))
+    let listed = read_word(mut m, entry)
+    let new_x = x.wrapping_add(listed)
+    let entry = at_a1.wrapping_add(sign_extended(scaled_frame)).wrapping_add(2)
+    let listed = read_word(mut m, entry)
+    let new_y = y.wrapping_add(listed)
+    let entry = at_a1.wrapping_add(sign_extended(scaled_frame)).wrapping_add(4)
+    let listed_3 = read_byte(mut m, entry)
+    let at_a2 = sign_extended(timer_limit)
+    let place_05 = at_a2.wrapping_add(5)
+    write_byte(mut m, place_05, listed_3)
+    let entry = at_a1.wrapping_add(sign_extended(scaled_frame)).wrapping_add(5)
+    let listed_4 = read_byte(mut m, entry)
+    let place_03 = at_a2.wrapping_add(3)
+    write_byte(mut m, place_03, listed_4)
+    let place_20 = at_a2.wrapping_add(0x20)
+    write_word(mut m, place_20, new_x)
+    let place_24 = at_a2.wrapping_add(0x24)
+    write_word(mut m, place_24, new_y)
+    m.cpu.d[1].set_word(new_x)
+    m.cpu.d[2].set_word(new_y)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(at_a2)
+    m.flags_add(y, listed)
+    m.flags_move(new_y)
+    m.charge(84 + 84 + 84 + 84 + 98 + 98 + 154 + 154 + 84 + 84 + 112)
+    m.rts()
+}

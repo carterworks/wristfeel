@@ -1,0 +1,69 @@
+namespace game
+
+pub fn routine_5c_find_chase_target(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03439E)?
+
+    object_slot.TIMER_LIMIT.write(mut m, m.cpu.a[0].long(), 0)
+    m.cpu.d[7].set_long(1)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.cpu.a[2].set_long(short_address(LINKED_PART_OBJECT_3.address))
+    m.flags_move(0u16)
+    m.charge(28 + 112 + 56 + 56)
+    while true {
+        m.sync(0x0343AE)?
+        let at_a2 = m.cpu.a[2].long()
+        let first_word = read_word(mut m, at_a2)
+        m.charge(56)
+        if first_word != 0 {
+            let at_a2 = sign_extended(first_word)
+            let place_20 = at_a2.wrapping_add(0x20)
+            let word_20 = read_word(mut m, place_20)
+            let x = level_object.X.read(mut m, m.cpu.a[1].long())
+            let new_word = word_20.wrapping_sub(x)
+            m.cpu.d[0].set_word(new_word)
+            m.cpu.a[2].set_long(at_a2)
+            m.charge(56 + 56 + 84 + 84)
+            if word_20.to_i16() <= x.to_i16() {
+                m.cpu.d[0].set_word(negated(new_word))
+                m.flags_sub(0u16, new_word)
+                m.charge(56 + 28)
+            } else {
+                m.flags_sub(word_20, x)
+                m.charge(70)
+            }
+            let word = m.cpu.d[0].word()
+            m.flags_cmp(word, 0x50)
+            m.charge(56)
+            if word.to_i16() <= 0x50 {
+                m.charge(56)
+                break
+            }
+            m.charge(70)
+        } else {
+            m.flags_move(first_word)
+            m.charge(70)
+        }
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[2].set_long(short_address(GAMEPLAY_SHARED_COUNTER_1.address))
+        m.charge(56)
+        if remaining == 0xFFFF {
+            m.cpu.d[0].set_word(1)
+            m.flags_move(1u16)
+            m.charge(98 + 56 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    level_object.SUBSTATE.write(mut m, object, 0x0C)
+    let value = m.cpu.a[2].word()
+    object_slot.TIMER_LIMIT.write(mut m, object, value)
+    m.flags_move(value)
+    m.charge(112 + 84 + 126)
+    m.call(code.ROUTINE_5C_SCENE_A_CHASE_START, 0x0343D4)?
+    m.cpu.d[0].set_word(0)
+    m.flags_move(0u16)
+    m.charge(56 + 112)
+    m.rts()
+}

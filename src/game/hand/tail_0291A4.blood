@@ -1,0 +1,12 @@
+namespace game
+
+pub fn routine_470_shoot_move_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_SINK_THEN_BRAKE_Y, 0x0291AA)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0291B0)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    object_touch_and_draw(mut m)?
+}

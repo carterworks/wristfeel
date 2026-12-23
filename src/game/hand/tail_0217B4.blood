@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_454_patrol_right(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(blink_mask, 0x0140)
+    m.charge(112)
+    if blink_mask.to_i16() < 0x0140 {
+        m.charge(70)
+        m.sync(0x0217CA)?
+        m.charge(70)
+        return patrol_object_patrol(mut m)?
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x0217C2)?
+    if !m.cpu.z.is_set() {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0217C4)
+    }
+    m.charge(70)
+    m.sync(0x0217CA)?
+    m.charge(70)
+    patrol_object_patrol(mut m)?
+}

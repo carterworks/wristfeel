@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_30_state_1c_dash_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023452)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(0xFD00)
+    m.charge(70 + 56 + 112)
+    if flags & 0x80 != 0 {
+        let value = m.cpu.d[0].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.flags_move(0xFD00u16)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x023510)?
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[0].word())
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
+    object_slot.ANIMATION.write(mut m, object, 8)
+    state_timer_object.STATE_FRAMES.write(mut m, object, 0)
+    m.flags_add(state, 4)
+    m.charge(84 + 112 + 112 + 112 + 112 + 112 + 112)
+    routine_30_dash_until_wall(mut m)?
+}

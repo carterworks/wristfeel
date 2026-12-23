@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_408_state_10_rest_open(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03584C)?
+
+    let object = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, object)
+    player_object_layout.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.DELAY_FRAMES.write(mut m, object, 0x78)
+        PLAYER_ACTION_PHASE.write(mut m, 2)
+        OBJECT_REMOVE_PENDING.write(mut m, 0)
+        m.flags_move(0u8)
+        m.charge(84 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(0x036CC2, 0x035A70)?
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.flags_sub(delay_frames, 1)
+    m.charge(112)
+    if new_delay_frames == 0 {
+        player_object_layout.STATE.write(mut m, object, 3)
+        m.flags_move(3u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(0x03600A, 0x035A80)?
+    m.charge(70)
+    routine_408_copy_fixed_position(mut m)?
+}

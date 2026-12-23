@@ -1,0 +1,63 @@
+namespace game
+
+pub fn routine_514_knocked_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let screen_x = object_slot.SCREEN_X.read(mut m, object)
+    let new_screen_x = screen_x.wrapping_sub(0x0330)
+    m.flags_sub(screen_x, 0x0330)
+    m.cpu.d[0].set_word(new_screen_x)
+    m.charge(84 + 56)
+    if new_screen_x.to_i16() < 0 {
+        m.charge(70)
+        return routine_514_knocked_stop_x(mut m)?
+    }
+    m.flags_cmp(new_screen_x, 0x0410)
+    m.charge(56 + 56)
+    if new_screen_x.to_i16() > 0x0410 {
+        m.charge(56)
+        return routine_514_knocked_stop_x(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x025BF8)?
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_move(velocity_y)
+    m.charge(84)
+    if velocity_y.to_i16() >= 0 {
+        let routine_514_base_y = ROUTINE_514_BASE_Y.read(mut m)
+        let y = level_object.Y.read(mut m, object)
+        m.flags_cmp(routine_514_base_y, y)
+        m.cpu.d[0].set_word(routine_514_base_y)
+        m.charge(56 + 84 + 84)
+        if routine_514_base_y.to_i16() > y.to_i16() {
+            m.charge(70 + 140)
+            m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x025C30)?
+            let object_2 = m.cpu.a[0].long()
+            let velocity_y = object_slot.VELOCITY_Y.read(mut m, object_2)
+            object_slot.VELOCITY_Y.write(mut m, object_2, velocity_y.wrapping_add(0x40))
+            m.flags_add(velocity_y, 0x40)
+            m.charge(140 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025C36)
+        }
+        level_object.Y.write(mut m, object, routine_514_base_y)
+        ROUTINE_510_PART_STATES.write(mut m, 0x0202_0202)
+        let state = level_object.STATE.read(mut m, object)
+        m.flags_cmp(state, 0x82)
+        m.charge(56 + 84 + 168 + 112)
+        if state != 0x82 {
+            m.charge(70 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025C24)
+        }
+        ROUTINE_510_PART_STATES.write(mut m, 0x0B0B_0B0B)
+        m.flags_move(0x0B0B_0B0Bu32)
+        m.charge(56 + 168 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025C24)
+    }
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x025C30)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x40))
+    m.flags_add(velocity_y, 0x40)
+    m.charge(140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025C36)
+}

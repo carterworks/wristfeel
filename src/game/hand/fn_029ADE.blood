@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_2d4_part_index_08_drift_level_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029ADE)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 0x10)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 4)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 112 + 112 + 112)
+    m.sync(0x029BFE)?
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(168 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_2d4_held_start(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() >= 0x60 {
+        level_object.STATE.write(mut m, object, 4)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(PLAYER_OBJECT))
+    write_long(mut m, object_slot.VELOCITY_X.of(object), velocity_x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(velocity_x)
+    m.charge(56 + 196 + 140)
+    m.call(code.LAYOUT_REGION_STOP_AT_EDGES, 0x029C30)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x029C36)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    routine_2d4_animate_touch_and_draw(mut m)?
+}

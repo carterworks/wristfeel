@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_5c_guard_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x033C6E)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.charge(84)
+    if contact_countdown.to_i8() > 0 {
+        let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+        m.charge(70 + 112)
+        if touch_flags & 1 != 0 {
+            m.charge(70)
+            return routine_5c_guard_animate_and_draw(mut m)?
+        }
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.charge(56 + 112)
+        return routine_5c_guard_animate_and_draw(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 0x18)
+    m.cpu.d[0].set_byte(0xE1)
+    m.flags_move(0xE1u8)
+    m.charge(56 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x033C84)?
+    m.charge(70)
+    routine_5c_guard_animate_and_draw(mut m)?
+}

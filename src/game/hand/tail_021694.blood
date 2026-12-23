@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_454_path_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let place_35 = m.cpu.a[0].long().wrapping_add(0x35)
+    let byte_35 = read_byte(mut m, place_35)
+    m.cpu.d[0].set_long(byte_35.to_u32())
+    m.flags_move(byte_35)
+    m.charge(28 + 84 + 98)
+    m.jump(code.ROUTINE_454_SLOT_00_FLY_LEFT_START.wrapping_add(sign_extended(byte_35.to_u16())), 0x02169A)
+}

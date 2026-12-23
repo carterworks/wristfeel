@@ -1,0 +1,57 @@
+namespace game
+
+pub fn routine_52c_spawn_debris(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026122)?
+
+    let scene_3_player_trail_place = SCENE_3_PLAYER_TRAIL + 5
+    write_byte(mut m, scene_3_player_trail_place, 0)
+    m.cpu.d[5].set_long(0x13)
+    m.cpu.d[7].set_long(1)
+    m.flags_move(1u32)
+    m.charge(112 + 28 + 28)
+    while true {
+        m.sync(0x02612C)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x026136)?
+        if m.cpu.z.is_set() {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(56 + 126)
+        m.call(0x02615C, 0x02613C)?
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.cpu.d[5].set_word(remaining)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[5].set_long(9)
+    m.cpu.d[7].set_word(0x80)
+    m.flags_move(0x80u16)
+    m.charge(28 + 56)
+    while true {
+        m.sync(0x026146)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x026150)?
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        m.charge(56 + 126)
+        m.call(0x0261EA, 0x026156)?
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.cpu.d[5].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_4e4_state_08_defeated(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x034C32)?
+
+    let action = object_slot.ACTION.read(mut m, m.cpu.a[0].long())
+    m.flags_move(action)
+    m.charge(70 + 84)
+    if action == 0 {
+        m.charge(56 + 84)
+        return thrown_object_leave_screen(mut m)?
+    }
+    m.charge(70 + 140)
+    m.call(code.THROWN_OBJECT_FLICKER_STEP, 0x0350AC)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, 0x0101)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0x0101u16)
+    m.charge(56 + 84 + 84 + 112)
+    m.rts()
+}

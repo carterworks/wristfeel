@@ -1,0 +1,84 @@
+namespace game
+
+priv const SCRIPT_02EFDC: u32 = 0x1FAE2C
+
+pub fn routine_1ac_debris_fly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02EFDC)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_02EFDC)
+        object_slot.FLAGS.write(mut m, object, 0x10)
+        object_slot.FRAME.write(mut m, object, 0)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        object_slot.TILE_BASE.write(mut m, object, 0x040E)
+        m.flags_move(0x040Eu16)
+        m.charge(84 + 168 + 112 + 112 + 112 + 112)
+        m.sync(0x02F004)?
+        object_slot.LAYER.write(mut m, object, 1)
+        object_slot.STEP_OFFSET.write(mut m, object, 0x15)
+        object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        let sprite_list1_frame_timer = read_word(mut m, SPRITE_LIST1_FRAME_TIMER.address)
+        level_object.Y.write(mut m, object, sprite_list1_frame_timer)
+        let y = level_object.Y.read(mut m, object)
+        level_object.Y.write(mut m, object, y.wrapping_add(0x20))
+        m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+        m.cpu.a[5].set_long(sign_extended(timer_limit))
+        m.flags_add(y, 0x20)
+        m.charge(112 + 112 + 112 + 56 + 84 + 140 + 140 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x02F030)?
+        let object_2 = m.cpu.a[0].long()
+        let left_in_d0 = m.cpu.d[0].word()
+        let new_left_in_d0 = m.cpu.d[0].word() & 0x03FF
+        let new_left_in_d0_2 = new_left_in_d0.wrapping_sub(0x01FF)
+        object_slot.VELOCITY_X.write(mut m, object_2, new_left_in_d0_2)
+        object_slot.VELOCITY_Y.write(mut m, object_2, 0xF800)
+        let new_left_in_d0 = left_in_d0 & 0x1F
+        let new_left_in_d0_4 = new_left_in_d0.wrapping_sub(0x0F)
+        let position_x = object_slot.POSITION_X.read(mut m, m.cpu.a[5].long())
+        object_slot.POSITION_X.write(mut m, object_2, position_x)
+        let x = level_object.X.read(mut m, object_2)
+        level_object.X.write(mut m, object_2, x.wrapping_add(new_left_in_d0_4))
+        let new_left_in_d0 = new_left_in_d0_2 & 0xFF
+        m.flags_add(x, new_left_in_d0_4)
+        m.flags_cmp(new_left_in_d0, 0x55)
+        m.cpu.d[0].set_word(new_left_in_d0)
+        m.cpu.d[1].set_long(7)
+        m.charge(28 + 56 + 56 + 84 + 112 + 56 + 56 + 196 + 112 + 28 + 56 + 56)
+        if new_left_in_d0.to_i16() > 0x55 {
+            m.cpu.d[1].set_long(6)
+            m.flags_move(6u32)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x02F064)?
+        object_slot.FRAME.write(mut m, object_2, m.cpu.d[1].byte())
+        object_slot.DELAY_FRAMES.write(mut m, object_2, 0x22)
+        m.charge(84 + 112)
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.flags_sub(delay_frames, 1)
+    m.charge(112)
+    if new_delay_frames == 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x02F074)
+    }
+    m.charge(70 + 140)
+    m.call(code.OBJECT_DRAW_LIST_ADD, 0x02F080)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x78))
+    m.flags_add(velocity_y, 0x78)
+    m.charge(140 + 84)
+    m.jump(code.OBJECT_INTEGRATE_VELOCITY, 0x02F086)
+}

@@ -1,0 +1,14 @@
+namespace game
+
+pub fn routine_564_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03320C)?
+
+    let object = m.cpu.a[0].long()
+    let linked_part_object_3 = LINKED_PART_OBJECT_3.read(mut m)
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_long(state.to_u32())
+    m.cpu.a[5].set_long(sign_extended(linked_part_object_3))
+    m.flags_move(state)
+    m.charge(84 + 28 + 84 + 98)
+    m.jump(code.ROUTINE_564_STATE_00_CIRCLE_BOSS.wrapping_add(sign_extended(state.to_u16())), 0x033216)
+}

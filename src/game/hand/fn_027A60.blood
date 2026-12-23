@@ -1,0 +1,45 @@
+namespace game
+
+pub fn routine_488_state_10_swim_to_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x027A60)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56)
+        m.sync(0x027B48)?
+        m.charge(70)
+        return routine_488_held_start(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x027B4C)?
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    let new_gameplay_shared_value = gameplay_shared_value.wrapping_add(0x20)
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(gameplay_shared_value, 0x20)
+    m.flags_cmp(new_gameplay_shared_value, y)
+    m.cpu.d[0].set_word(new_gameplay_shared_value)
+    m.charge(84 + 56 + 84)
+    if new_gameplay_shared_value.to_i16() >= y.to_i16() {
+        m.charge(56)
+        m.sync(0x027B5A)?
+        object_slot.VELOCITY_Y.write(mut m, object, 0x0200)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x10 {
+        level_object.STATE.write(mut m, object, 0x0C)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    routine_488_animate_move_and_draw(mut m)?
+}

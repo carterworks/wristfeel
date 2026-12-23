@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_408_state_18_pull_player_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035854)?
+
+    let object = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, object)
+    player_object_layout.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        LEVEL_PAN_MODE.write(mut m, 0xFFFF)
+        let object_screen_x = OBJECT_SCREEN_X.read(mut m)
+        LEVEL_PAN_TARGET_X.write(mut m, object_screen_x)
+        let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+        let new_object_screen_y = object_screen_y.wrapping_sub(0x20)
+        m.cpu.d[0].set_word(new_object_screen_y)
+        m.flags_sub(object_screen_y, 0x20)
+        m.charge(84 + 140 + 84 + 112 + 84 + 56)
+        m.sync(0x035ACC)?
+        LEVEL_PAN_TARGET_Y.write(mut m, new_object_screen_y)
+        object_slot.DELAY_FRAMES.write(mut m, object, 0x0168)
+        write_long(mut m, SAVED_CAMERA_Y.address, 0x020000)
+        level_object.SUBSTATE.write(mut m, object, 0)
+        object_slot.STATE_SCRATCH_B.write(mut m, object, 0x2F)
+        m.cpu.d[0].set_byte(0x51)
+        m.flags_move(0x51u8)
+        m.charge(112 + 112 + 168 + 112 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x035AF6)?
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(substate)
+    let new_substate = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_substate)
+    m.flags_move(new_substate)
+    m.charge(84 + 56 + 98)
+    m.jump(code.ROUTINE_408_SUBSTATE_00_PULL_RAMP_UP.wrapping_add(sign_extended(new_substate)), 0x035AFE)
+}

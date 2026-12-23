@@ -1,0 +1,11 @@
+namespace game
+
+priv const LIST_FOR_PATROL_OBJECT_STEER: u32 = 0x0218C6
+
+pub fn routine_418_slot_10_patrol_steer(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020642)?
+
+    m.cpu.a[1].set_long(LIST_FOR_PATROL_OBJECT_STEER)
+    m.charge(70 + 84 + 70)
+    patrol_object_steer(mut m)?
+}

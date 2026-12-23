@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_464_substate_10_set_countdown_entry_2(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0301D8)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let at_a1 = short_address(LEVEL_EVENT_LATCH.address)
+    let entry = at_a1.wrapping_add(sign_extended(substate.to_u16()))
+    let listed_level_event_latch = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.a[1].set_long(short_address(LEVEL_EVENT_LATCH.address))
+    m.charge(70 + 56 + 28 + 84 + 126)
+    if listed_level_event_latch != 1 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let entry = at_a1.wrapping_add(sign_extended(substate.to_u16()))
+    write_byte(mut m, entry, 2)
+    let entry = short_address(LEVEL_EVENT_LATCH.address).wrapping_add(sign_extended(substate.to_u16()))
+    let listed_level_event_latch = read_byte(mut m, entry)
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), listed_level_event_latch)
+    m.flags_move(listed_level_event_latch)
+    m.charge(70 + 126 + 154)
+    m.sync(0x030272)?
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.charge(112)
+    routine_464_wait_for_latch_change(mut m)?
+}

@@ -1,0 +1,36 @@
+namespace game
+
+priv const SCRIPT_029650: u32 = 0x1F78BE
+
+pub fn routine_2c8_slot_00_init_with_children(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029650)?
+
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_2C8_FREE_WHEN_AREA_FLAG_CLEAR, 0x029948)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let frame = object_slot.FRAME.read(mut m, object)
+    level_object.SUBPHASE.write(mut m, object, frame)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_029650)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.LAYER.write(mut m, object, 2)
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(4u8)
+    m.charge(70 + 140 + 168 + 140 + 112 + 112)
+    m.sync(0x02996C)?
+    object_slot.STEP_OFFSET.write(mut m, object, 0x25)
+    object_slot.TIMER.write(mut m, object, 0x20)
+    object_slot.FRAME.write(mut m, object, 1)
+    object_slot.SPRITE_RECORD.write(mut m, object, 0xE820)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 112 + 112 + 112 + 126)
+    m.call(code.ROUTINE_2C8_SPAWN_CHILDREN, 0x02998E)?
+    m.charge(84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x02998E)
+}

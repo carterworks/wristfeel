@@ -1,0 +1,34 @@
+namespace game
+
+priv const LISTED_BY_PART_OBJECT: u32 = 0x031F54
+
+pub fn routine_550_state_08_choose_next_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031DB8)?
+
+    let object = m.cpu.a[0].long()
+    let part_object_0 = PART_OBJECT_0.read(mut m)
+    PART_OBJECT_0.write(mut m, part_object_0.wrapping_add(1))
+    let at_a2 = LISTED_BY_PART_OBJECT
+    let entry = at_a2.wrapping_add(sign_extended(part_object_0))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(part_object_0)
+    m.flags_add(part_object_0, 1)
+    m.flags_move(listed)
+    m.cpu.d[0].set_byte(listed)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(70 + 84 + 84 + 112 + 98)
+    if listed.to_i8() < 0 {
+        PART_OBJECT_0.write(mut m, 0)
+        m.cpu.d[0].set_byte(5)
+        m.flags_move(0u16)
+        m.charge(56 + 56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x031F46)?
+    level_object.STATE.write(mut m, object, m.cpu.d[0].byte())
+    bob_object.Y.write(mut m, object, 0x0172)
+    m.flags_move(0x0172u16)
+    m.charge(84 + 112 + 70)
+    routine_550_animate_and_draw(mut m)?
+}

@@ -1,0 +1,66 @@
+namespace game
+
+priv const ANIMATIONS_02E9D8: u32 = 0x02EA5A
+
+pub fn routine_1b4_slot_0c_fall_through_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02E9D8)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.VELOCITY_Y.write(mut m, object, 0xFC00)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let screen_x = object_slot.SCREEN_X.read(mut m, object)
+    let new_screen_x = screen_x.wrapping_sub(0x60)
+    m.flags_sub(screen_x, 0x60)
+    m.cpu.d[0].set_word(new_screen_x)
+    m.charge(84 + 56)
+    if new_screen_x.to_i16() < 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x02EB14)
+    }
+    m.flags_cmp(new_screen_x, 0x0180)
+    m.charge(56 + 56)
+    if new_screen_x.to_i16() > 0x0180 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x02EB14)
+    }
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02EB20)?
+    let object = m.cpu.a[0].long()
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[7].set_word(0x58)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[7].set_word(0x69)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[7].word()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(value))
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(velocity_y, value)
+    m.flags_cmp(0x02BCu16, y)
+    m.cpu.d[0].set_word(0x02BC)
+    m.charge(112 + 56 + 84)
+    if 0x02BC <= y.to_i16() {
+        level_object.Y.write(mut m, object, 0x02BC)
+        level_object.STATE.write(mut m, object, 0x0C)
+        m.flags_move(0x0Cu8)
+        m.charge(56 + 84 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_02E9D8)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02EB52)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02EB52)
+}

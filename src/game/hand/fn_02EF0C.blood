@@ -1,0 +1,81 @@
+namespace game
+
+priv const SCRIPT_02EF0C: u32 = 0x1FAE2C
+priv const LISTED_BY_STATE_02EF0C: u32 = 0x02EF88
+priv const ANIMATIONS_02EF0C: u32 = 0x02EFA8
+
+pub fn routine_1b0_mirror_owner_flickering(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02EF0C)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_02EF0C)
+        object_slot.FLAGS.write(mut m, object, 0x10)
+        object_slot.FRAME.write(mut m, object, 0)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        object_slot.TILE_BASE.write(mut m, object, 0x440E)
+        object_slot.LAYER.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(84 + 168 + 112 + 112 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02EF3A)?
+    let object_draw_enable = read_word(mut m, OBJECT_DRAW_ENABLE.address)
+    let at_a5 = sign_extended(object_draw_enable)
+    let state = level_object.STATE.read(mut m, at_a5)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let entry = LISTED_BY_STATE_02EF0C.wrapping_add(sign_extended(new_state))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_state)
+    m.flags_move(listed)
+    m.cpu.d[0].set_byte(listed)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(84 + 84 + 56 + 98)
+    if listed == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x02EF4E)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(140)
+    if flags & 2 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let position_x = object_slot.POSITION_X.read(mut m, at_a5)
+    object_slot.POSITION_X.write(mut m, object, position_x)
+    let position_y = object_slot.POSITION_Y.read(mut m, at_a5)
+    object_slot.POSITION_Y.write(mut m, object, position_y)
+    let flags = object_slot.FLAGS.read(mut m, at_a5)
+    m.cpu.d[0].set_word(0x20)
+    m.charge(70 + 196 + 196 + 56 + 112)
+    if flags & 0x80 != 0 {
+        let value = m.cpu.d[0].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.flags_move(0x20u16)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x02EF72)?
+    let negative = m.cpu.d[0].word()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(negative))
+    m.cpu.a[1].set_long(ANIMATIONS_02EF0C)
+    m.flags_add(x, negative)
+    m.charge(112 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02EF82)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02EF82)
+}

@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_514_slot_1c_bob_without_turning(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x025898)?
+
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_514_BOB_Y, 0x0259C8)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0259C8)
+}

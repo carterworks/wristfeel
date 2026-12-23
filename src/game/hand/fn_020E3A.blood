@@ -1,0 +1,24 @@
+namespace game
+
+pub fn routine_4f0_state_10_patrol(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020E3A)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return patrol_object_grabbed_at_spawn_point(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x020446)?
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.charge(84)
+    if substate == 0 {
+        m.charge(70)
+        return patrol_object_walk_between_bounds(mut m)?
+    }
+    m.charge(56 + 70)
+    patrol_object_walk_on_floor(mut m)?
+}

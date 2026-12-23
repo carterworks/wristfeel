@@ -1,0 +1,24 @@
+namespace game
+
+priv const ANIMATIONS_0344DC: u32 = 0x034790
+
+pub fn routine_5c_substate_08_scene_b_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0344DC)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 112)
+    if flags & 4 != 0 {
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_0344DC)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x03457A)?
+    m.charge(70)
+    routine_5c_draw(mut m)?
+}

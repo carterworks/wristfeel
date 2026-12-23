@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_510_hurt_bounce_off_side(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    let negative_velocity_x = negated(velocity_x)
+    object_slot.VELOCITY_X.write(mut m, object, negative_velocity_x)
+    m.cpu.d[0].set_word(negative_velocity_x)
+    m.cpu.d[0].set_byte(0x2A)
+    m.flags_sub(0u16, velocity_x)
+    m.flags_move(0x2Au8)
+    m.charge(84 + 28 + 84 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x02551C)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x025522)?
+    m.charge(70)
+    routine_510_animate_and_draw(mut m)?
+}

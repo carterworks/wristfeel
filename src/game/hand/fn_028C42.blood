@@ -1,0 +1,40 @@
+namespace game
+
+priv const Y_BY_SUBSTATE: u32 = 0x028CC2
+
+pub fn routine_474_state_00_init_beside_parent(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x028C42)?
+
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_470_INIT, 0x028C90)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(0x10)
+    m.cpu.d[1].set_word(0xFEE0)
+    m.charge(56 + 56 + 112)
+    if flags & 0x80 != 0 {
+        let value = m.cpu.d[0].word()
+        let value_2 = m.cpu.d[1].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.cpu.d[1].set_word(negated(value_2))
+        m.charge(56 + 28 + 28)
+    } else {
+        m.charge(70)
+    }
+    let negative = m.cpu.d[0].word()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_sub(negative))
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(4))
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[1].word())
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let scaled_substate = substate.to_u16() << 1
+    let entry = Y_BY_SUBSTATE.wrapping_add(sign_extended(scaled_substate))
+    let listed = read_word(mut m, entry)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(listed))
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.flags_add(y, listed)
+    m.charge(112 + 112 + 84 + 28 + 84 + 28 + 98 + 112 + 112)
+    m.rts()
+}

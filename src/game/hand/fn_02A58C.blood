@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_4a8_state_10_bounce_around(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02A58C)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x02A970)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return counted_group_object_held_start(mut m)?
+    }
+    m.charge(70 + 126)
+    m.call(code.PATROL_OBJECT_BOUNCE_AT_BOUNDS, 0x02A980)?
+    m.charge(126)
+    m.call(code.OBJECT_KEEP_BELOW_SHARED_Y_PLUS_20, 0x02A984)?
+    m.charge(70)
+    counted_group_object_animate_and_draw(mut m)?
+}

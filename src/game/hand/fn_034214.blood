@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_5c_ambush_stop(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x034214)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
+    write_byte(mut m, object_slot.COUNTDOWN.of(object), countdown.wrapping_add(4))
+    object_slot.FRAME.write(mut m, object, 0)
+    m.flags_add(countdown, 4)
+    m.charge(168 + 112 + 112 + 112)
+    routine_5c_ambush_blink(mut m)?
+}

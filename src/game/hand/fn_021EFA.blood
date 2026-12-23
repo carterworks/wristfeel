@@ -1,0 +1,72 @@
+namespace game
+
+priv const STATE_BY_RANDOM_VALUE: u32 = 0x02201E
+
+pub fn routine_6d4_state_08_choose_next_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021EFA)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x021FC2)?
+    let level_script_flags = LEVEL_SCRIPT_FLAGS.read(mut m)
+    m.charge(112)
+    if level_script_flags & 0x40 == 0 {
+        let state = level_object.STATE.read(mut m, m.cpu.a[1].long())
+        m.cpu.d[0].set_byte(state)
+        let new_state = m.cpu.d[0].word() & 0x7F
+        m.cpu.d[0].set_word(new_state)
+        m.charge(56 + 84 + 56 + 56)
+        if new_state.to_u8() == 0x14 {
+            level_object.STATE.write(mut m, object, 0x28)
+            m.flags_move(0x28u8)
+            m.charge(56 + 112 + 70)
+            return routine_6d4_animate_and_draw(mut m)?
+        }
+        let random_value = RANDOM_VALUE.read(mut m)
+        let new_random_value = random_value.to_u16() & 7
+        m.cpu.d[0].set_long(random_value)
+        m.cpu.d[0].set_word(new_random_value)
+        m.charge(70 + 112 + 56)
+        if new_random_value != 0 {
+            level_object.STATE.write(mut m, object, 0x14)
+            m.flags_move(0x14u8)
+            m.charge(56 + 112 + 70)
+            return routine_6d4_animate_and_draw(mut m)?
+        }
+        level_object.STATE.write(mut m, object, 0x20)
+        m.flags_move(0x20u8)
+        m.charge(70 + 112 + 70)
+        return routine_6d4_animate_and_draw(mut m)?
+    }
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(0x1DF8)
+    m.charge(70 + 56 + 84)
+    if 0x1DF8 <= x.to_i16() {
+        let random_value = RANDOM_VALUE.read(mut m)
+        let new_random_value = random_value.to_u16() & 7
+        m.cpu.d[0].set_long(random_value)
+        let entry = STATE_BY_RANDOM_VALUE.wrapping_add(sign_extended(new_random_value))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_word(new_random_value)
+        level_object.STATE.write(mut m, object, listed)
+        m.cpu.d[0].set_byte(listed)
+        m.flags_move(listed)
+        m.charge(56 + 112 + 56 + 98 + 84 + 70)
+        return routine_6d4_animate_and_draw(mut m)?
+    }
+    let random_value = RANDOM_VALUE.read(mut m)
+    let new_random_value = random_value.to_u16() & 1
+    m.cpu.d[0].set_long(random_value)
+    m.cpu.d[0].set_word(new_random_value)
+    m.charge(70 + 112 + 56)
+    if new_random_value != 0 {
+        level_object.STATE.write(mut m, object, 0x18)
+        m.flags_move(0x18u8)
+        m.charge(56 + 112 + 70)
+        return routine_6d4_animate_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x1C)
+    m.flags_move(0x1Cu8)
+    m.charge(70 + 112 + 70)
+    routine_6d4_animate_and_draw(mut m)?
+}

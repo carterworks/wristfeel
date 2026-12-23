@@ -1,0 +1,16 @@
+namespace game
+
+priv const ANIMATIONS_029D68: u32 = 0x02AA2C
+
+pub fn routine_2d4_animate_touch_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_029D68)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x029D74)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x029D80)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x029D86)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x029D86)
+}

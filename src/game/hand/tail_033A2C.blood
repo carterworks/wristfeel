@@ -1,0 +1,36 @@
+namespace game
+
+priv const ANIMATIONS_033A2C: u32 = 0x0347D6
+
+pub fn routine_54_shake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_sub(0u16, velocity_x)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_54_held_start(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 8)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() >= 8 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_033A2C)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x033A56)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x033A5C)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    m.jump(code.OBJECT_MAP_TOUCH_AND_DRAW, 0x033A66)
+}

@@ -1,0 +1,122 @@
+namespace game
+
+pub fn routine_1f0_run_with_health(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02263E)?
+
+    let object = m.cpu.a[0].long()
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    m.flags_cmp(level_script_step, 3)
+    m.charge(112)
+    if level_script_step == 3 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    let first_word = read_word(mut m, at_a3)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(70 + 84 + 56)
+    if first_word != 0 {
+        let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, object)
+        write_word(mut m, at_a3, signal_flags)
+        LEVEL_EFFECT_RECORD_MODE.write(mut m, 4)
+        OBJECT_SCREEN_Y.write(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 112 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x022660)
+    }
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let swing_arm_pivot_y_place = SWING_ARM_PIVOT_Y.address + 1
+    write_byte(mut m, swing_arm_pivot_y_place, contact_countdown)
+    m.cpu.d[0].set_byte(contact_countdown)
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.flags_move(contact_countdown)
+    m.charge(70 + 84 + 84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x02267A)?
+    let object = m.cpu.a[0].long()
+    let scene_3_moving_y = SCENE_3_MOVING_Y.read(mut m)
+    m.cpu.a[5].set_long(short_address(LEVEL_EFFECT_RECORDS))
+    m.charge(56 + 84)
+    if scene_3_moving_y != 0 {
+        SCENE_3_MOVING_Y.write(mut m, scene_3_moving_y.wrapping_sub(1))
+        m.flags_sub(scene_3_moving_y, 1)
+        m.charge(56 + 112)
+    } else {
+        m.flags_move(scene_3_moving_y)
+        m.charge(70)
+    }
+    m.sync(0x022688)?
+    let level_effect_record_mode = LEVEL_EFFECT_RECORD_MODE.read(mut m)
+    m.charge(112)
+    if level_effect_record_mode != 0x10 {
+        let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+        let place_37 = object.wrapping_add(0x37)
+        let byte_37 = read_byte(mut m, place_37)
+        m.cpu.d[0].set_byte(contact_countdown)
+        m.charge(84 + 84 + 84)
+        if contact_countdown != byte_37 {
+            let place_37 = object.wrapping_add(0x37)
+            write_byte(mut m, place_37, contact_countdown)
+            m.flags_move(contact_countdown)
+            m.charge(56 + 84)
+            if contact_countdown == 0 {
+                m.charge(70)
+                return routine_1f0_enter_defeat(mut m)?
+            }
+            m.charge(84)
+        } else {
+            m.charge(70)
+        }
+        let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+        m.charge(112)
+        if level_script_step != 2 {
+            m.flags_cmp(level_script_step, 2)
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        let state = level_object.STATE.read(mut m, object)
+        m.cpu.d[0].set_byte(state)
+        let new_state = m.cpu.d[0].word() & 0x7F
+        let scaled_state = new_state << 1
+        let scaled_state_2 = scaled_state << 1
+        m.cpu.d[0].set_word(scaled_state_2)
+        m.flags_add(scaled_state, scaled_state)
+        m.charge(70 + 84 + 56 + 28 + 28 + 98)
+        return m.jump(code.ROUTINE_1F0_STATE_00_INIT.wrapping_add(sign_extended(scaled_state_2)), 0x0226BA)
+    }
+    let scene_3_moving_state = SCENE_3_MOVING_STATE.read(mut m)
+    m.charge(70 + 84)
+    if scene_3_moving_state != 0 {
+        m.charge(70)
+        return routine_1f0_advance_wave_and_draw(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(84 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x02271E)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    m.cpu.d[0].set_byte(contact_countdown)
+    m.charge(84 + 84)
+    if contact_countdown == byte_37 {
+        m.charge(70)
+        return routine_1f0_set_attributes_and_draw(mut m)?
+    }
+    let place_37 = object.wrapping_add(0x37)
+    write_byte(mut m, place_37, contact_countdown)
+    LEVEL_EFFECT_RECORD_MODE.write(mut m, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    m.charge(56 + 84 + 112 + 112 + 28)
+    if contact_countdown != 0 {
+        m.charge(70)
+        return routine_1f0_set_attributes_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 7)
+    m.flags_move(7u8)
+    m.charge(56 + 112 + 126)
+    m.call(code.LEVEL_EFFECT_RECORDS_INIT, 0x022746)?
+    routine_1f0_set_attributes_and_draw(mut m)?
+}

@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_454_bob_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x10 {
+        level_object.STATE.write(mut m, object, 0x0C)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.cpu.d[0].set_word(0x20)
+    m.charge(56 + 84)
+    if velocity_y.to_i16() <= 0 {
+        m.cpu.d[0].set_word(negated(m.cpu.d[0].word()))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let negative = m.cpu.d[0].word()
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(negative))
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.flags_add(velocity_y, negative)
+    m.flags_move(1u32)
+    m.charge(112 + 196 + 70)
+    patrol_object_move_and_draw(mut m)?
+}

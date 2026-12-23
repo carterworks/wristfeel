@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_6d4_count_down_rest(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0222E4)?
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(112)
+    if new_facing.to_i16() >= 0 {
+        m.charge(70 + 70)
+        return routine_6d4_animate_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 8)
+    m.flags_move(8u8)
+    m.charge(56 + 112 + 70)
+    routine_6d4_animate_and_draw(mut m)?
+}

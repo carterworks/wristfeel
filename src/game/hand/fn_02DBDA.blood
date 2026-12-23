@@ -1,0 +1,29 @@
+namespace game
+
+priv const BRANCHES_BY_SUBSTATE_02DBDA: u32 = 0x02E66A
+
+pub fn routine_90_state_54_throw_player_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02DBDA)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x02E658)?
+        m.cpu.d[0].set_byte(0x18)
+        m.flags_move(0x18u8)
+        m.charge(56 + 126)
+        m.call(code.SIDE_PARTS_SET_STATE, 0x02E660)?
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(28 + 84 + 98)
+    m.jump(BRANCHES_BY_SUBSTATE_02DBDA.wrapping_add(sign_extended(substate.to_u16())), 0x02E666)
+}

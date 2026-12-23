@@ -1,0 +1,64 @@
+namespace game
+
+pub fn routine_558_state_0c_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x032E28)?
+
+    object_slot.TERRAIN_OFFSET.write(mut m, m.cpu.a[0].long(), 5)
+    INTERACTION_FLAGS.write(mut m, 0x010000)
+    m.flags_move(0x010000u32)
+    m.charge(70 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x032F4C)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    m.flags_cmp(contact_countdown, byte_37)
+    m.cpu.d[0].set_byte(contact_countdown)
+    m.charge(84 + 84)
+    if contact_countdown == byte_37 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x032F92)
+    }
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x7F7F)
+    level_object.STATE.write(mut m, object, 8)
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x2018)
+    m.flags_move(0x2018u16)
+    m.charge(56 + 112 + 112 + 140 + 112)
+    m.sync(0x032F6E)?
+    let part_object_2 = PART_OBJECT_2.read(mut m)
+    let at_a2 = sign_extended(part_object_2)
+    let place_16 = at_a2.wrapping_add(0x16)
+    let byte_16 = read_byte(mut m, place_16)
+    let new_byte = byte_16 & 0x7F
+    m.cpu.d[0].set_byte(new_byte)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 84 + 56 + 56)
+    if new_byte == 5 {
+        let place_16 = at_a2.wrapping_add(0x16)
+        write_byte(mut m, place_16, 0x0B)
+        m.flags_move(0x0Bu8)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x032F92)
+    }
+    m.charge(56 + 56)
+    if new_byte == 9 {
+        let place_16 = at_a2.wrapping_add(0x16)
+        write_byte(mut m, place_16, 0x0B)
+        m.flags_move(0x0Bu8)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x032F92)
+    }
+    m.flags_cmp(new_byte, 0x0A)
+    m.charge(56 + 56)
+    if new_byte != 0x0A {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x032F92)
+    }
+    let place_16 = at_a2.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0x0B)
+    m.flags_move(0x0Bu8)
+    m.charge(56 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x032F92)
+}

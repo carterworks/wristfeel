@@ -1,0 +1,51 @@
+namespace game
+
+pub fn object_launch_toward_with_return_speed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02FF32)?
+
+    m.charge(126)
+    m.call(code.OBJECT_LAUNCH_TOWARD_POINT, 0x02FF36)?
+    let object = m.cpu.a[0].long()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    let extended_velocity_x = negated(velocity_x).to_i16().to_u32()
+    m.cpu.d[0].set_long(extended_velocity_x)
+    m.flags_sub(0u16, velocity_x)
+    m.flags_move(extended_velocity_x)
+    m.charge(84 + 28 + 28)
+    m.sync(0x02FF3E)?
+    let divide_clocks = 7 * divs_cycles(extended_velocity_x, 0x32)
+    let quotient = extended_velocity_x.to_i32() / 0x32
+    if quotient == quotient.to_i16().to_i32() {
+        m.cpu.d[0].set_long(quotient.to_u16().to_u32() | (extended_velocity_x.to_i32() % 0x32).to_u32() << 16)
+        m.flags_move(quotient.to_u16())
+    } else {
+        m.cpu.v.set(true)
+    }
+    m.refresh_skip(divide_clocks)
+    m.charge(divide_clocks + 28)
+    m.sync(0x02FF42)?
+    object_slot.STATE_SCRATCH_B.write(mut m, object, m.cpu.d[0].word())
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    let extended_velocity_y = negated(velocity_y).to_i16().to_u32()
+    m.cpu.d[0].set_long(extended_velocity_y)
+    m.flags_sub(0u16, velocity_y)
+    m.flags_move(extended_velocity_y)
+    m.charge(84 + 84 + 28 + 28)
+    m.sync(0x02FF4E)?
+    let divide_clocks = 7 * divs_cycles(extended_velocity_y, 0x32)
+    let quotient = extended_velocity_y.to_i32() / 0x32
+    if quotient == quotient.to_i16().to_i32() {
+        m.cpu.d[0].set_long(quotient.to_u16().to_u32() | (extended_velocity_y.to_i32() % 0x32).to_u32() << 16)
+        m.flags_move(quotient.to_u16())
+    } else {
+        m.cpu.v.set(true)
+    }
+    m.refresh_skip(divide_clocks)
+    m.charge(divide_clocks + 28)
+    m.sync(0x02FF52)?
+    let velocity_y = m.cpu.d[0].word()
+    write_word(mut m, object_slot.FACING.of(object), velocity_y)
+    m.flags_move(velocity_y)
+    m.charge(84 + 112)
+    m.rts()
+}

@@ -1,0 +1,43 @@
+namespace game
+
+pub fn routine_5c_ambush_fly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_move(velocity_y)
+    m.charge(84)
+    if velocity_y.to_i16() >= 0 {
+        m.charge(70)
+        return routine_5c_ambush_fall(mut m)?
+    }
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.cpu.a[2].set_long(sign_extended(timer_limit))
+    m.charge(56 + 84 + 140)
+    m.call(code.OBJECT_SIZE_BOXES_OVERLAP, 0x034274)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.charge(28)
+    if left_in_d5 == 0 {
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x30))
+        m.flags_add(velocity_y, 0x30)
+        m.charge(70 + 140 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0342A8)?
+        m.charge(70)
+        return routine_5c_draw(mut m)?
+    }
+    m.cpu.d[0].set_byte(0x40)
+    m.flags_move(0x40u8)
+    m.charge(56 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x034282)?
+    m.cpu.d[0].set_byte(0xE2)
+    m.flags_move(0xE2u8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x03428C)?
+    let object = m.cpu.a[0].long()
+    let place_1B = m.cpu.a[2].long().wrapping_add(0x1B)
+    write_byte(mut m, place_1B, 1)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112)
+    routine_5c_ambush_fall(mut m)?
+}

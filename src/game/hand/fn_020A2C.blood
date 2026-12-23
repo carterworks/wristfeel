@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_78_state_10_chase(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020A2C)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return patrol_object_grabbed_at_spawn_point(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x48)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() < 0x48 {
+        m.charge(70)
+        m.sync(0x020B64)?
+        m.charge(70)
+        return patrol_object_walk_between_bounds(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 112)
+    m.sync(0x020B64)?
+    m.charge(70)
+    patrol_object_walk_between_bounds(mut m)?
+}

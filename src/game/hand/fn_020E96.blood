@@ -1,0 +1,12 @@
+namespace game
+
+pub fn routine_44_init_with_signal(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020E96)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    object_slot.TILE_BASE.write(mut m, object, 0xE2)
+    m.flags_move(0xE2u16)
+    m.charge(112 + 112 + 70)
+    routine_44_init(mut m)?
+}

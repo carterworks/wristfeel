@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_460_state_08_enter_dispatch_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x030306)?
+
+    let object = m.cpu.a[0].long()
+    level_object.SUBSTATE.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(70 + 112 + 112)
+    routine_460_enter_dispatch(mut m)?
+}

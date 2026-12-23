@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_458_stomp_rest(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x20 {
+        level_object.SUBSTATE.write(mut m, object, 0)
+        level_object.STATE.write(mut m, object, 4)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(196 + 70)
+    routine_458_touch_and_draw(mut m)?
+}

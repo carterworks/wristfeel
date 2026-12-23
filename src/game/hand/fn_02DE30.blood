@@ -1,0 +1,48 @@
+namespace game
+
+priv const LISTED_02DE30: u32 = 0x02DE66
+priv const LISTED_BY_SCALED: u32 = 0x02DE86
+
+pub fn routine_90_pick_leap_target(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02DE30)?
+
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[1].set_long(0)
+    m.charge(28 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[1].set_long(2)
+        m.charge(84 + 28)
+    } else {
+        m.charge(70)
+    }
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    m.flags_cmp(camera_y, 0x0200)
+    m.cpu.a[2].set_long(LISTED_02DE30)
+    m.charge(84 + 112)
+    if camera_y.to_i16() >= 0x0200 {
+        let at_a2 = LISTED_02DE30
+        m.cpu.a[2].set_long(at_a2.wrapping_add(0x10))
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02DE50)?
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x0F
+    let entry = m.cpu.a[2].long().wrapping_add(sign_extended(new_frame_counter))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[1].set_byte(m.cpu.d[1].byte().wrapping_add(listed))
+    let value = m.cpu.d[1].long()
+    let scaled = value << 3
+    let at_a2 = LISTED_BY_SCALED.wrapping_add(sign_extended(scaled.to_u16()))
+    let handler = handler_with_arguments_row.HANDLER.read(mut m, at_a2)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.cpu.d[1].set_long(scaled)
+    m.cpu.a[2].set_long(at_a2)
+    m.cpu.a[3].set_long(handler)
+    m.flags_move(scaled)
+    m.cpu.c.set(value >> 29 & 1 != 0)
+    m.cpu.x.set(value >> 29 & 1 != 0)
+    m.charge(84 + 56 + 98 + 56 + 42 + 84 + 84 + 56)
+    m.jump(handler, 0x02DE64)
+}

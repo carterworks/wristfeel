@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_34c_patrol_square_held_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02A608)?
+
+    let object = m.cpu.a[0].long()
+    let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+    write_long(mut m, object_slot.TIMER_LIMIT.of(object), velocity_x)
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object), subphase)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    level_object.X.write(mut m, object, spawn_screen_x)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    level_object.Y.write(mut m, object, spawn_screen_y)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    m.flags_move(5u8)
+    m.charge(196 + 140 + 112 + 168 + 140 + 140 + 112)
+    m.sync(0x02A634)?
+    level_object.SUBPHASE.write(mut m, object, 0x20)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112 + 112)
+    if touch_flags & 1 == 0 {
+        let timer_limit = read_long(mut m, object_slot.TIMER_LIMIT.of(object))
+        write_long(mut m, object_slot.VELOCITY_X.of(object), timer_limit)
+        let countdown_reload = read_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+        level_object.SUBPHASE.write(mut m, object, countdown_reload)
+        m.charge(56 + 196 + 140)
+    } else {
+        m.charge(70)
+    }
+    object_slot.FRAME_TIMER.write(mut m, object, 0x7F)
+    m.flags_move(0x7Fu8)
+    m.charge(112 + 70)
+    counted_group_object_animate_and_draw(mut m)?
+}

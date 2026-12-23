@@ -1,0 +1,88 @@
+namespace game
+
+pub fn level_effect_records_rank_by_wave_height(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022CE8)?
+
+    m.cpu.d[5].set_word(9)
+    m.cpu.a[2].set_long(short_address(LEVEL_EFFECT_RECORDS))
+    m.flags_move(9u16)
+    m.charge(56 + 56)
+    while true {
+        m.sync(0x022CF0)?
+        let at_a2 = m.cpu.a[2].long()
+        let phase = level_effect_record.PHASE.read(mut m, at_a2)
+        m.cpu.d[0].set_long(phase.to_u32())
+        m.charge(28 + 84 + 56)
+        if phase.to_u16().to_i16() >= 0x40 {
+            let new_phase = phase.to_u16().wrapping_sub(0x7F)
+            m.cpu.d[0].set_long(negated(new_phase).to_u32())
+            m.flags_sub(0u16, new_phase)
+            m.charge(56 + 56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let phase = m.cpu.d[0].byte()
+        level_effect_record.ORDER_KEY.write(mut m, at_a2, phase)
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.flags_move(phase)
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(4))
+        m.charge(84 + 84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[6].set_long(2)
+    m.flags_move(2u32)
+    m.charge(28)
+    while true {
+        m.sync(0x022D10)?
+        m.cpu.d[5].set_word(9)
+        m.cpu.a[2].set_long(short_address(LEVEL_EFFECT_RECORDS))
+        m.flags_move(9u16)
+        m.charge(56 + 56)
+        while true {
+            m.sync(0x022D18)?
+            let value = m.cpu.d[6].byte()
+            m.flags_cmp(value, 0x0B)
+            m.charge(56)
+            if value.to_i8() > 0x0B {
+                m.charge(70 + 112)
+                return m.rts()
+            }
+            let order_key = level_effect_record.ORDER_KEY.read(mut m, m.cpu.a[2].long())
+            m.flags_move(order_key)
+            m.cpu.d[0].set_byte(order_key)
+            m.charge(56 + 84)
+            if order_key.to_i8() >= 0 {
+                m.charge(56 + 126)
+                m.call(code.LEVEL_EFFECT_RANK_RECORD_IF_LOWEST, 0x022D28)?
+            } else {
+                m.charge(70)
+            }
+            let at_a2 = m.cpu.a[2].long()
+            let remaining = m.cpu.d[5].word().wrapping_sub(1)
+            m.cpu.d[5].set_word(remaining)
+            m.cpu.a[2].set_long(at_a2.wrapping_add(4))
+            m.charge(84)
+            if remaining == 0xFFFF {
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+        }
+        let left_in_d6 = m.cpu.d[6].byte()
+        m.flags_cmp(left_in_d6, 0x0B)
+        m.charge(56)
+        if left_in_d6.to_i8() > 0x0B {
+            m.charge(56)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

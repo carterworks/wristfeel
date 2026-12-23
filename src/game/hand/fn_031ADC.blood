@@ -1,0 +1,14 @@
+namespace game
+
+priv const VELOCITY_X_031ADC: u32 = 0xFC00
+
+pub fn routine_458_substate_04_stomp_jump_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031ADC)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), VELOCITY_X_031ADC)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    m.charge(70 + 168 + 112)
+    routine_458_stomp_jump(mut m)?
+}

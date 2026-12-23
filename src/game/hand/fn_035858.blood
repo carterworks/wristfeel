@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_408_state_1c_leap_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035858)?
+
+    let object = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, object)
+    player_object_layout.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.TIMER_LIMIT.write(mut m, object, 0)
+        level_object.SUBSTATE.write(mut m, object, 0)
+        PLAYER_ACTION_PHASE.write(mut m, 2)
+        m.charge(84 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_byte(substate)
+    let new_substate = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_substate)
+    m.flags_move(new_substate)
+    m.charge(84 + 56 + 98)
+    m.jump(code.ROUTINE_408_SUBSTATE_00_LEAP_SHAKE.wrapping_add(sign_extended(new_substate)), 0x035C54)
+}

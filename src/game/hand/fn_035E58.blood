@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_408_hurt_or_defeated(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035E58)?
+
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.charge(84)
+    if contact_countdown == 0 {
+        level_object.SUBSTATE.write(mut m, object, 8)
+        m.cpu.d[0].set_byte(9)
+        m.flags_move(9u8)
+        m.charge(56 + 112 + 56 + 126)
+        m.call(code.SET_OBJECT_STATE, 0x035E6C)?
+        m.charge(70)
+    } else {
+        level_object.STATE.write(mut m, object, 7)
+        m.cpu.d[0].set_byte(7)
+        m.flags_move(7u8)
+        m.charge(70 + 56 + 84 + 126)
+        m.call(code.SET_OBJECT_STATE, 0x035E7A)?
+    }
+    m.charge(126)
+    m.call(code.OBJECT_PALETTE_LINE1_COLOURS_12_14_FROM_SIGNAL, 0x035E7E)?
+    m.charge(70)
+    routine_408_copy_position(mut m)?
+}

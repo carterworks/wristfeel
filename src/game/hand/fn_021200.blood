@@ -1,0 +1,51 @@
+namespace game
+
+priv const RECORD_BY_SUBSTATE: u32 = 0x02123A
+
+pub fn routine_450_find_partner(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021200)?
+
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    let entry = RECORD_BY_SUBSTATE.wrapping_add(sign_extended(substate.to_u16()))
+    let listed = read_byte(mut m, entry)
+    let at_a1 = short_address(ROUTINE_450_PARTNER_STATES.address)
+    let wide_listed = listed.to_u16()
+    let scaled_listed = wide_listed << 1
+    let at_a2 = short_address(ROUTINE_450_PARTNER_OBJECTS).wrapping_add(sign_extended(scaled_listed))
+    let first_word = read_word(mut m, at_a2)
+    m.flags_add(wide_listed, wide_listed)
+    m.flags_move(first_word)
+    m.cpu.d[0].set_long(scaled_listed.to_u32())
+    m.cpu.a[1].set_long(at_a1.wrapping_add(sign_extended(listed.to_u16())))
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(28 + 28 + 84 + 56 + 56 + 98 + 56 + 28 + 56 + 56)
+    if first_word == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a1_2 = at_a1.wrapping_add(sign_extended(listed.to_u16()))
+    let first_byte = read_byte(mut m, at_a1_2)
+    m.flags_move(first_byte)
+    m.cpu.a[2].set_long(sign_extended(first_word))
+    m.charge(56 + 56 + 56)
+    if first_byte != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_SIZE_BOXES_OVERLAP, 0x02122A)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 0x1C)
+    let at_a1 = m.cpu.a[1].long()
+    write_byte(mut m, at_a1, 3)
+    m.flags_move(3u8)
+    m.charge(56 + 112 + 84 + 112)
+    m.rts()
+}

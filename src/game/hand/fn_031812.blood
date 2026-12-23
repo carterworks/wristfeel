@@ -1,0 +1,139 @@
+namespace game
+
+priv const ANIMATION_BY_BLINK_MASK_031812: u32 = 0x031A8C
+priv const X_BY_FRAME_INDEX_031812: u32 = 0x031A4C
+priv const Y_BY_FRAME_INDEX_031812: u32 = 0x031A4E
+priv const LAYER_BY_FRAME_INDEX_031812: u32 = 0x031A50
+priv const FRAME_BY_FRAME_INDEX_031812: u32 = 0x031A51
+
+pub fn routine_458_slot_04_juggle_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031812)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    m.flags_move(0u32)
+    m.charge(70 + 168)
+    m.sync(0x031974)?
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
+    level_object.STATE.write(mut m, object, 0x0C)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 112 + 112 + 112 + 140 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56)
+        m.sync(0x03199A)?
+        m.charge(70)
+        return routine_458_held_start(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x0100)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(70 + 84 + 56)
+    if blink_mask.to_i16() >= 0x0100 {
+        m.charge(56)
+        m.sync(0x0319A8)?
+        level_object.STATE.write(mut m, object, 4)
+        m.charge(112 + 70)
+    } else {
+        m.charge(70)
+        m.sync(0x0319B2)?
+        m.charge(56)
+        if blink_mask == 0x80 {
+            write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object), 0)
+            let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+            let at_a1 = sign_extended(timer_limit)
+            write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(at_a1), 2)
+            m.cpu.a[1].set_long(at_a1)
+            m.charge(56 + 112 + 84 + 112)
+        } else {
+            m.charge(70)
+        }
+        let shifted_blink_mask = blink_mask >> 6
+        let scaled_blink_mask = shifted_blink_mask << 1
+        let at_a1 = ANIMATION_BY_BLINK_MASK_031812
+        let entry = at_a1.wrapping_add(sign_extended(scaled_blink_mask))
+        let listed = read_word(mut m, entry)
+        object_slot.ANIMATION.write(mut m, object, listed)
+        let entry = at_a1.wrapping_add(sign_extended(scaled_blink_mask)).wrapping_add(8)
+        let listed = read_word(mut m, entry)
+        object_slot.VELOCITY_Y.write(mut m, object, listed)
+        m.cpu.d[0].set_word(scaled_blink_mask)
+        m.cpu.a[1].set_long(at_a1)
+        m.flags_add(shifted_blink_mask, shifted_blink_mask)
+        m.flags_move(listed)
+        m.charge(42 + 84 + 28 + 84 + 154 + 154 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0319E4)?
+    }
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, y)
+    let place_before_2 = place_before.wrapping_sub(2)
+    write_word(mut m, place_before_2, x)
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    let y_2 = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y_2.wrapping_sub(8))
+    object_slot.MAPPING.write(mut m, object, 0x5C)
+    m.cpu.d[0].set_word(x)
+    m.cpu.d[1].set_word(y)
+    m.cpu.a[7].set_long(place_before_2)
+    m.flags_sub(y_2, 8)
+    m.flags_move(0x5Cu8)
+    m.charge(84 + 84 + 56 + 56 + 196 + 112 + 112 + 126)
+    m.call(code.ROUTINE_458_ANIMATE_AND_DRAW, 0x031A08)?
+    let object = m.cpu.a[0].long()
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let next = at_a7.wrapping_add(2)
+    let saved_2 = read_word(mut m, next)
+    level_object.X.write(mut m, object, saved)
+    level_object.Y.write(mut m, object, saved_2)
+    let countdown_reload = read_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    m.flags_move(countdown_reload)
+    m.cpu.d[0].set_long(sign_extended(saved))
+    m.cpu.d[1].set_long(sign_extended(saved_2))
+    m.cpu.a[7].set_long(next.wrapping_add(2))
+    m.charge(56 + 84 + 84 + 84 + 84)
+    if countdown_reload == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, object)
+    m.cpu.d[0].set_long(frame_index.to_u32())
+    m.flags_move(frame_index)
+    m.charge(56 + 28 + 84)
+    m.sync(0x031A20)?
+    let scaled_frame_index = frame_index.to_u16() << 3
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let entry = X_BY_FRAME_INDEX_031812.wrapping_add(sign_extended(scaled_frame_index))
+    let listed = read_word(mut m, entry)
+    let new_x = x.wrapping_add(listed)
+    let entry = Y_BY_FRAME_INDEX_031812.wrapping_add(sign_extended(scaled_frame_index))
+    let listed = read_word(mut m, entry)
+    let new_y = y.wrapping_add(listed)
+    let entry = LAYER_BY_FRAME_INDEX_031812.wrapping_add(sign_extended(scaled_frame_index))
+    let listed_5 = read_byte(mut m, entry)
+    let at_a1 = sign_extended(timer_limit)
+    object_slot.LAYER.write(mut m, at_a1, listed_5)
+    let entry = FRAME_BY_FRAME_INDEX_031812.wrapping_add(sign_extended(scaled_frame_index))
+    let listed_6 = read_byte(mut m, entry)
+    object_slot.FRAME.write(mut m, at_a1, listed_6)
+    level_object.X.write(mut m, at_a1, new_x)
+    level_object.Y.write(mut m, at_a1, new_y)
+    m.cpu.d[0].set_long(scaled_frame_index.to_u32())
+    m.cpu.d[1].set_word(new_x)
+    m.cpu.d[2].set_word(new_y)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(y, listed)
+    m.flags_move(new_y)
+    m.charge(42 + 42 + 84 + 84 + 84 + 98 + 98 + 154 + 154 + 84 + 84 + 112)
+    m.rts()
+}

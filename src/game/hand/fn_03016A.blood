@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_464_state_04_follow_cue(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03016A)?
+
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    let entry = short_address(ROUTINE_460_CUE_PATTERN.address).wrapping_add(sign_extended(substate.to_u16()))
+    let listed_routine_460_cue_pattern = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.a[1].set_long(short_address(ROUTINE_460_CUE_PATTERN.address))
+    m.charge(70 + 28 + 84 + 56 + 98)
+    if listed_routine_460_cue_pattern == 0 {
+        m.flags_move(listed_routine_460_cue_pattern)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let cue_value = routine_460_cue_pattern_layout.CUE_VALUE.read(mut m, ROUTINE_460_CUE_PATTERN.address)
+    let scaled_cue_value = cue_value.to_u16() << 1
+    let scaled_cue_value_2 = scaled_cue_value << 1
+    m.cpu.d[0].set_long(scaled_cue_value_2.to_u32())
+    m.cpu.a[1].set_long(short_address(LEVEL_EVENT_LATCH.address))
+    m.flags_add(scaled_cue_value, scaled_cue_value)
+    m.charge(56 + 84 + 28 + 28 + 56 + 98)
+    m.jump(code.ROUTINE_464_SUBSTATE_00_CLEAR_COUNTDOWN_ENTRY.wrapping_add(sign_extended(scaled_cue_value_2)), 0x0301C2)
+}

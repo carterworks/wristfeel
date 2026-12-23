@@ -1,0 +1,40 @@
+namespace game
+
+priv const POSITION_X_BY_STATE_SCRATCH: u32 = 0x02440E
+priv const POSITION_Y_BY_STATE_SCRATCH: u32 = 0x02448E
+
+pub fn routine_420_place_on_orbit_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x0243D2)?
+    let object = m.cpu.a[0].long()
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let home_x = routine_420_object.HOME_X.read(mut m, object)
+    level_object.X.write(mut m, object, home_x)
+    let home_y = routine_420_object.HOME_Y.read(mut m, object)
+    level_object.Y.write(mut m, object, home_y)
+    m.cpu.d[0].set_word(state_scratch)
+    m.flags_move(home_y)
+    m.charge(84 + 140 + 140)
+    m.sync(0x0243E2)?
+    let scaled_state_scratch = state_scratch << 2
+    let at_a1 = POSITION_X_BY_STATE_SCRATCH
+    let entry = at_a1.wrapping_add(sign_extended(scaled_state_scratch))
+    let listed = read_long(mut m, entry)
+    let position_x = object_slot.POSITION_X.read(mut m, object)
+    object_slot.POSITION_X.write(mut m, object, position_x.wrapping_add(listed))
+    let at_a2 = POSITION_Y_BY_STATE_SCRATCH
+    let entry = at_a2.wrapping_add(sign_extended(scaled_state_scratch))
+    let listed = read_long(mut m, entry)
+    let position_y = object_slot.POSITION_Y.read(mut m, object)
+    object_slot.POSITION_Y.write(mut m, object, position_y.wrapping_add(listed))
+    m.cpu.d[0].set_word(scaled_state_scratch)
+    m.cpu.d[1].set_long(listed)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(at_a2)
+    m.flags_add(position_y, listed)
+    m.charge(28 + 28 + 84 + 84 + 126 + 168 + 126 + 168 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x024408)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x024408)
+}

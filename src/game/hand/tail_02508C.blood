@@ -1,0 +1,14 @@
+namespace game
+
+pub fn routine_510_place_above_parent_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let level_effect_timer = LEVEL_EFFECT_TIMER.read(mut m)
+    m.cpu.a[5].set_long(sign_extended(level_effect_timer))
+    m.charge(84 + 126)
+    m.call(code.OBJECT_SLOT_COPY_MIRROR_FLAG, 0x025094)?
+    m.charge(126)
+    m.call(code.OBJECT_PLACE_ABOVE_PARENT_BY_OWN_MIRROR, 0x025098)?
+    m.charge(126)
+    m.call(code.OBJECT_TOUCH_PLAYER_AND_NOTE_GRAB, 0x02509C)?
+    m.charge(70)
+    routine_510_animate_and_draw(mut m)?
+}

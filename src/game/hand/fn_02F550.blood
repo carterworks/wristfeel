@@ -1,0 +1,72 @@
+namespace game
+
+priv const Y_BY_INDEX: u32 = 0x02F7BA
+
+pub fn routine_94_state_1c_rest_beside_body(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F550)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.FRAME.write(mut m, object, 7)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let layer = object_slot.LAYER.read(mut m, object)
+    object_slot.LAYER.write(mut m, object, layer.wrapping_add(1))
+    let at_a5 = m.cpu.a[5].long()
+    let x = level_object.X.read(mut m, at_a5)
+    level_object.X.write(mut m, object, x)
+    let left_side = side_attached_object_layout.LEFT_SIDE.read(mut m, object)
+    m.cpu.d[0].set_word(0x10)
+    m.charge(112 + 140 + 56 + 84)
+    if left_side != 0 {
+        let value = m.cpu.d[0].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.flags_add(layer, 1)
+        m.charge(70)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[1].set_word(0xFFF0)
+    m.flags_move(0xFFF0u16)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 112)
+    m.sync(0x02F78A)?
+    if flags & 0x80 != 0 {
+        m.cpu.d[1].set_word(negated(m.cpu.d[1].word()))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let new_negative = m.cpu.d[0].word().wrapping_add(m.cpu.d[1].word())
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(new_negative))
+    let scene_3_effect_step = SCENE_3_EFFECT_STEP.read(mut m)
+    let left_side = side_attached_object_layout.LEFT_SIDE.read(mut m, object)
+    m.cpu.d[0].set_word(new_negative)
+    m.cpu.d[1].set_word(scene_3_effect_step)
+    m.charge(28 + 112 + 84 + 84)
+    if left_side != 0 {
+        m.cpu.d[1].set_word(scene_3_effect_step.wrapping_add(8) & 0x0F)
+        m.charge(56 + 28 + 56)
+    } else {
+        m.charge(70)
+    }
+    let entry = Y_BY_INDEX.wrapping_add(sign_extended(m.cpu.d[1].word()))
+    let listed = read_byte(mut m, entry)
+    let extended_listed = listed.to_i8().to_u16()
+    let y = level_object.Y.read(mut m, at_a5)
+    let new_listed = extended_listed.wrapping_add(y)
+    level_object.Y.write(mut m, object, new_listed)
+    m.cpu.d[0].set_long(new_listed.to_u32())
+    m.flags_add(extended_listed, y)
+    m.flags_move(new_listed)
+    m.charge(28 + 98 + 28 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02F7B4)
+}

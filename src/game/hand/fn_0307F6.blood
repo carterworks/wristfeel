@@ -1,0 +1,52 @@
+namespace game
+
+pub fn routine_128_state_04_hatch_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0307F6)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFC80)
+    let random_value = read_byte(mut m, RANDOM_VALUE.address)
+    m.flags_add(state, 4)
+    m.charge(70 + 112 + 112 + 112 + 84)
+    if random_value != 0 {
+        object_slot.VELOCITY_X.write(mut m, object, 0xFF80)
+        m.flags_move(0xFF80u16)
+        m.charge(56 + 112 + 70)
+    } else {
+        object_slot.VELOCITY_X.write(mut m, object, 0x80)
+        m.flags_move(0x80u16)
+        m.charge(70 + 112)
+    }
+    m.sync(0x03093E)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(56 + 70)
+        return routine_128_held_start(mut m)?
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x10))
+    m.flags_add(velocity_y, 0x10)
+    m.charge(70 + 140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x030956)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x10)
+    m.charge(112)
+    if blink_mask.to_i16() < 0x10 {
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_128_TOUCH_PLAYER, 0x030968)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x030968)
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 112 + 126)
+    m.call(code.ROUTINE_128_TOUCH_PLAYER, 0x030968)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x030968)
+}

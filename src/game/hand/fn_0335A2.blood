@@ -1,0 +1,50 @@
+namespace game
+
+pub fn routine_568_fall_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0335A2)?
+
+    let object = m.cpu.a[0].long()
+    let countdown = routine_568_object.COUNTDOWN.read(mut m, object)
+    let new_countdown = countdown.wrapping_sub(1)
+    routine_568_object.COUNTDOWN.write(mut m, object, new_countdown)
+    m.flags_sub(countdown, 1)
+    m.charge(112)
+    if new_countdown.to_i16() >= 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 126)
+    m.call(code.OBJECT_HURT_PLAYER_WHILE_HEALTHY, 0x0335AE)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0335B4)?
+    let object = m.cpu.a[0].long()
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[7].set_word(0x58)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[7].set_word(0x69)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[7].word()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(value))
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(velocity_y, value)
+    m.flags_cmp(0x01CCu16, y)
+    m.cpu.d[0].set_word(0x01CC)
+    m.charge(112 + 56 + 84)
+    if 0x01CC > y.to_i16() {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0335E6)
+    }
+    level_object.Y.write(mut m, object, 0x01CC)
+    level_object.STATE.write(mut m, object, 4)
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x0C)
+    m.flags_move(0x0Cu16)
+    m.charge(56 + 84 + 112 + 140 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0335E6)
+}

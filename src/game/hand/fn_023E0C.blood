@@ -1,0 +1,57 @@
+namespace game
+
+priv const ANIMATIONS_023E0C: u32 = 0x024E54
+
+pub fn routine_424_state_14_rest_on_floor_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023E0C)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.ANIMATION.write(mut m, object, 4)
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(0x10))
+    m.flags_add(y, 0x10)
+    m.charge(70 + 112 + 112 + 112 + 112 + 112 + 112 + 112 + 140)
+    m.sync(0x0240D2)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        level_object.STATE.write(mut m, object, 0x28)
+        m.charge(56 + 112 + 70)
+        return routine_424_held_start(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() >= 0x78 {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        m.flags_add(state, 4)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    m.charge(112)
+    if low_byte & 0x80 != 0 {
+        object_slot.ANIMATION.write(mut m, object, 8)
+        m.flags_move(8u16)
+        m.charge(56 + 112 + 70)
+    } else {
+        object_slot.ANIMATION.write(mut m, object, 4)
+        m.flags_move(4u16)
+        m.charge(70 + 112)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_023E0C)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x024114)?
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(196 + 70)
+    m.jump(code.ROUTINE_424_MOVE_TOUCH_AND_DRAW, 0x02411E)
+}

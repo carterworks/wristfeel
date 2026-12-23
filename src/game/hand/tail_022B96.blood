@@ -1,0 +1,60 @@
+namespace game
+
+priv const FRAME_BY_STATE_022B96: u32 = 0x022BF0
+priv const SPRITE_ATTRIBUTES_022B96: u32 = 0x1D7AA8
+priv const SPRITE_ART_022B96: u32 = 0x18BB40
+
+pub fn routine_1f0_advance_wave_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let at_a5 = m.cpu.a[5].long()
+    let high_byte = object_y_fixed_layout.HIGH_BYTE.read(mut m, at_a5)
+    let new_high_byte = high_byte & 0x7F
+    object_y_fixed_layout.HIGH_BYTE.write(mut m, at_a5, new_high_byte)
+    m.flags_move(new_high_byte)
+    m.charge(140)
+    if new_high_byte == 0 {
+        level_object.STATE.write(mut m, object, 6)
+        m.flags_move(6u8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 126)
+    m.call(code.LEVEL_EFFECT_RECORDS_RANK_BY_WAVE_HEIGHT, 0x022BAA)?
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, m.cpu.a[5].long())
+    object_slot.LAYER.write(mut m, object, frame)
+    let layer = object_slot.LAYER.read(mut m, object)
+    m.flags_cmp(layer, 7)
+    m.charge(140 + 112)
+    if layer.to_i8() > 7 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let entry = FRAME_BY_STATE_022B96.wrapping_add(sign_extended(new_state))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_state)
+    m.cpu.d[0].set_byte(listed)
+    m.charge(70 + 84 + 56 + 98 + 112)
+    if layer.to_i8() >= 5 {
+        m.cpu.d[0].set_byte(listed.wrapping_add(1))
+        m.flags_add(listed, 1)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let listed = m.cpu.d[0].byte()
+    object_slot.FRAME.write(mut m, object, listed)
+    m.flags_move(listed)
+    m.charge(84 + 126)
+    m.call(code.ROUTINE_1F0_CHECK_PLAYER_HIT, 0x022BD8)?
+    m.cpu.d[2].set_long(SPRITE_ART_022B96)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_022B96)
+    m.flags_move(SPRITE_ART_022B96)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x022BEA)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x022BEA)
+}

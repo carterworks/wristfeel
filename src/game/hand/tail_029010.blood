@@ -1,0 +1,24 @@
+namespace game
+
+priv const VELOCITY_Y_BY_INDEX: u32 = 0x029036
+
+pub fn routine_470_bob_brake_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029010)?
+    let object = m.cpu.a[0].long()
+    let new_passed_d0 = m.cpu.d[0].word() & 0x3C
+    let shifted_passed_d0 = new_passed_d0 >> 1
+    let entry = VELOCITY_Y_BY_INDEX.wrapping_add(sign_extended(shifted_passed_d0))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_Y.write(mut m, object, listed)
+    m.cpu.d[0].set_word(shifted_passed_d0)
+    m.cpu.x.set(new_passed_d0 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(56 + 42 + 14 + 154 + 140)
+    m.call(code.OBJECT_SINK_THEN_BRAKE_Y, 0x029022)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x029028)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    m.jump(code.OBJECT_ANIMATE_TOUCH_AND_DRAW, 0x029032)
+}

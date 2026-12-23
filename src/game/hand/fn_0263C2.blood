@@ -1,0 +1,55 @@
+namespace game
+
+pub fn routine_524_state_04_wait_then_fly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0263C2)?
+
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    m.charge(70 + 84)
+    if delay_frames == 0 {
+        m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+        m.flags_move(delay_frames)
+        m.charge(70 + 84 + 140)
+        m.call(code.OBJECT_SPRITE_MAP_SET, 0x0264FC)?
+        let object_2 = m.cpu.a[0].long()
+        let screen_y = object_slot.SCREEN_Y.read(mut m, object_2)
+        m.flags_cmp(screen_y, 0x0180)
+        m.charge(112)
+        if screen_y.to_i16() >= 0x0180 {
+            m.charge(70)
+            return routine_524_free_with_linked(mut m)?
+        }
+        let substate = level_object.SUBSTATE.read(mut m, object_2)
+        m.cpu.d[0].set_long(substate.to_u32())
+        m.flags_move(substate)
+        m.charge(84 + 28 + 84 + 98)
+        return m.jump(code.ROUTINE_524_SUBSTATE_00_GROW.wrapping_add(sign_extended(substate.to_u16())), 0x02650C)
+    }
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.flags_sub(delay_frames, 1)
+    m.charge(56 + 112)
+    if new_delay_frames == 0 {
+        m.charge(56 + 126)
+        m.call(code.OBJECT_LAUNCH_TOWARD_PLAYER_OR_AHEAD, 0x0264D2)?
+        m.cpu.d[0].set_byte(0x78)
+        m.flags_move(0x78u8)
+        m.charge(56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x0264DC)?
+    } else {
+        m.charge(70)
+    }
+    let first_byte = read_byte(mut m, ROUTINE_510_PART_STATES.address)
+    m.cpu.d[0].set_byte(first_byte)
+    let new_first_byte = m.cpu.d[0].word() & 0x7F
+    m.flags_cmp(new_first_byte, 5)
+    m.cpu.d[0].set_word(new_first_byte)
+    m.cpu.a[4].set_long(short_address(ROUTINE_510_PART_STATES.address))
+    m.charge(56 + 56 + 56 + 56)
+    if new_first_byte != 5 {
+        m.charge(84 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    routine_524_free_with_linked(mut m)?
+}

@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_4e4_slot_04_rise_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x034E8C)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xBF)
+    object_slot.ANIMATION.write(mut m, object, 4)
+    m.flags_move(4u16)
+    m.charge(70 + 112 + 140 + 140 + 112)
+    m.sync(0x034DBC)?
+    level_object.SUBSTATE.write(mut m, object, 8)
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    m.charge(112 + 112)
+    routine_4e4_rise(mut m)?
+}

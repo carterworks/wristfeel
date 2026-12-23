@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_178_thrown_mark_wave_phase(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021468)?
+
+    let object = m.cpu.a[0].long()
+    let timer = object_slot.TIMER.read(mut m, object)
+    m.charge(112)
+    if timer & 0x80 != 0 {
+        m.cpu.z.set(timer & 0x80 == 0)
+        m.charge(70 + 70)
+        return m.jump(code.THROWN_OBJECT_FLICKER_STEP, 0x02148E)
+    }
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    let formation_wave_phase = read_byte(mut m, FORMATION_WAVE_PHASE.address)
+    write_byte(mut m, FORMATION_WAVE_PHASE.address, formation_wave_phase.wrapping_add(1))
+    let formation_wave_phase_2 = read_byte(mut m, FORMATION_WAVE_PHASE.address)
+    let entry = short_address(HINT_DMA_BLOCK.address).wrapping_add(sign_extended(subphase.to_u16()))
+    write_byte(mut m, entry, formation_wave_phase_2)
+    let entry = short_address(SPRITE_ENTRY_FLAGS.address).wrapping_add(sign_extended(subphase.to_u16()))
+    write_byte(mut m, entry, 0)
+    m.cpu.d[0].set_long(subphase.to_u32())
+    m.cpu.a[1].set_long(short_address(SPRITE_ENTRY_FLAGS.address))
+    m.flags_add(formation_wave_phase, 1)
+    m.flags_move(0u8)
+    m.charge(56 + 56 + 28 + 84 + 112 + 154 + 56 + 126 + 70)
+    m.jump(code.THROWN_OBJECT_FLICKER_STEP, 0x02148E)
+}

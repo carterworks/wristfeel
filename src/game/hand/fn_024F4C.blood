@@ -1,0 +1,54 @@
+namespace game
+
+pub fn routine_510_state_28_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x024F4C)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        level_object.STATE.write(mut m, object, 7)
+        m.flags_move(7u8)
+        m.charge(70 + 112 + 70)
+        return routine_510_animate_and_draw(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(56 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x02543C)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    m.flags_cmp(contact_countdown, byte_37)
+    m.cpu.d[0].set_byte(contact_countdown)
+    m.charge(84 + 84)
+    if contact_countdown == byte_37 {
+        m.charge(70 + 70)
+        return routine_510_animate_and_draw(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x025446)?
+    let place_37 = object.wrapping_add(0x37)
+    write_byte(mut m, place_37, contact_countdown)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    write_byte(mut m, LINKED_PART_OFFSET_X.address, 1)
+    level_object.STATE.write(mut m, object, 0x0B)
+    m.charge(84 + 112 + 112 + 112 + 28)
+    if contact_countdown != 0 {
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 126)
+        m.call(code.PALETTE_LINE3_COLOURS_7_10_FROM_SIGNAL, 0x02546A)?
+        m.charge(70)
+        return routine_510_animate_and_draw(mut m)?
+    }
+    LEVEL_SCRIPT_STATE.write(mut m, 4)
+    level_object.SUBSTATE.write(mut m, object, 8)
+    m.flags_move(8u8)
+    m.charge(70 + 140 + 112 + 126)
+    m.call(code.PALETTE_LINE3_COLOURS_7_10_FROM_SIGNAL, 0x025480)?
+    m.charge(70)
+    routine_510_animate_and_draw(mut m)?
+}

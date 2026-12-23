@@ -1,0 +1,24 @@
+namespace game
+
+priv const BRANCH_OFFSET_BY_BLINK_MASK: u32 = 0x023EBE
+
+pub fn routine_424_hover_bob(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let shifted_blink_mask = blink_mask >> 7
+    let new_blink_mask = shifted_blink_mask & 7
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    let entry = BRANCH_OFFSET_BY_BLINK_MASK.wrapping_add(sign_extended(new_blink_mask))
+    let listed = read_byte(mut m, entry)
+    let target = code.ROUTINE_424_STATE_00_RISE_TO_TOP.wrapping_add(sign_extended(listed.to_u16()))
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.cpu.d[1].set_long(listed.to_u32())
+    m.cpu.x.set(blink_mask >> 6 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(84 + 42 + 98 + 56 + 112 + 28 + 98 + 154)
+    m.call(target, 0x023EA4)?
+    INTERACTION_FLAGS.write(mut m, 0)
+    m.flags_move(0u32)
+    m.charge(196 + 70)
+    m.jump(code.ROUTINE_424_MOVE_TOUCH_AND_DRAW, 0x023EAE)
+}

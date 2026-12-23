@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_490_carry(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a1)
+    let new_y = y.wrapping_sub(0x0A)
+    level_object.Y.write(mut m, object, new_y)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, at_a1)
+    m.flags_sub(y, 0x0A)
+    m.flags_move(timer_limit)
+    m.cpu.d[0].set_word(new_y)
+    m.cpu.d[1].set_word(0x0A)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 140 + 84 + 56 + 28 + 84 + 84)
+    if timer_limit == 0 {
+        m.charge(70 + 70)
+        return m.jump(code.ROUTINE_490_MOVE_TOUCH_AND_DRAW, 0x027566)
+    }
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 70)
+    m.jump(code.ROUTINE_490_MOVE_TOUCH_AND_DRAW, 0x027566)
+}

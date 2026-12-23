@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_214_state_04_flicker_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021E32)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let new_timer_limit = timer_limit.wrapping_sub(1)
+    object_slot.TIMER_LIMIT.write(mut m, object, new_timer_limit)
+    m.flags_sub(timer_limit, 1)
+    m.charge(70 + 140 + 112)
+    if new_timer_limit == 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x021EB2)
+    }
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x021EB8)
+}

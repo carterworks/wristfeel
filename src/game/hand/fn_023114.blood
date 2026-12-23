@@ -1,0 +1,9 @@
+namespace game
+
+pub fn routine_410_state_20_press_frame_timer_of_slot_in_reach(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023114)?
+
+    m.cpu.a[1].set_long(short_address(SPRITE_LIST1_FRAME_TIMER.address))
+    m.charge(56)
+    object_press_slot_in_reach_of_x(mut m)?
+}

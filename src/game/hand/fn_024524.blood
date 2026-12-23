@@ -1,0 +1,42 @@
+namespace game
+
+pub fn routine_40_state_08_jump_rise(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x024524)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        level_object.STATE.write(mut m, object, 0x14)
+        m.flags_move(0x14u8)
+        m.charge(56 + 112 + 70)
+        return routine_40_held_becomes_routine_414(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x024606)?
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.charge(84)
+    if velocity_y.to_i16() >= 0 {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x20))
+    INTERACTION_FLAGS.write(mut m, 0)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_add(velocity_y, 0x20)
+    m.flags_cmp(blink_mask, 3)
+    m.charge(140 + 196 + 112)
+    if blink_mask.to_i16() <= 3 {
+        m.charge(70 + 70)
+        return m.jump(code.ROUTINE_40_MOVE_TOUCH_AND_DRAW, 0x024632)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(56 + 196 + 70)
+    m.jump(code.ROUTINE_40_MOVE_TOUCH_AND_DRAW, 0x024632)
+}

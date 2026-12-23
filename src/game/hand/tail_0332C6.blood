@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_564_rise_until_y_f8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let y = level_object.Y.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(y, 0xF8)
+    m.charge(112)
+    if y.to_i16() > 0xF8 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0332C0)
+    }
+    write_byte(mut m, ROUTINE_5B8_COUNTDOWN.address, 0)
+    OBJECT_SCREEN_X.write(mut m, 0x14)
+    m.flags_move(0x14u16)
+    m.charge(56 + 112 + 112 + 84)
+    m.jump(code.OBJECT_FREE, 0x0332DA)
+}

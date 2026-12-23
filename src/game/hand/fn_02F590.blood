@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_94_state_5c_follow_body(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F590)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.FRAME.write(mut m, object, 2)
+        m.flags_move(2u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.SIDE_ATTACHED_OBJECT_FOLLOW_X, 0x02F5CE)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, m.cpu.a[5].long())
+    level_object.Y.write(mut m, object, y)
+    m.flags_move(y)
+    m.charge(140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02F5D4)
+}

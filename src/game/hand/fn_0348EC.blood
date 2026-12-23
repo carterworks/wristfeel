@@ -1,0 +1,52 @@
+namespace game
+
+priv const ANIMATIONS_0348EC: u32 = 0x03571C
+
+pub fn routine_4ec_orbit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0348EC)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, object, y)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.cpu.d[0].set_word(timer_limit)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(timer_limit)
+    m.charge(84 + 140 + 140 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x034906)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d1 = (m.cpu.d[1].word().to_i16() >> 2).to_u16()
+    let shifted_left_in_d2 = (m.cpu.d[2].word().to_i16() >> 2).to_u16()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(shifted_left_in_d1))
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(shifted_left_in_d2))
+    m.cpu.d[1].set_word(shifted_left_in_d1)
+    m.cpu.d[2].set_word(shifted_left_in_d2)
+    m.cpu.a[1].set_long(ANIMATIONS_0348EC)
+    m.flags_add(y, shifted_left_in_d2)
+    m.charge(42 + 28 + 42 + 28 + 112 + 112 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x03491E)?
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, at_a1)
+    m.flags_move(contact_countdown)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 84)
+    if contact_countdown == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x034932)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[7].set_byte(state)
+    m.flags_move(state)
+    m.charge(56 + 84 + 140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_SET_STATE, 0x034932)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x034932)
+}

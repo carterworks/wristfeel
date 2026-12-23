@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_4e4_animate_and_draw_hurting(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(196 + 70)
+    object_animate_interact_and_draw(mut m)?
+}

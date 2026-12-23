@@ -1,0 +1,35 @@
+namespace game
+
+pub fn routine_90_state_40_hurt_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02DBC6)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 2)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 112 + 126)
+        m.call(code.ROUTINE_90_PLACE_ABOVE_AT_RANDOM_X, 0x02E330)?
+        let object = m.cpu.a[0].long()
+        object_slot.DELAY_FRAMES.write(mut m, object, 0x1E)
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.cpu.d[0].set_byte(0x10)
+        m.flags_move(0x10u8)
+        m.charge(112 + 112 + 56 + 126)
+        m.call(code.SIDE_PARTS_SET_STATE, 0x02E344)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(0x02F32E, 0x02E348)?
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(substate)
+    m.charge(56 + 28 + 84 + 98)
+    m.jump(code.ROUTINE_90_SUBSTATE_00_HURT_FREEZE.wrapping_add(sign_extended(substate.to_u16())), 0x02E352)
+}

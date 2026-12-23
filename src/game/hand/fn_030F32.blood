@@ -1,0 +1,55 @@
+namespace game
+
+priv const SCRIPT_030F32: u32 = 0x1F84D8
+priv const SUBPHASE_BY_INDEX: u32 = 0x030FAC
+priv const SPRITE_ATTRIBUTES_030F32: u32 = 0x1DD204
+priv const SPRITE_ART_030F32: u32 = 0x1936BA
+
+pub fn routine_448_init_object(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x030F32)?
+
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(frame.to_u16()))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(frame.to_u32())
+    m.charge(28 + 84 + 98)
+    if listed != 0 {
+        let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+        let at_a3 = sign_extended(spawn_state_slot)
+        write_word(mut m, at_a3, 0xFFFF)
+        m.cpu.a[3].set_long(at_a3)
+        m.flags_move(0xFFFFu16)
+        m.charge(56 + 84 + 84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x030F46)
+    }
+    level_object.SUBSTATE.write(mut m, object, frame)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_030F32)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.LAYER.write(mut m, object, 4)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(4u8)
+    m.charge(70 + 84 + 168 + 140 + 112 + 140)
+    m.call(code.OBJECT_STOP_MOTION, 0x030F6A)?
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112)
+    m.sync(0x030F7C)?
+    object_slot.FRAME.write(mut m, object, 1)
+    let entry = SUBPHASE_BY_INDEX.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = read_byte(mut m, entry)
+    level_object.SUBPHASE.write(mut m, object, listed)
+    object_slot.TIMER_LIMIT.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    object_slot.SPRITE_RECORD.write(mut m, object, 0xE800)
+    m.cpu.d[2].set_long(SPRITE_ART_030F32)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_030F32)
+    m.flags_move(SPRITE_ART_030F32)
+    m.charge(112 + 154 + 112 + 140 + 112 + 84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x030FA6)
+}

@@ -1,0 +1,47 @@
+namespace game
+
+pub fn routine_6d4_fall_and_lose_health(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.OBJECT_CLAMP_X_AND_STOP_AT_EDGES, 0x022378)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02237E)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    let velocity_y_2 = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_add(velocity_y, 0x58)
+    m.flags_move(velocity_y_2)
+    m.charge(140 + 84)
+    if velocity_y_2.to_i16() < 0 {
+        m.charge(70 + 70)
+        return routine_6d4_animate_and_draw(mut m)?
+    }
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(0x0340u16, y)
+    m.cpu.d[0].set_word(0x0340)
+    m.charge(56 + 56 + 84)
+    if 0x0340 > y.to_i16() {
+        m.charge(70 + 70)
+        return routine_6d4_animate_and_draw(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x022394)?
+    level_object.Y.write(mut m, object, 0x0340)
+    level_object.STATE.write(mut m, object, 8)
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    write_byte(mut m, place_37, byte_37.wrapping_sub(1))
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let new_contact_countdown = contact_countdown.wrapping_sub(1)
+    level_object.CONTACT_COUNTDOWN.write(mut m, object, new_contact_countdown)
+    m.flags_sub(contact_countdown, 1)
+    m.charge(84 + 112 + 112 + 112)
+    if new_contact_countdown != 0 {
+        m.charge(70 + 70)
+        return routine_6d4_animate_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x30)
+    m.flags_move(0x30u8)
+    m.charge(84 + 112 + 70)
+    routine_6d4_animate_and_draw(mut m)?
+}

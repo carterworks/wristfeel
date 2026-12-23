@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_408_state_30_finished(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03586C)?
+
+    let object = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, object)
+    player_object_layout.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_byte(0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(84 + 56 + 126)
+    m.call(code.SET_OBJECT_STATE, 0x035F9E)?
+    PLAYER_CONTROL_MODE.write(mut m, 4)
+    m.flags_move(4u8)
+    m.charge(112 + 112)
+    m.rts()
+}

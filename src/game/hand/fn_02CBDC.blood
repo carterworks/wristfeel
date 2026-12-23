@@ -1,0 +1,46 @@
+namespace game
+
+priv const ANIMATIONS_02CBDC: u32 = 0x02D150
+priv const VELOCITY_X_BY_FRAME_INDEX_02CBDC: u32 = 0x02CE5C
+
+pub fn routine_70_held_walk_substate_1c_last_hop(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02CBDC)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 112)
+    if flags & 4 != 0 {
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        level_object.SUBSTATE.write(mut m, object, 0)
+        object_slot.FRAME.write(mut m, object, 7)
+        m.charge(56 + 168 + 112 + 112 + 70)
+    } else {
+        m.cpu.a[1].set_long(ANIMATIONS_02CBDC)
+        m.charge(70 + 84 + 140)
+        m.call(code.OBJECT_ANIM_UPDATE, 0x02CE34)?
+        let object = m.cpu.a[0].long()
+        object_slot.VELOCITY_X.write(mut m, object, 0)
+        let frame_timer = object_slot.FRAME_TIMER.read(mut m, object)
+        m.charge(112 + 84)
+        if frame_timer != 0 {
+            INTERACTION_FLAGS.write(mut m, 0x200001)
+            m.flags_move(0x200001u32)
+            m.charge(70 + 196 + 70)
+            return routine_70_touch_and_draw(mut m)?
+        }
+        let frame_index = object_slot.FRAME_INDEX.read(mut m, object)
+        let wide_frame_index = frame_index.to_u16()
+        let scaled_frame_index = wide_frame_index << 1
+        let entry = VELOCITY_X_BY_FRAME_INDEX_02CBDC.wrapping_add(sign_extended(scaled_frame_index))
+        let listed = read_word(mut m, entry)
+        object_slot.VELOCITY_X.write(mut m, object, listed)
+        m.cpu.d[0].set_long(scaled_frame_index.to_u32())
+        m.flags_add(wide_frame_index, wide_frame_index)
+        m.charge(56 + 28 + 84 + 28 + 154)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x200001)
+    m.flags_move(0x200001u32)
+    m.charge(196 + 70)
+    routine_70_touch_and_draw(mut m)?
+}

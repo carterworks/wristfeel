@@ -1,0 +1,53 @@
+namespace game
+
+pub fn routine_568_state_04_bounce(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03359A)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        let jump_frame = routine_568_object.JUMP_FRAME.read(mut m, object)
+        object_slot.FRAME.write(mut m, object, jump_frame)
+        object_slot.VELOCITY_Y.write(mut m, object, 0xFD00)
+        let random_value = read_byte(mut m, RANDOM_VALUE.address)
+        m.cpu.d[0].set_word(0x0200)
+        m.charge(56 + 140 + 112 + 56 + 112)
+        if random_value & 1 != 0 {
+            let value = m.cpu.d[0].word()
+            m.cpu.d[0].set_word(negated(value))
+            m.flags_sub(0u16, value)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let negative = m.cpu.d[0].word()
+        object_slot.VELOCITY_X.write(mut m, object, negative)
+        m.flags_move(negative)
+        m.charge(84)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x033618)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(velocity_y, 0x58)
+    m.flags_cmp(0x01CCu16, y)
+    m.cpu.d[0].set_word(0x01CC)
+    m.charge(140 + 56 + 84)
+    if 0x01CC > y.to_i16() {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x033638)
+    }
+    level_object.Y.write(mut m, object, 0x01CC)
+    level_object.STATE.write(mut m, object, 8)
+    routine_568_object.COUNTDOWN.write(mut m, object, 0x0F)
+    m.flags_move(0x0Fu16)
+    m.charge(56 + 84 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x033638)
+}

@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_90_substate_00_defeat_wait_for_release(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02ECEC)?
+
+    m.charge(70)
+    routine_90_defeat_wait_for_release(mut m)?
+}

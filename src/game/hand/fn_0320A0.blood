@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_550_rise_to_top(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0320A0)?
+
+    let object = m.cpu.a[0].long()
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    m.flags_cmp(screen_y, 0xA0)
+    m.charge(112)
+    if screen_y.to_i16() <= 0xA0 {
+        level_object.SUBSTATE.write(mut m, object, 4)
+        object_slot.ANIMATION.write(mut m, object, 0)
+        write_word(mut m, object_slot.FACING.of(object), 0x0F)
+        m.flags_move(0x0Fu16)
+        m.charge(56 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0320C0)?
+    m.charge(70)
+    routine_550_animate_and_draw(mut m)?
+}

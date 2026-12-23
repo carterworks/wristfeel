@@ -1,0 +1,55 @@
+namespace game
+
+priv const SCRIPT_0293BA: u32 = 0x1F6248
+priv const Y_BY_SUBPHASE: u32 = 0x02941E
+priv const X_BY_SUBPHASE: u32 = 0x02941C
+
+pub fn routine_2d0_init_by_group_slot(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0293BA)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_0293BA)
+    object_slot.TILE_BASE.write(mut m, object, 0x669C)
+    object_slot.LAYER.write(mut m, object, 2)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    level_object.SUBSTATE.write(mut m, object, 0xFF)
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    let at_a1 = short_address(EFFECT_STEP_BYTES.address)
+    m.cpu.d[0].set_long(subphase.to_u32())
+    m.cpu.a[1].set_long(at_a1.wrapping_add(sign_extended(subphase.to_u16())))
+    m.flags_move(subphase)
+    m.charge(168 + 112 + 112 + 112 + 112 + 112 + 28 + 84 + 56 + 56)
+    m.sync(0x0293EC)?
+    object_slot.TIMER_LIMIT.write(mut m, object, at_a1.wrapping_add(sign_extended(subphase.to_u16())).to_u16())
+    let scaled_subphase = subphase.to_u16() << 2
+    let entry = Y_BY_SUBPHASE.wrapping_add(sign_extended(scaled_subphase))
+    let listed = read_word(mut m, entry)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(listed))
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    m.cpu.d[0].set_long(scaled_subphase.to_u32())
+    m.cpu.d[1].set_word(listed)
+    m.charge(84 + 42 + 28 + 98 + 112 + 112)
+    if player_area_index != 0x0B {
+        let entry = X_BY_SUBPHASE.wrapping_add(sign_extended(scaled_subphase))
+        let listed = read_word(mut m, entry)
+        let x = level_object.X.read(mut m, object)
+        level_object.X.write(mut m, object, x.wrapping_add(listed))
+        m.cpu.d[1].set_word(listed)
+        m.flags_add(x, listed)
+        m.charge(70 + 98 + 112 + 112)
+        return m.rts()
+    }
+    let entry = X_BY_SUBPHASE.wrapping_add(sign_extended(scaled_subphase))
+    let listed = read_word(mut m, entry)
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_sub(listed))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    m.cpu.d[1].set_word(listed)
+    m.flags_sub(x, listed)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 98 + 112 + 140 + 112)
+    m.rts()
+}

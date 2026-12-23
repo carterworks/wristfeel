@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_55c_spawn_two(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0333CC)?
+
+    m.cpu.d[4].set_long(1)
+    m.flags_move(1u32)
+    m.charge(28)
+    while true {
+        m.sync(0x0333CE)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x0333D8)?
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        m.charge(56 + 126)
+        m.call(0x0333E4, 0x0333DE)?
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.cpu.d[5].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,14 @@
+namespace game
+
+pub fn routine_2d0_state_04_flicker_in_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02939E)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.FRAME.write(mut m, object, 0)
+    m.flags_add(state, 4)
+    m.charge(70 + 112 + 112 + 112)
+    routine_2d0_flicker_in(mut m)?
+}

@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_510_substate_14_defeat_fall_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0254AC)?
+
+    let object = m.cpu.a[0].long()
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    m.flags_cmp(screen_y, 0x0120)
+    m.charge(70 + 112)
+    if screen_y.to_i16() <= 0x0120 {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x025636)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025636)
+    }
+    level_object.STATE.write(mut m, object, 0x0D)
+    m.flags_move(0x0Du8)
+    m.charge(56 + 112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x025636)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025636)
+}

@@ -1,0 +1,91 @@
+namespace game
+
+pub fn routine_94_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F4C0)?
+
+    let object = m.cpu.a[0].long()
+    let side_part_right_object = SIDE_PART_RIGHT_OBJECT.read(mut m)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.flags_move(countdown_reload)
+    m.cpu.a[3].set_long(sign_extended(side_part_right_object))
+    m.charge(84 + 84)
+    if countdown_reload == 0 {
+        let side_part_left_object = SIDE_PART_LEFT_OBJECT.read(mut m)
+        m.cpu.a[3].set_long(sign_extended(side_part_left_object))
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02F4CE)?
+    let object_draw_enable = read_word(mut m, OBJECT_DRAW_ENABLE.address)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let at_a5 = sign_extended(object_draw_enable)
+    let flags = object_slot.FLAGS.read(mut m, at_a5)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(56 + 84 + 140 + 112)
+    if flags & 0x80 != 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x80)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.flags_move(countdown_reload)
+    m.cpu.d[0].set_byte(2)
+    m.cpu.d[1].set_byte(4)
+    m.charge(56 + 56 + 84)
+    if countdown_reload != 0 {
+        let left = m.cpu.d[1].long()
+        let right = m.cpu.d[0].long()
+        m.cpu.d[0].set_long(left)
+        m.cpu.d[1].set_long(right)
+        m.charge(56 + 42)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02F4FA)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(112)
+    if flags & 0x80 != 0 {
+        let left = m.cpu.d[1].long()
+        let right = m.cpu.d[0].long()
+        m.cpu.d[0].set_long(left)
+        m.cpu.d[1].set_long(right)
+        m.charge(56 + 42)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02F504)?
+    object_slot.LAYER.write(mut m, object, m.cpu.d[0].byte())
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x10)
+    let y = level_object.Y.read(mut m, object)
+    m.charge(84 + 140 + 112)
+    if y.to_i16() < 0xA8 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xEF)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let formation_wave_phase = read_byte(mut m, FORMATION_WAVE_PHASE.address)
+    m.charge(84)
+    if formation_wave_phase != 0 {
+        m.flags_move(formation_wave_phase)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02F5B6)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let scaled_state = new_state << 1
+    let scaled_state_2 = scaled_state << 1
+    m.cpu.d[0].set_word(scaled_state_2)
+    m.flags_add(scaled_state, scaled_state)
+    m.charge(84 + 84 + 56 + 28 + 28 + 98)
+    m.jump(code.ROUTINE_94_START.wrapping_add(sign_extended(scaled_state_2)), 0x02F530)
+}

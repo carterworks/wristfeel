@@ -1,0 +1,50 @@
+namespace game
+
+priv const VELOCITY_Y_BY_BLINK_MASK_028F76: u32 = 0x0290B8
+
+pub fn routine_470_slot_04_hover_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x028F76)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 0x14)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 112 + 112 + 112)
+    m.sync(0x02906E)?
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(168 + 112)
+    if touch_flags & 1 != 0 {
+        m.flags_move(0u32)
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(56 + 70)
+        return routine_470_held_start(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(70 + 84 + 56)
+    if blink_mask.to_i16() >= 0x3F {
+        level_object.STATE.write(mut m, object, 8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let new_blink_mask = blink_mask & 0x3C
+    let shifted_blink_mask = new_blink_mask >> 1
+    let entry = VELOCITY_Y_BY_BLINK_MASK_028F76.wrapping_add(sign_extended(shifted_blink_mask))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_Y.write(mut m, object, listed)
+    m.cpu.d[0].set_word(shifted_blink_mask)
+    m.cpu.x.set(new_blink_mask & 1 != 0)
+    m.flags_move(listed)
+    m.charge(56 + 42 + 14 + 154 + 140)
+    m.call(code.OBJECT_SINK_THEN_BRAKE_Y, 0x0290A4)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0290AA)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    m.jump(code.OBJECT_ANIMATE_TOUCH_AND_DRAW, 0x0290B4)
+}

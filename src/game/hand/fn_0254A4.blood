@@ -1,0 +1,73 @@
+namespace game
+
+priv const ANIMATIONS_0254A4: u32 = 0x022B8A
+
+pub fn routine_510_substate_0c_defeat_bounce(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0254A4)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x025568)?
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.charge(112)
+    if new_delay_frames.to_i16() < 0 {
+        level_object.SUBSTATE.write(mut m, object, 0x10)
+        object_slot.DELAY_FRAMES.write(mut m, object, 0x0F)
+        m.flags_sub(delay_frames, 1)
+        m.flags_move(0x0Fu16)
+        m.charge(70 + 112 + 112)
+        m.sync(0x0255DC)?
+        object_slot.FRAME.write(mut m, object, 0)
+        object_slot.LAYER.write(mut m, object, 6)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x10)
+        let camera_x = read_word(mut m, CAMERA_X.address)
+        level_object.X.write(mut m, object, camera_x.wrapping_add(0xA0))
+        let camera_y = read_word(mut m, CAMERA_Y.address)
+        let new_camera_y = camera_y.wrapping_sub(0x28)
+        level_object.Y.write(mut m, object, new_camera_y)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), code.UNUSED_INTERRUPT_HANG)
+        m.cpu.d[0].set_word(new_camera_y)
+        m.flags_sub(camera_y, 0x28)
+        m.flags_move(code.UNUSED_INTERRUPT_HANG)
+        m.charge(112 + 112 + 140 + 84 + 56 + 84 + 84 + 56 + 84 + 168 + 84)
+        return m.jump(code.OBJECT_DEFEAT, 0x02560E)
+    }
+    let screen_x = object_slot.SCREEN_X.read(mut m, object)
+    let new_screen_x = screen_x.wrapping_sub(0x80)
+    m.cpu.d[0].set_word(new_screen_x)
+    m.charge(84 + 84 + 56)
+    if screen_x.to_i16() <= 0x80 {
+        m.charge(70)
+        return routine_510_defeat_bounce_off_side(mut m)?
+    }
+    m.charge(56 + 56)
+    if new_screen_x.to_i16() > 0x0140 {
+        m.charge(56)
+        return routine_510_defeat_bounce_off_side(mut m)?
+    }
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    let new_screen_y = screen_y.wrapping_sub(0x80)
+    m.cpu.d[0].set_word(new_screen_y)
+    m.charge(70 + 84 + 56)
+    if new_screen_y.to_i16() < 0 {
+        m.charge(70)
+        return routine_510_defeat_bounce_off_top(mut m)?
+    }
+    m.charge(56 + 56)
+    if new_screen_y.to_i16() > 0xC8 {
+        m.charge(56)
+        return routine_510_defeat_bounce_off_top(mut m)?
+    }
+    m.flags_sub(screen_y, 0x80)
+    m.flags_cmp(new_screen_y, 0xC8)
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0255BE)?
+    m.cpu.a[1].set_long(ANIMATIONS_0254A4)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0255CA)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0255CA)
+}

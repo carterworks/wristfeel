@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_2d4_state_08_drift(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029A64)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_2d4_held_start(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x40)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() >= 0x40 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.LAYOUT_REGION_STOP_AT_EDGES, 0x029C9E)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x029CA4)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    routine_2d4_animate_touch_and_draw(mut m)?
+}

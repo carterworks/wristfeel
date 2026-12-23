@@ -1,0 +1,30 @@
+namespace game
+
+pub fn object_tick_or_free_when_spawn_ended(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020258)?
+
+    let object = m.cpu.a[0].long()
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    let first_word = read_word(mut m, at_a3)
+    m.flags_move(first_word)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(84 + 56)
+    if first_word == 0 {
+        m.charge(70 + 126)
+        m.call(code.STATE_TIMER_OBJECT_TICK, 0x020274)?
+        m.cpu.d[0].set_word(0)
+        m.flags_move(0u16)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, object)
+    write_word(mut m, at_a3, signal_flags)
+    m.flags_move(signal_flags)
+    m.charge(56 + 112 + 140)
+    m.call(code.OBJECT_FREE, 0x02026A)?
+    m.cpu.d[0].set_word(1)
+    m.flags_move(1u16)
+    m.charge(56 + 112)
+    m.rts()
+}

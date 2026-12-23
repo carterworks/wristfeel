@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_480_state_18_wait_until_water_rises(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0289DC)?
+
+    let object = m.cpu.a[0].long()
+    let part_object_2 = PART_OBJECT_2.read(mut m)
+    m.charge(70 + 112)
+    if part_object_2.to_i16() < 3 {
+        m.flags_cmp(part_object_2, 3)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    let new_gameplay_shared_value = gameplay_shared_value.wrapping_add(0x30)
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(gameplay_shared_value, 0x30)
+    m.flags_cmp(new_gameplay_shared_value, y)
+    m.cpu.d[0].set_word(new_gameplay_shared_value)
+    m.charge(70 + 84 + 56 + 84)
+    if new_gameplay_shared_value.to_i16() > y.to_i16() {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x028A4E)?
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.FRAME.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 0x1C)
+    m.charge(112 + 112 + 112 + 112)
+    routine_480_flicker_in(mut m)?
+}

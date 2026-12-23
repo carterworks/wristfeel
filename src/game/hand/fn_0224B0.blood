@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_6d4_defeated_collapse(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0224B0)?
+
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(112)
+    if new_facing.to_i16() >= 0 {
+        m.charge(70 + 70)
+        return routine_6d4_animate_and_draw(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 4)
+    object_slot.ANIMATION.write(mut m, object, 0x10)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    write_word(mut m, object_slot.FACING.of(object), 0x96)
+    m.flags_move(0x96u16)
+    m.charge(56 + 112 + 112 + 112 + 112 + 70)
+    routine_6d4_animate_and_draw(mut m)?
+}

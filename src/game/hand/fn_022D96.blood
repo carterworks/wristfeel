@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_1f4_dispatch_record_mode(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022D96)?
+
+    let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+    m.flags_move(object_screen_y)
+    m.charge(84)
+    if object_screen_y == 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x022D9C)
+    }
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x022DAE)?
+    let object = m.cpu.a[0].long()
+    let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let scaled_facing = facing << 2
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    m.cpu.x.set(facing >> 14 & 1 != 0)
+    m.flags_cmp(level_script_step, 2)
+    m.cpu.d[0].set_word(scaled_facing)
+    m.cpu.a[3].set_long(sign_extended(object_screen_y))
+    m.cpu.a[5].set_long(short_address(LEVEL_EFFECT_RECORDS).wrapping_add(sign_extended(scaled_facing)))
+    m.charge(84 + 56 + 84 + 42 + 28 + 56 + 112)
+    if level_script_step != 2 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let level_effect_record_mode = LEVEL_EFFECT_RECORD_MODE.read(mut m)
+    let target = code.ROUTINE_1F4_LEVEL_EFFECT_RECORD_MODE_00_DISPATCH_STATE.wrapping_add(sign_extended(level_effect_record_mode))
+    m.cpu.d[0].set_word(level_effect_record_mode)
+    m.flags_move(level_effect_record_mode)
+    m.charge(70 + 84 + 98)
+    m.jump(target, 0x022DCC)
+}

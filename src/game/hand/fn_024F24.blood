@@ -1,0 +1,38 @@
+namespace game
+
+priv const SCRIPT_024F24: u32 = 0x1F714A
+priv const SPRITE_ATTRIBUTES_024F24: u32 = 0x1D7B40
+priv const SPRITE_ART_024F24: u32 = 0x1AC4D2
+
+pub fn routine_510_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x024F24)?
+
+    let object = m.cpu.a[0].long()
+    GAMEPLAY_SHARED_COUNTER_1.write(mut m, object.to_u16())
+    level_object.STATE.write(mut m, object, 0x0E)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_024F24)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.LAYER.write(mut m, object, 4)
+    object_slot.STEP_OFFSET.write(mut m, object, 0x13)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(0x13u16)
+    m.charge(70 + 84 + 112 + 168 + 140 + 140 + 112 + 112)
+    m.sync(0x024FCC)?
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0303)
+    object_slot.SPRITE_RECORD.write(mut m, object, 0xE800)
+    object_slot.FRAME.write(mut m, object, 1)
+    write_byte(mut m, LINKED_PART_OFFSET_X.address, 1)
+    OBJECT_EVENT_UNREAD_FLAG.write(mut m, 1)
+    ROUTINE_510_PART_STATES.write(mut m, 0)
+    m.flags_move(0u32)
+    m.charge(112 + 112 + 112 + 112 + 112 + 168 + 126)
+    m.call(0x0260A4, 0x024FF6)?
+    m.cpu.d[2].set_long(SPRITE_ART_024F24)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_024F24)
+    m.flags_move(SPRITE_ART_024F24)
+    m.charge(84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x025002)
+}

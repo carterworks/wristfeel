@@ -1,0 +1,19 @@
+namespace game
+
+priv const ANIMATIONS_02EAD8: u32 = 0x02EA5A
+
+pub fn routine_1b4_animate_unless_still_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.flags_move(facing)
+    m.charge(84)
+    if facing != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02EAEA)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_02EAD8)
+    m.charge(56 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02EAEA)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02EAEA)
+}

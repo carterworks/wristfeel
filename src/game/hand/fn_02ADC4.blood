@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_5b8_substate_04_dash_fly_off(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02ADC4)?
+
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02ADE4)?
+    m.charge(126)
+    m.call(code.OBJECT_X_OUTSIDE_CAMERA_WINDOW, 0x02ADE8)?
+    let object = m.cpu.a[0].long()
+    let left_in_d0 = m.cpu.d[0].byte()
+    m.charge(28)
+    if left_in_d0 == 0 {
+        m.flags_move(left_in_d0)
+        m.charge(70 + 70)
+        return routine_5b8_animate_and_draw(mut m)?
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    m.flags_add(substate, 4)
+    m.charge(56 + 112 + 126)
+    m.call(code.ROUTINE_5B8_START_CROSSING_AT_800, 0x02ADF4)?
+    m.charge(70)
+    routine_5b8_animate_and_draw(mut m)?
+}

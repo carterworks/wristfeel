@@ -1,0 +1,51 @@
+namespace game
+
+priv const SCRIPT_02F464: u32 = 0x1FAE2C
+
+pub fn routine_500_draw_while_boss_waits(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F464)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_02F464)
+        object_slot.TILE_BASE.write(mut m, object, 0x040E)
+        let frame = object_slot.FRAME.read(mut m, object)
+        object_slot.FRAME.write(mut m, object, 3)
+        write_word(mut m, object_slot.FACING.of(object), frame.to_u16())
+        object_slot.LAYER.write(mut m, object, 2)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x20)
+        m.cpu.d[0].set_long(frame.to_u32())
+        m.flags_move(2u8)
+        m.cpu.z.set(flags & 0x20 == 0)
+        m.charge(56 + 168 + 112 + 28 + 84 + 112 + 84 + 112 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02F494)?
+    let routine_40c_phase = ROUTINE_40C_PHASE.read(mut m)
+    m.charge(112)
+    if routine_40c_phase != 3 {
+        m.flags_cmp(routine_40c_phase, 3)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_camera_x = camera_x.wrapping_sub(0x80)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_camera_x_2 = new_camera_x.wrapping_add(facing)
+    level_object.X.write(mut m, object, new_camera_x_2)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_camera_y = camera_y.wrapping_add(0xDC)
+    level_object.Y.write(mut m, object, new_camera_y)
+    m.cpu.d[0].set_word(new_camera_x_2)
+    m.cpu.d[1].set_word(new_camera_y)
+    m.flags_add(camera_y, 0xDC)
+    m.flags_move(new_camera_y)
+    m.charge(70 + 84 + 56 + 84 + 84 + 84 + 56 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02F4BA)
+}

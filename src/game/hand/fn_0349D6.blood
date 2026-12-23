@@ -1,0 +1,73 @@
+namespace game
+
+pub fn routine_4fc_watch_view(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0349D6)?
+
+    let object = m.cpu.a[0].long()
+    let at_a1 = short_address(player_object_layout.X.of(PLAYER_OBJECT))
+    let first_word = read_word(mut m, at_a1)
+    let mapping = read_word(mut m, object_slot.MAPPING.of(at_a1))
+    m.flags_cmp(first_word, 0x1140)
+    m.cpu.d[0].set_word(first_word)
+    m.cpu.d[1].set_word(mapping)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(56 + 56 + 84 + 56)
+    if first_word.to_i16() < 0x1140 {
+        m.charge(70)
+        return routine_4fc_turn_away_start(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x0349E6)?
+    m.flags_cmp(first_word, 0x13B0)
+    m.charge(56)
+    if first_word.to_i16() > 0x13B0 {
+        m.charge(70)
+        return routine_4fc_turn_away_start(mut m)?
+    }
+    m.flags_cmp(mapping, 0x02A0)
+    m.charge(56 + 56)
+    if mapping.to_i16() < 0x02A0 {
+        m.charge(70)
+        return routine_4fc_turn_away_start(mut m)?
+    }
+    m.flags_cmp(mapping, 0x02E0)
+    m.charge(56 + 56)
+    if mapping.to_i16() > 0x02E0 {
+        m.charge(70)
+        return routine_4fc_turn_away_start(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(0u16)
+    m.charge(56 + 70 + 112 + 112 + 112 + 56 + 140)
+    m.call(code.SEGMENT_ANGLE_TO_OBJECT, 0x034A1C)?
+    m.cpu.d[3].set_long(0xC000)
+    m.flags_move(0xC000u32)
+    m.charge(84 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x034A28)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    object_slot.VELOCITY_Y.write(mut m, object, shifted_left_in_d1.to_u16())
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(velocity_x)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 140 + 84)
+    if velocity_x.to_i16() < 0 {
+        m.charge(70)
+        return routine_4fc_dart(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 140)
+    routine_4fc_dart(mut m)?
+}

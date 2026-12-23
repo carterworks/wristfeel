@@ -1,0 +1,49 @@
+namespace game
+
+pub fn routine_52c_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026274)?
+
+    let object = m.cpu.a[0].long()
+    let scene_3_player_trail_place = SCENE_3_PLAYER_TRAIL + 5
+    let scene_3_player_trail_05 = read_byte(mut m, scene_3_player_trail_place)
+    m.charge(112)
+    if scene_3_player_trail_05 != 1 {
+        let scene_3_player_trail_place = SCENE_3_PLAYER_TRAIL + 5
+        let scene_3_player_trail_05 = read_byte(mut m, scene_3_player_trail_place)
+        m.flags_cmp(scene_3_player_trail_05, 2)
+        m.charge(56 + 112)
+        if scene_3_player_trail_05 == 2 {
+            m.charge(70 + 84)
+            return m.jump(code.OBJECT_FREE, 0x02629C)
+        }
+        let first_byte = read_byte(mut m, ROUTINE_510_PART_STATES.address)
+        m.cpu.d[0].set_byte(first_byte)
+        let new_first_byte = m.cpu.d[0].word() & 0x7F
+        m.cpu.d[0].set_word(new_first_byte)
+        m.cpu.a[4].set_long(short_address(ROUTINE_510_PART_STATES.address))
+        m.charge(56 + 56 + 56 + 56 + 56)
+        if new_first_byte == 5 {
+            let scene_3_player_trail_place = SCENE_3_PLAYER_TRAIL + 5
+            write_byte(mut m, scene_3_player_trail_place, 2)
+            m.flags_move(2u8)
+            m.charge(84 + 112 + 84)
+            return m.jump(code.OBJECT_FREE, 0x02629C)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(112)
+    if new_facing != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

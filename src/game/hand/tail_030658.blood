@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_460_finish_wait_for_others(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let sprite_entry_count = SPRITE_ENTRY_COUNT.read(mut m)
+    m.flags_move(sprite_entry_count)
+    m.charge(84)
+    if sprite_entry_count != 0 {
+        m.charge(70 + 70)
+        return m.jump(code.ROUTINE_460_ANIMATE_AND_DRAW, 0x03066E)
+    }
+    level_object.SUBSTATE.write(mut m, object, 8)
+    m.cpu.d[0].set_byte(0xC3)
+    m.flags_move(0xC3u8)
+    m.charge(56 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x03066E)?
+    m.charge(70)
+    m.jump(code.ROUTINE_460_ANIMATE_AND_DRAW, 0x03066E)
+}

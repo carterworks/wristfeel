@@ -1,0 +1,41 @@
+namespace game
+
+priv const SPAWN_RECORDS_0334F6: u32 = 0x03351E
+
+pub fn routine_568_spawn_five(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0334F6)?
+
+    m.cpu.d[4].set_word(0x1E)
+    m.cpu.d[5].set_long(4)
+    m.cpu.a[2].set_long(SPAWN_RECORDS_0334F6)
+    m.flags_move(4u32)
+    m.charge(56 + 84 + 28)
+    while true {
+        m.sync(0x033502)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x03350C)?
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        m.charge(56 + 126)
+        m.call(code.ROUTINE_568_OBJECT_INIT, 0x033512)?
+        let left_in_d6 = m.cpu.d[6].word()
+        let left_in_d7 = m.cpu.d[7].word()
+        let left_in_d4 = m.cpu.d[4].word()
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.flags_add(left_in_d4, 0x14)
+        m.cpu.d[4].set_word(left_in_d4.wrapping_add(0x14))
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.d[7].set_word(left_in_d7.wrapping_add(left_in_d6))
+        m.charge(28 + 56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

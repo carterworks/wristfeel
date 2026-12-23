@@ -1,0 +1,20 @@
+namespace game
+
+pub fn patrol_object_float_up_to_range(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() < state_scratch_b.to_i16() {
+        level_object.STATE.write(mut m, object, 0x0C)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFF00)
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(112 + 196 + 70)
+    patrol_object_move_and_draw(mut m)?
+}

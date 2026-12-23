@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_90_defeat_wait_for_release(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02ECF4)?
+
+    object_slot.TERRAIN_OFFSET.write(mut m, m.cpu.a[0].long(), 5)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x02ED0A)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.charge(84)
+    if contact_countdown != 0 {
+        m.charge(70)
+        return routine_90_defeat_draw(mut m)?
+    }
+    LEVEL_SCRIPT_STATE.write(mut m, 0x0C)
+    level_object.SUBSTATE.write(mut m, object, 4)
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFB80)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(0x0200)
+    m.charge(56 + 140 + 112 + 112 + 56 + 112)
+    if flags & 0x80 != 0 {
+        let value = m.cpu.d[0].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let negative = m.cpu.d[0].word()
+    object_slot.VELOCITY_X.write(mut m, object, negative)
+    m.flags_move(negative)
+    m.charge(84 + 70)
+    routine_90_fall_by_region_and_draw(mut m)?
+}

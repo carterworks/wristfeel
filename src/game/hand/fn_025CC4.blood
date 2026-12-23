@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_518_slot_28_follow_parent_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x025CC4)?
+
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, m.cpu.a[5].long())
+    m.flags_move(delay_frames)
+    m.charge(70 + 84)
+    if delay_frames != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    routine_518_follow_parent(mut m)?
+}

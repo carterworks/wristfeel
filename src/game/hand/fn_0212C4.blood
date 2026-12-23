@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_450_slot_18_become_routine_420(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0212C4)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.ROUTINE.write(mut m, object, 0x0420)
+    object_slot.STATE.write(mut m, object, 0)
+    level_object.TOUCH_FLAGS.write(mut m, object, 0)
+    write_word(mut m, object_slot.FLAGS.of(object), 0)
+    object_slot.TILE_BASE.write(mut m, object, 0x0103)
+    m.flags_move(0x0103u16)
+    m.charge(70 + 84 + 112 + 112 + 112 + 112 + 140)
+    m.call(code.ROUTINE_420_DISPATCH_STATE, 0x021438)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x021438)
+}

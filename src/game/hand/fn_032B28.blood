@@ -1,0 +1,62 @@
+namespace game
+
+priv const VELOCITY_X_032B28: u32 = 0x0300
+
+pub fn routine_554_state_14_fall_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x032B28)?
+
+    let object = m.cpu.a[0].long()
+    let anchor_y_fixed = read_word(mut m, ANCHOR_Y_FIXED.address)
+    m.flags_move(anchor_y_fixed)
+    m.charge(70 + 84)
+    if anchor_y_fixed == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x032BA0)?
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 4)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        level_object.X.write(mut m, object, 0x0170)
+        level_object.Y.write(mut m, object, 0xF0)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), VELOCITY_X_032B28)
+        let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 0x19
+        write_byte(mut m, vdp_register_shadow_place, 0x81)
+        m.flags_move(0x81u8)
+        m.charge(56 + 112 + 112 + 112 + 112 + 168 + 112 + 140)
+        m.call(code.VDP_WRITE_REGISTER_SHADOW, 0x032BD4)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x032BDA)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(y, 0x0160)
+    m.charge(112)
+    if y.to_i16() < 0x0160 {
+        m.charge(70)
+        return routine_554_map_and_draw(mut m)?
+    }
+    m.charge(84)
+    m.sync(0x032BE4)?
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0xC0)
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(y, 0x017A)
+    m.charge(168 + 112)
+    if y.to_i16() < 0x017A {
+        m.charge(70 + 70)
+        return routine_554_animate_and_draw(mut m)?
+    }
+    level_object.Y.write(mut m, object, 0x017A)
+    level_object.X.write(mut m, object, 0x0170)
+    level_object.STATE.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(56 + 112 + 112 + 112 + 70)
+    routine_554_animate_and_draw(mut m)?
+}

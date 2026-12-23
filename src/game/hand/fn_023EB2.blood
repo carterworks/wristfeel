@@ -1,0 +1,31 @@
+namespace game
+
+priv const ANIMATIONS_023EB2: u32 = 0x024E54
+
+pub fn routine_424_state_00_rise_to_top(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023EB2)?
+
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    m.flags_cmp(y, state_scratch)
+    m.cpu.d[0].set_word(y)
+    m.charge(70 + 84 + 84)
+    if y.to_i16() <= state_scratch.to_i16() {
+        m.charge(56 + 70 + 112)
+        return m.rts()
+    }
+    let frame_timer = object_slot.FRAME_TIMER.read(mut m, object)
+    m.flags_move(frame_timer)
+    m.charge(70 + 84)
+    if frame_timer != 0 {
+        m.cpu.a[1].set_long(ANIMATIONS_023EB2)
+        m.charge(70 + 84 + 84)
+        return m.jump(code.OBJECT_ANIM_UPDATE, 0x023EE6)
+    }
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFE00)
+    m.cpu.a[1].set_long(ANIMATIONS_023EB2)
+    m.flags_move(0xFE00u16)
+    m.charge(56 + 112 + 84 + 84)
+    m.jump(code.OBJECT_ANIM_UPDATE, 0x023EE6)
+}

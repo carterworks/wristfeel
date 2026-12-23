@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_29c_move_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x026FDA)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x026FE6)?
+    m.cpu.d[7].set_byte(0x14)
+    m.flags_move(0x14u8)
+    m.charge(56 + 140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_SET_STATE, 0x026FF0)?
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x026FFA)
+}

@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_64_wait_open(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0x0101u16)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_64_held_start(mut m)?
+    }
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_64_END_WHEN_GROUP_BIT_SET, 0x02C756)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(112)
+    if blink_mask.to_i16() < 0x30 {
+        INTERACTION_FLAGS.write(mut m, 0x010001)
+        m.flags_move(0x010001u32)
+        m.charge(70 + 196 + 70)
+        return m.jump(code.ROUTINE_64_ANIMATE_TOUCH_AND_DRAW, 0x02C76E)
+    }
+    level_object.STATE.write(mut m, object, 4)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(56 + 112 + 196 + 70)
+    m.jump(code.ROUTINE_64_ANIMATE_TOUCH_AND_DRAW, 0x02C76E)
+}

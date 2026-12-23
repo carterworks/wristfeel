@@ -1,0 +1,42 @@
+namespace game
+
+pub fn routine_5c_scene_c_walk_right(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.ROUTINE_5C_BOB_AND_INTEGRATE, 0x033F74)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x0F)
+    m.charge(112)
+    if blink_mask == 0x0F {
+        object_slot.BLINK_MASK.write(mut m, object, 0)
+        let frame_step_controller_countdown = read_byte(mut m, FRAME_STEP_CONTROLLER_COUNTDOWN.address)
+        m.charge(56 + 112 + 84)
+        if frame_step_controller_countdown != 0 {
+            let x = level_object.X.read(mut m, object)
+            m.flags_cmp(x, 0x0250)
+            m.charge(56 + 112)
+            if x.to_i16() >= 0x0250 {
+                m.charge(56)
+                return routine_5c_scene_c_stop_with_held(mut m)?
+            }
+            m.charge(70 + 126)
+            m.call(code.ROUTINE_5C_PLACE_HELD_OBJECT, 0x033FA2)?
+            m.charge(70)
+            return routine_5c_draw(mut m)?
+        }
+        let x = level_object.X.read(mut m, object)
+        m.flags_cmp(x, 0x02C0)
+        m.charge(70 + 112)
+        if x.to_i16() >= 0x02C0 {
+            m.charge(56 + 70)
+            return routine_5c_scene_c_stop_with_held(mut m)?
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_5C_PLACE_HELD_OBJECT, 0x033FA2)?
+    m.charge(70)
+    routine_5c_draw(mut m)?
+}

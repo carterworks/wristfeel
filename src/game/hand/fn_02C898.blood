@@ -1,0 +1,18 @@
+namespace game
+
+priv const ANIMATIONS_02C898: u32 = 0x02D12E
+
+pub fn routine_64_animate_touch_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C898)?
+
+    m.cpu.a[1].set_long(ANIMATIONS_02C898)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02C8A4)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x02C8B0)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x02C8B6)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02C8B6)
+}

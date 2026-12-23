@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_408_substate_0c_hurt_defeated(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035E54)?
+
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), 0x0A)
+    m.cpu.d[0].set_byte(0x0A)
+    m.flags_move(0x0Au8)
+    m.charge(70 + 56 + 84 + 126)
+    m.call(code.SET_OBJECT_STATE, 0x035E8E)?
+    m.charge(70)
+    routine_408_copy_position(mut m)?
+}

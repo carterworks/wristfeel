@@ -1,0 +1,14 @@
+namespace game
+
+pub fn routine_41c_run_or_free_off_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x020E4E)?
+
+    m.charge(140)
+    m.call(code.LAYOUT_REGION_OFF_SCREEN, 0x020E54)?
+    if m.cpu.z.is_set() {
+        m.charge(70)
+        return m.jump(code.ROUTINE_4F4_DISPATCH_STATE, 0x020E54)
+    }
+    m.charge(56 + 84)
+    m.jump(code.OBJECT_FREE, 0x020E56)
+}

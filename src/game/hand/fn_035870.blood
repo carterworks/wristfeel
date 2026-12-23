@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_408_state_34_play_script(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035870)?
+
+    let object = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, object)
+    player_object_layout.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 != 0 {
+        m.charge(70)
+        return routine_408_play_script_step(mut m)?
+    }
+    LEVEL_EFFECT_TOGGLE.write(mut m, 0)
+    let frame_step_controller_countdown = read_byte(mut m, FRAME_STEP_CONTROLLER_COUNTDOWN.address)
+    m.flags_move(frame_step_controller_countdown)
+    m.charge(84 + 112 + 84)
+    if frame_step_controller_countdown != 0 {
+        m.charge(70)
+        return routine_408_play_script_step(mut m)?
+    }
+    let velocity_trail_place = VELOCITY_TRAIL + 0x1F
+    write_byte(mut m, velocity_trail_place, 0)
+    m.cpu.d[0].set_byte(2)
+    m.flags_move(2u8)
+    m.charge(56 + 112 + 56 + 126)
+    m.call(code.SET_OBJECT_STATE, 0x0359CA)?
+    routine_408_play_script_step(mut m)?
+}

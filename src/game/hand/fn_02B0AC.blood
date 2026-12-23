@@ -1,0 +1,61 @@
+namespace game
+
+priv const ANIMATIONS_02B0AC: u32 = 0x02B858
+
+pub fn routine_5b8_substate_0c_slam_shake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02B0AC)?
+
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.charge(70 + 112)
+    if new_delay_frames == 0 {
+        let scene_flags = SCENE_FLAGS.read(mut m)
+        SCENE_FLAGS.write(mut m, scene_flags | 0x10)
+        PLANE_B_Y_EFFECT_WORD.write(mut m, 0x60)
+        m.flags_sub(delay_frames, 1)
+        m.flags_move(0x60u16)
+        m.charge(56 + 140 + 112 + 126)
+        m.call(code.ROUTINE_5D0_SPAWN_FIVE, 0x02B15A)?
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let new_state_scratch_b = state_scratch_b.wrapping_sub(1)
+    object_slot.STATE_SCRATCH_B.write(mut m, object, new_state_scratch_b)
+    m.flags_sub(state_scratch_b, 1)
+    m.charge(112)
+    if new_state_scratch_b == 0 {
+        object_slot.STATE_SCRATCH_B.write(mut m, object, 0x28)
+        m.flags_move(0x28u16)
+        m.charge(56 + 112 + 126)
+        m.call(0x02C436, 0x02B16A)?
+        m.cpu.d[0].set_byte(0x30)
+        m.flags_move(0x30u8)
+        m.charge(56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x02B174)?
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_02B0AC)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP_WITH_FLIP_ONCE, 0x02B180)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.charge(70 + 70)
+        return routine_5b8_map_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 3)
+    m.flags_move(3u8)
+    m.charge(56 + 112 + 126)
+    m.call(code.OBJECT_SAVE_POSITION, 0x02B192)?
+    m.charge(126)
+    m.call(code.ROUTINE_5B8_CHOOSE_SIDE_AND_COUNTDOWN, 0x02B196)?
+    m.charge(70)
+    routine_5b8_map_and_draw(mut m)?
+}

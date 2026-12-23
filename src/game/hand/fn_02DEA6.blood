@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_90_slot_00_set_leap_target_from_arguments(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02DEA6)?
+
+    let object = m.cpu.a[0].long()
+    let saved_camera_x = SAVED_CAMERA_X.read(mut m)
+    let at_a2 = m.cpu.a[2].long()
+    let argument_a = handler_with_arguments_row.ARGUMENT_A.read(mut m, at_a2)
+    let new_saved_camera_x = saved_camera_x.wrapping_add(argument_a)
+    let saved_camera_y = SAVED_CAMERA_Y.read(mut m)
+    let argument_b = handler_with_arguments_row.ARGUMENT_B.read(mut m, at_a2)
+    let new_saved_camera_y = saved_camera_y.wrapping_add(argument_b)
+    object_slot.STATE_SCRATCH_B.write(mut m, object, new_saved_camera_x)
+    write_word(mut m, object_slot.FACING.of(object), new_saved_camera_y)
+    m.cpu.d[0].set_word(new_saved_camera_x)
+    m.cpu.d[1].set_word(new_saved_camera_y)
+    m.cpu.d[7].set_long(0x050000)
+    m.flags_add(saved_camera_y, argument_b)
+    m.flags_move(new_saved_camera_y)
+    m.charge(84 + 84 + 84 + 84 + 84 + 84 + 84 + 126)
+    m.call(code.OBJECT_LAUNCH_TOWARD_POINT, 0x02DEC8)?
+    level_object.SUBSTATE.write(mut m, m.cpu.a[0].long(), 0)
+    m.flags_move(0u8)
+    m.charge(112 + 112)
+    m.rts()
+}

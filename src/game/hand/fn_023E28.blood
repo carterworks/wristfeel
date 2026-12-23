@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_424_hover_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023E28)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.charge(112 + 112 + 112 + 112 + 112 + 112)
+    routine_424_hover_until_player_below(mut m)?
+}

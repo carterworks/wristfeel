@@ -1,0 +1,30 @@
+namespace game
+
+pub fn object_hover_and_turn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let passed_d0 = m.cpu.d[0].word()
+    let negative_passed_d0 = negated(passed_d0)
+    object_slot.VELOCITY_X.write(mut m, object, negative_passed_d0)
+    m.cpu.d[0].set_word(negative_passed_d0)
+    m.flags_sub(0u16, passed_d0)
+    m.flags_move(negative_passed_d0)
+    m.charge(28 + 84)
+    m.sync(0x033B00)?
+    let y = level_object.Y.read(mut m, object)
+    let subphase = read_word(mut m, level_object.SUBPHASE.of(object))
+    m.cpu.d[0].set_word(0x40)
+    m.cpu.d[1].set_word(y)
+    m.charge(56 + 84 + 84)
+    if y.to_i16() > subphase.to_i16() {
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_sub(0x40))
+        m.flags_sub(velocity_y, 0x40)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_INTEGRATE_VELOCITY, 0x033B1A)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x40))
+    m.flags_add(velocity_y, 0x40)
+    m.charge(56 + 112 + 70 + 84)
+    m.jump(code.OBJECT_INTEGRATE_VELOCITY, 0x033B1A)
+}

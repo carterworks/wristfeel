@@ -1,0 +1,45 @@
+namespace game
+
+priv const LISTED_BY_SCREEN_X: u32 = 0x02E468
+priv const VELOCITY_X_BY_INDEX: u32 = 0x02E47C
+
+pub fn routine_90_pick_fly_off_motion(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02E428)?
+
+    let screen_x = object_slot.SCREEN_X.read(mut m, m.cpu.a[0].long())
+    let new_screen_x = screen_x.wrapping_sub(0x80)
+    let shifted_screen_x = new_screen_x >> 4
+    let entry = LISTED_BY_SCREEN_X.wrapping_add(sign_extended(shifted_screen_x))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(shifted_screen_x)
+    let at_a2 = VELOCITY_X_BY_INDEX
+    m.cpu.d[0].set_byte(listed)
+    let entry = at_a2.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed_2 = read_word(mut m, entry)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(listed_2)))
+    m.cpu.x.set(new_screen_x >> 3 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(84 + 56 + 42 + 56 + 98 + 84 + 126 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x02E446)?
+    let object = m.cpu.a[0].long()
+    let new_left_in_d0 = m.cpu.d[0].word() & 1
+    let scaled_left_in_d0 = new_left_in_d0 << 3
+    let at_a2 = m.cpu.a[2].long().wrapping_add(sign_extended(scaled_left_in_d0))
+    let first_word = read_word(mut m, at_a2)
+    object_slot.VELOCITY_X.write(mut m, object, first_word)
+    let place_02 = at_a2.wrapping_add(2)
+    let word_02 = read_word(mut m, place_02)
+    object_slot.VELOCITY_Y.write(mut m, object, word_02)
+    let place_04 = at_a2.wrapping_add(4)
+    let word_04 = read_word(mut m, place_04)
+    object_slot.STATE_SCRATCH_B.write(mut m, object, word_04)
+    let place_06 = at_a2.wrapping_add(6)
+    let word_06 = read_word(mut m, place_06)
+    write_word(mut m, object_slot.FACING.of(object), word_06)
+    m.cpu.d[0].set_word(scaled_left_in_d0)
+    m.cpu.a[2].set_long(at_a2)
+    m.cpu.x.set(new_left_in_d0 >> 13 & 1 != 0)
+    m.flags_move(word_06)
+    m.charge(56 + 42 + 42 + 56 + 140 + 140 + 140 + 140 + 112)
+    m.rts()
+}

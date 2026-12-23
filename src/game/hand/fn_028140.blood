@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_484_move_touch_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x028140)?
+
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x028146)?
+    m.charge(70)
+    object_touch_and_draw(mut m)?
+}

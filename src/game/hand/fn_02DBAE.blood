@@ -1,0 +1,73 @@
+namespace game
+
+pub fn routine_90_state_28_swing_three_times(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02DBAE)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 0x0A)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        m.cpu.d[0].set_byte(0x38)
+        m.flags_move(0x38u8)
+        m.charge(56 + 112 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x02E08A)?
+        object_slot.DELAY_FRAMES.write(mut m, m.cpu.a[0].long(), 0)
+        m.flags_move(0u16)
+        m.charge(112 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x02E096)?
+        m.cpu.d[0].set_byte(0x0A)
+        m.flags_move(0x0Au8)
+        m.charge(56 + 126)
+        m.call(code.SIDE_PARTS_SET_STATE, 0x02E09E)?
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02E09E)?
+    let object = m.cpu.a[0].long()
+    let place_16 = m.cpu.a[4].long().wrapping_add(0x16)
+    let byte_16 = read_byte(mut m, place_16)
+    m.charge(112)
+    if byte_16 == 0x0E {
+        level_object.STATE.write(mut m, object, 5)
+        m.charge(56 + 112 + 70)
+        return routine_90_animate_and_draw(mut m)?
+    }
+    let place_2F = object.wrapping_add(0x2F)
+    let byte_2F = read_byte(mut m, place_2F)
+    m.charge(70 + 112)
+    if byte_2F.to_i8() < 2 {
+        let delay_frames = read_byte(mut m, object_slot.DELAY_FRAMES.of(object))
+        write_byte(mut m, object_slot.DELAY_FRAMES.of(object), delay_frames.wrapping_add(1))
+        let delay_frames_2 = read_byte(mut m, object_slot.DELAY_FRAMES.of(object))
+        let new_delay_frames = delay_frames_2 & 0x1F
+        write_byte(mut m, object_slot.DELAY_FRAMES.of(object), new_delay_frames)
+        m.charge(56 + 112 + 140)
+        if new_delay_frames != 0 {
+            m.flags_add(delay_frames, 1)
+            m.flags_move(new_delay_frames)
+            m.charge(70 + 126)
+            m.call(code.ROUTINE_90_CHECK_PLAYER_GRAB, 0x02E0D6)?
+            m.charge(70)
+            return routine_90_animate_and_draw(mut m)?
+        }
+        let place_2F = object.wrapping_add(0x2F)
+        let byte_2F_2 = read_byte(mut m, place_2F)
+        write_byte(mut m, place_2F, byte_2F_2.wrapping_add(1))
+        m.cpu.d[0].set_byte(0x38)
+        m.flags_add(byte_2F_2, 1)
+        m.flags_move(0x38u8)
+        m.charge(56 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x02E0D2)?
+    } else {
+        m.flags_cmp(byte_2F, 2)
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_90_CHECK_PLAYER_GRAB, 0x02E0D6)?
+    m.charge(70)
+    routine_90_animate_and_draw(mut m)?
+}

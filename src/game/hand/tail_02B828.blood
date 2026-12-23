@@ -1,0 +1,10 @@
+namespace game
+
+priv const SIZE_PAIRS_02B828: u32 = 0x02B858
+
+pub fn routine_5b8_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(SIZE_PAIRS_02B828)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP_WITH_FLIP, 0x02B834)?
+    routine_5b8_map_and_draw(mut m)?
+}

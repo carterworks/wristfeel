@@ -1,0 +1,11 @@
+namespace game
+
+priv const BRANCHES_BY_SUBSTATE_03054C: u32 = 0x030556
+
+pub fn routine_460_finish_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(28 + 84 + 98)
+    m.jump(BRANCHES_BY_SUBSTATE_03054C.wrapping_add(sign_extended(substate.to_u16())), 0x030552)
+}

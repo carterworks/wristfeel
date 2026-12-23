@@ -1,0 +1,62 @@
+namespace game
+
+priv const ANIMATIONS_02762A: u32 = 0x029252
+
+pub fn routine_48c_state_2c_thrown_flicker_or_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02762A)?
+
+    let object = m.cpu.a[0].long()
+    let state = object_slot.STATE.read(mut m, object)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, state)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0xFFFE)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.cpu.d[0].set_word(state)
+    m.cpu.a[7].set_long(place_before)
+    m.charge(70 + 84 + 28 + 56 + 112 + 84)
+    if timer_limit == 0 {
+        object_slot.TIMER_LIMIT.write(mut m, object, 2)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let terrain_offset = object_slot.TERRAIN_OFFSET.read(mut m, object)
+    m.flags_move(terrain_offset)
+    m.charge(84)
+    if terrain_offset == 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags ^ 2)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x02774E)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        level_object.STATE.write(mut m, object, 0x3C)
+        m.charge(56 + 112 + 70)
+    } else {
+        let timer = object_slot.TIMER.read(mut m, object)
+        level_object.STATE.write(mut m, object, timer)
+        m.flags_move(timer)
+        m.charge(70 + 140 + 140)
+        m.call(0x0421A2, 0x027766)?
+        let object = m.cpu.a[0].long()
+        let state = level_object.STATE.read(mut m, object)
+        object_slot.TIMER.write(mut m, object, state)
+        m.cpu.a[1].set_long(ANIMATIONS_02762A)
+        m.flags_move(state)
+        m.charge(140 + 84 + 140)
+        m.call(code.OBJECT_ANIM_UPDATE, 0x027778)?
+    }
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    object_slot.STATE.write(mut m, m.cpu.a[0].long(), saved)
+    m.cpu.d[0].set_long(sign_extended(saved))
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_move(saved)
+    m.charge(28 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x027780)
+}

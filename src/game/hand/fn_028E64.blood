@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_470_state_04_wait_until_water_rises(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x028E64)?
+
+    m.charge(70)
+    routine_470_wait_until_water_rises(mut m)?
+}

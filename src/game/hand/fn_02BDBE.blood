@@ -1,0 +1,39 @@
+namespace game
+
+priv const ANIMATIONS_02BDBE: u32 = 0x02BF9C
+
+pub fn routine_5c0_state_08_fly_across(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02BDBE)?
+
+    let object = m.cpu.a[0].long()
+    let screen_x = object_slot.SCREEN_X.read(mut m, object)
+    let mirror_bit = routine_5b8_object.MIRROR_BIT.read(mut m, object)
+    m.cpu.d[0].set_word(screen_x)
+    m.charge(70 + 84 + 84)
+    if mirror_bit != 0 {
+        m.flags_cmp(screen_x, 0x01E0)
+        m.charge(56 + 56)
+        if screen_x.to_i16() >= 0x01E0 {
+            m.charge(70 + 84)
+            return m.jump(code.OBJECT_FREE, 0x02BF5A)
+        }
+        m.charge(56 + 70)
+    } else {
+        m.flags_cmp(screen_x, 0x60)
+        m.charge(70 + 56)
+        if screen_x.to_i16() <= 0x60 {
+            m.charge(70 + 84)
+            return m.jump(code.OBJECT_FREE, 0x02BF5A)
+        }
+        m.charge(56)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x02BF44)?
+    m.cpu.a[1].set_long(ANIMATIONS_02BDBE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP_WITH_FLIP, 0x02BF50)?
+    m.charge(126)
+    m.call(code.ROUTINE_5C0_CHECK_PLAYER_GRAB, 0x02BF54)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02BF54)
+}

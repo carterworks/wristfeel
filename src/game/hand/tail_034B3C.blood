@@ -1,0 +1,21 @@
+namespace game
+
+priv const TIMER_LIMIT_BY_FRAME_COUNTER: u32 = 0x034B56
+
+pub fn routine_4f8_bob(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x1C
+    let shifted_frame_counter = new_frame_counter >> 1
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let entry = TIMER_LIMIT_BY_FRAME_COUNTER.wrapping_add(sign_extended(shifted_frame_counter))
+    let listed = read_word(mut m, entry)
+    let new_timer_limit = timer_limit.wrapping_add(listed)
+    level_object.Y.write(mut m, object, new_timer_limit)
+    m.cpu.d[0].set_word(shifted_frame_counter)
+    m.cpu.d[1].set_word(new_timer_limit)
+    m.flags_add(timer_limit, listed)
+    m.flags_move(new_timer_limit)
+    m.charge(84 + 56 + 42 + 14 + 84 + 98 + 84 + 70)
+    object_interact_animate_and_draw_unless_hidden(mut m)?
+}

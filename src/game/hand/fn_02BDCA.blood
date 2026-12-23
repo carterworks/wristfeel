@@ -1,0 +1,112 @@
+namespace game
+
+priv const WORD_BY_STATE_SCRATCH_B: u32 = 0x02BEA2
+priv const ANIMATIONS_02BDCA: u32 = 0x02BF9C
+priv const Y_BY_STATE_SCRATCH_B: u32 = 0x02BEBE
+priv const Y_BY_ROUTINE_5B8_STAGE: u32 = 0x02BEDA
+
+pub fn routine_5c0_follow_parent(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02BDCA)?
+
+    let object = m.cpu.a[0].long()
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let scaled_state_scratch_b = state_scratch_b << 2
+    let at_a2 = WORD_BY_STATE_SCRATCH_B
+    let at_a2_2 = at_a2.wrapping_add(sign_extended(scaled_state_scratch_b))
+    let first_word = read_word(mut m, at_a2_2)
+    let mirror_bit = routine_5b8_object.MIRROR_BIT.read(mut m, object)
+    m.cpu.d[0].set_word(first_word)
+    m.cpu.a[2].set_long(at_a2_2)
+    m.charge(84 + 84 + 42 + 28 + 56 + 84 + 84)
+    if mirror_bit != 0 {
+        m.cpu.d[0].set_word(negated(first_word))
+        m.flags_sub(0u16, first_word)
+        m.charge(56 + 28)
+    } else {
+        m.cpu.x.set(state_scratch_b >> 14 & 1 != 0)
+        m.flags_move(mirror_bit)
+        m.charge(70)
+    }
+    m.sync(0x02BDE4)?
+    let frame_step_controller_phase = FRAME_STEP_CONTROLLER_PHASE.read(mut m)
+    level_object.X.write(mut m, object, m.cpu.d[0].word().wrapping_add(frame_step_controller_phase))
+    let place_02 = at_a2_2.wrapping_add(2)
+    let word_02 = read_word(mut m, place_02)
+    let scene_3_effect_step = SCENE_3_EFFECT_STEP.read(mut m)
+    let new_word = word_02.wrapping_add(scene_3_effect_step)
+    level_object.Y.write(mut m, object, new_word)
+    let gameplay_shared_counter_0 = GAMEPLAY_SHARED_COUNTER_0.read(mut m)
+    m.flags_add(word_02, scene_3_effect_step)
+    m.flags_move(gameplay_shared_counter_0)
+    m.cpu.d[0].set_word(new_word)
+    m.charge(84 + 84 + 84 + 84 + 84 + 84)
+    if gameplay_shared_counter_0 == 0 {
+        m.cpu.a[1].set_long(ANIMATIONS_02BDCA)
+        m.charge(84 + 84 + 140)
+        m.call(code.OBJECT_ANIM_STEP_WITH_FLIP, 0x02BE0C)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02BE0C)
+    }
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.TILE_BASE.write(mut m, object, 0x0392)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 112 + 112 + 112)
+    m.sync(0x02BE2A)?
+    let mirror_bit = routine_5b8_object.MIRROR_BIT.read(mut m, object)
+    routine_5b8_object.MIRROR_BIT.write(mut m, object, mirror_bit ^ 0x80)
+    object_slot.LAYER.write(mut m, object, 4)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xEF)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let scaled_state_scratch_b = state_scratch_b << 2
+    let at_a2 = Y_BY_STATE_SCRATCH_B
+    let at_a2_3 = at_a2.wrapping_add(sign_extended(scaled_state_scratch_b))
+    let first_word = read_word(mut m, at_a2_3)
+    let mirror_bit = routine_5b8_object.MIRROR_BIT.read(mut m, object)
+    m.cpu.x.set(state_scratch_b >> 14 & 1 != 0)
+    m.flags_move(mirror_bit)
+    m.cpu.d[0].set_word(first_word)
+    m.cpu.d[1].set_word(0xFFB0)
+    m.cpu.d[3].set_word(0x0300)
+    m.cpu.a[2].set_long(at_a2_3)
+    m.charge(140 + 112 + 140 + 84 + 84 + 42 + 28 + 56 + 84 + 56 + 56 + 84)
+    if mirror_bit == 0 {
+        m.charge(56)
+        m.sync(0x02BE5C)?
+        let value = m.cpu.d[3].word()
+        m.cpu.d[0].set_word(negated(first_word))
+        m.cpu.d[1].set_word(0x0190)
+        m.cpu.d[3].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.flags_move(0x0190u16)
+        m.charge(28 + 28 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x02BE64)?
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_value = m.cpu.d[1].word().wrapping_add(camera_x)
+    level_object.X.write(mut m, object, m.cpu.d[0].word().wrapping_add(new_value))
+    let routine_5b8_stage = ROUTINE_5B8_STAGE.read(mut m)
+    let scaled_routine_5b8_stage = routine_5b8_stage << 1
+    let entry = Y_BY_ROUTINE_5B8_STAGE.wrapping_add(sign_extended(scaled_routine_5b8_stage))
+    let listed = read_word(mut m, entry)
+    let place_02 = at_a2_3.wrapping_add(2)
+    let word_02 = read_word(mut m, place_02)
+    let new_listed = listed.wrapping_add(word_02)
+    level_object.Y.write(mut m, object, new_listed)
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[3].word())
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    object_slot.DELAY_FRAMES.write(mut m, object, 0x28)
+    m.cpu.d[0].set_word(new_listed)
+    m.cpu.d[1].set_word(new_value)
+    m.cpu.a[1].set_long(ANIMATIONS_02BDCA)
+    m.flags_add(listed, word_02)
+    m.flags_move(0x28u16)
+    m.charge(84 + 28 + 84 + 84 + 28 + 98 + 84 + 84 + 84 + 112 + 112 + 84 + 140)
+    m.call(code.OBJECT_ANIM_STEP_WITH_FLIP, 0x02BE9C)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02BE9C)
+}

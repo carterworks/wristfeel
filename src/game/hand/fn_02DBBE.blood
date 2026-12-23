@@ -1,0 +1,69 @@
+namespace game
+
+pub fn routine_90_state_38_watch_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02DBBE)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 4)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        object_slot.DELAY_FRAMES.write(mut m, object, 5)
+        m.flags_move(5u16)
+        m.charge(56 + 112 + 112 + 112 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x02E286)?
+        m.cpu.d[0].set_byte(0x0E)
+        m.flags_move(0x0Eu8)
+        m.charge(56 + 126)
+        m.call(code.SIDE_PARTS_SET_STATE, 0x02E28E)?
+    } else {
+        m.charge(70)
+    }
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    let object = m.cpu.a[0].long()
+    let x_2 = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_sub(x_2)
+    m.cpu.d[0].set_word(new_x)
+    m.charge(84 + 84)
+    if new_x.to_i16() < 0 {
+        m.cpu.d[0].set_word(negated(new_x))
+        m.flags_sub(0u16, new_x)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(x, x_2)
+        m.charge(70)
+    }
+    let x = m.cpu.d[0].word()
+    m.flags_cmp(x, 0x60)
+    m.charge(56)
+    m.sync(0x02E29E)?
+    if x.to_i16() < 0x60 {
+        let facing = object_slot.FACING.read(mut m, at_a1)
+        m.charge(56 + 112)
+        if facing & 4 != 0 {
+            level_object.STATE.write(mut m, object, 0x12)
+            m.charge(56 + 112 + 70)
+            return routine_90_animate_and_draw(mut m)?
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.charge(112)
+    if new_delay_frames == 0 {
+        level_object.STATE.write(mut m, object, 5)
+        m.charge(56 + 112 + 70)
+        return routine_90_animate_and_draw(mut m)?
+    }
+    m.flags_sub(delay_frames, 1)
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_90_CHECK_PLAYER_GRAB, 0x02E2C6)?
+    m.charge(70)
+    routine_90_animate_and_draw(mut m)?
+}

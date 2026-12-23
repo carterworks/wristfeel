@@ -1,0 +1,20 @@
+namespace game
+
+priv const INIT_RECORD_02F0A8: u32 = 0x02F0CC
+
+pub fn routine_98_spawn_one(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F0A8)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x02F0B2)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[2].set_long(INIT_RECORD_02F0A8)
+    m.charge(56 + 56 + 126)
+    m.call(code.ROUTINE_98_INIT_FROM_RECORD, 0x02F0BC)?
+    m.charge(112)
+    m.rts()
+}

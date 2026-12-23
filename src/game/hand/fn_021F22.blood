@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_6d4_state_30_defeated(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021F22)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        OBJECT_ATTACH_STATE.write(mut m, 5)
+        object_slot.ANIMATION.write(mut m, object, 0x12)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        write_word(mut m, object_slot.FACING.of(object), 0x78)
+        level_object.SUBSTATE.write(mut m, object, 0)
+        RELEASE_WAIT_FLAG.write(mut m, 2)
+        m.flags_move(2u8)
+        m.charge(56 + 140 + 112 + 112 + 112 + 112 + 112 + 140)
+        m.call(code.OBJECT_DEFEAT, 0x02249C)?
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(substate)
+    let new_substate = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_substate)
+    m.flags_move(new_substate)
+    m.charge(84 + 56 + 98)
+    m.jump(code.ROUTINE_6D4_SUBSTATE_00_DEFEATED_COLLAPSE.wrapping_add(sign_extended(new_substate)), 0x0224A4)
+}

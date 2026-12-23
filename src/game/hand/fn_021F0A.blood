@@ -1,0 +1,126 @@
+namespace game
+
+priv const ANIMATIONS_021F0A: u32 = 0x0225D2
+priv const Y_BY_FRAME_021F0A: u32 = 0x0221EC
+
+pub fn routine_6d4_state_18_throw_at_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021F0A)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.cpu.d[0].set_byte(0xE0)
+        m.flags_move(0xE0u8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x022142)?
+        object_slot.ANIMATION.write(mut m, m.cpu.a[0].long(), 0x0A)
+        m.flags_move(0x0Au16)
+        m.charge(112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x02214E)?
+    } else {
+        m.charge(70)
+    }
+    write_byte(mut m, SCENE_2_WAVE_AMPLITUDE.address, 1)
+    m.cpu.a[1].set_long(ANIMATIONS_021F0A)
+    m.flags_move(1u8)
+    m.charge(112 + 84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x022160)?
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    level_object.Y.write(mut m, object, 0x0340)
+    let scaled_frame = frame.to_u16() << 1
+    let entry = Y_BY_FRAME_021F0A.wrapping_add(sign_extended(scaled_frame))
+    let listed = read_word(mut m, entry)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(listed))
+    let frame = object_slot.FRAME.read(mut m, object)
+    m.flags_sub(y, listed)
+    m.flags_cmp(frame, 6)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.charge(28 + 84 + 112 + 28 + 98 + 112 + 112)
+    if frame == 6 {
+        let level_script_flags = LEVEL_SCRIPT_FLAGS.read(mut m)
+        LEVEL_SCRIPT_FLAGS.write(mut m, level_script_flags & 0xBF)
+        m.cpu.z.set(level_script_flags & 0x40 == 0)
+        m.charge(56 + 140)
+        if level_script_flags & 0x40 == 0 {
+            m.charge(70)
+            m.sync(0x0221D8)?
+            let flags = object_slot.FLAGS.read(mut m, object)
+            m.cpu.z.set(flags & 4 == 0)
+            m.charge(112)
+            if flags & 4 == 0 {
+                m.charge(70 + 70)
+                return routine_6d4_map_and_draw(mut m)?
+            }
+            level_object.STATE.write(mut m, object, 8)
+            m.flags_move(8u8)
+            m.charge(84 + 112 + 70)
+            return routine_6d4_map_and_draw(mut m)?
+        }
+        m.cpu.d[0].set_byte(0x27)
+        m.flags_move(0x27u8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x022190)?
+        let object_3 = m.cpu.a[0].long()
+        let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object_3)
+        let left = sign_extended(delay_frames)
+        let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+        let random_value = read_word(mut m, RANDOM_VALUE.address)
+        let new_random_value = random_value & 7
+        m.cpu.d[0].set_word(x)
+        m.cpu.d[1].set_word(new_random_value.wrapping_add(0x0320))
+        m.cpu.d[3].set_word(new_random_value)
+        m.cpu.a[0].set_long(left)
+        m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+        m.cpu.a[5].set_long(object_3)
+        m.flags_add(0x0320u16, new_random_value)
+        m.charge(84 + 42 + 56 + 84 + 56 + 84 + 56 + 28 + 140)
+        m.call(0x054446, 0x0221B2)?
+        let is_pal = IS_PAL.read(mut m)
+        m.flags_move(is_pal)
+        m.cpu.d[3].set_long(0x064000)
+        m.charge(84 + 84)
+        if is_pal != 0 {
+            m.cpu.d[3].set_long(0x078000)
+            m.flags_move(0x078000u32)
+            m.charge(56 + 84)
+        } else {
+            m.charge(70)
+        }
+        m.charge(140)
+        m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x0221CA)?
+        let object_4 = m.cpu.a[0].long()
+        let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+        let left_in_d1 = m.cpu.d[1].long()
+        let shifted_left_in_d1 = left_in_d1 >> 8
+        object_slot.VELOCITY_X.write(mut m, object_4, shifted_left_in_d0.to_u16())
+        let wide_left_in_d1 = shifted_left_in_d1.to_u16()
+        object_slot.VELOCITY_Y.write(mut m, object_4, wide_left_in_d1)
+        let left = m.cpu.a[5].long()
+        m.cpu.d[0].set_long(shifted_left_in_d0)
+        m.cpu.d[1].set_long(shifted_left_in_d1)
+        m.cpu.a[0].set_long(left)
+        m.cpu.a[5].set_long(object_4)
+        m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+        m.flags_move(wide_left_in_d1)
+        m.charge(56 + 112 + 56 + 112 + 84 + 84 + 42)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0221D8)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.charge(70 + 70)
+        return routine_6d4_map_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 8)
+    m.flags_move(8u8)
+    m.charge(84 + 112 + 70)
+    routine_6d4_map_and_draw(mut m)?
+}

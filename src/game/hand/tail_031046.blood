@@ -1,0 +1,57 @@
+namespace game
+
+priv const VELOCITY_X_BY_BLINK_MASK_031046: u32 = 0x0310AE
+priv const VELOCITY_Y_BY_BLINK_MASK_031046: u32 = 0x0310CE
+
+pub fn routine_448_lift(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(1u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56)
+        m.sync(0x031054)?
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 6)
+        m.flags_move(6u8)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x03105A)?
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x20)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(84 + 56)
+    if blink_mask.to_i16() >= 0x20 {
+        m.charge(56)
+        m.sync(0x031064)?
+        let level_area_index = LEVEL_AREA_INDEX.read(mut m)
+        LEVEL_AREA_INDEX.write(mut m, level_area_index.wrapping_add(1))
+        object_slot.VELOCITY_X.write(mut m, object, 0)
+        object_slot.VELOCITY_Y.write(mut m, object, 0)
+        level_object.STATE.write(mut m, object, 0x20)
+        m.flags_add(level_area_index, 1)
+        m.charge(112 + 112 + 112 + 112 + 70)
+    } else {
+        let new_blink_mask = blink_mask & 0x1E
+        let entry = VELOCITY_X_BY_BLINK_MASK_031046.wrapping_add(sign_extended(new_blink_mask))
+        let listed = read_word(mut m, entry)
+        object_slot.VELOCITY_X.write(mut m, object, listed)
+        let entry = VELOCITY_Y_BY_BLINK_MASK_031046.wrapping_add(sign_extended(new_blink_mask))
+        let listed = read_word(mut m, entry)
+        object_slot.VELOCITY_Y.write(mut m, object, listed)
+        m.cpu.d[0].set_word(new_blink_mask)
+        m.flags_move(listed)
+        m.charge(70 + 56 + 154 + 154 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x031094)?
+    }
+    let object = m.cpu.a[0].long()
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0100)
+    object_slot.FRAME.write(mut m, object, 2)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(112 + 112 + 196 + 70)
+    m.jump(code.ROUTINE_448_TOUCH_AND_DRAW_GROUP_FRAME, 0x0310AA)
+}

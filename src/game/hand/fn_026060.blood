@@ -1,0 +1,21 @@
+namespace game
+
+pub fn object_touch_player_while_healthy(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026060)?
+
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_move(contact_countdown)
+    m.charge(84)
+    if contact_countdown == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    INTERACTION_FLAGS.write(mut m, 1)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 196 + 112 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x02607C)?
+    m.charge(112)
+    m.rts()
+}

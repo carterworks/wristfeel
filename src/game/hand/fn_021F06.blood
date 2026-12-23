@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_6d4_state_14_walk_right(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x021F06)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.BLINK_MASK.write(mut m, object, 0)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0x0200_0000)
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.charge(56 + 112 + 168 + 112)
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_byte(substate)
+    let new_substate = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_substate)
+    m.flags_move(new_substate)
+    m.charge(84 + 56 + 98)
+    m.jump(code.ROUTINE_6D4_SUBSTATE_00_WALK_RIGHT_TO_EDGE.wrapping_add(sign_extended(new_substate)), 0x0220A0)
+}

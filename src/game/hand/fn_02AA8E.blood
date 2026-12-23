@@ -1,0 +1,87 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_02AA8E: u32 = 0x1D9C12
+priv const SPRITE_ART_02AA8E: u32 = 0x1B62D8
+priv const RECORD_BY_PART_OBJECT: u32 = 0x02ACDE
+
+pub fn routine_5b8_state_0c_circle_until_countdown(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02AA8E)?
+
+    let routine_5b8_countdown = ROUTINE_5B8_COUNTDOWN.read(mut m)
+    let new_routine_5b8_countdown = routine_5b8_countdown.wrapping_sub(1)
+    ROUTINE_5B8_COUNTDOWN.write(mut m, new_routine_5b8_countdown)
+    m.flags_sub(routine_5b8_countdown, 1)
+    m.charge(70 + 112)
+    if new_routine_5b8_countdown != 0 {
+        m.charge(56 + 70 + 126)
+        m.call(code.OBJECT_FRAME_AND_MIRROR_FROM_ANGLE, 0x02B76E)?
+        let object = m.cpu.a[0].long()
+        let state_scratch_b = read_byte(mut m, object_slot.STATE_SCRATCH_B.of(object))
+        m.cpu.d[0].set_long(state_scratch_b.to_u32())
+        m.flags_move(state_scratch_b)
+        m.charge(28 + 84 + 140)
+        m.call(code.SINE_COSINE_PAIR, 0x02B77A)?
+        let object = m.cpu.a[0].long()
+        let left_in_d1 = m.cpu.d[1].word()
+        let multiply_clocks = 7 * muls_extra_cycles(0x30)
+        let product = (left_in_d1.to_i16().to_i32() * 0x30).to_u32()
+        m.cpu.d[1].set_long(product)
+        m.flags_move(product)
+        m.charge(294 + multiply_clocks)
+        m.sync(0x02B77E)?
+        let shifted_product = (product.to_i32() >> 8).to_u32()
+        let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+        object_slot.STATE_SCRATCH_B.write(mut m, object, state_scratch_b.wrapping_add(0x0180))
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        let wide_product = shifted_product.to_u16()
+        let new_product = wide_product.wrapping_add(velocity_x)
+        m.cpu.d[1].set_long(shifted_product)
+        level_object.X.write(mut m, object, new_product)
+        m.cpu.d[1].set_word(new_product)
+        m.cpu.d[2].set_long(SPRITE_ART_02AA8E)
+        m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_02AA8E)
+        m.flags_add(wide_product, velocity_x)
+        m.flags_move(SPRITE_ART_02AA8E)
+        m.charge(56 + 112 + 140 + 84 + 84 + 84 + 84 + 140)
+        m.call(code.OBJECT_SPRITE_ATTR_SET, 0x02B7A0)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02B7A0)
+    }
+    m.charge(70)
+    while true {
+        m.sync(0x02ACA2)?
+        let part_object_2 = PART_OBJECT_2.read(mut m)
+        let scaled_part_object = part_object_2 << 1
+        let at_a2 = RECORD_BY_PART_OBJECT
+        let entry = at_a2.wrapping_add(sign_extended(scaled_part_object))
+        let listed = read_word(mut m, entry)
+        let release_wait_flag = read_word(mut m, RELEASE_WAIT_FLAG.address)
+        let at_a2_2 = at_a2.wrapping_add(sign_extended(listed))
+        let entry = at_a2_2.wrapping_add(sign_extended(release_wait_flag))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_word(release_wait_flag)
+        m.cpu.d[0].set_byte(listed)
+        m.cpu.a[2].set_long(at_a2_2)
+        m.charge(84 + 28 + 84 + 126 + 84 + 98)
+        if listed.to_i8() >= 0 {
+            m.charge(70)
+            break
+        }
+        write_word(mut m, RELEASE_WAIT_FLAG.address, 0)
+        m.flags_add(part_object_2, part_object_2)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 140)
+        m.call(code.RANDOM_NEXT_A, 0x02ACC8)?
+        let new_left_in_d0 = m.cpu.d[0].word() & 3
+        PART_OBJECT_2.write(mut m, new_left_in_d0)
+        m.cpu.d[0].set_word(new_left_in_d0)
+        m.flags_move(new_left_in_d0)
+        m.charge(56 + 84 + 70)
+    }
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), m.cpu.d[0].byte())
+    let release_wait_flag = read_word(mut m, RELEASE_WAIT_FLAG.address)
+    write_word(mut m, RELEASE_WAIT_FLAG.address, release_wait_flag.wrapping_add(1))
+    m.flags_add(release_wait_flag, 1)
+    m.charge(84 + 112 + 70)
+    routine_5b8_map_and_draw(mut m)?
+}

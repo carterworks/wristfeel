@@ -1,0 +1,21 @@
+namespace game
+
+priv const ANIMATIONS_026514: u32 = 0x0265B4
+
+pub fn routine_524_substate_04_fly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026514)?
+
+    m.charge(70 + 126)
+    m.call(0x0265E6, 0x02655C)?
+    m.cpu.a[1].set_long(ANIMATIONS_026514)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x026568)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x026574)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x026574)
+}

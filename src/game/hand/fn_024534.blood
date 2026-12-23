@@ -1,0 +1,75 @@
+namespace game
+
+pub fn routine_40_fall_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x024534)?
+
+    m.charge(126)
+    m.call(code.ROUTINE_40_SET_PATROL_BOUNDS, 0x024538)?
+    let object = m.cpu.a[0].long()
+    object_slot.FRAME.write(mut m, object, 0)
+    let state = object_slot.STATE.read(mut m, object)
+    object_slot.STATE.write(mut m, object, state.wrapping_add(4))
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112 + 112 + 112)
+    if touch_flags & 1 != 0 {
+        level_object.STATE.write(mut m, object, 0x14)
+        m.flags_add(state, 4)
+        m.flags_move(0x14u8)
+        m.charge(56 + 112 + 70)
+        return routine_40_held_becomes_routine_414(mut m)?
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x20))
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.charge(70 + 140 + 84)
+    if velocity_x.to_i16() >= 0 {
+        object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_add(8))
+        m.flags_add(velocity_x, 8)
+        m.charge(56 + 112 + 126)
+        m.call(code.OBJECT_BOUNCE_OFF_WALL_RIGHT, 0x024568)?
+        m.charge(70)
+    } else {
+        object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_sub(8))
+        m.flags_sub(velocity_x, 8)
+        m.charge(70 + 112 + 126)
+        m.call(code.OBJECT_BOUNCE_OFF_WALL_LEFT, 0x024574)?
+    }
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(196 + 126)
+    m.call(code.ROUTINE_40_MOVE_TOUCH_AND_DRAW, 0x024582)?
+    let object = m.cpu.a[0].long()
+    let place_13 = object.wrapping_add(0x13)
+    let byte_13 = read_byte(mut m, place_13)
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let wide_byte = byte_13.to_u16()
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_long(wide_byte.wrapping_add(y).to_u32())
+    m.cpu.d[7].set_word(0x0E)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.flags_add(wide_byte, y)
+    m.flags_move(0x0Eu16)
+    m.charge(70 + 28 + 84 + 84 + 84 + 56 + 56 + 140)
+    m.call(0x01FBBA, 0x02474A)?
+    let object = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        m.flags_move(left_in_d3)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let left_in_d3 = m.cpu.d[3].word()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(left_in_d3))
+    object_slot.ROUTINE.write(mut m, object, 0x0414)
+    level_object.SUBSTATE.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFB)
+    level_object.STATE.write(mut m, object, 0x1C)
+    m.flags_add(y, left_in_d3)
+    m.flags_move(0x1Cu8)
+    m.charge(56 + 112 + 84 + 112 + 140 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_560_state_04_bounce_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x033084)?
+
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x0330DC)?
+    m.charge(126)
+    m.call(code.OBJECT_HURT_PLAYER_WHILE_HEALTHY, 0x0330E0)?
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(substate)
+    let new_substate = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_substate)
+    m.flags_move(new_substate)
+    m.charge(84 + 56 + 98)
+    m.jump(code.ROUTINE_560_SUBSTATE_00_BOUNCE_FIRST_FALL.wrapping_add(sign_extended(new_substate)), 0x0330E8)
+}
