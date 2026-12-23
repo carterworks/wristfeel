@@ -2,7 +2,7 @@
 namespace native
 
 pub struct Options {
-    rom: str = "rom/ristar.md"
+    rom: Option<str> = .None
     movie: Option<str> = .None
     out: Option<str> = .None
     wav: Option<str> = .None
@@ -17,7 +17,7 @@ pub struct BadOption { problem: str }
 
 priv const USAGE: str = """
     usage: ristar [options]
-      --rom FILE          cartridge image (default rom/ristar.md)
+      --rom FILE          cartridge image (default: ristar/ristar.md in the folder for your data)
       --movie FILE        input movie
       --out DIR           write per-frame hashes, frames and states
       --frames N          stop after N frames (0 = unlimited)
@@ -26,7 +26,7 @@ priv const USAGE: str = """
       --wav FILE          write the game's audio as a 48 kHz stereo WAV
     """
 priv const WINDOW_USAGE: str = """
-      --session-dir DIR   record the session's inputs there (default: local/sessions/ in the repository)
+      --session-dir DIR   record the session's inputs there (default: ristar/sessions/ in the folder for your data)
       --keyboard-too      keep the keyboard's game keys after a controller is used
     """
 
@@ -52,7 +52,7 @@ pub fn parse_options(arguments: Vec<str>, is_interactive: bool) -> Options fails
         let value = arguments[place].clone()
         place += 1
         match name {
-            "--rom" => options.rom = value
+            "--rom" => options.rom = .Some(value)
             "--movie" => options.movie = .Some(value)
             "--out" => options.out = .Some(value)
             "--wav" => options.wav = .Some(value)

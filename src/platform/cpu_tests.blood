@@ -1,3 +1,11 @@
 namespace game
 
 test "the C declaration of the processor has the same size" { assert std.mem.size_of<Cpu>() == 128 }
+
+test "code with one changed byte is not taken for the translated code" {
+    let loaded: [u8; 3] = [1, 2, 3]
+    let checksum = std.crypto.sha1(loaded[..])
+    assert platform.m68k.has_sha1(loaded[..], checksum[..]) == 1
+    loaded[1] = 0
+    assert platform.m68k.has_sha1(loaded[..], checksum[..]) == 0
+}

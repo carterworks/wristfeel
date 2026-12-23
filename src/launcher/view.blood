@@ -89,7 +89,6 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             match s.stage {
                 .Choosing => choosing(s, mut v)
                 .Working => working(s, mut v)
-                .Failed => failed(s, mut v)
                 .Ready => ready(s, mut v)
                 .Playing => playing(s, mut v, screen)
             }
@@ -117,16 +116,14 @@ priv fn heading(s: State, mut v: ui.View<Msg>, room: f32) {
     if s.playing_here() { return }
     let (title, lead) = match (s.place, s.stage) {
         (.Desktop, .Choosing) => (
-            "Build Ristar from your own ROM",
+            "Play Ristar from your own ROM",
             "You need your own dump of Ristar (USA, Europe). It stays on this computer.",
         )
         (.Browser, .Choosing) => (
             "Ristar, in your browser",
             "Bring your own ROM of Ristar (USA, Europe). It is translated on this page, stays in this browser and is never uploaded.",
         )
-        (.Desktop, .Working) => ("Building the game", "The first build takes a minute or two.")
-        (.Browser, .Working) => ("Getting the game ready", "")
-        (_, .Failed) => ("The game could not be built", "")
+        (_, .Working) => ("Getting the game ready", "")
         (.Desktop, .Ready) => ("Ristar is ready", "")
         (.Browser, .Ready) => ("Ristar is ready", "Your ROM and the translated game are saved in this browser.")
         (_, .Playing) => ("Ristar is running", "It plays in its own window. Ctrl+Q closes it.")
@@ -173,21 +170,19 @@ priv fn choosing(s: State, mut v: ui.View<Msg>) {
         }
         note(s, mut v)
     }
-    button(mut v, "build", "Build the game", true, .Start)
+    button(mut v, "start", "Play", true, .Start)
     v.key(.Enter, ui.Mods {}, .Start)
 }
 
 priv fn working(s: State, mut v: ui.View<Msg>) {
     v.col("steps", ui.Box { gap: 10.0 }) { mut v =>
-        let steps = steps(s.place)
-        for i in 0u64..steps.len() {
-            if steps[i].is_empty() { continue }
+        for i in 0u64..STEPS.len() {
             v.row_at("step", i, ui.Box { gap: 12.0, align: .Baseline }) { mut v =>
                 let now = i == s.step
                 let color = if now { yellow() } else if i < s.step { ink() } else { muted() }
                 let mark = if i < s.step { "Done" } else if now { "Now" } else { "Next" }
                 words_in(mut v, "mark", mark, 48.0, 14.0, ui.FACE_REGULAR, if now { yellow() } else { muted() })
-                words(mut v, "name", steps[i], 16.0, if now { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, color)
+                words(mut v, "name", STEPS[i], 16.0, if now { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, color)
                 if now && s.of > 0 {
                     words_in(mut v, "count", "${s.done} of ${s.of}", 72.0, 15.0, ui.FACE_REGULAR, ink())
                 }
@@ -196,23 +191,11 @@ priv fn working(s: State, mut v: ui.View<Msg>) {
         }
     }
     note(s, mut v)
-    if s.place is .Desktop { button(mut v, "cancel", "Cancel", false, .Cancel) }
 }
 
 priv fn words_in(mut v: ui.View<Msg>, key: str, text: str, w: f32, size: f32, face: u8, color: ui.Color) {
     let style = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(color) })
     v.text_box(key, text, .Fixed { pt: w }, .Hug, style)
-}
-
-priv fn failed(s: State, mut v: ui.View<Msg>) {
-    note(s, mut v)
-    if !s.output.is_empty() {
-        let paper = v.style(ui.Style { bg: .Some(raised()), radius: 8.0, pad: ui.Insets.xy(16.0, 12.0) })
-        v.scroll("output", ui.Box { h: .Fill, style: paper }) { mut v =>
-            words(mut v, "text", s.output, 13.0, ui.FACE_MONO, ink())
-        }
-    }
-    button(mut v, "again", "Try again", true, .Start)
 }
 
 priv fn ready(s: State, mut v: ui.View<Msg>) {

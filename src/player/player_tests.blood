@@ -1,0 +1,10 @@
+namespace player
+
+test "the player's folder follows the desktop's setting, if that is a full path" {
+    for (setting, expected) in [
+        ("/data", "/data/ristar"), ("data", "/home/a/.local/share/ristar"), ("", "/home/a/.local/share/ristar"),
+    ] {
+        let variables = std.sys.EnvMap.from([("HOME", "/home/a"), ("XDG_DATA_HOME", setting.clone())])?
+        provide { std.sys.Env.Fixed(move variables) } { assert directory() == expected }
+    }
+}

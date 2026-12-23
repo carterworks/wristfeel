@@ -123,9 +123,8 @@ pub fn Program.segments_of(program: Program, function: Function) -> Vec<u64> {
     found
 }
 
-fn Segment.expected_bytes(segment: Segment) -> code.Object {
-    code.Object { name: "seg_${hex06(segment.base)}_expected", contents: .Bytes(segment.data.clone()) }
-}
+/// The program recognizes code it loads by a checksum, because it must not hold the code itself.
+fn Segment.checksum(segment: Segment) -> code.Object { sha1_object("seg_${hex06(segment.base)}_sha1", segment.data) }
 
 fn Segment.trap_reason(segment: Segment) -> str {
     "RAM code differs from the translated segment ${segment.name}"
@@ -134,12 +133,11 @@ fn Segment.trap_reason(segment: Segment) -> str {
 /// Stops the program if the code in RAM is not what was translated.
 priv fn guard_segment(mut body: code.Body, function: Function, segment: Segment) {
     let place = ram(literal(segment.base & 0xFFFF)).address()
-    let expected = code.object(segment.expected_bytes().name)
-    let difference = MEMCMP.call([place, expected, literal(segment.data.len().to_i64())])
+    let is_translated = has_sha1(place, segment.data.len(), segment.checksum())
     body.open()
     stop(mut body, function.entry, segment.trap_reason())
     let differs = body.close()
-    body.when(difference.ne(code.int(0)), differs)
+    body.when(is_translated.is_zero(), differs)
 }
 
 priv fn write_instruction(mut body: Body, at: Place) -> InstructionCost fails { Error } {

@@ -26,7 +26,7 @@ priv struct Game {
 priv fn failed(move error: code.Error) -> Error { Error { message: error.message } }
 
 priv fn imports() -> Vec<code.Declaration> {
-    let found = [MEMCMP]
+    let found: Vec<code.Declaration> = []
     for declaration in PLATFORM { found.push(declaration.clone()) }
     for declaration in translator.z80.PLATFORM { found.push(declaration.clone()) }
     found
@@ -38,7 +38,7 @@ priv fn Game.new(rom: [u8], database: Database) -> Game fails { Error } {
     before.append_move(status_functions())
     before.append_move(memory_functions())
     for index in segments_of(program, program.analysis.functions) {
-        objects.push(program.analysis.image.segments[index].expected_bytes())
+        objects.push(program.analysis.image.segments[index].checksum())
     }
     let code.Unit { objects: found, functions: after, .. } = jumps(program)?
     objects.append_move(found)

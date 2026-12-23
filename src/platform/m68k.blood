@@ -168,3 +168,9 @@ pub fn divu_cycles(dividend: u32, divisor: u16) -> i64 { game.divu_cycles(divide
 
 @c_fn("m68k_divs_cycles", signal_safe: true)
 pub fn divs_cycles(dividend: u32, divisor: u16) -> i64 { game.divs_cycles(dividend, divisor) }
+
+/// Whether what the game loaded is the code that was translated.
+@c_fn("m68k_has_sha1")
+pub fn has_sha1(bytes: [u8], checksum: [u8]) -> i32 {
+    if std.crypto.sha1(bytes)[..] == checksum { 1 } else { 0 }
+}

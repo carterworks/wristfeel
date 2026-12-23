@@ -8,7 +8,7 @@ import { openWindow } from "./ui/window.js";
 // The order is that of Word in src/launcher_web/surface.blood and of Request in src/launcher/launcher.blood.
 const WORDS = ["height", "file", "progress", "seconds", "frame rate", "playing", "problem", "idle", "ask",
   "key down", "key up", "keys lost", "gamepads", "gamepad", "holds"];
-const REQUESTS = ["choose", "check", "cancel", "play", "forget", "stop", "fullscreen"];
+const REQUESTS = ["choose", "check", "play", "forget", "stop", "fullscreen"];
 const SLOTS = { 1: "screen", 4: "links" };
 const NOTE = 2;
 const KEYS = 3;

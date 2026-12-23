@@ -1,0 +1,7 @@
+namespace launcher_desktop
+
+test "a pasted address or a quoted path names the same file" {
+    for typed in ["/home/a/My ROM.md", " '/home/a/My ROM.md' ", "file:///home/a/My%20ROM.md", "~/My ROM.md"] {
+        assert path_in(typed, "/home/a") == "/home/a/My ROM.md"
+    }
+}

@@ -32,6 +32,8 @@ pub extern service ForTheGame {
     fn m68k_divu_cycles() -> std.ffi.CFn<fn()>;
     @c_symbol("m68k_divs_cycles")
     fn m68k_divs_cycles() -> std.ffi.CFn<fn()>;
+    @c_symbol("m68k_has_sha1")
+    fn m68k_has_sha1() -> std.ffi.CFn<fn()>;
     @c_symbol("z80_untranslated")
     fn z80_untranslated() -> std.ffi.CFn<fn()>;
     @c_symbol("z80_machine_read8")
@@ -81,6 +83,7 @@ pub fn offer_to_game() needs { ForTheGame } {
     let _ = ForTheGame.m68k_muls_extra_cycles()
     let _ = ForTheGame.m68k_divu_cycles()
     let _ = ForTheGame.m68k_divs_cycles()
+    let _ = ForTheGame.m68k_has_sha1()
     let _ = ForTheGame.z80_untranslated()
     let _ = ForTheGame.z80_machine_read8()
     let _ = ForTheGame.z80_machine_write8()

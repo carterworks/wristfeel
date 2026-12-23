@@ -1,0 +1,16 @@
+namespace launcher_desktop
+
+/// The path in what a player typed or pasted: file managers copy addresses, and shells quote.
+pub fn path_in(typed: str, home: str) -> str {
+    let path = typed.trim().clone()
+    for quote in ["\"", "'"] {
+        if path.len() > 1 && path.starts_with(quote) && path.ends_with(quote) { path = path[1..path.len() - 1].clone() }
+    }
+    if path.starts_with("file://") {
+        let decoded = ""
+        std.enc.push_percent_decode_lossy(mut decoded, path[7..])
+        return decoded
+    }
+    if path.starts_with("~/") { return "$home${path[1..]}" }
+    path
+}
