@@ -1,0 +1,11 @@
+namespace game
+
+priv const LIST_FOR_SCENE_VIEW_ROWS_FILL_WITH_CAMERA: u32 = 0x014926
+
+pub fn scene_view_update_slot_14_fill_rows_with_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01458E)?
+
+    m.cpu.a[3].set_long(LIST_FOR_SCENE_VIEW_ROWS_FILL_WITH_CAMERA)
+    m.charge(70 + 84)
+    m.jump(code.SCENE_VIEW_ROWS_FILL_WITH_CAMERA, 0x0146D2)
+}

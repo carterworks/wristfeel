@@ -1,0 +1,9 @@
+namespace game
+
+pub fn nametable_cell_pair_store_slot_0c_store_swapped_second_pair(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0075E6)?
+
+    m.cpu.d[0].set_long(0x1800_1800)
+    m.charge(70 + 84)
+    nametable_cell_pair_store_crossed_second(mut m)?
+}

@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_590_clap_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.ROUTINE_590_CHECK_PLAYER_GRAB, 0x03AFDE)?
+    m.charge(70)
+    routine_590_place_touch_and_draw(mut m)?
+}

@@ -1,0 +1,37 @@
+namespace game
+
+pub fn guard_object_step_vertical_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if countdown == 0 {
+        object_slot.ANIMATION.write(mut m, object, 6)
+        let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+        m.flags_cmp(y, state_scratch)
+        m.charge(70 + 112 + 84)
+        if y.to_i16() > state_scratch.to_i16() {
+            m.charge(70)
+            return guard_object_step_vertical_begin(mut m)?
+        }
+        write_byte(mut m, object_slot.COUNTDOWN.of(object), 1)
+        object_slot.ANIMATION.write(mut m, object, 2)
+        m.flags_move(2u16)
+        m.charge(56 + 112 + 112)
+        return guard_object_step_vertical_begin(mut m)?
+    }
+    object_slot.ANIMATION.write(mut m, object, 2)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    m.flags_cmp(y, state_scratch_b)
+    m.charge(56 + 112 + 84)
+    if y.to_i16() < state_scratch_b.to_i16() {
+        m.charge(70)
+        return guard_object_step_vertical_begin(mut m)?
+    }
+    write_byte(mut m, object_slot.COUNTDOWN.of(object), 0)
+    object_slot.ANIMATION.write(mut m, object, 6)
+    m.flags_move(6u16)
+    m.charge(56 + 112 + 112 + 70)
+    guard_object_step_vertical_begin(mut m)?
+}

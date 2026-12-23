@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_3ec_rise_away(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.charge(84 + 28)
+    if new_blink_mask.to_i16() < 0 {
+        m.flags_sub(blink_mask, 1)
+        m.charge(56 + 140)
+        m.call(code.OBJECT_FREE, 0x05140E)?
+        VSCROLL_OFFSET_STEP.write(mut m, 6)
+        m.flags_move(6u16)
+        m.charge(112 + 112)
+        return m.rts()
+    }
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let y = level_object.Y.read(mut m, object)
+    let new_y = y.wrapping_sub(0x20)
+    level_object.Y.write(mut m, object, new_y)
+    m.cpu.d[2].set_word(new_y)
+    m.flags_sub(y, 0x20)
+    m.flags_move(new_y)
+    m.charge(70 + 84 + 140 + 84 + 56 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05142C)
+}

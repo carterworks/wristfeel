@@ -1,0 +1,79 @@
+namespace game
+
+pub fn routine_600_launch_drops(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C25E)?
+
+    let x = level_object.X.read(mut m, m.cpu.a[1].long())
+    m.cpu.d[5].set_word(x)
+    m.flags_move(x)
+    m.charge(84 + 140)
+    m.call(code.RANDOM_NEXT_B, 0x01C268)?
+    let player = m.cpu.a[0].long()
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    m.charge(84)
+    if substate != 0 {
+        let new_left_in_d0 = m.cpu.d[0].word() & 7
+        let new_left_in_d0_2 = negated(new_left_in_d0).wrapping_add(m.cpu.d[5].word())
+        player_object_layout.CONTACT_TILE_ATTRIBUTES.write(mut m, player, new_left_in_d0_2)
+        m.cpu.d[0].set_word(new_left_in_d0_2)
+        let left_in_d0 = m.cpu.d[0].long()
+        let swapped = left_in_d0 << 16 | left_in_d0 >> 16
+        let new_swapped = swapped.to_u16() & 3
+        m.cpu.d[0].set_long(swapped)
+        let new_swapped_2 = negated(new_swapped).wrapping_add(m.cpu.d[5].word())
+        write_word(mut m, player_object_layout.HEALTH.of(player), new_swapped_2)
+        m.cpu.d[0].set_word(new_swapped_2)
+        m.charge(84 + 56 + 28 + 28 + 84 + 28 + 56 + 28 + 28 + 84 + 70)
+    } else {
+        let new_swapped = m.cpu.d[0].word() & 7
+        let new_swapped_4 = new_swapped.wrapping_add(m.cpu.d[5].word())
+        player_object_layout.CONTACT_TILE_ATTRIBUTES.write(mut m, player, new_swapped_4)
+        m.cpu.d[0].set_word(new_swapped_4)
+        let swapped = m.cpu.d[0].long()
+        let swapped_4 = swapped << 16 | swapped >> 16
+        let new_swapped = swapped_4.to_u16() & 3
+        m.cpu.d[0].set_long(swapped_4)
+        let new_swapped_6 = new_swapped.wrapping_add(m.cpu.d[5].word())
+        write_word(mut m, player_object_layout.HEALTH.of(player), new_swapped_6)
+        m.cpu.d[0].set_word(new_swapped_6)
+        m.charge(70 + 56 + 28 + 84 + 28 + 56 + 28 + 84)
+    }
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    m.cpu.d[5].set_word(gameplay_shared_value.wrapping_sub(0x0C))
+    m.flags_sub(gameplay_shared_value, 0x0C)
+    m.charge(84 + 56 + 140)
+    m.call(code.RANDOM_NEXT_B, 0x01C2B2)?
+    let player = m.cpu.a[0].long()
+    let new_left_in_d0 = m.cpu.d[0].word() & 7
+    let new_left_in_d0_4 = negated(new_left_in_d0).wrapping_add(m.cpu.d[5].word())
+    write_word(mut m, player_object_layout.STATUS.of(player), new_left_in_d0_4)
+    m.cpu.d[0].set_word(new_left_in_d0_4)
+    let left_in_d0 = m.cpu.d[0].long()
+    let swapped = left_in_d0 << 16 | left_in_d0 >> 16
+    let new_swapped = swapped.to_u16() & 0x0F
+    m.cpu.d[0].set_long(swapped)
+    let negative_swapped = negated(new_swapped)
+    let left_in_d5 = m.cpu.d[5].word()
+    let new_swapped = negative_swapped.wrapping_add(left_in_d5)
+    write_word(mut m, player_object_layout.STATE_FRAMES.of(player), new_swapped)
+    object_slot.VELOCITY_Y.write(mut m, player, 0xFF00)
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    m.cpu.d[0].set_word(new_swapped)
+    m.cpu.d[5].set_word(0x0180)
+    m.charge(56 + 28 + 28 + 84 + 28 + 56 + 28 + 28 + 84 + 112 + 56 + 84)
+    if substate == 0 {
+        object_slot.VELOCITY_X.write(mut m, player, 0x0180)
+        m.flags_add(negative_swapped, left_in_d5)
+        m.flags_move(0x0180u16)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    let value = m.cpu.d[5].word()
+    let negative = negated(value)
+    object_slot.VELOCITY_X.write(mut m, player, negative)
+    m.cpu.d[5].set_word(negative)
+    m.flags_sub(0u16, value)
+    m.flags_move(negative)
+    m.charge(84 + 28 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,93 @@
+namespace game
+
+pub fn level_scene_text_scroll_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x061E1A)?
+
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let camera_previous_y = CAMERA_PREVIOUS_Y.read(mut m)
+    let new_camera_y = camera_y ^ camera_previous_y
+    let new_camera_y_2 = new_camera_y & 0xFFF0
+    m.flags_move(new_camera_y_2)
+    m.cpu.d[1].set_word(new_camera_y_2)
+    m.cpu.d[2].set_word(camera_previous_y)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 84 + 84 + 28 + 56)
+    if new_camera_y_2 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x061E2E)?
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let shifted_camera_x = (camera_x.to_i16() >> 3).to_u16()
+    let passed_d3 = m.cpu.d[3].word()
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let shifted_camera_y = (camera_y.to_i16() >> 3).to_u16()
+    let new_camera_y = shifted_camera_y.wrapping_add(0x1C) & 0x1F
+    let scaled_camera_y = new_camera_y << 7
+    let scaled_passed_d3 = passed_d3.wrapping_add(shifted_camera_x) << 1
+    let new_camera_y = scaled_camera_y.wrapping_add(scaled_passed_d3)
+    let new_camera_y_6 = new_camera_y.wrapping_add(0xC000)
+    m.cpu.d[1].set_word(new_camera_y_6)
+    m.cpu.d[3].set_word(scaled_passed_d3)
+    m.cpu.d[4].set_word(new_camera_y_6)
+    m.cpu.d[5].set_word(0xA780)
+    m.cpu.d[6].set_long(1)
+    m.flags_add(new_camera_y, 0xC000)
+    m.flags_move(1u32)
+    m.charge(84 + 42 + 42 + 28 + 84 + 42 + 42 + 56 + 56 + 42 + 98 + 28 + 28 + 56 + 28 + 56 + 28 + 140)
+    m.call(code.NUMBER_PRINT, 0x061E5C)?
+    let at_a2 = m.cpu.a[2].long()
+    let place_before = at_a2.wrapping_sub(1)
+    let byte_before = read_byte(mut m, place_before)
+    m.cpu.d[0].set_byte(byte_before)
+    m.charge(84 + 56)
+    if byte_before == 0xFF {
+        m.cpu.a[2].set_long(at_a2.wrapping_sub(1))
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    LEVEL_SCRIPT_POINTER.write(mut m, m.cpu.a[2].long())
+    let new_left_in_d1 = m.cpu.d[1].word().wrapping_add(0x0100)
+    let left_in_d3 = m.cpu.d[3].word()
+    let new_left_in_d1_2 = new_left_in_d1.wrapping_sub(left_in_d3)
+    m.flags_sub(new_left_in_d1, left_in_d3)
+    m.flags_cmp(new_left_in_d1_2, 0xD000)
+    m.cpu.d[0].set_word(new_left_in_d1_2)
+    m.cpu.d[1].set_word(new_left_in_d1_2)
+    m.charge(112 + 56 + 28 + 28 + 56)
+    if new_left_in_d1_2.to_i16() >= -0x3000 {
+        m.cpu.d[0].set_word(0xC000)
+        m.flags_move(0xC000u16)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.VDP_ADDRESS_COMMAND, 0x061E86)?
+    let left_in_d0 = m.cpu.d[0].long()
+    let place_04 = m.cpu.a[6].long().wrapping_add(4)
+    write_long(mut m, place_04, left_in_d0)
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0x7F)
+    m.flags_move(0x7Fu16)
+    m.charge(112 + 28 + 56)
+    while true {
+        m.sync(0x061E90)?
+        let value = m.cpu.d[0].word()
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.charge(56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

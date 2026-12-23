@@ -1,0 +1,51 @@
+namespace game
+
+pub fn routine_4c4_hop_rise_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x038AB0)?
+
+    let object = m.cpu.a[0].long()
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), timer_limit.wrapping_add(4))
+    object_slot.FRAME.write(mut m, object, 5)
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFC00)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.flags_add(timer_limit, 4)
+    m.flags_move(velocity_x)
+    m.charge(112 + 112 + 112 + 84)
+    if velocity_x == 0 {
+        m.charge(56)
+        m.sync(0x038AC6)?
+        object_slot.VELOCITY_X.write(mut m, object, 0x0200)
+        let x = level_object.X.read(mut m, object)
+        let x_2 = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+        m.cpu.d[0].set_word(x)
+        m.charge(112 + 84 + 84)
+        if x.to_i16() <= x_2.to_i16() {
+            let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+            object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+            let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+            m.charge(56 + 112 + 112)
+            if touch_flags & 1 == 0 {
+                m.charge(70)
+                return routine_4c4_hop_rise_step(mut m)?
+            }
+            m.flags_sub(0u16, velocity_x)
+            m.cpu.z.set(touch_flags & 1 == 0)
+            m.charge(56 + 70)
+            return routine_4c4_held_start(mut m)?
+        }
+        m.flags_cmp(x, x_2)
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 1 == 0 {
+        m.charge(70)
+        return routine_4c4_hop_rise_step(mut m)?
+    }
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(56 + 70)
+    routine_4c4_held_start(mut m)?
+}

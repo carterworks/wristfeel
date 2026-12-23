@@ -1,0 +1,58 @@
+namespace game
+
+pub fn area_push_field_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01A51E)?
+
+    let period = area_push_field_layout.PERIOD.read(mut m, AREA_PUSH_FIELD)
+    m.cpu.a[1].set_long(AREA_PUSH_FIELD)
+    m.charge(84 + 84)
+    if period == 0 {
+        write_long(mut m, area_push_field_layout.SIDE.of(AREA_PUSH_FIELD), 0)
+        write_long(mut m, area_push_field_layout.TIMER.of(AREA_PUSH_FIELD), 0)
+        m.flags_move(0u32)
+        m.charge(56 + 168 + 168 + 112)
+        return m.rts()
+    }
+    let active = area_push_field_layout.ACTIVE.read(mut m, AREA_PUSH_FIELD)
+    m.charge(70 + 84)
+    if active == 0 {
+        let timer = area_push_field_layout.TIMER.read(mut m, AREA_PUSH_FIELD)
+        area_push_field_layout.TIMER.write(mut m, AREA_PUSH_FIELD, timer.wrapping_add(1))
+        let timer_2 = area_push_field_layout.TIMER.read(mut m, AREA_PUSH_FIELD)
+        m.flags_add(timer, 1)
+        m.flags_cmp(timer_2, period)
+        m.cpu.d[1].set_word(period)
+        m.cpu.d[2].set_word(timer_2)
+        m.charge(56 + 84 + 112 + 84 + 28)
+        if timer_2 != period {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        area_push_field_layout.TIMER.write(mut m, AREA_PUSH_FIELD, 0)
+        area_push_field_layout.ACTIVE.write(mut m, AREA_PUSH_FIELD, 1)
+        m.flags_move(1u8)
+        m.charge(70 + 112 + 112)
+    } else {
+        m.flags_move(active)
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.AREA_PUSH_FIELD_STEP_STRENGTH, 0x01A564)?
+    let at_a1 = m.cpu.a[1].long()
+    let timer = area_push_field_layout.TIMER.read(mut m, at_a1)
+    area_push_field_layout.TIMER.write(mut m, at_a1, timer.wrapping_add(1))
+    let place_0A = at_a1.wrapping_add(0x0A)
+    let word_0A = read_word(mut m, place_0A)
+    m.flags_add(timer, 1)
+    m.flags_move(word_0A)
+    m.charge(112 + 84)
+    if word_0A != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    area_push_field_layout.TIMER.write(mut m, at_a1, 0)
+    area_push_field_layout.ACTIVE.write(mut m, at_a1, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 112 + 112)
+    m.rts()
+}

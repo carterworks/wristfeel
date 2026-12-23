@@ -1,0 +1,70 @@
+namespace game
+
+pub fn palette_flash_apply(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012A16)?
+
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags & 0xFE)
+    let palette_flash_level = PALETTE_FLASH_LEVEL.read(mut m)
+    m.cpu.d[6].set_word(palette_flash_level << 1)
+    m.cpu.d[7].set_long(0x3F)
+    m.cpu.a[0].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.a[1].set_long(short_address(PALETTE_SAVED_COPY))
+    m.flags_add(palette_flash_level, palette_flash_level)
+    m.flags_move(0x3Fu32)
+    m.charge(140 + 84 + 28 + 56 + 56 + 28)
+    while true {
+        m.sync(0x012A2C)?
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_word(mut m, at_a1)
+        m.cpu.d[1].set_word(item)
+        m.cpu.d[2].set_long(0)
+        m.cpu.d[5].set_word(item)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.flags_move(item)
+        m.charge(28 + 56 + 28 + 126)
+        m.call(code.PALETTE_COMPONENT_BRIGHTEN_CLAMPED, 0x012A36)?
+        let mask = m.cpu.d[1].word()
+        let left_in_d2 = m.cpu.d[2].word()
+        let left_in_d5 = m.cpu.d[5].word()
+        let shifted_left_in_d5 = left_in_d5 >> 4
+        m.cpu.d[1].set_word(shifted_left_in_d5)
+        m.cpu.d[2].set_word(left_in_d2 | mask)
+        m.flags_move(shifted_left_in_d5)
+        m.cpu.c.set(left_in_d5 >> 3 & 1 != 0)
+        m.cpu.x.set(left_in_d5 >> 3 & 1 != 0)
+        m.charge(28 + 28 + 42 + 56 + 126)
+        m.call(code.PALETTE_COMPONENT_BRIGHTEN_CLAMPED, 0x012A40)?
+        let scaled_left_in_d1 = m.cpu.d[1].word() << 4
+        let left_in_d2 = m.cpu.d[2].word()
+        let left_in_d5 = m.cpu.d[5].word()
+        let shifted_left_in_d5 = left_in_d5 >> 8
+        m.cpu.d[1].set_word(shifted_left_in_d5)
+        m.cpu.d[2].set_word(left_in_d2 | scaled_left_in_d1)
+        m.flags_move(shifted_left_in_d5)
+        m.cpu.c.set(left_in_d5 >> 7 & 1 != 0)
+        m.cpu.x.set(left_in_d5 >> 7 & 1 != 0)
+        m.charge(42 + 56 + 28 + 28 + 42 + 112 + 126)
+        m.call(code.PALETTE_COMPONENT_BRIGHTEN_CLAMPED, 0x012A4C)?
+        let left_in_d1 = m.cpu.d[1].word()
+        let scaled_left_in_d1 = left_in_d1 << 8
+        let new_left_in_d2 = m.cpu.d[2].word() | scaled_left_in_d1
+        let at_a0 = m.cpu.a[0].long()
+        write_word(mut m, at_a0, new_left_in_d2)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.x.set(left_in_d1 >> 8 & 1 != 0)
+        m.flags_move(new_left_in_d2)
+        m.cpu.d[1].set_word(scaled_left_in_d1)
+        m.cpu.d[2].set_word(new_left_in_d2)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(2))
+        m.charge(42 + 112 + 28 + 56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

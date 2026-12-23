@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_140_wait_for_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04A30C)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(0x0101u16)
+    m.charge(112 + 112 + 56 + 140)
+    m.call(code.GRAB_TARGET_IN_REACH, 0x04A322)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.charge(28)
+    if left_in_d5 == 0 {
+        INTERACTION_FLAGS.write(mut m, 1)
+        m.flags_move(1u32)
+        m.charge(70 + 196 + 140)
+        m.call(code.PLAYER_INTERACTION_CHECK, 0x04A35A)?
+        m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+        m.charge(84 + 140)
+        m.call(code.OBJECT_SPRITE_MAP_SET, 0x04A366)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A366)
+    }
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 1)
+    let at_a1 = m.cpu.a[1].long()
+    object_slot.COUNTDOWN.write(mut m, at_a1, object.to_u16())
+    level_object.STATE.write(mut m, at_a1, 0x16)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    player_object_layout.GRAB_KIND.write(mut m, at_a1, 0x0C)
+    m.flags_add(state, 4)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 140 + 140 + 84 + 112 + 112 + 112 + 70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A366)
+}

@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_4b4_state_14_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x038E10)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(70)
+        m.sync(0x039124)?
+        INTERACTION_FLAGS.write(mut m, 0x010001)
+        m.flags_move(0x010001u32)
+        m.charge(196 + 70)
+        return m.jump(code.OBJECT_MAP_AND_INTERACT_AND_DRAW, 0x03912E)
+    }
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 112)
+    m.sync(0x039124)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    m.jump(code.OBJECT_MAP_AND_INTERACT_AND_DRAW, 0x03912E)
+}

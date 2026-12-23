@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_170_rise(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, 0)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x40))
+    m.flags_add(velocity_y, 0x40)
+    m.charge(112 + 140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04CC6A)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.charge(84)
+    if velocity_y.to_i16() < 0 {
+        let y = level_object.Y.read(mut m, object)
+        let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+        m.cpu.d[0].set_word(y)
+        m.charge(56 + 84 + 84)
+        if y.to_i16() > state_scratch.to_i16() {
+            m.charge(70 + 70)
+            return routine_170_touch_and_draw_above_2e0(mut m)?
+        }
+        m.charge(56)
+    } else {
+        m.charge(70)
+    }
+    level_object.STATE.write(mut m, object, 0x14)
+    m.charge(112 + 70)
+    routine_170_touch_and_draw_above_2e0(mut m)?
+}

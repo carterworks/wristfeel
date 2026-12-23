@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_320_state_18_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D630)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        level_object.STATE.write(mut m, object, 0)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(70 + 196 + 70)
+    m.jump(code.OBJECT_MAP_INTERACT_AND_DRAW_BLOCK, 0x04D7D6)
+}

@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_250_follow_players_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04BF78)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    m.charge(112)
+    if state == 0x14 {
+        m.charge(70)
+        return routine_250_tick_and_dispatch_state(mut m)?
+    }
+    m.charge(56 + 112)
+    if state == 0x18 {
+        m.charge(70)
+        return routine_250_tick_and_dispatch_state(mut m)?
+    }
+    let object_attach_state = OBJECT_ATTACH_STATE.read(mut m)
+    m.charge(56 + 140)
+    if object_attach_state != 5 {
+        m.charge(70)
+        return routine_250_tick_and_dispatch_state(mut m)?
+    }
+    m.flags_cmp(object_attach_state, 5)
+    m.charge(56)
+    m.sync(0x04BF92)?
+    level_object.STATE.write(mut m, object, 0x14)
+    let state = player_object_layout.STATE.read(mut m, PLAYER_OBJECT)
+    let new_state = state & 0x7F
+    m.cpu.d[0].set_long(new_state.to_u32())
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(112 + 56 + 28 + 84 + 56)
+    if new_state != 0x17 {
+        m.charge(70)
+        return routine_250_tick_and_dispatch_state(mut m)?
+    }
+    player_object_layout.STATE.write(mut m, PLAYER_OBJECT, 0)
+    m.charge(56 + 112)
+    routine_250_tick_and_dispatch_state(mut m)?
+}

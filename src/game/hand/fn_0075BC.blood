@@ -1,0 +1,25 @@
+namespace game
+
+pub fn nametable_cell_pair_store(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0075BC)?
+
+    let new_passed_d0 = m.cpu.d[0].word() & 0x01FF
+    let scaled_passed_d0 = new_passed_d0 << 3
+    let new_passed_d0 = m.cpu.d[0].long() & 0x8C00
+    let rotated = new_passed_d0 << 1 | new_passed_d0 >> 31
+    let wide_rotated = rotated.to_u16()
+    m.cpu.d[0].set_long(rotated)
+    m.cpu.d[0].set_word(wide_rotated << 3 | wide_rotated >> 13)
+    let rotated = m.cpu.d[0].long()
+    let rotated_4 = rotated >> 4 | rotated << 28
+    let wide_rotated = rotated_4.to_u16()
+    let rotated = wide_rotated << 6 | wide_rotated >> 10
+    m.cpu.d[0].set_long(rotated_4)
+    let scaled_rotated = rotated << 1
+    let scaled_rotated_2 = scaled_rotated << 1
+    m.cpu.d[0].set_word(scaled_rotated_2)
+    m.cpu.d[3].set_word(scaled_passed_d0)
+    m.flags_add(scaled_rotated, scaled_rotated)
+    m.charge(28 + 56 + 42 + 42 + 112 + 56 + 14 + 42 + 42 + 56 + 56 + 42 + 84 + 28 + 28 + 98)
+    m.jump(code.NAMETABLE_CELL_PAIR_STORE_SLOT_00_STORE_PLAIN.wrapping_add(sign_extended(scaled_rotated_2)), 0x0075D6)
+}

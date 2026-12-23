@@ -1,0 +1,15 @@
+namespace game
+
+pub fn player_ladder_enter_air(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01829A)?
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+    player_object_layout.STATE.write(mut m, player, 0)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xF7)
+    m.flags_move(0u8)
+    m.cpu.z.set(motion_flags & 8 == 0)
+    m.charge(140 + 112 + 140 + 112)
+    m.rts()
+}

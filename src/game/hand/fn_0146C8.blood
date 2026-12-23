@@ -1,0 +1,11 @@
+namespace game
+
+priv const LIST_FOR_SCROLL_ROWS_ADVANCE: u32 = 0x014906
+
+pub fn scene_view_update_advance_rows(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0146C8)?
+
+    m.cpu.a[3].set_long(LIST_FOR_SCROLL_ROWS_ADVANCE)
+    m.charge(84 + 70)
+    scroll_rows_advance(mut m)?
+}

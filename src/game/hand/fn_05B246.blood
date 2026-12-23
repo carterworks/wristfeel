@@ -1,0 +1,32 @@
+namespace game
+
+priv const SCRIPT_05B246: u32 = 0x05B37E
+
+pub fn level_object_slot_33_state_04_wait_then_show_text(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B246)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.flags_sub(blink_mask, 1)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    LEVEL_SCENE_EVENT_FLAG.write(mut m, 0xFF)
+    m.cpu.a[4].set_long(SCRIPT_05B246)
+    m.flags_add(state, 4)
+    m.flags_move(0xFFu8)
+    m.charge(70 + 112 + 112 + 56 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x05B370)?
+    let object = m.cpu.a[0].long()
+    object_slot.TIMER_LIMIT.write(mut m, object, 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

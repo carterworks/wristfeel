@@ -1,0 +1,35 @@
+namespace game
+
+pub fn routine_56c_state_08_drop_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040C94)?
+
+    let object = m.cpu.a[0].long()
+    let state_delay = routine_56c_object.STATE_DELAY.read(mut m, object)
+    let new_state_delay = state_delay.wrapping_sub(1)
+    routine_56c_object.STATE_DELAY.write(mut m, object, new_state_delay)
+    m.flags_sub(state_delay, 1)
+    m.charge(70 + 112)
+    if new_state_delay.to_i16() >= 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x040DBC)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(velocity_y, 0x58)
+    m.flags_cmp(0xBCu16, y)
+    m.cpu.d[0].set_word(0xBC)
+    m.charge(140 + 56 + 84)
+    if 0xBC > y.to_i16() {
+        m.charge(70 + 70)
+        return object_map_and_draw(mut m)?
+    }
+    level_object.Y.write(mut m, object, 0xBC)
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 84 + 112 + 70)
+    object_map_and_draw(mut m)?
+}

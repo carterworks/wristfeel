@@ -1,0 +1,67 @@
+namespace game
+
+pub fn routine_5a4_state_18_pass_over(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BF00)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.FRAME.write(mut m, object, 3)
+        object_slot.VELOCITY_Y.write(mut m, object, 0)
+        let x = level_object.X.read(mut m, m.cpu.a[1].long())
+        object_slot.STATE_SCRATCH_B.write(mut m, object, x)
+        let x_2 = level_object.X.read(mut m, object)
+        let new_x = x.wrapping_sub(x_2)
+        m.cpu.d[0].set_word(new_x)
+        m.cpu.d[1].set_word(0x0200)
+        m.charge(56 + 112 + 112 + 56 + 84 + 84 + 84)
+        if new_x.to_i16() < 0 {
+            let value = m.cpu.d[1].word()
+            m.cpu.d[1].set_word(negated(value))
+            m.flags_sub(0u16, value)
+            m.charge(56 + 28)
+        } else {
+            m.flags_sub(x, x_2)
+            m.charge(70)
+        }
+        let negative = m.cpu.d[1].word()
+        object_slot.VELOCITY_X.write(mut m, object, negative)
+        m.flags_move(negative)
+        m.charge(84)
+    } else {
+        m.cpu.z.set(state & 0x80 == 0)
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.LEVEL_OBJECT_CLAMP_Y_AT_MINUS_30, 0x03C136)?
+    let object = m.cpu.a[0].long()
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let at_a5 = sign_extended(object_03f0_object)
+    let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, at_a5)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(84 + 84)
+    if signal_flags == 0 {
+        level_object.STATE.write(mut m, object, 9)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        m.flags_move(0u32)
+        m.charge(56 + 112 + 168 + 70)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C14E)
+    }
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let x = level_object.X.read(mut m, object)
+    let new_state_scratch_b = state_scratch_b.wrapping_sub(x) & 0xFFFC
+    m.flags_sub(state_scratch_b, x)
+    m.flags_move(new_state_scratch_b)
+    m.cpu.d[0].set_word(new_state_scratch_b)
+    m.charge(70 + 84 + 84 + 56)
+    if new_state_scratch_b != 0 {
+        m.charge(70 + 70)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C166)
+    }
+    level_object.STATE.write(mut m, object, 7)
+    m.flags_move(7u8)
+    m.charge(56 + 112 + 70)
+    m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C166)
+}

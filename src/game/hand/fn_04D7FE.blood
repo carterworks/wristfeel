@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_114_state_04_choose_direction(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D7FE)?
+
+    let object = m.cpu.a[0].long()
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x07FF
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(70 + 84 + 56)
+    if new_frame_counter == 0 {
+        level_object.STATE.write(mut m, object, 0x0C)
+        let offset_index = routine_114_object.OFFSET_INDEX.read(mut m, object)
+        let place_07 = object.wrapping_add(7)
+        write_byte(mut m, place_07, offset_index)
+        object_slot.BLINK_MASK.write(mut m, object, 0)
+        m.charge(70 + 70 + 112 + 140 + 112)
+        return routine_114_spin(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(0u16)
+    m.charge(56 + 70 + 112 + 112 + 56 + 140)
+    m.call(code.SEGMENT_ANGLE_TO_OBJECT, 0x04D86C)?
+    m.charge(140)
+    m.call(code.ANGLE_FROM_OCTANT_RATIO, 0x04D872)?
+    let object = m.cpu.a[0].long()
+    let left_in_d0 = m.cpu.d[0].word()
+    let shifted_left_in_d0 = left_in_d0 >> 5
+    let low_byte_of_left_in_d0 = shifted_left_in_d0.to_u8()
+    routine_114_object.OFFSET_INDEX.write(mut m, object, low_byte_of_left_in_d0)
+    m.cpu.d[0].set_word(shifted_left_in_d0)
+    m.cpu.x.set(left_in_d0 >> 4 & 1 != 0)
+    m.flags_move(low_byte_of_left_in_d0)
+    m.charge(42 + 70 + 84 + 126)
+    m.call(code.ROUTINE_114_PLACE_AT_HOME_PLUS_OFFSET, 0x04D87C)?
+    routine_114_look(mut m)?
+}

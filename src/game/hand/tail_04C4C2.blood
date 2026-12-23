@@ -1,0 +1,11 @@
+namespace game
+
+priv const SIZE_PAIRS_04C4C2: u32 = 0x3830
+
+pub fn object_map_and_queue_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(SIZE_PAIRS_04C4C2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x04C4CE)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C4CE)
+}

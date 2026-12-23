@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_5d8_substate_0c_lunge_close_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D2AC)?
+
+    let object = m.cpu.a[0].long()
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 1
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(70 + 84 + 56)
+    if new_frame_counter != 0 {
+        m.flags_move(new_frame_counter)
+        m.charge(70 + 70)
+        return m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D358)
+    }
+    FORMATION_HOLD.write(mut m, 1)
+    let formation_wave_phase = FORMATION_WAVE_PHASE.read(mut m)
+    FORMATION_WAVE_PHASE.write(mut m, formation_wave_phase.wrapping_sub(1))
+    let formation_wave_phase_2 = FORMATION_WAVE_PHASE.read(mut m)
+    m.flags_sub(formation_wave_phase, 1)
+    m.flags_cmp(formation_wave_phase_2, 0x0F)
+    m.charge(56 + 112 + 112 + 112)
+    if formation_wave_phase_2.to_i16() > 0x0F {
+        m.charge(70 + 70)
+        return m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D358)
+    }
+    level_object.STATE.write(mut m, object, 2)
+    m.flags_move(2u8)
+    m.charge(56 + 112 + 70)
+    m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D358)
+}

@@ -1,0 +1,30 @@
+namespace game
+
+pub fn swing_arm_hold_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0444E8)?
+
+    let scene_3_moving_y_place = SCENE_3_MOVING_Y.address + 1
+    let scene_3_moving_y_01 = read_byte(mut m, scene_3_moving_y_place)
+    m.flags_move(scene_3_moving_y_01)
+    m.charge(84)
+    if scene_3_moving_y_01 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let pad_override_flag = PAD_OVERRIDE_FLAG.read(mut m)
+    PAD_OVERRIDE_FLAG.write(mut m, pad_override_flag | 1)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, PLAYER_OBJECT)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.charge(56 + 140 + 112)
+    if motion_flags & 2 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let scene_3_moving_y_place = SCENE_3_MOVING_Y.address + 1
+    write_byte(mut m, scene_3_moving_y_place, 0xFF)
+    let player_object_place = PLAYER_OBJECT + 0x16
+    write_word(mut m, player_object_place, 0x0906)
+    m.flags_move(0x0906u16)
+    m.charge(56 + 112 + 112 + 112)
+    m.rts()
+}

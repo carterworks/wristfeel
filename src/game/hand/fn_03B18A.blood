@@ -1,0 +1,69 @@
+namespace game
+
+pub fn routine_590_substate_08_dash(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B18A)?
+
+    m.charge(70 + 140)
+    m.call(code.OBJECT_TOUCH_PLAYER_WHILE_HEALTHY, 0x03B25E)?
+    m.charge(140)
+    m.call(code.ROUTINE_590_FIXED_POSITION_APPLY_VELOCITY, 0x03B264)?
+    let object = m.cpu.a[0].long()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.charge(84)
+    if velocity_x.to_i16() >= 0 {
+        let screen_x = object_slot.SCREEN_X.read(mut m, object)
+        m.charge(56 + 112)
+        if screen_x.to_i16() < 0x01A0 {
+            m.flags_cmp(screen_x, 0x01A0)
+            m.charge(56 + 70 + 126)
+            m.call(code.ROUTINE_590_CHECK_PLAYER_GRAB, 0x03B1AA)?
+            m.charge(70)
+            return routine_590_place_and_draw(mut m)?
+        }
+        m.charge(70)
+    } else {
+        let screen_x = object_slot.SCREEN_X.read(mut m, object)
+        m.charge(70 + 112)
+        if screen_x.to_i16() > 0xA0 {
+            m.flags_cmp(screen_x, 0xA0)
+            m.charge(70 + 126)
+            m.call(code.ROUTINE_590_CHECK_PLAYER_GRAB, 0x03B1AA)?
+            m.charge(70)
+            return routine_590_place_and_draw(mut m)?
+        }
+        m.charge(84)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    object_slot.FRAME.write(mut m, object, 1)
+    ACT_PARAMETER_BYTES.write(mut m, 0x43C3_0808)
+    write_long(mut m, LINKED_PART_OFFSET_X.address, 0)
+    m.flags_add(substate, 4)
+    m.flags_move(0u32)
+    m.charge(112 + 112 + 168 + 168)
+    m.sync(0x03B29A)?
+    object_slot.VELOCITY_X.write(mut m, object, 0x0200)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 0x80)
+    m.charge(112 + 140)
+    if flags & 0x80 != 0 {
+        object_slot.VELOCITY_X.write(mut m, object, 0xFE00)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[0].set_word(0xF700)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[0].set_word(0xF534)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[0].word()
+    object_slot.VELOCITY_Y.write(mut m, object, value)
+    m.flags_move(value)
+    m.charge(84 + 70)
+    routine_590_dash_draw(mut m)?
+}

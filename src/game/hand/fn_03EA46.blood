@@ -1,0 +1,17 @@
+namespace game
+
+priv const SCRIPT_03EA46: u32 = 0x1FC7B6
+
+pub fn routine_5f8_state_04_fly_wave_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03EA46)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_03EA46)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0xFF80_0000)
+    m.flags_move(0xFF80_0000u32)
+    m.charge(70 + 112 + 168 + 112 + 112 + 168 + 70)
+    routine_5f8_animate(mut m)?
+}

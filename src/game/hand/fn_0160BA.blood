@@ -1,0 +1,40 @@
+namespace game
+
+pub fn player_probe_ceiling(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0160BA)?
+
+    let player = m.cpu.a[0].long()
+    let x = player_object_layout.X.read(mut m, player)
+    m.cpu.d[1].set_long(0xFFFF_FFF8)
+    let y = player_object_layout.Y.read(mut m, player)
+    m.cpu.d[2].set_long(0xFFFF_FFEC)
+    m.cpu.d[1].set_word(x.wrapping_add(0xFFF8))
+    m.cpu.d[2].set_word(y.wrapping_add(0xFFEC))
+    m.cpu.d[7].set_word(0x0D)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.flags_add(0xFFECu16, y)
+    m.flags_move(0x0Du16)
+    m.charge(28 + 28 + 84 + 84 + 56 + 56 + 140)
+    m.call(code.TERRAIN_PROBE_UP, 0x0160D4)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, left_in_d3)
+    let x = player_object_layout.X.read(mut m, player)
+    let y = player_object_layout.Y.read(mut m, player)
+    m.cpu.d[2].set_long(0xFFFF_FFEC)
+    m.cpu.d[1].set_long(x.wrapping_add(8).to_u32())
+    m.cpu.d[2].set_word(y.wrapping_add(0xFFEC))
+    m.cpu.a[3].set_long(short_address(SPRITE_SCREEN_Y.address))
+    m.cpu.a[7].set_long(place_before)
+    m.flags_add(0xFFECu16, y)
+    m.charge(56 + 28 + 28 + 84 + 84 + 56 + 140)
+    m.call(code.TERRAIN_PROBE_UP, 0x0160EC)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    m.cpu.d[4].set_word(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_move(saved)
+    m.charge(56 + 84)
+    m.jump(code.TERRAIN_PROBE_PICK_NEARER_HIT, 0x0160EE)
+}

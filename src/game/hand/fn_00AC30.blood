@@ -1,0 +1,36 @@
+namespace game
+
+pub fn scene_11_script_step_10_fight_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00AC30)?
+
+    let routine_5b8_side_choice = ROUTINE_5B8_SIDE_CHOICE.read(mut m)
+    m.charge(70 + 84)
+    if routine_5b8_side_choice != 0 {
+        PAD_OVERRIDE_FLAG.write(mut m, 1)
+        CAMERA_DEAD_ZONE_LEFT.write(mut m, 0x20)
+        m.charge(56 + 112 + 112 + 70)
+        return scene_script_hold_camera(mut m)?
+    }
+    let scene_3_done_flag = read_word(mut m, SCENE_3_DONE_FLAG.address)
+    m.charge(70 + 112)
+    if scene_3_done_flag == 4 {
+        let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+        LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+        m.cpu.d[0].set_byte(0x89)
+        m.flags_add(level_script_step, 1)
+        m.flags_move(0x89u8)
+        m.charge(56 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x00AE56)?
+    } else {
+        m.flags_cmp(scene_3_done_flag, 4)
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.SCENE_11_TILES_ANIMATE, 0x00AE5C)?
+    m.charge(140)
+    m.call(code.BUILD_SPRITE_LIST_A, 0x00AE62)?
+    m.charge(140)
+    m.call(code.BUILD_SPRITE_LIST_B, 0x00AE68)?
+    m.charge(70)
+    m.jump(code.CAMERA_FOLLOW_PLAYER_WITHOUT_PLANES, 0x00AE68)
+}

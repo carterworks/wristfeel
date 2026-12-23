@@ -1,0 +1,41 @@
+namespace game
+
+priv const X_BY_X_MAX_040CA8: u32 = 0x040F62
+
+pub fn routine_56c_state_1c_rise_off_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040CA8)?
+
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x040F20)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.flags_move(y)
+    m.charge(84)
+    if y.to_i16() >= 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x040F5C)
+    }
+    level_object.STATE.write(mut m, object, 0x20)
+    routine_56c_object.STATE_DELAY.write(mut m, object, 0x3C)
+    object_slot.FRAME.write(mut m, object, 0x14)
+    level_object.Y.write(mut m, object, 0)
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(56 + 112 + 112 + 112 + 112 + 112)
+    m.sync(0x040F44)?
+    object_slot.DELAY_FRAMES.write(mut m, object, 0x38)
+    let x_max = patrol_object.X_MAX.read(mut m, object)
+    let scaled_x_max = x_max << 2
+    let at_a2 = X_BY_X_MAX_040CA8.wrapping_add(sign_extended(scaled_x_max))
+    let item = read_word(mut m, at_a2)
+    level_object.X.write(mut m, object, item)
+    let at_a2_2 = at_a2.wrapping_add(2)
+    let item = read_word(mut m, at_a2_2)
+    object_slot.VELOCITY_Y.write(mut m, object, item)
+    m.cpu.d[0].set_word(scaled_x_max)
+    m.cpu.a[2].set_long(at_a2_2.wrapping_add(2))
+    m.cpu.x.set(x_max >> 14 & 1 != 0)
+    m.flags_move(item)
+    m.charge(112 + 84 + 42 + 28 + 84 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x040F5C)
+}

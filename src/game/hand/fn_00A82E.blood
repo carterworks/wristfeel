@@ -1,0 +1,33 @@
+namespace game
+
+pub fn scene_8_player_action_state_28_fade_to_white(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A82E)?
+
+    let object_state_timer = OBJECT_STATE_TIMER.read(mut m)
+    let new_object_state_timer = object_state_timer.wrapping_sub(1)
+    OBJECT_STATE_TIMER.write(mut m, new_object_state_timer)
+    m.flags_sub(object_state_timer, 1)
+    m.charge(70 + 112)
+    if new_object_state_timer.to_i16() < 0 {
+        SCENE_PHASE.write(mut m, 6)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let palette_fade_level = PALETTE_FADE_LEVEL.read(mut m)
+    m.flags_move(palette_fade_level)
+    m.charge(84)
+    if palette_fade_level == 0 {
+        m.charge(70)
+        m.sync(0x00AA32)?
+        m.charge(70)
+        return scene_8_script_scroll_plane_b_with_camera(mut m)?
+    }
+    m.cpu.d[0].set_long(2)
+    m.flags_move(2u32)
+    m.charge(56 + 28 + 140)
+    m.call(code.PALETTE_FADE_TO_WHITE_STEP, 0x00AA32)?
+    m.sync(0x00AA32)?
+    m.charge(70)
+    scene_8_script_scroll_plane_b_with_camera(mut m)?
+}

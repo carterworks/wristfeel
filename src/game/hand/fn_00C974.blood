@@ -1,0 +1,19 @@
+namespace game
+
+priv const ANIMATIONS_00C974: u32 = 0xCECA
+priv const ANIMATIONS_2_00C974: u32 = 0xCEF8
+priv const ANIMATIONS_3_00C974: u32 = 0xCF26
+
+pub fn sprite_list_build_second_three(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00C974)?
+
+    m.cpu.a[2].set_long(ANIMATIONS_00C974)
+    m.charge(56 + 126)
+    m.call(code.SPRITE_ENTRY_ANIMATE, 0x00C97C)?
+    m.cpu.a[2].set_long(ANIMATIONS_2_00C974)
+    m.charge(56 + 126)
+    m.call(code.SPRITE_ENTRY_ANIMATE, 0x00C984)?
+    m.cpu.a[2].set_long(ANIMATIONS_3_00C974)
+    m.charge(56 + 70)
+    m.jump(code.SPRITE_ENTRY_ANIMATE, 0x00C988)
+}

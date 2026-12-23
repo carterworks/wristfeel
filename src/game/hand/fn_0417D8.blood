@@ -1,0 +1,33 @@
+namespace game
+
+pub fn terrain_slope_dispatch_slot_3c_bounce_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0417D8)?
+
+    m.cpu.d[0].set_byte(0x2A)
+    m.flags_move(0x2Au8)
+    m.charge(70 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x041A6C)?
+    let object = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    player_object_layout.INTERACTION_MODE.write(mut m, at_a1, 0)
+    level_object.STATE.write(mut m, at_a1, 0x1C)
+    let place_4A = at_a1.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    m.charge(112 + 112 + 84)
+    if word_4A != 0 {
+        let place_4A = at_a1.wrapping_add(0x4A)
+        let word_4A = read_word(mut m, place_4A)
+        let at_a2 = sign_extended(word_4A)
+        let touch_flags = level_object.TOUCH_FLAGS.read(mut m, at_a2)
+        level_object.TOUCH_FLAGS.write(mut m, at_a2, touch_flags & 0xFE)
+        m.cpu.a[2].set_long(at_a2)
+        m.charge(56 + 84 + 140)
+    } else {
+        m.charge(70)
+    }
+    level_object.CONTACT_COUNTDOWN.write(mut m, object, 0)
+    player_object_layout.TERRAIN_RESPONSE_BITS.write(mut m, object, 2)
+    m.flags_move(2u8)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

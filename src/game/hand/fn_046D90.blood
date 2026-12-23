@@ -1,0 +1,44 @@
+namespace game
+
+priv const ANIMATIONS_046D90: u32 = 0x0474D4
+priv const SPRITE_ATTRIBUTES_046D90: u32 = 0x1E65B6
+priv const SPRITE_ART_046D90: u32 = 0x1C113C
+
+pub fn routine_318_follow_push_field(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046D90)?
+
+    m.cpu.a[1].set_long(AREA_PUSH_FIELD)
+    m.charge(84 + 140)
+    m.call(code.AREA_PUSH_FIELD_UPDATE, 0x046D9C)?
+    let object = m.cpu.a[0].long()
+    let place_0A = m.cpu.a[1].long().wrapping_add(0x0A)
+    let word_0A = read_word(mut m, place_0A)
+    m.charge(84)
+    if word_0A.to_i16() <= 0 {
+        object_slot.ANIMATION.write(mut m, object, 2)
+        m.charge(56 + 112 + 70)
+    } else {
+        object_slot.ANIMATION.write(mut m, object, 0)
+        m.flags_move(0u16)
+        m.charge(70 + 112 + 126)
+        m.call(code.PUSH_FIELD_PLAY_WIND_SOUND, 0x046DB6)?
+    }
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    m.flags_cmp(object_03f0_object, 4)
+    m.charge(112)
+    if object_03f0_object == 4 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x046DBE)
+    }
+    let animation = object_slot.ANIMATION.read(mut m, m.cpu.a[0].long())
+    OBJECT_03F0_OBJECT.write(mut m, animation)
+    m.cpu.a[1].set_long(ANIMATIONS_046D90)
+    m.flags_move(animation)
+    m.charge(70 + 140 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x046DD6)?
+    m.cpu.d[2].set_long(SPRITE_ART_046D90)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_046D90)
+    m.flags_move(SPRITE_ART_046D90)
+    m.charge(84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x046DE2)
+}

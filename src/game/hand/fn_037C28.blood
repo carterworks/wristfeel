@@ -1,0 +1,45 @@
+namespace game
+
+priv const SCRIPT_037C28: u32 = 0x1F6A44
+priv const VELOCITY_X_BY_SUBSTATE_037C28: u32 = 0x037C94
+priv const VELOCITY_Y_BY_SUBSTATE_037C28: u32 = 0x037C96
+
+pub fn routine_2f4_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037C28)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_037C28)
+    object_slot.TILE_BASE.write(mut m, object, 0x648B)
+    object_slot.LAYER.write(mut m, object, 2)
+    object_slot.ANIMATION.write(mut m, object, 6)
+    level_object.X_FRACTION.write(mut m, object, 0)
+    level_object.Y_FRACTION.write(mut m, object, 0)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(0x10))
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 3)
+    m.flags_add(y, 0x10)
+    m.flags_move(3u8)
+    m.charge(168 + 112 + 112 + 112 + 112 + 112 + 140 + 112 + 112)
+    m.sync(0x037C60)?
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let scaled_sprite_record = sprite_record << 4
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let scaled_substate = substate.to_u16() << 2
+    let new_substate = scaled_substate.wrapping_add(scaled_sprite_record)
+    let entry = VELOCITY_X_BY_SUBSTATE_037C28.wrapping_add(sign_extended(new_substate))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_X.write(mut m, object, listed)
+    let entry = VELOCITY_Y_BY_SUBSTATE_037C28.wrapping_add(sign_extended(new_substate))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_Y.write(mut m, object, listed)
+    m.cpu.d[0].set_long(new_substate.to_u32())
+    m.cpu.d[1].set_word(scaled_sprite_record)
+    m.flags_add(scaled_substate, scaled_sprite_record)
+    m.flags_move(listed)
+    m.charge(112 + 112 + 112 + 84 + 42 + 56 + 28 + 84 + 42 + 28 + 28 + 154 + 154 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x037C8E)
+}

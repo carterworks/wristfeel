@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_3d4_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F956)?
+
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.charge(84)
+    if facing.to_i16() >= 0 {
+        object_slot.TIMER_LIMIT.write(mut m, object, 0)
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, 0x0400)
+        object_slot.COUNTDOWN.write(mut m, object, 0x40)
+        m.charge(56 + 112 + 112 + 112 + 70)
+    } else {
+        object_slot.TIMER_LIMIT.write(mut m, object, 0x5000)
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, 0xFC00)
+        object_slot.COUNTDOWN.write(mut m, object, 0xFFC0)
+        m.charge(70 + 112 + 112 + 112)
+    }
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    m.charge(84)
+    if delay_frames.to_i16() >= 0 {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        m.flags_add(state, 4)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

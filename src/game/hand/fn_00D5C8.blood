@@ -1,0 +1,14 @@
+namespace game
+
+pub fn vint_handler_slot_10_update_line_6_and_kill_line(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00D5C8)?
+
+    m.charge(126)
+    m.call(code.KILL_LINE_HINT_COUNTER_SET, 0x00D5CC)?
+    m.cpu.d[7].set_long(6)
+    m.flags_move(6u32)
+    m.charge(28 + 140)
+    m.call(0x00CCAC, 0x00D5D4)?
+    m.charge(70)
+    m.jump(code.LEVEL_VINT_HANDLER, 0x00D5D4)
+}

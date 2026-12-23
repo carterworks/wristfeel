@@ -1,0 +1,42 @@
+namespace game
+
+priv const Y_BY_FRAME_COUNTER_0440E8: u32 = 0x0441F8
+
+pub fn routine_1e8_state_08_recoil(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0440E8)?
+
+    let object = m.cpu.a[0].long()
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let new_state_scratch = state_scratch.wrapping_sub(1)
+    object_slot.STATE_SCRATCH.write(mut m, object, new_state_scratch)
+    m.flags_sub(state_scratch, 1)
+    m.charge(70 + 112)
+    if new_state_scratch == 0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0441D0)?
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 3
+    let shifted_frame_counter = new_frame_counter >> 1
+    let entry = Y_BY_FRAME_COUNTER_0440E8.wrapping_add(sign_extended(shifted_frame_counter))
+    let listed = read_byte(mut m, entry)
+    let extended_listed = listed.to_i8().to_u16()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_listed = extended_listed.wrapping_add(delay_frames)
+    level_object.Y.write(mut m, object, new_listed)
+    let next = object_slot.NEXT.read(mut m, object)
+    let at_a3 = sign_extended(next)
+    let place_24 = at_a3.wrapping_add(0x24)
+    write_word(mut m, place_24, new_listed)
+    m.cpu.d[0].set_long(new_listed.to_u32())
+    m.cpu.d[1].set_word(shifted_frame_counter)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_add(extended_listed, delay_frames)
+    m.flags_move(new_listed)
+    m.charge(84 + 56 + 42 + 14 + 28 + 98 + 28 + 84 + 84 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0441F2)
+}

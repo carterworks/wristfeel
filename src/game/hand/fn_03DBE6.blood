@@ -1,0 +1,30 @@
+namespace game
+
+priv const ANIMATIONS_03DBE6: u32 = 0x03DC9E
+
+pub fn routine_5e4_roar_open(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03DBE6)?
+
+    m.cpu.a[1].set_long(ANIMATIONS_03DBE6)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x03DBF2)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.charge(70)
+        return routine_5e4_follow_body(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 4)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    object_slot.STATE_SCRATCH.write(mut m, object, 0x78)
+    m.cpu.d[0].set_byte(0x6D)
+    m.flags_move(0x6Du8)
+    m.charge(84 + 112 + 112 + 112 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x03DC1E)?
+    m.charge(126)
+    m.call(0x03E94E, 0x03DC22)?
+    m.charge(70)
+    routine_5e4_follow_body(mut m)?
+}

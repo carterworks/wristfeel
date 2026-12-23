@@ -1,0 +1,150 @@
+namespace game
+
+priv const ITEM_BY_LEVEL_SCENE_OFFSET_SOURCE_OBJECT: u32 = 0x05D6F6
+
+pub fn level_scene_spawn_choices(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05D60E)?
+
+    let level_scene_offset_source_object = read_byte(mut m, LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address)
+    let at_a1 = ITEM_BY_LEVEL_SCENE_OFFSET_SOURCE_OBJECT
+    let entry = at_a1.wrapping_add(sign_extended(level_scene_offset_source_object.to_u16()))
+    let listed = read_long(mut m, entry)
+    let item = read_long(mut m, listed)
+    let at_a2 = listed.wrapping_add(4)
+    let item_2 = read_byte(mut m, at_a2)
+    let level_scene_offset_source_object_place = LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address + 1
+    write_byte(mut m, level_scene_offset_source_object_place, item_2)
+    m.cpu.d[0].set_long(level_scene_offset_source_object.to_u32())
+    m.cpu.d[5].set_word(0x0580)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(1))
+    m.cpu.a[3].set_long(item)
+    m.cpu.a[4].set_long(SCENE_TILE_BUFFER.address)
+    m.flags_move(0x0580u16)
+    m.charge(28 + 84 + 56 + 126 + 84 + 112 + 84 + 56)
+    while true {
+        m.sync(0x05D62C)?
+        let at_a2 = m.cpu.a[2].long()
+        let item = read_byte(mut m, at_a2)
+        let wide_item = item.to_u16()
+        let rotated = wide_item >> 3 | wide_item << 13
+        let new_value = m.cpu.d[5].word() & 0x0FFF
+        let new_value_2 = new_value | rotated
+        m.cpu.d[0].set_long(rotated.to_u32())
+        m.cpu.d[5].set_word(new_value_2)
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+        m.cpu.a[2].set_long(at_a2.wrapping_add(1))
+        m.cpu.a[5].set_long(CHOICE_TILEMAP_BUFFER.address)
+        m.flags_move(new_value_2)
+        m.charge(56 + 28 + 56 + 42 + 42 + 56 + 28 + 84 + 140)
+        m.call(0x005AA2, 0x05D648)?
+        let new_left_in_d1 = m.cpu.d[1].word() & 0xFF
+        m.cpu.d[1].set_word(new_left_in_d1)
+        m.flags_move(new_left_in_d1)
+        m.charge(56)
+        m.sync(0x05D64C)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x58)
+        let place_02 = at_a6.wrapping_add(2)
+        let byte_02 = read_byte(mut m, place_02)
+        write_byte(mut m, place_02, byte_02 | 8)
+        let place_02 = at_a6.wrapping_add(2)
+        let byte_02 = read_byte(mut m, place_02)
+        write_byte(mut m, place_02, byte_02 | 0x10)
+        let place_05 = at_a6.wrapping_add(5)
+        write_byte(mut m, place_05, 7)
+        let level_scene_offset_source_object_place = LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address + 1
+        let level_scene_offset_source_object_01 = read_byte(mut m, level_scene_offset_source_object_place)
+        let level_scene_offset_source_object = read_byte(mut m, LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address)
+        let place_44 = at_a6.wrapping_add(0x44)
+        write_byte(mut m, place_44, level_scene_offset_source_object)
+        let at_a2 = m.cpu.a[2].long()
+        let item = read_byte(mut m, at_a2)
+        let scaled_item = item.to_i8().to_u16().wrapping_add(level_scene_offset_source_object_01.to_u16()) << 2
+        let new_item = scaled_item.wrapping_add(new_left_in_d1)
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, new_item)
+        let at_a2_2 = at_a2.wrapping_add(1)
+        let item = read_byte(mut m, at_a2_2)
+        m.cpu.d[2].set_word(new_item)
+        m.cpu.d[2].set_byte(item)
+        m.cpu.d[6].set_long(level_scene_offset_source_object_01.to_u32())
+        m.cpu.a[2].set_long(at_a2_2.wrapping_add(1))
+        m.flags_add(scaled_item, new_left_in_d1)
+        m.flags_move(item)
+        m.charge(84 + 140 + 140 + 112 + 28 + 84 + 140 + 56 + 28 + 28 + 42 + 28 + 28 + 84 + 56)
+        m.sync(0x05D67E)?
+        let extended_item = item.to_i8().to_u16()
+        let new_item = extended_item.wrapping_add(9)
+        m.cpu.d[2].set_word(new_item)
+        m.flags_add(extended_item, 9)
+        m.charge(28 + 56)
+        m.sync(0x05D684)?
+        let scaled_item = new_item << 2
+        let place_24 = at_a6.wrapping_add(0x24)
+        write_word(mut m, place_24, scaled_item)
+        let at_a2 = at_a2_2.wrapping_add(1)
+        let item = read_byte(mut m, at_a2)
+        let place_18 = at_a6.wrapping_add(0x18)
+        write_word(mut m, place_18, item.to_u16())
+        let at_a2_3 = at_a2.wrapping_add(1)
+        let item_7 = read_byte(mut m, at_a2_3)
+        m.cpu.d[2].set_word(scaled_item)
+        let scaled_item = item_7.to_i8().to_u16().wrapping_add(level_scene_offset_source_object_01.to_u16()) << 2
+        let new_item = scaled_item.wrapping_add(new_left_in_d1)
+        let place_40 = at_a6.wrapping_add(0x40)
+        write_word(mut m, place_40, new_item)
+        let at_a2 = at_a2_3.wrapping_add(1)
+        let item_8 = read_byte(mut m, at_a2)
+        m.cpu.d[2].set_word(new_item)
+        let new_item = item_8.to_i8().to_u16().wrapping_add(9)
+        let scaled_item = new_item << 2
+        let place_42 = at_a6.wrapping_add(0x42)
+        write_word(mut m, place_42, scaled_item)
+        let at_a2_4 = at_a2.wrapping_add(1)
+        let first_byte = read_byte(mut m, at_a2_4)
+        m.cpu.x.set(new_item >> 14 & 1 != 0)
+        m.flags_move(first_byte)
+        m.cpu.d[0].set_long(item.to_u32())
+        m.cpu.d[2].set_word(scaled_item)
+        m.cpu.a[2].set_long(at_a2_4)
+        m.charge(42 + 28 + 84 + 28 + 56 + 84 + 56 + 28 + 28 + 42 + 28 + 28 + 84 + 56 + 28 + 56 + 42 + 28 + 84 + 56)
+        if first_byte.to_i8() < 0 {
+            m.charge(84)
+            break
+        }
+        m.charge(70)
+    }
+    m.sync(0x05D6B4)?
+    m.cpu.d[0].set_long(0x0740)
+    let scaled = m.cpu.d[0].long() << 8
+    let wide_scaled = scaled.to_u16()
+    m.cpu.d[0].set_long(scaled)
+    m.cpu.d[0].set_word(wide_scaled >> 8)
+    let scaled = m.cpu.d[0].long()
+    let swapped = scaled << 16 | scaled >> 16
+    let new_swapped = swapped | 0x9300_9400
+    write_long(mut m, level_object.SLOT_COLUMN.of(DMA_QUEUE), new_swapped)
+    m.cpu.d[0].set_long(new_swapped)
+    m.cpu.d[0].set_word(0xB000)
+    m.cpu.a[1].set_long(short_address(DMA_QUEUE))
+    m.cpu.x.set(wide_scaled >> 7 & 1 != 0)
+    m.flags_move(0xB000u16)
+    m.charge(56 + 84 + 56 + 112 + 42 + 112 + 28 + 112 + 112 + 56 + 140)
+    m.call(code.VDP_ADDRESS_COMMAND, 0x05D6D8)?
+    let left_in_d0 = m.cpu.d[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    write_long(mut m, object_slot.SIZE_A.of(at_a1), left_in_d0)
+    m.cpu.d[0].set_long(0xFF2000)
+    let new_value = m.cpu.d[0].long() | 0xFF0000
+    m.cpu.d[0].set_long(new_value)
+    m.flags_move(new_value)
+    m.charge(112 + 84 + 112 + 140)
+    m.call(code.DMA_SOURCE_REGISTERS, 0x05D6EE)?
+    let dma_queue_place = DMA_QUEUE + 0x0C
+    let dma_queue_0C = read_byte(mut m, dma_queue_place)
+    write_byte(mut m, dma_queue_place, dma_queue_0C | 1)
+    m.cpu.z.set(dma_queue_0C & 1 == 0)
+    m.charge(140 + 112)
+    m.rts()
+}

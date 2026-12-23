@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_6c_drift_with_push_field(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D022)?
+
+    let at_a0 = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, at_a0)
+    let entry = short_address(SCENE_13_ZONE_PUSH_DISABLED).wrapping_add(sign_extended(substate.to_u16()))
+    let listed_scene_13_zone_push_disabled = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.d[2].set_byte(listed_scene_13_zone_push_disabled)
+    m.cpu.a[1].set_long(short_address(SCENE_13_ZONE_PUSH_DISABLED))
+    m.charge(28 + 84 + 56 + 98)
+    if listed_scene_13_zone_push_disabled != 0 {
+        let countdown = object_slot.COUNTDOWN.read(mut m, at_a0)
+        object_slot.VELOCITY_X.write(mut m, at_a0, countdown)
+        m.flags_move(countdown)
+        m.charge(56 + 140 + 70)
+        return routine_6c_drift_step(mut m)?
+    }
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let new_object_03f0_object = object_03f0_object.wrapping_add(0x40)
+    let entry = at_a0.wrapping_add(sign_extended(new_object_03f0_object))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_X.write(mut m, at_a0, listed)
+    let strength = area_push_field_layout.STRENGTH.read(mut m, AREA_PUSH_FIELD)
+    m.cpu.d[0].set_long(new_object_03f0_object.to_u32())
+    m.charge(70 + 84 + 56 + 154 + 140)
+    if strength.to_i16() <= 0x0600 {
+        m.flags_add(object_03f0_object, 0x40)
+        m.flags_cmp(strength, 0x0600)
+        m.charge(70)
+        return routine_6c_drift_step(mut m)?
+    }
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, at_a0)
+    object_slot.VELOCITY_X.write(mut m, at_a0, velocity_x.wrapping_add(velocity_x))
+    m.cpu.d[0].set_long(velocity_x.to_u32())
+    m.flags_add(velocity_x, velocity_x)
+    m.charge(56 + 84 + 112)
+    routine_6c_drift_step(mut m)?
+}

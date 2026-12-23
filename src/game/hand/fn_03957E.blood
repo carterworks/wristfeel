@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_4cc_state_04_animate_once(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03957E)?
+
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 112)
+    if flags & 4 != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0395B2)
+    }
+    m.charge(70 + 70)
+    object_animate_and_draw(mut m)?
+}

@@ -1,0 +1,14 @@
+namespace game
+
+pub fn routine_5ec_aim_at_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E1B6)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    m.cpu.d[0].set_word(x)
+    m.cpu.d[1].set_word(camera_y.wrapping_add(0x28))
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_add(camera_y, 0x28)
+    m.charge(56 + 84 + 84 + 56)
+    routine_5ec_aim_at_point(mut m)?
+}

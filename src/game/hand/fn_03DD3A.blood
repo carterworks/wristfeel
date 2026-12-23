@@ -1,0 +1,9 @@
+namespace game
+
+pub fn routine_5e8_state_00_stand(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03DD3A)?
+
+    object_slot.FRAME.write(mut m, m.cpu.a[0].long(), 1)
+    m.charge(70 + 112 + 70)
+    routine_5e8_follow_body(mut m)?
+}

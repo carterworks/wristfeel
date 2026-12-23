@@ -1,0 +1,70 @@
+namespace game
+
+priv const SCRIPT_043688: u32 = 0x1F9C30
+priv const ANIMATIONS_043688: u32 = 0x043C4E
+
+pub fn routine_108_burst(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x043688)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ON_SCREEN_TEST, 0x043694)?
+        let object = m.cpu.a[0].long()
+        if m.cpu.z.is_set() {
+            let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+            m.charge(56 + 84)
+            if gameplay_shared_value == 0 {
+                m.charge(70)
+                return routine_108_burst_in_air(mut m)?
+            }
+            let y = level_object.Y.read(mut m, object)
+            m.cpu.d[0].set_word(y)
+            m.charge(56 + 84 + 84)
+            if y.to_i16() < gameplay_shared_value.to_i16() {
+                m.charge(70)
+                return routine_108_burst_in_air(mut m)?
+            }
+            m.cpu.d[0].set_byte(0x8D)
+            m.flags_move(0x8Du8)
+            m.charge(84 + 56 + 140)
+            m.call(code.SOUND_COMMAND_PUSH, 0x0436B2)?
+            m.charge(70)
+        } else {
+            m.charge(70)
+        }
+        let object = m.cpu.a[0].long()
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_043688)
+        object_slot.LAYER.write(mut m, object, 1)
+        write_word(mut m, object_slot.FRAME_TIMER.of(object), 1)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+        object_slot.TILE_BASE.write(mut m, object, 0x45C1)
+        object_slot.ANIMATION.write(mut m, object, 0)
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 3)
+        object_slot.STEP_OFFSET.write(mut m, object, 1)
+        m.flags_move(1u16)
+        m.charge(168 + 112 + 112 + 140 + 112 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0436F2)?
+    m.cpu.a[1].set_long(ANIMATIONS_043688)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0436FE)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x043706)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x030001)
+    m.flags_move(0x030001u32)
+    m.charge(70 + 196 + 70)
+    object_map_interact_and_queue_draw(mut m)?
+}

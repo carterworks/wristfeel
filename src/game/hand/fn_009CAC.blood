@@ -1,0 +1,24 @@
+namespace game
+
+priv const TILE_INDICES_BY_LEVEL: u32 = 0x1856B4
+
+pub fn plane_b_tile_indices_decompress(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x009CAC)?
+
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    let scaled_level_data_index = level_data_index.to_u16() << 1
+    let scaled_level_data_index_2 = scaled_level_data_index << 1
+    let at_a1 = TILE_INDICES_BY_LEVEL
+    let entry = at_a1.wrapping_add(sign_extended(scaled_level_data_index_2))
+    let listed = read_long(mut m, entry)
+    m.cpu.d[0].set_long(scaled_level_data_index_2.to_u32())
+    m.cpu.a[0].set_long(listed)
+    m.cpu.a[1].set_long(PLANE_B_TILE_INDEX_DATA)
+    m.flags_add(scaled_level_data_index, scaled_level_data_index)
+    m.charge(84 + 28 + 84 + 28 + 28 + 126 + 84 + 140)
+    m.call(code.DECOMPRESSOR_RUN, 0x009CCC)?
+    PLANE_B_TILE_INDICES.write(mut m, 0xFF4000)
+    m.flags_move(0xFF4000u32)
+    m.charge(168 + 112)
+    m.rts()
+}

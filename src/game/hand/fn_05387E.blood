@@ -1,0 +1,80 @@
+namespace game
+
+pub fn routine_dc_state_04_fly_to_health(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05387E)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        let is_pal = IS_PAL.read(mut m)
+        m.flags_move(is_pal)
+        m.cpu.d[0].set_word(0x0160)
+        m.cpu.d[1].set_word(0x90)
+        m.cpu.d[7].set_long(0x0C0000)
+        m.charge(56 + 56 + 56 + 84 + 84)
+        if is_pal != 0 {
+            m.cpu.d[7].set_long(0x0E6666)
+            m.flags_move(0x0E6666u32)
+            m.charge(56 + 84)
+        } else {
+            m.charge(70)
+        }
+        m.charge(126)
+        m.call(code.BONUS_OBJECT_AIM_AT_HUD, 0x053900)?
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x053900)?
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 3
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter == 0 {
+        let is_pal = IS_PAL.read(mut m)
+        m.flags_move(is_pal)
+        m.cpu.d[0].set_word(0x0160)
+        m.cpu.d[1].set_word(0x90)
+        m.cpu.d[7].set_long(0x0C0000)
+        m.charge(56 + 56 + 56 + 84 + 84)
+        if is_pal != 0 {
+            m.cpu.d[7].set_long(0x0E6666)
+            m.flags_move(0x0E6666u32)
+            m.charge(56 + 84)
+        } else {
+            m.charge(70)
+        }
+        m.charge(126)
+        m.call(code.BONUS_OBJECT_AIM_AT_HUD, 0x053928)?
+    } else {
+        m.charge(70)
+    }
+    let screen_y = object_slot.SCREEN_Y.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(screen_y, 0x90)
+    m.charge(112)
+    if screen_y.to_i16() > 0x90 {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x053958)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x053958)
+    }
+    let at_a1 = m.cpu.a[1].long()
+    let step_offset = read_byte(mut m, object_slot.STEP_OFFSET.of(at_a1))
+    m.charge(56 + 112)
+    if step_offset.to_i8() >= 4 {
+        m.flags_cmp(step_offset, 4)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x05394C)
+    }
+    write_byte(mut m, object_slot.STEP_OFFSET.of(at_a1), step_offset.wrapping_add(1))
+    HUD_WRITE_ONLY_FLAG.write(mut m, 1)
+    m.cpu.d[0].set_byte(0x25)
+    m.flags_add(step_offset, 1)
+    m.flags_move(0x25u8)
+    m.charge(56 + 112 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x05394C)?
+    m.charge(84)
+    m.jump(code.OBJECT_FREE, 0x05394C)
+}

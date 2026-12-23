@@ -1,0 +1,177 @@
+namespace game
+
+priv const ANIMATIONS_01ECF4: u32 = 0x01EF72
+
+pub fn routine_24_slot_44_climb_ledge(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01ECF4)?
+
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 0x20 == 0)
+    m.charge(70 + 112)
+    if motion_flags & 0x20 != 0 {
+        m.charge(56)
+        m.sync(0x01866C)?
+        let status = player_object_layout.STATUS.read(mut m, player)
+        m.charge(70 + 112)
+        if status & 0x40 == 0 {
+            let state = player_object_layout.STATE.read(mut m, player)
+            player_object_layout.STATE.write(mut m, player, state | 0x80)
+            m.cpu.z.set(state & 0x80 == 0)
+            m.charge(70 + 140)
+            if state & 0x80 != 0 {
+                m.charge(70 + 140)
+                m.call(code.PLAYER_ANIMATION_SCRIPT_STEP, 0x0188AA)?
+                m.charge(140)
+                m.call(code.OBJECT_APPLY_LIMITS, 0x0188B0)?
+                m.charge(140)
+                m.call(code.PALETTE_FADE_UPDATE, 0x0188B6)?
+                m.charge(112)
+                return m.rts()
+            }
+            let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+            m.flags_move(0u32)
+            m.cpu.z.set(motion_flags & 2 == 0)
+            m.cpu.d[0].set_long(0)
+            m.charge(56 + 28 + 112)
+            if motion_flags & 2 == 0 {
+                m.charge(70)
+                return player_ledge_climb_finish(mut m)?
+            }
+            m.cpu.d[0].set_long(6)
+            m.charge(56 + 28 + 112)
+            if motion_flags & 1 == 0 {
+                m.flags_move(6u32)
+                m.cpu.z.set(motion_flags & 1 == 0)
+                m.charge(70)
+                return player_ledge_climb_finish(mut m)?
+            }
+            let value = m.cpu.d[0].word()
+            m.cpu.d[0].set_long(negated(value).to_u32())
+            m.flags_sub(0u16, value)
+            m.charge(56 + 28)
+            return player_ledge_climb_finish(mut m)?
+        }
+        let state = player_object_layout.STATE.read(mut m, player)
+        player_object_layout.STATE.write(mut m, player, state | 0x80)
+        m.cpu.z.set(state & 0x80 == 0)
+        m.charge(56 + 70 + 140)
+        if state & 0x80 == 0 {
+            m.charge(56)
+            m.sync(0x01895C)?
+            let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+            m.cpu.z.set(motion_flags & 2 == 0)
+            m.charge(112)
+            if motion_flags & 2 != 0 {
+                m.charge(56 + 126)
+                m.call(code.PLAYER_LEDGE_ALIGN, 0x018968)?
+            } else {
+                m.charge(70)
+            }
+            let player_2 = m.cpu.a[0].long()
+            object_slot.FRAME_TIMER.write(mut m, player_2, 1)
+            object_slot.FRAME_INDEX.write(mut m, player_2, 0)
+            player_object_layout.TERRAIN.write(mut m, player_2, 5)
+            player_object_layout.TERRAIN_HOLD_FRAMES.write(mut m, player_2, 0x28)
+            object_slot.VELOCITY_X.write(mut m, player_2, 0)
+            player_object_layout.ANIMATION_ID.write(mut m, player_2, 0x34)
+            m.flags_move(0x34u16)
+            m.charge(112 + 112 + 112 + 112 + 112 + 112)
+        } else {
+            m.charge(70)
+        }
+        m.charge(140)
+        m.call(code.PLAYER_ANIMATION_SCRIPT_STEP_STATUS_SET, 0x018992)?
+        m.charge(140)
+        m.call(code.OBJECT_APPLY_LIMITS, 0x018998)?
+        m.charge(140)
+        m.call(code.PALETTE_FADE_UPDATE, 0x01899E)?
+        m.charge(112)
+        return m.rts()
+    }
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.charge(56 + 126)
+        m.call(code.PLAYER_LEDGE_ALIGN, 0x01867C)?
+        let player_3 = m.cpu.a[0].long()
+        object_slot.FRAME_TIMER.write(mut m, player_3, 0)
+        object_slot.FRAME_INDEX.write(mut m, player_3, 0)
+        player_object_layout.TERRAIN.write(mut m, player_3, 5)
+        player_object_layout.TERRAIN_HOLD_FRAMES.write(mut m, player_3, 0x32)
+        object_slot.VELOCITY_X.write(mut m, player_3, 0)
+        player_object_layout.ANIMATION_ID.write(mut m, player_3, 0x27)
+        object_slot.ANIMATION.write(mut m, player_3, 8)
+        let status = player_object_layout.STATUS.read(mut m, player_3)
+        player_object_layout.STATUS.write(mut m, player_3, status & 0xDF)
+        write_word(mut m, player_object_layout.STATE_FRAMES.of(player_3), 0)
+        m.flags_move(0u16)
+        m.charge(112 + 112 + 112 + 112 + 112 + 112 + 112 + 140 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0186B2)?
+    let player = m.cpu.a[0].long()
+    let status = player_object_layout.STATUS.read(mut m, player)
+    m.cpu.z.set(status & 0x20 == 0)
+    m.charge(112)
+    if status & 0x20 == 0 {
+        m.charge(56 + 140)
+        m.call(code.PLAYER_RISE_ANIMATION_STEP, 0x0186C0)?
+        m.charge(140)
+        m.call(code.OBJECT_APPLY_LIMITS, 0x0186C6)?
+        m.charge(140)
+        m.call(code.PALETTE_FADE_UPDATE, 0x0186CC)?
+        m.charge(112)
+        return m.rts()
+    }
+    let animation_id = player_object_layout.ANIMATION_ID.read(mut m, player)
+    m.flags_cmp(animation_id, 0x2D)
+    m.charge(70 + 112)
+    if animation_id > 0x2D {
+        let pad1_state_place = PAD1_STATE.address + 1
+        let pad1_state_01 = read_byte(mut m, pad1_state_place)
+        m.cpu.d[0].set_byte(pad1_state_01)
+        let pad1_state = m.cpu.d[0].long()
+        m.flags_move(pad1_state_01)
+        m.cpu.z.set(pad1_state & 0x10 == 0)
+        m.charge(56 + 84 + 70)
+        if pad1_state & 0x10 != 0 {
+            let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+            player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+            m.cpu.z.set(motion_flags & 2 == 0)
+            m.charge(70 + 140 + 84)
+            return m.jump(code.PLAYER_B_PRESS_ACTION, 0x01871C)
+        }
+        m.charge(56)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.FALL_WITH_SPEED_CAP, 0x0186E6)?
+    m.charge(140)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x0186EC)?
+    m.cpu.a[1].set_long(ANIMATIONS_01ECF4)
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE_WITH_TURN, 0x0186F8)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x0186FE)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(140)
+    if flags & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    player_object_layout.STATE.write(mut m, player, 0)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+    m.flags_move(0u8)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.charge(70 + 112 + 140 + 112)
+    m.rts()
+}

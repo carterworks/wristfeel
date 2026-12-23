@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_5a0_state_0c_lie(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BB38)?
+
+    let object = m.cpu.a[0].long()
+    write_byte(mut m, SWING_ARM_PIVOT_X.address, 5)
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let at_a5 = sign_extended(object_03f0_object)
+    let y = level_object.Y.read(mut m, at_a5)
+    let new_y = y.wrapping_sub(0x30)
+    level_object.Y.write(mut m, object, new_y)
+    m.cpu.d[0].set_word(new_y)
+    m.cpu.a[5].set_long(at_a5)
+    m.flags_sub(y, 0x30)
+    m.flags_move(new_y)
+    m.charge(70 + 112 + 84 + 84 + 56 + 84 + 126)
+    m.call(code.ROUTINE_570_OBJECT_SIGNAL_PENDING, 0x03BC28)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03BC3C)
+    }
+    level_object.STATE.write(mut m, object, 0x18)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    object_slot.VELOCITY_X.write(mut m, object, 0x0100)
+    m.flags_move(0x0100u16)
+    m.charge(56 + 112 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03BC3C)
+}

@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_5a0_state_04_carried(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BB30)?
+
+    let object = m.cpu.a[0].long()
+    let swing_arm_pivot_x = read_byte(mut m, SWING_ARM_PIVOT_X.address)
+    write_byte(mut m, SWING_ARM_PIVOT_X.address, swing_arm_pivot_x | 1)
+    let object_screen_x = OBJECT_SCREEN_X.read(mut m)
+    let at_a3 = sign_extended(object_screen_x)
+    let place_20 = at_a3.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    level_object.X.write(mut m, object, word_20)
+    let place_24 = at_a3.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    level_object.Y.write(mut m, object, word_24)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(0x10))
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_add(y, 0x10)
+    m.charge(70 + 140 + 84 + 140 + 140 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03BBB2)
+}

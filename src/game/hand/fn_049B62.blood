@@ -1,0 +1,11 @@
+namespace game
+
+pub fn routine_278_state_00_init_with_part(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049B62)?
+
+    m.charge(70)
+    m.sync(0x049B72)?
+    m.cpu.a[1].set_long(short_address(SPRITE_LIST1_FRAME_TIMER.address))
+    m.charge(56)
+    routine_278_init_with_part_body(mut m)?
+}

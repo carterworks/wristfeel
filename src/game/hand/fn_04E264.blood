@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_314_leave_screen_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E264)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 2)
+    m.flags_add(state, 4)
+    m.flags_move(0u16)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(112 + 112 + 112 + 140 + 70 + 84)
+    m.jump(code.OBJECT_FLICKER_THEN_FREE_046C36, 0x04E168)
+}

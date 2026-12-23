@@ -1,0 +1,65 @@
+namespace game
+
+priv const COLUMN_ROWS: u32 = 0xAB54
+
+pub fn scene_8_script_copy_columns(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    SCENE_8_COLUMNS_COPIED.write(mut m, 1)
+    let vscroll_offset_step = VSCROLL_OFFSET_STEP.read(mut m)
+    m.cpu.d[0].set_word(vscroll_offset_step)
+    m.cpu.a[0].set_long(short_address(COLUMN_VSCROLL_TABLE))
+    m.cpu.a[1].set_long(COLUMN_ROWS)
+    m.cpu.a[2].set_long(short_address(HINT_PALETTE_BUFFER))
+    m.flags_move(vscroll_offset_step)
+    m.charge(112 + 84 + 56 + 84 + 56)
+    while true {
+        m.sync(0x00AB32)?
+        let at_a1 = m.cpu.a[1].long()
+        let first_word = read_word(mut m, at_a1)
+        m.cpu.d[1].set_word(first_word)
+        m.charge(56)
+        if first_word.to_i16() < 0 {
+            m.flags_move(first_word)
+            m.charge(70)
+            break
+        }
+        let flags = read_word(mut m, object_slot.FLAGS.of(at_a1))
+        let at_a2 = m.cpu.a[2].long()
+        let first_word = read_word(mut m, at_a2)
+        let new_first_word = first_word.wrapping_add(flags)
+        write_word(mut m, at_a2, new_first_word)
+        let shifted_first_word = (new_first_word.to_i16() >> 4).to_u16()
+        m.cpu.d[2].set_word(flags)
+        m.cpu.d[3].set_word(shifted_first_word)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.flags_move(shifted_first_word)
+        m.cpu.c.set(new_first_word >> 3 & 1 != 0)
+        m.cpu.x.set(new_first_word >> 3 & 1 != 0)
+        m.charge(56 + 84 + 56 + 28 + 56 + 42 + 56)
+        while true {
+            m.sync(0x00AB42)?
+            let vscroll_offset_step = m.cpu.d[0].word()
+            let at_a0 = m.cpu.a[0].long()
+            let item = read_word(mut m, at_a0)
+            write_word(mut m, at_a0, item.wrapping_add(vscroll_offset_step))
+            let first_word = m.cpu.d[3].word()
+            let at_a0_2 = at_a0.wrapping_add(2)
+            write_word(mut m, at_a0_2, first_word)
+            let remaining = m.cpu.d[1].word().wrapping_sub(1)
+            m.flags_add(item, vscroll_offset_step)
+            m.flags_move(first_word)
+            m.cpu.d[1].set_word(remaining)
+            m.cpu.a[0].set_long(at_a0_2.wrapping_add(2))
+            m.charge(84 + 56)
+            if remaining != 0xFFFF {
+                m.charge(70)
+                continue
+            }
+            m.charge(98)
+            break
+        }
+        m.cpu.a[1].set_long(m.cpu.a[1].long().wrapping_add(4))
+        m.charge(112 + 70)
+    }
+    m.charge(112)
+    m.rts()
+}

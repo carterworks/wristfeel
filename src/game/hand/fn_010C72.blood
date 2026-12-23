@@ -1,0 +1,34 @@
+namespace game
+
+pub fn scene_palette_sequence_dispatch_slot_18_second_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010C72)?
+
+    let low_byte = level_effect_timer_layout.LOW_BYTE.read(mut m, LEVEL_EFFECT_TIMER.address)
+    let new_low_byte = low_byte.wrapping_sub(1)
+    level_effect_timer_layout.LOW_BYTE.write(mut m, LEVEL_EFFECT_TIMER.address, new_low_byte)
+    m.flags_sub(low_byte, 1)
+    m.charge(70 + 112)
+    if new_low_byte.to_i8() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(code.SCENE_PALETTE_SEQUENCE_LOAD_SECOND, 0x010FAA)?
+    let gameplay_shared_counter_1 = GAMEPLAY_SHARED_COUNTER_1.read(mut m)
+    let new_gameplay_shared_counter = gameplay_shared_counter_1.wrapping_add(1)
+    m.flags_add(gameplay_shared_counter_1, 1)
+    m.flags_cmp(new_gameplay_shared_counter, 8)
+    m.cpu.d[2].set_word(new_gameplay_shared_counter)
+    m.charge(84 + 28 + 56)
+    if new_gameplay_shared_counter.to_i16() < 8 {
+        GAMEPLAY_SHARED_COUNTER_1.write(mut m, new_gameplay_shared_counter)
+        m.flags_move(new_gameplay_shared_counter)
+        m.charge(56 + 84 + 112)
+        return m.rts()
+    }
+    let scene_palette_sequence_flags = SCENE_PALETTE_SEQUENCE_FLAGS.read(mut m)
+    SCENE_PALETTE_SEQUENCE_FLAGS.write(mut m, scene_palette_sequence_flags & 0xFD)
+    m.cpu.z.set(scene_palette_sequence_flags & 2 == 0)
+    m.charge(70 + 140 + 112)
+    m.rts()
+}

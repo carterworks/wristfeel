@@ -1,0 +1,33 @@
+namespace game
+
+priv const ANIMATIONS_03DEE0: u32 = 0x03DFA2
+
+pub fn routine_5e0_state_10_wave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03DEE0)?
+
+    let object = m.cpu.a[0].long()
+    let object_pointer_pair_place = OBJECT_POINTER_PAIR.address + 3
+    let object_pointer_pair_03 = read_byte(mut m, object_pointer_pair_place)
+    write_byte(mut m, object_pointer_pair_place, object_pointer_pair_03 | 0x80)
+    m.charge(70 + 140)
+    if object_pointer_pair_03 & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 2)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        let x = level_object.X.read(mut m, object)
+        let y = level_object.Y.read(mut m, object)
+        m.cpu.d[5].set_word(x.wrapping_sub(8))
+        m.cpu.d[6].set_word(y)
+        m.flags_sub(x, 8)
+        m.flags_move(y)
+        m.charge(56 + 112 + 112 + 84 + 28 + 84 + 126)
+        m.call(0x03EE0C, 0x03DF62)?
+    } else {
+        m.cpu.z.set(object_pointer_pair_03 & 0x80 == 0)
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_03DEE0)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x03DF6E)?
+    m.charge(70)
+    routine_5e0_follow_body(mut m)?
+}

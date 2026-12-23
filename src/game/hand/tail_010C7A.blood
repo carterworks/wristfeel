@@ -1,0 +1,92 @@
+namespace game
+
+priv const ALTERNATING_COLOURS: u32 = 0x010CE0
+
+pub fn scene_palette_sequence_choose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    m.flags_cmp(camera_x, 0x1620)
+    m.charge(112)
+    if camera_x.to_i16() >= 0x1620 {
+        m.charge(70)
+        return scene_palette_sequence_start_day(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x010C82)?
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.charge(112)
+    if x.to_i16() < 0x1178 {
+        m.charge(84)
+        return scene_palette_sequence_start_day(mut m)?
+    }
+    let scene_3_state = read_byte(mut m, SCENE_3_STATE.address)
+    let routine_1f0_pattern_index = ROUTINE_1F0_PATTERN_INDEX.read(mut m)
+    m.cpu.d[0].set_byte(scene_3_state)
+    m.charge(70 + 84 + 84)
+    if scene_3_state != routine_1f0_pattern_index {
+        ROUTINE_1F0_PATTERN_INDEX.write(mut m, scene_3_state)
+        let scene_3_state_2 = m.cpu.d[0].word()
+        let scaled_scene_3_state = scene_3_state_2 << 2
+        SCENE_PALETTE_SEQUENCE_FLAGS.write(mut m, 3)
+        let scene_palette_sequence_flags = SCENE_PALETTE_SEQUENCE_FLAGS.read(mut m)
+        let new_scene_palette_sequence_flags = scene_palette_sequence_flags | scaled_scene_3_state.to_u8()
+        SCENE_PALETTE_SEQUENCE_FLAGS.write(mut m, new_scene_palette_sequence_flags)
+        let target = code.GAMEPLAY_B_SHARED_COUNTERS_MODE_1_INIT.wrapping_add(sign_extended(scaled_scene_3_state))
+        m.cpu.d[0].set_word(scaled_scene_3_state)
+        m.cpu.x.set(scene_3_state_2 >> 14 & 1 != 0)
+        m.flags_move(new_scene_palette_sequence_flags)
+        m.charge(70 + 84 + 42 + 28 + 112 + 112 + 98)
+        return m.jump(target, 0x010CFC)
+    }
+    m.flags_cmp(scene_3_state, routine_1f0_pattern_index)
+    m.charge(56)
+    m.sync(0x010CAA)?
+    m.charge(28)
+    if scene_3_state != 0 {
+        let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+        let new_object_screen_y = object_screen_y.wrapping_sub(1)
+        OBJECT_SCREEN_Y.write(mut m, new_object_screen_y)
+        m.flags_sub(object_screen_y, 1)
+        m.charge(56 + 112)
+        if new_object_screen_y != 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        write_byte(mut m, SCENE_3_STATE.address, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x1F
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(70 + 84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let scene_3_moving_y_fixed = read_byte(mut m, SCENE_3_MOVING_Y_FIXED.address)
+    write_byte(mut m, SCENE_3_MOVING_Y_FIXED.address, scene_3_moving_y_fixed ^ 1)
+    m.cpu.a[0].set_long(ALTERNATING_COLOURS)
+    m.charge(56 + 84 + 140)
+    if scene_3_moving_y_fixed & 1 != 0 {
+        let at_a0 = ALTERNATING_COLOURS
+        m.cpu.a[0].set_long(at_a0.wrapping_add(6))
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let at_a0 = m.cpu.a[0].long()
+    let item = read_long(mut m, at_a0)
+    let at_a1 = short_address(PALETTE_BUFFER).wrapping_add(0x1A)
+    write_long(mut m, at_a1, item)
+    let at_a0_2 = at_a0.wrapping_add(4)
+    let item = read_word(mut m, at_a0_2)
+    let at_a1_2 = at_a1.wrapping_add(4)
+    write_word(mut m, at_a1_2, item)
+    m.cpu.a[0].set_long(at_a0_2.wrapping_add(2))
+    m.cpu.a[1].set_long(at_a1_2.wrapping_add(2))
+    m.flags_move(item)
+    m.charge(56 + 140 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,51 @@
+namespace game
+
+priv const COLOURS_BY_STAGE: u32 = 0x9FB6
+
+pub fn scene_palette_update_slot_0a_scene_9(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011EE2)?
+
+    m.charge(126)
+    m.call(code.SCENE_5_RAISE_SHARED_VALUE, 0x011EE6)?
+    let scene_3_moving_y_fixed_place = SCENE_3_MOVING_Y_FIXED.address + 3
+    let scene_3_moving_y_fixed_03 = read_byte(mut m, scene_3_moving_y_fixed_place)
+    let scene_palette_sequence_flags = SCENE_PALETTE_SEQUENCE_FLAGS.read(mut m)
+    m.cpu.d[0].set_long(scene_3_moving_y_fixed_03.to_u32())
+    m.charge(28 + 84 + 84)
+    if scene_3_moving_y_fixed_03 == scene_palette_sequence_flags {
+        m.flags_cmp(scene_3_moving_y_fixed_03, scene_palette_sequence_flags)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    SCENE_PALETTE_SEQUENCE_FLAGS.write(mut m, scene_3_moving_y_fixed_03)
+    let wide_scene_3_moving_y_fixed = scene_3_moving_y_fixed_03.to_u16()
+    let scaled_scene_3_moving_y_fixed = wide_scene_3_moving_y_fixed << 5
+    let at_a0 = COLOURS_BY_STAGE
+    m.cpu.d[0].set_long(scaled_scene_3_moving_y_fixed.to_u32())
+    m.cpu.d[5].set_word(7)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(sign_extended(scaled_scene_3_moving_y_fixed)))
+    m.cpu.a[1].set_long(short_address(HINT_PALETTE_BUFFER).wrapping_add(0x60))
+    m.cpu.x.set(wide_scene_3_moving_y_fixed >> 11 & 1 != 0)
+    m.flags_move(7u16)
+    m.charge(56 + 84 + 42 + 70 + 84 + 56 + 56 + 56)
+    while true {
+        m.sync(0x011F08)?
+        let at_a0 = m.cpu.a[0].long()
+        let item = read_long(mut m, at_a0)
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, item)
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(140)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

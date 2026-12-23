@@ -1,0 +1,15 @@
+namespace game
+
+pub fn player_swing_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.PLAYER_AIRBORNE_SPIN, 0x018DDA)?
+    m.charge(140)
+    m.call(code.OBJECT_HOTSPOT_AIM, 0x018DE0)?
+    let player = m.cpu.a[0].long()
+    player_object_layout.X.write(mut m, player, m.cpu.d[1].word())
+    let left_in_d2 = m.cpu.d[2].word()
+    player_object_layout.Y.write(mut m, player, left_in_d2)
+    m.flags_move(left_in_d2)
+    m.charge(84 + 84 + 112)
+    m.rts()
+}

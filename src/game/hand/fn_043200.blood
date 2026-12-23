@@ -1,0 +1,50 @@
+namespace game
+
+priv const SCRIPT_BY_SUBSTATE: u32 = 0x043240
+
+pub fn routine_264_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x043200)?
+
+    let object = m.cpu.a[0].long()
+    let high_word_low_byte = random_value_layout.HIGH_WORD_LOW_BYTE.read(mut m, RANDOM_VALUE.address)
+    m.cpu.d[0].set_byte(high_word_low_byte)
+    let new_high_word_low_byte = m.cpu.d[0].word() & 3
+    let low_byte_of_high_word_low_byte = new_high_word_low_byte.to_u8()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, low_byte_of_high_word_low_byte)
+    m.cpu.d[0].set_word(new_high_word_low_byte)
+    m.flags_move(low_byte_of_high_word_low_byte)
+    m.charge(84 + 56 + 84 + 140)
+    m.call(code.OBJECT_STOP_MOTION, 0x043212)?
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let wide_substate = substate.to_u16()
+    let scaled_substate = wide_substate << 4
+    let at_a1 = SCRIPT_BY_SUBSTATE
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x10)
+    m.cpu.d[0].set_long(scaled_substate.to_u32())
+    m.cpu.a[1].set_long(at_a1.wrapping_add(sign_extended(scaled_substate)))
+    m.flags_move(scaled_substate)
+    m.cpu.c.set(wide_substate >> 12 & 1 != 0)
+    m.cpu.x.set(wide_substate >> 12 & 1 != 0)
+    m.cpu.z.set(flags & 0x10 == 0)
+    m.charge(112 + 28 + 84 + 84 + 42 + 56 + 56 + 140)
+    m.sync(0x04322E)?
+    let at_a1_2 = at_a1.wrapping_add(sign_extended(scaled_substate))
+    let item = read_long(mut m, at_a1_2)
+    object_slot.SCRIPT.write(mut m, object, item)
+    let at_a1 = at_a1_2.wrapping_add(4)
+    let item = read_word(mut m, at_a1)
+    object_slot.TILE_BASE.write(mut m, object, item)
+    let at_a1_3 = at_a1.wrapping_add(2)
+    let item = read_word(mut m, at_a1_3)
+    object_slot.ANIMATION.write(mut m, object, item)
+    let at_a1 = at_a1_3.wrapping_add(2)
+    let item = read_byte(mut m, at_a1)
+    object_slot.LAYER.write(mut m, object, item)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+    m.flags_move(item)
+    m.charge(168 + 112 + 112 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_5a4_leave_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.VELOCITY_TRAIL_RECORD, 0x03C4D2)?
+    let object = m.cpu.a[0].long()
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    let timer_limit = read_long(mut m, object_slot.TIMER_LIMIT.of(object))
+    object_slot.POSITION_Y.write(mut m, object, timer_limit)
+    let kill_line_falls_alone = read_word(mut m, KILL_LINE_FALLS_ALONE.address)
+    m.cpu.d[0].set_word(kill_line_falls_alone)
+    m.charge(112 + 196 + 84 + 56)
+    if kill_line_falls_alone.to_i16() < 0x0200 {
+        let y = level_object.Y.read(mut m, object)
+        level_object.Y.write(mut m, object, y.wrapping_sub(kill_line_falls_alone))
+        m.flags_sub(y, kill_line_falls_alone)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03C4FA)
+    }
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, 0xFFFF)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0xFFFFu16)
+    m.charge(56 + 84 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x03C4F0)
+}

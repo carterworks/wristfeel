@@ -1,0 +1,51 @@
+namespace game
+
+pub fn routine_3b8_state_04_slide_with_push(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04758C)?
+
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let new_timer_limit = timer_limit.wrapping_add(countdown_reload)
+    object_slot.TIMER_LIMIT.write(mut m, object, new_timer_limit)
+    m.cpu.d[1].set_word(new_timer_limit)
+    m.cpu.d[3].set_word(countdown_reload)
+    m.charge(70 + 84 + 84 + 28 + 84)
+    if new_timer_limit.to_i16() < 0 {
+        m.cpu.d[1].set_word(negated(new_timer_limit))
+        m.flags_sub(0u16, new_timer_limit)
+        m.charge(56 + 28)
+    } else {
+        m.flags_add(timer_limit, countdown_reload)
+        m.charge(70)
+    }
+    let timer_limit = m.cpu.d[1].word()
+    m.charge(56)
+    if timer_limit.to_i16() >= 0x4000 {
+        let negative_countdown_reload = negated(countdown_reload)
+        m.cpu.d[3].set_word((negative_countdown_reload.to_i16() >> 1).to_u16())
+        m.cpu.x.set(negative_countdown_reload & 1 != 0)
+        m.charge(56 + 28 + 42 + 14)
+    } else {
+        m.charge(70)
+    }
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, m.cpu.d[3].word())
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    m.cpu.d[0].set_long(timer_limit.to_u32())
+    m.cpu.d[1].set_long(0x20)
+    m.flags_move(0x20u32)
+    m.charge(84 + 28 + 84 + 28 + 126)
+    m.call(code.WAVE_OBJECT_SET_X_OFFSET, 0x047714)?
+    let object = m.cpu.a[0].long()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    let x_wave_offset = wave_object.X_WAVE_OFFSET.read(mut m, object)
+    let new_velocity_x = velocity_x.wrapping_add(x_wave_offset)
+    level_object.X.write(mut m, object, new_velocity_x)
+    m.cpu.d[1].set_word(new_velocity_x)
+    m.flags_add(velocity_x, x_wave_offset)
+    m.flags_move(new_velocity_x)
+    m.charge(84 + 84 + 84 + 140)
+    m.call(code.OBJECT_DRAW_LIST_ADD, 0x047726)?
+    m.charge(112)
+    m.rts()
+}

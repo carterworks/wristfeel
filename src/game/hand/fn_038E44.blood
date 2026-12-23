@@ -1,0 +1,45 @@
+namespace game
+
+pub fn routine_4b4_subphase_00_stand_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x038E44)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    object_slot.FRAME.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0u16)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112 + 112 + 112 + 112 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_4b4_held_start(mut m)?
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(70 + 196 + 126)
+    m.call(code.LAUNCHER_RECORD_ADDRESS, 0x0390C0)?
+    let object = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    let first_byte = read_byte(mut m, at_a1)
+    m.charge(84)
+    if first_byte.to_i8() >= 2 {
+        INTERACTION_FLAGS.write(mut m, 1)
+        level_object.STATE.write(mut m, object, 0x1C)
+        m.flags_move(0x1Cu8)
+        m.charge(56 + 196 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0390D6)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x10)
+    m.charge(70 + 112)
+    if blink_mask.to_i16() < 0x10 {
+        m.charge(70 + 70)
+        return m.jump(code.OBJECT_MAP_AND_INTERACT_AND_DRAW, 0x0390EA)
+    }
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 70)
+    m.jump(code.OBJECT_MAP_AND_INTERACT_AND_DRAW, 0x0390EA)
+}

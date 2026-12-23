@@ -1,0 +1,107 @@
+namespace game
+
+priv const RECORD_BY_SPRITE_RECORD: u32 = 0x04B014
+
+pub fn routine_1d4_grab_player_in_reach(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04AFE2)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let entry = RECORD_BY_SPRITE_RECORD.wrapping_add(sign_extended(sprite_record))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(sprite_record)
+    m.cpu.d[0].set_byte(listed)
+    let value = short_address(ROUTINE_1D4_SLOT_STATES.address).wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = m.cpu.d[0].word()
+    let scaled_listed = listed << 1
+    let at_a2_2 = short_address(ROUTINE_11C_OBJECT_POINTERS).wrapping_add(sign_extended(scaled_listed))
+    let first_word = read_word(mut m, at_a2_2)
+    m.flags_add(listed, listed)
+    m.flags_move(first_word)
+    m.cpu.d[0].set_word(scaled_listed)
+    m.cpu.a[1].set_long(value)
+    m.cpu.a[2].set_long(at_a2_2)
+    m.charge(84 + 56 + 56 + 98 + 56 + 28 + 56 + 56)
+    if first_word == 0 {
+        let end_countdown = read_byte(mut m, level_object.END_COUNTDOWN.of(object))
+        write_byte(mut m, level_object.END_COUNTDOWN.of(object), end_countdown & 0xFE)
+        m.cpu.z.set(end_countdown & 1 == 0)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x04AFFC)?
+    let first_word = read_word(mut m, at_a2_2)
+    let end_countdown = read_byte(mut m, level_object.END_COUNTDOWN.of(object))
+    m.cpu.a[2].set_long(sign_extended(first_word))
+    m.charge(56 + 112)
+    if end_countdown & 1 != 0 {
+        let first_byte = read_byte(mut m, value)
+        m.charge(56 + 84)
+        if first_byte != 2 {
+            write_byte(mut m, level_object.END_COUNTDOWN.of(object), end_countdown | 1)
+            m.flags_cmp(first_byte, 2)
+            m.cpu.z.set(end_countdown & 1 == 0)
+            m.charge(56 + 140 + 112)
+            return m.rts()
+        }
+        let x = level_object.X.read(mut m, object)
+        let at_a2 = sign_extended(first_word)
+        let place_20 = at_a2.wrapping_add(0x20)
+        write_word(mut m, place_20, x)
+        let y = level_object.Y.read(mut m, object)
+        let place_24 = at_a2.wrapping_add(0x24)
+        write_word(mut m, place_24, y)
+        let place_24 = at_a2.wrapping_add(0x24)
+        let word_24 = read_word(mut m, place_24)
+        write_word(mut m, place_24, word_24.wrapping_add(0x12))
+        m.flags_add(word_24, 0x12)
+        m.charge(70 + 140 + 140 + 140 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 112)
+    if end_countdown & 4 == 0 {
+        write_byte(mut m, level_object.END_COUNTDOWN.of(object), end_countdown & 0xFE)
+        m.cpu.z.set(end_countdown & 1 == 0)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    let first_byte = read_byte(mut m, value)
+    m.flags_cmp(first_byte, 1)
+    m.charge(56 + 84)
+    if first_byte.to_i8() > 1 {
+        write_byte(mut m, level_object.END_COUNTDOWN.of(object), end_countdown & 0xFE)
+        m.cpu.z.set(end_countdown & 1 == 0)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_SIZE_BOXES_OVERLAP, 0x04B040)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        let end_countdown = read_byte(mut m, level_object.END_COUNTDOWN.of(object))
+        write_byte(mut m, level_object.END_COUNTDOWN.of(object), end_countdown & 0xFE)
+        m.cpu.z.set(end_countdown & 1 == 0)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    let end_countdown = read_byte(mut m, level_object.END_COUNTDOWN.of(object))
+    write_byte(mut m, level_object.END_COUNTDOWN.of(object), end_countdown | 1)
+    let object_state_flags = OBJECT_STATE_FLAGS.read(mut m)
+    OBJECT_STATE_FLAGS.write(mut m, object_state_flags | 0x10)
+    let at_a1 = m.cpu.a[1].long()
+    write_byte(mut m, at_a1, 2)
+    let x = level_object.X.read(mut m, object)
+    let at_a2 = m.cpu.a[2].long()
+    let place_20 = at_a2.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a2.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    m.flags_move(y)
+    m.charge(56 + 140 + 140 + 84 + 140 + 140 + 112)
+    m.rts()
+}

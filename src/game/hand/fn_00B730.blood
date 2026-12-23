@@ -1,0 +1,15 @@
+namespace game
+
+pub fn scene_level_script_dispatch_slot_26_dispatch_step_of_scene_19(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B730)?
+
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    let scaled_level_script_step = level_script_step.to_u16() << 1
+    let scaled_level_script_step_2 = scaled_level_script_step << 1
+    let target = code.SCENE_19_SCRIPT_STEP_00_WAIT_FOR_PLAYER_X.wrapping_add(sign_extended(scaled_level_script_step_2))
+    m.cpu.d[0].set_long(scaled_level_script_step_2.to_u32())
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.flags_add(scaled_level_script_step, scaled_level_script_step)
+    m.charge(56 + 28 + 84 + 28 + 28 + 98)
+    m.jump(target, 0x00B73E)
+}

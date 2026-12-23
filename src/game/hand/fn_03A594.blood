@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_59c_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A594)?
+
+    let object = m.cpu.a[0].long()
+    let object_screen_x = OBJECT_SCREEN_X.read(mut m)
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let state = level_object.STATE.read(mut m, object)
+    let target = code.ROUTINE_59C_STATE_00_INIT.wrapping_add(sign_extended(state.to_u16()))
+    m.cpu.d[0].set_long(state.to_u32())
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.cpu.a[3].set_long(sign_extended(object_screen_x))
+    m.cpu.a[5].set_long(sign_extended(object_03f0_object))
+    m.flags_move(state)
+    m.charge(84 + 84 + 56 + 28 + 84 + 98)
+    m.jump(target, 0x03A5A6)
+}

@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_5a4_dive_until_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(0xB8u16, y)
+    m.cpu.d[0].set_word(0xB8)
+    m.charge(56 + 84)
+    if 0xB8 <= y.to_i16() {
+        level_object.STATE.write(mut m, object, 8)
+        m.flags_move(8u8)
+        m.charge(56 + 112 + 70)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C35E)
+    }
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_5A4_CHECK_PLAYER_GRAB, 0x03C366)?
+    m.charge(70)
+    m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C366)
+}

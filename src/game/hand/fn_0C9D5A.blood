@@ -1,0 +1,15 @@
+namespace game
+
+pub fn channel_command_extended_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D5A)?
+
+    let passed_d0 = m.cpu.d[0].word()
+    let scaled_passed_d0 = passed_d0 << 2
+    let target = code.CHANNEL_COMMAND_EXTENDED_DISPATCH_SLOT_00_SET_RELEASE_RATE.wrapping_add(sign_extended(scaled_passed_d0))
+    m.cpu.d[0].set_word(scaled_passed_d0)
+    m.flags_move(scaled_passed_d0)
+    m.cpu.c.set(passed_d0 >> 14 & 1 != 0)
+    m.cpu.x.set(passed_d0 >> 14 & 1 != 0)
+    m.charge(42 + 28 + 98)
+    m.jump(target, 0x0C9D5C)
+}

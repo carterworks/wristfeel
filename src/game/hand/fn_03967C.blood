@@ -1,0 +1,106 @@
+namespace game
+
+pub fn routine_4c8_state_38_hand_follow(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03967C)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x039FA2)?
+    let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x0F
+    let decompressor_saved_context_0F = read_byte(mut m, decompressor_saved_context_place)
+    m.charge(84)
+    if decompressor_saved_context_0F.to_i8() < 0 {
+        level_object.STATE.write(mut m, object, 0x18)
+        m.flags_move(0x18u8)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A064)
+    }
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let velocity_x = read_byte(mut m, object_slot.VELOCITY_X.of(at_a1))
+    m.flags_move(velocity_x)
+    m.cpu.d[0].set_long(velocity_x.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 84 + 28 + 84)
+    if velocity_x != 0 {
+        m.charge(84 + 112)
+        if velocity_x & 4 != 0 {
+            m.charge(70)
+            return routine_4c8_hand_return_start(mut m)?
+        }
+        m.charge(56 + 112)
+        if velocity_x & 8 != 0 {
+            m.charge(70)
+            return routine_4c8_hand_return_start(mut m)?
+        }
+        m.cpu.z.set(velocity_x & 8 == 0)
+        m.charge(56)
+        m.sync(0x039FC8)?
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        let new_substate = substate & 1
+        let new_velocity_x = velocity_x & 1
+        m.flags_cmp(new_substate, new_velocity_x)
+        m.cpu.d[0].set_long(new_velocity_x.to_u32())
+        m.cpu.d[1].set_byte(new_substate)
+        m.charge(84 + 56 + 56 + 28)
+        if new_substate != new_velocity_x {
+            let velocity_x = read_byte(mut m, object_slot.VELOCITY_X.of(at_a1))
+            m.charge(84 + 112)
+            if velocity_x & 2 == 0 {
+                m.charge(56 + 70)
+            } else {
+                let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+                object_slot.COUNTDOWN_RELOAD.write(mut m, object, countdown_reload.wrapping_add(0x0200))
+                m.flags_add(countdown_reload, 0x0200)
+                m.charge(70 + 140 + 70)
+            }
+            m.cpu.d[2].set_word(0x3000)
+            m.flags_move(0x3000u16)
+            m.charge(56 + 126)
+            m.call(code.ROUTINE_4C8_HAND_SPRING_AND_PLACE, 0x039FFE)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039FFE)
+        }
+        m.charge(70)
+        m.sync(0x039FE6)?
+        let velocity_x = read_byte(mut m, object_slot.VELOCITY_X.of(at_a1))
+        m.charge(112)
+        if velocity_x & 0x10 == 0 {
+            m.charge(56 + 112)
+            if velocity_x & 0x20 != 0 {
+                let state = level_object.STATE.read(mut m, object)
+                level_object.STATE.write(mut m, object, state.wrapping_add(8))
+                let state = level_object.STATE.read(mut m, object)
+                level_object.STATE.write(mut m, object, state.wrapping_add(8))
+                m.flags_add(state, 8)
+                m.charge(70 + 112 + 112 + 70)
+            } else {
+                m.charge(56)
+            }
+            m.cpu.d[2].set_word(0x3000)
+            m.flags_move(0x3000u16)
+            m.charge(56 + 126)
+            m.call(code.ROUTINE_4C8_HAND_SPRING_AND_PLACE, 0x039FFE)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039FFE)
+        }
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(8))
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        object_slot.COUNTDOWN.write(mut m, object, 0x3000)
+        m.cpu.d[2].set_word(0x3000)
+        m.flags_add(state, 4)
+        m.flags_move(0x3000u16)
+        m.charge(70 + 112 + 112 + 56 + 84 + 126)
+        m.call(code.ROUTINE_4C8_HAND_SPRING_AND_PLACE, 0x03A04E)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A04E)
+    }
+    m.cpu.d[2].set_word(0x3000)
+    m.flags_move(0x3000u16)
+    m.charge(70 + 56 + 126)
+    m.call(code.ROUTINE_4C8_HAND_SPRING_AND_PLACE, 0x039FFE)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039FFE)
+}

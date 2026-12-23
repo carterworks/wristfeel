@@ -1,0 +1,43 @@
+namespace game
+
+priv const FRAME_BY_FACING: u32 = 0x03E126
+
+pub fn routine_5ec_place_on_circle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E0E2)?
+
+    let facing = object_slot.FACING.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(facing.to_u32())
+    m.flags_move(facing)
+    m.charge(28 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x03E0EE)?
+    let object = m.cpu.a[0].long()
+    let left_in_d1 = m.cpu.d[1].word()
+    let multiply_clocks = 7 * muls_extra_cycles(0x0C)
+    let product = (left_in_d1.to_i16().to_i32() * 0x0C).to_u32()
+    let shifted_product = (product.to_i32() >> 8).to_u32()
+    m.cpu.d[1].set_long(shifted_product)
+    m.flags_move(shifted_product)
+    m.cpu.c.set(product >> 7 & 1 != 0)
+    m.cpu.x.set(product >> 7 & 1 != 0)
+    m.charge(28 + 28 + 28 + 294 + multiply_clocks + 56 + 112 + 28 + 28 + 28)
+    m.sync(0x03E100)?
+    let facing = object_slot.FACING.read(mut m, object)
+    object_slot.FACING.write(mut m, object, facing.wrapping_add(4))
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    let new_product = shifted_product.to_u16().wrapping_add(velocity_x)
+    level_object.X.write(mut m, object, new_product)
+    let facing = object_slot.FACING.read(mut m, object)
+    m.cpu.d[0].set_byte(facing)
+    let new_facing = m.cpu.d[0].word() & 0xFF
+    let shifted_facing = new_facing >> 5
+    let entry = FRAME_BY_FACING.wrapping_add(sign_extended(shifted_facing))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[1].set_word(new_product)
+    object_slot.FRAME.write(mut m, object, listed)
+    m.cpu.d[0].set_word(shifted_facing)
+    m.cpu.d[1].set_byte(listed)
+    m.cpu.x.set(new_facing >> 4 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(112 + 28 + 28 + 28 + 84 + 84 + 84 + 56 + 42 + 70 + 98 + 84 + 112)
+    m.rts()
+}

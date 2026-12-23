@@ -1,0 +1,37 @@
+namespace game
+
+pub fn scene_15_script_advance_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let passed_d0 = m.cpu.d[0].byte()
+    m.charge(28)
+    if passed_d0 != 0 {
+        m.flags_move(passed_d0)
+        m.charge(56 + 126)
+        m.call(code.CAMERA_ADVANCE, 0x00B36E)?
+        m.cpu.d[0].set_word(0xC000)
+        m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+        m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+        m.flags_move(0xC000u16)
+        m.charge(56 + 56 + 56 + 84)
+        return m.jump(code.PLANE_SCROLL_UPDATE, 0x00B37A)
+    }
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+    let object_limit_x_min = read_long(mut m, OBJECT_LIMIT_X_MIN.address)
+    m.cpu.d[0].set_long(object_limit_x_min)
+    m.flags_add(level_script_step, 1)
+    m.flags_move(object_limit_x_min)
+    m.charge(70 + 112 + 112)
+    m.sync(0x00B388)?
+    VRAM_ADDR_SAVED.write(mut m, object_limit_x_min)
+    OBJECT_LIMIT_X_MAX.write(mut m, 0x1200)
+    OBJECT_LIMIT_X_MIN.write(mut m, 0x1320)
+    let at_a1 = m.cpu.a[1].long()
+    write_word(mut m, object_slot.MAPPING.of(at_a1), 0x11F0)
+    write_word(mut m, at_a1, 0x11F0)
+    let y = level_object.Y.read(mut m, at_a1)
+    write_word(mut m, object_slot.SCRIPT.of(at_a1), y)
+    FRAME_STEP_CONTROLLER_OBJECT_FLAG.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 112 + 112 + 112 + 140 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,21 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_0460D8: u32 = 0x1E65C2
+priv const SPRITE_ART_0460D8: u32 = 0x1C0B3C
+priv const ANIMATIONS_0460D8: u32 = 0x046342
+
+pub fn routine_28c_state_04_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0460D8)?
+
+    let frame = object_slot.FRAME.read(mut m, m.cpu.a[0].long())
+    let at_a1 = short_address(ROUTINE_514_BASE_Y.address).wrapping_add(1)
+    write_byte(mut m, at_a1, frame)
+    m.cpu.d[2].set_long(SPRITE_ART_0460D8)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_0460D8)
+    m.flags_move(SPRITE_ART_0460D8)
+    m.charge(70 + 56 + 112 + 84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x046132)?
+    m.cpu.a[1].set_long(ANIMATIONS_0460D8)
+    m.charge(84 + 84)
+    m.jump(code.OBJECT_ANIM_UPDATE, 0x046138)
+}

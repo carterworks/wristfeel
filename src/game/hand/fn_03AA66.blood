@@ -1,0 +1,42 @@
+namespace game
+
+pub fn routine_590_thrown_fly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03AA66)?
+
+    m.charge(140)
+    m.call(code.ROUTINE_590_FIXED_POSITION_APPLY_VELOCITY, 0x03AA6C)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    m.flags_add(velocity_y, 0x58)
+    m.charge(140 + 126)
+    m.call(code.LINKED_PART_CLAMP_X, 0x03AA76)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_move(velocity_y)
+    m.charge(84)
+    if velocity_y.to_i16() < 0 {
+        m.charge(70 + 70)
+        return routine_590_place_and_draw(mut m)?
+    }
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(0xA8u16, y)
+    m.cpu.d[0].set_word(0xA8)
+    m.charge(84 + 56 + 84)
+    if 0xA8 > y.to_i16() {
+        m.charge(70 + 70)
+        return routine_590_place_and_draw(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x03AA88)?
+    write_word(mut m, LINKED_PART_Y_FIXED.address, 0xA8)
+    object_slot.FRAME.write(mut m, object, 2)
+    ACT_PARAMETER_BYTES.write(mut m, 0x0606_0404)
+    LINKED_PART_OFFSET_X.write(mut m, 0xFFF8)
+    LINKED_PART_OFFSET_Y.write(mut m, 0x0C)
+    level_object.SUBSTATE.write(mut m, object, 4)
+    object_slot.DELAY_FRAMES.write(mut m, object, 0x1E)
+    m.flags_move(0x1Eu16)
+    m.charge(84 + 112 + 168 + 112 + 112 + 112 + 112 + 70)
+    routine_590_place_and_draw(mut m)?
+}

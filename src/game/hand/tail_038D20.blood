@@ -1,0 +1,15 @@
+namespace game
+
+pub fn object_vanish_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 2)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0)
+    let timer = object_slot.TIMER.read(mut m, object)
+    object_slot.TIMER.write(mut m, object, timer.wrapping_add(4))
+    m.flags_add(timer, 4)
+    m.charge(112 + 112 + 112 + 112 + 112)
+    object_vanish_and_flag_player_action(mut m)?
+}

@@ -1,0 +1,41 @@
+namespace game
+
+pub fn level_object_slot_37_state_08_read_choice(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05FC6C)?
+
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, m.cpu.a[0].long())
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    let new_pad1_state = pad1_state_01 & 0x0C
+    m.flags_move(new_pad1_state)
+    m.cpu.d[0].set_byte(new_pad1_state)
+    m.cpu.a[2].set_long(sign_extended(sprite_record))
+    m.charge(70 + 84 + 84 + 56)
+    if new_pad1_state != 0 {
+        let pad1_state_place = PAD1_STATE.address + 1
+        let pad1_state_01 = read_byte(mut m, pad1_state_place)
+        write_byte(mut m, pad1_state_place, pad1_state_01 | 1)
+        m.cpu.z.set(pad1_state_01 & 1 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x05FDF6)?
+    let place_24 = sign_extended(sprite_record).wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    m.cpu.d[0].set_word(word_24)
+    m.charge(84)
+    if word_24 == 0 {
+        m.charge(70)
+        return level_object_slot_37_apply_choice(mut m)?
+    }
+    m.charge(56 + 56)
+    if word_24 != 1 {
+        LEVEL_SCENE_DISMISS_FLAG.write(mut m, 0xFF)
+        m.charge(70 + 112)
+        return level_object_slot_37_apply_choice(mut m)?
+    }
+    LEVEL_SCENE_DISMISS_FLAG.write(mut m, 1)
+    m.charge(56 + 112 + 70)
+    level_object_slot_37_apply_choice(mut m)?
+}

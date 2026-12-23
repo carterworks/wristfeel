@@ -1,0 +1,14 @@
+namespace game
+
+pub fn level_object_slot_33_finish_count(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B4A6)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0x0104)
+    m.flags_add(state, 4)
+    m.flags_move(0x0104u16)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

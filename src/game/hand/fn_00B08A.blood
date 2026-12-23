@@ -1,0 +1,10 @@
+namespace game
+
+pub fn scene_12_script_start_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B08A)?
+
+    OBJECT_ATTACH_STATE.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(140)
+    m.jump(code.SCENE_12_SCRIPT_CAMERA_UPDATE_PLAYER, 0x00B08A)
+}

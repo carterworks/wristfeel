@@ -1,0 +1,59 @@
+namespace game
+
+pub fn player_follow_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01720C)?
+
+    m.charge(126)
+    m.call(code.OBJECT_SCREEN_POSITION, 0x017210)?
+    let player = m.cpu.a[0].long()
+    player_object_layout.AIM_ANGLE.write(mut m, player, m.cpu.d[0].byte())
+    player_object_layout.CONTACT_TILE_ATTRIBUTES.write(mut m, player, m.cpu.d[5].word())
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(84 + 84 + 28)
+    if left_in_d3 == 0 {
+        m.charge(70)
+        return player_stand_on_floor(mut m)?
+    }
+    m.charge(56)
+    if left_in_d3.to_i16() < 0 {
+        m.charge(56)
+        return player_stand_on_floor(mut m)?
+    }
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(70 + 56)
+    if left_in_d3.to_i16() <= 0x0E {
+        let left_in_d3_3 = m.cpu.d[3].word()
+        let y = player_object_layout.Y.read(mut m, player)
+        player_object_layout.Y.write(mut m, player, y.wrapping_add(left_in_d3_3))
+        m.flags_add(y, left_in_d3_3)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0x7F)
+    let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+    player_object_layout.LAUNCH_FLAGS.write(mut m, player, launch_flags & 0xFE)
+    m.flags_cmp(left_in_d3, 0x0E)
+    m.cpu.z.set(launch_flags & 1 == 0)
+    m.charge(70 + 140 + 140 + 140)
+    if launch_flags & 1 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x017258)?
+    let stun_flags = player_object_layout.STUN_FLAGS.read(mut m, player)
+    player_object_layout.STUN_FLAGS.write(mut m, player, stun_flags | 1)
+    let launch_phase = player_object_layout.LAUNCH_PHASE.read(mut m, player)
+    LAUNCH_PHASE_SAVED.write(mut m, launch_phase)
+    let launch_phase_saved = LAUNCH_PHASE_SAVED.read(mut m)
+    LAUNCH_PHASE_SAVED.write(mut m, launch_phase_saved.wrapping_add(3))
+    let launch_phase_saved_2 = LAUNCH_PHASE_SAVED.read(mut m)
+    LAUNCH_PHASE_SAVED.write(mut m, launch_phase_saved_2 & 0x7F)
+    m.flags_add(launch_phase_saved, 3)
+    m.cpu.z.set(launch_phase_saved_2 & 0x80 == 0)
+    m.charge(140 + 168 + 140 + 168 + 112)
+    m.rts()
+}

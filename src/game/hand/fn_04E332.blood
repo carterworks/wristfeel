@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_304_state_04_prepare_attack(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E332)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let routine_11c_object_pointers = read_byte(mut m, ROUTINE_11C_OBJECT_POINTERS)
+    let target = code.ROUTINE_304_STATE_00_PREPARE_RISE_AND_ORBIT.wrapping_add(sign_extended(routine_11c_object_pointers.to_u16()))
+    m.cpu.d[0].set_long(routine_11c_object_pointers.to_u32())
+    m.flags_add(state, 4)
+    m.flags_move(routine_11c_object_pointers)
+    m.charge(70 + 112 + 28 + 84 + 98)
+    m.jump(target, 0x04E3F8)
+}

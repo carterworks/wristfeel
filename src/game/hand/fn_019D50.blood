@@ -1,0 +1,139 @@
+namespace game
+
+priv const OBJECT_ANGLE_TARGET_BY_INDEX: u32 = 0x019E2C
+
+pub fn player_swim_steer(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019D50)?
+
+    let player = m.cpu.a[0].long()
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    player_object_layout.LEVEL_FLAG.write(mut m, player, level_flag & 0xEF)
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    m.cpu.d[0].set_byte(pad1_state_01)
+    let pad1_state = m.cpu.d[0].long()
+    m.charge(140 + 84 + 70)
+    if pad1_state & 0x10 != 0 {
+        m.charge(56 + 84)
+        return player_swim_start_reach(mut m)?
+    }
+    let new_pad1_state = pad1_state_01 & 0x60
+    m.flags_move(new_pad1_state)
+    m.cpu.d[0].set_byte(new_pad1_state)
+    m.charge(70 + 56)
+    if new_pad1_state != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.PLAYER_AIM_FROM_PAD_DIRECTION, 0x019D6C)
+    }
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    m.flags_move(0x0Fu32)
+    m.cpu.z.set(level_flag & 8 == 0)
+    m.cpu.d[0].set_long(0x0F)
+    m.charge(70 + 28 + 112)
+    if level_flag & 8 != 0 {
+        m.cpu.d[0].set_long(0x0E)
+        m.flags_move(0x0Eu32)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x019D7E)?
+    let pad1_state = read_byte(mut m, PAD1_STATE.address)
+    let new_value = m.cpu.d[0].byte() & pad1_state
+    m.cpu.d[0].set_byte(new_value)
+    m.charge(84)
+    if new_value != 0 {
+        let at_a1 = OBJECT_ANGLE_TARGET_BY_INDEX
+        let entry = at_a1.wrapping_add(sign_extended(m.cpu.d[0].word()))
+        let listed = read_byte(mut m, entry)
+        OBJECT_ANGLE_TARGET.write(mut m, listed)
+        let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+        m.flags_cmp(listed, aim_angle)
+        m.cpu.d[1].set_byte(aim_angle)
+        m.cpu.d[2].set_byte(listed)
+        m.cpu.a[1].set_long(at_a1)
+        m.charge(84 + 84 + 98 + 112 + 84 + 28)
+        if listed == aim_angle {
+            let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+            player_object_layout.LEVEL_FLAG.write(mut m, player, level_flag | 0x10)
+            m.cpu.z.set(level_flag & 0x10 == 0)
+            m.charge(70 + 140)
+            return player_swim_speed_up_to_200(mut m)?
+        }
+        m.charge(84)
+        m.sync(0x019DA0)?
+        let new_listed = m.cpu.d[2].word() & 0x7F
+        m.cpu.d[2].set_word(new_listed)
+        m.cpu.d[3].set_byte(listed)
+        m.charge(28 + 56)
+        if new_listed != 0 {
+            m.flags_move(new_listed)
+            m.charge(70 + 70)
+            return player_swim_speed_up_to_200(mut m)?
+        }
+        let new_listed = listed.wrapping_add(aim_angle)
+        m.flags_add(listed, aim_angle)
+        m.flags_cmp(new_listed, 0x80)
+        m.cpu.d[3].set_byte(new_listed)
+        m.charge(56 + 28 + 56)
+        if new_listed != 0x80 {
+            m.charge(70)
+            return player_swim_speed_up_to_200(mut m)?
+        }
+        let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+        OBJECT_ANGLE_TARGET.write(mut m, aim_angle)
+        let slow_axis_flags = player_object_layout.SLOW_AXIS_FLAGS.read(mut m, player)
+        player_object_layout.SLOW_AXIS_FLAGS.write(mut m, player, slow_axis_flags & 0xFD)
+        player_object_layout.SUBSTATE.write(mut m, player, 5)
+        m.flags_move(5u8)
+        m.charge(56 + 168 + 140 + 112 + 112)
+        return m.rts()
+    }
+    let turn_delay = read_byte(mut m, player_object_layout.TURN_DELAY.of(player))
+    m.charge(70 + 84)
+    if turn_delay != 0 {
+        write_byte(mut m, player_object_layout.TURN_DELAY.of(player), turn_delay.wrapping_sub(1))
+        m.flags_sub(turn_delay, 1)
+        m.charge(70 + 112 + 70)
+        return player_swim_speed_up_to_200(mut m)?
+    }
+    let object_angle_target = OBJECT_ANGLE_TARGET.read(mut m)
+    m.flags_cmp(object_angle_target, 0xA0)
+    m.cpu.d[0].set_byte(object_angle_target)
+    m.charge(56 + 112 + 56)
+    if object_angle_target >= 0xA0 {
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+        m.flags_cmp(velocity_y, 0xFF40)
+        m.charge(56 + 112)
+        if velocity_y.to_i16() > -0xC0 {
+            player_object_layout.SUBSTATE.write(mut m, player, 0)
+            m.flags_move(0u8)
+            m.charge(70 + 112 + 112)
+            return m.rts()
+        }
+        m.charge(56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x019E08)?
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.charge(84)
+    if ground_speed == 0 {
+        player_object_layout.SUBSTATE.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let new_ground_speed = ground_speed.wrapping_sub(0x10)
+    player_object_layout.GROUND_SPEED.write(mut m, player, new_ground_speed)
+    m.flags_sub(ground_speed, 0x10)
+    m.charge(56 + 140)
+    if new_ground_speed.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    player_object_layout.GROUND_SPEED.write(mut m, player, 0)
+    m.flags_move(0u16)
+    m.charge(56 + 112 + 70 + 112)
+    m.rts()
+}

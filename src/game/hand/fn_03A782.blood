@@ -1,0 +1,91 @@
+namespace game
+
+priv const DELAY_FRAMES_BY_BYTE: u32 = 0x03AE60
+priv const Y_BY_FRAME_COUNTER_03A782: u32 = 0x03AE6C
+
+pub fn routine_590_state_20_hurt(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A782)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.charge(56)
+        m.sync(0x03ADC8)?
+        object_slot.FRAME.write(mut m, object, 2)
+        write_long(mut m, COMPANION_OBJECT.address, 0x0606_0404)
+        LINKED_PART_OFFSET_X.write(mut m, 0xFFF8)
+        OBJECT_PROBE_RIGHT_X.write(mut m, 0x0C)
+        let place_41 = object.wrapping_add(0x41)
+        let byte_41 = read_byte(mut m, place_41)
+        let place_41 = object.wrapping_add(0x41)
+        let byte_41_2 = read_byte(mut m, place_41)
+        write_byte(mut m, place_41, byte_41_2.wrapping_add(1))
+        let wide_byte = byte_41.to_u16()
+        let scaled_byte = wide_byte << 1
+        let entry = DELAY_FRAMES_BY_BYTE.wrapping_add(sign_extended(scaled_byte))
+        let listed = read_word(mut m, entry)
+        object_slot.DELAY_FRAMES.write(mut m, object, listed)
+        m.cpu.d[0].set_long(listed.to_u32())
+        m.cpu.d[0].set_byte(8)
+        m.flags_add(wide_byte, wide_byte)
+        m.flags_move(8u8)
+        m.charge(112 + 168 + 112 + 112 + 28 + 84 + 112 + 28 + 98 + 84 + 56 + 126)
+        m.call(code.LINKED_PART_OBJECTS_SET_STATE, 0x03ADFE)?
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x03ADFE)?
+    let object = m.cpu.a[0].long()
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    m.charge(84)
+    if byte_37.to_i8() <= 0 {
+        level_object.STATE.write(mut m, object, 0x0C)
+        m.flags_move(0x0Cu8)
+        m.charge(56 + 112 + 70)
+        return routine_590_place_touch_and_draw(mut m)?
+    }
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.charge(70 + 112)
+    if new_delay_frames == 0 {
+        level_object.STATE.write(mut m, object, 0x0D)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let linked_part_x_fixed = read_word(mut m, LINKED_PART_X_FIXED.address)
+    level_object.X.write(mut m, object, linked_part_x_fixed)
+    let linked_part_y_fixed = read_word(mut m, LINKED_PART_Y_FIXED.address)
+    level_object.Y.write(mut m, object, linked_part_y_fixed)
+    let linked_part_bob_dy = LINKED_PART_BOB_DY.read(mut m)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(linked_part_bob_dy))
+    m.cpu.d[0].set_word(linked_part_bob_dy)
+    m.flags_add(y, linked_part_bob_dy)
+    m.charge(140 + 140 + 84 + 112 + 126)
+    m.call(code.LINKED_PART_APPLY_OFFSET, 0x03AE32)?
+    let object = m.cpu.a[0].long()
+    INTERACTION_FLAGS.write(mut m, 1)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(196 + 112 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x03AE48)?
+    let object = m.cpu.a[0].long()
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x0F
+    let shifted_frame_counter = new_frame_counter >> 2
+    let scaled_frame_counter = shifted_frame_counter << 1
+    let entry = Y_BY_FRAME_COUNTER_03A782.wrapping_add(sign_extended(scaled_frame_counter))
+    let listed = read_word(mut m, entry)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(listed))
+    m.cpu.d[0].set_word(listed)
+    m.flags_add(y, listed)
+    m.charge(84 + 56 + 42 + 28 + 28 + 98 + 112 + 70)
+    routine_590_draw_with_attributes(mut m)?
+}

@@ -1,0 +1,66 @@
+namespace game
+
+pub fn routine_2b0_closed_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.FRAME.write(mut m, object, 3)
+    let animation = object_slot.ANIMATION.read(mut m, object)
+    m.charge(112 + 112 + 84)
+    if animation != 0 {
+        let x = level_object.X.read(mut m, object)
+        let y = level_object.Y.read(mut m, object)
+        m.cpu.d[1].set_word(x.wrapping_sub(0x10))
+        m.cpu.d[2].set_word(y.wrapping_sub(0x20))
+        m.cpu.d[6].set_word(0x7000)
+        m.cpu.d[7].set_word(3)
+        m.flags_sub(y, 0x20)
+        m.flags_move(3u16)
+        m.charge(56 + 84 + 56 + 84 + 56 + 56 + 56 + 140)
+        m.call(code.TILEMAP_MARK_RECT_V, 0x046A58)?
+        let object_2 = m.cpu.a[0].long()
+        let x = level_object.X.read(mut m, object_2)
+        let y = level_object.Y.read(mut m, object_2)
+        m.cpu.d[1].set_word(x)
+        m.cpu.d[2].set_word(y.wrapping_sub(0x20))
+        m.cpu.d[6].set_word(0x7000)
+        m.cpu.d[7].set_word(3)
+        m.flags_sub(y, 0x20)
+        m.flags_move(3u16)
+        m.charge(84 + 84 + 56 + 56 + 56 + 140)
+        m.call(code.TILEMAP_MARK_RECT_V, 0x046A72)?
+        m.charge(70)
+    } else {
+        let x = level_object.X.read(mut m, object)
+        let y = level_object.Y.read(mut m, object)
+        m.cpu.d[1].set_word(x.wrapping_sub(0x20))
+        m.cpu.d[2].set_word(y.wrapping_sub(0x10))
+        m.cpu.d[6].set_word(0x7000)
+        m.cpu.d[7].set_word(3)
+        m.flags_sub(y, 0x10)
+        m.flags_move(3u16)
+        m.charge(70 + 84 + 56 + 84 + 56 + 56 + 56 + 140)
+        m.call(code.TILEMAP_MARK_RECT, 0x046A94)?
+        let object_4 = m.cpu.a[0].long()
+        let x = level_object.X.read(mut m, object_4)
+        let y = level_object.Y.read(mut m, object_4)
+        m.cpu.d[1].set_word(x.wrapping_sub(0x20))
+        m.cpu.d[2].set_word(y)
+        m.cpu.d[6].set_word(0x7000)
+        m.cpu.d[7].set_word(3)
+        m.flags_sub(x, 0x20)
+        m.flags_move(3u16)
+        m.charge(84 + 56 + 84 + 56 + 56 + 140)
+        m.call(code.TILEMAP_MARK_RECT, 0x046AAE)?
+    }
+    let object = m.cpu.a[0].long()
+    let animation = object_slot.ANIMATION.read(mut m, object)
+    m.charge(84)
+    if animation == 0 {
+        m.charge(70)
+        return routine_2b0_closed(mut m)?
+    }
+    object_slot.FRAME.write(mut m, object, 7)
+    m.charge(56 + 112)
+    routine_2b0_closed(mut m)?
+}

@@ -1,0 +1,73 @@
+namespace game
+
+priv const SCRIPT_057B34: u32 = 0x08CE04
+
+pub fn level_object_slot_10_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057B34)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_057B34)
+    let part = level_object_slot_11_object.PART.read(mut m, object)
+    m.flags_move(part)
+    m.cpu.d[1].set_word(part)
+    m.charge(112 + 168 + 84)
+    if part.to_i16() < 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x80)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x057B4E)?
+    object_slot.FRAME.write(mut m, object, part.to_u8())
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 8)
+    let shifted_part = part >> 8
+    m.cpu.d[1].set_word(shifted_part)
+    object_slot.LAYER.write(mut m, object, shifted_part.to_u8() & 7)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let x = level_object.X.read(mut m, object)
+    let scaled_x = x << 1
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[3].set_word(scaled_x)
+    m.cpu.d[4].set_word(y)
+    m.cpu.a[2].set_long(sign_extended(sprite_record))
+    m.charge(84 + 140 + 42 + 112 + 56 + 84 + 84 + 84 + 28 + 28 + 84 + 28)
+    if y.to_i16() >= 0 {
+        let scaled_y = y << 1
+        m.cpu.d[3].set_word((scaled_x.to_i16() >> 2).to_u16())
+        m.cpu.d[4].set_word(scaled_y << 1)
+        m.flags_add(scaled_y, scaled_y)
+        m.charge(56 + 42 + 28 + 28 + 28)
+    } else {
+        m.flags_add(x, x)
+        m.flags_move(y)
+        m.charge(70)
+    }
+    m.sync(0x057B7C)?
+    let scaled_y = m.cpu.d[4].word() << 1
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[3].word())
+    object_slot.VELOCITY_Y.write(mut m, object, scaled_y)
+    let at_a2 = sign_extended(sprite_record)
+    let place_20 = at_a2.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    let new_x = x.wrapping_add(word_20)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    let new_y = y.wrapping_add(word_24)
+    level_object.X.write(mut m, object, new_x)
+    level_object.Y.write(mut m, object, new_y)
+    write_long(mut m, object_slot.STATE_SCRATCH.of(object), 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.cpu.d[1].set_word(new_x)
+    m.cpu.d[2].set_word(new_y)
+    m.cpu.d[4].set_word(scaled_y)
+    m.flags_add(y, word_24)
+    m.flags_move(0u16)
+    m.charge(28 + 84 + 84 + 84 + 84 + 84 + 84 + 168 + 112 + 112)
+    m.rts()
+}

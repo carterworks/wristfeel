@@ -1,0 +1,14 @@
+namespace game
+
+pub fn routine_288_state_04_set_frame_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0460B6)?
+
+    let object = m.cpu.a[0].long()
+    let at_a1 = short_address(ROUTINE_514_BASE_Y.address).wrapping_add(1)
+    let first_byte = read_byte(mut m, at_a1)
+    object_slot.FRAME.write(mut m, object, first_byte)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(first_byte)
+    m.charge(70 + 56 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x046146)
+}

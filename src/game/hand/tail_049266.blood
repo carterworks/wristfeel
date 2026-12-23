@@ -1,0 +1,57 @@
+namespace game
+
+pub fn routine_230_rise_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let passed_d0 = m.cpu.d[0].word()
+    m.charge(84)
+    if passed_d0.to_i16() <= delay_frames.to_i16() {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+        m.flags_sub(0u16, velocity_x)
+        m.charge(56 + 112)
+    } else {
+        m.flags_cmp(passed_d0, delay_frames)
+        m.charge(70)
+    }
+    m.sync(0x049270)?
+    let y = level_object.Y.read(mut m, object)
+    let orbit_radius_place = ORBIT_RADIUS.address + 1
+    let orbit_radius_01 = read_byte(mut m, orbit_radius_place)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if orbit_radius_01 == 0 {
+        let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+        m.charge(70 + 84)
+        if y.to_i16() <= state_scratch_b.to_i16() {
+            let state = level_object.STATE.read(mut m, object)
+            level_object.STATE.write(mut m, object, state.wrapping_add(4))
+            m.flags_add(state, 4)
+            m.charge(56 + 112)
+        } else {
+            m.charge(70)
+        }
+        object_slot.VELOCITY_Y.write(mut m, object, 0xFFC0)
+        m.flags_move(0xFFC0u16)
+        m.charge(112 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0492A4)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0492A4)
+    }
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    m.charge(56 + 84)
+    if y.to_i16() <= state_scratch.to_i16() {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        m.flags_add(state, 4)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFE80)
+    m.flags_move(0xFE80u16)
+    m.charge(112 + 70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0492A4)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0492A4)
+}

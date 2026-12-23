@@ -1,0 +1,10 @@
+namespace game
+
+pub fn scene_2_script_push_sound_and_update_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A322)?
+
+    m.charge(140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x00A328)?
+    m.charge(70)
+    m.jump(code.CAMERA_UPDATE_PLAYER, 0x00A328)
+}

@@ -1,0 +1,41 @@
+namespace game
+
+pub fn player_push_out_of_ceiling_after_two_frames(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x018A7A)?
+
+    let player = m.cpu.a[0].long()
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, player)
+    m.charge(112)
+    if frame_index < 2 {
+        m.flags_cmp(frame_index, 2)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let x = player_object_layout.X.read(mut m, player)
+    let y = player_object_layout.Y.read(mut m, player)
+    m.cpu.d[2].set_long(0xFFFF_FFF4)
+    m.cpu.d[1].set_long(x.wrapping_add(0).to_u32())
+    m.cpu.d[2].set_word(y.wrapping_add(0xFFF4))
+    m.cpu.d[7].set_word(0x0D)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.flags_add(0xFFF4u16, y)
+    m.flags_move(0x0Du16)
+    m.charge(56 + 28 + 28 + 84 + 84 + 56 + 56 + 140)
+    m.call(code.TERRAIN_PROBE_UP, 0x018A9C)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        m.flags_move(left_in_d3)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let left_in_d3 = m.cpu.d[3].word()
+    let y = player_object_layout.Y.read(mut m, player)
+    player_object_layout.Y.write(mut m, player, y.wrapping_sub(left_in_d3))
+    object_slot.VELOCITY_Y.write(mut m, player, 0)
+    m.flags_sub(y, left_in_d3)
+    m.flags_move(0u16)
+    m.charge(56 + 112 + 112 + 112)
+    m.rts()
+}

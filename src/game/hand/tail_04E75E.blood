@@ -1,0 +1,57 @@
+namespace game
+
+priv const SCRIPT_04E75E: u32 = 0x1F5E5E
+
+pub fn routine_304_rise_away(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    let countdown_reload = read_long(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    write_long(mut m, object_slot.VELOCITY_X.of(object), countdown_reload)
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_move(contact_countdown)
+    m.charge(196 + 196 + 84)
+    if contact_countdown == 0 {
+        m.charge(56)
+        m.sync(0x04E774)?
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_04E75E)
+        object_slot.TILE_BASE.write(mut m, object, 0x45ED)
+        object_slot.FRAME.write(mut m, object, 1)
+        INTERACTION_FLAGS.write(mut m, 0)
+        m.flags_move(0u32)
+        m.charge(168 + 112 + 112 + 196 + 70)
+    } else {
+        m.charge(70)
+        m.sync(0x04E796)?
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+        let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+        m.flags_move(0u8)
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(112 + 112)
+        if touch_flags & 1 != 0 {
+            let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+            write_long(mut m, object_slot.COUNTDOWN_RELOAD.of(object), velocity_x)
+            write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+            object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+            m.flags_move(5u8)
+            m.charge(56 + 196 + 168 + 112 + 70 + 70)
+            return dive_object_move_and_draw(mut m)?
+        }
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x04E7C2)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 70)
+        return dive_object_move_and_draw(mut m)?
+    }
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    m.cpu.d[0].set_byte(subphase)
+    let entry = short_address(SAVED_CAMERA_Y.address).wrapping_add(sign_extended(m.cpu.d[0].word()))
+    write_byte(mut m, entry, 0)
+    level_object.SUBSTATE.write(mut m, object, 0)
+    m.cpu.a[1].set_long(short_address(SAVED_CAMERA_Y.address))
+    m.flags_move(0u8)
+    m.charge(56 + 56 + 84 + 126 + 112 + 70)
+    dive_object_move_and_draw(mut m)?
+}

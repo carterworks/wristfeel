@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_6d0_set_angle_e000(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041540)?
+
+    let object = m.cpu.a[0].long()
+    let passed_d3 = m.cpu.d[3].word()
+    let passed_d6 = m.cpu.d[6].word()
+    object_slot.STATE_SCRATCH.write(mut m, object, 0xE000)
+    m.cpu.d[6].set_word(passed_d6.wrapping_sub(passed_d3))
+    m.flags_sub(passed_d6, passed_d3)
+    m.flags_move(0xE000u16)
+    m.charge(28 + 112 + 112)
+    m.rts()
+}

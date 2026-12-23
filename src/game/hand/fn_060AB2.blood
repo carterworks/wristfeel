@@ -1,0 +1,27 @@
+namespace game
+
+priv const SCRIPT_060AB2: u32 = 0x08CEB6
+
+pub fn level_object_slot_42_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x060AB2)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.charge(112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.flags_sub(blink_mask, 1)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_060AB2)
+    object_slot.TILE_BASE.write(mut m, object, 0x203B)
+    write_byte(mut m, object_slot.SIZE_B.of(object), 0xFF)
+    m.flags_add(state, 4)
+    m.flags_move(0xFFu8)
+    m.charge(70 + 112 + 168 + 112 + 112 + 84)
+    m.jump(code.LEVEL_SCENE_TILES_DRAW_FOR_FRAME, 0x060AD2)
+}

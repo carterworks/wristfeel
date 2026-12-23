@@ -1,0 +1,21 @@
+namespace game
+
+pub fn routine_4ac_state_08_enter_from_right(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0381BE)?
+
+    let object = m.cpu.a[0].long()
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    level_object.X.write(mut m, object, camera_x)
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(0x0148))
+    m.flags_add(x, 0x0148)
+    m.charge(70 + 140 + 140)
+    m.sync(0x03820C)?
+    level_object.SUBSTATE.write(mut m, object, 0)
+    level_object.SUBPHASE.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(112 + 112 + 112)
+    routine_4ac_chase(mut m)?
+}

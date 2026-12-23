@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_544_state_14_fall_until_off_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E4F8)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if flags & 1 != 0 {
+        let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x0F
+        write_byte(mut m, decompressor_saved_context_place, 2)
+        m.flags_move(2u8)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x03E5F2)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    m.flags_add(velocity_y, 0x58)
+    m.charge(70 + 140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03E604)?
+    object_animate_and_queue_draw(mut m)?
+}

@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_548_flicker_on_surface(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0464B4)?
+
+    let object = m.cpu.a[0].long()
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    m.flags_cmp(screen_y, 0xF0)
+    m.charge(112)
+    if screen_y.to_i16() >= 0xF0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0464DE)
+    }
+    let scene_3_moving_state = SCENE_3_MOVING_STATE.read(mut m)
+    m.charge(56 + 112)
+    if scene_3_moving_state == 0x1C {
+        m.flags_cmp(scene_3_moving_state, 0x1C)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0464DE)
+    }
+    let scene_3_moving_y = SCENE_3_MOVING_Y.read(mut m)
+    level_object.Y.write(mut m, object, scene_3_moving_y)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(facing))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    m.cpu.d[0].set_word(facing)
+    m.flags_add(y, facing)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(56 + 140 + 84 + 112 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0464D8)
+}

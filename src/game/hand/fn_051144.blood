@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_690_state_08_shake_once(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x051144)?
+
+    m.charge(70 + 126)
+    m.call(0x0511EE, 0x051262)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_sub(1))
+    OBJECT_SCREEN_OFFSET_ENABLED.write(mut m, 1)
+    let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+    object_slot.FLAGS.write(mut m, PLAYER_OBJECT, flags & 0xFD)
+    level_object.STATE.write(mut m, object, 4)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_sub(blink_mask, 1)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 70 + 140 + 140 + 112 + 112)
+    m.rts()
+}

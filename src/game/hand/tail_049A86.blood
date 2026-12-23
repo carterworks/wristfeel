@@ -1,0 +1,12 @@
+namespace game
+
+pub fn object_map_interact_then_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049A86)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x049A92)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x049A98)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x049A98)
+}

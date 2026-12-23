@@ -1,0 +1,57 @@
+namespace game
+
+pub fn channel_command_slot_5c_repeat(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D36)?
+
+    let at_a4 = m.cpu.a[4].long()
+    let item = read_byte(mut m, at_a4)
+    let at_a4_2 = at_a4.wrapping_add(1)
+    let item_2 = read_byte(mut m, at_a4_2)
+    m.refresh_skip(70 + 28 + 56 + 56 + 56)
+    m.push(m.cpu.d[2].long())
+    let at_a5 = m.cpu.a[5].long()
+    m.refresh_skip(70 + 28 + 56 + 56 + 56 + 56 + 98 + 56)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let entry = at_a5.wrapping_add(sign_extended(item.to_u16())).wrapping_add(0x28)
+    let listed = read_byte(mut m, entry)
+    m.flags_move(listed)
+    m.cpu.d[0].set_long(item.to_u32())
+    m.cpu.d[1].set_byte(item_2)
+    m.cpu.d[2].set_long(saved)
+    m.cpu.a[4].set_long(at_a4_2.wrapping_add(1))
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.charge(70 + 28 + 56 + 56 + 56 + 56 + 98 + 56 + 84 + 98)
+    if listed == 0 {
+        let entry = at_a5.wrapping_add(sign_extended(item.to_u16())).wrapping_add(0x28)
+        write_byte(mut m, entry, item_2)
+        m.flags_move(item_2)
+        m.charge(56 + 98)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0CA0F6)?
+    let entry = at_a5.wrapping_add(sign_extended(item.to_u16())).wrapping_add(0x28)
+    let listed = read_byte(mut m, entry)
+    write_byte(mut m, entry, listed.wrapping_sub(1))
+    m.refresh_skip(126 + 56)
+    m.push(saved)
+    let entry = at_a5.wrapping_add(sign_extended(item.to_u16())).wrapping_add(0x28)
+    let listed_4 = read_byte(mut m, entry)
+    m.refresh_skip(126 + 56 + 56 + 98 + 56)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    m.cpu.d[2].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.charge(126 + 56 + 56 + 98 + 56 + 84)
+    if listed_4 != 0 {
+        m.charge(70)
+        return sound_sequence_jump_relative(mut m)?
+    }
+    let at_a4 = at_a4_2.wrapping_add(1)
+    m.cpu.a[4].set_long(at_a4.wrapping_add(2))
+    m.flags_sub(listed, 1)
+    m.flags_move(listed_4)
+    m.charge(56 + 56 + 112)
+    m.rts()
+}

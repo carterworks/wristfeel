@@ -1,0 +1,16 @@
+namespace game
+
+pub fn player_tile_attribute_dispatch_slot_1c_lower_shared_value(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x016434)?
+
+    let player = m.cpu.a[0].long()
+    let scene_5_shared_value_fixed_place = SCENE_5_SHARED_VALUE_FIXED.address + 1
+    let scene_5_shared_value_fixed_01 = read_byte(mut m, scene_5_shared_value_fixed_place)
+    write_byte(mut m, scene_5_shared_value_fixed_place, scene_5_shared_value_fixed_01.wrapping_sub(1))
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+    m.flags_sub(scene_5_shared_value_fixed_01, 1)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.charge(70 + 112 + 140 + 70)
+    player_tile_attribute_dispatch_bounce_off(mut m)?
+}

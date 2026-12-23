@@ -1,0 +1,56 @@
+namespace game
+
+pub fn routine_6a0_substate_08_stomp_lower(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036238)?
+
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(8))
+    let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+    let new_object_screen_y = object_screen_y.wrapping_sub(0x28)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[0].set_word(new_object_screen_y)
+    m.charge(70 + 112 + 84 + 56 + 84)
+    if new_object_screen_y.to_i16() > y.to_i16() {
+        m.flags_sub(object_screen_y, 0x28)
+        m.flags_cmp(new_object_screen_y, y)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0362C8)
+    }
+    level_object.Y.write(mut m, object, new_object_screen_y)
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let new_state_scratch = state_scratch.wrapping_sub(1)
+    object_slot.STATE_SCRATCH.write(mut m, object, new_state_scratch)
+    m.flags_sub(state_scratch, 1)
+    m.charge(56 + 84 + 112)
+    if new_state_scratch != 0 {
+        level_object.SUBSTATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0362A0)
+    }
+    m.charge(70)
+    m.sync(0x0362A6)?
+    let current_object = CURRENT_OBJECT.read(mut m)
+    let at_a5 = sign_extended(current_object)
+    let substate = level_object.SUBSTATE.read(mut m, at_a5)
+    m.cpu.d[0].set_long(4)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(84 + 28 + 84)
+    if substate != 0 {
+        m.cpu.d[0].set_long(0x0C)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    level_object.SUBSTATE.write(mut m, at_a5, m.cpu.d[0].byte())
+    let scene_13_zone_push_disabled = read_word(mut m, SCENE_13_ZONE_PUSH_DISABLED)
+    let at_a3 = sign_extended(scene_13_zone_push_disabled)
+    let place_16 = at_a3.wrapping_add(0x16)
+    write_byte(mut m, place_16, 4)
+    level_object.SUBSTATE.write(mut m, object, 0x0C)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0x0Cu8)
+    m.charge(84 + 84 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0362C8)
+}

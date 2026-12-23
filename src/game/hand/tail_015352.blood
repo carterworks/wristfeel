@@ -1,0 +1,34 @@
+namespace game
+
+pub fn scanline_scroll_fill_all_rows_evenly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let plane_b_x = read_word(mut m, PLANE_B_X.address)
+    let negative_plane_b_x = negated(plane_b_x)
+    let wide_camera_x = negated(camera_x).to_u32()
+    let swapped = wide_camera_x << 16 | wide_camera_x >> 16
+    m.cpu.d[1].set_long(swapped | negative_plane_b_x.to_u32())
+    m.cpu.d[2].set_long(negative_plane_b_x.to_u32())
+    m.cpu.d[7].set_word(0xFF)
+    m.cpu.a[1].set_long(short_address(SCANLINE_SCROLL_TABLE))
+    m.flags_sub(0u16, plane_b_x)
+    m.flags_move(0xFFu16)
+    m.charge(56 + 28 + 28 + 84 + 28 + 84 + 28 + 28 + 56 + 56)
+    while true {
+        m.sync(0x01536E)?
+        let swapped = m.cpu.d[1].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, swapped)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(swapped)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

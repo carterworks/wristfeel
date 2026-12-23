@@ -1,0 +1,18 @@
+namespace game
+
+pub fn scene_19_script_move_camera_right(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B762)?
+
+    PAD_OVERRIDE_FLAG.write(mut m, 1)
+    let x = level_object.X.read(mut m, m.cpu.a[1].long())
+    m.charge(112 + 112)
+    if x.to_i16() < 0x01B0 {
+        m.charge(70)
+        return scroll_right_and_advance(mut m)?
+    }
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+    m.flags_add(level_script_step, 1)
+    m.charge(84 + 112 + 70)
+    m.jump(code.CAMERA_UPDATE_PLAYER, 0x00B776)
+}

@@ -1,0 +1,26 @@
+namespace game
+
+pub fn level_object_slot_19_state_18_show_while_selected(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05D3E0)?
+
+    let object = m.cpu.a[0].long()
+    let level_scene_offset_source_object = read_byte(mut m, LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address)
+    m.cpu.d[0].set_byte(level_scene_offset_source_object)
+    m.charge(70 + 84 + 56)
+    if level_scene_offset_source_object == 8 {
+        m.flags_cmp(level_scene_offset_source_object, 8)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05D51E)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() < 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x05D52A)
+    }
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05D51E)
+}

@@ -1,0 +1,43 @@
+namespace game
+
+pub fn routine_540_state_0c_burst_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04BAEA)?
+
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.flags_sub(delay_frames, 1)
+    m.charge(70 + 112)
+    if new_delay_frames != 0 {
+        m.cpu.d[1].set_long(3)
+        m.cpu.d[2].set_word(0x1F)
+        m.flags_move(0x1Fu16)
+        m.charge(70 + 28 + 56 + 126)
+        m.call(0x048A2C, 0x04BCDE)?
+        let object_2 = m.cpu.a[0].long()
+        let flags = object_slot.FLAGS.read(mut m, object_2)
+        object_slot.FLAGS.write(mut m, object_2, flags ^ 2)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(140 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04BCE4)
+    }
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.cpu.a[1].set_long(short_address(PART_OBJECT_0.address))
+    m.charge(56 + 56 + 84)
+    if facing != 0 {
+        m.cpu.a[1].set_long(short_address(PART_OBJECT_0.address).wrapping_add(1))
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let at_a1 = m.cpu.a[1].long()
+    write_byte(mut m, at_a1, 0)
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, 0xFFFE)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0xFFFEu16)
+    m.charge(84 + 84 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x04BCCE)
+}

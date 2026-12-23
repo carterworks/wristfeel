@@ -1,0 +1,12 @@
+namespace game
+
+priv const SIZE_PAIRS_049CC0: u32 = 0x3830
+
+pub fn routine_11c_map_and_release(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049CC0)?
+
+    m.cpu.a[1].set_long(SIZE_PAIRS_049CC0)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x049CCC)?
+    routine_11c_release(mut m)?
+}

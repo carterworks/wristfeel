@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_1c8_state_08_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04CEB8)?
+
+    object_slot.TERRAIN_OFFSET.write(mut m, m.cpu.a[0].long(), 5)
+    INTERACTION_FLAGS.write(mut m, 0x010000)
+    m.flags_move(0x010000u32)
+    m.charge(70 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x04CF58)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_move(contact_countdown)
+    m.charge(84)
+    if contact_countdown != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04CF70)
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 112 + 112 + 140)
+    m.call(code.OBJECT_ANIMATION_RESTART, 0x04CF70)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04CF70)
+}

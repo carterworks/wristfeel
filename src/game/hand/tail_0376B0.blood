@@ -1,0 +1,38 @@
+namespace game
+
+priv const ANIMATIONS_0376B0: u32 = 0x038456
+
+pub fn guard_object_look_around(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return guard_object_start_held(mut m)?
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let routine = object_slot.ROUTINE.read(mut m, object)
+    m.flags_cmp(routine, 0x02EC)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.charge(70 + 28 + 84 + 84)
+    if routine != 0x02EC {
+        let target = code.ROUTINE_2F0_SLOT_00_NOD_START.wrapping_add(sign_extended(substate.to_u16()))
+        m.charge(56 + 154)
+        m.call(target, 0x0376D2)?
+        m.charge(70)
+    } else {
+        let target = code.ROUTINE_2F0_SLOT_00_TURN_START.wrapping_add(sign_extended(substate.to_u16()))
+        m.charge(70 + 154)
+        m.call(target, 0x0376DA)?
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.cpu.a[1].set_long(ANIMATIONS_0376B0)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0376F0)?
+    m.charge(70)
+    m.jump(code.GUARD_OBJECT_TOUCH_AND_DRAW_OFFSET, 0x0376F0)
+}

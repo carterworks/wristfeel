@@ -1,0 +1,46 @@
+namespace game
+
+pub fn level_scene_handler_dispatch_slot_30_scroll_rows_and_follow_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05568A)?
+
+    let level_script_pointer = LEVEL_SCRIPT_POINTER.read(mut m)
+    m.cpu.d[3].set_long(0x0A)
+    m.cpu.a[2].set_long(level_script_pointer)
+    m.flags_move(0x0Au32)
+    m.charge(112 + 28 + 140)
+    m.call(code.LEVEL_SCENE_TEXT_SCROLL_STEP, 0x055696)?
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(70 + 56 + 112)
+    if scene_flags & 8 != 0 {
+        m.cpu.d[2].set_long(3)
+        m.cpu.a[2].set_long(short_address(CAMERA_Y.address))
+        m.cpu.a[3].set_long(short_address(CAMERA_Y_EFFECT_WORD.address))
+        m.flags_move(3u32)
+        m.charge(56 + 28 + 56 + 56 + 126)
+        m.call(code.LEVEL_SCENE_CAMERA_SHAKE_STEP, 0x055736)?
+    } else {
+        m.charge(70)
+    }
+    let at_a1 = m.cpu.a[1].long()
+    let y = level_object.Y.read(mut m, at_a1)
+    object_slot.STATUS.write(mut m, at_a1, y)
+    let x = level_object.X.read(mut m, at_a1)
+    object_slot.STATE_SCRATCH.write(mut m, at_a1, x)
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    m.flags_move(x)
+    m.cpu.z.set(scene_flags & 0x10 == 0)
+    m.charge(140 + 140 + 112)
+    if scene_flags & 0x10 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[2].set_long(4)
+    m.cpu.a[2].set_long(short_address(PLANE_B_SCROLL_DELTA.address))
+    m.cpu.a[3].set_long(short_address(PLANE_B_Y_EFFECT_WORD.address))
+    m.flags_move(4u32)
+    m.charge(56 + 28 + 56 + 56 + 126)
+    m.call(code.LEVEL_SCENE_CAMERA_SHAKE_STEP, 0x055758)?
+    m.charge(112)
+    m.rts()
+}

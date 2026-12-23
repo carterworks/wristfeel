@@ -1,0 +1,30 @@
+namespace game
+
+pub fn sound_command_dispatch_fade_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.SOUND_STOP_MUSIC_CHANNELS, 0x0C941C)?
+    m.charge(126)
+    m.call(0x0C93A8, 0x0C941E)?
+    let at_a6 = m.cpu.a[6].long()
+    sound_state_layout.FADE_COUNTDOWN.write(mut m, at_a6, 0x10)
+    sound_state_layout.FADE_INTERVAL.write(mut m, at_a6, 0x10)
+    sound_state_layout.FADE_LENGTH.write(mut m, at_a6, 0x18)
+    let place_47 = at_a6.wrapping_add(0x47)
+    let byte_47 = read_byte(mut m, place_47)
+    m.charge(112 + 112 + 112 + 84)
+    if byte_47 != 0 {
+        sound_state_layout.FADE_LENGTH.write(mut m, at_a6, 0x40)
+        m.charge(84 + 112)
+    } else {
+        m.charge(70)
+    }
+    let place_4A = at_a6.wrapping_add(0x4A)
+    write_byte(mut m, place_4A, 0)
+    let place_7E = at_a6.wrapping_add(0x7E)
+    write_byte(mut m, place_7E, 0)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 126)
+    m.call(code.Z80_MAILBOX_INIT, 0x0C944A)?
+    m.charge(112)
+    m.rts()
+}

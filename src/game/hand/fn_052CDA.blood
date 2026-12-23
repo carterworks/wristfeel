@@ -1,0 +1,72 @@
+namespace game
+
+priv const LIST_FOR_LOAD_SETTINGS: u32 = 0x052D96
+priv const LIST_FOR_LOAD_SETTINGS_2: u32 = 0x053076
+priv const LIST_FOR_LOAD_SETTINGS_3: u32 = 0x052F06
+priv const SIZE_PAIRS_052CDA: u32 = 0x3830
+
+pub fn routine_10c_init_by_difficulty(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x052CDA)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        let wide_substate = substate.to_u16()
+        let scaled_substate = wide_substate << 4
+        let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+        m.cpu.x.set(wide_substate >> 12 & 1 != 0)
+        m.flags_cmp(difficulty_level, 1)
+        m.cpu.d[0].set_long(scaled_substate.to_u32())
+        m.charge(56 + 28 + 84 + 42 + 56 + 112)
+        if difficulty_level.to_i8() < 1 {
+            m.cpu.a[1].set_long(LIST_FOR_LOAD_SETTINGS)
+            m.charge(70 + 84)
+            return routine_10c_load_settings(mut m)?
+        }
+        m.charge(56)
+        if difficulty_level != 1 {
+            m.cpu.a[1].set_long(LIST_FOR_LOAD_SETTINGS_2)
+            m.charge(56 + 84 + 70)
+            return routine_10c_load_settings(mut m)?
+        }
+        m.cpu.a[1].set_long(LIST_FOR_LOAD_SETTINGS_3)
+        m.charge(70 + 84 + 70)
+        return routine_10c_load_settings(mut m)?
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let scaled_state = new_state << 1
+    let scaled_state_2 = scaled_state << 1
+    let target = code.ROUTINE_10C_STATE_00_WAIT_FOR_GRAB.wrapping_add(sign_extended(scaled_state_2))
+    m.cpu.d[0].set_word(scaled_state_2)
+    m.flags_add(scaled_state, scaled_state)
+    m.charge(70 + 84 + 56 + 28 + 28 + 154)
+    m.call(target, 0x052D56)?
+    m.cpu.a[1].set_long(SIZE_PAIRS_052CDA)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x052D62)?
+    let object = m.cpu.a[0].long()
+    let scene_id = SCENE_ID.read(mut m)
+    m.flags_cmp(scene_id, 0x30)
+    m.charge(112)
+    if scene_id != 0x30 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052D7C)
+    }
+    object_slot.TILE_BASE.write(mut m, object, 0x6480)
+    let frame = object_slot.FRAME.read(mut m, object)
+    m.flags_move(frame)
+    m.charge(56 + 112 + 84)
+    if frame != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052D7C)
+    }
+    object_slot.TILE_BASE.write(mut m, object, 0x4480)
+    m.flags_move(0x4480u16)
+    m.charge(56 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052D7C)
+}

@@ -1,0 +1,68 @@
+namespace game
+
+pub fn routine_5a4_climb_and_hit_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let at_a2 = sign_extended(object_03f0_object)
+    let place_36 = at_a2.wrapping_add(0x36)
+    let word_36 = read_word(mut m, place_36)
+    m.flags_move(word_36)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 84)
+    if word_36 == 0 {
+        m.charge(70)
+        return routine_5a4_climb_until_top(mut m)?
+    }
+    m.charge(84 + 140)
+    m.call(code.OBJECT_TOUCH_PLAYER_WHILE_HEALTHY, 0x03C218)?
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let at_a2 = sign_extended(object_03f0_object)
+    let place_16 = at_a2.wrapping_add(0x16)
+    let byte_16 = read_byte(mut m, place_16)
+    let new_byte = byte_16 & 0x7F
+    m.flags_cmp(new_byte, 8)
+    m.cpu.d[0].set_byte(new_byte)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 84 + 56 + 56)
+    if new_byte != 8 {
+        m.charge(70)
+        return routine_5a4_climb_until_top(mut m)?
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_SIZE_BOXES_OVERLAP, 0x03C230)?
+    let left_in_d5 = m.cpu.d[5].byte()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        m.charge(70)
+        return routine_5a4_climb_until_top(mut m)?
+    }
+    m.cpu.d[0].set_byte(0x5A)
+    m.flags_move(0x5Au8)
+    m.charge(56 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x03C23E)?
+    let at_a2 = m.cpu.a[2].long()
+    let place_16 = at_a2.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0x0D)
+    let place_36 = at_a2.wrapping_add(0x36)
+    let byte_36 = read_byte(mut m, place_36)
+    write_byte(mut m, place_36, byte_36.wrapping_sub(5))
+    let place_37 = at_a2.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    write_byte(mut m, place_37, byte_37.wrapping_sub(5))
+    let place_37 = at_a2.wrapping_add(0x37)
+    let byte_37_2 = read_byte(mut m, place_37)
+    m.flags_sub(byte_37, 5)
+    m.flags_cmp(byte_37_2, 1)
+    m.charge(112 + 112 + 112 + 112)
+    if byte_37_2.to_i8() >= 1 {
+        m.charge(70)
+        return routine_5a4_climb_until_top(mut m)?
+    }
+    let place_36 = at_a2.wrapping_add(0x36)
+    write_word(mut m, place_36, 0)
+    let place_16 = at_a2.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 112 + 112)
+    routine_5a4_climb_until_top(mut m)?
+}

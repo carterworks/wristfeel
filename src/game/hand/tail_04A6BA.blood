@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_244_pull_player_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    let x_2 = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    m.cpu.d[1].set_word(1)
+    m.cpu.d[2].set_long(0)
+    m.charge(28 + 56 + 84 + 84)
+    if x == x_2 {
+        m.flags_cmp(x, x_2)
+        m.charge(70)
+        return routine_244_pull_player_in_y(mut m)?
+    }
+    m.charge(56)
+    if x.to_i16() > x_2.to_i16() {
+        level_object.X.write(mut m, at_a1, x.wrapping_sub(1))
+        m.cpu.d[2].set_long(1)
+        m.flags_sub(x, 1)
+        m.charge(70 + 56 + 112)
+        return routine_244_pull_player_in_y(mut m)?
+    }
+    level_object.X.write(mut m, at_a1, x.wrapping_add(1))
+    m.cpu.d[2].set_long(1)
+    m.flags_add(x, 1)
+    m.charge(56 + 56 + 112 + 70)
+    routine_244_pull_player_in_y(mut m)?
+}

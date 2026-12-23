@@ -1,0 +1,31 @@
+namespace game
+
+pub fn scene_palette_update_slot_06_scene_6(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0115D8)?
+
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    m.flags_cmp(camera_x, 0x1400)
+    m.charge(112)
+    if camera_x.to_i16() < 0x1400 {
+        m.charge(56 + 140)
+        m.call(code.SCENE_3_PLAYER_TRAIL_RECORD, 0x0115E6)?
+        m.charge(140)
+        m.call(0x04614C, 0x0115EC)?
+        m.cpu.d[7].set_word(0)
+        m.flags_move(0u16)
+        m.charge(56 + 140)
+        m.call(0x0131BC, 0x0115F6)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.SCENE_3_PALETTE_BY_DEPTH, 0x0115FA)?
+    m.charge(126)
+    m.call(code.SCENE_3_STATE_DISPATCH, 0x0115FE)?
+    m.charge(126)
+    m.call(code.SCENE_3_MOVING_STATE_DISPATCH, 0x011602)?
+    m.charge(140)
+    m.call(code.SCENE_3_EFFECTS_DISPATCH, 0x011608)?
+    m.charge(112)
+    m.rts()
+}

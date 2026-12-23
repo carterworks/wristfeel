@@ -1,0 +1,8 @@
+namespace game
+
+pub fn scene_view_update_slot_10_advance_rows(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01458A)?
+
+    m.charge(70)
+    m.jump(code.SCENE_VIEW_UPDATE_ADVANCE_ROWS, 0x01458A)
+}

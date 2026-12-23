@@ -1,0 +1,68 @@
+namespace game
+
+pub fn routine_1c0_state_08_shake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x044330)?
+
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(70 + 112)
+    if new_facing == 0 {
+        level_object.STATE.write(mut m, object, 0x10)
+        write_word(mut m, object_slot.FACING.of(object), 0x1E)
+        m.flags_move(0x1Eu16)
+        m.charge(56 + 112 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0443B6)
+    }
+    let at_a1 = m.cpu.a[1].long()
+    let state = level_object.STATE.read(mut m, at_a1)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let low_byte_of_state = new_state.to_u8()
+    m.flags_cmp(low_byte_of_state, 0x12)
+    m.cpu.d[0].set_word(new_state)
+    m.charge(70 + 84 + 56 + 56)
+    if low_byte_of_state == 0x12 {
+        m.charge(70)
+        return routine_1c0_shake_step_and_draw(mut m)?
+    }
+    let facing = object_slot.FACING.read(mut m, at_a1)
+    m.cpu.z.set(facing & 2 == 0)
+    m.charge(56 + 112)
+    if facing & 2 != 0 {
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, at_a1)
+        m.flags_move(velocity_y)
+        m.charge(56 + 84)
+        if velocity_y.to_i16() < 0 {
+            m.charge(56)
+            return routine_1c0_shake_step_and_draw(mut m)?
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0443DE)?
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let flags = object_slot.FLAGS.read(mut m, at_a1)
+    m.cpu.d[0].set_word(state_scratch)
+    m.charge(84 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[0].set_word(negated(state_scratch))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, object, m.cpu.d[0].word().wrapping_add(x))
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let y = level_object.Y.read(mut m, at_a1)
+    let new_state_scratch_b = state_scratch_b.wrapping_add(y)
+    level_object.Y.write(mut m, object, new_state_scratch_b)
+    m.cpu.d[0].set_word(new_state_scratch_b)
+    m.flags_add(state_scratch_b, y)
+    m.flags_move(new_state_scratch_b)
+    m.charge(84 + 84 + 84 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x044400)
+}

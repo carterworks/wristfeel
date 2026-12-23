@@ -1,0 +1,38 @@
+namespace game
+
+priv const Y_BY_BLINK_MASK_04F180: u32 = 0x04F25E
+
+pub fn routine_300_slot_0c_hop(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F180)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_300_struck_start(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(70 + 84 + 56)
+    if blink_mask.to_i16() >= 0x0F {
+        m.cpu.d[0].set_byte(0x37)
+        m.flags_move(0x37u8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x04F246)?
+        level_object.SUBSTATE.write(mut m, m.cpu.a[0].long(), 0x10)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask & 0x0E
+    let entry = Y_BY_BLINK_MASK_04F180.wrapping_add(sign_extended(new_blink_mask))
+    let listed = read_word(mut m, entry)
+    level_object.Y.write(mut m, object, listed)
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.charge(84 + 56 + 154 + 70)
+    dive_object_draw_with_effect_frame(mut m)?
+}

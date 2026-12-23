@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_310_throw_backward(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E0B4)?
+
+    let object = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[0].set_word(0x0200)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 56 + 112)
+    if motion_flags & 1 == 0 {
+        let value = m.cpu.d[0].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[0].word())
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFC00)
+    level_object.STATE.write(mut m, object, 0x14)
+    m.flags_move(0x14u8)
+    m.charge(84 + 112 + 112 + 70)
+    routine_310_fly(mut m)?
+}

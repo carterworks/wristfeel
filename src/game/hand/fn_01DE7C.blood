@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_24_interaction_mode_30_hurt_by_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01DE7C)?
+
+    let player = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    let health = routine_5d8_object.HEALTH.read(mut m, at_a1)
+    routine_5d8_object.HEALTH.write(mut m, at_a1, health.wrapping_sub(1))
+    player_object_layout.GRAB_KIND.write(mut m, player, 0)
+    let player_death_latch = PLAYER_DEATH_LATCH.read(mut m)
+    m.charge(70 + 112 + 112 + 140)
+    if player_death_latch & 1 != 0 {
+        player_object_layout.STATE.write(mut m, player, 0)
+        m.flags_sub(health, 1)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 70)
+        return player_grab_animate(mut m)?
+    }
+    let health = player_object_layout.HEALTH.read(mut m, player)
+    player_object_layout.HEALTH.write(mut m, player, health.wrapping_sub(1))
+    player_object_layout.STATE.write(mut m, player, 0x14)
+    player_object_layout.TERRAIN.write(mut m, player, 3)
+    let terrain_response_bits = player_object_layout.TERRAIN_RESPONSE_BITS.read(mut m, player)
+    player_object_layout.TERRAIN_RESPONSE_BITS.write(mut m, player, terrain_response_bits | 4)
+    m.flags_sub(health, 1)
+    m.flags_move(3u8)
+    m.cpu.z.set(terrain_response_bits & 4 == 0)
+    m.charge(56 + 112 + 112 + 112 + 140 + 70)
+    player_grab_animate(mut m)?
+}

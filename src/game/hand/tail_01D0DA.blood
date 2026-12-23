@@ -1,0 +1,41 @@
+namespace game
+
+priv const ANIMATIONS_01D0DA: u32 = 0x01D190
+
+pub fn player_scripted_fly_to_centre_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.PLAYER_VELOCITY_FROM_GROUND_SPEED, 0x01D0E0)?
+    m.charge(140)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x01D0E6)?
+    m.cpu.a[1].set_long(ANIMATIONS_01D0DA)
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE, 0x01D0F2)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01D0F8)?
+    let player = m.cpu.a[0].long()
+    let y = player_object_layout.Y.read(mut m, player)
+    let object_position_y = OBJECT_POSITION_Y.read(mut m)
+    m.flags_cmp(y, object_position_y)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 112)
+    if y >= object_position_y {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let place_58 = player.wrapping_add(0x58)
+    let byte_58 = read_byte(mut m, place_58)
+    write_byte(mut m, place_58, byte_58 & 0xFE)
+    m.cpu.z.set(byte_58 & 1 == 0)
+    m.charge(70 + 140 + 140)
+    m.call(code.LEVEL_OBJECT_SPAWN_GRID, 0x01D112)?
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 4)
+    write_word(mut m, OBJECT_ANGLE_RAMP_TIMER.address, 0x0AC0)
+    player_object_layout.STATE.write(mut m, player, 7)
+    LEVEL_FROZEN.write(mut m, 1)
+    OBJECT_LIMIT_Y_MIN.write(mut m, 0xFE00)
+    m.flags_move(0xFE00u16)
+    m.charge(140 + 140 + 112 + 140 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,50 @@
+namespace game
+
+priv const SCRIPT_049BFC: u32 = 0x1FB2D2
+priv const X_BY_SPRITE_RECORD: u32 = 0x049C50
+priv const X_BY_SPRITE_RECORD_2: u32 = 0x049C40
+priv const Y_BY_SPRITE_RECORD: u32 = 0x049C42
+
+pub fn routine_274_place_beside(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049BFC)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_049BFC)
+    object_slot.LAYER.write(mut m, object, 6)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let shifted_sprite_record = sprite_record >> 6
+    let new_sprite_record = shifted_sprite_record & 3
+    let entry = X_BY_SPRITE_RECORD.wrapping_add(sign_extended(new_sprite_record))
+    let listed = read_byte(mut m, entry)
+    m.cpu.x.set(sprite_record >> 5 & 1 != 0)
+    m.flags_move(listed)
+    m.cpu.d[0].set_word(new_sprite_record)
+    m.cpu.d[1].set_byte(listed)
+    m.charge(168 + 112 + 112 + 112 + 84 + 42 + 84 + 56 + 98)
+    if listed == 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x80)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x049C2A)?
+    let scaled_sprite_record = new_sprite_record << 2
+    let entry = X_BY_SPRITE_RECORD_2.wrapping_add(sign_extended(scaled_sprite_record))
+    let listed = read_word(mut m, entry)
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(listed))
+    let entry = Y_BY_SPRITE_RECORD.wrapping_add(sign_extended(scaled_sprite_record))
+    let listed = read_word(mut m, entry)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(listed))
+    m.cpu.d[0].set_word(scaled_sprite_record)
+    m.cpu.d[1].set_word(listed)
+    m.flags_add(y, listed)
+    m.charge(42 + 28 + 98 + 112 + 98 + 112 + 70)
+    routine_274_show_then_free(mut m)?
+}

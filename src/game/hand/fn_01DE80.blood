@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_24_interaction_mode_34_mark_entry_and_enter_state_17(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01DE80)?
+
+    player_object_layout.STATE.write(mut m, m.cpu.a[0].long(), 0x17)
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[1].long())
+    let entry = short_address(ROUTINE_11C_HELD_FLAGS.address).wrapping_add(sign_extended(substate.to_u16()))
+    write_byte(mut m, entry, 1)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.a[2].set_long(short_address(ROUTINE_11C_HELD_FLAGS.address))
+    m.flags_move(1u8)
+    m.charge(70 + 112 + 56 + 28 + 84 + 126 + 70)
+    player_grab_animate(mut m)?
+}

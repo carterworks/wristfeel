@@ -1,0 +1,64 @@
+namespace game
+
+priv const ANIMATIONS_01C570: u32 = 0x01D190
+
+pub fn routine_24_state_38_scripted_jump_when_struck(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C570)?
+
+    let player = m.cpu.a[0].long()
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
+    m.cpu.z.set(substate & 0x80 == 0)
+    m.charge(70 + 140)
+    if substate & 0x80 == 0 {
+        player_object_layout.TERRAIN.write(mut m, player, 0)
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0x0173)
+        object_slot.ANIMATION.write(mut m, player, 0x18)
+        player_object_layout.STATE_FRAMES.write(mut m, player, 0)
+        player_object_layout.DECAY_FRAMES.write(mut m, player, 0x19)
+        let place_5C = player.wrapping_add(0x5C)
+        write_word(mut m, place_5C, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 112 + 112 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01CC3A)?
+    let place_5C = player.wrapping_add(0x5C)
+    let byte_5C = read_byte(mut m, place_5C)
+    m.flags_move(byte_5C)
+    m.charge(84)
+    if byte_5C != 0 {
+        m.charge(70)
+        return player_scripted_jump_step(mut m)?
+    }
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.charge(56 + 112)
+    if state_frames & 1 != 0 {
+        let place_5C = player.wrapping_add(0x5C)
+        write_byte(mut m, place_5C, 1)
+        player_object_layout.DECAY_FRAMES.write(mut m, player, 0x46)
+        object_slot.VELOCITY_Y.write(mut m, player, 0xFE00)
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0xCD)
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+        m.flags_move(0xCDu16)
+        m.cpu.z.set(motion_flags & 2 == 0)
+        m.charge(70 + 112 + 112 + 112 + 112 + 140)
+        return player_scripted_jump_step(mut m)?
+    }
+    let decay_frames = player_object_layout.DECAY_FRAMES.read(mut m, player)
+    m.charge(56 + 84)
+    if decay_frames != 0 {
+        player_object_layout.DECAY_FRAMES.write(mut m, player, decay_frames.wrapping_sub(1))
+        m.flags_sub(decay_frames, 1)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01CC52)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_01C570)
+    m.flags_move(decay_frames)
+    m.charge(70 + 84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE, 0x01CC64)?
+    m.charge(84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01CC64)
+}

@@ -1,0 +1,26 @@
+namespace game
+
+priv const ANIMATIONS_0191EC: u32 = 0x01EF72
+
+pub fn routine_24_substate_04_defeated_leap(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0191EC)?
+
+    let player = m.cpu.a[0].long()
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
+    m.cpu.z.set(substate & 0x80 == 0)
+    m.charge(70 + 140)
+    if substate & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, player, 6)
+        object_slot.VELOCITY_Y.write(mut m, player, 0xFA80)
+        m.flags_move(0xFA80u16)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_0191EC)
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE, 0x01923E)?
+    m.charge(84)
+    routine_24_defeated_fall(mut m)?
+}

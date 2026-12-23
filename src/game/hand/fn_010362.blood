@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_65c_state_0c_slide_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010362)?
+
+    m.charge(70 + 126)
+    m.call(code.OBJECT_BLINK_UPDATE, 0x010436)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x01043C)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let new_x = x.wrapping_sub(timer_limit)
+    m.cpu.d[1].set_word(new_x)
+    m.charge(84 + 84)
+    if new_x.to_i16() < 0 {
+        m.cpu.d[1].set_word(negated(new_x))
+        m.flags_sub(0u16, new_x)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(x, timer_limit)
+        m.charge(70)
+    }
+    let x = m.cpu.d[1].word()
+    m.flags_cmp(x, 8)
+    m.charge(56)
+    if x.to_i16() > 8 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01044E)
+    }
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_FREE, 0x010454)
+}

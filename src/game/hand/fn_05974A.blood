@@ -1,0 +1,13 @@
+namespace game
+
+priv const SCRIPT_05974A: u32 = 0x059758
+
+pub fn level_object_slot_31_show_next_text(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05974A)?
+
+    LEVEL_SPAWN_STATE.write(mut m, 0)
+    m.cpu.a[4].set_long(SCRIPT_05974A)
+    m.flags_move(0u8)
+    m.charge(112 + 56 + 70)
+    m.jump(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x059754)
+}

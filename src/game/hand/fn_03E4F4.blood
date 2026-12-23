@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_544_state_10_follow_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E4F4)?
+
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x0F
+    let decompressor_saved_context_0F = read_byte(mut m, decompressor_saved_context_place)
+    m.flags_cmp(decompressor_saved_context_0F, 1)
+    m.cpu.a[5].set_long(sign_extended(timer_limit))
+    m.charge(70 + 84 + 112)
+    if decompressor_saved_context_0F != 1 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x03E5CE)
+    }
+    let at_a5 = sign_extended(timer_limit)
+    let x = level_object.X.read(mut m, at_a5)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a5)
+    level_object.Y.write(mut m, object, y)
+    m.flags_move(y)
+    m.charge(70 + 140 + 140 + 70)
+    object_animate_and_queue_draw(mut m)?
+}

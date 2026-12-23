@@ -1,0 +1,38 @@
+namespace game
+
+priv const WAYPOINTS: u32 = 0x01052A
+
+pub fn routine_67c_aim_at_waypoint(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010500)?
+
+    let passed_d0 = m.cpu.d[0].word()
+    let scaled_passed_d0 = passed_d0 << 2
+    let at_a2 = WAYPOINTS.wrapping_add(sign_extended(scaled_passed_d0))
+    let item = read_word(mut m, at_a2)
+    let at_a2_2 = at_a2.wrapping_add(2)
+    let first_word = read_word(mut m, at_a2_2)
+    m.cpu.d[0].set_word(item)
+    m.cpu.d[1].set_word(first_word)
+    m.cpu.a[2].set_long(at_a2_2)
+    m.cpu.x.set(passed_d0 >> 14 & 1 != 0)
+    m.flags_move(first_word)
+    m.charge(42 + 28 + 84 + 56 + 56 + 140)
+    m.call(code.SEGMENT_ANGLE_BETWEEN_POSITIONS, 0x010510)?
+    m.cpu.d[3].set_long(0x030000)
+    m.flags_move(0x030000u32)
+    m.charge(84 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x01051C)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    object_slot.VELOCITY_Y.write(mut m, object, shifted_left_in_d1.to_u16())
+    let wide_left_in_d0 = shifted_left_in_d0.to_u16()
+    object_slot.VELOCITY_X.write(mut m, object, wide_left_in_d0)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(wide_left_in_d0)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 112)
+    m.rts()
+}

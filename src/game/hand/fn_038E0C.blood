@@ -1,0 +1,63 @@
+namespace game
+
+priv const ANIMATIONS_038E0C: u32 = 0x039604
+
+pub fn routine_4b4_state_10_slide(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x038E0C)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x038EAA)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_4b4_held_start(mut m)?
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(70 + 196 + 126)
+    m.call(code.LAUNCHER_RECORD_ADDRESS, 0x038EC4)?
+    let object = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    let first_byte = read_byte(mut m, at_a1)
+    m.flags_cmp(first_byte, 2)
+    m.charge(84)
+    if first_byte.to_i8() >= 2 {
+        m.charge(70)
+        return routine_4b4_slide_release(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x038ECA)?
+    let x = level_object.X.read(mut m, object)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 84)
+    if velocity_x.to_i16() > 0 {
+        let facing = read_word(mut m, object_slot.FACING.of(object))
+        m.flags_cmp(x, facing)
+        m.charge(56 + 84)
+        if x.to_i16() >= facing.to_i16() {
+            m.charge(56 + 70)
+            return routine_4b4_slide_release(mut m)?
+        }
+        m.charge(70)
+    } else {
+        let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+        m.flags_cmp(x, delay_frames)
+        m.charge(70 + 84)
+        if x.to_i16() <= delay_frames.to_i16() {
+            m.charge(56)
+            return routine_4b4_slide_release(mut m)?
+        }
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_038E0C)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x038F00)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x038F06)?
+    m.charge(70)
+    m.jump(code.OBJECT_MAP_AND_INTERACT_AND_DRAW, 0x038F06)
+}

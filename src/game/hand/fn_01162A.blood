@@ -1,0 +1,30 @@
+namespace game
+
+priv const LIST_FOR_SCENE_3_MOVING_COPY_ROWS_01162A: u32 = 0xE37E
+
+pub fn scene_3_moving_state_18_lower_again(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01162A)?
+
+    let scene_3_moving_y_fixed = SCENE_3_MOVING_Y_FIXED.read(mut m)
+    SCENE_3_MOVING_Y_FIXED.write(mut m, scene_3_moving_y_fixed.wrapping_add(0x060000))
+    let scene_3_moving_y_fixed_2 = read_word(mut m, SCENE_3_MOVING_Y_FIXED.address)
+    SCENE_3_MOVING_Y.write(mut m, scene_3_moving_y_fixed_2)
+    m.flags_add(scene_3_moving_y_fixed, 0x060000)
+    m.flags_cmp(scene_3_moving_y_fixed_2, 0x02B0)
+    m.cpu.d[0].set_word(scene_3_moving_y_fixed_2)
+    m.charge(70 + 224 + 84 + 84 + 56)
+    if scene_3_moving_y_fixed_2.to_i16() < 0x02B0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(code.SCENE_3_OBJECT_RANDOM_X, 0x01178A)?
+    SCENE_3_MOVING_STATE.write(mut m, 0x1C)
+    SCENE_3_MOVING_Y.write(mut m, 0x0180)
+    SCENE_3_MOVING_Y_FIXED.write(mut m, 0x0180_0000)
+    hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, 0xE30E)
+    m.cpu.a[0].set_long(LIST_FOR_SCENE_3_MOVING_COPY_ROWS_01162A)
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+    m.charge(112 + 112 + 168 + 168 + 84 + 56 + 70)
+    scene_3_moving_copy_rows(mut m)?
+}

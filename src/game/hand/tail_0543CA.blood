@@ -1,0 +1,47 @@
+namespace game
+
+priv const ANIMATIONS_0543CA: u32 = 0x054432
+
+pub fn routine_64c_rise(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0543CA)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(112)
+    if new_blink_mask.to_i16() >= 0 {
+        let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+        m.flags_cmp(y, 0xFFE0)
+        m.cpu.d[2].set_word(y)
+        m.charge(56 + 84 + 56)
+        if y.to_i16() >= -0x20 {
+            let flags = object_slot.FLAGS.read(mut m, object)
+            object_slot.FLAGS.write(mut m, object, flags ^ 2)
+            m.cpu.z.set(flags & 2 == 0)
+            m.charge(70 + 140 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0543E6)
+        }
+        player_object_layout.Y.write(mut m, PLAYER_OBJECT, 0xFFC0)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags ^ 2)
+        m.flags_move(0xFFC0u16)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(56 + 112 + 140 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0543E6)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 140 + 112)
+    if flags & 4 != 0 {
+        SCENE_PHASE.write(mut m, 0x0E)
+        m.flags_move(0x0Eu16)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x054400)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_0543CA)
+    m.charge(70 + 84 + 84)
+    m.jump(code.OBJECT_ANIM_UPDATE, 0x05440C)
+}

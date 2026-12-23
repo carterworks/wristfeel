@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_4c4_shake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x10 {
+        let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+        write_byte(mut m, object_slot.TIMER_LIMIT.of(object), timer_limit.wrapping_add(4))
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+    m.flags_sub(0u16, velocity_x)
+    m.charge(112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0387B0)?
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.flags_move(1u32)
+    m.charge(196 + 70)
+    m.jump(code.OBJECT_MAP_AND_INTERACT_AND_DRAW, 0x0387BA)
+}

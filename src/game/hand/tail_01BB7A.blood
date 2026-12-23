@@ -1,0 +1,48 @@
+namespace game
+
+priv const ANIMATIONS_01BB7A: u32 = 0x01BBCE
+priv const ANIMATION_LOW_BY_INDEX: u32 = 0x01BBC2
+
+pub fn player_animate_on_ground_idle_animate_g(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let level_script_state = LEVEL_SCRIPT_STATE.read(mut m)
+    m.flags_move(level_script_state)
+    m.charge(112)
+    if level_script_state != 0 {
+        object_slot.ANIMATION.write(mut m, player, 4)
+        m.flags_move(4u16)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_01BB7A)
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE_BY_REGION, 0x01BB94)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01BB9A)?
+    let player = m.cpu.a[0].long()
+    let frame_timer = read_word(mut m, object_slot.FRAME_TIMER.of(player))
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.flags_move(frame_timer)
+    m.cpu.z.set(flags & 4 == 0)
+    m.cpu.d[6].set_word(frame_timer)
+    m.charge(84 + 140)
+    if flags & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 126)
+    m.call(code.PLAYER_IDLE_CHOOSE_VARIANT, 0x01BBAC)?
+    let player = m.cpu.a[0].long()
+    let at_a1 = ANIMATION_LOW_BY_INDEX
+    let entry = at_a1.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = read_byte(mut m, entry)
+    object_animation_bytes.ANIMATION_LOW.write(mut m, player, listed)
+    object_slot.FRAME_INDEX.write(mut m, player, 0)
+    object_slot.FRAME_TIMER.write(mut m, player, 0)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(0u8)
+    m.charge(84 + 154 + 112 + 112 + 112)
+    m.rts()
+}

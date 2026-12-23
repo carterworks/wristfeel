@@ -1,0 +1,62 @@
+namespace game
+
+priv const TURN_ANIMATIONS: u32 = 0x016246
+priv const TURN_ANIMATIONS_MIRRORED: u32 = 0x016286
+
+pub fn player_set_animation_by_turn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0161F8)?
+
+    let player = m.cpu.a[0].long()
+    let turn_direction = TURN_DIRECTION.read(mut m)
+    m.cpu.a[1].set_long(TURN_ANIMATIONS)
+    m.charge(84 + 84)
+    if turn_direction.to_i8() >= 0 {
+        m.cpu.a[1].set_long(TURN_ANIMATIONS_MIRRORED)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let move_angle = player_object_layout.MOVE_ANGLE.read(mut m, player)
+    let shifted_move_angle = move_angle.wrapping_add(8).to_u16() >> 4
+    let scaled_move_angle = shifted_move_angle << 1
+    let scaled_move_angle_2 = scaled_move_angle << 1
+    let at_a1 = m.cpu.a[1].long()
+    let entry = at_a1.wrapping_add(sign_extended(scaled_move_angle_2))
+    let listed = read_word(mut m, entry)
+    player_object_layout.ANIMATION_ID.write(mut m, player, listed)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    m.cpu.d[0].set_long(scaled_move_angle_2.to_u32())
+    m.flags_add(scaled_move_angle, scaled_move_angle)
+    m.flags_move(listed)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(28 + 84 + 28 + 42 + 56 + 28 + 28 + 154 + 140)
+    m.sync(0x016224)?
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xBF)
+    let entry = at_a1.wrapping_add(sign_extended(scaled_move_angle_2)).wrapping_add(2)
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[1].set_byte(listed)
+    m.charge(140 + 98)
+    if listed != 0 {
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags | 0x80)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let entry = at_a1.wrapping_add(sign_extended(scaled_move_angle_2)).wrapping_add(3)
+    let listed = read_byte(mut m, entry)
+    m.flags_move(listed)
+    m.cpu.d[1].set_byte(listed)
+    m.charge(98)
+    if listed == 0 {
+        m.charge(70 + 70)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x016242)
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags | 0x40)
+    m.cpu.z.set(flags & 0x40 == 0)
+    m.charge(56 + 140 + 70)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x016242)
+}

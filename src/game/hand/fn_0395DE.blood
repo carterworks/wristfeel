@@ -1,0 +1,15 @@
+namespace game
+
+priv const SIZE_PAIRS_0395DE: u32 = 0x3A74
+
+pub fn object_map_and_interact_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0395DE)?
+
+    m.cpu.a[1].set_long(SIZE_PAIRS_0395DE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x0395EA)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x0395F0)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0395F0)
+}

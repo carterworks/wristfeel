@@ -1,0 +1,12 @@
+namespace game
+
+pub fn vint_handler_slot_28_update_line_1_and_level(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00D5BC)?
+
+    m.cpu.d[7].set_long(1)
+    m.flags_move(1u32)
+    m.charge(28 + 140)
+    m.call(0x00CCAC, 0x00D5C4)?
+    m.charge(70)
+    m.jump(code.LEVEL_VINT_HANDLER, 0x00D5C4)
+}

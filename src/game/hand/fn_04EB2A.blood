@@ -1,0 +1,70 @@
+namespace game
+
+priv const LAYER_BY_COUNTDOWN_RELOAD: u32 = 0x04EB9A
+
+pub fn routine_300_orbit_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04EB2A)?
+
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let new_countdown_reload = countdown_reload.wrapping_sub(1) & 0xFF
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, new_countdown_reload)
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    object_slot.COUNTDOWN.write(mut m, object, countdown.wrapping_sub(1))
+    let countdown_2 = object_slot.COUNTDOWN.read(mut m, object)
+    m.flags_sub(countdown, 1)
+    m.flags_cmp(countdown_2, 0x11E0)
+    m.cpu.d[0].set_word(new_countdown_reload)
+    m.charge(84 + 28 + 56 + 84 + 112 + 112)
+    if countdown_2.to_i16() <= 0x11E0 {
+        m.charge(56)
+        m.sync(0x04EB44)?
+        object_slot.COUNTDOWN.write(mut m, object, 0x1320)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    level_object.X.write(mut m, object, countdown)
+    level_object.Y.write(mut m, object, 0x0398)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.cpu.d[0].set_word(countdown_reload)
+    m.flags_move(countdown_reload)
+    m.charge(140 + 112 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x04EB60)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d1 = (m.cpu.d[1].word().to_i16() >> 4).to_u16()
+    let shifted_left_in_d2 = (m.cpu.d[2].word().to_i16() >> 2).to_u16()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(shifted_left_in_d1))
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(shifted_left_in_d2))
+    m.cpu.d[1].set_word(shifted_left_in_d1)
+    m.cpu.d[2].set_word(shifted_left_in_d2)
+    m.flags_add(y, shifted_left_in_d2)
+    m.charge(42 + 56 + 42 + 28 + 112 + 112)
+    m.sync(0x04EB6C)?
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let shifted_countdown_reload = countdown_reload >> 5
+    let entry = LAYER_BY_COUNTDOWN_RELOAD.wrapping_add(sign_extended(shifted_countdown_reload))
+    let listed = read_byte(mut m, entry)
+    object_slot.LAYER.write(mut m, object, listed)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let new_countdown_reload = countdown_reload.wrapping_sub(0x40) & 0xFF
+    m.flags_sub(countdown_reload, 0x40)
+    m.flags_cmp(new_countdown_reload, 0x80)
+    m.cpu.d[0].set_word(new_countdown_reload)
+    m.charge(84 + 42 + 70 + 154 + 84 + 56 + 56 + 56)
+    if new_countdown_reload.to_i16() <= 0x80 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x10)
+        m.cpu.z.set(flags & 0x10 == 0)
+        m.charge(56 + 140 + 112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xEF)
+    m.cpu.z.set(flags & 0x10 == 0)
+    m.charge(70 + 140 + 112)
+    m.rts()
+}

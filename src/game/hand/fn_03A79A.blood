@@ -1,0 +1,82 @@
+namespace game
+
+priv const ANIMATIONS_03A79A: u32 = 0x03B10E
+priv const LIST_FOR_DRAW_FROM_POSE_03A79A: u32 = 0x03ABCC
+
+pub fn routine_590_state_38_knocked_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A79A)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.cpu.d[0].set_byte(0x0E)
+        m.flags_move(0x0Eu8)
+        m.charge(56 + 56 + 126)
+        m.call(code.LINKED_PART_OBJECTS_SET_STATE, 0x03AB56)?
+        object_slot.ANIMATION.write(mut m, m.cpu.a[0].long(), 4)
+        m.flags_move(4u16)
+        m.charge(112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x03AB62)?
+    } else {
+        m.charge(70)
+    }
+    let linked_part_y_fixed = read_word(mut m, LINKED_PART_Y_FIXED.address)
+    m.flags_cmp(linked_part_y_fixed, 0xA8)
+    m.charge(112)
+    if linked_part_y_fixed != 0xA8 {
+        m.charge(56 + 140)
+        m.call(code.ROUTINE_590_FIXED_POSITION_APPLY_VELOCITY, 0x03AB70)?
+        let object = m.cpu.a[0].long()
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+        m.flags_add(velocity_y, 0x58)
+        m.charge(140 + 126)
+        m.call(code.LINKED_PART_CLAMP_X, 0x03AB7A)?
+        let object = m.cpu.a[0].long()
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        m.flags_move(velocity_y)
+        m.charge(84)
+        if velocity_y.to_i16() < 0 {
+            m.charge(70 + 70)
+            return routine_590_place_and_draw(mut m)?
+        }
+        let y = level_object.Y.read(mut m, object)
+        m.flags_cmp(0x98u16, y)
+        m.cpu.d[0].set_word(0x98)
+        m.charge(84 + 56 + 84)
+        if 0x98 > y.to_i16() {
+            m.charge(70 + 70)
+            return routine_590_place_and_draw(mut m)?
+        }
+        write_word(mut m, LINKED_PART_Y_FIXED.address, 0xA8)
+        m.flags_move(0xA8u16)
+        m.charge(56 + 112 + 70)
+        return routine_590_place_and_draw(mut m)?
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_03A79A)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x03ABA2)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.cpu.a[1].set_long(LIST_FOR_DRAW_FROM_POSE_03A79A)
+        m.charge(70 + 84 + 70)
+        return routine_590_draw_from_pose(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 8)
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    m.flags_move(byte_37)
+    m.charge(84 + 112 + 84)
+    if byte_37 != 0 {
+        m.charge(70 + 70)
+        return routine_590_place_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 112 + 70)
+    routine_590_place_and_draw(mut m)?
+}

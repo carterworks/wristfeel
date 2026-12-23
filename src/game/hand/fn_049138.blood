@@ -1,0 +1,28 @@
+namespace game
+
+priv const SCRIPT_049138: u32 = 0x1FAE94
+
+pub fn routine_19c_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049138)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    let frame = object_slot.FRAME.read(mut m, object)
+    object_slot.FRAME.write(mut m, object, 1)
+    write_word(mut m, object_slot.FACING.of(object), frame.to_u16())
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_049138)
+    m.cpu.d[0].set_long(frame.to_u32())
+    m.flags_move(SCRIPT_049138)
+    m.charge(112 + 28 + 84 + 112 + 84 + 168)
+    m.sync(0x049156)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0))
+    object_slot.LAYER.write(mut m, object, 4)
+    object_slot.TIMER_LIMIT.write(mut m, object, 3)
+    m.flags_add(tile_base, 0)
+    m.flags_move(3u16)
+    m.charge(140 + 140 + 112 + 112 + 112)
+    m.rts()
+}

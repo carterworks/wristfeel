@@ -1,0 +1,42 @@
+namespace game
+
+pub fn routine_168_hop(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 3
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter == 0 {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(8))
+    m.flags_add(velocity_y, 8)
+    m.charge(112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04C93A)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    m.flags_cmp(y, state_scratch_b)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() >= state_scratch_b.to_i16() {
+        level_object.Y.write(mut m, object, state_scratch_b)
+        let facing = read_word(mut m, object_slot.FACING.of(object))
+        level_object.X.write(mut m, object, facing)
+        level_object.STATE.write(mut m, object, 4)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        m.flags_move(0u32)
+        m.charge(56 + 140 + 140 + 112 + 168)
+    } else {
+        m.charge(70)
+    }
+    m.charge(70 + 126)
+    m.call(code.OBJECT_ANIMATE_WITH_ATTRIBUTES, 0x04CA96)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04CA96)
+}

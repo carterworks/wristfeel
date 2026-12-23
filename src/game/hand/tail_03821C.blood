@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_4ac_chase(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112 + 112)
+    if touch_flags & 1 != 0 {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+        m.flags_move(5u8)
+        m.charge(56 + 112 + 70)
+        return routine_4ac_held_start(mut m)?
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let target = code.OBJECT_STEP_0_START_APPROACH.wrapping_add(sign_extended(substate.to_u16()))
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(70 + 28 + 84 + 154)
+    m.call(target, 0x03823C)?
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0383C8)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196)
+    m.jump(code.OBJECT_MAP_INTERACT_AND_DRAW, 0x0383C8)
+}

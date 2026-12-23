@@ -1,0 +1,70 @@
+namespace game
+
+pub fn routine_590_state_14_jump(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A776)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        level_object.SUBSTATE.write(mut m, object, 0)
+        object_slot.FRAME.write(mut m, object, 0)
+        write_long(mut m, COMPANION_OBJECT.address, 0x0302_0808)
+        m.flags_move(0x0302_0808u32)
+        m.charge(56 + 112 + 112 + 168 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03A928)?
+        write_long(mut m, LINKED_PART_OFFSET_X.address, 0xFFF0)
+        m.flags_move(0xFFF0u32)
+        m.charge(168 + 126)
+        m.call(code.ROUTINE_590_JUMP_RELATIVE_TO_TARGET, 0x03A934)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.ROUTINE_590_FIXED_POSITION_APPLY_VELOCITY, 0x03A93A)?
+    let object = m.cpu.a[0].long()
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[7].set_word(0x58)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[7].set_word(0x69)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[7].word()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(value))
+    m.flags_add(velocity_y, value)
+    m.charge(112 + 126)
+    m.call(code.LINKED_PART_CLAMP_X, 0x03A950)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_move(velocity_y)
+    m.charge(84)
+    if velocity_y.to_i16() >= 0 {
+        let y = level_object.Y.read(mut m, object)
+        m.flags_cmp(0x98u16, y)
+        m.cpu.d[0].set_word(0x98)
+        m.charge(84 + 56 + 84)
+        if 0x98 > y.to_i16() {
+            m.charge(70 + 126)
+            m.call(code.ROUTINE_590_CHECK_PLAYER_GRAB, 0x03A978)?
+            m.charge(70)
+            return routine_590_place_touch_and_draw(mut m)?
+        }
+        write_word(mut m, LINKED_PART_Y_FIXED.address, 0xA8)
+        level_object.STATE.write(mut m, object, 1)
+        m.flags_move(1u8)
+        m.charge(56 + 112 + 112 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03A974)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_590_CHECK_PLAYER_GRAB, 0x03A978)?
+    m.charge(70)
+    routine_590_place_touch_and_draw(mut m)?
+}

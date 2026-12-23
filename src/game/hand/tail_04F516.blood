@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_2fc_rise(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.charge(112)
+    if y.to_i16() >= 0x02D0 {
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_sub(8))
+        m.flags_sub(velocity_y, 8)
+        m.charge(70 + 112 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04F53C)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04F53C)
+    }
+    let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, object)
+    m.flags_cmp(signal_flags, 0x0E)
+    m.charge(56 + 112)
+    if signal_flags != 0x0E {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04F52C)
+    }
+    let velocity_trail_place = VELOCITY_TRAIL + 3
+    write_byte(mut m, velocity_trail_place, 1)
+    m.flags_move(1u8)
+    m.charge(56 + 112 + 84)
+    m.jump(code.OBJECT_FREE, 0x04F52C)
+}

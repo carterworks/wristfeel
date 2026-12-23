@@ -1,0 +1,61 @@
+namespace game
+
+priv const LISTED_BY_SCALED_041030: u32 = 0x04107E
+
+pub fn routine_56c_aim_dart(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041030)?
+
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let shifted_y = y >> 5
+    m.cpu.x.set(y >> 4 & 1 != 0)
+    m.flags_cmp(shifted_y, 5)
+    m.cpu.d[3].set_word(shifted_y)
+    m.charge(84 + 42 + 70 + 56)
+    if shifted_y.to_i16() > 5 {
+        m.cpu.d[3].set_long(5)
+        m.flags_move(5u32)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04103E)?
+    let scaled = m.cpu.d[3].word() << 3
+    let x = level_object.X.read(mut m, object)
+    let shifted_x = x.wrapping_sub(0x80) >> 5
+    let new_x = shifted_x & 7
+    let new_scaled = scaled.wrapping_add(new_x)
+    let entry = LISTED_BY_SCALED_041030.wrapping_add(sign_extended(new_scaled))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[3].set_word(new_scaled)
+    let extended_listed = listed.to_i8().to_u16()
+    let scaled_listed = extended_listed << 4
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.d[3].set_word(scaled_listed)
+    m.flags_move(scaled_listed)
+    m.cpu.c.set(extended_listed >> 12 & 1 != 0)
+    m.cpu.x.set(extended_listed >> 12 & 1 != 0)
+    m.charge(42 + 42 + 84 + 56 + 42 + 70 + 56 + 28 + 98 + 28 + 42 + 56 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x04105E)?
+    let new_left_in_d0 = m.cpu.d[0].word() & 0x7F
+    let left_in_d3 = m.cpu.d[3].word()
+    m.cpu.d[0].set_word(new_left_in_d0.wrapping_add(left_in_d3))
+    m.cpu.d[3].set_long(0x080000)
+    m.flags_add(new_left_in_d0, left_in_d3)
+    m.flags_move(0x080000u32)
+    m.charge(56 + 28 + 84 + 140)
+    m.call(code.VELOCITY_FROM_ANGLE, 0x041070)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    let wide_left_in_d1 = shifted_left_in_d1.to_u16()
+    object_slot.VELOCITY_Y.write(mut m, object, wide_left_in_d1)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(wide_left_in_d1)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 112)
+    m.rts()
+}

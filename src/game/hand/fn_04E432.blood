@@ -1,0 +1,23 @@
+namespace game
+
+priv const X_BY_SUBPHASE_04E432: u32 = 0x04E456
+
+pub fn routine_304_prepare_rise_and_orbit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E432)?
+
+    let object = m.cpu.a[0].long()
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    level_object.Y.write(mut m, object, 0x0300)
+    let wide_subphase = subphase.to_u16()
+    let scaled_subphase = wide_subphase << 1
+    let entry = X_BY_SUBPHASE_04E432.wrapping_add(sign_extended(scaled_subphase))
+    let listed = read_word(mut m, entry)
+    level_object.X.write(mut m, object, listed)
+    let x = level_object.X.read(mut m, object)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, x)
+    level_object.SUBSTATE.write(mut m, object, 0)
+    m.cpu.d[1].set_long(scaled_subphase.to_u32())
+    m.flags_add(wide_subphase, wide_subphase)
+    m.charge(28 + 84 + 112 + 28 + 154 + 140 + 112 + 70)
+    routine_304_dispatch_rise_and_orbit(mut m)?
+}

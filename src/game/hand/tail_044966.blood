@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_380_swing_left_place(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let passed_d0 = m.cpu.d[0].word()
+    SWING_ARM_ANGLE.write(mut m, passed_d0)
+    m.flags_move(passed_d0)
+    m.charge(84 + 126)
+    m.call(code.SWING_ARM_ROTATE_AND_DRAW, 0x04496E)?
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let extended_substate = substate.to_i8().to_u16()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(extended_substate))
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, negated(substate))
+    m.cpu.d[0].set_long(extended_substate.to_u32())
+    m.flags_sub(0u8, substate)
+    m.charge(28 + 84 + 28 + 112 + 112 + 112)
+    m.rts()
+}

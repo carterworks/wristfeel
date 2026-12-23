@@ -1,0 +1,73 @@
+namespace game
+
+pub fn routine_24_slot_84_glide(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01ED34)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.charge(56 + 126)
+        m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x01ADD2)?
+        let player_2 = m.cpu.a[0].long()
+        write_word(mut m, player_object_layout.STATE_FRAMES.of(player_2), 0x0168)
+        let place_5C = player_2.wrapping_add(0x5C)
+        write_byte(mut m, place_5C, 0)
+        let place_5D = player_2.wrapping_add(0x5D)
+        write_byte(mut m, place_5D, 0x0C)
+        m.flags_move(0x0Cu8)
+        m.charge(112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01ADE4)?
+    let player = m.cpu.a[0].long()
+    let state_frames = read_word(mut m, player_object_layout.STATE_FRAMES.of(player))
+    let new_state_frames = state_frames.wrapping_sub(1)
+    write_word(mut m, player_object_layout.STATE_FRAMES.of(player), new_state_frames)
+    m.flags_sub(state_frames, 1)
+    m.charge(112)
+    if new_state_frames == 0 {
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0x72)
+        player_object_layout.STATE.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 112 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01AE88)
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.charge(84 + 112)
+    if motion_flags & 2 != 0 {
+        m.charge(56 + 126)
+        m.call(code.FALL_WITH_SPEED_CAP, 0x01ADF8)?
+        m.charge(126)
+        m.call(code.PLAYER_TOUCH_FLOOR_OR_CEILING, 0x01ADFC)?
+    } else {
+        m.charge(70)
+    }
+    let player = m.cpu.a[0].long()
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0x015D)
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    m.flags_move(substate)
+    m.charge(112 + 84)
+    if substate != 0 {
+        m.charge(70)
+        return player_state_glide(mut m)?
+    }
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0x0159)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.charge(56 + 112 + 112)
+    if motion_flags & 2 == 0 {
+        m.flags_move(0x0159u16)
+        m.cpu.z.set(motion_flags & 2 == 0)
+        m.charge(70)
+        return player_state_glide(mut m)?
+    }
+    let animation_id = player_object_layout.ANIMATION_ID.read(mut m, player)
+    player_object_layout.ANIMATION_ID.write(mut m, player, animation_id.wrapping_add(2))
+    m.flags_add(animation_id, 2)
+    m.charge(56 + 112)
+    player_state_glide(mut m)?
+}

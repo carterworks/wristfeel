@@ -1,0 +1,17 @@
+namespace game
+
+pub fn player_grab_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01DE90)?
+
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(motion_flags & 4 == 0)
+    m.charge(112)
+    if motion_flags & 4 == 0 {
+        m.charge(70)
+        return m.jump(code.PLAYER_ANIMATE_ON_GROUND, 0x01DE96)
+    }
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATE_BY_MOVE_ANGLE_AND_FADE, 0x01DEA0)?
+    m.charge(112)
+    m.rts()
+}

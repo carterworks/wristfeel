@@ -1,0 +1,26 @@
+namespace game
+
+pub fn scene_6_script_step_08_move_kill_line_until_boss_done(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A6A6)?
+
+    let kill_line_falls_alone = KILL_LINE_FALLS_ALONE.read(mut m)
+    m.charge(70 + 84)
+    if kill_line_falls_alone != 0 {
+        let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+        LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+        let vram_addr_saved = VRAM_ADDR_SAVED.read(mut m)
+        write_long(mut m, OBJECT_LIMIT_X_MIN.address, vram_addr_saved)
+        m.cpu.d[0].set_long(vram_addr_saved)
+        m.flags_add(level_script_step, 1)
+        m.flags_move(vram_addr_saved)
+        m.charge(56 + 112 + 112 + 112 + 126)
+        m.call(code.LEVEL_SCROLL_STATE_INIT, 0x00A72E)?
+    } else {
+        m.flags_move(kill_line_falls_alone)
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.SCENE_6_SCRIPT_KILL_LINE_UPDATE, 0x00A732)?
+    m.charge(70)
+    scene_script_hold_camera(mut m)?
+}

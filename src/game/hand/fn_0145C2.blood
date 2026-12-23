@@ -1,0 +1,9 @@
+namespace game
+
+pub fn scene_view_update_slot_48_fill_rows_h(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0145C2)?
+
+    m.cpu.a[3].set_long(SCENE_4_SCROLL_BANDS)
+    m.charge(70 + 84 + 70)
+    view_rows_scroll_unchanged(mut m)?
+}

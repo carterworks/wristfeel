@@ -1,0 +1,45 @@
+namespace game
+
+priv const EXTENDED_BYTE_BY_INDEX: u32 = 0x054892
+
+pub fn sprite_record_set_flash_timer(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05484A)?
+    let object = m.cpu.a[0].long()
+    write_word(mut m, object_slot.FLAGS.of(object), m.cpu.d[1].word())
+    let mapping = read_word(mut m, object_slot.MAPPING.of(object))
+    let place_07 = object.wrapping_add(7)
+    let byte_07 = read_byte(mut m, place_07)
+    let entry = EXTENDED_BYTE_BY_INDEX.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = read_byte(mut m, entry)
+    let extended_byte = byte_07.wrapping_add(listed).to_i8().to_u16()
+    let new_mapping = mapping.wrapping_add(extended_byte)
+    let passed_d6 = m.cpu.d[6].word()
+    let new_mapping_2 = new_mapping.wrapping_sub(passed_d6)
+    m.cpu.d[2].set_word(new_mapping_2)
+    m.cpu.d[4].set_word(extended_byte)
+    m.charge(84 + 84 + 84 + 98 + 28 + 28 + 28 + 56)
+    if new_mapping_2.to_i16() < 0x0780 {
+        let new_mapping_3 = new_mapping_2.wrapping_add(0x0E00)
+        write_word(mut m, object_slot.MAPPING.of(object), new_mapping_3)
+        m.cpu.d[2].set_word(new_mapping_3)
+        m.flags_add(new_mapping_2, 0x0E00)
+        m.flags_move(new_mapping_3)
+        m.charge(56 + 56 + 70 + 84 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 56)
+    if new_mapping_2.to_i16() <= 0x1600 {
+        write_word(mut m, object_slot.MAPPING.of(object), new_mapping_2)
+        m.flags_sub(new_mapping, passed_d6)
+        m.flags_move(new_mapping_2)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    let new_mapping = new_mapping_2.wrapping_sub(0x0E80)
+    write_word(mut m, object_slot.MAPPING.of(object), new_mapping)
+    m.cpu.d[2].set_word(new_mapping)
+    m.flags_sub(new_mapping_2, 0x0E80)
+    m.flags_move(new_mapping)
+    m.charge(56 + 56 + 84 + 112)
+    m.rts()
+}

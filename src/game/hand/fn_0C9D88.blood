@@ -1,0 +1,27 @@
+namespace game
+
+pub fn channel_command_set_pan(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D88)?
+
+    let at_a4 = m.cpu.a[4].long()
+    let item = read_byte(mut m, at_a4)
+    let at_a5 = m.cpu.a[5].long()
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, at_a5)
+    m.flags_move(channel_register)
+    m.cpu.d[1].set_byte(item)
+    m.cpu.a[4].set_long(at_a4.wrapping_add(1))
+    m.charge(56 + 84)
+    if channel_register.to_i8() < 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let pan_shadow = sound_channel.PAN_SHADOW.read(mut m, at_a5)
+    let new_pan_shadow = pan_shadow & 0x37
+    let new_item = item | new_pan_shadow
+    sound_channel.PAN_SHADOW.write(mut m, at_a5, new_item)
+    m.cpu.d[0].set_byte(0xB4)
+    m.cpu.d[1].set_byte(new_item)
+    m.flags_move(0xB4u8)
+    m.charge(56 + 84 + 56 + 28 + 84 + 56 + 70)
+    m.jump(code.SOUND_CHANNEL_WRITE_REGISTER, 0x0C9DA2)
+}

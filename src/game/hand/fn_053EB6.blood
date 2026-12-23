@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_154_state_00_init_with_hidden_partner(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053EB6)?
+
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(70 + 84)
+    m.jump(code.ROUTINE_104_START_WITH_HIDDEN_PARTNER, 0x053C8C)
+}

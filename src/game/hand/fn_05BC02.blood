@@ -1,0 +1,49 @@
+namespace game
+
+pub fn level_object_slot_34_draw_digit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05BC02)?
+
+    let object = m.cpu.a[0].long()
+    let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+    let dividend = scene_loaded_id.to_u32()
+    m.cpu.d[2].set_long(scene_loaded_id.to_u32())
+    m.flags_move(scene_loaded_id)
+    let divide_clocks = 7 * divu_cycles(dividend, 3)
+    let quotient = dividend / 3
+    if quotient <= 0xFFFF {
+        m.cpu.d[2].set_long(quotient | dividend % 3 << 16)
+        m.flags_move(quotient.to_u16())
+        m.refresh_skip(28 + 84 + divide_clocks)
+    } else {
+        m.cpu.v.set(true)
+    }
+    m.charge(28 + 84 + divide_clocks + 28)
+    m.sync(0x05BC0C)?
+    let scene_loaded_id = m.cpu.d[2].word()
+    let new_scene_loaded_id = scene_loaded_id.wrapping_sub(1)
+    m.cpu.d[2].set_word(new_scene_loaded_id)
+    m.charge(28)
+    if new_scene_loaded_id.to_i16() < 0 {
+        m.flags_sub(scene_loaded_id, 1)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let new_scene_loaded_id_2 = new_scene_loaded_id.wrapping_add(0x6480)
+    object_slot.TILE_BASE.write(mut m, object, new_scene_loaded_id_2)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_20 = at_a2.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    level_object.X.write(mut m, object, word_20.wrapping_add(0x0C))
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    let new_word = word_24.wrapping_sub(0x24)
+    level_object.Y.write(mut m, object, new_word)
+    m.cpu.d[1].set_word(new_word)
+    m.cpu.d[2].set_word(new_scene_loaded_id_2)
+    m.cpu.a[2].set_long(at_a2)
+    m.flags_sub(word_24, 0x24)
+    m.flags_move(new_word)
+    m.charge(56 + 56 + 84 + 84 + 84 + 56 + 84 + 84 + 56 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05BC34)
+}

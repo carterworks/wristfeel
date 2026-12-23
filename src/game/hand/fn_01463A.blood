@@ -1,0 +1,11 @@
+namespace game
+
+priv const LIST_FOR_SCENE_LAYER_SCROLL_ROWS_RUN_01463A: u32 = 0x014C8A
+
+pub fn scene_view_update_slot_c0_fill_layer_rows_l(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01463A)?
+
+    m.cpu.a[3].set_long(LIST_FOR_SCENE_LAYER_SCROLL_ROWS_RUN_01463A)
+    m.charge(70 + 84 + 70)
+    m.jump(code.SCENE_LAYER_SCROLL_ROWS_RUN, 0x01482A)
+}

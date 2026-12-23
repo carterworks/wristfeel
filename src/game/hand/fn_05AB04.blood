@@ -1,0 +1,31 @@
+namespace game
+
+pub fn level_object_slot_12_fly_until_off_right(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05AB04)?
+
+    let flag = object_pair_position_layout.FLAG.read(mut m, OBJECT_PAIR_POSITION.address)
+    m.charge(84)
+    if flag != 0 {
+        let level_scene_particle_count = LEVEL_SCENE_PARTICLE_COUNT.read(mut m)
+        LEVEL_SCENE_PARTICLE_COUNT.write(mut m, level_scene_particle_count.wrapping_sub(1))
+        m.flags_sub(level_scene_particle_count, 1)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x05AB24)
+    }
+    m.flags_move(flag)
+    m.charge(56 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x05AB10)?
+    let x = level_object.X.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[1].set_word(x)
+    m.charge(84 + 56)
+    if x.to_i16() <= 0x014A {
+        m.flags_cmp(x, 0x014A)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05AB1A)
+    }
+    let level_scene_particle_count = LEVEL_SCENE_PARTICLE_COUNT.read(mut m)
+    LEVEL_SCENE_PARTICLE_COUNT.write(mut m, level_scene_particle_count.wrapping_sub(1))
+    m.flags_sub(level_scene_particle_count, 1)
+    m.charge(70 + 112 + 84)
+    m.jump(code.OBJECT_FREE, 0x05AB24)
+}

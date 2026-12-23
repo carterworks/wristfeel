@@ -1,0 +1,90 @@
+namespace game
+
+pub fn routine_690_state_10_spin_down_and_vanish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05114C)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.cpu.a[2].set_long(sign_extended(sprite_record))
+    m.charge(70 + 84 + 112)
+    if new_blink_mask.to_i16() < 0 {
+        let place_40 = sign_extended(sprite_record).wrapping_add(0x40)
+        let word_40 = read_word(mut m, place_40)
+        write_word(mut m, place_40, word_40.wrapping_sub(1))
+        m.flags_sub(word_40, 1)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x05136A)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    let scaled_velocity_y = velocity_y.to_i16().to_u32() << 8
+    let countdown_reload = read_long(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    let new_countdown_reload = countdown_reload.wrapping_add(scaled_velocity_y)
+    write_long(mut m, object_slot.COUNTDOWN_RELOAD.of(object), new_countdown_reload)
+    let swapped = new_countdown_reload << 16 | new_countdown_reload >> 16
+    let wide_swapped = swapped.to_u16()
+    m.cpu.d[1].set_long(swapped)
+    m.cpu.d[3].set_long(scaled_velocity_y)
+    m.flags_add(countdown_reload, scaled_velocity_y)
+    m.flags_cmp(wide_swapped, 8)
+    m.charge(84 + 84 + 28 + 56 + 112 + 112 + 56 + 112 + 28 + 56)
+    m.sync(0x051300)?
+    if wide_swapped.to_i16() <= 8 {
+        object_slot.FRAME.write(mut m, object, 7)
+        object_slot.LAYER.write(mut m, object, 1)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags ^ 2)
+        m.charge(56 + 112 + 112 + 140 + 70)
+    } else {
+        m.charge(70 + 56)
+        if swapped.to_u16().to_i16() <= 0x10 {
+            object_slot.FRAME.write(mut m, object, 6)
+            object_slot.LAYER.write(mut m, object, 1)
+            let flags = object_slot.FLAGS.read(mut m, object)
+            object_slot.FLAGS.write(mut m, object, flags ^ 2)
+            let place_24 = sign_extended(sprite_record).wrapping_add(0x24)
+            let word_24 = read_word(mut m, place_24)
+            let wide_swapped = swapped.to_u16()
+            let new_swapped = wide_swapped.wrapping_add(word_24)
+            level_object.Y.write(mut m, object, new_swapped)
+            m.cpu.d[1].set_word(new_swapped)
+            m.flags_add(wide_swapped, word_24)
+            m.flags_move(new_swapped)
+            m.charge(56 + 112 + 112 + 140 + 70 + 84 + 84 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x051360)
+        }
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+        let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+        m.charge(70 + 140 + 112)
+        if low_byte & 1 != 0 {
+            object_slot.LAYER.write(mut m, object, 1)
+            object_slot.FRAME.write(mut m, object, 5)
+            let place_24 = sign_extended(sprite_record).wrapping_add(0x24)
+            let word_24 = read_word(mut m, place_24)
+            let wide_swapped = swapped.to_u16()
+            let new_swapped = wide_swapped.wrapping_add(word_24)
+            level_object.Y.write(mut m, object, new_swapped)
+            m.cpu.d[1].set_word(new_swapped)
+            m.flags_add(wide_swapped, word_24)
+            m.flags_move(new_swapped)
+            m.charge(70 + 112 + 112 + 84 + 84 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x051360)
+        }
+        object_slot.LAYER.write(mut m, object, 6)
+        object_slot.FRAME.write(mut m, object, 4)
+        m.charge(56 + 112 + 112 + 70)
+    }
+    let place_24 = sign_extended(sprite_record).wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    let wide_swapped = swapped.to_u16()
+    let new_swapped = wide_swapped.wrapping_add(word_24)
+    level_object.Y.write(mut m, object, new_swapped)
+    m.cpu.d[1].set_word(new_swapped)
+    m.flags_add(wide_swapped, word_24)
+    m.flags_move(new_swapped)
+    m.charge(84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x051360)
+}

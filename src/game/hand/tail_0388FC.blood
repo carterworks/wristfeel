@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_4c4_stomp_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    m.cpu.d[0].set_long(timer_limit.to_u32())
+    m.flags_move(timer_limit)
+    m.charge(28 + 84 + 98)
+    m.jump(code.ROUTINE_4C4_SLOT_00_STOMP_FALL_START.wrapping_add(sign_extended(timer_limit.to_u16())), 0x038902)
+}

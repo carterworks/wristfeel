@@ -1,0 +1,97 @@
+namespace game
+
+priv const PSG_ENVELOPE_STEP_BY_INSTRUMENT: u32 = 0x0C8114
+
+pub fn sound_psg_envelope_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let at_a5 = m.cpu.a[5].long()
+    let volume = sound_channel.VOLUME.read(mut m, at_a5)
+    let instrument = sound_channel.INSTRUMENT.read(mut m, at_a5)
+    m.cpu.d[0].set_long(instrument.to_u32())
+    m.cpu.d[6].set_byte(volume)
+    m.charge(84 + 28 + 84)
+    if instrument == 0 {
+        m.flags_move(instrument)
+        m.charge(70)
+        return m.jump(0x0C9BC4, 0x0C9B84)
+    }
+    let new_instrument = instrument.to_u16().wrapping_sub(1)
+    let scaled_instrument = new_instrument << 2
+    let at_a0 = PSG_ENVELOPE_STEP_BY_INSTRUMENT
+    let entry = at_a0.wrapping_add(sign_extended(scaled_instrument))
+    let listed = read_long(mut m, entry)
+    m.cpu.d[0].set_long(scaled_instrument.to_u32())
+    m.cpu.a[0].set_long(listed)
+    m.flags_move(scaled_instrument)
+    m.cpu.c.set(new_instrument >> 14 & 1 != 0)
+    m.cpu.x.set(new_instrument >> 14 & 1 != 0)
+    m.charge(56 + 56 + 28 + 42 + 28 + 126)
+    while true {
+        m.sync(0x0C9B92)?
+        let at_a5 = m.cpu.a[5].long()
+        let psg_envelope_step = sound_channel.PSG_ENVELOPE_STEP.read(mut m, at_a5)
+        sound_channel.PSG_ENVELOPE_STEP.write(mut m, at_a5, psg_envelope_step.wrapping_add(1))
+        let at_a0 = m.cpu.a[0].long()
+        let entry = at_a0.wrapping_add(sign_extended(psg_envelope_step.to_u16()))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_long(listed.to_u32())
+        m.charge(28 + 84 + 112 + 98)
+        if listed.to_i8() >= 0 {
+            m.charge(70)
+            break
+        }
+        m.charge(56 + 56)
+        if listed == 0x83 {
+            let psg_envelope_step_2 = sound_channel.PSG_ENVELOPE_STEP.read(mut m, at_a5)
+            sound_channel.PSG_ENVELOPE_STEP.write(mut m, at_a5, psg_envelope_step_2.wrapping_sub(2))
+            let flags = sound_channel.FLAGS.read(mut m, at_a5)
+            sound_channel.FLAGS.write(mut m, at_a5, flags | 2)
+            m.flags_sub(psg_envelope_step_2, 2)
+            m.cpu.z.set(flags & 2 == 0)
+            m.charge(70 + 112 + 112 + 70)
+            return m.jump(code.SOUND_PSG_SILENCE_UNLESS_OVERRIDDEN, 0x0C9BFC)
+        }
+        m.charge(56 + 56)
+        if listed == 0x81 {
+            let psg_envelope_step_3 = sound_channel.PSG_ENVELOPE_STEP.read(mut m, at_a5)
+            sound_channel.PSG_ENVELOPE_STEP.write(mut m, at_a5, psg_envelope_step_3.wrapping_sub(2))
+            m.flags_sub(psg_envelope_step_3, 2)
+            m.charge(70 + 112 + 112)
+            return m.rts()
+        }
+        m.flags_add(psg_envelope_step, 1)
+        m.charge(56 + 56)
+        if listed == 0x82 {
+            let entry = at_a0.wrapping_add(sign_extended(listed.to_u16())).wrapping_add(1)
+            let listed_3 = read_byte(mut m, entry)
+            sound_channel.PSG_ENVELOPE_STEP.write(mut m, at_a5, listed_3)
+            m.flags_move(listed_3)
+            m.charge(70 + 154 + 70)
+            continue
+        }
+        m.charge(56 + 56)
+        if listed == 0x80 {
+            sound_channel.PSG_ENVELOPE_STEP.write(mut m, at_a5, 0)
+            m.flags_move(0u8)
+            m.charge(70 + 112 + 70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    let listed = m.cpu.d[0].word()
+    let volume = m.cpu.d[6].word()
+    let new_volume = volume.wrapping_add(listed)
+    let low_byte_of_volume = new_volume.to_u8()
+    m.flags_add(volume, listed)
+    m.flags_cmp(low_byte_of_volume, 0x10)
+    m.cpu.d[6].set_word(new_volume)
+    m.charge(28 + 56)
+    if low_byte_of_volume < 0x10 {
+        m.charge(70)
+        return m.jump(0x0C9BC4, 0x0C9BC0)
+    }
+    m.cpu.d[6].set_long(0x0F)
+    m.flags_move(0x0Fu32)
+    m.charge(56 + 28)
+    m.jump(0x0C9BC4, 0x0C9BC2)
+}

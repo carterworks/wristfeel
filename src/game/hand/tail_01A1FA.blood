@@ -1,0 +1,49 @@
+namespace game
+
+pub fn player_swim_set_dash_pose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01A1FA)?
+    let player = m.cpu.a[0].long()
+    let scaled_passed_d0 = m.cpu.d[0].word() << 2
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, player)
+    let at_a1 = m.cpu.a[1].long()
+    let entry = at_a1.wrapping_add(sign_extended(scaled_passed_d0))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[1].set_byte(frame_index)
+    let frame_index = m.cpu.d[1].word()
+    let new_frame_index = frame_index.wrapping_add(listed)
+    player_object_layout.ANIMATION_ID.write(mut m, player, new_frame_index)
+    let entry = at_a1.wrapping_add(sign_extended(scaled_passed_d0)).wrapping_add(2)
+    let listed_2 = read_byte(mut m, entry)
+    m.cpu.d[1].set_word(new_frame_index)
+    m.flags_add(frame_index, listed)
+    m.flags_cmp(listed_2, 2)
+    m.cpu.d[0].set_word(scaled_passed_d0)
+    m.cpu.d[1].set_byte(listed_2)
+    m.charge(28 + 28 + 84 + 98 + 84 + 98 + 56)
+    if listed_2 == 2 {
+        m.charge(70)
+        return player_swim_set_dash_pose_flip(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x01A214)?
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFE)
+    let entry = at_a1.wrapping_add(sign_extended(scaled_passed_d0)).wrapping_add(2)
+    let listed = read_byte(mut m, entry)
+    m.flags_move(listed)
+    m.cpu.d[1].set_byte(listed)
+    m.charge(140 + 140 + 98)
+    if listed == 0 {
+        m.charge(70)
+        return player_swim_set_dash_pose_flip(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags | 0x80)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 1)
+    m.cpu.z.set(motion_flags & 1 == 0)
+    m.charge(56 + 140 + 140)
+    player_swim_set_dash_pose_flip(mut m)?
+}

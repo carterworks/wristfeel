@@ -1,0 +1,14 @@
+namespace game
+
+pub fn routine_1d4_run_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, m.cpu.a[0].long())
+    let passed_d2 = m.cpu.d[2].byte()
+    let entry = short_address(SPRITE_LIST0_FRAME.address).wrapping_add(sign_extended(sprite_record))
+    write_byte(mut m, entry, passed_d2)
+    let target = code.ROUTINE_1D4_STATE_00_INIT_WITH_PARTS.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    m.cpu.d[1].set_word(sprite_record)
+    m.cpu.a[2].set_long(short_address(SPRITE_LIST0_FRAME.address))
+    m.flags_move(passed_d2)
+    m.charge(84 + 56 + 98 + 98)
+    m.jump(target, 0x04AC9C)
+}

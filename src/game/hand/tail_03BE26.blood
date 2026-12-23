@@ -1,0 +1,10 @@
+namespace game
+
+pub fn object_fixed_screen_move_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_TOUCH_PLAYER_WHILE_HEALTHY, 0x03BE2C)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03BE32)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03BE32)
+}

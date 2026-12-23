@@ -1,0 +1,38 @@
+namespace game
+
+pub fn routine_4c8_state_58_eye_fly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03969C)?
+
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let new_timer_limit = timer_limit.wrapping_add(0x0400)
+    object_slot.TIMER_LIMIT.write(mut m, object, new_timer_limit)
+    m.cpu.d[0].set_word(new_timer_limit)
+    m.flags_add(timer_limit, 0x0400)
+    m.flags_move(new_timer_limit)
+    m.charge(70 + 84 + 56 + 84 + 126)
+    m.call(code.ROUTINE_4C8_EYE_PLACE_ON_ORBIT, 0x03A32C)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.charge(84 + 84 + 56)
+    if x.to_i16() < 0x20 {
+        m.charge(70)
+        return routine_4c8_eye_hit_edge(mut m)?
+    }
+    m.charge(56 + 56)
+    if y.to_i16() < 0x50 {
+        m.charge(70)
+        return routine_4c8_eye_hit_edge(mut m)?
+    }
+    m.charge(56 + 56)
+    if y.to_i16() <= 0xC0 {
+        m.flags_cmp(y, 0xC0)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A346)
+    }
+    m.charge(70)
+    routine_4c8_eye_hit_edge(mut m)?
+}

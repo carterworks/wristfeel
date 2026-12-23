@@ -1,0 +1,29 @@
+namespace game
+
+priv const ANIMATIONS_046B8E: u32 = 0x047508
+
+pub fn routine_2ac_state_04_animate_until_released(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046B8E)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, at_a1)
+    m.flags_move(signal_flags)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 84 + 84)
+    if signal_flags == 0 {
+        level_object.STATE.write(mut m, object, 8)
+        m.flags_move(8u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_046B8E)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x046C18)?
+    INTERACTION_FLAGS.write(mut m, 0x030001)
+    m.flags_move(0x030001u32)
+    m.charge(196 + 70)
+    m.jump(code.OBJECT_MAP_TOUCH_AND_DRAW_NOW, 0x046C22)
+}

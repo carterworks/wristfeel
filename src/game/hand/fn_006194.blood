@@ -1,0 +1,32 @@
+namespace game
+
+pub fn palette_fade_to_white_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006194)?
+
+    let palette_fade_level = PALETTE_FADE_LEVEL.read(mut m)
+    let passed_d0 = m.cpu.d[0].word()
+    let new_palette_fade_level = palette_fade_level.wrapping_add(passed_d0)
+    PALETTE_FADE_LEVEL.write(mut m, new_palette_fade_level)
+    m.flags_add(palette_fade_level, passed_d0)
+    m.flags_move(new_palette_fade_level)
+    m.cpu.d[2].set_word(new_palette_fade_level)
+    m.charge(84 + 28 + 84)
+    if new_palette_fade_level == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(new_palette_fade_level, 0x40)
+    m.charge(56 + 56)
+    if new_palette_fade_level.to_i16() > 0x40 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[3].set_long(0xFFFF_FFC0)
+    m.flags_move(0xFFFF_FFC0u32)
+    m.charge(56 + 28 + 126)
+    m.call(0x0061BE, 0x0061AC)?
+    m.charge(126)
+    m.call(0x006254, 0x0061B0)?
+    m.charge(112)
+    m.rts()
+}

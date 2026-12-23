@@ -1,0 +1,18 @@
+namespace game
+
+pub fn player_enter_water(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    let passed_d0 = m.cpu.d[0].word()
+    m.flags_cmp(passed_d0, gameplay_shared_value)
+    m.charge(84)
+    if passed_d0 < gameplay_shared_value {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    player_object_layout.LEVEL_FLAG.write(mut m, player, level_flag | 1)
+    m.cpu.z.set(level_flag & 1 == 0)
+    m.charge(56 + 140 + 112)
+    m.rts()
+}

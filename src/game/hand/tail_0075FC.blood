@@ -1,0 +1,20 @@
+namespace game
+
+pub fn nametable_cell_pair_store_straight(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let at_a0 = m.cpu.a[0].long()
+    let entry = at_a0.wrapping_add(sign_extended(m.cpu.d[3].word()))
+    let listed = read_long(mut m, entry)
+    let mask = m.cpu.d[0].long()
+    let at_a2 = m.cpu.a[2].long()
+    write_long(mut m, at_a2, listed ^ mask)
+    let entry = at_a0.wrapping_add(sign_extended(m.cpu.d[3].word())).wrapping_add(4)
+    let listed = read_long(mut m, entry)
+    let new_listed = listed ^ m.cpu.d[0].long()
+    let at_a2_2 = at_a2.wrapping_add(4)
+    write_long(mut m, at_a2_2, new_listed)
+    m.cpu.d[4].set_long(new_listed)
+    m.cpu.a[2].set_long(at_a2_2.wrapping_add(4))
+    m.flags_move(new_listed)
+    m.charge(126 + 56 + 84 + 126 + 56 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,67 @@
+namespace game
+
+priv const X_BY_SCALED: u32 = 0x04799A
+priv const Y_BY_SCALED: u32 = 0x04799C
+
+pub fn routine_174_spawn_six_keys(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x047936)?
+
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    m.flags_cmp(level_script_step, 2)
+    m.charge(112)
+    if level_script_step != 2 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_byte(0x58)
+    m.flags_move(0x58u8)
+    m.charge(56 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x047948)?
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let formation_wave_phase_place = FORMATION_WAVE_PHASE.address + 1
+    write_byte(mut m, formation_wave_phase_place, 1)
+    KILL_LINE_START_FLAG.write(mut m, 0)
+    FORMATION_ORDER.write(mut m, object.to_u16())
+    let next = object_slot.NEXT.read(mut m, object)
+    m.cpu.d[0].set_word(0)
+    m.cpu.d[7].set_long(5)
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.cpu.a[2].set_long(short_address(PLAYER_NEAR.address))
+    m.flags_add(state, 4)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112 + 84 + 70 + 84 + 28 + 56 + 56)
+    while true {
+        m.sync(0x047970)?
+        let at_a1 = m.cpu.a[1].long()
+        write_word(mut m, at_a1, 0x017C)
+        level_object.SUBSTATE.write(mut m, at_a1, m.cpu.d[0].byte())
+        let at_a2 = m.cpu.a[2].long()
+        write_word(mut m, at_a2, at_a1.to_u16())
+        let scaled = m.cpu.d[0].word() << 2
+        let entry = X_BY_SCALED.wrapping_add(sign_extended(scaled))
+        let listed = read_word(mut m, entry)
+        level_object.X.write(mut m, at_a1, listed)
+        let entry = Y_BY_SCALED.wrapping_add(sign_extended(scaled))
+        let listed = read_word(mut m, entry)
+        level_object.Y.write(mut m, at_a1, listed)
+        let value = m.cpu.d[0].word()
+        let next = object_slot.NEXT.read(mut m, at_a1)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_add(value, 1)
+        m.cpu.d[0].set_word(value.wrapping_add(1))
+        m.cpu.d[1].set_word(scaled)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(sign_extended(next))
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(84 + 84 + 56 + 28 + 42 + 28 + 154 + 154 + 28 + 84 + 84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

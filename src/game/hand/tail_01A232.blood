@@ -1,0 +1,26 @@
+namespace game
+
+pub fn player_swim_set_dash_pose_flip(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01A232)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xBF)
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(m.cpu.d[0].word())).wrapping_add(3)
+    let listed = read_byte(mut m, entry)
+    m.flags_move(listed)
+    m.cpu.d[1].set_byte(listed)
+    m.charge(140 + 98)
+    if listed == 0 {
+        m.charge(70 + 140)
+        m.call(code.PALETTE_FADE_UPDATE, 0x01A24A)?
+        m.charge(112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags | 0x40)
+    m.cpu.z.set(flags & 0x40 == 0)
+    m.charge(56 + 140 + 140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01A24A)?
+    m.charge(112)
+    m.rts()
+}

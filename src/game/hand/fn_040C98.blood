@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_56c_state_0c_bounce(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040C98)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 != 0 {
+        m.charge(70)
+        return routine_56c_bounce_fall(mut m)?
+    }
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0x0100_FC00)
+    let level_pan_mode = LEVEL_PAN_MODE.read(mut m)
+    m.flags_move(level_pan_mode)
+    m.charge(56 + 168 + 112)
+    if level_pan_mode == 0 {
+        let x = level_object.X.read(mut m, object)
+        m.charge(70 + 112)
+        if x.to_i16() > 0x0100 {
+            m.charge(56)
+            return routine_56c_bounce_reversed(mut m)?
+        }
+        m.flags_cmp(x, 0x0100)
+        m.charge(70)
+        return routine_56c_bounce_fall(mut m)?
+    }
+    let low_byte = random_value_layout.LOW_BYTE.read(mut m, RANDOM_VALUE.address)
+    m.charge(56 + 112)
+    if low_byte & 1 == 0 {
+        m.charge(70)
+        return routine_56c_bounce_reversed(mut m)?
+    }
+    m.cpu.z.set(low_byte & 1 == 0)
+    m.charge(56 + 70)
+    routine_56c_bounce_fall(mut m)?
+}

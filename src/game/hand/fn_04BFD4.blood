@@ -1,0 +1,20 @@
+namespace game
+
+priv const ANIMATIONS_04BFD4: u32 = 0x04CCD4
+
+pub fn routine_250_state_18_vanish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04BFD4)?
+
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 112)
+    if flags & 4 != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04C23C)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_04BFD4)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04C24E)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C24E)
+}

@@ -1,0 +1,55 @@
+namespace game
+
+priv const BRANCH_OFFSET_BY_SUBSTATE_0471AE: u32 = 0x047242
+
+pub fn routine_2a4_state_04_choose_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0471AE)?
+
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    m.flags_cmp(timer_limit, player_area_index)
+    m.cpu.d[0].set_word(timer_limit)
+    m.charge(70 + 84 + 84)
+    if timer_limit != player_area_index {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x047202)?
+    let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    let wide_routine_scratch = routine_scratch.to_u16()
+    let scaled_routine_scratch = wide_routine_scratch << 1
+    let at_a1_2 = short_address(LINKED_PART_OBJECT_3.address).wrapping_add(sign_extended(scaled_routine_scratch))
+    let first_byte = read_byte(mut m, at_a1_2)
+    m.cpu.d[0].set_long(scaled_routine_scratch.to_u32())
+    let place_01 = at_a1_2.wrapping_add(1)
+    let byte_01 = read_byte(mut m, place_01)
+    m.cpu.d[0].set_byte(first_byte)
+    m.cpu.a[1].set_long(at_a1_2)
+    m.charge(56 + 28 + 84 + 28 + 56 + 56 + 84)
+    if first_byte.to_i8() >= byte_01.to_i8() {
+        m.flags_add(wide_routine_scratch, wide_routine_scratch)
+        m.flags_cmp(first_byte, byte_01)
+        m.charge(56)
+        m.sync(0x047218)?
+        m.charge(70)
+        return routine_2a4_watch_start(mut m)?
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_byte(substate)
+    let substate = m.cpu.d[0].word()
+    let new_substate = substate.wrapping_add(1) & 7
+    level_object.SUBSTATE.write(mut m, object, new_substate.to_u8())
+    let at_a1 = BRANCH_OFFSET_BY_SUBSTATE_0471AE
+    let entry = at_a1.wrapping_add(sign_extended(new_substate))
+    let listed = read_byte(mut m, entry)
+    let target = code.ROUTINE_2A4_SUBSTATE_00_WATCH_START.wrapping_add(sign_extended(listed.to_u16()))
+    m.cpu.d[0].set_word(new_substate)
+    m.cpu.d[1].set_long(listed.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(substate, 1)
+    m.flags_move(listed)
+    m.charge(70 + 28 + 84 + 28 + 56 + 84 + 84 + 98 + 98)
+    m.jump(target, 0x047236)
+}

@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_1e0_state_04_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04B440)?
+
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04B45E)
+}

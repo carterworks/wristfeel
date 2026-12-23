@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_4b4_state_00_init_and_register(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x038DFC)?
+
+    let object = m.cpu.a[0].long()
+    PALETTE_CYCLE_MODE.write(mut m, 1)
+    let frame = object_slot.FRAME.read(mut m, object)
+    launcher_object.RECORD_INDEX.write(mut m, object, frame)
+    m.flags_move(frame)
+    m.charge(70 + 112 + 140 + 126)
+    m.call(code.LAUNCHER_RECORD_ADDRESS, 0x039142)?
+    let left_in_a0 = m.cpu.a[0].word()
+    let at_a1 = m.cpu.a[1].long()
+    launched_object_record.OBJECT.write(mut m, at_a1, left_in_a0)
+    write_byte(mut m, at_a1, 1)
+    m.flags_move(1u8)
+    m.charge(84 + 84)
+    m.jump(code.ROUTINE_4B4_INIT_BODY, 0x039146)
+}

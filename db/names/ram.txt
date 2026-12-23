@@ -1,13 +1,21 @@
+FF1000 192 title_shape_tiles 057016 and 05714E read tiles here through a1 at 05706C and 0570CC, OR them into the stream records and send them to the VDP
+FF10C0 2 text_work_tiles 05FE10 points a3 here at 05FE5E for text_draw_request 005626, which draws the two digits of continues_remaining
+FF2000 2 scene_tile_buffer 0521D6 points a1 here at 05220E for the decompressor, and 05D60E at 05D626 sends the same tiles to the VDP by the DMA queue
+FF2500 2 title_shape_masks 057016 points a2 here at 057026 and reads the second half of each title tile through it
 FF3A00 2 level_stream_count_0 2 readers (057016, 05714E) and 4 writers (057004, 057016, 057122, 05714E); 057004/057122 reset it to 0 and 057016/05714E walk it and store 0xFFFF at the end beside the pointer at FF3A02, so level_stream_count_0 names the first stream counter
 FF3A02 163*2 level_stream_buffer_0 057016 clears the words at FF3A02 + level_stream_count_0 up to offset 0x144 (057046-057052) and loads FF3A02 into a3 at 057068; 057122 fills 0x144 bytes from FF3A02 with 0xFFFF (057144)
 FF3C00 2 level_stream_count_1 2 readers (057016, 05714E) and 4 writers (057004, 057016, 057122, 05714E); 057004/057122 reset it to 0x144 and 057016/05714E walk it and store 0xFFFF at the end beside the pointer at FF3C02, so level_stream_count_1 names the second stream counter
 FF3C02 163*2 level_stream_buffer_1 057122 fills 0x144 bytes from FF3C02 with 0xFFFF alongside level_stream_buffer_0 (057146); 057016 and 05714E walk it with level_stream_count_1 FF3C00 as they do FF3A02 with level_stream_count_0
 FF4000 1024 plane_b_tile_index_data 0088B6 decompresses the level's stream of the table 1856B4 here and copies its first 0x400 bytes to FFAA00; 009CAC points plane_b_tile_indices FFF094 here
+FF6000 2 choice_tilemap_buffer 05D60E points a5 here at 05D640 to build the tilemap of the choices that it spawns
 FF6500 10*32 digit_tile_buffer scene_load 00796C decompresses the graphics at 1FE000 into FF6500 (a1 at 00EFC0, decoder 004BBE) and reads its first word at 00F024; 00F8B0 splits the words FFE62C and FFE62E into decimal digits with divs #10 (00F8C0, 00F8EE) and 00F98C copies the 32-byte tile at FF6500 + 32*digit to the VDP data port
 FF7000 512 frame_decompress_buffer 055E3E sets a1 to FF7000 at 055E62 before decompressor_save_context 004C24 (055E68); level_upload_frame_swap 055E76 passes FF7000 in d0 as the DMA source to dma_source_registers 006D58 at 055ED8; scene_load 00796C loads it as a1/a4/a0 at 00F034, 00F0BA, 00F128 and reads its first word at 00F098 and 00F11E; it ends where nibble_pair_packed_buffer FF7200 starts
 FF7200 512 nibble_pair_packed_buffer 043F5E writes 0x200 bytes here, each the OR of a nibble_pair_source_buffer byte and the high nibble of the next byte shifted down 4 (043F70-043F78); 00F842 reads its first word at 00F8A4 and 045A32 loads its address
+FF7400 2 rotated_image_buffer_small 044980 points a0 here at 044996 for image_rotate_scale_to_cells
+FF7800 2 rotated_image_buffer 044DB6 points a0 here at 044E94 for image_rotate_scale_to_cells, and 043CEA copies cells into it
 FF7C00 1024 nibble_pair_source_buffer 043F5E reads its 0x400 bytes as 4 columns of 8 bytes in each of 32 rows of 0x20 bytes (a1 steps 0x18 after each 8 bytes at 043F7E and back 0x3F8 per column at 043F86); scene_load 00796C loads it as an address at 00F0A2 and 00F140, and 043CEA and 044980 also load its address
 FF9000 2 level_ramcode 008A82 decompresses code here and jumps to it at 008A92; 042BAE decompresses a level's object records to the same place
+FF9002 2 level_stream_first_record 042BAE stores this address in level_stream_record_base at 042BE6
 FF9FE2 2 objects_updated 004F14 adds 1 to this word for each further object that 004EEA updates
 FFA000 8*128 object_draw_buckets eight 0x80-byte buckets, one per object_slot layer +0x05: 005324 shifts the layer left 7 to pick the bucket, keeps its count in the first word (capped at 0x3F at 005334) and appends the object address word after it (005344); sprite_table_build_from_objects 004FCA copies the eight counts at FFA000+n*0x80 to FFE618 and walks each bucket
 FFA400 512 sprite_mapping_buffer FFA400: 01430A expands the 0x188796 mapping rows here and 006E88/006ECA OR bits into the buffer
@@ -45,8 +53,12 @@ FFAE84 2 path_walk_target_y 01B4A0 stores the next path point here and 01B51E av
 FFAE88 1 level_frozen 053FAA and 00AA02 set it to 1 together with FFE506 = FE00 on the level end path and 01B1C6 returns at once while it is nonzero
 FFAE89 1 ground_speed_decay_blocked 01B596 returns without slowing ground_speed +0x1A while this byte is nonzero; it is the only instruction that addresses FFAE89 directly
 FFAE8A 2 slow_motion_timer 0157E8 decrements it and shifts the velocity 28(a0) right once per frame while it is nonzero, and 029E12 loads 0x200
+FFAE8C 1 star_fly_step 01DB7E stores 1 and 01DC18 stores 2 while the player flies as a star; 00B010 and 0130C8 wait for them
 FFAE8E 2 level_start_y 015DC8 initialises it at level start with the same value it gives FFE522, and 01737A reads it as the y of the point it queries with 02007E
 FFAE90 2 terrain_cell_address 01FF2E stores the map address returned by 01429C and 01FFCC reads it back into a1 to inspect the same cell
+FFAE92 2 debug_probe_cell_value 01FFBC copies terrain_cell_value here when START and A are pressed in the free-move mode
+FFAE94 2 debug_probe_terrain_class 01FFBC stores the terrain class of the probed tile here
+FFAE96 2 debug_probe_tile_attributes 01FFBC stores the attributes of the probed tile here
 FFAE9A 4 level_start_position 015DC8 writes the packed pairs 0x0C040D00 and 0x0E060F00 at 015E2E and 015E76; 017C2A and 017C5E read bytes at FFAE9A/FFAE9B
 FFAE9E 1 level_object_init_bits 01BD5E sets bit 0 and 01BDFE sets bit 1 with bset and skip their body when already set, and 01C100/01C104 clear the same bits
 FFAEB6 4 interaction_flags 1191 call sites write a long here before jsr 04166C: 012AB0 writes 00010100 and 020544 writes 00020001; 04166C tests the long, then byte 1 at 04169C, byte 2 at 0416CC and byte 3 at 0416EA
@@ -62,6 +74,7 @@ FFAECB 1 object_angle_ramp_angle 017ABA accumulates d0 into it and 017AE8 subtra
 FFAED6 1 terrain_response 041770 stores the byte of terrain_response_table here and jumps by it through 04179C
 FFAED8 2 object_anim_previous 0158AC compares the animation id 96(a0) with it and 0158BC stores the new id so a change can be detected; 0620BC does the same
 FFAEDE 1 object_screen_update_mode 005416 returns when it is 3, updates only y when bit 0 is set and only x otherwise; 018130 sets bit 1 and 018434 sets bit 0 with bset
+FFAEDF 1 ladder_climbed_under_water 01800E clears it and sets it when level_flag +0x58 bit 0 is set; 018130 then takes the slower frame times
 FFAEE0 1 action_repeat_count 017E08 adds it to the repeat count d5 and clears it, and 032F28/02F86A store 1 and 4 into it before 017DFE reads it
 FFAEE1 1 contact_flags 048FDE sets bit 0 when 36(a0) is at or below the table height and 049018 sets bit 1 when it is above, and 01AFAC tests bit d0 of it
 FFAEE2 1 object_pending_action 017912 reads it as an index into the jump table at 017924 and clears it; 01639C sets 1
@@ -78,11 +91,13 @@ FFAEF3 1 object_attach_state 016E6A compares it with 1 and 5 to choose the held 
 FFAEF4 1 attach_direction 01E246 sets 0, 1 or 2 from bit 0 of the pad state and bit 1 of 44(a0) and 01E282 copies it to 20(a1) and uses it as a 4-byte table index
 FFAEF5 1 world_intro_pending 008FE8 sets it to 1 in the first act of the first scene of a world and clears it otherwise; 01EBB2 clears bit 0 and starts player state 0x09 when it was set
 FFAEF6 2 terrain_cell_value 01FF34 stores the word read from the map cell at FFAE90 and 01FFD2/01ECD8 read it back
+FFAEF8 2 pulled_to_cell_value 017D2C copies terrain_cell_value here when the pull reaches terrain
 FFAEFC 1 object_next_action 01914C uses it as an index into the byte table at 019194 to set 54(a0) and clears it; 01244E loads 0x0C
 FFAEFD 1 level_script_state 015DC8 stores FFAEFD at 015DFC; 01732A and 01C574 read it, 01EBB2 and 01CE4A write it
 FFAEFE 1 probe_forward_uses_bit_12 02001C clears bit 0 and gives terrain_cell_probe bit number 0x0C instead of 0x0D when it was set; 04F906 sets it while the player's state is 0x0A
 FFB000 512 tilemap_tile_bytes tilemap_set_base 013F60 points a1 here for decompressor_run 004BBE and stores the address in tilemap_base FFE528 (013F76); tilemap_lookup 01FC94 reads the byte at tilemap_base + (map word & 0x1FF) at 01FCBC, so 512 bytes end where tilemap_tile_attributes FFB200 starts
 FFB200 512*2 tilemap_tile_attributes 013F80 points a1 here for decompressor_run 004BBE; tilemap_lookup 01FC94 copies the word at FFB200 + 2*(map word & 0x1FF) (01FCAE-01FCB2) into the terrain_probe_hit tile_attributes, so 512 words
+FFB600 2 level_block_map 054F84 points a1 here for the last level graphics that it decompresses
 FFC000 128 player_object 00515A clears 0x2000 bytes from here at level start, 004ECA walks 64-byte slots and 015AFC starts the ordinary slots at FFC080, while 04166C uses FFC000 itself as the player (fields 52, 74 and 78)
 FFC080 6*64 level_object_slots 015AFC fills six 0x40-byte level slots from FFC080 through FFC1FF; 0085C6 and 0087C6 run 004ECA with d7=5 over the same base
 FFC200 252*4 level_object_spawn_state 0425FE runs 126 iterations, writing two four-byte entries each (1008 bytes) from FFC200 to FFC5EF; 00551E walks the same table and 00796C fills the definitions from 042BAE
@@ -114,9 +129,11 @@ FFE52E 2 level_scroll_delta 015DC8 stores 0xC00 at FFE52E and 015624 reads and w
 FFE530 2 spawn_screen_x 015E9E stores object +0x20 plus the level scroll FFAE14 at 015ECE; 0203B8 copies it into a new object at +0x20 [size forced: 01ED08 clears the x and y spawn pair with one move.l; each coordinate is still a 16-bit value]
 FFE532 2 spawn_screen_y 015E9E stores object +0x24 plus FFAE16 at 015ECE; 0203B8 copies it into a new object at +0x24 [size forced: 01ED08 clears the x and y spawn pair with one move.l; each coordinate is still a 16-bit value]
 FFE536 1 turn_direction a signed byte: 017B60 negates it, 017C92 and 018F4A store it, and 01B19C adds 0x40 to an angle when it is negative and subtracts 0x40 otherwise; 015F8A, 0161F8 and 017C2A read it
+FFE53E 2 reached_terrain_attributes the reach states 0176CA, 0176EA, 017808, 0178CA and 01A70E store the attributes d5 of the terrain that the arms met
 FFE548 10 player_tile_dma_source 0158A2 and 0620A4 point a1 here for 006D58, which stores the source address and the three VDP source registers for it
 FFE552 4 sprite_screen_x 015FE2 computes object +0x20 plus 6 here and 01FBBA clamps the high word to 0..15; 75 routines reach it through a3
 FFE556 4 sprite_screen_y 015FE2 computes object +0x24 plus 16 here and 01FBBA clamps the high word; the low words FFE554 and FFE558 hold the fraction
+FFE55A 2 pad1_state_shown 054D82 copies pad1_state here each frame of a level_scene
 FFE55E 4 cram_command 0158A2 ORs the fade colour with 0x93009400 into it at 015902; 00D1C0 reads it when re-issuing the CRAM write
 FFE570 4 score_next_life 006A1A compares the score with it at 006A4A and adds 0x7530 when the score reaches it; 0076C6 and 054A22 write it at scene start
 FFE574 4 score 006A1A adds 100 per pickup at 006A22 and clamps it at 0x0098961C; 006AD4 and 00795C read it for the HUD
@@ -160,6 +177,7 @@ FFE5B5 1 hud_bonus_number 006B60 reads it at 006B7E, multiplies by 100 and conve
 FFE5B6 2 view_prev_scroll 014586 saves FFFFF024 here at 014D90 after using the old value to compute the FFE592 delta
 FFE5B8 1 object_event_unread_flag 021AF8, 02AB82, 031E68, 0358A0 and 03F104 set it to 1 and 025796, 02B66E and 0329AC clear it; no instruction of the 68000 program reads it
 FFE5B9 1 pad_override_flag 007944 clears bit 0 at 008276 and, when it was set, clears pad1_state FFEA3A at 00827E; 00A1D2 sets it at 00A210
+FFE5BB 1 scene_skip_done 0130C8 stores FF here when the skipped scene has faded out
 FFE5BC 1 decompressor_save_flag 004284 tests bit 7, 00430A sets 1 after saving and 006C84 sets 0xFF while resuming
 FFE5BD 1 level_init_variant 00796C writes 0xFF at 00ECBA; 007B44 writes 0xFE at 007B72 for levels 0x15..0x27 and tests it against 0xFE at 007D14; 007944 tests it at 008544
 FFE5BE 1 scene_loaded_id 00796C copies FFE57D here at 00ED8C and 00EA1C rewrites it on a scene change; 05B242 and 05BC4A read it as the level index
@@ -172,7 +190,9 @@ FFE5D6 2 tile_anim_frame_delay 013392 decrements it at 0133AC and reloads it wit
 FFE5D8 2 tile_anim_frame_count 013392 decrements it at 0133DE and reloads 10 at 0133E4
 FFE5DA 2 tile_anim_frame_index 013392 subtracts 2 from it, reloads 0x12 at 0133F2 and masks it to index the table at 01349A
 FFE5EE 2 hud_tile_coord 04D98C adds 8 to it, negates and divides by 0x18 at 04DF88, storing the quotient in FFE5F2; 006094 uploads the block it heads at 0060A4
+FFE5F0 2 hud_tile_column 0557E0 stores the first word of the script entry here, and the next in hud_tile_row FFE5F2
 FFE5F2 2 hud_tile_row 04D98C stores the (FFE5EE+8)/0x18 quotient here at 04DF8C; 0095B2 and 0099EA write it
+FFE5F4 2 hud_script_value 0557E0 stores the third word of the script entry here
 FFE5FA 2 hud_tile_row_shadow 04D98C stores the same (FFE5EE+8)/0x18 quotient here at 04DF90 as FFE5F2; 009054 clears it at 0090CA
 FFE5FC 2 hud_row_pending 04D98C tests it at 04DF54 and, when set, clears it and advances the HUD text object at 04DF68; 009054 initialises it to 2 at 0090D0
 FFE628 1 level_script_step 00A1B8 quadruples this byte and jumps to 00A1CE plus 4 times the value, a run of bra.w handlers; 00A1CE waits for FFC020 and FFF020 to reach 0x14A0 and stores 1 or 4
@@ -205,6 +225,7 @@ FFE668 1 sprite_list1_frame_timer 00CACE decrements it and 00CADA reloads it wit
 FFE66A 1 player_control_mode 007B44 stores 0xFF at 007D4E; 00B11C stores 2 at 00B15A; 0134AE stores 1 and 2 at 0134F0 and 013528 [size forced: 009AFE clears the long at FFE668 which also covers this byte]
 FFE66B 1 player_action_phase 03584C stores 2 at 035A60 and 037168 stores 4 at 0372E2; 033EBA compares it with 2 and 4 [size forced: 009AFE clears the long at FFE668 and 044566 writes a word at FFE66A that both cover this byte]
 FFE670 2 player_action_state 00A806 stores 1, 00A80A stores 2 and 00A832 stores 3; 00A7EE reads the word at 00A7FA
+FFE675 1 scene_8_columns_copied 00AB1A stores 1 here before it copies the columns; 00A7AC and 00AAC4 clear it
 FFE676 2 level_effect_phase 03AF72 stores 4 at 03AFAE and 03AF76 stores 8 at 03AFC8; 03C73E compares it with 1 at 03C7F0 [size forced: 013582 writes 4 bytes at FFE676]
 FFE67C 1 sprite_entry_count 00C8DE masks the byte with 0x0F at 00C8E2 to choose how many sprite entries to append [size forced: 009B82 clears the four bytes at FFE67C with one move.l]
 FFE67D 1 sprite_entry_limit 00C90A compares the count from FFE67C with this byte and skips the entry when equal [size forced: the long clear at 009BA2 covers FFE67C and FFE67D]
@@ -227,6 +248,8 @@ FFE6A0 4 object_pointer_pair 03D506 copies the 32-bit pointer pair at FFE6B4 int
 FFE6A6 4 object_pair_position 03D71C stores (a0)+0x20 in the high word and 03D724 stores (a0)+0x24, the object position pair
 FFE6AA 2 spawn_source_object 03CE16 stores a0 here at 03CE7E and 03CAFA reads the word at 03CBA2; the level routines 0567FA and 0569BA write 1 into the low byte at 0568D4 [size forced: 047926 clears the pointer and the adjacent hint_dma_source at FFE6AC with one long move]
 FFE6AC 4 hint_dma_block 061602 tests FFE6D2 and DMAs the long at FFE6AC+4 and the word at +8 to VRAM at 061634 [size forced: 047926 clears FFE6AA and FFE6AC with one long move]
+FFE6B0 2 lunge_step 03CE32 and 03D432 clear it, 03D2A8 adds 1 to it for each step of the lunge and indexes the x offsets at 03D326 by it
+FFE6B3 1 player_was_near 03EC9E compares it with whether the player is near now and stores that here
 FFE6B6 28 decompressor_saved_context 004284 saves a0-a2 at FFE6B6, d0-d3/d6 at FFE6C2, SR at FFE6CC and PC at FFE6CE; 006C60 restores them [size forced: the context at FFE6B6 is only live while the decoder is deferred; 03CE4A and 03D798 use the adjacent scratch long at FFE6B4 in normal gameplay]
 FFE6D2 1 hint_dma_pending 061602 tests the byte at 061602 and uploads the FFE6AC block when it is non-zero; 05619C clears it at 0561AE
 FFE6D4 2 hint_tilt_slope 061AE4 copies FFE6E6 here and 061B28 divides 0x9000 by it to form the scale
@@ -323,8 +346,14 @@ FFFC00 32 text_buffer 00BE9C lea's it and passes it as a3 to 0058EE, which store
 FFFE01 1 pad_button_mapping 00454E uses it as the index into the jumps at 004568, the first of which leaves the pad's buttons as they are and the others exchange A, B and C
 FFFE02 1 difficulty_level the options screen selector group at 0582FC points its LEVEL entry at FFFE02 (the byte becomes 1 when Right changes LEVEL to HARD); 000206 saves it in FFFF2C at 0003C2 and restores it at 000476; 03A97C indexes the 3-word tables at 03A9CE/03A9D4 with 2 * this byte
 FFFE03 1 scroll_effect_requested 054990 clears it at 0549E6 and 05F25E copies it to scroll_effect_current FFF206 when the two differ
+FFFE04 1 password_flags 057C8E, 05B496, 007A14, 05FE10 and 04FD70 test its bits 2, 1, 6, 4 and 3 to change the rules of the game
 FFFE05 1 game_option_flags reset_init 000206 clears the word FFFE04 at 0003D8; 007944 stores 1 in scene_reload_limit FFAE04 when bit 3 of this byte is set, and hud_score_draw 006AD4 picks best_score_alternate FFFF28 over best_score FFFE3C when bit 1 is set (006AE6) [size forced: the word writes at 0003D8 and 058B7E clear FFFE04 and this byte together; every read of FFFE05 (006AE6, 00776C, 00844E, 00ECD2, 00FA12, 00FAB2) is a byte]
+FFFE14 2 menu_selected_row 0588E8 places the marker at 0x18 times this row and hides it for row 6
 FFFE16 22*1 scene_progress_flags one byte per scene id: 008624 (in 007944) clears bit 2 of the byte at FFFE16 + scene id FFE57D after checking the id is below 0x15; 05B492 counts bit 0 of the two bytes at FFFE16 + scene_loaded_id - 3 (05B564-05B574); 0076C6 points a2 at FFFE16 and at FFFE2C, the next table
+FFFE2C 12*1 treasure_flags 04FD74 sets the bit of a treasure in the byte of its scene, and 05B49A counts the bits of two bytes
+FFFE38 1 bonus_item_count 05B49A reads it, limits it to 0x1E for the bonus and clears it
+FFFE39 1 scene_unhurt_flag 007A14 stores 1 and 0190C4 stores 0 when the player is hurt; 00794C clears bit 1 of the scene_progress_flags byte when it is 0
+FFFE3B 1 continues_remaining 05FE10 subtracts 1 when the player continues, and 00795C ends the game when it is 0
 FFFE3C 4 best_score reset_init 000206 clears this long at 0003C8; 00E54A-00E554 and 05E71C-05E726 store the score FFE574 here when it is higher; hud_score_draw 006AD4 shows it in game_mode 0x4C while bit 1 of FFFE05 is clear (006AF8)
 FFFE40 2 player_area_index 011B4E compares the player x FFC020 and y FFC024 with the 10-byte rectangle records at 011D24 and stores the matching record's area word (011D1A) or 0xE when none matches (011D12); 011B10 compares it with FFFE42, 011B88 picks a palette by it and 011E22 dispatches on it; 0076C6, 007944 and 00931C clear it
 FFFE42 2 player_area_previous 011B10 compares player_area_index FFFE40 with this word (011B14) and stores the new index here (011B1A); 00931C, 007804 and 00EBE6 set it to 0x0E, the no-area value 011D12 uses
@@ -332,7 +361,13 @@ FFFE44 14*4 area_parameter_longs one long per player area: 00931C copies 14 long
 FFFE80 16*1 area_state_flags one byte per player area: 011B56 tests the byte at FFFE80 + player_area_index FFFE40 and calls 011C54 when it is set, and 011C96 starts the area_push_field for areas 5 and 10 only while that area's byte is nonzero
 FFFE90 1 level_area_index 012BEC jumps by it to the code that sets the left limit of each area, 031046 adds 1 to it when an area's guard is done and 0305A0 sets it to 5
 FFFE91 1 level_area_index_sounded 012C5C returns while it equals level_area_index FFFE90 and otherwise copies that here and starts the area's music; 008ECE clears it
+FFFE92 1 health_before_bonus_act 00794C saves the health of the player here before act 1
+FFFE94 4 time_attack_time 060ED0, 060ED4 and 061278 print it as a time and compare it with the best ones
 FFFE98 2 scene_text_index 00EC22 takes it times 4 as the index into scene_text_table and renders that string
+FFFECC 2 scene_best_times 05BEEE prints the 4-byte record of the scene: the seconds as a word and the frames as a byte
+FFFEFC 4 time_attack_best_total 060ED8 stores time_attack_time here when that is lower
+FFFF00 8*4 time_attack_best_times 060ED0 and 061278 index it by 4 times timer_limit +0x3A and 061278 stores a lower time there
+FFFF20 4 time_attack_previous_time 060ED0 copies time_attack_time here and 061278 subtracts it to get the time of one stage
 FFFF28 4 best_score_alternate reset_init 000206 clears this long at 0003D0; 00E558-00E55E and 05E72A-05E730 store the score FFE574 here when it is higher, like best_score FFFE3C; hud_score_draw 006AD4 shows this one instead in game_mode 0x4C when bit 1 of FFFE05 is set (006AF0)
 FFFF2C 1 scene_pending_id 000206 copies FE02 to FFFF2C at 03C2 and restores FE02 from it at 0476; 00BF6E reads it at 0BFEA as the scene to start
 FFFF2D 1 scene_select_index 000206 writes it at 03DE; 0076C6 reads it at 00785E and 00BE9C reads it at 00BEB0 to index the 0BF4E/0C0C4 scene tables

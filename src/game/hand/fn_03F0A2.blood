@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_570_state_48_rise_to_centre(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F0A2)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 6)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        m.cpu.d[0].set_byte(0x12)
+        m.flags_move(0x12u8)
+        m.charge(56 + 112 + 112 + 168 + 56 + 126)
+        m.call(code.PART_OBJECTS_SET_STATE, 0x03FC44)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03FC4A)?
+    m.charge(140)
+    m.call(code.ROUTINE_570_APPLY_VELOCITY, 0x03FC50)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x40))
+    let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+    m.flags_add(velocity_y, 0x40)
+    m.charge(140 + 112)
+    if object_screen_y.to_i16() < 0x30 {
+        m.charge(70 + 70)
+        return routine_570_place_animate_and_draw(mut m)?
+    }
+    OBJECT_SCREEN_Y.write(mut m, 0x30)
+    level_object.STATE.write(mut m, object, 3)
+    m.charge(56 + 112 + 112 + 70)
+    routine_570_place_animate_and_draw(mut m)?
+}

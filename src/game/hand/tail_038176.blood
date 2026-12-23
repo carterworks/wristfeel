@@ -1,0 +1,21 @@
+namespace game
+
+priv const SIZE_PAIRS_038176: u32 = 0x3A74
+
+pub fn object_fly_and_hurt_while_on_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x03817C)?
+    if !m.cpu.z.is_set() {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x03817E)
+    }
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03818A)?
+    m.cpu.a[1].set_long(SIZE_PAIRS_038176)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x038196)?
+    m.charge(140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_FREE, 0x03819C)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03819C)
+}

@@ -1,0 +1,58 @@
+namespace game
+
+priv const ANIMATIONS_04625E: u32 = 0x04634A
+
+pub fn routine_268_swim(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(112)
+    if blink_mask.to_i16() > 0x10 {
+        level_object.STATE.write(mut m, object, 8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let scaled_substate = substate.to_u16() << 1
+    let scaled_substate_2 = scaled_substate << 1
+    let target = code.ROUTINE_268_SLOT_00_SWIM_STRAIGHT.wrapping_add(sign_extended(scaled_substate_2))
+    m.cpu.d[0].set_long(scaled_substate_2.to_u32())
+    m.flags_add(scaled_substate, scaled_substate)
+    m.charge(28 + 84 + 28 + 28 + 154)
+    m.call(target, 0x04627A)?
+    let object = m.cpu.a[0].long()
+    let timer = object_slot.TIMER.read(mut m, object)
+    m.charge(84)
+    if timer != 0 {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+        m.flags_sub(0u16, velocity_x)
+        m.charge(56 + 112)
+    } else {
+        m.flags_move(timer)
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04628A)?
+    let object = m.cpu.a[0].long()
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_word(gameplay_shared_value)
+    m.charge(84 + 84)
+    if gameplay_shared_value.to_i16() >= y.to_i16() {
+        let new_gameplay_shared_value = gameplay_shared_value.wrapping_add(8)
+        level_object.Y.write(mut m, object, new_gameplay_shared_value)
+        m.cpu.d[1].set_word(new_gameplay_shared_value)
+        m.flags_add(gameplay_shared_value, 8)
+        m.flags_move(new_gameplay_shared_value)
+        m.charge(56 + 28 + 84)
+    } else {
+        m.flags_cmp(gameplay_shared_value, y)
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_04625E)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0462A6)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0462A6)
+}

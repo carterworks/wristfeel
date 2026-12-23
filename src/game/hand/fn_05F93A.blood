@@ -1,0 +1,19 @@
+namespace game
+
+pub fn level_object_slot_29_wait_for_tilt_end(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05F93A)?
+
+    let object = m.cpu.a[0].long()
+    let hint_tilt_end = HINT_TILT_END.read(mut m)
+    m.charge(84)
+    if hint_tilt_end == 0 {
+        m.flags_move(hint_tilt_end)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

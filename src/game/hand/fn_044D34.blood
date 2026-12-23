@@ -1,0 +1,33 @@
+namespace game
+
+priv const SCRIPT_044D34: u32 = 0x1FCEC4
+
+pub fn routine_388_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x044D34)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_044D34)
+    object_slot.TILE_BASE.write(mut m, object, 0x0520)
+    object_slot.LAYER.write(mut m, object, 5)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.FRAME.write(mut m, object, 0)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let passed_d6 = m.cpu.d[6].byte()
+    m.flags_move(passed_d6)
+    m.cpu.a[6].set_long(sign_extended(sprite_record))
+    m.charge(112 + 168 + 112 + 112 + 112 + 112 + 84 + 28)
+    if passed_d6 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x044D60)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x40)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(140 + 140 + 112)
+    m.rts()
+}

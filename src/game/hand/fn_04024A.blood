@@ -1,0 +1,35 @@
+namespace game
+
+priv const ANIMATIONS_04024A: u32 = 0x0404AC
+
+pub fn routine_578_state_44_play_once_8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04024A)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 8)
+        m.flags_move(8u16)
+        m.charge(56 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x04038E)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_578_PLACE_ON_BODY, 0x040392)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 != 0 {
+        m.charge(70 + 70)
+        return routine_578_draw(mut m)?
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_04024A)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_ANIM_STEP_WITH_FLIP_ONCE, 0x0403A8)?
+    m.charge(70)
+    routine_578_draw(mut m)?
+}

@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_578_state_1c_flicker_in_second_phase(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040222)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 4)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let object_03f0_second_phase = OBJECT_03F0_SECOND_PHASE.read(mut m)
+    m.flags_move(object_03f0_second_phase)
+    m.charge(84)
+    if object_03f0_second_phase == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x040302)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[5].long())
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(140 + 112)
+    if flags & 2 == 0 {
+        m.charge(70 + 70)
+        return routine_578_place_animate_and_draw(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 2)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(56 + 140 + 70)
+    routine_578_place_animate_and_draw(mut m)?
+}

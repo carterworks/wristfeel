@@ -1,0 +1,77 @@
+namespace game
+
+priv const SCRIPT_01C11C: u32 = 0x1F9C72
+priv const ANIM_LOOKUP_BYTE_BY_ANIM_LOOKUP_BYTE: u32 = 0x01C4AE
+priv const HIDDEN_BY_FRAME: u32 = 0x01C48E
+
+pub fn routine_600_state_1c_rise_as_bubble(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C11C)?
+
+    let player = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x01C3F6)?
+    let routine = read_byte(mut m, player_object_layout.ROUTINE.of(player))
+    write_byte(mut m, player_object_layout.ROUTINE.of(player), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, player, SCRIPT_01C11C)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+        object_slot.LAYER.write(mut m, player, 2)
+        object_slot.BLINK_MASK.write(mut m, player, 0)
+        let anim_lookup_byte = player_object_layout.ANIM_LOOKUP_BYTE.read(mut m, player)
+        let at_a1 = ANIM_LOOKUP_BYTE_BY_ANIM_LOOKUP_BYTE
+        let entry = at_a1.wrapping_add(sign_extended(anim_lookup_byte.to_u16()))
+        let listed = read_byte(mut m, entry)
+        player_object_layout.ANIM_LOOKUP_BYTE.write(mut m, player, listed)
+        m.cpu.d[0].set_long(listed.to_u32())
+        m.cpu.a[1].set_long(at_a1)
+        m.flags_move(listed)
+        m.charge(56 + 168 + 140 + 112 + 112 + 28 + 84 + 84 + 98 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01C42A)?
+    let size_a = object_slot.SIZE_A.read(mut m, player)
+    let blink_mask = read_byte(mut m, object_slot.BLINK_MASK.of(player))
+    m.flags_cmp(blink_mask, 0x46)
+    m.cpu.d[0].set_long(blink_mask.to_u32())
+    m.cpu.d[1].set_word(blink_mask.to_u16())
+    m.cpu.a[1].set_long(sign_extended(size_a))
+    m.charge(84 + 28 + 84 + 28 + 56)
+    if blink_mask == 0x46 {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_FREE, 0x01C488)?
+        let at_a1 = m.cpu.a[1].long()
+        let health = routine_5d8_object.HEALTH.read(mut m, at_a1)
+        routine_5d8_object.HEALTH.write(mut m, at_a1, health.wrapping_sub(1))
+        m.flags_sub(health, 1)
+        m.charge(112 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x01C43E)?
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+    m.charge(140 + 56)
+    if blink_mask < 0x28 {
+        m.charge(70)
+        return routine_600_bubble_rise_step(mut m)?
+    }
+    m.flags_cmp(blink_mask, 0x28)
+    m.charge(56)
+    m.sync(0x01C44A)?
+    let entry = HIDDEN_BY_FRAME.wrapping_add(sign_extended(blink_mask.wrapping_sub(0x28).to_u16()))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.charge(56 + 98)
+    if listed != 0 {
+        m.charge(70)
+        return routine_600_bubble_rise_step(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags | 2)
+    m.charge(56 + 140)
+    routine_600_bubble_rise_step(mut m)?
+}

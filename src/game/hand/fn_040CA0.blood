@@ -1,0 +1,81 @@
+namespace game
+
+priv const SUBSTATE_BY_OBJECT_03F0_HITS_LEFT: u32 = 0x040ECA
+
+pub fn routine_56c_state_14_thrown(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040CA0)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+        m.flags_cmp(difficulty_level, 2)
+        m.charge(56 + 112)
+        m.sync(0x040E70)?
+        if difficulty_level != 2 {
+            let object_03f0_hits_left = OBJECT_03F0_HITS_LEFT.read(mut m)
+            m.charge(56 + 84)
+            if object_03f0_hits_left != 0 {
+                let entry = SUBSTATE_BY_OBJECT_03F0_HITS_LEFT.wrapping_add(sign_extended(object_03f0_hits_left.to_u16()))
+                let listed = read_byte(mut m, entry)
+                level_object.SUBSTATE.write(mut m, object, listed)
+                object_slot.ROUTINE.write(mut m, object, 0x010C)
+                let object_03f0_hits_left = OBJECT_03F0_HITS_LEFT.read(mut m)
+                OBJECT_03F0_HITS_LEFT.write(mut m, object_03f0_hits_left.wrapping_sub(1))
+                let scene_3_done_flag = SCENE_3_DONE_FLAG.read(mut m)
+                SCENE_3_DONE_FLAG.write(mut m, scene_3_done_flag.wrapping_sub(1))
+                m.cpu.d[0].set_long(listed.to_u32())
+                m.flags_sub(scene_3_done_flag, 1)
+                m.charge(56 + 28 + 84 + 98 + 84 + 84 + 112 + 112 + 84)
+                return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x040E92)
+            }
+            m.charge(70)
+        } else {
+            m.charge(70)
+        }
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0x1200_FA00)
+        let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+        let x_2 = level_object.X.read(mut m, object)
+        m.cpu.d[1].set_word(x)
+        m.charge(168 + 84 + 84)
+        if x.to_i16() > x_2.to_i16() {
+            let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+            object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+            let flags = object_slot.FLAGS.read(mut m, object)
+            m.charge(56 + 112 + 112)
+            if flags & 1 != 0 {
+                let scene_3_done_flag = SCENE_3_DONE_FLAG.read(mut m)
+                SCENE_3_DONE_FLAG.write(mut m, scene_3_done_flag.wrapping_sub(1))
+                m.flags_sub(scene_3_done_flag, 1)
+                m.charge(56 + 112 + 84)
+                return m.jump(code.OBJECT_FREE, 0x040EBA)
+            }
+            m.flags_sub(0u16, velocity_x)
+            m.cpu.z.set(flags & 1 == 0)
+            m.charge(70 + 140)
+            m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x040EC6)?
+            m.charge(70)
+            return object_map_and_draw(mut m)?
+        }
+        m.flags_cmp(x, x_2)
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(112)
+    if flags & 1 != 0 {
+        let scene_3_done_flag = SCENE_3_DONE_FLAG.read(mut m)
+        SCENE_3_DONE_FLAG.write(mut m, scene_3_done_flag.wrapping_sub(1))
+        m.flags_sub(scene_3_done_flag, 1)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x040EBA)
+    }
+    m.cpu.z.set(flags & 1 == 0)
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x040EC6)?
+    m.charge(70)
+    object_map_and_draw(mut m)?
+}

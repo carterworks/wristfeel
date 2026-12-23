@@ -1,0 +1,24 @@
+namespace game
+
+priv const ANIMATIONS_057AFE: u32 = 0x05A2AC
+
+pub fn level_object_slot_9_fly_until_off_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057AFE)?
+
+    let x = level_object.X.read(mut m, m.cpu.a[0].long())
+    let new_x = x.wrapping_add(8)
+    m.flags_add(x, 8)
+    m.cpu.d[2].set_word(new_x)
+    m.charge(84 + 28)
+    if new_x.to_i16() < 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x057B1C)
+    }
+    m.charge(56 + 126)
+    m.call(code.OBJECT_ACCELERATE_AND_MOVE, 0x057B0A)?
+    m.cpu.a[1].set_long(ANIMATIONS_057AFE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x057B16)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x057B16)
+}

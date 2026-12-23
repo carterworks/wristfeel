@@ -1,0 +1,79 @@
+namespace game
+
+priv const PITCH_BY_NOTE: u32 = 0x0C9A84
+
+pub fn sound_fm_note(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8A60)?
+
+    let passed_d5 = m.cpu.d[5].byte()
+    let new_passed_d5 = passed_d5.wrapping_sub(0x80)
+    m.cpu.d[5].set_byte(new_passed_d5)
+    m.charge(56)
+    if new_passed_d5 == 0 {
+        let at_a5 = m.cpu.a[5].long()
+        let flags = sound_channel.FLAGS.read(mut m, at_a5)
+        sound_channel.FLAGS.write(mut m, at_a5, flags | 2)
+        sound_channel.PITCH.write(mut m, at_a5, 0)
+        m.flags_sub(passed_d5, 0x80)
+        m.flags_move(0u16)
+        m.charge(70 + 112 + 112)
+        return m.jump(code.SOUND_NOTE_START, 0x0C8AB4)
+    }
+    let transpose = sound_channel.TRANSPOSE.read(mut m, m.cpu.a[5].long())
+    m.cpu.d[5].set_byte(new_passed_d5.wrapping_add(transpose))
+    m.flags_add(new_passed_d5, transpose)
+    m.charge(56 + 84 + 140)
+    m.call(code.SOUND_NOTE_ADD_BEND_STEP, 0x0C8A70)?
+    let new_left_in_d5 = m.cpu.d[5].long() & 0x7F
+    m.cpu.d[5].set_long(new_left_in_d5)
+    m.flags_move(new_left_in_d5)
+    let divide_clocks = 7 * divu_cycles(new_left_in_d5, 0x0C)
+    let quotient = new_left_in_d5 / 0x0C
+    if quotient <= 0xFFFF {
+        m.cpu.d[5].set_long(quotient | new_left_in_d5 % 0x0C << 16)
+        m.flags_move(quotient.to_u16())
+        m.refresh_skip(112 + divide_clocks)
+    } else {
+        m.cpu.v.set(true)
+    }
+    m.charge(112 + divide_clocks + 28)
+    m.sync(0x0C8A7A)?
+    let left_in_d5 = m.cpu.d[5].long()
+    let swapped = left_in_d5 << 16 | left_in_d5 >> 16
+    let wide_swapped = swapped.to_u16()
+    let scaled_swapped = wide_swapped << 1
+    m.cpu.d[5].set_long(swapped)
+    let at_a0 = PITCH_BY_NOTE
+    let entry = at_a0.wrapping_add(sign_extended(scaled_swapped))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[5].set_word(scaled_swapped)
+    m.cpu.d[6].set_word(listed)
+    m.cpu.a[0].set_long(at_a0)
+    m.cpu.x.set(wide_swapped >> 15 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(28 + 42 + 14 + 56 + 98)
+    m.sync(0x0C8A86)?
+    let swapped = m.cpu.d[5].long()
+    let swapped_3 = swapped << 16 | swapped >> 16
+    let new_swapped = swapped_3.to_u16() & 7
+    m.cpu.d[5].set_long(swapped_3)
+    let count = 0x0Bu16 & 0x3F
+    let shift_clocks = 14 * count.to_i64()
+    if count != 0 {
+        m.refresh_skip(28 + 56 + 28 + shift_clocks)
+    }
+    let shifted_swapped = if count < 16 { new_swapped << count } else { 0 }
+    if count != 0 { m.cpu.x.set(count > 0 && count <= 16 && new_swapped >> (16 - count) & 1 != 0) }
+    m.cpu.d[0].set_long(0x0B)
+    m.cpu.d[5].set_word(shifted_swapped)
+    m.flags_move(shifted_swapped)
+    m.cpu.c.set(count > 0 && count <= 16 && new_swapped >> (16 - count) & 1 != 0)
+    m.charge(28 + 56 + 28 + shift_clocks + 42)
+    m.sync(0x0C8A90)?
+    let new_listed = listed | shifted_swapped
+    sound_channel.PITCH.write(mut m, m.cpu.a[5].long(), new_listed)
+    m.cpu.d[6].set_word(new_listed)
+    m.flags_move(new_listed)
+    m.charge(28 + 84 + 112)
+    m.rts()
+}

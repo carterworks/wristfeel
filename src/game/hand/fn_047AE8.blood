@@ -1,0 +1,17 @@
+namespace game
+
+pub fn clear_sprite_entries_start_round_3(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x047AE8)?
+
+    m.cpu.d[7].set_long(5)
+    m.flags_move(5u32)
+    m.charge(28 + 126)
+    m.call(code.CLEAR_SPRITE_ENTRIES_AND_ORDER, 0x047AEE)?
+    let object = m.cpu.a[0].long()
+    level_object.SUBSTATE.write(mut m, object, 0x18)
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), 6)
+    level_object.STATE.write(mut m, object, 0x10)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.charge(112 + 112 + 112 + 112)
+    routine_174_round_3_dispatch(mut m)?
+}

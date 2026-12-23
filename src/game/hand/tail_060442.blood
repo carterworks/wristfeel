@@ -1,0 +1,13 @@
+namespace game
+
+priv const ANIMATIONS_060442: u32 = 0x06046E
+
+pub fn level_scene_character_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_060442)
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x06044C)?
+    m.charge(140)
+    m.call(code.LEVEL_SCENE_CHARACTER_REQUEST_TILES, 0x060452)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x060452)
+}

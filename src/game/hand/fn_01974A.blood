@@ -1,0 +1,119 @@
+namespace game
+
+pub fn player_swim_idle_input(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01974A)?
+
+    let player = m.cpu.a[0].long()
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    m.cpu.z.set(level_flag & 4 == 0)
+    m.charge(112)
+    if level_flag & 4 != 0 {
+        m.charge(84)
+        m.sync(0x019754)?
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+        m.flags_cmp(velocity_y, 0x0200)
+        m.charge(112)
+        if velocity_y.to_i16() > 0x0200 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let pad1_state_place = PAD1_STATE.address + 1
+        let pad1_state_01 = read_byte(mut m, pad1_state_place)
+        let new_pad1_state = pad1_state_01 & 0x70
+        m.flags_move(new_pad1_state)
+        m.cpu.d[0].set_long(new_pad1_state.to_u32())
+        m.charge(84 + 28 + 84)
+        if new_pad1_state != 0 {
+            m.charge(70)
+            return player_swim_input_after_entry(mut m)?
+        }
+        let pad1_state = read_byte(mut m, PAD1_STATE.address)
+        let new_pad1_state = pad1_state & 0x0F
+        m.flags_move(new_pad1_state)
+        m.cpu.d[0].set_long(new_pad1_state.to_u32())
+        m.charge(56 + 28 + 84)
+        if new_pad1_state != 0 {
+            m.charge(70)
+            return player_swim_input_after_entry(mut m)?
+        }
+        m.flags_move(velocity_y)
+        m.charge(56 + 84)
+        if velocity_y.to_i16() < 0 {
+            let animation_id = player_object_layout.ANIMATION_ID.read(mut m, player)
+            m.flags_cmp(animation_id, 0x26)
+            m.charge(56 + 112)
+            if animation_id != 0x26 {
+                m.charge(70)
+                return player_swim_input_after_entry(mut m)?
+            }
+            player_object_layout.SUBSTATE.write(mut m, player, 0x0A)
+            m.flags_move(0x0Au8)
+            m.charge(56 + 112 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01978A)?
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    m.cpu.d[0].set_byte(pad1_state_01)
+    let pad1_state_01_3 = m.cpu.d[0].long()
+    m.flags_move(pad1_state_01)
+    m.cpu.z.set(pad1_state_01_3 & 0x10 == 0)
+    m.charge(84 + 70)
+    if pad1_state_01_3 & 0x10 != 0 {
+        m.charge(70)
+        return player_swim_start_reach(mut m)?
+    }
+    m.charge(84)
+    m.sync(0x019796)?
+    let new_pad1_state_01 = pad1_state_01 & 0x60
+    m.flags_move(new_pad1_state_01)
+    m.cpu.d[0].set_byte(new_pad1_state_01)
+    m.charge(56)
+    if new_pad1_state_01 != 0 {
+        m.charge(56 + 126)
+        m.call(code.PLAYER_AIM_FROM_PAD_DIRECTION, 0x0197A0)?
+        m.charge(70)
+    } else {
+        let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+        m.cpu.d[0].set_long(0x0F)
+        m.charge(70 + 28 + 112)
+        if level_flag & 8 != 0 {
+            m.cpu.d[0].set_long(0x0E)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let pad1_state = read_byte(mut m, PAD1_STATE.address)
+        let new_value = m.cpu.d[0].byte() & pad1_state
+        m.flags_move(new_value)
+        m.cpu.d[0].set_byte(new_value)
+        m.charge(84)
+        if new_value == 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        player_object_layout.SUBSTATE.write(mut m, player, 1)
+        m.charge(84 + 112)
+    }
+    let player = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+    m.cpu.d[0].set_word(velocity_y)
+    m.charge(84)
+    if velocity_y.to_i16() >= 0 {
+        player_object_layout.GROUND_SPEED.write(mut m, player, velocity_y)
+        m.flags_move(velocity_y)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    let negative_velocity_y = negated(velocity_y)
+    player_object_layout.GROUND_SPEED.write(mut m, player, negative_velocity_y)
+    m.cpu.d[0].set_word(negative_velocity_y)
+    m.flags_sub(0u16, velocity_y)
+    m.flags_move(negative_velocity_y)
+    m.charge(56 + 28 + 84 + 112)
+    m.rts()
+}

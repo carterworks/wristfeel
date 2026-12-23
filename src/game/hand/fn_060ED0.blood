@@ -1,0 +1,98 @@
+namespace game
+
+priv const TEXT_BY_PAGE_060ED0: u32 = 0x060FE4
+priv const SCRIPT_060ED0: u32 = 0x060FD0
+priv const RECORD_TEXT_BY_PAGE: u32 = 0x0610AE
+priv const SCRIPT_2_060ED0: u32 = 0x06109A
+priv const SCRIPT_3_060ED0: u32 = 0x061100
+priv const SCRIPT_4: u32 = 0x061134
+
+pub fn level_object_slot_49_state_04_show_records(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x060ED0)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.cpu.d[0].set_byte(0x18)
+        m.flags_move(0x18u8)
+        m.charge(84 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x060F3E)?
+        let object = m.cpu.a[0].long()
+        LEVEL_SPAWN_STATE.write(mut m, 0)
+        let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+        let wide_timer_limit = timer_limit.to_u16()
+        let scaled_timer_limit = wide_timer_limit << 1
+        let at_a2 = TEXT_BY_PAGE_060ED0
+        let entry = at_a2.wrapping_add(sign_extended(scaled_timer_limit))
+        let listed = read_word(mut m, entry)
+        m.cpu.d[0].set_long(scaled_timer_limit.to_u32())
+        m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(listed)))
+        m.cpu.a[4].set_long(SCRIPT_060ED0)
+        m.flags_add(wide_timer_limit, wide_timer_limit)
+        m.charge(112 + 28 + 84 + 28 + 56 + 126 + 56 + 126)
+        m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR, 0x060F5C)?
+        let object = m.cpu.a[0].long()
+        let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+        let wide_timer_limit = timer_limit.to_u16()
+        let scaled_timer_limit = wide_timer_limit << 1
+        let at_a2 = RECORD_TEXT_BY_PAGE
+        let entry = at_a2.wrapping_add(sign_extended(scaled_timer_limit))
+        let listed = read_word(mut m, entry)
+        m.cpu.d[0].set_long(scaled_timer_limit.to_u32())
+        m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(listed)))
+        m.cpu.a[4].set_long(SCRIPT_2_060ED0)
+        m.flags_add(wide_timer_limit, wide_timer_limit)
+        m.charge(28 + 84 + 28 + 56 + 126 + 56 + 126)
+        m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR, 0x060F74)?
+        m.cpu.a[4].set_long(SCRIPT_3_060ED0)
+        m.charge(56 + 126)
+        m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x060F7C)?
+        let object = m.cpu.a[0].long()
+        let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+        let wide_timer_limit = timer_limit.to_u16()
+        let scaled_timer_limit = wide_timer_limit << 2
+        let entry = short_address(TIME_ATTACK_BEST_TIMES).wrapping_add(sign_extended(scaled_timer_limit))
+        let listed_time_attack_best_times = read_long(mut m, entry)
+        m.cpu.d[0].set_long(scaled_timer_limit.to_u32())
+        m.cpu.d[1].set_word(0x90)
+        m.cpu.d[2].set_word(0x92)
+        m.cpu.d[3].set_word(0xE68D)
+        m.cpu.d[4].set_long(listed_time_attack_best_times)
+        m.cpu.a[2].set_long(short_address(TIME_ATTACK_BEST_TIMES))
+        m.cpu.x.set(wide_timer_limit >> 14 & 1 != 0)
+        m.flags_move(0xE68Du16)
+        m.charge(28 + 84 + 42 + 28 + 56 + 126 + 56 + 56 + 56 + 126)
+        m.call(code.LEVEL_OBJECT_SLOT_49_SPAWN_TIME_DIGITS, 0x060F9C)?
+        m.cpu.a[4].set_long(SCRIPT_4)
+        m.charge(56 + 126)
+        m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x060FA4)?
+        let time_attack_best_total = TIME_ATTACK_BEST_TOTAL.read(mut m)
+        m.cpu.d[1].set_word(0x90)
+        m.cpu.d[2].set_word(0xC2)
+        m.cpu.d[3].set_word(0xE68D)
+        m.cpu.d[4].set_long(time_attack_best_total)
+        m.flags_move(0xE68Du16)
+        m.charge(112 + 56 + 56 + 56 + 126)
+        m.call(code.LEVEL_OBJECT_SLOT_49_SPAWN_TIME_DIGITS, 0x060FB8)?
+        let time_attack_time = TIME_ATTACK_TIME.read(mut m)
+        TIME_ATTACK_PREVIOUS_TIME.write(mut m, time_attack_time)
+        m.flags_move(time_attack_time)
+        m.charge(196)
+    } else {
+        m.charge(70)
+    }
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    m.cpu.z.set(pad1_state_01 & 0x80 == 0)
+    m.charge(112)
+    if pad1_state_01 & 0x80 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_pair_position_layout.FLAG.write(mut m, OBJECT_PAIR_POSITION.address, 0xFF)
+    m.flags_move(0xFFu8)
+    m.charge(84 + 112 + 112)
+    m.rts()
+}

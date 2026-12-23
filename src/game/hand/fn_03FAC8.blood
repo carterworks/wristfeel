@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_570_substate_08_defeated_shake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03FAC8)?
+
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    m.charge(70 + 84)
+    if delay_frames == 0 {
+        let linked_part_bob_dy_place = LINKED_PART_BOB_DY.address + 1
+        let linked_part_bob_dy_01 = read_byte(mut m, linked_part_bob_dy_place)
+        m.flags_move(linked_part_bob_dy_01)
+        m.charge(70 + 84)
+        if linked_part_bob_dy_01 == 0 {
+            m.charge(70 + 70)
+            return routine_570_map_and_draw(mut m)?
+        }
+        let linked_part_bob_dy_place = LINKED_PART_BOB_DY.address + 1
+        write_byte(mut m, linked_part_bob_dy_place, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 70)
+        return routine_570_map_and_draw(mut m)?
+    }
+    object_slot.DELAY_FRAMES.write(mut m, object, delay_frames.wrapping_sub(1))
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_long(0x0F)
+    m.cpu.d[2].set_word(0x3F)
+    m.cpu.d[3].set_word(0x0F)
+    m.cpu.d[4].set_word(x)
+    m.cpu.d[5].set_word(y.wrapping_add(0x18))
+    m.flags_add(y, 0x18)
+    m.charge(56 + 112 + 28 + 56 + 56 + 84 + 84 + 56 + 140)
+    m.call(0x041624, 0x03FB80)?
+    m.charge(70)
+    routine_570_map_and_draw(mut m)?
+}

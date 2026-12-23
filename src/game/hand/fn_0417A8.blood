@@ -1,0 +1,107 @@
+namespace game
+
+pub fn terrain_slope_dispatch_slot_0c_solid(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0417A8)?
+
+    let passed_d1 = m.cpu.d[1].word()
+    m.cpu.d[3].set_word(passed_d1)
+    m.charge(70 + 84 + 28)
+    if passed_d1.to_i16() < 0 {
+        m.cpu.d[3].set_word(negated(passed_d1))
+        m.flags_sub(0u16, passed_d1)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let passed_d2 = m.cpu.d[2].word()
+    m.cpu.d[4].set_word(passed_d2)
+    m.charge(28)
+    if passed_d2.to_i16() < 0 {
+        m.cpu.d[4].set_word(negated(passed_d2))
+        m.flags_sub(0u16, passed_d2)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let limit = m.cpu.d[3].word()
+    let passed_d2 = m.cpu.d[4].word()
+    m.flags_cmp(passed_d2, limit)
+    m.charge(28)
+    if passed_d2 > limit {
+        m.charge(70)
+        return terrain_push_out_sideways(mut m)?
+    }
+    let left = m.cpu.d[3].long()
+    m.cpu.d[3].set_long(m.cpu.d[4].long())
+    m.cpu.d[4].set_long(left)
+    m.charge(56 + 42 + 126)
+    m.call(code.PLAYER_KILL_ON_SECOND_DEEP_CONTACT, 0x041F70)?
+    if !m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let left_in_d2 = m.cpu.d[2].word()
+    m.charge(84 + 28)
+    if left_in_d2.to_i16() >= 0 {
+        let left_in_d2_2 = m.cpu.d[2].word()
+        let at_a1 = m.cpu.a[1].long()
+        let y = level_object.Y.read(mut m, at_a1)
+        level_object.Y.write(mut m, at_a1, y.wrapping_add(left_in_d2_2))
+        level_object.Y_FRACTION.write(mut m, at_a1, 0x8000)
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, at_a1)
+        m.flags_add(y, left_in_d2_2)
+        m.flags_move(velocity_y)
+        m.charge(70 + 112 + 112 + 84)
+        if velocity_y.to_i16() >= 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        object_slot.VELOCITY_Y.write(mut m, at_a1, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 70 + 112)
+        return m.rts()
+    }
+    let at_a1 = m.cpu.a[1].long()
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, at_a1)
+    m.charge(56 + 112)
+    if level_flag & 1 == 0 {
+        m.flags_move(left_in_d2)
+        m.cpu.z.set(level_flag & 1 == 0)
+        m.charge(56)
+        m.sync(0x041F80)?
+        let interaction_flags_place = INTERACTION_FLAGS.address + 2
+        let interaction_flags_02 = read_byte(mut m, interaction_flags_place)
+        m.flags_move(interaction_flags_02)
+        m.charge(112)
+        if interaction_flags_02 == 0 {
+            m.charge(70)
+            return terrain_push_out_sideways(mut m)?
+        }
+        let left_in_d4 = m.cpu.d[4].byte()
+        m.charge(56 + 56)
+        if left_in_d4 <= 9 {
+            m.flags_cmp(left_in_d4, 9)
+            m.charge(70)
+            return terrain_push_out_sideways(mut m)?
+        }
+        m.charge(56)
+    } else {
+        m.charge(70)
+    }
+    let left_in_d2 = m.cpu.d[2].word()
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, at_a1, y.wrapping_add(left_in_d2))
+    level_object.Y_FRACTION.write(mut m, at_a1, 0x8000)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, at_a1)
+    m.flags_add(y, left_in_d2)
+    m.flags_move(velocity_y)
+    m.charge(112 + 112 + 84)
+    if velocity_y.to_i16() < 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.VELOCITY_Y.write(mut m, at_a1, 0)
+    m.flags_move(0u16)
+    m.charge(56 + 112 + 70 + 112)
+    m.rts()
+}

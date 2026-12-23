@@ -1,0 +1,12 @@
+namespace game
+
+pub fn player_floor_push_tile_dispatch_clear_launch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015BCE)?
+
+    let player = m.cpu.a[0].long()
+    let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+    player_object_layout.LAUNCH_FLAGS.write(mut m, player, launch_flags & 0xFE)
+    m.cpu.z.set(launch_flags & 1 == 0)
+    m.charge(140 + 112)
+    m.rts()
+}

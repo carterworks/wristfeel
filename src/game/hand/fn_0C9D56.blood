@@ -1,0 +1,13 @@
+namespace game
+
+pub fn channel_command_slot_7c_dispatch_extended(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D56)?
+
+    let at_a4 = m.cpu.a[4].long()
+    let item = read_byte(mut m, at_a4)
+    m.cpu.d[0].set_long(item.to_u32())
+    m.cpu.a[4].set_long(at_a4.wrapping_add(1))
+    m.flags_move(item)
+    m.charge(28 + 56)
+    channel_command_extended_dispatch(mut m)?
+}

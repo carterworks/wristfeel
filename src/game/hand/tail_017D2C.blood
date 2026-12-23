@@ -1,0 +1,95 @@
+namespace game
+
+priv const INTERACTION_MODE_BY_STATE_FRAMES: u32 = 0x017DB6
+
+pub fn player_state_pull_to_terrain(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x017D2C)?
+    let player = m.cpu.a[0].long()
+    let decay_frames = player_object_layout.DECAY_FRAMES.read(mut m, player)
+    m.charge(84)
+    if decay_frames != 0 {
+        player_object_layout.DECAY_FRAMES.write(mut m, player, decay_frames.wrapping_sub(1))
+        m.flags_sub(decay_frames, 1)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x017D36)
+    }
+    let level_effect_mode = LEVEL_EFFECT_MODE.read(mut m)
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    player_object_layout.STATE_FRAMES.write(mut m, player, state_frames.wrapping_add(1))
+    let state_frames_2 = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.flags_add(state_frames, 1)
+    m.flags_cmp(state_frames_2, 0x0A)
+    m.cpu.d[0].set_byte(level_effect_mode)
+    m.cpu.d[1].set_long(state_frames_2.to_u32())
+    m.charge(70 + 84 + 28 + 112 + 84 + 56)
+    if state_frames_2 <= 0x0A {
+        let at_a2 = INTERACTION_MODE_BY_STATE_FRAMES
+        let entry = at_a2.wrapping_add(sign_extended(state_frames_2.to_u16()))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_byte(listed)
+        m.cpu.a[2].set_long(at_a2)
+        m.flags_move(listed)
+        m.charge(56 + 84 + 98)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x017D5A)?
+    let listed = m.cpu.d[0].byte()
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    let new_interaction_mode = interaction_mode.wrapping_sub(listed)
+    player_object_layout.INTERACTION_MODE.write(mut m, player, new_interaction_mode)
+    m.flags_sub(interaction_mode, listed)
+    m.charge(112)
+    if new_interaction_mode.to_i8() < 0 {
+        player_object_layout.INTERACTION_MODE.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.OBJECT_SINE_OFFSET, 0x017D68)?
+    let player = m.cpu.a[0].long()
+    player_object_layout.X.write(mut m, player, m.cpu.d[1].word())
+    player_object_layout.Y.write(mut m, player, m.cpu.d[2].word())
+    OBJECT_HOTSPOT_X.write(mut m, m.cpu.d[1].word())
+    let left_in_d2 = m.cpu.d[2].word()
+    OBJECT_HOTSPOT_Y.write(mut m, left_in_d2)
+    m.flags_move(left_in_d2)
+    m.charge(84 + 84 + 112 + 112 + 140)
+    m.call(code.OBJECT_PROBE_FORWARD, 0x017D82)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+        m.flags_move(interaction_mode)
+        m.charge(56 + 84)
+        if interaction_mode != 0 {
+            m.charge(56 + 126)
+            m.call(code.PLAYER_SET_ANIMATION_BY_ANGLE, 0x017D90)?
+            m.charge(112)
+            return m.rts()
+        }
+        player_object_layout.STATE.write(mut m, player, 0x0B)
+        m.flags_move(0x0Bu8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let terrain_cell_value = TERRAIN_CELL_VALUE.read(mut m)
+    PULLED_TO_CELL_VALUE.write(mut m, terrain_cell_value)
+    let left_in_d5 = m.cpu.d[5].long()
+    m.flags_move(terrain_cell_value)
+    m.cpu.z.set(left_in_d5 & 0x8000 == 0)
+    m.charge(70 + 196 + 70)
+    if left_in_d5 & 0x8000 != 0 {
+        m.charge(56 + 140)
+        m.call(code.PLAYER_TILE_ATTRIBUTE_DISPATCH, 0x017DB0)?
+        m.charge(84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x017DB0)
+    }
+    player_object_layout.STATE.write(mut m, player, 0x0B)
+    m.flags_move(0x0Bu8)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,11 @@
+namespace game
+
+pub fn routine_578_dive_face_right(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0403D8)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    m.charge(140 + 70)
+    routine_578_draw(mut m)?
+}

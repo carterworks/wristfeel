@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_1a4_wait_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012718)?
+
+    let object = m.cpu.a[0].long()
+    let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
+    let new_countdown = countdown.wrapping_sub(1)
+    write_byte(mut m, object_slot.COUNTDOWN.of(object), new_countdown)
+    m.flags_sub(countdown, 1)
+    m.charge(112)
+    if new_countdown != 0 {
+        m.charge(70)
+        return routine_1a4_animate_and_draw(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(84 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x012726)
+}

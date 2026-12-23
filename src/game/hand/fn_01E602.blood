@@ -1,0 +1,26 @@
+namespace game
+
+priv const LIST_FOR_PLAY_STEP_01E602: u32 = 0x01E7D0
+priv const SCRIPT_01E602: u32 = 0x1F9C3C
+
+pub fn routine_b0_state_10_play_beside_b(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E602)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 != 0 {
+        m.cpu.a[1].set_long(LIST_FOR_PLAY_STEP_01E602)
+        m.charge(70 + 84)
+        return routine_b0_play_step(mut m)?
+    }
+    object_slot.SCRIPT.write(mut m, player, SCRIPT_01E602)
+    m.flags_move(SCRIPT_01E602)
+    m.charge(56 + 168 + 126)
+    m.call(code.ROUTINE_B0_INIT_BESIDE, 0x01E74C)?
+    m.cpu.a[1].set_long(LIST_FOR_PLAY_STEP_01E602)
+    m.charge(84)
+    routine_b0_play_step(mut m)?
+}

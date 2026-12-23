@@ -1,0 +1,61 @@
+namespace game
+
+pub fn routine_3b8_dispatch_state_or_free_parts(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x047522)?
+
+    let object = m.cpu.a[0].long()
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    let first_word = read_word(mut m, at_a3)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(84 + 56)
+    if first_word == 0 {
+        let state = level_object.STATE.read(mut m, object)
+        m.cpu.d[0].set_long(state.to_u32())
+        m.flags_move(state)
+        m.charge(70 + 28 + 84 + 98)
+        return m.jump(code.ROUTINE_3B8_STATE_00_INIT_WITH_PARTS.wrapping_add(sign_extended(state.to_u16())), 0x047584)
+    }
+    let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, object)
+    write_word(mut m, at_a3, signal_flags)
+    let next = object_slot.NEXT.read(mut m, object)
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.flags_move(signal_flags)
+    m.charge(56 + 112 + 84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x047538)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x047542)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x04754C)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x047556)?
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    m.flags_cmp(frame, 2)
+    m.cpu.d[0].set_byte(frame)
+    m.charge(84 + 56)
+    if frame != 2 {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_FREE, 0x04757C)?
+        m.charge(112)
+        return m.rts()
+    }
+    let next = object_slot.NEXT.read(mut m, object)
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x04756C)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x047576)?
+    m.charge(140)
+    m.call(code.OBJECT_FREE, 0x04757C)?
+    m.charge(112)
+    m.rts()
+}

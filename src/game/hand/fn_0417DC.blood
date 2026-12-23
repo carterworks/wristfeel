@@ -1,0 +1,66 @@
+namespace game
+
+pub fn terrain_slope_dispatch_slot_40_catch_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0417DC)?
+
+    m.cpu.d[0].set_byte(0x2D)
+    m.flags_move(0x2Du8)
+    m.charge(70 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x041A9E)?
+    let at_a1 = m.cpu.a[1].long()
+    level_object.STATE.write(mut m, at_a1, 0x20)
+    let state = level_object.STATE.read(mut m, at_a1)
+    level_object.STATE.write(mut m, at_a1, state | 0x80)
+    level_object.END_COUNTDOWN.write(mut m, at_a1, 0)
+    player_object_layout.TERRAIN.write(mut m, at_a1, 4)
+    let place_58 = at_a1.wrapping_add(0x58)
+    let byte_58 = read_byte(mut m, place_58)
+    write_byte(mut m, place_58, byte_58 | 2)
+    let place_59 = at_a1.wrapping_add(0x59)
+    let byte_59 = read_byte(mut m, place_59)
+    write_byte(mut m, place_59, byte_59 & 0xFD)
+    let player_death_latch = PLAYER_DEATH_LATCH.read(mut m)
+    PLAYER_DEATH_LATCH.write(mut m, player_death_latch | 1)
+    write_word(mut m, level_object.SUBPHASE.of(at_a1), 0x0C00)
+    m.flags_move(0x0C00u16)
+    m.charge(112 + 140 + 112 + 112 + 140 + 140 + 168 + 112)
+    m.sync(0x041AD0)?
+    let place_64 = at_a1.wrapping_add(0x64)
+    write_byte(mut m, place_64, 0)
+    let place_50 = at_a1.wrapping_add(0x50)
+    let byte_50 = read_byte(mut m, place_50)
+    write_byte(mut m, place_50, byte_50 & 0xFE)
+    let facing = object_slot.FACING.read(mut m, at_a1)
+    object_slot.FACING.write(mut m, at_a1, facing & 0xFB)
+    m.flags_move(0u8)
+    m.cpu.z.set(facing & 4 == 0)
+    m.charge(112 + 140 + 140)
+    if facing & 4 != 0 {
+        m.refresh_skip(112 + 140 + 140 + 56 + 56)
+        m.push(at_a1)
+        m.charge(56 + 56 + 56 + 140)
+        m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x041AEC)?
+        m.refresh_skip(56)
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_long(mut m, at_a7)
+        m.cpu.a[1].set_long(saved)
+        m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let at_a1 = m.cpu.a[1].long()
+    level_object.SLOT_ROW.write(mut m, at_a1, 0xA0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, m.cpu.a[0].long())
+    m.flags_move(0xA0u8)
+    m.cpu.z.set(touch_flags & 0x10 == 0)
+    m.charge(112 + 112)
+    if touch_flags & 0x10 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.SLOT_ROW.write(mut m, at_a1, 0xE0)
+    m.flags_move(0xE0u8)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

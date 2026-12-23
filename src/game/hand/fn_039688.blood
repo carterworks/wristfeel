@@ -1,0 +1,64 @@
+namespace game
+
+pub fn routine_4c8_state_44_hand_spin(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x039688)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let shifted_countdown_reload = (countdown_reload.to_i16() >> 1).to_u16()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let new_countdown = countdown.wrapping_sub(timer_limit)
+    m.cpu.d[0].set_word(shifted_countdown_reload)
+    m.cpu.d[1].set_word(timer_limit)
+    m.cpu.d[2].set_word(new_countdown)
+    m.cpu.a[1].set_long(sign_extended(sprite_record))
+    m.charge(70 + 84 + 84 + 42 + 14 + 84 + 84 + 28)
+    if new_countdown.to_i16() < 0 {
+        m.cpu.d[2].set_word(negated(new_countdown))
+        m.flags_sub(0u16, new_countdown)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(countdown, timer_limit)
+        m.charge(70)
+    }
+    m.sync(0x03A11C)?
+    let countdown = m.cpu.d[2].word()
+    m.charge(56)
+    if countdown.to_i16() > 0x1000 {
+        let new_timer_limit = timer_limit.wrapping_add(shifted_countdown_reload)
+        object_slot.TIMER_LIMIT.write(mut m, object, new_timer_limit)
+        m.cpu.d[1].set_word(new_timer_limit)
+        m.flags_add(timer_limit, shifted_countdown_reload)
+        m.flags_move(new_timer_limit)
+        m.charge(56 + 28 + 84 + 126)
+        m.call(code.ROUTINE_4C8_PLACE_PART_ON_OWNER, 0x03A12C)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A12C)
+    }
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, countdown)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, 0)
+    let at_a1 = sign_extended(sprite_record)
+    let place_1D = at_a1.wrapping_add(0x1D)
+    let byte_1D = read_byte(mut m, place_1D)
+    m.charge(70 + 140 + 112 + 112)
+    if byte_1D.to_i8() < -2 {
+        m.flags_cmp(byte_1D, 0xFE)
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_4C8_PLACE_PART_ON_OWNER, 0x03A156)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A156)
+    }
+    let place_1D = at_a1.wrapping_add(0x1D)
+    let byte_1D = read_byte(mut m, place_1D)
+    write_byte(mut m, place_1D, byte_1D.wrapping_add(1))
+    level_object.STATE.write(mut m, object, 0x38)
+    m.flags_add(byte_1D, 1)
+    m.flags_move(0x38u8)
+    m.charge(84 + 112 + 112 + 126)
+    m.call(code.ROUTINE_4C8_PLACE_PART_ON_OWNER, 0x03A156)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A156)
+}

@@ -1,0 +1,30 @@
+namespace game
+
+priv const LAUNCH_ANIMATE_STATES: u32 = 0x01EF72
+
+pub fn player_launch_animate_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01D5BA)?
+
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.charge(140 + 112)
+    if motion_flags & 1 != 0 {
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags | 0x80)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let launch_phase = player_object_layout.LAUNCH_PHASE.read(mut m, player)
+    let new_launch_phase = launch_phase & 0x7F
+    let scaled_launch_phase = new_launch_phase.to_u16() << 1
+    let scaled_launch_phase_2 = scaled_launch_phase << 1
+    let target = code.PLAYER_LAUNCH_ANIMATE_DISPATCH_LAUNCH_PHASE_00_ROLL_ANIMATE.wrapping_add(sign_extended(scaled_launch_phase_2))
+    m.cpu.d[0].set_long(scaled_launch_phase_2.to_u32())
+    m.cpu.a[1].set_long(LAUNCH_ANIMATE_STATES)
+    m.flags_add(scaled_launch_phase, scaled_launch_phase)
+    m.charge(56 + 28 + 84 + 28 + 28 + 98)
+    m.jump(target, 0x01D5DC)
+}

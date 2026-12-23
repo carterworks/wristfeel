@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_230_state_0c_burst_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049234)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.LAYER.write(mut m, object, 7)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x10)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x1F
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFF00)
+    let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    m.cpu.d[0].set_word(new_random_value)
+    m.charge(70 + 112 + 140 + 84 + 56 + 112 + 112)
+    if low_byte & 0x80 != 0 {
+        m.cpu.d[0].set_word(negated(new_random_value))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[0].word())
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(84 + 112)
+    routine_230_burst(mut m)?
+}

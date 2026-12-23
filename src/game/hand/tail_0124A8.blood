@@ -1,0 +1,20 @@
+namespace game
+
+pub fn scene_12_sprite_lists_and_spawns_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.SPRITE_LIST_BUILD_SECOND_THREE, 0x0124AE)?
+    m.charge(140)
+    m.call(code.SPRITE_LIST_BUILD_TWO_ENTRIES, 0x0124B4)?
+    m.charge(140)
+    m.call(code.SPRITE_LIST_BUILD_ENTRY_A, 0x0124BA)?
+    m.charge(140)
+    m.call(code.SPRITE_LIST_BUILD_ENTRY_B, 0x0124C0)?
+    m.charge(140)
+    m.call(code.SPRITE_LIST_BUILD_ENTRY_C, 0x0124C6)?
+    m.charge(126)
+    m.call(code.SCENE_12_SPAWN_ZONES_SCAN, 0x0124CA)?
+    m.charge(126)
+    m.call(code.SCENE_12_FLASH_UPDATE_BOTH, 0x0124CE)?
+    m.charge(112)
+    m.rts()
+}

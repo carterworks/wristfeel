@@ -1,0 +1,26 @@
+namespace game
+
+priv const ANIMATIONS_052C1A: u32 = 0x052C40
+
+pub fn routine_694_animate_at_random(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.RANDOM_NEXT_B, 0x052C20)?
+    let object = m.cpu.a[0].long()
+    let new_left_in_d0 = m.cpu.d[0].word() & 7
+    m.flags_move(new_left_in_d0)
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.charge(56)
+    if new_left_in_d0 == 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 2)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(84 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_052C1A)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x052C3A)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052C3A)
+}

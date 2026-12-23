@@ -1,0 +1,81 @@
+namespace game
+
+priv const LISTED_BY_DIFFICULTY_LEVEL: u32 = 0x03CFEA
+priv const LIST_FOR_OBJECT_PAIR_POSITION_PUBLISH: u32 = 0x03D002
+
+pub fn routine_5d8_state_08_choose_attack(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03CE1E)?
+
+    let object = m.cpu.a[0].long()
+    let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 6
+    let decompressor_saved_context_06 = read_word(mut m, decompressor_saved_context_place)
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    let wide_difficulty_level = difficulty_level.to_u16()
+    let scaled_difficulty_level = wide_difficulty_level << 3
+    let at_a3 = LISTED_BY_DIFFICULTY_LEVEL.wrapping_add(sign_extended(scaled_difficulty_level))
+    let entry = at_a3.wrapping_add(sign_extended(decompressor_saved_context_06))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(decompressor_saved_context_06.to_u32())
+    let formation_step = FORMATION_STEP.read(mut m)
+    m.cpu.d[0].set_byte(listed)
+    let listed = m.cpu.d[0].word()
+    m.cpu.d[1].set_long(scaled_difficulty_level.to_u32())
+    m.cpu.a[3].set_long(at_a3)
+    m.cpu.x.set(wide_difficulty_level >> 13 & 1 != 0)
+    m.flags_cmp(listed, formation_step)
+    m.charge(70 + 28 + 84 + 28 + 84 + 42 + 42 + 84 + 98 + 84)
+    m.sync(0x03CF92)?
+    if listed.to_i16() <= formation_step.to_i16() {
+        FORMATION_STEP.write(mut m, 0)
+        let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 6
+        let decompressor_saved_context_06 = read_word(mut m, decompressor_saved_context_place)
+        write_word(mut m, decompressor_saved_context_place, decompressor_saved_context_06.wrapping_add(1))
+        level_object.STATE.write(mut m, object, 0x0C)
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.flags_add(decompressor_saved_context_06, 1)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 112 + 112 + 112 + 70)
+        return m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03CFAA)
+    }
+    let x = level_object.X.read(mut m, object)
+    let x_2 = level_object.X.read(mut m, m.cpu.a[1].long())
+    let new_x = x.wrapping_sub(x_2)
+    m.flags_sub(x, x_2)
+    m.flags_cmp(new_x, 0xA0)
+    m.cpu.d[5].set_word(new_x)
+    m.charge(70 + 84 + 84 + 56)
+    if new_x.to_i16() > 0xA0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112 + 70)
+        return m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03CFC2)
+    }
+    m.cpu.a[2].set_long(LIST_FOR_OBJECT_PAIR_POSITION_PUBLISH)
+    m.charge(70 + 84)
+    while true {
+        m.sync(0x03CFCC)?
+        let hint_dma_block_place = HINT_DMA_BLOCK.address + 2
+        let hint_dma_block_02 = read_word(mut m, hint_dma_block_place)
+        let entry = m.cpu.a[2].long().wrapping_add(sign_extended(hint_dma_block_02))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_word(hint_dma_block_02)
+        m.cpu.d[0].set_byte(listed)
+        m.charge(84 + 98)
+        if listed.to_i8() < 0 {
+            let hint_dma_block_place = HINT_DMA_BLOCK.address + 2
+            write_word(mut m, hint_dma_block_place, 0)
+            m.flags_move(0u16)
+            m.charge(56 + 112 + 70)
+            continue
+        }
+        m.charge(70)
+        break
+    }
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), m.cpu.d[0].byte())
+    let hint_dma_block_place = HINT_DMA_BLOCK.address + 2
+    let hint_dma_block_02 = read_word(mut m, hint_dma_block_place)
+    write_word(mut m, hint_dma_block_place, hint_dma_block_02.wrapping_add(1))
+    m.flags_add(hint_dma_block_02, 1)
+    m.charge(84 + 112 + 70)
+    m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03CFE6)
+}

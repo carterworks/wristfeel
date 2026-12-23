@@ -1,0 +1,25 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_03B648: u32 = 0x1DDF8E
+priv const SPRITE_ART_03B648: u32 = 0x1BCBD8
+
+pub fn routine_598_state_0c_follow_body_and_hurt(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B648)?
+
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_598_PLACE_ON_BODY, 0x03B72E)?
+    m.charge(126)
+    m.call(code.ROUTINE_598_APPLY_POSE, 0x03B732)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x03B73E)?
+    m.charge(126)
+    m.call(code.ROUTINE_598_HURT_PLAYER_WITH_FIST, 0x03B742)?
+    m.cpu.d[2].set_long(SPRITE_ART_03B648)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_03B648)
+    m.flags_move(SPRITE_ART_03B648)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x03B754)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03B754)
+}

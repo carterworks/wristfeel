@@ -1,0 +1,151 @@
+namespace game
+
+priv const VELOCITY_X_05B712: u32 = 0x05B932
+
+pub fn level_object_slot_32_state_0c_count_bonus_into_score(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B712)?
+
+    let object = m.cpu.a[0].long()
+    let size_b = object_slot.SIZE_B.read(mut m, object)
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    m.flags_move(countdown)
+    m.cpu.d[0].set_word(countdown)
+    m.cpu.a[2].set_long(sign_extended(size_b))
+    m.charge(70 + 84 + 84)
+    if countdown.to_i16() >= 0 {
+        m.charge(84)
+        m.sync(0x05B81A)?
+        m.charge(56)
+        if countdown != 1 {
+            let at_a2 = sign_extended(size_b)
+            let place_1C = at_a2.wrapping_add(0x1C)
+            let byte_1C = read_byte(mut m, place_1C)
+            m.flags_move(byte_1C)
+            m.charge(56 + 84)
+            if byte_1C == 0 {
+                m.charge(70 + 112)
+                return m.rts()
+            }
+            let place_42 = at_a2.wrapping_add(0x42)
+            let long_42 = read_long(mut m, place_42)
+            m.cpu.d[0].set_long(long_42)
+            m.charge(84 + 112)
+            if long_42.to_i32() <= 0 {
+                let state = level_object.STATE.read(mut m, object)
+                level_object.STATE.write(mut m, object, state.wrapping_add(4))
+                write_long(mut m, object_slot.VELOCITY_X.of(object), VELOCITY_X_05B712)
+                m.flags_add(state, 4)
+                m.flags_move(VELOCITY_X_05B712)
+                m.charge(70 + 112 + 168 + 112)
+                return m.rts()
+            }
+            let place_42 = at_a2.wrapping_add(0x42)
+            write_long(mut m, place_42, 0)
+            m.flags_move(0u32)
+            m.charge(84 + 168)
+            m.sync(0x05B838)?
+            let divide_clocks = 7 * divu_cycles(long_42, 0x64)
+            let quotient = long_42 / 0x64
+            if quotient <= 0xFFFF {
+                m.cpu.d[0].set_long(quotient | long_42 % 0x64 << 16)
+                m.flags_move(quotient.to_u16())
+                m.refresh_skip(divide_clocks)
+            } else {
+                m.cpu.v.set(true)
+            }
+            m.charge(divide_clocks + 28)
+            m.sync(0x05B83C)?
+            let new_long = m.cpu.d[0].long() & 0xFFFF
+            m.cpu.d[0].set_long(new_long)
+            m.flags_move(new_long)
+            m.charge(112 + 140)
+            m.call(code.SCORE_ADD, 0x05B848)?
+            let object_2 = m.cpu.a[0].long()
+            let score = SCORE.read(mut m)
+            write_long(mut m, object_slot.VELOCITY_X.of(object_2), score)
+            m.cpu.d[0].set_long(score)
+            m.cpu.d[0].set_byte(0x34)
+            m.flags_move(0x34u8)
+            m.charge(112 + 112 + 56 + 140)
+            m.call(code.SOUND_COMMAND_PUSH, 0x05B85A)?
+            m.charge(70)
+            return m.jump(code.LEVEL_OBJECT_SLOT_32_DRAW_BONUS_ROW, 0x05B85A)
+        }
+        let at_a2 = sign_extended(size_b)
+        let place_42 = at_a2.wrapping_add(0x42)
+        let long_42 = read_long(mut m, place_42)
+        m.flags_move(long_42)
+        m.cpu.d[0].set_long(long_42)
+        m.charge(70 + 112)
+        if long_42.to_i32() <= 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+        m.cpu.d[1].set_long(velocity_x)
+        m.charge(56 + 112 + 42)
+        if velocity_x != long_42 {
+            write_long(mut m, object_slot.VELOCITY_X.of(object), long_42)
+            m.cpu.d[0].set_byte(0x5E)
+            m.flags_move(0x5Eu8)
+            m.charge(56 + 112 + 56 + 140)
+            m.call(code.SOUND_COMMAND_PUSH, 0x05B878)?
+            m.charge(70)
+            return m.jump(code.LEVEL_OBJECT_SLOT_32_DRAW_BONUS_ROW, 0x05B878)
+        }
+        let place_1E = at_a2.wrapping_add(0x1E)
+        write_word(mut m, place_1E, long_42.to_u16())
+        m.cpu.d[0].set_byte(0x34)
+        m.flags_move(0x34u8)
+        m.charge(70 + 84 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x05B8B6)?
+        let place_1C = m.cpu.a[2].long().wrapping_add(0x1C)
+        write_byte(mut m, place_1C, 0xFF)
+        m.charge(112)
+    } else {
+        m.charge(70)
+        m.sync(0x05B87C)?
+        let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+        m.cpu.d[0].set_long(velocity_x)
+        m.charge(112)
+        if velocity_x.to_i32() <= 0 {
+            let state = level_object.STATE.read(mut m, object)
+            level_object.STATE.write(mut m, object, state.wrapping_add(4))
+            write_long(mut m, object_slot.VELOCITY_X.of(object), VELOCITY_X_05B712)
+            m.flags_add(state, 4)
+            m.flags_move(VELOCITY_X_05B712)
+            m.charge(70 + 112 + 168 + 112)
+            return m.rts()
+        }
+        m.cpu.d[1].set_long(0xC8)
+        m.charge(56 + 84 + 98)
+        if velocity_x.to_i32() <= 0x07D0 {
+            m.cpu.d[1].set_long(0x64)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let value = m.cpu.d[1].long()
+        write_long(mut m, object_slot.VELOCITY_X.of(object), velocity_x.wrapping_sub(value))
+        let at_a2 = sign_extended(size_b)
+        let place_42 = at_a2.wrapping_add(0x42)
+        let long_42 = read_long(mut m, place_42)
+        let value = m.cpu.d[1].long()
+        let new_long_42 = long_42.wrapping_add(value)
+        let place_42 = at_a2.wrapping_add(0x42)
+        write_long(mut m, place_42, new_long_42)
+        m.cpu.d[0].set_long(new_long_42)
+        m.flags_add(long_42, value)
+        m.flags_move(new_long_42)
+        m.charge(56 + 112 + 112 + 56 + 112 + 70)
+        return m.jump(code.LEVEL_OBJECT_SLOT_32_DRAW_BONUS_ROW, 0x05B8A2)
+    }
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    write_long(mut m, object_slot.VELOCITY_X.of(object), VELOCITY_X_05B712)
+    m.flags_add(state, 4)
+    m.flags_move(VELOCITY_X_05B712)
+    m.charge(112 + 168 + 112)
+    m.rts()
+}

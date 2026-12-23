@@ -1,0 +1,24 @@
+namespace game
+
+pub fn player_state_throw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let grab_kind = player_object_layout.GRAB_KIND.read(mut m, m.cpu.a[0].long())
+    m.flags_move(grab_kind)
+    m.charge(84)
+    if grab_kind == 0 {
+        m.charge(70)
+        return player_throw_animate_on_ground(mut m)?
+    }
+    m.charge(56 + 126)
+    m.call(code.PLAYER_CARRY_HELD_OBJECT, 0x01E110)?
+    if !m.cpu.z.is_set() {
+        m.charge(70)
+        return player_throw_animate_on_ground(mut m)?
+    }
+    m.charge(56 + 126)
+    m.call(code.PLAYER_RELEASE_HELD_11C_OBJECT, 0x01E116)?
+    m.charge(126)
+    m.call(code.PLAYER_THROW_HELD_OBJECT, 0x01E11A)?
+    m.charge(126)
+    m.call(code.PLAYER_THROW_FINISH_HELD_OBJECT, 0x01E11E)?
+    player_throw_animate_on_ground(mut m)?
+}

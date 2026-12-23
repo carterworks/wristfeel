@@ -1,0 +1,51 @@
+namespace game
+
+pub fn routine_33c_drift_with_push_field(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04662C)?
+
+    let at_a0 = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, at_a0)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    m.flags_cmp(x, camera_x)
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 84)
+    if x.to_i16() <= camera_x.to_i16() {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x046636)
+    }
+    let size_a = object_slot.SIZE_A.read(mut m, at_a0)
+    let at_a1 = short_address(AREA_STATE_FLAGS).wrapping_add(sign_extended(size_a))
+    let first_byte = read_byte(mut m, at_a1)
+    m.flags_move(first_byte)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 56 + 112 + 56)
+    if first_byte == 0 {
+        let countdown = object_slot.COUNTDOWN.read(mut m, at_a0)
+        object_slot.VELOCITY_X.write(mut m, at_a0, countdown)
+        m.flags_move(countdown)
+        m.charge(56 + 140 + 70)
+        return routine_33c_drift_and_draw(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x046652)?
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let new_object_03f0_object = object_03f0_object.wrapping_add(0x40)
+    let entry = at_a0.wrapping_add(sign_extended(new_object_03f0_object))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_X.write(mut m, at_a0, listed)
+    let strength = area_push_field_layout.STRENGTH.read(mut m, AREA_PUSH_FIELD)
+    m.cpu.d[0].set_word(new_object_03f0_object)
+    m.charge(84 + 56 + 154 + 140)
+    if strength.to_i16() <= 0x0600 {
+        m.flags_add(object_03f0_object, 0x40)
+        m.flags_cmp(strength, 0x0600)
+        m.charge(70)
+        return routine_33c_drift_and_draw(mut m)?
+    }
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, at_a0)
+    object_slot.VELOCITY_X.write(mut m, at_a0, velocity_x.wrapping_add(velocity_x))
+    m.cpu.d[0].set_word(velocity_x)
+    m.flags_add(velocity_x, velocity_x)
+    m.charge(56 + 84 + 112)
+    routine_33c_drift_and_draw(mut m)?
+}

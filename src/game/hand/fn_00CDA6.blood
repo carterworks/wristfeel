@@ -1,0 +1,32 @@
+namespace game
+
+pub fn sprite_entry_set_dma_source(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00CDA6)?
+
+    let passed_d0 = m.cpu.d[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    dma_queue_entry.LENGTH_REGISTERS.write(mut m, at_a1, passed_d0)
+    let place_0B = at_a1.wrapping_add(0x0B)
+    let byte_0B = read_byte(mut m, place_0B)
+    let value = m.cpu.a[2].long().wrapping_add(sign_extended(m.cpu.d[7].word()))
+    let scaled_byte_0b = byte_0B.to_u16() << 1
+    let scaled_byte_0b_2 = scaled_byte_0b << 1
+    let entry = value.wrapping_add(sign_extended(scaled_byte_0b_2))
+    let listed = read_long(mut m, entry)
+    let place_before = m.cpu.a[7].long().wrapping_sub(4)
+    write_long(mut m, place_before, at_a1)
+    m.cpu.d[0].set_long(listed)
+    m.cpu.d[2].set_long(scaled_byte_0b_2.to_u32())
+    m.cpu.a[2].set_long(value)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_add(scaled_byte_0b, scaled_byte_0b)
+    m.flags_move(at_a1)
+    m.charge(112 + 28 + 84 + 84 + 28 + 28 + 126 + 84 + 140)
+    m.call(code.DMA_SOURCE_REGISTERS, 0x00CDC4)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    m.cpu.a[1].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.charge(84 + 112)
+    m.rts()
+}

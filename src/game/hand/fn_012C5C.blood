@@ -1,0 +1,41 @@
+namespace game
+
+priv const MUSIC_BY_AREA: u32 = 0x012C92
+
+pub fn scene_14_music_and_tempo_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012C5C)?
+
+    let level_area_index = LEVEL_AREA_INDEX.read(mut m)
+    let level_area_index_sounded = LEVEL_AREA_INDEX_SOUNDED.read(mut m)
+    m.flags_cmp(level_area_index, level_area_index_sounded)
+    m.cpu.d[0].set_byte(level_area_index)
+    m.charge(84 + 84)
+    if level_area_index == level_area_index_sounded {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    LEVEL_AREA_INDEX_SOUNDED.write(mut m, level_area_index)
+    let new_level_area_index = m.cpu.d[0].word() & 7
+    let entry = MUSIC_BY_AREA.wrapping_add(sign_extended(new_level_area_index))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_level_area_index)
+    m.cpu.d[0].set_byte(listed)
+    m.flags_move(listed)
+    m.charge(56 + 84 + 56 + 98 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x012C78)?
+    let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+    m.charge(112)
+    if game_option_flags & 4 == 0 {
+        m.cpu.z.set(game_option_flags & 4 == 0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let tempo = sound_state_layout.TEMPO.read(mut m, SOUND_STATE)
+    let shifted_tempo = (tempo.to_i8() >> 1).to_u8()
+    sound_state_layout.TEMPO.write(mut m, SOUND_STATE, shifted_tempo)
+    m.cpu.d[0].set_byte(shifted_tempo)
+    m.cpu.x.set(tempo & 1 != 0)
+    m.flags_move(shifted_tempo)
+    m.charge(84 + 112 + 42 + 14 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,50 @@
+namespace game
+
+priv const LISTED_BY_ROUTINE_SCRATCH: u32 = 0x038028
+
+pub fn routine_2dc_guard_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037FD2)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.a[1].set_long(sign_extended(sprite_record))
+    m.charge(84 + 112)
+    if touch_flags & 1 != 0 {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 6)
+        m.charge(56 + 112 + 70)
+        return routine_2dc_reset_script_and_animate(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    let at_a1 = sign_extended(sprite_record)
+    let script = read_byte(mut m, object_slot.SCRIPT.of(at_a1))
+    m.flags_cmp(script, 2)
+    m.charge(70 + 112 + 112)
+    if script == 2 {
+        m.charge(70)
+        return routine_2dc_reset_script_and_animate(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x037FF6)?
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 7
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70)
+        return routine_2dc_reset_script_and_animate(mut m)?
+    }
+    let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, routine_scratch.wrapping_add(1))
+    let routine_scratch_2 = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    m.cpu.d[0].set_byte(routine_scratch_2)
+    let new_routine_scratch = m.cpu.d[0].word() & 0x1F
+    let entry = LISTED_BY_ROUTINE_SCRATCH.wrapping_add(sign_extended(new_routine_scratch))
+    let listed = read_byte(mut m, entry)
+    let place_09 = at_a1.wrapping_add(9)
+    write_byte(mut m, place_09, listed)
+    m.cpu.d[0].set_word(new_routine_scratch)
+    m.flags_add(routine_scratch, 1)
+    m.charge(56 + 112 + 84 + 56 + 154)
+    routine_2dc_reset_script_and_animate(mut m)?
+}

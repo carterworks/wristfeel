@@ -1,0 +1,65 @@
+namespace game
+
+priv const ANIMATIONS_BY_AIM: u32 = 0x01B400
+priv const ANIMATIONS_BY_AIM_ON_OTHER_SIDE: u32 = 0x01B420
+priv const ANIMATIONS_01B3A2: u32 = 0x01EF72
+
+pub fn player_animate_shooting_star(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01B3A2)?
+
+    let player = m.cpu.a[0].long()
+    let side_flags = rotating_object.SIDE_FLAGS.read(mut m, player)
+    m.cpu.a[1].set_long(ANIMATIONS_BY_AIM)
+    m.charge(84 + 112)
+    if side_flags & 1 != 0 {
+        m.cpu.a[1].set_long(ANIMATIONS_BY_AIM_ON_OTHER_SIDE)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+    let shifted_aim_angle = aim_angle.wrapping_add(0x10).to_u16() >> 5
+    let scaled_aim_angle = shifted_aim_angle << 1
+    let scaled_aim_angle_2 = scaled_aim_angle << 1
+    let at_a1 = m.cpu.a[1].long()
+    let entry = at_a1.wrapping_add(sign_extended(scaled_aim_angle_2))
+    let listed = read_word(mut m, entry)
+    object_slot.ANIMATION.write(mut m, player, listed)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    m.cpu.d[0].set_long(scaled_aim_angle_2.to_u32())
+    m.flags_add(scaled_aim_angle, scaled_aim_angle)
+    m.flags_move(listed)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(28 + 84 + 56 + 42 + 70 + 28 + 28 + 154 + 140)
+    m.sync(0x01B3D2)?
+    let entry = at_a1.wrapping_add(sign_extended(scaled_aim_angle_2)).wrapping_add(2)
+    let listed = read_byte(mut m, entry)
+    m.charge(98)
+    if listed != 0 {
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags | 0x80)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xBF)
+    let entry = at_a1.wrapping_add(sign_extended(scaled_aim_angle_2)).wrapping_add(3)
+    let listed = read_byte(mut m, entry)
+    m.flags_move(listed)
+    m.charge(140 + 98)
+    if listed != 0 {
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags | 0x40)
+        m.cpu.z.set(flags & 0x40 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_01B3A2)
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE, 0x01B3FC)?
+    m.charge(70)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01B3FC)
+}

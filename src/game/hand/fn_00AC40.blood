@@ -1,0 +1,22 @@
+namespace game
+
+pub fn scene_11_script_step_20_wait_for_player_to_leave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00AC40)?
+
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(y, 0)
+    m.charge(70 + 112)
+    if y.to_i16() < 0 {
+        SCENE_PHASE.write(mut m, 6)
+        m.flags_move(6u16)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(70 + 56 + 126)
+    m.call(code.CAMERA_UPDATE_PLAYER, 0x00B008)?
+    m.cpu.d[0].set_word(0x10)
+    m.flags_move(0x10u16)
+    m.charge(56 + 70)
+    m.jump(code.PLANE_B_SCROLL_BY_CAMERA_RATIO, 0x00B00C)
+}

@@ -1,0 +1,69 @@
+namespace game
+
+pub fn routine_5a4_state_14_seek_ball(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BEFC)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.FRAME.write(mut m, object, 1)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let at_a5 = sign_extended(object_03f0_object)
+    let state = level_object.STATE.read(mut m, at_a5)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let low_byte_of_state = new_state.to_u8()
+    m.flags_cmp(low_byte_of_state, 8)
+    m.cpu.d[0].set_word(new_state)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(70 + 112 + 112 + 84 + 84 + 56 + 56)
+    if low_byte_of_state != 8 {
+        m.charge(56)
+        m.sync(0x03C048)?
+        let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, at_a5)
+        m.flags_move(signal_flags)
+        m.charge(84)
+        if signal_flags == 0 {
+            level_object.STATE.write(mut m, object, 9)
+            write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+            m.flags_move(0u32)
+            m.charge(56 + 112 + 168 + 70)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C05C)
+        }
+        let swing_arm_pivot_x = read_byte(mut m, SWING_ARM_PIVOT_X.address)
+        m.cpu.z.set(swing_arm_pivot_x & 1 == 0)
+        m.charge(70 + 112)
+        if swing_arm_pivot_x & 1 == 0 {
+            level_object.STATE.write(mut m, object, 3)
+            m.flags_move(3u8)
+            m.charge(56 + 112 + 70)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C06E)
+        }
+        m.charge(70 + 126)
+        m.call(code.OBJECT_SET_VELOCITY_X_TOWARD_OBJECT_X_FIXED, 0x03C076)?
+        let object_2 = m.cpu.a[0].long()
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object_2)
+        m.flags_move(velocity_x)
+        m.charge(84)
+        if velocity_x != 0 {
+            m.charge(70 + 70)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C08E)
+        }
+        let swing_arm_pivot_x = read_byte(mut m, SWING_ARM_PIVOT_X.address)
+        write_byte(mut m, SWING_ARM_PIVOT_X.address, swing_arm_pivot_x & 0xFD)
+        m.cpu.z.set(swing_arm_pivot_x & 2 == 0)
+        m.charge(56 + 140)
+        if swing_arm_pivot_x & 2 == 0 {
+            m.charge(70 + 70)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C08E)
+        }
+        level_object.STATE.write(mut m, object_2, 2)
+        m.flags_move(2u8)
+        m.charge(56 + 112 + 70)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C08A)
+    }
+    level_object.STATE.write(mut m, object, 9)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    m.flags_move(0u32)
+    m.charge(70 + 112 + 168 + 70)
+    m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C05C)
+}

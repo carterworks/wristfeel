@@ -1,0 +1,24 @@
+namespace game
+
+pub fn routine_4c4_ricochet_off_top_or_bottom(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, negated(velocity_y))
+    m.cpu.d[0].set_byte(0x5E)
+    m.flags_sub(0u16, velocity_y)
+    m.flags_move(0x5Eu8)
+    m.charge(112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x038A22)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x0100)
+    m.charge(112)
+    if blink_mask.to_i16() < 0x0100 {
+        m.charge(70 + 70)
+        return routine_4c4_animate_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 70)
+    routine_4c4_animate_and_draw(mut m)?
+}

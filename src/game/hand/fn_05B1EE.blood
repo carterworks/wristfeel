@@ -1,0 +1,51 @@
+namespace game
+
+pub fn level_scene_object_circle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B1EE)?
+
+    let object = m.cpu.a[0].long()
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), timer_limit | 1)
+    m.charge(140)
+    if timer_limit & 1 == 0 {
+        write_word(mut m, object_slot.FACING.of(object), 0)
+        let x = level_object.X.read(mut m, object)
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, x)
+        let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, countdown_reload.wrapping_sub(8))
+        let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, countdown_reload.wrapping_sub(8))
+        let y = level_object.Y.read(mut m, object)
+        object_slot.COUNTDOWN.write(mut m, object, y)
+        m.flags_sub(countdown_reload, 8)
+        m.flags_move(y)
+        m.charge(56 + 112 + 140 + 112 + 112 + 140)
+    } else {
+        m.cpu.z.set(timer_limit & 1 == 0)
+        m.charge(70)
+    }
+    m.sync(0x05B210)?
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(4)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.cpu.d[0].set_word(new_facing)
+    m.flags_sub(facing, 4)
+    m.flags_move(new_facing)
+    m.charge(84 + 28 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x05B220)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d1 = (m.cpu.d[1].word().to_i16() >> 3).to_u16()
+    let shifted_left_in_d2 = (m.cpu.d[2].word().to_i16() >> 2).to_u16()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let new_left_in_d1 = shifted_left_in_d1.wrapping_add(countdown_reload)
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let new_left_in_d2 = shifted_left_in_d2.wrapping_add(countdown)
+    level_object.X.write(mut m, object, new_left_in_d1)
+    level_object.Y.write(mut m, object, new_left_in_d2)
+    m.cpu.d[1].set_word(new_left_in_d1)
+    m.cpu.d[2].set_word(new_left_in_d2)
+    m.flags_add(shifted_left_in_d2, countdown)
+    m.flags_move(new_left_in_d2)
+    m.charge(42 + 42 + 42 + 28 + 84 + 84 + 84 + 84 + 70)
+    m.jump(0x05B11E, 0x05B234)
+}

@@ -1,0 +1,78 @@
+namespace game
+
+priv const ANIMATIONS_05728A: u32 = 0x0594DA
+
+pub fn level_object_slot_2_state_04_fall_towards_centre(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05728A)?
+
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_cmp(velocity_y, 0x0280)
+    m.cpu.d[0].set_word(velocity_y)
+    m.charge(70 + 84 + 56)
+    if velocity_y.to_i16() < 0x0280 {
+        object_slot.STATE_SCRATCH_B.write(mut m, object, 0)
+        object_slot.STATE_SCRATCH.write(mut m, object, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.OBJECT_ACCELERATE_AND_MOVE, 0x0572F0)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[3].set_long(0x78)
+    m.cpu.d[4].set_word(0x0130)
+    m.flags_move(0x0130u16)
+    m.charge(84 + 84 + 28 + 56 + 126)
+    m.call(code.SQUARED_DISTANCE, 0x057302)?
+    let object = m.cpu.a[0].long()
+    let left_in_d1 = m.cpu.d[1].long()
+    m.flags_cmp(left_in_d1, 0x4000)
+    m.charge(98)
+    if left_in_d1.to_i32() <= 0x4000 {
+        object_slot.ANIMATION.write(mut m, object, 2)
+        let tile_base = object_slot.TILE_BASE.read(mut m, object)
+        object_slot.TILE_BASE.write(mut m, object, tile_base | 0x6000)
+        object_slot.VELOCITY_Y.write(mut m, object, 0x0280)
+        object_slot.VELOCITY_X.write(mut m, object, 0xFD80)
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        m.cpu.d[0].set_word(0x6000)
+        m.charge(56 + 112 + 56 + 112 + 112 + 112 + 84)
+        if sprite_record.to_i16() < 0 {
+            let flags = object_slot.FLAGS.read(mut m, object)
+            object_slot.FLAGS.write(mut m, object, flags | 0x10)
+            let sprite_record_2 = object_slot.SPRITE_RECORD.read(mut m, object)
+            object_slot.SPRITE_RECORD.write(mut m, object, negated(sprite_record_2))
+            m.flags_sub(0u16, sprite_record_2)
+            m.charge(56 + 140 + 112)
+        } else {
+            m.flags_move(sprite_record)
+            m.charge(70)
+        }
+        m.sync(0x057334)?
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        let left_in_d1 = m.cpu.d[1].word()
+        m.flags_cmp(left_in_d1, sprite_record)
+        m.charge(84)
+        if left_in_d1.to_i16() <= sprite_record.to_i16() {
+            object_slot.BLINK_MASK.write(mut m, object, 8)
+            level_object.STATE.write(mut m, object, 8)
+            m.flags_move(8u8)
+            m.charge(56 + 112 + 112 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_05728A)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x057354)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x057354)
+}

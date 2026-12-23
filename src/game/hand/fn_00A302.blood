@@ -1,0 +1,48 @@
+namespace game
+
+priv const SCREEN_X_00A302: u32 = 0x040000
+
+pub fn scene_2_script_step_04_lower_floor_limit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A302)?
+
+    m.cpu.d[0].set_word(0x2C)
+    m.flags_move(0x2Cu16)
+    m.charge(70 + 56 + 126)
+    m.call(code.PLANE_B_SCROLL_BY_CAMERA_RATIO, 0x00A334)?
+    let camera_max_y = read_word(mut m, CAMERA_MAX_Y.address)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 112)
+    if camera_max_y.to_i16() <= 0x0300 {
+        SCENE_2_STEP.write(mut m, 2)
+        let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+        LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+        OBJECT_LIMIT_X_MAX.write(mut m, 0x0290)
+        OBJECT_LIMIT_X_MIN.write(mut m, 0x03B0)
+        write_word(mut m, CAMERA_MIN_X.address, 0x0280)
+        write_word(mut m, CAMERA_MAX_X.address, 0x0280)
+        m.flags_add(level_script_step, 1)
+        m.flags_move(0x0280u16)
+        m.charge(70 + 112 + 112 + 112 + 112 + 112 + 112 + 112)
+        return m.rts()
+    }
+    write_word(mut m, CAMERA_MAX_Y.address, camera_max_y.wrapping_sub(1))
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    m.flags_sub(camera_max_y, 1)
+    m.flags_cmp(camera_x, 0x0280)
+    m.charge(56 + 112 + 112)
+    if camera_x.to_i16() >= 0x0280 {
+        m.charge(70 + 70)
+        return m.jump(code.CAMERA_UPDATE_PLAYER, 0x00A372)
+    }
+    CAMERA_DX.write(mut m, SCREEN_X_00A302)
+    CAMERA_DY.write(mut m, 0xFFFF_0000)
+    m.flags_move(0xFFFF_0000u32)
+    m.charge(56 + 168 + 168 + 126)
+    m.call(code.CAMERA_ADVANCE, 0x00A360)?
+    m.cpu.d[0].set_word(0xC000)
+    m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+    m.flags_move(0xC000u16)
+    m.charge(56 + 56 + 56 + 84)
+    m.jump(code.PLANE_SCROLL_UPDATE, 0x00A36C)
+}

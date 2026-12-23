@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_310_state_04_wait_to_grab_leader(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E094)?
+
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    m.cpu.d[1].set_long(sign_extended(spawn_screen_x))
+    m.cpu.d[2].set_long(sign_extended(spawn_screen_y))
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(70 + 56 + 56 + 112 + 140)
+    m.call(code.GRAB_TARGET_IN_REACH, 0x04E18A)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        write_long(mut m, object_slot.SIZE_A.of(object), 0x0A10_0C06)
+        m.flags_move(0x0A10_0C06u32)
+        m.charge(70 + 168 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04E1C6)
+    }
+    m.charge(56)
+    m.sync(0x04E18E)?
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 1)
+    let at_a1 = m.cpu.a[1].long()
+    object_slot.COUNTDOWN.write(mut m, at_a1, object.to_u16())
+    level_object.STATE.write(mut m, at_a1, 0x16)
+    let place_3B = at_a1.wrapping_add(0x3B)
+    write_byte(mut m, place_3B, 0x10)
+    level_object.STATE.write(mut m, object, 0x0C)
+    let subphase = read_word(mut m, level_object.SUBPHASE.of(object))
+    let at_a1 = sign_extended(subphase)
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(at_a1), 1)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(1u8)
+    m.charge(140 + 140 + 84 + 112 + 112 + 112 + 84 + 112 + 70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04E1C6)
+}

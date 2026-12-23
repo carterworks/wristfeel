@@ -1,0 +1,51 @@
+namespace game
+
+priv const LIST_FOR_NUMBER_PRINT_LONG_05B71A: u32 = 0x05B930
+
+pub fn level_object_slot_32_state_14_clear_rows(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B71A)?
+
+    let object = m.cpu.a[0].long()
+    let spawn_delay = spawner_object.SPAWN_DELAY.read(mut m, object)
+    let new_spawn_delay = spawn_delay.wrapping_sub(1)
+    spawner_object.SPAWN_DELAY.write(mut m, object, new_spawn_delay)
+    m.charge(70 + 112)
+    if new_spawn_delay.to_i16() >= 0 {
+        m.flags_sub(spawn_delay, 1)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    spawner_object.SPAWN_DELAY.write(mut m, object, 0)
+    let spawn_count = spawner_object.SPAWN_COUNT.read(mut m, object)
+    let scaled_spawn_count = spawn_count << 3
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_word(scaled_spawn_count.wrapping_add(x))
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[4].set_word(0xC000)
+    m.cpu.d[5].set_word(0xC780)
+    m.cpu.d[6].set_long(1)
+    m.cpu.a[2].set_long(LIST_FOR_NUMBER_PRINT_LONG_05B71A)
+    m.flags_add(scaled_spawn_count, x)
+    m.flags_move(1u32)
+    m.charge(70 + 112 + 84 + 56 + 42 + 42 + 84 + 84 + 56 + 56 + 28 + 140)
+    m.call(code.NUMBER_PRINT_LONG, 0x05B916)?
+    let object = m.cpu.a[0].long()
+    let spawn_count = spawner_object.SPAWN_COUNT.read(mut m, object)
+    spawner_object.SPAWN_COUNT.write(mut m, object, spawn_count.wrapping_add(1))
+    let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+    let spawn_count_3 = spawner_object.SPAWN_COUNT.read(mut m, object)
+    let entry = velocity_x.wrapping_add(sign_extended(spawn_count_3))
+    let listed = read_byte(mut m, entry)
+    m.flags_add(spawn_count, 1)
+    m.flags_move(listed)
+    m.cpu.d[1].set_word(spawn_count_3)
+    m.cpu.a[2].set_long(velocity_x)
+    m.charge(112 + 112 + 84 + 98)
+    if listed.to_i8() >= 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_FREE, 0x05B92A)
+}

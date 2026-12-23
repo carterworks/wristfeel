@@ -1,0 +1,42 @@
+namespace game
+
+pub fn routine_284_slot_04_watch_partner(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0494E4)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let at_a1 = short_address(LEVEL_EVENT_LATCH.address).wrapping_add(sign_extended(substate.to_u16()))
+    let first_byte = read_byte(mut m, at_a1)
+    m.flags_cmp(first_byte, 1)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 56 + 28 + 84 + 56 + 84)
+    if first_byte.to_i8() < 1 {
+        m.charge(70 + 70)
+        return routine_27c_lean_out_start(mut m)?
+    }
+    m.charge(56)
+    if first_byte != 1 {
+        let facing = read_word(mut m, object_slot.FACING.of(object))
+        level_object.X.write(mut m, object, facing)
+        let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+        level_object.Y.write(mut m, object, delay_frames)
+        m.flags_move(delay_frames)
+        m.charge(56 + 140 + 140 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x049574)
+    }
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 4)
+    m.cpu.z.set(touch_flags & 4 == 0)
+    m.charge(70 + 70 + 140)
+    m.sync(0x0495AC)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    level_object.STATE.write(mut m, object, 0x0C)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, 0)
+    object_slot.TIMER.write(mut m, object, 0)
+    m.charge(140 + 112 + 168 + 112 + 112 + 112)
+    routine_284_strike_dispatch(mut m)?
+}

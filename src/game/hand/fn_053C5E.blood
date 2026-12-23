@@ -1,0 +1,34 @@
+namespace game
+
+pub fn routine_100_state_04_follow_and_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053C5E)?
+
+    let object = m.cpu.a[0].long()
+    let next = object_slot.NEXT.read(mut m, object)
+    let x = level_object.X.read(mut m, object)
+    let at_a2 = sign_extended(next)
+    let place_20 = at_a2.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a2.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let place_02 = at_a2.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xFD)
+    m.cpu.a[2].set_long(at_a2)
+    m.flags_move(y)
+    m.cpu.z.set(byte_02 & 2 == 0)
+    m.charge(70 + 84 + 140 + 140 + 140 + 126)
+    m.call(code.ROUTINE_104_TEST_ACTIVE, 0x053D08)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        let next = object_slot.NEXT.read(mut m, object)
+        m.cpu.a[2].set_long(sign_extended(next))
+        m.charge(56 + 84 + 70)
+        return routine_104_blink_slowly(mut m)?
+    }
+    let next = object_slot.NEXT.read(mut m, object)
+    m.cpu.a[2].set_long(sign_extended(next))
+    m.charge(70 + 84 + 70)
+    routine_104_blink_quickly(mut m)?
+}

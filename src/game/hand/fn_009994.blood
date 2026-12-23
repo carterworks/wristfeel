@@ -1,0 +1,52 @@
+namespace game
+
+priv const HINT_PALETTE: u32 = 0xA0B6
+
+pub fn level_object_spawn_script_slot_1a_scene_6_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x009994)?
+
+    m.charge(140)
+    m.call(0x046D34, 0x00999A)?
+    SCENE_3_REPEAT_COUNT.write(mut m, 0)
+    SCENE_3_DONE_FLAG.write(mut m, 0)
+    OBJECT_03F0_PASS_COUNT.write(mut m, 0)
+    let current_object_place = CURRENT_OBJECT.address + 1
+    write_byte(mut m, current_object_place, 0)
+    SCENE_3_MOVED_ONCE.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 112 + 112 + 112)
+    m.sync(0x0099B8)?
+    let act_parameter_bytes_place = ACT_PARAMETER_BYTES.address + 1
+    write_byte(mut m, act_parameter_bytes_place, 0)
+    write_word(mut m, GAMEPLAY_SHARED_VALUE.address, 0x0210)
+    VIEW_ROW_SCROLL.write(mut m, 0)
+    VIEW_ROW_SPEED_MASK.write(mut m, 7)
+    m.flags_move(7u16)
+    m.charge(112 + 112 + 112 + 112 + 126)
+    m.call(0x0094AA, 0x0099D4)?
+    m.cpu.d[5].set_word(0x1F)
+    m.cpu.a[0].set_long(HINT_PALETTE)
+    m.cpu.a[1].set_long(short_address(HINT_PALETTE_BUFFER))
+    m.flags_move(0x1Fu16)
+    m.charge(84 + 56 + 56)
+    while true {
+        m.sync(0x0099E2)?
+        let at_a0 = m.cpu.a[0].long()
+        let item = read_long(mut m, at_a0)
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, item)
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(140)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

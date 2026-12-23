@@ -1,0 +1,12 @@
+namespace game
+
+pub fn routine_2c_pick_pose_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.ROUTINE_2C_POSE_FROM_OWNER_ANGLE, 0x0168EE)?
+    m.charge(140)
+    m.call(code.DMA_UPLOAD_B_REQUEST, 0x0168F4)?
+    m.charge(140)
+    m.call(code.OBJECT_DRAW_LIST_ADD, 0x0168FA)?
+    m.charge(112)
+    m.rts()
+}

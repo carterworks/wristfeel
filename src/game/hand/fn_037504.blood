@@ -1,0 +1,40 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_037504: u32 = 0x1DDF46
+priv const SPRITE_ART_037504: u32 = 0x1A0432
+
+pub fn routine_2e8_run_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037504)?
+
+    let object = m.cpu.a[0].long()
+    let at_a3 = m.cpu.a[3].long()
+    let first_word = read_word(mut m, at_a3)
+    m.charge(56)
+    if first_word != 0 {
+        m.flags_move(first_word)
+        m.charge(56 + 70)
+        return guard_object_free_with_parts(mut m)?
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_add(1))
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_add(blink_mask, 1)
+    m.charge(70 + 112 + 84)
+    if contact_countdown == 0 {
+        level_object.STATE.write(mut m, object, 0x18)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    let target = code.ROUTINE_2E8_STATE_00_INIT.wrapping_add(sign_extended(state.to_u16()))
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(28 + 84 + 154)
+    m.call(target, 0x037526)?
+    m.cpu.d[2].set_long(SPRITE_ART_037504)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_037504)
+    m.flags_move(SPRITE_ART_037504)
+    m.charge(84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x037532)
+}

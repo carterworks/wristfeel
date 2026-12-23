@@ -1,0 +1,12 @@
+namespace game
+
+pub fn scene_palette_update_slot_00_scene_2(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010910)?
+
+    m.charge(126)
+    m.call(code.SCENE_PALETTE_UPDATE_IN_MIDDLE_PART, 0x010914)?
+    m.charge(126)
+    m.call(code.SCENE_PALETTE_UPDATE_WATER_LINE, 0x010918)?
+    m.charge(112)
+    m.rts()
+}

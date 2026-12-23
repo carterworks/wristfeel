@@ -1,0 +1,35 @@
+namespace game
+
+pub fn player_probe_terrain_for_debug(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01FFBC)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[7].set_word(0x0D)
+    m.flags_move(0x0Du16)
+    m.charge(84 + 84 + 56 + 126)
+    m.call(code.TERRAIN_CELL_PROBE, 0x01FFCC)?
+    let terrain_cell_value = TERRAIN_CELL_VALUE.read(mut m)
+    DEBUG_PROBE_CELL_VALUE.write(mut m, terrain_cell_value)
+    let new_terrain_cell_value = terrain_cell_value & 0x01FF
+    let tilemap_base = TILEMAP_BASE.read(mut m)
+    let entry = tilemap_base.wrapping_add(sign_extended(new_terrain_cell_value))
+    let listed = read_byte(mut m, entry)
+    DEBUG_PROBE_TERRAIN_CLASS.write(mut m, listed.to_u16())
+    let scaled_terrain_cell_value = new_terrain_cell_value << 1
+    let entry = short_address(TILEMAP_TILE_ATTRIBUTES).wrapping_add(sign_extended(scaled_terrain_cell_value))
+    let listed_tilemap_tile_attributes = read_word(mut m, entry)
+    DEBUG_PROBE_TILE_ATTRIBUTES.write(mut m, listed_tilemap_tile_attributes)
+    m.cpu.d[0].set_word(scaled_terrain_cell_value)
+    m.cpu.d[1].set_long(listed.to_u32())
+    m.cpu.d[5].set_word(listed_tilemap_tile_attributes)
+    m.cpu.a[1].set_long(TERRAIN_CELL_ADDRESS.address)
+    m.cpu.a[2].set_long(short_address(TILEMAP_TILE_ATTRIBUTES))
+    m.flags_add(new_terrain_cell_value, new_terrain_cell_value)
+    m.flags_move(listed_tilemap_tile_attributes)
+    m.charge(84 + 112 + 84 + 56 + 112 + 28 + 98 + 84 + 28 + 56 + 98 + 84 + 112)
+    m.rts()
+}

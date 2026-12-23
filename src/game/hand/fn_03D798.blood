@@ -1,0 +1,44 @@
+namespace game
+
+pub fn routine_5d8_check_player_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D798)?
+
+    let object = m.cpu.a[0].long()
+    let formation_grab_state = FORMATION_GRAB_STATE.read(mut m)
+    m.flags_move(formation_grab_state)
+    m.charge(84)
+    if formation_grab_state.to_i16() < 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, object)
+    m.flags_move(signal_flags)
+    m.charge(56 + 84)
+    if signal_flags == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010000)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 196 + 112 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x03D7BA)?
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let state = object_slot.STATE.read(mut m, object)
+    object_slot.COUNTDOWN.write(mut m, object, state)
+    level_object.STATE.write(mut m, object, 0x0D)
+    let object_pointer_pair = OBJECT_POINTER_PAIR.read(mut m)
+    NEXT_OBJECT_POINTER_PAIR.write(mut m, object_pointer_pair)
+    OBJECT_POINTER_PAIR.write(mut m, 0x0C08_0C0C)
+    m.cpu.d[0].set_long(object_pointer_pair)
+    m.flags_move(0x0C08_0C0Cu32)
+    m.charge(56 + 140 + 112 + 112 + 112 + 168 + 112)
+    m.rts()
+}

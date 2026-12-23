@@ -1,0 +1,18 @@
+namespace game
+
+pub fn scene_8_script_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A7EE)?
+
+    let object_draw_enable = read_word(mut m, OBJECT_DRAW_ENABLE.address)
+    let player_action_state = PLAYER_ACTION_STATE.read(mut m)
+    let scaled_player_action_state = player_action_state << 1
+    let scaled_player_action_state_2 = scaled_player_action_state << 1
+    let target = code.SCENE_8_PLAYER_ACTION_STATE_00_WAIT_FOR_PLAYER_X.wrapping_add(sign_extended(scaled_player_action_state_2))
+    m.cpu.d[0].set_word(scaled_player_action_state_2)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.cpu.a[2].set_long(short_address(PLANE_B_MAX_X.address))
+    m.cpu.a[5].set_long(sign_extended(object_draw_enable))
+    m.flags_add(scaled_player_action_state, scaled_player_action_state)
+    m.charge(56 + 56 + 84 + 84 + 28 + 28 + 98)
+    m.jump(target, 0x00A802)
+}

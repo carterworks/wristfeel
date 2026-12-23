@@ -1,0 +1,62 @@
+namespace game
+
+pub fn hint_palette_split_schedule(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00D56E)?
+
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[1].set_word(0xDE)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[1].set_word(0xEE)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    HINT_PALETTE_PENDING.write(mut m, 1)
+    SOUND_DRIVER_HOLD.write(mut m, 1)
+    let scene_3_moving_y = SCENE_3_MOVING_Y.read(mut m)
+    m.cpu.d[0].set_word(scene_3_moving_y)
+    m.charge(112 + 112 + 84)
+    if scene_3_moving_y == 0 {
+        m.charge(70)
+        return hint_palette_split_cancel(mut m)?
+    }
+    m.flags_move(scene_3_moving_y)
+    m.charge(56)
+    m.sync(0x00D58E)?
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_scene_3_moving_y = scene_3_moving_y.wrapping_sub(camera_y)
+    m.cpu.d[0].set_word(new_scene_3_moving_y)
+    m.charge(84)
+    if new_scene_3_moving_y.to_i16() < 0 {
+        m.cpu.d[0].set_long(0)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[0].word()
+    m.charge(56)
+    if value.to_i16() >= 0xB4 {
+        SOUND_DRIVER_HOLD.write(mut m, 0)
+        let limit = m.cpu.d[1].word()
+        let value = m.cpu.d[0].word()
+        m.charge(56 + 112 + 28)
+        if value.to_i16() >= limit.to_i16() {
+            m.charge(56)
+            return hint_palette_split_cancel(mut m)?
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    write_word(mut m, OBJECT_Y_FIXED.address, m.cpu.d[0].word())
+    let value = m.cpu.d[0].word()
+    let new_value = value.wrapping_add(0x8A00)
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, new_value)
+    m.cpu.d[0].set_word(new_value)
+    m.flags_add(value, 0x8A00)
+    m.flags_move(new_value)
+    m.charge(84 + 56 + 56 + 70)
+    m.jump(code.LEVEL_VINT_HANDLER, 0x00D5B8)
+}

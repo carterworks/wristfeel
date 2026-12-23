@@ -1,0 +1,9 @@
+namespace game
+
+pub fn velocity_from_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054560)?
+
+    m.charge(126)
+    m.call(code.ANGLE_SPLIT_SEGMENT, 0x054562)?
+    m.jump(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x054560)
+}

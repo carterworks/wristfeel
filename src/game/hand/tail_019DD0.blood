@@ -1,0 +1,26 @@
+namespace game
+
+pub fn player_swim_speed_up_to_200(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019DD0)?
+    let player = m.cpu.a[0].long()
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.charge(112)
+    if ground_speed > 0x0200 {
+        m.flags_cmp(ground_speed, 0x0200)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    player_object_layout.GROUND_SPEED.write(mut m, player, ground_speed.wrapping_add(0x30))
+    let ground_speed_2 = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.flags_add(ground_speed, 0x30)
+    m.flags_cmp(ground_speed_2, 0x0200)
+    m.charge(56 + 140 + 112)
+    if ground_speed_2 <= 0x0200 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    player_object_layout.GROUND_SPEED.write(mut m, player, 0x0200)
+    m.flags_move(0x0200u16)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

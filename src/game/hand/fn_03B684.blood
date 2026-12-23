@@ -1,0 +1,46 @@
+namespace game
+
+priv const SCRIPT_03B684: u32 = 0x1F8F6A
+priv const SPRITE_ATTRIBUTES_03B684: u32 = 0x1DDF8E
+priv const SPRITE_ART_03B684: u32 = 0x1BCBD8
+
+pub fn routine_598_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B684)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 0x0F)
+    let frame = object_slot.FRAME.read(mut m, object)
+    object_slot.FRAME.write(mut m, object, 0)
+    object_slot.FACING.write(mut m, object, frame)
+    m.cpu.d[0].set_long(frame.to_u32())
+    m.charge(112 + 28 + 84 + 112 + 84 + 28)
+    if frame != 0 {
+        PART_OBJECT_1.write(mut m, object.to_u16())
+        object_slot.LAYER.write(mut m, object, 2)
+        object_slot.SPRITE_RECORD.write(mut m, object, 0xE840)
+        m.charge(56 + 84 + 112 + 112 + 70)
+    } else {
+        PART_OBJECT_0.write(mut m, object.to_u16())
+        object_slot.LAYER.write(mut m, object, 5)
+        object_slot.SPRITE_RECORD.write(mut m, object, 0xE820)
+        m.charge(70 + 84 + 112 + 112)
+    }
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_03B684)
+    m.flags_move(SCRIPT_03B684)
+    m.charge(168)
+    m.sync(0x03B6C8)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.STEP_OFFSET.write(mut m, object, 0x18)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x7F7F)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    m.cpu.d[2].set_long(SPRITE_ART_03B684)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_03B684)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(SPRITE_ART_03B684)
+    m.charge(140 + 140 + 112 + 112 + 112 + 112 + 84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x03B6F8)
+}

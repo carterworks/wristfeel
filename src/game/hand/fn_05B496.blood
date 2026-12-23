@@ -1,0 +1,62 @@
+namespace game
+
+pub fn level_object_slot_33_slot_08_count_bonus_flags(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B496)?
+
+    let password_flags = PASSWORD_FLAGS.read(mut m)
+    m.cpu.d[4].set_long(0)
+    m.charge(70 + 28 + 112)
+    if password_flags & 2 != 0 {
+        m.flags_move(0u32)
+        m.cpu.z.set(password_flags & 2 == 0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+    let wide_scene_loaded_id = scene_loaded_id.to_u16()
+    let new_scene_loaded_id = wide_scene_loaded_id.wrapping_sub(3)
+    m.cpu.d[0].set_long(new_scene_loaded_id.to_u32())
+    m.cpu.d[7].set_long(2)
+    m.cpu.a[3].set_long(short_address(SCENE_PROGRESS_FLAGS).wrapping_add(sign_extended(new_scene_loaded_id)))
+    m.flags_sub(wide_scene_loaded_id, 3)
+    m.flags_move(2u32)
+    m.charge(56 + 28 + 84 + 28 + 56 + 56 + 28)
+    while true {
+        m.sync(0x05B598)?
+        let at_a3 = m.cpu.a[3].long()
+        let item = read_byte(mut m, at_a3)
+        m.cpu.d[0].set_byte(item)
+        let item_2 = m.cpu.d[0].long()
+        m.cpu.a[3].set_long(at_a3.wrapping_add(1))
+        m.charge(56 + 70)
+        if item_2 & 2 != 0 {
+            let value = m.cpu.d[4].long()
+            m.cpu.d[4].set_long(value.wrapping_add(0x0FA0))
+            m.flags_add(value, 0x0FA0)
+            m.charge(56 + 112)
+        } else {
+            m.flags_move(item)
+            m.charge(70)
+        }
+        let item = m.cpu.d[0].long()
+        m.charge(70)
+        if item & 4 != 0 {
+            let value = m.cpu.d[4].long()
+            m.cpu.d[4].set_long(value.wrapping_add(0x03E8))
+            m.flags_add(value, 0x03E8)
+            m.charge(56 + 112)
+        } else {
+            m.cpu.z.set(item & 4 == 0)
+            m.charge(70)
+        }
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

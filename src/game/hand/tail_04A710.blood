@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_244_shake_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x10 {
+        let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+        level_object.STATE.write(mut m, object, routine_scratch)
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+        m.charge(56 + 140 + 112)
+    } else {
+        m.charge(70)
+    }
+    let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    m.cpu.d[0].set_word(1)
+    m.charge(56 + 112)
+    if low_byte & 1 != 0 {
+        let at_a1 = m.cpu.a[1].long()
+        let x = level_object.X.read(mut m, at_a1)
+        level_object.X.write(mut m, at_a1, x.wrapping_sub(1))
+        m.flags_sub(x, 1)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, at_a1, x.wrapping_add(1))
+    m.flags_add(x, 1)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

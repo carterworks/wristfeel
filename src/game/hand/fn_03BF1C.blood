@@ -1,0 +1,52 @@
+namespace game
+
+pub fn routine_5a4_state_34_leave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BF1C)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.FRAME.write(mut m, object, 2)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        VSCROLL_OFFSET_STEP.write(mut m, 2)
+        let position_y = object_slot.POSITION_Y.read(mut m, object)
+        write_long(mut m, object_slot.TIMER_LIMIT.of(object), position_y)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x10)
+        m.flags_move(position_y)
+        m.cpu.z.set(flags & 0x10 == 0)
+        m.charge(56 + 112 + 168 + 112 + 196 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x03C4A8)?
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let y = level_object.Y.read(mut m, object)
+    let new_y = y.wrapping_sub(camera_y)
+    m.flags_sub(y, camera_y)
+    m.flags_cmp(new_y, 0x0100)
+    m.cpu.d[0].set_word(camera_y)
+    m.cpu.d[1].set_word(new_y)
+    m.charge(84 + 84 + 28 + 56)
+    if new_y.to_i16() >= 0x0100 {
+        m.charge(70)
+        return routine_5a4_leave_step(mut m)?
+    }
+    let kill_line_falls_alone = read_word(mut m, KILL_LINE_FALLS_ALONE.address)
+    m.charge(56 + 112)
+    if kill_line_falls_alone.to_i16() < 4 {
+        m.flags_cmp(kill_line_falls_alone, 4)
+        m.charge(70)
+        return routine_5a4_leave_step(mut m)?
+    }
+    let timer_limit = read_long(mut m, object_slot.TIMER_LIMIT.of(object))
+    write_long(mut m, object_slot.TIMER_LIMIT.of(object), timer_limit.wrapping_add(0x040000))
+    object_slot.VELOCITY_Y.write(mut m, object, 0x0400)
+    m.flags_add(timer_limit, 0x040000)
+    m.flags_move(0x0400u16)
+    m.charge(56 + 224 + 112)
+    routine_5a4_leave_step(mut m)?
+}

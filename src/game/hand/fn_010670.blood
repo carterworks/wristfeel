@@ -1,0 +1,34 @@
+namespace game
+
+priv const ANIMATIONS_010670: u32 = 0x01069C
+
+pub fn routine_664_animate_mirrored(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010670)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 1 == 0)
+    m.charge(112)
+    if flags & 1 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    m.cpu.a[1].set_long(ANIMATIONS_010670)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 140 + 56 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x010688)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.n.is_set() {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x010694)
+    }
+    let frame = object_slot.FRAME.read(mut m, object)
+    object_slot.FRAME.write(mut m, object, negated(frame))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    m.flags_sub(0u8, frame)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 112 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x010694)
+}

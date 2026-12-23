@@ -1,0 +1,11 @@
+namespace game
+
+priv const LIST_FOR_VIEW_ROWS_SCROLL_UNCHANGED_0145BE: u32 = 0x014C36
+
+pub fn scene_view_update_slot_44_fill_rows_g(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0145BE)?
+
+    m.cpu.a[3].set_long(LIST_FOR_VIEW_ROWS_SCROLL_UNCHANGED_0145BE)
+    m.charge(70 + 84 + 70)
+    view_rows_scroll_unchanged(mut m)?
+}

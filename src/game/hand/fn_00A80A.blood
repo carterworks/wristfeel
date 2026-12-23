@@ -1,0 +1,21 @@
+namespace game
+
+pub fn scene_8_player_action_state_04_lock_camera_at_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A80A)?
+
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    m.charge(70 + 112)
+    if x.to_i16() < 0x02C0 {
+        m.charge(70)
+        return scroll_right_and_advance(mut m)?
+    }
+    PLAYER_ACTION_STATE.write(mut m, 2)
+    OBJECT_LIMIT_X_MAX.write(mut m, 0x02D0)
+    OBJECT_LIMIT_X_MIN.write(mut m, 0x03F0)
+    write_word(mut m, object_slot.MAPPING.of(at_a1), 0x02C0)
+    write_word(mut m, at_a1, 0x02C0)
+    m.flags_move(0x02C0u16)
+    m.charge(84 + 112 + 112 + 112 + 112 + 112 + 70)
+    m.jump(code.CAMERA_UPDATE_PLAYER, 0x00A8A6)
+}

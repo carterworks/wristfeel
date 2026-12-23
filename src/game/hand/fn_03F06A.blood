@@ -1,0 +1,49 @@
+namespace game
+
+priv const ANIMATIONS_03F06A: u32 = 0x03FD7E
+
+pub fn routine_570_state_10_enter_second_phase(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F06A)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.cpu.d[0].set_byte(0x3A)
+        m.flags_move(0x3Au8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x03F228)?
+        object_slot.ANIMATION.write(mut m, m.cpu.a[0].long(), 4)
+        m.flags_move(4u16)
+        m.charge(112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x03F234)?
+        m.cpu.d[0].set_byte(4)
+        m.flags_move(4u8)
+        m.charge(56 + 126)
+        m.call(code.PART_OBJECTS_SET_STATE, 0x03F23C)?
+        OBJECT_03F0_SECOND_PHASE.write(mut m, 1)
+        GAMEPLAY_SHARED_COUNTER_1.write(mut m, 0)
+        OBJECT_03F0_HITS_LEFT.write(mut m, 5)
+        m.flags_move(5u8)
+        m.charge(112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_03F06A)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x03F25A)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.charge(70 + 70)
+        return routine_570_map_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 3)
+    m.flags_move(3u8)
+    m.charge(84 + 112 + 70)
+    routine_570_map_and_draw(mut m)?
+}

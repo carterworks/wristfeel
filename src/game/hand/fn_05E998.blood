@@ -1,0 +1,29 @@
+namespace game
+
+pub fn level_object_slot_16_state_04_follow_until_done(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05E998)?
+
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let status = object_slot.STATUS.read(mut m, object)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    m.cpu.d[3].set_word(facing)
+    m.cpu.d[4].set_word(state_scratch)
+    m.cpu.d[6].set_word(status)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(70 + 84 + 84 + 84 + 84 + 84)
+    if word_24.to_i16() >= 0 {
+        m.charge(56 + 70)
+        return level_scene_star_project_and_draw(mut m)?
+    }
+    object_slot.FRAME.write(mut m, object, 0xFF)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(70 + 112 + 112 + 112)
+    m.rts()
+}

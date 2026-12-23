@@ -1,0 +1,60 @@
+namespace game
+
+pub fn level_object_slot_31_state_0c_repeat_held_input(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0588EC)?
+
+    let object = m.cpu.a[0].long()
+    let level_scene_dismiss_flag = LEVEL_SCENE_DISMISS_FLAG.read(mut m)
+    m.flags_move(level_scene_dismiss_flag)
+    m.charge(70 + 84)
+    if level_scene_dismiss_flag != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x059062)
+    }
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_12 = at_a2.wrapping_add(0x12)
+    write_byte(mut m, place_12, 0)
+    let pad1_state = read_byte(mut m, PAD1_STATE.address)
+    m.flags_move(pad1_state)
+    m.cpu.d[0].set_byte(pad1_state)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(56 + 84 + 112 + 84)
+    if pad1_state == 0 {
+        write_byte(mut m, object_slot.SIZE_B.of(object), pad1_state)
+        m.flags_move(pad1_state)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x05903A)?
+    let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+    m.charge(84)
+    if size_b == 0 {
+        object_slot.BLINK_MASK.write(mut m, object, 0x13)
+        let place_12 = at_a2.wrapping_add(0x12)
+        write_byte(mut m, place_12, pad1_state)
+        write_byte(mut m, object_slot.SIZE_B.of(object), pad1_state)
+        m.flags_move(pad1_state)
+        m.charge(70 + 112 + 84 + 70 + 84 + 112)
+        return m.rts()
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(56 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        write_byte(mut m, object_slot.SIZE_B.of(object), pad1_state)
+        m.flags_move(pad1_state)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    let place_12 = at_a2.wrapping_add(0x12)
+    write_byte(mut m, place_12, pad1_state)
+    object_slot.BLINK_MASK.write(mut m, object, 7)
+    write_byte(mut m, object_slot.SIZE_B.of(object), pad1_state)
+    m.flags_move(pad1_state)
+    m.charge(56 + 84 + 112 + 84 + 112)
+    m.rts()
+}

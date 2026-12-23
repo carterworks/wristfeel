@@ -1,0 +1,19 @@
+namespace game
+
+pub fn kill_line_update_gameplay_b_phase_10_wait_at_top(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01224E)?
+
+    let object_state_timer = OBJECT_STATE_TIMER.read(mut m)
+    let new_object_state_timer = object_state_timer.wrapping_sub(1)
+    OBJECT_STATE_TIMER.write(mut m, new_object_state_timer)
+    m.flags_sub(object_state_timer, 1)
+    m.charge(70 + 112)
+    if new_object_state_timer != 0 {
+        m.charge(70)
+        return m.jump(code.PLAYER_KILL_BELOW_KILL_LINE, 0x012300)
+    }
+    GAMEPLAY_B_PHASE.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(84 + 112 + 70)
+    m.jump(code.PLAYER_KILL_BELOW_KILL_LINE, 0x01230A)
+}

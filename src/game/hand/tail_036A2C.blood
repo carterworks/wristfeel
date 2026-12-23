@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_6a8_pan_swing_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let side_part_right_object = SIDE_PART_RIGHT_OBJECT.read(mut m)
+    m.cpu.d[0].set_word(side_part_right_object)
+    m.flags_move(side_part_right_object)
+    m.charge(84)
+    m.sync(0x036A30)?
+    object_slot.TIMER_LIMIT.write(mut m, object, side_part_right_object)
+    m.charge(84 + 70)
+    effect_part_draw(mut m)?
+}

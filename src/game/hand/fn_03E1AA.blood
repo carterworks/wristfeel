@@ -1,0 +1,11 @@
+namespace game
+
+pub fn routine_5ec_aim_at_corner(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E1AA)?
+
+    m.cpu.d[0].set_word(0x0270)
+    m.cpu.d[1].set_word(0x88)
+    m.flags_move(0x88u16)
+    m.charge(56 + 56 + 70)
+    routine_5ec_aim_at_point(mut m)?
+}

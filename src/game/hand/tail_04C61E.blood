@@ -1,0 +1,13 @@
+namespace game
+
+priv const ANIMATIONS_04C61E: u32 = 0x04CCD4
+
+pub fn object_move_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04C624)?
+    m.cpu.a[1].set_long(ANIMATIONS_04C61E)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04C630)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C630)
+}

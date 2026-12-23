@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_238_show_touched(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04B492)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x10)
+    m.charge(112)
+    if blink_mask.to_i16() < 0x10 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04B4A0)
+    }
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04B4A0)
+}

@@ -1,0 +1,28 @@
+namespace game
+
+pub fn scene_level_script_dispatch_slot_40_follow_player_with_offset_plane_b(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B418)?
+
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 126)
+    m.call(code.CAMERA_UPDATE_PLAYER, 0x00B420)?
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let shifted_camera_y = (camera_y.wrapping_sub(0x0100).to_i16() >> 1).to_u16()
+    let new_camera_y = shifted_camera_y.wrapping_add(0xE0)
+    write_word(mut m, PLANE_B_Y.address, new_camera_y)
+    m.cpu.d[0].set_word(0xE000)
+    m.cpu.d[7].set_long(new_camera_y.to_u32())
+    m.cpu.a[1].set_long(short_address(PLANE_B_MAX_X.address))
+    m.cpu.a[3].set_long(short_address(PLANE_B_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_B_COLUMN_REQUEST))
+    m.flags_add(shifted_camera_y, 0xE0)
+    m.flags_move(0xE000u16)
+    m.charge(28 + 84 + 56 + 42 + 14 + 56 + 84 + 56 + 56 + 56 + 56 + 126)
+    m.call(code.PLANE_SCROLL_UPDATE, 0x00B448)?
+    let at_a1 = m.cpu.a[1].long()
+    let y = level_object.Y.read(mut m, at_a1)
+    object_slot.STATUS.write(mut m, at_a1, y)
+    m.flags_move(y)
+    m.charge(140 + 112)
+    m.rts()
+}

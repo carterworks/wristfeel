@@ -1,0 +1,61 @@
+namespace game
+
+priv const SIZE_PAIRS_05357C: u32 = 0x3830
+
+pub fn routine_ec_launch_and_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05357C)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(140)
+    if state & 0x80 == 0 {
+        object_slot.VELOCITY_Y.write(mut m, object, 0xFB80)
+        let facing = object_slot.FACING.read(mut m, m.cpu.a[1].long())
+        m.cpu.d[0].set_word(0x0400)
+        m.charge(56 + 56 + 112 + 112)
+        if facing & 1 != 0 {
+            let value = m.cpu.d[0].word()
+            m.cpu.d[0].set_word(negated(value))
+            m.flags_sub(0u16, value)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let negative = m.cpu.d[0].word()
+        object_slot.VELOCITY_X.write(mut m, object, negative)
+        m.flags_move(negative)
+        m.charge(84)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_FREE_ON_RETURN_OUTSIDE_LEVEL_BOUNDS, 0x0535A2)?
+    m.charge(140)
+    m.call(code.THROWN_ITEM_BOUNCE_OFF_CEILING, 0x0535A8)?
+    m.charge(140)
+    m.call(code.THROWN_ITEM_LAND_ON_FLOOR, 0x0535AE)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_cmp(velocity_y, 0x0480)
+    m.charge(112)
+    if velocity_y.to_i16() >= 0x0480 {
+        object_slot.VELOCITY_Y.write(mut m, object, 0x0480)
+        m.flags_move(0x0480u16)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0535C2)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    m.cpu.a[1].set_long(SIZE_PAIRS_05357C)
+    m.flags_add(velocity_y, 0x58)
+    m.charge(140 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x0535D4)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0535D4)
+}

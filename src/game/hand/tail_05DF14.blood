@@ -1,0 +1,20 @@
+namespace game
+
+priv const VELOCITY_X_BY_INDEX_05DF14: u32 = 0x05DF5E
+
+pub fn level_object_slot_46_slow_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let scaled_passed_d0 = m.cpu.d[0].word() << 1
+    let entry = VELOCITY_X_BY_INDEX_05DF14.wrapping_add(sign_extended(scaled_passed_d0))
+    let listed = read_word(mut m, entry)
+    let negative_listed = negated(listed)
+    object_slot.VELOCITY_X.write(mut m, object, negative_listed)
+    m.cpu.d[0].set_word(scaled_passed_d0)
+    m.cpu.d[1].set_word(negative_listed)
+    m.flags_sub(0u16, listed)
+    m.flags_move(negative_listed)
+    m.charge(28 + 98 + 28 + 84 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x05DF26)?
+    m.charge(70)
+    m.jump(code.LEVEL_OBJECT_SLOT_46_ANIMATE_AND_DRAW, 0x05DF26)
+}

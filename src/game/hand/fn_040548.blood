@@ -1,0 +1,34 @@
+namespace game
+
+pub fn routine_57c_state_4c_flicker(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040548)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 2)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0405D8)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[5].long())
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(140 + 112)
+    if flags & 2 == 0 {
+        m.charge(70 + 70)
+        return routine_57c_place_animate_and_draw(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 2)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(56 + 140 + 70)
+    routine_57c_place_animate_and_draw(mut m)?
+}

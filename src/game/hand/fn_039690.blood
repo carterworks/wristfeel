@@ -1,0 +1,56 @@
+namespace game
+
+pub fn routine_4c8_state_4c_orbit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x039690)?
+
+    let object = m.cpu.a[0].long()
+    let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x0F
+    let decompressor_saved_context_0F = read_byte(mut m, decompressor_saved_context_place)
+    m.charge(70 + 84)
+    if decompressor_saved_context_0F.to_i8() < 0 {
+        level_object.STATE.write(mut m, object, 0x18)
+        m.flags_move(0x18u8)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A26A)
+    }
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let at_a1 = sign_extended(countdown_reload)
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(at_a1))
+    m.cpu.d[0].set_byte(timer_limit)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(timer_limit)
+    m.charge(84 + 84 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x03A23A)?
+    let object = m.cpu.a[0].long()
+    let left_in_d1 = m.cpu.d[1].word()
+    let multiply_clocks = 7 * muls_extra_cycles(0x0C00)
+    let product = (left_in_d1.to_i16().to_i32() * 0x0C00).to_u32()
+    let left_in_d2 = m.cpu.d[2].word()
+    let multiply_clocks_2 = 7 * muls_extra_cycles(0x0C00)
+    let product_2 = (left_in_d2.to_i16().to_i32() * 0x0C00).to_u32()
+    m.cpu.d[1].set_long(product)
+    m.cpu.d[2].set_long(product_2)
+    m.flags_move(product_2)
+    m.charge(294 + multiply_clocks + 294 + multiply_clocks_2)
+    m.sync(0x03A242)?
+    let swapped = product << 16 | product >> 16
+    let swapped_2 = product_2 << 16 | product_2 >> 16
+    object_slot.VELOCITY_X.write(mut m, object, swapped.to_u16())
+    object_slot.VELOCITY_Y.write(mut m, object, swapped_2.to_u16())
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    let new_swapped = swapped.to_u16().wrapping_add(x)
+    m.cpu.d[1].set_long(swapped)
+    let y = level_object.Y.read(mut m, at_a1)
+    let wide_swapped = swapped_2.to_u16()
+    let new_swapped_2 = wide_swapped.wrapping_add(y)
+    m.cpu.d[2].set_long(swapped_2)
+    level_object.X.write(mut m, object, new_swapped)
+    level_object.Y.write(mut m, object, new_swapped_2)
+    m.cpu.d[1].set_word(new_swapped)
+    m.cpu.d[2].set_word(new_swapped_2)
+    m.flags_add(wide_swapped, y)
+    m.flags_move(new_swapped_2)
+    m.charge(28 + 28 + 84 + 84 + 84 + 84 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A25E)
+}

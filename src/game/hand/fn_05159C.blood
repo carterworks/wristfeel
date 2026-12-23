@@ -1,0 +1,56 @@
+namespace game
+
+priv const SCRIPT_05159C: u32 = 0x1FC0DE
+priv const FRAME_BY_RANDOM_VALUE: u32 = 0x05161C
+
+pub fn routine_3e4_init_at_random_place(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05159C)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_05159C)
+    object_slot.TILE_BASE.write(mut m, object, 0x050D)
+    object_slot.LAYER.write(mut m, object, 6)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xEF)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    m.flags_move(random_value)
+    m.charge(112 + 168 + 112 + 112 + 140 + 84)
+    if random_value.to_i16() >= 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x10)
+        m.cpu.z.set(flags & 0x10 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0515C8)?
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 3
+    let entry = FRAME_BY_RANDOM_VALUE.wrapping_add(sign_extended(new_random_value))
+    let listed = read_byte(mut m, entry)
+    object_slot.FRAME.write(mut m, object, listed)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x7F
+    level_object.X.write(mut m, object, new_random_value.wrapping_add(0x0310))
+    let kill_line_falls_alone = read_word(mut m, KILL_LINE_FALLS_ALONE.address)
+    let new_kill_line_falls_alone = 0x03F0u16.wrapping_sub(kill_line_falls_alone)
+    m.cpu.d[0].set_word(new_kill_line_falls_alone)
+    m.flags_sub(0x03F0u16, kill_line_falls_alone)
+    m.charge(84 + 56 + 154 + 84 + 56 + 56 + 84 + 56 + 84)
+    m.sync(0x0515EE)?
+    level_object.Y.write(mut m, object, new_kill_line_falls_alone)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x01FF
+    object_slot.VELOCITY_X.write(mut m, object, new_random_value.wrapping_sub(0x0100))
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value_6 = random_value & 0x01FF
+    object_slot.VELOCITY_Y.write(mut m, object, new_random_value_6)
+    object_slot.BLINK_MASK.write(mut m, object, 0x03E7)
+    level_object.SUBSTATE.write(mut m, object, 0)
+    m.cpu.d[0].set_word(new_random_value_6)
+    m.flags_sub(new_random_value, 0x0100)
+    m.flags_move(0u8)
+    m.charge(84 + 84 + 56 + 56 + 84 + 84 + 56 + 84 + 112 + 112 + 112)
+    m.rts()
+}

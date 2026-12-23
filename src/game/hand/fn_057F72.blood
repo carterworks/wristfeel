@@ -1,0 +1,33 @@
+namespace game
+
+pub fn level_object_slot_24_state_18_choose_scene(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057F72)?
+
+    let object = m.cpu.a[0].long()
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    SCENE_PENDING_ID.write(mut m, difficulty_level)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    m.cpu.d[0].set_word(word_24)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(70 + 140 + 84 + 84)
+    if word_24.to_i16() < 0 {
+        m.charge(70)
+        return level_object_slot_24_leave_start(mut m)?
+    }
+    m.charge(56)
+    if word_24 == 0 {
+        m.flags_move(word_24)
+        m.charge(70)
+        return m.jump(code.LEVEL_OBJECT_SET_A_Y_HIGH_BYTE_NO_OP, 0x058436)
+    }
+    let scaled_word = word_24.wrapping_sub(1) << 1
+    let scaled_word_2 = scaled_word << 1
+    let target = code.LEVEL_OBJECT_SLOT_24_SLOT_00_LEVEL_OBJECT_SET_A_Y_HIGH_BYTE_NO_OP.wrapping_add(sign_extended(scaled_word_2))
+    m.cpu.d[0].set_word(scaled_word_2)
+    m.flags_add(scaled_word, scaled_word)
+    m.charge(56 + 28 + 28 + 28 + 98)
+    m.jump(target, 0x05843E)
+}

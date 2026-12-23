@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_24_substate_14_defeated_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0191FC)?
+
+    let player = m.cpu.a[0].long()
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
+    m.charge(70 + 140)
+    if substate & 0x80 == 0 {
+        level_object.END_COUNTDOWN.write(mut m, player, 0x78)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let end_countdown = level_object.END_COUNTDOWN.read(mut m, player)
+    let new_end_countdown = end_countdown.wrapping_sub(1)
+    level_object.END_COUNTDOWN.write(mut m, player, new_end_countdown)
+    m.flags_sub(end_countdown, 1)
+    m.charge(112)
+    if new_end_countdown != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x019324)
+    }
+    LEVEL_END_STATE.write(mut m, 2)
+    m.flags_move(2u8)
+    m.charge(56 + 140 + 84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x019324)
+}

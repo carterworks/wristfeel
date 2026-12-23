@@ -1,0 +1,24 @@
+namespace game
+
+pub fn routine_4c8_eye_hit_edge(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let place_1D = at_a1.wrapping_add(0x1D)
+    let byte_1D = read_byte(mut m, place_1D)
+    write_byte(mut m, place_1D, byte_1D.wrapping_add(2))
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.cpu.d[0].set_byte(0x5A)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(state, 4)
+    m.flags_move(0x5Au8)
+    m.charge(84 + 112 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x03A362)?
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x101E)
+    m.flags_move(0x101Eu16)
+    m.charge(140 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A36E)
+}

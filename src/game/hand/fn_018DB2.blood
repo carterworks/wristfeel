@@ -1,0 +1,37 @@
+namespace game
+
+pub fn player_swing_attach(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x018DB2)?
+
+    let player = m.cpu.a[0].long()
+    let place_4A = player.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    let at_a2 = sign_extended(word_4A)
+    let place_1C = at_a2.wrapping_add(0x1C)
+    let long_1C = read_long(mut m, place_1C)
+    m.flags_move(long_1C)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 112)
+    if long_1C == 0 {
+        m.charge(70)
+        return player_swing_position(mut m)?
+    }
+    let place_5C = player.wrapping_add(0x5C)
+    let byte_5C = read_byte(mut m, place_5C)
+    write_byte(mut m, place_5C, byte_5C | 1)
+    m.cpu.z.set(byte_5C & 1 == 0)
+    m.charge(56 + 140)
+    if byte_5C & 1 == 0 {
+        m.charge(70)
+        return player_swing_position(mut m)?
+    }
+    let place_20 = at_a2.wrapping_add(0x20)
+    let long_20 = read_long(mut m, place_20)
+    write_long(mut m, OBJECT_POSITION_X.address, long_20)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let long_24 = read_long(mut m, place_24)
+    write_long(mut m, OBJECT_POSITION_Y.address, long_24)
+    m.flags_move(long_24)
+    m.charge(56 + 224 + 224)
+    player_swing_position(mut m)?
+}

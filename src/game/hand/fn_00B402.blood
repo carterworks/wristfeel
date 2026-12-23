@@ -1,0 +1,17 @@
+namespace game
+
+pub fn scene_level_script_dispatch_slot_38_follow_player_with_half_plane_b(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B402)?
+
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 126)
+    m.call(code.CAMERA_UPDATE_PLAYER, 0x00B40A)?
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let shifted_camera_y = (camera_y.to_i16() >> 2).to_u16()
+    write_word(mut m, PLANE_B_Y.address, shifted_camera_y)
+    m.cpu.d[7].set_long(shifted_camera_y.to_u32())
+    m.cpu.x.set(camera_y >> 1 & 1 != 0)
+    m.flags_move(shifted_camera_y)
+    m.charge(28 + 84 + 42 + 28 + 84 + 112)
+    m.rts()
+}

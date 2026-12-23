@@ -1,0 +1,30 @@
+namespace game
+
+priv const BRANCH_OFFSET_BY_ROUTINE_SCRATCH_037588: u32 = 0x037608
+
+pub fn routine_2ec_choose_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    let new_routine_scratch = routine_scratch.wrapping_add(1).to_u16() & 0x0F
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, new_routine_scratch.to_u8())
+    let at_a1 = BRANCH_OFFSET_BY_ROUTINE_SCRATCH_037588
+    let entry = at_a1.wrapping_add(sign_extended(new_routine_scratch))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(new_routine_scratch.to_u32())
+    let routine = object_slot.ROUTINE.read(mut m, object)
+    m.cpu.d[0].set_byte(listed)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(28 + 84 + 28 + 56 + 84 + 84 + 98 + 84)
+    if routine == 0x02EC {
+        let target = code.ROUTINE_2EC_SLOT_00_STEP_HORIZONTAL_START.wrapping_add(sign_extended(m.cpu.d[0].word()))
+        m.flags_add(routine_scratch, 1)
+        m.flags_cmp(routine, 0x02EC)
+        m.charge(70 + 98)
+        return m.jump(target, 0x0375AC)
+    }
+    m.cpu.d[0].set_byte(listed.wrapping_add(0x0C))
+    let target = code.ROUTINE_2EC_SLOT_00_STEP_HORIZONTAL_START.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    m.flags_add(listed, 0x0C)
+    m.charge(56 + 56 + 98)
+    m.jump(target, 0x0375AC)
+}

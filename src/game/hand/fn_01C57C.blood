@@ -1,0 +1,49 @@
+namespace game
+
+priv const ANIMATIONS_01C57C: u32 = 0x01D190
+
+pub fn routine_24_state_44_scripted_release(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C57C)?
+
+    let player = m.cpu.a[0].long()
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
+    m.cpu.z.set(substate & 0x80 == 0)
+    m.charge(70 + 140)
+    if substate & 0x80 == 0 {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x01D144)?
+        let player_2 = m.cpu.a[0].long()
+        object_slot.ANIMATION.write(mut m, player_2, 0x1A)
+        player_object_layout.TERRAIN.write(mut m, player_2, 5)
+        player_object_layout.TERRAIN_HOLD_FRAMES.write(mut m, player_2, 0x64)
+        let place_58 = player_2.wrapping_add(0x58)
+        let byte_58 = read_byte(mut m, place_58)
+        write_byte(mut m, place_58, byte_58 | 1)
+        m.cpu.d[0].set_byte(0x94)
+        m.flags_move(0x94u8)
+        m.charge(112 + 112 + 112 + 140 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x01D166)?
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_01C57C)
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE_WITH_TURN, 0x01D172)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01D178)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(140)
+    if flags & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    player_object_layout.STATE.write(mut m, player, 0)
+    OBJECT_LIMIT_X_MIN.write(mut m, 0x1520)
+    m.flags_move(0x1520u16)
+    m.charge(70 + 112 + 112 + 112)
+    m.rts()
+}

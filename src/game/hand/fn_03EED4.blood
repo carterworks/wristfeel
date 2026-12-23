@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_580_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03EED4)?
+
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_state)
+    m.flags_move(new_state)
+    m.charge(84 + 56 + 98)
+    m.jump(code.ROUTINE_580_STATE_00_SLIDE_IN.wrapping_add(sign_extended(new_state)), 0x03EEDC)
+}

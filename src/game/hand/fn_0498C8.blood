@@ -1,0 +1,35 @@
+namespace game
+
+pub fn routine_27c_slot_08_strike_hold(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0498C8)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56)
+        m.sync(0x049952)?
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 6)
+        let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+        object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_sub(1))
+        m.flags_sub(blink_mask, 1)
+        m.charge(112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x30 {
+        let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+        object_slot.ROUTINE_SCRATCH.write(mut m, object, routine_scratch.wrapping_add(4))
+        m.flags_add(routine_scratch, 4)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    object_map_interact_then_draw(mut m)?
+}

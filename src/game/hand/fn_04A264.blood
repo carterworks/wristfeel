@@ -1,0 +1,54 @@
+namespace game
+
+pub fn routine_144_float_until_grabbed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04A264)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    let orbit_radius_place = ORBIT_RADIUS.address + 1
+    let orbit_radius_01 = read_byte(mut m, orbit_radius_place)
+    m.flags_move(orbit_radius_01)
+    m.charge(112 + 112 + 84)
+    if orbit_radius_01 == 0 {
+        m.charge(56 + 126)
+        m.call(code.ROUTINE_11C_SWAY_AND_BOB_IN_ZONE, 0x04A27A)?
+        m.charge(70)
+    } else {
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_11C_SWAY_AND_BOB_BELOW_ZONE_TOP, 0x04A282)?
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04A288)?
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 140)
+    m.call(code.GRAB_TARGET_IN_REACH, 0x04A292)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.charge(28)
+    if left_in_d5 == 0 {
+        m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+        m.flags_move(left_in_d5)
+        m.charge(70 + 84 + 140)
+        m.call(code.OBJECT_SPRITE_MAP_SET, 0x04A2C6)?
+        INTERACTION_FLAGS.write(mut m, 1)
+        m.flags_move(1u32)
+        m.charge(196 + 140)
+        m.call(code.PLAYER_INTERACTION_CHECK, 0x04A2D6)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A2D6)
+    }
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 1)
+    let at_a1 = m.cpu.a[1].long()
+    object_slot.COUNTDOWN.write(mut m, at_a1, object.to_u16())
+    level_object.STATE.write(mut m, at_a1, 0x16)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    player_object_layout.GRAB_KIND.write(mut m, at_a1, 0x0C)
+    m.flags_add(state, 4)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 140 + 140 + 84 + 112 + 112 + 112 + 70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A2D6)
+}

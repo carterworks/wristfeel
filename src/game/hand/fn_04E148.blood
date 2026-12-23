@@ -1,0 +1,69 @@
+namespace game
+
+pub fn routine_310_hit_target_ahead(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E148)?
+
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, m.cpu.a[0].long())
+    m.flags_move(velocity_x)
+    m.charge(84 + 84)
+    if velocity_x.to_i16() <= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let routine_514_base_y = ROUTINE_514_BASE_Y.read(mut m)
+    let velocity_trail_place = VELOCITY_TRAIL + 0x19
+    let velocity_trail_19 = read_byte(mut m, velocity_trail_place)
+    m.cpu.a[2].set_long(sign_extended(routine_514_base_y))
+    m.charge(84 + 84 + 84)
+    if velocity_trail_19 == 0 {
+        m.charge(70)
+        return object_bounce_off_companion(mut m)?
+    }
+    let at_a2 = sign_extended(routine_514_base_y)
+    let place_12 = at_a2.wrapping_add(0x12)
+    write_word(mut m, place_12, 0x2814)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_sub(0x24))
+    m.flags_sub(word_24, 0x24)
+    m.charge(56 + 112 + 140 + 140)
+    m.call(code.OBJECT_SIZE_BOXES_OVERLAP, 0x0370D4)?
+    let object = m.cpu.a[0].long()
+    let at_a2 = m.cpu.a[2].long()
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_add(0x24))
+    let left_in_d5 = m.cpu.d[5].byte()
+    m.flags_add(word_24, 0x24)
+    m.charge(140 + 28)
+    if left_in_d5 == 0 {
+        m.charge(70)
+        return object_bounce_off_companion(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x18)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let place_20 = at_a2.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    level_object.X.write(mut m, object, word_20)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    level_object.Y.write(mut m, object, word_24)
+    m.flags_move(word_24)
+    m.charge(56 + 112 + 168 + 140 + 140)
+    m.sync(0x0370F8)?
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(0x18))
+    object_slot.LAYER.write(mut m, object, 4)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    object_slot.LAYER.write(mut m, at_a1, 4)
+    let place_16 = at_a2.wrapping_add(0x16)
+    write_byte(mut m, place_16, 9)
+    let place_12 = at_a2.wrapping_add(0x12)
+    write_word(mut m, place_12, 0x2840)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_sub(y, 0x18)
+    m.flags_move(0x2840u16)
+    m.charge(140 + 112 + 84 + 112 + 112 + 112 + 112)
+    m.rts()
+}

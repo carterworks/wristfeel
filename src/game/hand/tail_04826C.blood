@@ -1,0 +1,32 @@
+namespace game
+
+priv const SCRIPT_04826C: u32 = 0x1FAE28
+
+pub fn routine_66c_pressed_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let place_37 = object.wrapping_add(0x37)
+    write_byte(mut m, place_37, 0xFF)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_04826C)
+    object_slot.TILE_BASE.write(mut m, object, 0x03E4)
+    m.flags_add(state, 4)
+    m.flags_move(0x03E4u16)
+    m.charge(112 + 112 + 168 + 112)
+    m.sync(0x048284)?
+    object_slot.FRAME.write(mut m, object, 0)
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let new_y = y.wrapping_sub(0x0A)
+    level_object.Y.write(mut m, object, new_y)
+    m.cpu.d[1].set_word(x.wrapping_sub(0x20))
+    m.cpu.d[2].set_word(new_y.wrapping_add(2))
+    m.cpu.d[6].set_long(0)
+    m.cpu.d[7].set_long(3)
+    m.flags_add(new_y, 2)
+    m.flags_move(3u32)
+    m.charge(112 + 84 + 56 + 84 + 56 + 84 + 28 + 28 + 28 + 140)
+    m.call(code.TILEMAP_MARK_RECT, 0x0482AA)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0482AA)
+}

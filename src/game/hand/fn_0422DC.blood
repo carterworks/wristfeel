@@ -1,0 +1,36 @@
+namespace game
+
+pub fn object_set_velocity_from_heading(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0422DC)?
+
+    let heading = edge_bounce_object.HEADING.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(heading)
+    m.flags_move(heading)
+    m.charge(84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x0422E6)?
+    let object = m.cpu.a[0].long()
+    let subphase = read_word(mut m, level_object.SUBPHASE.of(object))
+    let left_in_d1 = m.cpu.d[1].word()
+    let multiply_clocks = 7 * muls_extra_cycles(subphase)
+    let product = (left_in_d1.to_i16().to_i32() * subphase.to_i16().to_i32()).to_u32()
+    let shifted_product = (product.to_i32() >> 8).to_u32()
+    let wide_product = shifted_product.to_u16()
+    object_slot.VELOCITY_X.write(mut m, object, wide_product)
+    m.cpu.d[1].set_long(shifted_product)
+    m.cpu.x.set(product >> 7 & 1 != 0)
+    m.flags_move(wide_product)
+    m.charge(322 + multiply_clocks + 56 + 112 + 84)
+    m.sync(0x0422F0)?
+    let subphase = read_word(mut m, level_object.SUBPHASE.of(object))
+    let left_in_d2 = m.cpu.d[2].word()
+    let multiply_clocks = 7 * muls_extra_cycles(subphase)
+    let product = (left_in_d2.to_i16().to_i32() * subphase.to_i16().to_i32()).to_u32()
+    let shifted_product = (product.to_i32() >> 8).to_u32()
+    let wide_product = shifted_product.to_u16()
+    object_slot.VELOCITY_Y.write(mut m, object, wide_product)
+    m.cpu.d[2].set_long(shifted_product)
+    m.cpu.x.set(product >> 7 & 1 != 0)
+    m.flags_move(wide_product)
+    m.charge(322 + multiply_clocks + 56 + 112 + 84 + 112)
+    m.rts()
+}

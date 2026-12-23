@@ -1,0 +1,46 @@
+namespace game
+
+pub fn routine_3fc_state_08_wander_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04559E)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if flags & 1 != 0 {
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        let at_a2 = sign_extended(sprite_record)
+        let place_40 = at_a2.wrapping_add(0x40)
+        let word_40 = read_word(mut m, place_40)
+        write_word(mut m, place_40, word_40.wrapping_sub(1))
+        m.cpu.a[2].set_long(at_a2)
+        m.flags_sub(word_40, 1)
+        m.charge(70 + 84 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x045722)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.charge(84 + 112)
+    if new_blink_mask.to_i16() < 0 {
+        m.charge(70)
+        return routine_3fc_wander(mut m)?
+    }
+    m.charge(56)
+    if new_blink_mask != 0 {
+        m.charge(70)
+        return routine_3fc_wander(mut m)?
+    }
+    m.flags_sub(blink_mask, 1)
+    m.charge(56)
+    m.sync(0x0456D2)?
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, velocity_x)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0x1E)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, 4)
+    m.cpu.d[1].set_word(velocity_x)
+    m.charge(112 + 84 + 84 + 112 + 112 + 112)
+    routine_3fc_wander(mut m)?
+}

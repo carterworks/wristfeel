@@ -1,0 +1,73 @@
+namespace game
+
+priv const ANIMATIONS_01C71C: u32 = 0x01D190
+
+pub fn player_scripted_fly_to_pan_target_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.PLAYER_VELOCITY_FROM_GROUND_SPEED, 0x01C722)?
+    m.charge(140)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x01C728)?
+    m.cpu.a[1].set_long(ANIMATIONS_01C71C)
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE, 0x01C734)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01C73A)?
+    let player = m.cpu.a[0].long()
+    let y = player_object_layout.Y.read(mut m, player)
+    let level_pan_target_y = LEVEL_PAN_TARGET_Y.read(mut m)
+    m.flags_cmp(y, level_pan_target_y)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 112)
+    if y >= level_pan_target_y {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let level_pan_target_x = LEVEL_PAN_TARGET_X.read(mut m)
+    player_object_layout.X.write(mut m, player, level_pan_target_x)
+    let level_pan_target_y = LEVEL_PAN_TARGET_Y.read(mut m)
+    player_object_layout.Y.write(mut m, player, level_pan_target_y)
+    let place_58 = player.wrapping_add(0x58)
+    let byte_58 = read_byte(mut m, place_58)
+    write_byte(mut m, place_58, byte_58 & 0xFE)
+    player_object_layout.SUBSTATE.write(mut m, player, 7)
+    m.flags_move(7u8)
+    m.charge(70 + 168 + 168 + 140 + 112)
+    m.sync(0x01C764)?
+    let level_pan_mode = LEVEL_PAN_MODE.read(mut m)
+    m.charge(112)
+    if level_pan_mode.to_i16() < 0 {
+        HUD_WRITE_ONLY_FLAG.write(mut m, 1)
+        let health = player_object_layout.HEALTH.read(mut m, player)
+        player_object_layout.HEALTH.write(mut m, player, health.wrapping_sub(1))
+        m.flags_sub(health, 1)
+        m.charge(70 + 112 + 112)
+        if health.to_i8() > 1 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0x0137)
+        player_object_layout.STATE.write(mut m, player, 0x15)
+        player_object_layout.SUBSTATE.write(mut m, player, 0x10)
+        LEVEL_PAN_MODE.write(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 112 + 112 + 140 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01C79C)
+    }
+    m.charge(56)
+    if level_pan_mode != 0 {
+        player_object_layout.SUBSTATE.write(mut m, player, 5)
+        m.flags_move(5u8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    player_object_layout.TERRAIN.write(mut m, player, 5)
+    player_object_layout.TERRAIN_HOLD_FRAMES.write(mut m, player, 0x78)
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0xCD)
+    player_object_layout.ANIMATION_HOLD_FRAMES.write(mut m, player, 0x0A)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+    player_object_layout.STATE.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 112 + 112 + 112 + 140 + 112 + 84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01C7C6)
+}

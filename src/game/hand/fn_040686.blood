@@ -1,0 +1,20 @@
+namespace game
+
+priv const ANIMATIONS_040686: u32 = 0x0406CE
+
+pub fn routine_57c_defeated_play_once(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040686)?
+
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 != 0 {
+        m.charge(70 + 70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0406C8)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_040686)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_ANIM_STEP_WITH_FLIP_ONCE, 0x04069C)?
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0406C8)
+}

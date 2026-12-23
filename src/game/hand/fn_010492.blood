@@ -1,0 +1,66 @@
+namespace game
+
+priv const ITEM_BY_TIMER_LIMIT: u32 = 0x01052A
+
+pub fn routine_67c_state_04_fly_to_waypoints(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010492)?
+
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_word(timer_limit)
+    m.flags_move(timer_limit)
+    m.charge(70 + 84 + 126)
+    m.call(code.ROUTINE_67C_AIM_AT_WAYPOINT, 0x010548)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x01054E)?
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let scaled_timer_limit = timer_limit << 2
+    let at_a2 = ITEM_BY_TIMER_LIMIT.wrapping_add(sign_extended(scaled_timer_limit))
+    let item = read_word(mut m, at_a2)
+    let at_a2_2 = at_a2.wrapping_add(2)
+    let first_word = read_word(mut m, at_a2_2)
+    let x = level_object.X.read(mut m, object)
+    let new_item = item.wrapping_sub(x)
+    m.cpu.d[0].set_word(scaled_timer_limit)
+    m.cpu.d[1].set_word(new_item)
+    m.cpu.d[2].set_word(first_word)
+    m.cpu.a[2].set_long(at_a2_2)
+    m.charge(84 + 42 + 28 + 84 + 56 + 56 + 84)
+    if new_item.to_i16() < 0 {
+        m.cpu.d[1].set_word(negated(new_item))
+        m.flags_sub(0u16, new_item)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(item, x)
+        m.charge(70)
+    }
+    m.sync(0x010564)?
+    let item = m.cpu.d[1].word()
+    m.charge(56)
+    if item.to_i16() > 0x10 {
+        m.charge(70)
+        return routine_67c_let_player_grab(mut m)?
+    }
+    let y = level_object.Y.read(mut m, object)
+    let new_first_word = first_word.wrapping_sub(y)
+    m.cpu.d[2].set_word(new_first_word)
+    m.charge(56 + 84)
+    if new_first_word.to_i16() < 0 {
+        m.cpu.d[2].set_word(negated(new_first_word))
+        m.flags_sub(0u16, new_first_word)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(first_word, y)
+        m.charge(70)
+    }
+    let first_word = m.cpu.d[2].word()
+    m.flags_cmp(first_word, 0x10)
+    m.charge(56)
+    if first_word.to_i16() > 0x10 {
+        m.charge(70)
+        return routine_67c_let_player_grab(mut m)?
+    }
+    m.charge(56 + 126)
+    m.call(code.ROUTINE_67C_CHOOSE_NEXT_WAYPOINT, 0x01057C)?
+    routine_67c_let_player_grab(mut m)?
+}

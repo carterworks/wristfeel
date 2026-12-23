@@ -1,0 +1,45 @@
+namespace game
+
+pub fn routine_5ec_state_10_circle_into_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03DFDE)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.cpu.d[0].set_byte(0xA4)
+        m.flags_move(0xA4u8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x03E172)?
+        let object_2 = m.cpu.a[0].long()
+        let x = level_object.X.read(mut m, object_2)
+        object_slot.VELOCITY_X.write(mut m, object_2, x)
+        object_slot.FACING.write(mut m, object_2, 0xC0)
+        m.cpu.d[0].set_word(x)
+        m.flags_move(0xC0u8)
+        m.charge(84 + 84 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_5EC_PLACE_ON_CIRCLE, 0x03E184)?
+    let object = m.cpu.a[0].long()
+    let facing = object_slot.FACING.read(mut m, object)
+    m.flags_cmp(facing, 0x38)
+    m.charge(112)
+    if facing.to_i8() < 0x38 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03E1A2)
+    }
+    level_object.STATE.write(mut m, object, 0x14)
+    let object_pointer_pair_place = OBJECT_POINTER_PAIR.address + 3
+    write_byte(mut m, object_pointer_pair_place, 4)
+    m.cpu.d[0].set_byte(0x40)
+    m.flags_move(0x40u8)
+    m.charge(56 + 112 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x03E1A2)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03E1A2)
+}

@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_284_strike_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0495F6)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(56)
+        m.sync(0x0495FE)?
+        m.charge(70)
+        return routine_284_strike_held_start(mut m)?
+    }
+    let timer = object_slot.TIMER.read(mut m, object)
+    m.cpu.d[0].set_long(timer.to_u32())
+    m.charge(70 + 28 + 84 + 112)
+    if timer != 6 {
+        object_slot.TIMER.write(mut m, object, timer.wrapping_add(1))
+        m.charge(70 + 112)
+        return routine_284_strike_place(mut m)?
+    }
+    let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, routine_scratch.wrapping_add(4))
+    let level_effect_y_velocity = LEVEL_EFFECT_Y_VELOCITY.read(mut m)
+    m.charge(56 + 112 + 84)
+    if level_effect_y_velocity != 0 {
+        m.charge(70)
+        return routine_284_strike_place(mut m)?
+    }
+    m.cpu.d[0].set_long(0x30)
+    m.flags_add(routine_scratch, 4)
+    m.flags_move(0x30u8)
+    m.charge(56 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x049624)?
+    m.charge(70)
+    routine_284_strike_place(mut m)?
+}

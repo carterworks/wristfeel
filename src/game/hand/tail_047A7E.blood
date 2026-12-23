@@ -1,0 +1,9 @@
+namespace game
+
+pub fn routine_174_round_1_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(28 + 84 + 98)
+    m.jump(code.ROUTINE_174_SLOT_00_SHOW_NEXT_KEY.wrapping_add(sign_extended(substate.to_u16())), 0x047A84)
+}

@@ -1,0 +1,51 @@
+namespace game
+
+pub fn routine_674_state_10_flicker_away(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x051BFC)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05202C)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(56 + 112)
+    if flags & 2 != 0 {
+        object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+        object_slot.BLINK_MASK.write(mut m, object, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 140 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052008)
+    }
+    m.charge(70)
+    m.sync(0x05200E)?
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let new_countdown = countdown.wrapping_add(0x40)
+    m.cpu.d[0].set_word(new_countdown)
+    m.charge(84 + 56 + 56)
+    if new_countdown.to_i16() > 0x0400 {
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        m.cpu.a[2].set_long(sign_extended(sprite_record))
+        m.flags_add(countdown, 0x40)
+        m.flags_cmp(new_countdown, 0x0400)
+        m.charge(70 + 84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x052036)
+    }
+    object_slot.COUNTDOWN.write(mut m, object, new_countdown)
+    let shifted_countdown = (new_countdown.to_i16() >> 8).to_u16()
+    object_slot.BLINK_MASK.write(mut m, object, shifted_countdown)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 2)
+    m.cpu.d[0].set_word(shifted_countdown)
+    m.cpu.x.set(new_countdown >> 7 & 1 != 0)
+    m.flags_move(shifted_countdown)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(56 + 84 + 42 + 112 + 84 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05202C)
+}

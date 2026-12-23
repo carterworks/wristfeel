@@ -1,0 +1,57 @@
+namespace game
+
+priv const X_BY_MOVE_ANGLE: u32 = 0x01AD9C
+priv const Y_BY_MOVE_ANGLE: u32 = 0x01AD9D
+
+pub fn player_swim_hold_object_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01AD44)?
+
+    let player = m.cpu.a[0].long()
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    m.cpu.d[0].set_byte(interaction_mode.wrapping_sub(0x24))
+    m.charge(84 + 56)
+    if interaction_mode.to_i8() > 0x24 {
+        player_object_layout.INTERACTION_MODE.write(mut m, player, interaction_mode.wrapping_sub(1))
+        m.flags_sub(interaction_mode, 1)
+        m.charge(56 + 112)
+    } else {
+        m.flags_sub(interaction_mode, 0x24)
+        m.charge(70)
+    }
+    let place_4A = player.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    let object_position_x = OBJECT_POSITION_X.read(mut m)
+    let object_position_y = OBJECT_POSITION_Y.read(mut m)
+    m.cpu.d[1].set_word(object_position_x)
+    m.cpu.d[2].set_word(object_position_y)
+    m.cpu.a[2].set_long(sign_extended(word_4A))
+    m.flags_move(object_position_y)
+    m.charge(84 + 112 + 112 + 140)
+    m.call(code.OBJECT_SINE_OFFSET, 0x01AD68)?
+    let player = m.cpu.a[0].long()
+    OBJECT_HOTSPOT_X.write(mut m, m.cpu.d[1].word())
+    OBJECT_HOTSPOT_Y.write(mut m, m.cpu.d[2].word())
+    let move_angle = player_object_layout.MOVE_ANGLE.read(mut m, player)
+    let shifted_move_angle = move_angle.wrapping_add(0x10).to_u16() >> 5
+    let scaled_move_angle = shifted_move_angle << 1
+    let entry = X_BY_MOVE_ANGLE.wrapping_add(sign_extended(scaled_move_angle))
+    let listed = read_byte(mut m, entry)
+    let entry = Y_BY_MOVE_ANGLE.wrapping_add(sign_extended(scaled_move_angle))
+    let listed_2 = read_byte(mut m, entry)
+    let negative_listed = negated(listed.to_i8().to_u16())
+    let negative_listed_2 = negated(listed_2.to_i8().to_u16())
+    let new_left_in_d1 = m.cpu.d[1].word().wrapping_add(negative_listed)
+    let left_in_d2 = m.cpu.d[2].word()
+    let new_left_in_d2 = left_in_d2.wrapping_add(negative_listed_2)
+    player_object_layout.X.write(mut m, player, new_left_in_d1)
+    player_object_layout.Y.write(mut m, player, new_left_in_d2)
+    m.cpu.d[0].set_long(scaled_move_angle.to_u32())
+    m.cpu.d[1].set_word(new_left_in_d1)
+    m.cpu.d[2].set_word(new_left_in_d2)
+    m.cpu.d[3].set_word(negative_listed)
+    m.cpu.d[4].set_word(negative_listed_2)
+    m.flags_add(left_in_d2, negative_listed_2)
+    m.flags_move(new_left_in_d2)
+    m.charge(112 + 112 + 28 + 84 + 42 + 70 + 28 + 98 + 98 + 28 + 28 + 28 + 28 + 28 + 28 + 84 + 84 + 112)
+    m.rts()
+}

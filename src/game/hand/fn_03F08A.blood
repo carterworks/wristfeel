@@ -1,0 +1,35 @@
+namespace game
+
+pub fn routine_570_state_30_dive_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F08A)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.FRAME.write(mut m, object, 0x0A)
+        level_object.SUBSTATE.write(mut m, object, 0)
+        OBJECT_03F0_PART_COMMAND.write(mut m, 2)
+        m.cpu.d[0].set_byte(0x0C)
+        m.flags_move(0x0Cu8)
+        m.charge(56 + 112 + 112 + 112 + 56 + 126)
+        m.call(code.PART_OBJECTS_SET_STATE, 0x03F884)?
+        m.cpu.d[0].set_byte(0x68)
+        m.flags_move(0x68u8)
+        m.charge(56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x03F88E)?
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_byte(substate)
+    let new_substate = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_substate)
+    m.flags_move(new_substate)
+    m.charge(140 + 84 + 56 + 98)
+    m.jump(code.ROUTINE_570_SUBSTATE_00_DIVE_WIND_UP.wrapping_add(sign_extended(new_substate)), 0x03F89C)
+}

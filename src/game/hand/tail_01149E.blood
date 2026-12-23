@@ -1,0 +1,12 @@
+namespace game
+
+priv const COLOURS_01149E: u32 = 0x0115B8
+priv const COLOURS_2_01149E: u32 = 0x011598
+
+pub fn scene_2_palette_blend(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x40))
+    m.cpu.a[3].set_long(COLOURS_01149E)
+    m.cpu.a[4].set_long(COLOURS_2_01149E)
+    m.charge(84 + 84 + 56 + 84)
+    m.jump(code.PALETTE_BLEND_ONE_LINE, 0x0114AE)
+}

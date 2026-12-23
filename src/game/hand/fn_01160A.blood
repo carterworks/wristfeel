@@ -1,0 +1,11 @@
+namespace game
+
+pub fn scene_3_moving_state_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01160A)?
+
+    let scene_3_moving_state = SCENE_3_MOVING_STATE.read(mut m)
+    m.cpu.d[0].set_word(scene_3_moving_state)
+    m.flags_move(scene_3_moving_state)
+    m.charge(84 + 98)
+    m.jump(code.OBJECT_DISPATCH_SLOT_0_NO_OP.wrapping_add(sign_extended(scene_3_moving_state)), 0x01160E)
+}

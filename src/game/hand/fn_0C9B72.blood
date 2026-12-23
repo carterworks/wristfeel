@@ -1,0 +1,15 @@
+namespace game
+
+pub fn sound_psg_envelope_tick(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9B72)?
+
+    let instrument = sound_channel.INSTRUMENT.read(mut m, m.cpu.a[5].long())
+    m.flags_move(instrument)
+    m.charge(84)
+    if instrument != 0 {
+        m.charge(84)
+        return sound_psg_envelope_step(mut m)?
+    }
+    m.charge(70 + 112)
+    m.rts()
+}

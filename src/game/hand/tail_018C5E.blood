@@ -1,0 +1,14 @@
+namespace game
+
+pub fn player_state_swing(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.PLAYER_SWING_ADJUST_REACH, 0x018C62)?
+    m.charge(126)
+    m.call(code.PLAYER_SWING_CHECK_RELEASE, 0x018C66)?
+    m.charge(126)
+    m.call(0x018CBE, 0x018C6A)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x018C70)?
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,21 @@
+namespace game
+
+pub fn routine_3f8_state_04_wait_for_player_action(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0502B8)?
+
+    let high = player_action_state_layout.HIGH.read(mut m, PLAYER_ACTION_STATE.address)
+    m.flags_move(high)
+    m.charge(70 + 84)
+    if high == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(0x0502FA, 0x050330)?
+    m.cpu.d[0].set_byte(0x25)
+    m.flags_move(0x25u8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x05033A)?
+    m.charge(112)
+    m.rts()
+}

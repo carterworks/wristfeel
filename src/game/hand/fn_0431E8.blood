@@ -1,0 +1,14 @@
+namespace game
+
+pub fn routine_264_run_state_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0431E8)?
+
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    let target = code.ROUTINE_264_STATE_00_INIT.wrapping_add(sign_extended(state.to_u16()))
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(28 + 84 + 154)
+    m.call(target, 0x0431F2)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0431F2)
+}

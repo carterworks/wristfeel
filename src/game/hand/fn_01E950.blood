@@ -1,0 +1,39 @@
+namespace game
+
+priv const ANIMATIONS_01E950: u32 = 0x01EB7A
+
+pub fn routine_c4_state_08_pulse_once(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E950)?
+
+    let player = m.cpu.a[0].long()
+    let health = player_object_layout.HEALTH.read(mut m, m.cpu.a[1].long())
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    m.cpu.d[0].set_byte(health)
+    m.charge(70 + 84 + 84)
+    if health.to_i8() < substate.to_i8() {
+        player_object_layout.STATE.write(mut m, player, 4)
+        m.flags_move(4u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let x = player_object_layout.X.read(mut m, player)
+    player_object_layout.SCREEN_X.write(mut m, player, x)
+    let y = player_object_layout.Y.read(mut m, player)
+    player_object_layout.SCREEN_Y.write(mut m, player, y)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    m.flags_move(y)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(56 + 140 + 140 + 112)
+    if flags & 4 != 0 {
+        player_object_layout.STATE.write(mut m, player, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_01E950)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x01EA38)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01EA38)
+}

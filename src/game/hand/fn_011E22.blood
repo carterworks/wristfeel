@@ -1,0 +1,14 @@
+namespace game
+
+pub fn gameplay_b_effect_x_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011E22)?
+
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    let scaled_player_area_index = player_area_index << 1
+    let scaled_player_area_index_2 = scaled_player_area_index << 1
+    let target = code.GAMEPLAY_B_EFFECT_X_DISPATCH_PLAYER_AREA_INDEX_00_NO_OP.wrapping_add(sign_extended(scaled_player_area_index_2))
+    m.cpu.d[0].set_word(scaled_player_area_index_2)
+    m.flags_add(scaled_player_area_index, scaled_player_area_index)
+    m.charge(84 + 28 + 28 + 98)
+    m.jump(target, 0x011E2A)
+}

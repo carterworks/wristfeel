@@ -1,0 +1,26 @@
+namespace game
+
+pub fn scene_palette_update_in_middle_part(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010A28)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(x, 0x0A48)
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 56)
+    if x.to_i16() < 0x0A48 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(x, 0x0BE0)
+    m.charge(56 + 56)
+    if x.to_i16() > 0x0BE0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(0x010A42, 0x010A3C)?
+    m.charge(126)
+    m.call(0x010A80, 0x010A40)?
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,67 @@
+namespace game
+
+priv const SCENE_BY_PROGRESS: u32 = 0x7A88
+
+pub fn level_frame_scene_phase_18_finish_scene(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00794C)?
+
+    START_REQUESTED.write(mut m, 0)
+    let pad_override_flag = PAD_OVERRIDE_FLAG.read(mut m)
+    PAD_OVERRIDE_FLAG.write(mut m, pad_override_flag & 0xFE)
+    LEVEL_INIT_VARIANT.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 140 + 112 + 140)
+    m.call(code.PALETTE_FADE_IN, 0x0079BC)?
+    SCENE_ACT.write(mut m, 0)
+    SCENE_START_TIMER.write(mut m, 0)
+    let scene_id = SCENE_ID.read(mut m)
+    let scene_unhurt_flag = SCENE_UNHURT_FLAG.read(mut m)
+    m.flags_move(scene_unhurt_flag)
+    m.cpu.d[0].set_byte(scene_id)
+    m.charge(112 + 112 + 84 + 84)
+    if scene_unhurt_flag == 0 {
+        let entry = short_address(SCENE_PROGRESS_FLAGS).wrapping_add(sign_extended(m.cpu.d[0].word()))
+        let listed_scene_progress_flags = read_byte(mut m, entry)
+        write_byte(mut m, entry, listed_scene_progress_flags & 0xFD)
+        m.cpu.a[2].set_long(short_address(SCENE_PROGRESS_FLAGS))
+        m.cpu.z.set(listed_scene_progress_flags & 2 == 0)
+        m.charge(56 + 56 + 154)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0079DC)?
+    let level_progress_index = LEVEL_PROGRESS_INDEX.read(mut m)
+    LEVEL_PROGRESS_INDEX.write(mut m, level_progress_index.wrapping_add(1))
+    let level_progress_index_2 = LEVEL_PROGRESS_INDEX.read(mut m)
+    let password_flags = PASSWORD_FLAGS.read(mut m)
+    m.flags_add(level_progress_index, 1)
+    m.cpu.d[0].set_word(level_progress_index_2)
+    m.charge(112 + 84 + 112)
+    if password_flags & 0x40 == 0 {
+        let entry = SCENE_ID_TABLE.wrapping_add(sign_extended(level_progress_index_2))
+        let listed_scene_id = read_byte(mut m, entry)
+        m.cpu.d[0].set_byte(listed_scene_id)
+        m.flags_move(listed_scene_id)
+        m.charge(70 + 98)
+        return level_frame_choose_next_scene(mut m)?
+    }
+    let health = player_object_layout.HEALTH.read(mut m, PLAYER_OBJECT)
+    HEALTH_BEFORE_BONUS_ACT.write(mut m, health)
+    SCENE_ACT.write(mut m, 1)
+    let at_a2 = SCENE_BY_PROGRESS
+    let entry = at_a2.wrapping_add(sign_extended(level_progress_index_2))
+    let listed = read_byte(mut m, entry)
+    m.flags_cmp(listed, 0x13)
+    m.cpu.d[0].set_byte(listed)
+    m.cpu.d[2].set_byte(health)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(56 + 84 + 84 + 112 + 56 + 98 + 56)
+    if listed != 0x13 {
+        m.charge(70)
+        return level_frame_choose_next_scene(mut m)?
+    }
+    SCENE_ACT.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 70)
+    level_frame_choose_next_scene(mut m)?
+}

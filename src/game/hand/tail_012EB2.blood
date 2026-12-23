@@ -1,0 +1,19 @@
+namespace game
+
+priv const LINE1_COLOURS_12_13_BY_HUD_TEXT_SCENE_STATE_B_012EB2: u32 = 0x012EC8
+
+pub fn scene_palette_update_scene_17_cycle_line_1_quickly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(0x012EE4, 0x012EB6)?
+    let hud_text_scene_state_b = HUD_TEXT_SCENE_STATE_B.read(mut m)
+    let scaled_hud_text_scene_state_b = hud_text_scene_state_b.to_u16() << 1
+    let scaled_hud_text_scene_state_b_2 = scaled_hud_text_scene_state_b << 1
+    let entry = LINE1_COLOURS_12_13_BY_HUD_TEXT_SCENE_STATE_B_012EB2.wrapping_add(sign_extended(scaled_hud_text_scene_state_b_2))
+    let listed = read_long(mut m, entry)
+    palette_buffer_layout.LINE1_COLOURS_12_13.write(mut m, PALETTE_BUFFER, listed)
+    m.cpu.d[0].set_long(scaled_hud_text_scene_state_b_2.to_u32())
+    m.flags_add(scaled_hud_text_scene_state_b, scaled_hud_text_scene_state_b)
+    m.flags_move(listed)
+    m.charge(28 + 84 + 28 + 28 + 210 + 112)
+    m.rts()
+}

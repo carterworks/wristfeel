@@ -1,0 +1,24 @@
+namespace game
+
+priv const COLOURS_BY_STEP_012D12: u32 = 0x012D50
+priv const LAST_COLOUR_BY_STEP: u32 = 0x012D54
+
+pub fn scene_15_palette_restore(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012D12)?
+    let sequence_command_state = sound_state_layout.SEQUENCE_COMMAND_STATE.read(mut m, SOUND_STATE)
+    let multiply_clocks = 7 * mulu_extra_cycles(6)
+    let product = sequence_command_state.wrapping_sub(1).to_u16().to_u32() * 6
+    let entry = COLOURS_BY_STEP_012D12.wrapping_add(sign_extended(product.to_u16()))
+    let listed = read_long(mut m, entry)
+    let palette_buffer_place = PALETTE_BUFFER + 0x1A
+    write_long(mut m, palette_buffer_place, listed)
+    let entry = LAST_COLOUR_BY_STEP.wrapping_add(sign_extended(product.to_u16()))
+    let listed = read_word(mut m, entry)
+    let palette_buffer_place = PALETTE_BUFFER + 0x1E
+    write_word(mut m, palette_buffer_place, listed)
+    m.cpu.d[0].set_long(product)
+    m.flags_sub(sequence_command_state, 1)
+    m.flags_move(listed)
+    m.charge(28 + 112 + 28 + 294 + multiply_clocks + 210 + 154)
+    scene_15_palette_cycle(mut m)?
+}

@@ -1,0 +1,46 @@
+namespace game
+
+priv const SCRIPT_01EC6A: u32 = 0x0C6D70
+
+pub fn player_dispatch_state_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.PLAYER_CHECK_WATER_SURFACE, 0x01EC6E)?
+    let state = player_object_layout.STATE.read(mut m, m.cpu.a[0].long())
+    let new_state = state & 0x7F
+    let scaled_state = new_state.to_u16() << 1
+    let scaled_state_2 = scaled_state << 1
+    let target = code.ROUTINE_24_SLOT_00_RUN_ON_GROUND.wrapping_add(sign_extended(scaled_state_2))
+    m.cpu.d[0].set_long(scaled_state_2.to_u32())
+    m.flags_add(scaled_state, scaled_state)
+    m.charge(28 + 84 + 28 + 28 + 154)
+    m.call(target, 0x01EC7C)?
+    m.charge(140)
+    m.call(code.OBJECT_DRAW_LIST_ADD, 0x01EC82)?
+    let player = m.cpu.a[0].long()
+    let place_61 = player.wrapping_add(0x61)
+    let byte_61 = read_byte(mut m, place_61)
+    object_slot.FRAME.write(mut m, player, byte_61)
+    object_slot.SCRIPT.write(mut m, player, LEVEL_OBJECT_SLOT_46_SPRITE_SCRIPT)
+    let animation_id = read_byte(mut m, player_object_layout.ANIMATION_ID.of(player))
+    m.charge(140 + 168 + 84)
+    if animation_id != 0 {
+        object_slot.SCRIPT.write(mut m, player, SCRIPT_01EC6A)
+        m.charge(56 + 168)
+    } else {
+        m.charge(70)
+    }
+    let blink_counter = player_object_layout.BLINK_COUNTER.read(mut m, player)
+    player_object_layout.BLINK_COUNTER.write(mut m, player, blink_counter.wrapping_add(1))
+    let countdown = read_word(mut m, player_object_layout.COUNTDOWN.of(player))
+    m.flags_add(blink_counter, 1)
+    m.flags_move(countdown)
+    m.charge(112 + 84)
+    if countdown == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.PLAYER_COUNTDOWN_BLINK_STEP, 0x01ECAE)?
+    m.charge(112)
+    m.rts()
+}

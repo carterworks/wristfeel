@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_158_state_04_roll(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04CADA)?
+
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04CB48)?
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, m.cpu.a[0].long())
+    m.flags_move(velocity_x)
+    m.charge(84)
+    if velocity_x.to_i16() <= 0 {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_BOUNCE_OFF_WALL_LEFT_04A9CE, 0x04CB54)?
+        m.charge(70)
+    } else {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_BOUNCE_OFF_WALL_RIGHT_04A99E, 0x04CB5E)?
+    }
+    INTERACTION_FLAGS.write(mut m, 0x030001)
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.flags_move(0x030001u32)
+    m.charge(196 + 70 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x04CB36)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x04CB3C)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04CB3C)
+}

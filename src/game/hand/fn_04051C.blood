@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_57c_state_20_defeated_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04051C)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 4)
+        m.flags_move(4u16)
+        m.charge(56 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x040664)?
+        level_object.SUBSTATE.write(mut m, m.cpu.a[0].long(), 0)
+        m.flags_move(0u8)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_57C_PLACE_ON_BODY, 0x04066E)?
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(substate)
+    let new_substate = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_substate)
+    m.flags_move(new_substate)
+    m.charge(84 + 56 + 98)
+    m.jump(code.ROUTINE_57C_SUBSTATE_00_DEFEATED_DRAW.wrapping_add(sign_extended(new_substate)), 0x040676)
+}

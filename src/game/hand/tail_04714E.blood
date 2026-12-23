@@ -1,0 +1,12 @@
+namespace game
+
+priv const ANIMATIONS_04714E: u32 = 0x0474E4
+
+pub fn object_animate_move_and_touch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_04714E)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04715A)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x047160)?
+    m.jump(code.OBJECT_MAP_TOUCH_AND_DRAW_NOW, 0x04715A)
+}

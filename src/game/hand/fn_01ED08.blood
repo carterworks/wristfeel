@@ -1,0 +1,48 @@
+namespace game
+
+pub fn routine_24_slot_58_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01ED08)?
+
+    let player = m.cpu.a[0].long()
+    player_object_layout.IDLE_ACTION.write(mut m, player, 0)
+    let held_object = player_object_layout.HELD_OBJECT.read(mut m, player)
+    let place_20 = short_address(LEVEL_OBJECT_SLOTS).wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    let at_a1 = sign_extended(held_object)
+    level_object.X.write(mut m, at_a1, word_20)
+    let place_24 = short_address(LEVEL_OBJECT_SLOTS).wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    level_object.Y.write(mut m, at_a1, word_24)
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    let new_interaction_mode = interaction_mode.wrapping_sub(6)
+    player_object_layout.INTERACTION_MODE.write(mut m, player, new_interaction_mode)
+    m.flags_sub(interaction_mode, 6)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(short_address(LEVEL_OBJECT_SLOTS))
+    m.charge(70 + 112 + 84 + 56 + 140 + 140 + 112)
+    if new_interaction_mode.to_i8() >= 0 {
+        m.charge(70)
+        return player_grab_animate(mut m)?
+    }
+    m.charge(84)
+    m.sync(0x01DE1C)?
+    player_object_layout.TERRAIN_HOLD_FRAMES.write(mut m, player, 1)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFB)
+    player_object_layout.INTERACTION_MODE.write(mut m, player, 0)
+    write_long(mut m, SPAWN_SCREEN_X.address, 0)
+    m.flags_move(0u32)
+    m.charge(112 + 140 + 112 + 168 + 140)
+    m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x01DE3A)?
+    let player = m.cpu.a[0].long()
+    let held_object = player_object_layout.HELD_OBJECT.read(mut m, player)
+    let grab_kind = player_object_layout.GRAB_KIND.read(mut m, player)
+    let new_grab_kind = grab_kind & 0x7F
+    let scaled_grab_kind = new_grab_kind.to_u16() << 1
+    let scaled_grab_kind_2 = scaled_grab_kind << 1
+    m.cpu.d[0].set_long(scaled_grab_kind_2.to_u32())
+    m.cpu.a[1].set_long(sign_extended(held_object))
+    m.flags_add(scaled_grab_kind, scaled_grab_kind)
+    m.charge(84 + 28 + 84 + 28 + 28 + 98)
+    m.jump(code.ROUTINE_24_INTERACTION_MODE_00_DROP_NOTHING.wrapping_add(sign_extended(scaled_grab_kind_2)), 0x01DE48)
+}

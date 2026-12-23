@@ -1,0 +1,64 @@
+namespace game
+
+pub fn player_ground_input(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x016F76)?
+
+    let player = m.cpu.a[0].long()
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    m.cpu.d[0].set_byte(pad1_state_01)
+    let pad1_state = m.cpu.d[0].long()
+    m.flags_move(pad1_state_01)
+    m.cpu.z.set(pad1_state & 0x10 == 0)
+    m.charge(84 + 70)
+    if pad1_state & 0x10 != 0 {
+        m.charge(70)
+        return m.jump(code.PLAYER_B_PRESS_ACTION, 0x016F7E)
+    }
+    let new_pad1_state = pad1_state_01 & 0x60
+    m.cpu.d[0].set_byte(new_pad1_state)
+    m.charge(84 + 56)
+    if new_pad1_state == 0 {
+        let pad1_state = read_byte(mut m, PAD1_STATE.address)
+        let new_pad1_state = pad1_state & 0x0F
+        m.flags_cmp(new_pad1_state, 2)
+        m.cpu.d[0].set_long(new_pad1_state.to_u32())
+        m.charge(56 + 28 + 84 + 56)
+        if new_pad1_state == 2 {
+            m.charge(70)
+            return m.jump(0x0185F4, 0x016F92)
+        }
+        m.charge(84 + 112)
+        return m.rts()
+    }
+    let is_pal = IS_PAL.read(mut m)
+    m.charge(70 + 84)
+    if is_pal == 0 {
+        m.flags_move(is_pal)
+        m.charge(70 + 84)
+        return player_bump_ceiling(mut m)?
+    }
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+    let new_velocity_x = velocity_x.wrapping_add(0x0200)
+    m.cpu.d[0].set_word(new_velocity_x)
+    m.charge(56 + 56 + 84)
+    if new_velocity_x.to_i16() < 0 {
+        object_slot.VELOCITY_X.write(mut m, player, 0xFE00)
+        m.flags_add(0x0200u16, velocity_x)
+        m.flags_move(0xFE00u16)
+        m.charge(56 + 112 + 70 + 84)
+        return player_bump_ceiling(mut m)?
+    }
+    let new_velocity_x_2 = new_velocity_x.wrapping_sub(0x0400)
+    m.flags_sub(new_velocity_x, 0x0400)
+    m.cpu.d[0].set_word(new_velocity_x_2)
+    m.charge(70 + 56)
+    if new_velocity_x_2.to_i16() < 0 {
+        m.charge(70 + 84)
+        return player_bump_ceiling(mut m)?
+    }
+    object_slot.VELOCITY_X.write(mut m, player, 0x0200)
+    m.flags_move(0x0200u16)
+    m.charge(56 + 112 + 84)
+    player_bump_ceiling(mut m)?
+}

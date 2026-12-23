@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_338_state_08_finish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03850A)?
+
+    let object = m.cpu.a[0].long()
+    player_action_state_layout.HIGH.write(mut m, PLAYER_ACTION_STATE.address, 1)
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, 0xFFFF)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0xFFFFu16)
+    m.charge(70 + 112 + 84 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x0385A2)
+}

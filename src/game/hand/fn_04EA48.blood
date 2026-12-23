@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_300_choose_attack(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04EA48)?
+
+    SCENE_3_EFFECT_STEP.write(mut m, 0)
+    let routine_11c_object_pointers = read_byte(mut m, ROUTINE_11C_OBJECT_POINTERS)
+    let routine_11c_object_pointers_place = ROUTINE_11C_OBJECT_POINTERS + 1
+    write_byte(mut m, routine_11c_object_pointers_place, 0)
+    let target = code.ROUTINE_300_SLOT_00_ORBIT_ATTACK_START.wrapping_add(sign_extended(routine_11c_object_pointers.to_u16()))
+    m.cpu.d[0].set_long(routine_11c_object_pointers.to_u32())
+    m.flags_move(0u8)
+    m.charge(112 + 28 + 84 + 112 + 98)
+    m.jump(target, 0x04EA5A)
+}

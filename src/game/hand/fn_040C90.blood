@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_56c_state_04_fly_at_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040C90)?
+
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.charge(70 + 112)
+    if flags & 1 != 0 {
+        let scene_3_done_flag = SCENE_3_DONE_FLAG.read(mut m)
+        SCENE_3_DONE_FLAG.write(mut m, scene_3_done_flag.wrapping_sub(1))
+        m.flags_sub(scene_3_done_flag, 1)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x040D76)
+    }
+    m.cpu.z.set(flags & 1 == 0)
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x040D82)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[0].set_word(0xB8)
+    m.charge(56 + 84)
+    if 0xB8 > y.to_i16() {
+        m.flags_cmp(0xB8u16, y)
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_56C_CHECK_PLAYER_GRAB, 0x040DAA)?
+        m.charge(70)
+        return object_map_and_draw(mut m)?
+    }
+    level_object.Y.write(mut m, object, 0xB8)
+    let scene_3_done_flag = SCENE_3_DONE_FLAG.read(mut m)
+    SCENE_3_DONE_FLAG.write(mut m, scene_3_done_flag.wrapping_sub(1))
+    m.cpu.d[1].set_long(0)
+    m.cpu.d[2].set_word(1)
+    m.flags_sub(scene_3_done_flag, 1)
+    m.flags_move(1u16)
+    m.charge(56 + 84 + 112 + 28 + 56 + 140)
+    m.call(0x048A2C, 0x040DA0)?
+    m.charge(84)
+    m.jump(code.OBJECT_FREE, 0x040DA0)
+}

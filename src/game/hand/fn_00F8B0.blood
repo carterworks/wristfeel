@@ -1,0 +1,89 @@
+namespace game
+
+pub fn timer_digits_upload_when_changed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00F8B0)?
+
+    let level_flags = read_byte(mut m, LEVEL_FLAGS.address)
+    write_byte(mut m, LEVEL_FLAGS.address, level_flags & 0xFE)
+    m.cpu.z.set(level_flags & 1 == 0)
+    m.charge(140)
+    if level_flags & 1 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let level_script_timer = LEVEL_SCRIPT_TIMER.read(mut m)
+    m.cpu.d[1].set_long(level_script_timer.to_u32())
+    m.flags_move(level_script_timer)
+    m.charge(70 + 28 + 84)
+    m.sync(0x00F8C0)?
+    let dividend = level_script_timer.to_u32()
+    let divide_clocks = 7 * divs_cycles(dividend, 0x0A)
+    let quotient = dividend.to_i32() / 0x0A
+    if quotient == quotient.to_i16().to_i32() {
+        m.cpu.d[1].set_long(quotient.to_u16().to_u32() | (dividend.to_i32() % 0x0A).to_u32() << 16)
+        m.flags_move(quotient.to_u16())
+    } else {
+        m.cpu.v.set(true)
+    }
+    m.refresh_skip(divide_clocks)
+    m.charge(divide_clocks + 28)
+    m.sync(0x00F8C4)?
+    let level_script_timer = m.cpu.d[1].long()
+    let swapped = level_script_timer << 16 | level_script_timer >> 16
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, swapped.to_u16())
+    m.cpu.d[1].set_long(m.cpu.d[1].word().to_i16().to_u32())
+    m.cpu.d[2].set_long(swapped)
+    m.cpu.d[5].set_long(0x7000_0002)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(0x7000_0002u32)
+    m.charge(28 + 28 + 28 + 56 + 28 + 84 + 126)
+    m.call(0x00F914, 0x00F8D8)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    m.cpu.d[1].set_long(saved.to_u32())
+    m.cpu.d[5].set_long(0x7080_0002)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_move(0x7080_0002u32)
+    m.charge(28 + 56 + 84 + 126)
+    m.call(0x00F914, 0x00F8E6)?
+    let part_object_1 = PART_OBJECT_1.read(mut m)
+    let shifted_part_object = (part_object_1.to_i16() >> 8).to_u16()
+    m.cpu.d[1].set_long(shifted_part_object.to_u32())
+    m.flags_move(shifted_part_object)
+    m.cpu.c.set(part_object_1 >> 7 & 1 != 0)
+    m.cpu.x.set(part_object_1 >> 7 & 1 != 0)
+    m.charge(28 + 84 + 42 + 112)
+    m.sync(0x00F8EE)?
+    let dividend = shifted_part_object.to_u32()
+    let divide_clocks = 7 * divs_cycles(dividend, 0x0A)
+    let quotient = dividend.to_i32() / 0x0A
+    if quotient == quotient.to_i16().to_i32() {
+        m.cpu.d[1].set_long(quotient.to_u16().to_u32() | (dividend.to_i32() % 0x0A).to_u32() << 16)
+        m.flags_move(quotient.to_u16())
+    } else {
+        m.cpu.v.set(true)
+    }
+    m.refresh_skip(divide_clocks)
+    m.charge(divide_clocks + 28)
+    m.sync(0x00F8F2)?
+    let part_object = m.cpu.d[1].long()
+    let swapped = part_object << 16 | part_object >> 16
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, swapped.to_u16())
+    m.cpu.d[1].set_long(m.cpu.d[1].word().to_i16().to_u32())
+    m.cpu.d[2].set_long(swapped)
+    m.cpu.d[6].set_long(0x7100_0002)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(0x7100_0002u32)
+    m.charge(28 + 28 + 28 + 56 + 28 + 84 + 126)
+    m.call(code.DIGIT_TILE_UPLOAD, 0x00F906)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    m.cpu.d[1].set_long(saved.to_u32())
+    m.cpu.d[6].set_long(0x7120_0002)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_move(0x7120_0002u32)
+    m.charge(28 + 56 + 84 + 70)
+    m.jump(code.DIGIT_TILE_UPLOAD, 0x00F910)
+}

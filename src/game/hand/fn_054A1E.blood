@@ -1,0 +1,84 @@
+namespace game
+
+pub fn level_scene_frame_scene_phase_04_run_level(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054A1E)?
+
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS_PREVIOUS.write(mut m, scene_flags)
+    m.cpu.d[0].set_byte(scene_flags)
+    m.flags_move(scene_flags)
+    m.charge(70 + 84 + 84 + 140)
+    m.call(code.DEMO_INPUT_STEP, 0x054D00)?
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    m.cpu.z.set(pad1_state_01 & 0x80 == 0)
+    m.charge(112)
+    if pad1_state_01 & 0x80 == 0 {
+        m.charge(70)
+        return level_scene_run_frame(mut m)?
+    }
+    let scene_id = SCENE_ID.read(mut m)
+    m.flags_cmp(scene_id, 0x0B)
+    m.cpu.d[0].set_byte(scene_id)
+    m.charge(56 + 84 + 56)
+    if scene_id == 0x0B {
+        m.charge(70)
+        return level_scene_end_demo(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x054D12)?
+    m.flags_cmp(scene_id, 6)
+    m.charge(56)
+    if scene_id.to_i8() >= 6 {
+        m.charge(70)
+        return level_scene_run_frame(mut m)?
+    }
+    m.charge(56 + 56)
+    if scene_id == 5 {
+        let scroll_effect_current = read_byte(mut m, SCROLL_EFFECT_CURRENT.address)
+        m.flags_move(scroll_effect_current)
+        m.charge(56 + 84)
+        if scroll_effect_current == 0 {
+            m.charge(70)
+            return level_scene_run_frame(mut m)?
+        }
+        m.charge(56 + 70)
+        return level_scene_end_demo(mut m)?
+    }
+    m.charge(70)
+    if scene_id.to_i8() >= 5 {
+        m.charge(70)
+        return level_scene_end_demo(mut m)?
+    }
+    m.flags_cmp(scene_id, 4)
+    m.charge(56 + 56)
+    if scene_id == 4 {
+        m.charge(70)
+        return level_scene_run_frame(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x054D30)?
+    m.charge(56)
+    if scene_id == 3 {
+        let level_script_limit = LEVEL_SCRIPT_LIMIT.read(mut m)
+        m.charge(56 + 112)
+        if level_script_limit.to_i16() < 0xDE {
+            SCENE_ID.write(mut m, 2)
+            LEVEL_RESTART_REQUEST.write(mut m, 0xFF)
+            m.charge(70 + 112 + 112)
+            return level_scene_end_demo(mut m)?
+        }
+        m.flags_cmp(level_script_limit, 0x0138)
+        m.charge(56 + 112)
+        if level_script_limit.to_i16() < 0x0138 {
+            m.charge(70)
+            return level_scene_run_frame(mut m)?
+        }
+        m.charge(56 + 70)
+        return level_scene_run_frame(mut m)?
+    }
+    SCENE_ID.write(mut m, 2)
+    LEVEL_RESTART_REQUEST.write(mut m, 0xFF)
+    m.charge(70 + 112 + 112)
+    level_scene_end_demo(mut m)?
+}

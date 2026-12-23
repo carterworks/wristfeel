@@ -1,0 +1,70 @@
+namespace game
+
+pub fn scene_palette_update_scene_5_scene_2_step_04_blend_by_nearest_object(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011406)?
+
+    let object_list = object_list_heads_layout.OBJECT_LIST.read(mut m, OBJECT_LIST_HEADS)
+    m.flags_move(object_list)
+    m.cpu.d[5].set_word(object_list)
+    m.charge(70 + 84)
+    if object_list == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[0].set_word(0x7FFF)
+    m.cpu.d[3].set_word(x)
+    m.flags_move(x)
+    m.charge(56 + 56 + 84)
+    while true {
+        m.sync(0x011474)?
+        let value = sign_extended(m.cpu.d[5].word())
+        let x = level_object.X.read(mut m, value)
+        let x_3 = m.cpu.d[3].word()
+        let new_x = x.wrapping_sub(x_3)
+        m.cpu.d[1].set_word(new_x)
+        m.cpu.a[1].set_long(value)
+        m.charge(28 + 84 + 28)
+        if new_x.to_i16() < 0 {
+            m.cpu.d[1].set_word(negated(new_x))
+            m.flags_sub(0u16, new_x)
+            m.charge(56 + 28)
+        } else {
+            m.flags_sub(x, x_3)
+            m.charge(70)
+        }
+        let limit = m.cpu.d[1].word()
+        let value_2 = m.cpu.d[0].word()
+        m.charge(28)
+        if value_2.to_i16() >= limit.to_i16() {
+            m.cpu.d[0].set_word(m.cpu.d[1].word())
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let next = object_slot.NEXT.read(mut m, value)
+        m.flags_move(next)
+        m.cpu.d[5].set_word(next)
+        m.charge(84)
+        if next == 0 {
+            m.charge(56)
+            break
+        }
+        m.charge(70)
+    }
+    m.sync(0x01148C)?
+    let shifted_x = (m.cpu.d[0].word().to_i16() >> 2).to_u16()
+    m.cpu.d[0].set_word(shifted_x)
+    m.charge(42 + 28 + 56)
+    if shifted_x.to_i16() >= 0x0F {
+        m.cpu.d[0].set_word(0x0F)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[0].word()
+    m.cpu.d[1].set_word(0x0Fu16.wrapping_sub(value))
+    m.flags_sub(0x0Fu16, value)
+    m.charge(56 + 28)
+    scene_2_palette_blend(mut m)?
+}

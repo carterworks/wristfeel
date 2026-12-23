@@ -1,0 +1,36 @@
+namespace game
+
+priv const SPAWN_SCREEN_X_BY_DELAY_FRAMES: u32 = 0x01FEFC
+
+pub fn player_reach_probe_terrain(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01FECA)?
+
+    let object = m.cpu.a[0].long()
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    let delay_frames = read_byte(mut m, object_slot.DELAY_FRAMES.of(object))
+    let shifted_delay_frames = delay_frames.to_u16() >> 5
+    let scaled_delay_frames = shifted_delay_frames << 2
+    let at_a2 = SPAWN_SCREEN_X_BY_DELAY_FRAMES
+    let entry = at_a2.wrapping_add(sign_extended(scaled_delay_frames))
+    let listed = read_word(mut m, entry)
+    let new_spawn_screen_x = spawn_screen_x.wrapping_add(listed)
+    m.cpu.d[1].set_long(sign_extended(spawn_screen_x))
+    let entry = at_a2.wrapping_add(sign_extended(scaled_delay_frames)).wrapping_add(2)
+    let listed = read_word(mut m, entry)
+    let new_spawn_screen_y = spawn_screen_y.wrapping_add(listed)
+    m.cpu.d[2].set_long(sign_extended(spawn_screen_y))
+    PROBE_POSITION_X.write(mut m, new_spawn_screen_x)
+    PROBE_POSITION_Y.write(mut m, new_spawn_screen_y)
+    m.cpu.d[0].set_long(scaled_delay_frames.to_u32())
+    m.cpu.d[1].set_word(new_spawn_screen_x)
+    m.cpu.d[2].set_word(new_spawn_screen_y)
+    m.cpu.d[7].set_word(0x0C)
+    m.cpu.a[2].set_long(at_a2)
+    m.flags_add(spawn_screen_y, listed)
+    m.flags_move(0x0Cu16)
+    m.charge(56 + 112 + 28 + 84 + 42 + 70 + 28 + 28 + 84 + 98 + 98 + 56 + 112 + 56 + 126)
+    m.call(code.TERRAIN_CELL_PROBE, 0x01FEFA)?
+    m.charge(112)
+    m.rts()
+}

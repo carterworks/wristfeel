@@ -1,0 +1,41 @@
+namespace game
+
+priv const SCRIPT_047EAA: u32 = 0x1FAE7C
+
+pub fn routine_16c_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x047EAA)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    let frame = object_slot.FRAME.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, frame)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let scaled_substate = substate.to_u16() << 1
+    let entry = short_address(HUD_TEXT_SCENE_STATE_C.address).wrapping_add(sign_extended(scaled_substate))
+    write_word(mut m, entry, object.to_u16())
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_047EAA)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    m.cpu.d[0].set_long(scaled_substate.to_u32())
+    m.cpu.a[1].set_long(short_address(HUD_TEXT_SCENE_STATE_C.address))
+    m.flags_add(tile_base, 0x6000)
+    m.charge(112 + 140 + 56 + 28 + 84 + 28 + 98 + 168 + 140)
+    m.sync(0x047ED4)?
+    object_slot.LAYER.write(mut m, object, 4)
+    level_object.SUBPHASE.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.flags_cmp(substate, 3)
+    m.charge(112 + 112 + 140 + 112 + 112 + 112)
+    if substate == 3 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_STOP_MOTION, 0x047EFE)
+    }
+    m.charge(56 + 126)
+    m.call(code.OBJECT_SETUP_NEXT_FROM_TABLE, 0x047EFE)?
+    m.charge(84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x047EFE)
+}

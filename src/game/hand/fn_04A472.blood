@@ -1,0 +1,50 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_04A472: u32 = 0x1EB1C4
+priv const SPRITE_ART_04A472: u32 = 0x1C46DC
+priv const ANIMATIONS_04A472: u32 = 0x04ABEC
+
+pub fn routine_148_state_04_animate_shared_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04A472)?
+
+    m.charge(70 + 140)
+    m.call(code.CAMERA_OUTSIDE_OBJECT_WINDOW, 0x04A510)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        let at_a1 = sign_extended(sprite_record)
+        let place_0F = at_a1.wrapping_add(0x0F)
+        let byte_0F = read_byte(mut m, place_0F)
+        write_byte(mut m, place_0F, byte_0F | 0x80)
+        m.cpu.a[1].set_long(at_a1)
+        m.cpu.z.set(byte_0F & 0x80 == 0)
+        m.charge(56 + 84 + 140 + 112)
+        return m.rts()
+    }
+    m.cpu.d[2].set_long(SPRITE_ART_04A472)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_04A472)
+    m.flags_move(SPRITE_ART_04A472)
+    m.charge(70 + 84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x04A530)?
+    m.cpu.a[1].set_long(ANIMATIONS_04A472)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04A53C)?
+    let object = m.cpu.a[0].long()
+    let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    m.charge(84)
+    if low_byte == 0 {
+        let place_07 = object.wrapping_add(7)
+        let byte_07 = read_byte(mut m, place_07)
+        write_byte(mut m, place_07, byte_07 ^ 2)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let animation = object_slot.ANIMATION.read(mut m, object)
+    ORBIT_RADIUS.write(mut m, animation)
+    let frame = object_slot.FRAME.read(mut m, object)
+    write_byte(mut m, ORBIT_RADIUS.address, frame)
+    m.flags_move(frame)
+    m.charge(140 + 140 + 112)
+    m.rts()
+}

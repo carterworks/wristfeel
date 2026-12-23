@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_648_request_tiles(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0518D4)?
+    let frame = object_slot.FRAME.read(mut m, m.cpu.a[0].long())
+    let object_pointer_pair_place = OBJECT_POINTER_PAIR.address + 1
+    let object_pointer_pair_01 = read_byte(mut m, object_pointer_pair_place)
+    write_byte(mut m, object_pointer_pair_place, object_pointer_pair_01 | 1)
+    let multiply_clocks = 7 * mulu_extra_cycles(0x0460)
+    let product = frame.to_u16().to_u32() * 0x0460
+    m.cpu.d[0].set_long(product.wrapping_add(0x1C965C))
+    m.cpu.a[1].set_long(short_address(HUD_TEXT_SCENE_STATE_A.address))
+    m.flags_add(product, 0x1C965C)
+    m.charge(28 + 84 + 140 + 294 + multiply_clocks + 112 + 56 + 84)
+    m.jump(code.DMA_SOURCE_REGISTERS, 0x0518EE)
+}

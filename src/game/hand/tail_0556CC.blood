@@ -1,0 +1,17 @@
+namespace game
+
+pub fn level_scene_scroll_plane_a(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object_pair_position_place = OBJECT_PAIR_POSITION.address + 3
+    let object_pair_position_03 = read_byte(mut m, object_pair_position_place)
+    m.charge(84)
+    if object_pair_position_03 != 0 {
+        m.charge(70)
+        return level_scene_store_camera(mut m)?
+    }
+    m.cpu.d[0].set_word(0xC000)
+    m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+    m.flags_move(0xC000u16)
+    m.charge(56 + 56 + 56 + 56)
+    m.jump(code.LEVEL_SCENE_SCROLL_PLANE_A_UPDATE, 0x0556DA)
+}

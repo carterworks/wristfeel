@@ -1,0 +1,22 @@
+namespace game
+
+pub fn player_vault_input(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01D9B0)?
+
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    m.cpu.d[0].set_byte(pad1_state_01)
+    let pad1_state = m.cpu.d[0].long()
+    m.flags_move(pad1_state_01)
+    m.cpu.z.set(pad1_state & 0x10 == 0)
+    m.charge(84 + 70)
+    if pad1_state & 0x10 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 140)
+    m.call(code.PLAYER_B_PRESS_ACTION, 0x01D9C2)?
+    m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(4))
+    m.charge(56 + 112)
+    m.rts()
+}

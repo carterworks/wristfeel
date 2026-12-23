@@ -1,0 +1,43 @@
+namespace game
+
+priv const VELOCITY_X_03BF08: u32 = 0xFD00
+
+pub fn routine_5a4_state_20_climb(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BF08)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.FRAME.write(mut m, object, 1)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), VELOCITY_X_03BF08)
+        m.flags_move(VELOCITY_X_03BF08)
+        m.charge(56 + 112 + 168)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.LEVEL_OBJECT_CLAMP_Y_AT_MINUS_30, 0x03C1F2)?
+    let object = m.cpu.a[0].long()
+    let slot_row = level_object.SLOT_ROW.read(mut m, object)
+    m.charge(84)
+    if slot_row == 0 {
+        m.charge(70)
+        return routine_5a4_climb_and_hit_boss(mut m)?
+    }
+    let new_slot_row = slot_row.wrapping_sub(1)
+    level_object.SLOT_ROW.write(mut m, object, new_slot_row)
+    m.flags_sub(slot_row, 1)
+    m.charge(56 + 112)
+    if new_slot_row != 0 {
+        m.charge(70)
+        return routine_5a4_climb_and_hit_boss(mut m)?
+    }
+    let level_event_latch = read_long(mut m, LEVEL_EVENT_LATCH.address)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), level_event_latch)
+    m.cpu.d[0].set_long(level_event_latch)
+    m.charge(56 + 112 + 112)
+    routine_5a4_climb_and_hit_boss(mut m)?
+}

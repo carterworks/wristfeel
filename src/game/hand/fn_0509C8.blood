@@ -1,0 +1,35 @@
+namespace game
+
+pub fn routine_68c_state_04_push_left_limit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0509C8)?
+
+    let object = m.cpu.a[0].long()
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.cpu.a[2].set_long(sign_extended(countdown))
+    m.charge(70 + 84 + 84)
+    if countdown_reload == 0 {
+        OBJECT_LIMIT_X_MIN.write(mut m, 0x1520)
+        m.flags_move(0x1520u16)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x050A76)
+    }
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    let y_2 = level_object.Y.read(mut m, object)
+    m.cpu.d[2].set_word(y)
+    m.charge(56 + 84 + 84)
+    if y.to_i16() <= y_2.to_i16() {
+        OBJECT_LIMIT_X_MIN.write(mut m, 0x1520)
+        m.flags_move(0x1520u16)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x050A76)
+    }
+    let x = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_sub(0x1D)
+    OBJECT_LIMIT_X_MIN.write(mut m, new_x)
+    m.cpu.d[3].set_word(new_x)
+    m.flags_sub(x, 0x1D)
+    m.flags_move(new_x)
+    m.charge(56 + 84 + 56 + 84 + 112)
+    m.rts()
+}

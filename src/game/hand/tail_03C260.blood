@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_5a4_climb_until_top(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C260)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(0x18u16, y)
+    m.cpu.d[0].set_word(0x18)
+    m.charge(56 + 84)
+    if 0x18 < y.to_i16() {
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_5A4_CHECK_PLAYER_GRAB, 0x03C278)?
+        m.charge(70)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C278)
+    }
+    level_object.Y.write(mut m, object, 0x18)
+    level_object.STATE.write(mut m, object, 5)
+    m.flags_move(5u8)
+    m.charge(56 + 84 + 112 + 126)
+    m.call(code.ROUTINE_5A4_CHECK_PLAYER_GRAB, 0x03C278)?
+    m.charge(70)
+    m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C278)
+}

@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_3ec_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0513A4)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.TILE_BASE.write(mut m, object, 0x050D)
+    object_slot.LAYER.write(mut m, object, 6)
+    object_slot.FRAME.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x10)
+    object_slot.BLINK_MASK.write(mut m, object, 0x0168)
+    m.flags_move(0x0168u16)
+    m.charge(112 + 112 + 112 + 112 + 140 + 112 + 112)
+    m.rts()
+}

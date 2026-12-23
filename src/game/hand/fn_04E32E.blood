@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_304_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E32E)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, ROUTINE_40_PATROL_SPRITE_SCRIPT)
+    object_slot.TILE_BASE.write(mut m, object, 0x60E2)
+    object_slot.LAYER.write(mut m, object, 3)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.STEP_OFFSET.write(mut m, object, 0x2A)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    let bit = subphase & 7
+    let mask = 1u8 << bit
+    let scene_3_effect_step = read_byte(mut m, SCENE_3_EFFECT_STEP.address)
+    write_byte(mut m, SCENE_3_EFFECT_STEP.address, scene_3_effect_step | mask)
+    m.cpu.d[0].set_long(subphase.to_u32())
+    m.flags_move(subphase)
+    m.cpu.z.set(scene_3_effect_step & mask == 0)
+    m.charge(70 + 168 + 112 + 112 + 112 + 112 + 112 + 28 + 84 + 112 + 84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x04E3E8)
+}

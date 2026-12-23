@@ -1,0 +1,13 @@
+namespace game
+
+priv const ANIMATIONS_04CFC8: u32 = 0x04D008
+
+pub fn routine_644_state_04_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04CFC8)?
+
+    m.cpu.a[1].set_long(ANIMATIONS_04CFC8)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04D002)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04D002)
+}

@@ -1,0 +1,39 @@
+namespace game
+
+pub fn player_scripted_jump_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01CC88)?
+    let player = m.cpu.a[0].long()
+    let decay_frames = player_object_layout.DECAY_FRAMES.read(mut m, player)
+    m.charge(84)
+    if decay_frames != 0 {
+        player_object_layout.DECAY_FRAMES.write(mut m, player, decay_frames.wrapping_sub(1))
+        m.flags_sub(decay_frames, 1)
+        m.charge(56 + 112 + 140)
+        m.call(code.FALL_WITH_SPEED_CAP, 0x01CC98)?
+        m.charge(140)
+        m.call(code.OBJECT_APPLY_LIMITS, 0x01CC9E)?
+        m.charge(84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01CC9E)
+    }
+    let x = player_object_layout.X.read(mut m, player)
+    m.charge(70 + 112)
+    if x <= 0x02F0 {
+        player_object_layout.X.write(mut m, player, 0x02F0)
+        player_object_layout.STATE.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 70 + 112 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01CCC8)
+    }
+    m.charge(70 + 112)
+    if x <= 0x03D0 {
+        player_object_layout.STATE.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01CCC8)
+    }
+    player_object_layout.X.write(mut m, player, 0x03D0)
+    player_object_layout.STATE.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 112 + 84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01CCC8)
+}

@@ -1,0 +1,36 @@
+namespace game
+
+priv const COLOURS_057F8A: u32 = 0x055E20
+
+pub fn level_object_slot_24_state_30_fade_palette_and_vanish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057F8A)?
+
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let scaled_timer_limit = timer_limit << 1
+    let at_a1 = short_address(PALETTE_BUFFER).wrapping_add(0x18)
+    m.cpu.d[0].set_word(scaled_timer_limit)
+    m.cpu.d[1].set_word(countdown_reload)
+    m.cpu.d[7].set_long(0)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(sign_extended(scaled_timer_limit)))
+    m.cpu.a[3].set_long(COLOURS_057F8A)
+    m.cpu.a[4].set_long(object.wrapping_add(0x44))
+    m.flags_add(timer_limit, timer_limit)
+    m.flags_move(0u32)
+    m.charge(70 + 84 + 56 + 56 + 84 + 84 + 28 + 84 + 28 + 140)
+    m.call(code.PALETTE_BLEND_COLORS, 0x058678)?
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, countdown_reload.wrapping_add(1))
+    let countdown_reload_3 = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.flags_add(countdown_reload, 1)
+    m.flags_cmp(countdown_reload_3, 0x0F)
+    m.charge(112 + 112)
+    if countdown_reload_3.to_i16() >= 0x0F {
+        m.charge(84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x058686)
+    }
+    m.charge(70 + 112)
+    m.rts()
+}

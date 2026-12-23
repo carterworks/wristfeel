@@ -1,0 +1,81 @@
+namespace game
+
+pub fn level_object_slot_20_save_palette(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05D122)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let level_scroll_flag = LEVEL_SCROLL_FLAG.read(mut m)
+    m.flags_add(state, 4)
+    m.flags_move(level_scroll_flag)
+    m.charge(112 + 84)
+    if level_scroll_flag != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[7].set_long(9)
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.a[2].set_long(short_address(PALETTE_SAVED_COPY))
+    m.flags_move(9u32)
+    m.charge(56 + 56 + 56 + 28)
+    while true {
+        m.sync(0x05D136)?
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_word(mut m, at_a1)
+        let at_a2 = m.cpu.a[2].long()
+        write_word(mut m, at_a2, item)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let palette_buffer_place = PALETTE_BUFFER + 0x16
+    let palette_buffer_16 = read_word(mut m, palette_buffer_place)
+    let palette_saved_copy_place = PALETTE_SAVED_COPY + 2
+    write_word(mut m, palette_saved_copy_place, palette_buffer_16)
+    let palette_saved_copy_place = PALETTE_SAVED_COPY + 6
+    write_word(mut m, palette_saved_copy_place, palette_buffer_16)
+    let palette_saved_copy_place = PALETTE_SAVED_COPY + 8
+    write_word(mut m, palette_saved_copy_place, palette_buffer_16)
+    let palette_saved_copy_place = PALETTE_SAVED_COPY + 0x0A
+    write_word(mut m, palette_saved_copy_place, palette_buffer_16)
+    m.cpu.d[0].set_word(palette_buffer_16)
+    m.cpu.d[7].set_long(0x25)
+    m.cpu.a[2].set_long(short_address(PALETTE_SAVED_COPY).wrapping_add(0x14))
+    m.flags_move(0x25u32)
+    m.charge(84 + 84 + 84 + 84 + 84 + 56 + 28)
+    while true {
+        m.sync(0x05D156)?
+        let palette_buffer = m.cpu.d[0].word()
+        let at_a2 = m.cpu.a[2].long()
+        write_word(mut m, at_a2, palette_buffer)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(palette_buffer)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(56)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let object = m.cpu.a[0].long()
+    object_slot.POSITION_X.write(mut m, object, PALETTE_BUFFER)
+    object_slot.POSITION_Y.write(mut m, object, PALETTE_SAVED_COPY)
+    object_slot.TIMER_LIMIT.write(mut m, object, 0x0F)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(168 + 168 + 112 + 112 + 112)
+    m.rts()
+}

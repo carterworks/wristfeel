@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_6a8_slot_08_throw_follow_through(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03695A)?
+
+    let object = m.cpu.a[0].long()
+    let routine_11c_object_pointers = read_byte(mut m, ROUTINE_11C_OBJECT_POINTERS)
+    m.cpu.d[0].set_byte(routine_11c_object_pointers)
+    let new_routine_11c_object_pointers = m.cpu.d[0].word() & 0xFF
+    m.cpu.d[0].set_word(new_routine_11c_object_pointers)
+    m.charge(70 + 84 + 56 + 56)
+    if new_routine_11c_object_pointers.to_i16() <= 0x40 {
+        level_object.SUBSTATE.write(mut m, object, 0x0C)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let side_part_left_object = SIDE_PART_LEFT_OBJECT.read(mut m)
+    let side_part_right_object = SIDE_PART_RIGHT_OBJECT.read(mut m)
+    SIDE_PART_RIGHT_OBJECT.write(mut m, side_part_right_object.wrapping_sub(side_part_left_object))
+    m.cpu.d[0].set_word(side_part_left_object)
+    m.flags_sub(side_part_right_object, side_part_left_object)
+    m.charge(84 + 112 + 70)
+    routine_6a8_draw_part_at_offset(mut m)?
+}

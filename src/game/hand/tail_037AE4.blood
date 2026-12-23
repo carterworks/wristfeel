@@ -1,0 +1,35 @@
+namespace game
+
+priv const SCRIPT_037AE4: u32 = 0x1F8F80
+priv const SPRITE_RECORD_BY_BYTE: u32 = 0x037B2A
+
+pub fn routine_2e8_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_037AE4)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.LAYER.write(mut m, object, 4)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.STEP_OFFSET.write(mut m, object, 0x29)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(0x29u16)
+    m.charge(168 + 140 + 112 + 112 + 112)
+    m.sync(0x037B04)?
+    let frame = object_slot.FRAME.read(mut m, object)
+    let place_35 = object.wrapping_add(0x35)
+    write_byte(mut m, place_35, frame)
+    object_slot.FRAME.write(mut m, object, 0x0A)
+    let place_35 = object.wrapping_add(0x35)
+    let byte_35 = read_byte(mut m, place_35)
+    let wide_byte = byte_35.to_u16()
+    let scaled_byte = wide_byte << 1
+    let entry = SPRITE_RECORD_BY_BYTE.wrapping_add(sign_extended(scaled_byte))
+    let listed = read_word(mut m, entry)
+    object_slot.SPRITE_RECORD.write(mut m, object, listed)
+    object_slot.FRAME.write(mut m, object, 0)
+    m.cpu.d[0].set_long(scaled_byte.to_u32())
+    m.flags_add(wide_byte, wide_byte)
+    m.flags_move(0u8)
+    m.charge(140 + 112 + 28 + 84 + 28 + 154 + 112 + 84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x037B24)
+}

@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_590_substate_18_dash_land(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B19A)?
+
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(0x98u16, y)
+    m.cpu.d[0].set_word(0x98)
+    m.charge(70 + 56 + 84)
+    if 0x98 <= y.to_i16() {
+        write_word(mut m, LINKED_PART_Y_FIXED.address, 0xA8)
+        level_object.STATE.write(mut m, object, 1)
+        m.flags_move(1u8)
+        m.charge(56 + 112 + 112 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03B3D0)?
+        m.charge(70)
+        return routine_590_dash_draw(mut m)?
+    }
+    m.charge(70 + 140)
+    m.call(code.ROUTINE_590_FIXED_POSITION_APPLY_VELOCITY, 0x03B3DA)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    m.flags_add(velocity_y, 0x58)
+    m.charge(140 + 126)
+    m.call(code.LINKED_PART_CLAMP_X, 0x03B3E4)?
+    m.charge(70)
+    routine_590_dash_draw(mut m)?
+}

@@ -1,0 +1,14 @@
+namespace game
+
+pub fn routine_3bc_knock_end(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.d[0].set_byte(0xA2)
+    m.flags_move(0xA2u8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x04790C)?
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(112 + 112)
+    m.rts()
+}

@@ -1,0 +1,113 @@
+namespace game
+
+priv const SCENE_NAMES: u32 = 0x05C2CC
+priv const PAL_TIME_TEXTS: u32 = 0x05C2F4
+
+pub fn level_object_slot_35_show_text(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05BEEE)?
+
+    let at_a2 = m.cpu.a[2].long()
+    let entry = at_a2.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = read_word(mut m, entry)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(listed)))
+    m.charge(126 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR, 0x05BEF6)?
+    let object = m.cpu.a[0].long()
+    let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+    m.cpu.z.set(game_option_flags & 1 == 0)
+    m.charge(112)
+    if game_option_flags & 1 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let multiply_clocks = 7 * mulu_extra_cycles(0x14)
+    let product = countdown.to_u32() * 0x14
+    let at_a4 = SCENE_NAMES
+    m.cpu.d[0].set_long(product)
+    m.cpu.d[1].set_long(0)
+    m.cpu.a[4].set_long(at_a4.wrapping_add(sign_extended(product.to_u16())))
+    m.flags_move(0u32)
+    m.charge(84 + 84 + 294 + multiply_clocks + 56 + 56 + 28)
+    m.sync(0x05BF10)?
+    let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+    let wide_scene_loaded_id = scene_loaded_id.to_u16()
+    let scaled_scene_loaded_id = wide_scene_loaded_id << 1
+    let at_a2 = PAL_TIME_TEXTS
+    let entry = at_a2.wrapping_add(sign_extended(scaled_scene_loaded_id))
+    let listed = read_word(mut m, entry)
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[1].set_long(scaled_scene_loaded_id.to_u32())
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(listed)))
+    m.charge(84 + 28 + 56 + 126 + 84)
+    if is_pal == 0 {
+        let place_before = m.cpu.a[7].long().wrapping_sub(2)
+        write_word(mut m, place_before, scaled_scene_loaded_id)
+        m.cpu.a[7].set_long(place_before)
+        m.flags_add(wide_scene_loaded_id, wide_scene_loaded_id)
+        m.flags_move(scaled_scene_loaded_id)
+        m.charge(84 + 56 + 126)
+        m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR, 0x05BF2C)?
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_word(mut m, at_a7)
+        m.cpu.d[1].set_word(saved)
+        m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+        m.charge(56)
+    } else {
+        m.charge(70)
+    }
+    let saved = m.cpu.d[1].word()
+    let scaled_saved = saved << 1
+    let entry = short_address(SCENE_BEST_TIMES.address).wrapping_add(sign_extended(scaled_saved))
+    let listed_scene_best_times = read_word(mut m, entry)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, scaled_saved)
+    m.cpu.d[0].set_long(listed_scene_best_times.to_i16().to_u32())
+    m.cpu.d[1].set_word(scaled_saved)
+    m.cpu.d[4].set_long(0)
+    m.cpu.d[7].set_word(1)
+    m.cpu.a[2].set_long(short_address(SCENE_BEST_TIMES.address))
+    m.cpu.a[7].set_long(place_before)
+    m.flags_add(saved, saved)
+    m.flags_move(scaled_saved)
+    m.charge(56 + 28 + 98 + 28 + 56 + 28 + 56 + 126)
+    m.call(code.LEVEL_OBJECT_SLOT_35_SPAWN_NUMBER, 0x05BF46)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x8C)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x5A)
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, countdown.wrapping_add(0xE689))
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let entry = short_address(SCENE_BEST_TIMES.address).wrapping_add(sign_extended(saved)).wrapping_add(2)
+    let listed_scene_best_times = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(listed_scene_best_times.to_u32())
+    m.cpu.d[1].set_word(saved)
+    m.cpu.d[4].set_long(1)
+    m.cpu.d[7].set_word(1)
+    m.cpu.a[2].set_long(short_address(SCENE_BEST_TIMES.address))
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_add(countdown, 0xE689)
+    m.flags_move(1u32)
+    m.charge(112 + 112 + 84 + 56 + 84 + 56 + 56 + 28 + 98 + 56 + 28 + 126)
+    m.call(code.LEVEL_OBJECT_SLOT_35_SPAWN_NUMBER, 0x05BF74)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0xB2)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x5A)
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let new_countdown = countdown.wrapping_add(0xE689)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, new_countdown)
+    m.cpu.d[0].set_word(new_countdown)
+    m.flags_add(countdown, 0xE689)
+    m.flags_move(new_countdown)
+    m.charge(112 + 112 + 84 + 56 + 84 + 112)
+    m.rts()
+}

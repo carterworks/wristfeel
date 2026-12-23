@@ -1,0 +1,68 @@
+namespace game
+
+priv const ANIMATIONS_03C980: u32 = 0x03C9EE
+
+pub fn routine_5b4_fly_and_hurt_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C980)?
+
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    m.cpu.a[5].set_long(sign_extended(object_03f0_object))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SLOT_COPY_MIRROR_FLAG, 0x03C98A)?
+    let screen_x = object_slot.SCREEN_X.read(mut m, m.cpu.a[0].long())
+    m.flags_move(screen_x)
+    m.cpu.d[0].set_word(screen_x)
+    m.charge(84)
+    if screen_x != 0 {
+        m.flags_cmp(screen_x, 0x70)
+        m.charge(56 + 56)
+        if screen_x.to_i16() <= 0x70 {
+            m.charge(70 + 84)
+            return m.jump(code.OBJECT_FREE, 0x03C9E8)
+        }
+        m.flags_cmp(screen_x, 0x01D0)
+        m.charge(56 + 56)
+        if screen_x.to_i16() >= 0x01D0 {
+            m.charge(70 + 84)
+            return m.jump(code.OBJECT_FREE, 0x03C9E8)
+        }
+        m.charge(56)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03C9A2)?
+    m.cpu.a[1].set_long(ANIMATIONS_03C980)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x03C9AE)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x03C9BA)?
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 140)
+    m.call(code.TERRAIN_TILE_LOOKUP, 0x03C9C4)?
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03C9E2)
+    }
+    let player_death_latch = PLAYER_DEATH_LATCH.read(mut m)
+    PLAYER_DEATH_LATCH.write(mut m, player_death_latch | 1)
+    m.cpu.z.set(player_death_latch & 1 == 0)
+    m.charge(56 + 168)
+    if player_death_latch & 1 != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03C9E2)
+    }
+    let at_a1 = m.cpu.a[1].long()
+    level_object.STATE.write(mut m, at_a1, 0x14)
+    let left_in_a0 = m.cpu.a[0].word()
+    object_slot.NEXT.write(mut m, at_a1, left_in_a0)
+    m.flags_move(left_in_a0)
+    m.charge(56 + 112 + 84 + 140)
+    m.call(code.PLAYER_HURT_BY_OBJECT, 0x03C9E2)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03C9E2)
+}

@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_6a8_slot_04_lift_raise(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0367B2)?
+
+    m.charge(70 + 126)
+    m.call(code.OBJECT_PLACE_LINKED_OBJECT_ABOVE, 0x0367E2)?
+    let object = m.cpu.a[0].long()
+    let side_part_right_object = SIDE_PART_RIGHT_OBJECT.read(mut m)
+    SIDE_PART_RIGHT_OBJECT.write(mut m, side_part_right_object.wrapping_add(0x0440))
+    let routine_11c_object_pointers = read_byte(mut m, ROUTINE_11C_OBJECT_POINTERS)
+    m.flags_add(side_part_right_object, 0x0440)
+    m.cpu.d[0].set_long(routine_11c_object_pointers.to_u32())
+    m.charge(140 + 28 + 84 + 56)
+    if routine_11c_object_pointers.to_u16().to_i16() < 0x81 {
+        m.charge(70)
+        return routine_6a8_lift_draw(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 8)
+    object_slot.DELAY_FRAMES.write(mut m, object, 0x1E)
+    let companion_object = COMPANION_OBJECT.read(mut m)
+    let at_a5 = sign_extended(companion_object)
+    level_object.SUBSTATE.write(mut m, at_a5, 8)
+    m.cpu.d[0].set_long(0x8B)
+    m.cpu.a[5].set_long(at_a5)
+    m.flags_move(0x8Bu8)
+    m.charge(84 + 112 + 112 + 84 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x036816)?
+    m.charge(70)
+    routine_6a8_lift_draw(mut m)?
+}

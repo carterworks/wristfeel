@@ -1,0 +1,47 @@
+namespace game
+
+priv const LIST_FOR_DMA_QUEUE_PUSH_00CACA: u32 = 0xD128
+
+pub fn sprite_list1_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00CACA)?
+
+    let sprite_list1_frame_timer = SPRITE_LIST1_FRAME_TIMER.read(mut m)
+    let new_sprite_list1_frame_timer = sprite_list1_frame_timer.wrapping_sub(1)
+    SPRITE_LIST1_FRAME_TIMER.write(mut m, new_sprite_list1_frame_timer)
+    m.cpu.a[1].set_long(short_address(DMA_QUEUE).wrapping_add(0x20))
+    m.charge(56 + 112)
+    if new_sprite_list1_frame_timer.to_i8() >= 0 {
+        m.flags_sub(sprite_list1_frame_timer, 1)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let part_object_2 = PART_OBJECT_2.read(mut m)
+    let new_part_object = 0x11u16.wrapping_sub(part_object_2)
+    SPRITE_LIST1_FRAME_TIMER.write(mut m, new_part_object.to_u8())
+    let sprite_list1_frame = SPRITE_LIST1_FRAME.read(mut m)
+    let at_a1 = short_address(DMA_QUEUE).wrapping_add(0x20)
+    let place_0B = at_a1.wrapping_add(0x0B)
+    write_byte(mut m, place_0B, sprite_list1_frame)
+    m.cpu.d[0].set_long(new_part_object.to_u32())
+    m.cpu.a[2].set_long(LIST_FOR_DMA_QUEUE_PUSH_00CACA)
+    m.flags_sub(0x11u16, part_object_2)
+    m.flags_move(sprite_list1_frame)
+    m.charge(56 + 28 + 84 + 84 + 140 + 56 + 126)
+    m.call(code.DMA_QUEUE_PUSH, 0x00CAEC)?
+    let sprite_list1_frame = SPRITE_LIST1_FRAME.read(mut m)
+    let new_sprite_list1_frame = sprite_list1_frame.wrapping_add(1)
+    m.flags_add(sprite_list1_frame, 1)
+    m.cpu.d[2].set_byte(new_sprite_list1_frame)
+    m.charge(84 + 28 + 56)
+    if new_sprite_list1_frame.to_i8() < 6 {
+        SPRITE_LIST1_FRAME.write(mut m, new_sprite_list1_frame)
+        m.flags_move(new_sprite_list1_frame)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    SPRITE_LIST1_FRAME.write(mut m, 0)
+    m.cpu.d[2].set_long(0)
+    m.flags_move(0u8)
+    m.charge(56 + 28 + 84 + 112)
+    m.rts()
+}

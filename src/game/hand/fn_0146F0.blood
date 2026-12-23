@@ -1,0 +1,39 @@
+namespace game
+
+priv const LIST_FOR_SCROLL_ROWS_WRITE_RECORDS_FROM: u32 = 0x014980
+
+pub fn scene_view_update_fill_rows_unless_effect(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0146F0)?
+
+    let level_effect_phase = LEVEL_EFFECT_PHASE.read(mut m)
+    m.cpu.a[3].set_long(LIST_FOR_SCROLL_ROWS_WRITE_RECORDS_FROM)
+    m.charge(84 + 70 + 84)
+    if level_effect_phase != 0 {
+        m.flags_move(level_effect_phase)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_camera_y = 0x80u16.wrapping_sub(camera_y)
+    m.cpu.d[2].set_word(new_camera_y)
+    m.cpu.d[6].set_word(camera_y)
+    m.cpu.a[1].set_long(short_address(SCANLINE_SCROLL_TABLE))
+    m.charge(84 + 56 + 84 + 56 + 28)
+    if new_camera_y.to_i16() < 0 {
+        m.cpu.d[1].set_word(0xFFFF)
+        m.flags_sub(0x80u16, camera_y)
+        m.charge(56 + 56 + 70)
+        return scroll_rows_write_records_from(mut m)?
+    }
+    let new_camera_y = 0x20u16.wrapping_sub(camera_y)
+    m.flags_sub(0x20u16, camera_y)
+    m.cpu.d[1].set_word(new_camera_y)
+    m.charge(70 + 56 + 28)
+    if new_camera_y.to_i16() >= 0 {
+        m.charge(70)
+        return scroll_rows_write_records_from(mut m)?
+    }
+    m.cpu.d[1].set_word(0)
+    m.charge(56 + 56)
+    scroll_rows_write_records_from(mut m)?
+}

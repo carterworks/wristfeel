@@ -1,0 +1,83 @@
+namespace game
+
+pub fn routine_3ac_find_other_object_ahead(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x050556)?
+
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, m.cpu.d[2].word())
+    let place_before_2 = place_before.wrapping_sub(2)
+    write_word(mut m, place_before_2, m.cpu.d[1].word())
+    let value = sign_extended(m.cpu.a[0].word())
+    m.cpu.d[7].set_word(3)
+    m.cpu.a[2].set_long(short_address(LEVEL_EVENT_LATCH.address))
+    m.cpu.a[6].set_long(value)
+    m.cpu.a[7].set_long(place_before_2)
+    m.flags_move(3u16)
+    m.charge(56 + 56 + 28 + 56 + 56)
+    while true {
+        m.sync(0x050564)?
+        let at_a2 = m.cpu.a[2].long()
+        let item = read_word(mut m, at_a2)
+        m.flags_move(item)
+        m.cpu.d[0].set_word(item)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(56)
+        if item != 0 {
+            let limit = m.cpu.a[6].word()
+            m.flags_cmp(item, limit)
+            m.charge(56 + 28)
+            if item != limit {
+                m.cpu.a[0].set_long(sign_extended(item))
+                m.charge(56 + 28 + 140)
+                m.call(code.POINT_INSIDE_OBJECT_SIZE_BOX, 0x050574)?
+                let at_a7 = m.cpu.a[7].long()
+                let saved = read_word(mut m, at_a7)
+                let next = at_a7.wrapping_add(2)
+                let saved_2 = read_word(mut m, next)
+                let left_in_d5 = m.cpu.d[5].word()
+                m.flags_move(left_in_d5)
+                m.cpu.d[1].set_long(sign_extended(saved))
+                m.cpu.d[2].set_long(sign_extended(saved_2))
+                m.charge(56 + 84 + 28)
+                if left_in_d5 == 0 {
+                    let remaining = m.cpu.d[7].word().wrapping_sub(1)
+                    m.cpu.d[7].set_word(remaining)
+                    m.charge(56)
+                    if remaining == 0xFFFF {
+                        m.charge(98)
+                        break
+                    }
+                    m.charge(70)
+                    continue
+                }
+                m.cpu.a[0].set_long(sign_extended(m.cpu.a[6].word()))
+                m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+                m.charge(70 + 28 + 112 + 112)
+                return m.rts()
+            }
+            let remaining = m.cpu.d[7].word().wrapping_sub(1)
+            m.cpu.d[7].set_word(remaining)
+            m.charge(70)
+            if remaining == 0xFFFF {
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+            continue
+        }
+        let value = sign_extended(m.cpu.a[6].word())
+        let at_a7 = m.cpu.a[7].long()
+        m.cpu.a[0].set_long(value)
+        m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+        m.charge(70 + 28 + 112 + 112)
+        return m.rts()
+    }
+    let value = sign_extended(m.cpu.a[6].word())
+    let at_a7 = m.cpu.a[7].long()
+    m.cpu.d[5].set_word(0)
+    m.cpu.a[0].set_long(value)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.flags_move(0u16)
+    m.charge(28 + 28 + 112 + 112)
+    m.rts()
+}

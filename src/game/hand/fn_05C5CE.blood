@@ -1,0 +1,28 @@
+namespace game
+
+pub fn level_scene_scroll_shake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05C5CE)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 3
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.RANDOM_NEXT_B, 0x05C5DE)?
+    let new_left_in_d0 = m.cpu.d[0].word() & 3
+    let new_left_in_d0_2 = new_left_in_d0.wrapping_sub(2)
+    let hint_scroll_delay = HINT_SCROLL_DELAY.read(mut m)
+    let new_left_in_d0 = new_left_in_d0_2.wrapping_add(hint_scroll_delay)
+    HINT_SCROLL_VALUE.write(mut m, new_left_in_d0)
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.cpu.d[1].set_word(hint_scroll_delay)
+    m.flags_add(new_left_in_d0_2, hint_scroll_delay)
+    m.flags_move(new_left_in_d0)
+    m.charge(56 + 28 + 84 + 28 + 84 + 112)
+    m.rts()
+}

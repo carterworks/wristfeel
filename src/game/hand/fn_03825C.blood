@@ -1,0 +1,27 @@
+namespace game
+
+priv const ANIMATIONS_03825C: u32 = 0x0384DA
+
+pub fn routine_4ac_slot_1c_turn_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03825C)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if flags & 4 == 0 {
+        m.cpu.z.set(flags & 4 == 0)
+        m.charge(70)
+        m.sync(0x0383B6)?
+        m.cpu.a[1].set_long(ANIMATIONS_03825C)
+        m.charge(84 + 84)
+        return m.jump(code.OBJECT_ANIM_UPDATE, 0x0383BC)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    m.flags_add(substate, 4)
+    m.charge(56 + 112)
+    m.sync(0x0383B6)?
+    m.cpu.a[1].set_long(ANIMATIONS_03825C)
+    m.charge(84 + 84)
+    m.jump(code.OBJECT_ANIM_UPDATE, 0x0383BC)
+}

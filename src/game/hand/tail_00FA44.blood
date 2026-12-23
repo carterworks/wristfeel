@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_650_set_time_limit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00FA44)?
+    let passed_d0 = m.cpu.d[0].word()
+    let scaled_passed_d0 = passed_d0 << 2
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(scaled_passed_d0))
+    let listed = read_long(mut m, entry)
+    write_long(mut m, LEVEL_SCRIPT_TIMER.address, listed)
+    write_long(mut m, SPRITE_ENTRY_COUNT.address, listed)
+    m.cpu.d[0].set_long(listed)
+    m.cpu.x.set(passed_d0 >> 14 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(42 + 28 + 126 + 112 + 112 + 112)
+    m.rts()
+}

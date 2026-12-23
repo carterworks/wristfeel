@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_d8_state_08_add_score(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05367E)?
+
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(70 + 112)
+    if new_facing != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let unread_1 = routine_10c_object.UNREAD_1.read(mut m, object)
+    m.cpu.d[0].set_long(unread_1.to_u32())
+    m.flags_move(unread_1)
+    m.charge(56 + 28 + 84 + 140)
+    m.call(code.SCORE_ADD, 0x053772)?
+    m.charge(84)
+    m.jump(code.OBJECT_FREE, 0x053772)
+}

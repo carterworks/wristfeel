@@ -1,0 +1,24 @@
+namespace game
+
+pub fn routine_190_wait_for_signal(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x048872)?
+
+    let object = m.cpu.a[0].long()
+    let facing = object_slot.FACING.read(mut m, object)
+    let bit = facing & 7
+    let mask = 1u8 << bit
+    let routine_ec_hit_bits = ROUTINE_EC_HIT_BITS.read(mut m)
+    m.flags_move(facing)
+    m.cpu.z.set(routine_ec_hit_bits & mask == 0)
+    m.cpu.d[0].set_byte(facing)
+    m.charge(84 + 84)
+    if routine_ec_hit_bits & mask == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x048888)
+    }
+    level_object.STATE.write(mut m, object, 4)
+    write_word(mut m, object_slot.FACING.of(object), 0x0C)
+    m.flags_move(0x0Cu16)
+    m.charge(56 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x048888)
+}

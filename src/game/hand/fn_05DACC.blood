@@ -1,0 +1,45 @@
+namespace game
+
+pub fn level_object_slot_46_state_5c_play_animation_2c(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05DACC)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 0x2C)
+        LEVEL_SCRIPT_TRIGGER.write(mut m, 1)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        object_slot.FRAME_TIMER.write(mut m, object, 0)
+        let child_mode_bits = level_object_slot_46_object.CHILD_MODE_BITS.read(mut m, object)
+        level_object_slot_46_object.CHILD_MODE_BITS.write(mut m, object, child_mode_bits | 2)
+        m.flags_move(0u8)
+        m.cpu.z.set(child_mode_bits & 2 == 0)
+        m.charge(84 + 112 + 112 + 112 + 112 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.LEVEL_OBJECT_SLOT_46_ANIMATE_AND_DRAW, 0x05E394)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(140)
+    if flags & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let place_41 = object.wrapping_add(0x41)
+    let byte_41 = read_byte(mut m, place_41)
+    level_object.STATE.write(mut m, object, byte_41)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    object_slot.FRAME_TIMER.write(mut m, object, 0x7F)
+    m.flags_move(0x7Fu8)
+    m.charge(70 + 140 + 140 + 112 + 112 + 112)
+    m.rts()
+}

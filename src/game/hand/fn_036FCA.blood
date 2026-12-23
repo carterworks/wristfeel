@@ -1,0 +1,55 @@
+namespace game
+
+pub fn routine_6bc_state_08_thrown_at_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036FCA)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+        m.charge(84 + 56 + 140)
+        m.call(code.SEGMENT_ANGLE_TO_OBJECT, 0x036FEE)?
+        m.cpu.d[3].set_long(0x080000)
+        m.flags_move(0x080000u32)
+        m.charge(84 + 140)
+        m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x036FFA)?
+        let object_2 = m.cpu.a[0].long()
+        let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+        let left_in_d1 = m.cpu.d[1].long()
+        let shifted_left_in_d1 = left_in_d1 >> 8
+        object_slot.VELOCITY_X.write(mut m, object_2, shifted_left_in_d0.to_u16())
+        let wide_left_in_d1 = shifted_left_in_d1.to_u16()
+        object_slot.VELOCITY_Y.write(mut m, object_2, wide_left_in_d1)
+        m.cpu.d[0].set_long(shifted_left_in_d0)
+        m.cpu.d[1].set_long(shifted_left_in_d1)
+        m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+        m.flags_move(wide_left_in_d1)
+        m.charge(56 + 112 + 56 + 112 + 84 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_FREE, 0x03700C)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x037012)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(0xC0u16, y)
+    m.cpu.d[0].set_word(0xC0)
+    m.charge(56 + 84)
+    if 0xC0 > y.to_i16() {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x037032)
+    }
+    level_object.Y.write(mut m, object, 0xC0)
+    m.cpu.d[1].set_long(0)
+    m.cpu.d[2].set_word(1)
+    m.flags_move(1u16)
+    m.charge(56 + 84 + 28 + 56 + 140)
+    m.call(0x048A2C, 0x03702C)?
+    m.charge(84)
+    m.jump(code.OBJECT_FREE, 0x03702C)
+}

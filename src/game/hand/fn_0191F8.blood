@@ -1,0 +1,59 @@
+namespace game
+
+pub fn routine_24_substate_10_defeated_spin(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0191F8)?
+
+    let player = m.cpu.a[0].long()
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
+    m.cpu.z.set(substate & 0x80 == 0)
+    m.charge(70 + 140)
+    if substate & 0x80 == 0 {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x019276)?
+        let player = m.cpu.a[0].long()
+        object_slot.ANIMATION.write(mut m, player, 0x14)
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0x0137)
+        let level_end_stage = LEVEL_END_STAGE.read(mut m)
+        LEVEL_END_STAGE.write(mut m, level_end_stage | 1)
+        rotating_object.STATUS_BITS.write(mut m, player, 0)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+        write_word(mut m, player_object_layout.COUNTDOWN.of(player), 0)
+        level_object.END_COUNTDOWN.write(mut m, player, 0xF0)
+        m.flags_move(0xF0u16)
+        m.charge(112 + 112 + 168 + 112 + 140 + 112 + 112)
+        m.sync(0x0192A0)?
+        object_slot.VELOCITY_Y.write(mut m, player, 0xFCE0)
+        object_slot.VELOCITY_X.write(mut m, player, 0xFF00)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        m.charge(112 + 112 + 112)
+        if flags & 0x80 != 0 {
+            let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+            object_slot.VELOCITY_X.write(mut m, player, negated(velocity_x))
+            let level_end_stage = LEVEL_END_STAGE.read(mut m)
+            m.flags_sub(0u16, velocity_x)
+            m.cpu.z.set(level_end_stage & 2 == 0)
+            m.charge(56 + 112 + 140)
+            if level_end_stage & 2 == 0 {
+                m.charge(56 + 84)
+                return m.jump(code.PALETTE_FADE_UPDATE, 0x0192C2)
+            }
+            m.charge(70)
+            return player_defeated_fall_after_spin(mut m)?
+        }
+        m.flags_move(0xFF00u16)
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let level_end_stage = LEVEL_END_STAGE.read(mut m)
+    m.cpu.z.set(level_end_stage & 2 == 0)
+    m.charge(140)
+    if level_end_stage & 2 == 0 {
+        m.charge(56 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x0192C2)
+    }
+    m.charge(70)
+    player_defeated_fall_after_spin(mut m)?
+}

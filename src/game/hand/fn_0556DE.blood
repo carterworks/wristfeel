@@ -1,0 +1,9 @@
+namespace game
+
+pub fn level_scene_scroll_plane_a_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0556DE)?
+
+    m.charge(140)
+    m.call(code.PLANE_SCROLL_UPDATE, 0x0556E4)?
+    level_scene_store_camera(mut m)?
+}

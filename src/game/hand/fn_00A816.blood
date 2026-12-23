@@ -1,0 +1,12 @@
+namespace game
+
+pub fn scene_8_player_action_state_10_run_level_effect(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A816)?
+
+    m.charge(70 + 126)
+    m.call(code.GAMEPLAY_A_LEVEL_EFFECT_UPDATE, 0x00A8B6)?
+    VSCROLL_OFFSET_STEP.write(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112)
+    m.rts()
+}

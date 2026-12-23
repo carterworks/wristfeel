@@ -1,0 +1,11 @@
+namespace game
+
+pub fn routine_6a8_throw_turn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let side_part_left_object = SIDE_PART_LEFT_OBJECT.read(mut m)
+    let side_part_right_object = SIDE_PART_RIGHT_OBJECT.read(mut m)
+    SIDE_PART_RIGHT_OBJECT.write(mut m, side_part_right_object.wrapping_sub(side_part_left_object))
+    m.cpu.d[0].set_word(side_part_left_object)
+    m.flags_sub(side_part_right_object, side_part_left_object)
+    m.charge(84 + 112 + 70)
+    routine_6a8_draw_part_at_offset(mut m)?
+}

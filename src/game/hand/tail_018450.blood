@@ -1,0 +1,74 @@
+namespace game
+
+priv const LIST_FOR_SOUND_COMMAND_PUSH_018450: u32 = 0x018520
+priv const LIST_FOR_SOUND_COMMAND_PUSH_2_018450: u32 = 0x018532
+
+pub fn player_bar_step_animation(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x018450)?
+    let player = m.cpu.a[0].long()
+    let place_68 = player.wrapping_add(0x68)
+    let word_68 = read_word(mut m, place_68)
+    let at_a1 = m.cpu.a[1].long()
+    let animation_id = player_object_layout.ANIMATION_ID.read(mut m, player)
+    let new_animation_id = animation_id.wrapping_sub(0x15)
+    let at_a1_2 = at_a1.wrapping_add(sign_extended(word_68))
+    let entry = at_a1_2.wrapping_add(sign_extended(new_animation_id))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[1].set_long(new_animation_id.to_u32())
+    let frame_timer = object_slot.FRAME_TIMER.read(mut m, player)
+    m.cpu.d[0].set_word(word_68)
+    m.cpu.d[1].set_byte(listed)
+    m.cpu.a[1].set_long(at_a1_2)
+    m.charge(84 + 56 + 28 + 84 + 56 + 98 + 84)
+    if listed != frame_timer {
+        object_slot.FRAME_TIMER.write(mut m, player, frame_timer.wrapping_add(1))
+        m.flags_add(frame_timer, 1)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    m.flags_sub(animation_id, 0x15)
+    m.flags_cmp(listed, frame_timer)
+    m.charge(70)
+    m.sync(0x018470)?
+    object_slot.FRAME_TIMER.write(mut m, player, 0)
+    player_object_layout.DECAY_FRAMES.write(mut m, player, 0)
+    OBJECT_SCREEN_UPDATE_MODE.write(mut m, 0)
+    let animation_id = player_object_layout.ANIMATION_ID.read(mut m, player)
+    let new_animation_id = animation_id.wrapping_sub(0x15)
+    let scaled_animation_id = new_animation_id << 1
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.flags_add(new_animation_id, new_animation_id)
+    m.cpu.z.set(state_frames & 1 == 0)
+    m.cpu.d[1].set_long(scaled_animation_id.to_u32())
+    m.cpu.a[1].set_long(LIST_FOR_SOUND_COMMAND_PUSH_018450)
+    m.charge(112 + 112 + 140 + 28 + 84 + 56 + 28 + 84 + 112)
+    if state_frames & 1 != 0 {
+        m.cpu.a[1].set_long(LIST_FOR_SOUND_COMMAND_PUSH_2_018450)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0184A4)?
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(scaled_animation_id))
+    let listed = read_word(mut m, entry)
+    player_object_layout.ANIMATION_ID.write(mut m, player, listed)
+    m.cpu.d[1].set_long(listed.to_u32())
+    m.charge(98 + 84 + 56)
+    if listed != 0x19 {
+        m.flags_cmp(listed, 0x1D)
+        m.charge(56 + 56)
+        if listed != 0x1D {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[0].set_byte(0x23)
+    m.flags_move(0x23u8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x0184C4)?
+    m.charge(112)
+    m.rts()
+}

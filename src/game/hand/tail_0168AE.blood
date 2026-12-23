@@ -1,0 +1,54 @@
+namespace game
+
+pub fn routine_2c_follow_player_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let blink_mask = read_byte(mut m, object_slot.BLINK_MASK.of(player))
+    write_byte(mut m, object_slot.BLINK_MASK.of(player), blink_mask.wrapping_add(1))
+    let slot_column = level_object.SLOT_COLUMN.read(mut m, player)
+    m.cpu.d[3].set_long(slot_column.to_u32())
+    m.flags_add(blink_mask, 1)
+    m.flags_move(slot_column)
+    m.charge(112 + 28 + 84 + 126)
+    m.call(0x0168FC, 0x0168BC)?
+    let player = m.cpu.a[0].long()
+    player_object_layout.X.write(mut m, player, m.cpu.d[1].word())
+    let left_in_d2 = m.cpu.d[2].word()
+    player_object_layout.Y.write(mut m, player, left_in_d2)
+    let at_a1 = m.cpu.a[1].long()
+    let terrain_offset = object_slot.TERRAIN_OFFSET.read(mut m, at_a1)
+    m.flags_move(left_in_d2)
+    m.cpu.z.set(terrain_offset & 1 == 0)
+    m.charge(84 + 84 + 112)
+    if terrain_offset & 1 == 0 {
+        m.charge(70)
+        return routine_2c_pick_pose_and_draw(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x0168CC)?
+    let place_4A = at_a1.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    let at_a2 = sign_extended(word_4A)
+    let place_34 = at_a2.wrapping_add(0x34)
+    let byte_34 = read_byte(mut m, place_34)
+    m.cpu.z.set(byte_34 & 0x40 == 0)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 112)
+    if byte_34 & 0x40 != 0 {
+        m.charge(70)
+        return routine_2c_pick_pose_and_draw(mut m)?
+    }
+    let blink_mask = read_byte(mut m, object_slot.BLINK_MASK.of(player))
+    m.charge(56 + 112)
+    if blink_mask & 2 == 0 {
+        m.cpu.z.set(blink_mask & 2 == 0)
+        m.charge(70)
+        return routine_2c_pick_pose_and_draw(mut m)?
+    }
+    let x = player_object_layout.X.read(mut m, player)
+    player_object_layout.X.write(mut m, player, x.wrapping_add(1))
+    let y = player_object_layout.Y.read(mut m, player)
+    player_object_layout.Y.write(mut m, player, y.wrapping_add(1))
+    m.flags_add(y, 1)
+    m.charge(56 + 112 + 112)
+    routine_2c_pick_pose_and_draw(mut m)?
+}

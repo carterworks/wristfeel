@@ -1,0 +1,45 @@
+namespace game
+
+pub fn scene_palette_update_by_player_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010B18)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[0].set_word(x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84 + 56)
+    if x.to_i16() <= 0x1160 {
+        m.charge(56 + 56)
+        if x.to_i16() < 0x0F00 {
+            ROUTINE_11C_SUBSTATE_2_3_FLAGS.write(mut m, 1)
+            ROUTINE_550_PASS_COUNT.write(mut m, 0)
+            m.flags_move(0u8)
+            m.charge(70 + 112 + 112 + 112)
+            return m.rts()
+        }
+        let routine_550_pass_count = ROUTINE_550_PASS_COUNT.read(mut m)
+        m.charge(56 + 70 + 84)
+        if routine_550_pass_count == 0 {
+            ROUTINE_550_PASS_COUNT.write(mut m, 1)
+            ROUTINE_11C_SUBSTATE_2_3_FLAGS.write(mut m, 0x0100)
+            m.charge(56 + 112 + 112)
+        } else {
+            m.charge(70)
+        }
+        let routine_11c_substate_2_3_flags = read_byte(mut m, ROUTINE_11C_SUBSTATE_2_3_FLAGS.address)
+        m.flags_move(routine_11c_substate_2_3_flags)
+        m.charge(84)
+        if routine_11c_substate_2_3_flags == 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(56 + 126)
+        m.call(0x010B60, 0x010B5A)?
+        m.charge(70)
+        return m.jump(0x010B60, 0x010B5A)
+    }
+    ROUTINE_11C_SUBSTATE_2_3_FLAGS.write(mut m, 1)
+    ROUTINE_550_PASS_COUNT.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 112 + 112)
+    m.rts()
+}

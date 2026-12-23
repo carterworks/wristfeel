@@ -1,0 +1,109 @@
+namespace game
+
+pub fn player_swim_collide_corners(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let at_a4 = m.cpu.a[4].long()
+    let place_08 = at_a4.wrapping_add(8)
+    let word_08 = read_word(mut m, place_08)
+    let place_0A = at_a4.wrapping_add(0x0A)
+    let word_0A = read_word(mut m, place_0A)
+    let place_0C = at_a4.wrapping_add(0x0C)
+    let word_0C = read_word(mut m, place_0C)
+    PROBE_OFFSET_X.write(mut m, word_0C)
+    let place_0E = at_a4.wrapping_add(0x0E)
+    let word_0E = read_word(mut m, place_0E)
+    PROBE_OFFSET_Y.write(mut m, word_0E)
+    let place_1C = at_a4.wrapping_add(0x1C)
+    let long_1C = read_long(mut m, place_1C)
+    m.cpu.d[1].set_word(word_08)
+    m.cpu.d[2].set_word(word_0A)
+    m.cpu.a[5].set_long(long_1C)
+    m.flags_move(word_0E)
+    m.charge(84 + 84 + 168 + 168 + 112 + 140)
+    m.call(code.OBJECT_PROBE_PAIR, 0x019946)?
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() < 0 {
+        let probe_half_height = PROBE_HALF_HEIGHT.read(mut m)
+        m.charge(56 + 112)
+        if probe_half_height != 0 {
+            m.cpu.d[3].set_word(0xFFFF)
+            m.charge(56 + 56)
+        } else {
+            m.charge(70)
+        }
+        let terrain_probe_first_hit_place = TERRAIN_PROBE_FIRST_HIT.address + 2
+        let terrain_probe_first_hit_02 = read_word(mut m, terrain_probe_first_hit_place)
+        let place_01 = m.cpu.a[4].long().wrapping_add(1)
+        let byte_01 = read_byte(mut m, place_01)
+        m.cpu.d[0].set_byte(byte_01)
+        m.cpu.d[5].set_word(terrain_probe_first_hit_02)
+        m.flags_move(byte_01)
+        m.charge(84 + 84 + 126)
+        m.call(code.PLAYER_STEP_POSITION_BY_DIRECTION, 0x019962)?
+        let left_in_d5 = m.cpu.d[5].long()
+        m.cpu.z.set(left_in_d5 & 0x4000 == 0)
+        m.charge(70)
+        if left_in_d5 & 0x4000 == 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(56 + 140)
+        m.call(code.PLAYER_REACH_TILE_DISPATCH, 0x01996E)?
+        m.charge(112)
+        return m.rts()
+    }
+    let at_a4 = m.cpu.a[4].long()
+    let place_10 = at_a4.wrapping_add(0x10)
+    let word_10 = read_word(mut m, place_10)
+    let place_12 = at_a4.wrapping_add(0x12)
+    let word_12 = read_word(mut m, place_12)
+    let place_14 = at_a4.wrapping_add(0x14)
+    let word_14 = read_word(mut m, place_14)
+    PROBE_OFFSET_X.write(mut m, word_14)
+    let place_16 = at_a4.wrapping_add(0x16)
+    let word_16 = read_word(mut m, place_16)
+    PROBE_OFFSET_Y.write(mut m, word_16)
+    let place_20 = at_a4.wrapping_add(0x20)
+    let long_20 = read_long(mut m, place_20)
+    m.cpu.d[1].set_word(word_10)
+    m.cpu.d[2].set_word(word_12)
+    m.cpu.a[5].set_long(long_20)
+    m.flags_move(word_16)
+    m.charge(70 + 84 + 84 + 168 + 168 + 112 + 140)
+    m.call(code.OBJECT_PROBE_PAIR, 0x019992)?
+    let left_in_d3 = m.cpu.d[3].word()
+    m.flags_move(left_in_d3)
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let probe_half_height = PROBE_HALF_HEIGHT.read(mut m)
+    m.charge(56 + 112)
+    if probe_half_height != 0 {
+        m.cpu.d[3].set_word(0xFFFF)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let terrain_probe_first_hit_place = TERRAIN_PROBE_FIRST_HIT.address + 2
+    let terrain_probe_first_hit_02 = read_word(mut m, terrain_probe_first_hit_place)
+    let place_02 = m.cpu.a[4].long().wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    m.cpu.d[0].set_byte(byte_02)
+    m.cpu.d[5].set_word(terrain_probe_first_hit_02)
+    m.flags_move(byte_02)
+    m.charge(84 + 84 + 126)
+    m.call(code.PLAYER_STEP_POSITION_BY_DIRECTION, 0x0199AE)?
+    let left_in_d5 = m.cpu.d[5].long()
+    m.cpu.z.set(left_in_d5 & 0x4000 == 0)
+    m.charge(70)
+    if left_in_d5 & 0x4000 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.PLAYER_REACH_TILE_DISPATCH, 0x0199BA)?
+    m.charge(112)
+    m.rts()
+}

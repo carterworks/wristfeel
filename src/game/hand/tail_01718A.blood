@@ -1,0 +1,73 @@
+namespace game
+
+priv const FRAME_INDEX_BY_FRAME_INDEX_01718A: u32 = 0x017200
+
+pub fn player_push_out_of_left_wall_on_ground(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01718A)?
+    PROBE_OFFSET_X.write(mut m, 0xFFF4)
+    PLAYER_DELTA_X.write(mut m, 0)
+    PROBE_OFFSET_Y.write(mut m, 0)
+    PROBE_HALF_HEIGHT.write(mut m, 8)
+    m.cpu.a[5].set_long(code.TERRAIN_PROBE_LEFT)
+    m.flags_move(8u16)
+    m.charge(84 + 140 + 140 + 140 + 140 + 140)
+    m.call(code.OBJECT_PROBE_COLUMN, 0x0171B4)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        m.flags_move(left_in_d3)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let probe_offset_x = PROBE_OFFSET_X.read(mut m)
+    m.charge(70 + 112)
+    if probe_offset_x.to_i16() < 0 {
+        m.cpu.d[3].set_word(negated(m.cpu.d[3].word()))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let left_in_d3 = m.cpu.d[3].word()
+    let x = player_object_layout.X.read(mut m, player)
+    player_object_layout.X.write(mut m, player, x.wrapping_add(left_in_d3))
+    let left_in_d5 = m.cpu.d[5].long()
+    m.flags_add(x, left_in_d3)
+    m.cpu.z.set(left_in_d5 & 0x4000 == 0)
+    m.charge(112 + 70)
+    if left_in_d5 & 0x4000 != 0 {
+        m.charge(56 + 140)
+        m.call(code.PLAYER_TILE_ATTRIBUTE_DISPATCH, 0x0171D4)?
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0171D4)?
+    let player = m.cpu.a[0].long()
+    let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+    m.charge(112)
+    if launch_flags & 1 == 0 {
+        m.cpu.z.set(launch_flags & 1 == 0)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    player_object_layout.GROUND_SPEED.write(mut m, player, negated(ground_speed))
+    let launch_phase = player_object_layout.LAUNCH_PHASE.read(mut m, player)
+    let new_launch_phase = launch_phase & 0x7F
+    m.flags_sub(0u16, ground_speed)
+    m.flags_cmp(new_launch_phase, 2)
+    m.cpu.d[0].set_long(new_launch_phase.to_u32())
+    m.charge(70 + 112 + 28 + 84 + 56)
+    if new_launch_phase != 2 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, player)
+    let entry = FRAME_INDEX_BY_FRAME_INDEX_01718A.wrapping_add(sign_extended(frame_index.to_u16()))
+    let listed = read_byte(mut m, entry)
+    object_slot.FRAME_INDEX.write(mut m, player, listed)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.flags_move(listed)
+    m.charge(70 + 28 + 84 + 98 + 84 + 112)
+    m.rts()
+}

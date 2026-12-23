@@ -1,0 +1,45 @@
+namespace game
+
+pub fn level_object_slot_24_leave_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    LEVEL_SCENE_DISMISS_FLAG.write(mut m, 0xFF)
+    m.cpu.d[7].set_long(0x1F)
+    m.cpu.a[1].set_long(LEVEL_SCENE_SAVED_PALETTE)
+    m.cpu.a[2].set_long(short_address(PALETTE_SAVED_COPY))
+    m.flags_add(state, 4)
+    m.flags_move(0x1Fu32)
+    m.charge(112 + 112 + 84 + 56 + 28)
+    while true {
+        m.sync(0x058488)?
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_word(mut m, at_a1)
+        let at_a2 = m.cpu.a[2].long()
+        write_word(mut m, at_a2, item)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let at_a2 = sign_extended(countdown_reload)
+    let place_02 = at_a2.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xFD)
+    object_slot.VELOCITY_X.write(mut m, object, 0x0F)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.cpu.a[2].set_long(at_a2)
+    m.flags_move(0u16)
+    m.charge(84 + 140 + 112 + 112 + 112)
+    m.rts()
+}

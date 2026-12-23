@@ -1,0 +1,87 @@
+namespace game
+
+pub fn player_leave_water_onto_terrain(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01EE3C)?
+    let player = m.cpu.a[0].long()
+    let y = player_object_layout.Y.read(mut m, player)
+    let passed_d0 = m.cpu.d[0].word()
+    m.flags_cmp(passed_d0, y)
+    m.charge(84)
+    if passed_d0 <= y {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let state = player_object_layout.STATE.read(mut m, player)
+    let new_state = state & 0x7F
+    m.cpu.d[0].set_long(new_state.to_u32())
+    m.charge(56 + 28 + 84)
+    if new_state != 0 {
+        player_object_layout.LEVEL_FLAG.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+    m.charge(70 + 84)
+    if velocity_y.to_i16() < 0 {
+        m.flags_move(velocity_y)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    let new_gameplay_shared_value = gameplay_shared_value.wrapping_add(2)
+    player_object_layout.Y.write(mut m, player, new_gameplay_shared_value)
+    let x = player_object_layout.X.read(mut m, player)
+    let y = player_object_layout.Y.read(mut m, player)
+    m.cpu.d[0].set_long(new_gameplay_shared_value.to_u32())
+    m.cpu.d[1].set_long(x.wrapping_add(0).to_u32())
+    m.cpu.d[2].set_long(y.wrapping_add(0x0A).to_u32())
+    m.cpu.d[7].set_word(0x0E)
+    m.flags_add(0x0Au16, y)
+    m.flags_move(0x0Eu16)
+    m.charge(56 + 84 + 28 + 84 + 28 + 28 + 84 + 84 + 56 + 140)
+    m.call(code.TERRAIN_CELL_PROBE, 0x01EE76)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.flags_move(left_in_d3)
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    player_object_layout.LEVEL_FLAG.write(mut m, player, 0)
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0x72)
+    player_object_layout.IDLE_ACTION.write(mut m, player, 0)
+    write_word(mut m, player_object_layout.IDLE_TIMER.of(player), 0)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xBF)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFB)
+    m.flags_move(0u16)
+    m.cpu.z.set(motion_flags & 4 == 0)
+    m.charge(56 + 112 + 112 + 112 + 112 + 140 + 140)
+    if motion_flags & 4 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x01EEA4)?
+    let player = m.cpu.a[0].long()
+    let place_4A = player.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    m.flags_move(word_4A)
+    m.charge(84)
+    if word_4A == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let place_4A = player.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    let at_a1 = sign_extended(word_4A)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, at_a1)
+    level_object.TOUCH_FLAGS.write(mut m, at_a1, touch_flags & 0xFE)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(56 + 84 + 140 + 112)
+    m.rts()
+}

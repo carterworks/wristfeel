@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_1c0_shake_step_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(112)
+    m.sync(0x0443DE)?
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let at_a1 = m.cpu.a[1].long()
+    let flags = object_slot.FLAGS.read(mut m, at_a1)
+    m.cpu.d[0].set_word(state_scratch)
+    m.charge(84 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[0].set_word(negated(state_scratch))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, object, m.cpu.d[0].word().wrapping_add(x))
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let y = level_object.Y.read(mut m, at_a1)
+    let new_state_scratch_b = state_scratch_b.wrapping_add(y)
+    level_object.Y.write(mut m, object, new_state_scratch_b)
+    m.cpu.d[0].set_word(new_state_scratch_b)
+    m.flags_add(state_scratch_b, y)
+    m.flags_move(new_state_scratch_b)
+    m.charge(84 + 84 + 84 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x044400)
+}

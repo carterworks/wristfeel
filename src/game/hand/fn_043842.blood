@@ -1,0 +1,85 @@
+namespace game
+
+pub fn routine_2cc_run_state_body(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x043842)?
+
+    let object = m.cpu.a[0].long()
+    let at_a3 = m.cpu.a[3].long()
+    let first_word = read_word(mut m, at_a3)
+    m.flags_move(first_word)
+    m.charge(56)
+    if first_word != 0 {
+        write_word(mut m, at_a3, 0)
+        let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+        m.flags_cmp(contact_countdown, 1)
+        m.charge(56 + 84 + 112)
+        if contact_countdown == 1 {
+            m.charge(70 + 84)
+            return m.jump(code.OBJECT_FREE, 0x043856)
+        }
+        write_word(mut m, at_a3, 0xFFFF)
+        m.flags_move(0xFFFFu16)
+        m.charge(56 + 84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x043856)
+    }
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(70 + 112)
+    if routine & 0x80 == 0 {
+        let frame = object_slot.FRAME.read(mut m, object)
+        write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object), frame)
+        m.cpu.d[0].set_long(frame.to_u32())
+        m.charge(84 + 28 + 84 + 84 + 56)
+        if frame.to_u16().to_i16() > 3 {
+            object_slot.TIMER_LIMIT.write(mut m, object, 9)
+            m.flags_move(9u16)
+            m.charge(56 + 112 + 70)
+        } else {
+            object_slot.TIMER_LIMIT.write(mut m, object, 0x0C)
+            m.flags_move(0x0Cu16)
+            m.charge(70 + 112)
+        }
+        m.charge(126)
+        m.call(code.OBJECT_LOAD_SIGNALLED_SCRIPT, 0x043888)?
+        let object_2 = m.cpu.a[0].long()
+        level_object.STATE.write(mut m, object_2, 1)
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object_2)
+        let at_a1 = short_address(AREA_STATE_FLAGS).wrapping_add(sign_extended(timer_limit))
+        let first_byte = read_byte(mut m, at_a1)
+        m.flags_move(first_byte)
+        m.cpu.d[0].set_word(timer_limit)
+        m.cpu.a[1].set_long(at_a1)
+        m.charge(112 + 56 + 84 + 56 + 56)
+        if first_byte == 0 {
+            let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object_2)
+            let at_a3 = sign_extended(spawn_state_slot)
+            write_word(mut m, at_a3, 0xFFFF)
+            m.cpu.a[3].set_long(at_a3)
+            m.flags_move(0xFFFFu16)
+            m.charge(56 + 84 + 84 + 84)
+            return m.jump(code.OBJECT_FREE, 0x0438A4)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_DEFEAT_WHEN_OUT_OF_HEALTH, 0x0438B0)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_add(1))
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let scaled_state = new_state << 2
+    let target = code.ROUTINE_2CC_STATE_00_OPEN.wrapping_add(sign_extended(scaled_state))
+    m.cpu.d[0].set_word(scaled_state)
+    m.flags_move(scaled_state)
+    m.cpu.c.set(new_state >> 14 & 1 != 0)
+    m.cpu.x.set(new_state >> 14 & 1 != 0)
+    m.charge(112 + 84 + 56 + 42 + 28 + 154)
+    m.call(target, 0x0438C2)?
+    m.charge(70)
+    object_map_interact_and_queue_draw(mut m)?
+}

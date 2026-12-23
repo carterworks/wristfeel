@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_654_state_1c_wait_then_mark_scene_done(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00FBC4)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        let pad_override_flag = PAD_OVERRIDE_FLAG.read(mut m)
+        PAD_OVERRIDE_FLAG.write(mut m, pad_override_flag | 1)
+        m.cpu.z.set(pad_override_flag & 1 == 0)
+        m.charge(56 + 140 + 112)
+        return m.rts()
+    }
+    let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+    m.flags_cmp(scene_loaded_id, 0x15)
+    m.cpu.d[0].set_byte(scene_loaded_id)
+    m.cpu.a[2].set_long(short_address(SCENE_PROGRESS_FLAGS))
+    m.charge(70 + 56 + 84 + 56)
+    if scene_loaded_id.to_i8() >= 0x15 {
+        m.cpu.d[0].set_long(0x10)
+        m.flags_move(0x10u32)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let entry = short_address(SCENE_PROGRESS_FLAGS).wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed_scene_progress_flags = read_byte(mut m, entry)
+    write_byte(mut m, entry, listed_scene_progress_flags | 1)
+    let level_flags = read_byte(mut m, LEVEL_FLAGS.address)
+    write_byte(mut m, LEVEL_FLAGS.address, level_flags | 0x80)
+    m.cpu.z.set(level_flags & 0x80 == 0)
+    m.charge(154 + 140 + 84)
+    m.jump(code.OBJECT_FREE, 0x01028E)
+}

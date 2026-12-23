@@ -1,0 +1,25 @@
+namespace game
+
+pub fn object_flicker_then_free_046c36(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046C36)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x20)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(140 + 84 + 56)
+    if blink_mask.to_i16() <= 0x20 {
+        m.cpu.d[0].set_word(1)
+        m.flags_move(1u16)
+        m.charge(70 + 56 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x046C56)
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_FREE, 0x046C4C)?
+    m.cpu.d[0].set_word(0)
+    m.flags_move(0u16)
+    m.charge(56 + 112)
+    m.rts()
+}

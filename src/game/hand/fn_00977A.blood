@@ -1,0 +1,16 @@
+namespace game
+
+pub fn level_object_spawn_script_slot_14_scene_5_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00977A)?
+
+    let at_a1 = short_address(LEVEL_SCRIPT_TIMER.address)
+    write_long(mut m, at_a1, 0)
+    let at_a1_2 = at_a1.wrapping_add(4)
+    write_word(mut m, at_a1_2, 0)
+    m.cpu.a[1].set_long(at_a1_2)
+    m.flags_move(0u16)
+    m.charge(56 + 140 + 84 + 140)
+    m.call(0x04B528, 0x00978E)?
+    m.charge(112)
+    m.rts()
+}

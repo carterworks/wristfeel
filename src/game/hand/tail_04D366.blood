@@ -1,0 +1,23 @@
+namespace game
+
+pub fn sliding_block_move_and_check_hit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04D36C)?
+    INTERACTION_FLAGS.write(mut m, 0x010201)
+    m.flags_move(0x010201u32)
+    m.charge(196 + 126)
+    m.call(code.OBJECT_MAP_INTERACT_AND_DRAW_BLOCK, 0x04D37A)?
+    let object = m.cpu.a[0].long()
+    let contact_word = read_byte(mut m, routine_328_object.CONTACT_WORD.of(object))
+    m.flags_move(contact_word)
+    m.charge(84)
+    if contact_word != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    routine_328_object.CONTACT_WORD.write(mut m, object, 0x0101)
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 112 + 112 + 112)
+    m.rts()
+}

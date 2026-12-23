@@ -1,0 +1,46 @@
+namespace game
+
+pub fn player_swim_set_moving_pose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019F26)?
+    let player = m.cpu.a[0].long()
+    let scaled_passed_d0 = m.cpu.d[0].word() << 1
+    let scaled_passed_d0_2 = scaled_passed_d0 << 1
+    let at_a1 = m.cpu.a[1].long()
+    let entry = at_a1.wrapping_add(sign_extended(scaled_passed_d0_2))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[1].set_byte(listed)
+    object_slot.ANIMATION.write(mut m, player, m.cpu.d[1].word())
+    let entry = at_a1.wrapping_add(sign_extended(scaled_passed_d0_2)).wrapping_add(1)
+    let listed = read_byte(mut m, entry)
+    m.flags_add(scaled_passed_d0, scaled_passed_d0)
+    m.flags_cmp(listed, 2)
+    m.cpu.d[0].set_word(scaled_passed_d0_2)
+    m.cpu.d[1].set_byte(listed)
+    m.charge(28 + 28 + 98 + 84 + 98 + 56)
+    if listed == 2 {
+        m.charge(70)
+        return player_swim_set_moving_pose_flip(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x019F3C)?
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFE)
+    let entry = at_a1.wrapping_add(sign_extended(scaled_passed_d0_2)).wrapping_add(1)
+    let listed = read_byte(mut m, entry)
+    m.flags_move(listed)
+    m.cpu.d[1].set_byte(listed)
+    m.charge(140 + 140 + 98)
+    if listed == 0 {
+        m.charge(70)
+        return player_swim_set_moving_pose_flip(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags | 0x80)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 1)
+    m.cpu.z.set(motion_flags & 1 == 0)
+    m.charge(56 + 140 + 140)
+    player_swim_set_moving_pose_flip(mut m)?
+}

@@ -1,0 +1,76 @@
+namespace game
+
+pub fn routine_4b8_hold_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.LAUNCHED_OBJECT_RECORD_ADDRESS, 0x0393E6)?
+    let object = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    let first_byte = read_byte(mut m, at_a1)
+    m.flags_cmp(first_byte, 2)
+    m.charge(84)
+    if first_byte == 2 {
+        level_object.STATE.write(mut m, object, 0x1C)
+        m.flags_move(0x1Cu8)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0393F2)
+    }
+    m.charge(70 + 126)
+    m.call(0x039524, 0x0393FC)?
+    let object = m.cpu.a[0].long()
+    let grab_kind = player_object_layout.GRAB_KIND.read(mut m, PLAYER_OBJECT)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84)
+    if grab_kind == 0 {
+        level_object.STATE.write(mut m, object, 0x14)
+        m.flags_move(0x14u8)
+        m.charge(56 + 112 + 70 + 70)
+        return object_animate_and_draw(mut m)?
+    }
+    let state = player_object_layout.STATE.read(mut m, PLAYER_OBJECT)
+    let new_state = state & 0x7F
+    m.cpu.d[0].set_byte(new_state)
+    m.charge(70 + 84 + 56 + 56)
+    if new_state == 0x14 {
+        level_object.STATE.write(mut m, object, 4)
+        player_object_layout.GRAB_KIND.write(mut m, PLAYER_OBJECT, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 112 + 70)
+    } else {
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        m.flags_move(0u32)
+        m.charge(70 + 168)
+    }
+    m.sync(0x039436)?
+    let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+    m.charge(112)
+    if flags & 0x80 == 0 {
+        let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+        m.flags_move(timer_limit)
+        m.charge(56 + 84)
+        if timer_limit == 0 {
+            let flags = object_slot.FLAGS.read(mut m, object)
+            object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+            m.cpu.z.set(flags & 0x80 == 0)
+            m.charge(70 + 140 + 70)
+            return object_animate_and_draw(mut m)?
+        }
+        m.charge(56)
+    } else {
+        let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+        m.flags_move(timer_limit)
+        m.charge(70 + 84)
+        if timer_limit != 0 {
+            let flags = object_slot.FLAGS.read(mut m, object)
+            object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+            m.cpu.z.set(flags & 0x80 == 0)
+            m.charge(56 + 70 + 140 + 70)
+            return object_animate_and_draw(mut m)?
+        }
+        m.charge(70)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(140 + 70 + 70)
+    object_animate_and_draw(mut m)?
+}

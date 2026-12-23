@@ -1,0 +1,31 @@
+namespace game
+
+pub fn scene_17_script_scroll_plane_a(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let kill_line_falls_alone = read_word(mut m, KILL_LINE_FALLS_ALONE.address)
+    let at_a1 = m.cpu.a[1].long()
+    let y = level_object.Y.read(mut m, at_a1)
+    let new_kill_line_falls_alone = kill_line_falls_alone.wrapping_add(y)
+    level_object.Y.write(mut m, at_a1, new_kill_line_falls_alone)
+    m.cpu.d[2].set_word(new_kill_line_falls_alone)
+    m.flags_add(kill_line_falls_alone, y)
+    m.flags_move(new_kill_line_falls_alone)
+    m.charge(84 + 84 + 84 + 126)
+    m.call(code.CAMERA_APPLY_SHAKE, 0x00B5EC)?
+    m.cpu.d[0].set_word(0xC000)
+    m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+    m.flags_move(0xC000u16)
+    m.charge(56 + 56 + 56 + 126)
+    m.call(code.PLANE_SCROLL_UPDATE, 0x00B5FC)?
+    let at_a1 = m.cpu.a[1].long()
+    let y = level_object.Y.read(mut m, at_a1)
+    object_slot.STATUS.write(mut m, at_a1, y)
+    let kill_line_falls_alone = read_word(mut m, KILL_LINE_FALLS_ALONE.address)
+    let new_y = y.wrapping_sub(kill_line_falls_alone)
+    level_object.Y.write(mut m, at_a1, new_y)
+    m.cpu.d[2].set_word(new_y)
+    m.flags_sub(y, kill_line_falls_alone)
+    m.flags_move(new_y)
+    m.charge(84 + 84 + 84 + 84 + 112)
+    m.rts()
+}

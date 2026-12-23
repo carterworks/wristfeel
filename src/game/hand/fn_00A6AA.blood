@@ -1,0 +1,10 @@
+namespace game
+
+pub fn scene_6_script_step_0c_lower_kill_line(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A6AA)?
+
+    m.charge(70 + 126)
+    m.call(code.SCENE_6_SCRIPT_KILL_LINE_UPDATE, 0x00A73A)?
+    m.charge(70)
+    m.jump(code.CAMERA_UPDATE_PLAYER, 0x00A73A)
+}

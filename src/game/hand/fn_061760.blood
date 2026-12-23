@@ -1,0 +1,10 @@
+namespace game
+
+pub fn vint_handler_slot_061760_update_rows_and_split_scroll(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x061760)?
+
+    m.charge(140)
+    m.call(0x061592, 0x061766)?
+    m.charge(70)
+    m.jump(code.VINT_SCROLL_SPLIT, 0x061766)
+}

@@ -1,0 +1,49 @@
+namespace game
+
+pub fn routine_5a4_state_24_drop_ball_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BF0C)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.charge(56)
+        m.sync(0x03C09A)?
+        level_object.SUBSTATE.write(mut m, object, 0)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        let routine_5b8_countdown = ROUTINE_5B8_COUNTDOWN.read(mut m)
+        let at_a3 = sign_extended(routine_5b8_countdown)
+        let place_16 = at_a3.wrapping_add(0x16)
+        let byte_16 = read_byte(mut m, place_16)
+        let new_byte = byte_16 & 0x7F
+        m.cpu.d[0].set_byte(new_byte)
+        m.cpu.a[3].set_long(at_a3)
+        m.charge(112 + 168 + 84 + 84 + 56 + 56)
+        if new_byte != 4 {
+            let substate = level_object.SUBSTATE.read(mut m, object)
+            let target = code.ROUTINE_5A4_SUBSTATE_00_DRAW_LIST_ADD_JUMP_03C56A.wrapping_add(sign_extended(substate.to_u16()))
+            m.cpu.d[0].set_long(substate.to_u32())
+            m.flags_move(substate)
+            m.charge(70 + 28 + 84 + 98)
+            return m.jump(target, 0x03C0D8)
+        }
+        level_object.SUBSTATE.write(mut m, object, 4)
+        object_slot.ANIMATION.write(mut m, object, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x03C0CC)?
+        let place_16 = m.cpu.a[3].long().wrapping_add(0x16)
+        write_byte(mut m, place_16, 8)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    let target = code.ROUTINE_5A4_SUBSTATE_00_DRAW_LIST_ADD_JUMP_03C56A.wrapping_add(sign_extended(substate.to_u16()))
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(28 + 84 + 98)
+    m.jump(target, 0x03C0D8)
+}

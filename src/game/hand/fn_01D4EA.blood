@@ -1,0 +1,18 @@
+namespace game
+
+pub fn player_launch_input_dispatch_launch_phase_04_jump_input(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01D4EA)?
+
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    let new_pad1_state = pad1_state_01 & 0x60
+    m.flags_move(new_pad1_state)
+    m.cpu.d[0].set_long(new_pad1_state.to_u32())
+    m.charge(70 + 28 + 84)
+    if new_pad1_state == 0 {
+        m.charge(84 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    player_bump_ceiling(mut m)?
+}

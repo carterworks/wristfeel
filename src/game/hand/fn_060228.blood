@@ -1,0 +1,17 @@
+namespace game
+
+pub fn scene_hook_jump_slot_060228_fade_out_when_flagged(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x060228)?
+
+    let flag = object_pair_position_layout.FLAG.read(mut m, OBJECT_PAIR_POSITION.address)
+    m.flags_move(flag)
+    m.charge(84)
+    if flag == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    SCENE_PHASE.write(mut m, 2)
+    m.flags_move(2u16)
+    m.charge(56 + 112 + 84)
+    m.jump(code.SCREEN_FADE_OUT, 0x060234)
+}

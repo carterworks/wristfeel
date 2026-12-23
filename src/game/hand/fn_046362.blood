@@ -1,0 +1,103 @@
+namespace game
+
+priv const X_BY_FACING_046362: u32 = 0x04640C
+priv const LISTED_BY_SCENE_3_MOVING_STATE: u32 = 0x0463F8
+priv const LISTED_BY_SCENE_3_MOVING_STATE_2: u32 = 0x046402
+priv const ANIMATIONS_046362: u32 = 0x046410
+
+pub fn routine_54c_float_on_surface(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046362)?
+
+    let object = m.cpu.a[0].long()
+    let scene_3_moving_state = SCENE_3_MOVING_STATE.read(mut m)
+    m.flags_cmp(scene_3_moving_state, 0x1C)
+    m.charge(112)
+    if scene_3_moving_state == 0x1C {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04636A)
+    }
+    let linked_part_y_fixed = read_word(mut m, LINKED_PART_Y_FIXED.address)
+    m.flags_move(linked_part_y_fixed)
+    m.cpu.d[0].set_word(linked_part_y_fixed)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(70 + 56 + 84)
+    if linked_part_y_fixed == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84 + 56)
+    if linked_part_y_fixed.to_i16() >= 0xE0 {
+        m.flags_cmp(linked_part_y_fixed, 0xE0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let scene_3_moving_y = SCENE_3_MOVING_Y.read(mut m)
+    level_object.Y.write(mut m, object, scene_3_moving_y)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(1))
+    m.flags_sub(y, 1)
+    m.charge(84 + 140 + 112)
+    m.sync(0x04638E)?
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let scaled_facing = facing << 1
+    let entry = X_BY_FACING_046362.wrapping_add(sign_extended(scaled_facing))
+    let listed = read_word(mut m, entry)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    level_object.X.write(mut m, object, listed.wrapping_add(camera_x))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let scene_3_moving_state = SCENE_3_MOVING_STATE.read(mut m)
+    let shifted_scene_3_moving_state = scene_3_moving_state >> 2
+    let entry = LISTED_BY_SCENE_3_MOVING_STATE.wrapping_add(sign_extended(shifted_scene_3_moving_state))
+    let listed = read_byte(mut m, entry)
+    m.cpu.x.set(scene_3_moving_state >> 1 & 1 != 0)
+    m.flags_move(listed)
+    m.cpu.d[0].set_word(shifted_scene_3_moving_state)
+    m.cpu.d[1].set_word(0)
+    m.cpu.d[2].set_byte(listed)
+    m.charge(84 + 28 + 98 + 84 + 84 + 140 + 56 + 84 + 42 + 28 + 98)
+    if listed != 0 {
+        m.cpu.d[1].set_word(4)
+        m.flags_move(4u16)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0463BA)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x10)
+    object_slot.LAYER.write(mut m, object, 6)
+    let entry = LISTED_BY_SCENE_3_MOVING_STATE_2.wrapping_add(sign_extended(shifted_scene_3_moving_state))
+    let listed = read_byte(mut m, entry)
+    m.flags_move(listed)
+    m.cpu.d[2].set_byte(listed)
+    m.charge(140 + 112 + 98)
+    if listed != 0 {
+        m.charge(56)
+        m.sync(0x0463CC)?
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xEF)
+        object_slot.LAYER.write(mut m, object, 1)
+        m.charge(140 + 112)
+    } else {
+        m.charge(70)
+    }
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.charge(84)
+    if facing != 0 {
+        let value = m.cpu.d[1].word()
+        m.cpu.d[1].set_word(value.wrapping_add(2))
+        m.flags_add(value, 2)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[1].word()
+    object_slot.ANIMATION.write(mut m, object, value)
+    m.cpu.a[1].set_long(ANIMATIONS_046362)
+    m.flags_move(value)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0463F0)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0463F0)
+}

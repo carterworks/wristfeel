@@ -1,0 +1,78 @@
+namespace game
+
+pub fn routine_24_state_40_scripted_fly_to_centre(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C578)?
+
+    let player = m.cpu.a[0].long()
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
+    m.charge(70 + 140)
+    if substate & 0x80 == 0 {
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFE)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+        let x = player_object_layout.X.read(mut m, player)
+        m.flags_cmp(x, 0x0100)
+        m.cpu.d[0].set_word(x)
+        m.charge(56 + 140 + 140 + 84 + 56)
+        if x.to_i16() >= 0x0100 {
+            let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+            player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 1)
+            let flags = object_slot.FLAGS.read(mut m, player)
+            object_slot.FLAGS.write(mut m, player, flags | 0x80)
+            m.cpu.z.set(flags & 0x80 == 0)
+            m.charge(56 + 140 + 140)
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x01D07A)?
+        let place_58 = player.wrapping_add(0x58)
+        let byte_58 = read_byte(mut m, place_58)
+        write_byte(mut m, place_58, byte_58 | 1)
+        m.cpu.z.set(byte_58 & 1 == 0)
+        m.charge(140)
+        m.sync(0x01D080)?
+        object_slot.ANIMATION.write(mut m, player, 4)
+        write_long(mut m, OBJECT_POSITION_X.address, 0x0100_0000)
+        write_long(mut m, OBJECT_POSITION_Y.address, 0x780000)
+        let object_position_x = OBJECT_POSITION_X.read(mut m)
+        let object_position_y = OBJECT_POSITION_Y.read(mut m)
+        let x = player_object_layout.X.read(mut m, player)
+        let y = player_object_layout.Y.read(mut m, player)
+        m.cpu.d[0].set_word(object_position_x)
+        m.cpu.d[1].set_word(object_position_y)
+        m.cpu.d[5].set_word(x)
+        m.cpu.d[6].set_word(y)
+        m.flags_move(y)
+        m.charge(112 + 196 + 196 + 112 + 112 + 84 + 84 + 140)
+        m.call(code.ANGLE_FROM_POSITIONS, 0x01D0B4)?
+        let player_2 = m.cpu.a[0].long()
+        player_object_layout.AIM_ANGLE.write(mut m, player_2, m.cpu.d[0].byte())
+        player_object_layout.GROUND_SPEED.write(mut m, player_2, 0x0200)
+        m.charge(84 + 112)
+    } else {
+        m.charge(70)
+    }
+    let player = m.cpu.a[0].long()
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.charge(112)
+    if ground_speed == 0x0400 {
+        m.flags_cmp(ground_speed, 0x0400)
+        m.charge(70)
+        return player_scripted_fly_to_centre_step(mut m)?
+    }
+    player_object_layout.GROUND_SPEED.write(mut m, player, ground_speed.wrapping_add(0x20))
+    let ground_speed_2 = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.flags_add(ground_speed, 0x20)
+    m.flags_cmp(ground_speed_2, 0x0400)
+    m.charge(56 + 140 + 112)
+    if ground_speed_2 <= 0x0400 {
+        m.charge(70)
+        return player_scripted_fly_to_centre_step(mut m)?
+    }
+    player_object_layout.GROUND_SPEED.write(mut m, player, 0x0400)
+    m.flags_move(0x0400u16)
+    m.charge(56 + 112)
+    player_scripted_fly_to_centre_step(mut m)?
+}

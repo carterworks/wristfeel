@@ -1,0 +1,29 @@
+namespace game
+
+priv const BRANCH_OFFSET_BY_SUBSTATE_04B6F4: u32 = 0x04B7A0
+priv const BRANCHES: u32 = 0x04B798
+
+pub fn routine_12c_state_04_choose_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04B6F4)?
+
+    let object = m.cpu.a[0].long()
+    let subphase = read_word(mut m, level_object.SUBPHASE.of(object))
+    let new_subphase = subphase.wrapping_add(1) & 0x0F
+    write_word(mut m, level_object.SUBPHASE.of(object), new_subphase)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let wide_substate = substate.to_u16()
+    let shifted_substate = wide_substate >> 4
+    let at_a1 = BRANCH_OFFSET_BY_SUBSTATE_04B6F4
+    let at_a1_2 = at_a1.wrapping_add(sign_extended(shifted_substate))
+    let entry = at_a1_2.wrapping_add(sign_extended(new_subphase))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[1].set_long(shifted_substate.to_u32())
+    m.cpu.d[1].set_byte(listed)
+    let target = BRANCHES.wrapping_add(sign_extended(m.cpu.d[1].word()))
+    m.cpu.d[0].set_word(new_subphase)
+    m.cpu.a[1].set_long(at_a1_2)
+    m.cpu.x.set(wide_substate >> 3 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(70 + 28 + 84 + 28 + 56 + 84 + 84 + 84 + 42 + 56 + 56 + 98 + 98)
+    m.jump(target, 0x04B794)
+}

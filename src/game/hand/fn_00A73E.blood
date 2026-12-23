@@ -1,0 +1,27 @@
+namespace game
+
+pub fn scene_6_script_kill_line_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A73E)?
+
+    let kill_line_falls_alone = KILL_LINE_FALLS_ALONE.read(mut m)
+    m.charge(84)
+    if kill_line_falls_alone == 0 {
+        let kill_line_move_state = KILL_LINE_MOVE_STATE.read(mut m)
+        let new_kill_line_move_state = kill_line_move_state.to_u16() & 0x7F
+        m.cpu.d[0].set_long(new_kill_line_move_state.to_u32())
+        m.flags_move(new_kill_line_move_state)
+        m.charge(56 + 28 + 84 + 56 + 98)
+        return m.jump(code.SCENE_6_SLOT_00_WAIT.wrapping_add(sign_extended(new_kill_line_move_state)), 0x00A74E)
+    }
+    let kill_line_y = KILL_LINE_Y.read(mut m)
+    m.charge(70 + 112)
+    if kill_line_y.to_i16() >= 0x0400 {
+        m.flags_cmp(kill_line_y, 0x0400)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    KILL_LINE_Y.write(mut m, kill_line_y.wrapping_add(1))
+    m.flags_add(kill_line_y, 1)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

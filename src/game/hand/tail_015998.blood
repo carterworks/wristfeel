@@ -1,0 +1,121 @@
+namespace game
+
+pub fn player_bump_ceiling(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015998)?
+    m.charge(126)
+    m.call(code.PLAYER_PROBE_CEILING, 0x01599C)?
+    let left_in_d3 = m.cpu.d[3].word()
+    m.flags_move(left_in_d3)
+    m.charge(28)
+    if left_in_d3.to_i16() < 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_byte(0x29)
+    m.flags_move(0x29u8)
+    m.charge(84 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x0159AC)?
+    let player = m.cpu.a[0].long()
+    write_byte(mut m, player_object_layout.CONTACT_TILE_ATTRIBUTES.of(player), 0)
+    player_object_layout.ANIMATION_HOLD_FRAMES.write(mut m, player, 0)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+    m.flags_move(0u8)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.charge(112 + 112 + 140)
+    m.sync(0x0159BA)?
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0x7F)
+    let status = player_object_layout.STATUS.read(mut m, player)
+    player_object_layout.STATUS.write(mut m, player, status & 0xEF)
+    write_byte(mut m, object_slot.BLINK_MASK.of(player), 0)
+    player_object_layout.GROUND_SPEED.write(mut m, player, 0)
+    let level_bound_y_offset = LEVEL_BOUND_Y_OFFSET.read(mut m)
+    object_slot.VELOCITY_Y.write(mut m, player, level_bound_y_offset)
+    let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+    player_object_layout.LAUNCH_FLAGS.write(mut m, player, launch_flags & 0xFD)
+    let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+    player_object_layout.LAUNCH_FLAGS.write(mut m, player, launch_flags & 0xFE)
+    m.flags_move(level_bound_y_offset)
+    m.cpu.z.set(launch_flags & 1 == 0)
+    m.charge(140 + 140 + 112 + 112 + 140 + 140 + 140)
+    if launch_flags & 1 != 0 {
+        m.charge(56)
+        m.sync(0x0159E4)?
+        let stun_flags = player_object_layout.STUN_FLAGS.read(mut m, player)
+        player_object_layout.STUN_FLAGS.write(mut m, player, stun_flags | 1)
+        let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+        player_object_layout.LAUNCH_FLAGS.write(mut m, player, launch_flags | 2)
+        let launch_phase = player_object_layout.LAUNCH_PHASE.read(mut m, player)
+        LAUNCH_PHASE_SAVED.write(mut m, launch_phase)
+        let launch_phase_saved = LAUNCH_PHASE_SAVED.read(mut m)
+        LAUNCH_PHASE_SAVED.write(mut m, launch_phase_saved & 0x7F)
+        m.flags_move(launch_phase)
+        m.cpu.z.set(launch_phase_saved & 0x80 == 0)
+        m.charge(140 + 140 + 168 + 168 + 70)
+    } else {
+        m.charge(70)
+        m.sync(0x015A02)?
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+        m.cpu.d[0].set_word(velocity_x)
+        m.charge(84 + 28)
+        if velocity_x.to_i16() >= 0 {
+            m.flags_cmp(velocity_x, 0x0380)
+            m.charge(70 + 56)
+            if velocity_x.to_i16() >= 0x0380 {
+                object_slot.VELOCITY_X.write(mut m, player, 0x0380)
+                m.flags_move(0x0380u16)
+                m.charge(56 + 112)
+            } else {
+                m.charge(70)
+            }
+            m.sync(0x015A24)?
+            let at_a7 = m.cpu.a[7].long()
+            let status = player_object_layout.STATUS.read(mut m, player)
+            player_object_layout.STATUS.write(mut m, player, status & 0xFD)
+            m.cpu.z.set(status & 2 == 0)
+            m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+            m.charge(56 + 140)
+            if status & 2 != 0 {
+                m.charge(56)
+                return player_release_held_object(mut m)?
+            }
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.flags_cmp(velocity_x, 0xFC80)
+        m.charge(56 + 56)
+        if velocity_x.to_i16() <= -0x0380 {
+            object_slot.VELOCITY_X.write(mut m, player, 0xFC80)
+            m.flags_move(0xFC80u16)
+            m.charge(56 + 112 + 70)
+            m.sync(0x015A24)?
+            let at_a7 = m.cpu.a[7].long()
+            let status = player_object_layout.STATUS.read(mut m, player)
+            player_object_layout.STATUS.write(mut m, player, status & 0xFD)
+            m.cpu.z.set(status & 2 == 0)
+            m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+            m.charge(56 + 140)
+            if status & 2 != 0 {
+                m.charge(56)
+                return player_release_held_object(mut m)?
+            }
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    }
+    m.sync(0x015A24)?
+    let at_a7 = m.cpu.a[7].long()
+    let status = player_object_layout.STATUS.read(mut m, player)
+    player_object_layout.STATUS.write(mut m, player, status & 0xFD)
+    m.cpu.z.set(status & 2 == 0)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.charge(56 + 140)
+    if status & 2 != 0 {
+        m.charge(56)
+        return player_release_held_object(mut m)?
+    }
+    m.charge(70 + 112)
+    m.rts()
+}

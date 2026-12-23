@@ -1,0 +1,68 @@
+namespace game
+
+priv const Y_BY_SPAWN_INDEX: u32 = 0x03D930
+
+pub fn routine_5dc_slot_14_hold_formation_with_wave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D874)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 1
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(70 + 84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03D92A)
+    }
+    FORMATION_HOLD.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(84 + 112 + 126)
+    m.call(code.ROUTINE_5DC_HOLD_FORMATION, 0x03D8F4)?
+    let object = m.cpu.a[0].long()
+    let spawn_index = routine_5dc_object.SPAWN_INDEX.read(mut m, object)
+    m.cpu.d[0].set_word(spawn_index)
+    m.charge(84 + 56)
+    if spawn_index.to_i16() >= 5 {
+        m.flags_cmp(spawn_index, 5)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03D92A)
+    }
+    let scaled_spawn_index = spawn_index << 4
+    let lunge_step = LUNGE_STEP.read(mut m)
+    let new_spawn_index = scaled_spawn_index.wrapping_add(lunge_step)
+    let entry = Y_BY_SPAWN_INDEX.wrapping_add(sign_extended(new_spawn_index))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_spawn_index)
+    let extended_listed = listed.to_i8().to_u16()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(extended_listed))
+    let spawn_index = routine_5dc_object.SPAWN_INDEX.read(mut m, object)
+    m.flags_add(y, extended_listed)
+    m.flags_move(spawn_index)
+    m.cpu.d[0].set_word(extended_listed)
+    m.charge(56 + 42 + 56 + 84 + 98 + 28 + 112 + 84)
+    if spawn_index != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03D92A)
+    }
+    m.charge(56)
+    m.sync(0x03D914)?
+    let lunge_step = LUNGE_STEP.read(mut m)
+    LUNGE_STEP.write(mut m, lunge_step.wrapping_add(1))
+    let lunge_step_3 = LUNGE_STEP.read(mut m)
+    let new_lunge_step = lunge_step_3 & 0x0F
+    LUNGE_STEP.write(mut m, new_lunge_step)
+    m.flags_add(lunge_step, 1)
+    m.flags_move(new_lunge_step)
+    m.charge(112 + 140)
+    if new_lunge_step != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03D92A)
+    }
+    write_byte(mut m, OBJECT_POINTER_PAIR.address, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 126)
+    m.call(0x03E424, 0x03D92A)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03D92A)
+}

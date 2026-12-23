@@ -1,0 +1,11 @@
+namespace game
+
+priv const ANIMATIONS_0127B4: u32 = 0x0127CC
+
+pub fn routine_1a4_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_0127B4)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0127C0)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0127C0)
+}

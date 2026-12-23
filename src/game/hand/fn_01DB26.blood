@@ -1,0 +1,55 @@
+namespace game
+
+pub fn player_vault_land(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01DB26)?
+
+    m.charge(140)
+    m.call(code.OBJECT_SCREEN_POSITION, 0x01DB2C)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        m.flags_move(left_in_d3)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFD)
+    player_object_layout.AIM_ANGLE.write(mut m, player, m.cpu.d[0].byte())
+    player_object_layout.CONTACT_TILE_ATTRIBUTES.write(mut m, player, m.cpu.d[5].word())
+    let left_in_d3 = m.cpu.d[3].word()
+    let y = player_object_layout.Y.read(mut m, player)
+    player_object_layout.Y.write(mut m, player, y.wrapping_add(left_in_d3))
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+    player_object_layout.GROUND_SPEED.write(mut m, player, velocity_y)
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.flags_add(y, left_in_d3)
+    m.flags_cmp(ground_speed, 0x0240)
+    m.charge(70 + 140 + 84 + 84 + 112 + 140 + 112)
+    if ground_speed > 0x0240 {
+        player_object_layout.GROUND_SPEED.write(mut m, player, 0x0240)
+        m.flags_move(0x0240u16)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01DB58)?
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.charge(112)
+    if motion_flags & 1 == 0 {
+        let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+        player_object_layout.GROUND_SPEED.write(mut m, player, negated(ground_speed))
+        m.flags_sub(0u16, ground_speed)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+    player_object_layout.LAUNCH_FLAGS.write(mut m, player, launch_flags | 1)
+    player_object_layout.LAUNCH_PHASE.write(mut m, player, 1)
+    player_object_layout.LAUNCH_KIND.write(mut m, player, 2)
+    player_object_layout.STATE.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(140 + 112 + 112 + 112 + 112)
+    m.rts()
+}

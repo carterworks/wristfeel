@@ -1,0 +1,23 @@
+namespace game
+
+pub fn scene_palette_update_scene_27_vscroll_offset_step_00_rotate_slowly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x013AF6)?
+
+    m.charge(70 + 140)
+    m.call(code.SPRITE_ENTRY_TILES_ANIMATE, 0x013B18)?
+    let tile_anim_timer = TILE_ANIM_TIMER.read(mut m)
+    m.cpu.d[0].set_word(tile_anim_timer)
+    m.charge(84)
+    if tile_anim_timer.to_i16() < 0 {
+        m.flags_move(tile_anim_timer)
+        m.charge(70)
+        return m.jump(code.SCENE_27_PALETTE_ROTATE, 0x013B1C)
+    }
+    let new_tile_anim_timer = tile_anim_timer.wrapping_sub(1)
+    TILE_ANIM_TIMER.write(mut m, new_tile_anim_timer)
+    m.cpu.d[0].set_word(new_tile_anim_timer)
+    m.flags_sub(tile_anim_timer, 1)
+    m.flags_move(new_tile_anim_timer)
+    m.charge(56 + 28 + 84 + 112)
+    m.rts()
+}

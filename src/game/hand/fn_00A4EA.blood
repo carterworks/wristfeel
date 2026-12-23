@@ -1,0 +1,12 @@
+namespace game
+
+pub fn scene_5_script_init_limits(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A4EA)?
+
+    OBJECT_LIMIT_Y_MIN.write(mut m, 0x0130)
+    let at_a1 = m.cpu.a[1].long()
+    write_word(mut m, object_slot.FRAME_TIMER.of(at_a1), 0x0120)
+    m.flags_move(0x0120u16)
+    m.charge(112 + 112)
+    m.jump(code.SCENE_5_SCRIPT_WAIT_FOR_PLAYER_X, 0x00A4F0)
+}

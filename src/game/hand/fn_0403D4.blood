@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_578_substate_04_dive_tuck(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0403D4)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    object_slot.FRAME.write(mut m, object, 0)
+    object_slot.LAYER.write(mut m, object, 6)
+    m.charge(70 + 140 + 112 + 112 + 70)
+    routine_578_draw(mut m)?
+}

@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_168_slot_04_blow_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04C9E6)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(70 + 112 + 168 + 112 + 112)
+    m.sync(0x04C97C)?
+    object_slot.ANIMATION.write(mut m, object, 0)
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, 1)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0x0D)
+    object_slot.SIZE_B.write(mut m, object, 0x1010)
+    m.flags_move(0x1010u16)
+    m.charge(112 + 112 + 112 + 112 + 112 + 140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x04C9A0)?
+    if !m.cpu.z.is_set() {
+        m.charge(70)
+        return routine_168_blow(mut m)?
+    }
+    m.cpu.d[0].set_byte(0x6F)
+    m.flags_move(0x6Fu8)
+    m.charge(56 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x04C9AC)?
+    routine_168_blow(mut m)?
+}

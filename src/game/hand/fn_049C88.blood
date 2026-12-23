@@ -1,0 +1,20 @@
+namespace game
+
+priv const SIZE_PAIRS_049C88: u32 = 0x3830
+
+pub fn routine_11c_state_04_float(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049C88)?
+
+    let object = m.cpu.a[0].long()
+    write_word(mut m, level_object.SUBPHASE.of(object), 0)
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 126)
+    m.call(code.ROUTINE_11C_LET_PLAYER_GRAB, 0x049F1C)?
+    m.cpu.a[1].set_long(SIZE_PAIRS_049C88)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x049F28)?
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_11C_ANIMATE_BY_PHASE, 0x04A200)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A200)
+}

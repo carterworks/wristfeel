@@ -1,0 +1,19 @@
+namespace game
+
+pub fn scene_palette_line_fade_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01126E)?
+
+    let scene_3_moving_state_place = SCENE_3_MOVING_STATE.address + 1
+    let scene_3_moving_state_01 = read_byte(mut m, scene_3_moving_state_place)
+    m.charge(84)
+    if scene_3_moving_state_01 == 0 {
+        m.flags_move(scene_3_moving_state_01)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let scene_3_moving_state_place = SCENE_3_MOVING_STATE.address + 1
+    let scene_3_moving_state_01 = read_byte(mut m, scene_3_moving_state_place)
+    write_byte(mut m, scene_3_moving_state_place, scene_3_moving_state_01.wrapping_sub(1))
+    m.charge(56 + 112 + 70)
+    scene_palette_line_fade_load(mut m)?
+}

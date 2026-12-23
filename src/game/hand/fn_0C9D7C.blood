@@ -1,0 +1,16 @@
+namespace game
+
+pub fn channel_command_extended_dispatch_slot_1c_jump_unless_domestic(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D7C)?
+
+    let region_flag = sound_state_layout.REGION_FLAG.read(mut m, m.cpu.a[6].long())
+    m.charge(70 + 84)
+    if region_flag != 0 {
+        m.charge(70)
+        return sound_sequence_jump_relative(mut m)?
+    }
+    m.cpu.a[4].set_long(m.cpu.a[4].long().wrapping_add(2))
+    m.flags_move(region_flag)
+    m.charge(84 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_3d4_state_14_scroll_plane(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F952)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(x, 0x0510)
+    m.charge(70 + 112)
+    if x.to_i16() > 0x0510 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let passed_a0 = m.cpu.a[0].long()
+    let place_before = m.cpu.a[7].long().wrapping_sub(4)
+    write_long(mut m, place_before, passed_a0)
+    m.cpu.d[0].set_word(0xC000)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(0xC000u16)
+    m.charge(84 + 84 + 56 + 56 + 56 + 56 + 140)
+    m.call(code.PLANE_SCROLL_UPDATE, 0x04FBFA)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    m.cpu.a[0].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.charge(84 + 112)
+    m.rts()
+}

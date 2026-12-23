@@ -1,0 +1,55 @@
+namespace game
+
+pub fn routine_590_substate_04_dash_crouch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B186)?
+
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.charge(70 + 112)
+    if new_delay_frames != 0 {
+        m.flags_sub(delay_frames, 1)
+        m.charge(70)
+        return routine_590_place_touch_and_draw(mut m)?
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    m.cpu.d[0].set_byte(0xB3)
+    m.flags_add(substate, 4)
+    m.flags_move(0xB3u8)
+    m.charge(84 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x03B21C)?
+    let object = m.cpu.a[0].long()
+    object_slot.FRAME.write(mut m, object, 2)
+    ACT_PARAMETER_BYTES.write(mut m, 0x8484_0505)
+    write_long(mut m, LINKED_PART_OFFSET_X.address, 8)
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFF80)
+    let is_pal = IS_PAL.read(mut m)
+    m.flags_move(is_pal)
+    m.cpu.d[0].set_word(0x0800)
+    m.charge(112 + 168 + 168 + 112 + 56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[0].set_word(0x0999)
+        m.flags_move(0x0999u16)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x03B246)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(112)
+    if flags & 0x80 == 0 {
+        let value = m.cpu.d[0].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let negative = m.cpu.d[0].word()
+    object_slot.VELOCITY_X.write(mut m, object, negative)
+    m.flags_move(negative)
+    m.charge(84 + 70)
+    routine_590_dash_draw(mut m)?
+}

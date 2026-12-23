@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_174_check_answer(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let object_pair_position = OBJECT_PAIR_POSITION.read(mut m)
+    let spawn_source_object = SPAWN_SOURCE_OBJECT.read(mut m)
+    let hint_dma_block = HINT_DMA_BLOCK.read(mut m)
+    m.cpu.d[0].set_long(object_pair_position)
+    m.cpu.d[1].set_word(spawn_source_object)
+    m.cpu.a[1].set_long(short_address(OBJECT_PAIR_POSITION.address))
+    m.cpu.a[2].set_long(short_address(HINT_DMA_BLOCK.address))
+    m.charge(56 + 56 + 84 + 84 + 98)
+    if object_pair_position == hint_dma_block {
+        let lunge_step = LUNGE_STEP.read(mut m)
+        m.charge(56 + 84)
+        if spawn_source_object == lunge_step {
+            level_object.SUBSTATE.write(mut m, object, 0x14)
+            m.cpu.d[0].set_byte(0x30)
+            m.flags_move(0x30u8)
+            m.charge(56 + 112 + 56 + 140)
+            m.call(code.SOUND_COMMAND_PUSH, 0x047BA4)?
+            m.charge(112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let kill_line_start_flag = KILL_LINE_START_FLAG.read(mut m)
+    KILL_LINE_START_FLAG.write(mut m, kill_line_start_flag.wrapping_add(1))
+    m.cpu.d[0].set_byte(0xA2)
+    m.flags_add(kill_line_start_flag, 1)
+    m.flags_move(0xA2u8)
+    m.charge(112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x047BB4)?
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), 4)
+    m.flags_move(4u8)
+    m.charge(112 + 112)
+    m.rts()
+}

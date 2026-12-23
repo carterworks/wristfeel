@@ -1,0 +1,24 @@
+namespace game
+
+priv const ANIMATIONS_05B032: u32 = 0x05B052
+
+pub fn level_object_slot_48_follow_and_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B032)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_20 = at_a2.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    level_object.X.write(mut m, object, word_20)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    level_object.Y.write(mut m, object, word_24)
+    m.cpu.a[1].set_long(ANIMATIONS_05B032)
+    m.cpu.a[2].set_long(at_a2)
+    m.flags_move(word_24)
+    m.charge(84 + 140 + 140 + 56 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x05B04C)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05B04C)
+}

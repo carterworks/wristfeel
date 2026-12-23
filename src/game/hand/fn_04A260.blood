@@ -1,0 +1,12 @@
+namespace game
+
+pub fn routine_144_state_10_hide(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04A260)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 2)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(70 + 140 + 112)
+    m.rts()
+}

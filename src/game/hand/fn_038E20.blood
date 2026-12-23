@@ -1,0 +1,99 @@
+namespace game
+
+priv const BRANCH_OFFSET_BY_SUBPHASE_038E20: u32 = 0x038E4C
+priv const ANIMATIONS_038E20: u32 = 0x039604
+
+pub fn routine_4b4_choose_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x038E20)?
+
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.charge(112)
+    if contact_countdown.to_i8() > 1 {
+        let subphase = level_object.SUBPHASE.read(mut m, object)
+        let new_subphase = subphase.wrapping_add(1).to_u16() & 7
+        level_object.SUBPHASE.write(mut m, object, new_subphase.to_u8())
+        let entry = BRANCH_OFFSET_BY_SUBPHASE_038E20.wrapping_add(sign_extended(new_subphase))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_long(new_subphase.to_u32())
+        m.cpu.d[0].set_byte(listed)
+        let target = code.ROUTINE_4B4_SUBPHASE_00_STAND_START.wrapping_add(sign_extended(m.cpu.d[0].word()))
+        m.flags_add(subphase, 1)
+        m.flags_move(listed)
+        m.charge(70 + 28 + 84 + 28 + 56 + 84 + 98 + 98)
+        return m.jump(target, 0x038E40)
+    }
+    m.flags_cmp(contact_countdown, 1)
+    m.charge(56)
+    m.sync(0x038E28)?
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 4)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0x0280_0000)
+    level_object.STATE.write(mut m, object, 0x10)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(70 + 112 + 112 + 112 + 168 + 112 + 112)
+    if flags & 0x80 == 0 {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+        m.flags_sub(0u16, velocity_x)
+        m.charge(56 + 112)
+    } else {
+        m.flags_move(0x10u8)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x038EAA)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_4b4_held_start(mut m)?
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(70 + 196 + 126)
+    m.call(code.LAUNCHER_RECORD_ADDRESS, 0x038EC4)?
+    let object = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    let first_byte = read_byte(mut m, at_a1)
+    m.flags_cmp(first_byte, 2)
+    m.charge(84)
+    if first_byte.to_i8() >= 2 {
+        m.charge(70)
+        return routine_4b4_slide_release(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x038ECA)?
+    let x = level_object.X.read(mut m, object)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 84)
+    if velocity_x.to_i16() > 0 {
+        let facing = read_word(mut m, object_slot.FACING.of(object))
+        m.flags_cmp(x, facing)
+        m.charge(56 + 84)
+        if x.to_i16() >= facing.to_i16() {
+            m.charge(56 + 70)
+            return routine_4b4_slide_release(mut m)?
+        }
+        m.charge(70)
+    } else {
+        let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+        m.flags_cmp(x, delay_frames)
+        m.charge(70 + 84)
+        if x.to_i16() <= delay_frames.to_i16() {
+            m.charge(56)
+            return routine_4b4_slide_release(mut m)?
+        }
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_038E20)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x038F00)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x038F06)?
+    m.charge(70)
+    m.jump(code.OBJECT_MAP_AND_INTERACT_AND_DRAW, 0x038F06)
+}

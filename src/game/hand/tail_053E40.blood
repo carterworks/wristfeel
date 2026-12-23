@@ -1,0 +1,11 @@
+namespace game
+
+pub fn routine_104_show_second_quick_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let place_03 = m.cpu.a[2].long().wrapping_add(3)
+    write_byte(mut m, place_03, 7)
+    object_slot.FRAME.write(mut m, object, 5)
+    m.flags_move(5u8)
+    m.charge(112 + 112 + 70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x053E5C)
+}

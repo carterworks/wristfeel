@@ -1,0 +1,57 @@
+namespace game
+
+pub fn routine_1e8_dispatch_state_or_free(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x044088)?
+
+    let object = m.cpu.a[0].long()
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    let first_word = read_word(mut m, at_a3)
+    m.flags_move(first_word)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(84 + 56)
+    if first_word != 0 {
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        m.cpu.a[1].set_long(sign_extended(timer_limit))
+        m.charge(56 + 84 + 140)
+        m.call(code.OBJECT_FREE_A1, 0x04409A)?
+        let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, m.cpu.a[0].long())
+        let at_a3 = m.cpu.a[3].long()
+        write_word(mut m, at_a3, signal_flags)
+        m.flags_move(signal_flags)
+        m.charge(112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04409E)
+    }
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x0440B0)?
+    let object = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, PLAYER_OBJECT)
+    let new_state = state & 0x7F
+    m.cpu.d[0].set_byte(new_state)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84 + 56 + 56)
+    if new_state == 3 {
+        m.charge(70)
+        return routine_1e8_dispatch_state(mut m)?
+    }
+    m.charge(56 + 56)
+    if new_state == 0x16 {
+        m.charge(70)
+        return routine_1e8_dispatch_state(mut m)?
+    }
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, PLAYER_OBJECT)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, PLAYER_OBJECT)
+    let new_velocity_x = velocity_x | velocity_y
+    m.cpu.d[0].set_word(new_velocity_x)
+    m.charge(56 + 84 + 84)
+    if new_velocity_x != 0 {
+        m.charge(56)
+        return routine_1e8_dispatch_state(mut m)?
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(70 + 28 + 84 + 98)
+    m.jump(code.ROUTINE_1E8_STATE_0_INIT_PAIR.wrapping_add(sign_extended(state.to_u16())), 0x0440DC)
+}

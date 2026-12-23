@@ -1,0 +1,93 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_044DB6: u32 = 0x1E6112
+priv const SPRITE_ART_044DB6: u32 = 0x1C07BC
+
+pub fn routine_398_state_04_follow_arm_rotating(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x044DB6)?
+
+    let object = m.cpu.a[0].long()
+    let swing_arm_pivot_x = SWING_ARM_PIVOT_X.read(mut m)
+    let new_swing_arm_pivot_x = swing_arm_pivot_x.wrapping_add(8)
+    let swing_arm_pivot_y = SWING_ARM_PIVOT_Y.read(mut m)
+    let new_swing_arm_pivot_y = swing_arm_pivot_y.wrapping_add(0x10)
+    let swing_arm_tip_x = SWING_ARM_TIP_X.read(mut m)
+    let new_swing_arm_pivot_x_2 = new_swing_arm_pivot_x.wrapping_add(swing_arm_tip_x)
+    let swing_arm_tip_y = SWING_ARM_TIP_Y.read(mut m)
+    let new_swing_arm_pivot_y_2 = new_swing_arm_pivot_y.wrapping_add(swing_arm_tip_y)
+    level_object.X.write(mut m, object, new_swing_arm_pivot_x_2)
+    level_object.Y.write(mut m, object, new_swing_arm_pivot_y_2)
+    let swing_arm_angle = SWING_ARM_ANGLE.read(mut m)
+    m.cpu.d[0].set_word(swing_arm_angle)
+    m.cpu.d[1].set_word(new_swing_arm_pivot_x_2)
+    m.cpu.d[2].set_word(new_swing_arm_pivot_y_2)
+    m.flags_add(new_swing_arm_pivot_y, swing_arm_tip_y)
+    m.flags_cmp(swing_arm_angle, 0x40)
+    m.charge(70 + 84 + 28 + 84 + 56 + 84 + 84 + 84 + 84 + 84 + 56)
+    m.sync(0x044E38)?
+    if swing_arm_angle == 0x40 {
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        let at_a2 = sign_extended(sprite_record)
+        let place_0E = at_a2.wrapping_add(0x0E)
+        write_byte(mut m, place_0E, 0xFF)
+        object_slot.FRAME.write(mut m, object, 1)
+        m.cpu.d[2].set_long(SPRITE_ART_044DB6)
+        m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_044DB6)
+        m.cpu.a[2].set_long(at_a2)
+        m.flags_move(1u8)
+        m.charge(70 + 84 + 112 + 84 + 84 + 112 + 140)
+        m.call(code.OBJECT_SPRITE_ATTR_SET, 0x044E6C)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x044E6C)
+    }
+    let vscroll_offset_enabled = read_word(mut m, VSCROLL_OFFSET_ENABLED.address)
+    m.flags_move(vscroll_offset_enabled)
+    m.charge(56 + 84)
+    if vscroll_offset_enabled == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x044E78)
+    }
+    m.charge(56)
+    if vscroll_offset_enabled.to_i16() >= 0 {
+        write_word(mut m, VSCROLL_OFFSET_ENABLED.address, 0xFFFF)
+        m.flags_move(0xFFFFu16)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x044E78)
+    }
+    write_word(mut m, VSCROLL_OFFSET_ENABLED.address, 1)
+    let scaled_swing_arm_angle = swing_arm_angle << 1
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, object.to_u16())
+    let place_before_2 = place_before.wrapping_sub(2)
+    write_word(mut m, place_before_2, scaled_swing_arm_angle)
+    m.cpu.d[0].set_word(scaled_swing_arm_angle)
+    m.cpu.d[6].set_word(scaled_swing_arm_angle)
+    m.cpu.d[7].set_word(0x40)
+    m.cpu.a[0].set_long(ROTATED_IMAGE_BUFFER.address)
+    m.cpu.a[3].set_long(SWING_ARM_TILES)
+    m.cpu.a[7].set_long(place_before_2)
+    m.flags_add(swing_arm_angle, swing_arm_angle)
+    m.flags_move(0x40u16)
+    m.charge(56 + 112 + 70 + 28 + 56 + 56 + 28 + 56 + 84 + 84 + 140)
+    m.call(code.IMAGE_ROTATE_SCALE_TO_CELLS, 0x044E9C)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let next = at_a7.wrapping_add(2)
+    let saved_2 = read_word(mut m, next)
+    let object = sign_extended(saved_2)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_0E = at_a2.wrapping_add(0x0E)
+    write_byte(mut m, place_0E, 0xFF)
+    m.cpu.d[0].set_long(sign_extended(saved))
+    m.cpu.d[2].set_long(SWING_ARM_TILES)
+    m.cpu.a[0].set_long(object)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_044DB6)
+    m.cpu.a[2].set_long(at_a2)
+    m.cpu.a[7].set_long(next.wrapping_add(2))
+    m.flags_move(0xFFu8)
+    m.charge(56 + 84 + 84 + 84 + 84 + 112 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x044EBC)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x044EBC)
+}

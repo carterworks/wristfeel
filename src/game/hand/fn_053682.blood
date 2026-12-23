@@ -1,0 +1,50 @@
+namespace game
+
+pub fn routine_d8_leave_block(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053682)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(140)
+    if state & 0x80 == 0 {
+        object_slot.VELOCITY_Y.write(mut m, object, 0x0780)
+        object_slot.VELOCITY_X.write(mut m, object, 0x0880)
+        write_word(mut m, object_slot.FACING.of(object), 0x24)
+        m.cpu.d[0].set_byte(0x23)
+        m.flags_move(0x23u8)
+        m.charge(56 + 112 + 112 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x0536A6)?
+        let object_2 = m.cpu.a[0].long()
+        let flags = object_slot.FLAGS.read(mut m, object_2)
+        object_slot.FLAGS.write(mut m, object_2, flags & 0xEF)
+        m.charge(140)
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(112)
+    if new_facing == 0 {
+        level_object.STATE.write(mut m, object, 1)
+        m.cpu.d[0].set_byte(0x24)
+        m.flags_move(0x24u8)
+        m.charge(56 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x0536C2)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0536C8)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_sub(0x58))
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_sub(0x58))
+    m.flags_sub(velocity_x, 0x58)
+    m.charge(140 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0536D4)
+}

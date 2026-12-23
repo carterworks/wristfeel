@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_310_state_1c_leave_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E0AC)?
+
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_FLICKER_THEN_FREE_046C36, 0x04E168)
+}

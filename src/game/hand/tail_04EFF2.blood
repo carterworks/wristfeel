@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_300_bounce_vertically(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.charge(84)
+    if velocity_y.to_i16() <= 0 {
+        let y = level_object.Y.read(mut m, object)
+        m.charge(56 + 112)
+        if y.to_i16() <= 0x0340 {
+            object_slot.VELOCITY_Y.write(mut m, object, negated(velocity_y))
+            m.flags_sub(0u16, velocity_y)
+            m.charge(56 + 112 + 70)
+            m.sync(0x04F014)?
+            INTERACTION_FLAGS.write(mut m, 0x010001)
+            m.charge(196 + 70)
+            return dive_object_draw_with_effect_frame(mut m)?
+        }
+        m.flags_cmp(y, 0x0340)
+        m.charge(70)
+    } else {
+        let y = level_object.Y.read(mut m, object)
+        m.charge(70 + 112)
+        if y.to_i16() >= 0x0368 {
+            object_slot.VELOCITY_Y.write(mut m, object, negated(velocity_y))
+            m.flags_sub(0u16, velocity_y)
+            m.charge(56 + 112)
+            m.sync(0x04F014)?
+            INTERACTION_FLAGS.write(mut m, 0x010001)
+            m.charge(196 + 70)
+            return dive_object_draw_with_effect_frame(mut m)?
+        }
+        m.flags_cmp(y, 0x0368)
+        m.charge(70)
+    }
+    m.sync(0x04F014)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.charge(196 + 70)
+    dive_object_draw_with_effect_frame(mut m)?
+}

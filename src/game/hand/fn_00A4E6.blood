@@ -1,0 +1,19 @@
+namespace game
+
+pub fn scene_5_script_step_10_count_down_to_next_scene(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A4E6)?
+
+    let object_state_timer = OBJECT_STATE_TIMER.read(mut m)
+    let new_object_state_timer = object_state_timer.wrapping_sub(1)
+    OBJECT_STATE_TIMER.write(mut m, new_object_state_timer)
+    m.flags_sub(object_state_timer, 1)
+    m.charge(70 + 112)
+    if new_object_state_timer != 0 {
+        m.charge(70 + 70)
+        return m.jump(code.CAMERA_UPDATE_PLAYER, 0x00A5EA)
+    }
+    SCENE_PHASE.write(mut m, 6)
+    m.flags_move(6u16)
+    m.charge(56 + 112 + 70)
+    m.jump(code.CAMERA_UPDATE_PLAYER, 0x00A5EA)
+}

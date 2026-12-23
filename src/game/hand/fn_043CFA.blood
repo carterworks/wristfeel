@@ -1,0 +1,38 @@
+namespace game
+
+priv const ANIMATIONS_043CFA: u32 = 0x043C7E
+
+pub fn routine_658_state_1c_vanish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x043CFA)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() < 0 {
+        object_slot.ROUTINE.write(mut m, object, 0)
+        let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+        let at_a3 = sign_extended(spawn_state_slot)
+        write_word(mut m, at_a3, 0xFFFF)
+        m.cpu.a[3].set_long(at_a3)
+        m.flags_move(0xFFFFu16)
+        m.charge(56 + 84 + 84 + 84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x043F36)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 112)
+    if flags & 4 != 0 {
+        object_slot.FLAGS.write(mut m, object, flags ^ 2)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(56 + 140 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_043CFA)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x043F58)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x043F58)
+}

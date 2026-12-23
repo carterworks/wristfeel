@@ -1,0 +1,13 @@
+namespace game
+
+pub fn level_object_slot_6_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05786C)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112 + 112)
+    m.rts()
+}

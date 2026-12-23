@@ -1,0 +1,12 @@
+namespace game
+
+pub fn level_scene_scroll_plane_b(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055700)?
+
+    m.cpu.d[0].set_word(0xE000)
+    m.cpu.a[4].set_long(short_address(PLANE_B_COLUMN_REQUEST))
+    m.flags_move(0xE000u16)
+    m.charge(56 + 56 + 140)
+    m.call(code.PLANE_SCROLL_UPDATE, 0x05570E)?
+    level_scene_store_camera_b(mut m)?
+}

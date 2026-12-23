@@ -1,0 +1,35 @@
+namespace game
+
+pub fn player_grab_ledge_choose_side(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0164FE)?
+    let player = m.cpu.a[0].long()
+    let move_angle = player_object_layout.MOVE_ANGLE.read(mut m, player)
+    let new_move_angle = move_angle.wrapping_add(0xC0)
+    m.cpu.d[0].set_long(0xFFFF_FFC0)
+    m.cpu.d[0].set_byte(new_move_angle)
+    m.charge(28 + 84)
+    if new_move_angle.to_i8() < 0 {
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFE)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+        let x = player_object_layout.X.read(mut m, player)
+        let new_x = x & 0xFFF0
+        player_object_layout.X.write(mut m, player, new_x)
+        m.flags_add(0xC0u8, move_angle)
+        m.flags_move(new_x)
+        m.charge(56 + 140 + 140 + 140 + 112)
+        return m.rts()
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 1)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags | 0x80)
+    let x = player_object_layout.X.read(mut m, player)
+    player_object_layout.X.write(mut m, player, x & 0xFFF0)
+    let x = player_object_layout.X.read(mut m, player)
+    player_object_layout.X.write(mut m, player, x.wrapping_add(0x10))
+    m.flags_add(x, 0x10)
+    m.charge(70 + 140 + 140 + 140 + 140 + 112)
+    m.rts()
+}

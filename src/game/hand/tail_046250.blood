@@ -1,0 +1,12 @@
+namespace game
+
+pub fn routine_268_swim_until_off_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x046256)?
+    if !m.cpu.z.is_set() {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x046258)
+    }
+    m.charge(70)
+    routine_268_swim(mut m)?
+}

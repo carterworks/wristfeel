@@ -1,0 +1,148 @@
+namespace game
+
+priv const SOUND_ZONES: u32 = 0x012D88
+
+pub fn scene_palette_update_slot_14_scene_15(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012C98)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.cpu.a[2].set_long(SOUND_ZONES)
+    m.flags_move(y)
+    m.charge(56 + 84 + 84 + 56)
+    while true {
+        m.sync(0x012CA8)?
+        let at_a2 = m.cpu.a[2].long()
+        let first_word = read_word(mut m, at_a2)
+        m.flags_move(first_word)
+        m.cpu.d[3].set_word(first_word)
+        m.charge(56)
+        if first_word.to_i16() >= 0 {
+            let x = m.cpu.d[1].word()
+            m.flags_cmp(x, first_word)
+            m.charge(56 + 28)
+            if x.to_i16() >= first_word.to_i16() {
+                let place_02 = at_a2.wrapping_add(2)
+                let word_02 = read_word(mut m, place_02)
+                let x = m.cpu.d[1].word()
+                m.flags_cmp(x, word_02)
+                m.charge(56 + 84)
+                if x.to_i16() <= word_02.to_i16() {
+                    m.charge(56)
+                    m.sync(0x012CB6)?
+                    let place_04 = at_a2.wrapping_add(4)
+                    let word_04 = read_word(mut m, place_04)
+                    let y = m.cpu.d[2].word()
+                    m.flags_cmp(y, word_04)
+                    m.charge(84)
+                    if y.to_i16() < word_04.to_i16() {
+                        m.cpu.a[2].set_long(at_a2.wrapping_add(8))
+                        m.charge(70 + 56 + 70)
+                        continue
+                    }
+                    let place_06 = at_a2.wrapping_add(6)
+                    let word_06 = read_word(mut m, place_06)
+                    let y = m.cpu.d[2].word()
+                    m.flags_cmp(y, word_06)
+                    m.charge(56 + 84)
+                    if y.to_i16() > word_06.to_i16() {
+                        m.cpu.a[2].set_long(at_a2.wrapping_add(8))
+                        m.charge(70 + 56 + 70)
+                        continue
+                    }
+                    m.charge(56)
+                    break
+                }
+                m.cpu.a[2].set_long(at_a2.wrapping_add(8))
+                m.charge(70 + 56 + 70)
+                continue
+            }
+            m.charge(70)
+        } else {
+            m.charge(70)
+        }
+        let gameplay_shared_counter_0 = read_byte(mut m, GAMEPLAY_SHARED_COUNTER_0.address)
+        write_byte(mut m, GAMEPLAY_SHARED_COUNTER_0.address, gameplay_shared_counter_0 | 2)
+        m.charge(140)
+        if gameplay_shared_counter_0 & 2 == 0 {
+            m.cpu.d[0].set_byte(0xC8)
+            m.flags_move(0xC8u8)
+            m.charge(56 + 56 + 140)
+            m.call(code.SOUND_COMMAND_PUSH, 0x012D02)?
+        } else {
+            m.charge(70)
+        }
+        let scene_flags = SCENE_FLAGS.read(mut m)
+        m.cpu.z.set(scene_flags & 1 == 0)
+        m.charge(112)
+        if scene_flags & 1 == 0 {
+            m.charge(70)
+            return scene_15_palette_cycle(mut m)?
+        }
+        let gameplay_shared_counter_0 = read_byte(mut m, GAMEPLAY_SHARED_COUNTER_0.address)
+        m.cpu.z.set(gameplay_shared_counter_0 & 2 == 0)
+        m.charge(56 + 112)
+        if gameplay_shared_counter_0 & 2 == 0 {
+            m.charge(56)
+            return scene_15_palette_restore(mut m)?
+        }
+        m.charge(70)
+        return scene_15_palette_cycle(mut m)?
+    }
+    let gameplay_shared_counter_0 = read_byte(mut m, GAMEPLAY_SHARED_COUNTER_0.address)
+    write_byte(mut m, GAMEPLAY_SHARED_COUNTER_0.address, gameplay_shared_counter_0 | 1)
+    m.charge(140)
+    if gameplay_shared_counter_0 & 1 == 0 {
+        m.cpu.d[0].set_byte(0x60)
+        m.flags_move(0x60u8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x012CD4)?
+        m.charge(70)
+    } else {
+        let gameplay_shared_counter_0 = read_byte(mut m, GAMEPLAY_SHARED_COUNTER_0.address)
+        write_byte(mut m, GAMEPLAY_SHARED_COUNTER_0.address, gameplay_shared_counter_0 & 0xFD)
+        m.charge(70 + 140)
+        if gameplay_shared_counter_0 & 2 != 0 {
+            m.cpu.d[0].set_byte(0xC9)
+            m.flags_move(0xC9u8)
+            m.charge(56 + 56 + 140)
+            m.call(code.SOUND_COMMAND_PUSH, 0x012CEA)?
+            let scene_flags = SCENE_FLAGS.read(mut m)
+            m.cpu.z.set(scene_flags & 1 == 0)
+            m.charge(70 + 112)
+            if scene_flags & 1 == 0 {
+                m.charge(70)
+                return scene_15_palette_cycle(mut m)?
+            }
+            let gameplay_shared_counter_0 = read_byte(mut m, GAMEPLAY_SHARED_COUNTER_0.address)
+            m.cpu.z.set(gameplay_shared_counter_0 & 2 == 0)
+            m.charge(56 + 112)
+            if gameplay_shared_counter_0 & 2 == 0 {
+                m.charge(56)
+                return scene_15_palette_restore(mut m)?
+            }
+            m.charge(70)
+            return scene_15_palette_cycle(mut m)?
+        }
+        m.charge(70)
+    }
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    m.cpu.z.set(scene_flags & 1 == 0)
+    m.charge(112)
+    if scene_flags & 1 == 0 {
+        m.charge(70)
+        return scene_15_palette_cycle(mut m)?
+    }
+    let gameplay_shared_counter_0 = read_byte(mut m, GAMEPLAY_SHARED_COUNTER_0.address)
+    m.cpu.z.set(gameplay_shared_counter_0 & 2 == 0)
+    m.charge(56 + 112)
+    if gameplay_shared_counter_0 & 2 == 0 {
+        m.charge(56)
+        return scene_15_palette_restore(mut m)?
+    }
+    m.charge(70)
+    scene_15_palette_cycle(mut m)?
+}

@@ -1,0 +1,33 @@
+namespace game
+
+pub fn object_vanish_and_flag_player_action(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_FLICKER_THEN_FREE_046C36, 0x038D40)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+        let at_a3 = sign_extended(spawn_state_slot)
+        write_word(mut m, at_a3, 0xFFFF)
+        let scene_id = SCENE_ID.read(mut m)
+        m.cpu.d[0].set_byte(scene_id)
+        let scene_id = m.cpu.d[0].word()
+        m.cpu.a[3].set_long(at_a3)
+        m.charge(56 + 84 + 84 + 84 + 56)
+        if scene_id != 0x1F {
+            player_action_state_layout.HIGH.write(mut m, PLAYER_ACTION_STATE.address, 1)
+            m.cpu.d[1].set_word(3)
+            m.cpu.d[2].set_word(0x1F)
+            m.flags_move(0x1Fu16)
+            m.charge(56 + 112 + 56 + 56 + 84)
+            return m.jump(0x048A2C, 0x038D62)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[1].set_word(3)
+    m.cpu.d[2].set_word(0x1F)
+    m.flags_move(0x1Fu16)
+    m.charge(56 + 56 + 84)
+    m.jump(0x048A2C, 0x038D62)
+}

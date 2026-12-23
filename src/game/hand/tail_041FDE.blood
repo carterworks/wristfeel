@@ -1,0 +1,14 @@
+namespace game
+
+pub fn terrain_push_out_and_stop_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let passed_d1 = m.cpu.d[1].word()
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, at_a1, x.wrapping_add(passed_d1))
+    level_object.X_FRACTION.write(mut m, at_a1, 0x8000)
+    object_slot.VELOCITY_X.write(mut m, at_a1, 0)
+    m.flags_add(x, passed_d1)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112 + 112)
+    m.rts()
+}

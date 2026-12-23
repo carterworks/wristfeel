@@ -1,0 +1,50 @@
+namespace game
+
+pub fn routine_300_hover_and_shoot(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let frame_step_controller_step = FRAME_STEP_CONTROLLER_STEP.read(mut m)
+    m.flags_cmp(frame_step_controller_step, 0x0C)
+    m.charge(112)
+    if frame_step_controller_step == 0x0C {
+        level_object.SUBSTATE.write(mut m, object, 0x38)
+        m.flags_move(0x38u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04ED26)?
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask & 0x3F
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.cpu.a[1].set_long(short_address(SAVED_CAMERA_Y.address))
+    m.charge(56 + 84 + 56)
+    if new_blink_mask == 0 {
+        m.cpu.d[0].set_byte(0x33)
+        m.flags_move(0x33u8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x04ED3E)?
+        let object = m.cpu.a[0].long()
+        let swing_arm_tip_x = SWING_ARM_TIP_X.read(mut m)
+        SWING_ARM_TIP_X.write(mut m, swing_arm_tip_x.wrapping_sub(1))
+        m.charge(112)
+        if swing_arm_tip_x.to_i16() < 1 {
+            let substate = level_object.SUBSTATE.read(mut m, object)
+            level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+            INTERACTION_FLAGS.write(mut m, 0x010001)
+            m.flags_add(substate, 4)
+            m.charge(70 + 112 + 196 + 70)
+            return dive_object_draw_with_effect_frame(mut m)?
+        }
+        let swing_arm_tip_x_2 = SWING_ARM_TIP_X.read(mut m)
+        let entry = m.cpu.a[1].long().wrapping_add(sign_extended(swing_arm_tip_x_2))
+        write_byte(mut m, entry, 1)
+        m.cpu.d[0].set_word(swing_arm_tip_x_2)
+        m.flags_sub(swing_arm_tip_x, 1)
+        m.charge(56 + 84 + 126 + 70)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.charge(196 + 70)
+    dive_object_draw_with_effect_frame(mut m)?
+}

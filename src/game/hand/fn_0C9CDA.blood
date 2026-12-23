@@ -1,0 +1,8 @@
+namespace game
+
+pub fn channel_command_slot_00_set_pan(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9CDA)?
+
+    m.charge(70)
+    channel_command_set_pan(mut m)?
+}

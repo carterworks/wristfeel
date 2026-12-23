@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_284_tick_and_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0494B6)?
+
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_move(contact_countdown)
+    m.charge(84)
+    if contact_countdown.to_i8() > 0 {
+        m.charge(70)
+        return routine_284_dispatch_state(mut m)?
+    }
+    let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, object)
+    m.flags_move(signal_flags)
+    m.charge(56 + 84)
+    if signal_flags == 0 {
+        m.charge(70)
+        return routine_284_dispatch_state(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x10)
+    m.flags_move(0x10u8)
+    m.charge(56 + 112 + 140)
+    m.call(code.OBJECT_DEFEAT, 0x0494CE)?
+    routine_284_dispatch_state(mut m)?
+}

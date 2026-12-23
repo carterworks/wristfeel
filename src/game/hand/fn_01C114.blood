@@ -1,0 +1,66 @@
+namespace game
+
+priv const SCRIPT_01C114: u32 = 0x1F9C8A
+priv const ANIMATIONS_01C114: u32 = 0x01C4D0
+
+pub fn routine_600_state_14_play_beside_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C114)?
+
+    let player = m.cpu.a[0].long()
+    let routine = read_byte(mut m, player_object_layout.ROUTINE.of(player))
+    write_byte(mut m, player_object_layout.ROUTINE.of(player), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(70 + 112)
+    if routine & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, player, SCRIPT_01C114)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+        object_slot.LAYER.write(mut m, player, 2)
+        let at_a1 = m.cpu.a[1].long()
+        let facing = object_slot.FACING.read(mut m, at_a1)
+        m.flags_move(0xFFFF_FFFEu32)
+        m.cpu.z.set(facing & 1 == 0)
+        m.cpu.d[0].set_long(0xFFFF_FFFE)
+        m.charge(56 + 168 + 140 + 112 + 28 + 112)
+        if facing & 1 != 0 {
+            let flags = object_slot.FLAGS.read(mut m, player)
+            object_slot.FLAGS.write(mut m, player, flags | 0x80)
+            m.cpu.d[0].set_long(2)
+            m.flags_move(2u32)
+            m.cpu.z.set(flags & 0x80 == 0)
+            m.charge(56 + 28 + 140)
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x01C312)?
+        let x = level_object.X.read(mut m, at_a1)
+        let new_value = m.cpu.d[0].word().wrapping_add(x)
+        player_object_layout.X.write(mut m, player, new_value)
+        let y = level_object.Y.read(mut m, at_a1)
+        player_object_layout.Y.write(mut m, player, y)
+        let y = player_object_layout.Y.read(mut m, player)
+        player_object_layout.Y.write(mut m, player, y.wrapping_add(0x0C))
+        m.cpu.d[0].set_word(new_value)
+        m.flags_add(y, 0x0C)
+        m.charge(84 + 84 + 140 + 140 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x01C32C)?
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_01C114)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x01C338)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(140)
+    if flags & 4 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01C348)
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_FREE, 0x01C346)?
+    m.charge(112)
+    m.rts()
+}

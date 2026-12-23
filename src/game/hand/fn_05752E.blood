@@ -1,0 +1,20 @@
+namespace game
+
+pub fn level_object_slot_2_swing_right_when_left_of_centre(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05752E)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    m.flags_cmp(x, 0x8C)
+    m.cpu.d[1].set_word(x)
+    m.charge(84 + 56)
+    if x.to_i16() >= 0x8C {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    object_slot.STATE_SCRATCH.write(mut m, object, 0x80)
+    object_slot.STATE_SCRATCH_B.write(mut m, object, 0xFFE8)
+    object_slot.STEP_OFFSET.write(mut m, object, 0x22)
+    m.charge(70 + 112 + 112 + 112 + 70)
+    level_object_slot_2_scale_acceleration_for_pal(mut m)?
+}

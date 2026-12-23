@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_678_state_10_blend_palette_then_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D964)?
+
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_678_BLEND_DISPATCH, 0x04DB58)?
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.flags_move(countdown_reload)
+    m.charge(84)
+    if countdown_reload != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 0x34)
+    m.flags_move(0x34u8)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

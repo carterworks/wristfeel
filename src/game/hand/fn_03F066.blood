@@ -1,0 +1,45 @@
+namespace game
+
+priv const LIST_FOR_PART_OBJECTS_SET_STATE: u32 = 0x03F1FE
+priv const LIST_FOR_PART_OBJECTS_SET_STATE_2: u32 = 0x03F20C
+
+pub fn routine_570_state_0c_choose_next_attack(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F066)?
+
+    let object_03f0_second_phase = OBJECT_03F0_SECOND_PHASE.read(mut m)
+    m.flags_move(object_03f0_second_phase)
+    m.cpu.a[2].set_long(LIST_FOR_PART_OBJECTS_SET_STATE)
+    m.charge(70 + 84 + 84)
+    if object_03f0_second_phase != 0 {
+        m.cpu.a[2].set_long(LIST_FOR_PART_OBJECTS_SET_STATE_2)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    while true {
+        m.sync(0x03F1DC)?
+        let gameplay_shared_counter_1 = GAMEPLAY_SHARED_COUNTER_1.read(mut m)
+        GAMEPLAY_SHARED_COUNTER_1.write(mut m, gameplay_shared_counter_1.wrapping_add(1))
+        let entry = m.cpu.a[2].long().wrapping_add(sign_extended(gameplay_shared_counter_1))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_word(gameplay_shared_counter_1)
+        m.flags_add(gameplay_shared_counter_1, 1)
+        m.cpu.d[0].set_byte(listed)
+        m.charge(84 + 112 + 98)
+        if listed.to_i8() < 0 {
+            GAMEPLAY_SHARED_COUNTER_1.write(mut m, 0)
+            m.flags_move(0u16)
+            m.charge(56 + 112 + 70)
+            continue
+        }
+        m.charge(70)
+        break
+    }
+    let listed = m.cpu.d[0].byte()
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), listed)
+    m.flags_move(listed)
+    m.charge(84 + 126)
+    m.call(code.PART_OBJECTS_SET_STATE, 0x03F1FA)?
+    m.charge(70)
+    routine_570_place_animate_and_draw(mut m)?
+}

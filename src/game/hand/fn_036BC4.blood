@@ -1,0 +1,37 @@
+namespace game
+
+priv const SCRIPT_036BC4: u32 = 0x1F8D0C
+priv const SPRITE_ATTRIBUTES_036BC4: u32 = 0x1DD860
+priv const SPRITE_ART_036BC4: u32 = 0x1CE37C
+
+pub fn routine_6ac_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036BC4)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(140)
+    if state & 0x80 != 0 {
+        m.cpu.z.set(state & 0x80 == 0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    write_word(mut m, SCENE_13_ZONE_PUSH_DISABLED, object.to_u16())
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_036BC4)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x2000))
+    m.flags_add(tile_base, 0x2000)
+    m.charge(84 + 84 + 168 + 140 + 140)
+    m.sync(0x036BE6)?
+    object_slot.LAYER.write(mut m, object, 5)
+    object_slot.FRAME.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SPRITE_RECORD.write(mut m, object, 0xE820)
+    m.cpu.d[2].set_long(SPRITE_ART_036BC4)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_036BC4)
+    m.flags_move(SPRITE_ART_036BC4)
+    m.charge(112 + 112 + 112 + 112 + 84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x036C0A)
+}

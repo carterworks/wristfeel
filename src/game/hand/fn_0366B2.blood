@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_6a8_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0366B2)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_list1_frame = SPRITE_LIST1_FRAME.read(mut m)
+    m.charge(84)
+    if sprite_list1_frame != 0 {
+        m.charge(70)
+        return effect_part_draw(mut m)?
+    }
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let companion_shared_state = COMPANION_SHARED_STATE.read(mut m)
+    let companion_shared_state_2 = read_word(mut m, COMPANION_SHARED_STATE.address)
+    let scaled_companion_shared_state = companion_shared_state_2 << 1
+    let scaled_companion_shared_state_2 = scaled_companion_shared_state << 1
+    let target = code.ROUTINE_6A8_COMPANION_SHARED_STATE_00_INIT.wrapping_add(sign_extended(scaled_companion_shared_state_2))
+    m.cpu.d[0].set_word(scaled_companion_shared_state_2)
+    m.cpu.d[6].set_long(companion_shared_state)
+    m.cpu.d[7].set_word(facing)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_add(scaled_companion_shared_state, scaled_companion_shared_state)
+    m.charge(84 + 56 + 84 + 112 + 84 + 28 + 28 + 98)
+    m.jump(target, 0x0366CE)
+}

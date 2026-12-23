@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_59c_state_08_cheer_start_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A5B2)?
+
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.flags_sub(delay_frames, 1)
+    m.charge(70 + 112)
+    if new_delay_frames != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A652)
+    }
+    object_slot.ANIMATION.write(mut m, object, 2)
+    level_object.STATE.write(mut m, object, 0x0C)
+    let place_16 = m.cpu.a[3].long().wrapping_add(0x16)
+    write_byte(mut m, place_16, 6)
+    m.flags_move(6u8)
+    m.charge(56 + 112 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A652)
+}

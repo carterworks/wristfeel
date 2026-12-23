@@ -1,0 +1,70 @@
+namespace game
+
+priv const ANIMATIONS_019A7C: u32 = 0x019FA0
+priv const LIST_FOR_PLAYER_SWIM_SET_POSE: u32 = 0x019B18
+
+pub fn player_swim_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019A7C)?
+
+    let player = m.cpu.a[0].long()
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    m.cpu.z.set(level_flag & 4 == 0)
+    m.charge(112)
+    if level_flag & 4 != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x019A84)
+    }
+    let idle_action = player_object_layout.IDLE_ACTION.read(mut m, player)
+    m.charge(70 + 84)
+    if idle_action != 0 {
+        m.charge(70)
+        return player_idle_animation_dispatch(mut m)?
+    }
+    let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+    m.flags_cmp(aim_angle, 0xC0)
+    m.charge(84 + 112)
+    if aim_angle == 0xC0 {
+        object_slot.ANIMATION.write(mut m, player, 4)
+        m.cpu.a[1].set_long(ANIMATIONS_019A7C)
+        m.flags_move(4u16)
+        m.charge(70 + 112 + 84 + 140)
+        m.call(code.PLAYER_ANIMATION_ID_UPDATE, 0x019B6A)?
+        m.charge(140)
+        m.call(code.PALETTE_FADE_UPDATE, 0x019B70)?
+        m.charge(112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x019A9C)?
+    let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+    let wide_aim_angle = aim_angle.wrapping_add(8).to_u16()
+    let shifted_aim_angle = wide_aim_angle >> 4
+    let low_byte_of_aim_angle = shifted_aim_angle.to_u8()
+    m.cpu.x.set(wide_aim_angle >> 3 & 1 != 0)
+    m.flags_cmp(low_byte_of_aim_angle, 4)
+    m.cpu.d[0].set_long(shifted_aim_angle.to_u32())
+    m.cpu.a[1].set_long(LIST_FOR_PLAYER_SWIM_SET_POSE)
+    m.charge(84 + 28 + 84 + 28 + 42 + 56 + 56)
+    if low_byte_of_aim_angle != 4 {
+        let slow_axis_flags = player_object_layout.SLOW_AXIS_FLAGS.read(mut m, player)
+        player_object_layout.SLOW_AXIS_FLAGS.write(mut m, player, slow_axis_flags & 0xFE)
+        m.cpu.z.set(slow_axis_flags & 1 == 0)
+        m.charge(70 + 140)
+        return player_swim_set_pose(mut m)?
+    }
+    let slow_axis_flags = player_object_layout.SLOW_AXIS_FLAGS.read(mut m, player)
+    player_object_layout.SLOW_AXIS_FLAGS.write(mut m, player, slow_axis_flags | 1)
+    m.cpu.z.set(slow_axis_flags & 1 == 0)
+    m.charge(56 + 140)
+    if slow_axis_flags & 1 != 0 {
+        m.charge(70)
+        return player_swim_set_pose(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags ^ 0x80)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags ^ 1)
+    m.cpu.z.set(motion_flags & 1 == 0)
+    m.charge(56 + 140 + 140 + 70)
+    player_swim_set_pose(mut m)?
+}

@@ -1,0 +1,46 @@
+namespace game
+
+pub fn scene_3_moving_state_0c_lower(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01161E)?
+
+    let scene_3_moved_once = SCENE_3_MOVED_ONCE.read(mut m)
+    m.cpu.d[1].set_long(0x01C000)
+    m.charge(70 + 84 + 84)
+    if scene_3_moved_once != 0 {
+        m.cpu.d[1].set_long(0x028000)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[1].long()
+    let scene_3_moving_y_fixed = SCENE_3_MOVING_Y_FIXED.read(mut m)
+    SCENE_3_MOVING_Y_FIXED.write(mut m, scene_3_moving_y_fixed.wrapping_add(value))
+    let scene_3_moving_y_fixed_2 = read_word(mut m, SCENE_3_MOVING_Y_FIXED.address)
+    SCENE_3_MOVING_Y.write(mut m, scene_3_moving_y_fixed_2)
+    m.flags_add(scene_3_moving_y_fixed, value)
+    m.flags_cmp(scene_3_moving_y_fixed_2, 0x02C0)
+    m.cpu.d[0].set_word(scene_3_moving_y_fixed_2)
+    m.charge(168 + 84 + 84 + 56)
+    if scene_3_moving_y_fixed_2.to_i16() < 0x02C0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x0116F4)?
+    SCENE_3_MOVING_STATE.write(mut m, 0x10)
+    let scene_3_moved_once = SCENE_3_MOVED_ONCE.read(mut m)
+    m.flags_move(scene_3_moved_once)
+    m.charge(112 + 84)
+    if scene_3_moved_once != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    SCENE_3_MOVING_STATE.write(mut m, 8)
+    SCENE_3_MOVED_ONCE.write(mut m, 1)
+    m.cpu.d[0].set_byte(0x45)
+    m.flags_move(0x45u8)
+    m.charge(56 + 112 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x011716)?
+    m.charge(112)
+    m.rts()
+}

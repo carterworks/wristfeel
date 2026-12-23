@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_5dc_map_and_run_mode(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D848)?
+
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x03D854)?
+    let object_pointer_pair = read_byte(mut m, OBJECT_POINTER_PAIR.address)
+    m.cpu.d[0].set_byte(object_pointer_pair)
+    let new_object_pointer_pair = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_object_pointer_pair)
+    m.flags_move(new_object_pointer_pair)
+    m.charge(84 + 56 + 98)
+    m.jump(code.ROUTINE_5DC_SLOT_00_HOLD_FORMATION.wrapping_add(sign_extended(new_object_pointer_pair)), 0x03D85C)
+}

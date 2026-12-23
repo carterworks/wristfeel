@@ -1,0 +1,88 @@
+namespace game
+
+pub fn scroll_rows_write_records_from(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.d[0].set_word(0)
+    m.flags_move(0u16)
+    m.charge(56)
+    while true {
+        m.sync(0x014DE0)?
+        let at_a3 = m.cpu.a[3].long()
+        let place_01 = at_a3.wrapping_add(1)
+        let byte_01 = read_byte(mut m, place_01)
+        let new_byte = byte_01.to_u16().wrapping_add(1)
+        let value = m.cpu.d[0].word()
+        let new_value = value.wrapping_add(new_byte)
+        let plane_b_y = read_word(mut m, PLANE_B_Y.address)
+        m.cpu.d[0].set_word(new_value)
+        m.cpu.d[5].set_long(new_byte.to_u32())
+        m.charge(28 + 84 + 28 + 28 + 84)
+        if new_value.to_i16() <= plane_b_y.to_i16() {
+            m.cpu.a[3].set_long(at_a3.wrapping_add(6))
+            m.flags_add(value, new_byte)
+            m.flags_cmp(new_value, plane_b_y)
+            m.charge(56 + 84 + 70)
+            continue
+        }
+        m.charge(70)
+        break
+    }
+    let plane_b_y = read_word(mut m, PLANE_B_Y.address)
+    let new_value = m.cpu.d[0].word().wrapping_sub(plane_b_y)
+    let new_value_3 = new_value.wrapping_sub(1)
+    let at_a3 = m.cpu.a[3].long()
+    let first_byte = read_byte(mut m, at_a3)
+    let scaled_first_byte = first_byte.to_u16() << 2
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let target = code.SCENE_VIEW_UPDATE_LEVEL_EFFECT_PHASE_00_SCANLINE_SCROLL_FILL_MOVING_BAND.wrapping_add(sign_extended(scaled_first_byte))
+    m.cpu.d[0].set_long(scaled_first_byte.to_u32())
+    m.cpu.d[4].set_long(0)
+    m.cpu.d[5].set_word(new_value_3)
+    m.cpu.d[6].set_word(negated(camera_x))
+    m.flags_sub(0u16, camera_x)
+    m.charge(28 + 84 + 28 + 28 + 28 + 56 + 28 + 28 + 84 + 28 + 154)
+    m.call(target, 0x014E12)?
+    let left_in_d4 = m.cpu.d[4].word()
+    m.flags_cmp(left_in_d4, 0xF0)
+    m.charge(56)
+    if left_in_d4.to_i16() > 0xF0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[3].set_long(m.cpu.a[3].long().wrapping_add(6))
+    m.charge(56 + 84)
+    while true {
+        m.sync(0x014E1C)?
+        let at_a3 = m.cpu.a[3].long()
+        let first_byte = read_byte(mut m, at_a3)
+        m.cpu.d[0].set_long(first_byte.to_u32())
+        m.cpu.d[5].set_long(0)
+        m.charge(28 + 28 + 84)
+        if first_byte.to_i8() < 0 {
+            m.flags_move(first_byte)
+            m.charge(70)
+            break
+        }
+        let place_01 = at_a3.wrapping_add(1)
+        let byte_01 = read_byte(mut m, place_01)
+        let scaled_first_byte = first_byte.to_u16() << 1
+        let scaled_first_byte_4 = scaled_first_byte << 1
+        let target = code.SCENE_VIEW_UPDATE_LEVEL_EFFECT_PHASE_00_SCANLINE_SCROLL_FILL_MOVING_BAND.wrapping_add(sign_extended(scaled_first_byte_4))
+        m.cpu.d[0].set_long(scaled_first_byte_4.to_u32())
+        m.cpu.d[5].set_long(byte_01.to_u32())
+        m.flags_add(scaled_first_byte, scaled_first_byte)
+        m.charge(56 + 84 + 28 + 28 + 154)
+        m.call(target, 0x014E32)?
+        let at_a3 = m.cpu.a[3].long()
+        let left_in_d4 = m.cpu.d[4].word()
+        m.flags_cmp(left_in_d4, 0xF0)
+        m.cpu.a[3].set_long(at_a3.wrapping_add(6))
+        m.charge(84 + 56)
+        if left_in_d4.to_i16() > 0xF0 {
+            m.charge(70)
+            break
+        }
+        m.charge(56 + 70)
+    }
+    m.charge(112)
+    m.rts()
+}

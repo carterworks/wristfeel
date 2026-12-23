@@ -1,0 +1,12 @@
+namespace game
+
+pub fn routine_4b4_state_1c_defeated(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x038E18)?
+
+    m.charge(70 + 126)
+    m.call(code.LAUNCHER_RECORD_ADDRESS, 0x038E58)?
+    let at_a1 = m.cpu.a[1].long()
+    write_byte(mut m, at_a1, 0)
+    m.charge(84 + 70)
+    object_vanish_start(mut m)?
+}

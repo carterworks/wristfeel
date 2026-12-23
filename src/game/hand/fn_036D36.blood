@@ -1,0 +1,74 @@
+namespace game
+
+priv const SCRIPT_036D36: u32 = 0x1FB85A
+
+pub fn routine_6b8_spawn_drawn_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036D36)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_036D36)
+    m.flags_move(SCRIPT_036D36)
+    m.charge(112 + 168)
+    m.sync(0x036D44)?
+    object_slot.TILE_BASE.write(mut m, object, 0x4430)
+    object_slot.LAYER.write(mut m, object, 1)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    object_slot.FRAME_TIMER.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    m.flags_move(0u8)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(112 + 112 + 112 + 140 + 112 + 112 + 140 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x036D70)?
+    let object = m.cpu.a[0].long()
+    let left_in_d0 = m.cpu.d[0].long()
+    let swapped = left_in_d0 << 16 | left_in_d0 >> 16
+    let new_left_in_d0 = m.cpu.d[0].word() & 0x0F
+    let current_object = CURRENT_OBJECT.read(mut m)
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.cpu.d[1].set_long(swapped)
+    m.cpu.a[5].set_long(sign_extended(current_object))
+    m.flags_move(new_left_in_d0)
+    m.charge(28 + 28 + 56 + 84)
+    m.sync(0x036D7C)?
+    let at_a5 = sign_extended(current_object)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, at_a5)
+    object_slot.STATE_SCRATCH_B.write(mut m, at_a5, state_scratch_b.wrapping_add(2))
+    let object_screen_x = OBJECT_SCREEN_X.read(mut m)
+    level_object.X.write(mut m, object, object_screen_x.wrapping_sub(new_left_in_d0.wrapping_add(state_scratch_b)))
+    let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+    let new_object_screen_y = object_screen_y.wrapping_sub(0x20)
+    let new_swapped = swapped.to_u16() & 0x7F
+    let new_object_screen_y_2 = new_object_screen_y.wrapping_add(new_swapped.wrapping_sub(0x40))
+    level_object.Y.write(mut m, object, new_object_screen_y_2)
+    let object_screen_x = OBJECT_SCREEN_X.read(mut m)
+    let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+    m.cpu.d[0].set_word(object_screen_x)
+    m.cpu.d[1].set_word(object_screen_y.wrapping_sub(0x20))
+    m.cpu.d[5].set_word(new_object_screen_y_2)
+    m.flags_sub(object_screen_y, 0x20)
+    m.charge(84 + 112 + 84 + 28 + 84 + 84 + 56 + 56 + 56 + 28 + 84 + 84 + 84 + 56 + 140)
+    m.call(code.SEGMENT_ANGLE_BETWEEN_POSITIONS, 0x036DB6)?
+    let saved_camera_y = read_long(mut m, SAVED_CAMERA_Y.address)
+    m.cpu.d[3].set_long(saved_camera_y)
+    m.flags_move(saved_camera_y)
+    m.charge(112 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x036DC0)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    let wide_left_in_d1 = shifted_left_in_d1.to_u16()
+    object_slot.VELOCITY_Y.write(mut m, object, wide_left_in_d1)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(wide_left_in_d1)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 112)
+    m.rts()
+}

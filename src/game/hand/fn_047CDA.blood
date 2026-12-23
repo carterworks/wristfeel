@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_17c_flash_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x047CDA)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.cpu.d[0].set_byte(0xA0)
+    m.flags_move(0xA0u8)
+    m.charge(112 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x047CF0)?
+    let formation_wave_phase_place = FORMATION_WAVE_PHASE.address + 1
+    let formation_wave_phase_01 = read_byte(mut m, formation_wave_phase_place)
+    m.flags_cmp(formation_wave_phase_01, 2)
+    m.charge(112)
+    m.sync(0x047CF6)?
+    if formation_wave_phase_01.to_i8() > 2 {
+        m.charge(70)
+        return routine_17c_flash(mut m)?
+    }
+    m.charge(56 + 126)
+    m.call(0x047D40, 0x047CFC)?
+    routine_17c_flash(mut m)?
+}

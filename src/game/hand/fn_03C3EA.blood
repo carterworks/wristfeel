@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_5a4_substate_04_defeated_seek_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C3EA)?
+
+    m.charge(70 + 126)
+    m.call(code.OBJECT_SET_VELOCITY_X_TOWARD_OBJECT_X_FIXED, 0x03C410)?
+    let object = m.cpu.a[0].long()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.flags_move(velocity_x)
+    m.charge(84)
+    if velocity_x != 0 {
+        m.charge(70)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C414)
+    }
+    level_object.SUBSTATE.write(mut m, object, 8)
+    m.flags_move(8u8)
+    m.charge(84 + 112 + 70)
+    m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C41E)
+}

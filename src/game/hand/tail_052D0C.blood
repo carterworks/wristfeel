@@ -1,0 +1,82 @@
+namespace game
+
+priv const SIZE_PAIRS_052D0C: u32 = 0x3830
+
+pub fn routine_10c_load_settings(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x052D0C)?
+    let object = m.cpu.a[0].long()
+    let value = m.cpu.a[1].long().wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let item = read_long(mut m, value)
+    object_slot.SCRIPT.write(mut m, object, item)
+    let at_a1 = value.wrapping_add(4)
+    let item = read_word(mut m, at_a1)
+    object_slot.TILE_BASE.write(mut m, object, item)
+    let at_a1_2 = at_a1.wrapping_add(2)
+    let item = read_word(mut m, at_a1_2)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, item)
+    let at_a1 = at_a1_2.wrapping_add(2)
+    let item = read_word(mut m, at_a1)
+    object_slot.ANIMATION.write(mut m, object, item)
+    let at_a1_3 = at_a1.wrapping_add(2)
+    let item = read_byte(mut m, at_a1_3)
+    object_slot.TIMER.write(mut m, object, item)
+    let at_a1 = at_a1_3.wrapping_add(1)
+    let item = read_byte(mut m, at_a1)
+    object_slot.FRAME.write(mut m, object, item)
+    let at_a1_4 = at_a1.wrapping_add(1)
+    let item = read_byte(mut m, at_a1_4)
+    object_slot.LAYER.write(mut m, object, item)
+    m.cpu.a[1].set_long(at_a1_4.wrapping_add(1))
+    m.flags_move(item)
+    m.charge(56 + 168 + 112 + 112 + 112 + 112 + 112 + 112)
+    m.sync(0x052D2A)?
+    let at_a1 = at_a1_4.wrapping_add(1)
+    let item = read_byte(mut m, at_a1)
+    object_slot.FLAGS.write(mut m, object, item)
+    let at_a1_5 = at_a1.wrapping_add(1)
+    let item = read_byte(mut m, at_a1_5)
+    level_object.TOUCH_FLAGS.write(mut m, object, item)
+    level_object.STATE.write(mut m, object, 2)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.a[1].set_long(at_a1_5.wrapping_add(1))
+    m.charge(112 + 112 + 112 + 112)
+    if substate == 0x13 {
+        level_object.STATE.write(mut m, object, 3)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let scaled_state = new_state << 1
+    let scaled_state_2 = scaled_state << 1
+    let target = code.ROUTINE_10C_STATE_00_WAIT_FOR_GRAB.wrapping_add(sign_extended(scaled_state_2))
+    m.cpu.d[0].set_word(scaled_state_2)
+    m.flags_add(scaled_state, scaled_state)
+    m.charge(84 + 56 + 28 + 28 + 154)
+    m.call(target, 0x052D56)?
+    m.cpu.a[1].set_long(SIZE_PAIRS_052D0C)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x052D62)?
+    let object = m.cpu.a[0].long()
+    let scene_id = SCENE_ID.read(mut m)
+    m.flags_cmp(scene_id, 0x30)
+    m.charge(112)
+    if scene_id != 0x30 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052D7C)
+    }
+    object_slot.TILE_BASE.write(mut m, object, 0x6480)
+    let frame = object_slot.FRAME.read(mut m, object)
+    m.flags_move(frame)
+    m.charge(56 + 112 + 84)
+    if frame != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052D7C)
+    }
+    object_slot.TILE_BASE.write(mut m, object, 0x4480)
+    m.flags_move(0x4480u16)
+    m.charge(56 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052D7C)
+}

@@ -1,0 +1,72 @@
+namespace game
+
+pub fn routine_5f8_state_08_fly_wave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03EA4A)?
+
+    let object = m.cpu.a[0].long()
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let new_state_scratch = state_scratch.wrapping_sub(1)
+    object_slot.STATE_SCRATCH.write(mut m, object, new_state_scratch)
+    m.flags_sub(state_scratch, 1)
+    m.charge(70 + 112)
+    if new_state_scratch.to_i16() < 0 {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_HURT_PLAYER_THEN_FREE, 0x03EA86)?
+    } else {
+        m.charge(70)
+    }
+    let facing = object_slot.FACING.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(facing.to_u32())
+    m.flags_move(facing)
+    m.charge(28 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x03EA92)?
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let left_in_d1 = m.cpu.d[1].word()
+    let multiply_clocks = 7 * muls_extra_cycles(timer_limit)
+    let product = (left_in_d1.to_i16().to_i32() * timer_limit.to_i16().to_i32()).to_u32()
+    m.cpu.d[0].set_word(timer_limit)
+    m.cpu.d[1].set_long(product)
+    m.flags_move(product)
+    m.charge(84 + 266 + multiply_clocks)
+    m.sync(0x03EA98)?
+    let shifted_product = (product.to_i32() >> 8).to_u32()
+    let facing = object_slot.FACING.read(mut m, object)
+    object_slot.FACING.write(mut m, object, facing.wrapping_add(0x0E))
+    let base_y = routine_5f8_object.BASE_Y.read(mut m, object)
+    let wide_product = shifted_product.to_u16()
+    let new_product = wide_product.wrapping_add(base_y)
+    m.cpu.d[1].set_long(shifted_product)
+    level_object.Y.write(mut m, object, new_product)
+    m.cpu.d[1].set_word(new_product)
+    m.flags_add(wide_product, base_y)
+    m.flags_move(new_product)
+    m.charge(56 + 112 + 140 + 84 + 84 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03EAAE)?
+    let object = m.cpu.a[0].long()
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[7].set_word(0x0100)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[7].set_word(0x0133)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[7].word()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_sub(value))
+    let screen_x = object_slot.SCREEN_X.read(mut m, object)
+    m.charge(112 + 112)
+    if screen_x.to_i16() <= 0x60 {
+        m.flags_sub(velocity_x, value)
+        m.flags_cmp(screen_x, 0x60)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x03EAC8)
+    }
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, timer_limit.wrapping_add(1))
+    m.flags_add(timer_limit, 1)
+    m.charge(70 + 112 + 70)
+    routine_5f8_animate(mut m)?
+}

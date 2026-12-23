@@ -1,0 +1,46 @@
+namespace game
+
+priv const ANIMATIONS_03DED4: u32 = 0x03DFA2
+
+pub fn routine_5e0_state_04_wind_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03DED4)?
+
+    let object = m.cpu.a[0].long()
+    let object_pointer_pair_place = OBJECT_POINTER_PAIR.address + 3
+    let object_pointer_pair_03 = read_byte(mut m, object_pointer_pair_place)
+    write_byte(mut m, object_pointer_pair_place, object_pointer_pair_03 | 0x80)
+    m.cpu.z.set(object_pointer_pair_03 & 0x80 == 0)
+    m.charge(70 + 140)
+    if object_pointer_pair_03 & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x03DF08)?
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_03DED4)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x03DF14)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.charge(70)
+        m.sync(0x03DF32)?
+        m.charge(70)
+        return routine_5e0_follow_body(mut m)?
+    }
+    let object_pointer_pair_place = OBJECT_POINTER_PAIR.address + 3
+    write_byte(mut m, object_pointer_pair_place, 8)
+    let spawn_source_object = SPAWN_SOURCE_OBJECT.read(mut m)
+    let at_a5 = sign_extended(spawn_source_object)
+    level_object.SUBSTATE.write(mut m, at_a5, 4)
+    LEVEL_SCRIPT_STEP.write(mut m, 3)
+    m.cpu.a[5].set_long(at_a5)
+    m.flags_move(3u8)
+    m.charge(56 + 112 + 84 + 112 + 112)
+    m.sync(0x03DF32)?
+    m.charge(70)
+    routine_5e0_follow_body(mut m)?
+}

@@ -1,0 +1,19 @@
+namespace game
+
+pub fn level_object_slot_10_move_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.OBJECT_ACCELERATE_AND_MOVE, 0x057BCA)?
+    let object = m.cpu.a[0].long()
+    let layer = object_slot.LAYER.read(mut m, object)
+    m.flags_move(layer)
+    m.charge(84)
+    if layer != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x057BD6)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(56 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x057BD6)
+}

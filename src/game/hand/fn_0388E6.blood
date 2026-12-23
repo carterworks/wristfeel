@@ -1,0 +1,46 @@
+namespace game
+
+priv const ANIMATIONS_0388E6: u32 = 0x03961C
+
+pub fn routine_4c4_slot_08_crouch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0388E6)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_4c4_held_start(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x038A5A)?
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x20)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x20 {
+        level_object.STATE.write(mut m, object, 4)
+        object_slot.FRAME.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_0388E6)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x038A7A)?
+    let object = m.cpu.a[0].long()
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    level_object.Y.write(mut m, object, state_scratch_b)
+    let frame = object_slot.FRAME.read(mut m, object)
+    m.charge(140 + 112)
+    if frame == 4 {
+        m.charge(70 + 70)
+        return routine_4c4_touch_and_draw(mut m)?
+    }
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(8))
+    m.flags_add(y, 8)
+    m.charge(56 + 112 + 70)
+    routine_4c4_touch_and_draw(mut m)?
+}

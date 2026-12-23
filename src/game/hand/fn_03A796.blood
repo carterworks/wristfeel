@@ -1,0 +1,45 @@
+namespace game
+
+priv const ANIMATIONS_03A796: u32 = 0x03B10E
+priv const LIST_FOR_DRAW_FROM_POSE_03A796: u32 = 0x03AC2C
+
+pub fn routine_590_state_34_get_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A796)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.cpu.d[0].set_byte(0x0D)
+        m.flags_move(0x0Du8)
+        m.charge(56 + 56 + 126)
+        m.call(code.LINKED_PART_OBJECTS_SET_STATE, 0x03ABEC)?
+        object_slot.ANIMATION.write(mut m, m.cpu.a[0].long(), 2)
+        m.flags_move(2u16)
+        m.charge(112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x03ABF8)?
+        m.charge(126)
+        m.call(code.OBJECT_PALETTE_LINE3_COLOURS_3_6_FROM_SIGNAL, 0x03ABFC)?
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_03A796)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x03AC08)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.cpu.a[1].set_long(LIST_FOR_DRAW_FROM_POSE_03A796)
+        m.charge(70 + 84 + 70)
+        return routine_590_draw_from_pose(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(84 + 112 + 140)
+    m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03AC1E)?
+    m.charge(70)
+    routine_590_place_and_draw(mut m)?
+}

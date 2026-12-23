@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_5f4_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E2F4)?
+
+    m.charge(126)
+    m.call(code.ROUTINE_5F4_HURT_PLAYER_IN_REACH, 0x03E2F8)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03E2FE)?
+    m.charge(126)
+    m.call(code.OBJECT_FREE_ON_RETURN_IF_FLAG0, 0x03E302)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(0xB0u16, y)
+    m.cpu.d[0].set_word(0xB0)
+    m.charge(56 + 84)
+    if 0xB0 > y.to_i16() {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03E316)
+    }
+    level_object.Y.write(mut m, object, 0xB0)
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 84 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03E316)
+}

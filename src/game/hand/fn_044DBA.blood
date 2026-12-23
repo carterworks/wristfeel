@@ -1,0 +1,42 @@
+namespace game
+
+priv const SCRIPT_044DBA: u32 = 0x1FCEC8
+priv const SPRITE_ATTRIBUTES_044DBA: u32 = 0x1E6112
+priv const SPRITE_ART_044DBA: u32 = 0x1C093C
+
+pub fn routine_398_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x044DBA)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_044DBA)
+    object_slot.TILE_BASE.write(mut m, object, 0x0530)
+    object_slot.LAYER.write(mut m, object, 4)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.FRAME.write(mut m, object, 0)
+    m.cpu.a[1].set_long(short_address(LEVEL_UPLOAD_RECORDS).wrapping_add(0xA0))
+    m.flags_move(0u8)
+    m.charge(112 + 168 + 112 + 112 + 112 + 112 + 56)
+    m.sync(0x044DE2)?
+    let at_a1 = short_address(LEVEL_UPLOAD_RECORDS).wrapping_add(0xA0)
+    write_byte(mut m, object_slot.TILE_BASE.of(at_a1), 0xFF)
+    object_slot.SPRITE_RECORD.write(mut m, object, 0xE8A0)
+    let swing_arm_angle = SWING_ARM_ANGLE.read(mut m)
+    m.cpu.d[0].set_word(swing_arm_angle)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_044DBA)
+    m.charge(112 + 56 + 84 + 84 + 84)
+    if swing_arm_angle == 0 {
+        m.cpu.d[2].set_long(SPRITE_ART_044DBA)
+        m.flags_move(SPRITE_ART_044DBA)
+        m.charge(70 + 84 + 140)
+        m.call(code.OBJECT_SPRITE_ATTR_SET, 0x044E10)?
+        m.charge(112)
+        return m.rts()
+    }
+    m.cpu.d[2].set_long(SWING_ARM_TILES)
+    m.flags_move(SWING_ARM_TILES)
+    m.charge(56 + 84 + 70 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x044E10)?
+    m.charge(112)
+    m.rts()
+}

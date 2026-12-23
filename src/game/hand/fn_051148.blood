@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_690_state_0c_shake_until_timeout(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x051148)?
+
+    m.charge(70 + 126)
+    m.call(0x0511EE, 0x0512A6)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 112)
+    if new_blink_mask.to_i16() < 0 {
+        let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+        object_slot.FLAGS.write(mut m, PLAYER_OBJECT, flags & 0xFD)
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(70 + 140 + 112 + 112)
+        return m.rts()
+    }
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x1F
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(new_random_value, blink_mask)
+    m.cpu.d[0].set_word(new_random_value)
+    m.charge(56 + 84 + 56 + 84)
+    if new_random_value.to_i16() >= blink_mask.to_i16() {
+        let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+        object_slot.FLAGS.write(mut m, PLAYER_OBJECT, flags & 0xFD)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(56 + 140 + 112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+    object_slot.FLAGS.write(mut m, PLAYER_OBJECT, flags | 2)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(70 + 140 + 112)
+    m.rts()
+}

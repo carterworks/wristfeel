@@ -1,0 +1,21 @@
+namespace game
+
+priv const BRANCHES_BY_SUBSTATE_04EA8C: u32 = 0x04EAAA
+
+pub fn routine_300_dispatch_orbit_attack(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112 + 112)
+    if touch_flags & 1 != 0 {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(28 + 84 + 98)
+    m.jump(BRANCHES_BY_SUBSTATE_04EA8C.wrapping_add(sign_extended(substate.to_u16())), 0x04EAA6)
+}

@@ -1,0 +1,54 @@
+namespace game
+
+pub fn routine_544_state_08_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E4EC)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        level_object.STATE.write(mut m, object, 0x14)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        m.flags_move(0u32)
+        m.charge(70 + 112 + 168 + 70)
+        return object_animate_and_queue_draw(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    INTERACTION_FLAGS.write(mut m, 0x010000)
+    m.flags_move(0x010000u32)
+    m.charge(56 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x03E55E)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    m.flags_cmp(contact_countdown, byte_37)
+    m.cpu.d[0].set_byte(contact_countdown)
+    m.charge(84 + 84)
+    if contact_countdown == byte_37 {
+        m.charge(70 + 70)
+        return object_animate_and_queue_draw(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 0x0C)
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let x_2 = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(0x1800)
+    m.cpu.d[1].set_word(x)
+    m.charge(56 + 112 + 112 + 56 + 84 + 84)
+    if x.to_i16() >= x_2.to_i16() {
+        let value = m.cpu.d[0].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.flags_cmp(x, x_2)
+        m.charge(70)
+    }
+    m.sync(0x03E584)?
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[0].word())
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFA00)
+    m.flags_move(0xFA00u16)
+    m.charge(84 + 112 + 70)
+    object_animate_and_queue_draw(mut m)?
+}

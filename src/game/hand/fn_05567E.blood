@@ -1,0 +1,19 @@
+namespace game
+
+pub fn level_scene_handler_dispatch_slot_24_scroll_both_planes(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05567E)?
+
+    m.charge(126)
+    m.call(code.LEVEL_SCENE_SHAKE_THEN_SCROLL_PLANE_A, 0x055682)?
+    let spawn_source_object = read_byte(mut m, SPAWN_SOURCE_OBJECT.address)
+    m.flags_move(spawn_source_object)
+    m.charge(70 + 84)
+    if spawn_source_object != 0 {
+        m.charge(70)
+        return level_scene_store_camera_b(mut m)?
+    }
+    m.cpu.a[1].set_long(short_address(PLANE_B_MAX_X.address))
+    m.cpu.a[3].set_long(short_address(PLANE_B_ROW_REQUEST))
+    m.charge(56 + 56 + 56)
+    m.jump(code.LEVEL_SCENE_SCROLL_PLANE_B, 0x0556FC)
+}

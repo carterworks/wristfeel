@@ -1,0 +1,53 @@
+namespace game
+
+priv const ANIMATIONS_04553A: u32 = 0x043CA4
+
+pub fn routine_3f4_circle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
+    m.cpu.d[0].set_byte(countdown)
+    m.flags_move(countdown)
+    m.charge(84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x045544)?
+    let object = m.cpu.a[0].long()
+    let scaled_left_in_d1 = m.cpu.d[1].word() << 2
+    let scaled_left_in_d2 = m.cpu.d[2].word() << 2
+    let scaled_left_in_d1_2 = scaled_left_in_d1.to_i16().to_u32() << 8
+    let position_x = object_slot.POSITION_X.read(mut m, object)
+    object_slot.POSITION_X.write(mut m, object, position_x.wrapping_add(scaled_left_in_d1_2))
+    let scaled_left_in_d2_2 = scaled_left_in_d2.to_i16().to_u32() << 8
+    let position_y = object_slot.POSITION_Y.read(mut m, object)
+    object_slot.POSITION_Y.write(mut m, object, position_y.wrapping_add(scaled_left_in_d2_2))
+    m.cpu.d[1].set_long(scaled_left_in_d1_2)
+    m.cpu.d[2].set_long(scaled_left_in_d2_2)
+    m.cpu.a[1].set_long(ANIMATIONS_04553A)
+    m.flags_add(position_y, scaled_left_in_d2_2)
+    m.charge(42 + 28 + 42 + 28 + 28 + 56 + 112 + 168 + 28 + 56 + 112 + 168 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x045564)?
+    m.charge(140)
+    m.call(code.OBJECT_DRAW_LIST_ADD, 0x04556A)?
+    let object = m.cpu.a[0].long()
+    let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
+    let place_45 = object.wrapping_add(0x45)
+    let byte_45 = read_byte(mut m, place_45)
+    let new_countdown = countdown.wrapping_add(byte_45)
+    write_byte(mut m, object_slot.COUNTDOWN.of(object), new_countdown)
+    m.flags_add(countdown, byte_45)
+    m.flags_cmp(new_countdown, 0x70)
+    m.cpu.d[0].set_byte(new_countdown)
+    m.charge(84 + 84 + 84 + 56)
+    if new_countdown < 0x70 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(new_countdown, 0x90)
+    m.charge(56 + 56)
+    if new_countdown >= 0x90 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 8)
+    m.flags_move(8u8)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

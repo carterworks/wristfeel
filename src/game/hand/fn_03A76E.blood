@@ -1,0 +1,57 @@
+namespace game
+
+pub fn routine_590_state_0c_clap_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A76E)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.charge(56)
+        m.sync(0x03AF16)?
+        level_object.SUBSTATE.write(mut m, object, 0)
+        object_slot.FRAME.write(mut m, object, 3)
+        write_long(mut m, COMPANION_OBJECT.address, 0x4103_8201)
+        write_long(mut m, LINKED_PART_OFFSET_X.address, 0)
+        let is_pal = IS_PAL.read(mut m)
+        m.cpu.d[0].set_word(0x2D)
+        m.charge(112 + 112 + 168 + 168 + 56 + 84)
+        if is_pal != 0 {
+            m.cpu.d[0].set_word(0x25)
+            m.charge(56 + 56)
+        } else {
+            m.charge(70)
+        }
+        let value = m.cpu.d[0].word()
+        object_slot.DELAY_FRAMES.write(mut m, object, value)
+        m.flags_move(value)
+        m.charge(84 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03AF4A)?
+        m.charge(126)
+        m.call(0x03C6AA, 0x03AF4E)?
+        let object = m.cpu.a[0].long()
+        object_slot.VELOCITY_Y.write(mut m, object, 0)
+        object_slot.VELOCITY_X.write(mut m, object, 0xFFA0)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        m.charge(112 + 112 + 112)
+        if flags & 0x80 != 0 {
+            object_slot.VELOCITY_X.write(mut m, object, 0x60)
+            let substate = level_object.SUBSTATE.read(mut m, object)
+            let target = code.ROUTINE_590_SUBSTATE_00_CLAP_WIND_UP.wrapping_add(sign_extended(substate.to_u16()))
+            m.cpu.d[0].set_long(substate.to_u32())
+            m.flags_move(substate)
+            m.charge(56 + 112 + 28 + 84 + 98)
+            return m.jump(target, 0x03AF6E)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(28 + 84 + 98)
+    m.jump(code.ROUTINE_590_SUBSTATE_00_CLAP_WIND_UP.wrapping_add(sign_extended(substate.to_u16())), 0x03AF6E)
+}

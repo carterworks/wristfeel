@@ -1,0 +1,22 @@
+namespace game
+
+pub fn player_release_held_object(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let next = player_object_layout.NEXT.read(mut m, player)
+    m.flags_move(next)
+    m.charge(84)
+    if next == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a1 = sign_extended(next)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, at_a1)
+    level_object.TOUCH_FLAGS.write(mut m, at_a1, touch_flags & 0xFD)
+    let place_63 = player.wrapping_add(0x63)
+    write_byte(mut m, place_63, 0)
+    object_slot.TIMER.write(mut m, at_a1, 1)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(1u8)
+    m.charge(56 + 84 + 140 + 112 + 112 + 112)
+    m.rts()
+}

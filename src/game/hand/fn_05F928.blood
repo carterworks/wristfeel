@@ -1,0 +1,11 @@
+namespace game
+
+pub fn level_object_slot_29_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05F928)?
+
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(28 + 84 + 98)
+    m.jump(code.LEVEL_OBJECT_SLOT_29_STATE_00_WAIT_FOR_TILT_END.wrapping_add(sign_extended(state.to_u16())), 0x05F92E)
+}

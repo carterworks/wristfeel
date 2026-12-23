@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_58c_follow_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0409A4)?
+
+    let object = m.cpu.a[0].long()
+    let object_03f0_part_command = OBJECT_03F0_PART_COMMAND.read(mut m)
+    m.charge(84)
+    if object_03f0_part_command == 0 {
+        m.flags_move(object_03f0_part_command)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0409AA)
+    }
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_camera_x = camera_x.wrapping_sub(0x7C)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_camera_x_2 = new_camera_x.wrapping_add(facing)
+    level_object.X.write(mut m, object, new_camera_x_2)
+    let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+    level_object.Y.write(mut m, object, object_screen_y)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(0x40))
+    m.cpu.d[0].set_word(new_camera_x_2)
+    m.flags_sub(y, 0x40)
+    m.charge(70 + 84 + 56 + 84 + 84 + 140 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0409CC)
+}

@@ -1,0 +1,34 @@
+namespace game
+
+pub fn level_object_slot_43_rest_flickering(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x060D40)?
+    let object = m.cpu.a[0].long()
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    let new_tile_base = tile_base & 0x0FFF
+    m.flags_cmp(new_tile_base, 0x04B0)
+    m.cpu.d[0].set_word(new_tile_base)
+    m.charge(84 + 56 + 56)
+    if new_tile_base == 0x04B0 {
+        object_slot.TILE_BASE.write(mut m, object, 0x64B0)
+        let frame = object_slot.FRAME.read(mut m, object)
+        m.flags_move(frame)
+        m.charge(56 + 112 + 84)
+        if frame == 0 {
+            object_slot.TILE_BASE.write(mut m, object, 0x44B0)
+            m.cpu.a[1].set_long(ROUTINE_F8_ANIMATIONS)
+            m.flags_move(0x44B0u16)
+            m.charge(56 + 112 + 84 + 140)
+            m.call(code.OBJECT_ANIM_UPDATE, 0x060D6C)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x060D6C)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ROUTINE_F8_ANIMATIONS)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x060D6C)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x060D6C)
+}

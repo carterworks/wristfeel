@@ -1,0 +1,104 @@
+namespace game
+
+priv const ANIMATION_BY_INDEX_0547BA: u32 = 0x054882
+priv const ANIMATION_CHOICES_0547BA: u32 = 0x05488A
+
+pub fn sprite_record_flash_at_random(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0547BA)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(140)
+    if routine & 0x80 == 0 {
+        m.charge(56 + 140)
+        m.call(code.RANDOM_NEXT_A, 0x0547C8)?
+        let object_2 = m.cpu.a[0].long()
+        write_word(mut m, object_slot.MAPPING.of(object_2), 0x0800)
+        m.flags_move(0x0800u16)
+        m.charge(112 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x0547D4)?
+        let object_3 = m.cpu.a[0].long()
+        m.cpu.d[0].set_word(m.cpu.d[0].word() & 0xFF)
+        let left_in_d0 = m.cpu.d[0].long()
+        let scaled_left_in_d0 = m.cpu.d[0].long() << 8
+        let scaled_left_in_d0_2 = left_in_d0 << 6
+        let new_left_in_d0 = scaled_left_in_d0.wrapping_add(scaled_left_in_d0_2)
+        let swapped = new_left_in_d0 << 16 | new_left_in_d0 >> 16
+        let new_swapped = swapped.to_u16().wrapping_add(0x80)
+        m.cpu.d[0].set_long(swapped)
+        let scaled_swapped = new_swapped << 4
+        write_word(mut m, object_slot.FLAGS.of(object_3), scaled_swapped)
+        m.cpu.d[0].set_word(scaled_swapped)
+        m.cpu.d[1].set_long(scaled_left_in_d0_2)
+        m.cpu.x.set(new_swapped >> 12 & 1 != 0)
+        m.flags_move(scaled_swapped)
+        m.charge(56 + 28 + 56 + 112 + 56 + 84 + 56 + 28 + 56 + 42 + 56 + 84 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x0547F2)?
+        let object_4 = m.cpu.a[0].long()
+        let new_left_in_d0 = m.cpu.d[0].word() & 7
+        let at_a3 = ANIMATION_BY_INDEX_0547BA
+        let entry = at_a3.wrapping_add(sign_extended(new_left_in_d0))
+        let listed = read_byte(mut m, entry)
+        let place_07 = object_4.wrapping_add(7)
+        write_byte(mut m, place_07, listed)
+        let shifted_listed = (listed.to_i8() >> 2).to_u8()
+        let new_listed = shifted_listed.wrapping_sub(8)
+        write_byte(mut m, object_slot.ANIMATION.of(object_4), new_listed)
+        m.cpu.d[0].set_word(new_left_in_d0)
+        m.cpu.d[1].set_byte(new_listed)
+        m.cpu.a[3].set_long(at_a3)
+        m.flags_sub(shifted_listed, 8)
+        m.flags_move(new_listed)
+        m.charge(56 + 84 + 98 + 84 + 42 + 28 + 28 + 84)
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine ^ 2)
+    m.cpu.z.set(routine & 2 == 0)
+    m.charge(140)
+    if routine & 2 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let flags = read_word(mut m, object_slot.FLAGS.of(object))
+    let animation = read_byte(mut m, object_slot.ANIMATION.of(object))
+    m.cpu.d[1].set_word(flags)
+    m.cpu.d[2].set_word(flags)
+    m.cpu.d[3].set_byte(animation)
+    m.flags_move(flags)
+    m.charge(56 + 84 + 84 + 28 + 140)
+    m.call(code.RANDOM_NEXT_B, 0x054824)?
+    let left_in_d2 = m.cpu.d[2].word()
+    let new_left_in_d0 = m.cpu.d[0].word() & 7
+    let entry = ANIMATION_CHOICES_0547BA.wrapping_add(sign_extended(new_left_in_d0))
+    let listed = read_byte(mut m, entry)
+    let extended_left_in_d3 = m.cpu.d[3].byte().wrapping_add(listed).to_i8().to_u16()
+    let new_left_in_d2 = left_in_d2.wrapping_sub(extended_left_in_d3)
+    let left_in_d5 = m.cpu.d[5].word()
+    let new_left_in_d2_2 = new_left_in_d2.wrapping_sub(left_in_d5)
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.cpu.d[1].set_word(new_left_in_d2_2)
+    m.cpu.d[3].set_word(extended_left_in_d3)
+    m.charge(28 + 56 + 98 + 28 + 28 + 28 + 56)
+    if new_left_in_d2_2.to_i16() < 0x0800 {
+        m.cpu.d[1].set_word(new_left_in_d2_2.wrapping_add(0x1400))
+        m.flags_add(new_left_in_d2_2, 0x1400)
+        m.charge(56 + 56 + 70)
+        return sprite_record_set_flash_timer(mut m)?
+    }
+    m.charge(70 + 56)
+    if new_left_in_d2_2.to_i16() <= 0x1C00 {
+        m.flags_sub(new_left_in_d2, left_in_d5)
+        m.flags_cmp(new_left_in_d2_2, 0x1C00)
+        m.charge(70)
+        return sprite_record_set_flash_timer(mut m)?
+    }
+    m.cpu.d[1].set_word(new_left_in_d2_2.wrapping_sub(0x1400))
+    m.flags_sub(new_left_in_d2_2, 0x1400)
+    m.charge(56 + 56)
+    sprite_record_set_flash_timer(mut m)?
+}

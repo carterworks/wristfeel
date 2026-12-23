@@ -1,0 +1,130 @@
+namespace game
+
+pub fn player_ladder_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.d[1].set_long(8)
+    m.charge(84 + 28 + 112)
+    if motion_flags & 1 != 0 {
+        m.cpu.d[1].set_long(0xFFFF_FFF8)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.cpu.d[2].set_long(0)
+    m.charge(28 + 84)
+    if state_frames != 0 {
+        m.cpu.d[2].set_long(0x18)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let x = player_object_layout.X.read(mut m, player)
+    let value = m.cpu.d[1].word()
+    let y = player_object_layout.Y.read(mut m, player)
+    let value_2 = m.cpu.d[2].word()
+    m.cpu.d[1].set_word(value.wrapping_add(x))
+    m.cpu.d[2].set_word(value_2.wrapping_add(y))
+    m.flags_add(value_2, y)
+    m.charge(84 + 84 + 140)
+    m.call(code.PLANE_CELL_TILE_LOOKUP, 0x018220)?
+    let player = m.cpu.a[0].long()
+    let new_left_in_d5 = m.cpu.d[5].word() & 0x0F
+    m.cpu.d[5].set_word(new_left_in_d5)
+    m.charge(56 + 56)
+    if new_left_in_d5 == 5 {
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xF7)
+        let animation_id = player_object_layout.ANIMATION_ID.read(mut m, player)
+        m.flags_cmp(animation_id, 0x73)
+        m.charge(70 + 140 + 112)
+        if animation_id == 0x73 {
+            m.charge(70)
+            return player_ladder_step_animation(mut m)?
+        }
+        m.charge(84)
+        m.sync(0x0180D6)?
+        let decay_frames = player_object_layout.DECAY_FRAMES.read(mut m, player)
+        player_object_layout.DECAY_FRAMES.write(mut m, player, decay_frames.wrapping_add(1))
+        object_slot.VELOCITY_Y.write(mut m, player, 0x0100)
+        let ladder_climbed_under_water = LADDER_CLIMBED_UNDER_WATER.read(mut m)
+        m.flags_add(decay_frames, 1)
+        m.flags_move(ladder_climbed_under_water)
+        m.cpu.d[1].set_long(0)
+        m.cpu.d[2].set_long(0)
+        m.cpu.d[3].set_long(1)
+        m.charge(28 + 28 + 28 + 112 + 112 + 112)
+        if ladder_climbed_under_water != 0 {
+            m.charge(70)
+            return player_ladder_scroll_screen(mut m)?
+        }
+        let frame_timer = object_slot.FRAME_TIMER.read(mut m, player)
+        m.charge(56 + 112)
+        if frame_timer & 1 == 0 {
+            m.cpu.z.set(frame_timer & 1 == 0)
+            m.charge(70)
+            return player_ladder_scroll_screen(mut m)?
+        }
+        let decay_frames = player_object_layout.DECAY_FRAMES.read(mut m, player)
+        player_object_layout.DECAY_FRAMES.write(mut m, player, decay_frames.wrapping_add(1))
+        object_slot.VELOCITY_Y.write(mut m, player, 0x0200)
+        m.cpu.d[3].set_long(2)
+        m.flags_add(decay_frames, 1)
+        m.flags_move(2u32)
+        m.charge(56 + 112 + 112 + 28)
+        return player_ladder_scroll_screen(mut m)?
+    }
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    m.charge(84 + 112)
+    if level_flag & 1 != 0 {
+        player_object_layout.LEVEL_FLAG.write(mut m, player, level_flag | 2)
+        player_object_layout.STATE.write(mut m, player, 0)
+        player_object_layout.SUBSTATE.write(mut m, player, 0x0A)
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xF7)
+        m.flags_move(0x0Au8)
+        m.cpu.z.set(motion_flags & 8 == 0)
+        m.charge(56 + 140 + 112 + 112 + 140 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_byte(0x29)
+    m.flags_move(0x29u8)
+    m.charge(70 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x018258)?
+    let player = m.cpu.a[0].long()
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.charge(84)
+    if state_frames == 0 {
+        object_slot.VELOCITY_Y.write(mut m, player, 0xFC00)
+        object_slot.VELOCITY_X.write(mut m, player, 0x0180)
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        m.flags_move(0x0180u16)
+        m.cpu.z.set(motion_flags & 1 == 0)
+        m.charge(70 + 112 + 112 + 112)
+        if motion_flags & 1 == 0 {
+            m.charge(70)
+            return player_ladder_enter_air(mut m)?
+        }
+        object_slot.VELOCITY_X.write(mut m, player, 0xFE80)
+        m.flags_move(0xFE80u16)
+        m.charge(56 + 112)
+        return player_ladder_enter_air(mut m)?
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags ^ 1)
+    object_slot.VELOCITY_Y.write(mut m, player, 0xFEE0)
+    object_slot.VELOCITY_X.write(mut m, player, 0xFE80)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    m.flags_move(0xFE80u16)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 140 + 112 + 112 + 112)
+    if flags & 0x80 == 0 {
+        m.charge(70)
+        return player_ladder_enter_air(mut m)?
+    }
+    object_slot.VELOCITY_X.write(mut m, player, 0x0180)
+    m.flags_move(0x0180u16)
+    m.charge(56 + 112 + 70)
+    player_ladder_enter_air(mut m)?
+}

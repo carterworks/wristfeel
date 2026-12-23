@@ -1,0 +1,10 @@
+namespace game
+
+pub fn player_tile_attribute_dispatch_slot_20_set_scene_3_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x016438)?
+
+    write_byte(mut m, SCENE_3_STATE.address, 1)
+    m.flags_move(1u8)
+    m.charge(70 + 112 + 70)
+    player_tile_attribute_dispatch_bounce_off(mut m)?
+}

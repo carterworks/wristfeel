@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_4c4_state_28_hurt_or_flinch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0386A0)?
+
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_cmp(contact_countdown, 2)
+    m.charge(70 + 112)
+    if contact_countdown != 2 {
+        m.charge(70 + 70)
+        return routine_4c4_flinch_start(mut m)?
+    }
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), 0)
+    level_object.STATE.write(mut m, object, 0x2C)
+    m.charge(56 + 70 + 112 + 112)
+    routine_4c4_shake_dispatch(mut m)?
+}

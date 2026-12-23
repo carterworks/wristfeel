@@ -1,0 +1,37 @@
+namespace game
+
+priv const SCRIPT_01E964: u32 = 0x1F9C14
+
+pub fn routine_c4_init_by_slot(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E964)?
+
+    let player = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, player, SCRIPT_01E964)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+    object_slot.LAYER.write(mut m, player, 0)
+    object_slot.TILE_BASE.write(mut m, player, 0x404E)
+    object_slot.FRAME.write(mut m, player, 0)
+    player_object_layout.X.write(mut m, player, 0x0158)
+    player_object_layout.Y.write(mut m, player, 0x94)
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[1].set_long(0)
+    m.flags_move(0u32)
+    m.charge(168 + 140 + 112 + 112 + 112 + 112 + 112 + 28 + 28)
+    m.sync(0x01E994)?
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    let scaled_substate = substate.to_u16() << 4
+    let x = player_object_layout.X.read(mut m, player)
+    player_object_layout.X.write(mut m, player, x.wrapping_add(scaled_substate))
+    player_object_layout.STATE.write(mut m, player, 4)
+    write_byte(mut m, player_object_layout.GROUND_SPEED.of(player), 4)
+    object_slot.ANIMATION.write(mut m, player, 0)
+    let scaled_substate_2 = substate.to_u16().wrapping_sub(1) << 1
+    let animation = object_slot.ANIMATION.read(mut m, player)
+    object_slot.ANIMATION.write(mut m, player, animation.wrapping_add(scaled_substate_2))
+    m.cpu.d[0].set_long(scaled_substate.to_u32())
+    m.cpu.d[1].set_long(scaled_substate_2.to_u32())
+    m.flags_add(animation, scaled_substate_2)
+    m.charge(84 + 28 + 42 + 56 + 112 + 112 + 112 + 112 + 28 + 28 + 112 + 112)
+    m.rts()
+}

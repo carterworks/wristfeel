@@ -1,0 +1,27 @@
+namespace game
+
+pub fn nametable_cell_pair_store_last_from_offset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let passed_d0 = m.cpu.d[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_long(mut m, at_a6, passed_d0)
+    let at_a2 = m.cpu.a[2].long()
+    let item = read_long(mut m, at_a2)
+    let mask = m.cpu.d[1].long()
+    let at_a5 = m.cpu.a[5].long()
+    write_long(mut m, at_a5, item ^ mask)
+    let passed_d7 = m.cpu.d[7].long()
+    let passed_d0 = m.cpu.d[0].long()
+    let new_passed_d0 = passed_d0.wrapping_add(passed_d7)
+    write_long(mut m, at_a6, new_passed_d0)
+    let at_a2_2 = at_a2.wrapping_add(4)
+    let item = read_long(mut m, at_a2_2)
+    let new_item = item ^ m.cpu.d[1].long()
+    write_long(mut m, at_a5, new_item)
+    m.cpu.d[0].set_long(new_passed_d0)
+    m.cpu.d[4].set_long(new_item)
+    m.cpu.a[2].set_long(at_a2_2.wrapping_add(4))
+    m.flags_add(passed_d0, passed_d7)
+    m.flags_move(new_item)
+    m.charge(84 + 84 + 56 + 84 + 56 + 84 + 84 + 56 + 84 + 112)
+    m.rts()
+}

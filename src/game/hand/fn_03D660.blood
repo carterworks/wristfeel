@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_5d8_substate_08_defeated_finish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D660)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(x, 0x0250)
+    m.charge(70 + 112)
+    if x.to_i16() < 0x0250 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(0x03EE5E, 0x03D70A)?
+    level_object.SUBSTATE.write(mut m, m.cpu.a[0].long(), 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(112 + 112)
+    m.rts()
+}

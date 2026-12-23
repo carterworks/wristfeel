@@ -1,0 +1,44 @@
+namespace game
+
+pub fn scene_level_script_dispatch_slot_18_dispatch_step_of_scene_12(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B010)?
+
+    let scene_skip_flag = SCENE_SKIP_FLAG.read(mut m)
+    m.charge(84)
+    if scene_skip_flag == 0 {
+        let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+        let scaled_level_script_step = level_script_step.to_u16() << 1
+        let scaled_level_script_step_2 = scaled_level_script_step << 1
+        let target = code.SCENE_12_SCRIPT_STEP_00_LEVEL_SCRIPT_STEP_4_CHOOSE_BY_PLAYER_X.wrapping_add(sign_extended(scaled_level_script_step_2))
+        m.cpu.d[0].set_long(scaled_level_script_step_2.to_u32())
+        m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+        m.flags_add(scaled_level_script_step, scaled_level_script_step)
+        m.charge(70 + 56 + 28 + 84 + 28 + 28 + 98)
+        return m.jump(target, 0x00B06A)
+    }
+    let camera_previous_x = CAMERA_PREVIOUS_X.read(mut m)
+    m.flags_cmp(camera_previous_x, 0x01F8)
+    m.cpu.d[0].set_word(0xC000)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+    m.charge(84 + 56 + 56 + 56 + 56 + 112)
+    if camera_previous_x != 0x01F8 {
+        m.charge(70)
+        return scene_12_script_scroll_plane_a(mut m)?
+    }
+    m.charge(84)
+    m.sync(0x00B032)?
+    let star_fly_step = STAR_FLY_STEP.read(mut m)
+    m.flags_move(star_fly_step)
+    m.charge(112)
+    if star_fly_step != 0 {
+        m.charge(70)
+        return scene_12_script_scroll_plane_a(mut m)?
+    }
+    CAMERA_PREVIOUS_X.write(mut m, 0xFFF8)
+    CAMERA_PREVIOUS_Y.write(mut m, 0xFFF8)
+    m.flags_move(0xFFF8u16)
+    m.charge(84 + 112 + 112)
+    scene_12_script_scroll_plane_a(mut m)?
+}

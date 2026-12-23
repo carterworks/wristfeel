@@ -1,0 +1,42 @@
+namespace game
+
+pub fn routine_5d8_defeated_shake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D668)?
+
+    let object = m.cpu.a[0].long()
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let new_state_scratch = state_scratch.wrapping_sub(1)
+    object_slot.STATE_SCRATCH.write(mut m, object, new_state_scratch)
+    m.flags_sub(state_scratch, 1)
+    m.charge(112)
+    if new_state_scratch == 0 {
+        level_object.SUBSTATE.write(mut m, object, 4)
+        let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x0E
+        write_byte(mut m, decompressor_saved_context_place, 0)
+        write_byte(mut m, OBJECT_POINTER_PAIR.address, 0x10)
+        let object_pointer_pair_place = OBJECT_POINTER_PAIR.address + 1
+        write_byte(mut m, object_pointer_pair_place, 0)
+        KILL_LINE_START_FLAG.write(mut m, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 112 + 112 + 112 + 112)
+        m.sync(0x03D68C)?
+        let object_pointer_pair_place = OBJECT_POINTER_PAIR.address + 3
+        write_byte(mut m, object_pointer_pair_place, 8)
+        FORMATION_ORDER.write(mut m, 0x10)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0x80FA00)
+        let player_object_place = PLAYER_OBJECT + 0x16
+        write_word(mut m, player_object_place, 0x090F)
+        let player_object_place = PLAYER_OBJECT + 0x10
+        write_word(mut m, player_object_place, object.to_u16())
+        m.charge(112 + 112 + 168 + 112 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[1].set_long(7)
+    m.cpu.d[2].set_word(0x3F)
+    m.flags_move(0x3Fu16)
+    m.charge(28 + 56 + 140)
+    m.call(0x048A2C, 0x03D6B6)?
+    m.charge(70)
+    m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D6B6)
+}

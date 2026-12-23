@@ -1,0 +1,11 @@
+namespace game
+
+priv const ANIMATIONS_03EAD6: u32 = 0x03EAE8
+
+pub fn routine_5f8_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_03EAD6)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x03EAE2)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03EAE2)
+}

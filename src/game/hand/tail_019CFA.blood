@@ -1,0 +1,17 @@
+namespace game
+
+pub fn player_swim_enter_strong_current(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019CFA)?
+    let player = m.cpu.a[0].long()
+    let passed_d0 = m.cpu.d[0].word()
+    m.flags_cmp(passed_d0, 0x0600)
+    m.charge(56)
+    if passed_d0 <= 0x0600 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    player_object_layout.SUBSTATE.write(mut m, player, 3)
+    m.flags_move(3u8)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

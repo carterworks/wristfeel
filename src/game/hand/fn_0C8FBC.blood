@@ -1,0 +1,11 @@
+namespace game
+
+pub fn sound_command_dispatch_slot_28_fade_out_slowly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8FBC)?
+
+    let place_47 = m.cpu.a[6].long().wrapping_add(0x47)
+    write_byte(mut m, place_47, 1)
+    m.flags_move(1u8)
+    m.charge(70 + 112)
+    sound_command_dispatch_fade_out(mut m)?
+}

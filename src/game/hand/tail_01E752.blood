@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_b0_play_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_ANIM_STEP, 0x01E758)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01E768)
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_FREE, 0x01E766)?
+    m.charge(112)
+    m.rts()
+}

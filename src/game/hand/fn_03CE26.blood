@@ -1,0 +1,64 @@
+namespace game
+
+pub fn routine_5d8_state_10_advance(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03CE26)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        write_byte(mut m, OBJECT_POINTER_PAIR.address, 4)
+        let object_pointer_pair_place = OBJECT_POINTER_PAIR.address + 1
+        write_byte(mut m, object_pointer_pair_place, 0)
+        KILL_LINE_START_FLAG.write(mut m, 0)
+        let object_pointer_pair_place = OBJECT_POINTER_PAIR.address + 3
+        write_byte(mut m, object_pointer_pair_place, 8)
+        object_slot.VELOCITY_X.write(mut m, object, 0xFF20)
+        object_slot.STATE_SCRATCH.write(mut m, object, 0x3C)
+        m.flags_move(0x3Cu16)
+        m.charge(56 + 112 + 112 + 112 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.LEVEL_OBJECT_SET_STATE_A_WITHIN_50_OF_A1, 0x03D088)?
+    m.charge(126)
+    m.call(code.LEVEL_OBJECT_CHANGE_STATE_WHEN_AIRBORNE_PLAYER_NEAR, 0x03D08C)?
+    let object = m.cpu.a[0].long()
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let new_state_scratch = state_scratch.wrapping_sub(1)
+    object_slot.STATE_SCRATCH.write(mut m, object, new_state_scratch)
+    m.flags_sub(state_scratch, 1)
+    m.charge(112)
+    if new_state_scratch == 0 {
+        level_object.STATE.write(mut m, object, 2)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 1
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter == 0 {
+        let formation_wave_phase = FORMATION_WAVE_PHASE.read(mut m)
+        FORMATION_WAVE_PHASE.write(mut m, formation_wave_phase.wrapping_add(1))
+        let formation_wave_phase_2 = FORMATION_WAVE_PHASE.read(mut m)
+        FORMATION_WAVE_PHASE.write(mut m, formation_wave_phase_2 & 0x0F)
+        FORMATION_HOLD.write(mut m, 1)
+        m.flags_add(formation_wave_phase, 1)
+        m.flags_move(1u8)
+        m.charge(56 + 112 + 140 + 112)
+    } else {
+        m.flags_move(new_frame_counter)
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.ANCHOR_APPLY_VELOCITY, 0x03D0B8)?
+    m.charge(126)
+    m.call(code.ADVANCE_POINTER_CLOCK, 0x03D0BC)?
+    m.charge(70)
+    m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D0BC)
+}

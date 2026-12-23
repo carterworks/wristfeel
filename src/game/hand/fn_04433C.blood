@@ -1,0 +1,34 @@
+namespace game
+
+priv const SCRIPT_04433C: u32 = 0x1F9BCA
+priv const STATE_SCRATCH_BY_FRAME: u32 = 0x04437C
+
+pub fn routine_1c0_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04433C)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_04433C)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x2000))
+    object_slot.LAYER.write(mut m, object, 2)
+    m.flags_add(tile_base, 0x2000)
+    m.flags_move(2u8)
+    m.charge(112 + 168 + 140 + 140 + 112)
+    m.sync(0x04435C)?
+    let frame = object_slot.FRAME.read(mut m, object)
+    object_slot.FRAME.write(mut m, object, 0)
+    write_word(mut m, level_object.SUBPHASE.of(object), frame.to_u16())
+    let wide_frame = frame.to_u16()
+    let scaled_frame = wide_frame << 2
+    let entry = STATE_SCRATCH_BY_FRAME.wrapping_add(sign_extended(scaled_frame))
+    let listed = read_long(mut m, entry)
+    write_long(mut m, object_slot.STATE_SCRATCH.of(object), listed)
+    m.cpu.d[0].set_long(listed)
+    m.cpu.x.set(wide_frame >> 14 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(28 + 84 + 112 + 84 + 42 + 28 + 126 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x044376)
+}

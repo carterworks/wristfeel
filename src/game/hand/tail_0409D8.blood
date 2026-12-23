@@ -1,0 +1,47 @@
+namespace game
+
+priv const ANIMATIONS_0409D8: u32 = 0x040AAA
+
+pub fn routine_58c_hurt_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object_03f0_part_command = OBJECT_03F0_PART_COMMAND.read(mut m)
+    m.flags_move(object_03f0_part_command)
+    m.charge(84)
+    if object_03f0_part_command == 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0409DE)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_0409D8)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0409F0)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x0409FC)?
+    m.charge(140)
+    m.call(code.TERRAIN_TILE_LOOKUP, 0x040A02)?
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x040A28)
+    }
+    let player_death_latch = PLAYER_DEATH_LATCH.read(mut m)
+    PLAYER_DEATH_LATCH.write(mut m, player_death_latch | 1)
+    m.cpu.z.set(player_death_latch & 1 == 0)
+    m.charge(56 + 168)
+    if player_death_latch & 1 != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x040A28)
+    }
+    let at_a1 = m.cpu.a[1].long()
+    level_object.STATE.write(mut m, at_a1, 0x14)
+    let left_in_a0 = m.cpu.a[0].word()
+    object_slot.NEXT.write(mut m, at_a1, left_in_a0)
+    m.flags_move(left_in_a0)
+    m.charge(56 + 112 + 84 + 140)
+    m.call(code.PLAYER_HURT_BY_OBJECT, 0x040A20)?
+    OBJECT_NEXT_ACTION.write(mut m, 6)
+    m.flags_move(6u8)
+    m.charge(140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x040A28)
+}

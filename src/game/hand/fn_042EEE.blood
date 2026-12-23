@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_25c_state_14_vanish_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x042EEE)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    level_object.STATE.write(mut m, at_a1, 0x0C)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(state, 4)
+    m.charge(70 + 112 + 112 + 112 + 84 + 112 + 112)
+    routine_25c_vanish(mut m)?
+}

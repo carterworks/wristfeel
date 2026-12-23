@@ -1,0 +1,24 @@
+namespace game
+
+priv const LIST_FOR_VIEW_ROWS_SCROLL_UNCHANGED_0145AA: u32 = 0x014A54
+
+pub fn scene_view_update_slot_30_fill_rows_unless_skipping(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0145AA)?
+
+    let scene_skip_flag = SCENE_SKIP_FLAG.read(mut m)
+    m.charge(70 + 84)
+    if scene_skip_flag == 0 {
+        m.cpu.a[3].set_long(LIST_FOR_VIEW_ROWS_SCROLL_UNCHANGED_0145AA)
+        m.charge(70 + 84 + 70)
+        return view_rows_scroll_unchanged(mut m)?
+    }
+    m.charge(84)
+    if scene_skip_flag.to_i8() < 0 {
+        m.charge(70 + 70)
+        return scanline_scroll_fill_all_rows_evenly(mut m)?
+    }
+    let plane_b_x = read_word(mut m, PLANE_B_X.address)
+    write_word(mut m, PLANE_B_X.address, plane_b_x.wrapping_add(1))
+    m.charge(84 + 112 + 70)
+    scanline_scroll_fill_all_rows_evenly(mut m)?
+}

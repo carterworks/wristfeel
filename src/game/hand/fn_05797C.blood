@@ -1,0 +1,134 @@
+namespace game
+
+priv const PART_BY_COUNTDOWN_RELOAD: u32 = 0x66B2
+
+pub fn level_object_slot_7_fly_until_off_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05797C)?
+
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let new_y = y.wrapping_add(8)
+    m.cpu.d[2].set_word(new_y)
+    m.charge(84 + 28)
+    if new_y.to_i16() < 0 {
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        m.cpu.a[1].set_long(sign_extended(sprite_record))
+        m.charge(70 + 84 + 84)
+        if timer_limit == 0 {
+            let at_a2 = sign_extended(sprite_record).wrapping_add(0x1E)
+            let first_word = read_word(mut m, at_a2)
+            write_word(mut m, at_a2, first_word.wrapping_sub(1))
+            m.cpu.a[2].set_long(at_a2)
+            m.flags_sub(first_word, 1)
+            m.charge(70 + 56 + 84 + 84)
+            return m.jump(code.OBJECT_FREE, 0x057A1A)
+        }
+        let at_a2 = sign_extended(sprite_record).wrapping_add(0x1C)
+        let first_word = read_word(mut m, at_a2)
+        write_word(mut m, at_a2, first_word.wrapping_sub(1))
+        m.cpu.a[2].set_long(at_a2)
+        m.flags_sub(first_word, 1)
+        m.charge(56 + 56 + 70 + 84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x057A1A)
+    }
+    let countdown_reload = read_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object), countdown_reload.wrapping_add(4))
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 1
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.flags_add(countdown_reload, 4)
+    m.flags_cmp(new_frame_counter, timer_limit)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 112 + 84 + 56 + 84)
+    if new_frame_counter == timer_limit {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 2)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x05799A)?
+    let countdown_reload = read_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    m.cpu.d[0].set_byte(countdown_reload)
+    let new_countdown_reload = m.cpu.d[0].word() & 0xFF
+    let scaled_countdown_reload = new_countdown_reload << 1
+    let at_a1 = PART_BY_COUNTDOWN_RELOAD
+    let entry = at_a1.wrapping_add(sign_extended(scaled_countdown_reload))
+    let listed = read_word(mut m, entry)
+    let shifted_listed = (listed.to_i16() >> 7).to_u16()
+    let part = level_object_slot_11_object.PART.read(mut m, object)
+    let new_part = part.wrapping_add(shifted_listed)
+    level_object.X.write(mut m, object, new_part)
+    m.cpu.d[0].set_word(scaled_countdown_reload)
+    m.cpu.d[1].set_word(shifted_listed)
+    m.cpu.d[3].set_word(new_part)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(part, shifted_listed)
+    m.flags_move(new_part)
+    m.charge(84 + 56 + 28 + 84 + 98 + 42 + 98 + 84 + 28 + 84 + 126)
+    m.call(code.OBJECT_ACCELERATE_AND_MOVE, 0x0579BE)?
+    let object = m.cpu.a[0].long()
+    let layer = object_slot.LAYER.read(mut m, object)
+    m.flags_move(layer)
+    m.charge(84)
+    if layer != 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(70 + 140 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0579F6)
+    }
+    m.charge(56)
+    m.sync(0x0579C4)?
+    let part = level_object_slot_11_object.PART.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let new_part = part.wrapping_sub(0xA0)
+    m.cpu.d[1].set_word(new_part)
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[3].set_word(countdown)
+    m.cpu.d[4].set_long(1)
+    m.charge(84 + 84 + 84 + 28 + 56)
+    if new_part.to_i16() < 0 {
+        m.cpu.d[1].set_word(negated(new_part))
+        m.cpu.d[4].set_long(0xFFFF_FFFF)
+        m.charge(56 + 28 + 28)
+    } else {
+        m.charge(70)
+    }
+    let new_y = y.wrapping_sub(0x70)
+    m.cpu.d[2].set_word(new_y)
+    m.charge(56)
+    if new_y.to_i16() < 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+        m.flags_sub(y, 0x70)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(70 + 140 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0579F6)
+    }
+    let new_y_3 = new_y.wrapping_add(m.cpu.d[1].word())
+    let new_countdown = countdown.wrapping_add(0x10)
+    m.cpu.d[2].set_word(new_y_3)
+    m.cpu.d[3].set_word(new_countdown)
+    m.charge(56 + 28 + 56 + 28)
+    if new_y_3.to_i16() > new_countdown.to_i16() {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+        m.flags_add(countdown, 0x10)
+        m.flags_cmp(new_y_3, new_countdown)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(70 + 140 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0579F6)
+    }
+    let value = m.cpu.d[4].word()
+    level_object_slot_11_object.PART.write(mut m, object, part.wrapping_add(value))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    m.flags_add(part, value)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(56 + 112 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0579F6)
+}

@@ -1,0 +1,28 @@
+namespace game
+
+priv const X_BY_RANDOM_VALUE: u32 = 0x04ECBC
+
+pub fn routine_300_slot_18_cross_above_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04EC06)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, SAVED_CAMERA_Y.address, 0x0202_0202)
+    write_long(mut m, LEVEL_EFFECT_TOGGLE.address, 0x0202_0202)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), code.UNUSED_INTERRUPT_HANG)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    level_object.Y.write(mut m, object, 0x02E0)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x0E
+    m.cpu.d[0].set_word(new_random_value)
+    m.flags_add(substate, 4)
+    m.flags_move(new_random_value)
+    m.charge(70 + 168 + 168 + 168 + 112 + 112 + 112 + 84 + 56)
+    m.sync(0x04ECB2)?
+    let entry = X_BY_RANDOM_VALUE.wrapping_add(sign_extended(new_random_value))
+    let listed = read_word(mut m, entry)
+    level_object.X.write(mut m, object, listed)
+    m.charge(154 + 70)
+    routine_300_cross_above(mut m)?
+}

@@ -1,0 +1,43 @@
+namespace game
+
+priv const LIST_FOR_SOUND_CHANNEL_WRITE_REGISTER: u32 = 0x0CA1A2
+
+pub fn channel_command_extended_dispatch_slot_00_set_release_rate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D60)?
+
+    m.cpu.d[3].set_long(3)
+    m.cpu.a[1].set_long(LIST_FOR_SOUND_CHANNEL_WRITE_REGISTER)
+    m.flags_move(3u32)
+    m.charge(70 + 56 + 28)
+    while true {
+        m.sync(0x0CA18C)?
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_byte(mut m, at_a1)
+        let at_a4 = m.cpu.a[4].long()
+        let item_2 = read_byte(mut m, at_a4)
+        m.cpu.d[0].set_byte(item)
+        m.cpu.d[1].set_byte(item_2)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+        m.cpu.a[4].set_long(at_a4.wrapping_add(1))
+        m.flags_move(item_2)
+        m.charge(56 + 56 + 126)
+        m.call(code.SOUND_CHANNEL_WRITE_REGISTER, 0x0CA194)?
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_byte(mut m, at_a1)
+        m.cpu.d[0].set_byte(item)
+        m.cpu.d[1].set_long(0x1F)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+        m.flags_move(0x1Fu32)
+        m.charge(56 + 28 + 126)
+        m.call(code.SOUND_CHANNEL_WRITE_REGISTER, 0x0CA19C)?
+        let remaining = m.cpu.d[3].word().wrapping_sub(1)
+        m.cpu.d[3].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

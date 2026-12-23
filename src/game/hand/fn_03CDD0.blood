@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_5d8_map_and_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03CDD0)?
+
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x03CDDC)?
+    m.charge(126)
+    m.call(code.ADVANCE_OBJECT_STEP, 0x03CDE0)?
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 126)
+    m.call(code.ROUTINE_5D8_CHECK_PLAYER_NEAR, 0x03CDE8)?
+    let object = m.cpu.a[0].long()
+    PLAYER_NEAR_DISABLED.write(mut m, 0)
+    FORMATION_HOLD.write(mut m, 0)
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_state)
+    m.charge(112 + 112 + 84 + 56 + 56)
+    if new_state.to_u8() != 0x0F {
+        let anchor_x_fixed = read_word(mut m, ANCHOR_X_FIXED.address)
+        let new_anchor_x_fixed = anchor_x_fixed.wrapping_sub(0x28)
+        OBJECT_LIMIT_X_MIN.write(mut m, new_anchor_x_fixed)
+        m.cpu.d[1].set_word(new_anchor_x_fixed)
+        m.charge(56 + 84 + 56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let scaled_state = new_state << 1
+    let scaled_state_2 = scaled_state << 1
+    m.cpu.d[0].set_word(scaled_state_2)
+    m.flags_add(scaled_state, scaled_state)
+    m.charge(28 + 28 + 98)
+    m.jump(code.OBJECT_SPAWN_LINK_INIT.wrapping_add(sign_extended(scaled_state_2)), 0x03CE12)
+}

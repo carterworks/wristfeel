@@ -1,0 +1,48 @@
+namespace game
+
+priv const SCRIPT_04BAEE: u32 = 0x1FB30E
+priv const VELOCITY_X_BY_FACING: u32 = 0x04BB50
+
+pub fn routine_540_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04BAEE)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_04BAEE)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    let frame = object_slot.FRAME.read(mut m, object)
+    object_slot.FRAME.write(mut m, object, 0)
+    let wide_frame = frame.to_u16()
+    write_word(mut m, object_slot.FACING.of(object), wide_frame)
+    m.cpu.d[0].set_long(frame.to_u32())
+    m.flags_move(wide_frame)
+    m.charge(112 + 168 + 112 + 112 + 28 + 84 + 112 + 84 + 126)
+    m.call(0x04BB58, 0x04BB1C)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.LAYER.write(mut m, object, 4)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(4u8)
+    m.charge(140 + 140 + 112)
+    m.sync(0x04BB2E)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 4)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let scaled_facing = facing << 1
+    let scaled_facing_2 = scaled_facing << 1
+    let entry = VELOCITY_X_BY_FACING.wrapping_add(sign_extended(scaled_facing_2))
+    let listed = read_long(mut m, entry)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), listed)
+    write_long(mut m, object_slot.STATE_SCRATCH.of(object), listed)
+    m.cpu.d[0].set_long(listed)
+    m.flags_add(scaled_facing, scaled_facing)
+    m.flags_move(listed)
+    m.charge(140 + 140 + 84 + 28 + 28 + 126 + 112 + 112 + 112)
+    m.rts()
+}

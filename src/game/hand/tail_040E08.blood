@@ -1,0 +1,35 @@
+namespace game
+
+pub fn routine_56c_bounce_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x040E0E)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    let velocity_y_2 = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_add(velocity_y, 0x58)
+    m.flags_move(velocity_y_2)
+    m.charge(140 + 84)
+    if velocity_y_2.to_i16() < 0 {
+        m.charge(70 + 70)
+        return object_map_and_draw(mut m)?
+    }
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(0xB8u16, y)
+    m.cpu.d[0].set_word(0xB8)
+    m.charge(56 + 56 + 84)
+    if 0xB8 > y.to_i16() {
+        m.charge(70 + 70)
+        return object_map_and_draw(mut m)?
+    }
+    level_object.Y.write(mut m, object, 0xB8)
+    m.flags_move(0xB8u16)
+    m.charge(56 + 84 + 126)
+    m.call(code.OBJECT_BECOME_ROUTINE_430, 0x040E2C)?
+    m.cpu.d[0].set_byte(0x47)
+    m.flags_move(0x47u8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x040E36)?
+    m.charge(112)
+    m.rts()
+}

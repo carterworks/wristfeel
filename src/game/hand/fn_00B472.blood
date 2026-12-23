@@ -1,0 +1,37 @@
+namespace game
+
+pub fn scene_17_script_step_10_raise_level_slowly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B472)?
+
+    let vscroll_offset_step = VSCROLL_OFFSET_STEP.read(mut m)
+    m.cpu.d[0].set_word(vscroll_offset_step)
+    m.charge(70 + 84 + 56)
+    if vscroll_offset_step == 5 {
+        let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+        LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+        let scene_flags = SCENE_FLAGS.read(mut m)
+        SCENE_FLAGS.write(mut m, scene_flags | 8)
+        CAMERA_Y_EFFECT_WORD.write(mut m, 0x2384)
+        let scene_flags = SCENE_FLAGS.read(mut m)
+        SCENE_FLAGS.write(mut m, scene_flags | 0x10)
+        PLANE_B_Y_EFFECT_WORD.write(mut m, 0x2384)
+        m.flags_add(level_script_step, 1)
+        m.flags_move(0x2384u16)
+        m.charge(56 + 112 + 140 + 112 + 140 + 112)
+    } else {
+        m.flags_cmp(vscroll_offset_step, 5)
+        m.charge(70)
+    }
+    m.sync(0x00B578)?
+    let kill_line_falls_alone = read_long(mut m, KILL_LINE_FALLS_ALONE.address)
+    let level_effect_y_velocity = LEVEL_EFFECT_Y_VELOCITY.read(mut m)
+    let new_level_effect_y_velocity = level_effect_y_velocity.wrapping_add(1)
+    LEVEL_EFFECT_Y_VELOCITY.write(mut m, new_level_effect_y_velocity)
+    let scaled_level_effect_y_velocity = new_level_effect_y_velocity.to_i16().to_u32() << 8
+    let new_kill_line_falls_alone = kill_line_falls_alone.wrapping_add(scaled_level_effect_y_velocity)
+    write_long(mut m, KILL_LINE_FALLS_ALONE.address, new_kill_line_falls_alone)
+    m.cpu.d[2].set_long(new_kill_line_falls_alone)
+    m.cpu.d[4].set_long(scaled_level_effect_y_velocity)
+    m.charge(112 + 84 + 28 + 84 + 28 + 56 + 112 + 56 + 112 + 70)
+    scene_17_script_scroll_plane_a(mut m)?
+}

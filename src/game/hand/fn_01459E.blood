@@ -1,0 +1,11 @@
+namespace game
+
+priv const LIST_FOR_SCENE_VIEW_ROWS_FILL_C: u32 = 0x0149AC
+
+pub fn scene_view_update_slot_24_fill_rows_c(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01459E)?
+
+    m.cpu.a[3].set_long(LIST_FOR_SCENE_VIEW_ROWS_FILL_C)
+    m.charge(70 + 84)
+    m.jump(code.SCENE_VIEW_ROWS_FILL_C, 0x0146FA)
+}

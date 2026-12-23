@@ -1,0 +1,10 @@
+namespace game
+
+pub fn scene_9_script_start_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00ABA8)?
+
+    BANNER_SOUND_STEP.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(112 + 70)
+    m.jump(code.CAMERA_UPDATE_PLAYER, 0x00ABAE)
+}

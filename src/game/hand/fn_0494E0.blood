@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_284_slot_00_init_when_script_reaches_3(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0494E0)?
+
+    let object = m.cpu.a[0].long()
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    m.charge(70 + 112)
+    if level_script_step != 3 {
+        object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0303)
+        m.charge(70 + 112 + 70)
+        return routine_27c_init(mut m)?
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let entry = short_address(SWING_ARM_TIP_Y.address).wrapping_add(sign_extended(substate.to_u16()))
+    write_byte(mut m, entry, 1)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.a[1].set_long(short_address(SWING_ARM_TIP_Y.address))
+    m.flags_move(1u8)
+    m.charge(56 + 28 + 84 + 56 + 126 + 112)
+    m.rts()
+}

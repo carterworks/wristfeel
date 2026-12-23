@@ -1,0 +1,39 @@
+namespace game
+
+priv const ANIMATIONS_03DD3E: u32 = 0x03DE6A
+
+pub fn routine_5e8_state_04_swing(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03DD3E)?
+
+    let object = m.cpu.a[0].long()
+    let kill_line_start_flag = KILL_LINE_START_FLAG.read(mut m)
+    KILL_LINE_START_FLAG.write(mut m, kill_line_start_flag | 0x80)
+    m.charge(70 + 140)
+    if kill_line_start_flag & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 0)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x0F
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter == 0 {
+        m.cpu.d[0].set_byte(0x44)
+        m.flags_move(0x44u8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x03DD82)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(0x03E1FC, 0x03DD86)?
+    m.cpu.a[1].set_long(ANIMATIONS_03DD3E)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x03DD92)?
+    m.charge(70)
+    routine_5e8_follow_body(mut m)?
+}

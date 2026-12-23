@@ -1,0 +1,18 @@
+namespace game
+
+priv const ANIMATIONS_03CCE0: u32 = 0x03CD04
+priv const SPRITE_ATTRIBUTES_03CCE0: u32 = 0x1E1830
+priv const SPRITE_ART_03CCE0: u32 = 0x1BE338
+
+pub fn routine_5f0_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_03CCE0)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x03CCEC)?
+    m.cpu.d[2].set_long(SPRITE_ART_03CCE0)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_03CCE0)
+    m.flags_move(SPRITE_ART_03CCE0)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x03CCFE)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03CCFE)
+}

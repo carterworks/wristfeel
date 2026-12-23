@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_570_dive_end(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let linked_part_bob_dy_place = LINKED_PART_BOB_DY.address + 1
+    write_byte(mut m, linked_part_bob_dy_place, 0)
+    level_object.STATE.write(mut m, object, 0x12)
+    let object_03f0_x_fixed = read_word(mut m, OBJECT_03F0_X_FIXED.address)
+    level_object.X.write(mut m, object, object_03f0_x_fixed)
+    let object_03f0_y_fixed = read_word(mut m, OBJECT_03F0_Y_FIXED.address)
+    level_object.Y.write(mut m, object, object_03f0_y_fixed)
+    m.flags_move(object_03f0_y_fixed)
+    m.charge(112 + 112 + 140 + 140 + 126)
+    m.call(code.ROUTINE_570_CHECK_PLAYER_GRAB, 0x03F950)?
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.charge(112)
+    if state != 0x0D {
+        m.flags_cmp(state, 0x0D)
+        m.charge(70 + 70)
+        return routine_570_map_and_draw(mut m)?
+    }
+    let object_03f0_pass_count = OBJECT_03F0_PASS_COUNT.read(mut m)
+    OBJECT_03F0_PASS_COUNT.write(mut m, object_03f0_pass_count.wrapping_add(1))
+    m.flags_add(object_03f0_pass_count, 1)
+    m.charge(56 + 112 + 70)
+    routine_570_map_and_draw(mut m)?
+}

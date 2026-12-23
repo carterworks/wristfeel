@@ -1,0 +1,27 @@
+namespace game
+
+pub fn player_swim_animate_dive(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01A30C)?
+
+    let player = m.cpu.a[0].long()
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    let new_state_frames = state_frames.wrapping_sub(1)
+    player_object_layout.STATE_FRAMES.write(mut m, player, new_state_frames)
+    m.flags_sub(state_frames, 1)
+    m.charge(112)
+    if new_state_frames.to_i8() >= 0 {
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0xC3)
+        m.flags_move(0xC3u16)
+        m.charge(56 + 112 + 140)
+        m.call(code.PALETTE_FADE_UPDATE, 0x01A31E)?
+        m.charge(112)
+        return m.rts()
+    }
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0x93)
+    player_object_layout.SUBSTATE.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 112 + 140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01A332)?
+    m.charge(112)
+    m.rts()
+}

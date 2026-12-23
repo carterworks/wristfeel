@@ -1,0 +1,24 @@
+namespace game
+
+priv const RECORD_BY_SUBSTATE_050EC0: u32 = 0x050EDE
+
+pub fn routine_3d8_reset_part_and_run(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x050EC0)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.FACING.of(object), 0)
+    write_long(mut m, object_slot.STATE_SCRATCH.of(object), 0)
+    write_long(mut m, object_slot.STATUS.of(object), 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let wide_substate = substate.to_u16()
+    let scaled_substate = wide_substate << 1
+    let at_a3 = RECORD_BY_SUBSTATE_050EC0
+    let entry = at_a3.wrapping_add(sign_extended(scaled_substate))
+    let listed = read_word(mut m, entry)
+    let at_a3_2 = at_a3.wrapping_add(sign_extended(listed))
+    m.cpu.d[0].set_long(scaled_substate.to_u32())
+    m.cpu.a[3].set_long(at_a3_2)
+    m.flags_add(wide_substate, wide_substate)
+    m.charge(28 + 112 + 112 + 112 + 84 + 28 + 56 + 126 + 56)
+    m.jump(at_a3_2, 0x050EDC)
+}

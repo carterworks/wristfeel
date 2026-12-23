@@ -1,0 +1,91 @@
+namespace game
+
+pub fn routine_c4_state_10_fly_to_hud(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E958)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        let at_a1 = m.cpu.a[1].long()
+        let screen_x = object_slot.SCREEN_X.read(mut m, at_a1)
+        let screen_y = object_slot.SCREEN_Y.read(mut m, at_a1)
+        let screen_x_2 = player_object_layout.SCREEN_X.read(mut m, player)
+        let screen_y_2 = player_object_layout.SCREEN_Y.read(mut m, player)
+        m.cpu.d[0].set_word(screen_x)
+        m.cpu.d[1].set_word(screen_y)
+        m.cpu.d[5].set_word(screen_x_2)
+        m.cpu.d[6].set_word(screen_y_2)
+        m.flags_move(screen_y_2)
+        m.charge(56 + 84 + 84 + 84 + 84 + 140)
+        m.call(code.OCTANT_RATIO_FROM_POSITIONS, 0x01EABA)?
+        let player_2 = m.cpu.a[0].long()
+        player_object_layout.MOVE_ANGLE.write(mut m, player_2, m.cpu.d[1].byte())
+        player_object_layout.INTERACTION_MODE.write(mut m, player_2, m.cpu.d[2].byte())
+        m.cpu.d[3].set_long(0x040000)
+        m.flags_move(0x040000u32)
+        m.charge(84 + 84 + 84 + 140)
+        m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x01EACE)?
+        let player_3 = m.cpu.a[0].long()
+        let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+        let left_in_d1 = m.cpu.d[1].long()
+        let shifted_left_in_d1 = left_in_d1 >> 8
+        object_slot.VELOCITY_X.write(mut m, player_3, shifted_left_in_d0.to_u16())
+        object_slot.VELOCITY_Y.write(mut m, player_3, shifted_left_in_d1.to_u16())
+        let screen_x = player_object_layout.SCREEN_X.read(mut m, player_3)
+        player_object_layout.X.write(mut m, player_3, screen_x)
+        let screen_y = player_object_layout.SCREEN_Y.read(mut m, player_3)
+        player_object_layout.Y.write(mut m, player_3, screen_y)
+        m.cpu.d[0].set_long(shifted_left_in_d0)
+        m.cpu.d[1].set_long(shifted_left_in_d1)
+        m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+        m.flags_move(screen_y)
+        m.charge(56 + 112 + 56 + 112 + 84 + 84 + 140 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01EAE6)?
+    let player = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    let screen_x = object_slot.SCREEN_X.read(mut m, at_a1)
+    let screen_y = object_slot.SCREEN_Y.read(mut m, at_a1)
+    let screen_x_5 = player_object_layout.SCREEN_X.read(mut m, player)
+    let screen_y_5 = player_object_layout.SCREEN_Y.read(mut m, player)
+    let move_angle = player_object_layout.MOVE_ANGLE.read(mut m, player)
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    m.cpu.d[1].set_byte(move_angle)
+    m.cpu.d[2].set_byte(interaction_mode)
+    m.cpu.d[3].set_word(screen_x)
+    m.cpu.d[4].set_word(screen_y)
+    m.cpu.d[5].set_word(screen_x_5)
+    m.cpu.d[6].set_word(screen_y_5)
+    m.flags_move(interaction_mode)
+    m.charge(84 + 84 + 84 + 84 + 84 + 84 + 140)
+    m.call(code.DISTANCE_FROM_OCTANT_RATIO, 0x01EB04)?
+    let player = m.cpu.a[0].long()
+    let left_in_d0 = m.cpu.d[0].word()
+    m.flags_cmp(left_in_d0, 8)
+    m.charge(56)
+    if left_in_d0.to_i16() >= 8 {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x01EB2A)?
+        let player_4 = m.cpu.a[0].long()
+        let x = player_object_layout.X.read(mut m, player_4)
+        player_object_layout.SCREEN_X.write(mut m, player_4, x)
+        let y = player_object_layout.Y.read(mut m, player_4)
+        player_object_layout.SCREEN_Y.write(mut m, player_4, y)
+        m.flags_move(y)
+        m.charge(140 + 140 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01EB36)
+    }
+    player_object_layout.STATE.write(mut m, player, 0x14)
+    LEVEL_END_STAGE.write(mut m, 2)
+    m.cpu.d[0].set_byte(0x5A)
+    m.flags_move(0x5Au8)
+    m.charge(56 + 112 + 140 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x01EB22)?
+    m.charge(112)
+    m.rts()
+}

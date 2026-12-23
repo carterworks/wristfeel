@@ -1,0 +1,19 @@
+namespace game
+
+pub fn player_apply_exit_request_and_unlatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    PLAYER_DEATH_LATCH.write(mut m, 0)
+    let level_exit_request = LEVEL_EXIT_REQUEST.read(mut m)
+    m.flags_move(level_exit_request)
+    m.charge(140 + 112)
+    if level_exit_request == 0 {
+        m.charge(70)
+        return player_dispatch_state_and_draw(mut m)?
+    }
+    player_object_layout.HEALTH.write(mut m, player, level_exit_request)
+    HUD_WRITE_ONLY_FLAG.write(mut m, 1)
+    LEVEL_EXIT_REQUEST.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 168 + 112 + 140)
+    player_dispatch_state_and_draw(mut m)?
+}

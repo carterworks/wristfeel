@@ -1,0 +1,44 @@
+namespace game
+
+pub fn object_push_out_of_right_wall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[7].set_word(0x0D)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.charge(84 + 56 + 56 + 84)
+    if velocity_x.to_i16() < 0 {
+        let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+        let wide_size_b = size_b.to_u16()
+        m.cpu.d[1].set_long(negated(wide_size_b).to_u32())
+        m.flags_sub(0u16, wide_size_b)
+        m.charge(70 + 28 + 84 + 28)
+        return m.jump(code.OBJECT_PUSH_OUT_OF_LEFT_WALL, 0x053BFC)
+    }
+    let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+    let x = level_object.X.read(mut m, object)
+    let wide_size_b = size_b.to_u16()
+    m.cpu.d[1].set_long(wide_size_b.wrapping_add(x).to_u32())
+    m.flags_add(wide_size_b, x)
+    m.charge(56 + 28 + 84 + 84 + 140)
+    m.call(0x01FCEC, 0x053BE6)?
+    let object = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        m.cpu.d[3].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    let value = m.cpu.d[3].word()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(value))
+    let delay_frames = read_byte(mut m, object_slot.DELAY_FRAMES.of(object))
+    write_byte(mut m, object_slot.DELAY_FRAMES.of(object), delay_frames | 8)
+    m.flags_add(x, value)
+    m.cpu.z.set(delay_frames & 8 == 0)
+    m.charge(56 + 112 + 140 + 112)
+    m.rts()
+}

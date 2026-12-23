@@ -1,0 +1,77 @@
+namespace game
+
+pub fn routine_5d8_state_14_back_off(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03CE2A)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        write_byte(mut m, OBJECT_POINTER_PAIR.address, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+        m.sync(0x03D1F2)?
+        let object_pointer_pair_place = OBJECT_POINTER_PAIR.address + 1
+        write_byte(mut m, object_pointer_pair_place, 0)
+        KILL_LINE_START_FLAG.write(mut m, 0)
+        let object_pointer_pair_place = OBJECT_POINTER_PAIR.address + 3
+        write_byte(mut m, object_pointer_pair_place, 8)
+        object_slot.VELOCITY_X.write(mut m, object, 0x0170)
+        object_slot.STATE_SCRATCH.write(mut m, object, 0x3C)
+        let x = level_object.X.read(mut m, object)
+        let x_2 = level_object.X.read(mut m, m.cpu.a[1].long())
+        let new_x = x.wrapping_sub(x_2)
+        m.flags_sub(x, x_2)
+        m.flags_cmp(new_x, 0x60)
+        m.cpu.d[5].set_word(new_x)
+        m.charge(112 + 112 + 112 + 112 + 112 + 84 + 84 + 56)
+        if new_x.to_i16() > 0x60 {
+            level_object.STATE.write(mut m, object, 2)
+            m.flags_move(2u8)
+            m.charge(56 + 112 + 70)
+            return m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D224)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(0x03EAFC, 0x03D22C)?
+    m.charge(126)
+    m.call(code.LEVEL_OBJECT_CLAMP_X_AT_270, 0x03D230)?
+    let object = m.cpu.a[0].long()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.charge(84)
+    if velocity_x == 0 {
+        object_slot.STATE_SCRATCH.write(mut m, object, 1)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let new_state_scratch = state_scratch.wrapping_sub(1)
+    object_slot.STATE_SCRATCH.write(mut m, object, new_state_scratch)
+    m.charge(112)
+    if new_state_scratch == 0 {
+        level_object.STATE.write(mut m, object, 2)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    FORMATION_HOLD.write(mut m, 1)
+    let formation_wave_phase = FORMATION_WAVE_PHASE.read(mut m)
+    FORMATION_WAVE_PHASE.write(mut m, formation_wave_phase.wrapping_sub(1))
+    let formation_wave_phase_2 = FORMATION_WAVE_PHASE.read(mut m)
+    let new_formation_wave_phase = formation_wave_phase_2 & 0x0F
+    FORMATION_WAVE_PHASE.write(mut m, new_formation_wave_phase)
+    m.flags_sub(formation_wave_phase, 1)
+    m.flags_move(new_formation_wave_phase)
+    m.charge(112 + 112 + 140 + 140)
+    m.call(code.ANCHOR_APPLY_VELOCITY, 0x03D25E)?
+    m.charge(126)
+    m.call(code.ADVANCE_POINTER_CLOCK, 0x03D262)?
+    m.charge(70)
+    m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D262)
+}

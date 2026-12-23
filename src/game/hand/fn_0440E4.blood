@@ -1,0 +1,47 @@
+namespace game
+
+pub fn routine_1e8_state_04_wait_to_shoot(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0440E4)?
+
+    let object = m.cpu.a[0].long()
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let entry = short_address(SPRITE_LIST1_FRAME_TIMER.address).wrapping_add(sign_extended(state_scratch))
+    let listed_sprite_list1_frame_timer = read_byte(mut m, entry)
+    write_byte(mut m, entry, listed_sprite_list1_frame_timer & 0xFE)
+    m.cpu.d[0].set_word(state_scratch)
+    m.cpu.a[2].set_long(short_address(SPRITE_LIST1_FRAME_TIMER.address))
+    m.charge(70 + 84 + 56 + 154)
+    if listed_sprite_list1_frame_timer & 1 != 0 {
+        m.charge(70)
+        return routine_1e8_shoot(mut m)?
+    }
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.flags_cmp(facing, 0x18)
+    m.charge(56 + 112)
+    if facing.to_i16() < 0x18 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0441B2)
+    }
+    m.charge(56 + 140)
+    m.call(code.GRAB_TARGET_IN_REACH, 0x04418E)?
+    let left_in_d5 = m.cpu.d[5].byte()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 != 0 {
+        m.charge(70)
+        return routine_1e8_shoot(mut m)?
+    }
+    m.charge(56 + 140)
+    m.call(code.TERRAIN_TILE_LOOKUP, 0x044198)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].byte()
+    m.charge(28)
+    if left_in_d5 != 0 {
+        m.charge(56)
+        return routine_1e8_shoot(mut m)?
+    }
+    write_word(mut m, object_slot.FACING.of(object), 0x18)
+    m.flags_move(0x18u16)
+    m.charge(70 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0441BE)
+}

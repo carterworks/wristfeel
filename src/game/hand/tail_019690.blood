@@ -1,0 +1,22 @@
+namespace game
+
+pub fn player_swim_idle_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.PLAYER_SWIM_CHECK_CURRENT, 0x019694)?
+    m.charge(126)
+    m.call(code.PLAYER_IDLE_POSE_COUNTDOWN, 0x019698)?
+    m.charge(126)
+    m.call(code.PLAYER_SWIM_IDLE_INPUT, 0x01969C)?
+    m.charge(126)
+    m.call(code.PLAYER_VELOCITY_DRAG_AND_RISE, 0x0196A0)?
+    m.charge(126)
+    m.call(code.OBJECT_RAISE_Y_TO_SHARED_VALUE, 0x0196A4)?
+    m.charge(140)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x0196AA)?
+    m.charge(126)
+    m.call(code.PLAYER_SWIM_COLLIDE, 0x0196AE)?
+    m.charge(126)
+    m.call(code.PLAYER_SWIM_ANIMATE, 0x0196B2)?
+    m.charge(112)
+    m.rts()
+}

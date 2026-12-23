@@ -1,0 +1,67 @@
+namespace game
+
+pub fn player_swing_adjust_reach(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x018C72)?
+
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.charge(112)
+    if motion_flags & 2 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let place_4A = player.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    let at_a1 = sign_extended(word_4A)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, at_a1)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(56 + 84 + 112)
+    if touch_flags & 4 == 0 {
+        m.cpu.z.set(touch_flags & 4 == 0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    let new_interaction_mode = interaction_mode.wrapping_sub(0x30)
+    m.flags_sub(interaction_mode, 0x30)
+    m.cpu.d[0].set_byte(new_interaction_mode)
+    m.charge(56 + 84 + 56)
+    if new_interaction_mode == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x018C90)?
+    if new_interaction_mode.to_i8() >= 0 {
+        let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+        player_object_layout.INTERACTION_MODE.write(mut m, player, interaction_mode.wrapping_sub(1))
+        m.flags_sub(interaction_mode, 1)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let object_position_x = OBJECT_POSITION_X.read(mut m)
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    let object_position_y = OBJECT_POSITION_Y.read(mut m)
+    let wide_interaction_mode = interaction_mode.wrapping_add(0x1C).to_u16()
+    m.cpu.d[1].set_word(object_position_x)
+    m.cpu.d[2].set_long(wide_interaction_mode.wrapping_add(object_position_y).to_u32())
+    m.cpu.d[7].set_word(0x0D)
+    m.flags_add(wide_interaction_mode, object_position_y)
+    m.flags_move(0x0Du16)
+    m.charge(56 + 112 + 28 + 84 + 112 + 56 + 140)
+    m.call(code.TERRAIN_CELL_PROBE, 0x018CAE)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() < 0 {
+        m.flags_move(left_in_d3)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    player_object_layout.INTERACTION_MODE.write(mut m, player, interaction_mode.wrapping_add(1))
+    m.flags_add(interaction_mode, 1)
+    m.charge(56 + 112 + 70 + 112)
+    m.rts()
+}

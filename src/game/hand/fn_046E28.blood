@@ -1,0 +1,68 @@
+namespace game
+
+pub fn routine_2bc_wait_for_break(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046E28)?
+
+    let object = m.cpu.a[0].long()
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    m.flags_cmp(player_area_index, 0x0A)
+    m.charge(112)
+    if player_area_index != 0x0A {
+        m.flags_cmp(player_area_index, 5)
+        m.charge(56 + 112)
+        if player_area_index != 5 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x046E3A)?
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    let at_a1_2 = short_address(AREA_STATE_FLAGS).wrapping_add(sign_extended(player_area_index))
+    let first_byte = read_byte(mut m, at_a1_2)
+    m.cpu.d[1].set_word(player_area_index)
+    m.cpu.a[1].set_long(at_a1_2)
+    m.charge(84 + 56 + 56 + 56)
+    if first_byte == 0 {
+        level_object.STATE.write(mut m, object, 8)
+        m.charge(56 + 112 + 70)
+        return routine_2bc_broken(mut m)?
+    }
+    object_slot.FRAME.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(1u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112 + 112 + 112)
+    if touch_flags & 1 != 0 {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 6)
+        m.flags_move(6u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.OBJECT_MAP_INTERACT_AND_DRAW_NOW, 0x046E70)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_move(contact_countdown)
+    m.charge(84)
+    if contact_countdown != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0xFFFF)
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    let at_a1 = short_address(AREA_STATE_FLAGS).wrapping_add(sign_extended(player_area_index))
+    let first_byte = read_byte(mut m, at_a1)
+    write_byte(mut m, at_a1, first_byte & 0xFE)
+    m.cpu.d[1].set_word(player_area_index)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(player_area_index)
+    m.cpu.z.set(first_byte & 1 == 0)
+    m.charge(56 + 112 + 112 + 84 + 56 + 56 + 112 + 112)
+    m.rts()
+}

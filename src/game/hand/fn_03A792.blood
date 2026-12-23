@@ -1,0 +1,64 @@
+namespace game
+
+pub fn routine_590_state_30_defeated(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A792)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.FRAME.write(mut m, object, 2)
+        write_long(mut m, COMPANION_OBJECT.address, 0x0606_0404)
+        LINKED_PART_OFFSET_X.write(mut m, 0xFFF8)
+        OBJECT_PROBE_RIGHT_X.write(mut m, 0x0C)
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, 0)
+        m.cpu.d[0].set_byte(0x0C)
+        m.flags_move(0x0Cu8)
+        m.charge(56 + 112 + 168 + 112 + 112 + 112 + 56 + 126)
+        m.call(code.LINKED_PART_OBJECTS_SET_STATE, 0x03AAF6)?
+        m.charge(140)
+        m.call(code.OBJECT_DEFEAT, 0x03AAFC)?
+        m.cpu.d[0].set_byte(0x1D)
+        m.flags_move(0x1Du8)
+        m.charge(56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x03AB06)?
+        let object_2 = m.cpu.a[0].long()
+        LEVEL_SCRIPT_STATE.write(mut m, 0x18)
+        let player_object_place = PLAYER_OBJECT + 0x16
+        write_word(mut m, player_object_place, 0x090F)
+        let wide_object = object_2.to_u16()
+        let player_object_place = PLAYER_OBJECT + 0x10
+        write_word(mut m, player_object_place, wide_object)
+        m.flags_move(wide_object)
+        m.charge(140 + 112 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x03AB18)?
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, countdown_reload.wrapping_add(1))
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.charge(112 + 112)
+    if countdown_reload.to_i16() >= 0x0E10 {
+        SCENE_PHASE.write(mut m, 6)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let linked_part_x_fixed = read_word(mut m, LINKED_PART_X_FIXED.address)
+    level_object.X.write(mut m, object, linked_part_x_fixed)
+    let linked_part_y_fixed = read_word(mut m, LINKED_PART_Y_FIXED.address)
+    level_object.Y.write(mut m, object, linked_part_y_fixed)
+    let linked_part_bob_dy = LINKED_PART_BOB_DY.read(mut m)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(linked_part_bob_dy))
+    m.cpu.d[0].set_word(linked_part_bob_dy)
+    m.flags_add(y, linked_part_bob_dy)
+    m.charge(140 + 140 + 84 + 112 + 126)
+    m.call(code.LINKED_PART_APPLY_OFFSET, 0x03AB42)?
+    m.charge(70)
+    routine_590_draw_with_attributes(mut m)?
+}

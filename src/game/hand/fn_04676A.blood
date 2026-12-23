@@ -1,0 +1,75 @@
+namespace game
+
+priv const ANIMATIONS_04676A: u32 = 0x04750E
+
+pub fn routine_2b4_state_08_close(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04676A)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if flags & 4 != 0 {
+        level_object.STATE.write(mut m, object, 0x1C)
+        m.charge(56 + 112 + 70)
+    } else {
+        m.cpu.a[1].set_long(ANIMATIONS_04676A)
+        m.cpu.z.set(flags & 4 == 0)
+        m.charge(70 + 84 + 140)
+        m.call(code.OBJECT_ANIM_UPDATE, 0x046846)?
+    }
+    let object = m.cpu.a[0].long()
+    let animation = object_slot.ANIMATION.read(mut m, object)
+    m.charge(84)
+    if animation == 0 {
+        let x = level_object.X.read(mut m, object)
+        let y = level_object.Y.read(mut m, object)
+        m.cpu.d[1].set_word(x.wrapping_sub(0x20))
+        m.cpu.d[2].set_word(y.wrapping_sub(0x10))
+        m.cpu.d[6].set_word(0x7000)
+        m.cpu.d[7].set_word(3)
+        m.flags_sub(y, 0x10)
+        m.flags_move(3u16)
+        m.charge(70 + 84 + 56 + 84 + 56 + 56 + 56 + 140)
+        m.call(code.TILEMAP_MARK_RECT, 0x0468A6)?
+        let object_2 = m.cpu.a[0].long()
+        let x = level_object.X.read(mut m, object_2)
+        let y = level_object.Y.read(mut m, object_2)
+        m.cpu.d[1].set_word(x.wrapping_sub(0x20))
+        m.cpu.d[2].set_word(y)
+        m.cpu.d[6].set_word(0x7000)
+        m.cpu.d[7].set_word(3)
+        m.flags_sub(x, 0x20)
+        m.flags_move(3u16)
+        m.charge(84 + 56 + 84 + 56 + 56 + 140)
+        m.call(code.TILEMAP_MARK_RECT, 0x0468C0)?
+        INTERACTION_FLAGS.write(mut m, 0)
+        m.flags_move(0u32)
+        m.charge(196 + 70)
+        return m.jump(code.OBJECT_MAP_TOUCH_AND_DRAW_NOW, 0x0468CA)
+    }
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_word(x.wrapping_sub(0x10))
+    m.cpu.d[2].set_word(y.wrapping_sub(0x20))
+    m.cpu.d[6].set_word(0x7000)
+    m.cpu.d[7].set_word(3)
+    m.flags_sub(y, 0x20)
+    m.flags_move(3u16)
+    m.charge(56 + 84 + 56 + 84 + 56 + 56 + 56 + 140)
+    m.call(code.TILEMAP_MARK_RECT_V, 0x04686A)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y.wrapping_sub(0x20))
+    m.cpu.d[6].set_word(0x7000)
+    m.cpu.d[7].set_word(3)
+    m.flags_sub(y, 0x20)
+    m.flags_move(3u16)
+    m.charge(84 + 84 + 56 + 56 + 56 + 140)
+    m.call(code.TILEMAP_MARK_RECT_V, 0x046884)?
+    INTERACTION_FLAGS.write(mut m, 0)
+    m.flags_move(0u32)
+    m.charge(70 + 196 + 70)
+    m.jump(code.OBJECT_MAP_TOUCH_AND_DRAW_NOW, 0x0468CA)
+}

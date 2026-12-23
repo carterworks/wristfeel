@@ -1,0 +1,36 @@
+namespace game
+
+pub fn player_area_apply_when_changed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011B10)?
+
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    let player_area_previous = PLAYER_AREA_PREVIOUS.read(mut m)
+    m.cpu.d[0].set_word(player_area_index)
+    m.charge(84 + 84)
+    if player_area_index == player_area_previous {
+        SPRITE_LIST1_FRAME.write(mut m, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    PLAYER_AREA_PREVIOUS.write(mut m, player_area_index)
+    SPRITE_LIST1_FRAME.write(mut m, 1)
+    SCENE_ACT.write(mut m, 1)
+    let scaled_player_area_index = player_area_index << 2
+    let entry = short_address(AREA_PARAMETER_LONGS).wrapping_add(sign_extended(scaled_player_area_index))
+    let listed_area_parameter_longs = read_long(mut m, entry)
+    write_long(mut m, SCENE_3_DONE_FLAG.address, listed_area_parameter_longs)
+    m.cpu.d[0].set_word(scaled_player_area_index)
+    m.cpu.d[1].set_long(listed_area_parameter_longs)
+    m.cpu.a[2].set_long(short_address(AREA_PARAMETER_LONGS))
+    m.cpu.x.set(player_area_index >> 14 & 1 != 0)
+    m.flags_move(listed_area_parameter_longs)
+    m.charge(56 + 84 + 112 + 112 + 42 + 28 + 56 + 126 + 112 + 126)
+    m.call(code.HINT_PALETTE_LINE3_LOAD_FOR_AREA, 0x011B3C)?
+    m.charge(126)
+    m.call(code.AREA_PUSH_FIELD_START, 0x011B40)?
+    m.charge(126)
+    m.call(code.PLAYER_AREA_6_LOAD_TILES, 0x011B44)?
+    m.charge(112)
+    m.rts()
+}

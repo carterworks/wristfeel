@@ -1,0 +1,96 @@
+namespace game
+
+pub fn player_aim_angle_accelerate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015F8A)?
+
+    let move_angle = player_object_layout.MOVE_ANGLE.read(mut m, m.cpu.a[0].long())
+    let turn_direction = TURN_DIRECTION.read(mut m)
+    m.cpu.d[0].set_byte(move_angle)
+    m.cpu.d[1].set_long(0x40)
+    m.charge(84 + 28 + 84)
+    if turn_direction.to_i8() >= 0 {
+        m.cpu.d[1].set_long(0xFFFF_FFC0)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[1].byte()
+    m.cpu.d[0].set_byte(move_angle.wrapping_add(value))
+    m.flags_add(move_angle, value)
+    m.charge(28 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x015FA0)?
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, m.cpu.a[0].long())
+    let factor = interaction_mode.to_u16()
+    let left_in_d1 = m.cpu.d[1].word()
+    let multiply_clocks = 7 * muls_extra_cycles(factor)
+    let product = (left_in_d1.to_i16().to_i32() * factor.to_i16().to_i32()).to_u32()
+    m.cpu.d[0].set_long(interaction_mode.to_u32())
+    m.cpu.d[1].set_long(product)
+    m.flags_move(product)
+    m.charge(28 + 84 + 266 + multiply_clocks)
+    m.sync(0x015FA8)?
+    let factor = interaction_mode.to_u16()
+    let left_in_d2 = m.cpu.d[2].word()
+    let multiply_clocks = 7 * muls_extra_cycles(factor)
+    let product_2 = (left_in_d2.to_i16().to_i32() * factor.to_i16().to_i32()).to_u32()
+    let turn_direction = TURN_DIRECTION.read(mut m)
+    m.cpu.d[0].set_long(turn_direction.to_u32())
+    m.cpu.d[2].set_long(product_2)
+    m.charge(266 + multiply_clocks + 28 + 84)
+    if turn_direction.to_i8() < 0 {
+        m.cpu.d[0].set_long(negated(turn_direction).to_u32())
+        m.flags_sub(0u8, turn_direction)
+        m.charge(56 + 28)
+    } else {
+        m.flags_move(turn_direction)
+        m.charge(70)
+    }
+    m.sync(0x015FB4)?
+    let turn_direction = m.cpu.d[0].byte()
+    m.flags_cmp(turn_direction, 0x0C)
+    m.charge(56)
+    if turn_direction > 0x0C {
+        m.charge(56)
+        m.sync(0x015FBA)?
+        m.cpu.d[0].set_long(0x0C)
+        m.charge(28)
+    } else {
+        m.charge(70)
+    }
+    let factor = m.cpu.d[0].word()
+    let multiply_clocks = 7 * muls_extra_cycles(factor)
+    let product_3 = (product.to_u16().to_i16().to_i32() * factor.to_i16().to_i32()).to_u32()
+    let factor = m.cpu.d[0].word()
+    let multiply_clocks_4 = 7 * muls_extra_cycles(factor)
+    let product = (product_2.to_u16().to_i16().to_i32() * factor.to_i16().to_i32()).to_u32()
+    m.cpu.d[1].set_long(product_3)
+    m.cpu.d[2].set_long(product)
+    m.flags_move(product)
+    m.charge(266 + multiply_clocks + 266 + multiply_clocks_4)
+    m.sync(0x015FC0)?
+    let count = 5u32 & 0x3F
+    let shift_clocks = 14 * count.to_i64()
+    if count != 0 {
+        m.refresh_skip(28 + shift_clocks)
+    }
+    let shifted_product = (product_3.to_i32() >> std.num.min(count, 31).to_i32()).to_u32()
+    if count != 0 { m.cpu.x.set(count > 0 && product_3.to_i32() >> std.num.min(count - 1, 31).to_i32() & 1 != 0) }
+    m.cpu.d[0].set_long(5)
+    m.cpu.d[1].set_long(shifted_product)
+    m.flags_move(shifted_product)
+    m.cpu.c.set(count > 0 && product_3.to_i32() >> std.num.min(count - 1, 31).to_i32() & 1 != 0)
+    m.charge(28 + shift_clocks + 56)
+    m.sync(0x015FC4)?
+    let count = 5u32 & 0x3F
+    let shift_clocks = 14 * count.to_i64()
+    if count != 0 {
+        m.refresh_skip(shift_clocks)
+    }
+    let shifted_product = (product.to_i32() >> std.num.min(count, 31).to_i32()).to_u32()
+    if count != 0 { m.cpu.x.set(count > 0 && product.to_i32() >> std.num.min(count - 1, 31).to_i32() & 1 != 0) }
+    m.cpu.d[2].set_long(shifted_product)
+    m.flags_move(shifted_product)
+    m.cpu.c.set(count > 0 && product.to_i32() >> std.num.min(count - 1, 31).to_i32() & 1 != 0)
+    m.charge(shift_clocks + 56 + 112)
+    m.rts()
+}

@@ -1,0 +1,10 @@
+namespace game
+
+pub fn player_animate_by_move_angle_and_fade(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01591C)?
+
+    m.charge(126)
+    m.call(code.PLAYER_SET_ANIMATION_BY_MOVE_ANGLE, 0x015920)?
+    m.charge(84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x015920)
+}

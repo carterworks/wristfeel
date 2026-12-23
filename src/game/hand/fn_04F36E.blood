@@ -1,0 +1,51 @@
+namespace game
+
+priv const ROUTINE_11C_OBJECT_POINTERS_BY_RANDOM_VALUE: u32 = 0x04F3BE
+
+pub fn tile_anim_update_step_boss_palette_frame_step_controller_step_00_choose_palette_flash(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F36E)?
+
+    let frame_step_controller_object_flag = FRAME_STEP_CONTROLLER_OBJECT_FLAG.read(mut m)
+    m.charge(70 + 84)
+    if frame_step_controller_object_flag != 0 {
+        ROUTINE_550_PASS_COUNT.write(mut m, frame_step_controller_object_flag)
+        m.flags_move(frame_step_controller_object_flag)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    let routine_550_pass_count = ROUTINE_550_PASS_COUNT.read(mut m)
+    m.cpu.d[0].set_byte(level_script_step)
+    m.charge(56 + 84 + 84)
+    if level_script_step == routine_550_pass_count {
+        ROUTINE_550_PASS_COUNT.write(mut m, frame_step_controller_object_flag)
+        m.flags_move(frame_step_controller_object_flag)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    let level_script_step = m.cpu.d[0].word()
+    m.charge(56 + 56)
+    if level_script_step != 2 {
+        ROUTINE_550_PASS_COUNT.write(mut m, frame_step_controller_object_flag)
+        m.flags_move(frame_step_controller_object_flag)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    FRAME_STEP_CONTROLLER_COUNTDOWN.write(mut m, 6)
+    let frame_step_controller_step = FRAME_STEP_CONTROLLER_STEP.read(mut m)
+    FRAME_STEP_CONTROLLER_STEP.write(mut m, frame_step_controller_step.wrapping_add(4))
+    m.flags_add(frame_step_controller_step, 4)
+    m.charge(56 + 112 + 112 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x04F3A8)?
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 3
+    let entry = ROUTINE_11C_OBJECT_POINTERS_BY_RANDOM_VALUE.wrapping_add(sign_extended(new_random_value))
+    let listed = read_byte(mut m, entry)
+    write_byte(mut m, ROUTINE_11C_OBJECT_POINTERS, listed)
+    let frame_step_controller_object_flag = FRAME_STEP_CONTROLLER_OBJECT_FLAG.read(mut m)
+    ROUTINE_550_PASS_COUNT.write(mut m, frame_step_controller_object_flag)
+    m.cpu.d[0].set_word(new_random_value)
+    m.flags_move(frame_step_controller_object_flag)
+    m.charge(84 + 56 + 154 + 140 + 112)
+    m.rts()
+}

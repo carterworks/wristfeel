@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_6a0_stomp_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036240)?
+
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.charge(112)
+    if new_delay_frames != 0 {
+        m.charge(70)
+        return routine_6a0_follow_companion(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 4)
+    m.cpu.d[0].set_byte(0x53)
+    m.flags_sub(delay_frames, 1)
+    m.flags_move(0x53u8)
+    m.charge(84 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x036258)?
+    m.charge(70)
+    routine_6a0_follow_companion(mut m)?
+}

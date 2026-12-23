@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_160_animate_while_active(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04C888)?
+
+    let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, m.cpu.a[1].long())
+    m.flags_move(routine_scratch)
+    m.charge(84)
+    if routine_scratch == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 70 + 126)
+    m.call(code.OBJECT_ANIMATE_WITH_ATTRIBUTES, 0x04CA96)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04CA96)
+}

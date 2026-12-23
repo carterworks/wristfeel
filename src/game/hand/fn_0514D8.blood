@@ -1,0 +1,52 @@
+namespace game
+
+priv const SCRIPT_0514D8: u32 = 0x1FC0E4
+
+pub fn routine_3e0_init_at_random_place(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0514D8)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_0514D8)
+    object_slot.TILE_BASE.write(mut m, object, 0x050D)
+    object_slot.LAYER.write(mut m, object, 5)
+    object_slot.FRAME.write(mut m, object, 1)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x10)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x7F
+    let new_random_value_2 = new_random_value.wrapping_add(0x02D0)
+    level_object.X.write(mut m, object, new_random_value_2)
+    m.cpu.d[0].set_word(new_random_value_2)
+    m.flags_add(new_random_value, 0x02D0)
+    m.flags_move(new_random_value_2)
+    m.charge(112 + 168 + 112 + 112 + 112 + 140 + 84 + 56 + 56 + 84)
+    m.sync(0x05150E)?
+    level_object.Y.write(mut m, object, 0x0100)
+    let kill_line_falls_alone = read_word(mut m, KILL_LINE_FALLS_ALONE.address)
+    m.cpu.d[4].set_word(kill_line_falls_alone)
+    m.charge(112 + 84 + 56)
+    if kill_line_falls_alone.to_i16() > 0x03FF {
+        m.cpu.d[4].set_word(0x03FF)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let new_value = m.cpu.d[4].word() & 0x03FF
+    let shifted = (new_value.to_i16() >> 8).to_u16()
+    let new_value = 4u16.wrapping_sub(shifted)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 3
+    let new_value_3 = new_value.wrapping_add(new_random_value)
+    let negative = negated(new_value_3)
+    object_slot.VELOCITY_Y.write(mut m, object, negative)
+    m.cpu.d[0].set_word(new_random_value)
+    m.cpu.d[4].set_word(shifted)
+    m.cpu.d[5].set_word(negative)
+    m.flags_sub(0u16, new_value_3)
+    m.flags_move(negative)
+    m.charge(56 + 42 + 112 + 56 + 28 + 84 + 56 + 28 + 28 + 84 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x051544)?
+    m.charge(112)
+    m.rts()
+}

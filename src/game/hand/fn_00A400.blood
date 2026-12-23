@@ -1,0 +1,8 @@
+namespace game
+
+pub fn scene_3_script_step_00_wait_for_player_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A400)?
+
+    m.charge(70)
+    m.jump(code.SCENE_3_SCRIPT_WAIT_FOR_PLAYER_X, 0x00A400)
+}

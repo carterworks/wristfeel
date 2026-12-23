@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_2bc_state_04_wait_for_break(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046E20)?
+
+    m.charge(70)
+    routine_2bc_wait_for_break(mut m)?
+}

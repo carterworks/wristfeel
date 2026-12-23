@@ -1,0 +1,34 @@
+namespace game
+
+priv const LEVEL_EFFECT_TIMER_BY_GAMEPLAY_SHARED_COUNTER: u32 = 0x01101C
+priv const PALETTE_STEPS_010F72: u32 = 0x01102E
+
+pub fn scene_palette_sequence_load_first(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010F72)?
+
+    let gameplay_shared_counter_0 = GAMEPLAY_SHARED_COUNTER_0.read(mut m)
+    let at_a4 = LEVEL_EFFECT_TIMER_BY_GAMEPLAY_SHARED_COUNTER
+    let entry = at_a4.wrapping_add(sign_extended(gameplay_shared_counter_0))
+    let listed = read_byte(mut m, entry)
+    write_byte(mut m, LEVEL_EFFECT_TIMER.address, listed)
+    let scaled_gameplay_shared_counter = gameplay_shared_counter_0 << 5
+    let object = PALETTE_STEPS_010F72
+    m.cpu.d[0].set_byte(listed)
+    m.cpu.d[2].set_word(scaled_gameplay_shared_counter)
+    m.cpu.a[0].set_long(object.wrapping_add(sign_extended(scaled_gameplay_shared_counter)))
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.a[4].set_long(at_a4)
+    m.flags_move(scaled_gameplay_shared_counter)
+    m.cpu.c.set(gameplay_shared_counter_0 >> 11 & 1 != 0)
+    m.cpu.x.set(gameplay_shared_counter_0 >> 11 & 1 != 0)
+    m.charge(84 + 84 + 98 + 84 + 42 + 70 + 84 + 56 + 56 + 126)
+    m.call(code.PALETTE_LINE_COPY, 0x010F96)?
+    let palette_buffer_place = PALETTE_BUFFER + 0x22
+    let palette_buffer_22 = read_word(mut m, palette_buffer_place)
+    let palette_buffer_place = PALETTE_BUFFER + 0x18
+    write_word(mut m, palette_buffer_place, palette_buffer_22)
+    m.cpu.d[0].set_word(palette_buffer_22)
+    m.flags_move(palette_buffer_22)
+    m.charge(84 + 84 + 112)
+    m.rts()
+}

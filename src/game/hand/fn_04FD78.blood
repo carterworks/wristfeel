@@ -1,0 +1,138 @@
+namespace game
+
+pub fn routine_3b0_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04FD78)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(112)
+    m.sync(0x04FD7C)?
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, tile_base)
+    object_slot.SCRIPT.write(mut m, object, CARRIED_OBJECT_SPRITE_SCRIPT)
+    object_slot.TILE_BASE.write(mut m, object, 0x404E)
+    object_slot.FRAME.write(mut m, object, 3)
+    object_slot.LAYER.write(mut m, object, 1)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    let scene_id = SCENE_ID.read(mut m)
+    m.flags_cmp(scene_id, 0x0C)
+    m.charge(140 + 168 + 112 + 112 + 112 + 112 + 140 + 112)
+    if scene_id != 0x0C {
+        m.charge(56)
+        m.sync(0x04FDB0)?
+        let scene_id = SCENE_ID.read(mut m)
+        m.flags_cmp(scene_id, 0x0D)
+        m.charge(112)
+        if scene_id != 0x0D {
+            write_byte(mut m, object_slot.SIZE_B.of(object), 0x0E)
+            let place_13 = object.wrapping_add(0x13)
+            write_byte(mut m, place_13, 0x18)
+            write_byte(mut m, object_slot.SIZE_A.of(object), 0)
+            let place_11 = object.wrapping_add(0x11)
+            write_byte(mut m, place_11, 0)
+            let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+            m.flags_move(delay_frames)
+            m.charge(56 + 112 + 112 + 112 + 112 + 84)
+            if delay_frames == 0 {
+                m.charge(70)
+                m.sync(0x04FE0C)?
+                object_slot.MAPPING.write(mut m, object, 1)
+                m.flags_move(1u8)
+                m.charge(112 + 112)
+                return m.rts()
+            }
+            m.charge(56)
+            m.sync(0x04FDD6)?
+            let place_13 = object.wrapping_add(0x13)
+            write_byte(mut m, place_13, 0x0E)
+            write_byte(mut m, object_slot.SIZE_B.of(object), 0x18)
+            let place_11 = object.wrapping_add(0x11)
+            write_byte(mut m, place_11, 0)
+            write_byte(mut m, object_slot.SIZE_A.of(object), 0)
+            let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+            m.flags_move(delay_frames)
+            m.charge(112 + 112 + 112 + 112 + 84)
+            if delay_frames.to_i16() >= 0 {
+                m.charge(70)
+                m.sync(0x04FE0C)?
+                object_slot.MAPPING.write(mut m, object, 1)
+                m.flags_move(1u8)
+                m.charge(112 + 112)
+                return m.rts()
+            }
+            write_byte(mut m, object_slot.SIZE_B.of(object), 0x0E)
+            let place_13 = object.wrapping_add(0x13)
+            write_byte(mut m, place_13, 0x0C)
+            write_byte(mut m, object_slot.SIZE_A.of(object), 0)
+            let place_11 = object.wrapping_add(0x11)
+            write_byte(mut m, place_11, 0)
+            m.flags_move(0u8)
+            m.charge(56 + 112 + 112 + 112 + 112)
+            m.sync(0x04FE0C)?
+            object_slot.MAPPING.write(mut m, object, 1)
+            m.flags_move(1u8)
+            m.charge(112 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04FE14)?
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    write_byte(mut m, object_slot.SIZE_B.of(object), 0x0A)
+    let place_13 = object.wrapping_add(0x13)
+    write_byte(mut m, place_13, 0x20)
+    write_byte(mut m, object_slot.SIZE_A.of(object), 0x0C)
+    let place_11 = object.wrapping_add(0x11)
+    write_byte(mut m, place_11, 0x20)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    m.flags_add(state, 4)
+    m.flags_move(delay_frames)
+    m.charge(112 + 112 + 112 + 112 + 112 + 84)
+    if delay_frames == 0 {
+        m.charge(70)
+        m.sync(0x04FE0C)?
+        object_slot.MAPPING.write(mut m, object, 1)
+        m.flags_move(1u8)
+        m.charge(112 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x04FE36)?
+    let place_13 = object.wrapping_add(0x13)
+    write_byte(mut m, place_13, 0x0A)
+    write_byte(mut m, object_slot.SIZE_B.of(object), 0x14)
+    let place_11 = object.wrapping_add(0x11)
+    write_byte(mut m, place_11, 0x0C)
+    write_byte(mut m, object_slot.SIZE_A.of(object), 0x14)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    m.flags_move(delay_frames)
+    m.charge(112 + 112 + 112 + 112 + 84)
+    if delay_frames.to_i16() >= 0 {
+        m.charge(70)
+        m.sync(0x04FE0C)?
+        object_slot.MAPPING.write(mut m, object, 1)
+        m.flags_move(1u8)
+        m.charge(112 + 112)
+        return m.rts()
+    }
+    let place_13 = object.wrapping_add(0x13)
+    write_byte(mut m, place_13, 0x10)
+    write_byte(mut m, object_slot.SIZE_B.of(object), 0x0A)
+    let place_11 = object.wrapping_add(0x11)
+    write_byte(mut m, place_11, 0x10)
+    write_byte(mut m, object_slot.SIZE_A.of(object), 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 112 + 112 + 112 + 112 + 70)
+    m.sync(0x04FE0C)?
+    object_slot.MAPPING.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(112 + 112)
+    m.rts()
+}

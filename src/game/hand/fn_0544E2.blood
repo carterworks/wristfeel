@@ -1,0 +1,14 @@
+namespace game
+
+pub fn distance_between_positions(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0544E2)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[5].set_word(x)
+    m.cpu.d[6].set_word(y)
+    m.flags_move(y)
+    m.charge(84 + 84)
+    m.jump(code.DISTANCE_FROM_OCTANT_RATIO, 0x0544E6)
+}

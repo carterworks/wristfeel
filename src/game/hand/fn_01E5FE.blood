@@ -1,0 +1,25 @@
+namespace game
+
+priv const SCRIPT_01E5FE: u32 = 0x1F9C08
+priv const LIST_FOR_PLAY_STEP_01E5FE: u32 = 0x01E808
+
+pub fn routine_b0_state_0c_play_beside_a(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E5FE)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, player, SCRIPT_01E5FE)
+        m.flags_move(SCRIPT_01E5FE)
+        m.charge(56 + 168 + 126)
+        m.call(code.ROUTINE_B0_INIT_BESIDE, 0x01E730)?
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(LIST_FOR_PLAY_STEP_01E5FE)
+    m.charge(84 + 70)
+    routine_b0_play_step(mut m)?
+}

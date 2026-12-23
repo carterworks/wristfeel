@@ -1,0 +1,96 @@
+namespace game
+
+pub fn level_scene_run_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054D82)?
+    write_byte(mut m, VINT_COUNTER.address, 0)
+    let scene_reload_limit = SCENE_RELOAD_LIMIT.read(mut m)
+    m.flags_move(scene_reload_limit)
+    m.charge(140 + 112)
+    if scene_reload_limit != 0 {
+        m.charge(56)
+        m.sync(0x054D90)?
+        let pad1_state_place = PAD1_STATE.address + 1
+        let pad1_state_01 = read_byte(mut m, pad1_state_place)
+        let new_pad1_state = pad1_state_01 & 0x70
+        m.cpu.d[0].set_byte(new_pad1_state)
+        m.charge(84 + 56 + 28)
+        if new_pad1_state == 0 {
+            let scene_reload_index = SCENE_RELOAD_INDEX.read(mut m)
+            let scene_reload_limit = SCENE_RELOAD_LIMIT.read(mut m)
+            m.cpu.d[1].set_byte(scene_reload_index)
+            m.charge(56 + 112 + 112)
+            if scene_reload_index != scene_reload_limit {
+                SCENE_RELOAD_INDEX.write(mut m, scene_reload_index.wrapping_add(1))
+                m.flags_add(scene_reload_index, 1)
+                m.charge(56 + 140 + 84)
+                return m.jump(code.VINT_UPLOAD_SPRITES_AND_PALETTE, 0x054DB0)
+            }
+            m.charge(70)
+        } else {
+            m.charge(70)
+        }
+        SCENE_RELOAD_INDEX.write(mut m, 0)
+        m.charge(140)
+    } else {
+        m.charge(70)
+    }
+    let pad1_state = PAD1_STATE.read(mut m)
+    PAD1_STATE_SHOWN.write(mut m, pad1_state)
+    m.flags_move(pad1_state)
+    m.charge(140 + 126)
+    m.call(code.SCENE_HOOK_JUMP, 0x054DC8)?
+    let scene_phase = SCENE_PHASE.read(mut m)
+    m.flags_cmp(scene_phase, 1)
+    m.charge(112)
+    if scene_phase != 1 {
+        DECOMPRESSOR_SAVE_FLAG.write(mut m, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(84 + 140)
+    m.call(code.LEVEL_OBJECTS_UPDATE_TWICE, 0x054DD8)?
+    m.charge(140)
+    m.call(code.LEVEL_SCENE_HANDLER_DISPATCH, 0x054DDE)?
+    m.charge(140)
+    m.call(code.SCENE_LAYER_SCROLL_ROWS_UPDATE, 0x054DE4)?
+    m.cpu.a[0].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(56 + 140)
+    m.call(code.LEVEL_OBJECTS_UPDATE, 0x054DEE)?
+    m.charge(126)
+    m.call(code.LEVEL_DRAW_LISTS_SORT, 0x054DF2)?
+    m.charge(140)
+    m.call(code.SPRITE_TABLE_BUILD_FROM_OBJECTS, 0x054DF8)?
+    let vint_counter = read_byte(mut m, VINT_COUNTER.address)
+    let vint_counter_place = VINT_COUNTER.address + 1
+    write_byte(mut m, vint_counter_place, vint_counter)
+    let vint_counter = VINT_COUNTER.read(mut m)
+    let level_script_limit = LEVEL_SCRIPT_LIMIT.read(mut m)
+    LEVEL_SCRIPT_LIMIT.write(mut m, level_script_limit.wrapping_add(1))
+    let is_pal = IS_PAL.read(mut m)
+    m.flags_add(level_script_limit, 1)
+    m.flags_move(is_pal)
+    m.cpu.d[1].set_long(vint_counter.to_u32())
+    m.charge(28 + 28 + 28 + 112 + 196 + 112 + 112 + 84)
+    if is_pal == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x054E20)?
+    let slow_tick_divider = SLOW_TICK_DIVIDER.read(mut m)
+    let new_slow_tick_divider = slow_tick_divider.wrapping_sub(1)
+    SLOW_TICK_DIVIDER.write(mut m, new_slow_tick_divider)
+    m.charge(112)
+    if new_slow_tick_divider.to_i16() >= 0 {
+        m.flags_sub(slow_tick_divider, 1)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    SLOW_TICK_DIVIDER.write(mut m, 4)
+    let level_script_limit = LEVEL_SCRIPT_LIMIT.read(mut m)
+    LEVEL_SCRIPT_LIMIT.write(mut m, level_script_limit.wrapping_add(1))
+    m.flags_add(level_script_limit, 1)
+    m.charge(84 + 112 + 112 + 112)
+    m.rts()
+}

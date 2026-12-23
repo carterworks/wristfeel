@@ -1,0 +1,61 @@
+namespace game
+
+priv const ANIMATIONS_0453CE: u32 = 0x043CA4
+
+pub fn routine_3f4_state_08_fly_or_turn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0453CE)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if flags & 1 != 0 {
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        let at_a2 = sign_extended(sprite_record)
+        let place_40 = at_a2.wrapping_add(0x40)
+        let word_40 = read_word(mut m, place_40)
+        write_word(mut m, place_40, word_40.wrapping_sub(1))
+        m.cpu.a[2].set_long(at_a2)
+        m.flags_sub(word_40, 1)
+        m.charge(70 + 84 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04551A)
+    }
+    m.cpu.z.set(flags & 1 == 0)
+    m.charge(84 + 140)
+    m.call(code.RANDOM_NEXT_B, 0x0454EC)?
+    let object = m.cpu.a[0].long()
+    let new_left_in_d0 = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.charge(56)
+    if new_left_in_d0 != 0 {
+        m.flags_move(new_left_in_d0)
+        m.charge(56 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0454F8)?
+        let object_2 = m.cpu.a[0].long()
+        let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object_2)
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object_2)
+        object_slot.VELOCITY_Y.write(mut m, object_2, velocity_y.wrapping_add(countdown_reload))
+        m.cpu.d[0].set_word(countdown_reload)
+        m.cpu.a[1].set_long(ANIMATIONS_0453CE)
+        m.flags_add(velocity_y, countdown_reload)
+        m.charge(84 + 112 + 84 + 140)
+        m.call(code.OBJECT_ANIM_UPDATE, 0x04550C)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04550C)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    write_byte(mut m, object_slot.COUNTDOWN.of(object), 0x90)
+    m.flags_add(state, 4)
+    m.flags_move(0x90u8)
+    m.charge(70 + 112 + 112 + 140)
+    m.call(code.RANDOM_NEXT_B, 0x045530)?
+    let object = m.cpu.a[0].long()
+    let new_left_in_d0 = m.cpu.d[0].byte() & 0x0C
+    let new_left_in_d0_3 = new_left_in_d0.wrapping_add(4)
+    let place_45 = object.wrapping_add(0x45)
+    write_byte(mut m, place_45, new_left_in_d0_3)
+    m.cpu.d[0].set_byte(new_left_in_d0_3)
+    m.flags_add(new_left_in_d0, 4)
+    m.charge(56 + 28 + 84)
+    routine_3f4_circle(mut m)?
+}

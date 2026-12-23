@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_6a0_state_18_chew_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0360B4)?
+
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(substate)
+    let new_substate = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_substate)
+    m.flags_move(new_substate)
+    m.charge(70 + 84 + 56 + 98)
+    m.jump(code.ROUTINE_6A0_SUBSTATE_00_CHEW_OPEN.wrapping_add(sign_extended(new_substate)), 0x0361C8)
+}

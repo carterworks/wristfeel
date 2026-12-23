@@ -1,0 +1,12 @@
+namespace game
+
+pub fn level_scene_fade_out_and_stop(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055FF2)?
+
+    m.charge(140)
+    m.call(code.SCREEN_FADE_OUT, 0x055FF8)?
+    SCENE_PHASE.write(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112)
+    m.rts()
+}

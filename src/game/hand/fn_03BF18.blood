@@ -1,0 +1,43 @@
+namespace game
+
+pub fn routine_5a4_state_30_defeated_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BF18)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.FRAME.write(mut m, object, 1)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 168 + 112)
+        m.sync(0x03C3C0)?
+        object_slot.COUNTDOWN.write(mut m, object, 1)
+        let swing_arm_pivot_x = read_byte(mut m, SWING_ARM_PIVOT_X.address)
+        m.charge(112 + 84)
+        if swing_arm_pivot_x == 0 {
+            let substate = level_object.SUBSTATE.read(mut m, object)
+            let target = code.ROUTINE_5A4_SUBSTATE_00_DEFEATED_WAIT.wrapping_add(sign_extended(substate.to_u16()))
+            m.cpu.d[0].set_long(substate.to_u32())
+            m.flags_move(substate)
+            m.charge(70 + 28 + 84 + 98)
+            return m.jump(target, 0x03C3E2)
+        }
+        let routine_5b8_countdown = ROUTINE_5B8_COUNTDOWN.read(mut m)
+        let at_a3 = sign_extended(routine_5b8_countdown)
+        let place_16 = at_a3.wrapping_add(0x16)
+        write_byte(mut m, place_16, 8)
+        object_slot.COUNTDOWN.write(mut m, object, 0x1E)
+        m.cpu.a[3].set_long(at_a3)
+        m.charge(56 + 84 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(28 + 84 + 98)
+    m.jump(code.ROUTINE_5A4_SUBSTATE_00_DEFEATED_WAIT.wrapping_add(sign_extended(substate.to_u16())), 0x03C3E2)
+}

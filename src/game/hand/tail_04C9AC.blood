@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_168_blow(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(84 + 56)
+    if blink_mask.to_i16() >= 0x40 {
+        level_object.STATE.write(mut m, object, 4)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.flags_move(1u32)
+    m.charge(196 + 70 + 126)
+    m.call(code.OBJECT_ANIMATE_WITH_ATTRIBUTES, 0x04CA9E)?
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x04CAA4)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04CAA4)
+}

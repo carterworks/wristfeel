@@ -1,0 +1,19 @@
+namespace game
+
+priv const SCRIPT_042C22: u32 = 0x1F9B5A
+
+pub fn routine_640_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x042C22)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_042C22)
+    object_slot.TILE_BASE.write(mut m, object, 0x06C8)
+    object_slot.LAYER.write(mut m, object, 5)
+    routine_640_object.COUNTDOWN.write(mut m, object, 0)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    object_slot.ANIMATION.write(mut m, object, facing)
+    m.flags_move(facing)
+    m.charge(112 + 168 + 112 + 112 + 112 + 140 + 112)
+    m.rts()
+}

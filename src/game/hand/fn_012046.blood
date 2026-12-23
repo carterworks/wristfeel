@@ -1,0 +1,19 @@
+namespace game
+
+pub fn scene_11_sprite_records_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012046)?
+
+    let sprite_entry_limit = SPRITE_ENTRY_LIMIT.read(mut m)
+    let sprite_entry_count = SPRITE_ENTRY_COUNT.read(mut m)
+    SPRITE_ENTRY_LIMIT.write(mut m, sprite_entry_count)
+    let new_sprite_entry_limit = sprite_entry_limit ^ sprite_entry_count
+    m.cpu.d[3].set_byte(new_sprite_entry_limit & sprite_entry_count)
+    let new_sprite_entry_limit = m.cpu.d[3].word() & 0x0F
+    let scaled_sprite_entry_limit = new_sprite_entry_limit << 1
+    let scaled_sprite_entry_limit_2 = scaled_sprite_entry_limit << 1
+    m.cpu.d[0].set_byte(sprite_entry_count)
+    m.cpu.d[3].set_word(scaled_sprite_entry_limit_2)
+    m.flags_add(scaled_sprite_entry_limit, scaled_sprite_entry_limit)
+    m.charge(84 + 84 + 84 + 28 + 28 + 56 + 28 + 28 + 98)
+    m.jump(code.SPRITE_DISPATCH_SLOT_0_NO_OP.wrapping_add(sign_extended(scaled_sprite_entry_limit_2)), 0x01205E)
+}

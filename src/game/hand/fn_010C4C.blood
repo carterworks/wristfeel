@@ -1,0 +1,14 @@
+namespace game
+
+pub fn scene_palette_sequence_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010C4C)?
+
+    let scene_palette_sequence_flags = SCENE_PALETTE_SEQUENCE_FLAGS.read(mut m)
+    let scaled_scene_palette_sequence_flags = scene_palette_sequence_flags.to_u16() << 1
+    let scaled_scene_palette_sequence_flags_2 = scaled_scene_palette_sequence_flags << 1
+    let target = code.SCENE_PALETTE_SEQUENCE_DISPATCH_SLOT_00_CHOOSE.wrapping_add(sign_extended(scaled_scene_palette_sequence_flags_2))
+    m.cpu.d[0].set_long(scaled_scene_palette_sequence_flags_2.to_u32())
+    m.flags_add(scaled_scene_palette_sequence_flags, scaled_scene_palette_sequence_flags)
+    m.charge(28 + 84 + 28 + 28 + 98)
+    m.jump(target, 0x010C56)
+}

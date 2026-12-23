@@ -1,0 +1,65 @@
+namespace game
+
+pub fn routine_694_rise_with_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.ROUTINE_694_FLASH_PALETTE, 0x052544)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x05254A)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    let new_velocity_y = velocity_y.wrapping_sub(0x10)
+    m.flags_sub(velocity_y, 0x10)
+    m.cpu.d[2].set_word(new_velocity_y)
+    m.charge(84 + 56 + 56)
+    if new_velocity_y.to_i16() <= -0x1000 {
+        m.cpu.d[2].set_word(0xF000)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    object_slot.VELOCITY_Y.write(mut m, object, m.cpu.d[2].word())
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(y, 0xFFC8)
+    m.charge(84 + 112)
+    if y.to_i16() <= -0x38 {
+        level_object.Y.write(mut m, object, 0xFFC8)
+        m.flags_move(0xFFC8u16)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.CAMERA_SET_Y_FROM_OBJECT, 0x052572)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.charge(112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.flags_sub(blink_mask, 1)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(70 + 112 + 126)
+    m.call(0x0525C4, 0x052582)?
+    m.cpu.d[0].set_byte(0x7F)
+    m.flags_move(0x7Fu8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x05258C)?
+    let object = m.cpu.a[0].long()
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x30B4)
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 0x10)
+    PLANE_B_Y_EFFECT_WORD.write(mut m, 0x20B4)
+    object_slot.BLINK_MASK.write(mut m, object, 0xB4)
+    VINT_FRAME_CALLBACK.write(mut m, 0xE0D8)
+    OBJECT_03F0_DONE_FLAG.write(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(140 + 112 + 140 + 112 + 112 + 168 + 112 + 112)
+    m.rts()
+}

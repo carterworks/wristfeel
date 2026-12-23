@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_300_cross_above(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let frame_step_controller_step = FRAME_STEP_CONTROLLER_STEP.read(mut m)
+    m.charge(112)
+    if frame_step_controller_step == 0x0C {
+        level_object.SUBSTATE.write(mut m, object, 0x38)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_camera_y = camera_y.wrapping_add(0x10)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[0].set_word(new_camera_y)
+    m.charge(84 + 56 + 84)
+    if new_camera_y.to_i16() <= y.to_i16() {
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+        m.flags_add(substate, 4)
+        m.charge(56 + 112)
+    } else {
+        m.flags_add(camera_y, 0x10)
+        m.flags_cmp(new_camera_y, y)
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04ECF2)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.charge(196 + 70)
+    dive_object_draw_with_effect_frame(mut m)?
+}

@@ -1,0 +1,70 @@
+namespace game
+
+priv const LIST_FOR_PLAYER_SWIM_COLLIDE_CORNERS_0198AC: u32 = 0x019A04
+priv const LIST_FOR_PLAYER_SWIM_COLLIDE_CORNERS_2_0198AC: u32 = 0x019A28
+
+pub fn player_swim_collide_vertically(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let passed_d1 = m.cpu.d[1].word()
+    m.charge(28)
+    if passed_d1 == 0 {
+        PROBE_HALF_HEIGHT.write(mut m, 1)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let passed_d4 = m.cpu.d[4].word()
+    m.flags_move(passed_d4)
+    m.cpu.a[4].set_long(LIST_FOR_PLAYER_SWIM_COLLIDE_CORNERS_0198AC)
+    m.charge(84 + 28)
+    if passed_d4 != 0 {
+        m.cpu.a[4].set_long(LIST_FOR_PLAYER_SWIM_COLLIDE_CORNERS_2_0198AC)
+        m.charge(84 + 84 + 70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0198EC)?
+    let at_a4 = m.cpu.a[4].long()
+    let place_04 = at_a4.wrapping_add(4)
+    let word_04 = read_word(mut m, place_04)
+    let place_06 = at_a4.wrapping_add(6)
+    let word_06 = read_word(mut m, place_06)
+    let x = player_object_layout.X.read(mut m, player)
+    let y = player_object_layout.Y.read(mut m, player)
+    let place_18 = at_a4.wrapping_add(0x18)
+    let long_18 = read_long(mut m, place_18)
+    m.cpu.d[1].set_word(word_04.wrapping_add(x))
+    m.cpu.d[2].set_word(word_06.wrapping_add(y))
+    m.cpu.d[7].set_word(0x0D)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.cpu.a[5].set_long(long_18)
+    m.flags_add(word_06, y)
+    m.flags_move(0x0Du16)
+    m.charge(84 + 84 + 84 + 84 + 56 + 56 + 112 + 112)
+    m.call(long_18, 0x01990A)?
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        m.charge(70)
+        return player_swim_collide_corners(mut m)?
+    }
+    let terrain_probe_first_hit_place = TERRAIN_PROBE_FIRST_HIT.address + 2
+    let terrain_probe_first_hit_02 = read_word(mut m, terrain_probe_first_hit_place)
+    let at_a4 = m.cpu.a[4].long()
+    let first_byte = read_byte(mut m, at_a4)
+    m.cpu.d[0].set_byte(first_byte)
+    m.cpu.d[5].set_word(terrain_probe_first_hit_02)
+    m.flags_move(first_byte)
+    m.charge(56 + 84 + 56 + 126)
+    m.call(code.PLAYER_STEP_POSITION_BY_DIRECTION, 0x019918)?
+    let left_in_d5 = m.cpu.d[5].long()
+    m.cpu.z.set(left_in_d5 & 0x4000 == 0)
+    m.charge(70)
+    if left_in_d5 & 0x4000 == 0 {
+        m.charge(70)
+        return player_swim_collide_corners(mut m)?
+    }
+    m.charge(56 + 140)
+    m.call(code.PLAYER_REACH_TILE_DISPATCH, 0x019924)?
+    player_swim_collide_corners(mut m)?
+}

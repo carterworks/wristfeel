@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_540_slide_drop_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    player_object_layout.STATE_FRAMES.write(mut m, PLAYER_OBJECT, 1)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 112)
+    routine_540_slide_end(mut m)?
+}

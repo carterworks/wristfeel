@@ -1,0 +1,46 @@
+namespace game
+
+pub fn linked_part_place_on_body(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let scene_3_moving_state = SCENE_3_MOVING_STATE.read(mut m)
+    level_object.X.write(mut m, object, scene_3_moving_state)
+    let linked_part_y_fixed = read_word(mut m, LINKED_PART_Y_FIXED.address)
+    level_object.Y.write(mut m, object, linked_part_y_fixed)
+    let facing = object_slot.FACING.read(mut m, object)
+    m.flags_move(facing)
+    m.cpu.a[5].set_long(sign_extended(object_03f0_object))
+    m.charge(84 + 140 + 140 + 84)
+    if facing != 0 {
+        m.cpu.a[1].set_long(m.cpu.a[1].long().wrapping_add(4))
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x03BA6C)?
+    let at_a5 = sign_extended(object_03f0_object)
+    let frame = object_slot.FRAME.read(mut m, at_a5)
+    let scaled_frame = frame.to_u16() << 3
+    let at_a1 = m.cpu.a[1].long().wrapping_add(sign_extended(scaled_frame))
+    let first_word = read_word(mut m, at_a1)
+    let flags = object_slot.FLAGS.read(mut m, at_a5)
+    m.cpu.d[0].set_long(first_word.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(28 + 84 + 42 + 42 + 56 + 84 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[0].set_long(negated(first_word).to_u32())
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let first_word = m.cpu.d[0].word()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(first_word))
+    let flags = read_word(mut m, object_slot.FLAGS.of(at_a1))
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(flags))
+    m.cpu.d[0].set_word(flags)
+    m.flags_add(y, flags)
+    m.charge(112 + 84 + 112 + 112)
+    m.rts()
+}

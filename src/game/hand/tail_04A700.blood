@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_244_pull_player_in_end(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let passed_d2 = m.cpu.d[2].word()
+    m.charge(28)
+    if passed_d2 != 0 {
+        m.flags_move(passed_d2)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    level_object.STATE.write(mut m, object, routine_scratch)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    m.flags_add(substate, 4)
+    m.charge(56 + 140 + 112 + 112)
+    m.rts()
+}

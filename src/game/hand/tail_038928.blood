@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_4c4_stomp_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x30))
+    m.flags_add(velocity_y, 0x30)
+    m.charge(140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x038934)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() < state_scratch_b.to_i16() {
+        m.charge(70 + 70)
+        return routine_4c4_touch_and_draw(mut m)?
+    }
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), timer_limit.wrapping_add(4))
+    object_slot.FRAME.write(mut m, object, 7)
+    m.flags_add(timer_limit, 4)
+    m.charge(56 + 112 + 112 + 70)
+    routine_4c4_touch_and_draw(mut m)?
+}

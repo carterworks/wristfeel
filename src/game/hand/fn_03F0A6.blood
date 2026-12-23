@@ -1,0 +1,69 @@
+namespace game
+
+priv const DELAY_FRAMES_BY_DIFFICULTY_LEVEL_03F0A6: u32 = 0x03F85E
+
+pub fn routine_570_state_4c_flicker_to_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F0A6)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 6)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+        let entry = DELAY_FRAMES_BY_DIFFICULTY_LEVEL_03F0A6.wrapping_add(sign_extended(difficulty_level.to_u16()))
+        let listed = read_byte(mut m, entry)
+        object_slot.DELAY_FRAMES.write(mut m, object, listed.to_u16())
+        m.cpu.d[0].set_long(0x13)
+        m.flags_move(0x13u8)
+        m.charge(56 + 112 + 112 + 28 + 84 + 98 + 84 + 56 + 126)
+        m.call(code.PART_OBJECTS_SET_STATE, 0x03F806)?
+        m.charge(140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03F80C)?
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x03F80C)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.charge(140 + 112)
+    if new_delay_frames != 0 {
+        m.flags_sub(delay_frames, 1)
+        m.charge(70)
+        return routine_570_place_animate_and_draw(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let new_x = x.wrapping_add(0x18)
+    let object_03f0_pass_count = OBJECT_03F0_PASS_COUNT.read(mut m)
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(84 + 140 + 56 + 84 + 56 + 84)
+    if object_03f0_pass_count == 0 {
+        m.flags_add(x, 0x18)
+        m.flags_move(object_03f0_pass_count)
+        m.charge(70)
+        return routine_570_dive_from_height_70(mut m)?
+    }
+    let new_x_2 = new_x.wrapping_add(0x0A)
+    m.flags_add(new_x, 0x0A)
+    m.flags_cmp(new_x_2, 0x019A)
+    m.cpu.d[0].set_word(new_x_2)
+    m.charge(56 + 56 + 56)
+    if new_x_2.to_i16() <= 0x019A {
+        m.charge(70)
+        return routine_570_dive_from_height_70(mut m)?
+    }
+    m.cpu.d[0].set_word(0x019A)
+    m.flags_move(0x019Au16)
+    m.charge(56 + 56)
+    routine_570_dive_from_height_70(mut m)?
+}

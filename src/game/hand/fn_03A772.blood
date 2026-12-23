@@ -1,0 +1,34 @@
+namespace game
+
+pub fn routine_590_state_10_throw_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A772)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.charge(56)
+        m.sync(0x03AFEA)?
+        level_object.SUBSTATE.write(mut m, object, 0)
+        object_slot.FRAME.write(mut m, object, 0)
+        ACT_PARAMETER_BYTES.write(mut m, 0xC242_8000)
+        LINKED_PART_OFFSET_X.write(mut m, 0)
+        OBJECT_PROBE_RIGHT_X.write(mut m, 0)
+        object_slot.DELAY_FRAMES.write(mut m, object, 0x14)
+        m.flags_move(0x14u16)
+        m.charge(112 + 112 + 168 + 112 + 112 + 112 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03B016)?
+        let swing_arm_pivot_x = read_byte(mut m, SWING_ARM_PIVOT_X.address)
+        write_byte(mut m, SWING_ARM_PIVOT_X.address, swing_arm_pivot_x | 2)
+        m.charge(140)
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.charge(28 + 84 + 98)
+    m.jump(code.ROUTINE_590_SUBSTATE_00_THROW_WAIT_FOR_BALL.wrapping_add(sign_extended(substate.to_u16())), 0x03B022)
+}

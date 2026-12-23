@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_330_wait_until_player_is_far(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x042DF0)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, substate)
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    level_object.Y.write(mut m, object, state_scratch)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    level_object.X.write(mut m, object, facing)
+    m.flags_move(facing)
+    m.charge(168 + 140 + 112 + 112 + 140 + 140 + 126)
+    m.call(code.ROUTINE_330_PLAYER_FAR_FROM_HOME, 0x042E1A)?
+    if !m.cpu.z.is_set() {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    routine_330_blink_until_taken(mut m)?
+}

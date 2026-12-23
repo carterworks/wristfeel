@@ -1,0 +1,41 @@
+namespace game
+
+priv const VELOCITY_Y_BY_BLINK_MASK: u32 = 0x038CD8
+
+pub fn routine_4c4_knocked_back(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x038C96)?
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, m.cpu.a[0].long())
+    m.flags_move(velocity_x)
+    m.charge(84)
+    if velocity_x.to_i16() < 0 {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_BOUNCE_OFF_WALL_LEFT_04A9CE, 0x038CA2)?
+        m.charge(70)
+    } else {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_BOUNCE_OFF_WALL_RIGHT_04A99E, 0x038CAC)?
+    }
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(84 + 56)
+    if blink_mask.to_i16() >= 7 {
+        level_object.STATE.write(mut m, object, 0x28)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let scaled_blink_mask = blink_mask << 1
+    let entry = VELOCITY_Y_BY_BLINK_MASK.wrapping_add(sign_extended(scaled_blink_mask))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_Y.write(mut m, object, listed)
+    m.cpu.d[0].set_word(scaled_blink_mask)
+    m.flags_add(blink_mask, blink_mask)
+    m.flags_move(listed)
+    m.charge(28 + 154 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x038CCA)?
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.flags_move(1u32)
+    m.charge(196 + 70)
+    m.jump(code.OBJECT_MAP_AND_INTERACT_AND_DRAW, 0x038CD4)
+}

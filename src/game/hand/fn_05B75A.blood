@@ -1,0 +1,24 @@
+namespace game
+
+priv const LIST_FOR_NUMBER_PRINT_LONG_05B75A: u32 = 0x05B770
+
+pub fn level_object_slot_32_draw_blinking_row(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B75A)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 2
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter == 0 {
+        m.charge(70 + 140)
+        m.call(code.NUMBER_PRINT_LONG, 0x05B76E)?
+        m.charge(112)
+        return m.rts()
+    }
+    m.cpu.a[2].set_long(LIST_FOR_NUMBER_PRINT_LONG_05B75A)
+    m.charge(56 + 56 + 140)
+    m.call(code.NUMBER_PRINT_LONG, 0x05B76E)?
+    m.charge(112)
+    m.rts()
+}

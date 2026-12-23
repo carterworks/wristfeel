@@ -1,0 +1,30 @@
+namespace game
+
+priv const SCRIPT_0602CC: u32 = 0x0C6D70
+
+pub fn level_object_slot_40_state_0c_play_cheer(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0602CC)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    m.charge(70 + 140)
+    if flags & 4 == 0 {
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_0602CC)
+        m.flags_move(SCRIPT_0602CC)
+        m.charge(70 + 168 + 70)
+        return level_scene_character_step_animation_and_draw(mut m)?
+    }
+    m.cpu.d[0].set_byte(0x93)
+    m.flags_move(0x93u8)
+    m.charge(56 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x060404)?
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(112 + 140)
+    m.call(code.LEVEL_SCENE_CHARACTER_REQUEST_TILES, 0x06040E)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x06040E)
+}

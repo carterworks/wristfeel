@@ -1,0 +1,83 @@
+namespace game
+
+pub fn routine_1a4_substate_04_fly_until_wall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012714)?
+
+    OBJECT_NEXT_ACTION.write(mut m, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(70 + 140 + 140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_FREE, 0x01273A)?
+    let object = m.cpu.a[0].long()
+    OBJECT_NEXT_ACTION.write(mut m, 0)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.charge(140 + 84)
+    if countdown_reload != 0 {
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, countdown_reload.wrapping_sub(1))
+        m.flags_sub(countdown_reload, 1)
+        m.charge(70 + 112 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0127B4)?
+        return routine_1a4_animate_and_draw(mut m)?
+    }
+    let y = level_object.Y.read(mut m, object)
+    let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.cpu.d[1].set_long(size_b.to_u32())
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[7].set_word(0x0D)
+    m.cpu.a[3].set_long(short_address(SPRITE_SCREEN_X.address))
+    m.charge(56 + 84 + 56 + 56 + 28 + 84 + 84)
+    if velocity_x.to_i16() >= 0 {
+        let x = level_object.X.read(mut m, object)
+        let wide_size_b = size_b.to_u16()
+        m.cpu.d[1].set_long(wide_size_b.wrapping_add(x).to_u32())
+        m.flags_add(wide_size_b, x)
+        m.charge(56 + 84 + 140)
+        m.call(0x01FCEC, 0x01276A)?
+        let object_2 = m.cpu.a[0].long()
+        let left_in_d3 = m.cpu.d[3].word()
+        m.charge(28)
+        if left_in_d3.to_i16() >= 0 {
+            m.flags_move(left_in_d3)
+            m.charge(70 + 140)
+            m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0127B4)?
+            return routine_1a4_animate_and_draw(mut m)?
+        }
+        let left_in_d3 = m.cpu.d[3].word()
+        let x = level_object.X.read(mut m, object_2)
+        level_object.X.write(mut m, object_2, x.wrapping_add(left_in_d3))
+        m.cpu.d[1].set_long(0)
+        m.cpu.d[2].set_word(1)
+        m.flags_add(x, left_in_d3)
+        m.flags_move(1u16)
+        m.charge(56 + 112 + 28 + 56 + 140)
+        m.call(0x048A2C, 0x01277E)?
+        m.charge(84)
+        return m.jump(code.OBJECT_FREE, 0x01277E)
+    }
+    let negative_size_b = negated(size_b.to_u16())
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[1].set_long(negative_size_b.wrapping_add(x).to_u32())
+    m.flags_add(negative_size_b, x)
+    m.charge(70 + 28 + 84 + 140)
+    m.call(code.TERRAIN_PROBE_LEFT, 0x012790)?
+    let object = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        m.flags_move(left_in_d3)
+        m.charge(70 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0127B4)?
+        return routine_1a4_animate_and_draw(mut m)?
+    }
+    let left_in_d3 = m.cpu.d[3].word()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_sub(left_in_d3))
+    m.cpu.d[1].set_long(0)
+    m.cpu.d[2].set_word(1)
+    m.flags_sub(x, left_in_d3)
+    m.flags_move(1u16)
+    m.charge(56 + 112 + 28 + 56 + 140)
+    m.call(0x048A2C, 0x0127A4)?
+    m.charge(84)
+    m.jump(code.OBJECT_FREE, 0x0127A4)
+}

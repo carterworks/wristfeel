@@ -1,0 +1,27 @@
+namespace game
+
+priv const ANIMATIONS_0600E8: u32 = 0x060112
+
+pub fn level_object_slot_38_follow_leader_animated(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_0600E8)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x0600F4)?
+    let object = m.cpu.a[0].long()
+    let at_a2 = m.cpu.a[2].long()
+    let place_20 = at_a2.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    let new_word = word_20.wrapping_add(velocity_x)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    let new_word_2 = word_24.wrapping_add(velocity_y)
+    level_object.X.write(mut m, object, new_word)
+    level_object.Y.write(mut m, object, new_word_2)
+    m.cpu.d[1].set_word(new_word)
+    m.cpu.d[2].set_word(new_word_2)
+    m.flags_add(word_24, velocity_y)
+    m.flags_move(new_word_2)
+    m.charge(84 + 84 + 84 + 84 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x06010C)
+}

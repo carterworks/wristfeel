@@ -1,0 +1,21 @@
+namespace game
+
+pub fn routine_3d4_draw_row(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04FA1A)?
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let at_a2 = m.cpu.a[2].long()
+    let scaled_passed_d2 = m.cpu.d[2].word() << 3
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_word(scaled_passed_d2.wrapping_add(x))
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[5].set_long(0)
+    m.cpu.d[6].set_word(facing)
+    m.cpu.d[7].set_long(1)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(facing)))
+    m.flags_add(scaled_passed_d2, x)
+    m.flags_move(1u32)
+    m.charge(84 + 56 + 28 + 42 + 42 + 84 + 84 + 28 + 28 + 84)
+    m.jump(code.TILEMAP_WRITE_ROW, 0x04FA30)
+}

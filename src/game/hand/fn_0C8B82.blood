@@ -1,0 +1,49 @@
+namespace game
+
+pub fn sound_gate_tick(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8B82)?
+
+    let at_a5 = m.cpu.a[5].long()
+    let gate = sound_channel.GATE.read(mut m, at_a5)
+    m.charge(84)
+    if gate == 0 {
+        m.flags_move(gate)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let new_gate = gate.wrapping_sub(1)
+    sound_channel.GATE.write(mut m, at_a5, new_gate)
+    m.flags_sub(gate, 1)
+    m.charge(56 + 112)
+    if new_gate != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let hold = sound_channel.HOLD.read(mut m, at_a5)
+    m.flags_move(hold)
+    m.charge(56 + 84)
+    if hold != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    sound_channel.FLAGS.write(mut m, at_a5, flags | 2)
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, at_a5)
+    m.flags_move(channel_register)
+    m.charge(84 + 112 + 84)
+    if channel_register.to_i8() < 0 {
+        m.charge(70 + 126)
+        m.call(code.SOUND_PSG_SILENCE_UNLESS_OVERRIDDEN, 0x0C8BB2)?
+        m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(4))
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    sound_channel.FLAGS.write(mut m, at_a5, flags & 0xEF)
+    m.cpu.z.set(flags & 0x10 == 0)
+    m.charge(84 + 112 + 126)
+    m.call(code.SOUND_KEY_OFF, 0x0C8BAA)?
+    m.cpu.a[7].set_long(m.cpu.a[7].long().wrapping_add(4))
+    m.charge(56 + 112)
+    m.rts()
+}

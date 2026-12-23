@@ -1,0 +1,64 @@
+namespace game
+
+priv const ANIMATIONS_05908C: u32 = 0x0594DA
+
+pub fn level_object_slot_50_state_04_wait_then_fly_away(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05908C)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.BLINK_MASK.write(mut m, object, 0x5A)
+        m.charge(84 + 112)
+    } else {
+        m.charge(70)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x05910C)?
+    let y = level_object.Y.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(y, 0x0100)
+    m.charge(112)
+    if y.to_i16() <= 0x0100 {
+        m.cpu.a[1].set_long(ANIMATIONS_05908C)
+        m.charge(84 + 84 + 140)
+        m.call(code.OBJECT_ANIM_UPDATE, 0x059122)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x059122)
+    }
+    m.cpu.d[7].set_long(0x0F)
+    m.cpu.a[2].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.a[3].set_long(short_address(PALETTE_SAVED_COPY))
+    m.flags_move(0x0Fu32)
+    m.charge(70 + 56 + 56 + 28)
+    while true {
+        m.sync(0x059134)?
+        let at_a3 = m.cpu.a[3].long()
+        let item = read_word(mut m, at_a3)
+        let at_a2 = m.cpu.a[2].long()
+        write_word(mut m, at_a2, item)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.cpu.a[3].set_long(at_a3.wrapping_add(2))
+        m.charge(84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(84)
+    m.jump(code.OBJECT_FREE, 0x05913A)
+}

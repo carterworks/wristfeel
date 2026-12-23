@@ -1,0 +1,83 @@
+namespace game
+
+pub fn routine_394_init_with_counterweight(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x044A84)?
+
+    let scene_3_moving_y_place = SCENE_3_MOVING_Y.address + 1
+    write_byte(mut m, scene_3_moving_y_place, 0xFF)
+    m.flags_move(0xFFu8)
+    m.charge(112 + 126)
+    m.call(code.SWING_ARM_INIT_WITH_PARTS, 0x044A8E)?
+    let object = m.cpu.a[0].long()
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[5].long())
+    let at_a4 = sign_extended(next)
+    write_word(mut m, at_a4, 0x0398)
+    let place_3A = at_a4.wrapping_add(0x3A)
+    write_word(mut m, place_3A, object.to_u16())
+    let place_46 = at_a4.wrapping_add(0x46)
+    let word_46 = read_word(mut m, place_46)
+    let at_a5 = sign_extended(word_46)
+    write_word(mut m, at_a5, 0x039C)
+    object_slot.SPRITE_RECORD.write(mut m, at_a5, at_a4.to_u16())
+    let next = object_slot.NEXT.read(mut m, at_a5)
+    let at_a4 = sign_extended(next)
+    write_word(mut m, at_a4, 0x039C)
+    let place_3A = at_a4.wrapping_add(0x3A)
+    write_word(mut m, place_3A, at_a5.to_u16())
+    let place_46 = at_a4.wrapping_add(0x46)
+    let word_46 = read_word(mut m, place_46)
+    let at_a5 = sign_extended(word_46)
+    write_word(mut m, at_a5, 0x039C)
+    let wide_at_a4 = at_a4.to_u16()
+    object_slot.SPRITE_RECORD.write(mut m, at_a5, wide_at_a4)
+    m.cpu.a[4].set_long(at_a4)
+    m.cpu.a[5].set_long(at_a5)
+    m.flags_move(wide_at_a4)
+    m.charge(84 + 84 + 84 + 84 + 84 + 84 + 84 + 84 + 84 + 84 + 84 + 84)
+    m.sync(0x044ABE)?
+    write_word(mut m, VSCROLL_OFFSET_ENABLED.address, 0)
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.cpu.d[0].set_byte(contact_countdown)
+    m.charge(112 + 84 + 56)
+    if contact_countdown == 2 {
+        m.charge(70)
+        return routine_394_swing_end(mut m)?
+    }
+    let shifted_contact_countdown = contact_countdown >> 1
+    m.cpu.x.set(contact_countdown & 1 != 0)
+    m.cpu.d[0].set_byte(shifted_contact_countdown)
+    m.charge(84 + 42 + 14 + 56)
+    if shifted_contact_countdown == 2 {
+        let scene_3_moving_y_place = SCENE_3_MOVING_Y.address + 1
+        write_byte(mut m, scene_3_moving_y_place, 1)
+        m.charge(84 + 112 + 70)
+        return swing_arm_wait_start(mut m)?
+    }
+    let scene_3_moving_y_place = SCENE_3_MOVING_Y.address + 1
+    write_byte(mut m, scene_3_moving_y_place, 2)
+    m.flags_move(2u8)
+    m.charge(70 + 112 + 126)
+    m.call(code.SWING_ARM_PLACE_OBJECT, 0x044AEE)?
+    let swing_arm_pivot_x = SWING_ARM_PIVOT_X.read(mut m)
+    let swing_arm_pivot_y = SWING_ARM_PIVOT_Y.read(mut m)
+    m.cpu.d[1].set_word(swing_arm_pivot_x)
+    m.cpu.d[2].set_word(swing_arm_pivot_y.wrapping_sub(0x90))
+    m.cpu.d[6].set_word(0x3000)
+    m.cpu.d[7].set_word(9)
+    m.flags_sub(swing_arm_pivot_y, 0x90)
+    m.flags_move(9u16)
+    m.charge(84 + 84 + 56 + 56 + 56 + 140)
+    m.call(code.TILEMAP_MARK_RECT_V, 0x044B08)?
+    let swing_arm_pivot_x = SWING_ARM_PIVOT_X.read(mut m)
+    let swing_arm_pivot_y = SWING_ARM_PIVOT_Y.read(mut m)
+    m.cpu.d[1].set_word(swing_arm_pivot_x.wrapping_add(0x10))
+    m.cpu.d[2].set_word(swing_arm_pivot_y.wrapping_sub(0x90))
+    m.cpu.d[6].set_word(0x3000)
+    m.cpu.d[7].set_word(9)
+    m.flags_sub(swing_arm_pivot_y, 0x90)
+    m.flags_move(9u16)
+    m.charge(84 + 56 + 84 + 56 + 56 + 56 + 140)
+    m.call(code.TILEMAP_MARK_RECT_V, 0x044B26)?
+    m.charge(112)
+    m.rts()
+}

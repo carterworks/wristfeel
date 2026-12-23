@@ -1,0 +1,10 @@
+namespace game
+
+pub fn object_touch_hurting_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0380F2)?
+
+    INTERACTION_FLAGS.write(mut m, 0x100001)
+    m.flags_move(0x100001u32)
+    m.charge(196 + 70)
+    m.jump(code.OBJECT_MAP_INTERACT_AND_DRAW, 0x0380FC)
+}

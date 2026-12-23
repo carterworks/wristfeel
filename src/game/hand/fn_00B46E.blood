@@ -1,0 +1,31 @@
+namespace game
+
+pub fn scene_17_script_step_0c_wait_for_scroll_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B46E)?
+
+    let vscroll_offset_step = VSCROLL_OFFSET_STEP.read(mut m)
+    m.cpu.d[0].set_word(vscroll_offset_step)
+    m.charge(70 + 84 + 56)
+    if vscroll_offset_step != 4 {
+        m.flags_cmp(vscroll_offset_step, 4)
+        m.charge(70 + 70)
+        return m.jump(code.CAMERA_UPDATE_PLAYER, 0x00B54C)
+    }
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+    m.cpu.d[0].set_byte(0x7D)
+    m.flags_add(level_script_step, 1)
+    m.flags_move(0x7Du8)
+    m.charge(56 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x00B530)?
+    LEVEL_EFFECT_Y_VELOCITY.write(mut m, 0xFF80)
+    let object_pointer_pair = read_byte(mut m, OBJECT_POINTER_PAIR.address)
+    write_byte(mut m, OBJECT_POINTER_PAIR.address, object_pointer_pair | 1)
+    m.cpu.d[0].set_long(0xFF2000)
+    m.cpu.a[1].set_long(short_address(LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address))
+    m.flags_move(0xFF2000u32)
+    m.charge(112 + 140 + 84 + 56 + 140)
+    m.call(code.DMA_SOURCE_REGISTERS, 0x00B54C)?
+    m.charge(70)
+    m.jump(code.CAMERA_UPDATE_PLAYER, 0x00B54C)
+}

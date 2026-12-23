@@ -1,0 +1,10 @@
+namespace game
+
+pub fn scene_14_script_play_sound(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B138)?
+
+    m.cpu.d[0].set_byte(0x0D)
+    m.flags_move(0x0Du8)
+    m.charge(56)
+    m.jump(0x00B13C, 0x00B138)
+}

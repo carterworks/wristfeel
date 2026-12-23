@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_5ec_aim_at_point(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.SEGMENT_ANGLE_BETWEEN_POSITIONS, 0x03E1CC)?
+    m.cpu.d[3].set_long(0x030000)
+    m.flags_move(0x030000u32)
+    m.charge(84 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x03E1D8)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let shifted_left_in_d1 = m.cpu.d[1].long() >> 8
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    object_slot.VELOCITY_Y.write(mut m, object, shifted_left_in_d1.to_u16())
+    object_slot.FRAME.write(mut m, object, 1)
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    let x_2 = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_sub(x_2)
+    m.flags_sub(x, x_2)
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 112 + 84 + 84)
+    if new_x.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.FRAME.write(mut m, object, 6)
+    m.flags_move(6u8)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_24_interaction_mode_00_drop_nothing(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01DE4C)?
+
+    player_object_layout.STATE.write(mut m, m.cpu.a[0].long(), 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 70)
+    player_grab_animate(mut m)?
+}

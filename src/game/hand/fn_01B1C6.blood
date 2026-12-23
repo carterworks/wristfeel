@@ -1,0 +1,121 @@
+namespace game
+
+pub fn player_state_shooting_star(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01B1C6)?
+
+    let player = m.cpu.a[0].long()
+    let level_frozen = LEVEL_FROZEN.read(mut m)
+    m.flags_move(level_frozen)
+    m.charge(112)
+    if level_frozen != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x01B1D0)?
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.charge(112)
+    if ground_speed >= 0x0600 {
+        let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+        m.flags_move(difficulty_level)
+        m.charge(56 + 84)
+        if difficulty_level == 0 {
+            m.charge(56 + 126)
+            m.call(code.PLAYER_TURN_AIM_TOWARD_PAD, 0x01B1E2)?
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x01B1E2)?
+        let pad1_state = read_byte(mut m, PAD1_STATE.address)
+        let new_pad1_state = pad1_state & 0x70
+        m.flags_move(new_pad1_state)
+        m.cpu.d[0].set_long(new_pad1_state.to_u32())
+        m.charge(28 + 84)
+        if new_pad1_state == 0 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let player = m.cpu.a[0].long()
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.charge(112)
+    if ground_speed.to_i16() > 0x0C00 {
+        player_object_layout.GROUND_SPEED.write(mut m, player, 0x0C00)
+        m.flags_move(0x0C00u16)
+        m.charge(56 + 112 + 140)
+        m.call(code.PLAYER_VELOCITY_FROM_GROUND_SPEED, 0x01B200)?
+    } else {
+        m.charge(70)
+    }
+    let player = m.cpu.a[0].long()
+    player_object_layout.GROUND_SPEED.write(mut m, player, 0)
+    let side_flags = rotating_object.SIDE_FLAGS.read(mut m, player)
+    rotating_object.SIDE_FLAGS.write(mut m, player, side_flags | 2)
+    player_object_layout.STATE.write(mut m, player, 0)
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0x26)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+    m.flags_move(velocity_y)
+    m.charge(112 + 140 + 112 + 112 + 84)
+    if velocity_y.to_i16() < 0 {
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0x23)
+        m.flags_move(0x23u16)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01B222)?
+    let place_58 = player.wrapping_add(0x58)
+    let byte_58 = read_byte(mut m, place_58)
+    write_byte(mut m, place_58, byte_58 & 0xFD)
+    m.cpu.z.set(byte_58 & 2 == 0)
+    m.charge(140)
+    m.sync(0x01B228)?
+    player_object_layout.TERRAIN.write(mut m, player, 5)
+    player_object_layout.TERRAIN_HOLD_FRAMES.write(mut m, player, 0x64)
+    let place_58 = player.wrapping_add(0x58)
+    let byte_58 = read_byte(mut m, place_58)
+    write_byte(mut m, place_58, byte_58 | 1)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xBF)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFE)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+    m.flags_move(velocity_x)
+    m.charge(112 + 112 + 140 + 140 + 140 + 140 + 140 + 84)
+    if velocity_x.to_i16() < 0 {
+        m.charge(56)
+        m.sync(0x01B258)?
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 1)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags | 0x80)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(140 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01B264)?
+    m.charge(126)
+    m.call(code.PLAYER_PUSH_OUT_OF_FLOOR_AND_CEILING, 0x01B268)?
+    let pad1_state = read_byte(mut m, PAD1_STATE.address)
+    m.cpu.d[0].set_byte(pad1_state)
+    let pad1_state_3 = m.cpu.d[0].long()
+    m.flags_move(pad1_state)
+    m.cpu.z.set(pad1_state_3 & 0x10 == 0)
+    m.charge(84 + 70)
+    if pad1_state_3 & 0x10 == 0 {
+        m.charge(56 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01B272)
+    }
+    m.charge(70 + 140)
+    m.call(code.PLAYER_B_PRESS_ACTION, 0x01B27E)?
+    m.charge(84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01B27E)
+}

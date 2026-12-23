@@ -1,0 +1,17 @@
+namespace game
+
+priv const SCRIPT_05FB60: u32 = 0x05FB78
+
+pub fn level_object_slot_30_play_sound_and_show_next_text(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05FB60)?
+
+    m.cpu.d[0].set_byte(0x5D)
+    m.flags_move(0x5Du8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x05FB6A)?
+    LEVEL_SPAWN_STATE.write(mut m, 0)
+    m.cpu.a[4].set_long(SCRIPT_05FB60)
+    m.flags_move(0u8)
+    m.charge(112 + 56 + 70)
+    m.jump(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x05FB74)
+}

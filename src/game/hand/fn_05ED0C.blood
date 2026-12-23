@@ -1,0 +1,17 @@
+namespace game
+
+pub fn level_object_slot_18_state_04_project_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05ED0C)?
+
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let status = object_slot.STATUS.read(mut m, object)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    m.cpu.d[3].set_word(facing)
+    m.cpu.d[4].set_word(state_scratch)
+    m.cpu.d[6].set_word(status)
+    m.cpu.a[2].set_long(sign_extended(sprite_record))
+    m.charge(70 + 84 + 84 + 84 + 84 + 70)
+    level_scene_star_project_and_draw(mut m)?
+}

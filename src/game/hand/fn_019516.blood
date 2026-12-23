@@ -1,0 +1,46 @@
+namespace game
+
+pub fn routine_24_slot_20_swim_pull_to_terrain(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019516)?
+
+    let player = m.cpu.a[0].long()
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
+    m.cpu.z.set(substate & 0x80 == 0)
+    m.charge(70 + 140)
+    if substate & 0x80 != 0 {
+        m.charge(70)
+        return player_swim_pull_to_terrain_step(mut m)?
+    }
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    player_object_layout.LEVEL_FLAG.write(mut m, player, level_flag & 0xF7)
+    player_object_layout.ANIM_LOOKUP_BYTE.write(mut m, player, 0)
+    write_word(mut m, player_object_layout.STATE_FRAMES.of(player), 0)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xBF)
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    write_long(mut m, object_slot.VELOCITY_X.of(player), 0)
+    m.flags_move(0u32)
+    m.charge(56 + 140 + 112 + 112 + 140 + 140 + 168)
+    m.sync(0x01A9B8)?
+    player_object_layout.GROUND_SPEED.write(mut m, player, 0)
+    player_object_layout.TERRAIN.write(mut m, player, 1)
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    OBJECT_POSITION_X.write(mut m, spawn_screen_x)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    OBJECT_POSITION_Y.write(mut m, spawn_screen_y)
+    let move_angle = player_object_layout.MOVE_ANGLE.read(mut m, player)
+    m.flags_cmp(move_angle, 0x40)
+    m.charge(112 + 112 + 168 + 168 + 112)
+    if move_angle != 0x40 {
+        m.charge(70)
+        return player_swim_pull_to_terrain_step(mut m)?
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags ^ 1)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags ^ 0x80)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 140 + 140)
+    player_swim_pull_to_terrain_step(mut m)?
+}

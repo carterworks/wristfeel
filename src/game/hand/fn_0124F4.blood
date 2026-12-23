@@ -1,0 +1,69 @@
+namespace game
+
+priv const SPAWN_ZONES: u32 = 0x01252C
+
+pub fn scene_12_spawn_zones_scan(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0124F4)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[3].set_word(x)
+    m.cpu.d[4].set_word(y)
+    m.cpu.a[2].set_long(SPAWN_ZONES)
+    m.flags_move(y)
+    m.charge(84 + 84 + 56)
+    while true {
+        m.sync(0x012500)?
+        let at_a2 = m.cpu.a[2].long()
+        let first_word = read_word(mut m, at_a2)
+        m.flags_move(first_word)
+        m.charge(84)
+        if first_word.to_i16() < 0 {
+            m.charge(70)
+            break
+        }
+        let x = m.cpu.d[3].word()
+        m.flags_cmp(x, first_word)
+        m.charge(56 + 84)
+        if x.to_i16() < first_word.to_i16() {
+            m.charge(70)
+            break
+        }
+        let place_02 = at_a2.wrapping_add(2)
+        let word_02 = read_word(mut m, place_02)
+        let x = m.cpu.d[3].word()
+        m.flags_cmp(x, word_02)
+        m.charge(56 + 84)
+        if x.to_i16() <= word_02.to_i16() {
+            let place_04 = at_a2.wrapping_add(4)
+            let word_04 = read_word(mut m, place_04)
+            let y = m.cpu.d[4].word()
+            m.flags_cmp(y, word_04)
+            m.charge(56 + 84)
+            if y.to_i16() < word_04.to_i16() {
+                m.cpu.a[2].set_long(at_a2.wrapping_add(0x16))
+                m.charge(70 + 56 + 70)
+                continue
+            }
+            let place_06 = at_a2.wrapping_add(6)
+            let word_06 = read_word(mut m, place_06)
+            let y = m.cpu.d[4].word()
+            m.flags_cmp(y, word_06)
+            m.charge(56 + 84)
+            if y.to_i16() < word_06.to_i16() {
+                m.charge(84 + 126)
+                m.call(0x01264C, 0x012524)?
+                m.cpu.a[2].set_long(m.cpu.a[2].long().wrapping_add(0x16))
+                m.charge(56 + 70)
+                continue
+            }
+            m.charge(70)
+        } else {
+            m.charge(70)
+        }
+        m.cpu.a[2].set_long(at_a2.wrapping_add(0x16))
+        m.charge(56 + 70)
+    }
+    m.charge(112)
+    m.rts()
+}

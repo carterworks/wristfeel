@@ -1,0 +1,47 @@
+namespace game
+
+pub fn player_idle_choose_variant(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01B6F2)?
+
+    let player = m.cpu.a[0].long()
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.charge(84)
+    if state_frames != 0 {
+        player_object_layout.STATE_FRAMES.write(mut m, player, state_frames.wrapping_sub(1))
+        m.flags_sub(state_frames, 1)
+        m.charge(56 + 112)
+    } else {
+        m.flags_move(state_frames)
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.RANDOM_NEXT_A, 0x01B702)?
+    let player = m.cpu.a[0].long()
+    let new_left_in_d0 = m.cpu.d[0].word() & 7
+    let low_byte_of_left_in_d0 = new_left_in_d0.to_u8()
+    m.flags_cmp(low_byte_of_left_in_d0, 7)
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.charge(56 + 56)
+    if low_byte_of_left_in_d0 != 7 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.charge(70 + 84)
+    if state_frames != 0 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    player_object_layout.STATE_FRAMES.write(mut m, player, 6)
+    let value = m.cpu.d[0].long()
+    let swapped = value << 16 | value >> 16
+    let new_swapped = swapped.to_u16() & 3
+    m.cpu.d[1].set_long(swapped)
+    m.cpu.d[0].set_word(new_left_in_d0.wrapping_add(new_swapped))
+    m.cpu.d[1].set_word(new_swapped)
+    m.flags_add(new_left_in_d0, new_swapped)
+    m.charge(56 + 112 + 28 + 28 + 56 + 28 + 112)
+    m.rts()
+}

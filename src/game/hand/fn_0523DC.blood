@@ -1,0 +1,73 @@
+namespace game
+
+priv const COLOURS_0523DC: u32 = 0x052440
+priv const COLOURS_2_0523DC: u32 = 0x0524C0
+
+pub fn routine_694_flash_palette(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0523DC)?
+
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let new_countdown_reload = countdown_reload.wrapping_sub(1)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, new_countdown_reload)
+    m.flags_sub(countdown_reload, 1)
+    m.charge(112)
+    if new_countdown_reload.to_i16() >= 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x7F
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(70 + 84 + 56)
+    if new_frame_counter == 0 {
+        m.cpu.d[0].set_byte(0xAA)
+        m.flags_move(0xAAu8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x0523F8)?
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    let new_timer_limit = timer_limit.wrapping_add(1)
+    m.flags_add(timer_limit, 1)
+    m.flags_cmp(new_timer_limit, 0x0F)
+    m.cpu.d[1].set_byte(new_timer_limit)
+    m.charge(84 + 28 + 56)
+    if new_timer_limit.to_i8() > 0x0F {
+        m.cpu.d[1].set_byte(0xF1)
+        m.flags_move(0xF1u8)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x052408)?
+    let value = m.cpu.d[1].byte()
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), value)
+    m.flags_move(value)
+    m.charge(84)
+    if value == 0 {
+        m.charge(56 + 84)
+        return m.jump(code.RANDOM_NEXT_B, 0x05240E)
+    }
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    m.cpu.d[1].set_byte(timer_limit)
+    m.charge(70 + 84)
+    if timer_limit.to_i8() < 0 {
+        m.cpu.d[1].set_byte(negated(timer_limit))
+        m.flags_sub(0u8, timer_limit)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[7].set_long(0x3F)
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.a[3].set_long(COLOURS_0523DC)
+    m.cpu.a[4].set_long(COLOURS_2_0523DC)
+    m.flags_move(0x3Fu32)
+    m.charge(84 + 84 + 56 + 28 + 140)
+    m.call(code.PALETTE_BLEND_COLORS, 0x05243E)?
+    m.charge(112)
+    m.rts()
+}

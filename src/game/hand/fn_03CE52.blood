@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_5d8_state_3c_defeated_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03CE52)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        level_object.SUBSTATE.write(mut m, object, 0)
+        object_slot.STATE_SCRATCH.write(mut m, object, 0xB4)
+        OBJECT_LIMIT_X_MIN.write(mut m, 0x0290)
+        LEVEL_SCRIPT_STATE.write(mut m, 0x1C)
+        m.charge(56 + 112 + 112 + 112 + 140)
+    } else {
+        m.charge(70)
+    }
+    PLAYER_NEAR_DISABLED.write(mut m, 1)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_byte(substate)
+    let new_substate = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_substate)
+    m.flags_move(new_substate)
+    m.charge(112 + 84 + 56 + 98)
+    m.jump(code.ROUTINE_5D8_SUBSTATE_00_DEFEATED_SHAKE.wrapping_add(sign_extended(new_substate)), 0x03D654)
+}

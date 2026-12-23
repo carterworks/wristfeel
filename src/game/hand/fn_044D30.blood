@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_388_substate_04_follow_arm(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x044D30)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let x = level_object.X.read(mut m, at_a1)
+    let y = level_object.Y.read(mut m, at_a1)
+    let swing_arm_tip_x = SWING_ARM_TIP_X.read(mut m)
+    let new_x = x.wrapping_add(swing_arm_tip_x)
+    let swing_arm_tip_y = SWING_ARM_TIP_Y.read(mut m)
+    let new_y = y.wrapping_add(swing_arm_tip_y)
+    level_object.X.write(mut m, object, new_x)
+    level_object.Y.write(mut m, object, new_y)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let passed_d6 = m.cpu.d[6].byte()
+    m.flags_add(y, swing_arm_tip_y)
+    m.flags_move(passed_d6)
+    m.cpu.d[1].set_word(new_x)
+    m.cpu.d[2].set_word(new_y)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[6].set_long(sign_extended(sprite_record))
+    m.charge(70 + 84 + 84 + 84 + 84 + 84 + 84 + 84 + 84 + 28)
+    if passed_d6 != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x044D92)
+    }
+    m.charge(70 + 112)
+    m.rts()
+}

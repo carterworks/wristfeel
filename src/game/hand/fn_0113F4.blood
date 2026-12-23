@@ -1,0 +1,16 @@
+namespace game
+
+pub fn scene_palette_update_slot_04_scene_5(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0113F4)?
+
+    let scene_2_step = SCENE_2_STEP.read(mut m)
+    let scaled_scene_2_step = scene_2_step << 1
+    let scaled_scene_2_step_2 = scaled_scene_2_step << 1
+    let target = code.SCENE_2_STEP_RECOLOUR_LISTED_OBJECTS.wrapping_add(sign_extended(scaled_scene_2_step_2))
+    m.cpu.d[0].set_word(scaled_scene_2_step_2)
+    m.flags_add(scaled_scene_2_step, scaled_scene_2_step)
+    m.charge(84 + 28 + 28 + 154)
+    m.call(target, 0x011400)?
+    m.charge(112)
+    m.rts()
+}
