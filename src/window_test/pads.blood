@@ -30,7 +30,7 @@ pub extern service Library {
     fn quit_part(parts: u32) = "SDL_QuitSubSystem"
     fn attach(description: Description) -> i32 = "SDL_JoystickAttachVirtualEx"
     fn detach(joystick: i32) -> i32 = "SDL_JoystickDetachVirtual"
-    fn open(joystick: i32) -> std.ffi.MutPtr<u8> = "SDL_JoystickOpen"
+    fn open(joystick: i32) -> Option<std.ffi.MutPtr<u8>> = "SDL_JoystickOpen"
     fn close(joystick: std.ffi.MutPtr<u8>) = "SDL_JoystickClose"
     fn set_button(joystick: std.ffi.MutPtr<u8>, button: i32, is_down: u8) -> i32 = "SDL_JoystickSetVirtualButton"
     fn set_axis(joystick: std.ffi.MutPtr<u8>, axis: i32, place: i16) -> i32 = "SDL_JoystickSetVirtualAxis"
@@ -55,8 +55,8 @@ pub struct Pad {
 priv fn plug_in_kind(description: Description) -> Pad needs { Library, native.System } {
     let index = Library.attach(description)
     let joystick = Library.open(index)
-    if index < 0 || joystick.is_null() { window_test.cases.stop("cannot plug in a virtual joystick") }
-    Pad { index, joystick }
+    if joystick.is_none() { window_test.cases.stop("cannot plug in a virtual joystick") }
+    Pad { index, joystick: joystick ?? std.ffi.MutPtr.null() }
 }
 
 pub fn Pad.plug_in(name: std.ffi.CStr) -> Pad needs { Library, native.System } {

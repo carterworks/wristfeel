@@ -128,13 +128,14 @@ pub extern service Library {
     fn ticks_per_second() -> u64 = "SDL_GetPerformanceFrequency"
     fn sleep(milliseconds: u32) = "SDL_Delay"
 
-    fn create_window(title: std.ffi.CStr, x: i32, y: i32, width: i32, height: i32, flags: u32) -> std.ffi.MutPtr<u8>
-        = "SDL_CreateWindow"
+    fn create_window(title: std.ffi.CStr, x: i32, y: i32, width: i32, height: i32, flags: u32)
+        -> Option<std.ffi.MutPtr<u8>> = "SDL_CreateWindow"
     fn destroy_window(screen: std.ffi.MutPtr<u8>) = "SDL_DestroyWindow"
     fn window_flags(screen: std.ffi.MutPtr<u8>) -> u32 = "SDL_GetWindowFlags"
     fn set_fullscreen(screen: std.ffi.MutPtr<u8>, flags: u32) -> i32 = "SDL_SetWindowFullscreen"
 
-    fn create_renderer(screen: std.ffi.MutPtr<u8>, driver: i32, flags: u32) -> std.ffi.MutPtr<u8> = "SDL_CreateRenderer"
+    fn create_renderer(screen: std.ffi.MutPtr<u8>, driver: i32, flags: u32) -> Option<std.ffi.MutPtr<u8>>
+        = "SDL_CreateRenderer"
     fn destroy_renderer(renderer: std.ffi.MutPtr<u8>) = "SDL_DestroyRenderer"
     fn set_logical_size(renderer: std.ffi.MutPtr<u8>, width: i32, height: i32) -> i32 = "SDL_RenderSetLogicalSize"
     fn set_colour(renderer: std.ffi.MutPtr<u8>, red: u8, green: u8, blue: u8, alpha: u8) -> i32
@@ -145,7 +146,7 @@ pub extern service Library {
     fn present(renderer: std.ffi.MutPtr<u8>) = "SDL_RenderPresent"
 
     fn create_texture(renderer: std.ffi.MutPtr<u8>, format: u32, access: i32, width: i32, height: i32)
-        -> std.ffi.MutPtr<u8> = "SDL_CreateTexture"
+        -> Option<std.ffi.MutPtr<u8>> = "SDL_CreateTexture"
     fn destroy_texture(texture: std.ffi.MutPtr<u8>) = "SDL_DestroyTexture"
     fn update_texture(texture: std.ffi.MutPtr<u8>, place: Option<Rectangle>, @ptr lines: [[u32; 320]], row_bytes: i32)
         -> i32 = "SDL_UpdateTexture"
@@ -157,7 +158,7 @@ pub extern service Library {
     fn joystick_name(joystick: i32) -> Option<std.ffi.CStr> = "SDL_JoystickNameForIndex"
     fn joystick_id(joystick: i32) -> i32 = "SDL_JoystickGetDeviceInstanceID"
     fn is_controller(joystick: i32) -> i32 = "SDL_IsGameController"
-    fn open_controller(joystick: i32) -> std.ffi.MutPtr<u8> = "SDL_GameControllerOpen"
+    fn open_controller(joystick: i32) -> Option<std.ffi.MutPtr<u8>> = "SDL_GameControllerOpen"
     fn close_controller(controller: std.ffi.MutPtr<u8>) = "SDL_GameControllerClose"
     fn is_attached(controller: std.ffi.MutPtr<u8>) -> i32 = "SDL_GameControllerGetAttached"
     fn joystick_of(controller: std.ffi.MutPtr<u8>) -> std.ffi.MutPtr<u8> = "SDL_GameControllerGetJoystick"
@@ -219,13 +220,13 @@ pub fn Screen.open(title: std.ffi.CStr, scale: i32) -> Screen needs { Library } 
     let width = PICTURE_WIDTH.wrapping_mul(scale)
     let height = PICTURE_HEIGHT.wrapping_mul(scale)
     let screen = Library.create_window(title, CENTERED, CENTERED, width, height, RESIZABLE)
-    if screen.is_null() { fail NoScreen { function: "SDL_CreateWindow" } }
+        ?? fail NoScreen { function: "SDL_CreateWindow" }
     let renderer = Library.create_renderer(screen, -1, ACCELERATED)
-    if renderer.is_null() { renderer = Library.create_renderer(screen, -1, SOFTWARE) }
-    if renderer.is_null() { fail NoScreen { function: "SDL_CreateRenderer" } }
+        ?? Library.create_renderer(screen, -1, SOFTWARE)
+        ?? fail NoScreen { function: "SDL_CreateRenderer" }
     let _ = Library.set_logical_size(renderer, PICTURE_WIDTH, PICTURE_HEIGHT)
     let texture = Library.create_texture(renderer, XRGB_8888, STREAMING, PICTURE_WIDTH, PICTURE_HEIGHT)
-    if texture.is_null() { fail NoScreen { function: "SDL_CreateTexture" } }
+        ?? fail NoScreen { function: "SDL_CreateTexture" }
     Screen { screen, renderer, texture }
 }
 
@@ -298,8 +299,8 @@ pub fn joystick_name(joystick: i32) -> Option<str> needs { Library, Memory } { t
 pub struct Controller { controller: std.ffi.MutPtr<u8> }
 
 pub fn Controller.open(joystick: i32) -> Option<Controller> needs { Library } {
-    let controller = Library.open_controller(joystick)
-    if controller.is_null() { .None } else { .Some(Controller { controller }) }
+    let .Some(controller) = Library.open_controller(joystick) else { return .None }
+    .Some(Controller { controller })
 }
 
 pub fn Controller.close(controller: Controller) needs { Library } { Library.close_controller(controller.controller) }
