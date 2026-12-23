@@ -36,7 +36,7 @@ When the game stops at a trap, a jump target is missing from `db/`:
 - Nothing in the game interprets ROM or RAM bytes as instructions at run time.
 - Never copy emulator source into `src/`.
 - Never weaken or dodge a check to get it to pass: no comment that silences it, no raised limit in
-  `tools/src/limits.rs`. Only the owner changes those.
+  `tools/dev/limits.blood`. Only the owner changes those.
 - One change is one short branch off `main` and one pull request. Once it is merged, delete its branch and worktree.
   There is no second long-lived branch.
 - Replace, don't add beside: the old way goes in the same pull request as the new one.

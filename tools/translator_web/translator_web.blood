@@ -1,0 +1,35 @@
+/// The translator in the browser.
+namespace translator_web
+
+pub extern service Page {
+    /// Gives the page the game's module, or the text that says why there is none.
+    fn finish(is_translated: i32, result: [u8]) = "page_finish_translation"
+}
+
+/// The texts of [[translator.DATABASE_FILES]], from a file that holds name after text after name, each ended by a zero.
+priv fn database(file: [u8]) -> translator.Database fails { translator.Error } {
+    let text = std.text.from_utf8_slice(file) catch {
+        std.Malformed { .. } => fail translator.Error { message: "the database is not UTF-8" }
+    }
+    let parts = text.split("\0")
+    let texts: Vec<str> = []
+    for name in translator.DATABASE_FILES {
+        let place = parts.index_of(name) ?? parts.len()
+        if place + 1 >= parts.len() { fail translator.Error { message: "$name is not in the database" } }
+        texts.push(parts[place + 1].clone())
+    }
+    translator.Database.from_texts(texts)
+}
+
+priv fn game(rom: [u8], database_file: [u8]) -> Vec<u8> fails { translator.Error } {
+    translator.ristar_module(rom, database(database_file)?)?
+}
+
+@export("translate_rom")
+pub fn translate_rom(rom: [u8], database_file: [u8]) needs { Page } {
+    let result = try game(rom, database_file)
+    match move result {
+        .Ok(game) => Page.finish(1, game)
+        .Err(error) => Page.finish(0, error.message)
+    }
+}

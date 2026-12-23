@@ -1,0 +1,57 @@
+/// The browser page as the host of the game.
+namespace web
+
+priv const EXIT_QUIT: i32 = 0
+priv const EXIT_TRAP: i32 = 3
+
+/// What the page asked for, in a box whose handle the console carries.
+@derive(Copy)
+priv struct Run {
+    /// The run ends after so many frames; 0 is no limit.
+    frame_limit: u32
+    /// Prints the checksums of the last frame, which the page's tests read.
+    prints_checksums: bool
+}
+
+/// Where the translated code keeps the console.
+pub extern service Console {
+    /// How much room there is for the console.
+    fn machine_bytes() -> u32 = "m68k_machine_bytes"
+}
+
+/// Starts the game in the console, which must be zero. It ends in `Page.exit`.
+@export("start_game")
+pub fn start_game(mut m: game.Machine, rom: [u8], frame_limit: u32, prints_checksums: i32)
+    needs { Page, Console, game.Game, platform.Host, platform.m68k.Code, platform.ForTheGame } {
+    assert std.mem.size_of<game.Machine>() <= Console.machine_bytes().to_u64()
+    platform.offer_to_game()
+    m.rom_size = std.num.min(rom.len(), game.ROM_SPACE.to_u64()).to_u32()
+    for place in 0..m.rom_size { m.rom[place] = rom[place] }
+    m.program = std.hot.box_new(Run { frame_limit, prints_checksums: prints_checksums != 0 })
+    m.prepare()
+    m.reset()
+    platform.m68k.start(mut m)
+}
+
+@c_fn("host_buttons")
+pub fn buttons(mut m: game.Machine, player: u32) -> u32 needs { Page } { Page.buttons(player, m.frames_done) }
+
+@c_fn("host_finish_frame")
+pub fn finish_frame(mut m: game.Machine) needs { Page } {
+    m.vdp.picture.blank_margins()
+    Page.play(m.board.samples[..m.board.sample_count])
+    Page.present(m.vdp.picture.frame, m.vdp.picture.width(), m.frames_done)
+    Page.wait_for_next_frame()
+    let run = std.hot.box_take<Run>(m.program)
+    std.hot.box_put(m.program, run)
+    let is_over = run.frame_limit > 0 && m.frames_done + 1 >= run.frame_limit
+    if !is_over && Page.wants_to_quit() == 0 { return }
+    if run.prints_checksums { Page.print(platform.hashes.line(m)) }
+    Page.exit(EXIT_QUIT)
+}
+
+@c_fn("host_stop")
+pub fn stop(mut _m: game.Machine, line: [u8]) needs { Page } {
+    Page.print_error(line)
+    Page.exit(EXIT_TRAP)
+}
