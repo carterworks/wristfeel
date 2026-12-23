@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_244_carry_down_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let first_byte = read_byte(mut m, SAVED_CAMERA_Y.address)
+    m.cpu.a[3].set_long(short_address(SAVED_CAMERA_Y.address))
+    m.charge(56 + 84)
+    if first_byte != 3 {
+        level_object.STATE.write(mut m, object, 4)
+        write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 112 + 70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A644)
+    }
+    let frame_step_controller_phase = FRAME_STEP_CONTROLLER_PHASE.read(mut m)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let target = code.ROUTINE_244_STATE_00_OPEN.wrapping_add(sign_extended(substate.to_u16()))
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.a[1].set_long(sign_extended(frame_step_controller_phase))
+    m.flags_move(substate)
+    m.charge(70 + 56 + 56 + 28 + 84 + 154)
+    m.call(target, 0x04A644)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A644)
+}

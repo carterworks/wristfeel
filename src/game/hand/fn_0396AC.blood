@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_4c8_state_68_follow_leader(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0396AC)?
+
+    let object = m.cpu.a[0].long()
+    let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x0F
+    let decompressor_saved_context_0F = read_byte(mut m, decompressor_saved_context_place)
+    m.charge(70 + 84)
+    if decompressor_saved_context_0F.to_i8() < 0 {
+        level_object.STATE.write(mut m, object, 0x18)
+        m.flags_move(0x18u8)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A576)
+    }
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let at_a1 = sign_extended(countdown_reload)
+    let x = level_object.X.read(mut m, at_a1)
+    let y = level_object.Y.read(mut m, at_a1)
+    let new_y = y.wrapping_add(0xFFFC)
+    level_object.X.write(mut m, object, x)
+    level_object.Y.write(mut m, object, new_y)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(new_y)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(y, 0xFFFC)
+    m.flags_move(new_y)
+    m.charge(84 + 84 + 84 + 84 + 56 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A56A)
+}

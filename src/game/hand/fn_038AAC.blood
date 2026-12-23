@@ -1,0 +1,44 @@
+namespace game
+
+pub fn routine_4c4_slot_0c_hop_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x038AAC)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(56 + 70)
+        return routine_4c4_held_start(mut m)?
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x30))
+    m.flags_add(velocity_y, 0x30)
+    m.charge(70 + 140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x038B2C)?
+    m.charge(126)
+    m.call(code.ROUTINE_4C4_BOUNCE_AT_BOUNDS, 0x038B30)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    m.flags_cmp(y, state_scratch_b)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() < state_scratch_b.to_i16() {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_LAND_ON_FLOOR, 0x038B40)?
+        if m.cpu.z.is_set() {
+            m.charge(70 + 70)
+            return routine_4c4_touch_and_draw(mut m)?
+        }
+        m.charge(56)
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    object_slot.FRAME.write(mut m, object, 4)
+    level_object.STATE.write(mut m, object, 4)
+    m.charge(112 + 112 + 112 + 70)
+    routine_4c4_touch_and_draw(mut m)?
+}

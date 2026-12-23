@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_160_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04C880)?
+
+    let object = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    let facing = read_word(mut m, object_slot.FACING.of(at_a1))
+    level_object.X.write(mut m, object, facing)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, at_a1)
+    level_object.Y.write(mut m, object, state_scratch_b)
+    object_slot.ANIMATION.write(mut m, object, 4)
+    object_slot.TILE_BASE.write(mut m, object, 0x2518)
+    let subphase = level_object.SUBPHASE.read(mut m, at_a1)
+    m.flags_move(subphase)
+    m.cpu.d[0].set_word(0xE880)
+    m.charge(70 + 140 + 140 + 112 + 56 + 112 + 84)
+    if subphase != 0 {
+        object_slot.TILE_BASE.write(mut m, object, 0x2520)
+        m.cpu.d[0].set_word(0xE8A0)
+        m.flags_move(0xE8A0u16)
+        m.charge(56 + 112 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04CA70)?
+    object_slot.SPRITE_RECORD.write(mut m, object, m.cpu.d[0].word())
+    m.charge(84 + 70)
+    routine_168_init_body(mut m)?
+}

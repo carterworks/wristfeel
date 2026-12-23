@@ -1,0 +1,14 @@
+namespace game
+
+priv const BRANCHES_BY_STATE_00FB9A: u32 = 0xFBA8
+
+pub fn routine_654_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00FB9A)?
+
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(state.to_u32())
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(state)
+    m.charge(56 + 28 + 84 + 98)
+    m.jump(BRANCHES_BY_STATE_00FB9A.wrapping_add(sign_extended(state.to_u16())), 0x00FBA4)
+}

@@ -1,0 +1,29 @@
+namespace game
+
+pub fn level_object_slot_22_state_08_wait_until_chosen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05D542)?
+
+    let object = m.cpu.a[0].long()
+    let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
+    let level_scene_offset_source_object = read_byte(mut m, LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address)
+    m.cpu.d[0].set_byte(countdown)
+    m.charge(70 + 84 + 84)
+    if countdown == level_scene_offset_source_object {
+        m.flags_cmp(countdown, level_scene_offset_source_object)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05D5F0)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, velocity_x << 1)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    let scaled_velocity_y = velocity_y << 1
+    object_slot.VELOCITY_Y.write(mut m, object, scaled_velocity_y)
+    object_slot.BLINK_MASK.write(mut m, object, 0x14)
+    m.cpu.d[1].set_word(scaled_velocity_y)
+    m.flags_add(velocity_y, velocity_y)
+    m.flags_move(0x14u16)
+    m.charge(56 + 112 + 84 + 28 + 84 + 84 + 28 + 84 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05D5F0)
+}

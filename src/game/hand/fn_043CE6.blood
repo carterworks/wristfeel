@@ -1,0 +1,49 @@
+namespace game
+
+pub fn routine_658_state_08_flicker_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x043CE6)?
+
+    m.charge(70 + 126)
+    m.call(0x043F90, 0x043D40)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(112)
+    if flags & 2 == 0 {
+        object_slot.FLAGS.write(mut m, object, flags | 2)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(56 + 140 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x043D4E)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.flags_sub(blink_mask, 1)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x043D5A)
+    }
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let new_timer_limit = timer_limit.wrapping_sub(1)
+    m.cpu.d[0].set_word(new_timer_limit)
+    m.charge(70 + 84 + 28)
+    if new_timer_limit.to_i16() < 0 {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+        m.flags_add(state, 4)
+        m.cpu.z.set(flags & 2 == 0)
+        m.charge(70 + 112 + 140 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x043D86)
+    }
+    object_slot.BLINK_MASK.write(mut m, object, new_timer_limit)
+    object_slot.TIMER_LIMIT.write(mut m, object, new_timer_limit)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    m.flags_sub(timer_limit, 1)
+    m.flags_move(new_timer_limit)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(56 + 84 + 84 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x043D76)
+}

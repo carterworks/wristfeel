@@ -1,0 +1,35 @@
+namespace game
+
+pub fn routine_260_state_04_ride_until_limit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0430C0)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, at_a1)
+    object_slot.VELOCITY_X.write(mut m, object, velocity_x)
+    let place_13 = object.wrapping_add(0x13)
+    let byte_13 = read_byte(mut m, place_13)
+    let place_13 = at_a1.wrapping_add(0x13)
+    let byte_13_2 = read_byte(mut m, place_13)
+    let new_byte = byte_13.wrapping_add(byte_13_2)
+    let y = level_object.Y.read(mut m, object)
+    let y_2 = level_object.Y.read(mut m, at_a1)
+    let new_y = y.wrapping_sub(y_2)
+    let limit = new_byte.to_u16()
+    m.cpu.d[0].set_long(new_byte.to_u32())
+    m.cpu.d[1].set_word(new_y)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 28 + 84 + 140 + 84 + 84 + 84 + 84 + 28)
+    if new_y.to_i16() < limit.to_i16() {
+        m.flags_sub(y, y_2)
+        m.flags_cmp(new_y, limit)
+        m.charge(70 + 70)
+        return m.jump(code.OBJECT_MOVE_MAP_AND_DRAW, 0x043126)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(56 + 112 + 70)
+    m.jump(code.OBJECT_MOVE_MAP_AND_DRAW, 0x043126)
+}

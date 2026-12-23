@@ -1,0 +1,17 @@
+namespace game
+
+pub fn player_landing_tile_dispatch_spring_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+    object_slot.VELOCITY_Y.write(mut m, player, 0xF080)
+    object_slot.VELOCITY_X.write(mut m, player, 0)
+    player_object_layout.ANIMATION_HOLD_FRAMES.write(mut m, player, 0xFF)
+    object_slot.ANIMATION.write(mut m, player, 0x1A)
+    m.cpu.d[0].set_byte(0x9F)
+    m.flags_move(0x9Fu8)
+    m.charge(140 + 112 + 112 + 112 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x015C7C)?
+    m.charge(84)
+    m.jump(code.OBJECT_ANIMATION_RESTART, 0x015C7C)
+}

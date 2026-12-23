@@ -1,0 +1,23 @@
+namespace game
+
+priv const SCRIPT_04CFCC: u32 = 0x1F9C72
+
+pub fn routine_644_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04CFCC)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_04CFCC)
+    object_slot.LAYER.write(mut m, object, 2)
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    level_object.Y.write(mut m, object, gameplay_shared_value)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(3))
+    object_slot.ANIMATION.write(mut m, object, 0)
+    object_slot.TILE_BASE.write(mut m, object, 0x66AE)
+    m.flags_add(y, 3)
+    m.flags_move(0x66AEu16)
+    m.charge(112 + 168 + 112 + 140 + 112 + 112 + 112 + 112)
+    m.rts()
+}

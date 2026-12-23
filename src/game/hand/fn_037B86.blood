@@ -1,0 +1,81 @@
+namespace game
+
+priv const LISTED_BY_FRAME: u32 = 0x037BDA
+priv const LISTED_BY_FRAME_2: u32 = 0x037BDC
+
+pub fn guard_object_touch_and_draw_offset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037B86)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, y)
+    let place_before_2 = place_before.wrapping_sub(2)
+    write_word(mut m, place_before_2, x)
+    let frame = object_slot.FRAME.read(mut m, object)
+    let wide_frame = frame.to_u16()
+    let scaled_frame = wide_frame << 2
+    let entry = LISTED_BY_FRAME.wrapping_add(sign_extended(scaled_frame))
+    let listed = read_word(mut m, entry)
+    let entry = LISTED_BY_FRAME_2.wrapping_add(sign_extended(scaled_frame))
+    let listed_2 = read_word(mut m, entry)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_long(scaled_frame.to_u32())
+    m.cpu.d[1].set_word(listed)
+    m.cpu.d[2].set_word(listed_2)
+    m.cpu.a[7].set_long(place_before_2)
+    m.charge(84 + 84 + 56 + 56 + 28 + 84 + 42 + 28 + 98 + 98 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[1].set_word(negated(listed))
+        m.flags_sub(0u16, listed)
+        m.charge(56 + 28)
+    } else {
+        m.cpu.x.set(wide_frame >> 14 & 1 != 0)
+        m.flags_move(listed_2)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x037BAC)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(112)
+    if flags & 0x40 != 0 {
+        m.cpu.d[2].set_word(negated(listed_2))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let routine = object_slot.ROUTINE.read(mut m, object)
+    m.charge(84)
+    if routine.to_i16() >= 0x02EC {
+        let listed = m.cpu.d[1].word()
+        let listed_4 = m.cpu.d[2].word()
+        m.cpu.d[1].set_word((listed.to_i16() >> 1).to_u16())
+        m.cpu.d[2].set_word((listed_4.to_i16() >> 1).to_u16())
+        m.charge(56 + 42 + 14 + 42 + 14)
+    } else {
+        m.charge(70)
+    }
+    let listed = m.cpu.d[1].word()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(listed))
+    let listed = m.cpu.d[2].word()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(listed))
+    m.flags_add(y, listed)
+    m.charge(112 + 112 + 126)
+    m.call(code.OBJECT_MAP_INTERACT_AND_DRAW, 0x037BCC)?
+    let object = m.cpu.a[0].long()
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let next = at_a7.wrapping_add(2)
+    let saved_2 = read_word(mut m, next)
+    level_object.X.write(mut m, object, saved)
+    level_object.Y.write(mut m, object, saved_2)
+    m.cpu.d[0].set_long(sign_extended(saved))
+    m.cpu.d[1].set_long(sign_extended(saved_2))
+    m.cpu.a[7].set_long(next.wrapping_add(2))
+    m.flags_move(saved_2)
+    m.charge(56 + 84 + 84 + 84 + 112)
+    m.rts()
+}

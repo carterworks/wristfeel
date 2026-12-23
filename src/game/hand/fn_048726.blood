@@ -1,0 +1,29 @@
+namespace game
+
+priv const ANIMATIONS_048726: u32 = 0x0487B8
+
+pub fn routine_18c_play_once(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x048726)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.ANIMATION.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.flags_move(0u16)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112 + 112)
+    if flags & 4 != 0 {
+        level_object.STATE.write(mut m, object, 1)
+        m.flags_move(1u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x048746)?
+    m.cpu.a[1].set_long(ANIMATIONS_048726)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x048752)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x048752)
+}

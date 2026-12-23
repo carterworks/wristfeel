@@ -1,0 +1,47 @@
+namespace game
+
+priv const SCRIPT_038112: u32 = 0x1F6A60
+priv const FRAME_BY_SUBSTATE: u32 = 0x038166
+priv const VELOCITY_X_BY_SUBSTATE_038112: u32 = 0x03816A
+priv const VELOCITY_Y_BY_SUBSTATE_038112: u32 = 0x03816C
+
+pub fn routine_4b0_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x038112)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_038112)
+    object_slot.TILE_BASE.write(mut m, object, 0x642C)
+    object_slot.LAYER.write(mut m, object, 2)
+    object_slot.ANIMATION.write(mut m, object, 6)
+    m.flags_move(6u16)
+    m.charge(168 + 112 + 112 + 112 + 140)
+    m.call(code.OBJECT_STOP_MOTION, 0x038132)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(0x10))
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 3)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_add(y, 0x10)
+    m.flags_move(substate)
+    m.charge(140 + 112 + 112 + 112 + 28 + 84)
+    m.sync(0x038150)?
+    let entry = FRAME_BY_SUBSTATE.wrapping_add(sign_extended(substate.to_u16()))
+    let listed = read_byte(mut m, entry)
+    object_slot.FRAME.write(mut m, object, listed)
+    let wide_substate = substate.to_u16()
+    let scaled_substate = wide_substate << 2
+    let entry = VELOCITY_X_BY_SUBSTATE_038112.wrapping_add(sign_extended(scaled_substate))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_X.write(mut m, object, listed)
+    let entry = VELOCITY_Y_BY_SUBSTATE_038112.wrapping_add(sign_extended(scaled_substate))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_Y.write(mut m, object, listed)
+    m.cpu.d[0].set_long(scaled_substate.to_u32())
+    m.cpu.x.set(wide_substate >> 14 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(154 + 42 + 28 + 154 + 154 + 112)
+    m.rts()
+}

@@ -1,0 +1,68 @@
+namespace game
+
+pub fn routine_65c_state_08_wait_while_shown(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01035E)?
+
+    m.charge(70 + 126)
+    m.call(code.OBJECT_BLINK_UPDATE, 0x0103DC)?
+    m.charge(140)
+    m.call(code.OBJECT_DRAW_LIST_ADD, 0x0103E2)?
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.charge(84)
+    if countdown_reload != 0 {
+        let countdown = object_slot.COUNTDOWN.read(mut m, object)
+        let new_countdown = countdown.wrapping_sub(1)
+        object_slot.COUNTDOWN.write(mut m, object, new_countdown)
+        m.flags_sub(countdown, 1)
+        m.charge(56 + 112)
+        if new_countdown.to_i16() >= 0 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        let at_a2 = sign_extended(sprite_record)
+        let first_byte = read_byte(mut m, at_a2)
+        m.flags_move(first_byte)
+        m.cpu.a[2].set_long(at_a2)
+        m.charge(70 + 84 + 56)
+        if first_byte == 0 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    }
+    let at_a2 = m.cpu.a[2].long()
+    let first_byte = read_byte(mut m, at_a2)
+    m.flags_cmp(first_byte, 7)
+    m.charge(84)
+    if first_byte == 7 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x01042C)
+    }
+    m.charge(84)
+    m.sync(0x010402)?
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.VELOCITY_X.write(mut m, object, 0x0800)
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.charge(112 + 112 + 84 + 56)
+    if x.to_i16() >= 0xA0 {
+        object_slot.VELOCITY_X.write(mut m, object, 0xF800)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    let shifted_velocity_x = (velocity_x.to_i16() >> 3).to_u16()
+    let new_velocity_x = shifted_velocity_x.wrapping_add(0xA0)
+    object_slot.TIMER_LIMIT.write(mut m, object, new_velocity_x)
+    m.cpu.d[1].set_word(new_velocity_x)
+    m.flags_add(shifted_velocity_x, 0xA0)
+    m.flags_move(new_velocity_x)
+    m.charge(84 + 42 + 42 + 56 + 84 + 112)
+    m.rts()
+}

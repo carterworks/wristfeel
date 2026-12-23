@@ -1,0 +1,11 @@
+namespace game
+
+pub fn scene_15_script_advance_first_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B2AA)?
+
+    let state = player_object_layout.STATE.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[0].set_byte(state)
+    m.flags_move(state)
+    m.charge(84)
+    m.jump(code.SCENE_15_SCRIPT_ADVANCE_SECOND_STEP, 0x00B2AA)
+}

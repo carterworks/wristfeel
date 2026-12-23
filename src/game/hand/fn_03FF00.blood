@@ -1,0 +1,52 @@
+namespace game
+
+priv const ANIMATIONS_03FF00: u32 = 0x04018E
+
+pub fn routine_574_state_30_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03FF00)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 6)
+        m.flags_move(6u16)
+        m.charge(56 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x040090)?
+        m.charge(140)
+        m.call(0x04079A, 0x040096)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_574_PLACE_ON_BODY, 0x04009A)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.cpu.a[1].set_long(ANIMATIONS_03FF00)
+        m.charge(84 + 84 + 140)
+        m.call(code.OBJECT_ANIM_STEP_WITH_FLIP_ONCE, 0x0400B0)?
+        let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+        m.charge(112)
+        if flags & 4 == 0 {
+            m.charge(70 + 70)
+            return routine_574_draw(mut m)?
+        }
+        level_object.SUBSTATE.write(mut m, m.cpu.a[5].long(), 4)
+        let part_object_1 = PART_OBJECT_1.read(mut m)
+        let at_a3 = sign_extended(part_object_1)
+        let place_17 = at_a3.wrapping_add(0x17)
+        write_byte(mut m, place_17, 4)
+        OBJECT_03F0_PART_COMMAND.write(mut m, 3)
+        m.cpu.a[3].set_long(at_a3)
+        m.charge(84 + 112 + 84 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    object_slot.LAYER.write(mut m, m.cpu.a[0].long(), 4)
+    m.charge(112 + 70)
+    routine_574_draw(mut m)?
+}

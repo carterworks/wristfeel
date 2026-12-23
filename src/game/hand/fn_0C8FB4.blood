@@ -1,0 +1,20 @@
+namespace game
+
+pub fn sound_command_dispatch_slot_20_restore_psg_channel(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8FB4)?
+
+    m.cpu.a[5].set_long(m.cpu.a[6].long().wrapping_add(0x0356))
+    m.charge(70 + 56 + 140)
+    m.call(code.SOUND_PSG_SILENCE_UNLESS_OVERRIDDEN, 0x0C95E0)?
+    let at_a5 = m.cpu.a[5].long()
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    sound_channel.FLAGS.write(mut m, at_a5, flags & 0x7F)
+    let at_a5 = m.cpu.a[6].long().wrapping_add(0x021E)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    let new_flags = flags & 0xFB
+    sound_channel.FLAGS.write(mut m, at_a5, new_flags)
+    m.cpu.a[5].set_long(at_a5)
+    m.flags_move(new_flags)
+    m.charge(112 + 56 + 112 + 112)
+    m.rts()
+}

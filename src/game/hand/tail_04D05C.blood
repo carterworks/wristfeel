@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_6c_drift_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D05C)?
+    let at_a0 = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, at_a0)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    m.flags_cmp(x, camera_x)
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 84)
+    if x.to_i16() <= camera_x.to_i16() {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04D066)
+    }
+    let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    m.charge(70 + 84)
+    if low_byte != 0 {
+        m.flags_move(low_byte)
+        m.charge(70 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04D07C)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04D07C)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, at_a0)
+    object_slot.VELOCITY_Y.write(mut m, at_a0, negated(velocity_y))
+    m.flags_sub(0u16, velocity_y)
+    m.charge(56 + 112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04D07C)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04D07C)
+}

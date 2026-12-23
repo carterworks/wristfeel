@@ -1,0 +1,52 @@
+namespace game
+
+priv const SCRIPT_01E5F2: u32 = 0x1F9C3C
+priv const ANIMATIONS_01E5F2: u32 = 0x01E7D0
+
+pub fn routine_b0_state_00_play_at_random_height(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E5F2)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, player, SCRIPT_01E5F2)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+        object_slot.LAYER.write(mut m, player, 4)
+        let x = level_object.X.read(mut m, m.cpu.a[1].long())
+        player_object_layout.X.write(mut m, player, x)
+        m.flags_move(x)
+        m.charge(56 + 168 + 140 + 112 + 140 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x01E694)?
+        let player = m.cpu.a[0].long()
+        let new_left_in_d0 = m.cpu.d[0].word() & 7
+        let new_left_in_d0_2 = new_left_in_d0.wrapping_sub(3)
+        let y = level_object.Y.read(mut m, m.cpu.a[1].long())
+        player_object_layout.Y.write(mut m, player, y)
+        let y = player_object_layout.Y.read(mut m, player)
+        player_object_layout.Y.write(mut m, player, y.wrapping_add(new_left_in_d0_2))
+        m.cpu.d[0].set_word(new_left_in_d0_2)
+        m.flags_add(y, new_left_in_d0_2)
+        m.charge(56 + 28 + 140 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x01E6AA)?
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_01E5F2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x01E6B6)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01E6C6)
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_FREE, 0x01E6C4)?
+    m.charge(112)
+    m.rts()
+}

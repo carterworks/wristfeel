@@ -1,0 +1,73 @@
+namespace game
+
+pub fn player_tile_attribute_dispatch_slot_08_grab_ledge(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x016420)?
+
+    let player = m.cpu.a[0].long()
+    let move_angle = player_object_layout.MOVE_ANGLE.read(mut m, player)
+    m.flags_cmp(move_angle, 0x40)
+    m.charge(70 + 112)
+    if move_angle == 0x40 {
+        m.charge(70)
+        return player_tile_attribute_dispatch_bounce_off(mut m)?
+    }
+    m.flags_cmp(move_angle, 0xC0)
+    m.charge(84 + 112)
+    if move_angle == 0xC0 {
+        m.charge(70)
+        return player_tile_attribute_dispatch_bounce_off(mut m)?
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFB)
+    m.cpu.z.set(motion_flags & 4 == 0)
+    m.charge(84 + 140 + 126)
+    m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x01649A)?
+    let player = m.cpu.a[0].long()
+    player_object_layout.STATE.write(mut m, player, 0x12)
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0x5E)
+    let probe_position_x = PROBE_POSITION_X.read(mut m)
+    let probe_position_y = PROBE_POSITION_Y.read(mut m)
+    m.cpu.d[2].set_long(0xFFFF_FFF0)
+    m.cpu.d[1].set_word(probe_position_x)
+    m.cpu.d[2].set_word(probe_position_y.wrapping_add(0xFFF0))
+    m.flags_add(0xFFF0u16, probe_position_y)
+    m.charge(112 + 112 + 112 + 28 + 112 + 140)
+    m.call(code.PLANE_CELL_TILE_LOOKUP, 0x0164BA)?
+    let player = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.charge(56)
+    if left_in_d5 != 0x8002 {
+        let probe_position_y = PROBE_POSITION_Y.read(mut m)
+        player_object_layout.Y.write(mut m, player, probe_position_y)
+        let y = player_object_layout.Y.read(mut m, player)
+        player_object_layout.Y.write(mut m, player, y & 0xFFF0)
+        let y = player_object_layout.Y.read(mut m, player)
+        player_object_layout.Y.write(mut m, player, y.wrapping_add(0x10))
+        m.flags_add(y, 0x10)
+        m.charge(56 + 168 + 140 + 140 + 70)
+        return player_grab_ledge_choose_side(mut m)?
+    }
+    let probe_position_x = PROBE_POSITION_X.read(mut m)
+    let probe_position_y = PROBE_POSITION_Y.read(mut m)
+    m.cpu.d[1].set_word(probe_position_x)
+    m.cpu.d[2].set_long(probe_position_y.wrapping_add(0x10).to_u32())
+    m.flags_add(0x10u16, probe_position_y)
+    m.charge(70 + 112 + 28 + 112 + 140)
+    m.call(code.PLANE_CELL_TILE_LOOKUP, 0x0164EA)?
+    let player = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_cmp(left_in_d5, 0x8002)
+    m.charge(56)
+    if left_in_d5 == 0x8002 {
+        m.charge(70)
+        return player_grab_ledge_choose_side(mut m)?
+    }
+    let probe_position_y = PROBE_POSITION_Y.read(mut m)
+    player_object_layout.Y.write(mut m, player, probe_position_y)
+    let y = player_object_layout.Y.read(mut m, player)
+    let new_y = y & 0xFFF0
+    player_object_layout.Y.write(mut m, player, new_y)
+    m.flags_move(new_y)
+    m.charge(56 + 168 + 140)
+    player_grab_ledge_choose_side(mut m)?
+}

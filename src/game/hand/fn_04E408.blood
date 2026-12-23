@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_304_state_0c_prepare_aimed_dive(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E408)?
+
+    let object = m.cpu.a[0].long()
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    let scaled_subphase = subphase.to_u16() << 2
+    let negative_subphase = negated(scaled_subphase)
+    let new_subphase = negative_subphase.wrapping_add(0x20)
+    let multiply_clocks = 7 * muls_extra_cycles(new_subphase)
+    let product = (subphase.to_u16().to_i16().to_i32() * new_subphase.to_i16().to_i32()).to_u32()
+    m.cpu.d[0].set_long(product)
+    m.cpu.d[1].set_word(new_subphase)
+    m.flags_add(negative_subphase, 0x20)
+    m.flags_move(product)
+    m.charge(70 + 28 + 84 + 28 + 42 + 28 + 28 + 56 + 266 + multiply_clocks)
+    m.sync(0x04E630)?
+    object_slot.TIMER_LIMIT.write(mut m, object, product.to_u16())
+    level_object.SUBSTATE.write(mut m, object, 0)
+    m.charge(84 + 112)
+    routine_304_dispatch_aimed_dive(mut m)?
+}

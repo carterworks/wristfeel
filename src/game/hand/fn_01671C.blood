@@ -1,0 +1,8 @@
+namespace game
+
+pub fn player_reach_tile_dispatch_slot_00_bounce_off(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01671C)?
+
+    m.charge(70)
+    player_reach_tile_dispatch_bounce_off(mut m)?
+}

@@ -1,0 +1,13 @@
+namespace game
+
+pub fn scene_level_script_dispatch_slot_24_follow_player_with_column_scroll(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B6B8)?
+
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 126)
+    m.call(code.CAMERA_UPDATE_PLAYER, 0x00B6C0)?
+    m.charge(126)
+    m.call(code.COLUMN_VSCROLL_FROM_CAMERA_Y, 0x00B6C4)?
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,13 @@
+namespace game
+
+pub fn scene_8_script_start_level_effect(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00AA7A)?
+
+    PLAYER_ACTION_STATE.write(mut m, 4)
+    write_word(mut m, KILL_LINE_FALLS_ALONE.address, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 126)
+    m.call(code.GAMEPLAY_A_LEVEL_EFFECT_CLEAR, 0x00AA8A)?
+    m.charge(112)
+    m.rts()
+}

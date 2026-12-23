@@ -1,0 +1,63 @@
+namespace game
+
+priv const SCRIPT_00F9C8: u32 = 0xFB7E
+priv const LIST_FOR_SET_TIME_LIMIT: u32 = 0xFA54
+priv const LIST_FOR_SET_TIME_LIMIT_2: u32 = 0x0101F2
+priv const LIST_FOR_SET_TIME_LIMIT_3: u32 = 0x010222
+
+pub fn routine_650_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00F9C8)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_00F9C8)
+    object_slot.TILE_BASE.write(mut m, object, 0x4580)
+    object_slot.FRAME.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 8)
+    level_object.X.write(mut m, object, 0xA0)
+    level_object.Y.write(mut m, object, 0x10)
+    m.flags_add(state, 4)
+    m.flags_move(0x10u16)
+    m.charge(112 + 168 + 112 + 112 + 140 + 112 + 112)
+    m.sync(0x00F9F2)?
+    object_slot.LAYER.write(mut m, object, 0)
+    let level_flags = read_byte(mut m, LEVEL_FLAGS.address)
+    write_byte(mut m, LEVEL_FLAGS.address, level_flags | 1)
+    let level_flags = read_byte(mut m, LEVEL_FLAGS.address)
+    write_byte(mut m, LEVEL_FLAGS.address, level_flags & 0xFD)
+    let scene_id = SCENE_ID.read(mut m)
+    let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+    m.flags_sub(scene_id, 0x28)
+    m.cpu.z.set(game_option_flags & 1 == 0)
+    m.cpu.d[0].set_long(scene_id.wrapping_sub(0x28).to_u32())
+    m.cpu.a[1].set_long(LIST_FOR_SET_TIME_LIMIT)
+    m.charge(112 + 140 + 140 + 28 + 84 + 56 + 56 + 112)
+    if game_option_flags & 1 == 0 {
+        m.charge(70)
+        return routine_650_set_time_limit(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x00FA1A)?
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    m.flags_move(difficulty_level)
+    m.charge(84)
+    if difficulty_level == 0 {
+        m.charge(70)
+        return routine_650_set_time_limit(mut m)?
+    }
+    m.charge(84 + 112)
+    if difficulty_level != 2 {
+        DIFFICULTY_LEVEL.write(mut m, 0)
+        m.cpu.a[1].set_long(LIST_FOR_SET_TIME_LIMIT_2)
+        m.flags_move(0u8)
+        m.charge(70 + 56 + 112)
+        return routine_650_set_time_limit(mut m)?
+    }
+    DIFFICULTY_LEVEL.write(mut m, 0)
+    m.cpu.a[1].set_long(LIST_FOR_SET_TIME_LIMIT_3)
+    m.flags_move(0u8)
+    m.charge(84 + 56 + 112 + 70)
+    routine_650_set_time_limit(mut m)?
+}

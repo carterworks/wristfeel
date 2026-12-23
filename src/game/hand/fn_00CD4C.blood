@@ -1,0 +1,45 @@
+namespace game
+
+pub fn sprite_entry_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00CD4C)?
+
+    let at_a2 = m.cpu.a[2].long()
+    let first_byte = read_byte(mut m, at_a2)
+    let scaled_first_byte = first_byte.to_u16() << 5
+    let at_a1 = short_address(DMA_QUEUE).wrapping_add(sign_extended(scaled_first_byte))
+    let repeat_delay = dma_queue_entry.REPEAT_DELAY.read(mut m, at_a1)
+    let new_repeat_delay = repeat_delay.wrapping_sub(1)
+    dma_queue_entry.REPEAT_DELAY.write(mut m, at_a1, new_repeat_delay)
+    m.cpu.d[0].set_long(scaled_first_byte.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(56 + 28 + 56 + 42 + 70 + 56 + 112)
+    if new_repeat_delay.to_i8() >= 0 {
+        m.flags_sub(repeat_delay, 1)
+        m.charge(84 + 112)
+        return m.rts()
+    }
+    let variant = dma_queue_entry.VARIANT.read(mut m, at_a1)
+    let new_variant = variant.wrapping_add(1)
+    let place_01 = at_a2.wrapping_add(1)
+    let byte_01 = read_byte(mut m, place_01)
+    m.flags_add(variant, 1)
+    m.cpu.d[2].set_long(new_variant.to_u32())
+    m.charge(70 + 28 + 84 + 28 + 84)
+    if new_variant.to_i8() < byte_01.to_i8() {
+        dma_queue_entry.VARIANT.write(mut m, at_a1, new_variant)
+        let entry = at_a2.wrapping_add(sign_extended(new_variant.to_u16())).wrapping_add(6)
+        let listed = read_byte(mut m, entry)
+        dma_queue_entry.REPEAT_DELAY.write(mut m, at_a1, listed)
+        m.flags_move(listed)
+        m.charge(70 + 84 + 154)
+        return m.jump(code.DMA_QUEUE_PUSH, 0x00CD76)
+    }
+    dma_queue_entry.VARIANT.write(mut m, at_a1, 0)
+    let entry = at_a2.wrapping_add(0).wrapping_add(6)
+    let listed = read_byte(mut m, entry)
+    dma_queue_entry.REPEAT_DELAY.write(mut m, at_a1, listed)
+    m.cpu.d[2].set_long(0)
+    m.flags_move(listed)
+    m.charge(56 + 28 + 84 + 154)
+    m.jump(code.DMA_QUEUE_PUSH, 0x00CD76)
+}

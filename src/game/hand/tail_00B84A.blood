@@ -1,0 +1,24 @@
+namespace game
+
+pub fn scene_20_script_scroll_planes(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.CAMERA_APPLY_SHAKE, 0x00B84E)?
+    let plane_a_scroll_freeze = PLANE_A_SCROLL_FREEZE.read(mut m)
+    m.charge(84)
+    if plane_a_scroll_freeze != 0 {
+        m.cpu.d[0].set_word(0x20)
+        m.flags_move(0x20u16)
+        m.charge(70 + 56 + 70)
+        return m.jump(code.PLANE_B_SCROLL_BY_CAMERA_RATIO, 0x00B86A)
+    }
+    m.cpu.d[0].set_word(0xC000)
+    m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+    m.flags_move(0xC000u16)
+    m.charge(56 + 56 + 56 + 56 + 140)
+    m.call(code.PLANE_SCROLL_UPDATE, 0x00B866)?
+    m.cpu.d[0].set_word(0x20)
+    m.flags_move(0x20u16)
+    m.charge(56 + 70)
+    m.jump(code.PLANE_B_SCROLL_BY_CAMERA_RATIO, 0x00B86A)
+}

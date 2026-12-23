@@ -1,0 +1,11 @@
+namespace game
+
+pub fn plane_b_clear(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004CDA)?
+
+    m.cpu.d[0].set_word(0x1000)
+    m.cpu.d[2].set_word(0xE000)
+    m.flags_move(0x1000u16)
+    m.charge(56 + 56 + 70 + 84)
+    m.jump(code.VDP_FILL_RECT_ZERO, 0x004CEC)
+}

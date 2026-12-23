@@ -1,0 +1,55 @@
+namespace game
+
+priv const VELOCITY_X_BY_SPAWN_INDEX: u32 = 0x03D9C2
+
+pub fn routine_5dc_slot_10_scatter(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D870)?
+
+    let object = m.cpu.a[0].long()
+    let spawn_index = routine_5dc_object.SPAWN_INDEX.read(mut m, object)
+    let bit = spawn_index.to_u8() & 7
+    let mask = 1u8 << bit
+    let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x0E
+    let decompressor_saved_context_0E = read_byte(mut m, decompressor_saved_context_place)
+    write_byte(mut m, decompressor_saved_context_place, decompressor_saved_context_0E | mask)
+    m.cpu.d[0].set_word(spawn_index)
+    m.charge(70 + 84 + 112)
+    if decompressor_saved_context_0E & mask == 0 {
+        let spawn_index_2 = m.cpu.d[0].long()
+        m.charge(56 + 70)
+        if spawn_index_2 & 1 != 0 {
+            let flags = object_slot.FLAGS.read(mut m, object)
+            object_slot.FLAGS.write(mut m, object, flags | 0x10)
+            m.charge(56 + 140)
+        } else {
+            m.charge(70)
+        }
+        let scaled_spawn_index = spawn_index << 2
+        let entry = VELOCITY_X_BY_SPAWN_INDEX.wrapping_add(sign_extended(scaled_spawn_index))
+        let listed = read_long(mut m, entry)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), listed)
+        m.cpu.d[0].set_long(listed)
+        m.cpu.x.set(spawn_index >> 14 & 1 != 0)
+        m.flags_move(listed)
+        m.charge(42 + 28 + 126 + 112)
+    } else {
+        m.flags_move(spawn_index)
+        m.cpu.z.set(decompressor_saved_context_0E & mask == 0)
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03D9A6)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    m.flags_add(velocity_y, 0x58)
+    m.flags_cmp(screen_y, 0x0160)
+    m.charge(140 + 112)
+    if screen_y.to_i16() >= 0x0160 {
+        m.charge(84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x03D9B6)
+    }
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03D9BC)
+}

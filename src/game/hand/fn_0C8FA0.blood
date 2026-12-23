@@ -1,0 +1,8 @@
+namespace game
+
+pub fn sound_command_dispatch_slot_0c_stop_everything(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8FA0)?
+
+    m.charge(70)
+    sound_driver_reset_state(mut m)?
+}

@@ -1,0 +1,55 @@
+namespace game
+
+pub fn player_swing_check_release(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x018F14)?
+
+    let player = m.cpu.a[0].long()
+    let place_4A = player.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    let at_a2 = sign_extended(word_4A)
+    let first_word = read_word(mut m, at_a2)
+    m.flags_move(first_word)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 56)
+    if first_word == 0 {
+        m.charge(70)
+        return player_swing_release(mut m)?
+    }
+    let place_34 = at_a2.wrapping_add(0x34)
+    let byte_34 = read_byte(mut m, place_34)
+    m.cpu.z.set(byte_34 & 1 == 0)
+    m.charge(56 + 112)
+    if byte_34 & 1 == 0 {
+        m.charge(70)
+        return player_swing_release(mut m)?
+    }
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    m.cpu.d[0].set_word(gameplay_shared_value)
+    m.charge(56 + 84)
+    if gameplay_shared_value == 0 {
+        m.charge(70)
+        return player_swing_release_by_button(mut m)?
+    }
+    let y = player_object_layout.Y.read(mut m, player)
+    m.flags_cmp(gameplay_shared_value, y)
+    m.charge(56 + 84)
+    if gameplay_shared_value.to_i16() > y.to_i16() {
+        m.charge(56)
+        return player_swing_release_by_button(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x018F3C)?
+    let place_34 = at_a2.wrapping_add(0x34)
+    let byte_34 = read_byte(mut m, place_34)
+    m.cpu.z.set(byte_34 & 0x40 == 0)
+    m.charge(112)
+    if byte_34 & 0x40 != 0 {
+        m.charge(56)
+        return player_swing_release(mut m)?
+    }
+    player_object_layout.STATE.write(mut m, player, 0x1B)
+    player_object_layout.TERRAIN.write(mut m, player, 1)
+    m.flags_move(1u8)
+    m.charge(70 + 112 + 112 + 112)
+    m.rts()
+}

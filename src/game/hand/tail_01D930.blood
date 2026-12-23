@@ -1,0 +1,141 @@
+namespace game
+
+priv const LIST_FOR_PLAYER_VAULT_JUMP: u32 = 0x01DAD8
+
+pub fn player_vault_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01D930)?
+    let player = m.cpu.a[0].long()
+    let launch_phase = player_object_layout.LAUNCH_PHASE.read(mut m, player)
+    m.charge(84)
+    if launch_phase == 0 {
+        let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+        m.charge(84 + 112)
+        if state_frames != 5 {
+            m.charge(56 + 112)
+            if state_frames == 0 {
+                player_object_layout.ANIMATION_ID.write(mut m, player, 0xD9)
+                m.charge(56 + 112)
+            } else {
+                m.charge(70)
+            }
+            let state_frames_2 = player_object_layout.STATE_FRAMES.read(mut m, player)
+            player_object_layout.STATE_FRAMES.write(mut m, player, state_frames_2.wrapping_add(1))
+            let state_frames_3 = player_object_layout.STATE_FRAMES.read(mut m, player)
+            m.flags_add(state_frames_2, 1)
+            m.flags_cmp(state_frames_3, 5)
+            m.charge(112 + 112)
+            if state_frames_3 != 5 {
+                m.charge(56 + 140)
+                m.call(code.OBJECT_APPLY_LIMITS, 0x01D960)?
+                m.charge(140)
+                m.call(code.PALETTE_FADE_UPDATE, 0x01D966)?
+                m.charge(112)
+                return m.rts()
+            }
+            m.charge(70 + 140)
+            m.call(0x01BE94, 0x01D96E)?
+            let player_2 = m.cpu.a[0].long()
+            let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player_2)
+            player_object_layout.MOTION_FLAGS.write(mut m, player_2, motion_flags | 2)
+            player_object_layout.ANIMATION_ID.write(mut m, player_2, 0xDA)
+            object_slot.VELOCITY_Y.write(mut m, player_2, 0xFC00)
+            let x = player_object_layout.X.read(mut m, player_2)
+            player_object_layout.X.write(mut m, player_2, x & 0xFFF0)
+            let x = player_object_layout.X.read(mut m, player_2)
+            player_object_layout.X.write(mut m, player_2, x.wrapping_add(8))
+            object_slot.VELOCITY_X.write(mut m, player_2, 0)
+            m.flags_add(x, 8)
+            m.flags_move(0u16)
+            m.charge(140 + 112 + 112 + 140 + 112 + 112)
+        } else {
+            m.flags_cmp(state_frames, 5)
+            m.charge(70)
+        }
+        m.charge(126)
+        m.call(code.PLAYER_VAULT_INPUT, 0x01D994)?
+        m.charge(140)
+        m.call(code.FALL_WITH_SPEED_CAP, 0x01D99A)?
+        m.charge(140)
+        m.call(code.OBJECT_APPLY_LIMITS, 0x01D9A0)?
+        m.charge(126)
+        m.call(code.PLAYER_TOUCH_FLOOR_OR_CEILING, 0x01D9A4)?
+        m.charge(126)
+        m.call(code.PLAYER_RUN_SEQUENCE_STEP, 0x01D9A8)?
+        m.charge(140)
+        m.call(code.PALETTE_FADE_UPDATE, 0x01D9AE)?
+        m.charge(112)
+        return m.rts()
+    }
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.charge(70 + 112)
+    if state_frames == 4 {
+        m.flags_cmp(state_frames, 4)
+        m.charge(70 + 126)
+        m.call(code.PLAYER_VAULT_INPUT, 0x01DABC)?
+        m.charge(140)
+        m.call(code.FALL_WITH_SPEED_CAP, 0x01DAC2)?
+        m.charge(140)
+        m.call(code.OBJECT_APPLY_LIMITS, 0x01DAC8)?
+        m.charge(126)
+        m.call(code.PLAYER_VAULT_LAND, 0x01DACC)?
+        m.charge(126)
+        m.call(code.PLAYER_TIMED_ANIMATION_STEP, 0x01DAD0)?
+        m.charge(140)
+        m.call(code.PALETTE_FADE_UPDATE, 0x01DAD6)?
+        m.charge(112)
+        return m.rts()
+    }
+    player_object_layout.STATE_FRAMES.write(mut m, player, state_frames.wrapping_add(1))
+    let state_frames_5 = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.flags_add(state_frames, 1)
+    m.flags_cmp(state_frames_5, 4)
+    m.charge(56 + 112 + 112)
+    if state_frames_5 != 4 {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_APPLY_LIMITS, 0x01DA68)?
+        m.charge(140)
+        m.call(code.PALETTE_FADE_UPDATE, 0x01DA6E)?
+        m.charge(112)
+        return m.rts()
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.charge(70 + 140 + 140)
+    m.call(0x01BE94, 0x01DA7C)?
+    let player = m.cpu.a[0].long()
+    let launch_phase = player_object_layout.LAUNCH_PHASE.read(mut m, player)
+    m.flags_cmp(launch_phase, 2)
+    m.cpu.d[5].set_word(0xDB)
+    m.charge(56 + 112)
+    if launch_phase == 2 {
+        m.charge(70)
+        return player_vault_jump(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x01DA88)?
+    let animation_id = player_object_layout.ANIMATION_ID.read(mut m, player)
+    let low_byte_of_animation_id = animation_id.to_u8()
+    let new_low_byte_of_animation_id = low_byte_of_animation_id.wrapping_sub(0xE0)
+    m.cpu.d[1].set_word(animation_id)
+    m.flags_sub(low_byte_of_animation_id, 0xE0)
+    m.cpu.d[1].set_byte(new_low_byte_of_animation_id)
+    m.cpu.a[1].set_long(LIST_FOR_PLAYER_VAULT_JUMP)
+    m.charge(84 + 84 + 56)
+    if new_low_byte_of_animation_id.to_i8() < 0 {
+        m.charge(70)
+        return player_vault_jump(mut m)?
+    }
+    m.charge(56)
+    if new_low_byte_of_animation_id == 0 {
+        m.charge(70)
+        return player_vault_keep_frame(mut m)?
+    }
+    m.charge(56 + 56)
+    if new_low_byte_of_animation_id < 4 {
+        m.charge(56)
+        return player_vault_keep_frame(mut m)?
+    }
+    m.charge(70)
+    player_vault_jump(mut m)?
+}

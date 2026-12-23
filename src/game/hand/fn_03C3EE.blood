@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_5a4_substate_08_defeated_take_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C3EE)?
+
+    object_slot.LAYER.write(mut m, m.cpu.a[0].long(), 1)
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    m.cpu.a[2].set_long(sign_extended(object_03f0_object))
+    m.flags_move(1u8)
+    m.charge(70 + 112 + 84 + 140)
+    m.call(code.OBJECT_SIZE_BOXES_OVERLAP, 0x03C432)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].byte()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        m.charge(70 + 70)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C448)
+    }
+    let place_16 = m.cpu.a[2].long().wrapping_add(0x16)
+    write_byte(mut m, place_16, 0x0A)
+    level_object.STATE.write(mut m, object, 0x0A)
+    level_object.SLOT_ROW.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 112 + 112 + 70)
+    m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C448)
+}

@@ -1,0 +1,48 @@
+namespace game
+
+priv const DX_00A4DA: u32 = 0x060000
+
+pub fn scene_5_script_step_04_lock_camera_at_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A4DA)?
+
+    PAD_OVERRIDE_FLAG.write(mut m, 1)
+    let at_a1 = m.cpu.a[1].long()
+    let x = read_word(mut m, camera_block.X.of(at_a1))
+    m.flags_cmp(x, 0x0484)
+    m.charge(70 + 112 + 112)
+    if x.to_i16() < 0x0484 {
+        CAMERA_DX.write(mut m, DX_00A4DA)
+        CAMERA_DY.write(mut m, 0)
+        m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+        m.flags_move(0u32)
+        m.charge(70 + 56 + 168 + 168 + 126)
+        m.call(code.CAMERA_ADVANCE, 0x00A57C)?
+        m.charge(126)
+        m.call(code.CAMERA_APPLY_SHAKE, 0x00A580)?
+        m.cpu.d[0].set_word(0xC000)
+        m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+        m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+        m.flags_move(0xC000u16)
+        m.charge(56 + 56 + 56 + 84)
+        return m.jump(code.PLANE_SCROLL_UPDATE, 0x00A58C)
+    }
+    m.charge(84)
+    m.sync(0x00A532)?
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+    let scene_3_moving_state_place = SCENE_3_MOVING_STATE.address + 1
+    write_byte(mut m, scene_3_moving_state_place, 0)
+    let object_limit_x_min = OBJECT_LIMIT_X_MIN.read(mut m)
+    write_word(mut m, VRAM_ADDR_SAVED.address, object_limit_x_min)
+    let x = read_word(mut m, camera_block.X.of(at_a1))
+    let new_x = x.wrapping_add(0x10)
+    OBJECT_LIMIT_X_MAX.write(mut m, new_x)
+    OBJECT_LIMIT_X_MIN.write(mut m, 0x0680)
+    write_word(mut m, camera_block.MIN_X.of(at_a1), 0x0484)
+    let max_x = read_word(mut m, camera_block.MAX_X.of(at_a1))
+    write_word(mut m, camera_block.MAX_X.of(at_a1), max_x.wrapping_sub(0x68))
+    m.cpu.d[0].set_word(new_x)
+    m.flags_sub(max_x, 0x68)
+    m.charge(112 + 112 + 84 + 84 + 84 + 56 + 84 + 112 + 112 + 140 + 112)
+    m.rts()
+}

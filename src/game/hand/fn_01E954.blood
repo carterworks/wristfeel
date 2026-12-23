@@ -1,0 +1,55 @@
+namespace game
+
+priv const SCREEN_X_BY_MOTION_FLAGS: u32 = 0x01EA98
+
+pub fn routine_c4_state_0c_lose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E954)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        write_word(mut m, player_object_layout.MOTION_FLAGS.of(player), 0x10)
+        m.cpu.d[0].set_byte(0x35)
+        m.flags_move(0x35u8)
+        m.charge(56 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x01EA5E)?
+    } else {
+        m.charge(70)
+    }
+    let player = m.cpu.a[0].long()
+    let motion_flags = read_word(mut m, player_object_layout.MOTION_FLAGS.of(player))
+    let new_motion_flags = motion_flags.wrapping_sub(1)
+    write_word(mut m, player_object_layout.MOTION_FLAGS.of(player), new_motion_flags)
+    m.flags_sub(motion_flags, 1)
+    m.charge(112)
+    if new_motion_flags == 0 {
+        player_object_layout.STATE.write(mut m, player, 0x10)
+        m.cpu.d[0].set_byte(0x24)
+        m.flags_move(0x24u8)
+        m.charge(56 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x01EA74)?
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01EA74)?
+    let player = m.cpu.a[0].long()
+    let motion_flags = read_word(mut m, player_object_layout.MOTION_FLAGS.of(player))
+    let shifted_motion_flags = motion_flags >> 1
+    let new_motion_flags = shifted_motion_flags & 3
+    let entry = SCREEN_X_BY_MOTION_FLAGS.wrapping_add(sign_extended(new_motion_flags))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_motion_flags)
+    let extended_listed = listed.to_i8().to_u16()
+    let x = player_object_layout.X.read(mut m, player)
+    let new_listed = extended_listed.wrapping_add(x)
+    player_object_layout.SCREEN_X.write(mut m, player, new_listed)
+    let y = player_object_layout.Y.read(mut m, player)
+    player_object_layout.SCREEN_Y.write(mut m, player, y)
+    m.cpu.d[0].set_word(new_listed)
+    m.flags_add(extended_listed, x)
+    m.flags_move(y)
+    m.charge(84 + 42 + 14 + 56 + 98 + 28 + 84 + 84 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01EA92)
+}

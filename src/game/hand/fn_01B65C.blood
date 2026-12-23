@@ -1,0 +1,38 @@
+namespace game
+
+pub fn player_shooting_star_limit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01B65C)?
+
+    let player = m.cpu.a[0].long()
+    let x = player_object_layout.X.read(mut m, player)
+    let object_limit_x_max = OBJECT_LIMIT_X_MAX.read(mut m)
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 84)
+    if x < object_limit_x_max {
+        player_object_layout.X.write(mut m, player, object_limit_x_max)
+        level_object.X_FRACTION.write(mut m, player, 0)
+        m.cpu.d[1].set_byte(0)
+        m.flags_move(0u8)
+        m.charge(56 + 140 + 112 + 56 + 70)
+        m.sync(0x01B68E)?
+        m.charge(70)
+        return path_walk_set_aim(mut m)?
+    }
+    let y = player_object_layout.Y.read(mut m, player)
+    let object_limit_y_min = OBJECT_LIMIT_Y_MIN.read(mut m)
+    m.flags_cmp(y, object_limit_y_min)
+    m.cpu.d[0].set_word(y)
+    m.charge(70 + 84 + 84)
+    if y.to_i16() >= object_limit_y_min.to_i16() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    player_object_layout.Y.write(mut m, player, object_limit_y_min)
+    level_object.Y_FRACTION.write(mut m, player, 0)
+    m.cpu.d[1].set_byte(0x40)
+    m.flags_move(0x40u8)
+    m.charge(56 + 140 + 112 + 56)
+    m.sync(0x01B68E)?
+    m.charge(70)
+    path_walk_set_aim(mut m)?
+}

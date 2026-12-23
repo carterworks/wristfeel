@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_570_state_58_face_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F0B2)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 0x10)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        m.cpu.d[0].set_byte(0x16)
+        m.flags_move(0x16u8)
+        m.charge(56 + 112 + 112 + 56 + 126)
+        m.call(code.PART_OBJECTS_SET_STATE, 0x03FC8A)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03FC90)?
+    m.charge(70)
+    routine_570_animate_and_draw(mut m)?
+}

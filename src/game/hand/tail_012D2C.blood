@@ -1,0 +1,32 @@
+namespace game
+
+priv const CYCLE_COLOURS: u32 = 0x012D80
+
+pub fn scene_15_palette_cycle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012D2C)?
+    let tile_anim_step_x = TILE_ANIM_STEP_X.read(mut m)
+    let new_tile_anim_step_x = tile_anim_step_x.wrapping_sub(1)
+    TILE_ANIM_STEP_X.write(mut m, new_tile_anim_step_x)
+    m.charge(112)
+    if new_tile_anim_step_x.to_i16() >= 0 {
+        m.flags_sub(tile_anim_step_x, 1)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    TILE_ANIM_STEP_X.write(mut m, 1)
+    let tile_anim_step_x_delta = TILE_ANIM_STEP_X_DELTA.read(mut m)
+    TILE_ANIM_STEP_X_DELTA.write(mut m, tile_anim_step_x_delta.wrapping_add(1))
+    let tile_anim_step_x_delta = TILE_ANIM_STEP_X_DELTA.read(mut m)
+    let new_tile_anim_step_x_delta = tile_anim_step_x_delta & 1
+    let scaled_tile_anim_step_x_delta = new_tile_anim_step_x_delta << 1
+    let scaled_tile_anim_step_x_delta_2 = scaled_tile_anim_step_x_delta << 1
+    let entry = CYCLE_COLOURS.wrapping_add(sign_extended(scaled_tile_anim_step_x_delta_2))
+    let listed = read_long(mut m, entry)
+    let palette_buffer_place = PALETTE_BUFFER + 0x34
+    write_long(mut m, palette_buffer_place, listed)
+    m.cpu.d[0].set_word(scaled_tile_anim_step_x_delta_2)
+    m.flags_add(scaled_tile_anim_step_x_delta, scaled_tile_anim_step_x_delta)
+    m.flags_move(listed)
+    m.charge(56 + 112 + 112 + 84 + 56 + 28 + 28 + 210 + 112)
+    m.rts()
+}

@@ -1,0 +1,34 @@
+namespace game
+
+priv const VELOCITY_X_BY_SUBSTATE_0385BE: u32 = 0x0385E6
+
+pub fn routine_4d4_wait_for_release(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0385BE)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let place_41 = at_a1.wrapping_add(0x41)
+    let byte_41 = read_byte(mut m, place_41)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 84)
+    if byte_41 == 0 {
+        m.flags_move(byte_41)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let wide_substate = substate.to_u16()
+    let scaled_substate = wide_substate << 1
+    let entry = VELOCITY_X_BY_SUBSTATE_0385BE.wrapping_add(sign_extended(scaled_substate))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_X.write(mut m, object, listed)
+    m.cpu.d[0].set_long(scaled_substate.to_u32())
+    m.flags_add(wide_substate, wide_substate)
+    m.flags_move(listed)
+    m.charge(70 + 112 + 112 + 28 + 84 + 28 + 154 + 70)
+    routine_4d4_fall_until_off_screen(mut m)?
+}

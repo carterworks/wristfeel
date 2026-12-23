@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_104_test_active(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053D40)?
+
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    m.jump(0x053D46, 0x053D40)
+}

@@ -1,0 +1,59 @@
+namespace game
+
+priv const EXTENDED_FIRST_BYTE_BY_ENABLED: u32 = 0x01F38A
+
+pub fn routine_5f4_hurt_player_in_reach(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E3C2)?
+
+    let enabled = player_object_layout.ENABLED.read(mut m, PLAYER_OBJECT)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84)
+    if enabled == 0 {
+        m.flags_move(enabled)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let scaled_enabled = enabled.to_u16() << 2
+    let at_a2 = EXTENDED_FIRST_BYTE_BY_ENABLED
+    let at_a2_2 = at_a2.wrapping_add(sign_extended(scaled_enabled))
+    let first_byte = read_byte(mut m, at_a2_2)
+    let extended_first_byte = first_byte.to_i8().to_u16()
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let place_01 = at_a2_2.wrapping_add(1)
+    let byte_01 = read_byte(mut m, place_01)
+    let extended_byte = byte_01.to_i8().to_u16()
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[0].set_long(scaled_enabled.to_u32())
+    m.cpu.d[1].set_word(extended_first_byte.wrapping_add(x))
+    m.cpu.d[2].set_word(extended_byte.wrapping_add(y))
+    m.cpu.a[2].set_long(at_a2_2)
+    m.flags_add(extended_byte, y)
+    m.charge(84 + 28 + 84 + 28 + 28 + 84 + 56 + 56 + 28 + 84 + 84 + 28 + 84 + 140)
+    m.call(code.POINT_INSIDE_OBJECT_SIZE_BOX, 0x03E3F8)?
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let player_death_latch = PLAYER_DEATH_LATCH.read(mut m)
+    PLAYER_DEATH_LATCH.write(mut m, player_death_latch | 1)
+    m.cpu.z.set(player_death_latch & 1 == 0)
+    m.charge(56 + 168)
+    if player_death_latch & 1 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a1 = m.cpu.a[1].long()
+    level_object.STATE.write(mut m, at_a1, 0x14)
+    let left_in_a0 = m.cpu.a[0].word()
+    object_slot.NEXT.write(mut m, at_a1, left_in_a0)
+    m.flags_move(left_in_a0)
+    m.charge(56 + 112 + 84 + 140)
+    m.call(code.PLAYER_HURT_BY_OBJECT, 0x03E416)?
+    FORMATION_ORDER.write(mut m, 0x0C)
+    m.flags_move(0x0Cu16)
+    m.charge(112 + 84)
+    m.jump(code.OBJECT_FREE, 0x03E41C)
+}

@@ -1,0 +1,21 @@
+namespace game
+
+pub fn routine_26c_dispatch_state_unless_player_leaves(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04B562)?
+
+    let object = m.cpu.a[0].long()
+    let player_object_place = PLAYER_OBJECT + 0x30
+    let player_object_30 = read_byte(mut m, player_object_place)
+    m.charge(112)
+    if player_object_30 == 6 {
+        GRAB_OBJECTS_LEAVE_FLAG.write(mut m, 1)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(28 + 84 + 98)
+    m.jump(code.ROUTINE_26C_STATE_00_INIT.wrapping_add(sign_extended(state.to_u16())), 0x04B576)
+}

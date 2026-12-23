@@ -1,0 +1,18 @@
+namespace game
+
+pub fn scene_script_hold_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    CAMERA_DX.write(mut m, 0)
+    CAMERA_DY.write(mut m, 0)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.flags_move(0u32)
+    m.charge(56 + 168 + 168 + 126)
+    m.call(code.CAMERA_ADVANCE, 0x00B8C0)?
+    m.charge(126)
+    m.call(code.CAMERA_APPLY_SHAKE, 0x00B8C4)?
+    m.cpu.d[0].set_word(0xC000)
+    m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+    m.flags_move(0xC000u16)
+    m.charge(56 + 56 + 56 + 84)
+    m.jump(code.PLANE_SCROLL_UPDATE, 0x00B8D0)
+}

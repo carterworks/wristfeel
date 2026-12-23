@@ -1,0 +1,58 @@
+namespace game
+
+priv const X_BY_FRAME_04C298: u32 = 0x04C2EC
+priv const Y_BY_FRAME_04C298: u32 = 0x04C302
+
+pub fn routine_258_wait_for_throw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04C298)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let level_script_flags = LEVEL_SCRIPT_FLAGS.read(mut m)
+    m.flags_add(state, 4)
+    m.charge(112 + 112 + 112)
+    if level_script_flags & 0x40 == 0 {
+        level_object.STATE.write(mut m, object, 0x0C)
+        m.flags_move(0x0Cu8)
+        m.charge(56 + 112 + 70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C2E6)
+    }
+    let routine_5b8_countdown = ROUTINE_5B8_COUNTDOWN.read(mut m)
+    let at_a1 = sign_extended(routine_5b8_countdown)
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, object, y)
+    m.cpu.d[0].set_long(0)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(0u32)
+    m.charge(70 + 84 + 140 + 140 + 28)
+    m.sync(0x04C2C6)?
+    let frame = object_slot.FRAME.read(mut m, at_a1)
+    let scaled_frame = frame.to_u16() << 1
+    let entry = X_BY_FRAME_04C298.wrapping_add(sign_extended(scaled_frame))
+    let listed = read_word(mut m, entry)
+    let flags = object_slot.FLAGS.read(mut m, at_a1)
+    m.cpu.d[0].set_long(scaled_frame.to_u32())
+    m.cpu.d[1].set_word(listed)
+    m.charge(84 + 28 + 98 + 112)
+    if flags & 0x80 == 0 {
+        m.cpu.d[1].set_word(negated(listed))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let listed = m.cpu.d[1].word()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(listed))
+    let entry = Y_BY_FRAME_04C298.wrapping_add(sign_extended(scaled_frame))
+    let listed = read_word(mut m, entry)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(listed))
+    m.cpu.d[1].set_word(listed)
+    m.flags_sub(y, listed)
+    m.charge(112 + 98 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C2E6)
+}

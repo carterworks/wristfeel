@@ -1,0 +1,59 @@
+namespace game
+
+pub fn player_ladder_let_go(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01808C)?
+    let player = m.cpu.a[0].long()
+    player_object_layout.STATE_FRAMES.write(mut m, player, 1)
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    m.charge(112 + 70 + 112)
+    if level_flag & 1 != 0 {
+        player_object_layout.LEVEL_FLAG.write(mut m, player, level_flag | 2)
+        player_object_layout.STATE.write(mut m, player, 0)
+        player_object_layout.SUBSTATE.write(mut m, player, 0x0A)
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xF7)
+        m.flags_move(0x0Au8)
+        m.cpu.z.set(motion_flags & 8 == 0)
+        m.charge(56 + 140 + 112 + 112 + 140 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_byte(0x29)
+    m.flags_move(0x29u8)
+    m.charge(70 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x018258)?
+    let player = m.cpu.a[0].long()
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.charge(84)
+    if state_frames == 0 {
+        object_slot.VELOCITY_Y.write(mut m, player, 0xFC00)
+        object_slot.VELOCITY_X.write(mut m, player, 0x0180)
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        m.flags_move(0x0180u16)
+        m.cpu.z.set(motion_flags & 1 == 0)
+        m.charge(70 + 112 + 112 + 112)
+        if motion_flags & 1 == 0 {
+            m.charge(70)
+            return player_ladder_enter_air(mut m)?
+        }
+        object_slot.VELOCITY_X.write(mut m, player, 0xFE80)
+        m.flags_move(0xFE80u16)
+        m.charge(56 + 112)
+        return player_ladder_enter_air(mut m)?
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags ^ 1)
+    object_slot.VELOCITY_Y.write(mut m, player, 0xFEE0)
+    object_slot.VELOCITY_X.write(mut m, player, 0xFE80)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    m.flags_move(0xFE80u16)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 140 + 112 + 112 + 112)
+    if flags & 0x80 == 0 {
+        m.charge(70)
+        return player_ladder_enter_air(mut m)?
+    }
+    object_slot.VELOCITY_X.write(mut m, player, 0x0180)
+    m.flags_move(0x0180u16)
+    m.charge(56 + 112 + 70)
+    player_ladder_enter_air(mut m)?
+}

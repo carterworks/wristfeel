@@ -1,0 +1,44 @@
+namespace game
+
+pub fn routine_2b4_slam_rest(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(112)
+    m.sync(0x0467BE)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(84 + 56)
+    if blink_mask.to_i16() >= 0x40 {
+        level_object.STATE.write(mut m, object, 0x14)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let new_blink_mask = blink_mask & 7
+    m.flags_move(new_blink_mask)
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.charge(56)
+    if new_blink_mask == 0 {
+        m.charge(56 + 126)
+        m.call(0x0464E4, 0x0467E6)?
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 0)
+    m.flags_move(0u32)
+    m.charge(196 + 126)
+    m.call(code.OBJECT_MAP_TOUCH_AND_DRAW_NOW, 0x0467F4)?
+    object_slot.SIGNAL_FLAGS.write(mut m, m.cpu.a[0].long(), 0x0101)
+    m.flags_move(0x0101u16)
+    m.charge(112 + 112)
+    m.rts()
+}

@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_15c_tick_and_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x042CFC)?
+
+    let object = m.cpu.a[0].long()
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    let first_word = read_word(mut m, at_a3)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(84 + 56)
+    if first_word != 0 {
+        m.flags_move(first_word)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x042D04)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_add(1))
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_add(blink_mask, 1)
+    m.flags_move(state)
+    m.charge(70 + 112 + 28 + 84 + 98)
+    m.jump(code.ROUTINE_15C_STATE_0_INIT.wrapping_add(sign_extended(state.to_u16())), 0x042D14)
+}

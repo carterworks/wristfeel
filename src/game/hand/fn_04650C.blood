@@ -1,0 +1,40 @@
+namespace game
+
+priv const SCRIPT_04650C: u32 = 0x1FA994
+
+pub fn routine_2b8_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04650C)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_04650C)
+    object_slot.TILE_BASE.write(mut m, object, 0x046C)
+    object_slot.LAYER.write(mut m, object, 1)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.FRAME.write(mut m, object, 8)
+    let high_word_low_byte = random_value_layout.HIGH_WORD_LOW_BYTE.read(mut m, RANDOM_VALUE.address)
+    m.charge(168 + 112 + 112 + 112 + 112 + 112)
+    if high_word_low_byte & 1 != 0 {
+        let frame = object_slot.FRAME.read(mut m, object)
+        object_slot.FRAME.write(mut m, object, frame.wrapping_add(1))
+        m.flags_add(frame, 1)
+        m.charge(56 + 112)
+    } else {
+        m.flags_move(8u8)
+        m.cpu.z.set(high_word_low_byte & 1 == 0)
+        m.charge(70)
+    }
+    m.sync(0x046538)?
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x1F
+    let scaled_random_value = new_random_value.wrapping_add(5) << 3
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_random_value = scaled_random_value.wrapping_add(camera_x)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    level_object.Y.write(mut m, object, camera_y)
+    level_object.X.write(mut m, object, new_random_value)
+    m.cpu.d[0].set_word(new_random_value)
+    m.flags_add(scaled_random_value, camera_x)
+    m.flags_move(new_random_value)
+    m.charge(84 + 56 + 28 + 42 + 42 + 84 + 140 + 84 + 84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x046552)
+}

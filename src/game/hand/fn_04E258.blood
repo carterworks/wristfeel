@@ -1,0 +1,44 @@
+namespace game
+
+priv const ANIMATIONS_04E258: u32 = 0x04E310
+
+pub fn routine_314_state_04_animate_by_velocity(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E258)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    let at_a1 = sign_extended(sprite_record)
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, object, y)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, at_a1)
+    m.flags_move(velocity_x)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 84 + 140 + 140 + 140 + 84)
+    if velocity_x != 0 {
+        m.charge(56)
+        m.sync(0x04E29A)?
+        if velocity_x.to_i16() >= 0 {
+            let flags = object_slot.FLAGS.read(mut m, object)
+            object_slot.FLAGS.write(mut m, object, flags ^ 0x80)
+            m.charge(56 + 140)
+        } else {
+            m.charge(70)
+        }
+        object_slot.ANIMATION.write(mut m, object, 2)
+        m.flags_move(2u16)
+        m.charge(112 + 70)
+    } else {
+        object_slot.ANIMATION.write(mut m, object, 0)
+        m.flags_move(0u16)
+        m.charge(70 + 112)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_04E258)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04E2BE)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04E2BE)
+}

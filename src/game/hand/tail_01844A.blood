@@ -1,0 +1,9 @@
+namespace game
+
+priv const ANIMATIONS_01844A: u32 = 0x018502
+
+pub fn player_bar_step_animation_backwards(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_01844A)
+    m.charge(84)
+    player_bar_step_animation(mut m)?
+}

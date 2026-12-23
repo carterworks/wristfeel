@@ -1,0 +1,76 @@
+namespace game
+
+pub fn routine_4c8_state_64_tail_swing(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0396A8)?
+
+    let object = m.cpu.a[0].long()
+    let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x0F
+    let decompressor_saved_context_0F = read_byte(mut m, decompressor_saved_context_place)
+    m.flags_move(decompressor_saved_context_0F)
+    m.charge(70 + 84)
+    if decompressor_saved_context_0F.to_i8() < 0 {
+        level_object.STATE.write(mut m, object, 0x18)
+        m.flags_move(0x18u8)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A544)
+    }
+    m.charge(84)
+    m.sync(0x03A456)?
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.flags_move(substate)
+    m.charge(84)
+    if substate == 0 {
+        m.charge(70)
+        return routine_4c8_tail_place_and_draw(mut m)?
+    }
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(84 + 112)
+    if touch_flags & 1 == 0 {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 2)
+        INTERACTION_FLAGS.write(mut m, 0x010001)
+        m.charge(56 + 112 + 196 + 70)
+    } else {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 6)
+        INTERACTION_FLAGS.write(mut m, 0x010001)
+        m.charge(70 + 112 + 196)
+    }
+    object_slot.MAPPING.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(112 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x03A496)?
+    let object = m.cpu.a[0].long()
+    let terrain_offset = object_slot.TERRAIN_OFFSET.read(mut m, object)
+    m.flags_cmp(terrain_offset, 2)
+    m.charge(112)
+    if terrain_offset != 2 {
+        m.charge(70)
+        return routine_4c8_tail_place_and_draw(mut m)?
+    }
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let at_a1 = sign_extended(countdown_reload)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, at_a1)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(56 + 112 + 84 + 112)
+    if timer_limit.to_i16() <= 0x0600 {
+        m.flags_cmp(timer_limit, 0x0600)
+        m.charge(70)
+        return routine_4c8_tail_place_and_draw(mut m)?
+    }
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    let y_2 = level_object.Y.read(mut m, object)
+    m.cpu.d[2].set_word(y)
+    m.charge(56 + 84 + 84)
+    if y.to_i16() > y_2.to_i16() {
+        let velocity_y = read_byte(mut m, object_slot.VELOCITY_Y.of(at_a1))
+        write_byte(mut m, object_slot.VELOCITY_Y.of(at_a1), velocity_y.wrapping_sub(2))
+        m.flags_sub(velocity_y, 2)
+        m.charge(70 + 112)
+        return routine_4c8_tail_place_and_draw(mut m)?
+    }
+    let velocity_y = read_byte(mut m, object_slot.VELOCITY_Y.of(at_a1))
+    write_byte(mut m, object_slot.VELOCITY_Y.of(at_a1), velocity_y.wrapping_add(2))
+    m.flags_add(velocity_y, 2)
+    m.charge(56 + 112 + 70)
+    routine_4c8_tail_place_and_draw(mut m)?
+}

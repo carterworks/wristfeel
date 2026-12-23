@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_250_state_10_hold_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04BFCC)?
+
+    m.charge(70)
+    routine_250_hold_player(mut m)?
+}

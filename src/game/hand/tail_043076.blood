@@ -1,0 +1,28 @@
+namespace game
+
+priv const ANIMATIONS_043076: u32 = 0x043C98
+
+pub fn routine_25c_fly_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04307C)?
+    let object = m.cpu.a[0].long()
+    let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    m.charge(112)
+    if low_byte & 0x40 != 0 {
+        object_slot.ANIMATION.write(mut m, object, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 70)
+    } else {
+        object_slot.ANIMATION.write(mut m, object, 2)
+        m.flags_move(2u16)
+        m.charge(70 + 112)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_043076)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0430A0)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x0430AC)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0430AC)
+}

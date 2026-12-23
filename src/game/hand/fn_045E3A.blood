@@ -1,0 +1,47 @@
+namespace game
+
+priv const SCRIPT_045E3A: u32 = 0x1FA9D6
+
+pub fn routine_340_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x045E3A)?
+
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() >= gameplay_shared_value.to_i16() {
+        m.flags_cmp(y, gameplay_shared_value)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x045E44)
+    }
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 7
+    let new_random_value_2 = new_random_value.wrapping_add(8)
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(new_random_value_2))
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_045E3A)
+    object_slot.TILE_BASE.write(mut m, object, 0x64DA)
+    m.cpu.d[0].set_word(new_random_value_2)
+    m.flags_add(x, new_random_value_2)
+    m.flags_move(0x64DAu16)
+    m.charge(70 + 84 + 56 + 28 + 112 + 168 + 112)
+    m.sync(0x045E66)?
+    level_object.STATE.write(mut m, object, 4)
+    let frame = object_slot.FRAME.read(mut m, object)
+    m.charge(112 + 84)
+    if frame != 0 {
+        level_object.STATE.write(mut m, object, 8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    object_slot.LAYER.write(mut m, object, 0)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x40)
+    m.flags_move(0u16)
+    m.cpu.z.set(flags & 0x40 == 0)
+    m.charge(112 + 112 + 140 + 84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x045E8A)
+}

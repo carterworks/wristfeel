@@ -1,0 +1,10 @@
+namespace game
+
+priv const ANIMATIONS_038C44: u32 = 0x03961C
+
+pub fn routine_4c4_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_038C44)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x038C50)?
+    routine_4c4_touch_and_draw(mut m)?
+}

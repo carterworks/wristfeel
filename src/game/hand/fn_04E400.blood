@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_304_state_04_prepare_wide_circle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E400)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    let multiply_clocks = 7 * muls_extra_cycles(0x20)
+    let product = (subphase.to_u16().to_i16().to_i32() * 0x20).to_u32()
+    let wide_product = product.to_u16()
+    object_slot.TIMER_LIMIT.write(mut m, object, wide_product)
+    m.cpu.d[0].set_long(product)
+    m.flags_move(wide_product)
+    m.charge(70 + 168 + 28 + 84 + 294 + multiply_clocks + 84)
+    routine_304_wide_circle(mut m)?
+}

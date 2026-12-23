@@ -1,0 +1,60 @@
+namespace game
+
+priv const SCRIPT_046972: u32 = 0x1FA994
+priv const SUBPHASE_BY_SUBSTATE_046972: u32 = 0x0469DE
+priv const ANIMATION_BY_SUBSTATE: u32 = 0x0469F8
+
+pub fn routine_2b0_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, frame)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_046972)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0))
+    object_slot.LAYER.write(mut m, object, 4)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    m.flags_add(tile_base, 0)
+    m.flags_move(4u8)
+    m.cpu.z.set(touch_flags & 0x40 == 0)
+    m.charge(140 + 168 + 140 + 112 + 140 + 140)
+    m.call(code.OBJECT_STOP_MOTION, 0x046998)?
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.TIMER.write(mut m, object, 0)
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let entry = SUBPHASE_BY_SUBSTATE_046972.wrapping_add(sign_extended(substate.to_u16()))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.cpu.d[1].set_long(substate.to_u32())
+    m.flags_move(listed)
+    m.charge(112 + 112 + 112 + 28 + 28 + 84 + 98)
+    m.sync(0x0469B6)?
+    write_word(mut m, level_object.SUBPHASE.of(object), listed.to_u16())
+    let scaled_substate = substate.to_u16() << 1
+    let entry = ANIMATION_BY_SUBSTATE.wrapping_add(sign_extended(scaled_substate))
+    let listed_2 = read_word(mut m, entry)
+    object_slot.ANIMATION.write(mut m, object, listed_2)
+    let wide_listed = listed.to_u16()
+    let scaled_listed = wide_listed << 2
+    let entry = short_address(AREA_PARAMETER_LONGS).wrapping_add(sign_extended(scaled_listed))
+    let listed_area_parameter_longs = read_long(mut m, entry)
+    m.cpu.x.set(wide_listed >> 14 & 1 != 0)
+    m.flags_move(listed_area_parameter_longs)
+    m.cpu.d[0].set_long(listed_area_parameter_longs)
+    m.cpu.d[1].set_long(scaled_substate.to_u32())
+    m.cpu.a[1].set_long(short_address(AREA_PARAMETER_LONGS))
+    m.charge(84 + 28 + 154 + 42 + 28 + 56 + 126)
+    if listed_area_parameter_longs != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, 0xFFFE)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0xFFFEu16)
+    m.charge(56 + 84 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x0469D6)
+}

@@ -1,0 +1,35 @@
+namespace game
+
+priv const SCRIPT_048B9A: u32 = 0x1FAEB2
+priv const SUBPHASE_BY_SUBSTATE_048B9A: u32 = 0x048BD8
+
+pub fn routine_20c_init_with_part(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x048B9A)?
+
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, frame)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_048B9A)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.LAYER.write(mut m, object, 4)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(4u8)
+    m.charge(140 + 168 + 140 + 112)
+    m.sync(0x048BB4)?
+    object_slot.FRAME.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 4)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let wide_substate = substate.to_u16()
+    let scaled_substate = wide_substate << 1
+    let entry = SUBPHASE_BY_SUBSTATE_048B9A.wrapping_add(sign_extended(scaled_substate))
+    let listed = read_word(mut m, entry)
+    write_word(mut m, level_object.SUBPHASE.of(object), listed)
+    m.cpu.d[0].set_long(scaled_substate.to_u32())
+    m.flags_add(wide_substate, wide_substate)
+    m.flags_move(listed)
+    m.charge(112 + 112 + 28 + 84 + 28 + 154 + 126)
+    m.call(code.LINKED_OBJECT_BECOME_ROUTINE_4F4, 0x048BD2)?
+    m.charge(84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x048BD2)
+}

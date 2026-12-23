@@ -1,0 +1,20 @@
+namespace game
+
+pub fn scene_5_script_step_0c_wait_for_player_to_leave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A4E2)?
+
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    m.charge(70 + 112)
+    if y.to_i16() >= 0x40 {
+        m.flags_cmp(y, 0x40)
+        m.charge(70 + 70)
+        return m.jump(code.CAMERA_UPDATE_PLAYER, 0x00A5DA)
+    }
+    OBJECT_LIMIT_Y_MIN.write(mut m, 0xFE00)
+    OBJECT_STATE_TIMER.write(mut m, 0x0A)
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+    m.flags_add(level_script_step, 1)
+    m.charge(56 + 112 + 112 + 112 + 70)
+    m.jump(code.CAMERA_UPDATE_PLAYER, 0x00A5DA)
+}

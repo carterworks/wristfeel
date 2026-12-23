@@ -1,0 +1,74 @@
+namespace game
+
+priv const ANIMATION_ID_BY_ANIMATION_ID: u32 = 0x018DAE
+priv const Y_BY_INDEX_018D46: u32 = 0x018DAA
+
+pub fn player_swing_pose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x018D46)?
+
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.charge(112)
+    if motion_flags & 2 != 0 {
+        let animation_id = player_object_layout.ANIMATION_ID.read(mut m, player)
+        let new_animation_id = animation_id.wrapping_sub(0x47)
+        let scaled_animation_id = new_animation_id << 1
+        let at_a2 = ANIMATION_ID_BY_ANIMATION_ID
+        let entry = at_a2.wrapping_add(sign_extended(scaled_animation_id))
+        let listed = read_word(mut m, entry)
+        player_object_layout.ANIMATION_ID.write(mut m, player, listed)
+        m.cpu.d[1].set_long(scaled_animation_id.to_u32())
+        m.cpu.a[2].set_long(at_a2)
+        m.flags_add(new_animation_id, new_animation_id)
+        m.flags_move(listed)
+        m.charge(56 + 84 + 28 + 84 + 56 + 28 + 154 + 112)
+        return m.rts()
+    }
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.charge(70 + 126)
+    m.call(code.PLAYER_SET_ANIMATION_BY_MOVE_ANGLE, 0x018D6C)?
+    let player = m.cpu.a[0].long()
+    let animation_id = player_object_layout.ANIMATION_ID.read(mut m, player)
+    m.cpu.d[0].set_long(0)
+    m.cpu.a[1].set_long(Y_BY_INDEX_018D46)
+    m.charge(84 + 28 + 112)
+    if animation_id != 0x47 {
+        m.cpu.d[0].set_long(2)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let at_a1 = Y_BY_INDEX_018D46
+    let entry = at_a1.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = read_byte(mut m, entry)
+    let entry = at_a1.wrapping_add(sign_extended(m.cpu.d[0].word())).wrapping_add(1)
+    let listed_3 = read_byte(mut m, entry)
+    let extended_listed = listed.to_i8().to_u16()
+    let extended_listed_2 = listed_3.to_i8().to_u16()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    m.cpu.d[1].set_word(extended_listed)
+    m.cpu.d[2].set_word(extended_listed_2)
+    m.charge(98 + 98 + 28 + 28 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[1].set_word(negated(extended_listed))
+        m.flags_sub(0u16, extended_listed)
+        m.charge(56 + 28)
+    } else {
+        m.flags_move(extended_listed_2)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x018D94)?
+    let object_hotspot_x = OBJECT_HOTSPOT_X.read(mut m)
+    let new_listed = m.cpu.d[1].word().wrapping_add(object_hotspot_x)
+    player_object_layout.X.write(mut m, player, new_listed)
+    let object_hotspot_y = OBJECT_HOTSPOT_Y.read(mut m)
+    let new_listed_2 = extended_listed_2.wrapping_add(object_hotspot_y)
+    player_object_layout.Y.write(mut m, player, new_listed_2)
+    m.cpu.d[1].set_word(new_listed)
+    m.cpu.d[2].set_word(new_listed_2)
+    m.flags_add(extended_listed_2, object_hotspot_y)
+    m.flags_move(new_listed_2)
+    m.charge(112 + 84 + 112 + 84 + 112)
+    m.rts()
+}

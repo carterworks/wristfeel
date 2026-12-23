@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_3b4_init_and_spawn_follower(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0505F8)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let next = object_slot.NEXT.read(mut m, object)
+    let at_a6 = sign_extended(next)
+    write_word(mut m, at_a6, 0x0104)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x4E)
+    let place_4E = at_a6.wrapping_add(0x4E)
+    write_word(mut m, place_4E, object.wrapping_add(0x40).to_u16())
+    object_slot.TIMER_LIMIT.write(mut m, object, 0)
+    object_slot.SPRITE_RECORD.write(mut m, object, at_a6.to_u16())
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let low_byte_of_facing = facing.to_u8()
+    write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object), low_byte_of_facing)
+    m.cpu.d[0].set_word(facing)
+    m.cpu.a[2].set_long(object.wrapping_add(0x40))
+    m.cpu.a[6].set_long(at_a6)
+    m.flags_add(state, 4)
+    m.flags_move(low_byte_of_facing)
+    m.charge(112 + 84 + 84 + 112 + 56 + 84 + 112 + 84 + 84 + 84 + 112)
+    m.rts()
+}

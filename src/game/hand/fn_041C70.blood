@@ -1,0 +1,27 @@
+namespace game
+
+pub fn player_pose_on_terrain(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041C70)?
+
+    let object = m.cpu.a[0].long()
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, object)
+    m.cpu.z.set(level_flag & 1 == 0)
+    m.charge(112)
+    if level_flag & 1 != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.PLAYER_POSE_FROM_MOVE_ANGLE, 0x041C78)
+    }
+    let place_60 = object.wrapping_add(0x60)
+    let word_60 = read_word(mut m, place_60)
+    m.cpu.d[6].set_word(word_60)
+    m.flags_move(word_60)
+    m.charge(70 + 84 + 140)
+    m.call(code.PLAYER_SET_ANIMATION_BY_MOVE_ANGLE, 0x041C88)?
+    let object = m.cpu.a[0].long()
+    let left_in_d6 = m.cpu.d[6].word()
+    let place_60 = object.wrapping_add(0x60)
+    write_word(mut m, place_60, left_in_d6)
+    m.flags_move(left_in_d6)
+    m.charge(84 + 112)
+    m.rts()
+}

@@ -1,0 +1,46 @@
+namespace game
+
+pub fn level_object_slot_19_start_decompressing(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05D3E4)?
+
+    let object = m.cpu.a[0].long()
+    let level_scroll_flag = LEVEL_SCROLL_FLAG.read(mut m)
+    m.charge(84)
+    if level_scroll_flag != 0 {
+        m.flags_move(level_scroll_flag)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    LEVEL_SCROLL_FLAG.write(mut m, 1)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let new_state_scratch_b = state_scratch_b & 0x1FFF
+    let scaled_state_scratch_b = new_state_scratch_b << 5
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, scaled_state_scratch_b)
+    m.cpu.d[0].set_word(scaled_state_scratch_b)
+    m.cpu.x.set(new_state_scratch_b >> 11 & 1 != 0)
+    m.flags_move(scaled_state_scratch_b)
+    m.charge(56 + 112 + 112 + 84 + 56 + 42 + 70 + 84)
+    m.sync(0x05D402)?
+    object_slot.BLINK_MASK.write(mut m, object, 9)
+    let place_before = m.cpu.a[7].long().wrapping_sub(4)
+    write_long(mut m, place_before, object)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    object_slot.COUNTDOWN.write(mut m, object, facing)
+    let new_facing = facing.to_u32() | 0xFF0000
+    let position_x = object_slot.POSITION_X.read(mut m, object)
+    m.cpu.d[1].set_long(new_facing)
+    m.cpu.a[0].set_long(position_x)
+    m.cpu.a[1].set_long(new_facing)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(new_facing)
+    m.charge(112 + 84 + 28 + 84 + 84 + 112 + 28 + 112 + 140)
+    m.call(code.DECOMPRESSOR_SAVE_CONTEXT, 0x05D426)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    m.cpu.a[0].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.charge(84 + 112)
+    m.rts()
+}

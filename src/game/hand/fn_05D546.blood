@@ -1,0 +1,20 @@
+namespace game
+
+pub fn level_object_slot_22_state_0c_slide_away(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05D546)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() < 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x05D608)
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x05D602)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05D602)
+}

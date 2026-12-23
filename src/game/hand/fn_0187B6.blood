@@ -1,0 +1,86 @@
+namespace game
+
+pub fn player_ledge_align(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0187B6)?
+
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.charge(112)
+    if motion_flags & 0x20 == 0 {
+        let probe_position_y = PROBE_POSITION_Y.read(mut m)
+        let new_probe_position_y = probe_position_y & 0xFFF0
+        let new_probe_position_y_2 = new_probe_position_y.wrapping_add(0x1A)
+        player_object_layout.Y.write(mut m, player, new_probe_position_y_2)
+        m.cpu.d[0].set_word(new_probe_position_y_2)
+        m.charge(56 + 112 + 56 + 56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let probe_position_x = PROBE_POSITION_X.read(mut m)
+    m.cpu.d[1].set_long(0xFFFF_FFF0)
+    let probe_position_y = PROBE_POSITION_Y.read(mut m)
+    m.cpu.d[1].set_word(probe_position_x.wrapping_add(0xFFF0))
+    m.cpu.d[2].set_word(probe_position_y)
+    m.flags_add(0xFFF0u16, probe_position_x)
+    m.flags_move(probe_position_y)
+    m.charge(28 + 112 + 112 + 140)
+    m.call(code.PLANE_CELL_TILE_LOOKUP, 0x0187E4)?
+    let left_in_d0 = m.cpu.d[0].byte()
+    m.charge(28)
+    if left_in_d0 == 0 {
+        m.charge(70)
+        return player_ledge_align_left(mut m)?
+    }
+    let left_in_d5 = m.cpu.d[5].word()
+    m.charge(56 + 56)
+    if left_in_d5 != 0x8004 {
+        m.charge(56)
+        return player_ledge_align_left(mut m)?
+    }
+    let probe_position_x = PROBE_POSITION_X.read(mut m)
+    let probe_position_y = PROBE_POSITION_Y.read(mut m)
+    m.cpu.d[1].set_long(probe_position_x.wrapping_add(0x10).to_u32())
+    m.cpu.d[2].set_word(probe_position_y)
+    m.flags_add(0x10u16, probe_position_x)
+    m.flags_move(probe_position_y)
+    m.charge(70 + 28 + 112 + 112 + 140)
+    m.call(code.PLANE_CELL_TILE_LOOKUP, 0x018818)?
+    let player = m.cpu.a[0].long()
+    let left_in_d0 = m.cpu.d[0].byte()
+    m.charge(28)
+    if left_in_d0 == 0 {
+        m.charge(70)
+        return player_ledge_align_right(mut m)?
+    }
+    let left_in_d5 = m.cpu.d[5].word()
+    m.charge(56 + 56)
+    if left_in_d5 != 0x8004 {
+        m.charge(56)
+        return player_ledge_align_right(mut m)?
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.d[0].set_long(3)
+    m.charge(70 + 28 + 112)
+    if motion_flags & 2 != 0 {
+        m.cpu.d[0].set_long(8)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.charge(112)
+    if motion_flags & 1 == 0 {
+        let value = m.cpu.d[0].word()
+        let x = player_object_layout.X.read(mut m, player)
+        player_object_layout.X.write(mut m, player, x.wrapping_add(value))
+        m.flags_add(x, value)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let negative = negated(m.cpu.d[0].word())
+    let x = player_object_layout.X.read(mut m, player)
+    player_object_layout.X.write(mut m, player, x.wrapping_add(negative))
+    m.cpu.d[0].set_word(negative)
+    m.flags_add(x, negative)
+    m.charge(56 + 28 + 112 + 112)
+    m.rts()
+}

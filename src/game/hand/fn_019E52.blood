@@ -1,0 +1,91 @@
+namespace game
+
+pub fn player_swim_leave_water(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019E52)?
+
+    let player = m.cpu.a[0].long()
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    let y = player_object_layout.Y.read(mut m, player)
+    m.flags_cmp(gameplay_shared_value, y)
+    m.cpu.d[0].set_word(gameplay_shared_value)
+    m.charge(84 + 84)
+    if gameplay_shared_value <= y {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let passed_d1 = m.cpu.d[1].word()
+    m.flags_cmp(passed_d1, 0xFD40)
+    m.charge(56 + 56)
+    if passed_d1.to_i16() > -0x02C0 {
+        m.charge(70)
+        m.sync(0x019EBC)?
+        player_object_layout.Y.write(mut m, player, gameplay_shared_value)
+        object_slot.VELOCITY_Y.write(mut m, player, 0)
+        player_object_layout.AIM_ANGLE.write(mut m, player, 0)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        m.charge(84 + 112 + 112 + 112)
+        if flags & 0x80 != 0 {
+            player_object_layout.AIM_ANGLE.write(mut m, player, 0x80)
+            m.charge(56 + 112)
+        } else {
+            m.charge(70)
+        }
+        let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+        OBJECT_ANGLE_TARGET.write(mut m, aim_angle)
+        let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+        player_object_layout.LEVEL_FLAG.write(mut m, player, level_flag | 8)
+        m.flags_move(aim_angle)
+        m.cpu.z.set(level_flag & 8 == 0)
+        m.charge(168 + 140 + 112)
+        return m.rts()
+    }
+    m.charge(84 + 140)
+    m.call(0x01BD54, 0x019E6A)?
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    m.charge(112)
+    if level_data_index != 0x0F {
+        m.cpu.d[0].set_byte(0x83)
+        m.flags_move(0x83u8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x019E7C)?
+    } else {
+        m.charge(70)
+    }
+    let player = m.cpu.a[0].long()
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    player_object_layout.LEVEL_FLAG.write(mut m, player, level_flag & 0xFE)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+    let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+    player_object_layout.LAUNCH_FLAGS.write(mut m, player, launch_flags & 0xFD)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xBF)
+    object_slot.VELOCITY_Y.write(mut m, player, 0xFC40)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+    m.flags_move(velocity_x)
+    m.charge(140 + 140 + 140 + 140 + 112 + 84)
+    if velocity_x == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x019EA0)?
+    object_slot.VELOCITY_X.write(mut m, player, 0x02C0)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.flags_move(0x02C0u16)
+    m.charge(112 + 112)
+    if motion_flags & 1 == 0 {
+        let stun_flags = player_object_layout.STUN_FLAGS.read(mut m, player)
+        player_object_layout.STUN_FLAGS.write(mut m, player, stun_flags | 2)
+        m.cpu.z.set(stun_flags & 2 == 0)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    object_slot.VELOCITY_X.write(mut m, player, 0xFD40)
+    let stun_flags = player_object_layout.STUN_FLAGS.read(mut m, player)
+    player_object_layout.STUN_FLAGS.write(mut m, player, stun_flags | 2)
+    m.flags_move(0xFD40u16)
+    m.cpu.z.set(stun_flags & 2 == 0)
+    m.charge(56 + 112 + 140 + 112)
+    m.rts()
+}

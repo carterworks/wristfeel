@@ -1,0 +1,19 @@
+namespace game
+
+priv const BRANCHES_BY_STATE_053E62: u32 = 0x053E74
+
+pub fn routine_150_tick_and_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053E62)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_add(1))
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_long(state.to_u32())
+    m.cpu.a[2].set_long(sign_extended(sprite_record))
+    m.flags_add(blink_mask, 1)
+    m.flags_move(state)
+    m.charge(84 + 112 + 28 + 84 + 98)
+    m.jump(BRANCHES_BY_STATE_053E62.wrapping_add(sign_extended(state.to_u16())), 0x053E70)
+}

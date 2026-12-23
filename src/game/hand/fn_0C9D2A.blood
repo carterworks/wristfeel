@@ -1,0 +1,13 @@
+namespace game
+
+pub fn channel_command_slot_50_set_modulation(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D2A)?
+
+    let at_a4 = m.cpu.a[4].long()
+    let item = read_byte(mut m, at_a4)
+    sound_channel.MODULATION_CONTROL.write(mut m, m.cpu.a[5].long(), item)
+    m.cpu.a[4].set_long(at_a4.wrapping_add(1))
+    m.flags_move(item)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

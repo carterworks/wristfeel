@@ -1,0 +1,26 @@
+namespace game
+
+pub fn player_swim_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.PLAYER_SWIM_ADD_CURRENT, 0x019CA4)?
+    m.charge(126)
+    m.call(code.GROUND_SPEED_SLOW_TO_FLOOR, 0x019CA8)?
+    m.charge(126)
+    m.call(code.PLAYER_SWIM_STEER, 0x019CAC)?
+    m.charge(126)
+    m.call(code.PLAYER_VELOCITY_FROM_GROUND_SPEED, 0x019CB0)?
+    m.charge(126)
+    m.call(code.PLAYER_SWIM_ADD_CURRENT, 0x019CB4)?
+    m.charge(126)
+    m.call(code.LEVEL_OBJECT_COMPARE_Y_WITH_SHARED_VALUE, 0x019CB8)?
+    m.charge(126)
+    m.call(code.PLAYER_SWIM_LEAVE_WATER, 0x019CBC)?
+    m.charge(140)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x019CC2)?
+    m.charge(126)
+    m.call(code.PLAYER_SWIM_COLLIDE, 0x019CC6)?
+    m.charge(126)
+    m.call(code.PLAYER_SWIM_ANIMATE_MOVING, 0x019CCA)?
+    m.charge(112)
+    m.rts()
+}

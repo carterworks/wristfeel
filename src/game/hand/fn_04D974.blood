@@ -1,0 +1,34 @@
+namespace game
+
+pub fn routine_678_state_20_rise_shaking(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D974)?
+
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.charge(70 + 112)
+    if y.to_i16() < 0x5C {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        let y_2 = level_object.Y.read(mut m, object)
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, y_2)
+        write_byte(mut m, object_slot.COUNTDOWN.of(object), 0)
+        m.flags_add(state, 4)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 140 + 112 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(y, 0x5C)
+    m.charge(56 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04DE2A)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let new_y = y.wrapping_add(countdown_reload)
+    level_object.Y.write(mut m, object, new_y)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, negated(countdown_reload))
+    m.cpu.d[2].set_word(new_y)
+    m.flags_sub(0u16, countdown_reload)
+    m.charge(84 + 84 + 84 + 112 + 112)
+    m.rts()
+}

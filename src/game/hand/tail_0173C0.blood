@@ -1,0 +1,14 @@
+namespace game
+
+pub fn player_air_turn_right(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0173C0)?
+    let player = m.cpu.a[0].long()
+    player_object_layout.STUN_FLAGS.write(mut m, player, 0)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFE)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0x26)
+    m.charge(112 + 140 + 140 + 112 + 70)
+    player_air_accelerate_right(mut m)?
+}

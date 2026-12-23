@@ -1,0 +1,20 @@
+namespace game
+
+pub fn scene_8_script_scroll_plane_b(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00AAC4)?
+
+    SCENE_8_COLUMNS_COPIED.write(mut m, 0)
+    m.cpu.d[0].set_word(0xE000)
+    m.cpu.a[1].set_long(short_address(PLANE_B_MAX_X.address))
+    m.cpu.a[3].set_long(short_address(PLANE_B_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_B_COLUMN_REQUEST))
+    m.flags_move(0xE000u16)
+    m.charge(56 + 112 + 56 + 56 + 56 + 126)
+    m.call(code.PLANE_SCROLL_UPDATE, 0x00AADE)?
+    let at_a1 = m.cpu.a[1].long()
+    let y = level_object.Y.read(mut m, at_a1)
+    object_slot.STATUS.write(mut m, at_a1, y)
+    m.flags_move(y)
+    m.charge(140 + 112)
+    m.rts()
+}

@@ -1,0 +1,12 @@
+namespace game
+
+pub fn scene_palette_sequence_dispatch_slot_0c_both_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010C66)?
+
+    m.charge(70 + 126)
+    m.call(code.SCENE_PALETTE_SEQUENCE_FIRST_DOWN, 0x010D46)?
+    m.charge(126)
+    m.call(code.SCENE_PALETTE_SEQUENCE_SECOND_DOWN, 0x010D4A)?
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_220_state_04_rise_until_surface(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x045DC6)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.flags_move(substate)
+    m.charge(70 + 84)
+    if substate != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x045E08)
+    }
+    let y = level_object.Y.read(mut m, object)
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    m.flags_cmp(y, gameplay_shared_value)
+    m.cpu.d[0].set_word(y)
+    m.charge(70 + 84 + 84)
+    if y.to_i16() <= gameplay_shared_value.to_i16() {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x045E18)
+    }
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_FREE, 0x045E1E)
+}

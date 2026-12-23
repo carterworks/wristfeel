@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_270_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04B55A)?
+
+    m.charge(70)
+    m.jump(code.ROUTINE_270_INIT, 0x04B55A)
+}

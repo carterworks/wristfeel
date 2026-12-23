@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_33c_drift_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046672)?
+    let at_a0 = m.cpu.a[0].long()
+    let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    m.charge(84)
+    if low_byte != 0 {
+        m.flags_move(low_byte)
+        m.charge(70 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x046682)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x046682)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, at_a0)
+    object_slot.VELOCITY_Y.write(mut m, at_a0, negated(velocity_y))
+    m.flags_sub(0u16, velocity_y)
+    m.charge(56 + 112 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x046682)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x046682)
+}

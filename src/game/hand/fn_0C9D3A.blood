@@ -1,0 +1,16 @@
+namespace game
+
+pub fn channel_command_slot_60_call(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D3A)?
+
+    let at_a5 = m.cpu.a[5].long()
+    let stack_pointer = sound_channel.STACK_POINTER.read(mut m, at_a5)
+    let new_stack_pointer = stack_pointer.wrapping_sub(4)
+    let passed_a4 = m.cpu.a[4].long()
+    let entry = at_a5.wrapping_add(sign_extended(new_stack_pointer.to_u16()))
+    write_long(mut m, entry, passed_a4)
+    sound_channel.STACK_POINTER.write(mut m, at_a5, new_stack_pointer)
+    m.cpu.d[0].set_long(new_stack_pointer.to_u32())
+    m.charge(70 + 28 + 84 + 28 + 126 + 84 + 70)
+    sound_sequence_jump_relative(mut m)?
+}

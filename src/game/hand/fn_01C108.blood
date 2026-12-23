@@ -1,0 +1,74 @@
+namespace game
+
+priv const SCRIPT_01C108: u32 = 0x1F9C72
+
+pub fn routine_600_state_08_draw_two_drops(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C108)?
+
+    let player = m.cpu.a[0].long()
+    let routine = read_byte(mut m, player_object_layout.ROUTINE.of(player))
+    write_byte(mut m, player_object_layout.ROUTINE.of(player), routine | 0x80)
+    m.charge(70 + 112)
+    if routine & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, player, SCRIPT_01C108)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+        object_slot.LAYER.write(mut m, player, 2)
+        object_slot.BLINK_MASK.write(mut m, player, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 168 + 140 + 112 + 112 + 126)
+        m.call(code.ROUTINE_600_LAUNCH_DROPS, 0x01C1F8)?
+    } else {
+        m.charge(70)
+    }
+    let player = m.cpu.a[0].long()
+    let blink_mask = read_byte(mut m, object_slot.BLINK_MASK.of(player))
+    m.flags_cmp(blink_mask, 0x30)
+    m.charge(112)
+    if blink_mask == 0x30 {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_FREE, 0x01C25C)?
+        m.charge(112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x01C202)?
+    let blink_mask = read_byte(mut m, object_slot.BLINK_MASK.of(player))
+    m.charge(112)
+    if blink_mask & 1 == 0 {
+        object_slot.FRAME.write(mut m, player, 8)
+        let contact_tile_attributes = read_long(mut m, player_object_layout.CONTACT_TILE_ATTRIBUTES.of(player))
+        write_long(mut m, player_object_layout.X.of(player), contact_tile_attributes)
+        let status = read_long(mut m, player_object_layout.STATUS.of(player))
+        write_long(mut m, player_object_layout.Y.of(player), status)
+        m.cpu.a[4].set_long(player.wrapping_add(0x30))
+        m.flags_move(status)
+        m.charge(56 + 112 + 56 + 196 + 196 + 70)
+    } else {
+        object_slot.FRAME.write(mut m, player, 9)
+        let health = read_long(mut m, player_object_layout.HEALTH.of(player))
+        write_long(mut m, player_object_layout.X.of(player), health)
+        let state_frames = read_long(mut m, player_object_layout.STATE_FRAMES.of(player))
+        write_long(mut m, player_object_layout.Y.of(player), state_frames)
+        m.cpu.a[4].set_long(player.wrapping_add(0x38))
+        m.flags_move(state_frames)
+        m.charge(70 + 112 + 56 + 196 + 196)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x01C23E)?
+    let player = m.cpu.a[0].long()
+    let x = read_long(mut m, player_object_layout.X.of(player))
+    let at_a4 = m.cpu.a[4].long()
+    write_long(mut m, at_a4, x)
+    let y = read_long(mut m, player_object_layout.Y.of(player))
+    let at_a4_2 = at_a4.wrapping_add(4)
+    write_long(mut m, at_a4_2, y)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+    object_slot.VELOCITY_Y.write(mut m, player, velocity_y.wrapping_add(0x0E))
+    let blink_mask = read_byte(mut m, object_slot.BLINK_MASK.of(player))
+    write_byte(mut m, object_slot.BLINK_MASK.of(player), blink_mask.wrapping_add(1))
+    m.cpu.a[4].set_long(at_a4_2)
+    m.flags_add(blink_mask, 1)
+    m.charge(168 + 168 + 140 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01C250)
+}

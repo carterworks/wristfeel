@@ -1,0 +1,24 @@
+namespace game
+
+priv const ANIMATIONS_04D4EE: u32 = 0x04D936
+
+pub fn routine_324_fall_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x10))
+    m.flags_add(velocity_y, 0x10)
+    m.charge(140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04D4FA)?
+    m.cpu.a[1].set_long(ANIMATIONS_04D4EE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04D506)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x04D512)?
+    m.cpu.d[7].set_byte(8)
+    m.flags_move(8u8)
+    m.charge(56 + 140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_SET_STATE, 0x04D51C)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04D51C)
+}

@@ -1,0 +1,30 @@
+namespace game
+
+pub fn channel_command_slot_44_set_modulation_for_fm_or_psg(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D1E)?
+
+    let at_a4 = m.cpu.a[4].long()
+    let item = read_byte(mut m, at_a4)
+    let at_a5 = m.cpu.a[5].long()
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, at_a5)
+    m.cpu.d[0].set_byte(item)
+    m.cpu.a[4].set_long(at_a4.wrapping_add(1))
+    m.charge(70 + 56 + 84)
+    if channel_register.to_i8() >= 0 {
+        let at_a4_2 = at_a4.wrapping_add(1)
+        let item_2 = read_byte(mut m, at_a4_2)
+        sound_channel.MODULATION_CONTROL.write(mut m, at_a5, item_2)
+        m.cpu.a[4].set_long(at_a4_2.wrapping_add(1))
+        m.flags_move(item_2)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    sound_channel.MODULATION_CONTROL.write(mut m, at_a5, item)
+    let at_a4_3 = at_a4.wrapping_add(1)
+    let item = read_byte(mut m, at_a4_3)
+    m.cpu.d[0].set_byte(item)
+    m.cpu.a[4].set_long(at_a4_3.wrapping_add(1))
+    m.flags_move(item)
+    m.charge(84 + 84 + 56 + 112)
+    m.rts()
+}

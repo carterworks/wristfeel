@@ -1,0 +1,43 @@
+namespace game
+
+pub fn routine_394_swing_end(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    write_word(mut m, VSCROLL_OFFSET_ENABLED.address, 0)
+    level_object.STATE.write(mut m, object, 0x14)
+    let next = object_slot.NEXT.read(mut m, object)
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.flags_move(0x14u8)
+    m.charge(112 + 112 + 84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x044C78)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x044C82)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x044C8C)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x044C96)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    let next_6 = object_slot.NEXT.read(mut m, sign_extended(next))
+    let next = object_slot.NEXT.read(mut m, sign_extended(next_6))
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 84 + 84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x044CA8)?
+    m.cpu.a[1].set_long(sign_extended(m.cpu.a[6].word()))
+    m.charge(28 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x044CB0)?
+    m.cpu.a[1].set_long(sign_extended(m.cpu.a[6].word()))
+    m.charge(28 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x044CB8)?
+    m.cpu.a[1].set_long(sign_extended(m.cpu.a[6].word()))
+    m.charge(28 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x044CC0)?
+    SWING_ARM_ANGLE.write(mut m, 0x40)
+    m.flags_move(0x40u16)
+    m.charge(112 + 112)
+    m.rts()
+}

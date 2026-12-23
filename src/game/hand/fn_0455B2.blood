@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_3fc_state_1c_fall_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0455B2)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() < 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04592E)
+    }
+    let place_19 = object.wrapping_add(0x19)
+    let byte_19 = read_byte(mut m, place_19)
+    m.cpu.z.set(byte_19 & 1 == 0)
+    m.charge(84 + 112)
+    if byte_19 & 1 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(y, 0x8A)
+    m.cpu.d[2].set_word(y)
+    m.charge(56 + 84 + 56)
+    if y.to_i16() > 0x8A {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04592E)
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x045920)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x10))
+    m.cpu.d[0].set_word(0x10)
+    m.flags_add(velocity_y, 0x10)
+    m.charge(56 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x045928)
+}

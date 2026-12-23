@@ -1,0 +1,74 @@
+namespace game
+
+priv const FLICKER_COLOURS: u32 = 0x0139CE
+priv const SLOW_COLOURS: u32 = 0x0139BE
+priv const FLICKER_LAST_COLOUR: u32 = 0x013A2A
+priv const PULSE_COLOURS: u32 = 0x013A3A
+
+pub fn scene_25_tiles_and_palette_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x013986)?
+
+    m.charge(126)
+    m.call(code.TILE_ANIMATIONS_STEP_TWO, 0x01398A)?
+    m.charge(126)
+    m.call(code.SPRITE_LIST_BUILD_ENTRY_H, 0x01398E)?
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x1C
+    let entry = FLICKER_COLOURS.wrapping_add(sign_extended(new_frame_counter))
+    let listed = read_long(mut m, entry)
+    let palette_saved_copy_place = PALETTE_SAVED_COPY + 0x1A
+    write_long(mut m, palette_saved_copy_place, listed)
+    let shifted_frame_counter = (new_frame_counter.to_i16() >> 1).to_u16()
+    let entry = SLOW_COLOURS.wrapping_add(sign_extended(shifted_frame_counter))
+    let listed = read_word(mut m, entry)
+    let palette_saved_copy_place = PALETTE_SAVED_COPY + 0x3E
+    write_word(mut m, palette_saved_copy_place, listed)
+    let release_wait_flag = RELEASE_WAIT_FLAG.read(mut m)
+    m.cpu.x.set(new_frame_counter & 1 != 0)
+    m.flags_move(release_wait_flag)
+    m.cpu.d[0].set_word(shifted_frame_counter)
+    m.charge(84 + 56 + 210 + 42 + 14 + 154 + 84)
+    if release_wait_flag == 0 {
+        m.charge(56)
+        return scene_25_palette_copy_saved(mut m)?
+    }
+    m.charge(70 + 126)
+    m.call(code.SPRITE_LIST0_ANIMATE, 0x0139F2)?
+    m.charge(126)
+    m.call(code.SPRITE_LIST1_ANIMATE, 0x0139F6)?
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x0E
+    let entry = FLICKER_LAST_COLOUR.wrapping_add(sign_extended(new_frame_counter))
+    let listed = read_word(mut m, entry)
+    let palette_saved_copy_place = PALETTE_SAVED_COPY + 0x3A
+    write_word(mut m, palette_saved_copy_place, listed)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 7
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56 + 154 + 84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70)
+        return scene_25_palette_copy_saved(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x013A0E)?
+    let scene_3_state = SCENE_3_STATE.read(mut m)
+    let entry = PULSE_COLOURS.wrapping_add(sign_extended(scene_3_state))
+    let listed = read_word(mut m, entry)
+    let palette_saved_copy_place = PALETTE_SAVED_COPY + 0x3C
+    write_word(mut m, palette_saved_copy_place, listed)
+    let new_scene_3_state = scene_3_state.wrapping_add(2)
+    m.flags_add(scene_3_state, 2)
+    m.cpu.d[0].set_word(new_scene_3_state)
+    m.charge(84 + 154 + 28 + 56)
+    if new_scene_3_state.to_i16() > 0x0E {
+        m.cpu.d[0].set_word(0x0C)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    SCENE_3_STATE.write(mut m, m.cpu.d[0].word())
+    m.charge(84 + 70)
+    scene_25_palette_copy_saved(mut m)?
+}

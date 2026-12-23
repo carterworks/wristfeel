@@ -1,0 +1,79 @@
+namespace game
+
+pub fn scene_palette_update_slot_18_scene_18(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0130C8)?
+
+    let scene_skip_flag = SCENE_SKIP_FLAG.read(mut m)
+    m.flags_move(scene_skip_flag)
+    m.charge(84)
+    if scene_skip_flag == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x0130D0)?
+    let state = player_object_layout.STATE.read(mut m, PLAYER_OBJECT)
+    m.charge(112)
+    if state != 0xA2 {
+        player_object_layout.STATE.write(mut m, PLAYER_OBJECT, 0x22)
+        m.charge(84 + 112)
+    } else {
+        m.charge(70)
+    }
+    let star_fly_step = STAR_FLY_STEP.read(mut m)
+    m.cpu.d[1].set_byte(star_fly_step)
+    m.charge(112)
+    if star_fly_step == 0 {
+        let camera_x = read_word(mut m, CAMERA_X.address)
+        let new_camera_x = camera_x.wrapping_add(8) & 0x01FF
+        write_word(mut m, CAMERA_X.address, new_camera_x)
+        write_word(mut m, CAMERA_Y.address, new_camera_x)
+        m.cpu.d[1].set_word(new_camera_x)
+        m.flags_add(camera_x, 8)
+        m.flags_move(new_camera_x)
+        m.charge(84 + 84 + 28 + 56 + 84 + 84 + 70 + 112)
+        return m.rts()
+    }
+    m.flags_move(star_fly_step)
+    m.charge(70)
+    m.sync(0x013100)?
+    let scene_skip_flag = SCENE_SKIP_FLAG.read(mut m)
+    SCENE_SKIP_FLAG.write(mut m, scene_skip_flag | 0x80)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_camera_x = camera_x.wrapping_add(8)
+    m.cpu.d[1].set_word(new_camera_x)
+    m.charge(140 + 84 + 28 + 56)
+    if new_camera_x.to_i16() >= 0x0300 {
+        m.flags_add(camera_x, 8)
+        m.flags_cmp(new_camera_x, 0x0300)
+        m.charge(84)
+        m.sync(0x013114)?
+        write_word(mut m, CAMERA_DX.address, 0)
+        m.cpu.d[1].set_word(0x0300)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    write_word(mut m, CAMERA_X.address, m.cpu.d[1].word())
+    write_word(mut m, CAMERA_Y.address, m.cpu.d[1].word())
+    let scene_skip_flag = SCENE_SKIP_FLAG.read(mut m)
+    let new_scene_skip_flag = scene_skip_flag.wrapping_add(1)
+    SCENE_SKIP_FLAG.write(mut m, new_scene_skip_flag)
+    m.flags_add(scene_skip_flag, 1)
+    m.charge(84 + 84 + 112)
+    if new_scene_skip_flag != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    SCENE_SKIP_FLAG.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(84 + 112 + 140)
+    m.call(code.SCREEN_FADE_OUT, 0x01313A)?
+    m.charge(140)
+    m.call(code.LEVEL_STATE_CLEAR, 0x013140)?
+    SCENE_PHASE.write(mut m, 3)
+    SCENE_SKIP_DONE.write(mut m, 0xFF)
+    m.flags_move(0xFFu8)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

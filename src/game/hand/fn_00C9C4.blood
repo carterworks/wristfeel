@@ -1,0 +1,16 @@
+namespace game
+
+priv const LIST_FOR_DMA_QUEUE_PUSH_00C9C4: u32 = 0xD046
+
+pub fn scene_11_tiles_upload_next_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00C9C4)?
+
+    let hud_text_scene_state_b = HUD_TEXT_SCENE_STATE_B.read(mut m)
+    let place_0B = short_address(DMA_QUEUE).wrapping_add(0x0B)
+    write_byte(mut m, place_0B, hud_text_scene_state_b)
+    m.cpu.a[1].set_long(short_address(DMA_QUEUE))
+    m.cpu.a[2].set_long(LIST_FOR_DMA_QUEUE_PUSH_00C9C4)
+    m.flags_move(hud_text_scene_state_b)
+    m.charge(56 + 140 + 56 + 70)
+    m.jump(code.DMA_QUEUE_PUSH, 0x00C9D2)
+}

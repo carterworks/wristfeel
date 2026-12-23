@@ -1,0 +1,17 @@
+namespace game
+
+pub fn scene_19_script_step_08_narrow_dead_zone(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B74A)?
+
+    CAMERA_DEAD_ZONE_LEFT.write(mut m, 0x20)
+    CAMERA_DEAD_ZONE_RIGHT.write(mut m, 0xC0)
+    PAD_OVERRIDE_FLAG.write(mut m, 1)
+    CAMERA_DX.write(mut m, 0)
+    CAMERA_DY.write(mut m, 0)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.flags_move(0u32)
+    m.charge(70 + 112 + 112 + 112 + 56 + 168 + 168 + 126)
+    m.call(code.CAMERA_ADVANCE, 0x00B7A4)?
+    m.charge(70)
+    m.jump(code.CAMERA_APPLY_SHAKE, 0x00B7A4)
+}

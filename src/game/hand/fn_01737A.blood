@@ -1,0 +1,249 @@
+namespace game
+
+pub fn player_air_input(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01737A)?
+
+    let player = m.cpu.a[0].long()
+    let level_pan_mode = LEVEL_PAN_MODE.read(mut m)
+    m.flags_move(level_pan_mode)
+    m.charge(112)
+    if level_pan_mode == 0 {
+        let level_bound_x_span = LEVEL_BOUND_X_SPAN.read(mut m)
+        let level_start_y = LEVEL_START_Y.read(mut m)
+        let pad1_state = read_byte(mut m, PAD1_STATE.address)
+        m.cpu.d[0].set_byte(pad1_state)
+        let pad1_state_2 = m.cpu.d[0].long()
+        m.flags_move(pad1_state)
+        m.cpu.z.set(pad1_state_2 & 8 == 0)
+        m.cpu.d[1].set_word(level_bound_x_span)
+        m.cpu.d[2].set_word(level_start_y)
+        m.charge(84 + 84 + 112 + 84 + 70)
+        if pad1_state_2 & 8 != 0 {
+            m.charge(70)
+            m.sync(0x0173A0)?
+            let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+            m.cpu.z.set(motion_flags & 4 == 0)
+            m.charge(112)
+            if motion_flags & 4 == 0 {
+                m.charge(56)
+                m.sync(0x0173A8)?
+                let stun_flags = player_object_layout.STUN_FLAGS.read(mut m, player)
+                m.cpu.z.set(stun_flags & 2 == 0)
+                m.charge(112)
+                if stun_flags & 2 == 0 {
+                    m.charge(70)
+                    m.sync(0x0173D8)?
+                    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+                    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFE)
+                    let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+                    m.charge(140 + 112)
+                    if launch_flags & 2 != 0 {
+                        m.charge(84)
+                        return player_air_accelerate_right_unless_counting(mut m)?
+                    }
+                    m.charge(70)
+                    return player_air_accelerate_right(mut m)?
+                }
+                let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+                m.flags_cmp(aim_angle, 0xC0)
+                m.charge(56 + 112)
+                if aim_angle == 0xC0 {
+                    m.charge(70)
+                    return player_air_turn_right(mut m)?
+                }
+                let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+                m.cpu.z.set(motion_flags & 1 == 0)
+                m.charge(56 + 112)
+                if motion_flags & 1 == 0 {
+                    m.charge(56)
+                    return player_air_turn_right(mut m)?
+                }
+                m.charge(70)
+                return player_air_accelerate_right(mut m)?
+            }
+            let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+            m.charge(70 + 112)
+            if launch_flags & 2 != 0 {
+                m.charge(84)
+                return player_air_accelerate_right_unless_counting(mut m)?
+            }
+            m.charge(70)
+            return player_air_accelerate_right(mut m)?
+        }
+        m.charge(56)
+        m.sync(0x017398)?
+        let pad1_state = m.cpu.d[0].long()
+        m.cpu.z.set(pad1_state & 4 == 0)
+        m.charge(70)
+        if pad1_state & 4 == 0 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        m.cpu.z.set(motion_flags & 4 == 0)
+        m.charge(70 + 112)
+        if motion_flags & 4 == 0 {
+            m.charge(56)
+            m.sync(0x017410)?
+            let stun_flags = player_object_layout.STUN_FLAGS.read(mut m, player)
+            m.charge(112)
+            if stun_flags & 2 == 0 {
+                let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+                player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 1)
+                let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+                m.cpu.z.set(launch_flags & 2 == 0)
+                m.charge(70 + 140 + 112)
+                if launch_flags & 2 != 0 {
+                    m.charge(84)
+                    return player_air_accelerate_left_unless_counting(mut m)?
+                }
+                m.charge(70)
+                return player_air_accelerate_left(mut m)?
+            }
+            let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+            m.flags_cmp(aim_angle, 0xC0)
+            m.charge(56 + 112)
+            if aim_angle == 0xC0 {
+                m.charge(70)
+                return player_air_turn_left(mut m)?
+            }
+            let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+            m.cpu.z.set(motion_flags & 1 == 0)
+            m.charge(56 + 112)
+            if motion_flags & 1 != 0 {
+                m.charge(56)
+                return player_air_turn_left(mut m)?
+            }
+            m.charge(70)
+            return player_air_accelerate_left(mut m)?
+        }
+        let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+        m.cpu.z.set(launch_flags & 2 == 0)
+        m.charge(70 + 112)
+        if launch_flags & 2 != 0 {
+            m.charge(84)
+            return player_air_accelerate_left_unless_counting(mut m)?
+        }
+        m.charge(70)
+        return player_air_accelerate_left(mut m)?
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.cpu.a[1].set_long(short_address(player_object_layout.GROUND_SPEED.of(PLAYER_OBJECT)))
+    m.charge(70 + 56 + 112)
+    if motion_flags & 2 != 0 {
+        m.cpu.a[1].set_long(short_address(PLAYER_OBJECT).wrapping_add(0x1C))
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x017040)?
+    let at_a1 = m.cpu.a[1].long()
+    let first_word = read_word(mut m, at_a1)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 8)
+    let pad1_state = read_byte(mut m, PAD1_STATE.address)
+    let new_pad1_state = pad1_state & 0x0C
+    m.flags_move(new_pad1_state)
+    m.cpu.d[0].set_word(first_word)
+    m.cpu.d[5].set_long(new_pad1_state.to_u32())
+    m.charge(56 + 140 + 28 + 84)
+    if new_pad1_state != 0 {
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xF7)
+        m.charge(84 + 140 + 70)
+        if new_pad1_state.to_u32() & 4 != 0 {
+            let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+            m.cpu.z.set(motion_flags & 4 == 0)
+            m.charge(70 + 112)
+            if motion_flags & 4 == 0 {
+                m.charge(56)
+                return player_face_left_and_brake(mut m)?
+            }
+            m.charge(70)
+            return pan_speed_approach(mut m)?
+        }
+        m.charge(56)
+    } else {
+        let level_pan_speed = LEVEL_PAN_SPEED.read(mut m)
+        m.flags_move(level_pan_speed)
+        m.charge(70 + 112)
+        if level_pan_speed.to_i16() < 0 {
+            let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+            m.cpu.z.set(motion_flags & 4 == 0)
+            m.charge(84 + 70 + 112)
+            if motion_flags & 4 == 0 {
+                m.charge(56)
+                return player_face_left_and_brake(mut m)?
+            }
+            m.charge(70)
+            return pan_speed_approach(mut m)?
+        }
+        m.charge(70)
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 4 == 0)
+    m.charge(112)
+    if motion_flags & 4 == 0 {
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFE)
+        m.cpu.z.set(motion_flags & 1 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01706C)?
+    let level_pan_speed = LEVEL_PAN_SPEED.read(mut m)
+    let new_level_pan_speed = level_pan_speed.wrapping_add(0x0200)
+    m.cpu.d[2].set_word(new_level_pan_speed)
+    m.charge(56 + 112 + 56)
+    if new_level_pan_speed.to_i16() > 0x0380 {
+        m.cpu.d[2].set_word(0x0380)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[2].word()
+    let new_first_word = first_word.wrapping_sub(value)
+    m.cpu.d[0].set_word(new_first_word)
+    m.charge(28)
+    if new_first_word == 0 {
+        m.flags_sub(first_word, value)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    if first_word.to_i16() <= value.to_i16() {
+        let new_first_word_2 = new_first_word.wrapping_add(0x60)
+        m.cpu.d[0].set_word(new_first_word_2)
+        m.charge(56 + 56)
+        if new_first_word_2.to_i16() >= 0 {
+            let value = m.cpu.d[2].word()
+            write_word(mut m, at_a1, value)
+            m.flags_add(new_first_word, 0x60)
+            m.flags_move(value)
+            m.charge(70 + 56 + 112)
+            return m.rts()
+        }
+        let first_word = read_word(mut m, at_a1)
+        write_word(mut m, at_a1, first_word.wrapping_add(0x60))
+        m.flags_add(first_word, 0x60)
+        m.charge(56 + 112 + 70 + 112)
+        return m.rts()
+    }
+    let new_first_word_4 = new_first_word.wrapping_sub(0x60)
+    m.cpu.d[0].set_word(new_first_word_4)
+    m.charge(70 + 56)
+    if new_first_word_4.to_i16() < 0 {
+        let value = m.cpu.d[2].word()
+        write_word(mut m, at_a1, value)
+        m.flags_sub(new_first_word, 0x60)
+        m.flags_move(value)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    let first_word = read_word(mut m, at_a1)
+    write_word(mut m, at_a1, first_word.wrapping_sub(0x60))
+    m.flags_sub(first_word, 0x60)
+    m.charge(56 + 112 + 70 + 112)
+    m.rts()
+}

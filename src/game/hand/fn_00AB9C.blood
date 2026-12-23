@@ -1,0 +1,15 @@
+namespace game
+
+pub fn scene_9_script_wait_for_player_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00AB9C)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(x, 0x15DE)
+    m.charge(112)
+    if x.to_i16() >= 0x15DE {
+        m.charge(56)
+        return m.jump(code.SCENE_9_SCRIPT_ADVANCE, 0x00ABA2)
+    }
+    m.charge(70 + 70)
+    m.jump(code.CAMERA_UPDATE_PLAYER, 0x00ABAE)
+}

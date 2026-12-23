@@ -1,0 +1,57 @@
+namespace game
+
+priv const SIZE_PAIRS_05172C: u32 = 0x051798
+priv const SIZE_PAIRS_2_05172C: u32 = 0x0517B4
+priv const SIZE_PAIRS_3: u32 = 0x0517D0
+
+pub fn routine_384_fall_until_landed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05172C)?
+
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    let new_velocity_y = velocity_y.wrapping_add(0x40)
+    object_slot.VELOCITY_Y.write(mut m, object, new_velocity_y)
+    m.cpu.d[4].set_word(new_velocity_y)
+    m.flags_add(velocity_y, 0x40)
+    m.flags_move(new_velocity_y)
+    m.charge(84 + 56 + 84 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x05173E)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let new_y = y.wrapping_add(8)
+    m.flags_add(y, 8)
+    m.flags_cmp(new_y, 0xFFF8)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(new_y)
+    m.cpu.d[5].set_word(0x0200)
+    m.cpu.d[7].set_word(0x0D)
+    m.cpu.a[2].set_long(SIZE_PAIRS_05172C)
+    m.charge(84 + 84 + 56 + 56 + 56 + 28 + 56)
+    if new_y.to_i16() > -8 {
+        m.cpu.a[2].set_long(SIZE_PAIRS_2_05172C)
+        m.charge(56 + 56 + 140)
+        m.call(code.TILEMAP_WRITE_ROW, 0x051764)?
+        let scene_flags = SCENE_FLAGS.read(mut m)
+        SCENE_FLAGS.write(mut m, scene_flags | 8)
+        CAMERA_Y_EFFECT_WORD.write(mut m, 0x1E)
+        m.flags_move(0x1Eu16)
+        m.charge(140 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x051770)
+    }
+    level_object.Y.write(mut m, object, new_y)
+    m.flags_move(new_y)
+    m.charge(70 + 84 + 140)
+    m.call(code.TILEMAP_WRITE_ROW, 0x051780)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[5].set_long(0)
+    m.cpu.d[7].set_word(0x0D)
+    m.cpu.a[2].set_long(SIZE_PAIRS_3)
+    m.flags_move(0x0Du16)
+    m.charge(84 + 84 + 28 + 56 + 56 + 84)
+    m.jump(code.TILEMAP_WRITE_ROW, 0x051792)
+}

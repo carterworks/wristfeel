@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_300_slot_00_fall_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F174)?
+
+    let object = m.cpu.a[0].long()
+    level_object.X.write(mut m, object, 0x1290)
+    level_object.Y.write(mut m, object, 0x0300)
+    m.flags_move(0x0300u16)
+    m.charge(70 + 112 + 112)
+    m.sync(0x04F27A)?
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFB)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x40)
+    m.cpu.d[0].set_byte(0x33)
+    m.flags_add(substate, 4)
+    m.flags_move(0x33u8)
+    m.charge(168 + 112 + 112 + 140 + 112 + 140 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x04F2A8)?
+    routine_300_fall(mut m)?
+}

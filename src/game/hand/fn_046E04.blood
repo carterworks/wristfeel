@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_31c_state_08_pressed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046E04)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let entry = short_address(SCENE_13_ZONE_PUSH_DISABLED).wrapping_add(sign_extended(substate.to_u16()))
+    write_byte(mut m, entry, 1)
+    let current = scene_13_push_zones_layout.CURRENT.read(mut m, SCENE_13_PUSH_ZONES.address)
+    m.flags_cmp(substate, current)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.a[1].set_long(short_address(SCENE_13_ZONE_PUSH_DISABLED))
+    m.charge(70 + 28 + 84 + 56 + 126 + 84)
+    if substate == current {
+        m.charge(56 + 70)
+        return switch_object_stop_push_field(mut m)?
+    }
+    object_slot.FRAME.write(mut m, object, 3)
+    m.flags_move(3u8)
+    m.charge(70 + 70 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x046EE2)
+}

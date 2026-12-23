@@ -1,0 +1,65 @@
+namespace game
+
+priv const LIST_FOR_LEVEL_SCROLL_EFFECT_NO_OP: u32 = 0xBB58
+
+pub fn gameplay_a_level_effect_update_level_effect_state_00_start_at_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00BB0A)?
+
+    m.cpu.d[7].set_word(0x13)
+    m.cpu.a[0].set_long(short_address(COLUMN_VSCROLL_TABLE))
+    m.flags_move(0x13u16)
+    m.charge(56 + 56)
+    while true {
+        m.sync(0x00BB12)?
+        let at_a0 = m.cpu.a[0].long()
+        write_word(mut m, at_a0, 0)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(0u16)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(2))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[7].set_word(0x13)
+    m.cpu.a[0].set_long(short_address(COLUMN_VSCROLL_TABLE).wrapping_add(0x28))
+    m.cpu.a[1].set_long(LIST_FOR_LEVEL_SCROLL_EFFECT_NO_OP)
+    m.flags_move(0x13u16)
+    m.charge(56 + 84 + 56)
+    while true {
+        m.sync(0x00BB28)?
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_word(mut m, at_a1)
+        let at_a0 = m.cpu.a[0].long()
+        write_word(mut m, at_a0, item)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(2))
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    write_word(mut m, LEVEL_SCRIPT_TRIGGER.address, 0x88)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    write_word(mut m, LEVEL_SCENE_DISMISS_FLAG.address, camera_y)
+    let plane_b_y = read_word(mut m, PLANE_B_Y.address)
+    write_word(mut m, HUD_TEXT_SCENE_STATE_B.address, plane_b_y)
+    LEVEL_SCENE_OFFSET_SOURCE_OBJECT.write(mut m, 0)
+    write_word(mut m, SPRITE_LIST2_PHASE.address, 0)
+    write_word(mut m, HUD_TEXT_SCENE_STATE_A.address, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 140 + 140 + 112 + 112 + 112 + 126)
+    m.call(code.LEVEL_SCROLL_EFFECT_NO_OP, 0x00BB56)?
+    m.charge(112)
+    m.rts()
+}

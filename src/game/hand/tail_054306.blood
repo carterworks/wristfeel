@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_64c_held_with_sparkle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(0x04400C, 0x05430C)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x054374)
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, PLAYER_OBJECT)
+    m.cpu.z.set(motion_flags & 4 == 0)
+    m.charge(56 + 112)
+    if motion_flags & 4 == 0 {
+        m.charge(56)
+        return routine_64c_rise_start(mut m)?
+    }
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x054374)
+}

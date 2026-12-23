@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_3ec_state_08_slide_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05139C)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let x = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_sub(2)
+    level_object.X.write(mut m, object, new_x)
+    let new_x_2 = 0x0398u16.wrapping_sub(new_x)
+    m.cpu.d[1].set_word(new_x)
+    m.cpu.d[3].set_word(new_x_2)
+    m.charge(70 + 140 + 84 + 28 + 84 + 56 + 28 + 56)
+    if new_x_2.to_i16() >= 0x28 {
+        m.flags_sub(0x0398u16, new_x)
+        m.flags_cmp(new_x_2, 0x28)
+        m.charge(56)
+        m.sync(0x0514AA)?
+        level_object.STATE.write(mut m, object, 0x0C)
+        object_slot.BLINK_MASK.write(mut m, object, 0x77)
+        m.cpu.d[3].set_word(0x28)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[3].word()
+    let shifted = value >> 4
+    let value_2 = shifted.to_u8()
+    object_slot.FRAME.write(mut m, object, value_2)
+    m.cpu.d[3].set_word(shifted)
+    m.cpu.x.set(value >> 3 & 1 != 0)
+    m.flags_move(value_2)
+    m.charge(42 + 56 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0514C0)
+}

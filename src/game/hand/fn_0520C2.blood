@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_694_state_24_follow_until_landed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0520C2)?
+
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_694_FLASH_PALETTE, 0x052938)?
+    let object = m.cpu.a[0].long()
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let x = level_object.X.read(mut m, object)
+    let at_a2 = sign_extended(object_03f0_object)
+    let place_20 = at_a2.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a2.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(y, 0x20)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 140 + 140 + 112)
+    if y.to_i16() >= 0x20 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.flags_move(substate)
+    m.charge(70 + 84)
+    if substate != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.SUBSTATE.write(mut m, object, 0xFF)
+    m.cpu.d[0].set_byte(0x7E)
+    m.flags_move(0x7Eu8)
+    m.charge(56 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x052968)?
+    m.charge(112)
+    m.rts()
+}

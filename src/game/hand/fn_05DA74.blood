@@ -1,0 +1,25 @@
+namespace game
+
+pub fn level_object_slot_46_state_04_run_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05DA74)?
+
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x05DB9C)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    m.flags_cmp(x, 0x28)
+    m.charge(112)
+    if x.to_i16() >= 0x28 {
+        m.charge(84 + 126)
+        m.call(code.LEVEL_OBJECT_SLOT_46_CHILD_WRAP_OR_HIDE_X, 0x05DBAA)?
+        m.charge(70)
+        return level_scene_character_animate_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 8)
+    level_object.X.write(mut m, object, 0x28)
+    m.flags_move(0x28u16)
+    m.charge(70 + 112 + 112 + 126)
+    m.call(code.LEVEL_OBJECT_SLOT_46_CHILD_WRAP_OR_HIDE_X, 0x05DBBE)?
+    m.charge(70)
+    level_scene_character_animate_and_draw(mut m)?
+}

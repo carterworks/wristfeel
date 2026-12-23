@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_2dc_state_08_vanish_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037FCA)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 2)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    m.cpu.a[1].set_long(sign_extended(sprite_record))
+    m.flags_add(state, 4)
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 112 + 112 + 112 + 84)
+    m.sync(0x0380C2)?
+    let at_a1 = sign_extended(sprite_record)
+    write_byte(mut m, object_slot.SCRIPT.of(at_a1), 1)
+    m.charge(112)
+    routine_2dc_vanish(mut m)?
+}

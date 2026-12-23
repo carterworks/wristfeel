@@ -1,0 +1,118 @@
+namespace game
+
+priv const TIMER_LIMIT_BY_INDEX_050504: u32 = 0x0504FA
+
+pub fn routine_3ac_crash_into_wall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x19)
+    let velocity_x = read_byte(mut m, object_slot.VELOCITY_X.of(object))
+    let velocity_y = read_byte(mut m, object_slot.VELOCITY_Y.of(object))
+    let extended_velocity_y = velocity_y.to_i8().to_u16()
+    m.cpu.d[5].set_word(negated(velocity_x.to_i8().to_u16()))
+    m.cpu.d[6].set_word(negated(extended_velocity_y))
+    m.flags_sub(0u16, extended_velocity_y)
+    m.charge(140 + 112 + 84 + 84 + 28 + 28 + 28 + 28)
+    while true {
+        m.sync(0x050520)?
+        let object = m.cpu.a[0].long()
+        let velocity_x = m.cpu.d[5].word()
+        let x = level_object.X.read(mut m, object)
+        level_object.X.write(mut m, object, x.wrapping_add(velocity_x))
+        let velocity_y = m.cpu.d[6].word()
+        let y = level_object.Y.read(mut m, object)
+        level_object.Y.write(mut m, object, y.wrapping_add(velocity_y))
+        let velocity_x = m.cpu.d[5].word()
+        let passed_d1 = m.cpu.d[1].word()
+        let velocity_y = m.cpu.d[6].word()
+        let passed_d2 = m.cpu.d[2].word()
+        m.cpu.d[1].set_word(passed_d1.wrapping_add(velocity_x))
+        m.cpu.d[2].set_word(passed_d2.wrapping_add(velocity_y))
+        m.flags_add(passed_d2, velocity_y)
+        m.charge(112 + 112 + 28 + 28 + 126)
+        m.call(code.ROUTINE_3AC_FIND_TERRAIN_AHEAD, 0x050530)?
+        if !m.cpu.z.is_set() {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let new_timer_limit = timer_limit ^ 4
+    object_slot.TIMER_LIMIT.write(mut m, object, new_timer_limit)
+    m.flags_move(new_timer_limit)
+    m.charge(140 + 70)
+    m.sync(0x050468)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 1 == 0 {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 0x0A)
+        INTERACTION_FLAGS.write(mut m, 0x010101)
+        m.charge(56 + 112 + 196 + 70)
+    } else {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 6)
+        INTERACTION_FLAGS.write(mut m, 0x010001)
+        m.charge(70 + 112 + 196 + 70)
+    }
+    player_object_layout.ENABLED.write(mut m, PLAYER_OBJECT, 0x1B)
+    let deep_contact_latch = level_object.DEEP_CONTACT_LATCH.read(mut m, object)
+    m.flags_move(deep_contact_latch)
+    m.charge(112 + 84)
+    if deep_contact_latch != 0 {
+        level_object.DEEP_CONTACT_LATCH.write(mut m, object, 3)
+        m.flags_move(3u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x0504B0)?
+    let object = m.cpu.a[0].long()
+    let deep_contact_latch = level_object.DEEP_CONTACT_LATCH.read(mut m, object)
+    m.flags_cmp(deep_contact_latch, 3)
+    m.charge(112)
+    if deep_contact_latch == 3 {
+        m.charge(56)
+        m.sync(0x0504B8)?
+        level_object.DEEP_CONTACT_LATCH.write(mut m, object, 0)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    let terrain_offset = object_slot.TERRAIN_OFFSET.read(mut m, object)
+    m.flags_cmp(terrain_offset, 2)
+    m.charge(112)
+    if terrain_offset != 2 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0x0A)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    let x_3 = level_object.X.read(mut m, object)
+    let y_3 = level_object.Y.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    m.cpu.d[1].set_word(y)
+    m.cpu.d[5].set_word(x_3)
+    m.cpu.d[6].set_word(y_3)
+    m.flags_move(y_3)
+    m.charge(56 + 112 + 112 + 84 + 84 + 84 + 84 + 140)
+    m.call(code.ANGLE_FROM_POSITIONS, 0x0504E6)?
+    let object = m.cpu.a[0].long()
+    let new_left_in_d0 = m.cpu.d[0].byte().wrapping_add(m.cpu.d[1].byte())
+    m.cpu.d[0].set_byte(new_left_in_d0.wrapping_add(0x20))
+    let new_left_in_d0 = m.cpu.d[0].word() & 0xC0
+    let shifted_left_in_d0 = (new_left_in_d0.to_i16() >> 5).to_u16()
+    let entry = TIMER_LIMIT_BY_INDEX_050504.wrapping_add(sign_extended(shifted_left_in_d0))
+    let listed = read_word(mut m, entry)
+    object_slot.TIMER_LIMIT.write(mut m, object, listed)
+    m.cpu.d[0].set_word(shifted_left_in_d0)
+    m.cpu.x.set(new_left_in_d0 >> 4 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(28 + 56 + 56 + 42 + 70 + 154 + 112)
+    m.rts()
+}

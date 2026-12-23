@@ -1,0 +1,10 @@
+namespace game
+
+pub fn player_swim_reach_pose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01A802)?
+
+    m.charge(126)
+    m.call(code.PLAYER_POSE_FROM_MOVE_ANGLE, 0x01A806)?
+    m.charge(84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01A806)
+}

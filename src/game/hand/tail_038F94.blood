@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_4b4_shake_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x20 {
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+        m.flags_add(substate, 4)
+        m.charge(56 + 112)
+    } else {
+        m.flags_cmp(blink_mask, 0x20)
+        m.charge(70)
+    }
+    m.sync(0x038FA0)?
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    level_object.X.write(mut m, object, state_scratch)
+    let place_19 = object.wrapping_add(0x19)
+    let byte_19 = read_byte(mut m, place_19)
+    m.charge(140 + 112)
+    if byte_19 & 1 == 0 {
+        m.flags_move(state_scratch)
+        m.cpu.z.set(byte_19 & 1 == 0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(1))
+    m.flags_add(x, 1)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

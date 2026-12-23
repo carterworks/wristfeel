@@ -1,0 +1,15 @@
+namespace game
+
+priv const ANIMATIONS_0575E4: u32 = 0x0594AC
+
+pub fn level_object_slot_3_state_04_bounce(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0575E4)?
+
+    m.charge(70 + 126)
+    m.call(code.LEVEL_OBJECT_REBOUND_FROM_FLOOR, 0x05762E)?
+    m.cpu.a[1].set_long(ANIMATIONS_0575E4)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x05763A)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05763A)
+}

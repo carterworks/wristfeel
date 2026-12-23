@@ -1,0 +1,20 @@
+namespace game
+
+pub fn level_object_slot_32_draw_bonus_row(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B7E0)?
+
+    let object = m.cpu.a[0].long()
+    let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[0].set_long(velocity_x)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[4].set_word(0xC000)
+    m.cpu.d[5].set_word(0xA780)
+    m.cpu.d[6].set_word(0x8001)
+    m.cpu.d[7].set_long(6)
+    m.flags_move(6u32)
+    m.charge(112 + 56 + 84 + 84 + 56 + 56 + 28 + 84)
+    m.jump(code.NUMBER_PRINT_LONG, 0x05B7FA)
+}

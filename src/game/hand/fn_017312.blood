@@ -1,0 +1,37 @@
+namespace game
+
+priv const ANIMATIONS_017312: u32 = 0x01B6D6
+priv const IDLE_ANIMATIONS_017312: u32 = 0x01B6CA
+
+pub fn player_animate_on_ground_level_pan_mode_00_idle_animate_a(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x017312)?
+
+    m.cpu.a[1].set_long(ANIMATIONS_017312)
+    m.charge(70 + 84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE_BY_REGION, 0x01B6A0)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01B6A6)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(140)
+    if flags & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 126)
+    m.call(code.PLAYER_IDLE_CHOOSE_VARIANT, 0x01B6B4)?
+    let player = m.cpu.a[0].long()
+    let at_a1 = IDLE_ANIMATIONS_017312
+    let entry = at_a1.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = read_byte(mut m, entry)
+    let place_07 = player.wrapping_add(7)
+    write_byte(mut m, place_07, listed)
+    object_slot.FRAME_INDEX.write(mut m, player, 0)
+    object_slot.FRAME_TIMER.write(mut m, player, 0)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(0u8)
+    m.charge(84 + 154 + 112 + 112 + 112)
+    m.rts()
+}

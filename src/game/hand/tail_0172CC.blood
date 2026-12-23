@@ -1,0 +1,17 @@
+namespace game
+
+priv const BRANCH_OFFSET_BY_IDLE_ACTION: u32 = 0x0172DC
+
+pub fn player_idle_animation_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let idle_action = player_object_layout.IDLE_ACTION.read(mut m, m.cpu.a[0].long())
+    let new_idle_action = idle_action & 0x7F
+    let entry = BRANCH_OFFSET_BY_IDLE_ACTION.wrapping_add(sign_extended(new_idle_action.to_u16()))
+    let listed = read_byte(mut m, entry)
+    let target = code.PLAYER_ANIMATE_ON_GROUND_LEVEL_PAN_MODE_00_IDLE_ANIMATE_A.wrapping_add(sign_extended(listed.to_u16()))
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.flags_move(listed)
+    m.charge(28 + 84 + 98 + 154)
+    m.call(target, 0x0172DA)?
+    m.charge(112)
+    m.rts()
+}

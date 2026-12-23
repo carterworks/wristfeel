@@ -1,0 +1,14 @@
+namespace game
+
+pub fn level_objects_update_twice(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054E3C)?
+
+    m.cpu.a[0].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.charge(56 + 140)
+    m.call(code.LEVEL_OBJECTS_UPDATE, 0x054E46)?
+    m.cpu.a[0].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.LEVEL_OBJECTS_UPDATE, 0x054E50)?
+    m.charge(112)
+    m.rts()
+}

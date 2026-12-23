@@ -1,0 +1,34 @@
+namespace game
+
+pub fn routine_590_substate_14_dash_crash_rest(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B196)?
+
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.flags_sub(delay_frames, 1)
+    m.charge(70 + 112)
+    if new_delay_frames == 0 {
+        level_object.STATE.write(mut m, object, 1)
+        m.flags_move(1u8)
+        m.charge(70 + 112 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03B3B0)?
+        m.charge(70)
+        return routine_590_dash_draw(mut m)?
+    }
+    m.charge(84 + 126)
+    m.call(code.ROUTINE_590_CHECK_PLAYER_GRAB, 0x03B392)?
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    m.flags_cmp(state, 9)
+    m.charge(112)
+    if state != 9 {
+        m.charge(70 + 70)
+        return routine_590_place_touch_and_draw(mut m)?
+    }
+    object_slot.DELAY_FRAMES.write(mut m, object, 1)
+    m.flags_move(1u16)
+    m.charge(56 + 112 + 70)
+    routine_590_place_touch_and_draw(mut m)?
+}

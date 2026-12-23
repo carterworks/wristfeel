@@ -1,0 +1,64 @@
+namespace game
+
+priv const ANIMATIONS_03B02E: u32 = 0x03B10E
+priv const COMPANION_OBJECT_BY_FRAME_INDEX: u32 = 0x03B104
+priv const SPRITE_ATTRIBUTES_03B02E: u32 = 0x1DDFAA
+priv const SPRITE_ART_03B02E: u32 = 0x1A1872
+
+pub fn routine_590_substate_08_throw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B02E)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if flags & 4 != 0 {
+        level_object.STATE.write(mut m, object, 1)
+        m.flags_move(1u8)
+        m.charge(84 + 112 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03B09A)?
+        return routine_590_throw_draw(mut m)?
+    }
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, object)
+    m.flags_cmp(frame_index, 2)
+    m.charge(70 + 112)
+    if frame_index == 2 {
+        let routine_5b8_countdown = ROUTINE_5B8_COUNTDOWN.read(mut m)
+        let at_a2 = sign_extended(routine_5b8_countdown)
+        let place_16 = at_a2.wrapping_add(0x16)
+        write_byte(mut m, place_16, 0x10)
+        m.cpu.a[2].set_long(at_a2)
+        m.flags_move(0x10u8)
+        m.charge(56 + 84 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_03B02E)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x03B0C0)?
+    let object = m.cpu.a[0].long()
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, object)
+    let scaled_frame_index = frame_index.to_u16() << 1
+    let entry = COMPANION_OBJECT_BY_FRAME_INDEX.wrapping_add(sign_extended(scaled_frame_index))
+    let listed = read_word(mut m, entry)
+    COMPANION_OBJECT.write(mut m, listed)
+    let scene_3_moving_state = SCENE_3_MOVING_STATE.read(mut m)
+    level_object.X.write(mut m, object, scene_3_moving_state)
+    let linked_part_y_fixed = read_word(mut m, LINKED_PART_Y_FIXED.address)
+    level_object.Y.write(mut m, object, linked_part_y_fixed)
+    let linked_part_bob_dy = LINKED_PART_BOB_DY.read(mut m)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(linked_part_bob_dy))
+    m.cpu.d[0].set_long(linked_part_bob_dy.to_u32())
+    m.flags_add(y, linked_part_bob_dy)
+    m.charge(28 + 84 + 28 + 98 + 84 + 140 + 140 + 84 + 112 + 126)
+    m.call(code.LINKED_PART_APPLY_OFFSET, 0x03B0E8)?
+    m.charge(126)
+    m.call(code.ROUTINE_590_CHECK_PLAYER_GRAB, 0x03B0EC)?
+    m.cpu.d[2].set_long(SPRITE_ART_03B02E)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_03B02E)
+    m.flags_move(SPRITE_ART_03B02E)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x03B0FE)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03B0FE)
+}

@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_694_fall_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    let new_velocity_y = velocity_y.wrapping_add(0x40)
+    object_slot.VELOCITY_Y.write(mut m, object, new_velocity_y)
+    m.cpu.d[2].set_word(new_velocity_y)
+    m.flags_add(velocity_y, 0x40)
+    m.flags_move(new_velocity_y)
+    m.charge(84 + 56 + 84)
+    m.sync(0x052A36)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052A36)
+}

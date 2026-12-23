@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_694_state_5c_flicker_last(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0520FA)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.flags_sub(delay_frames, 1)
+    m.charge(70 + 140 + 112)
+    if new_delay_frames == 0 {
+        LEVEL_PAN_MODE.write(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 140 + 84)
+        return m.jump(code.OBJECT_FREE, 0x052C10)
+    }
+    m.charge(70 + 70)
+    routine_694_animate_at_random(mut m)?
+}

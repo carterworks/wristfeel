@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_2b8_state_04_fall_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046504)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x1F
+    object_slot.VELOCITY_X.write(mut m, object, new_random_value)
+    m.cpu.d[0].set_word(new_random_value)
+    m.charge(70 + 112 + 112 + 84 + 56 + 84)
+    routine_2b8_fall(mut m)?
+}

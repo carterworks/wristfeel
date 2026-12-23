@@ -1,0 +1,55 @@
+namespace game
+
+pub fn level_object_slot_46_state_18_jump(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05DA88)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 0xFFFF)
+        LEVEL_SCRIPT_TRIGGER.write(mut m, 0)
+        let child_mode_bits = level_object_slot_46_object.CHILD_MODE_BITS.read(mut m, object)
+        level_object_slot_46_object.CHILD_MODE_BITS.write(mut m, object, child_mode_bits | 2)
+        object_slot.VELOCITY_Y.write(mut m, object, 0xFE00)
+        m.flags_move(0xFE00u16)
+        m.charge(84 + 112 + 112 + 140 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x05DDA4)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    let new_velocity_y = velocity_y.wrapping_add(0x20)
+    object_slot.VELOCITY_Y.write(mut m, object, new_velocity_y)
+    m.flags_add(velocity_y, 0x20)
+    m.cpu.d[2].set_word(new_velocity_y)
+    m.charge(84 + 56 + 84)
+    if new_velocity_y.to_i16() >= 0 {
+        object_slot.FRAME.write(mut m, object, 0x25)
+        m.flags_cmp(new_velocity_y, 0x0100)
+        m.charge(70 + 112 + 56)
+        if new_velocity_y.to_i16() < 0x0100 {
+            m.charge(70)
+            return level_object_slot_46_land_after_jump(mut m)?
+        }
+        object_slot.FRAME.write(mut m, object, 0x26)
+        m.flags_move(0x26u8)
+        m.charge(56 + 112)
+        return level_object_slot_46_land_after_jump(mut m)?
+    }
+    object_slot.FRAME.write(mut m, object, 0x23)
+    m.flags_cmp(new_velocity_y, 0xFF00)
+    m.charge(56 + 112 + 56)
+    if new_velocity_y.to_i16() < -0x0100 {
+        m.charge(70 + 70)
+        return level_object_slot_46_land_after_jump(mut m)?
+    }
+    object_slot.FRAME.write(mut m, object, 0x24)
+    m.flags_move(0x24u8)
+    m.charge(56 + 112 + 70)
+    level_object_slot_46_land_after_jump(mut m)?
+}

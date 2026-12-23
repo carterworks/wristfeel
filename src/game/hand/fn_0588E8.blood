@@ -1,0 +1,47 @@
+namespace game
+
+pub fn level_object_slot_31_state_08_blink_marker(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0588E8)?
+
+    let object = m.cpu.a[0].long()
+    let level_scene_dismiss_flag = LEVEL_SCENE_DISMISS_FLAG.read(mut m)
+    m.flags_move(level_scene_dismiss_flag)
+    m.charge(70 + 84)
+    if level_scene_dismiss_flag != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x05901E)
+    }
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let menu_selected_row = MENU_SELECTED_ROW.read(mut m)
+    m.flags_cmp(menu_selected_row, 6)
+    m.cpu.d[0].set_word(menu_selected_row)
+    m.cpu.a[2].set_long(sign_extended(sprite_record))
+    m.charge(56 + 84 + 84 + 56)
+    if menu_selected_row == 6 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_frame_counter = frame_counter & blink_mask
+    m.flags_move(new_frame_counter)
+    m.cpu.d[1].set_word(new_frame_counter)
+    m.charge(56 + 84 + 84)
+    if new_frame_counter == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x05900A)?
+    let multiply_clocks = 7 * mulu_extra_cycles(0x18)
+    let product = menu_selected_row.to_u32() * 0x18
+    let wide_product = product.to_u16()
+    let new_product = wide_product.wrapping_add(0x64)
+    m.cpu.d[0].set_long(product)
+    level_object.X.write(mut m, object, new_product)
+    m.cpu.d[0].set_word(new_product)
+    m.flags_add(wide_product, 0x64)
+    m.flags_move(new_product)
+    m.charge(294 + multiply_clocks + 56 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x059016)
+}

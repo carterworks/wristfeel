@@ -1,0 +1,62 @@
+namespace game
+
+priv const X_BY_X_MAX_04CE14: u32 = 0x04CE6C
+priv const ANIMATIONS_04CE14: u32 = 0x04CE70
+
+pub fn routine_1d0_follow_surface(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04CE14)?
+
+    let object = m.cpu.a[0].long()
+    let surface_screen_line = SURFACE_SCREEN_LINE.read(mut m)
+    m.flags_move(surface_screen_line)
+    m.cpu.d[0].set_word(surface_screen_line)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84)
+    if surface_screen_line == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(surface_screen_line, 0xF0)
+    m.charge(84 + 56)
+    if surface_screen_line.to_i16() >= 0xF0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let is_pal = IS_PAL.read(mut m)
+    m.flags_move(is_pal)
+    m.charge(84 + 84)
+    if is_pal == 0 {
+        m.flags_cmp(surface_screen_line, 0xE0)
+        m.charge(56 + 56)
+        if surface_screen_line.to_i16() >= 0xE0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04CE36)?
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    level_object.Y.write(mut m, object, gameplay_shared_value)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(1))
+    let x_max = routine_328_object.X_MAX.read(mut m, object)
+    let scaled_x_max = x_max << 1
+    let entry = X_BY_X_MAX_04CE14.wrapping_add(sign_extended(scaled_x_max))
+    let listed = read_word(mut m, entry)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_listed = listed.wrapping_add(camera_x)
+    level_object.X.write(mut m, object, new_listed)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    m.cpu.d[0].set_word(new_listed)
+    m.cpu.a[1].set_long(ANIMATIONS_04CE14)
+    m.flags_add(listed, camera_x)
+    m.flags_move(new_listed)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(140 + 112 + 84 + 28 + 98 + 84 + 84 + 140 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04CE64)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04CE64)
+}

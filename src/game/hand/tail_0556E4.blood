@@ -1,0 +1,12 @@
+namespace game
+
+pub fn level_scene_store_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let at_a1 = m.cpu.a[1].long()
+    let y = level_object.Y.read(mut m, at_a1)
+    object_slot.STATUS.write(mut m, at_a1, y)
+    let x = level_object.X.read(mut m, at_a1)
+    object_slot.STATE_SCRATCH.write(mut m, at_a1, x)
+    m.flags_move(x)
+    m.charge(140 + 140 + 112)
+    m.rts()
+}

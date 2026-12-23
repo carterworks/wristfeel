@@ -1,0 +1,34 @@
+namespace game
+
+pub fn routine_570_substate_08_teleport_flicker_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F416)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.flags_sub(delay_frames, 1)
+    m.charge(70 + 140 + 112)
+    if new_delay_frames != 0 {
+        m.charge(70)
+        return routine_570_place_animate_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 3)
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(y, 0x20)
+    m.charge(84 + 112 + 112)
+    if y.to_i16() <= 0x20 {
+        level_object.STATE.write(mut m, object, 9)
+        m.flags_move(9u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x03F48E)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    m.charge(140 + 70)
+    routine_570_place_animate_and_draw(mut m)?
+}

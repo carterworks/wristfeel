@@ -1,0 +1,14 @@
+namespace game
+
+priv const ANIMATIONS_04B06A: u32 = 0x04B088
+
+pub fn object_map_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x04B076)?
+    m.cpu.a[1].set_long(ANIMATIONS_04B06A)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04B082)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04B082)
+}

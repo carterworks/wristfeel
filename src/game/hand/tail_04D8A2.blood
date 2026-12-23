@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_114_spin(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    m.cpu.d[0].set_long(0)
+    m.flags_move(0u32)
+    m.charge(28)
+    m.sync(0x04D8A4)?
+    let offset_index = routine_114_object.OFFSET_INDEX.read(mut m, object)
+    let wide_offset_index = offset_index.to_u16()
+    let new_offset_index = wide_offset_index.wrapping_add(1) & 0x0F
+    routine_114_object.OFFSET_INDEX.write(mut m, object, new_offset_index.to_u8())
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_add(wide_offset_index, 1)
+    m.flags_cmp(blink_mask, 0x78)
+    m.cpu.d[0].set_long(new_offset_index.to_u32())
+    m.charge(84 + 28 + 56 + 84 + 112)
+    if blink_mask.to_i16() < 0x78 {
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_114_PLACE_AT_HOME_PLUS_OFFSET, 0x04D8CA)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04D8CA)
+    }
+    let place_07 = object.wrapping_add(7)
+    let byte_07 = read_byte(mut m, place_07)
+    let low_byte_of_offset_index = new_offset_index.to_u8()
+    m.flags_cmp(low_byte_of_offset_index, byte_07)
+    m.charge(56 + 84)
+    if low_byte_of_offset_index != byte_07 {
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_114_PLACE_AT_HOME_PLUS_OFFSET, 0x04D8CA)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04D8CA)
+    }
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 126)
+    m.call(code.ROUTINE_114_PLACE_AT_HOME_PLUS_OFFSET, 0x04D8CA)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04D8CA)
+}

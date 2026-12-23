@@ -1,0 +1,72 @@
+namespace game
+
+priv const MENU_LINES: u32 = 0x058C26
+
+pub fn level_object_slot_31_spawn_menu_line(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x058EEA)?
+
+    let object = m.cpu.a[0].long()
+    let at_a2 = m.cpu.a[2].long()
+    let place_0F = at_a2.wrapping_add(0x0F)
+    let byte_0F = read_byte(mut m, place_0F)
+    m.charge(112)
+    if byte_0F & 1 != 0 {
+        let place_24 = at_a2.wrapping_add(0x24)
+        let word_24 = read_word(mut m, place_24)
+        write_word(mut m, place_24, word_24.wrapping_add(4))
+        m.flags_add(word_24, 4)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let place_0E = at_a2.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x43F0)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let passed_d7 = m.cpu.d[7].word()
+    m.cpu.d[6].set_long(0)
+    m.charge(112 + 28 + 84)
+    if passed_d7 == timer_limit {
+        let place_0E = at_a2.wrapping_add(0x0E)
+        write_word(mut m, place_0E, 0x641B)
+        let place_24 = at_a2.wrapping_add(0x24)
+        let word_24 = read_word(mut m, place_24)
+        write_word(mut m, place_24, word_24.wrapping_sub(4))
+        m.cpu.d[6].set_long(5)
+        m.flags_sub(word_24, 4)
+        m.charge(56 + 112 + 28 + 112)
+    } else {
+        m.flags_cmp(passed_d7, timer_limit)
+        m.charge(70)
+    }
+    m.sync(0x058F10)?
+    let place_08 = at_a2.wrapping_add(8)
+    let long_08 = read_long(mut m, place_08)
+    let passed_d7 = m.cpu.d[7].word()
+    let scaled_passed_d7 = passed_d7 << 1
+    m.refresh_skip(112 + 28 + 28 + 112)
+    m.push(at_a2)
+    m.push(m.cpu.d[7].long())
+    let at_a2 = MENU_LINES
+    m.cpu.d[0].set_word(scaled_passed_d7)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(scaled_passed_d7)))
+    m.cpu.a[3].set_long(long_08)
+    m.flags_add(passed_d7, passed_d7)
+    m.charge(112 + 28 + 28 + 112 + 56 + 84 + 56 + 56 + 140)
+    m.call(code.TEXT_OBJECT_SPAWN, 0x058F2E)?
+    m.cpu.a[1].set_long(sign_extended(m.cpu.a[6].word()))
+    m.charge(28 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x058F36)?
+    m.refresh_skip(112)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let next = at_a7.wrapping_add(4)
+    let saved_2 = read_long(mut m, next)
+    let place_46 = saved_2.wrapping_add(0x46)
+    let word_46 = read_word(mut m, place_46)
+    m.cpu.d[7].set_long(saved)
+    m.cpu.a[2].set_long(sign_extended(word_46))
+    m.cpu.a[7].set_long(next.wrapping_add(4))
+    m.charge(112 + 84 + 84 + 112)
+    m.rts()
+}

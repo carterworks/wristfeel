@@ -1,0 +1,34 @@
+namespace game
+
+pub fn routine_590_draw_from_pose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, object)
+    let wide_frame_index = frame_index.to_u16()
+    let scaled_frame_index = wide_frame_index << 3
+    let at_a1 = m.cpu.a[1].long().wrapping_add(sign_extended(scaled_frame_index))
+    let first_long = read_long(mut m, at_a1)
+    ACT_PARAMETER_BYTES.write(mut m, first_long)
+    m.cpu.d[0].set_long(scaled_frame_index.to_u32())
+    m.cpu.d[1].set_long(first_long)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.x.set(wide_frame_index >> 13 & 1 != 0)
+    m.flags_move(first_long)
+    m.charge(28 + 84 + 42 + 42 + 56 + 112 + 112)
+    m.sync(0x03AC4E)?
+    let mapping = read_long(mut m, object_slot.MAPPING.of(at_a1))
+    write_long(mut m, LINKED_PART_OFFSET_X.address, mapping)
+    let linked_part_x_fixed = read_word(mut m, LINKED_PART_X_FIXED.address)
+    level_object.X.write(mut m, object, linked_part_x_fixed)
+    let linked_part_y_fixed = read_word(mut m, LINKED_PART_Y_FIXED.address)
+    level_object.Y.write(mut m, object, linked_part_y_fixed)
+    let linked_part_bob_dy = LINKED_PART_BOB_DY.read(mut m)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(linked_part_bob_dy))
+    m.cpu.d[0].set_long(linked_part_bob_dy.to_u32())
+    m.cpu.d[1].set_long(mapping)
+    m.flags_add(y, linked_part_bob_dy)
+    m.charge(112 + 112 + 140 + 140 + 84 + 112 + 126)
+    m.call(code.LINKED_PART_APPLY_OFFSET, 0x03AC6E)?
+    m.charge(70)
+    routine_590_draw_with_attributes(mut m)?
+}

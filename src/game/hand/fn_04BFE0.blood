@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_250_state_24_throw_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04BFE0)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.VELOCITY_X.write(mut m, object, 0x0200)
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFD00)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, PLAYER_OBJECT)
+    m.charge(70 + 112 + 112 + 112 + 112)
+    if motion_flags & 1 == 0 {
+        m.flags_add(state, 4)
+        m.flags_move(0xFD00u16)
+        m.cpu.z.set(motion_flags & 1 == 0)
+        m.charge(70)
+        return routine_250_throw_fall(mut m)?
+    }
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+    m.flags_sub(0u16, velocity_x)
+    m.charge(56 + 112)
+    routine_250_throw_fall(mut m)?
+}

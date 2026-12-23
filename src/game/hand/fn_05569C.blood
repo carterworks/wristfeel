@@ -1,0 +1,31 @@
+namespace game
+
+pub fn level_scene_shake_then_scroll_plane_a(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05569C)?
+
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 112)
+    if scene_flags & 8 != 0 {
+        m.cpu.d[2].set_long(3)
+        m.cpu.a[2].set_long(short_address(CAMERA_Y.address))
+        m.cpu.a[3].set_long(short_address(CAMERA_Y_EFFECT_WORD.address))
+        m.flags_move(3u32)
+        m.charge(56 + 28 + 56 + 56 + 126)
+        m.call(code.LEVEL_SCENE_CAMERA_SHAKE_STEP, 0x0556B6)?
+    } else {
+        m.charge(70)
+    }
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    m.charge(112)
+    if scene_flags & 0x10 == 0 {
+        m.charge(70)
+        return level_scene_scroll_plane_a(mut m)?
+    }
+    m.cpu.d[2].set_long(4)
+    m.cpu.a[2].set_long(short_address(PLANE_B_SCROLL_DELTA.address))
+    m.cpu.a[3].set_long(short_address(PLANE_B_Y_EFFECT_WORD.address))
+    m.flags_move(4u32)
+    m.charge(56 + 28 + 56 + 56)
+    m.jump(code.LEVEL_SCENE_SHAKE_STEP_THEN_SCROLL_PLANE_A, 0x0556C4)
+}

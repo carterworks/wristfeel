@@ -1,0 +1,85 @@
+namespace game
+
+priv const SCRIPT_049C84: u32 = 0x1FB34C
+
+pub fn routine_11c_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049C84)?
+
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    let entry = short_address(OBJECT_03F0_PASS_COUNT.address).wrapping_add(sign_extended(frame.to_u16()))
+    let listed_object_03f0_pass_count = read_byte(mut m, entry)
+    m.flags_move(listed_object_03f0_pass_count)
+    m.cpu.d[0].set_long(frame.to_u32())
+    m.cpu.a[1].set_long(short_address(OBJECT_03F0_PASS_COUNT.address))
+    m.charge(70 + 84 + 56 + 28 + 84 + 98)
+    if listed_object_03f0_pass_count != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04A156)
+    }
+    m.charge(70)
+    m.sync(0x04A15C)?
+    routine_11c_object.SLOT_INDEX.write(mut m, object, frame)
+    let wide_frame = frame.to_u16()
+    let scaled_frame = wide_frame << 1
+    let entry = short_address(ROUTINE_11C_OBJECT_POINTERS).wrapping_add(sign_extended(scaled_frame))
+    write_word(mut m, entry, object.to_u16())
+    let slot_index = routine_11c_object.SLOT_INDEX.read(mut m, object)
+    let at_a1 = short_address(ROUTINE_11C_HELD_FLAGS.address).wrapping_add(sign_extended(slot_index.to_u16()))
+    write_byte(mut m, at_a1, 0)
+    object_slot.LAYER.write(mut m, object, 3)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_049C84)
+    m.cpu.d[0].set_long(slot_index.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(wide_frame, wide_frame)
+    m.flags_move(SCRIPT_049C84)
+    m.charge(84 + 28 + 56 + 98 + 56 + 28 + 84 + 56 + 84 + 112 + 168 + 126)
+    m.call(code.OBJECT_INIT_HELD_ITEM, 0x04A18C)?
+    let object = m.cpu.a[0].long()
+    let level_init_variant = LEVEL_INIT_VARIANT.read(mut m)
+    m.flags_cmp(level_init_variant, 0xFE)
+    m.charge(112)
+    if level_init_variant != 0xFE {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x04A196)?
+    OBJECT_STATE_FLAGS.write(mut m, 0x0C)
+    let slot_index = routine_11c_object.SLOT_INDEX.read(mut m, object)
+    let multiply_clocks = 7 * mulu_extra_cycles(6)
+    let product = slot_index.to_u16().to_u32() * 6
+    let at_a1 = short_address(SAVED_CAMERA_FOLLOW_STEP_LIMIT.address).wrapping_add(sign_extended(product.to_u16()))
+    let item = read_word(mut m, at_a1)
+    m.flags_move(item)
+    m.cpu.d[0].set_long(product)
+    m.cpu.d[1].set_word(item)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+    m.charge(112 + 56 + 28 + 84 + 294 + multiply_clocks + 56 + 56)
+    if item.to_i16() < 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x04A1B0)?
+    level_object.X.write(mut m, object, item)
+    let at_a1_5 = at_a1.wrapping_add(2)
+    let item = read_word(mut m, at_a1_5)
+    level_object.Y.write(mut m, object, item)
+    let at_a1 = at_a1_5.wrapping_add(2)
+    let item = read_word(mut m, at_a1)
+    object_slot.STATE.write(mut m, object, item)
+    let state = level_object.STATE.read(mut m, object)
+    m.flags_cmp(state, 4)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+    m.charge(84 + 112 + 112 + 112)
+    if state.to_i8() <= 4 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 0x38)
+    object_slot.MAPPING.write(mut m, object, 9)
+    m.flags_move(9u8)
+    m.charge(56 + 112 + 112 + 112)
+    m.rts()
+}

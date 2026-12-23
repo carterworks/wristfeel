@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_590_throw_wait_for_ball(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B032)?
+
+    let object = m.cpu.a[0].long()
+    let swing_arm_pivot_x = read_byte(mut m, SWING_ARM_PIVOT_X.address)
+    write_byte(mut m, SWING_ARM_PIVOT_X.address, swing_arm_pivot_x & 0xFB)
+    m.cpu.z.set(swing_arm_pivot_x & 4 == 0)
+    m.charge(140)
+    if swing_arm_pivot_x & 4 == 0 {
+        m.charge(70)
+        return routine_590_throw_draw(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 70)
+    routine_590_throw_draw(mut m)?
+}

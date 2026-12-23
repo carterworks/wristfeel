@@ -1,0 +1,21 @@
+namespace game
+
+priv const SCRIPT_03DFE6: u32 = 0x1F7014
+
+pub fn routine_5ec_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03DFE6)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_03DFE6)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.LAYER.write(mut m, object, 6)
+    object_slot.FRAME.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(4u8)
+    m.charge(168 + 140 + 140 + 112 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03E00C)
+}

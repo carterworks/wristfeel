@@ -1,0 +1,26 @@
+namespace game
+
+pub fn scene_3_state_14_bounce_until_player_far(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011882)?
+
+    m.charge(70 + 126)
+    m.call(code.SCENE_3_MOVING_Y_BOUNCE, 0x0119A0)?
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(x, 0x1250)
+    m.cpu.d[5].set_word(x)
+    m.charge(84 + 56)
+    if x.to_i16() < 0x1250 {
+        m.charge(70)
+        return m.jump(code.GAMEPLAY_B_NO_OP, 0x0119A8)
+    }
+    m.flags_cmp(x, 0x1450)
+    m.charge(84 + 56)
+    if x.to_i16() > 0x1450 {
+        m.charge(70)
+        return m.jump(code.GAMEPLAY_B_NO_OP, 0x0119B0)
+    }
+    SCENE_3_STATE.write(mut m, 0x18)
+    m.flags_move(0x18u16)
+    m.charge(84 + 112 + 112)
+    m.rts()
+}

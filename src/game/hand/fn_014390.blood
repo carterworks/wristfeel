@@ -1,0 +1,9 @@
+namespace game
+
+pub fn nametable_cell_pair_store_first(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x014390)?
+
+    m.cpu.d[1].set_long(0)
+    m.charge(28)
+    nametable_cell_pair_store_last_from_offset(mut m)?
+}

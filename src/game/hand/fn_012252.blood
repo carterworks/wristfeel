@@ -1,0 +1,16 @@
+namespace game
+
+pub fn kill_line_update_gameplay_b_phase_14_leave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012252)?
+
+    let kill_line_y = KILL_LINE_Y.read(mut m)
+    m.charge(70 + 112)
+    if kill_line_y.to_i16() >= 0x0400 {
+        m.charge(70)
+        return kill_line_phase_reset(mut m)?
+    }
+    KILL_LINE_Y.write(mut m, kill_line_y.wrapping_add(1))
+    m.flags_add(kill_line_y, 1)
+    m.charge(84 + 112 + 70)
+    m.jump(code.PLAYER_KILL_BELOW_KILL_LINE, 0x01231C)
+}

@@ -1,0 +1,30 @@
+namespace game
+
+priv const ANIMATIONS_0409A0: u32 = 0x040AAA
+
+pub fn routine_58c_state_14_play_once_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0409A0)?
+
+    let object = m.cpu.a[0].long()
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let new_state_scratch = state_scratch.wrapping_sub(1)
+    object_slot.STATE_SCRATCH.write(mut m, object, new_state_scratch)
+    m.flags_sub(state_scratch, 1)
+    m.charge(70 + 112)
+    if new_state_scratch.to_i16() >= 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 112)
+    if flags & 4 != 0 {
+        m.charge(84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x040A64)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_0409A0)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x040A76)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x040A76)
+}

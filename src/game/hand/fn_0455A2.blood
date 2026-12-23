@@ -1,0 +1,56 @@
+namespace game
+
+pub fn routine_3fc_state_0c_rise_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0455A2)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.charge(70)
+        return m.jump(0x045936, 0x04572C)
+    }
+    object_slot.ANIMATION.write(mut m, object, 6)
+    m.flags_move(6u16)
+    m.charge(84 + 112 + 126)
+    m.call(0x045936, 0x04573A)?
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(countdown_reload))
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    m.flags_add(velocity_y, countdown_reload)
+    m.flags_cmp(countdown, 0x78)
+    m.cpu.d[0].set_word(countdown_reload)
+    m.cpu.d[2].set_word(countdown)
+    m.charge(84 + 112 + 84 + 56)
+    if countdown.to_i16() < 0x78 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x04574C)?
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, velocity_x)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    m.flags_add(state, 4)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112 + 140 + 112 + 140)
+    m.call(code.RANDOM_NEXT_B, 0x04576E)?
+    let object = m.cpu.a[0].long()
+    let new_left_in_d0 = m.cpu.d[0].word() & 0x3F
+    let new_left_in_d0_2 = new_left_in_d0.wrapping_add(0x10)
+    object_slot.BLINK_MASK.write(mut m, object, new_left_in_d0_2)
+    m.cpu.d[0].set_word(new_left_in_d0_2)
+    m.flags_add(new_left_in_d0, 0x10)
+    m.flags_move(new_left_in_d0_2)
+    m.charge(56 + 56 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_300_orbit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let frame_step_controller_step = FRAME_STEP_CONTROLLER_STEP.read(mut m)
+    m.flags_cmp(frame_step_controller_step, 0x0C)
+    m.charge(112)
+    if frame_step_controller_step == 0x0C {
+        level_object.SUBSTATE.write(mut m, object, 0x18)
+        m.flags_move(0x18u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04EAF0)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(196 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return dive_object_draw_with_effect_frame(mut m)?
+    }
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let new_countdown_reload = countdown_reload.wrapping_add(0x30) & 0xFF
+    m.flags_add(countdown_reload, 0x30)
+    m.flags_cmp(new_countdown_reload, 0xE0)
+    m.cpu.d[0].set_word(new_countdown_reload)
+    m.charge(70 + 84 + 56 + 56 + 56)
+    if new_countdown_reload.to_i16() <= 0xE0 {
+        INTERACTION_FLAGS.write(mut m, 0)
+        m.flags_move(0u32)
+        m.charge(56 + 196)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_300_ORBIT_STEP, 0x04EB26)?
+    m.charge(70)
+    dive_object_draw_with_effect_frame(mut m)?
+}

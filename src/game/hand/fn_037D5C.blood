@@ -1,0 +1,38 @@
+namespace game
+
+priv const SCRIPT_037D5C: u32 = 0x1F6A48
+priv const LAYER_BY_ROUTINE_SCRATCH: u32 = 0x037E48
+
+pub fn routine_2e0_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037D5C)?
+
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    level_object.SUBPHASE.write(mut m, object, frame)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_037D5C)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.STEP_OFFSET.write(mut m, object, 0x28)
+    object_slot.TIMER.write(mut m, object, 8)
+    object_slot.FRAME.write(mut m, object, 0)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(0u8)
+    m.charge(70 + 140 + 168 + 140 + 112 + 112 + 112 + 112)
+    m.sync(0x037E1E)?
+    let facing = object_slot.FACING.read(mut m, object)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, facing)
+    let x = level_object.X.read(mut m, object)
+    write_word(mut m, object_slot.FACING.of(object), x)
+    let y = level_object.Y.read(mut m, object)
+    object_slot.DELAY_FRAMES.write(mut m, object, y)
+    object_slot.LAYER.write(mut m, object, 3)
+    let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    let entry = LAYER_BY_ROUTINE_SCRATCH.wrapping_add(sign_extended(routine_scratch.to_u16()))
+    let listed = read_byte(mut m, entry)
+    object_slot.LAYER.write(mut m, object, listed)
+    m.cpu.d[0].set_long(routine_scratch.to_u32())
+    m.flags_move(listed)
+    m.charge(140 + 140 + 140 + 112 + 28 + 84 + 154 + 84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x037E42)
+}

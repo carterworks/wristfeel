@@ -1,0 +1,29 @@
+namespace game
+
+priv const SCRIPT_044F5A: u32 = 0x1F9B7C
+
+pub fn routine_38c_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x044F5A)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_044F5A)
+    object_slot.TILE_BASE.write(mut m, object, 0x04EC)
+    object_slot.LAYER.write(mut m, object, 2)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 168 + 112 + 112 + 112)
+    m.sync(0x044F78)?
+    object_slot.FRAME.write(mut m, object, 0)
+    let swing_arm_pivot_x = SWING_ARM_PIVOT_X.read(mut m)
+    level_object.X.write(mut m, object, swing_arm_pivot_x)
+    let swing_arm_pivot_y = SWING_ARM_PIVOT_Y.read(mut m)
+    let new_swing_arm_pivot_y = swing_arm_pivot_y.wrapping_add(0x10)
+    level_object.Y.write(mut m, object, new_swing_arm_pivot_y)
+    m.cpu.d[1].set_word(swing_arm_pivot_x)
+    m.cpu.d[2].set_word(new_swing_arm_pivot_y)
+    m.flags_add(swing_arm_pivot_y, 0x10)
+    m.flags_move(new_swing_arm_pivot_y)
+    m.charge(112 + 84 + 84 + 84 + 56 + 84 + 112)
+    m.rts()
+}

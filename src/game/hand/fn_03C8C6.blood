@@ -1,0 +1,38 @@
+namespace game
+
+pub fn routine_5b0_dispatch_state_while_called(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C8C6)?
+
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let at_a5 = sign_extended(object_03f0_object)
+    let state = level_object.STATE.read(mut m, at_a5)
+    let new_state = state & 0x7F
+    m.cpu.d[0].set_byte(new_state)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(84 + 84 + 56 + 56)
+    if new_state != 7 {
+        m.charge(56 + 56)
+        if new_state != 9 {
+            let routine_460_cue_pattern_place = ROUTINE_460_CUE_PATTERN.address + 2
+            write_word(mut m, routine_460_cue_pattern_place, 4)
+            let routine_460_cue_pattern_place = ROUTINE_460_CUE_PATTERN.address + 2
+            let routine_460_cue_pattern_02 = read_word(mut m, routine_460_cue_pattern_place)
+            let new_routine_460_cue_pattern = routine_460_cue_pattern_02 & 0x7F
+            let target = code.ROUTINE_5B0_STATE_00_ANIMATE.wrapping_add(sign_extended(new_routine_460_cue_pattern))
+            m.cpu.d[0].set_word(new_routine_460_cue_pattern)
+            m.flags_move(new_routine_460_cue_pattern)
+            m.charge(56 + 112 + 84 + 56 + 98)
+            return m.jump(target, 0x03C8EC)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let routine_460_cue_pattern_place = ROUTINE_460_CUE_PATTERN.address + 2
+    let routine_460_cue_pattern_02 = read_word(mut m, routine_460_cue_pattern_place)
+    let new_routine_460_cue_pattern_02 = routine_460_cue_pattern_02 & 0x7F
+    m.cpu.d[0].set_word(new_routine_460_cue_pattern_02)
+    m.flags_move(new_routine_460_cue_pattern_02)
+    m.charge(84 + 56 + 98)
+    m.jump(code.ROUTINE_5B0_STATE_00_ANIMATE.wrapping_add(sign_extended(new_routine_460_cue_pattern_02)), 0x03C8EC)
+}

@@ -1,0 +1,37 @@
+namespace game
+
+priv const SIZE_PAIRS_04962C: u32 = 0x0499DA
+
+pub fn routine_284_strike_place(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let timer = object_slot.TIMER.read(mut m, object)
+    m.cpu.d[0].set_byte(timer)
+    let timer = m.cpu.d[0].word()
+    let scaled_timer = timer << 1
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    level_object.X.write(mut m, object, facing)
+    m.cpu.d[0].set_word(scaled_timer)
+    m.cpu.a[1].set_long(SIZE_PAIRS_04962C)
+    m.flags_add(timer, timer)
+    m.flags_move(facing)
+    m.charge(84 + 84 + 28 + 140)
+    m.sync(0x04963E)?
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    level_object.Y.write(mut m, object, delay_frames)
+    let x = level_object.X.read(mut m, object)
+    let at_a1 = SIZE_PAIRS_04962C
+    let entry = at_a1.wrapping_add(sign_extended(scaled_timer))
+    let listed = read_word(mut m, entry)
+    level_object.X.write(mut m, object, x.wrapping_add(listed))
+    let y = level_object.Y.read(mut m, object)
+    let entry = at_a1.wrapping_add(sign_extended(scaled_timer)).wrapping_add(0x0E)
+    let listed = read_word(mut m, entry)
+    let new_y = y.wrapping_add(listed)
+    level_object.Y.write(mut m, object, new_y)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.cpu.d[1].set_word(new_y)
+    m.flags_add(y, listed)
+    m.flags_move(0x010001u32)
+    m.charge(140 + 84 + 98 + 84 + 84 + 98 + 84 + 196 + 70)
+    object_map_interact_then_draw(mut m)?
+}

@@ -1,0 +1,42 @@
+namespace game
+
+priv const LINE1_COLOURS_12_13_BY_HUD_TEXT_SCENE_STATE_B_05F936: u32 = 0x05F984
+
+pub fn level_object_slot_29_state_04_cycle_palette(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05F936)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 3
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(70 + 84 + 56)
+    if new_frame_counter == 0 {
+        m.charge(56 + 140)
+        m.call(code.SCENE_11_TILES_UPLOAD_NEXT_FRAME, 0x05F958)?
+        let hud_text_scene_state_b = HUD_TEXT_SCENE_STATE_B.read(mut m)
+        let new_hud_text_scene_state_b = hud_text_scene_state_b.wrapping_add(1)
+        HUD_TEXT_SCENE_STATE_B.write(mut m, new_hud_text_scene_state_b)
+        let hud_text_scene_state_b = HUD_TEXT_SCENE_STATE_B.read(mut m)
+        let scaled_hud_text_scene_state_b = hud_text_scene_state_b.to_u16() << 1
+        let scaled_hud_text_scene_state_b_2 = scaled_hud_text_scene_state_b << 1
+        let entry = LINE1_COLOURS_12_13_BY_HUD_TEXT_SCENE_STATE_B_05F936.wrapping_add(sign_extended(scaled_hud_text_scene_state_b_2))
+        let listed = read_long(mut m, entry)
+        palette_buffer_layout.LINE1_COLOURS_12_13.write(mut m, PALETTE_BUFFER, listed)
+        m.cpu.d[0].set_long(scaled_hud_text_scene_state_b_2.to_u32())
+        m.cpu.d[2].set_byte(new_hud_text_scene_state_b)
+        m.flags_add(scaled_hud_text_scene_state_b, scaled_hud_text_scene_state_b)
+        m.charge(84 + 28 + 84 + 28 + 84 + 28 + 28 + 210)
+    } else {
+        m.charge(70)
+    }
+    let hud_text_scene_state_b = HUD_TEXT_SCENE_STATE_B.read(mut m)
+    m.flags_cmp(hud_text_scene_state_b, 6)
+    m.cpu.d[0].set_byte(hud_text_scene_state_b)
+    m.charge(84 + 56)
+    if hud_text_scene_state_b.to_i8() >= 6 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x05F97C)
+    }
+    m.charge(70 + 112)
+    m.rts()
+}

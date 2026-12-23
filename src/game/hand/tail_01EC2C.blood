@@ -1,0 +1,44 @@
+namespace game
+
+pub fn player_apply_exit_request(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let player_death_latch = PLAYER_DEATH_LATCH.read(mut m)
+    PLAYER_DEATH_LATCH.write(mut m, player_death_latch | 1)
+    let level_exit_request = LEVEL_EXIT_REQUEST.read(mut m)
+    m.flags_move(level_exit_request)
+    m.charge(168 + 112)
+    if level_exit_request.to_i8() < 0 {
+        m.charge(70)
+        return player_dispatch_state_and_draw(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x01EC3C)?
+    let terrain = player_object_layout.TERRAIN.read(mut m, player)
+    m.flags_move(terrain)
+    m.cpu.d[0].set_byte(terrain)
+    m.charge(84)
+    if terrain == 0 {
+        m.charge(70)
+        return player_apply_exit_request_and_unlatch(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x01EC42)?
+    m.charge(56)
+    if terrain == 7 {
+        m.charge(56)
+        return player_apply_exit_request_and_unlatch(mut m)?
+    }
+    let level_exit_request = LEVEL_EXIT_REQUEST.read(mut m)
+    m.flags_move(level_exit_request)
+    m.charge(70 + 112)
+    if level_exit_request == 0 {
+        m.charge(70)
+        return player_dispatch_state_and_draw(mut m)?
+    }
+    player_object_layout.HEALTH.write(mut m, player, level_exit_request)
+    HUD_WRITE_ONLY_FLAG.write(mut m, 1)
+    LEVEL_EXIT_REQUEST.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 168 + 112 + 140)
+    player_dispatch_state_and_draw(mut m)?
+}

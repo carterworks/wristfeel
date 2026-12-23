@@ -1,0 +1,74 @@
+namespace game
+
+priv const STATE_FRAMES_BY_LEVEL_SCRIPT_STATE: u32 = 0x01CF70
+priv const ANIMATION_BY_INDEX_01CF0A: u32 = 0x01D030
+
+pub fn player_scripted_next_animation(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01CF0A)?
+
+    m.charge(140)
+    m.call(code.OBJECT_ANIMATION_RESTART, 0x01CF10)?
+    let player = m.cpu.a[0].long()
+    let level_script_state = LEVEL_SCRIPT_STATE.read(mut m)
+    let scaled_level_script_state = level_script_state.to_u16() << 2
+    let place_66 = player.wrapping_add(0x66)
+    let word_66 = read_word(mut m, place_66)
+    let new_level_script_state = scaled_level_script_state.wrapping_add(word_66)
+    let at_a1 = STATE_FRAMES_BY_LEVEL_SCRIPT_STATE
+    let entry = at_a1.wrapping_add(sign_extended(new_level_script_state))
+    let listed = read_word(mut m, entry)
+    write_word(mut m, player_object_layout.STATE_FRAMES.of(player), listed)
+    let entry = at_a1.wrapping_add(sign_extended(new_level_script_state)).wrapping_add(2)
+    let listed = read_word(mut m, entry)
+    m.flags_add(scaled_level_script_state, word_66)
+    m.flags_move(listed)
+    m.cpu.d[0].set_long(new_level_script_state.to_u32())
+    m.cpu.d[1].set_word(listed)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 28 + 112 + 28 + 28 + 84 + 98 + 84 + 98)
+    if listed.to_i16() < 0 {
+        object_slot.ANIMATION.write(mut m, player, 0)
+        let place_68 = player.wrapping_add(0x68)
+        write_word(mut m, place_68, 1)
+        m.flags_move(1u16)
+        m.charge(70 + 112 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x01CF34)?
+    if listed == 0 {
+        m.charge(56 + 140)
+        m.call(code.RANDOM_NEXT_A, 0x01CF3C)?
+        let new_left_in_d0 = m.cpu.d[0].word() & 0x0F
+        let scaled_left_in_d0 = new_left_in_d0 << 1
+        let at_a1 = ANIMATION_BY_INDEX_01CF0A
+        let entry = at_a1.wrapping_add(sign_extended(scaled_left_in_d0))
+        let listed = read_word(mut m, entry)
+        m.cpu.d[0].set_word(scaled_left_in_d0)
+        m.cpu.d[1].set_word(listed)
+        m.cpu.a[1].set_long(at_a1)
+        m.charge(56 + 28 + 84 + 98)
+    } else {
+        m.charge(70)
+    }
+    let listed = m.cpu.d[1].word()
+    let player = m.cpu.a[0].long()
+    object_slot.ANIMATION.write(mut m, player, listed)
+    let place_66 = player.wrapping_add(0x66)
+    let word_66 = read_word(mut m, place_66)
+    write_word(mut m, place_66, word_66.wrapping_add(4))
+    let listed = m.cpu.d[1].word()
+    m.flags_add(word_66, 4)
+    m.flags_cmp(listed, 0x10)
+    m.charge(84 + 112 + 56)
+    if listed != 0x10 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let place_5C = player.wrapping_add(0x5C)
+    let byte_5C = read_byte(mut m, place_5C)
+    write_byte(mut m, place_5C, byte_5C | 1)
+    m.cpu.z.set(byte_5C & 1 == 0)
+    m.charge(56 + 140 + 112)
+    m.rts()
+}

@@ -1,0 +1,43 @@
+namespace game
+
+priv const BRANCH_OFFSET_BY_SUBPHASE_049844: u32 = 0x04987C
+
+pub fn routine_27c_watch_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049844)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let x_2 = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let new_x = x.wrapping_sub(x_2)
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84 + 84)
+    if x.to_i16() < x_2.to_i16() {
+        m.cpu.d[0].set_word(negated(new_x))
+        m.flags_sub(0u16, new_x)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(x, x_2)
+        m.charge(70)
+    }
+    let x = m.cpu.d[0].word()
+    m.charge(56)
+    if x.to_i16() >= 0x68 {
+        m.flags_cmp(x, 0x68)
+        m.charge(56 + 70)
+        return routine_27c_lean_out_start(mut m)?
+    }
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    m.cpu.d[0].set_byte(subphase.wrapping_add(1))
+    let new_subphase = m.cpu.d[0].word() & 7
+    level_object.SUBPHASE.write(mut m, object, new_subphase.to_u8())
+    let entry = BRANCH_OFFSET_BY_SUBPHASE_049844.wrapping_add(sign_extended(new_subphase))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_subphase)
+    m.cpu.d[0].set_byte(listed)
+    let target = code.ROUTINE_27C_SUBPHASE_00_LEAN_OUT_START.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    m.flags_add(subphase, 1)
+    m.flags_move(listed)
+    m.charge(70 + 84 + 28 + 56 + 84 + 98 + 98)
+    m.jump(target, 0x049870)
+}

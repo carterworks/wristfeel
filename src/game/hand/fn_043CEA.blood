@@ -1,0 +1,189 @@
+namespace game
+
+pub fn routine_658_state_0c_dissolve(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x043CEA)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    m.cpu.d[5].set_long(0)
+    m.cpu.d[6].set_long(0x1F)
+    m.cpu.d[7].set_long(0x1F)
+    m.cpu.a[1].set_long(short_address(OBJECT_03F0_X_FIXED.address))
+    m.cpu.a[2].set_long(ROTATED_IMAGE_BUFFER.address)
+    m.cpu.a[3].set_long(NIBBLE_PAIR_SOURCE_BUFFER)
+    m.flags_move(0u32)
+    m.charge(70 + 140 + 56 + 84 + 84 + 28 + 28 + 28)
+    while true {
+        m.sync(0x043DA8)?
+        let at_a1 = m.cpu.a[1].long()
+        let first_byte = read_byte(mut m, at_a1)
+        m.cpu.d[0].set_byte(first_byte)
+        m.charge(56)
+        if first_byte.to_i8() >= 0 {
+            let pad1_state = read_byte(mut m, PAD1_STATE.address)
+            m.charge(56 + 112)
+            if pad1_state & 0x20 == 0 {
+                let place_01 = at_a1.wrapping_add(1)
+                let byte_01 = read_byte(mut m, place_01)
+                let new_byte = byte_01.wrapping_sub(1)
+                write_byte(mut m, place_01, new_byte)
+                m.flags_sub(byte_01, 1)
+                m.charge(56 + 112)
+                if new_byte.to_i8() < 0 {
+                    m.charge(56)
+                    m.sync(0x043DBA)?
+                    let new_first_byte = m.cpu.d[0].word() & 0xFF
+                    let scaled_first_byte = new_first_byte << 5
+                    let new_first_byte = scaled_first_byte.wrapping_add(m.cpu.d[5].word())
+                    let entry = m.cpu.a[2].long().wrapping_add(sign_extended(new_first_byte))
+                    let listed = read_byte(mut m, entry)
+                    let entry = m.cpu.a[3].long().wrapping_add(sign_extended(new_first_byte))
+                    write_byte(mut m, entry, listed)
+                    let first_byte_3 = read_byte(mut m, at_a1)
+                    m.cpu.d[0].set_word(new_first_byte)
+                    let new_first_byte = first_byte_3.wrapping_add(1)
+                    m.cpu.d[0].set_byte(new_first_byte)
+                    m.charge(56 + 42 + 70 + 28 + 168 + 56 + 28 + 56)
+                    if new_first_byte.to_i8() >= 0x20 {
+                        write_byte(mut m, at_a1, 0xFF)
+                        let value = m.cpu.d[6].word()
+                        m.cpu.d[6].set_word(value.wrapping_sub(1))
+                        m.flags_sub(value, 1)
+                        m.charge(56 + 84 + 70 + 28)
+                        m.sync(0x043DEE)?
+                        let value = m.cpu.d[5].word()
+                        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+                        m.flags_add(value, 1)
+                        m.cpu.d[5].set_word(value.wrapping_add(1))
+                        m.cpu.d[7].set_word(remaining)
+                        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+                        m.charge(28 + 112)
+                        if remaining == 0xFFFF {
+                            m.charge(98)
+                            break
+                        }
+                        m.charge(70)
+                        continue
+                    }
+                    write_byte(mut m, at_a1, new_first_byte)
+                    let random_value = read_word(mut m, RANDOM_VALUE.address)
+                    write_word(mut m, RANDOM_VALUE.address, random_value.wrapping_add(1))
+                    let random_value_2 = read_byte(mut m, RANDOM_VALUE.address)
+                    let new_random_value = random_value_2 & 3
+                    let place_01 = at_a1.wrapping_add(1)
+                    write_byte(mut m, place_01, new_random_value)
+                    m.cpu.d[1].set_byte(new_random_value)
+                    m.flags_add(random_value, 1)
+                    m.flags_move(new_random_value)
+                    m.charge(70 + 56 + 112 + 84 + 56 + 84 + 70)
+                } else {
+                    m.charge(70)
+                }
+                m.sync(0x043DEE)?
+                let value = m.cpu.d[5].word()
+                let remaining = m.cpu.d[7].word().wrapping_sub(1)
+                m.flags_add(value, 1)
+                m.cpu.d[5].set_word(value.wrapping_add(1))
+                m.cpu.d[7].set_word(remaining)
+                m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+                m.charge(28 + 112)
+                if remaining == 0xFFFF {
+                    m.charge(98)
+                    break
+                }
+                m.charge(70)
+                continue
+            }
+            m.flags_move(first_byte)
+            m.cpu.z.set(pad1_state & 0x20 == 0)
+            m.charge(70)
+            m.sync(0x043DBA)?
+            let new_first_byte = m.cpu.d[0].word() & 0xFF
+            let scaled_first_byte = new_first_byte << 5
+            let new_first_byte = scaled_first_byte.wrapping_add(m.cpu.d[5].word())
+            let entry = m.cpu.a[2].long().wrapping_add(sign_extended(new_first_byte))
+            let listed = read_byte(mut m, entry)
+            let entry = m.cpu.a[3].long().wrapping_add(sign_extended(new_first_byte))
+            write_byte(mut m, entry, listed)
+            let first_byte = read_byte(mut m, at_a1)
+            m.cpu.d[0].set_word(new_first_byte)
+            let new_first_byte = first_byte.wrapping_add(1)
+            m.cpu.d[0].set_byte(new_first_byte)
+            m.charge(56 + 42 + 70 + 28 + 168 + 56 + 28 + 56)
+            if new_first_byte.to_i8() >= 0x20 {
+                write_byte(mut m, at_a1, 0xFF)
+                let value = m.cpu.d[6].word()
+                m.cpu.d[6].set_word(value.wrapping_sub(1))
+                m.flags_sub(value, 1)
+                m.charge(56 + 84 + 70 + 28)
+                m.sync(0x043DEE)?
+                let value = m.cpu.d[5].word()
+                let remaining = m.cpu.d[7].word().wrapping_sub(1)
+                m.flags_add(value, 1)
+                m.cpu.d[5].set_word(value.wrapping_add(1))
+                m.cpu.d[7].set_word(remaining)
+                m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+                m.charge(28 + 112)
+                if remaining == 0xFFFF {
+                    m.charge(98)
+                    break
+                }
+                m.charge(70)
+                continue
+            }
+            write_byte(mut m, at_a1, new_first_byte)
+            let random_value = read_word(mut m, RANDOM_VALUE.address)
+            write_word(mut m, RANDOM_VALUE.address, random_value.wrapping_add(1))
+            let random_value_4 = read_byte(mut m, RANDOM_VALUE.address)
+            let new_random_value = random_value_4 & 3
+            let place_01 = at_a1.wrapping_add(1)
+            write_byte(mut m, place_01, new_random_value)
+            m.cpu.d[1].set_byte(new_random_value)
+            m.flags_add(random_value, 1)
+            m.flags_move(new_random_value)
+            m.charge(70 + 56 + 112 + 84 + 56 + 84 + 70)
+        } else {
+            let value = m.cpu.d[6].word()
+            m.cpu.d[6].set_word(value.wrapping_sub(1))
+            m.flags_sub(value, 1)
+            m.charge(70 + 28)
+        }
+        m.sync(0x043DEE)?
+        let value = m.cpu.d[5].word()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_add(value, 1)
+        m.cpu.d[5].set_word(value.wrapping_add(1))
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.charge(28 + 112)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    let value = m.cpu.d[6].word()
+    m.charge(28)
+    if value.to_i16() < 0 {
+        let object = m.cpu.a[0].long()
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        object_slot.TIMER_LIMIT.write(mut m, object, 0)
+        object_slot.BLINK_MASK.write(mut m, object, 0)
+        object_slot.FRAME.write(mut m, object, 0)
+        m.flags_add(state, 4)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 112 + 112 + 112)
+    } else {
+        m.flags_move(value)
+        m.charge(70)
+    }
+    let object_03f0_object = read_byte(mut m, OBJECT_03F0_OBJECT.address)
+    write_byte(mut m, OBJECT_03F0_OBJECT.address, object_03f0_object | 0x10)
+    m.cpu.z.set(object_03f0_object & 0x10 == 0)
+    m.charge(140 + 126)
+    m.call(code.NIBBLE_PAIRS_PACK, 0x043E1E)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x043E1E)
+}

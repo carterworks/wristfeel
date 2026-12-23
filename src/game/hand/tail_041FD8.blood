@@ -1,0 +1,7 @@
+namespace game
+
+pub fn terrain_push_out_with_delta(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    PLAYER_DELTA_X.write(mut m, m.cpu.d[1].word())
+    m.charge(112)
+    terrain_push_out_and_stop_x(mut m)?
+}

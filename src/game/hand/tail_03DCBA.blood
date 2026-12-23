@@ -1,0 +1,21 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_03DCBA: u32 = 0x1E1864
+priv const SPRITE_ART_03DCBA: u32 = 0x19F1BA
+
+pub fn routine_5e4_follow_body(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let object_pair_position = read_word(mut m, OBJECT_PAIR_POSITION.address)
+    level_object.X.write(mut m, object, object_pair_position)
+    let object_pair_position_place = OBJECT_PAIR_POSITION.address + 2
+    let object_pair_position_02 = read_word(mut m, object_pair_position_place)
+    level_object.Y.write(mut m, object, object_pair_position_02)
+    m.cpu.d[0].set_word(object_pair_position_02)
+    m.cpu.d[2].set_long(SPRITE_ART_03DCBA)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_03DCBA)
+    m.flags_move(SPRITE_ART_03DCBA)
+    m.charge(84 + 84 + 84 + 84 + 84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x03DCDC)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03DCDC)
+}

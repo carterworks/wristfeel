@@ -1,0 +1,21 @@
+namespace game
+
+pub fn routine_398_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x044D9A)?
+
+    let object = m.cpu.a[0].long()
+    let level_effect_phase = LEVEL_EFFECT_PHASE.read(mut m)
+    m.flags_move(level_effect_phase)
+    m.charge(84)
+    if level_effect_phase.to_i16() < 0 {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_FREE, 0x044DA6)?
+        m.charge(112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(70 + 28 + 84 + 98)
+    m.jump(code.ROUTINE_398_STATE_00_INIT.wrapping_add(sign_extended(state.to_u16())), 0x044DAE)
+}

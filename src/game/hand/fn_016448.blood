@@ -1,0 +1,14 @@
+namespace game
+
+pub fn player_tile_attribute_dispatch_bounce_off(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x016448)?
+
+    m.cpu.d[0].set_byte(0x2A)
+    m.flags_move(0x2Au8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x016452)?
+    player_object_layout.STATE.write(mut m, m.cpu.a[0].long(), 0x0B)
+    m.flags_move(0x0Bu8)
+    m.charge(112 + 112)
+    m.rts()
+}

@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_5d8_spin_close_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D432)?
+
+    let object = m.cpu.a[0].long()
+    let formation_wave_phase = FORMATION_WAVE_PHASE.read(mut m)
+    m.charge(84)
+    if formation_wave_phase.to_i16() >= 0 {
+        level_object.SUBSTATE.write(mut m, object, 4)
+        object_slot.STATE_SCRATCH.write(mut m, object, 0xB4)
+        write_byte(mut m, OBJECT_POINTER_PAIR.address, 0x14)
+        LUNGE_STEP.write(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 112 + 112 + 112 + 70)
+        return m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D450)
+    }
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 1
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(70 + 84 + 56)
+    if new_frame_counter != 0 {
+        m.flags_move(new_frame_counter)
+        m.charge(70)
+        return m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D45C)
+    }
+    FORMATION_HOLD.write(mut m, 1)
+    let formation_wave_phase = FORMATION_WAVE_PHASE.read(mut m)
+    FORMATION_WAVE_PHASE.write(mut m, formation_wave_phase.wrapping_sub(1))
+    m.flags_sub(formation_wave_phase, 1)
+    m.charge(84 + 112 + 112 + 70)
+    m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D46A)
+}

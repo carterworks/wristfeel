@@ -1,0 +1,83 @@
+namespace game
+
+priv const SIZE_PAIRS_039478: u32 = 0x3A74
+
+pub fn routine_4b8_slide(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.LAUNCHED_OBJECT_RECORD_ADDRESS, 0x03947C)?
+    let object = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    let first_byte = read_byte(mut m, at_a1)
+    m.flags_cmp(first_byte, 2)
+    m.charge(84)
+    if first_byte == 2 {
+        level_object.STATE.write(mut m, object, 0x1C)
+        m.flags_move(0x1Cu8)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039488)
+    }
+    m.charge(70 + 126)
+    m.call(0x039524, 0x039492)?
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, m.cpu.a[0].long())
+    m.flags_move(velocity_x)
+    m.charge(84)
+    if velocity_x.to_i16() <= 0 {
+        m.charge(56 + 140)
+        m.call(code.OBJECT_BOUNCE_OFF_WALL_LEFT_04A9CE, 0x03949E)?
+        let left_in_d3 = m.cpu.d[3].word()
+        m.flags_move(left_in_d3)
+        m.charge(28)
+        if left_in_d3.to_i16() < 0 {
+            m.charge(56 + 70)
+            return routine_4b8_turn_at_wall(mut m)?
+        }
+        m.charge(70)
+    } else {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_BOUNCE_OFF_WALL_RIGHT_04A99E, 0x0394AC)?
+        if m.cpu.n.is_set() != m.cpu.v.is_set() {
+            m.charge(70)
+            return routine_4b8_turn_at_wall(mut m)?
+        }
+        m.charge(84)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0394B6)?
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    m.cpu.d[1].set_long(sign_extended(spawn_screen_x))
+    m.cpu.d[2].set_long(sign_extended(spawn_screen_y))
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 56 + 112 + 140)
+    m.call(code.GRAB_TARGET_IN_REACH, 0x0394C6)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        m.cpu.a[1].set_long(SIZE_PAIRS_039478)
+        m.charge(70 + 84 + 140)
+        m.call(code.OBJECT_SPRITE_MAP_SET, 0x0394FC)?
+        m.cpu.d[7].set_byte(0x1C)
+        m.flags_move(0x1Cu8)
+        m.charge(56 + 140)
+        m.call(code.OBJECT_HURT_PLAYER_THEN_SET_STATE, 0x039506)?
+        m.sync(0x039506)?
+        m.charge(70)
+        return object_animate_and_draw(mut m)?
+    }
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 1)
+    let at_a1 = m.cpu.a[1].long()
+    object_slot.COUNTDOWN.write(mut m, at_a1, object.to_u16())
+    level_object.STATE.write(mut m, at_a1, 0x16)
+    let place_3B = at_a1.wrapping_add(0x3B)
+    write_byte(mut m, place_3B, 0x10)
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(56 + 140 + 140 + 84 + 112 + 112 + 112 + 70)
+    m.sync(0x039506)?
+    m.charge(70)
+    object_animate_and_draw(mut m)?
+}

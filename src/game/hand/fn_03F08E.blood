@@ -1,0 +1,53 @@
+namespace game
+
+pub fn routine_570_state_34_grabbed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F08E)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+        object_slot.STATE.write(mut m, object, state_scratch)
+        m.flags_move(state_scratch)
+        m.charge(70 + 140 + 70)
+        return routine_570_map_and_draw(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(56 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x03F98A)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    m.flags_cmp(contact_countdown, byte_37)
+    m.cpu.d[0].set_byte(contact_countdown)
+    m.charge(84 + 84)
+    if contact_countdown == byte_37 {
+        m.charge(70)
+        m.sync(0x03F9B4)?
+        m.charge(70)
+        return routine_570_map_and_draw(mut m)?
+    }
+    let place_37 = object.wrapping_add(0x37)
+    write_byte(mut m, place_37, contact_countdown)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 0x0E)
+    m.flags_move(contact_countdown)
+    m.charge(56 + 84 + 112 + 112 + 28)
+    if contact_countdown != 0 {
+        m.charge(70)
+        m.sync(0x03F9B4)?
+        m.charge(70)
+        return routine_570_map_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 8)
+    OBJECT_03F0_DONE_FLAG.write(mut m, 1)
+    m.flags_move(1u16)
+    m.charge(56 + 112 + 112)
+    m.sync(0x03F9B4)?
+    m.charge(70)
+    routine_570_map_and_draw(mut m)?
+}

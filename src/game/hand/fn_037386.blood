@@ -1,0 +1,57 @@
+namespace game
+
+priv const SCRIPT_037386: u32 = 0x1F6A7C
+
+pub fn routine_2ec_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037386)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_037386)
+    object_slot.TILE_BASE.write(mut m, object, 0x643B)
+    object_slot.LAYER.write(mut m, object, 3)
+    m.flags_move(3u8)
+    m.charge(168 + 112 + 112)
+    m.sync(0x03739A)?
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.FRAME.write(mut m, object, 0)
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let place_35 = at_a1.wrapping_add(0x35)
+    let byte_35 = read_byte(mut m, place_35)
+    let place_35 = object.wrapping_add(0x35)
+    write_byte(mut m, place_35, byte_35)
+    let place_41 = object.wrapping_add(0x41)
+    let byte_41 = read_byte(mut m, place_41)
+    write_byte(mut m, object_slot.COUNTDOWN.of(object), byte_41)
+    let place_41 = object.wrapping_add(0x41)
+    let byte_41 = read_byte(mut m, place_41)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, byte_41)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(byte_41)
+    m.charge(168 + 112 + 112 + 112 + 84 + 140 + 140 + 140)
+    m.sync(0x0373CA)?
+    let subphase = level_object.SUBPHASE.read(mut m, at_a1)
+    level_object.SUBPHASE.write(mut m, object, subphase)
+    let facing = read_long(mut m, object_slot.FACING.of(at_a1))
+    write_long(mut m, object_slot.FACING.of(object), facing)
+    m.flags_move(facing)
+    m.charge(140 + 196)
+    m.sync(0x0373D6)?
+    let state_scratch = read_long(mut m, object_slot.STATE_SCRATCH.of(at_a1))
+    write_long(mut m, object_slot.STATE_SCRATCH.of(object), state_scratch)
+    let position_x = object_slot.POSITION_X.read(mut m, at_a1)
+    object_slot.POSITION_X.write(mut m, object, position_x)
+    let position_y = object_slot.POSITION_Y.read(mut m, at_a1)
+    object_slot.POSITION_Y.write(mut m, object, position_y)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, 0)
+    object_slot.TIMER.write(mut m, object, 0x18)
+    let flags = object_slot.FLAGS.read(mut m, at_a1)
+    object_slot.FLAGS.write(mut m, object, flags)
+    m.flags_move(flags)
+    m.charge(196 + 196 + 196 + 112 + 112 + 140 + 126)
+    m.call(code.FOLLOWER_OFFSET_FROM_LEADER_POSITION, 0x0373FE)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0373FE)
+}

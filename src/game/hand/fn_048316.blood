@@ -1,0 +1,57 @@
+namespace game
+
+priv const SUBSTATE_BY_FRAME_COUNTER: u32 = 0x048432
+
+pub fn routine_180_state_04_held(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x048316)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        m.charge(70)
+        return routine_180_burst(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    INTERACTION_FLAGS.write(mut m, 0x010000)
+    m.flags_move(0x010000u32)
+    m.charge(56 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x0483FE)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_move(contact_countdown)
+    m.charge(84)
+    if contact_countdown != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    m.flags_cmp(difficulty_level, 2)
+    m.charge(56 + 112 + 112)
+    if difficulty_level == 2 {
+        m.charge(70)
+        return routine_180_burst(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x048412)?
+    let frame_step_controller_object_flag = FRAME_STEP_CONTROLLER_OBJECT_FLAG.read(mut m)
+    m.charge(84)
+    if frame_step_controller_object_flag == 0 {
+        m.charge(70)
+        return routine_180_burst(mut m)?
+    }
+    FRAME_STEP_CONTROLLER_OBJECT_FLAG.write(mut m, frame_step_controller_object_flag.wrapping_sub(1))
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 3
+    let entry = SUBSTATE_BY_FRAME_COUNTER.wrapping_add(sign_extended(new_frame_counter))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_frame_counter)
+    level_object.SUBSTATE.write(mut m, object, listed)
+    object_slot.ROUTINE.write(mut m, object, 0x010C)
+    m.cpu.d[0].set_byte(listed)
+    m.flags_sub(frame_step_controller_object_flag, 1)
+    m.flags_move(0x010Cu16)
+    m.charge(56 + 112 + 84 + 56 + 98 + 84 + 84 + 112)
+    m.rts()
+}

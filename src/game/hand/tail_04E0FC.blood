@@ -1,0 +1,46 @@
+namespace game
+
+pub fn routine_310_fly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x04E102)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        m.cpu.a[1].set_long(sign_extended(sprite_record))
+        m.charge(56 + 84 + 140)
+        m.call(code.OBJECT_FREE_A1, 0x04E10E)?
+        m.charge(84)
+        return m.jump(code.OBJECT_FREE, 0x04E10E)
+    }
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_310_HIT_TARGET_AHEAD, 0x04E118)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.charge(112)
+    if velocity_y.to_i16() < 0x0480 {
+        object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+        m.flags_add(velocity_y, 0x58)
+        m.charge(56 + 140)
+    } else {
+        m.flags_cmp(velocity_y, 0x0480)
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04E12C)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    m.flags_cmp(y, state_scratch_b)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() < state_scratch_b.to_i16() {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04E142)
+    }
+    level_object.STATE.write(mut m, object, 0x18)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    level_object.Y.write(mut m, object, state_scratch_b)
+    m.flags_move(state_scratch_b)
+    m.charge(56 + 112 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04E142)
+}

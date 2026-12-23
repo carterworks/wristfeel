@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_300_tick_and_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04EA06)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xEF)
+    m.cpu.z.set(flags & 0x10 == 0)
+    m.charge(140 + 140)
+    m.call(code.STATE_TIMER_OBJECT_TICK, 0x04EA12)?
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    let target = code.ROUTINE_300_STATE_00_INIT.wrapping_add(sign_extended(state.to_u16()))
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(28 + 84 + 154)
+    m.call(target, 0x04EA1C)?
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, m.cpu.a[0].long())
+    effect_step_bytes_layout.PALETTE_STEP.write(mut m, EFFECT_STEP_BYTES.address, contact_countdown)
+    m.flags_move(contact_countdown)
+    m.charge(140 + 112)
+    m.rts()
+}

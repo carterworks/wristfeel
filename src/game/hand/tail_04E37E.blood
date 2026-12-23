@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_304_break_apart(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x04E384)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        let subphase = level_object.SUBPHASE.read(mut m, object)
+        let bit = subphase & 7
+        let mask = 1u8 << bit
+        let scene_3_effect_step = read_byte(mut m, SCENE_3_EFFECT_STEP.address)
+        write_byte(mut m, SCENE_3_EFFECT_STEP.address, scene_3_effect_step & ~mask)
+        m.cpu.d[0].set_long(subphase.to_u32())
+        m.flags_move(subphase)
+        m.cpu.z.set(scene_3_effect_step & mask == 0)
+        m.charge(56 + 28 + 84 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04E390)
+    }
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 1
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(70 + 84 + 56)
+    if new_frame_counter == 0 {
+        let frame = object_slot.FRAME.read(mut m, object)
+        object_slot.FRAME.write(mut m, object, frame ^ 1)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x20))
+    m.flags_add(velocity_y, 0x20)
+    m.charge(140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04E3B2)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04E3B2)
+}

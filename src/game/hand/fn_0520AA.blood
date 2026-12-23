@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_694_state_0c_flash_first(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0520AA)?
+
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_694_FLASH_PALETTE_LINE, 0x0522C0)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.charge(112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.flags_sub(blink_mask, 1)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0xB4)
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x20B4)
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 0x10)
+    PLANE_B_Y_EFFECT_WORD.write(mut m, 0xB4)
+    m.flags_add(state, 4)
+    m.flags_move(0xB4u16)
+    m.charge(70 + 112 + 112 + 140 + 112 + 140 + 112 + 112)
+    m.rts()
+}

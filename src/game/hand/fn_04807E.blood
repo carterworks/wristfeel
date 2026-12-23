@@ -1,0 +1,36 @@
+namespace game
+
+priv const SCRIPT_04807E: u32 = 0x1FAE82
+
+pub fn routine_200_init_flung_from_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04807E)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.FRAME.write(mut m, object, 0)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_04807E)
+    object_slot.TILE_BASE.write(mut m, object, 0x410F)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.LAYER.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(112 + 168 + 112 + 112 + 112 + 112 + 112 + 112 + 140)
+    m.call(code.OBJECT_STOP_MOTION, 0x0480B6)?
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0xFE00_FF00)
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let x_2 = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(168 + 56 + 84 + 84)
+    if x.to_i16() <= x_2.to_i16() {
+        m.charge(70)
+        return routine_200_fall(mut m)?
+    }
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+    m.flags_sub(0u16, velocity_x)
+    m.charge(56 + 112)
+    routine_200_fall(mut m)?
+}

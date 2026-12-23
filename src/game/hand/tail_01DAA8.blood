@@ -1,0 +1,23 @@
+namespace game
+
+pub fn player_vault_jump(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    player_object_layout.ANIMATION_ID.write(mut m, player, m.cpu.d[5].word())
+    object_slot.VELOCITY_Y.write(mut m, player, 0xFC40)
+    object_slot.VELOCITY_X.write(mut m, player, 0)
+    m.flags_move(0u16)
+    m.charge(84 + 112 + 112 + 126)
+    m.call(code.PLAYER_VAULT_INPUT, 0x01DABC)?
+    m.charge(140)
+    m.call(code.FALL_WITH_SPEED_CAP, 0x01DAC2)?
+    m.charge(140)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x01DAC8)?
+    m.charge(126)
+    m.call(code.PLAYER_VAULT_LAND, 0x01DACC)?
+    m.charge(126)
+    m.call(code.PLAYER_TIMED_ANIMATION_STEP, 0x01DAD0)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01DAD6)?
+    m.charge(112)
+    m.rts()
+}

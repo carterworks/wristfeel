@@ -1,0 +1,33 @@
+namespace game
+
+priv const X_BY_SPAWN_INDEX: u32 = 0x03D8AE
+
+pub fn routine_5dc_slot_08_hold_formation_with_sway(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D868)?
+
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_5DC_HOLD_FORMATION, 0x03D890)?
+    let object = m.cpu.a[0].long()
+    let spawn_index = routine_5dc_object.SPAWN_INDEX.read(mut m, object)
+    let new_spawn_index = spawn_index.wrapping_sub(6)
+    m.cpu.d[0].set_word(new_spawn_index)
+    m.charge(84 + 28)
+    if new_spawn_index.to_i16() < 0 {
+        m.flags_sub(spawn_index, 6)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03D8A8)
+    }
+    let scaled_spawn_index = new_spawn_index << 4
+    let lunge_step = LUNGE_STEP.read(mut m)
+    let new_spawn_index = scaled_spawn_index.wrapping_add(lunge_step)
+    let entry = X_BY_SPAWN_INDEX.wrapping_add(sign_extended(new_spawn_index))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(new_spawn_index)
+    let extended_listed = listed.to_i8().to_u16()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(extended_listed))
+    m.cpu.d[0].set_word(extended_listed)
+    m.flags_add(x, extended_listed)
+    m.charge(56 + 42 + 56 + 84 + 98 + 28 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03D8A8)
+}

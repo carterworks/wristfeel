@@ -1,0 +1,16 @@
+namespace game
+
+priv const ANIMATIONS_036C60: u32 = 0x036C7E
+priv const SPRITE_ATTRIBUTES_036C60: u32 = 0x1DD860
+priv const SPRITE_ART_036C60: u32 = 0x1CE37C
+
+pub fn routine_6ac_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_036C60)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x036C6C)?
+    m.cpu.d[2].set_long(SPRITE_ART_036C60)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_036C60)
+    m.flags_move(SPRITE_ART_036C60)
+    m.charge(84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x036C78)
+}

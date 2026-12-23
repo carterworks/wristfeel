@@ -1,0 +1,19 @@
+namespace game
+
+priv const BRANCHES_BY_LISTED: u32 = 0x0576C6
+
+pub fn level_object_slot_4_spawn_spark(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0576B0)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x0576BA)?
+    let place_40 = m.cpu.a[2].long().wrapping_add(0x40)
+    let word_40 = read_word(mut m, place_40)
+    let entry = BRANCHES_BY_LISTED.wrapping_add(sign_extended(word_40))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[1].set_word(listed)
+    m.flags_move(listed)
+    m.charge(84 + 98 + 98)
+    m.jump(BRANCHES_BY_LISTED.wrapping_add(sign_extended(listed)), 0x0576C2)
+}

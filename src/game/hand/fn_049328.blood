@@ -1,0 +1,11 @@
+namespace game
+
+pub fn routine_30c_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049328)?
+
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(28 + 84 + 98)
+    m.jump(code.ROUTINE_30C_STATE_00_INIT_FROM_PARENT.wrapping_add(sign_extended(state.to_u16())), 0x04932E)
+}

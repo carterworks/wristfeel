@@ -1,0 +1,85 @@
+namespace game
+
+pub fn routine_1dc_state_08_pressed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04B272)?
+
+    object_slot.FRAME.write(mut m, m.cpu.a[0].long(), 1)
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.flags_move(1u8)
+    m.charge(70 + 112 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x04B392)?
+    let object = m.cpu.a[0].long()
+    let facing = object_slot.FACING.read(mut m, object)
+    m.charge(84)
+    if facing != 0 {
+        let new_facing = facing.wrapping_sub(1)
+        object_slot.FACING.write(mut m, object, new_facing)
+        m.flags_sub(facing, 1)
+        m.charge(56 + 112)
+        if new_facing != 0 {
+            m.charge(56 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04B39E)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0u32)
+    m.cpu.z.set(touch_flags & 2 == 0)
+    m.charge(168 + 112)
+    if touch_flags & 2 != 0 {
+        INTERACTION_FLAGS.write(mut m, 0x0101)
+        m.flags_move(0x0101u32)
+        m.charge(56 + 196 + 140)
+        m.call(code.PLAYER_INTERACTION_CHECK, 0x04B3C4)?
+        let object_2 = m.cpu.a[0].long()
+        let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object_2)
+        m.cpu.z.set(touch_flags & 2 == 0)
+        m.charge(112)
+        if touch_flags & 2 != 0 {
+            m.charge(70 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04B3D8)
+        }
+        level_object.STATE.write(mut m, object_2, 4)
+        object_slot.FACING.write(mut m, object_2, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04B3D8)
+    }
+    m.charge(70)
+    m.sync(0x04B3DE)?
+    let pair_index = paired_object.PAIR_INDEX.read(mut m, object)
+    let entry = short_address(ROUTINE_11C_SUBSTATE_2_3_FLAGS.address).wrapping_add(sign_extended(pair_index))
+    let listed_routine_11c_substate_2_3_flags = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(pair_index)
+    m.cpu.d[1].set_byte(listed_routine_11c_substate_2_3_flags)
+    m.cpu.a[1].set_long(short_address(ROUTINE_11C_SUBSTATE_2_3_FLAGS.address))
+    m.charge(84 + 56 + 98)
+    if listed_routine_11c_substate_2_3_flags != 0 {
+        let new_pair_index = pair_index.wrapping_add(2)
+        let at_a1 = short_address(ROUTINE_1D4_SLOT_STATES.address).wrapping_add(sign_extended(new_pair_index))
+        let first_byte = read_byte(mut m, at_a1)
+        m.flags_add(pair_index, 2)
+        m.cpu.d[0].set_word(new_pair_index)
+        m.cpu.a[1].set_long(at_a1)
+        m.charge(56 + 28 + 56 + 56 + 56)
+        if first_byte == 0 {
+            INTERACTION_FLAGS.write(mut m, 1)
+            m.flags_move(1u32)
+            m.charge(56 + 196 + 140)
+            m.call(code.PLAYER_INTERACTION_CHECK, 0x04B408)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04B408)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.FACING.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04B41A)
+}

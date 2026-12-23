@@ -1,0 +1,11 @@
+namespace game
+
+pub fn scene_3_state_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011866)?
+
+    let scene_3_state = SCENE_3_STATE.read(mut m)
+    m.cpu.d[0].set_word(scene_3_state)
+    m.flags_move(scene_3_state)
+    m.charge(84 + 98)
+    m.jump(code.SCENE_3_STATE_00_WAIT_FOR_PLAYER_ON_PLATFORM.wrapping_add(sign_extended(scene_3_state)), 0x01186A)
+}

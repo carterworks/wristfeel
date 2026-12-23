@@ -1,0 +1,82 @@
+namespace game
+
+pub fn tiles_decompress_first_symbol(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    while true {
+        m.sync(0x004952)?
+        m.cpu.d[0].set_long(8)
+        m.flags_move(8u32)
+        m.charge(28 + 126)
+        m.call(code.BITSTREAM_PEEK, 0x004958)?
+        let left_in_d1 = m.cpu.d[1].word()
+        m.charge(56)
+        if left_in_d1 < 0xFC {
+            let left_in_d1 = m.cpu.d[1].word()
+            let scaled_left_in_d1 = left_in_d1 << 1
+            let entry = m.cpu.a[1].long().wrapping_add(sign_extended(scaled_left_in_d1))
+            let listed = read_byte(mut m, entry)
+            let extended_listed = listed.to_i8().to_u16()
+            m.cpu.d[0].set_word(extended_listed)
+            m.cpu.d[1].set_word(scaled_left_in_d1)
+            m.flags_add(left_in_d1, left_in_d1)
+            m.flags_move(extended_listed)
+            m.charge(56 + 28 + 98 + 28 + 126)
+            m.call(code.BITSTREAM_SKIP, 0x00496A)?
+            let entry = m.cpu.a[1].long().wrapping_add(sign_extended(m.cpu.d[1].word())).wrapping_add(1)
+            let listed = read_byte(mut m, entry)
+            m.cpu.d[1].set_byte(listed)
+            m.flags_move(listed)
+            m.charge(98)
+        } else {
+            m.cpu.d[0].set_long(6)
+            m.flags_move(6u32)
+            m.charge(70 + 28 + 126)
+            m.call(code.BITSTREAM_SKIP, 0x004994)?
+            m.cpu.d[0].set_long(7)
+            m.flags_move(7u32)
+            m.charge(28 + 126)
+            m.call(code.BITSTREAM_FETCH, 0x00499A)?
+            m.charge(70)
+        }
+        m.sync(0x00496E)?
+        let left_in_d1 = m.cpu.d[1].word()
+        let left_in_d1_4 = m.cpu.d[1].word()
+        let new_left_in_d1 = left_in_d1 & 0xF0
+        let shifted_left_in_d1 = new_left_in_d1 >> 4
+        m.cpu.d[0].set_word(shifted_left_in_d1)
+        m.cpu.d[1].set_word(left_in_d1_4 & 0x0F)
+        m.flags_move(shifted_left_in_d1)
+        m.cpu.c.set(new_left_in_d1 >> 3 & 1 != 0)
+        m.cpu.x.set(new_left_in_d1 >> 3 & 1 != 0)
+        m.charge(28 + 56 + 56 + 42 + 56)
+        while true {
+            m.sync(0x00497A)?
+            let scaled_left_in_d4 = m.cpu.d[4].long() << 4
+            let mask = m.cpu.d[1].byte()
+            m.cpu.d[4].set_long(scaled_left_in_d4)
+            let left_in_d3 = m.cpu.d[3].word()
+            let new_left_in_d3 = left_in_d3.wrapping_sub(1)
+            m.flags_sub(left_in_d3, 1)
+            m.cpu.d[3].set_word(new_left_in_d3)
+            m.cpu.d[4].set_byte(scaled_left_in_d4.to_u8() | mask)
+            m.charge(56 + 56 + 28 + 28)
+            if new_left_in_d3 == 0 {
+                let at_a3 = m.cpu.a[3].long()
+                m.charge(56 + 56)
+                return m.jump(at_a3, 0x004982)
+            }
+            let remaining = m.cpu.d[0].word().wrapping_sub(1)
+            m.cpu.d[0].set_word(remaining)
+            m.charge(70)
+            if remaining != 0xFFFF {
+                m.charge(70)
+                continue
+            }
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    let at_a3 = m.cpu.a[3].long()
+    m.charge(56)
+    m.jump(at_a3, 0x004982)
+}

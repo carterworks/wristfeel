@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_4c8_tail_place_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A4C6)?
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let at_a1 = sign_extended(countdown_reload)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, at_a1)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, at_a1)
+    let x = level_object.X.read(mut m, at_a1)
+    let new_velocity_x = velocity_x.wrapping_add(x)
+    let y = level_object.Y.read(mut m, at_a1)
+    let new_velocity_y = velocity_y.wrapping_add(y)
+    level_object.X.write(mut m, object, new_velocity_x)
+    level_object.Y.write(mut m, object, new_velocity_y)
+    let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(at_a1))
+    let shifted_countdown = countdown.to_u16() >> 6
+    let scaled_countdown = shifted_countdown << 2
+    let target = code.ROUTINE_4C8_SUBSTATE_00_TAIL_FACE_UP_RIGHT.wrapping_add(sign_extended(scaled_countdown))
+    m.cpu.d[0].set_long(scaled_countdown.to_u32())
+    m.cpu.d[1].set_word(new_velocity_x)
+    m.cpu.d[2].set_word(new_velocity_y)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(scaled_countdown)
+    m.cpu.c.set(shifted_countdown >> 14 & 1 != 0)
+    m.cpu.v.set(scaled_countdown.to_i16() >> 2 != shifted_countdown.to_i16())
+    m.cpu.x.set(shifted_countdown >> 14 & 1 != 0)
+    m.charge(84 + 84 + 84 + 84 + 84 + 84 + 84 + 28 + 84 + 42 + 84 + 42 + 28 + 154)
+    m.call(target, 0x03A4F0)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A4F0)
+}

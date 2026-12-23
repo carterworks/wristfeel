@@ -1,0 +1,20 @@
+namespace game
+
+pub fn routine_570_dive_wind_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F8A8)?
+
+    m.charge(126)
+    m.call(code.ROUTINE_570_CHECK_PLAYER_GRAB, 0x03F8AC)?
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.charge(112)
+    if state != 0x0D {
+        m.flags_cmp(state, 0x0D)
+        m.charge(70 + 70)
+        return routine_570_map_and_draw(mut m)?
+    }
+    let object_03f0_pass_count = OBJECT_03F0_PASS_COUNT.read(mut m)
+    OBJECT_03F0_PASS_COUNT.write(mut m, object_03f0_pass_count.wrapping_add(1))
+    m.flags_add(object_03f0_pass_count, 1)
+    m.charge(56 + 112 + 70)
+    routine_570_map_and_draw(mut m)?
+}

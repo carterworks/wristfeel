@@ -1,0 +1,41 @@
+namespace game
+
+pub fn channel_command_slot_3c_set_instrument(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D16)?
+
+    let at_a4 = m.cpu.a[4].long()
+    let item = read_byte(mut m, at_a4)
+    let at_a5 = m.cpu.a[5].long()
+    sound_channel.INSTRUMENT.write(mut m, at_a5, item)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.flags_move(item)
+    m.cpu.z.set(flags & 4 == 0)
+    m.cpu.d[0].set_long(item.to_u32())
+    m.cpu.a[4].set_long(at_a4.wrapping_add(1))
+    m.charge(70 + 28 + 56 + 84 + 84)
+    if flags & 4 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    let instrument_table = sound_state_layout.INSTRUMENT_TABLE.read(mut m, at_a6)
+    let channel_group = sound_state_layout.CHANNEL_GROUP.read(mut m, at_a6)
+    m.flags_move(channel_group)
+    m.cpu.a[1].set_long(instrument_table)
+    m.charge(84 + 112 + 84)
+    if channel_group == 0 {
+        m.charge(70)
+        return m.jump(code.SOUND_LOAD_INSTRUMENT, 0x0C9EA6)
+    }
+    let instrument_table = sound_state_layout.INSTRUMENT_TABLE.read(mut m, at_a5)
+    m.cpu.a[1].set_long(instrument_table)
+    m.charge(56 + 112)
+    if channel_group.to_i8() < 0 {
+        m.charge(70)
+        return m.jump(code.SOUND_LOAD_INSTRUMENT, 0x0C9EAC)
+    }
+    let alternate_instrument_table = sound_state_layout.ALTERNATE_INSTRUMENT_TABLE.read(mut m, at_a6)
+    m.cpu.a[1].set_long(alternate_instrument_table)
+    m.charge(56 + 112)
+    m.jump(code.SOUND_LOAD_INSTRUMENT, 0x0C9EAE)
+}

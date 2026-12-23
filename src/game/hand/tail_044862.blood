@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_380_swing_right_end(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 0x18)
+    let next = object_slot.NEXT.read(mut m, object)
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.flags_move(0x18u8)
+    m.charge(112 + 84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x044872)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x04487C)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x044886)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x044890)?
+    SWING_ARM_ANGLE.write(mut m, 0x40)
+    m.cpu.d[0].set_word(0x40)
+    m.flags_move(0x40u16)
+    m.charge(56 + 84 + 126)
+    m.call(code.SWING_ARM_ROTATE_AND_DRAW, 0x04489C)?
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let extended_substate = substate.to_i8().to_u16()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(extended_substate))
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, negated(substate))
+    m.cpu.d[0].set_long(extended_substate.to_u32())
+    m.flags_sub(0u8, substate)
+    m.charge(28 + 84 + 28 + 112 + 112 + 112)
+    m.rts()
+}

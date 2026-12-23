@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_5a0_map_and_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BB0E)?
+
+    let launcher_records_place = LAUNCHER_RECORDS + 1
+    write_byte(mut m, launcher_records_place, 0)
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.flags_move(0u8)
+    m.charge(112 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x03BB20)?
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_state)
+    m.flags_move(new_state)
+    m.charge(84 + 56 + 98)
+    m.jump(code.ROUTINE_5A0_STATE_00_INIT.wrapping_add(sign_extended(new_state)), 0x03BB28)
+}

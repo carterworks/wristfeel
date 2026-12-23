@@ -1,0 +1,42 @@
+namespace game
+
+priv const X_BY_LUNGE_STEP: u32 = 0x03D326
+
+pub fn routine_5d8_substate_08_lunge(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D2A8)?
+
+    FORMATION_HOLD.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(70 + 112 + 126)
+    m.call(code.ROUTINE_5DC_HOLD_FORMATION, 0x03D2EA)?
+    let object = m.cpu.a[0].long()
+    let lunge_step = LUNGE_STEP.read(mut m)
+    let entry = X_BY_LUNGE_STEP.wrapping_add(sign_extended(lunge_step))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(lunge_step)
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(listed.to_i8().to_u16()))
+    let x = level_object.X.read(mut m, object)
+    write_word(mut m, OBJECT_PAIR_POSITION.address, x)
+    let y = level_object.Y.read(mut m, object)
+    let object_pair_position_place = OBJECT_PAIR_POSITION.address + 2
+    write_word(mut m, object_pair_position_place, y)
+    let lunge_step = LUNGE_STEP.read(mut m)
+    LUNGE_STEP.write(mut m, lunge_step.wrapping_add(1))
+    let lunge_step_3 = LUNGE_STEP.read(mut m)
+    m.flags_add(lunge_step, 1)
+    m.flags_cmp(lunge_step_3, 0x10)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 98 + 28 + 112 + 84 + 84 + 84 + 84 + 112 + 112)
+    if lunge_step_3.to_i16() < 0x10 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03D320)
+    }
+    m.charge(56)
+    m.sync(0x03D314)?
+    level_object.SUBSTATE.write(mut m, object, 0x0C)
+    write_byte(mut m, OBJECT_POINTER_PAIR.address, 0)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03D320)
+}

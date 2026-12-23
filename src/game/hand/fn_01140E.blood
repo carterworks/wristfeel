@@ -1,0 +1,58 @@
+namespace game
+
+pub fn scene_palette_update_scene_5_scene_2_step_0c_start_wave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01140E)?
+
+    let scene_2_wave_amplitude = SCENE_2_WAVE_AMPLITUDE.read(mut m)
+    m.flags_move(scene_2_wave_amplitude)
+    m.charge(70 + 84)
+    if scene_2_wave_amplitude == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    TILEMAP_ATTRIBUTES.write(mut m, 0)
+    SCENE_2_STEP.write(mut m, 4)
+    SCENE_2_WAVE_AMPLITUDE.write(mut m, 0x0300)
+    let at_a1 = short_address(object_list_heads_layout.ROUTINE_B8_LIST.of(OBJECT_LIST_HEADS))
+    let first_word = read_word(mut m, at_a1)
+    let at_a6 = sign_extended(first_word)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    let word_0E = read_word(mut m, place_0E)
+    let new_word_0e = word_0E & 0x9FFF
+    let new_word_0e_2 = new_word_0e | 0x4000
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, new_word_0e_2)
+    let at_a1 = short_address(object_list_heads_layout.ROUTINE_BC_LIST.of(OBJECT_LIST_HEADS))
+    let first_word = read_word(mut m, at_a1)
+    m.cpu.d[0].set_word(new_word_0e_2)
+    m.cpu.d[7].set_long(5)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[6].set_long(sign_extended(first_word))
+    m.flags_move(5u32)
+    m.charge(56 + 112 + 112 + 112 + 56 + 56 + 84 + 56 + 56 + 84 + 56 + 56 + 28)
+    while true {
+        m.sync(0x01153C)?
+        let at_a6 = m.cpu.a[6].long()
+        let place_0E = at_a6.wrapping_add(0x0E)
+        let word_0E = read_word(mut m, place_0E)
+        let new_word_0e = word_0E & 0x9FFF
+        let new_word_0e_4 = new_word_0e | 0x4000
+        let place_0E = at_a6.wrapping_add(0x0E)
+        write_word(mut m, place_0E, new_word_0e_4)
+        let place_46 = at_a6.wrapping_add(0x46)
+        let word_46 = read_word(mut m, place_46)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(new_word_0e_4)
+        m.cpu.d[0].set_word(new_word_0e_4)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[6].set_long(sign_extended(word_46))
+        m.charge(84 + 56 + 56 + 84 + 84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(84)
+    m.jump(code.SCENE_2_PALETTE_COPY_LINE, 0x011554)
+}

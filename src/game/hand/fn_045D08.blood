@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_3a8_state_08_draw_column_and_follow(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x045D08)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let x = level_object.X.read(mut m, at_a1)
+    let new_x = x.wrapping_add(8) & 0x0F
+    m.flags_add(x, 8)
+    m.flags_move(new_x)
+    m.cpu.d[1].set_word(new_x)
+    m.cpu.d[3].set_word(x)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 84 + 84 + 28 + 28 + 56)
+    if new_x != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x045DA0)
+    }
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, object.to_u16())
+    let x_2 = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x)
+    m.cpu.d[0].set_word(0xC000)
+    m.cpu.d[1].set_word(x_2)
+    m.cpu.d[2].set_word(0x0300)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(x)
+    m.charge(56 + 56 + 56 + 56 + 84 + 56 + 56 + 84 + 140)
+    m.call(code.PLANE_BUILD_COLUMN_REQUEST, 0x045D9E)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    m.cpu.a[0].set_long(sign_extended(saved))
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.charge(56 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x045DA0)
+}

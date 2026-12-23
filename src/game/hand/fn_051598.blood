@@ -1,0 +1,116 @@
+namespace game
+
+pub fn routine_3e4_state_04_fall_and_bounce(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x051598)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.charge(70 + 84 + 28)
+    if new_blink_mask.to_i16() >= 0 {
+        object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        let new_velocity_y = velocity_y.wrapping_add(2)
+        object_slot.VELOCITY_Y.write(mut m, object, new_velocity_y)
+        let position_y = object_slot.POSITION_Y.read(mut m, object)
+        let scaled_velocity_y = new_velocity_y.to_i16().to_u32() << 8
+        let new_position_y = position_y.wrapping_add(scaled_velocity_y)
+        m.flags_add(position_y, scaled_velocity_y)
+        m.flags_cmp(new_position_y, 0xD00000)
+        m.cpu.d[2].set_long(new_position_y)
+        m.cpu.d[4].set_long(scaled_velocity_y)
+        m.charge(56 + 84 + 84 + 28 + 84 + 28 + 112 + 56 + 112 + 56 + 98)
+        if new_position_y.to_i32() <= 0xD00000 {
+            m.charge(56)
+            m.sync(0x051648)?
+            object_slot.POSITION_Y.write(mut m, object, new_position_y)
+            let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+            let position_x = object_slot.POSITION_X.read(mut m, object)
+            let scaled_velocity_x = velocity_x.to_i16().to_u32() << 8
+            let new_position_x = position_x.wrapping_add(scaled_velocity_x)
+            object_slot.POSITION_X.write(mut m, object, new_position_x)
+            m.cpu.d[1].set_long(new_position_x)
+            m.cpu.d[3].set_long(scaled_velocity_x)
+            m.flags_add(position_x, scaled_velocity_x)
+            m.flags_move(new_position_x)
+            m.charge(112 + 84 + 28 + 112 + 56 + 112 + 56 + 112)
+            return routine_3e4_move_and_draw(mut m)?
+        }
+        m.charge(70)
+        m.sync(0x051676)?
+        let flags = object_slot.FLAGS.read(mut m, object)
+        m.cpu.z.set(flags & 0x10 == 0)
+        m.charge(112)
+        if flags & 0x10 != 0 {
+            m.charge(56)
+            m.sync(0x05167E)?
+            let level_script_trigger = read_word(mut m, LEVEL_SCRIPT_TRIGGER.address)
+            write_word(mut m, LEVEL_SCRIPT_TRIGGER.address, level_script_trigger.wrapping_sub(1))
+            m.flags_sub(level_script_trigger, 1)
+            m.charge(112 + 140)
+            m.call(code.OBJECT_FREE, 0x051688)?
+            m.charge(112)
+            return m.rts()
+        }
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        m.charge(70 + 84)
+        if substate != 0 {
+            m.flags_move(substate)
+            m.charge(70)
+            m.sync(0x05167E)?
+            let level_script_trigger = read_word(mut m, LEVEL_SCRIPT_TRIGGER.address)
+            write_word(mut m, LEVEL_SCRIPT_TRIGGER.address, level_script_trigger.wrapping_sub(1))
+            m.flags_sub(level_script_trigger, 1)
+            m.charge(112 + 140)
+            m.call(code.OBJECT_FREE, 0x051688)?
+            m.charge(112)
+            return m.rts()
+        }
+        level_object.SUBSTATE.write(mut m, object, 1)
+        let frame = object_slot.FRAME.read(mut m, object)
+        let new_frame = frame.wrapping_sub(1)
+        m.flags_sub(frame, 1)
+        m.cpu.d[0].set_byte(new_frame)
+        m.charge(56 + 112 + 84 + 28)
+        if new_frame.to_i8() < 0 {
+            m.cpu.d[0].set_long(0)
+            m.flags_move(0u32)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x0516A0)?
+        object_slot.FRAME.write(mut m, object, m.cpu.d[0].byte())
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        let shifted_velocity_y = (velocity_y.to_i16() >> 3).to_u16()
+        let negative_velocity_y = negated(shifted_velocity_y)
+        object_slot.VELOCITY_Y.write(mut m, object, negative_velocity_y)
+        let position_y = object_slot.POSITION_Y.read(mut m, object)
+        let scaled_velocity_y = negative_velocity_y.to_i16().to_u32() << 8
+        let new_position_y = position_y.wrapping_add(scaled_velocity_y)
+        m.flags_add(position_y, scaled_velocity_y)
+        m.flags_cmp(new_position_y, 0xD00000)
+        m.cpu.d[2].set_long(new_position_y)
+        m.cpu.d[4].set_long(scaled_velocity_y)
+        m.charge(84 + 84 + 42 + 42 + 28 + 84 + 28 + 112 + 56 + 112 + 56 + 98)
+        if new_position_y.to_i32() <= 0xD00000 {
+            object_slot.POSITION_Y.write(mut m, object, new_position_y)
+            m.flags_move(new_position_y)
+            m.charge(56 + 112 + 70)
+            return routine_3e4_move_and_draw(mut m)?
+        }
+        m.charge(70)
+    } else {
+        m.flags_sub(blink_mask, 1)
+        m.charge(70)
+    }
+    m.sync(0x05167E)?
+    let level_script_trigger = read_word(mut m, LEVEL_SCRIPT_TRIGGER.address)
+    write_word(mut m, LEVEL_SCRIPT_TRIGGER.address, level_script_trigger.wrapping_sub(1))
+    m.flags_sub(level_script_trigger, 1)
+    m.charge(112 + 140)
+    m.call(code.OBJECT_FREE, 0x051688)?
+    m.charge(112)
+    m.rts()
+}

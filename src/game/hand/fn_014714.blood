@@ -1,0 +1,11 @@
+namespace game
+
+priv const LIST_FOR_SCENE_LAYER_SCROLL_ROWS_RUN_014714: u32 = 0x014A3A
+
+pub fn scene_view_layer_rows_run(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x014714)?
+
+    m.cpu.a[3].set_long(LIST_FOR_SCENE_LAYER_SCROLL_ROWS_RUN_014714)
+    m.charge(84 + 70)
+    m.jump(code.SCENE_LAYER_SCROLL_ROWS_RUN, 0x01471A)
+}

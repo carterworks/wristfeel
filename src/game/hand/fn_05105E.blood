@@ -1,0 +1,64 @@
+namespace game
+
+priv const BLOCK_TILES: u32 = 0x05108C
+
+pub fn routine_3d8_draw_block_4x4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05105E)?
+
+    let object = m.cpu.a[0].long()
+    let passed_d0 = m.cpu.d[0].word()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.cpu.d[0].set_word(passed_d0 << 5)
+    m.cpu.d[1].set_word(timer_limit)
+    m.cpu.d[2].set_word(countdown_reload)
+    m.cpu.d[7].set_long(3)
+    m.cpu.x.set(passed_d0 >> 11 & 1 != 0)
+    m.flags_move(countdown_reload)
+    m.charge(42 + 70 + 28 + 84 + 84)
+    while true {
+        m.sync(0x05106A)?
+        let place_before = m.cpu.a[7].long().wrapping_sub(2)
+        write_word(mut m, place_before, m.cpu.d[7].word())
+        let place_before_2 = place_before.wrapping_sub(2)
+        write_word(mut m, place_before_2, m.cpu.d[2].word())
+        let place_before = place_before_2.wrapping_sub(2)
+        write_word(mut m, place_before, m.cpu.d[1].word())
+        let place_before_4 = place_before.wrapping_sub(2)
+        write_word(mut m, place_before_4, m.cpu.d[0].word())
+        let value = BLOCK_TILES.wrapping_add(sign_extended(m.cpu.d[0].word()))
+        m.cpu.d[5].set_long(0)
+        m.cpu.d[7].set_long(3)
+        m.cpu.a[2].set_long(value)
+        m.cpu.a[7].set_long(place_before_4)
+        m.flags_move(3u32)
+        m.charge(112 + 56 + 84 + 28 + 28 + 140)
+        m.call(code.TILEMAP_WRITE_ROW, 0x05107C)?
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_word(mut m, at_a7)
+        let next = at_a7.wrapping_add(2)
+        let saved_2 = read_word(mut m, next)
+        let next_2 = next.wrapping_add(2)
+        let saved_3 = read_word(mut m, next_2)
+        let next = next_2.wrapping_add(2)
+        let saved_4 = read_word(mut m, next)
+        m.cpu.d[0].set_long(sign_extended(saved))
+        m.cpu.d[1].set_long(sign_extended(saved_2))
+        let remaining = saved_4.wrapping_sub(1)
+        m.cpu.d[7].set_long(sign_extended(saved_4))
+        m.flags_add(saved_2, 0x10)
+        m.cpu.d[0].set_word(saved.wrapping_add(8))
+        m.cpu.d[1].set_word(saved_2.wrapping_add(0x10))
+        m.cpu.d[2].set_long(sign_extended(saved_3))
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[7].set_long(next.wrapping_add(2))
+        m.charge(112 + 84 + 28 + 56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

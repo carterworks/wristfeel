@@ -1,0 +1,42 @@
+namespace game
+
+priv const LIST_FOR_DMA_QUEUE_PUSH_00C9D6: u32 = 0xD06A
+
+pub fn scene_11_tiles_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00C9D6)?
+
+    let sprite_list1_phase_timer = SPRITE_LIST1_PHASE_TIMER.read(mut m)
+    let new_sprite_list1_phase_timer = sprite_list1_phase_timer.wrapping_sub(1)
+    SPRITE_LIST1_PHASE_TIMER.write(mut m, new_sprite_list1_phase_timer)
+    m.cpu.a[1].set_long(short_address(DMA_QUEUE).wrapping_add(0x20))
+    m.charge(56 + 112)
+    if new_sprite_list1_phase_timer.to_i8() >= 0 {
+        m.flags_sub(sprite_list1_phase_timer, 1)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let high_word_low_byte = random_value_layout.HIGH_WORD_LOW_BYTE.read(mut m, RANDOM_VALUE.address)
+    let new_high_word_low_byte = high_word_low_byte & 0x17
+    let new_high_word_low_byte_2 = new_high_word_low_byte.wrapping_add(4)
+    SPRITE_LIST1_PHASE_TIMER.write(mut m, new_high_word_low_byte_2)
+    let level_spawn_preset_longs_place = LEVEL_SPAWN_PRESET_LONGS + 0x15
+    let level_spawn_preset_longs_15 = read_byte(mut m, level_spawn_preset_longs_place)
+    let at_a1 = short_address(DMA_QUEUE).wrapping_add(0x20)
+    let place_0B = at_a1.wrapping_add(0x0B)
+    write_byte(mut m, place_0B, level_spawn_preset_longs_15)
+    m.cpu.d[2].set_byte(new_high_word_low_byte_2)
+    m.cpu.a[2].set_long(LIST_FOR_DMA_QUEUE_PUSH_00C9D6)
+    m.flags_add(new_high_word_low_byte, 4)
+    m.flags_move(level_spawn_preset_longs_15)
+    m.charge(56 + 84 + 56 + 28 + 84 + 140 + 56 + 126)
+    m.call(code.DMA_QUEUE_PUSH, 0x00C9FC)?
+    let level_spawn_preset_longs_place = LEVEL_SPAWN_PRESET_LONGS + 0x15
+    let level_spawn_preset_longs_15 = read_byte(mut m, level_spawn_preset_longs_place)
+    let new_level_spawn_preset_longs_15 = level_spawn_preset_longs_15 ^ 1
+    let level_spawn_preset_longs_place = LEVEL_SPAWN_PRESET_LONGS + 0x15
+    write_byte(mut m, level_spawn_preset_longs_place, new_level_spawn_preset_longs_15)
+    m.cpu.d[2].set_byte(new_level_spawn_preset_longs_15)
+    m.flags_move(new_level_spawn_preset_longs_15)
+    m.charge(84 + 56 + 84 + 112)
+    m.rts()
+}

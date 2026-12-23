@@ -1,0 +1,58 @@
+namespace game
+
+priv const ANIMATIONS_017276: u32 = 0x01EF72
+
+pub fn player_animate_on_ground(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x017276)?
+
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.charge(112)
+    if motion_flags & 2 != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01727E)
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 1 == 0)
+    m.charge(70 + 140 + 112)
+    if motion_flags & 1 != 0 {
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags | 0x80)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x017298)?
+    let idle_action = player_object_layout.IDLE_ACTION.read(mut m, player)
+    m.charge(84)
+    if idle_action != 0 {
+        m.charge(70)
+        return player_idle_animation_dispatch(mut m)?
+    }
+    let level_pan_mode = LEVEL_PAN_MODE.read(mut m)
+    m.charge(84 + 112)
+    if level_pan_mode == 0 {
+        let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+        m.charge(56 + 84)
+        if ground_speed == 0 {
+            player_object_layout.ANIMATION_ID.write(mut m, player, 0x0173)
+            m.flags_move(0x0173u16)
+            m.charge(70 + 112 + 70)
+            return m.jump(code.PALETTE_FADE_UPDATE, 0x0172C8)
+        }
+        m.charge(56)
+    } else {
+        m.charge(70)
+    }
+    object_slot.ANIMATION.write(mut m, player, 0)
+    m.cpu.a[1].set_long(ANIMATIONS_017276)
+    m.flags_move(0u16)
+    m.charge(56 + 112 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE, 0x0172BE)?
+    m.charge(70)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x0172BE)
+}

@@ -1,0 +1,66 @@
+namespace game
+
+pub fn scene_8_player_action_state_20_lower_plane_b(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A826)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    m.flags_cmp(frame_counter, 0x2C)
+    m.cpu.d[0].set_word(frame_counter)
+    m.charge(70 + 84 + 56)
+    if frame_counter.to_i16() > 0x2C {
+        LEVEL_BOUND_Y_MAX.write(mut m, 0x0E00)
+        let player_object_place = PLAYER_OBJECT + 0x1E
+        write_word(mut m, player_object_place, 0x0C00)
+        m.flags_move(0x0C00u16)
+        m.charge(56 + 112 + 112 + 126)
+        m.call(code.SCENE_8_SCRIPT_PUSH_CAMERA, 0x00A96C)?
+        m.charge(70)
+    } else {
+        m.charge(70 + 126)
+        m.call(code.VSCROLL_OFFSET_ENABLE_AND_ADVANCE, 0x00A972)?
+    }
+    let plane_b_y = read_word(mut m, PLANE_B_Y.address)
+    let new_plane_b_y = plane_b_y.wrapping_add(4)
+    let plane_b_max_y = read_word(mut m, PLANE_B_MAX_Y.address)
+    m.flags_add(plane_b_y, 4)
+    m.cpu.d[0].set_word(new_plane_b_y)
+    m.cpu.a[2].set_long(short_address(PLANE_B_MAX_X.address))
+    m.charge(56 + 84 + 28 + 84)
+    if new_plane_b_y.to_i16() < plane_b_max_y.to_i16() {
+        write_word(mut m, PLANE_B_Y.address, new_plane_b_y)
+        m.flags_move(new_plane_b_y)
+        m.charge(70 + 84 + 70)
+        return m.jump(code.SCENE_8_SCRIPT_SCROLL_PLANE_B, 0x00A9D4)
+    }
+    write_word(mut m, PLANE_B_Y.address, plane_b_max_y)
+    LEVEL_EFFECT_PHASE.write(mut m, 1)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    m.cpu.d[0].set_word(camera_x)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.flags_move(camera_x)
+    m.charge(56 + 140 + 112 + 56 + 84)
+    m.sync(0x00A996)?
+    let new_camera_x = camera_x.wrapping_add(0x10)
+    OBJECT_LIMIT_X_MAX.write(mut m, new_camera_x)
+    let new_camera_x_2 = new_camera_x.wrapping_add(0x0120)
+    OBJECT_LIMIT_X_MIN.write(mut m, new_camera_x_2)
+    let object_draw_enable = read_word(mut m, OBJECT_DRAW_ENABLE.address)
+    let at_a5 = sign_extended(object_draw_enable)
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, at_a5)
+    m.flags_add(new_camera_x, 0x0120)
+    m.cpu.d[0].set_word(new_camera_x_2)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(56 + 84 + 56 + 84 + 84 + 84)
+    if contact_countdown == 0 {
+        PLAYER_ACTION_STATE.write(mut m, 9)
+        level_object.STATE.write(mut m, at_a5, 0x19)
+        m.flags_move(0x19u8)
+        m.charge(56 + 112 + 112 + 70)
+        return m.jump(code.SCENE_8_SCRIPT_SCROLL_PLANE_B, 0x00A9BC)
+    }
+    PLAYER_ACTION_STATE.write(mut m, 3)
+    level_object.STATE.write(mut m, at_a5, 1)
+    m.flags_move(1u8)
+    m.charge(70 + 112 + 112 + 70)
+    m.jump(code.SCENE_8_SCRIPT_SCROLL_PLANE_B, 0x00A9CC)
+}

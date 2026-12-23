@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_540_state_04_wait_for_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04BAE2)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        INTERACTION_FLAGS.write(mut m, 0x020000)
+        m.flags_move(0x020000u32)
+        m.charge(70 + 196 + 140)
+        m.call(code.PLAYER_INTERACTION_CHECK, 0x04BBEE)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04BBEE)
+    }
+    level_object.STATE.write(mut m, object, 8)
+    write_word(mut m, player_object_layout.STATE.of(PLAYER_OBJECT), 0x0909)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(0x0909u16)
+    m.charge(56 + 112 + 56 + 112 + 70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04BBEE)
+}

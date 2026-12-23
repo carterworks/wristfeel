@@ -1,0 +1,63 @@
+namespace game
+
+pub fn routine_590_substate_0c_dash_rebound(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B18E)?
+
+    m.charge(70 + 140)
+    m.call(code.ROUTINE_590_FIXED_POSITION_APPLY_VELOCITY, 0x03B2CA)?
+    let object = m.cpu.a[0].long()
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[7].set_word(0x58)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[7].set_word(0x69)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[7].word()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(value))
+    let velocity_y_2 = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_add(velocity_y, value)
+    m.flags_move(velocity_y_2)
+    m.charge(112 + 84)
+    if velocity_y_2.to_i16() < 0 {
+        m.charge(70 + 70)
+        return routine_590_dash_draw(mut m)?
+    }
+    let screen_y = object_slot.SCREEN_Y.read(mut m, object)
+    m.flags_cmp(screen_y, 0xE0)
+    m.charge(56 + 112)
+    if screen_y.to_i16() <= 0xE0 {
+        m.charge(70)
+        return routine_590_dash_draw(mut m)?
+    }
+    m.charge(84)
+    m.sync(0x03B2EC)?
+    let countdown = read_word(mut m, player_object_layout.COUNTDOWN.of(PLAYER_OBJECT))
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84)
+    if countdown == 0 {
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+        object_slot.FRAME.write(mut m, object, 2)
+        ACT_PARAMETER_BYTES.write(mut m, 0x0606_0505)
+        write_long(mut m, LINKED_PART_OFFSET_X.address, 8)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        m.flags_add(substate, 4)
+        m.flags_move(0u32)
+        m.charge(56 + 112 + 112 + 168 + 168 + 168 + 70)
+        return routine_590_dash_draw(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 0x18)
+    object_slot.FRAME.write(mut m, object, 0)
+    ACT_PARAMETER_BYTES.write(mut m, 0x0302_0808)
+    m.flags_move(0x0302_0808u32)
+    m.charge(70 + 112 + 112 + 168 + 140)
+    m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03B336)?
+    write_long(mut m, LINKED_PART_OFFSET_X.address, 0xFFF0)
+    m.flags_move(0xFFF0u32)
+    m.charge(168 + 70)
+    routine_590_dash_draw(mut m)?
+}

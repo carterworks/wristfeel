@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_380_shake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_add(1)
+    m.cpu.d[1].set_word(new_blink_mask)
+    m.charge(84 + 28 + 56)
+    if new_blink_mask.to_i16() > 0x3C {
+        m.flags_add(blink_mask, 1)
+        m.charge(70)
+        return swing_arm_wait_start(mut m)?
+    }
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let extended_substate = substate.to_i8().to_u16()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(extended_substate))
+    let swing_arm_tip_x = SWING_ARM_TIP_X.read(mut m)
+    SWING_ARM_TIP_X.write(mut m, swing_arm_tip_x.wrapping_add(extended_substate))
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, negated(substate))
+    m.cpu.d[0].set_long(extended_substate.to_u32())
+    m.flags_sub(0u8, substate)
+    m.charge(56 + 84 + 28 + 84 + 28 + 112 + 112 + 112 + 140)
+    m.call(code.OBJECT_DRAW_LIST_ADD, 0x04473C)?
+    m.charge(112)
+    m.rts()
+}

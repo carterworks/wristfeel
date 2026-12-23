@@ -1,0 +1,18 @@
+namespace game
+
+pub fn scene_palette_update_slot_12_scene_14(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012BD0)?
+
+    m.charge(140)
+    m.call(code.SPRITE_LIST_BUILD_ENTRY_D, 0x012BD6)?
+    m.charge(140)
+    m.call(code.SPRITE_LIST_BUILD_ENTRY_E, 0x012BDC)?
+    m.charge(126)
+    m.call(code.SCENE_14_MUSIC_AND_TEMPO_UPDATE, 0x012BE0)?
+    m.charge(126)
+    m.call(code.SCENE_14_STATE_DISPATCH, 0x012BE4)?
+    m.charge(140)
+    m.call(code.INTRO_BANNER_SCROLL, 0x012BEA)?
+    m.charge(112)
+    m.rts()
+}

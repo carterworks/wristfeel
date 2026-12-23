@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_24_defeated_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019200)?
+
+    let player = m.cpu.a[0].long()
+    let screen_y = player_object_layout.SCREEN_Y.read(mut m, player)
+    m.flags_cmp(screen_y, 0x0180)
+    m.charge(112)
+    if screen_y > 0x0180 {
+        player_object_layout.SUBSTATE.write(mut m, player, 0x0C)
+        m.flags_move(0x0Cu8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 126)
+    m.call(code.FALL_WITH_SPEED_CAP, 0x019214)?
+    m.charge(126)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x019218)?
+    m.charge(84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x019218)
+}

@@ -1,0 +1,72 @@
+namespace game
+
+priv const TILE_BASE_BY_FRAME_COUNTER: u32 = 0x05C3CA
+
+pub fn level_object_slot_35_state_08_draw_choice(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05BC4E)?
+
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+    m.cpu.d[0].set_word(timer_limit)
+    m.cpu.d[1].set_long(scene_loaded_id.to_u32())
+    m.flags_move(scene_loaded_id)
+    m.charge(70 + 84 + 28 + 84)
+    m.sync(0x05C38E)?
+    let dividend = scene_loaded_id.to_u32()
+    let divide_clocks = 7 * divu_cycles(dividend, 3)
+    let quotient = dividend / 3
+    if quotient <= 0xFFFF {
+        m.cpu.d[1].set_long(quotient | dividend % 3 << 16)
+        m.flags_move(quotient.to_u16())
+        m.refresh_skip(divide_clocks)
+    } else {
+        m.cpu.v.set(true)
+    }
+    let limit = m.cpu.d[1].word()
+    m.flags_cmp(timer_limit, limit)
+    m.charge(divide_clocks + 28 + 28)
+    if timer_limit != limit {
+        m.charge(56)
+        m.sync(0x05C396)?
+        if timer_limit.to_i16() > limit.to_i16() {
+            object_slot.TILE_BASE.write(mut m, object, 0x6488)
+            m.flags_move(0x6488u16)
+            m.charge(70 + 112 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05C3C4)
+        }
+        let level_scene_event_flag = LEVEL_SCENE_EVENT_FLAG.read(mut m)
+        m.flags_move(level_scene_event_flag)
+        m.charge(56 + 84)
+        if level_scene_event_flag == 0 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        object_slot.TILE_BASE.write(mut m, object, 0x6488)
+        m.flags_move(0x6488u16)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05C3C4)
+    }
+    m.charge(70)
+    m.sync(0x05C3A0)?
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x30
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter == 0 {
+        m.flags_move(new_frame_counter)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let shifted_frame_counter = (new_frame_counter.to_i16() >> 4).to_u16()
+    let new_frame_counter = shifted_frame_counter.wrapping_sub(1)
+    let scaled_frame_counter = new_frame_counter << 1
+    let entry = TILE_BASE_BY_FRAME_COUNTER.wrapping_add(sign_extended(scaled_frame_counter))
+    let listed = read_word(mut m, entry)
+    object_slot.TILE_BASE.write(mut m, object, listed)
+    m.cpu.d[0].set_word(scaled_frame_counter)
+    m.flags_add(new_frame_counter, new_frame_counter)
+    m.flags_move(listed)
+    m.charge(70 + 42 + 56 + 28 + 28 + 154 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05C3B8)
+}

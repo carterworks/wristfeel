@@ -1,0 +1,16 @@
+namespace game
+
+pub fn scene_palette_update_slot_22_scene_27(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x013AE8)?
+
+    let vscroll_offset_step = VSCROLL_OFFSET_STEP.read(mut m)
+    let scaled_vscroll_offset_step = vscroll_offset_step << 1
+    let scaled_vscroll_offset_step_2 = scaled_vscroll_offset_step << 1
+    let target = code.SCENE_PALETTE_UPDATE_SCENE_27_VSCROLL_OFFSET_STEP_00_ROTATE_SLOWLY.wrapping_add(sign_extended(scaled_vscroll_offset_step_2))
+    m.cpu.d[0].set_word(scaled_vscroll_offset_step_2)
+    m.flags_add(scaled_vscroll_offset_step, scaled_vscroll_offset_step)
+    m.charge(84 + 28 + 28 + 154)
+    m.call(target, 0x013AF4)?
+    m.charge(112)
+    m.rts()
+}

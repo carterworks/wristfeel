@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_5d4_state_04_launch_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E800)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 8)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    object_slot.FRAME.write(mut m, object, 2)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.flags_move(facing)
+    m.cpu.d[0].set_word(0x0200)
+    m.cpu.d[1].set_word(0xFB80)
+    m.charge(70 + 112 + 140 + 112 + 56 + 56 + 84)
+    if facing != 0 {
+        m.cpu.d[0].set_word(0x80)
+        m.cpu.d[1].set_word(0xFC00)
+        m.flags_move(0xFC00u16)
+        m.charge(56 + 56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x03E844)?
+    object_slot.VELOCITY_Y.write(mut m, object, m.cpu.d[1].word())
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[0].word())
+    object_slot.STATE_SCRATCH.write(mut m, object, 0x1E)
+    m.flags_move(0x1Eu16)
+    m.charge(84 + 84 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03E852)
+}

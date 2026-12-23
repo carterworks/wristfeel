@@ -1,0 +1,10 @@
+namespace game
+
+pub fn scene_5_script_wait_for_player_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A4F6)?
+
+    let is_pal = IS_PAL.read(mut m)
+    m.flags_move(is_pal)
+    m.charge(84)
+    m.jump(0x00A4FA, 0x00A4F6)
+}

@@ -1,0 +1,116 @@
+namespace game
+
+priv const ANIMATIONS_0175A0: u32 = 0x01EF72
+priv const ANIMATION_ID_BY_VELOCITY_Y: u32 = 0x01765A
+
+pub fn player_animate_in_air(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0175A0)?
+
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 0x80 == 0)
+    m.charge(112)
+    if motion_flags & 0x80 != 0 {
+        m.charge(70 + 70)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x017626)
+    }
+    let animation_hold_frames = player_object_layout.ANIMATION_HOLD_FRAMES.read(mut m, player)
+    m.flags_move(animation_hold_frames)
+    m.charge(84 + 84)
+    if animation_hold_frames != 0 {
+        m.charge(56)
+        if animation_hold_frames.to_i8() >= 0 {
+            player_object_layout.ANIMATION_HOLD_FRAMES.write(mut m, player, animation_hold_frames.wrapping_sub(1))
+            m.flags_sub(animation_hold_frames, 1)
+            m.charge(56 + 112 + 84)
+            return m.jump(code.PALETTE_FADE_UPDATE, 0x0175B6)
+        }
+        m.cpu.a[1].set_long(ANIMATIONS_0175A0)
+        m.charge(70 + 84 + 140)
+        m.call(code.PLAYER_ANIMATION_ID_UPDATE_WITH_TURN, 0x0175C8)?
+        m.charge(140)
+        m.call(code.PALETTE_FADE_UPDATE, 0x0175CE)?
+        let player_2 = m.cpu.a[0].long()
+        let flags = object_slot.FLAGS.read(mut m, player_2)
+        object_slot.FLAGS.write(mut m, player_2, flags & 0xFB)
+        m.cpu.z.set(flags & 4 == 0)
+        m.charge(140)
+        if flags & 4 == 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        player_object_layout.ANIMATION_HOLD_FRAMES.write(mut m, player_2, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 1 == 0)
+    m.charge(70 + 140 + 112)
+    if motion_flags & 1 != 0 {
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags | 0x80)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0175F0)?
+    let stun_flags = player_object_layout.STUN_FLAGS.read(mut m, player)
+    m.charge(112)
+    if stun_flags & 2 == 0 {
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+        m.cpu.d[0].set_word(velocity_y)
+        m.charge(84 + 84)
+        if velocity_y.to_i16() >= 0 {
+            player_object_layout.ANIMATION_ID.write(mut m, player, 0x25)
+            m.flags_cmp(velocity_y, 0x0100)
+            m.charge(70 + 112 + 56)
+            if velocity_y.to_i16() < 0x0100 {
+                m.charge(70 + 70)
+                return m.jump(code.PALETTE_FADE_UPDATE, 0x017626)
+            }
+            player_object_layout.ANIMATION_ID.write(mut m, player, 0x26)
+            m.flags_move(0x26u16)
+            m.charge(56 + 112 + 70)
+            return m.jump(code.PALETTE_FADE_UPDATE, 0x017626)
+        }
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0x23)
+        m.flags_cmp(velocity_y, 0xFE00)
+        m.charge(56 + 112 + 56)
+        if velocity_y.to_i16() < -0x0200 {
+            m.charge(70 + 70 + 70)
+            return m.jump(code.PALETTE_FADE_UPDATE, 0x017626)
+        }
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0x24)
+        m.flags_move(0x24u16)
+        m.charge(56 + 112 + 70 + 70)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x017626)
+    }
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+    let new_velocity_y = velocity_y.wrapping_add(0x0100)
+    m.cpu.d[0].set_long(new_velocity_y.to_u32())
+    m.charge(70 + 28 + 84 + 56)
+    if new_velocity_y.to_i16() >= 0 {
+        player_object_layout.STUN_FLAGS.write(mut m, player, 0)
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0x24)
+        m.flags_add(velocity_y, 0x0100)
+        m.flags_move(0x24u16)
+        m.charge(70 + 112 + 112 + 70)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x017656)
+    }
+    let shifted_velocity_y = negated(new_velocity_y) >> 8
+    let scaled_velocity_y = shifted_velocity_y << 1
+    let at_a1 = ANIMATION_ID_BY_VELOCITY_Y
+    let entry = at_a1.wrapping_add(sign_extended(scaled_velocity_y))
+    let listed = read_word(mut m, entry)
+    player_object_layout.ANIMATION_ID.write(mut m, player, listed)
+    m.cpu.d[0].set_long(scaled_velocity_y.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(shifted_velocity_y, shifted_velocity_y)
+    m.flags_move(listed)
+    m.charge(56 + 28 + 42 + 112 + 28 + 84 + 154 + 70)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x017648)
+}

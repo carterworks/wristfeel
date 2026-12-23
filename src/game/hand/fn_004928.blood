@@ -1,0 +1,25 @@
+namespace game
+
+pub fn tiles_decompress(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004928)?
+
+    m.refresh_skip(728)
+    m.push(m.cpu.a[5].long())
+    m.push(m.cpu.a[4].long())
+    m.push(m.cpu.a[3].long())
+    m.push(m.cpu.a[1].long())
+    m.push(m.cpu.a[0].long())
+    m.push(m.cpu.d[7].long())
+    m.push(m.cpu.d[6].long())
+    m.push(m.cpu.d[5].long())
+    m.push(m.cpu.d[4].long())
+    m.push(m.cpu.d[3].long())
+    m.push(m.cpu.d[2].long())
+    m.push(m.cpu.d[1].long())
+    m.push(m.cpu.d[0].long())
+    m.charge(728 + 56)
+    m.sync(0x00492C)?
+    m.cpu.a[3].set_long(code.TILES_DECOMPRESS_EMIT_LONG_TO_PORT)
+    m.charge(84)
+    tiles_decompress_read_header(mut m)?
+}

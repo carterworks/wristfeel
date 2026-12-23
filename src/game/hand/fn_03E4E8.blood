@@ -1,0 +1,14 @@
+namespace game
+
+pub fn routine_544_state_04_fly_course(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E4E8)?
+
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03E534)?
+    m.charge(126)
+    m.call(code.ROUTINE_544_COURSE_STEP, 0x03E538)?
+    m.charge(126)
+    m.call(code.ROUTINE_544_CHECK_PLAYER_GRAB, 0x03E53C)?
+    m.charge(70)
+    object_animate_and_queue_draw(mut m)?
+}

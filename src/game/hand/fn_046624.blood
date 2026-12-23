@@ -1,0 +1,72 @@
+namespace game
+
+priv const SCRIPT_BY_SUBPHASE: u32 = 0x0466F0
+priv const SCRIPT_BY_LISTED: u32 = 0x046700
+priv const TIMER_LIMIT_LIST_046624: u32 = 0x046710
+priv const COUNTDOWN_LIST_046624: u32 = 0x046714
+priv const VELOCITY_Y_LIST_046624: u32 = 0x046716
+
+pub fn routine_33c_state_00_init_at_random_place(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046624)?
+
+    let object = m.cpu.a[0].long()
+    let subphase = read_word(mut m, level_object.SUBPHASE.of(object))
+    m.cpu.d[0].set_word(subphase)
+    m.cpu.d[1].set_long(0)
+    m.cpu.d[2].set_long(0)
+    m.flags_move(subphase)
+    m.charge(70 + 28 + 28 + 84)
+    m.sync(0x046690)?
+    let entry = SCRIPT_BY_SUBPHASE.wrapping_add(sign_extended(subphase))
+    let listed = read_byte(mut m, entry)
+    let at_a1 = SCRIPT_BY_LISTED
+    let entry = at_a1.wrapping_add(sign_extended(listed.to_u16()))
+    let listed_2 = read_long(mut m, entry)
+    object_slot.SCRIPT.write(mut m, object, listed_2)
+    let entry = at_a1.wrapping_add(sign_extended(listed.to_u16())).wrapping_add(4)
+    let listed_3 = read_word(mut m, entry)
+    object_slot.TILE_BASE.write(mut m, object, listed_3)
+    let entry = at_a1.wrapping_add(sign_extended(listed.to_u16())).wrapping_add(6)
+    let listed_4 = read_byte(mut m, entry)
+    object_slot.LAYER.write(mut m, object, listed_4)
+    let entry = at_a1.wrapping_add(sign_extended(listed.to_u16())).wrapping_add(7)
+    let listed_5 = read_byte(mut m, entry)
+    object_slot.FRAME.write(mut m, object, listed_5)
+    level_object.STATE.write(mut m, object, 4)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    m.cpu.d[1].set_long(random_value.to_u32())
+    m.cpu.d[2].set_long(listed.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(random_value)
+    m.charge(98 + 84 + 210 + 154 + 154 + 154 + 112 + 84)
+    m.sync(0x0466BC)?
+    let new_random_value = random_value & 0xFF
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    m.cpu.d[1].set_long(new_random_value.to_u32())
+    m.cpu.d[2].set_long(random_value.to_u32())
+    m.flags_move(random_value)
+    m.charge(56 + 84)
+    m.sync(0x0466C4)?
+    let new_random_value_2 = random_value & 0x3F
+    let data = TIMER_LIMIT_LIST_046624
+    let data_long = read_long(mut m, data)
+    write_long(mut m, object_slot.TIMER_LIMIT.of(object), data_long)
+    let data = COUNTDOWN_LIST_046624
+    let data_word = read_word(mut m, data)
+    object_slot.COUNTDOWN.write(mut m, object, data_word)
+    let data = VELOCITY_Y_LIST_046624
+    let data_word = read_word(mut m, data)
+    object_slot.VELOCITY_Y.write(mut m, object, data_word)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, timer_limit.wrapping_sub(new_random_value))
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, countdown_reload.wrapping_sub(new_random_value))
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    object_slot.COUNTDOWN.write(mut m, object, countdown.wrapping_sub(new_random_value))
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(new_random_value_2))
+    m.cpu.d[2].set_long(new_random_value_2.to_u32())
+    m.flags_add(velocity_y, new_random_value_2)
+    m.charge(56 + 196 + 140 + 140 + 112 + 112 + 112 + 112 + 84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x0466EA)
+}

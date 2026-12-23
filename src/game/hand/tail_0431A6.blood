@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_260_follow_leader(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, object, y)
+    let place_13 = object.wrapping_add(0x13)
+    let byte_13 = read_byte(mut m, place_13)
+    let place_13 = at_a1.wrapping_add(0x13)
+    let byte_13_2 = read_byte(mut m, place_13)
+    let new_byte = byte_13.wrapping_add(byte_13_2)
+    let wide_byte = new_byte.to_u16()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(wide_byte))
+    let flags = object_slot.FLAGS.read(mut m, at_a1)
+    object_slot.FLAGS.write(mut m, object, flags)
+    m.cpu.d[1].set_long(new_byte.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(y, wide_byte)
+    m.flags_move(flags)
+    m.charge(84 + 140 + 140 + 28 + 84 + 84 + 112 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0431CA)
+}

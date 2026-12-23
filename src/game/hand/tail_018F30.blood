@@ -1,0 +1,30 @@
+namespace game
+
+pub fn player_swing_release_by_button(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let pad1_state = read_byte(mut m, PAD1_STATE.address)
+    m.cpu.d[0].set_byte(pad1_state)
+    let pad1_state_2 = m.cpu.d[0].long()
+    m.flags_move(pad1_state)
+    m.cpu.z.set(pad1_state_2 & 0x10 == 0)
+    m.charge(84 + 70)
+    if pad1_state_2 & 0x10 != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x018F3C)?
+    let place_34 = m.cpu.a[2].long().wrapping_add(0x34)
+    let byte_34 = read_byte(mut m, place_34)
+    m.cpu.z.set(byte_34 & 0x40 == 0)
+    m.charge(112)
+    if byte_34 & 0x40 != 0 {
+        m.charge(56)
+        return player_swing_release(mut m)?
+    }
+    player_object_layout.STATE.write(mut m, player, 0x1B)
+    player_object_layout.TERRAIN.write(mut m, player, 1)
+    m.flags_move(1u8)
+    m.charge(70 + 112 + 112 + 112)
+    m.rts()
+}

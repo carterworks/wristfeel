@@ -1,0 +1,57 @@
+namespace game
+
+pub fn player_floor_push_tile_dispatch_slot_10_start_launch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015BC2)?
+
+    let player = m.cpu.a[0].long()
+    let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+    player_object_layout.LAUNCH_FLAGS.write(mut m, player, launch_flags | 1)
+    m.charge(70 + 140)
+    if launch_flags & 1 == 0 {
+        player_object_layout.LAUNCH_PHASE.write(mut m, player, 0)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+    m.flags_cmp(aim_angle, 0xE0)
+    m.charge(112)
+    if aim_angle != 0xE0 {
+        m.flags_cmp(aim_angle, 0x20)
+        m.charge(56 + 112)
+        if aim_angle != 0x20 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x015C30)?
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+    m.flags_move(velocity_y)
+    m.charge(84)
+    if velocity_y == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    if velocity_y.to_i16() < 0 {
+        player_object_layout.STATE.write(mut m, player, 0x1E)
+        m.flags_move(0x1Eu8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let launch_phase = player_object_layout.LAUNCH_PHASE.read(mut m, player)
+    m.flags_move(launch_phase)
+    m.charge(70 + 84)
+    if launch_phase != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    player_object_layout.LAUNCH_PHASE.write(mut m, player, 1)
+    player_object_layout.LAUNCH_KIND.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 112 + 112)
+    m.rts()
+}

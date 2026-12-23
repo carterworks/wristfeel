@@ -1,0 +1,94 @@
+namespace game
+
+pub fn routine_674_state_04_rise_with_palette(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x051BF0)?
+
+    m.charge(70 + 126)
+    m.call(code.PALETTE_REQUEST_APPLY, 0x051CF6)?
+    let pad_override_flag = PAD_OVERRIDE_FLAG.read(mut m)
+    PAD_OVERRIDE_FLAG.write(mut m, pad_override_flag | 1)
+    m.cpu.z.set(pad_override_flag & 1 == 0)
+    m.charge(140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x051D02)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    let new_velocity_y = velocity_y.wrapping_sub(4)
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[4].set_word(new_velocity_y)
+    m.charge(84 + 84 + 28 + 56)
+    if y.to_i16() <= 0x0100 {
+        m.cpu.d[4].set_word(new_velocity_y.wrapping_add(0x28))
+        m.flags_add(new_velocity_y, 0x28)
+        m.charge(56 + 56)
+    } else {
+        m.flags_sub(velocity_y, 4)
+        m.flags_cmp(y, 0x0100)
+        m.charge(70)
+    }
+    m.sync(0x051D16)?
+    let velocity_y = m.cpu.d[4].word()
+    m.charge(56)
+    if velocity_y.to_i16() <= -0x0800 {
+        m.cpu.d[4].set_word(0xF800)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    object_slot.VELOCITY_Y.write(mut m, object, m.cpu.d[4].word())
+    player_object_layout.Y.write(mut m, PLAYER_OBJECT, y)
+    m.charge(84 + 84 + 56)
+    if y.to_i16() <= 0x0180 {
+        let hud_tile_row = HUD_TILE_ROW.read(mut m)
+        let new_hud_tile_row = hud_tile_row.wrapping_sub(0x80)
+        m.flags_sub(hud_tile_row, 0x80)
+        m.cpu.d[0].set_word(new_hud_tile_row)
+        m.cpu.a[1].set_long(short_address(HUD_TILE_COORD.address))
+        m.charge(56 + 56 + 84 + 56)
+        if new_hud_tile_row.to_i16() < 0 {
+            m.cpu.d[0].set_long(0)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let value = m.cpu.d[0].word()
+        HUD_TILE_ROW.write(mut m, value)
+        m.flags_move(value)
+        m.charge(84)
+    } else {
+        m.flags_cmp(y, 0x0180)
+        m.charge(70)
+    }
+    m.sync(0x051D42)?
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.cpu.d[2].set_word(velocity_y)
+    m.charge(84)
+    if velocity_y.to_i16() < 0 {
+        m.flags_move(velocity_y)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    object_slot.TIMER_LIMIT.write(mut m, object, 0xFFFF)
+    let companion_object_place = COMPANION_OBJECT.address + 1
+    write_byte(mut m, companion_object_place, 1)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let player_object_place = PLAYER_OBJECT + 0x1E
+    write_word(mut m, player_object_place, 0)
+    write_word(mut m, CAMERA_MAX_Y.address, 0)
+    m.cpu.d[1].set_word(0xF0)
+    m.cpu.d[2].set_word(0xC0)
+    m.cpu.d[6].set_word(0x7000)
+    m.cpu.d[7].set_word(1)
+    m.flags_add(state, 4)
+    m.flags_move(1u16)
+    m.charge(70 + 112 + 112 + 112 + 112 + 112 + 56 + 56 + 56 + 56 + 140)
+    m.call(code.TILEMAP_MARK_RECT, 0x051D7E)?
+    let object = m.cpu.a[0].long()
+    object_slot.COUNTDOWN.write(mut m, object, 0)
+    object_slot.VELOCITY_X.write(mut m, object, 0x0F)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112 + 112)
+    m.rts()
+}

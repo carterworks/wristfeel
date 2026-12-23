@@ -1,0 +1,16 @@
+namespace game
+
+pub fn scene_14_script_follow_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B1DA)?
+    m.refresh_skip(56 + 112)
+    let player_object_place = PLAYER_OBJECT + 0x20
+    let player_object_20 = read_long(mut m, player_object_place)
+    let next = short_address(player_object_layout.X.of(PLAYER_OBJECT)).wrapping_add(4)
+    let saved = read_long(mut m, next)
+    m.cpu.d[1].set_long(player_object_20)
+    m.cpu.d[2].set_long(saved)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 112 + 112 + 126)
+    m.call(code.CAMERA_FOLLOW_DEAD_ZONE, 0x00B1E8)?
+    scene_14_script_advance_camera(mut m)?
+}

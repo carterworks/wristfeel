@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_190_state_0c_burst(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04886E)?
+
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(70 + 112)
+    if new_facing == 0 {
+        let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+        let at_a3 = sign_extended(spawn_state_slot)
+        write_word(mut m, at_a3, 0xFFFF)
+        m.cpu.a[3].set_long(at_a3)
+        m.flags_move(0xFFFFu16)
+        m.charge(56 + 84 + 84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x048A10)
+    }
+    m.cpu.d[1].set_long(7)
+    m.cpu.d[2].set_word(0x3F)
+    m.flags_move(0x3Fu16)
+    m.charge(70 + 28 + 56 + 126)
+    m.call(0x048A2C, 0x048A20)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x048A26)
+}

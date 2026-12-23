@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_3f0_slot_60_play_sound(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055818)?
+
+    let at_a2 = m.cpu.a[2].long()
+    let item = read_byte(mut m, at_a2)
+    m.cpu.d[0].set_byte(item)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(1))
+    m.flags_move(item)
+    m.charge(70 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x055C34)?
+    m.push(code.LEVEL_BYTECODE_CONTINUE)
+    m.charge(140 + 112)
+    m.rts()
+}

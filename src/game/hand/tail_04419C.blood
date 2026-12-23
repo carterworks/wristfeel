@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_1e8_shoot(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    write_word(mut m, object_slot.FACING.of(object), 0)
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.STATE_SCRATCH.write(mut m, object, 0x0F)
+    m.flags_move(0x0Fu16)
+    m.charge(112 + 112 + 112 + 126)
+    m.call(0x0441FA, 0x0441B2)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0441B2)
+}

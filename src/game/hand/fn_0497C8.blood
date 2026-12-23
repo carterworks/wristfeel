@@ -1,0 +1,15 @@
+namespace game
+
+pub fn intro_banner_scroll(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0497C8)?
+
+    let vscroll_offset = VSCROLL_OFFSET.read(mut m)
+    VSCROLL_OFFSET.write(mut m, vscroll_offset.wrapping_add(1))
+    let banner_sound_step = BANNER_SOUND_STEP.read(mut m)
+    let scaled_banner_sound_step = banner_sound_step.to_u16() << 1
+    let scaled_banner_sound_step_2 = scaled_banner_sound_step << 1
+    m.cpu.d[0].set_long(scaled_banner_sound_step_2.to_u32())
+    m.flags_add(scaled_banner_sound_step, scaled_banner_sound_step)
+    m.charge(112 + 28 + 84 + 28 + 28 + 98)
+    m.jump(code.INTRO_BANNER_SCROLL_SLOT_00_NO_OP.wrapping_add(sign_extended(scaled_banner_sound_step_2)), 0x0497D6)
+}

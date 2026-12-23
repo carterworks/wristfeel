@@ -1,0 +1,25 @@
+namespace game
+
+priv const SCRIPT_04A476: u32 = 0x1FCF46
+
+pub fn routine_14c_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04A476)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_04A476)
+    object_slot.TILE_BASE.write(mut m, object, 0x6699)
+    object_slot.LAYER.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(140 + 168 + 112 + 112)
+    m.sync(0x04A490)?
+    object_slot.FRAME.write(mut m, object, 1)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112 + 112 + 112 + 84)
+    m.jump(code.OBJECT_STOP_MOTION, 0x04A4AE)
+}

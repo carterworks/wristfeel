@@ -1,0 +1,88 @@
+namespace game
+
+pub fn level_object_slot_38_state_08_follow_leader_until_dismissed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05FEC8)?
+
+    let object = m.cpu.a[0].long()
+    let level_scene_dismiss_flag = LEVEL_SCENE_DISMISS_FLAG.read(mut m)
+    m.flags_move(level_scene_dismiss_flag)
+    m.charge(70 + 84)
+    if level_scene_dismiss_flag == 0 {
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        let at_a2 = sign_extended(sprite_record)
+        let place_42 = at_a2.wrapping_add(0x42)
+        let word_42 = read_word(mut m, place_42)
+        let place_44 = at_a2.wrapping_add(0x44)
+        let word_44 = read_word(mut m, place_44)
+        m.flags_cmp(word_42, word_44)
+        m.cpu.d[0].set_word(word_42)
+        m.cpu.a[2].set_long(at_a2)
+        m.charge(70 + 84 + 84 + 84)
+        if word_42 == word_44 {
+            object_slot.ANIMATION.write(mut m, object, 0)
+            m.flags_move(0u16)
+            m.charge(56 + 112 + 70)
+            return level_object_slot_38_follow_leader_animated(mut m)?
+        }
+        m.charge(70)
+        m.sync(0x05FFD8)?
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+        m.charge(140 + 56)
+        if word_42 == 0x0108 {
+            m.flags_cmp(word_42, 0x0108)
+            m.charge(70)
+            return level_object_slot_38_follow_leader_animated(mut m)?
+        }
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        m.flags_add(state, 4)
+        m.charge(84 + 112 + 70)
+        return level_object_slot_38_follow_leader_animated(mut m)?
+    }
+    m.charge(56)
+    if level_scene_dismiss_flag.to_i8() < 0 {
+        m.charge(56 + 70 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x060010)?
+        let new_left_in_d0 = m.cpu.d[0].word() & 0x7F
+        let new_left_in_d0_2 = new_left_in_d0.wrapping_sub(0x40)
+        m.cpu.d[0].set_word(new_left_in_d0_2)
+        m.cpu.d[3].set_word(new_left_in_d0_2)
+        m.flags_sub(new_left_in_d0, 0x40)
+        m.flags_move(new_left_in_d0_2)
+        m.charge(56 + 56 + 28 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x060020)?
+        let new_left_in_d0 = m.cpu.d[0].word() & 0xFF
+        let new_left_in_d0_4 = new_left_in_d0.wrapping_sub(0xC0)
+        m.cpu.d[0].set_word(new_left_in_d0_4)
+        m.cpu.d[4].set_word(new_left_in_d0_4)
+        m.flags_sub(new_left_in_d0, 0xC0)
+        m.charge(56 + 56 + 28)
+    } else {
+        m.charge(70 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x05FFF4)?
+        let new_left_in_d0 = m.cpu.d[0].word() & 0xFF
+        m.cpu.d[0].set_word(new_left_in_d0)
+        m.flags_move(new_left_in_d0)
+        m.charge(56 + 140)
+        m.call(code.SINE_COSINE_PAIR, 0x05FFFE)?
+        let scaled_left_in_d1 = m.cpu.d[1].word() << 3
+        let left_in_d2 = m.cpu.d[2].word()
+        let scaled_left_in_d2 = left_in_d2 << 3
+        m.cpu.d[1].set_word(scaled_left_in_d1)
+        m.cpu.d[2].set_word(scaled_left_in_d2)
+        m.cpu.d[3].set_word(scaled_left_in_d1)
+        m.cpu.d[4].set_word(scaled_left_in_d2)
+        m.cpu.x.set(left_in_d2 >> 13 & 1 != 0)
+        m.charge(42 + 42 + 42 + 42 + 28 + 28 + 70)
+    }
+    let left_in_d1 = m.cpu.d[3].word()
+    let object = m.cpu.a[0].long()
+    object_slot.VELOCITY_X.write(mut m, object, left_in_d1)
+    object_slot.VELOCITY_Y.write(mut m, object, m.cpu.d[4].word())
+    level_object.STATE.write(mut m, object, 0x10)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(84 + 84 + 112 + 112 + 112)
+    m.rts()
+}

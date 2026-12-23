@@ -1,0 +1,53 @@
+namespace game
+
+pub fn routine_5a4_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BF20)?
+
+    let object = m.cpu.a[0].long()
+    OBJECT_SCREEN_X.write(mut m, object.to_u16())
+    level_object.STATE.write(mut m, object, 3)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    object_slot.FRAME.write(mut m, object, 0)
+    object_slot.SCRIPT.write(mut m, object, ROUTINE_5A8_SPRITE_SCRIPT)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    m.flags_move(ROUTINE_5A8_SPRITE_SCRIPT)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(84 + 112 + 112 + 112 + 112 + 168 + 140)
+    m.sync(0x03BF4A)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.STEP_OFFSET.write(mut m, object, 1)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x7F7F)
+    level_object.X.write(mut m, object, 0x0360)
+    level_object.Y.write(mut m, object, 0x18)
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[1].set_word(0x10)
+    m.cpu.a[2].set_long(short_address(VELOCITY_TRAIL_HEAD.address))
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(0x10u16)
+    m.charge(140 + 140 + 112 + 112 + 112 + 112 + 56 + 28 + 56)
+    while true {
+        m.sync(0x03BF78)?
+        let value = m.cpu.d[0].word()
+        let at_a2 = m.cpu.a[2].long()
+        write_word(mut m, at_a2, value)
+        let remaining = m.cpu.d[1].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[1].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_5A4_SPAWN_CHAIN, 0x03BF82)?
+    m.charge(112)
+    m.rts()
+}

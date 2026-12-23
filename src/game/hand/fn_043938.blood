@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_138_slot_08_empty_then_vanish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x043938)?
+
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_B4_EMPTY, 0x043AA0)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x39)
+    m.charge(112)
+    if blink_mask.to_i16() < 0x39 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let entry = short_address(PART_OBJECT_2.address).wrapping_add(sign_extended(timer_limit))
+    write_byte(mut m, entry, 0)
+    object_slot.ROUTINE.write(mut m, object, 0)
+    m.cpu.d[0].set_word(timer_limit)
+    m.cpu.a[1].set_long(short_address(PART_OBJECT_2.address))
+    m.flags_move(0u16)
+    m.charge(56 + 84 + 56 + 126 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x043AB8)
+}

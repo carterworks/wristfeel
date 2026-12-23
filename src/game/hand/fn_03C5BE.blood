@@ -1,0 +1,36 @@
+namespace game
+
+priv const SPAWN_RECORDS_03C5BE: u32 = 0x03C5E2
+priv const SPAWN_RECORDS_2: u32 = 0x03C5F2
+
+pub fn routine_5a4_spawn_chain(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C5BE)?
+
+    m.cpu.d[5].set_word(7)
+    m.cpu.d[6].set_long(0)
+    m.cpu.a[2].set_long(SPAWN_RECORDS_03C5BE)
+    m.cpu.a[3].set_long(SPAWN_RECORDS_2)
+    m.flags_move(7u16)
+    m.charge(28 + 56 + 56 + 56)
+    while true {
+        m.sync(0x03C5CC)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x03C5D6)?
+        m.charge(126)
+        m.call(code.ROUTINE_5A8_FOLLOWER_INIT, 0x03C5DA)?
+        let left_in_d6 = m.cpu.d[6].long()
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.flags_add(left_in_d6, 1)
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.d[6].set_long(left_in_d6.wrapping_add(1))
+        m.charge(56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

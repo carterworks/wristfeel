@@ -1,0 +1,15 @@
+namespace game
+
+pub fn player_launch_input_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01D4D8)?
+
+    let launch_phase = player_object_layout.LAUNCH_PHASE.read(mut m, m.cpu.a[0].long())
+    let new_launch_phase = launch_phase & 0x7F
+    let scaled_launch_phase = new_launch_phase.to_u16() << 1
+    let scaled_launch_phase_2 = scaled_launch_phase << 1
+    let target = code.PLAYER_LAUNCH_INPUT_DISPATCH_LAUNCH_PHASE_00_ROLL_INPUT.wrapping_add(sign_extended(scaled_launch_phase_2))
+    m.cpu.d[0].set_long(scaled_launch_phase_2.to_u32())
+    m.flags_add(scaled_launch_phase, scaled_launch_phase)
+    m.charge(28 + 84 + 28 + 28 + 98)
+    m.jump(target, 0x01D4E2)
+}

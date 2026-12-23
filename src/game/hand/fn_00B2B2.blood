@@ -1,0 +1,68 @@
+namespace game
+
+pub fn scene_15_script_launch_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B2B2)?
+
+    let passed_d0 = m.cpu.d[0].byte()
+    m.flags_cmp(passed_d0, 0x20)
+    m.charge(56)
+    if passed_d0 != 0x20 {
+        m.charge(70 + 70)
+        return m.jump(code.CAMERA_UPDATE_PLAYER, 0x00B316)
+    }
+    m.refresh_skip(56 + 84 + 56)
+    m.push(m.cpu.a[0].long())
+    let place_59 = short_address(PLAYER_OBJECT).wrapping_add(0x59)
+    let byte_59 = read_byte(mut m, place_59)
+    write_byte(mut m, place_59, byte_59 | 2)
+    player_object_layout.STATE.write(mut m, PLAYER_OBJECT, 0)
+    player_object_layout.ANIMATION_ID.write(mut m, PLAYER_OBJECT, 0x26)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, PLAYER_OBJECT)
+    m.flags_move(velocity_y)
+    m.cpu.a[0].set_long(short_address(PLAYER_OBJECT))
+    m.charge(84 + 56 + 56 + 56 + 140 + 112 + 112 + 84)
+    if velocity_y.to_i16() < 0 {
+        player_object_layout.ANIMATION_ID.write(mut m, PLAYER_OBJECT, 0x23)
+        m.flags_move(0x23u16)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let place_58 = short_address(PLAYER_OBJECT).wrapping_add(0x58)
+    let byte_58 = read_byte(mut m, place_58)
+    write_byte(mut m, place_58, byte_58 & 0xFD)
+    m.cpu.z.set(byte_58 & 2 == 0)
+    m.charge(140)
+    m.sync(0x00B2E6)?
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, PLAYER_OBJECT)
+    player_object_layout.MOTION_FLAGS.write(mut m, PLAYER_OBJECT, motion_flags | 2)
+    let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+    object_slot.FLAGS.write(mut m, PLAYER_OBJECT, flags & 0xBF)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, PLAYER_OBJECT)
+    player_object_layout.MOTION_FLAGS.write(mut m, PLAYER_OBJECT, motion_flags & 0xFE)
+    let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+    object_slot.FLAGS.write(mut m, PLAYER_OBJECT, flags & 0x7F)
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(ground_speed, 0x0600)
+    m.charge(140 + 140 + 140 + 140 + 112)
+    if ground_speed < 0x0600 {
+        m.refresh_skip(140 + 140 + 140 + 140 + 112 + 70 + 56)
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_long(mut m, at_a7)
+        m.cpu.a[0].set_long(saved)
+        m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+        m.charge(70 + 56 + 84 + 70)
+        return m.jump(code.CAMERA_UPDATE_PLAYER, 0x00B316)
+    }
+    player_object_layout.GROUND_SPEED.write(mut m, PLAYER_OBJECT, 0x0600)
+    m.flags_move(0x0600u16)
+    m.charge(56 + 112 + 140)
+    m.call(code.PLAYER_VELOCITY_FROM_GROUND_SPEED, 0x00B312)?
+    m.refresh_skip(56)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    m.cpu.a[0].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.charge(56 + 84 + 70)
+    m.jump(code.CAMERA_UPDATE_PLAYER, 0x00B316)
+}

@@ -1,0 +1,16 @@
+namespace game
+
+priv const SCRIPT_058BFC: u32 = 0x058C12
+
+pub fn level_object_slot_31_show_menu_text(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x058BFC)?
+
+    LEVEL_SPAWN_STATE.write(mut m, 0xFF)
+    LEVEL_SCENE_DISMISS_FLAG.write(mut m, 0)
+    m.cpu.a[4].set_long(SCRIPT_058BFC)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 56 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR, 0x058C10)?
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_3c0_state_04_follow_leader(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04BD80)?
+
+    let object = m.cpu.a[0].long()
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    level_object.X.write(mut m, object, x)
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    level_object.Y.write(mut m, object, y)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.flags_move(y)
+    m.charge(70 + 84 + 84 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04BDC2)
+}

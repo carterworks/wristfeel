@@ -1,0 +1,29 @@
+namespace game
+
+priv const ANIMATIONS_01D6BA: u32 = 0x01D746
+
+pub fn player_spin_animation_by_speed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.flags_move(8u32)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.cpu.d[0].set_long(8)
+    m.charge(28 + 112)
+    if motion_flags & 2 == 0 {
+        m.charge(70)
+        return player_spin_animation_advance(mut m)?
+    }
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.flags_cmp(state_frames, 0x1E)
+    m.cpu.d[0].set_long(1)
+    m.cpu.a[1].set_long(ANIMATIONS_01D6BA)
+    m.charge(56 + 84 + 28 + 112)
+    if state_frames.to_i8() > 0x1E {
+        m.charge(70)
+        return player_spin_animation_advance(mut m)?
+    }
+    m.cpu.d[0].set_long(2)
+    m.flags_move(2u32)
+    m.charge(56 + 28)
+    player_spin_animation_advance(mut m)?
+}

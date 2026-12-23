@@ -1,0 +1,49 @@
+namespace game
+
+priv const LIST_FOR_DECOMPRESSOR_SAVE_CONTEXT: u32 = 0x092BB6
+
+pub fn routine_694_state_04_wait_for_scene(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0520A2)?
+
+    let object = m.cpu.a[0].long()
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let at_a2 = sign_extended(object_03f0_object)
+    let place_16 = at_a2.wrapping_add(0x16)
+    let word_16 = read_word(mut m, place_16)
+    let new_word = word_16 & 0x7F7F
+    m.cpu.d[0].set_word(new_word)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(70 + 84 + 84 + 56 + 56)
+    if new_word != 0x0808 {
+        m.flags_cmp(new_word, 0x0808)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0x78)
+    write_word(mut m, SCENE_RELOAD_LIMIT.address, 0)
+    m.cpu.d[0].set_byte(0x30)
+    m.flags_add(state, 4)
+    m.flags_move(0x30u8)
+    m.charge(70 + 112 + 112 + 140 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x052206)?
+    let left_in_a0 = m.cpu.a[0].long()
+    let place_before = m.cpu.a[7].long().wrapping_sub(4)
+    write_long(mut m, place_before, left_in_a0)
+    m.cpu.a[0].set_long(LIST_FOR_DECOMPRESSOR_SAVE_CONTEXT)
+    m.cpu.a[1].set_long(SCENE_TILE_BUFFER.address)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(left_in_a0)
+    m.charge(84 + 84 + 84 + 140)
+    m.call(code.DECOMPRESSOR_SAVE_CONTEXT, 0x05221A)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(saved), 0)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, saved, 0)
+    m.cpu.a[0].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.flags_move(0u16)
+    m.charge(84 + 112 + 112 + 112)
+    m.rts()
+}

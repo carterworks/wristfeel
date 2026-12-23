@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_170_state_14_fall_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04CBB0)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    m.flags_add(state, 4)
+    m.charge(70 + 112 + 112)
+    routine_170_fall(mut m)?
+}

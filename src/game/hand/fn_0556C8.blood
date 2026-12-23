@@ -1,0 +1,9 @@
+namespace game
+
+pub fn level_scene_shake_step_then_scroll_plane_a(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0556C8)?
+
+    m.charge(126)
+    m.call(code.LEVEL_SCENE_CAMERA_SHAKE_STEP, 0x0556CC)?
+    level_scene_scroll_plane_a(mut m)?
+}

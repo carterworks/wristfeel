@@ -1,0 +1,72 @@
+namespace game
+
+pub fn routine_1d4_dispatch_state_or_free(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04AC30)?
+
+    let object = m.cpu.a[0].long()
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    let first_word = read_word(mut m, at_a3)
+    m.flags_move(first_word)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(84 + 56)
+    if first_word != 0 {
+        m.charge(56 + 126)
+        m.call(code.ROUTINE_1D4_RELEASE_SLOT, 0x04AC3C)?
+        let object_2 = m.cpu.a[0].long()
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object_2)
+        let entry = short_address(SPRITE_LIST0_FRAME.address).wrapping_add(sign_extended(sprite_record))
+        write_byte(mut m, entry, 0)
+        m.flags_cmp(sprite_record, 2)
+        m.cpu.d[0].set_word(sprite_record)
+        m.cpu.a[2].set_long(short_address(SPRITE_LIST0_FRAME.address))
+        m.charge(56 + 84 + 126 + 56)
+        if sprite_record != 2 {
+            let at_a3 = m.cpu.a[3].long()
+            write_word(mut m, at_a3, 0x0101)
+            m.flags_move(0x0101u16)
+            m.charge(70 + 84 + 84)
+            return m.jump(code.OBJECT_FREE, 0x04AC68)
+        }
+        let next = object_slot.NEXT.read(mut m, object_2)
+        m.cpu.a[1].set_long(sign_extended(next))
+        m.charge(56 + 84 + 140)
+        m.call(code.OBJECT_FREE_A1, 0x04AC5A)?
+        let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+        m.cpu.a[1].set_long(sign_extended(next))
+        m.charge(84 + 140)
+        m.call(code.OBJECT_FREE_A1, 0x04AC64)?
+        let at_a3 = m.cpu.a[3].long()
+        write_word(mut m, at_a3, 0x0101)
+        m.flags_move(0x0101u16)
+        m.charge(84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04AC68)
+    }
+    let end_countdown = read_byte(mut m, level_object.END_COUNTDOWN.of(object))
+    write_byte(mut m, level_object.END_COUNTDOWN.of(object), end_countdown & 0xFB)
+    let state = level_object.STATE.read(mut m, object)
+    m.flags_move(state)
+    m.cpu.d[0].set_long(state.to_u32())
+    m.charge(70 + 140 + 28 + 84)
+    if state == 0 {
+        m.charge(70 + 98)
+        return m.jump(code.ROUTINE_1D4_STATE_00_INIT_WITH_PARTS.wrapping_add(sign_extended(state.to_u16())), 0x04AC9C)
+    }
+    m.charge(56)
+    m.sync(0x04AC7C)?
+    let screen_x = object_slot.SCREEN_X.read(mut m, object)
+    m.cpu.d[2].set_long(0)
+    m.charge(28 + 112)
+    if screen_x.to_i16() <= 0x70 {
+        m.charge(70)
+        return routine_1d4_run_state(mut m)?
+    }
+    m.charge(56 + 112)
+    if screen_x.to_i16() >= 0x01D0 {
+        m.charge(70)
+        return routine_1d4_run_state(mut m)?
+    }
+    m.cpu.d[2].set_long(1)
+    m.charge(56 + 28)
+    routine_1d4_run_state(mut m)?
+}

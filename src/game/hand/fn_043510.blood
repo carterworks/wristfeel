@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_120_rise_to_top(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x043510)?
+
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x043516)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    m.flags_cmp(y, state_scratch)
+    m.cpu.d[0].set_word(y)
+    m.charge(84 + 84)
+    if y.to_i16() > state_scratch.to_i16() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 0x10)
+    m.flags_move(0x10u8)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

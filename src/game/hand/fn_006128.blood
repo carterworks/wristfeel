@@ -1,0 +1,10 @@
+namespace game
+
+pub fn palette_line_copy_one(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006128)?
+
+    m.cpu.a[3].set_long(short_address(TILE_ANIM_TIMER.address))
+    m.cpu.a[4].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x40))
+    m.charge(56 + 56)
+    m.jump(code.COPY_32_BYTES_UNROLLED, 0x00612C)
+}

@@ -1,0 +1,69 @@
+namespace game
+
+pub fn routine_4c8_state_20_follow_chain(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x039664)?
+
+    let object = m.cpu.a[0].long()
+    let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x0F
+    let decompressor_saved_context_0F = read_byte(mut m, decompressor_saved_context_place)
+    m.charge(70 + 84)
+    if decompressor_saved_context_0F.to_i8() < 0 {
+        OBJECT_LIMIT_X_MIN.write(mut m, 0x0800)
+        level_object.STATE.write(mut m, object, 0x18)
+        m.flags_move(0x18u8)
+        m.charge(70 + 112 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039C2E)
+    }
+    let x = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_sub(0x10)
+    OBJECT_LIMIT_X_MIN.write(mut m, new_x)
+    let x_2 = level_object.X.read(mut m, object)
+    m.flags_sub(x, 0x10)
+    m.flags_cmp(x_2, 0x38)
+    m.cpu.d[1].set_word(new_x)
+    m.charge(56 + 84 + 56 + 84 + 112)
+    if x_2.to_i16() <= 0x38 {
+        player_object_layout.HEALTH.write(mut m, PLAYER_OBJECT, 0)
+        player_object_layout.STATE.write(mut m, PLAYER_OBJECT, 0x14)
+        m.flags_move(0x14u8)
+        m.charge(70 + 112 + 112 + 70)
+    } else {
+        m.charge(84)
+    }
+    m.charge(126)
+    m.call(code.PALETTE_SAVED_LAST_COLOUR_STEP_EVERY_8_FRAMES, 0x039BE2)?
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let at_a1 = sign_extended(timer_limit)
+    let follower_x_offset = read_byte(mut m, routine_4c8_leader.FOLLOWER_X_OFFSET.of(at_a1))
+    m.cpu.d[0].set_long(follower_x_offset.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(sign_extended(countdown_reload))
+    m.flags_move(follower_x_offset)
+    m.charge(84 + 84 + 28 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x039BF6)?
+    let object = m.cpu.a[0].long()
+    object_slot.COUNTDOWN.write(mut m, object, (m.cpu.d[1].word().to_i16() >> 6).to_u16())
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    let y = level_object.Y.read(mut m, at_a1)
+    let at_a2 = m.cpu.a[2].long()
+    let place_20 = at_a2.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    let shifted_word = (word_20.wrapping_add(x).to_i16() >> 1).to_u16()
+    let new_word = word_24.wrapping_add(y)
+    let shifted_word_2 = (new_word.to_i16() >> 1).to_u16()
+    level_object.X.write(mut m, object, shifted_word)
+    level_object.Y.write(mut m, object, shifted_word_2)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[3].set_word(shifted_word)
+    m.cpu.d[4].set_word(shifted_word_2)
+    m.cpu.x.set(new_word & 1 != 0)
+    m.flags_move(shifted_word_2)
+    m.charge(42 + 84 + 84 + 84 + 84 + 84 + 84 + 28 + 42 + 14 + 28 + 42 + 14 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039C1C)
+}

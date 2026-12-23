@@ -1,0 +1,30 @@
+namespace game
+
+pub fn push_field_play_wind_sound(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046F02)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter.wrapping_add(4) & 0x7F
+    m.flags_add(frame_counter, 4)
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 28 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let place_0A = m.cpu.a[1].long().wrapping_add(0x0A)
+    let word_0A = read_word(mut m, place_0A)
+    m.flags_cmp(word_0A, 0x0600)
+    m.charge(56 + 112)
+    if word_0A.to_i16() <= 0x0600 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_byte(0x45)
+    m.flags_move(0x45u8)
+    m.charge(56 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x046F20)?
+    m.charge(112)
+    m.rts()
+}

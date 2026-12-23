@@ -1,0 +1,106 @@
+namespace game
+
+pub fn routine_24_slot_5c_carry(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01ED0C)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, player, 0x10)
+        player_object_layout.TERRAIN.write(mut m, player, 0)
+        write_byte(mut m, object_slot.BLINK_MASK.of(player), 0)
+        let status = player_object_layout.STATUS.read(mut m, player)
+        player_object_layout.STATUS.write(mut m, player, status & 0xEF)
+        m.charge(56 + 112 + 112 + 112 + 140)
+    } else {
+        m.charge(70)
+    }
+    let held_object = player_object_layout.HELD_OBJECT.read(mut m, player)
+    let y = player_object_layout.Y.read(mut m, player)
+    let at_a1 = sign_extended(held_object)
+    level_object.Y.write(mut m, at_a1, y)
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, at_a1, y.wrapping_sub(0x1C))
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_sub(y, 0x1C)
+    m.charge(84 + 140 + 140)
+    m.sync(0x01DFC0)?
+    let x = player_object_layout.X.read(mut m, player)
+    level_object.X.write(mut m, at_a1, x)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0x7F)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.flags_move(x)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.charge(140 + 140 + 112)
+    if motion_flags & 2 != 0 {
+        m.charge(70 + 126)
+        m.call(code.LEVEL_OBJECT_ENTER_STATE_18_ON_PRESS_BIT4, 0x01E338)?
+        m.charge(126)
+        m.call(code.PLAYER_AIR_INPUT, 0x01E33C)?
+        m.charge(126)
+        m.call(code.FALL_WITH_SPEED_CAP, 0x01E340)?
+        m.charge(140)
+        m.call(code.OBJECT_APPLY_LIMITS, 0x01E346)?
+        m.charge(126)
+        m.call(code.PLAYER_TOUCH_FLOOR_OR_CEILING, 0x01E34A)?
+        m.charge(126)
+        m.call(code.PLAYER_PUSH_OUT_OF_WALLS_IN_AIR, 0x01E34E)?
+        m.charge(126)
+        m.call(code.PLAYER_CARRY_ANIMATE_IN_AIR, 0x01E352)?
+        m.charge(112)
+        return m.rts()
+    }
+    let status = player_object_layout.STATUS.read(mut m, player)
+    m.cpu.z.set(status & 2 == 0)
+    m.charge(84 + 112)
+    if status & 2 == 0 {
+        m.charge(84 + 126)
+        m.call(code.PLAYER_CARRY_INPUT, 0x01DFE4)?
+        m.charge(126)
+        m.call(code.LEVEL_PAN_UPDATE, 0x01DFE8)?
+        m.charge(140)
+        m.call(code.PLAYER_GROUND_SPEED_BY_AIM_ANGLE, 0x01DFEE)?
+        m.charge(140)
+        m.call(code.PLAYER_VELOCITY_FROM_GROUND_SPEED, 0x01DFF4)?
+        m.charge(140)
+        m.call(code.OBJECT_APPLY_LIMITS, 0x01DFFA)?
+        m.charge(126)
+        m.call(code.PLAYER_SET_STATE_904_AT_PAN_TARGET, 0x01DFFE)?
+        m.charge(126)
+        m.call(code.PLAYER_FOLLOW_FLOOR, 0x01E002)?
+        m.charge(126)
+        m.call(code.PLAYER_PUSH_OUT_OF_WALLS_ON_GROUND, 0x01E006)?
+        m.charge(126)
+        m.call(code.PLAYER_DROP_GRAB_WHEN_LATCH_ENDED, 0x01E00A)?
+        m.charge(126)
+        m.call(code.PLAYER_CARRY_ANIMATE_ON_GROUND, 0x01E00E)?
+        m.charge(112)
+        return m.rts()
+    }
+    let next = player_object_layout.NEXT.read(mut m, player)
+    m.flags_move(next)
+    m.charge(70 + 84)
+    if next == 0 {
+        player_object_layout.STATUS.write(mut m, player, status & 0xFD)
+        m.cpu.z.set(status & 2 == 0)
+        m.charge(56 + 140 + 84)
+        return m.jump(code.PLAYER_CARRY_ANIMATE_ON_GROUND, 0x01E050)
+    }
+    m.charge(70 + 126)
+    m.call(code.PLAYER_CARRY_INPUT, 0x01E05A)?
+    m.charge(126)
+    m.call(code.LEVEL_PAN_UPDATE, 0x01E05E)?
+    m.charge(140)
+    m.call(code.PLAYER_VELOCITY_FROM_GROUND_SPEED, 0x01E064)?
+    m.charge(140)
+    m.call(0x015782, 0x01E06A)?
+    m.charge(126)
+    m.call(code.PLAYER_PUSH_OUT_OF_WALLS_ON_GROUND, 0x01E06E)?
+    m.charge(126)
+    m.call(code.PLAYER_CARRY_ANIMATE_ON_GROUND, 0x01E072)?
+    m.charge(112)
+    m.rts()
+}

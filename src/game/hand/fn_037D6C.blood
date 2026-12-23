@@ -1,0 +1,39 @@
+namespace game
+
+priv const VELOCITY_X_BY_ROUTINE_SCRATCH: u32 = 0x037DA2
+priv const VELOCITY_Y_BY_ROUTINE_SCRATCH: u32 = 0x037DA8
+
+pub fn routine_2e0_released(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037D6C)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 6)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112 + 112)
+    if touch_flags & 1 != 0 {
+        object_slot.SIGNAL_FLAGS.write(mut m, object, 1)
+        m.flags_move(1u16)
+        m.charge(70 + 112 + 70)
+        return m.jump(code.OBJECT_TOUCH_HURTING_AND_DRAW, 0x037DB4)
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    let wide_routine_scratch = routine_scratch.to_u16()
+    let scaled_routine_scratch = wide_routine_scratch << 1
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0xFFFF)
+    m.cpu.d[0].set_long(scaled_routine_scratch.to_u32())
+    m.flags_add(wide_routine_scratch, wide_routine_scratch)
+    m.flags_move(0xFFFFu16)
+    m.charge(56 + 112 + 112 + 28 + 84 + 28 + 112)
+    m.sync(0x037D92)?
+    let entry = VELOCITY_X_BY_ROUTINE_SCRATCH.wrapping_add(sign_extended(scaled_routine_scratch))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_X.write(mut m, object, listed)
+    let entry = VELOCITY_Y_BY_ROUTINE_SCRATCH.wrapping_add(sign_extended(scaled_routine_scratch))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_Y.write(mut m, object, listed)
+    m.charge(154 + 154 + 70)
+    routine_2e0_fall(mut m)?
+}

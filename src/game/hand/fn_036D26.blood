@@ -1,0 +1,46 @@
+namespace game
+
+priv const ANIMATIONS_036D26: u32 = 0x036E0C
+
+pub fn routine_6b8_state_04_fly_into_mouth(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036D26)?
+
+    let saved_camera_y = SAVED_CAMERA_Y.read(mut m)
+    m.flags_move(saved_camera_y)
+    m.charge(70 + 84)
+    if saved_camera_y == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x036E00)
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x036DDA)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.cpu.a[1].set_long(ANIMATIONS_036D26)
+        m.charge(56 + 84 + 140)
+        m.call(code.OBJECT_ANIM_UPDATE, 0x036DEE)?
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 1 == 0)
+    m.charge(112)
+    if flags & 1 != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x036E00)
+    }
+    let object_screen_x = OBJECT_SCREEN_X.read(mut m)
+    let x = level_object.X.read(mut m, object)
+    m.flags_cmp(object_screen_x, x)
+    m.cpu.d[0].set_word(object_screen_x)
+    m.charge(56 + 84 + 84)
+    if object_screen_x.to_i16() <= x.to_i16() {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x036E00)
+    }
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x036E06)
+}

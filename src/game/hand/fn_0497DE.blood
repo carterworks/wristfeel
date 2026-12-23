@@ -1,0 +1,22 @@
+namespace game
+
+pub fn intro_banner_scroll_slot_04_play_sound_on_change(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0497DE)?
+
+    let banner_sound_step = BANNER_SOUND_STEP.read(mut m)
+    let banner_sound_step_played = BANNER_SOUND_STEP_PLAYED.read(mut m)
+    m.flags_cmp(banner_sound_step, banner_sound_step_played)
+    m.cpu.d[0].set_byte(banner_sound_step)
+    m.charge(70 + 84 + 84)
+    if banner_sound_step == banner_sound_step_played {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    BANNER_SOUND_STEP_PLAYED.write(mut m, banner_sound_step)
+    m.cpu.d[0].set_byte(0xC0)
+    m.flags_move(0xC0u8)
+    m.charge(56 + 84 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x049802)?
+    m.charge(112)
+    m.rts()
+}

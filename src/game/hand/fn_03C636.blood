@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_5a8_follow_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C636)?
+
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x03C642)?
+    let object = m.cpu.a[0].long()
+    let world_y = routine_5a8_object.WORLD_Y.read(mut m, object)
+    level_object.Y.write(mut m, object, world_y)
+    m.flags_move(world_y)
+    m.charge(140 + 126)
+    m.call(code.ROUTINE_5A8_SPRING_TO_LEADER, 0x03C64C)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    routine_5a8_object.WORLD_Y.write(mut m, object, y)
+    let kill_line_falls_alone = read_word(mut m, KILL_LINE_FALLS_ALONE.address)
+    m.cpu.d[0].set_word(kill_line_falls_alone)
+    m.charge(140 + 84 + 56)
+    if kill_line_falls_alone.to_i16() >= 0x0140 {
+        m.flags_cmp(kill_line_falls_alone, 0x0140)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x03C65C)
+    }
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(kill_line_falls_alone))
+    m.flags_sub(y, kill_line_falls_alone)
+    m.charge(70 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03C666)
+}

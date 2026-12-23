@@ -1,0 +1,38 @@
+namespace game
+
+pub fn routine_5ac_state_00_flash_at_hand(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C776)?
+
+    let object = m.cpu.a[0].long()
+    let at_a5 = m.cpu.a[5].long()
+    let x = level_object.X.read(mut m, at_a5)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a5)
+    level_object.Y.write(mut m, object, y)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(0x0D)
+    m.charge(70 + 140 + 140 + 56 + 112)
+    if flags & 0x80 != 0 {
+        let value = m.cpu.d[0].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.flags_move(0x0Du16)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x03C79E)?
+    let negative = m.cpu.d[0].word()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(negative))
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(0x24))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    object_slot.FRAME.write(mut m, object, 1)
+    m.flags_sub(y, 0x24)
+    m.flags_move(1u8)
+    m.charge(112 + 140 + 140 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03C7B4)
+}

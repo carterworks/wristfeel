@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_590_place_touch_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B558)?
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    m.charge(112)
+    if state == 9 {
+        m.charge(70)
+        return routine_590_draw_with_attributes(mut m)?
+    }
+    let scene_3_moving_state = SCENE_3_MOVING_STATE.read(mut m)
+    level_object.X.write(mut m, object, scene_3_moving_state)
+    let linked_part_y_fixed = read_word(mut m, LINKED_PART_Y_FIXED.address)
+    level_object.Y.write(mut m, object, linked_part_y_fixed)
+    let linked_part_bob_dy = LINKED_PART_BOB_DY.read(mut m)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(linked_part_bob_dy))
+    m.cpu.d[0].set_word(linked_part_bob_dy)
+    m.flags_add(y, linked_part_bob_dy)
+    m.charge(56 + 140 + 140 + 84 + 112 + 126)
+    m.call(code.LINKED_PART_APPLY_OFFSET, 0x03B578)?
+    let object = m.cpu.a[0].long()
+    INTERACTION_FLAGS.write(mut m, 1)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 8)
+    m.flags_move(8u8)
+    m.charge(196 + 112 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x03B58E)?
+    m.charge(70)
+    routine_590_draw_with_attributes(mut m)?
+}

@@ -1,0 +1,10 @@
+namespace game
+
+pub fn vint_handler_slot_061944_split_scroll(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x061944)?
+
+    m.charge(126)
+    m.call(code.VINT_SCROLL_SPLIT, 0x061948)?
+    m.charge(112)
+    m.rts()
+}

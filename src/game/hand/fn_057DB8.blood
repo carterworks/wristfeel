@@ -1,0 +1,37 @@
+namespace game
+
+priv const SCRIPT_057DB8: u32 = 0x08CE42
+priv const SCRIPT_2_057DB8: u32 = 0x08CE34
+
+pub fn level_object_slot_11_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057DB8)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    let part = level_object_slot_11_object.PART.read(mut m, object)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_057DB8)
+    object_slot.TILE_BASE.write(mut m, object, 0x40BA)
+    let new_part = part & 2
+    m.flags_move(new_part)
+    m.cpu.d[0].set_word(new_part)
+    m.charge(112 + 84 + 168 + 112 + 56)
+    if new_part == 0 {
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_2_057DB8)
+        object_slot.TILE_BASE.write(mut m, object, 0x4036)
+        m.flags_move(0x4036u16)
+        m.charge(56 + 168 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x057DE4)?
+    level_object_slot_11_object.DROP_OFFSET.write(mut m, object, 0)
+    object_slot.LAYER.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xEF)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 8)
+    m.flags_move(0u8)
+    m.cpu.z.set(flags & 8 == 0)
+    m.charge(112 + 112 + 140 + 140 + 112)
+    m.rts()
+}

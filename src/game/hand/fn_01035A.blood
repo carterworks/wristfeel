@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_65c_state_04_slide_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01035A)?
+
+    m.charge(70 + 126)
+    m.call(code.OBJECT_BLINK_UPDATE, 0x0103A4)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0103AA)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let new_x = x.wrapping_sub(timer_limit)
+    m.cpu.d[1].set_word(new_x)
+    m.charge(84 + 84)
+    if new_x.to_i16() < 0 {
+        m.cpu.d[1].set_word(negated(new_x))
+        m.flags_sub(0u16, new_x)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(x, timer_limit)
+        m.charge(70)
+    }
+    let x = m.cpu.d[1].word()
+    m.charge(56)
+    if x.to_i16() > 7 {
+        m.flags_cmp(x, 7)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0103BC)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    level_object.X.write(mut m, object, timer_limit)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    object_slot.COUNTDOWN.write(mut m, object, countdown_reload)
+    m.flags_add(state, 4)
+    m.flags_move(countdown_reload)
+    m.charge(70 + 112 + 140 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0103D2)
+}

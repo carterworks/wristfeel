@@ -1,0 +1,24 @@
+namespace game
+
+pub fn player_landing_tile_dispatch_land(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015CB0)?
+
+    let player = m.cpu.a[0].long()
+    object_slot.VELOCITY_X.write(mut m, player, 0)
+    object_slot.VELOCITY_Y.write(mut m, player, 0)
+    player_object_layout.GROUND_SPEED.write(mut m, player, 0)
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0x72)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFD)
+    player_object_layout.STUN_FLAGS.write(mut m, player, 0)
+    let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+    player_object_layout.LAUNCH_FLAGS.write(mut m, player, launch_flags & 0xFE)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 0x80)
+    m.flags_move(0u8)
+    m.cpu.z.set(motion_flags & 0x80 == 0)
+    m.charge(112 + 112 + 112 + 112 + 140 + 112 + 140 + 140 + 140)
+    m.call(code.INTRO_BANNER_DRAW, 0x015CDE)?
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,39 @@
+namespace game
+
+priv const ANIMATIONS_037158: u32 = 0x037312
+priv const VELOCITY_X_037158: u32 = 0xFE00
+
+pub fn routine_6c8_state_08_stand_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037158)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 2)
+        m.flags_move(2u16)
+        m.charge(84 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x03721E)?
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_037158)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x03722A)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x037248)
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), VELOCITY_X_037158)
+    object_slot.FRAME.write(mut m, object, 6)
+    m.flags_move(6u8)
+    m.charge(84 + 112 + 168 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x037248)
+}

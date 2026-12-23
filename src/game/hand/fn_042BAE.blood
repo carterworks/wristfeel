@@ -1,0 +1,40 @@
+namespace game
+
+priv const RECORD_BY_SCENE_ID: u32 = 0x052A
+priv const PALETTE_LINES: u32 = 0x3084
+
+pub fn level_stream_unpack(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x042BAE)?
+
+    let scene_id = SCENE_ID.read(mut m)
+    m.cpu.d[0].set_byte(scene_id)
+    let new_scene_id = m.cpu.d[0].word() & 0x7F
+    let scaled_scene_id = new_scene_id << 1
+    let at_a3 = RECORD_BY_SCENE_ID
+    let entry = at_a3.wrapping_add(sign_extended(scaled_scene_id))
+    let listed = read_word(mut m, entry)
+    let at_a3_2 = at_a3.wrapping_add(sign_extended(listed))
+    let first_byte = read_byte(mut m, at_a3_2)
+    let wide_first_byte = first_byte.to_u16()
+    let scaled_first_byte = wide_first_byte << 5
+    let at_a1 = PALETTE_LINES
+    m.cpu.d[0].set_long(scaled_first_byte.to_u32())
+    m.cpu.d[7].set_long(0x0F)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(sign_extended(scaled_first_byte)))
+    m.cpu.a[2].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x60))
+    m.cpu.a[3].set_long(at_a3_2)
+    m.cpu.x.set(wide_first_byte >> 11 & 1 != 0)
+    m.flags_move(0x0Fu32)
+    m.charge(84 + 84 + 56 + 28 + 126 + 28 + 56 + 42 + 70 + 84 + 56 + 56 + 28 + 140)
+    m.call(code.COPY_WORDS, 0x042BDC)?
+    m.cpu.a[0].set_long(m.cpu.a[3].long().wrapping_add(2))
+    m.cpu.a[1].set_long(short_address(LEVEL_RAMCODE.address))
+    m.charge(56 + 56 + 140)
+    m.call(code.DECOMPRESSOR_RUN, 0x042BEA)?
+    let value = short_address(LEVEL_STREAM_FIRST_RECORD.address)
+    LEVEL_STREAM_RECORD_BASE.write(mut m, value)
+    m.cpu.a[3].set_long(short_address(LEVEL_STREAM_FIRST_RECORD.address))
+    m.flags_move(value)
+    m.charge(56 + 112 + 84)
+    m.jump(code.LEVEL_OBJECT_SPAWN_STATE_RESET, 0x042BF2)
+}

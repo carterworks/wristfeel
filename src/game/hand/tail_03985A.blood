@@ -1,0 +1,160 @@
+namespace game
+
+pub fn routine_4c8_fight(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.ROUTINE_4C8_CHECK_PLAYER_GRAB, 0x03985E)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        object_slot.ACTION.write(mut m, object, 0)
+        let place_1D = object.wrapping_add(0x1D)
+        write_byte(mut m, place_1D, 0xFE)
+        write_byte(mut m, object_slot.VELOCITY_X.of(object), 4)
+        m.cpu.d[7].set_long(7)
+        m.cpu.a[2].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x60))
+        m.flags_move(7u32)
+        m.charge(70 + 112 + 112 + 112 + 56 + 28)
+        while true {
+            m.sync(0x03993E)?
+            let at_a2 = m.cpu.a[2].long()
+            write_long(mut m, at_a2, 0x0EEE)
+            let remaining = m.cpu.d[7].word().wrapping_sub(1)
+            m.flags_move(0x0EEEu32)
+            m.cpu.d[7].set_word(remaining)
+            m.cpu.a[2].set_long(at_a2.wrapping_add(4))
+            m.charge(140)
+            if remaining == 0xFFFF {
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+        }
+        m.charge(70)
+        m.sync(0x039962)?
+        m.charge(126)
+        m.call(code.ROUTINE_4C8_OWNER_FOLLOW_LEADER, 0x039966)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039966)
+    }
+    m.charge(84)
+    m.sync(0x039862)?
+    write_byte(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.charge(112 + 84 + 56)
+    if x.to_i16() >= 0x0110 {
+        let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x0F
+        write_byte(mut m, decompressor_saved_context_place, 0xFF)
+        let scene_flags = SCENE_FLAGS.read(mut m)
+        SCENE_FLAGS.write(mut m, scene_flags | 8)
+        CAMERA_Y_EFFECT_WORD.write(mut m, 0x203C)
+        level_object.STATE.write(mut m, object, 0x18)
+        m.cpu.d[0].set_long(0x0A)
+        m.flags_move(0x0Au32)
+        m.charge(70 + 112 + 140 + 112 + 112 + 28 + 140)
+        m.call(code.SCORE_ADD, 0x0398D8)?
+        player_action_state_layout.HIGH.write(mut m, PLAYER_ACTION_STATE.address, 1)
+        m.cpu.d[0].set_byte(0x76)
+        m.flags_move(0x76u8)
+        m.charge(112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x0398E8)?
+        ACTION_REPEAT_COUNT.write(mut m, 0)
+        m.flags_move(0u8)
+        m.charge(140 + 70)
+        m.sync(0x039962)?
+        m.charge(126)
+        m.call(code.ROUTINE_4C8_OWNER_FOLLOW_LEADER, 0x039966)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039966)
+    }
+    let place_1D = object.wrapping_add(0x1D)
+    let byte_1D = read_byte(mut m, place_1D)
+    m.flags_move(byte_1D)
+    m.cpu.d[0].set_byte(byte_1D)
+    m.charge(84 + 84)
+    if byte_1D.to_i8() < 0 {
+        m.charge(70)
+        m.sync(0x039962)?
+        m.charge(126)
+        m.call(code.ROUTINE_4C8_OWNER_FOLLOW_LEADER, 0x039966)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039966)
+    }
+    m.charge(84 + 56)
+    if byte_1D == 3 {
+        object_slot.ACTION.write(mut m, object, 0)
+        let place_1D = object.wrapping_add(0x1D)
+        write_byte(mut m, place_1D, 0xFD)
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        write_byte(mut m, object_slot.VELOCITY_X.of(object), 0x11)
+        m.flags_add(state, 4)
+        m.flags_move(0x11u8)
+        m.charge(70 + 112 + 112 + 112 + 112)
+        m.sync(0x039962)?
+        m.charge(126)
+        m.call(code.ROUTINE_4C8_OWNER_FOLLOW_LEADER, 0x039966)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039966)
+    }
+    m.flags_cmp(byte_1D, 3)
+    m.charge(84)
+    m.sync(0x039884)?
+    m.flags_cmp(byte_1D, 2)
+    m.charge(56)
+    if byte_1D == 2 {
+        object_slot.ACTION.write(mut m, object, 2)
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, object, substate ^ 1)
+        let place_1D = object.wrapping_add(0x1D)
+        write_byte(mut m, place_1D, 0xFF)
+        write_byte(mut m, object_slot.VELOCITY_X.of(object), 8)
+        m.flags_move(8u8)
+        m.charge(56 + 112 + 140 + 112 + 112 + 70)
+        m.sync(0x039962)?
+        m.charge(126)
+        m.call(code.ROUTINE_4C8_OWNER_FOLLOW_LEADER, 0x039966)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039966)
+    }
+    m.charge(70)
+    m.sync(0x0398A6)?
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.charge(70)
+        m.sync(0x039962)?
+        m.charge(126)
+        m.call(code.ROUTINE_4C8_OWNER_FOLLOW_LEADER, 0x039966)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039966)
+    }
+    object_slot.BLINK_MASK.write(mut m, object, 0x32)
+    object_slot.ACTION.write(mut m, object, 1)
+    let place_1D = object.wrapping_add(0x1D)
+    write_byte(mut m, place_1D, 0xFF)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.charge(84 + 112 + 70 + 112 + 112 + 84)
+    if substate == 0 {
+        level_object.SUBSTATE.write(mut m, object, 1)
+        write_byte(mut m, object_slot.VELOCITY_X.of(object), 2)
+        m.flags_move(2u8)
+        m.charge(56 + 112 + 112 + 70)
+        m.sync(0x039962)?
+        m.charge(126)
+        m.call(code.ROUTINE_4C8_OWNER_FOLLOW_LEADER, 0x039966)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039966)
+    }
+    level_object.SUBSTATE.write(mut m, object, 0)
+    write_byte(mut m, object_slot.VELOCITY_X.of(object), 3)
+    m.flags_move(3u8)
+    m.charge(70 + 112 + 112 + 70)
+    m.sync(0x039962)?
+    m.charge(126)
+    m.call(code.ROUTINE_4C8_OWNER_FOLLOW_LEADER, 0x039966)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039966)
+}

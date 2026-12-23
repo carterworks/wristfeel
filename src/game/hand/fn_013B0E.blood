@@ -1,0 +1,33 @@
+namespace game
+
+priv const COLOURS_013B0E: u32 = 0x013D60
+priv const COLOURS_2_013B0E: u32 = 0x013A6A
+
+pub fn scene_palette_update_scene_27_vscroll_offset_step_18_blend_line(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x013B0E)?
+
+    let level_effect_counter = LEVEL_EFFECT_COUNTER.read(mut m)
+    let new_level_effect_counter = level_effect_counter.wrapping_sub(0x80)
+    m.cpu.d[1].set_word(new_level_effect_counter)
+    m.charge(70 + 84 + 56 + 56)
+    if new_level_effect_counter.to_i16() <= 0x0800 {
+        m.cpu.d[1].set_word(0x0800)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    LEVEL_EFFECT_COUNTER.write(mut m, m.cpu.d[1].word())
+    let shifted = (m.cpu.d[1].word().to_i16() >> 8).to_u16()
+    let shifted_2 = (shifted.to_i16() >> 1).to_u16()
+    m.cpu.d[1].set_word(shifted_2)
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x20))
+    m.cpu.a[3].set_long(COLOURS_2_013B0E)
+    m.cpu.a[4].set_long(COLOURS_013B0E)
+    m.flags_move(shifted_2)
+    m.cpu.c.set(shifted & 1 != 0)
+    m.cpu.x.set(shifted & 1 != 0)
+    m.charge(84 + 42 + 112 + 42 + 14 + 84 + 84 + 56 + 140)
+    m.call(code.PALETTE_BLEND_ONE_LINE, 0x013D02)?
+    m.charge(112)
+    m.rts()
+}

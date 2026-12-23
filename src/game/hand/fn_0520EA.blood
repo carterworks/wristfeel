@@ -1,0 +1,45 @@
+namespace game
+
+pub fn routine_694_state_4c_follow_partner(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0520EA)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_20 = at_a2.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let new_word = word_20.wrapping_add(timer_limit)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let new_word_2 = word_24.wrapping_add(countdown_reload)
+    level_object.X.write(mut m, object, new_word)
+    level_object.Y.write(mut m, object, new_word_2)
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(word_24, countdown_reload)
+    m.flags_cmp(y, 0x20)
+    m.cpu.d[1].set_word(new_word)
+    m.cpu.d[2].set_word(new_word_2)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(70 + 84 + 84 + 84 + 84 + 84 + 84 + 84 + 112)
+    if y.to_i16() < 0x20 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x052B46)
+    }
+    m.charge(56)
+    m.sync(0x052B32)?
+    let place_02 = at_a2.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    m.cpu.z.set(byte_02 & 0x80 == 0)
+    m.charge(112)
+    if byte_02 & 0x80 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052B40)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052B40)
+}

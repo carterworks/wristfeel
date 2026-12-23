@@ -1,0 +1,86 @@
+namespace game
+
+priv const FACING_X_BY_SCRIPT_STATE: u32 = 0x01CEBE
+priv const LEVEL_SCRIPT_STATE_BY_INDEX_01CE4A: u32 = 0x01CF06
+
+pub fn player_scripted_choose_facing(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01CE4A)?
+
+    let player = m.cpu.a[0].long()
+    let level_script_state = LEVEL_SCRIPT_STATE.read(mut m)
+    let wide_level_script_state = level_script_state.to_u16()
+    let scaled_level_script_state = wide_level_script_state << 1
+    let at_a1 = FACING_X_BY_SCRIPT_STATE
+    let entry = at_a1.wrapping_add(sign_extended(scaled_level_script_state))
+    let listed = read_word(mut m, entry)
+    m.flags_add(wide_level_script_state, wide_level_script_state)
+    m.flags_move(listed)
+    m.cpu.d[0].set_long(scaled_level_script_state.to_u32())
+    m.cpu.d[1].set_word(listed)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 28 + 112 + 28 + 98)
+    if listed == 0 {
+        m.charge(56)
+        m.sync(0x01CE60)?
+        let size_a = object_slot.SIZE_A.read(mut m, player)
+        let x = player_object_layout.X.read(mut m, player)
+        let at_a2 = sign_extended(size_a)
+        let place_20 = at_a2.wrapping_add(0x20)
+        let word_20 = read_word(mut m, place_20)
+        m.flags_cmp(x, word_20)
+        m.cpu.d[1].set_word(x)
+        m.cpu.a[2].set_long(at_a2)
+        m.charge(84 + 84 + 84)
+        if x.to_i16() > word_20.to_i16() {
+            m.charge(70)
+            return player_scripted_face_left(mut m)?
+        }
+        m.charge(56 + 70)
+        return player_scripted_face_right(mut m)?
+    }
+    let x = player_object_layout.X.read(mut m, player)
+    m.flags_cmp(listed, x)
+    m.charge(70 + 84)
+    if listed.to_i16() >= x.to_i16() {
+        m.charge(56)
+        return player_scripted_face_right(mut m)?
+    }
+    let entry = at_a1.wrapping_add(sign_extended(scaled_level_script_state)).wrapping_add(2)
+    let listed = read_word(mut m, entry)
+    m.flags_cmp(listed, x)
+    m.cpu.d[1].set_word(listed)
+    m.charge(70 + 98 + 84)
+    if listed.to_i16() <= x.to_i16() {
+        m.charge(56)
+        return player_scripted_face_left(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x01CE9A)?
+    let health = player_object_layout.HEALTH.read(mut m, player)
+    m.flags_cmp(health, 4)
+    m.charge(112)
+    if health != 4 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let entry = at_a1.wrapping_add(sign_extended(scaled_level_script_state)).wrapping_add(4)
+    let listed = read_word(mut m, entry)
+    m.flags_move(listed)
+    m.cpu.d[1].set_word(listed)
+    m.charge(56 + 98)
+    if listed == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x01CEAE)?
+    let new_left_in_d0 = m.cpu.d[0].word() & 3
+    let entry = LEVEL_SCRIPT_STATE_BY_INDEX_01CE4A.wrapping_add(sign_extended(new_left_in_d0))
+    let listed = read_byte(mut m, entry)
+    LEVEL_SCRIPT_STATE.write(mut m, listed)
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.cpu.d[1].set_byte(listed)
+    m.flags_move(listed)
+    m.charge(56 + 98 + 112 + 112)
+    m.rts()
+}

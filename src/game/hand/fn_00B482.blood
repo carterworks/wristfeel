@@ -1,0 +1,37 @@
+namespace game
+
+pub fn scene_17_script_wait_for_player_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B482)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.charge(112)
+    if x.to_i16() >= 0x02E0 {
+        let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+        LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+        m.flags_add(level_script_step, 1)
+        m.charge(56 + 112 + 126)
+        m.call(code.PALETTE_LINE3_LOAD_INITIAL, 0x00B492)?
+        m.cpu.d[0].set_byte(0x0D)
+        m.flags_move(0x0Du8)
+        m.charge(56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x00B49C)?
+    } else {
+        m.flags_cmp(x, 0x02E0)
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 126)
+    m.call(code.CAMERA_UPDATE_PLAYER, 0x00B4A4)?
+    let x = level_object.X.read(mut m, m.cpu.a[1].long())
+    write_word(mut m, PLANE_B_X.address, x)
+    m.cpu.d[0].set_word(0x10)
+    m.flags_move(0x10u16)
+    m.charge(140 + 56 + 126)
+    m.call(code.PLANE_B_SCROLL_BY_CAMERA_RATIO, 0x00B4B2)?
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    object_slot.STATE_SCRATCH.write(mut m, at_a1, x)
+    m.flags_move(x)
+    m.charge(140 + 112)
+    m.rts()
+}

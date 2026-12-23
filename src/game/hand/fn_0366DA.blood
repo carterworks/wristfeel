@@ -1,0 +1,34 @@
+namespace game
+
+pub fn routine_6a8_companion_shared_state_08_lift_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0366DA)?
+
+    let object = m.cpu.a[0].long()
+    let bit = m.cpu.d[7].byte() & 31
+    let mask = 1u32 << bit
+    let passed_d6 = m.cpu.d[6].long()
+    let bit_clocks = if bit > 15 { 14 } else { 0 }
+    let new_passed_d6 = passed_d6 | mask
+    m.cpu.z.set(passed_d6 & mask == 0)
+    m.cpu.d[6].set_long(new_passed_d6)
+    m.charge(70 + 42 + bit_clocks)
+    if passed_d6 & mask != 0 {
+        m.charge(70)
+        return routine_6a8_lift_step(mut m)?
+    }
+    COMPANION_SHARED_STATE.write(mut m, new_passed_d6)
+    SIDE_PART_RIGHT_OBJECT.write(mut m, 0x1000)
+    object_slot.TIMER_LIMIT.write(mut m, object, 0x1000)
+    object_slot.DELAY_FRAMES.write(mut m, object, 0x1E)
+    level_object.SUBSTATE.write(mut m, object, 0)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.flags_cmp(facing, 4)
+    m.charge(84 + 112 + 112 + 112 + 112 + 112 + 112)
+    if facing != 4 {
+        m.charge(70)
+        return routine_6a8_lift_step(mut m)?
+    }
+    m.charge(84 + 126)
+    m.call(0x036F5A, 0x036798)?
+    routine_6a8_lift_step(mut m)?
+}

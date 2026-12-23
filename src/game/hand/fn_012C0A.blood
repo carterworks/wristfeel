@@ -1,0 +1,11 @@
+namespace game
+
+pub fn scene_14_set_object_limit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012C0A)?
+
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    m.cpu.d[0].set_byte(level_script_step)
+    m.flags_move(level_script_step)
+    m.charge(84)
+    m.jump(code.GAMEPLAY_B_SET_OBJECT_LIMIT_X_MIN_1828_ON_STEP_0_OR_3, 0x012C0A)
+}

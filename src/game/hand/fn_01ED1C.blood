@@ -1,0 +1,49 @@
+namespace game
+
+pub fn routine_24_slot_6c_pull_arms_in_after_miss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01ED1C)?
+
+    let player = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x01932A)?
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.charge(140)
+    if state & 0x80 != 0 {
+        m.charge(70)
+        return player_state_pull_arms_in_after_miss(mut m)?
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFD)
+    write_long(mut m, object_slot.VELOCITY_X.of(player), 0)
+    player_object_layout.GROUND_SPEED.write(mut m, player, 0)
+    write_word(mut m, player_object_layout.STATE_FRAMES.of(player), 0)
+    let place_5C = player.wrapping_add(0x5C)
+    write_word(mut m, place_5C, 0)
+    player_object_layout.TERRAIN.write(mut m, player, 1)
+    m.flags_move(1u8)
+    m.charge(56 + 140 + 168 + 112 + 112 + 112 + 112 + 126)
+    m.call(code.OBJECT_FACING_FROM_ANGLE, 0x019356)?
+    let player = m.cpu.a[0].long()
+    let status = player_object_layout.STATUS.read(mut m, player)
+    player_object_layout.STATUS.write(mut m, player, status & 0xFD)
+    m.charge(140)
+    if status & 2 == 0 {
+        m.charge(70)
+        return player_state_pull_arms_in_after_miss(mut m)?
+    }
+    let next = player_object_layout.NEXT.read(mut m, player)
+    m.charge(56 + 84)
+    if next == 0 {
+        m.charge(70)
+        return player_state_pull_arms_in_after_miss(mut m)?
+    }
+    let at_a1 = sign_extended(next)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, at_a1)
+    level_object.TOUCH_FLAGS.write(mut m, at_a1, touch_flags & 0xFD)
+    let place_63 = player.wrapping_add(0x63)
+    write_byte(mut m, place_63, 0)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(56 + 84 + 140 + 112)
+    player_state_pull_arms_in_after_miss(mut m)?
+}

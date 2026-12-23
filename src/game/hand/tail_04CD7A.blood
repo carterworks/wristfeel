@@ -1,0 +1,43 @@
+namespace game
+
+priv const SIZE_PAIRS_04CD7A: u32 = 0x04CDA8
+
+pub fn routine_688_draw_tiles_for_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04CD7A)?
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    let scaled_frame = frame.to_u16() << 2
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.refresh_skip(28 + 84 + 28 + 28 + 84 + 84 + 84 + 28 + 56 + 28 + 224)
+    m.push(SIZE_PAIRS_04CD7A.wrapping_add(sign_extended(scaled_frame)))
+    m.push(m.cpu.d[6].long())
+    m.cpu.d[2].set_word(y.wrapping_sub(8))
+    m.push(m.cpu.d[2].long())
+    m.cpu.d[1].set_word(x)
+    m.push(m.cpu.d[1].long())
+    m.cpu.d[0].set_long(scaled_frame.to_u32())
+    m.cpu.d[5].set_long(0)
+    m.cpu.d[7].set_word(1)
+    m.cpu.a[2].set_long(SIZE_PAIRS_04CD7A.wrapping_add(sign_extended(scaled_frame)))
+    m.flags_sub(y, 8)
+    m.flags_move(0u32)
+    m.charge(28 + 84 + 28 + 28 + 84 + 84 + 84 + 28 + 56 + 28 + 224 + 56 + 140)
+    m.call(code.TILEMAP_WRITE_ROW, 0x04CDA2)?
+    m.refresh_skip(224)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let next = at_a7.wrapping_add(4)
+    let saved_2 = read_long(mut m, next)
+    let next_2 = next.wrapping_add(4)
+    let saved_3 = read_long(mut m, next_2)
+    let next = next_2.wrapping_add(4)
+    let saved_4 = read_long(mut m, next)
+    m.cpu.d[1].set_long(saved)
+    m.cpu.d[2].set_long(saved_2)
+    m.cpu.d[6].set_long(saved_3)
+    m.cpu.a[2].set_long(saved_4)
+    m.cpu.a[7].set_long(next.wrapping_add(4))
+    m.charge(224 + 84 + 112)
+    m.rts()
+}

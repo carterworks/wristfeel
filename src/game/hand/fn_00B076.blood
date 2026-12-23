@@ -1,0 +1,23 @@
+namespace game
+
+pub fn scene_12_script_step_08_wait_until_boss_done(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B076)?
+
+    let release_wait_flag = RELEASE_WAIT_FLAG.read(mut m)
+    m.charge(70 + 112)
+    if release_wait_flag != 1 {
+        m.charge(70 + 70)
+        return scene_script_hold_camera(mut m)?
+    }
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+    let vram_addr_saved = VRAM_ADDR_SAVED.read(mut m)
+    write_long(mut m, OBJECT_LIMIT_X_MIN.address, vram_addr_saved)
+    m.cpu.d[0].set_long(vram_addr_saved)
+    m.flags_add(level_script_step, 1)
+    m.flags_move(vram_addr_saved)
+    m.charge(56 + 112 + 112 + 112 + 126)
+    m.call(code.LEVEL_SCROLL_STATE_INIT, 0x00B0F0)?
+    m.charge(70)
+    scene_script_hold_camera(mut m)?
+}

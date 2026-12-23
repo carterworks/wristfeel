@@ -1,0 +1,13 @@
+namespace game
+
+pub fn player_reach_tile_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01670E)?
+
+    let new_passed_d5 = m.cpu.d[5].word() & 0xFF
+    let scaled_passed_d5 = new_passed_d5 << 1
+    let scaled_passed_d5_2 = scaled_passed_d5 << 1
+    m.cpu.d[0].set_word(scaled_passed_d5_2)
+    m.flags_add(scaled_passed_d5, scaled_passed_d5)
+    m.charge(28 + 56 + 28 + 28 + 98)
+    m.jump(code.PLAYER_REACH_TILE_DISPATCH_SLOT_00_BOUNCE_OFF.wrapping_add(sign_extended(scaled_passed_d5_2)), 0x016718)
+}

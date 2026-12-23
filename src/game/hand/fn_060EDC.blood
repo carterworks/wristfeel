@@ -1,0 +1,33 @@
+namespace game
+
+priv const TIMER_LIMIT_BY_SCENE_LOADED_ID: u32 = 0x060F14
+
+pub fn level_object_slot_49_choose_page(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x060EDC)?
+
+    let object = m.cpu.a[0].long()
+    let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+    let entry = TIMER_LIMIT_BY_SCENE_LOADED_ID.wrapping_add(sign_extended(scene_loaded_id.to_u16()))
+    let listed = read_byte(mut m, entry)
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), listed)
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    m.cpu.d[0].set_long(scene_loaded_id.to_u32())
+    m.charge(28 + 84 + 154 + 112)
+    if timer_limit == 0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(84 + 112)
+    if timer_limit != 8 {
+        level_object.STATE.write(mut m, object, 8)
+        m.flags_move(8u8)
+        m.charge(84 + 112 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.flags_move(0x0Cu8)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

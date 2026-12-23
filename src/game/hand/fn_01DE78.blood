@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_24_interaction_mode_2c_mark_flag_and_enter_state_17(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01DE78)?
+
+    player_object_layout.STATE.write(mut m, m.cpu.a[0].long(), 0x17)
+    let level_flags = read_byte(mut m, LEVEL_FLAGS.address)
+    write_byte(mut m, LEVEL_FLAGS.address, level_flags | 0x20)
+    m.flags_move(0x17u8)
+    m.cpu.z.set(level_flags & 0x20 == 0)
+    m.charge(70 + 112 + 140 + 70)
+    player_grab_animate(mut m)?
+}

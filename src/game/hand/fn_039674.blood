@@ -1,0 +1,74 @@
+namespace game
+
+pub fn routine_4c8_state_30_arm_circle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x039674)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_1C = at_a2.wrapping_add(0x1C)
+    let byte_1C = read_byte(mut m, place_1C)
+    m.flags_move(byte_1C)
+    m.cpu.d[0].set_long(byte_1C.to_u32())
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(70 + 84 + 28 + 84)
+    if byte_1C != 0 {
+        m.charge(84)
+        m.sync(0x039E64)?
+        let place_1C = at_a2.wrapping_add(0x1C)
+        let byte_1C = read_byte(mut m, place_1C)
+        m.charge(112)
+        if byte_1C & 4 != 0 {
+            let state = level_object.STATE.read(mut m, object)
+            level_object.STATE.write(mut m, object, state.wrapping_add(4))
+            object_slot.VELOCITY_X.write(mut m, object, 0x0100)
+            object_slot.VELOCITY_Y.write(mut m, object, 0xFE00)
+            let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+            level_object.X.write(mut m, object, timer_limit)
+            let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+            level_object.Y.write(mut m, object, countdown_reload)
+            write_byte(mut m, object_slot.COUNTDOWN.of(object), 0xC0)
+            object_slot.FRAME.write(mut m, object, 3)
+            m.flags_add(state, 4)
+            m.flags_move(3u8)
+            m.charge(70 + 112 + 112 + 112 + 140 + 140 + 112 + 112 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039F3A)
+        }
+        m.cpu.z.set(byte_1C & 4 == 0)
+        m.charge(84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x039E6E)?
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.cpu.a[2].set_long(sign_extended(sprite_record))
+    m.charge(84 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.charge(70)
+        return routine_4c8_arm_circle_step(mut m)?
+    }
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    m.flags_sub(blink_mask, 1)
+    m.charge(56 + 84)
+    if difficulty_level == 0 {
+        let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
+        m.charge(70 + 112)
+        if countdown == 0x78 {
+            m.charge(84)
+            return routine_4c8_arm_circle_end(mut m)?
+        }
+        m.charge(70)
+        return routine_4c8_arm_circle_step(mut m)?
+    }
+    let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
+    m.charge(84 + 112)
+    if countdown != 0x48 {
+        m.charge(70)
+        return routine_4c8_arm_circle_step(mut m)?
+    }
+    m.charge(84 + 70)
+    routine_4c8_arm_circle_end(mut m)?
+}

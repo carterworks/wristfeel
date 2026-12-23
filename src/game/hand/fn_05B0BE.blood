@@ -1,0 +1,30 @@
+namespace game
+
+pub fn level_object_slot_15_state_04_flicker_away(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B0BE)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(2)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 2)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() < 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x05B112)
+    }
+    m.charge(56)
+    m.sync(0x05B102)?
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0xFF
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(new_random_value, blink_mask)
+    m.cpu.d[0].set_word(new_random_value)
+    m.charge(84 + 56 + 84)
+    if new_random_value.to_i16() >= blink_mask.to_i16() {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    level_object_slot_15_follow_flickering(mut m)?
+}

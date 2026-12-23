@@ -1,0 +1,49 @@
+namespace game
+
+pub fn scene_17_script_step_14_raise_level_quickly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B476)?
+
+    let kill_line_falls_alone = read_word(mut m, KILL_LINE_FALLS_ALONE.address)
+    m.cpu.d[2].set_word(kill_line_falls_alone)
+    m.charge(70 + 84 + 56)
+    if kill_line_falls_alone.to_i16() >= 0x0500 {
+        let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+        LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+        m.cpu.d[0].set_byte(0xA4)
+        m.flags_add(level_script_step, 1)
+        m.flags_move(0xA4u8)
+        m.charge(56 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x00B5AA)?
+        OBJECT_LIMIT_Y_MIN.write(mut m, 0x10)
+        let is_pal = IS_PAL.read(mut m)
+        m.flags_move(is_pal)
+        m.charge(112 + 84)
+        if is_pal == 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        OBJECT_LIMIT_Y_MIN.write(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let kill_line_falls_alone = read_long(mut m, KILL_LINE_FALLS_ALONE.address)
+    let level_effect_y_velocity = LEVEL_EFFECT_Y_VELOCITY.read(mut m)
+    let new_level_effect_y_velocity = level_effect_y_velocity.wrapping_add(0x10)
+    LEVEL_EFFECT_Y_VELOCITY.write(mut m, new_level_effect_y_velocity)
+    let extended_level_effect_y_velocity = new_level_effect_y_velocity.to_i16().to_u32()
+    m.cpu.d[2].set_long(kill_line_falls_alone)
+    m.cpu.d[4].set_long(extended_level_effect_y_velocity)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.flags_add(level_effect_y_velocity, 0x10)
+    m.flags_move(extended_level_effect_y_velocity)
+    m.charge(70 + 56 + 112 + 84 + 56 + 84 + 28)
+    m.sync(0x00B5D4)?
+    let scaled_level_effect_y_velocity = extended_level_effect_y_velocity << 8
+    let new_kill_line_falls_alone = kill_line_falls_alone.wrapping_add(scaled_level_effect_y_velocity)
+    write_long(mut m, KILL_LINE_FALLS_ALONE.address, new_kill_line_falls_alone)
+    m.cpu.d[2].set_long(new_kill_line_falls_alone)
+    m.cpu.d[4].set_long(scaled_level_effect_y_velocity)
+    m.charge(56 + 112 + 56 + 112)
+    scene_17_script_scroll_plane_a(mut m)?
+}

@@ -1,0 +1,14 @@
+namespace game
+
+pub fn routine_300_sweep_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04EEC4)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0x800000)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_add(substate, 4)
+    m.charge(168 + 112 + 112)
+    routine_300_sweep(mut m)?
+}

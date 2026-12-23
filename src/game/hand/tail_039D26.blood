@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_4c8_arm_rest(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, object)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, y)
+    object_slot.FRAME.write(mut m, object, 2)
+    m.flags_move(2u8)
+    m.charge(140 + 140 + 70 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039C9C)
+}

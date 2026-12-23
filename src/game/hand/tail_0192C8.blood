@@ -1,0 +1,58 @@
+namespace game
+
+priv const ANIMATIONS_0192C8: u32 = 0x01EF72
+
+pub fn player_defeated_fall_after_spin(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_0192C8)
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE_WITH_TURN, 0x0192D4)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x0192DA)?
+    let player = m.cpu.a[0].long()
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, player)
+    let new_frame_index = frame_index.wrapping_add(0xFE)
+    m.cpu.d[0].set_long(0xFFFF_FFFE)
+    m.flags_add(0xFEu8, frame_index)
+    m.cpu.d[0].set_byte(new_frame_index)
+    m.charge(28 + 84)
+    if new_frame_index.to_i8() >= 0 {
+        m.flags_cmp(new_frame_index, 3)
+        m.charge(56 + 56)
+        if new_frame_index <= 3 {
+            m.charge(56 + 126)
+            m.call(code.FALL_WITH_SPEED_CAP, 0x0192EC)?
+            m.charge(126)
+            m.call(code.OBJECT_APPLY_LIMITS, 0x0192F0)?
+            let player_2 = m.cpu.a[0].long()
+            let flags = object_slot.FLAGS.read(mut m, player_2)
+            object_slot.FLAGS.write(mut m, player_2, flags & 0xFB)
+            m.cpu.z.set(flags & 4 == 0)
+            m.charge(140)
+            if flags & 4 == 0 {
+                m.charge(56 + 112)
+                return m.rts()
+            }
+            player_object_layout.SUBSTATE.write(mut m, player_2, 0x14)
+            LEVEL_END_STAGE.write(mut m, 0)
+            m.flags_move(0u8)
+            m.charge(70 + 112 + 140 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(140)
+    if flags & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    player_object_layout.SUBSTATE.write(mut m, player, 0x14)
+    LEVEL_END_STAGE.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 140 + 112)
+    m.rts()
+}

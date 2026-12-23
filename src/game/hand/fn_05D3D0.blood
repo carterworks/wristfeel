@@ -1,0 +1,79 @@
+namespace game
+
+pub fn level_object_slot_19_state_08_upload_tiles(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05D3D0)?
+
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.cpu.d[0].set_long(timer_limit.to_u32())
+    m.cpu.d[1].set_word(timer_limit)
+    m.cpu.a[1].set_long(short_address(DMA_QUEUE))
+    m.charge(70 + 56 + 28 + 84 + 28 + 56)
+    if timer_limit.to_i16() > 0x64 {
+        m.cpu.d[1].set_long(0x64)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let new_timer_limit = timer_limit.wrapping_sub(m.cpu.d[1].word())
+    object_slot.TIMER_LIMIT.write(mut m, object, new_timer_limit)
+    m.cpu.d[0].set_long(new_timer_limit.to_u32())
+    m.charge(28 + 84)
+    if new_timer_limit == 0 {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let scaled = m.cpu.d[1].word() << 5
+    let shifted_scaled = (scaled.to_i16() >> 1).to_u16()
+    m.cpu.d[0].set_long(shifted_scaled.to_u32())
+    m.cpu.d[1].set_word(scaled)
+    m.flags_move(shifted_scaled)
+    m.cpu.c.set(scaled & 1 != 0)
+    m.cpu.x.set(scaled & 1 != 0)
+    m.charge(42 + 70 + 28 + 42 + 14)
+    m.sync(0x05D460)?
+    let scaled_scaled = shifted_scaled.to_u32() << 8
+    m.cpu.d[0].set_long(scaled_scaled)
+    m.cpu.d[0].set_word(scaled_scaled.to_u16() >> 8)
+    let scaled_2 = m.cpu.d[0].long()
+    let swapped = scaled_2 << 16 | scaled_2 >> 16
+    let new_swapped = swapped | 0x9300_9400
+    write_long(mut m, level_object.SLOT_COLUMN.of(DMA_QUEUE), new_swapped)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.cpu.d[0].set_long(new_swapped)
+    let new_countdown_reload = countdown_reload.wrapping_add(scaled)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, new_countdown_reload)
+    m.cpu.d[0].set_word(countdown_reload)
+    m.cpu.d[2].set_word(new_countdown_reload)
+    m.flags_add(countdown_reload, scaled)
+    m.flags_move(new_countdown_reload)
+    m.charge(56 + 112 + 42 + 112 + 28 + 112 + 112 + 84 + 28 + 28 + 84 + 140)
+    m.call(code.VDP_ADDRESS_COMMAND, 0x05D482)?
+    let object = m.cpu.a[0].long()
+    let left_in_d0 = m.cpu.d[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    write_long(mut m, object_slot.SIZE_A.of(at_a1), left_in_d0)
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let left_in_d1 = m.cpu.d[1].word()
+    let new_countdown = countdown.wrapping_add(left_in_d1)
+    object_slot.COUNTDOWN.write(mut m, object, new_countdown)
+    let new_countdown_2 = countdown.to_u32() | 0xFF0000
+    m.cpu.d[0].set_long(new_countdown_2)
+    m.cpu.d[2].set_word(new_countdown)
+    m.flags_add(countdown, left_in_d1)
+    m.flags_move(new_countdown_2)
+    m.charge(112 + 28 + 84 + 28 + 28 + 84 + 112 + 140)
+    m.call(code.DMA_SOURCE_REGISTERS, 0x05D4A0)?
+    let object = m.cpu.a[0].long()
+    let dma_queue_place = DMA_QUEUE + 0x0C
+    let dma_queue_0C = read_byte(mut m, dma_queue_place)
+    write_byte(mut m, dma_queue_place, dma_queue_0C | 1)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_sub(1))
+    m.flags_sub(blink_mask, 1)
+    m.charge(140 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,39 @@
+namespace game
+
+priv const LISTED_BY_KILL_LINE_RETREATS: u32 = 0x03D1D4
+priv const LISTED_BY_KILL_LINE_RETREATS_2: u32 = 0x03D1D6
+
+pub fn routine_5d8_cycle_colours_every_4_frames(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D1A4)?
+
+    let object = m.cpu.a[0].long()
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x3F
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter != 0 {
+        m.flags_move(new_frame_counter)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let kill_line_retreats = read_word(mut m, KILL_LINE_RETREATS.address)
+    write_word(mut m, KILL_LINE_RETREATS.address, kill_line_retreats.wrapping_add(1))
+    let kill_line_retreats = read_word(mut m, KILL_LINE_RETREATS.address)
+    write_word(mut m, KILL_LINE_RETREATS.address, kill_line_retreats & 3)
+    let kill_line_retreats = read_word(mut m, KILL_LINE_RETREATS.address)
+    let scaled_kill_line_retreats = kill_line_retreats << 2
+    let entry = LISTED_BY_KILL_LINE_RETREATS.wrapping_add(sign_extended(scaled_kill_line_retreats))
+    let listed = read_word(mut m, entry)
+    let x = level_object.X.read(mut m, object)
+    let entry = LISTED_BY_KILL_LINE_RETREATS_2.wrapping_add(sign_extended(scaled_kill_line_retreats))
+    let listed_2 = read_word(mut m, entry)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[0].set_word(scaled_kill_line_retreats)
+    m.cpu.d[5].set_word(listed.wrapping_add(x))
+    m.cpu.d[6].set_word(listed_2.wrapping_add(y))
+    m.flags_add(listed_2, y)
+    m.charge(56 + 112 + 140 + 84 + 42 + 28 + 98 + 84 + 98 + 84 + 126)
+    m.call(0x03EE0C, 0x03D1D2)?
+    m.charge(112)
+    m.rts()
+}

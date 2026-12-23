@@ -1,0 +1,48 @@
+namespace game
+
+pub fn routine_4c8_check_player_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x039A30)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 1 == 0 {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+        INTERACTION_FLAGS.write(mut m, 0x010001)
+        m.charge(56 + 112 + 196 + 70)
+    } else {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 6)
+        INTERACTION_FLAGS.write(mut m, 0x010001)
+        m.charge(70 + 112 + 196)
+    }
+    ACTION_REPEAT_COUNT.write(mut m, 1)
+    player_object_layout.ENABLED.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(140 + 112 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x039A70)?
+    let object = m.cpu.a[0].long()
+    let terrain_offset = object_slot.TERRAIN_OFFSET.read(mut m, object)
+    m.charge(112)
+    if terrain_offset != 2 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    let action = object_slot.ACTION.read(mut m, object)
+    m.flags_move(action)
+    m.charge(56 + 112 + 84)
+    if action != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_byte(0x5E)
+    m.flags_move(0x5Eu8)
+    m.charge(70 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x039A90)?
+    m.cpu.d[0].set_long(0)
+    m.flags_move(0u32)
+    m.charge(28 + 112)
+    m.rts()
+}

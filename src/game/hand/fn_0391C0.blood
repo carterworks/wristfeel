@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_4b8_state_0c_hold_player_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0391C0)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let player_object_place = PLAYER_OBJECT + 2
+    let player_object_02 = read_byte(mut m, player_object_place)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_byte(player_object_02)
+    let new_player_object = m.cpu.d[0].word() & 0x80
+    m.cpu.d[1].set_byte(flags)
+    let new_flags = m.cpu.d[1].word() & 0x80
+    m.flags_add(state, 4)
+    m.cpu.d[0].set_word(new_player_object)
+    m.cpu.d[1].set_word(new_flags)
+    m.charge(70 + 112 + 84 + 84 + 56 + 56 + 28)
+    if new_flags == new_player_object {
+        write_byte(mut m, object_slot.TIMER_LIMIT.of(object), 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112)
+        return routine_4b8_hold_player(mut m)?
+    }
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), 1)
+    m.flags_move(1u8)
+    m.charge(56 + 112 + 70)
+    routine_4b8_hold_player(mut m)?
+}

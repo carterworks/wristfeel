@@ -1,0 +1,102 @@
+namespace game
+
+pub fn routine_3b0_state_08_wait_for_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04FD74)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+        INTERACTION_FLAGS.write(mut m, 0x010001)
+        m.flags_move(0x010001u32)
+        m.charge(56 + 112 + 196 + 70)
+    } else {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 6)
+        INTERACTION_FLAGS.write(mut m, 0x010001)
+        m.flags_move(0x010001u32)
+        m.charge(70 + 112 + 196)
+    }
+    m.charge(140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x04FF3C)?
+    let object = m.cpu.a[0].long()
+    let terrain_offset = object_slot.TERRAIN_OFFSET.read(mut m, object)
+    m.flags_cmp(terrain_offset, 2)
+    m.charge(112)
+    if terrain_offset != 2 {
+        let password_flags = PASSWORD_FLAGS.read(mut m)
+        m.cpu.z.set(password_flags & 8 == 0)
+        m.charge(70 + 112)
+        if password_flags & 8 == 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(56 + 140)
+        m.call(code.OBJECT_DRAW_LIST_ADD, 0x04FFA2)?
+        m.charge(112)
+        return m.rts()
+    }
+    let scene_id = SCENE_ID.read(mut m)
+    m.flags_cmp(scene_id, 0x15)
+    m.cpu.d[0].set_long(scene_id.to_u32())
+    m.charge(56 + 28 + 84 + 56)
+    if scene_id.to_i8() >= 0x15 {
+        m.cpu.d[0].set_long(0x10)
+        m.flags_move(0x10u32)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04FF52)?
+    let dividend = m.cpu.d[0].long()
+    let divide_clocks = 7 * divu_cycles(dividend, 3)
+    let quotient = dividend / 3
+    if quotient <= 0xFFFF {
+        m.cpu.d[0].set_long(quotient | dividend % 3 << 16)
+        m.flags_move(quotient.to_u16())
+        m.refresh_skip(divide_clocks)
+    } else {
+        m.cpu.v.set(true)
+    }
+    let value = m.cpu.d[0].long()
+    m.cpu.d[1].set_long(value)
+    m.flags_move(value)
+    m.charge(divide_clocks + 28 + 28)
+    m.sync(0x04FF58)?
+    let value_2 = m.cpu.d[0].word()
+    let multiply_clocks = 7 * mulu_extra_cycles(2)
+    let product = value_2.to_u32() * 2
+    let swapped = value << 16 | value >> 16
+    let wide_swapped = swapped.to_u16()
+    let wide_product = product.to_u16()
+    let new_product = wide_product.wrapping_add(wide_swapped)
+    m.cpu.d[0].set_long(product)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.cpu.d[1].set_long(swapped)
+    let bit = timer_limit.to_u8() & 7
+    let mask = 1u8 << bit
+    let entry = short_address(TREASURE_FLAGS).wrapping_add(sign_extended(new_product))
+    let listed_treasure_flags = read_byte(mut m, entry)
+    write_byte(mut m, entry, listed_treasure_flags | mask)
+    m.cpu.d[0].set_word(new_product)
+    m.cpu.d[0].set_byte(0x5A)
+    m.cpu.d[1].set_word(timer_limit)
+    m.cpu.a[2].set_long(short_address(TREASURE_FLAGS))
+    m.flags_add(wide_product, wide_swapped)
+    m.flags_move(0x5Au8)
+    m.charge(294 + multiply_clocks + 28 + 28 + 56 + 84 + 126 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x04FF76)?
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x21)
+    m.flags_move(0x21u16)
+    m.charge(140 + 112 + 126)
+    m.call(0x04FFA4, 0x04FF86)?
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, m.cpu.a[0].long())
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, 0xFFFF)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0xFFFFu16)
+    m.charge(84 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x04FF8E)
+}

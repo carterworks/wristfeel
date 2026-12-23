@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_2a8_rise_until_y_88(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.charge(112)
+    if y.to_i16() <= 0x88 {
+        level_object.STATE.write(mut m, object, 0x0C)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010101)
+    m.flags_move(0x010101u32)
+    m.charge(196 + 70)
+    object_animate_move_and_touch(mut m)?
+}

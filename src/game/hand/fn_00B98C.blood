@@ -1,0 +1,51 @@
+namespace game
+
+pub fn plane_b_scroll_by_camera_ratio(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B98C)?
+
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let extended_camera_y = camera_y.to_i16().to_u32()
+    let scaled_camera_y = extended_camera_y << 4
+    m.cpu.d[7].set_long(scaled_camera_y)
+    m.flags_move(scaled_camera_y)
+    m.cpu.c.set(extended_camera_y >> 28 & 1 != 0)
+    m.cpu.v.set(scaled_camera_y.to_i32() >> 4 != extended_camera_y.to_i32())
+    m.cpu.x.set(extended_camera_y >> 28 & 1 != 0)
+    m.charge(28 + 84 + 28 + 56 + 56)
+    m.sync(0x00B996)?
+    let divisor = m.cpu.d[0].word()
+    let divide_clocks = 7 * divs_cycles(scaled_camera_y, divisor)
+    if divisor != 0 {
+        if scaled_camera_y == 0x8000_0000 && divisor == 0xFFFF {
+            m.cpu.d[7].set_long(0)
+            m.flags_move(0u16)
+        } else {
+            let quotient = scaled_camera_y.to_i32() / divisor.to_i16().to_i32()
+            if quotient == quotient.to_i16().to_i32() {
+                m.cpu.d[7].set_long(quotient.to_u16().to_u32() | (scaled_camera_y.to_i32() % divisor.to_i16().to_i32()).to_u32() << 16)
+                m.flags_move(quotient.to_u16())
+            } else {
+                m.cpu.v.set(true)
+            }
+        }
+        m.refresh_skip(divide_clocks)
+    } else {
+        m.divide_by_zero(0x00B996)
+    }
+    m.charge(divide_clocks)
+    m.sync(0x00B998)?
+    write_word(mut m, PLANE_B_Y.address, m.cpu.d[7].word())
+    m.cpu.d[0].set_word(0xE000)
+    m.cpu.a[1].set_long(short_address(PLANE_B_MAX_X.address))
+    m.cpu.a[3].set_long(short_address(PLANE_B_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_B_COLUMN_REQUEST))
+    m.flags_move(0xE000u16)
+    m.charge(84 + 56 + 56 + 56 + 56 + 126)
+    m.call(code.PLANE_SCROLL_UPDATE, 0x00B9B0)?
+    let at_a1 = m.cpu.a[1].long()
+    let y = level_object.Y.read(mut m, at_a1)
+    object_slot.STATUS.write(mut m, at_a1, y)
+    m.flags_move(y)
+    m.charge(140 + 112)
+    m.rts()
+}

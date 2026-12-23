@@ -1,0 +1,14 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_044BD8: u32 = 0x1E610E
+priv const SPRITE_ART_044BD8: u32 = 0x1C05BC
+
+pub fn routine_394_set_attr_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.d[2].set_long(SPRITE_ART_044BD8)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_044BD8)
+    m.flags_move(SPRITE_ART_044BD8)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x044BEA)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x044BEA)
+}

@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_3cc_state_04_wait_for_scroll(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04BED6)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let x = level_object.X.read(mut m, at_a1)
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    m.cpu.d[0].set_long(8)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[3].set_word(x)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 84 + 84 + 28 + 28 + 84)
+    if timer_limit != 0 {
+        m.cpu.d[0].set_long(negated(m.cpu.d[0].word()).to_u32())
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let negative = m.cpu.d[0].word()
+    let new_x = x.wrapping_add(negative) & 0x0F
+    m.cpu.d[1].set_word(new_x)
+    m.charge(28 + 56)
+    if new_x != 0 {
+        m.flags_add(x, negative)
+        m.flags_move(new_x)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    level_object.X.write(mut m, object, x)
+    m.flags_add(state, 4)
+    m.flags_move(x)
+    m.charge(56 + 112 + 140 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04BF36)
+}

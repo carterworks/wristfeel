@@ -1,0 +1,18 @@
+namespace game
+
+priv const ANIMATIONS_04CA76: u32 = 0x04CCF2
+priv const SPRITE_ATTRIBUTES_04CA76: u32 = 0x1ED32C
+priv const SPRITE_ART_04CA76: u32 = 0x1C743C
+
+pub fn object_animate_with_attributes(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04CA76)?
+
+    m.cpu.a[1].set_long(ANIMATIONS_04CA76)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04CA82)?
+    m.cpu.d[2].set_long(SPRITE_ART_04CA76)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_04CA76)
+    m.flags_move(SPRITE_ART_04CA76)
+    m.charge(84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x04CA8E)
+}

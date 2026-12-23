@@ -1,0 +1,12 @@
+namespace game
+
+pub fn routine_28_pick_frame_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.GRID_SLOT_PICK_FRAME, 0x016850)?
+    m.charge(140)
+    m.call(code.DMA_UPLOAD_A_REQUEST, 0x016856)?
+    m.charge(140)
+    m.call(code.OBJECT_DRAW_LIST_ADD, 0x01685C)?
+    m.charge(112)
+    m.rts()
+}

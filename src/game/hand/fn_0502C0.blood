@@ -1,0 +1,36 @@
+namespace game
+
+priv const SIZE_PAIRS_0502C0: u32 = 0x3B10
+
+pub fn routine_3f8_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0502C0)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.MAPPING.write(mut m, object, 4)
+    m.cpu.a[1].set_long(SIZE_PAIRS_0502C0)
+    m.flags_add(state, 4)
+    m.flags_move(4u8)
+    m.charge(112 + 112 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x0502D6)?
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    let x = m.cpu.d[1].long()
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_long(x << 16 | x >> 16)
+    m.cpu.d[1].set_word(y)
+    write_long(mut m, TARGET_POSITION_X.address, m.cpu.d[1].long())
+    player_action_state_layout.HIGH.write(mut m, PLAYER_ACTION_STATE.address, 0)
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    m.flags_move(state_scratch)
+    m.charge(112 + 84 + 28 + 84 + 140 + 112 + 84)
+    if state_scratch != 0 {
+        m.charge(70)
+        return m.jump(0x0502FA, 0x0502F6)
+    }
+    m.charge(56 + 112)
+    m.rts()
+}

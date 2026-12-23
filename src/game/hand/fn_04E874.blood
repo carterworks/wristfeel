@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_304_circle_on_floor_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E874)?
+
+    let object = m.cpu.a[0].long()
+    let frame_step_controller_object = FRAME_STEP_CONTROLLER_OBJECT.read(mut m)
+    let at_a1 = sign_extended(frame_step_controller_object)
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, object, y)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.cpu.d[0].set_word(timer_limit)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(timer_limit)
+    m.charge(56 + 56 + 140 + 140 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x04E890)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d1 = (m.cpu.d[1].word().to_i16() >> 2).to_u16()
+    let shifted_left_in_d2 = (m.cpu.d[2].word().to_i16() >> 5).to_u16()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(shifted_left_in_d1))
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(shifted_left_in_d2))
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.flags_add(y, shifted_left_in_d2)
+    m.cpu.d[1].set_word(shifted_left_in_d1)
+    m.cpu.d[2].set_word(shifted_left_in_d2)
+    m.charge(42 + 28 + 42 + 70 + 112 + 112 + 112)
+    if timer_limit.to_i16() >= 0x80 {
+        object_slot.LAYER.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    object_slot.LAYER.write(mut m, object, 2)
+    m.flags_move(2u8)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,52 @@
+namespace game
+
+priv const TILES_BY_FLAGS: u32 = 0xCC9C
+
+pub fn sprite_entry_tiles_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00CC5A)?
+
+    let sprite_entry_flags_place = SPRITE_ENTRY_FLAGS.address + 2
+    let sprite_entry_flags_02 = read_byte(mut m, sprite_entry_flags_place)
+    let new_sprite_entry_flags = sprite_entry_flags_02.wrapping_sub(1)
+    write_byte(mut m, sprite_entry_flags_place, new_sprite_entry_flags)
+    m.charge(112)
+    if new_sprite_entry_flags.to_i8() >= 0 {
+        m.flags_sub(sprite_entry_flags_02, 1)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let sprite_entry_flags_place = SPRITE_ENTRY_FLAGS.address + 2
+    write_byte(mut m, sprite_entry_flags_place, 2)
+    let sprite_entry_flags = read_byte(mut m, SPRITE_ENTRY_FLAGS.address)
+    let object_pointer_pair = read_byte(mut m, OBJECT_POINTER_PAIR.address)
+    write_byte(mut m, OBJECT_POINTER_PAIR.address, object_pointer_pair | 1)
+    let wide_sprite_entry_flags = sprite_entry_flags.to_u16()
+    let scaled_sprite_entry_flags = wide_sprite_entry_flags << 2
+    let at_a2 = TILES_BY_FLAGS
+    let entry = at_a2.wrapping_add(sign_extended(scaled_sprite_entry_flags))
+    let listed = read_long(mut m, entry)
+    m.cpu.d[0].set_long(listed)
+    m.cpu.d[2].set_long(scaled_sprite_entry_flags.to_u32())
+    m.cpu.a[1].set_long(short_address(SCROLL_EFFECT_TARGET.address))
+    m.cpu.a[2].set_long(at_a2)
+    m.cpu.x.set(wide_sprite_entry_flags >> 14 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(56 + 112 + 28 + 84 + 140 + 42 + 28 + 84 + 126 + 56 + 140)
+    m.call(code.DMA_SOURCE_REGISTERS, 0x00CC88)?
+    let sprite_entry_flags = read_byte(mut m, SPRITE_ENTRY_FLAGS.address)
+    let new_sprite_entry_flags = sprite_entry_flags.wrapping_add(1)
+    m.flags_add(sprite_entry_flags, 1)
+    m.cpu.d[2].set_byte(new_sprite_entry_flags)
+    m.charge(84 + 28 + 56)
+    if new_sprite_entry_flags.to_i8() < 2 {
+        write_byte(mut m, SPRITE_ENTRY_FLAGS.address, new_sprite_entry_flags)
+        m.flags_move(new_sprite_entry_flags)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    write_byte(mut m, SPRITE_ENTRY_FLAGS.address, 0)
+    m.cpu.d[2].set_long(0)
+    m.flags_move(0u8)
+    m.charge(56 + 28 + 84 + 112)
+    m.rts()
+}

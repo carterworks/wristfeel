@@ -1,0 +1,10 @@
+namespace game
+
+pub fn palette_clear(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006282)?
+
+    m.cpu.d[0].set_long(0x0F)
+    m.flags_move(0x0Fu32)
+    m.charge(28 + 70)
+    palette_clear_longs(mut m)?
+}

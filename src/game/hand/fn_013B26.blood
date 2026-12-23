@@ -1,0 +1,15 @@
+namespace game
+
+pub fn scene_27_palette_rotate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x013B26)?
+
+    TILE_ANIM_TIMER.write(mut m, 0x13)
+    m.cpu.d[0].set_word(0x13)
+    m.flags_move(0x13u16)
+    m.charge(56 + 84 + 126)
+    m.call(code.PALETTE_LINE1_ROTATE_COLOURS_9_15, 0x013B32)?
+    m.charge(126)
+    m.call(code.PALETTE_CYCLE_LINE0_COLOURS_11_12, 0x013B36)?
+    m.charge(112)
+    m.rts()
+}

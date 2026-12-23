@@ -1,0 +1,23 @@
+namespace game
+
+pub fn scene_8_player_action_state_00_wait_for_player_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A806)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(x, 0x02E8)
+    m.charge(70 + 112)
+    if x.to_i16() <= 0x02E8 {
+        m.charge(70 + 70)
+        return m.jump(code.SCENE_8_SCRIPT_PUSH_CAMERA, 0x00A87A)
+    }
+    OBJECT_LIMIT_X_MAX.write(mut m, 0x02C8)
+    let routine_460_cue_pattern_place = ROUTINE_460_CUE_PATTERN.address + 2
+    write_word(mut m, routine_460_cue_pattern_place, 1)
+    PLAYER_ACTION_STATE.write(mut m, 1)
+    m.cpu.d[0].set_byte(0x0D)
+    m.flags_move(0x0Du8)
+    m.charge(56 + 112 + 112 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x00A87A)?
+    m.charge(70)
+    m.jump(code.SCENE_8_SCRIPT_PUSH_CAMERA, 0x00A87A)
+}

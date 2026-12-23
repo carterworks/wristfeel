@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_3ac_find_terrain_ahead(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05053C)?
+
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, m.cpu.d[2].word())
+    let place_before_2 = place_before.wrapping_sub(2)
+    write_word(mut m, place_before_2, m.cpu.d[1].word())
+    let plane_tile_flags = PLANE_TILE_FLAGS.read(mut m)
+    m.cpu.a[1].set_long(plane_tile_flags)
+    m.cpu.a[7].set_long(place_before_2)
+    m.charge(56 + 56 + 112 + 140)
+    m.call(code.LEVEL_BLOCK_CELL_ADDRESS, 0x05054A)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let next = at_a7.wrapping_add(2)
+    let saved_2 = read_word(mut m, next)
+    let at_a1 = m.cpu.a[1].long()
+    let first_word = read_word(mut m, at_a1)
+    let new_first_word = first_word & 0x7000
+    m.cpu.d[0].set_word(new_first_word)
+    m.cpu.d[1].set_long(sign_extended(saved))
+    m.cpu.d[2].set_long(sign_extended(saved_2))
+    m.cpu.a[7].set_long(next.wrapping_add(2))
+    m.flags_move(new_first_word)
+    m.charge(56 + 84 + 56 + 56 + 112)
+    m.rts()
+}

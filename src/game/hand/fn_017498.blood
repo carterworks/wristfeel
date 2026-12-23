@@ -1,0 +1,66 @@
+namespace game
+
+pub fn player_push_out_of_walls_in_air(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x017498)?
+
+    let player = m.cpu.a[0].long()
+    let player_delta_x = PLAYER_DELTA_X.read(mut m)
+    m.charge(112)
+    if player_delta_x != 0 {
+        m.charge(56)
+        if player_delta_x.to_i16() >= 0 {
+            m.charge(70)
+            return player_push_out_of_right_wall_in_air(mut m)?
+        }
+        m.charge(56 + 70)
+    } else {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+        m.charge(70 + 84)
+        if velocity_x.to_i16() >= 0 {
+            m.charge(56)
+            return player_push_out_of_right_wall_in_air(mut m)?
+        }
+        m.charge(70)
+    }
+    PLAYER_DELTA_X.write(mut m, 0)
+    PROBE_OFFSET_X.write(mut m, 0xFFF8)
+    PROBE_OFFSET_Y.write(mut m, 0)
+    PROBE_HALF_HEIGHT.write(mut m, 6)
+    m.cpu.a[5].set_long(code.TERRAIN_PROBE_LEFT)
+    m.flags_move(6u16)
+    m.charge(140 + 84 + 140 + 140 + 140 + 140)
+    m.call(code.OBJECT_PROBE_COLUMN, 0x01750A)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        m.flags_move(left_in_d3)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    object_slot.VELOCITY_X.write(mut m, player, 1)
+    let probe_offset_x = PROBE_OFFSET_X.read(mut m)
+    m.charge(70 + 112 + 112)
+    if probe_offset_x.to_i16() < 0 {
+        object_slot.VELOCITY_X.write(mut m, player, 0xFFFF)
+        m.cpu.d[3].set_word(negated(m.cpu.d[3].word()))
+        m.charge(56 + 112 + 28)
+    } else {
+        m.charge(70)
+    }
+    let left_in_d3 = m.cpu.d[3].word()
+    let x = player_object_layout.X.read(mut m, player)
+    player_object_layout.X.write(mut m, player, x.wrapping_add(left_in_d3))
+    let left_in_d5 = m.cpu.d[5].long()
+    m.flags_add(x, left_in_d3)
+    m.cpu.z.set(left_in_d5 & 0x4000 == 0)
+    m.charge(112 + 70)
+    if left_in_d5 & 0x4000 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.PLAYER_TILE_ATTRIBUTE_DISPATCH, 0x017536)?
+    m.charge(112)
+    m.rts()
+}

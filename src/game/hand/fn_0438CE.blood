@@ -1,0 +1,54 @@
+namespace game
+
+pub fn routine_2cc_state_08_give_item(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0438CE)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0)
+    let state = level_object.STATE.read(mut m, object)
+    m.flags_move(0u16)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 112 + 112)
+    if state & 0x80 != 0 {
+        m.charge(70 + 70)
+        return container_object_vanish(mut m)?
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(84 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x043ADA)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 70)
+        return container_object_vanish(mut m)?
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    let countdown_reload = read_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    let entry = short_address(SPRITE_LIST1_FRAME_TIMER.address).wrapping_add(sign_extended(countdown_reload.to_u16()))
+    let listed_sprite_list1_frame_timer = read_byte(mut m, entry)
+    level_object.SUBSTATE.write(mut m, object, listed_sprite_list1_frame_timer)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.flags_move(substate)
+    m.cpu.d[1].set_long(countdown_reload.to_u32())
+    m.cpu.a[2].set_long(short_address(SPRITE_LIST1_FRAME_TIMER.address))
+    m.charge(84 + 140 + 56 + 28 + 84 + 154 + 84)
+    if substate.to_i8() < 0 {
+        m.charge(56 + 126)
+        m.call(0x043B5A, 0x043AFE)?
+        m.charge(70 + 70)
+        return container_object_vanish(mut m)?
+    }
+    m.cpu.d[0].set_byte(0x58)
+    m.flags_move(0x58u8)
+    m.charge(70 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x043B0C)?
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, m.cpu.a[0].long())
+    let at_a1 = short_address(AREA_STATE_FLAGS).wrapping_add(sign_extended(timer_limit))
+    write_byte(mut m, at_a1, 0)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 84 + 126)
+    m.call(code.OBJECT_SPAWN_ROUTINE_10C_BELOW, 0x043B1C)?
+    m.charge(70)
+    container_object_vanish(mut m)?
+}

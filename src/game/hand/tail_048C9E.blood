@@ -1,0 +1,77 @@
+namespace game
+
+priv const X_BY_BLINK_MASK_048C9E: u32 = 0x048D16
+priv const Y_BY_BLINK_MASK_048C9E: u32 = 0x048D36
+
+pub fn routine_20c_shoot(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let next = object_slot.NEXT.read(mut m, object)
+    let at_a1 = sign_extended(next)
+    let state = level_object.STATE.read(mut m, at_a1)
+    m.flags_cmp(state, 0x14)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 112)
+    if state.to_i8() >= 0x14 {
+        m.charge(56)
+        if state == 0x14 {
+            let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+            object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_sub(1))
+            m.flags_sub(blink_mask, 1)
+            m.charge(70 + 112 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x048D10)
+        }
+        level_object.STATE.write(mut m, object, 0x18)
+        m.flags_move(0x18u8)
+        m.charge(56 + 112 + 70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x048D06)
+    }
+    m.charge(70)
+    m.sync(0x048CB6)?
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(84 + 56)
+    if blink_mask == 0x34 {
+        write_word(mut m, at_a1, 0x01FC)
+        object_slot.FRAME.write(mut m, object, 1)
+        m.cpu.d[0].set_byte(0x4C)
+        m.flags_move(0x4Cu8)
+        m.charge(56 + 84 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x048CD4)?
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x3F)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(84 + 56)
+    if blink_mask.to_i16() >= 0x3F {
+        level_object.STATE.write(mut m, object, 0x10)
+        m.flags_move(0x10u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x048CE4)?
+    let x = level_object.X.read(mut m, object)
+    let at_a1 = m.cpu.a[1].long()
+    level_object.X.write(mut m, at_a1, x)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, at_a1, y)
+    let shifted_blink_mask = blink_mask >> 1
+    let new_blink_mask = shifted_blink_mask & 0x1E
+    let entry = X_BY_BLINK_MASK_048C9E.wrapping_add(sign_extended(new_blink_mask))
+    let listed = read_word(mut m, entry)
+    let entry = Y_BY_BLINK_MASK_048C9E.wrapping_add(sign_extended(new_blink_mask))
+    let listed_2 = read_word(mut m, entry)
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, at_a1, x.wrapping_add(listed))
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, at_a1, y.wrapping_add(listed_2))
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.cpu.d[1].set_word(listed)
+    m.cpu.d[2].set_word(listed_2)
+    m.flags_add(y, listed_2)
+    m.charge(140 + 140 + 42 + 14 + 56 + 98 + 98 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x048D06)
+}

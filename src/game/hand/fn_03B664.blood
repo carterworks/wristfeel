@@ -1,0 +1,30 @@
+namespace game
+
+pub fn routine_598_state_28_ride_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B664)?
+
+    let object = m.cpu.a[0].long()
+    let kill_line_falls_alone = read_word(mut m, KILL_LINE_FALLS_ALONE.address)
+    m.flags_move(kill_line_falls_alone)
+    m.cpu.d[0].set_word(kill_line_falls_alone)
+    m.charge(70 + 84 + 28)
+    if kill_line_falls_alone == 0 {
+        m.charge(70)
+        return routine_598_follow_body(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x10)
+    m.flags_cmp(kill_line_falls_alone, 0x0160)
+    m.charge(56 + 140 + 56)
+    if kill_line_falls_alone.to_i16() < 0x0160 {
+        m.charge(70)
+        return routine_598_follow_body(mut m)?
+    }
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, 0xFFFF)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0xFFFFu16)
+    m.charge(56 + 84 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x03B71C)
+}

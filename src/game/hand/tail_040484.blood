@@ -1,0 +1,12 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_040484: u32 = 0x0404AC
+
+pub fn routine_578_place_animate_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.ROUTINE_578_PLACE_ON_BODY, 0x040488)?
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_040484)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_STEP_WITH_FLIP, 0x040494)?
+    routine_578_draw(mut m)?
+}

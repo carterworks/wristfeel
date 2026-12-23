@@ -1,0 +1,11 @@
+namespace game
+
+pub fn scene_view_update_slot_2c_fill_rows_with_plane_b_at_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0145A6)?
+
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    write_word(mut m, PLANE_B_X.address, camera_x)
+    m.flags_move(camera_x)
+    m.charge(70 + 140)
+    m.jump(code.SCENE_VIEW_LAYER_ROWS_RUN, 0x01470E)
+}

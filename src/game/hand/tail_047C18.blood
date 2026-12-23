@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_174_show_next_key_in_order(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    m.cpu.d[1].set_long(0)
+    m.cpu.d[7].set_long(5)
+    m.cpu.a[1].set_long(short_address(OBJECT_PAIR_POSITION.address))
+    m.cpu.a[2].set_long(short_address(SPRITE_ENTRY_FLAGS.address))
+    m.flags_add(substate, 4)
+    m.flags_move(5u32)
+    m.charge(112 + 56 + 56 + 28 + 28)
+    while true {
+        m.sync(0x047C28)?
+        let at_a1 = m.cpu.a[1].long()
+        let first_byte = read_byte(mut m, at_a1)
+        let passed_d0 = m.cpu.d[0].byte()
+        m.charge(56)
+        if passed_d0 == first_byte {
+            m.charge(70)
+            break
+        }
+        let value = m.cpu.d[1].word()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_add(value, 1)
+        m.cpu.d[1].set_word(value.wrapping_add(1))
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+        m.charge(56 + 28 + 84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    let entry = m.cpu.a[2].long().wrapping_add(sign_extended(m.cpu.d[1].word()))
+    write_byte(mut m, entry, 1)
+    m.charge(126)
+    routine_174_wait_for_key_shown(mut m)?
+}

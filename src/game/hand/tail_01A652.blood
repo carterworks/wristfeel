@@ -1,0 +1,51 @@
+namespace game
+
+priv const MOVE_ANGLE_BY_PAD1_STATE: u32 = 0x01A6A6
+
+pub fn player_swim_start_reach(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    player_object_layout.SUBSTATE.write(mut m, player, 6)
+    let terrain_response_bits = player_object_layout.TERRAIN_RESPONSE_BITS.read(mut m, player)
+    player_object_layout.TERRAIN_RESPONSE_BITS.write(mut m, player, terrain_response_bits & 0xFE)
+    m.flags_move(6u8)
+    m.cpu.z.set(terrain_response_bits & 1 == 0)
+    m.charge(112 + 140)
+    m.sync(0x01A65E)?
+    let pad1_state = read_byte(mut m, PAD1_STATE.address)
+    let new_pad1_state = pad1_state & 0x0F
+    m.cpu.d[0].set_long(new_pad1_state.to_u32())
+    m.charge(28 + 84)
+    if new_pad1_state == 0 {
+        let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+        player_object_layout.AIM_ANGLE.write(mut m, player, aim_angle.wrapping_add(0x10))
+        let aim_angle_2 = player_object_layout.AIM_ANGLE.read(mut m, player)
+        player_object_layout.AIM_ANGLE.write(mut m, player, aim_angle_2 & 0xE0)
+        let aim_angle_3 = player_object_layout.AIM_ANGLE.read(mut m, player)
+        OBJECT_ANGLE_TARGET.write(mut m, aim_angle_3)
+        let aim_angle_4 = player_object_layout.AIM_ANGLE.read(mut m, player)
+        player_object_layout.MOVE_ANGLE.write(mut m, player, aim_angle_4)
+        m.flags_add(aim_angle, 0x10)
+        m.flags_move(aim_angle_4)
+        m.charge(70 + 140 + 140 + 168 + 140 + 112)
+        return m.rts()
+    }
+    let at_a1 = MOVE_ANGLE_BY_PAD1_STATE
+    let entry = at_a1.wrapping_add(sign_extended(new_pad1_state.to_u16()))
+    let listed = read_byte(mut m, entry)
+    player_object_layout.MOVE_ANGLE.write(mut m, player, listed)
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    m.flags_move(listed)
+    m.cpu.z.set(level_flag & 8 == 0)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(56 + 84 + 98 + 84 + 112)
+    if level_flag & 8 != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    player_object_layout.AIM_ANGLE.write(mut m, player, listed)
+    OBJECT_ANGLE_TARGET.write(mut m, listed)
+    m.flags_move(listed)
+    m.charge(70 + 84 + 112 + 112)
+    m.rts()
+}

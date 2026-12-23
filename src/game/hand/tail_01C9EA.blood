@@ -1,0 +1,61 @@
+namespace game
+
+priv const ANIMATIONS_01C9EA: u32 = 0x01D190
+
+pub fn player_scripted_carry_on_side_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C9EA)?
+    let player = m.cpu.a[0].long()
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.charge(84)
+    if state_frames != 0 {
+        player_object_layout.STATE.write(mut m, player, 0)
+        player_object_layout.TERRAIN_HOLD_FRAMES.write(mut m, player, 0x0A)
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0xCD)
+        player_object_layout.ANIMATION_HOLD_FRAMES.write(mut m, player, 0x0A)
+        m.flags_move(0x0Au8)
+        m.charge(70 + 112 + 112 + 140 + 112 + 112 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01CA56)
+    }
+    let next = object_slot.NEXT.read(mut m, player)
+    let at_a1 = sign_extended(next)
+    let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(at_a1))
+    write_long(mut m, object_slot.VELOCITY_X.of(player), velocity_x)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    let flags = object_slot.FLAGS.read(mut m, at_a1)
+    m.cpu.d[0].set_long(velocity_x)
+    m.cpu.d[1].set_long(8)
+    m.cpu.d[2].set_long(0x1A)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(56 + 84 + 112 + 112 + 28 + 28 + 140 + 112)
+    if flags & 0x80 == 0 {
+        let flags_3 = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags_3 | 0x80)
+        let value = m.cpu.d[1].word()
+        m.cpu.d[1].set_long(negated(value).to_u32())
+        m.flags_sub(0u16, value)
+        m.charge(56 + 140 + 28)
+    } else {
+        m.flags_move(0x1Au32)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x01CA16)?
+    let x = level_object.X.read(mut m, at_a1)
+    let new_negative = m.cpu.d[1].word().wrapping_add(x)
+    let y = level_object.Y.read(mut m, at_a1)
+    let new_y = y.wrapping_add(0x1A)
+    player_object_layout.X.write(mut m, player, new_negative)
+    player_object_layout.Y.write(mut m, player, new_y)
+    m.cpu.d[1].set_word(new_negative)
+    m.cpu.d[2].set_long(new_y.to_u32())
+    m.cpu.a[1].set_long(ANIMATIONS_01C9EA)
+    m.flags_add(0x1Au16, y)
+    m.flags_move(new_y)
+    m.charge(84 + 84 + 84 + 84 + 84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE, 0x01CA32)?
+    m.charge(84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01CA32)
+}

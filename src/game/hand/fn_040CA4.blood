@@ -1,0 +1,46 @@
+namespace game
+
+priv const LISTED_BY_X_MAX: u32 = 0x040F10
+
+pub fn routine_56c_state_18_launch_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040CA4)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let state_delay = routine_56c_object.STATE_DELAY.read(mut m, object)
+    let new_state_delay = state_delay.wrapping_sub(1)
+    routine_56c_object.STATE_DELAY.write(mut m, object, new_state_delay)
+    m.charge(70 + 140 + 112)
+    if new_state_delay != 0 {
+        m.flags_sub(state_delay, 1)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x040F0A)
+    }
+    level_object.STATE.write(mut m, object, 0x1C)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let x_max = patrol_object.X_MAX.read(mut m, object)
+    let scaled_x_max = x_max << 1
+    let entry = LISTED_BY_X_MAX.wrapping_add(sign_extended(scaled_x_max))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[0].set_word(listed)
+    m.cpu.d[3].set_long(0x050000)
+    m.flags_add(x_max, x_max)
+    m.flags_move(0x050000u32)
+    m.charge(56 + 112 + 140 + 84 + 28 + 98 + 84 + 140)
+    m.call(code.VELOCITY_FROM_ANGLE, 0x040EFE)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    let wide_left_in_d1 = shifted_left_in_d1.to_u16()
+    object_slot.VELOCITY_Y.write(mut m, object, wide_left_in_d1)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(wide_left_in_d1)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x040F0A)
+}

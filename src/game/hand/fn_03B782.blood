@@ -1,0 +1,51 @@
+namespace game
+
+pub fn routine_598_apply_pose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B782)?
+
+    let object = m.cpu.a[0].long()
+    let facing = object_slot.FACING.read(mut m, object)
+    m.cpu.a[2].set_long(short_address(COMPANION_OBJECT.address))
+    m.charge(56 + 84)
+    if facing != 0 {
+        m.cpu.a[2].set_long(short_address(COMPANION_OBJECT.address).wrapping_add(1))
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let at_a2 = m.cpu.a[2].long()
+    let first_byte = read_byte(mut m, at_a2)
+    let new_first_byte = first_byte & 0xC0
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x3F)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | new_first_byte)
+    let new_first_byte_2 = first_byte & 0x3F
+    m.cpu.d[0].set_byte(new_first_byte_2)
+    m.cpu.d[1].set_byte(new_first_byte)
+    m.flags_move(new_first_byte_2)
+    m.charge(56 + 28 + 56 + 140 + 112 + 56)
+    m.sync(0x03B7A6)?
+    object_slot.FRAME.write(mut m, object, new_first_byte_2)
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let at_a5 = sign_extended(object_03f0_object)
+    let flags = object_slot.FLAGS.read(mut m, at_a5)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(84 + 84 + 112)
+    if flags & 0x80 != 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags ^ 0x80)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let linked_part_bob_dy = LINKED_PART_BOB_DY.read(mut m)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(linked_part_bob_dy))
+    m.cpu.d[0].set_word(linked_part_bob_dy)
+    m.flags_add(y, linked_part_bob_dy)
+    m.charge(84 + 112 + 126)
+    m.call(code.LINKED_PART_APPLY_OFFSET, 0x03B7C8)?
+    m.charge(112)
+    m.rts()
+}

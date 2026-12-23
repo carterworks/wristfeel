@@ -1,0 +1,77 @@
+namespace game
+
+priv const FRAME_BY_TIMER_LIMIT: u32 = 0x04DF3C
+
+pub fn routine_678_state_30_circle_flickering(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D984)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_16 = at_a2.wrapping_add(0x16)
+    let byte_16 = read_byte(mut m, place_16)
+    m.flags_cmp(byte_16, 0x40)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(70 + 140 + 84 + 112)
+    if byte_16 != 0x40 {
+        let place_3A = at_a2.wrapping_add(0x3A)
+        let word_3A = read_word(mut m, place_3A)
+        let at_a3 = sign_extended(word_3A)
+        let place_16 = at_a3.wrapping_add(0x16)
+        let byte_16 = read_byte(mut m, place_16)
+        m.flags_cmp(byte_16, 0x10)
+        m.cpu.d[0].set_byte(byte_16)
+        m.cpu.a[3].set_long(at_a3)
+        m.charge(56 + 84 + 84 + 56)
+        if byte_16 == 0x10 {
+            m.charge(70 + 84)
+            return m.jump(code.OBJECT_FREE, 0x04DF36)
+        }
+        m.charge(56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04DEEA)?
+    object_slot.LAYER.write(mut m, object, 6)
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    let new_timer_limit = timer_limit.wrapping_sub(2)
+    m.cpu.d[0].set_byte(new_timer_limit)
+    m.charge(112 + 84 + 28)
+    if new_timer_limit.to_i8() < 0 {
+        object_slot.LAYER.write(mut m, object, 7)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), new_timer_limit)
+    let new_timer_limit_2 = new_timer_limit.wrapping_add(0x20)
+    m.cpu.d[0].set_byte(new_timer_limit_2 >> 6)
+    let new_timer_limit = m.cpu.d[0].word() & 0xFF
+    let entry = FRAME_BY_TIMER_LIMIT.wrapping_add(sign_extended(new_timer_limit))
+    let listed = read_byte(mut m, entry)
+    object_slot.FRAME.write(mut m, object, listed)
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    m.cpu.d[0].set_word(new_timer_limit)
+    m.cpu.d[0].set_byte(timer_limit)
+    m.cpu.x.set(new_timer_limit_2 >> 5 & 1 != 0)
+    m.flags_move(timer_limit)
+    m.charge(84 + 56 + 42 + 84 + 56 + 154 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x04DF1C)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d1 = (m.cpu.d[1].word().to_i16() >> 3).to_u16()
+    let shifted_left_in_d2 = (m.cpu.d[2].word().to_i16() >> 6).to_u16()
+    let place_20 = m.cpu.a[2].long().wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    let new_left_in_d1 = shifted_left_in_d1.wrapping_add(word_20)
+    let new_left_in_d2 = shifted_left_in_d2.wrapping_add(0x60)
+    level_object.X.write(mut m, object, new_left_in_d1)
+    level_object.Y.write(mut m, object, new_left_in_d2)
+    m.cpu.d[1].set_word(new_left_in_d1)
+    m.cpu.d[2].set_word(new_left_in_d2)
+    m.flags_add(shifted_left_in_d2, 0x60)
+    m.flags_move(new_left_in_d2)
+    m.charge(42 + 42 + 42 + 84 + 84 + 56 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04DF30)
+}

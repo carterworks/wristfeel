@@ -1,0 +1,34 @@
+namespace game
+
+priv const SCRIPT_04861E: u32 = 0x1FAE4A
+
+pub fn routine_188_follow_kill_line(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04861E)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(112)
+    if routine & 0x80 != 0 {
+        m.charge(70)
+        return routine_188_place_on_kill_line(mut m)?
+    }
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_04861E)
+    object_slot.LAYER.write(mut m, object, 1)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    object_slot.TILE_BASE.write(mut m, object, 0x050C)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.flags_move(facing)
+    m.charge(56 + 168 + 112 + 140 + 112 + 112 + 84)
+    if facing == 0 {
+        m.charge(70)
+        return routine_188_place_on_kill_line(mut m)?
+    }
+    object_slot.ANIMATION.write(mut m, object, 2)
+    m.flags_move(2u16)
+    m.charge(56 + 112)
+    routine_188_place_on_kill_line(mut m)?
+}

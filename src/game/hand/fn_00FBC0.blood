@@ -1,0 +1,24 @@
+namespace game
+
+pub fn routine_654_state_18_wait_then_end_scene(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00FBC0)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        let pad_override_flag = PAD_OVERRIDE_FLAG.read(mut m)
+        PAD_OVERRIDE_FLAG.write(mut m, pad_override_flag | 1)
+        m.cpu.z.set(pad_override_flag & 1 == 0)
+        m.charge(56 + 140 + 112)
+        return m.rts()
+    }
+    let level_flags = read_byte(mut m, LEVEL_FLAGS.address)
+    write_byte(mut m, LEVEL_FLAGS.address, level_flags | 0x80)
+    m.cpu.z.set(level_flags & 0x80 == 0)
+    m.charge(70 + 70 + 140 + 84)
+    m.jump(code.OBJECT_FREE, 0x01028E)
+}

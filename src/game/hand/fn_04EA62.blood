@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_300_slot_04_bounce_attack_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04EA62)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    level_object.SUBSTATE.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 0x14)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 4)
+    m.flags_move(0x14u8)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 112 + 112 + 112 + 140)
+    m.sync(0x04EF48)?
+    level_object.Y.write(mut m, object, 0)
+    m.charge(112)
+    routine_300_dispatch_bounce_attack(mut m)?
+}

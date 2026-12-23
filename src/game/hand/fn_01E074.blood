@@ -1,0 +1,35 @@
+namespace game
+
+priv const ANIMATIONS_01E074: u32 = 0x01EF72
+
+pub fn player_carry_animate_on_ground(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E074)?
+
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.charge(140 + 112)
+    if motion_flags & 1 != 0 {
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags | 0x80)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.charge(84)
+    if ground_speed == 0 {
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0x3A)
+        m.flags_move(0x3Au16)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01E094)
+    }
+    object_slot.ANIMATION.write(mut m, player, 0x0E)
+    m.cpu.a[1].set_long(ANIMATIONS_01E074)
+    m.flags_move(0x0Eu16)
+    m.charge(70 + 56 + 112 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE, 0x01E0AA)?
+    m.charge(84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01E0AA)
+}

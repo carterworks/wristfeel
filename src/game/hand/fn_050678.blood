@@ -1,0 +1,13 @@
+namespace game
+
+priv const BRANCHES_BY_STATE_050678: u32 = 0x050682
+
+pub fn routine_3d0_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x050678)?
+
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(28 + 84 + 98)
+    m.jump(BRANCHES_BY_STATE_050678.wrapping_add(sign_extended(state.to_u16())), 0x05067E)
+}

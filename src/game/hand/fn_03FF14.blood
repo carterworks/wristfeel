@@ -1,0 +1,35 @@
+namespace game
+
+priv const ANIMATIONS_03FF14: u32 = 0x04018E
+
+pub fn routine_574_state_44_play_once_8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03FF14)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 8)
+        m.flags_move(8u16)
+        m.charge(56 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x04005E)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_574_PLACE_ON_BODY, 0x040062)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112)
+    if flags & 4 != 0 {
+        m.charge(70 + 70)
+        return routine_574_draw(mut m)?
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_03FF14)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_ANIM_STEP_WITH_FLIP_ONCE, 0x040078)?
+    m.charge(70)
+    routine_574_draw(mut m)?
+}

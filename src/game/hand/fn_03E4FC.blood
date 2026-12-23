@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_544_drop_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E4FC)?
+
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03E502)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.charge(84)
+    if velocity_y.to_i16() >= 0 {
+        let y = level_object.Y.read(mut m, object)
+        m.cpu.d[0].set_word(0x90)
+        m.charge(56 + 56 + 84)
+        if 0x90 > y.to_i16() {
+            object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x20))
+            m.flags_add(velocity_y, 0x20)
+            m.charge(70 + 140 + 70)
+            return object_animate_and_queue_draw(mut m)?
+        }
+        level_object.Y.write(mut m, object, 0x90)
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 84 + 112 + 126)
+        m.call(code.ROUTINE_544_NEXT_COURSE_LEG, 0x03E520)?
+        m.charge(70)
+        return object_animate_and_queue_draw(mut m)?
+    }
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x20))
+    m.flags_add(velocity_y, 0x20)
+    m.charge(70 + 140 + 70)
+    object_animate_and_queue_draw(mut m)?
+}

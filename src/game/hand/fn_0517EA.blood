@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_648_dispatch_state_or_free(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0517EA)?
+
+    let object = m.cpu.a[0].long()
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    m.flags_move(level_script_step)
+    m.charge(84)
+    if level_script_step != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0517F0)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(70 + 28 + 84 + 98)
+    m.jump(code.ROUTINE_648_STATE_00_INIT.wrapping_add(sign_extended(state.to_u16())), 0x0517FC)
+}

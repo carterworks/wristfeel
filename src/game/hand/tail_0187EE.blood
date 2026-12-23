@@ -1,0 +1,14 @@
+namespace game
+
+pub fn player_ledge_align_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let probe_position_x = PROBE_POSITION_X.read(mut m)
+    player_object_layout.X.write(mut m, player, probe_position_x)
+    let x = player_object_layout.X.read(mut m, player)
+    player_object_layout.X.write(mut m, player, x & 0xFFF0)
+    let x = player_object_layout.X.read(mut m, player)
+    player_object_layout.X.write(mut m, player, x.wrapping_add(0x0C))
+    m.flags_add(x, 0x0C)
+    m.charge(168 + 140 + 140 + 112)
+    m.rts()
+}

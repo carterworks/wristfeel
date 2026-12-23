@@ -1,0 +1,44 @@
+namespace game
+
+priv const BRANCHES_BY_WORD: u32 = 0x05F81E
+
+pub fn level_object_slot_30_state_04_run_choice(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05F25E)?
+
+    let object = m.cpu.a[0].long()
+    let scroll_effect_requested = SCROLL_EFFECT_REQUESTED.read(mut m)
+    let scroll_effect_current = read_byte(mut m, SCROLL_EFFECT_CURRENT.address)
+    m.cpu.d[0].set_byte(scroll_effect_requested)
+    m.charge(70 + 84 + 84)
+    if scroll_effect_requested != scroll_effect_current {
+        write_byte(mut m, SCROLL_EFFECT_CURRENT.address, scroll_effect_requested)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    m.flags_move(word_24)
+    m.cpu.d[0].set_word(word_24)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 84)
+    if word_24.to_i16() < 0 {
+        object_pair_position_layout.FLAG.write(mut m, OBJECT_PAIR_POSITION.address, 0xFF)
+        m.flags_move(0xFFu8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    if word_24 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let scaled_word = word_24.wrapping_sub(1) << 1
+    let scaled_word_2 = scaled_word << 1
+    m.cpu.d[0].set_word(scaled_word_2)
+    m.flags_add(scaled_word, scaled_word)
+    m.charge(84 + 28 + 28 + 28 + 98)
+    m.jump(BRANCHES_BY_WORD.wrapping_add(sign_extended(scaled_word_2)), 0x05F81A)
+}

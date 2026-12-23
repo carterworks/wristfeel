@@ -1,0 +1,21 @@
+namespace game
+
+priv const TITLE_TILEMAP: u32 = 0x08D83A
+
+pub fn level_scene_draw_title_tiles(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0570FC)?
+
+    m.cpu.d[0].set_long(0xC530)
+    m.flags_move(0xC530u32)
+    m.charge(84 + 140)
+    m.call(code.VDP_ADDRESS_COMMAND, 0x057108)?
+    m.cpu.d[1].set_word(0x17)
+    m.cpu.d[2].set_word(9)
+    m.cpu.d[4].set_word(0x84C5)
+    m.cpu.a[2].set_long(TITLE_TILEMAP)
+    m.flags_move(0x84C5u16)
+    m.charge(84 + 56 + 56 + 56 + 140)
+    m.call(0x05561E, 0x057120)?
+    m.charge(112)
+    m.rts()
+}

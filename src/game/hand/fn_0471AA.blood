@@ -1,0 +1,74 @@
+namespace game
+
+priv const SCRIPT_0471AA: u32 = 0x1FA9A8
+priv const X_BY_ROUTINE_SCRATCH: u32 = 0x0473DA
+priv const Y_BY_ROUTINE_SCRATCH: u32 = 0x0473DC
+priv const COUNTDOWN_RELOAD_BY_ROUTINE_SCRATCH: u32 = 0x04743C
+priv const TIMER_LIMIT_BY_ROUTINE_SCRATCH: u32 = 0x04742C
+
+pub fn routine_2a4_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0471AA)?
+
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    object_slot.ROUTINE_SCRATCH.write(mut m, object, frame)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_0471AA)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.LAYER.write(mut m, object, 6)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(6u8)
+    m.charge(70 + 140 + 168 + 140 + 112 + 112 + 140)
+    m.call(code.OBJECT_STOP_MOTION, 0x0473A6)?
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    object_slot.STEP_OFFSET.write(mut m, object, 0x1D)
+    object_slot.TIMER.write(mut m, object, 0x14)
+    let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    let entry = short_address(OBJECT_03F0_PASS_COUNT.address).wrapping_add(sign_extended(routine_scratch.to_u16()))
+    write_byte(mut m, entry, 0)
+    let wide_routine_scratch = routine_scratch.to_u16()
+    let scaled_routine_scratch = wide_routine_scratch << 2
+    let entry = X_BY_ROUTINE_SCRATCH.wrapping_add(sign_extended(scaled_routine_scratch))
+    let listed = read_word(mut m, entry)
+    level_object.X.write(mut m, object, listed)
+    let entry = Y_BY_ROUTINE_SCRATCH.wrapping_add(sign_extended(scaled_routine_scratch))
+    let listed = read_word(mut m, entry)
+    level_object.Y.write(mut m, object, listed)
+    m.cpu.d[0].set_long(scaled_routine_scratch.to_u32())
+    m.cpu.a[1].set_long(short_address(OBJECT_03F0_PASS_COUNT.address))
+    m.cpu.x.set(wide_routine_scratch >> 14 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(140 + 112 + 112 + 28 + 84 + 56 + 126 + 42 + 28 + 154 + 154 + 70)
+    m.sync(0x0473FA)?
+    let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    let entry = COUNTDOWN_RELOAD_BY_ROUTINE_SCRATCH.wrapping_add(sign_extended(routine_scratch.to_u16()))
+    let listed = read_byte(mut m, entry)
+    write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object), listed)
+    let wide_routine_scratch = routine_scratch.to_u16()
+    let scaled_routine_scratch = wide_routine_scratch << 1
+    let entry = TIMER_LIMIT_BY_ROUTINE_SCRATCH.wrapping_add(sign_extended(scaled_routine_scratch))
+    let listed = read_word(mut m, entry)
+    object_slot.TIMER_LIMIT.write(mut m, object, listed)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let at_a1 = short_address(AREA_STATE_FLAGS).wrapping_add(sign_extended(timer_limit))
+    let first_byte = read_byte(mut m, at_a1)
+    m.flags_add(wide_routine_scratch, wide_routine_scratch)
+    m.flags_move(first_byte)
+    m.cpu.d[0].set_long(timer_limit.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(28 + 84 + 154 + 28 + 154 + 56 + 84 + 56 + 56)
+    if first_byte != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    write_word(mut m, at_a3, 0xFFFF)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0xFFFFu16)
+    m.charge(56 + 84 + 84 + 84)
+    m.jump(code.OBJECT_FREE, 0x047424)
+}

@@ -1,0 +1,22 @@
+namespace game
+
+pub fn scene_palette_update_slot_08_scene_8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011AE4)?
+
+    m.charge(140)
+    m.call(code.GAMEPLAY_B_EFFECT_X_DISPATCH, 0x011AEA)?
+    m.charge(140)
+    m.call(0x046F5A, 0x011AF0)?
+    m.charge(140)
+    m.call(0x046C5C, 0x011AF6)?
+    m.charge(140)
+    m.call(code.PLAYER_AREA_FIND, 0x011AFC)?
+    m.charge(140)
+    m.call(code.PLAYER_AREA_APPLY_WHEN_CHANGED, 0x011B02)?
+    m.charge(140)
+    m.call(0x04659E, 0x011B08)?
+    m.charge(140)
+    m.call(code.AREA_PUSH_PICK_RANDOM_PATTERN, 0x011B0E)?
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,39 @@
+namespace game
+
+pub fn scene_11_script_step_00_wait_for_player_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00AC20)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.charge(70 + 112)
+    if x.to_i16() >= 0xB0 {
+        let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+        LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+        let level_spawn_preset_longs_place = LEVEL_SPAWN_PRESET_LONGS + 0x20
+        write_byte(mut m, level_spawn_preset_longs_place, 1)
+        m.cpu.d[0].set_byte(0xC3)
+        m.flags_add(level_script_step, 1)
+        m.flags_move(0xC3u8)
+        m.charge(56 + 112 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x00ACCC)?
+    } else {
+        m.flags_cmp(x, 0xB0)
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.CAMERA_UPDATE_PLAYER, 0x00ACD0)?
+    m.cpu.d[0].set_word(0x10)
+    m.flags_move(0x10u16)
+    m.charge(56 + 126)
+    m.call(code.PLANE_B_SCROLL_BY_CAMERA_RATIO, 0x00ACD8)?
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    write_word(mut m, CAMERA_MIN_X.address, camera_x)
+    let new_camera_x = camera_x.wrapping_add(0x10)
+    OBJECT_LIMIT_X_MAX.write(mut m, new_camera_x)
+    write_word(mut m, CAMERA_MAX_X.address, 0x60)
+    m.cpu.d[0].set_word(new_camera_x)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.flags_add(camera_x, 0x10)
+    m.flags_move(0x60u16)
+    m.charge(56 + 84 + 84 + 56 + 84 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,24 @@
+namespace game
+
+priv const WORDS_BY_LEVEL: u32 = 0x11C000
+
+pub fn words_copy_32(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x014260)?
+
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    let wide_level_data_index = level_data_index.to_u16()
+    let scaled_level_data_index = wide_level_data_index << 1
+    let at_a1 = WORDS_BY_LEVEL
+    let entry = at_a1.wrapping_add(sign_extended(scaled_level_data_index))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[0].set_long(scaled_level_data_index.to_u32())
+    m.cpu.d[7].set_long(0x1F)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(sign_extended(listed)))
+    m.cpu.a[2].set_long(short_address(PALETTE_BUFFER))
+    m.flags_add(wide_level_data_index, wide_level_data_index)
+    m.flags_move(0x1Fu32)
+    m.charge(28 + 84 + 84 + 28 + 126 + 56 + 28 + 140)
+    m.call(code.COPY_WORDS, 0x01427E)?
+    m.charge(112)
+    m.rts()
+}

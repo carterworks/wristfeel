@@ -1,0 +1,10 @@
+namespace game
+
+pub fn kill_line_phase_reset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    GAMEPLAY_B_PHASE.write(mut m, 0)
+    KILL_LINE_MODE.write(mut m, 2)
+    KILL_LINE_Y.write(mut m, 0x0FFF)
+    m.flags_move(0x0FFFu16)
+    m.charge(112 + 112 + 112 + 70)
+    kill_line_bob_and_kill(mut m)?
+}

@@ -1,0 +1,51 @@
+namespace game
+
+priv const SIZE_PAIRS_053578: u32 = 0x3830
+
+pub fn routine_ec_state_04_hit_and_vanish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053578)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        write_word(mut m, object_slot.FACING.of(object), 0x1E)
+        m.flags_move(0x1Eu16)
+        m.charge(56 + 112 + 126)
+        m.call(code.ROUTINE_EC_MARK_OVERLAPPING_TARGETS, 0x0535EC)?
+        let object_2 = m.cpu.a[0].long()
+        let routine_ec_hit_bits = ROUTINE_EC_HIT_BITS.read(mut m)
+        m.charge(112)
+        if routine_ec_hit_bits & 8 == 0 {
+            let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object_2)
+            object_slot.ROUTINE.write(mut m, object_2, sprite_record)
+            level_object.STATE.write(mut m, object_2, 0)
+            m.cpu.a[1].set_long(SIZE_PAIRS_053578)
+            m.flags_move(0u8)
+            m.charge(70 + 112 + 112 + 84 + 140)
+            m.call(code.OBJECT_SPRITE_MAP_SET, 0x05355C)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05355C)
+        }
+        m.charge(84)
+    } else {
+        m.charge(70)
+    }
+    KILL_LINE_RETREATS.write(mut m, 1)
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let new_facing = facing.wrapping_sub(1)
+    write_word(mut m, object_slot.FACING.of(object), new_facing)
+    m.flags_sub(facing, 1)
+    m.charge(112 + 112)
+    if new_facing == 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x053602)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(70 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05360E)
+}

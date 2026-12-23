@@ -1,0 +1,29 @@
+namespace game
+
+priv const SCENE_3_MOVING_STATE_BY_FACING: u32 = 0x036B9C
+
+pub fn routine_6b4_follow_companion(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036B72)?
+
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let scaled_facing = facing << 2
+    let scene_3_moving_state = SCENE_3_MOVING_STATE.read(mut m)
+    let object_y_fixed = read_word(mut m, OBJECT_Y_FIXED.address)
+    let at_a3 = SCENE_3_MOVING_STATE_BY_FACING.wrapping_add(sign_extended(scaled_facing))
+    let item = read_word(mut m, at_a3)
+    let new_scene_3_moving_state = scene_3_moving_state.wrapping_add(item)
+    level_object.X.write(mut m, object, new_scene_3_moving_state)
+    let at_a3_2 = at_a3.wrapping_add(2)
+    let item = read_word(mut m, at_a3_2)
+    let new_object_y_fixed = object_y_fixed.wrapping_add(item)
+    level_object.Y.write(mut m, object, new_object_y_fixed)
+    m.cpu.d[0].set_word(new_scene_3_moving_state)
+    m.cpu.d[1].set_word(new_object_y_fixed)
+    m.cpu.d[2].set_word(item)
+    m.cpu.a[3].set_long(at_a3_2.wrapping_add(2))
+    m.flags_add(object_y_fixed, item)
+    m.flags_move(new_object_y_fixed)
+    m.charge(84 + 28 + 28 + 84 + 84 + 84 + 56 + 28 + 84 + 56 + 28 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x036B96)
+}

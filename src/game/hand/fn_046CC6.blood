@@ -1,0 +1,62 @@
+namespace game
+
+priv const ANIMATION_BY_INDEX_046CC6: u32 = 0x046D2E
+priv const VELOCITY_X_BY_INDEX_046CC6: u32 = 0x046D28
+
+pub fn routine_2c4_drift_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046CC6)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    object_slot.VELOCITY_Y.write(mut m, object, 4)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_add(state, 4)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 112 + 112 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return held_object_start_wait(mut m)?
+    }
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    m.charge(70 + 84 + 56)
+    if x.to_i16() >= 0x1140 {
+        m.cpu.d[0].set_word(4)
+        m.flags_move(4u16)
+        m.charge(56 + 56 + 70)
+    } else {
+        m.flags_cmp(x, 0x0CD0)
+        m.charge(70 + 56)
+        if x.to_i16() <= 0x0CD0 {
+            m.charge(56 + 84)
+            return m.jump(code.OBJECT_FREE, 0x046CFA)
+        }
+        let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+        m.cpu.d[0].set_word(object_03f0_object)
+        m.flags_move(object_03f0_object)
+        m.charge(70 + 84)
+    }
+    m.sync(0x046D04)?
+    let entry = ANIMATION_BY_INDEX_046CC6.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = read_word(mut m, entry)
+    object_slot.ANIMATION.write(mut m, object, listed)
+    let entry = VELOCITY_X_BY_INDEX_046CC6.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = read_word(mut m, entry)
+    object_slot.VELOCITY_X.write(mut m, object, listed)
+    let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    m.charge(154 + 154 + 84)
+    if low_byte == 0 {
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        object_slot.VELOCITY_Y.write(mut m, object, negated(velocity_y))
+        m.flags_sub(0u16, velocity_y)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 70)
+    object_animate_move_and_touch(mut m)?
+}

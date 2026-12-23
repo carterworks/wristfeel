@@ -1,0 +1,80 @@
+namespace game
+
+pub fn routine_11c_land_on_blocker(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049FEA)?
+
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(substate, 2)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.charge(28 + 84 + 56)
+    if substate.to_i8() < 2 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x049FF8)?
+    let new_substate = substate.wrapping_sub(2)
+    let at_a1 = short_address(ROUTINE_11C_SUBSTATE_2_3_FLAGS.address)
+    let wide_substate = new_substate.to_u16()
+    let scaled_substate = wide_substate << 1
+    let at_a2_2 = short_address(PAIRED_OBJECT_SLOTS.address).wrapping_add(sign_extended(scaled_substate))
+    let first_word = read_word(mut m, at_a2_2)
+    m.cpu.d[0].set_long(scaled_substate.to_u32())
+    m.cpu.a[1].set_long(at_a1.wrapping_add(sign_extended(new_substate.to_u16())))
+    m.cpu.a[2].set_long(at_a2_2)
+    m.charge(28 + 56 + 56 + 28 + 56 + 56 + 56)
+    if first_word == 0 {
+        let at_a1_2 = at_a1.wrapping_add(sign_extended(new_substate.to_u16()))
+        write_byte(mut m, at_a1_2, 0)
+        m.flags_add(wide_substate, wide_substate)
+        m.flags_move(0u8)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    let at_a2 = sign_extended(first_word)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, word_24)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24_2 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24_2.wrapping_sub(0x10))
+    m.cpu.d[0].set_long(word_24.to_u32())
+    m.cpu.a[2].set_long(at_a2)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_sub(word_24_2, 0x10)
+    m.charge(56 + 56 + 84 + 28 + 56 + 140 + 140)
+    m.call(code.OBJECT_SIZE_BOXES_OVERLAP, 0x04A022)?
+    let object = m.cpu.a[0].long()
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let at_a2 = m.cpu.a[2].long()
+    let place_24 = at_a2.wrapping_add(0x24)
+    write_word(mut m, place_24, saved)
+    let left_in_d5 = m.cpu.d[5].word()
+    m.cpu.d[0].set_long(sign_extended(saved))
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.charge(28 + 84 + 84 + 28)
+    if left_in_d5 == 0 {
+        let at_a1 = m.cpu.a[1].long()
+        write_byte(mut m, at_a1, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    let at_a1 = m.cpu.a[1].long()
+    write_byte(mut m, at_a1, 1)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    let new_word_24 = word_24.wrapping_sub(0x10)
+    level_object.Y.write(mut m, object, new_word_24)
+    let place_20 = at_a2.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    level_object.X.write(mut m, object, word_20)
+    m.cpu.d[0].set_word(new_word_24)
+    m.flags_sub(word_24, 0x10)
+    m.flags_move(word_20)
+    m.charge(56 + 84 + 168 + 84 + 56 + 84 + 140 + 112)
+    m.rts()
+}

@@ -1,0 +1,25 @@
+namespace game
+
+pub fn player_tile_attribute_dispatch_slot_28_mark_switch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x016440)?
+
+    m.cpu.d[0].set_byte(0x5C)
+    m.flags_move(0x5Cu8)
+    m.charge(70 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x0166EC)?
+    let player = m.cpu.a[0].long()
+    let size_a = object_slot.SIZE_A.read(mut m, player)
+    m.charge(84)
+    if size_a != 0 {
+        let at_a1 = sign_extended(size_a)
+        write_byte(mut m, object_slot.SIZE_A.of(at_a1), 1)
+        m.cpu.a[1].set_long(at_a1)
+        m.charge(56 + 84 + 112)
+    } else {
+        m.charge(70)
+    }
+    player_object_layout.STATE.write(mut m, player, 0x0B)
+    m.flags_move(0x0Bu8)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

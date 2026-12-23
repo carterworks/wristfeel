@@ -1,0 +1,58 @@
+namespace game
+
+pub fn routine_110_state_04_follow_path(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04FC0C)?
+
+    let object = m.cpu.a[0].long()
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[2].set_word(camera_y)
+    m.charge(70 + 84 + 84)
+    if is_pal == 0 {
+        m.cpu.d[2].set_word((camera_y.to_i16() >> 5).to_u16())
+        m.charge(84 + 42 + 70 + 70)
+    } else {
+        m.cpu.d[2].set_word((camera_y.to_i16() >> 6).to_u16())
+        m.charge(70 + 42 + 84)
+    }
+    let negative_camera_y = negated(m.cpu.d[2].word())
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let new_camera_y = negative_camera_y.wrapping_add(countdown)
+    m.flags_add(negative_camera_y, countdown)
+    m.cpu.d[2].set_word(new_camera_y)
+    m.charge(28 + 84)
+    if new_camera_y.to_i16() < 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x04FC6A)?
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let new_camera_y_2 = new_camera_y.wrapping_add(timer_limit)
+    level_object.Y.write(mut m, object, new_camera_y_2)
+    let scaled_camera_y = new_camera_y << 2
+    let at_a1 = short_address(SCANLINE_SCROLL_TABLE).wrapping_add(2)
+    let entry = at_a1.wrapping_add(sign_extended(scaled_camera_y))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[2].set_word(new_camera_y_2)
+    m.cpu.d[4].set_word(listed)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(28 + 84 + 84 + 56 + 42 + 28 + 98)
+    if listed != 0 {
+        let new_listed = listed | 0xFC00
+        let new_listed_2 = negated(new_listed) & 0xFF
+        m.cpu.d[4].set_word(negated(new_listed_2))
+        m.charge(56 + 56 + 28 + 56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let listed = m.cpu.d[4].word()
+    let new_listed = listed.wrapping_add(countdown_reload)
+    level_object.X.write(mut m, object, new_listed)
+    m.cpu.d[4].set_word(new_listed)
+    m.flags_add(listed, countdown_reload)
+    m.flags_move(new_listed)
+    m.charge(84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04FC94)
+}

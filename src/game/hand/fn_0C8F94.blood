@@ -1,0 +1,8 @@
+namespace game
+
+pub fn sound_command_dispatch_slot_00_fade_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8F94)?
+
+    m.charge(70)
+    sound_command_dispatch_fade_out(mut m)?
+}

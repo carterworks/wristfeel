@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_24_slot_24_scripted(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01ECD4)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 != 0 {
+        m.charge(70)
+        return player_state_scripted(mut m)?
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFB)
+    m.charge(56 + 140)
+    if motion_flags & 4 == 0 {
+        m.charge(70)
+        return player_state_scripted(mut m)?
+    }
+    m.cpu.z.set(motion_flags & 4 == 0)
+    m.charge(56 + 126)
+    m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x01C524)?
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    m.charge(140)
+    player_state_scripted(mut m)?
+}

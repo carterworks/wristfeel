@@ -1,0 +1,57 @@
+namespace game
+
+priv const OBJECT_ANGLE_STEP_BY_INDEX: u32 = 0x019BD4
+
+pub fn routine_24_slot_0c_swim_in_current(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019502)?
+
+    m.charge(70 + 126)
+    m.call(code.AREA_PUSH_FIELD_FORCE, 0x019B76)?
+    let player = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        player_object_layout.SUBSTATE.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.PLAYER_SWIM_ANIMATE, 0x019BCE)
+    }
+    object_slot.VELOCITY_X.write(mut m, player, m.cpu.d[1].word())
+    object_slot.VELOCITY_Y.write(mut m, player, m.cpu.d[2].word())
+    let left_in_d0 = m.cpu.d[0].word()
+    player_object_layout.ANIM_LOOKUP_BYTE.write(mut m, player, 0x0C)
+    let left_in_d0_2 = m.cpu.d[0].word()
+    m.flags_cmp(left_in_d0_2, 0x0500)
+    m.cpu.d[1].set_word(left_in_d0)
+    m.charge(84 + 84 + 84 + 28 + 112 + 56)
+    if left_in_d0_2.to_i16() > 0x0500 {
+        player_object_layout.ANIM_LOOKUP_BYTE.write(mut m, player, 0x0D)
+        m.flags_move(0x0Du8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x019B96)?
+    let shifted_left_in_d0 = m.cpu.d[0].word() >> 8
+    let entry = OBJECT_ANGLE_STEP_BY_INDEX.wrapping_add(sign_extended(shifted_left_in_d0))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(shifted_left_in_d0)
+    OBJECT_ANGLE_STEP.write(mut m, listed)
+    let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+    let new_aim_angle = aim_angle.wrapping_add(0x7F)
+    OBJECT_ANGLE_TARGET.write(mut m, new_aim_angle)
+    m.flags_add(0x7Fu8, aim_angle)
+    m.flags_cmp(left_in_d0, 0x0300)
+    m.cpu.d[0].set_long(new_aim_angle.to_u32())
+    m.charge(42 + 112 + 98 + 112 + 28 + 84 + 112 + 56)
+    if left_in_d0 <= 0x0300 {
+        m.charge(56 + 126)
+        m.call(code.PLAYER_SWIM_CURRENT_INPUT, 0x019BB8)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x019BBE)?
+    m.charge(126)
+    m.call(code.PLAYER_SWIM_COLLIDE, 0x019BC2)?
+    m.charge(84)
+    m.jump(code.PLAYER_SWIM_ANIMATE, 0x019BC2)
+}

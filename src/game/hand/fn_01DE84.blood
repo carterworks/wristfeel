@@ -1,0 +1,9 @@
+namespace game
+
+pub fn routine_24_interaction_mode_38_attach_and_enter_state_17(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01DE84)?
+
+    OBJECT_ATTACH_STATE.write(mut m, 0x82)
+    m.charge(70 + 140)
+    routine_24_enter_state_17(mut m)?
+}

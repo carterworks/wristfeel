@@ -1,0 +1,31 @@
+namespace game
+
+pub fn level_object_slot_19_state_10_draw_map(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05D3D8)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.cpu.d[1].set_word(facing)
+    let new_facing = m.cpu.d[1].long() | 0xFFFF_0000
+    let state_scratch = read_byte(mut m, object_slot.STATE_SCRATCH.of(object))
+    let place_31 = object.wrapping_add(0x31)
+    let byte_31 = read_byte(mut m, place_31)
+    let wide_byte = byte_31.to_u16()
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    m.cpu.d[0].set_word(delay_frames)
+    m.cpu.d[1].set_long(state_scratch.to_u16().wrapping_sub(1).to_u32())
+    m.cpu.d[2].set_long(wide_byte.wrapping_sub(1).to_u32())
+    m.cpu.d[4].set_word(state_scratch_b)
+    m.cpu.a[2].set_long(new_facing)
+    m.flags_sub(wide_byte, 1)
+    m.flags_move(delay_frames)
+    m.charge(70 + 112 + 84 + 112 + 28 + 28 + 28 + 84 + 84 + 28 + 28 + 84 + 84 + 140)
+    m.call(code.VDP_ADDRESS_COMMAND, 0x05D4FC)?
+    m.charge(126)
+    m.call(0x05561E, 0x05D500)?
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,46 @@
+namespace game
+
+pub fn part_place_on_body_with_mirror(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let at_a5 = sign_extended(object_03f0_object)
+    let x = level_object.X.read(mut m, at_a5)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a5)
+    level_object.Y.write(mut m, object, y)
+    let frame = object_slot.FRAME.read(mut m, at_a5)
+    let wide_frame = frame.to_u16()
+    let scaled_frame = wide_frame << 1
+    let at_a1 = m.cpu.a[1].long().wrapping_add(sign_extended(scaled_frame))
+    let first_byte = read_byte(mut m, at_a1)
+    m.cpu.d[0].set_long(scaled_frame.to_u32())
+    let extended_first_byte = first_byte.to_i8().to_u16()
+    let flags = object_slot.FLAGS.read(mut m, at_a5)
+    m.cpu.d[0].set_word(extended_first_byte)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(84 + 140 + 140 + 28 + 84 + 28 + 56 + 84 + 28 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[0].set_word(negated(extended_first_byte))
+        m.flags_sub(0u16, extended_first_byte)
+        m.charge(56 + 28)
+    } else {
+        m.flags_add(wide_frame, wide_frame)
+        m.flags_move(extended_first_byte)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x04072A)?
+    let first_byte = m.cpu.d[0].word()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(first_byte))
+    let place_01 = at_a1.wrapping_add(1)
+    let byte_01 = read_byte(mut m, place_01)
+    let extended_byte = byte_01.to_i8().to_u16()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(extended_byte))
+    m.cpu.d[0].set_word(extended_byte)
+    m.flags_add(y, extended_byte)
+    m.charge(112 + 84 + 28 + 112 + 112)
+    m.rts()
+}

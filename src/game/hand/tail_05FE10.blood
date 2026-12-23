@@ -1,0 +1,86 @@
+namespace game
+
+pub fn level_object_slot_37_apply_choice(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let level_scene_dismiss_flag = LEVEL_SCENE_DISMISS_FLAG.read(mut m)
+    m.flags_move(level_scene_dismiss_flag)
+    m.charge(84)
+    if level_scene_dismiss_flag == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    if level_scene_dismiss_flag.to_i8() < 0 {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        object_slot.BLINK_MASK.write(mut m, object, 0x5A)
+        m.flags_add(state, 4)
+        m.flags_move(0x5Au16)
+        m.charge(70 + 112 + 112 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_byte(0x1E)
+    m.flags_move(0x1Eu8)
+    m.charge(84 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x05FE26)?
+    let object = m.cpu.a[0].long()
+    let password_flags = PASSWORD_FLAGS.read(mut m)
+    m.charge(112)
+    if password_flags & 0x10 == 0 {
+        m.cpu.z.set(password_flags & 0x10 == 0)
+        m.charge(56)
+        m.sync(0x05FE2E)?
+        let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+        m.charge(112)
+        if difficulty_level == 2 {
+            let state = level_object.STATE.read(mut m, object)
+            level_object.STATE.write(mut m, object, state.wrapping_add(4))
+            object_slot.BLINK_MASK.write(mut m, object, 0xB4)
+            m.flags_add(state, 4)
+            m.flags_move(0xB4u16)
+            m.charge(70 + 112 + 112 + 112)
+            return m.rts()
+        }
+        let continues_remaining = CONTINUES_REMAINING.read(mut m)
+        CONTINUES_REMAINING.write(mut m, continues_remaining.wrapping_sub(1))
+        LEVEL_SCENE_EVENT_FLAG.write(mut m, 1)
+        let continues_remaining_2 = CONTINUES_REMAINING.read(mut m)
+        m.cpu.d[0].set_long(continues_remaining_2.to_u32())
+        m.cpu.d[4].set_long(0)
+        m.cpu.d[5].set_word(0x641B)
+        m.cpu.d[6].set_word(5)
+        m.cpu.d[7].set_long(1)
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+        m.cpu.a[3].set_long(TEXT_WORK_TILES.address)
+        m.flags_sub(continues_remaining, 1)
+        m.flags_move(continues_remaining_2)
+        m.charge(56 + 112 + 112 + 56 + 84 + 56 + 56 + 28 + 28 + 28 + 84 + 140)
+        m.call(code.TEXT_DRAW_REQUEST, 0x05FE62)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x5C)
+        let place_02 = at_a6.wrapping_add(2)
+        let byte_02 = read_byte(mut m, place_02)
+        write_byte(mut m, place_02, byte_02 | 8)
+        let place_05 = at_a6.wrapping_add(5)
+        write_byte(mut m, place_05, 3)
+        let place_18 = at_a6.wrapping_add(0x18)
+        write_word(mut m, place_18, 0x20)
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, 0xFA)
+        let place_24 = at_a6.wrapping_add(0x24)
+        write_word(mut m, place_24, 0x20)
+        let place_3A = at_a6.wrapping_add(0x3A)
+        write_word(mut m, place_3A, 0xE68D)
+        m.charge(84 + 140 + 112 + 112 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0xB4)
+    m.flags_add(state, 4)
+    m.flags_move(0xB4u16)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

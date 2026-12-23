@@ -1,0 +1,17 @@
+namespace game
+
+pub fn level_scene_scroll_handler_with_pushed_block(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055676)?
+
+    let place_before = m.cpu.a[4].long().wrapping_sub(1)
+    let item = read_byte(mut m, place_before)
+    write_byte(mut m, place_before, item | 0x24)
+    let place_before_2 = place_before.wrapping_sub(1)
+    let item = read_byte(mut m, place_before_2)
+    let new_item = item | 0x24
+    write_byte(mut m, place_before_2, new_item)
+    m.cpu.a[4].set_long(place_before_2)
+    m.flags_move(new_item)
+    m.charge(126 + 126)
+    m.jump(code.LEVEL_SCENE_HANDLER_DISPATCH_SLOT_24_SCROLL_BOTH_PLANES, 0x05567A)
+}

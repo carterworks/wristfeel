@@ -1,0 +1,42 @@
+namespace game
+
+pub fn script_object_mode_step_mode_04_move_in_circle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055CBE)?
+
+    let object = m.cpu.a[0].long()
+    let step = blend_object.STEP.read(mut m, object)
+    let second_end = blend_object.SECOND_END.read(mut m, object)
+    let new_step = step.wrapping_add(second_end)
+    m.cpu.d[0].set_word(new_step)
+    m.cpu.d[0].set_byte(new_step.to_u8() & 0xFF)
+    let low_byte_of_step = m.cpu.d[0].word()
+    blend_object.STEP.write(mut m, object, low_byte_of_step)
+    m.flags_add(step, second_end)
+    m.flags_move(low_byte_of_step)
+    m.charge(70 + 84 + 84 + 56 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x055D24)?
+    let object = m.cpu.a[0].long()
+    let step_offset = object_slot.STEP_OFFSET.read(mut m, object)
+    let count = step_offset & 0x3F
+    let shift_clocks = 14 * count.to_i64()
+    if count != 0 {
+        m.refresh_skip(84 + shift_clocks)
+    }
+    let left_in_d2 = m.cpu.d[2].word()
+    let shifted_left_in_d2 = (left_in_d2.to_i16() >> std.num.min(count, 15).to_i16()).to_u16()
+    if count != 0 { m.cpu.x.set(count > 0 && left_in_d2.to_i16() >> std.num.min(count - 1, 15).to_i16() & 1 != 0) }
+    m.cpu.d[1].set_word(step_offset)
+    m.cpu.d[2].set_word(shifted_left_in_d2)
+    m.flags_move(shifted_left_in_d2)
+    m.cpu.c.set(count > 0 && left_in_d2.to_i16() >> std.num.min(count - 1, 15).to_i16() & 1 != 0)
+    m.charge(84 + shift_clocks + 42)
+    m.sync(0x055D2A)?
+    let first_start = blend_object.FIRST_START.read(mut m, object)
+    let new_first_start = first_start.wrapping_add(shifted_left_in_d2)
+    level_object.Y.write(mut m, object, new_first_start)
+    m.cpu.d[1].set_word(new_first_start)
+    m.flags_add(first_start, shifted_left_in_d2)
+    m.flags_move(new_first_start)
+    m.charge(84 + 28 + 84 + 112)
+    m.rts()
+}

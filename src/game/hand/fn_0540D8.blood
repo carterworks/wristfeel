@@ -1,0 +1,92 @@
+namespace game
+
+pub fn routine_64c_state_08_wait_for_player_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0540D8)?
+
+    let grab_search_active = GRAB_SEARCH_ACTIVE.read(mut m)
+    m.flags_move(grab_search_active)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(70 + 56 + 112)
+    if grab_search_active == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0542B2)
+    }
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    m.cpu.d[1].set_long(sign_extended(spawn_screen_x))
+    m.cpu.d[2].set_long(sign_extended(spawn_screen_y))
+    m.charge(84 + 56 + 112 + 140)
+    m.call(code.GRAB_TARGET_IN_REACH, 0x054224)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0542B2)
+    }
+    object_slot.ANIMATION.write(mut m, object, 2)
+    write_word(mut m, OBJECT_ANGLE_RAMP_TIMER.address, 0x0AC0)
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    level_object.STATE.write(mut m, object, 0x0C)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 1)
+    let place_4A = short_address(PLAYER_OBJECT).wrapping_add(0x4A)
+    write_word(mut m, place_4A, object.to_u16())
+    player_object_layout.STATE.write(mut m, PLAYER_OBJECT, 7)
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_move(x)
+    m.charge(84 + 112 + 140 + 140 + 112 + 140 + 56 + 84 + 112 + 84)
+    m.sync(0x05425C)?
+    let y = level_object.Y.read(mut m, object)
+    let new_y = y.wrapping_add(8)
+    SPAWN_SCREEN_X.write(mut m, x)
+    SPAWN_SCREEN_Y.write(mut m, new_y)
+    let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+    OBJECT_POSITION_X.write(mut m, spawn_screen_x)
+    let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+    OBJECT_POSITION_Y.write(mut m, spawn_screen_y)
+    let status = player_object_layout.STATUS.read(mut m, PLAYER_OBJECT)
+    player_object_layout.STATUS.write(mut m, PLAYER_OBJECT, status & 0x7F)
+    let status = player_object_layout.STATUS.read(mut m, PLAYER_OBJECT)
+    player_object_layout.STATUS.write(mut m, PLAYER_OBJECT, status | 0x80)
+    m.cpu.d[0].set_byte(0x15)
+    m.cpu.d[2].set_word(new_y)
+    m.flags_add(y, 8)
+    m.flags_move(0x15u8)
+    m.charge(84 + 28 + 56 + 84 + 168 + 168 + 140 + 140 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x05428E)?
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    object_slot.LAYER.write(mut m, at_a1, 0)
+    object_slot.TIMER_LIMIT.write(mut m, object, 0x0F)
+    m.cpu.d[7].set_long(0x0F)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.a[3].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x80))
+    m.flags_move(0x0Fu32)
+    m.charge(84 + 112 + 112 + 56 + 28 + 28 + 112)
+    while true {
+        m.sync(0x0542AC)?
+        let at_a2 = m.cpu.a[2].long()
+        let item = read_long(mut m, at_a2)
+        let at_a3 = m.cpu.a[3].long()
+        write_long(mut m, at_a3, item)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(4))
+        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+        m.charge(140)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0542B2)
+}

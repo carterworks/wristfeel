@@ -1,0 +1,33 @@
+namespace game
+
+pub fn scene_17_script_step_1c_count_down_to_next_scene(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B47E)?
+
+    let object_state_timer = OBJECT_STATE_TIMER.read(mut m)
+    let new_object_state_timer = object_state_timer.wrapping_sub(1)
+    OBJECT_STATE_TIMER.write(mut m, new_object_state_timer)
+    m.flags_sub(object_state_timer, 1)
+    m.charge(70 + 112)
+    if new_object_state_timer == 0 {
+        SCENE_PHASE.write(mut m, 6)
+        m.flags_move(6u16)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 126)
+    m.call(code.CAMERA_UPDATE_PLAYER, 0x00B666)?
+    let x = level_object.X.read(mut m, m.cpu.a[1].long())
+    write_word(mut m, PLANE_B_X.address, x)
+    m.cpu.d[0].set_word(0x10)
+    m.flags_move(0x10u16)
+    m.charge(140 + 56 + 126)
+    m.call(code.PLANE_B_SCROLL_BY_CAMERA_RATIO, 0x00B674)?
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    object_slot.STATE_SCRATCH.write(mut m, at_a1, x)
+    m.flags_move(x)
+    m.charge(140 + 112)
+    m.rts()
+}

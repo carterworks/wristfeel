@@ -1,0 +1,35 @@
+namespace game
+
+pub fn level_object_slot_46_state_20_walk_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05DA90)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 != 0 {
+        m.charge(70 + 140)
+        m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x05DEBE)?
+        m.charge(70)
+        return m.jump(code.LEVEL_OBJECT_SLOT_46_ANIMATE_AND_DRAW, 0x05DEBE)
+    }
+    m.charge(84)
+    m.sync(0x05DE8E)?
+    object_slot.ANIMATION.write(mut m, object, 0x14)
+    LEVEL_SCRIPT_TRIGGER.write(mut m, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    object_slot.VELOCITY_X.write(mut m, object, 0xFF80)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    let child_mode_bits = level_object_slot_46_object.CHILD_MODE_BITS.read(mut m, object)
+    level_object_slot_46_object.CHILD_MODE_BITS.write(mut m, object, child_mode_bits | 1)
+    let child_mode_bits = level_object_slot_46_object.CHILD_MODE_BITS.read(mut m, object)
+    level_object_slot_46_object.CHILD_MODE_BITS.write(mut m, object, child_mode_bits & 0xFD)
+    m.flags_move(0u16)
+    m.cpu.z.set(child_mode_bits & 2 == 0)
+    m.charge(112 + 112 + 140 + 112 + 112 + 140 + 140 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x05DEBE)?
+    m.charge(70)
+    m.jump(code.LEVEL_OBJECT_SLOT_46_ANIMATE_AND_DRAW, 0x05DEBE)
+}

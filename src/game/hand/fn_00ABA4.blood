@@ -1,0 +1,11 @@
+namespace game
+
+pub fn scene_9_script_advance(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00ABA4)?
+
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+    m.flags_add(level_script_step, 1)
+    m.charge(112)
+    m.jump(code.SCENE_9_SCRIPT_START_BOSS, 0x00ABA4)
+}

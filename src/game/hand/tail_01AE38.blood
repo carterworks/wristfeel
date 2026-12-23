@@ -1,0 +1,36 @@
+namespace game
+
+pub fn player_glide_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let place_5C = player.wrapping_add(0x5C)
+    let byte_5C = read_byte(mut m, place_5C)
+    m.charge(84)
+    if byte_5C != 0 {
+        let place_5C = player.wrapping_add(0x5C)
+        let byte_5C_2 = read_byte(mut m, place_5C)
+        m.charge(56 + 112)
+        if byte_5C_2 > 3 {
+            let animation_id = player_object_layout.ANIMATION_ID.read(mut m, player)
+            player_object_layout.ANIMATION_ID.write(mut m, player, animation_id.wrapping_add(1))
+            m.charge(56 + 112)
+        } else {
+            m.charge(70)
+        }
+        let place_5C = player.wrapping_add(0x5C)
+        let byte_5C_3 = read_byte(mut m, place_5C)
+        write_byte(mut m, place_5C, byte_5C_3.wrapping_sub(1))
+        m.flags_sub(byte_5C_3, 1)
+        m.charge(112)
+    } else {
+        m.flags_move(byte_5C)
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.PLAYER_VELOCITY_X_FOLLOW_PAN, 0x01AE52)?
+    m.charge(126)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x01AE56)?
+    m.charge(126)
+    m.call(code.PLAYER_SET_STATE_904_AT_PAN_TARGET, 0x01AE5A)?
+    m.charge(84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01AE5A)
+}

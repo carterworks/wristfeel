@@ -1,0 +1,59 @@
+namespace game
+
+pub fn routine_390_state_08_lean_with_arm(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x045216)?
+
+    let object = m.cpu.a[0].long()
+    let swing_arm_angle = SWING_ARM_ANGLE.read(mut m)
+    m.cpu.d[0].set_word(swing_arm_angle)
+    m.charge(70 + 84)
+    if swing_arm_angle.to_i16() >= 0 {
+        m.charge(56 + 56)
+        if swing_arm_angle.to_i16() >= 0x40 {
+            level_object.STATE.write(mut m, object, 0x0C)
+            m.charge(56 + 112)
+        } else {
+            m.charge(70)
+        }
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+        let shifted_swing_arm_angle = (swing_arm_angle.to_i16() >> 2).to_u16()
+        let level_event_latch = read_word(mut m, LEVEL_EVENT_LATCH.address)
+        m.cpu.d[0].set_word(shifted_swing_arm_angle)
+        m.cpu.d[2].set_word(level_event_latch.wrapping_sub(shifted_swing_arm_angle))
+        m.flags_sub(level_event_latch, shifted_swing_arm_angle)
+        m.charge(140 + 42 + 28 + 84 + 28 + 70)
+    } else {
+        m.charge(70 + 56)
+        if swing_arm_angle.to_i16() < -0x40 {
+            level_object.STATE.write(mut m, object, 0x0C)
+            m.charge(56 + 112)
+        } else {
+            m.charge(70)
+        }
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x80)
+        let shifted_swing_arm_angle = (swing_arm_angle.to_i16() >> 2).to_u16()
+        let level_event_latch = read_word(mut m, LEVEL_EVENT_LATCH.address)
+        m.cpu.d[0].set_word(shifted_swing_arm_angle)
+        m.cpu.d[2].set_word(level_event_latch.wrapping_add(shifted_swing_arm_angle))
+        m.flags_add(level_event_latch, shifted_swing_arm_angle)
+        m.charge(140 + 42 + 28 + 84 + 28)
+    }
+    m.sync(0x0452A2)?
+    let new_level_event_latch = m.cpu.d[2].word().wrapping_add(0x10)
+    level_object.Y.write(mut m, object, new_level_event_latch)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let extended_substate = substate.to_i8().to_u16()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(extended_substate))
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(extended_substate))
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, negated(substate))
+    m.cpu.d[0].set_long(extended_substate.to_u32())
+    m.cpu.d[2].set_word(new_level_event_latch)
+    m.flags_sub(0u8, substate)
+    m.charge(56 + 84 + 28 + 84 + 28 + 112 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0452BE)
+}

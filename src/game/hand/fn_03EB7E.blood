@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_5fc_state_04_bounce(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03EB7E)?
+
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03EBBE)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    let velocity_y_2 = object_slot.VELOCITY_Y.read(mut m, object)
+    m.flags_add(velocity_y, 0x58)
+    m.flags_move(velocity_y_2)
+    m.charge(140 + 84)
+    if velocity_y_2.to_i16() < 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03EBE6)
+    }
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(0xACu16, y)
+    m.cpu.d[0].set_word(0xAC)
+    m.charge(84 + 56 + 84)
+    if 0xAC > y.to_i16() {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03EBE6)
+    }
+    level_object.Y.write(mut m, object, 0xAC)
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.STATE_SCRATCH.write(mut m, object, 0x1E)
+    m.flags_move(0x1Eu16)
+    m.charge(56 + 84 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03EBE6)
+}

@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_304_slot_18_rise_away_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E66A)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_add(substate, 4)
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 112)
+    m.sync(0x04E74E)?
+    let countdown_reload = read_long(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    write_long(mut m, object_slot.VELOCITY_X.of(object), countdown_reload)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, negated(velocity_y))
+    let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+    write_long(mut m, object_slot.COUNTDOWN_RELOAD.of(object), velocity_x)
+    m.flags_sub(0u16, velocity_y)
+    m.charge(196 + 112 + 196)
+    routine_304_rise_away(mut m)?
+}

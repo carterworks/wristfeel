@@ -1,0 +1,9 @@
+namespace game
+
+pub fn routine_300_state_20_leave_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04EA44)?
+
+    FRAME_STEP_CONTROLLER_OBJECT_FLAG.write(mut m, 1)
+    m.charge(70 + 112 + 84)
+    thrown_object_leave_screen(mut m)?
+}

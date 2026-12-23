@@ -1,0 +1,24 @@
+namespace game
+
+pub fn scene_3_state_1c_wait_for_player_at_end(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01188A)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(x, 0x1300)
+    m.cpu.d[5].set_word(x)
+    m.charge(70 + 84 + 56)
+    if x.to_i16() < 0x1300 {
+        m.charge(70)
+        return m.jump(code.GAMEPLAY_B_NO_OP, 0x0119E6)
+    }
+    m.flags_cmp(x, 0x1500)
+    m.charge(84 + 56)
+    if x.to_i16() > 0x1500 {
+        m.charge(70)
+        return m.jump(code.GAMEPLAY_B_NO_OP, 0x0119EE)
+    }
+    SCENE_3_STATE.write(mut m, 0x20)
+    m.flags_move(0x20u16)
+    m.charge(84 + 112 + 112)
+    m.rts()
+}

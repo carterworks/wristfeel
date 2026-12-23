@@ -1,0 +1,76 @@
+namespace game
+
+priv const ANIMATIONS_01951A: u32 = 0x01EF72
+
+pub fn routine_24_slot_24_swim_bounce_off(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01951A)?
+
+    let player = m.cpu.a[0].long()
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
+    m.cpu.z.set(substate & 0x80 == 0)
+    m.charge(70 + 140)
+    if substate & 0x80 == 0 {
+        player_object_layout.ANIM_LOOKUP_BYTE.write(mut m, player, 0)
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFB)
+        m.flags_move(0u8)
+        m.cpu.z.set(motion_flags & 4 == 0)
+        m.charge(56 + 112 + 140 + 126)
+        m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x01AB26)?
+        let player_2 = m.cpu.a[0].long()
+        let flags = object_slot.FLAGS.read(mut m, player_2)
+        object_slot.FLAGS.write(mut m, player_2, flags & 0xBF)
+        player_object_layout.TERRAIN.write(mut m, player_2, 5)
+        player_object_layout.TERRAIN_HOLD_FRAMES.write(mut m, player_2, 0x28)
+        m.flags_move(0x28u8)
+        m.charge(140 + 112 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x01AB3E)?
+        object_slot.ANIMATION.write(mut m, m.cpu.a[0].long(), 0x2A)
+        m.flags_move(0x2Au16)
+        m.charge(112 + 126)
+        m.call(0x01E586, 0x01AB48)?
+        m.cpu.d[5].set_long(2)
+        m.flags_move(2u32)
+        m.charge(28 + 126)
+        m.call(code.PLAYER_SET_LAUNCH_VELOCITY, 0x01AB4E)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.PLAYER_BOUNCE_OR_LAND_ON_SHARED_Y, 0x01AB52)?
+    m.charge(140)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x01AB58)?
+    m.charge(126)
+    m.call(code.PLAYER_SWIM_COLLIDE, 0x01AB5C)?
+    m.cpu.a[1].set_long(ANIMATIONS_01951A)
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE_WITH_TURN, 0x01AB68)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01AB6E)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(140)
+    if flags & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let y = player_object_layout.Y.read(mut m, player)
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    m.cpu.d[0].set_word(y)
+    m.charge(70 + 84 + 84)
+    if y >= gameplay_shared_value {
+        player_object_layout.SUBSTATE.write(mut m, player, 0x0A)
+        m.flags_move(0x0Au8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    player_object_layout.SUBSTATE.write(mut m, player, 4)
+    player_object_layout.Y.write(mut m, player, y)
+    write_long(mut m, object_slot.VELOCITY_X.of(player), 0)
+    m.flags_move(0u32)
+    m.charge(56 + 112 + 84 + 168 + 112)
+    m.rts()
+}

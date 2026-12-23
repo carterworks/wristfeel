@@ -1,0 +1,10 @@
+namespace game
+
+pub fn player_reach_tile_dispatch_slot_18_hang_on_pole(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x016734)?
+
+    player_object_layout.SUBSTATE.write(mut m, m.cpu.a[0].long(), 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 84)
+    player_tile_attribute_dispatch_hang_on_pole(mut m)?
+}

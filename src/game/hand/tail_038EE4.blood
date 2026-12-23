@@ -1,0 +1,17 @@
+namespace game
+
+priv const ANIMATIONS_038EE4: u32 = 0x039604
+
+pub fn routine_4b4_slide_release(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    INTERACTION_FLAGS.write(mut m, 1)
+    level_object.STATE.write(mut m, object, 0x1C)
+    m.cpu.a[1].set_long(ANIMATIONS_038EE4)
+    m.flags_move(0x1Cu8)
+    m.charge(196 + 112 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x038F00)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x038F06)?
+    m.charge(70)
+    m.jump(code.OBJECT_MAP_AND_INTERACT_AND_DRAW, 0x038F06)
+}

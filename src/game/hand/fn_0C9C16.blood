@@ -1,0 +1,15 @@
+namespace game
+
+pub fn sound_psg_silence_unless_overridden(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9C16)?
+
+    let flags = sound_channel.FLAGS.read(mut m, m.cpu.a[5].long())
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(84)
+    if flags & 4 == 0 {
+        m.charge(56)
+        return m.jump(0x0C9C1C, 0x0C9C1A)
+    }
+    m.charge(70 + 112)
+    m.rts()
+}

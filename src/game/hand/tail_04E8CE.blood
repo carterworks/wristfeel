@@ -1,0 +1,37 @@
+namespace game
+
+priv const SCRIPT_04E8CE: u32 = 0x1F5E5E
+
+pub fn routine_304_circle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.charge(84)
+    if contact_countdown == 0 {
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_04E8CE)
+        object_slot.TILE_BASE.write(mut m, object, 0x45ED)
+        object_slot.FRAME.write(mut m, object, 1)
+        m.flags_move(1u8)
+        m.charge(56 + 168 + 112 + 112 + 126)
+        m.call(code.ROUTINE_304_CIRCLE_STEP, 0x04E8EC)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04E8EC)
+    }
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.flags_move(0u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 196 + 112 + 112)
+    if touch_flags & 1 == 0 {
+        m.charge(70 + 126)
+        m.call(code.ROUTINE_304_CIRCLE_STEP, 0x04E91C)?
+        m.charge(70)
+        return dive_object_draw_with_effect_frame(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    m.flags_move(5u8)
+    m.charge(56 + 112 + 126)
+    m.call(code.ROUTINE_304_CIRCLE_STEP, 0x04E914)?
+    m.charge(70)
+    dive_object_move_and_draw(mut m)?
+}

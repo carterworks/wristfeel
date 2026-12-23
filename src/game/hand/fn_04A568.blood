@@ -1,0 +1,120 @@
+namespace game
+
+priv const ANIMATIONS_04A568: u32 = 0x04ABD4
+priv const TRIGGER_RECTANGLE: u32 = 0x04A890
+
+pub fn routine_244_state_04_wait_for_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04A568)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.ANIMATION.write(mut m, object, 4)
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    let first_word = read_word(mut m, at_a3)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(70 + 112 + 84 + 56)
+    if first_word != 0 {
+        write_word(mut m, at_a3, 0x0101)
+        m.flags_move(0x0101u16)
+        m.charge(56 + 84 + 140)
+        m.call(code.OBJECT_FREE, 0x04A826)?
+    } else {
+        m.charge(70)
+    }
+    let first_byte = read_byte(mut m, SAVED_CAMERA_Y.address)
+    m.cpu.a[3].set_long(short_address(SAVED_CAMERA_Y.address))
+    m.charge(56 + 56)
+    if first_byte == 0 {
+        let frame_step_controller_phase = FRAME_STEP_CONTROLLER_PHASE.read(mut m)
+        let object = m.cpu.a[0].long()
+        let x = level_object.X.read(mut m, object)
+        let at_a1 = sign_extended(frame_step_controller_phase)
+        let x_2 = level_object.X.read(mut m, at_a1)
+        let new_x = x.wrapping_sub(x_2)
+        m.cpu.d[0].set_word(new_x)
+        m.cpu.a[1].set_long(at_a1)
+        m.charge(56 + 56 + 56 + 84 + 84)
+        if x.to_i16() < x_2.to_i16() {
+            m.cpu.d[0].set_word(negated(new_x))
+            m.flags_sub(0u16, new_x)
+            m.charge(56 + 28)
+        } else {
+            m.flags_sub(x, x_2)
+            m.charge(70)
+        }
+        m.sync(0x04A840)?
+        let x = m.cpu.d[0].word()
+        m.flags_cmp(x, 0x10)
+        m.charge(56)
+        if x.to_i16() > 0x10 {
+            m.cpu.a[1].set_long(ANIMATIONS_04A568)
+            m.charge(70 + 84 + 140)
+            m.call(code.OBJECT_ANIM_UPDATE, 0x04A88A)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A88A)
+        }
+        let y = level_object.Y.read(mut m, at_a1)
+        let at_a2 = TRIGGER_RECTANGLE
+        let first_word = read_word(mut m, at_a2)
+        m.flags_cmp(y, first_word)
+        m.cpu.d[0].set_word(y)
+        m.cpu.a[2].set_long(at_a2)
+        m.charge(56 + 84 + 84 + 56)
+        if y.to_i16() < first_word.to_i16() {
+            m.cpu.a[1].set_long(ANIMATIONS_04A568)
+            m.charge(70 + 84 + 140)
+            m.call(code.OBJECT_ANIM_UPDATE, 0x04A88A)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A88A)
+        }
+        m.charge(56)
+        m.sync(0x04A854)?
+        let place_02 = at_a2.wrapping_add(2)
+        let word_02 = read_word(mut m, place_02)
+        m.charge(84)
+        if y.to_i16() <= word_02.to_i16() {
+            level_object.STATE.write(mut m, object, 0x10)
+            write_byte(mut m, SAVED_CAMERA_Y.address, 3)
+            m.cpu.a[1].set_long(ANIMATIONS_04A568)
+            m.flags_move(3u8)
+            m.charge(56 + 112 + 84 + 70 + 84 + 140)
+            m.call(code.OBJECT_ANIM_UPDATE, 0x04A88A)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A88A)
+        }
+        let place_04 = at_a2.wrapping_add(4)
+        let word_04 = read_word(mut m, place_04)
+        m.flags_cmp(y, word_04)
+        m.charge(70 + 84)
+        if y.to_i16() < word_04.to_i16() {
+            m.cpu.a[1].set_long(ANIMATIONS_04A568)
+            m.charge(70 + 84 + 140)
+            m.call(code.OBJECT_ANIM_UPDATE, 0x04A88A)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A88A)
+        }
+        let place_06 = at_a2.wrapping_add(6)
+        let word_06 = read_word(mut m, place_06)
+        m.flags_cmp(y, word_06)
+        m.charge(56 + 84)
+        if y.to_i16() <= word_06.to_i16() {
+            level_object.STATE.write(mut m, object, 8)
+            write_byte(mut m, SAVED_CAMERA_Y.address, 3)
+            m.cpu.a[1].set_long(ANIMATIONS_04A568)
+            m.flags_move(3u8)
+            m.charge(56 + 112 + 84 + 84 + 140)
+            m.call(code.OBJECT_ANIM_UPDATE, 0x04A88A)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A88A)
+        }
+        m.charge(70)
+    } else {
+        m.flags_move(first_byte)
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_04A568)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04A88A)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A88A)
+}

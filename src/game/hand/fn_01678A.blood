@@ -1,0 +1,53 @@
+namespace game
+
+priv const SCRIPT_01678A: u32 = 0x0956AE
+
+pub fn routine_28_follow_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01678A)?
+
+    let player = m.cpu.a[0].long()
+    let routine = read_byte(mut m, player_object_layout.ROUTINE.of(player))
+    write_byte(mut m, player_object_layout.ROUTINE.of(player), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(112)
+    if routine & 0x80 != 0 {
+        m.charge(70)
+        return routine_28_follow_player_step(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x016790)?
+    object_slot.BLINK_MASK.write(mut m, player, 0)
+    write_word(mut m, player_object_layout.STATE_FRAMES.of(player), 0)
+    object_slot.SCRIPT.write(mut m, player, SCRIPT_01678A)
+    object_slot.TILE_BASE.write(mut m, player, 0x47A0)
+    object_slot.LAYER.write(mut m, player, 1)
+    let flags = level_object.FLAGS.read(mut m, player)
+    level_object.FLAGS.write(mut m, player, flags & 0xEF)
+    let flags = level_object.FLAGS.read(mut m, PLAYER_OBJECT)
+    m.flags_move(1u8)
+    m.cpu.z.set(flags & 0x10 == 0)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(112 + 112 + 168 + 112 + 112 + 140 + 56 + 112)
+    if flags & 0x10 != 0 {
+        m.charge(56)
+        m.sync(0x0167C2)?
+        let flags = level_object.FLAGS.read(mut m, player)
+        level_object.FLAGS.write(mut m, player, flags | 0x10)
+        m.cpu.z.set(flags & 0x10 == 0)
+        m.charge(140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0167C8)?
+    let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+    m.flags_move(aim_angle)
+    m.charge(84)
+    if aim_angle == 0 {
+        m.charge(70)
+        return routine_28_follow_player_step(mut m)?
+    }
+    object_slot.LAYER.write(mut m, player, 5)
+    m.flags_move(5u8)
+    m.charge(56 + 112)
+    routine_28_follow_player_step(mut m)?
+}

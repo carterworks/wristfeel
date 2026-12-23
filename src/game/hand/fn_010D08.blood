@@ -1,0 +1,14 @@
+namespace game
+
+pub fn scene_palette_sequence_reset_counters(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010D08)?
+
+    OBJECT_SCREEN_Y.write(mut m, 0x0258)
+    GAMEPLAY_SHARED_COUNTER_0.write(mut m, 0)
+    GAMEPLAY_SHARED_COUNTER_1.write(mut m, 0)
+    write_byte(mut m, LEVEL_EFFECT_TIMER.address, 0)
+    level_effect_timer_layout.LOW_BYTE.write(mut m, LEVEL_EFFECT_TIMER.address, 0)
+    m.flags_move(0u8)
+    m.charge(112 + 112 + 112 + 112 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_304_state_08_prepare_circle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E404)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    let new_subphase = subphase.to_u16() & 3
+    let multiply_clocks = 7 * muls_extra_cycles(0x40)
+    let product = (new_subphase.to_i16().to_i32() * 0x40).to_u32()
+    m.cpu.d[0].set_long(product)
+    m.flags_move(product)
+    m.charge(70 + 168 + 28 + 84 + 56 + 294 + multiply_clocks)
+    m.sync(0x04E8CA)?
+    object_slot.TIMER_LIMIT.write(mut m, object, product.to_u16())
+    m.charge(84)
+    routine_304_circle(mut m)?
+}

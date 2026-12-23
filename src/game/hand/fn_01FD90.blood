@@ -1,0 +1,74 @@
+namespace game
+
+priv const TERRAIN_COLUMN_MASKS: u32 = 0x01F7BA
+
+pub fn terrain_cell_lookup_from_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01FD90)?
+
+    let plane_tile_flags = PLANE_TILE_FLAGS.read(mut m)
+    m.cpu.a[1].set_long(plane_tile_flags)
+    m.charge(112 + 140)
+    m.call(code.LEVEL_BLOCK_CELL_ADDRESS, 0x01FD9A)?
+    let at_a1 = m.cpu.a[1].long()
+    let first_word = read_word(mut m, at_a1)
+    let bit = m.cpu.d[7].byte() & 31
+    let mask = 1u32 << bit
+    m.cpu.d[0].set_word(first_word)
+    let first_word_2 = m.cpu.d[0].long()
+    m.charge(56 + 42)
+    if first_word_2 & mask != 0 {
+        let new_first_word = first_word & 0x01FF
+        m.cpu.d[0].set_word(new_first_word)
+        m.charge(56 + 56)
+        if new_first_word == 0 {
+            m.cpu.d[0].set_long(0)
+            m.cpu.d[3].set_long(1)
+            m.flags_move(1u32)
+            m.charge(70 + 28 + 28 + 112)
+            return m.rts()
+        }
+        let scaled_first_word = new_first_word << 1
+        let entry = short_address(TILEMAP_TILE_ATTRIBUTES).wrapping_add(sign_extended(scaled_first_word))
+        let listed_tilemap_tile_attributes = read_word(mut m, entry)
+        let at_a3 = m.cpu.a[3].long()
+        let place_02 = at_a3.wrapping_add(2)
+        write_word(mut m, place_02, listed_tilemap_tile_attributes)
+        let tilemap_base = TILEMAP_BASE.read(mut m)
+        let entry = tilemap_base.wrapping_add(sign_extended(new_first_word))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_byte(listed)
+        m.cpu.d[3].set_word(scaled_first_word)
+        m.cpu.a[1].set_long(tilemap_base)
+        m.flags_add(new_first_word, new_first_word)
+        m.flags_move(listed)
+        m.charge(56 + 28 + 28 + 56 + 154 + 112 + 98)
+        m.sync(0x01FDBC)?
+        let place_01 = at_a3.wrapping_add(1)
+        write_byte(mut m, place_01, listed)
+        let new_listed = m.cpu.d[0].word() & 0xFF
+        let at_a1 = TILE_TERRAIN_CLASS_TABLE
+        let entry = at_a1.wrapping_add(sign_extended(new_listed))
+        let listed_tile_terrain_class = read_byte(mut m, entry)
+        write_byte(mut m, at_a3, listed_tile_terrain_class)
+        let scaled_listed = new_listed << 4
+        let new_left_in_d2 = m.cpu.d[2].word() & 0x0F
+        let new_left_in_d2_2 = new_left_in_d2.wrapping_add(scaled_listed)
+        let at_a1 = TERRAIN_COLUMN_MASKS
+        let entry = at_a1.wrapping_add(sign_extended(new_left_in_d2_2))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_word(scaled_listed)
+        let extended_listed = listed.to_i8().to_u16()
+        m.cpu.d[0].set_word(extended_listed)
+        m.cpu.d[3].set_word(new_left_in_d2_2)
+        m.cpu.a[1].set_long(at_a1)
+        m.flags_add(new_left_in_d2, scaled_listed)
+        m.flags_move(extended_listed)
+        m.charge(84 + 56 + 56 + 126 + 42 + 56 + 28 + 56 + 28 + 56 + 98 + 28 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[3].set_long(1)
+    m.flags_move(1u32)
+    m.charge(70 + 28 + 28 + 112)
+    m.rts()
+}

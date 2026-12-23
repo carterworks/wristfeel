@@ -1,0 +1,12 @@
+namespace game
+
+pub fn routine_678_blend_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04DBC2)?
+
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, m.cpu.a[0].long())
+    let target = code.ROUTINE_678_SLOT_00_GAMEPLAY_F_OBJECT_WORD_42_DISPATCH_NO_OP.wrapping_add(sign_extended(countdown_reload))
+    m.cpu.d[0].set_word(countdown_reload)
+    m.flags_move(countdown_reload)
+    m.charge(84 + 98)
+    m.jump(target, 0x04DBC6)
+}

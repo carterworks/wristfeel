@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_250_state_08_wait_for_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04BFC4)?
+
+    m.charge(70)
+    routine_250_wait_for_grab(mut m)?
+}

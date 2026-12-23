@@ -1,0 +1,14 @@
+namespace game
+
+pub fn channel_command_add_volume(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let at_a4 = m.cpu.a[4].long()
+    let item = read_byte(mut m, at_a4)
+    let at_a5 = m.cpu.a[5].long()
+    let volume = sound_channel.VOLUME.read(mut m, at_a5)
+    sound_channel.VOLUME.write(mut m, at_a5, volume.wrapping_add(item))
+    m.cpu.d[0].set_byte(item)
+    m.cpu.a[4].set_long(at_a4.wrapping_add(1))
+    m.flags_add(volume, item)
+    m.charge(56 + 112 + 70)
+    m.jump(code.SOUND_WRITE_VOLUME, 0x0C9DFA)
+}

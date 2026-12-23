@@ -1,0 +1,45 @@
+namespace game
+
+pub fn terrain_slope_dispatch_slot_44_release_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0417E0)?
+
+    let at_a1 = m.cpu.a[1].long()
+    let place_4A = at_a1.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    let at_a2 = sign_extended(word_4A)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, at_a2)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(70 + 84 + 112)
+    if touch_flags & 0x40 == 0 {
+        level_object.STATE.write(mut m, at_a1, 0x1B)
+        player_object_layout.TERRAIN.write(mut m, at_a1, 1)
+        m.flags_move(1u8)
+        m.charge(70 + 112 + 112 + 112)
+        return m.rts()
+    }
+    let facing = object_slot.FACING.read(mut m, at_a1)
+    object_slot.FACING.write(mut m, at_a1, facing & 0xFB)
+    m.refresh_skip(70 + 84 + 112 + 56 + 140 + 112)
+    m.push(at_a1)
+    m.push(m.cpu.a[0].long())
+    m.cpu.z.set(facing & 4 == 0)
+    m.charge(56 + 140 + 112 + 56 + 140)
+    m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x041B22)?
+    m.refresh_skip(112)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let next = at_a7.wrapping_add(4)
+    let saved_2 = read_long(mut m, next)
+    write_long(mut m, object_slot.VELOCITY_X.of(saved_2), 0)
+    level_object.STATE.write(mut m, saved_2, 0)
+    let at_a2 = m.cpu.a[2].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, at_a2)
+    level_object.TOUCH_FLAGS.write(mut m, at_a2, touch_flags & 0xFE)
+    m.cpu.a[0].set_long(saved)
+    m.cpu.a[1].set_long(saved_2)
+    m.cpu.a[7].set_long(next.wrapping_add(4))
+    m.flags_move(0u8)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112 + 84 + 168 + 112 + 140 + 112)
+    m.rts()
+}

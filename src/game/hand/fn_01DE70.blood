@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_24_interaction_mode_24_drop_as_routine_dc(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01DE70)?
+
+    let player = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    level_object.STATE.write(mut m, at_a1, 0)
+    write_word(mut m, at_a1, 0xDC)
+    player_object_layout.GRAB_KIND.write(mut m, player, 0)
+    player_object_layout.STATE.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 84 + 112 + 112 + 70)
+    player_grab_animate(mut m)?
+}

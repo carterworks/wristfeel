@@ -1,0 +1,45 @@
+namespace game
+
+priv const DIVE_XS: u32 = 0x04E6BE
+
+pub fn routine_304_dive_at_target_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E672)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.FRAME.write(mut m, object, 2)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    let low_byte_of_frame_counter = frame_counter.to_u8()
+    m.cpu.d[0].set_word(frame_counter)
+    m.cpu.d[0].set_byte(low_byte_of_frame_counter.wrapping_add(subphase))
+    let new_low_byte_of_frame_counter = m.cpu.d[0].word() & 6
+    let entry = DIVE_XS.wrapping_add(sign_extended(new_low_byte_of_frame_counter))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[0].set_word(listed)
+    m.cpu.d[1].set_word(0x0398)
+    m.flags_add(low_byte_of_frame_counter, subphase)
+    m.flags_move(0x0398u16)
+    m.charge(112 + 112 + 112 + 84 + 84 + 56 + 98 + 56 + 140)
+    m.call(code.SEGMENT_ANGLE_BETWEEN_POSITIONS, 0x04E69C)?
+    m.cpu.d[3].set_long(0x060000)
+    m.flags_move(0x060000u32)
+    m.charge(84 + 140)
+    m.call(code.VELOCITY_FROM_SEGMENT_ANGLE, 0x04E6A8)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    object_slot.VELOCITY_Y.write(mut m, object, shifted_left_in_d1.to_u16())
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+    write_long(mut m, object_slot.COUNTDOWN_RELOAD.of(object), velocity_x)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(velocity_x)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 196 + 70)
+    routine_304_dive_at_target(mut m)?
+}

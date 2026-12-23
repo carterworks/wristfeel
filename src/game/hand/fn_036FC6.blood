@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_6bc_state_04_free(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036FC6)?
+
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_FREE, 0x036FD4)
+}

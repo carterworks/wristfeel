@@ -1,0 +1,10 @@
+namespace game
+
+pub fn scene_8_player_action_state_18_scroll_columns(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A81E)?
+
+    m.charge(70 + 126)
+    m.call(code.VSCROLL_OFFSET_ENABLE_AND_ADVANCE, 0x00A930)?
+    m.charge(70)
+    scene_8_script_copy_columns(mut m)?
+}

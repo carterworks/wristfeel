@@ -1,0 +1,57 @@
+namespace game
+
+priv const SCRIPT_01E8A4: u32 = 0x1F9BEA
+priv const ANIMATIONS_01E8A4: u32 = 0x01E914
+
+pub fn routine_c0_blink_by_flag(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E8A4)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(140)
+    if state & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, player, SCRIPT_01E8A4)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+        object_slot.LAYER.write(mut m, player, 0)
+        object_slot.TILE_BASE.write(mut m, player, 0x404C)
+        object_slot.FRAME.write(mut m, player, 0)
+        object_slot.ANIMATION.write(mut m, player, 0)
+        m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+        m.flags_move(0u16)
+        m.charge(56 + 168 + 140 + 112 + 112 + 56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01E8D6)?
+    player_object_layout.SCREEN_X.write(mut m, player, 0xA4)
+    player_object_layout.SCREEN_Y.write(mut m, player, 0x0148)
+    let is_pal = IS_PAL.read(mut m)
+    m.charge(112 + 112 + 84)
+    if is_pal != 0 {
+        player_object_layout.SCREEN_Y.write(mut m, player, 0x0158)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    object_slot.ANIMATION.write(mut m, player, 0)
+    let place_before = player.wrapping_sub(0x15F4)
+    let byte_before = read_byte(mut m, place_before)
+    m.flags_move(0u16)
+    m.cpu.z.set(byte_before & 2 == 0)
+    m.charge(112 + 112)
+    if byte_before & 2 != 0 {
+        object_slot.ANIMATION.write(mut m, player, 2)
+        m.flags_move(2u16)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_01E8A4)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x01E90E)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01E90E)
+}

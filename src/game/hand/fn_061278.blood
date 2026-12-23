@@ -1,0 +1,65 @@
+namespace game
+
+priv const TEXT_BY_PAGE_061278: u32 = 0x061340
+priv const SCRIPT_061278: u32 = 0x06132C
+priv const SCRIPT_2_061278: u32 = 0x0612DE
+priv const SCRIPT_3_061278: u32 = 0x061312
+
+pub fn level_object_slot_49_show_score_text(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x061278)?
+
+    let object = m.cpu.a[0].long()
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    let wide_timer_limit = timer_limit.wrapping_sub(1).to_u16()
+    let scaled_timer_limit = wide_timer_limit << 1
+    let at_a2 = TEXT_BY_PAGE_061278
+    let entry = at_a2.wrapping_add(sign_extended(scaled_timer_limit))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[0].set_long(scaled_timer_limit.to_u32())
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(listed)))
+    m.cpu.a[4].set_long(SCRIPT_061278)
+    m.flags_add(wide_timer_limit, wide_timer_limit)
+    m.charge(28 + 84 + 28 + 28 + 56 + 126 + 56 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR, 0x061292)?
+    m.cpu.a[4].set_long(SCRIPT_2_061278)
+    m.charge(56 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x06129A)?
+    let time_attack_time = TIME_ATTACK_TIME.read(mut m)
+    let time_attack_previous_time = TIME_ATTACK_PREVIOUS_TIME.read(mut m)
+    m.cpu.d[1].set_word(0x90)
+    m.cpu.d[2].set_word(0x92)
+    m.cpu.d[3].set_word(0xE68C)
+    m.cpu.d[4].set_long(time_attack_time.wrapping_sub(time_attack_previous_time))
+    m.flags_sub(time_attack_time, time_attack_previous_time)
+    m.flags_move(0xE68Cu16)
+    m.charge(112 + 126 + 56 + 56 + 56 + 126)
+    m.call(code.LEVEL_OBJECT_SLOT_49_SPAWN_TIME_DIGITS, 0x0612B2)?
+    let object = m.cpu.a[0].long()
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    let scaled_timer_limit = timer_limit.wrapping_sub(1).to_u16() << 2
+    let at_a2 = short_address(TIME_ATTACK_BEST_TIMES)
+    let entry = at_a2.wrapping_add(sign_extended(scaled_timer_limit))
+    let listed_time_attack_best_times = read_long(mut m, entry)
+    let time_attack_time = TIME_ATTACK_TIME.read(mut m)
+    let time_attack_previous_time = TIME_ATTACK_PREVIOUS_TIME.read(mut m)
+    let new_time_attack_time = time_attack_time.wrapping_sub(time_attack_previous_time)
+    m.flags_sub(time_attack_time, time_attack_previous_time)
+    m.flags_cmp(new_time_attack_time, listed_time_attack_best_times)
+    m.cpu.d[0].set_long(scaled_timer_limit.to_u32())
+    m.cpu.d[1].set_long(listed_time_attack_best_times)
+    m.cpu.d[4].set_long(new_time_attack_time)
+    m.cpu.a[2].set_long(short_address(TIME_ATTACK_BEST_TIMES))
+    m.charge(28 + 84 + 28 + 42 + 28 + 56 + 126 + 112 + 126 + 42)
+    if new_time_attack_time.to_i32() >= listed_time_attack_best_times.to_i32() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let entry = at_a2.wrapping_add(sign_extended(scaled_timer_limit))
+    write_long(mut m, entry, new_time_attack_time)
+    m.cpu.a[4].set_long(SCRIPT_3_061278)
+    m.flags_move(new_time_attack_time)
+    m.charge(56 + 126 + 56 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x0612DC)?
+    m.charge(112)
+    m.rts()
+}

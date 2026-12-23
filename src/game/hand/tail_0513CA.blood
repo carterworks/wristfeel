@@ -1,0 +1,35 @@
+namespace game
+
+pub fn routine_3e8_drop_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.charge(84 + 28)
+    if new_blink_mask.to_i16() < 0 {
+        level_object.STATE.write(mut m, object, 8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let kill_line_falls_alone = read_word(mut m, KILL_LINE_FALLS_ALONE.address)
+    let new_kill_line_falls_alone = 0x0451u16.wrapping_sub(kill_line_falls_alone)
+    m.flags_sub(0x0451u16, kill_line_falls_alone)
+    m.cpu.d[2].set_word(new_kill_line_falls_alone)
+    m.cpu.d[4].set_word(kill_line_falls_alone)
+    m.charge(84 + 140 + 84 + 56 + 28 + 56)
+    if new_kill_line_falls_alone.to_i16() >= 0x60 {
+        level_object.Y.write(mut m, object, new_kill_line_falls_alone)
+        m.flags_move(new_kill_line_falls_alone)
+        m.charge(70 + 84 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0513FA)
+    }
+    level_object.Y.write(mut m, object, 0x60)
+    m.cpu.d[2].set_word(0x60)
+    m.flags_move(0x60u16)
+    m.charge(56 + 56 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0513FA)
+}

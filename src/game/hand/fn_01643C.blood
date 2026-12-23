@@ -1,0 +1,48 @@
+namespace game
+
+pub fn player_tile_attribute_dispatch_slot_24_hit_hard_tile(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01643C)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    let new_state = state & 0x7F
+    m.cpu.d[0].set_long(new_state.to_u32())
+    m.charge(70 + 28 + 84 + 56)
+    if new_state == 0x0A {
+        m.cpu.d[0].set_long(0x5A)
+        m.flags_move(0x5Au8)
+        m.charge(70 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x0166DE)?
+        player_object_layout.STATE.write(mut m, m.cpu.a[0].long(), 0x0B)
+        m.flags_move(0x0Bu8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+    m.cpu.d[0].set_long(velocity_x.to_u32())
+    m.charge(56 + 84)
+    if velocity_x.to_i16() < 0 {
+        m.cpu.d[0].set_long(negated(velocity_x).to_u32())
+        m.flags_sub(0u16, velocity_x)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let velocity_x = m.cpu.d[0].word()
+    m.charge(56)
+    if velocity_x < 0x0600 {
+        m.flags_cmp(velocity_x, 0x0600)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let health = player_object_layout.HEALTH.read(mut m, player)
+    player_object_layout.HEALTH.write(mut m, player, health.wrapping_sub(1))
+    player_object_layout.STATE.write(mut m, player, 0x14)
+    m.cpu.d[0].set_byte(0x5A)
+    m.flags_sub(health, 1)
+    m.flags_move(0x5Au8)
+    m.charge(56 + 112 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x0166D2)?
+    m.charge(112)
+    m.rts()
+}

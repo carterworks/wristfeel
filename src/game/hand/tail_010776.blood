@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_668_slide_off_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x01077C)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_add(0x20)
+    m.cpu.d[0].set_word(new_x)
+    m.charge(84 + 56)
+    if new_x.to_i16() >= 0 {
+        m.flags_add(x, 0x20)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x010786)
+    }
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let status = object_slot.STATUS.read(mut m, at_a1)
+    object_slot.STATUS.write(mut m, at_a1, status.wrapping_sub(1))
+    let frame = object_slot.FRAME.read(mut m, object)
+    m.flags_sub(status, 1)
+    m.flags_move(frame)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 84 + 112 + 84)
+    if frame != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0107A0)
+    }
+    level_object.SUBSTATE.write(mut m, at_a1, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 84)
+    m.jump(code.OBJECT_FREE, 0x0107A0)
+}

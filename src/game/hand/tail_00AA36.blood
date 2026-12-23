@@ -1,0 +1,39 @@
+namespace game
+
+pub fn scene_8_script_scroll_plane_b_with_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    m.cpu.d[0].set_word(camera_y)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.cpu.a[2].set_long(short_address(PLANE_B_MAX_X.address))
+    m.charge(56 + 56 + 84 + 56)
+    if camera_y.to_i16() <= 0x0100 {
+        let new_camera_y = camera_y.wrapping_add(0x0100)
+        write_word(mut m, PLANE_B_Y.address, new_camera_y)
+        m.cpu.d[0].set_word(new_camera_y)
+        m.flags_add(camera_y, 0x0100)
+        m.flags_move(new_camera_y)
+        m.charge(84 + 56 + 84 + 126)
+        m.call(code.CAMERA_FOLLOW_PLAYER_WITHOUT_PLANES, 0x00AA56)?
+        m.charge(70)
+    } else {
+        let new_camera_y = camera_y.wrapping_add(0x0100)
+        write_word(mut m, PLANE_B_Y.address, new_camera_y)
+        m.cpu.d[0].set_word(new_camera_y)
+        m.flags_add(camera_y, 0x0100)
+        m.flags_move(new_camera_y)
+        m.charge(70 + 56 + 84 + 126)
+        m.call(code.SCENE_8_SCRIPT_PUSH_CAMERA, 0x00AA64)?
+    }
+    let plane_b_y = read_word(mut m, PLANE_B_Y.address)
+    m.flags_cmp(plane_b_y, 0x0208)
+    m.cpu.a[2].set_long(short_address(PLANE_B_MAX_X.address))
+    m.charge(56 + 112)
+    if plane_b_y.to_i16() <= 0x0208 {
+        m.charge(84 + 112)
+        return m.rts()
+    }
+    m.charge(70 + 126)
+    m.call(code.SCENE_8_SCRIPT_SCROLL_PLANE_B, 0x00AA78)?
+    m.charge(112)
+    m.rts()
+}

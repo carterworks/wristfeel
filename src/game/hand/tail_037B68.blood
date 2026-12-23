@@ -1,0 +1,18 @@
+namespace game
+
+pub fn guard_object_free_with_parts(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x037B72)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.charge(84 + 140)
+    m.call(code.OBJECT_FREE_A1, 0x037B7C)?
+    let signal_flags = object_slot.SIGNAL_FLAGS.read(mut m, m.cpu.a[0].long())
+    let at_a3 = m.cpu.a[3].long()
+    write_word(mut m, at_a3, signal_flags)
+    m.flags_move(signal_flags)
+    m.charge(112 + 84)
+    m.jump(code.OBJECT_FREE, 0x037B80)
+}

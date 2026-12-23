@@ -1,0 +1,28 @@
+namespace game
+
+priv const SCRIPT_03CA1A: u32 = 0x1F9408
+priv const SPRITE_ATTRIBUTES_03CA1A: u32 = 0x1E1830
+priv const SPRITE_ART_03CA1A: u32 = 0x1BE338
+
+pub fn routine_5f0_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03CA1A)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_03CA1A)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    m.flags_add(tile_base, 0x6000)
+    m.charge(112 + 168 + 140 + 140)
+    m.sync(0x03CA34)?
+    object_slot.LAYER.write(mut m, object, 4)
+    object_slot.FRAME.write(mut m, object, 1)
+    object_slot.SPRITE_RECORD.write(mut m, object, 0xE860)
+    m.cpu.d[2].set_long(SPRITE_ART_03CA1A)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_03CA1A)
+    m.flags_move(SPRITE_ART_03CA1A)
+    m.charge(112 + 112 + 112 + 84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x03CA52)
+}

@@ -1,0 +1,14 @@
+namespace game
+
+priv const LIST_FOR_COPY_WORDS: u32 = 0x011578
+
+pub fn scene_2_palette_copy_line(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011566)?
+
+    m.cpu.d[7].set_long(0x0F)
+    m.cpu.a[1].set_long(LIST_FOR_COPY_WORDS)
+    m.cpu.a[2].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x60))
+    m.flags_move(0x0Fu32)
+    m.charge(84 + 56 + 28 + 84)
+    m.jump(code.COPY_WORDS, 0x011572)
+}

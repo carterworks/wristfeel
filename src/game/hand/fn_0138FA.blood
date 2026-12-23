@@ -1,0 +1,74 @@
+namespace game
+
+priv const COLOURS_0138FA: u32 = 0x013A4A
+
+pub fn scene_25_palette_slot_06_fade_out_and_leave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0138FA)?
+
+    let pad_override_flag = PAD_OVERRIDE_FLAG.read(mut m)
+    PAD_OVERRIDE_FLAG.write(mut m, pad_override_flag | 1)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let shifted_frame_counter = (frame_counter.to_i16() >> 1).to_u16()
+    m.cpu.d[1].set_word(shifted_frame_counter)
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.a[3].set_long(short_address(PALETTE_SAVED_COPY))
+    m.cpu.a[4].set_long(COLOURS_0138FA)
+    m.flags_move(shifted_frame_counter)
+    m.cpu.c.set(frame_counter & 1 != 0)
+    m.cpu.x.set(frame_counter & 1 != 0)
+    m.charge(140 + 84 + 56 + 56 + 84 + 42 + 14 + 140)
+    m.call(code.PALETTE_BLEND_ONE_LINE, 0x01391A)?
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let shifted_frame_counter = (frame_counter.to_i16() >> 1).to_u16()
+    m.cpu.d[1].set_word(shifted_frame_counter)
+    m.cpu.a[4].set_long(COLOURS_0138FA)
+    m.flags_move(shifted_frame_counter)
+    m.cpu.c.set(frame_counter & 1 != 0)
+    m.cpu.x.set(frame_counter & 1 != 0)
+    m.charge(84 + 84 + 42 + 14 + 140)
+    m.call(code.PALETTE_BLEND_ONE_LINE, 0x01392C)?
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let shifted_frame_counter = (frame_counter.to_i16() >> 1).to_u16()
+    m.cpu.d[1].set_word(shifted_frame_counter)
+    m.cpu.a[4].set_long(COLOURS_0138FA)
+    m.flags_move(shifted_frame_counter)
+    m.cpu.c.set(frame_counter & 1 != 0)
+    m.cpu.x.set(frame_counter & 1 != 0)
+    m.charge(84 + 84 + 42 + 14 + 140)
+    m.call(code.PALETTE_BLEND_ONE_LINE, 0x01393E)?
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let shifted_frame_counter = (frame_counter.to_i16() >> 1).to_u16()
+    m.cpu.d[1].set_word(shifted_frame_counter)
+    m.cpu.a[4].set_long(COLOURS_0138FA)
+    m.flags_move(shifted_frame_counter)
+    m.cpu.c.set(frame_counter & 1 != 0)
+    m.cpu.x.set(frame_counter & 1 != 0)
+    m.charge(84 + 84 + 42 + 14 + 140)
+    m.call(code.PALETTE_BLEND_ONE_LINE, 0x013950)?
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    m.flags_cmp(frame_counter, 0x1F)
+    m.cpu.d[1].set_word(frame_counter)
+    m.charge(84 + 56)
+    if frame_counter.to_i16() < 0x1F {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let level_script_flags = LEVEL_SCRIPT_FLAGS.read(mut m)
+    m.flags_move(level_script_flags)
+    m.cpu.d[0].set_long(level_script_flags.to_u32())
+    m.charge(70 + 28 + 84)
+    if level_script_flags.to_i8() >= 0 {
+        LEVEL_FLAGS.write(mut m, level_script_flags.to_u16())
+        SCENE_13_PUSH_ZONES.write(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(70 + 84 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.LEVEL_STATE_CLEAR, 0x01396A)?
+    SCENE_ID.write(mut m, 0x10)
+    SCENE_PHASE.write(mut m, 6)
+    m.flags_move(6u16)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

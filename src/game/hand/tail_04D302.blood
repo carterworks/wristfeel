@@ -1,0 +1,58 @@
+namespace game
+
+pub fn routine_328_slide(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D302)?
+    let object = m.cpu.a[0].long()
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112 + 112)
+    if touch_flags & 1 != 0 {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 6)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 8)
+    m.charge(112)
+    if blink_mask.to_i16() >= 8 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04D324)?
+    let x = level_object.X.read(mut m, object)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.cpu.d[0].set_word(x)
+    m.charge(84 + 84)
+    if velocity_x.to_i16() > 0 {
+        let x_max = routine_328_object.X_MAX.read(mut m, object)
+        m.flags_cmp(x, x_max)
+        m.charge(70 + 84)
+        if x.to_i16() < x_max.to_i16() {
+            m.charge(70)
+            return sliding_block_move_and_check_hit(mut m)?
+        }
+        level_object.X.write(mut m, object, x_max)
+        level_object.STATE.write(mut m, object, 4)
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+        m.flags_move(0u32)
+        m.charge(56 + 140 + 112 + 168)
+        return sliding_block_move_and_check_hit(mut m)?
+    }
+    let x_min = routine_328_object.X_MIN.read(mut m, object)
+    m.flags_cmp(x, x_min)
+    m.charge(56 + 84)
+    if x.to_i16() > x_min.to_i16() {
+        m.charge(70)
+        return sliding_block_move_and_check_hit(mut m)?
+    }
+    level_object.X.write(mut m, object, x_min)
+    level_object.STATE.write(mut m, object, 4)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    m.flags_move(0u32)
+    m.charge(56 + 140 + 112 + 168 + 70)
+    sliding_block_move_and_check_hit(mut m)?
+}

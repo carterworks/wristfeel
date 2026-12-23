@@ -1,0 +1,33 @@
+namespace game
+
+priv const SPAWN_RECORDS_04858C: u32 = 0x0485AA
+
+pub fn routine_184_spawn_four_sparks(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04858C)?
+
+    m.cpu.d[5].set_long(3)
+    m.cpu.a[2].set_long(SPAWN_RECORDS_04858C)
+    m.flags_move(3u32)
+    m.charge(84 + 28)
+    while true {
+        m.sync(0x048594)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x04859E)?
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        m.charge(56 + 126)
+        m.call(0x0485B2, 0x0485A4)?
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.cpu.d[5].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

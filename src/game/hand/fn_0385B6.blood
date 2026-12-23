@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_4d4_state_04_wait_for_release(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0385B6)?
+
+    m.charge(70)
+    routine_4d4_wait_for_release(mut m)?
+}

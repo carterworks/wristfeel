@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_3d4_dispatch_state_or_free(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F906)?
+
+    let object = m.cpu.a[0].long()
+    PROBE_FORWARD_USES_BIT_12.write(mut m, 0)
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    let first_word = read_word(mut m, at_a3)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(140 + 84 + 56)
+    if first_word != 0 {
+        write_word(mut m, at_a3, 0x0101)
+        m.flags_move(0x0101u16)
+        m.charge(56 + 84 + 140)
+        m.call(code.OBJECT_FREE, 0x04F91E)?
+        m.charge(112)
+        return m.rts()
+    }
+    let state = player_object_layout.STATE.read(mut m, PLAYER_OBJECT)
+    let new_state = state & 0x7F
+    m.cpu.d[0].set_long(new_state.to_u32())
+    m.charge(70 + 28 + 84 + 56)
+    if new_state == 0x0A {
+        let probe_forward_uses_bit_12 = PROBE_FORWARD_USES_BIT_12.read(mut m)
+        PROBE_FORWARD_USES_BIT_12.write(mut m, probe_forward_uses_bit_12 | 1)
+        m.charge(56 + 168)
+    } else {
+        m.charge(70)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(28 + 84 + 98)
+    m.jump(code.ROUTINE_3D4_STATE_00_INIT.wrapping_add(sign_extended(state.to_u16())), 0x04F93A)
+}

@@ -1,0 +1,91 @@
+namespace game
+
+priv const SIZE_PAIRS_04F94A: u32 = 0x04FB36
+priv const SIZE_PAIRS_2_04F94A: u32 = 0x04FB5E
+
+pub fn routine_3d4_state_0c_slide_horizontally(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F94A)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x04FAA4)?
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let new_countdown_reload = countdown_reload.wrapping_add(countdown)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, new_countdown_reload)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let new_timer_limit = timer_limit.wrapping_add(new_countdown_reload)
+    m.cpu.d[0].set_word(countdown)
+    m.cpu.d[1].set_word(new_countdown_reload)
+    m.cpu.d[2].set_word(new_timer_limit)
+    m.charge(84 + 84 + 28 + 84 + 84 + 28)
+    if new_timer_limit.to_i16() < 0 {
+        object_slot.TIMER_LIMIT.write(mut m, object, 0)
+        let random_value = read_word(mut m, RANDOM_VALUE.address)
+        let new_random_value = random_value & 0x1F
+        let new_random_value_2 = new_random_value.wrapping_add(0x20)
+        object_slot.BLINK_MASK.write(mut m, object, new_random_value_2)
+        level_object.STATE.write(mut m, object, 0x10)
+        m.cpu.d[0].set_word(new_random_value_2)
+        m.flags_add(new_random_value, 0x20)
+        m.flags_move(0x10u8)
+        m.charge(56 + 112 + 84 + 56 + 56 + 84 + 112 + 112)
+        return m.rts()
+    }
+    m.flags_add(timer_limit, new_countdown_reload)
+    m.charge(70)
+    m.sync(0x04FAD8)?
+    m.charge(56)
+    if new_timer_limit.to_i16() >= 0x5000 {
+        object_slot.TIMER_LIMIT.write(mut m, object, 0x5000)
+        let random_value = read_word(mut m, RANDOM_VALUE.address)
+        let new_random_value = random_value & 0x1F
+        let new_random_value_4 = new_random_value.wrapping_add(0x10)
+        object_slot.BLINK_MASK.write(mut m, object, new_random_value_4)
+        level_object.STATE.write(mut m, object, 0x10)
+        m.cpu.d[0].set_word(new_random_value_4)
+        m.flags_add(new_random_value, 0x10)
+        m.flags_move(0x10u8)
+        m.charge(56 + 112 + 84 + 56 + 56 + 84 + 112 + 112)
+        return m.rts()
+    }
+    object_slot.TIMER_LIMIT.write(mut m, object, new_timer_limit)
+    let shifted_timer_limit = (new_timer_limit.to_i16() >> 3).to_u16()
+    let shifted_timer_limit_2 = (shifted_timer_limit.to_i16() >> 8).to_u16()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.cpu.x.set(shifted_timer_limit >> 7 & 1 != 0)
+    m.flags_move(countdown_reload)
+    m.cpu.d[2].set_word(shifted_timer_limit_2)
+    m.charge(70 + 84 + 42 + 42 + 42 + 112 + 84)
+    if countdown_reload.to_i16() >= 0 {
+        m.charge(56)
+        m.sync(0x04FB0A)?
+        let scaled_timer_limit = shifted_timer_limit_2 << 1
+        m.cpu.d[2].set_word(scaled_timer_limit)
+        m.cpu.a[2].set_long(SIZE_PAIRS_04F94A.wrapping_add(sign_extended(scaled_timer_limit)))
+        m.charge(28 + 84 + 70)
+    } else {
+        m.charge(70)
+        m.sync(0x04FB12)?
+        let scaled_timer_limit = shifted_timer_limit_2 << 1
+        m.cpu.d[2].set_word(scaled_timer_limit)
+        m.cpu.a[2].set_long(SIZE_PAIRS_2_04F94A.wrapping_add(sign_extended(scaled_timer_limit)))
+        m.charge(28 + 84)
+    }
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let at_a2 = m.cpu.a[2].long()
+    let scaled_timer_limit = m.cpu.d[2].word() << 2
+    let new_timer_limit = scaled_timer_limit & 0xFFF0
+    let y = level_object.Y.read(mut m, object)
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(new_timer_limit.wrapping_add(y))
+    m.cpu.d[5].set_long(0)
+    m.cpu.d[6].set_word(facing)
+    m.cpu.d[7].set_long(0)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(facing)))
+    m.flags_add(new_timer_limit, y)
+    m.flags_move(0u32)
+    m.charge(84 + 56 + 42 + 28 + 56 + 84 + 84 + 28 + 28 + 84)
+    m.jump(code.TILEMAP_WRITE_ROW, 0x04FB30)
+}

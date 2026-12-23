@@ -1,0 +1,76 @@
+namespace game
+
+priv const SPRITE_LIST1_FRAME_TIMER_BY_RANDOM_VALUE: u32 = 0x046B54
+
+pub fn area_push_pick_random_pattern(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046B04)?
+
+    let sprite_list1_frame = SPRITE_LIST1_FRAME.read(mut m)
+    m.flags_move(sprite_list1_frame)
+    m.charge(84)
+    if sprite_list1_frame == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x046B10)?
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    m.flags_cmp(player_area_index, 0x0C)
+    m.cpu.a[1].set_long(short_address(AREA_STATE_FLAGS))
+    m.charge(56 + 112)
+    if player_area_index == 0x0C {
+        let at_a1_2 = short_address(AREA_STATE_FLAGS).wrapping_add(0x0C)
+        let first_byte = read_byte(mut m, at_a1_2)
+        m.cpu.a[1].set_long(at_a1_2)
+        m.charge(56 + 84 + 56)
+        if first_byte == 0 {
+            m.flags_move(first_byte)
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let random_value = read_word(mut m, RANDOM_VALUE.address)
+        let new_random_value = random_value & 3
+        let scaled_random_value = new_random_value << 2
+        let entry = SPRITE_LIST1_FRAME_TIMER_BY_RANDOM_VALUE.wrapping_add(sign_extended(scaled_random_value))
+        let listed = read_long(mut m, entry)
+        write_long(mut m, SPRITE_LIST1_FRAME_TIMER.address, listed)
+        m.cpu.d[0].set_word(scaled_random_value)
+        m.cpu.d[7].set_long(3)
+        m.cpu.a[2].set_long(short_address(SPRITE_LIST1_FRAME_TIMER.address))
+        m.cpu.x.set(new_random_value >> 14 & 1 != 0)
+        m.flags_move(listed)
+        m.charge(56 + 70 + 28 + 56 + 84 + 56 + 42 + 28 + 182 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x046B28)?
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    m.flags_cmp(player_area_index, 9)
+    m.charge(112)
+    if player_area_index != 9 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a1 = short_address(AREA_STATE_FLAGS).wrapping_add(9)
+    let first_byte = read_byte(mut m, at_a1)
+    m.flags_move(first_byte)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(56 + 84 + 56)
+    if first_byte == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let high_word_low_byte = random_value_layout.HIGH_WORD_LOW_BYTE.read(mut m, RANDOM_VALUE.address)
+    m.cpu.a[2].set_long(short_address(SWING_ARM_TIP_X.address))
+    m.charge(56 + 70 + 56 + 112)
+    if high_word_low_byte & 1 != 0 {
+        SWING_ARM_TIP_X.write(mut m, 0x08FF)
+        m.flags_move(0x08FFu16)
+        m.charge(56 + 84 + 112)
+        return m.rts()
+    }
+    SWING_ARM_TIP_X.write(mut m, 0xFF08)
+    m.flags_move(0xFF08u16)
+    m.charge(70 + 84 + 112)
+    m.rts()
+}

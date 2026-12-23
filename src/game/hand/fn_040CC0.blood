@@ -1,0 +1,58 @@
+namespace game
+
+pub fn routine_56c_state_34_knocked_off(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040CC0)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        write_long(mut m, object_slot.VELOCITY_X.of(object), 0x1200_FA00)
+        let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+        let x_2 = level_object.X.read(mut m, object)
+        m.cpu.d[1].set_word(x)
+        m.charge(56 + 168 + 84 + 84)
+        if x.to_i16() > x_2.to_i16() {
+            let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+            object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+            m.flags_sub(0u16, velocity_x)
+            m.charge(56 + 112)
+            m.sync(0x04115C)?
+            let flags = object_slot.FLAGS.read(mut m, object)
+            m.charge(112)
+            if flags & 1 != 0 {
+                let scene_3_done_flag = SCENE_3_DONE_FLAG.read(mut m)
+                SCENE_3_DONE_FLAG.write(mut m, scene_3_done_flag.wrapping_sub(1))
+                m.flags_sub(scene_3_done_flag, 1)
+                m.charge(56 + 112 + 84)
+                return m.jump(code.OBJECT_FREE, 0x041168)
+            }
+            m.cpu.z.set(flags & 1 == 0)
+            m.charge(70 + 140)
+            m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x041174)?
+            m.charge(70)
+            return object_map_and_draw(mut m)?
+        }
+        m.flags_cmp(x, x_2)
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04115C)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(112)
+    if flags & 1 != 0 {
+        let scene_3_done_flag = SCENE_3_DONE_FLAG.read(mut m)
+        SCENE_3_DONE_FLAG.write(mut m, scene_3_done_flag.wrapping_sub(1))
+        m.flags_sub(scene_3_done_flag, 1)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x041168)
+    }
+    m.cpu.z.set(flags & 1 == 0)
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x041174)?
+    m.charge(70)
+    object_map_and_draw(mut m)?
+}

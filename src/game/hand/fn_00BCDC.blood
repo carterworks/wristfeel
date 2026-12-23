@@ -1,0 +1,134 @@
+namespace game
+
+pub fn gameplay_a_level_effect_update_level_effect_state_18_scatter_columns(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00BCDC)?
+
+    let player_object_place = PLAYER_OBJECT + 0x16
+    let player_object_16 = read_word(mut m, player_object_place)
+    let new_player_object = player_object_16 & 0x7F7F
+    m.flags_cmp(new_player_object, 0x090E)
+    m.cpu.d[0].set_word(new_player_object)
+    m.charge(84 + 56 + 56)
+    if new_player_object == 0x090E {
+        player_object_layout.STATE_FRAMES.write(mut m, PLAYER_OBJECT, 1)
+        m.flags_move(1u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.LEVEL_SCROLL_EFFECT_NO_OP, 0x00BCF4)?
+    m.cpu.d[7].set_word(0x13)
+    m.cpu.a[1].set_long(short_address(COLUMN_VSCROLL_TABLE))
+    m.flags_move(0x13u16)
+    m.charge(56 + 56)
+    while true {
+        m.sync(0x00BCFC)?
+        let at_a1 = m.cpu.a[1].long()
+        let first_word = read_word(mut m, at_a1)
+        let random_value = read_word(mut m, RANDOM_VALUE.address)
+        let new_random_value = random_value & 1
+        m.cpu.d[0].set_word(new_random_value)
+        m.cpu.d[1].set_word(first_word)
+        m.charge(56 + 84 + 56)
+        if new_random_value != 0 {
+            let new_first_word = first_word.wrapping_sub(1)
+            m.flags_sub(first_word, 1)
+            m.cpu.d[1].set_word(new_first_word)
+            m.charge(56 + 28)
+            if new_first_word.to_i16() < 0 {
+                write_word(mut m, at_a1, 0)
+                m.cpu.d[1].set_long(0)
+                m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+                m.flags_move(0u16)
+                m.charge(56 + 28 + 70 + 56 + 140)
+                m.call(code.RANDOM_NEXT_A, 0x00BD22)?
+                let remaining = m.cpu.d[7].word().wrapping_sub(1)
+                m.cpu.d[7].set_word(remaining)
+                if remaining != 0xFFFF {
+                    m.charge(70)
+                    continue
+                }
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+        } else {
+            let new_first_word = first_word.wrapping_add(1)
+            m.flags_add(first_word, 1)
+            m.cpu.d[1].set_word(new_first_word)
+            m.charge(70 + 28 + 56)
+            if new_first_word.to_i16() > 6 {
+                write_word(mut m, at_a1, 6)
+                m.cpu.d[1].set_long(6)
+                m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+                m.flags_move(6u16)
+                m.charge(56 + 28 + 56 + 140)
+                m.call(code.RANDOM_NEXT_A, 0x00BD22)?
+                let remaining = m.cpu.d[7].word().wrapping_sub(1)
+                m.cpu.d[7].set_word(remaining)
+                if remaining != 0xFFFF {
+                    m.charge(70)
+                    continue
+                }
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+        }
+        let left_in_d1 = m.cpu.d[1].word()
+        write_word(mut m, at_a1, left_in_d1)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.flags_move(left_in_d1)
+        m.charge(56 + 140)
+        m.call(code.RANDOM_NEXT_A, 0x00BD22)?
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let hud_text_scene_state_a = read_word(mut m, HUD_TEXT_SCENE_STATE_A.address)
+    let new_random_value = random_value & hud_text_scene_state_a
+    write_word(mut m, LEVEL_SCENE_DISMISS_FLAG.address, new_random_value)
+    write_word(mut m, HUD_TEXT_SCENE_STATE_B.address, new_random_value)
+    let sprite_list2_phase = read_word(mut m, SPRITE_LIST2_PHASE.address)
+    let new_sprite_list2_phase = sprite_list2_phase.wrapping_add(0x20)
+    m.flags_add(sprite_list2_phase, 0x20)
+    m.flags_cmp(new_sprite_list2_phase, 0x0500)
+    m.cpu.d[0].set_word(new_random_value)
+    m.cpu.d[1].set_word(new_sprite_list2_phase)
+    m.charge(84 + 84 + 28 + 84 + 84 + 84 + 56 + 56)
+    if new_sprite_list2_phase.to_i16() > 0x0500 {
+        m.cpu.d[1].set_word(0x0300)
+        m.flags_move(0x0300u16)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x00BD4A)?
+    write_word(mut m, SPRITE_LIST2_PHASE.address, m.cpu.d[1].word())
+    let shifted = (m.cpu.d[1].word().to_i16() >> 8).to_u16()
+    let level_scene_offset_source_object = LEVEL_SCENE_OFFSET_SOURCE_OBJECT.read(mut m)
+    LEVEL_SCENE_OFFSET_SOURCE_OBJECT.write(mut m, level_scene_offset_source_object.wrapping_add(shifted))
+    let level_scene_offset_source_object = LEVEL_SCENE_OFFSET_SOURCE_OBJECT.read(mut m)
+    LEVEL_SCENE_OFFSET_SOURCE_OBJECT.write(mut m, level_scene_offset_source_object.wrapping_add(new_random_value))
+    let level_scene_offset_source_object_3 = LEVEL_SCENE_OFFSET_SOURCE_OBJECT.read(mut m)
+    m.flags_add(level_scene_offset_source_object, new_random_value)
+    m.flags_cmp(level_scene_offset_source_object_3, 0xC8)
+    m.cpu.d[1].set_word(shifted)
+    m.charge(84 + 42 + 112 + 112 + 112 + 112)
+    if level_scene_offset_source_object_3.to_i16() <= 0xC8 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    LEVEL_SCENE_OFFSET_SOURCE_OBJECT.write(mut m, 0xC8)
+    write_word(mut m, SPRITE_LIST2_PHASE.address, 0)
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 112 + 112)
+    m.rts()
+}

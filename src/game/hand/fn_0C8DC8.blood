@@ -1,0 +1,15 @@
+namespace game
+
+pub fn sound_pan_start_restart_envelope(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8DC8)?
+
+    let at_a5 = m.cpu.a[5].long()
+    let pan_speed_reload = sound_channel.PAN_SPEED_RELOAD.read(mut m, at_a5)
+    sound_channel.PAN_SPEED.write(mut m, at_a5, pan_speed_reload)
+    m.flags_move(pan_speed_reload)
+    m.charge(140)
+    m.sync(0x0C8DCE)?
+    sound_channel.PAN_POSITION.write(mut m, at_a5, 0)
+    m.charge(112)
+    sound_pan_play_step(mut m)?
+}

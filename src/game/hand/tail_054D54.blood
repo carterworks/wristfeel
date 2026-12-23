@@ -1,0 +1,13 @@
+namespace game
+
+pub fn level_scene_end_demo(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    SCENE_PHASE.write(mut m, 2)
+    m.cpu.d[0].set_byte(0xC3)
+    m.flags_move(0xC3u8)
+    m.charge(112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x054D64)?
+    m.charge(140)
+    m.call(code.SOUND_COMMAND_PUMP, 0x054D6A)?
+    m.charge(84)
+    m.jump(code.SCREEN_FADE_OUT, 0x054D6A)
+}

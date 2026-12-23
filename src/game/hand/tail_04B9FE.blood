@@ -1,0 +1,18 @@
+namespace game
+
+priv const ANIMATIONS_04B9FE: u32 = 0x04BAA0
+
+pub fn object_animate_map_touch_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_04B9FE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04BA0A)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x04BA16)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x04BA26)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04BA26)
+}

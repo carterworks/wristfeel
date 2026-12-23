@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_170_touch_and_draw_above_2e0(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let y = level_object.Y.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(y, 0x02E0)
+    m.charge(112)
+    if y.to_i16() > 0x02E0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04CC28)
+    }
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.flags_move(1u32)
+    m.charge(56 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x04CC28)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04CC28)
+}

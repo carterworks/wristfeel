@@ -1,0 +1,30 @@
+namespace game
+
+pub fn scene_hook_jump_slot_060e3a_scroll_fast_until_flagged(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x060E3A)?
+
+    let plane_b_x = read_word(mut m, PLANE_B_X.address)
+    write_word(mut m, PLANE_B_X.address, plane_b_x.wrapping_sub(8))
+    let plane_b_x = read_word(mut m, PLANE_B_X.address)
+    write_word(mut m, PLANE_B_X.address, plane_b_x.wrapping_sub(8))
+    let flag = object_pair_position_layout.FLAG.read(mut m, OBJECT_PAIR_POSITION.address)
+    m.flags_sub(plane_b_x, 8)
+    m.flags_move(flag)
+    m.charge(112 + 112 + 84)
+    if flag == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 112)
+    if flag != 0xFE {
+        SCENE_PHASE.write(mut m, 2)
+        m.flags_move(2u16)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.SCREEN_FADE_OUT, 0x060E56)
+    }
+    SCENE_ID.write(mut m, 4)
+    SCENE_PHASE.write(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 112 + 84)
+    m.jump(code.SCREEN_FADE_OUT, 0x060E68)
+}

@@ -1,0 +1,11 @@
+namespace game
+
+pub fn routine_180_burst(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.d[1].set_long(0)
+    m.cpu.d[2].set_word(1)
+    m.flags_move(1u16)
+    m.charge(28 + 56 + 140)
+    m.call(0x048A2C, 0x048442)?
+    m.charge(84)
+    m.jump(code.OBJECT_FREE, 0x048442)
+}

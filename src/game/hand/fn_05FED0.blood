@@ -1,0 +1,34 @@
+namespace game
+
+priv const ANIMATIONS_05FED0: u32 = 0x060112
+
+pub fn level_object_slot_38_state_10_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05FED0)?
+
+    m.charge(70 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0600BE)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    let new_velocity_y = velocity_y.wrapping_add(0x10)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[2].set_word(new_velocity_y)
+    m.cpu.d[4].set_word(y)
+    m.charge(84 + 56 + 84 + 56)
+    if y.to_i16() > 0xC0 {
+        let negative_velocity_y = negated(new_velocity_y)
+        m.cpu.d[2].set_word((negative_velocity_y.to_i16() >> 1).to_u16())
+        m.cpu.x.set(negative_velocity_y & 1 != 0)
+        m.charge(56 + 28 + 42 + 14)
+    } else {
+        m.flags_add(velocity_y, 0x10)
+        m.charge(70)
+    }
+    let velocity_y = m.cpu.d[2].word()
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y)
+    m.cpu.a[1].set_long(ANIMATIONS_05FED0)
+    m.flags_move(velocity_y)
+    m.charge(84 + 56 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0600E2)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0600E2)
+}

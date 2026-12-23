@@ -1,0 +1,46 @@
+namespace game
+
+pub fn routine_598_draw_or_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03B5FC)?
+
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.charge(84)
+    if state != 0 {
+        let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+        m.cpu.a[5].set_long(sign_extended(object_03f0_object))
+        m.flags_move(state)
+        m.charge(56 + 84 + 140)
+        m.call(code.OBJECT_SLOT_COPY_MIRROR_FLAG, 0x03B60C)?
+        let object = m.cpu.a[0].long()
+        let facing = object_slot.FACING.read(mut m, object)
+        m.cpu.d[0].set_byte(2)
+        m.cpu.d[1].set_byte(5)
+        m.charge(56 + 56 + 84)
+        if facing == 0 {
+            let left = m.cpu.d[1].long()
+            let right = m.cpu.d[0].long()
+            m.cpu.d[0].set_long(left)
+            m.cpu.d[1].set_long(right)
+            m.charge(56 + 42)
+        } else {
+            m.charge(70)
+        }
+        let left = m.cpu.d[0].byte()
+        object_slot.LAYER.write(mut m, object, left)
+        m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+        m.flags_move(left)
+        m.charge(84 + 84 + 140)
+        m.call(code.OBJECT_SPRITE_MAP_SET, 0x03B62C)?
+    } else {
+        m.charge(70)
+    }
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let scaled_state = new_state << 1
+    let scaled_state_2 = scaled_state << 1
+    m.cpu.d[0].set_word(scaled_state_2)
+    m.flags_add(scaled_state, scaled_state)
+    m.charge(84 + 56 + 28 + 28 + 98)
+    m.jump(code.ROUTINE_598_STATE_00_INIT.wrapping_add(sign_extended(scaled_state_2)), 0x03B638)
+}

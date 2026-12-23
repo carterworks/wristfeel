@@ -1,0 +1,136 @@
+namespace game
+
+pub fn routine_3ac_state_08_draw_links(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x050390)?
+
+    m.cpu.d[1].set_long(0xFFFF_FFFF)
+    m.cpu.d[7].set_long(3)
+    m.cpu.a[2].set_long(short_address(LEVEL_EVENT_LATCH.address))
+    m.flags_move(3u32)
+    m.charge(70 + 56 + 28 + 28)
+    while true {
+        m.sync(0x050594)?
+        let at_a2 = m.cpu.a[2].long()
+        let item = read_word(mut m, at_a2)
+        m.cpu.d[0].set_word(item)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(56)
+        if item != 0 {
+            let place_before = m.cpu.a[7].long().wrapping_sub(2)
+            write_word(mut m, place_before, item)
+            let value = m.cpu.d[1].word()
+            let remaining = m.cpu.d[7].word().wrapping_sub(1)
+            m.cpu.d[1].set_word(value.wrapping_add(1))
+            m.cpu.d[7].set_word(remaining)
+            m.cpu.a[7].set_long(place_before)
+            m.charge(56 + 56 + 28)
+            if remaining != 0xFFFF {
+                m.flags_add(value, 1)
+                m.charge(70)
+                continue
+            }
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+        break
+    }
+    let value = m.cpu.d[1].word()
+    let scaled = value << 1
+    m.flags_add(value, value)
+    m.cpu.d[1].set_word(scaled)
+    m.charge(28)
+    if scaled.to_i16() < 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[6].set_long(0)
+    m.flags_move(0u32)
+    m.charge(56 + 28)
+    while true {
+        m.sync(0x0505A6)?
+        let value = m.cpu.d[6].word()
+        m.cpu.d[0].set_word(0x7FFF)
+        m.cpu.d[7].set_word(value)
+        m.flags_move(value)
+        m.charge(56 + 28)
+        while true {
+            m.sync(0x0505AC)?
+            let at_a7 = m.cpu.a[7].long()
+            let entry = at_a7.wrapping_add(sign_extended(m.cpu.d[7].word()))
+            let listed = read_word(mut m, entry)
+            let at_a3 = sign_extended(listed)
+            let place_24 = at_a3.wrapping_add(0x24)
+            let word_24 = read_word(mut m, place_24)
+            let limit = m.cpu.d[0].word()
+            m.cpu.d[2].set_word(word_24)
+            m.cpu.a[3].set_long(at_a3)
+            m.charge(98 + 84 + 28)
+            if word_24.to_i16() <= limit.to_i16() {
+                let entry = at_a7.wrapping_add(sign_extended(m.cpu.d[6].word()))
+                let listed = read_word(mut m, entry)
+                let entry = at_a7.wrapping_add(sign_extended(m.cpu.d[7].word()))
+                write_word(mut m, entry, listed)
+                let entry = at_a7.wrapping_add(sign_extended(m.cpu.d[6].word()))
+                write_word(mut m, entry, at_a3.to_u16())
+                m.cpu.d[0].set_word(word_24)
+                m.charge(56 + 28 + 168 + 98)
+            } else {
+                m.charge(70)
+            }
+            let value = m.cpu.d[7].word()
+            let new_value = value.wrapping_add(2)
+            let limit = m.cpu.d[1].word()
+            m.cpu.d[7].set_word(new_value)
+            m.charge(28 + 28)
+            if new_value.to_i16() <= limit.to_i16() {
+                m.flags_add(value, 2)
+                m.flags_cmp(new_value, limit)
+                m.charge(70)
+                continue
+            }
+            m.charge(56)
+            break
+        }
+        let value = m.cpu.d[6].word()
+        let new_value = value.wrapping_add(2)
+        let limit = m.cpu.d[1].word()
+        m.cpu.d[6].set_word(new_value)
+        m.charge(28 + 28)
+        if new_value.to_i16() > limit.to_i16() {
+            m.charge(56)
+            break
+        }
+        m.flags_add(value, 2)
+        m.flags_cmp(new_value, limit)
+        m.charge(70)
+    }
+    let scaled = m.cpu.d[1].word()
+    let shifted_scaled = (scaled.to_i16() >> 1).to_u16()
+    let value = sign_extended(m.cpu.a[0].word())
+    m.cpu.d[1].set_word(shifted_scaled)
+    m.cpu.d[7].set_word(shifted_scaled)
+    m.cpu.a[6].set_long(value)
+    m.cpu.x.set(scaled & 1 != 0)
+    m.flags_move(shifted_scaled)
+    m.charge(42 + 14 + 28 + 28)
+    while true {
+        m.sync(0x0505D6)?
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_word(mut m, at_a7)
+        m.cpu.a[0].set_long(sign_extended(saved))
+        m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_DRAW_LIST_ADD, 0x0505DE)?
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.cpu.a[0].set_long(sign_extended(m.cpu.a[6].word()))
+    m.charge(28 + 112)
+    m.rts()
+}

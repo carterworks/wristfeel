@@ -1,0 +1,53 @@
+namespace game
+
+priv const SCRIPT_04E6C6: u32 = 0x1F5E5E
+
+pub fn routine_304_dive_at_target(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E6C6)?
+    let object = m.cpu.a[0].long()
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    let countdown_reload = read_long(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    write_long(mut m, object_slot.VELOCITY_X.of(object), countdown_reload)
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_move(contact_countdown)
+    m.charge(196 + 196 + 84)
+    m.sync(0x04E6DA)?
+    if contact_countdown == 0 {
+        object_slot.FRAME.write(mut m, object, 1)
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_04E6C6)
+        object_slot.TILE_BASE.write(mut m, object, 0x45ED)
+        INTERACTION_FLAGS.write(mut m, 0)
+        m.flags_move(0u32)
+        m.charge(56 + 112 + 168 + 112 + 196 + 70)
+    } else {
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+        let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+        m.flags_move(0u8)
+        m.cpu.z.set(touch_flags & 1 == 0)
+        m.charge(70 + 112 + 112)
+        if touch_flags & 1 != 0 {
+            object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+            let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+            write_long(mut m, object_slot.COUNTDOWN_RELOAD.of(object), velocity_x)
+            write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+            m.flags_move(0u32)
+            m.charge(56 + 112 + 196 + 168 + 70 + 70)
+            return dive_object_move_and_draw(mut m)?
+        }
+        m.charge(70)
+    }
+    m.sync(0x04E724)?
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(y, 0x0398)
+    m.charge(112)
+    if y.to_i16() < 0x0398 {
+        m.charge(70 + 70)
+        return dive_object_move_and_draw(mut m)?
+    }
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    level_object.Y.write(mut m, object, 0x0398)
+    level_object.SUBSTATE.write(mut m, object, 0x18)
+    m.flags_move(0x18u8)
+    m.charge(56 + 168 + 112 + 112 + 70)
+    dive_object_move_and_draw(mut m)?
+}

@@ -1,0 +1,20 @@
+namespace game
+
+priv const SIZE_PAIRS_04E098: u32 = 0x3830
+
+pub fn routine_310_state_08_match_leader_height(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E098)?
+
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let spawn_screen_y = read_byte(mut m, SPAWN_SCREEN_Y.address)
+    write_byte(mut m, object_slot.POSITION_Y.of(object), spawn_screen_y)
+    m.cpu.a[1].set_long(SIZE_PAIRS_04E098)
+    m.flags_add(state, 4)
+    m.flags_move(spawn_screen_y)
+    m.charge(70 + 168 + 112 + 140 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x04E1EA)?
+    routine_310_carry_leader(mut m)?
+}

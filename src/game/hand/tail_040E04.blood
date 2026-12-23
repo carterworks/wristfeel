@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_56c_bounce_reversed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+    m.flags_sub(0u16, velocity_x)
+    m.charge(112)
+    routine_56c_bounce_fall(mut m)?
+}

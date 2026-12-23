@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_330_state_04_wait_until_player_is_far(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x042DE8)?
+
+    m.charge(70)
+    routine_330_wait_until_player_is_far(mut m)?
+}

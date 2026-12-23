@@ -1,0 +1,21 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_03B722: u32 = 0x1DDF8E
+priv const SPRITE_ART_03B722: u32 = 0x1BCBD8
+
+pub fn routine_598_follow_body(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.ROUTINE_598_PLACE_ON_BODY, 0x03B726)?
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_598_APPLY_POSE, 0x03B75E)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x03B76A)?
+    m.cpu.d[2].set_long(SPRITE_ART_03B722)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_03B722)
+    m.flags_move(SPRITE_ART_03B722)
+    m.charge(84 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_ATTR_SET, 0x03B77C)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03B77C)
+}

@@ -1,0 +1,11 @@
+namespace game
+
+priv const LIST_FOR_PART_PLACE_ON_BODY_WITH_MIRROR_0406F2: u32 = 0x04073A
+
+pub fn routine_574_place_on_body(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0406F2)?
+
+    m.cpu.a[1].set_long(LIST_FOR_PART_PLACE_ON_BODY_WITH_MIRROR_0406F2)
+    m.charge(84 + 70)
+    part_place_on_body_with_mirror(mut m)?
+}

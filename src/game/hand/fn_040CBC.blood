@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_56c_state_30_held_by_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040CBC)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if touch_flags & 1 == 0 {
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        object_slot.STATE.write(mut m, object, timer_limit)
+        m.flags_move(timer_limit)
+        m.charge(70 + 140 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x041138)
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(56 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x041120)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.flags_move(contact_countdown)
+    m.charge(84)
+    if contact_countdown != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04112C)
+    }
+    level_object.STATE.write(mut m, object, 0x34)
+    m.flags_move(0x34u8)
+    m.charge(56 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04112C)
+}

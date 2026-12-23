@@ -1,0 +1,43 @@
+namespace game
+
+pub fn routine_570_state_2c_darken_and_grab_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F086)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.charge(56)
+        m.sync(0x03F6D0)?
+        object_slot.ANIMATION.write(mut m, object, 0x0C)
+        object_slot.FRAME_INDEX.write(mut m, object, 0)
+        level_object.SUBSTATE.write(mut m, object, 0)
+        OBJECT_03F0_PART_COMMAND.write(mut m, 1)
+        let frame_counter = FRAME_COUNTER.read(mut m)
+        let new_frame_counter = frame_counter & 3
+        let low_byte_of_frame_counter = new_frame_counter.to_u8()
+        m.cpu.d[0].set_word(new_frame_counter)
+        let linked_part_bob_dy_place = LINKED_PART_BOB_DY.address + 1
+        write_byte(mut m, linked_part_bob_dy_place, low_byte_of_frame_counter.wrapping_add(1))
+        m.cpu.d[0].set_byte(0x11)
+        m.flags_add(low_byte_of_frame_counter, 1)
+        m.flags_move(0x11u8)
+        m.charge(112 + 112 + 112 + 112 + 84 + 56 + 28 + 84 + 56 + 126)
+        m.call(code.PART_OBJECTS_SET_STATE, 0x03F6FE)?
+        object_slot.DELAY_FRAMES.write(mut m, m.cpu.a[0].long(), 0x46)
+        m.flags_move(0x46u16)
+        m.charge(112 + 140)
+        m.call(code.OBJECT_FLAGS_BIT7_IF_TARGET_RIGHT, 0x03F70A)?
+    } else {
+        m.charge(70)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(substate)
+    let new_substate = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_substate)
+    m.flags_move(new_substate)
+    m.charge(84 + 56 + 98)
+    m.jump(code.ROUTINE_570_SUBSTATE_00_DARKEN_WAIT.wrapping_add(sign_extended(new_substate)), 0x03F712)
+}

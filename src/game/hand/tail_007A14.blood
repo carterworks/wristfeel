@@ -1,0 +1,54 @@
+namespace game
+
+priv const SCENE_KIND_BY_SCENE: u32 = 0x7A92
+
+pub fn level_frame_choose_next_scene(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x007A14)?
+    SCENE_ID.write(mut m, m.cpu.d[0].byte())
+    let scene_id = SCENE_ID.read(mut m)
+    let entry = short_address(SCENE_PROGRESS_FLAGS).wrapping_add(sign_extended(scene_id.to_u16()))
+    write_byte(mut m, entry, 0x0E)
+    SCENE_UNHURT_FLAG.write(mut m, 1)
+    let password_flags = PASSWORD_FLAGS.read(mut m)
+    m.flags_move(1u8)
+    m.cpu.z.set(password_flags & 0x40 == 0)
+    m.cpu.d[0].set_long(scene_id.to_u32())
+    m.cpu.a[2].set_long(short_address(SCENE_PROGRESS_FLAGS))
+    m.charge(84 + 28 + 84 + 56 + 126 + 112 + 112)
+    if password_flags & 0x40 != 0 {
+        m.charge(70 + 126)
+        m.call(code.SCENE_ADVANCE_MODE, 0x007A6A)?
+        SCENE_ID.write(mut m, 0x10)
+        m.flags_move(0x10u8)
+        m.charge(112 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x007A38)?
+    let scene_id = SCENE_ID.read(mut m)
+    let entry = SCENE_KIND_BY_SCENE.wrapping_add(sign_extended(scene_id.to_u16()))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.charge(28 + 84 + 98)
+    if listed != 0 {
+        let scene_phase = SCENE_PHASE.read(mut m)
+        SCENE_PHASE.write(mut m, scene_phase.wrapping_add(1))
+        m.flags_add(scene_phase, 1)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(scene_id, 0x12)
+    m.charge(56 + 112)
+    if scene_id.to_i8() >= 0x12 {
+        SCENE_PHASE.write(mut m, 3)
+        m.flags_move(3u16)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(code.SCENE_ADVANCE_MODE, 0x007A50)?
+    SCENE_ID.write(mut m, 0x0B)
+    m.flags_move(0x0Bu8)
+    m.charge(112 + 112)
+    m.rts()
+}

@@ -1,0 +1,57 @@
+namespace game
+
+pub fn routine_24_state_10_scripted_fly_to_pan_target(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C548)?
+
+    let player = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x01C6C2)?
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
+    m.charge(140)
+    if substate & 0x80 == 0 {
+        player_object_layout.TERRAIN.write(mut m, player, 3)
+        let place_58 = player.wrapping_add(0x58)
+        let byte_58 = read_byte(mut m, place_58)
+        write_byte(mut m, place_58, byte_58 | 1)
+        object_slot.ANIMATION.write(mut m, player, 4)
+        let level_pan_target_x = LEVEL_PAN_TARGET_X.read(mut m)
+        let level_pan_target_y = LEVEL_PAN_TARGET_Y.read(mut m)
+        let x = player_object_layout.X.read(mut m, player)
+        let y = player_object_layout.Y.read(mut m, player)
+        m.cpu.d[0].set_word(level_pan_target_x)
+        m.cpu.d[1].set_word(level_pan_target_y)
+        m.cpu.d[5].set_word(x)
+        m.cpu.d[6].set_word(y)
+        m.flags_move(y)
+        m.charge(56 + 112 + 140 + 112 + 112 + 112 + 84 + 84 + 140)
+        m.call(code.ANGLE_FROM_POSITIONS, 0x01C6F6)?
+        let player_2 = m.cpu.a[0].long()
+        player_object_layout.AIM_ANGLE.write(mut m, player_2, m.cpu.d[0].byte())
+        player_object_layout.GROUND_SPEED.write(mut m, player_2, 0x0300)
+        m.charge(84 + 112)
+    } else {
+        m.charge(70)
+    }
+    let player = m.cpu.a[0].long()
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.charge(112)
+    if ground_speed == 0x0600 {
+        m.flags_cmp(ground_speed, 0x0600)
+        m.charge(70)
+        return player_scripted_fly_to_pan_target_step(mut m)?
+    }
+    player_object_layout.GROUND_SPEED.write(mut m, player, ground_speed.wrapping_add(0x20))
+    let ground_speed_2 = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.flags_add(ground_speed, 0x20)
+    m.flags_cmp(ground_speed_2, 0x0600)
+    m.charge(56 + 140 + 112)
+    if ground_speed_2 <= 0x0600 {
+        m.charge(70)
+        return player_scripted_fly_to_pan_target_step(mut m)?
+    }
+    player_object_layout.GROUND_SPEED.write(mut m, player, 0x0600)
+    m.flags_move(0x0600u16)
+    m.charge(56 + 112)
+    player_scripted_fly_to_pan_target_step(mut m)?
+}

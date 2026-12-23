@@ -1,0 +1,45 @@
+namespace game
+
+pub fn routine_3a4_state_08_slide_to_wall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x045C14)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    m.cpu.d[1].set_word(x)
+    m.charge(70 + 84 + 84)
+    if timer_limit != 0 {
+        let new_x = x.wrapping_add(1)
+        m.flags_add(x, 1)
+        m.cpu.d[1].set_word(new_x)
+        m.charge(70 + 28 + 56)
+        if new_x.to_i16() < 0x03C0 {
+            level_object.X.write(mut m, object, new_x)
+            m.flags_move(new_x)
+            m.charge(70 + 84 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x045CDE)
+        }
+        level_object.STATE.write(mut m, object, 0x0C)
+        level_object.X.write(mut m, object, 0x03C0)
+        m.cpu.d[1].set_word(0x03C0)
+        m.flags_move(0x03C0u16)
+        m.charge(56 + 112 + 56 + 84 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x045CDE)
+    }
+    let new_x = x.wrapping_sub(1)
+    m.flags_sub(x, 1)
+    m.cpu.d[1].set_word(new_x)
+    m.charge(56 + 28 + 56)
+    if new_x.to_i16() > 0x0280 {
+        level_object.X.write(mut m, object, new_x)
+        m.flags_move(new_x)
+        m.charge(70 + 84 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x045CDE)
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    OBJECT_03F0_DONE_FLAG.write(mut m, 0xFFFF)
+    m.cpu.d[1].set_word(0x0280)
+    m.flags_move(0xFFFFu16)
+    m.charge(56 + 112 + 56 + 112 + 112)
+    m.rts()
+}

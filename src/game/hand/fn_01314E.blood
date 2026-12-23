@@ -1,0 +1,67 @@
+namespace game
+
+priv const SUBPHASE_BY_INDEX_01314E: u32 = 0x0131A8
+
+pub fn scene_palette_update_slot_1a_scene_20(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01314E)?
+
+    m.charge(126)
+    m.call(code.SCENE_13_PUSH_ZONE_UPDATE, 0x013152)?
+    m.charge(140)
+    m.call(code.SPRITE_LIST_BUILD_ENTRY_F, 0x013158)?
+    m.charge(140)
+    m.call(code.SPRITE_LIST_BUILD_ENTRY_G, 0x01315E)?
+    m.cpu.d[7].set_word(0x10)
+    m.flags_move(0x10u16)
+    m.charge(56 + 126)
+    m.call(0x0131BC, 0x013166)?
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags & 0xFE)
+    m.charge(140)
+    if scene_flags & 1 == 0 {
+        m.cpu.z.set(scene_flags & 1 == 0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let tile_anim_timer = TILE_ANIM_TIMER.read(mut m)
+    m.cpu.d[0].set_word(tile_anim_timer)
+    m.charge(56 + 84)
+    if tile_anim_timer != 0 {
+        let new_tile_anim_timer = tile_anim_timer.wrapping_sub(1)
+        TILE_ANIM_TIMER.write(mut m, new_tile_anim_timer)
+        m.cpu.d[0].set_word(new_tile_anim_timer)
+        m.flags_sub(tile_anim_timer, 1)
+        m.flags_move(new_tile_anim_timer)
+        m.charge(56 + 28 + 84 + 112)
+        return m.rts()
+    }
+    TILE_ANIM_TIMER.write(mut m, 5)
+    let tile_anim_step_x = TILE_ANIM_STEP_X.read(mut m)
+    let new_tile_anim_step_x = tile_anim_step_x.wrapping_add(6)
+    m.flags_add(tile_anim_step_x, 6)
+    m.flags_cmp(new_tile_anim_step_x, 0x12)
+    m.cpu.d[0].set_word(5)
+    m.cpu.d[1].set_word(new_tile_anim_step_x)
+    m.charge(70 + 56 + 84 + 84 + 28 + 56)
+    if new_tile_anim_step_x.to_i16() >= 0x12 {
+        m.cpu.d[1].set_long(0)
+        m.flags_move(0u32)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x013192)?
+    TILE_ANIM_STEP_X.write(mut m, m.cpu.d[1].word())
+    let value = SUBPHASE_BY_INDEX_01314E.wrapping_add(sign_extended(m.cpu.d[1].word()))
+    let item = read_long(mut m, value)
+    let object = short_address(PALETTE_BUFFER).wrapping_add(0x20)
+    write_long(mut m, level_object.SUBPHASE.of(object), item)
+    let at_a1 = value.wrapping_add(4)
+    let item = read_word(mut m, at_a1)
+    object_slot.VELOCITY_Y.write(mut m, object, item)
+    m.cpu.a[0].set_long(object)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+    m.flags_move(item)
+    m.charge(84 + 84 + 56 + 168 + 112 + 112)
+    m.rts()
+}

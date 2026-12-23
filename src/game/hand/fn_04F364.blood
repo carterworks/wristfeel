@@ -1,0 +1,12 @@
+namespace game
+
+pub fn tile_anim_update_step_boss_palette(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F364)?
+
+    let frame_step_controller_step = FRAME_STEP_CONTROLLER_STEP.read(mut m)
+    let target = code.TILE_ANIM_UPDATE_STEP_BOSS_PALETTE_FRAME_STEP_CONTROLLER_STEP_00_CHOOSE_PALETTE_FLASH.wrapping_add(sign_extended(frame_step_controller_step.to_u16()))
+    m.cpu.d[0].set_long(frame_step_controller_step.to_u32())
+    m.flags_move(frame_step_controller_step)
+    m.charge(28 + 84 + 98)
+    m.jump(target, 0x04F36A)
+}

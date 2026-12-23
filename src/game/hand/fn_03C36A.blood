@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_5a4_check_player_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C36A)?
+
+    let object = m.cpu.a[0].long()
+    INTERACTION_FLAGS.write(mut m, 0x010000)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(196 + 112 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x03C380)?
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let state = object_slot.STATE.read(mut m, object)
+    object_slot.STATE_SCRATCH.write(mut m, object, state)
+    level_object.STATE.write(mut m, object, 0x0B)
+    let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+    write_long(mut m, LEVEL_EVENT_LATCH.address, velocity_x)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    m.flags_move(0u32)
+    m.charge(56 + 140 + 112 + 196 + 168 + 112)
+    m.rts()
+}

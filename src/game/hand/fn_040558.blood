@@ -1,0 +1,35 @@
+namespace game
+
+priv const SCRIPT_040558: u32 = 0x1F7002
+
+pub fn routine_57c_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040558)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(140)
+    if state & 0x80 != 0 {
+        m.charge(70 + 70)
+        return routine_57c_place_animate_and_draw(mut m)?
+    }
+    PART_OBJECT_2.write(mut m, object.to_u16())
+    object_slot.LAYER.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_040558)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    m.flags_move(SCRIPT_040558)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(56 + 84 + 112 + 168 + 140)
+    m.sync(0x040578)?
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.ANIMATION.write(mut m, object, 0)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    object_slot.FRAME.write(mut m, object, 0)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(0u8)
+    m.charge(140 + 112 + 112 + 112 + 70)
+    routine_57c_place_animate_and_draw(mut m)?
+}

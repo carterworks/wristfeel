@@ -1,0 +1,80 @@
+namespace game
+
+pub fn player_push_out_of_walls_and_ceiling(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0160F4)?
+
+    let player = m.cpu.a[0].long()
+    let player_delta_x = PLAYER_DELTA_X.read(mut m)
+    m.charge(112)
+    if player_delta_x != 0 {
+        m.charge(56)
+        if player_delta_x.to_i16() >= 0 {
+            m.charge(70)
+            return player_push_out_of_right_wall_and_ceiling(mut m)?
+        }
+        m.charge(56 + 70)
+    } else {
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+        m.charge(70 + 84)
+        if velocity_x.to_i16() >= 0 {
+            m.charge(56)
+            return player_push_out_of_right_wall_and_ceiling(mut m)?
+        }
+        m.charge(70)
+    }
+    PLAYER_DELTA_X.write(mut m, 0)
+    let x = player_object_layout.X.read(mut m, player)
+    m.cpu.d[1].set_long(0xFFFF_FFFA)
+    let y = player_object_layout.Y.read(mut m, player)
+    m.cpu.d[1].set_word(x.wrapping_add(0xFFFA))
+    m.cpu.d[2].set_long(y.wrapping_add(0).to_u32())
+    m.cpu.d[7].set_word(0x0D)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.flags_add(0u16, y)
+    m.flags_move(0x0Du16)
+    m.charge(140 + 28 + 28 + 84 + 84 + 56 + 56 + 140)
+    m.call(code.TERRAIN_PROBE_LEFT, 0x016150)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() < 0 {
+        let negative_left_in_d3 = negated(m.cpu.d[3].word())
+        let x = player_object_layout.X.read(mut m, player)
+        player_object_layout.X.write(mut m, player, x.wrapping_add(negative_left_in_d3))
+        m.cpu.d[3].set_word(negative_left_in_d3)
+        m.charge(56 + 28 + 112)
+    } else {
+        m.charge(70)
+    }
+    let x = player_object_layout.X.read(mut m, player)
+    let y = player_object_layout.Y.read(mut m, player)
+    m.cpu.d[2].set_long(0xFFFF_FFEE)
+    m.cpu.d[1].set_long(x.wrapping_add(0).to_u32())
+    m.cpu.d[2].set_word(y.wrapping_add(0xFFEE))
+    m.cpu.d[7].set_word(0x0D)
+    m.cpu.a[3].set_long(short_address(TERRAIN_PROBE_FIRST_HIT.address))
+    m.flags_add(0xFFEEu16, y)
+    m.flags_move(0x0Du16)
+    m.charge(28 + 28 + 84 + 84 + 56 + 56 + 140)
+    m.call(code.TERRAIN_PROBE_UP, 0x016174)?
+    let player = m.cpu.a[0].long()
+    let terrain_probe_first_hit_place = TERRAIN_PROBE_FIRST_HIT.address + 2
+    let terrain_probe_first_hit_02 = read_word(mut m, terrain_probe_first_hit_place)
+    let left_in_d3 = m.cpu.d[3].word()
+    m.cpu.d[5].set_long(terrain_probe_first_hit_02.to_u32())
+    m.charge(28 + 84 + 28)
+    if left_in_d3.to_i16() >= 0 {
+        m.flags_move(left_in_d3)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    player_object_layout.ANIMATION_HOLD_FRAMES.write(mut m, player, 0)
+    let left_in_d3 = m.cpu.d[3].word()
+    let y = player_object_layout.Y.read(mut m, player)
+    player_object_layout.Y.write(mut m, player, y.wrapping_sub(left_in_d3))
+    object_slot.VELOCITY_Y.write(mut m, player, 0)
+    m.flags_sub(y, left_in_d3)
+    m.flags_move(0u16)
+    m.charge(84 + 112 + 112 + 112 + 112)
+    m.rts()
+}

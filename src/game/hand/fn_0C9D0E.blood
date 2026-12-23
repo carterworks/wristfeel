@@ -1,0 +1,16 @@
+namespace game
+
+pub fn channel_command_slot_34_write_register(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D0E)?
+
+    let at_a4 = m.cpu.a[4].long()
+    let item = read_byte(mut m, at_a4)
+    let at_a4_2 = at_a4.wrapping_add(1)
+    let item_2 = read_byte(mut m, at_a4_2)
+    m.cpu.d[0].set_byte(item)
+    m.cpu.d[1].set_byte(item_2)
+    m.cpu.a[4].set_long(at_a4_2.wrapping_add(1))
+    m.flags_move(item_2)
+    m.charge(70 + 56 + 56 + 70)
+    m.jump(code.SOUND_CHANNEL_WRITE_REGISTER, 0x0C9E82)
+}

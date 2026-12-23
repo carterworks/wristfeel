@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_c4_tick_and_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E92C)?
+
+    let player = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, player)
+    object_slot.BLINK_MASK.write(mut m, player, blink_mask.wrapping_add(1))
+    let state = player_object_layout.STATE.read(mut m, player)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let target = code.ROUTINE_C4_STATE_00_INIT_BY_SLOT.wrapping_add(sign_extended(new_state))
+    m.cpu.d[0].set_word(new_state)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_add(blink_mask, 1)
+    m.flags_move(new_state)
+    m.charge(56 + 112 + 84 + 56 + 154)
+    m.call(target, 0x01E940)?
+    let player = m.cpu.a[0].long()
+    let health = player_object_layout.HEALTH.read(mut m, PLAYER_OBJECT)
+    health_icon_object.PREVIOUS_HEALTH.write(mut m, player, health)
+    m.flags_move(health)
+    m.charge(140 + 112)
+    m.rts()
+}

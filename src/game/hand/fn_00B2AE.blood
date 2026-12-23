@@ -1,0 +1,11 @@
+namespace game
+
+pub fn scene_15_script_advance_second_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B2AE)?
+
+    let new_passed_d0 = m.cpu.d[0].byte() & 0x7F
+    m.cpu.d[0].set_byte(new_passed_d0)
+    m.flags_move(new_passed_d0)
+    m.charge(56)
+    m.jump(code.SCENE_15_SCRIPT_LAUNCH_PLAYER, 0x00B2AE)
+}

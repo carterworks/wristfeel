@@ -1,0 +1,36 @@
+namespace game
+
+pub fn routine_590_drop_in_fall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03AD72)?
+
+    m.charge(140)
+    m.call(code.ROUTINE_590_FIXED_POSITION_APPLY_VELOCITY, 0x03AD78)?
+    let object = m.cpu.a[0].long()
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x58))
+    let y = level_object.Y.read(mut m, object)
+    m.flags_add(velocity_y, 0x58)
+    m.flags_cmp(0xA8u16, y)
+    m.cpu.d[0].set_word(0xA8)
+    m.charge(140 + 56 + 84)
+    if 0xA8 > y.to_i16() {
+        m.charge(70 + 70)
+        return routine_590_place_and_draw(mut m)?
+    }
+    write_word(mut m, LINKED_PART_Y_FIXED.address, 0xA8)
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x5018)
+    m.cpu.d[0].set_word(0x30)
+    m.flags_move(0x30u8)
+    m.charge(56 + 84 + 140 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x03ADA2)?
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    object_slot.DELAY_FRAMES.write(mut m, object, 0x78)
+    m.flags_add(substate, 4)
+    m.flags_move(0x78u16)
+    m.charge(112 + 112 + 70)
+    routine_590_place_and_draw(mut m)?
+}

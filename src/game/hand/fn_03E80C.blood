@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_5d4_state_10_linger(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E80C)?
+
+    let object = m.cpu.a[0].long()
+    let slot_row = level_object.SLOT_ROW.read(mut m, object)
+    m.charge(70 + 112)
+    if slot_row & 1 == 0 {
+        m.charge(70)
+        return routine_5d4_linger_step(mut m)?
+    }
+    let object_limit_x_min = OBJECT_LIMIT_X_MIN.read(mut m)
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[0].set_word(object_limit_x_min)
+    m.charge(56 + 84 + 84)
+    if object_limit_x_min.to_i16() < x.to_i16() {
+        m.charge(70)
+        return routine_5d4_linger_step(mut m)?
+    }
+    m.cpu.d[7].set_long(0x03E93A)
+    m.flags_move(0x03E93Au32)
+    m.charge(56 + 84 + 140)
+    m.call(code.OBJECT_HURT_PLAYER_THEN_JUMP, 0x03E928)?
+    routine_5d4_linger_step(mut m)?
+}

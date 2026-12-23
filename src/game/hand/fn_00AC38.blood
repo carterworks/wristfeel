@@ -1,0 +1,68 @@
+namespace game
+
+priv const FACING_00AC38: u32 = 0xC000
+
+pub fn scene_11_script_step_18_raise_platform(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00AC38)?
+
+    let current_object = CURRENT_OBJECT.read(mut m)
+    m.cpu.d[2].set_word(current_object)
+    m.charge(70 + 84 + 56)
+    if current_object.to_i16() <= 0 {
+        write_word(mut m, SCENE_3_DONE_FLAG.address, 6)
+        let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+        LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+        m.flags_add(level_script_step, 1)
+        m.charge(56 + 112 + 112 + 112)
+        return m.rts()
+    }
+    let at_a1 = m.cpu.a[1].long()
+    let y = level_object.Y.read(mut m, at_a1)
+    m.flags_cmp(y, 0x0120)
+    m.charge(70 + 112)
+    if y.to_i16() < 0x0120 {
+        write_long(mut m, object_slot.FACING.of(at_a1), FACING_00AC38)
+        write_long(mut m, object_slot.SCREEN_X.of(at_a1), 0)
+        m.flags_move(0u32)
+        m.charge(56 + 168 + 168 + 126)
+        m.call(code.CAMERA_ADVANCE, 0x00AF1E)?
+        m.cpu.d[0].set_word(0x10)
+        m.flags_move(0x10u16)
+        m.charge(56 + 126)
+        m.call(code.PLANE_B_SCROLL_BY_CAMERA_RATIO, 0x00AF26)?
+        m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+        m.charge(56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x00AF2A)?
+    let current_object = CURRENT_OBJECT.read(mut m)
+    let at_a1 = m.cpu.a[1].long()
+    let status = object_slot.STATUS.read(mut m, at_a1)
+    object_slot.STATUS.write(mut m, at_a1, status.wrapping_add(current_object))
+    let new_current_object = current_object.wrapping_sub(1)
+    CURRENT_OBJECT.write(mut m, new_current_object)
+    let y = level_object.Y.read(mut m, at_a1)
+    let new_current_object_2 = new_current_object.wrapping_add(y)
+    level_object.Y.write(mut m, at_a1, new_current_object_2)
+    m.cpu.d[0].set_word(0xC000)
+    m.cpu.d[2].set_word(new_current_object_2)
+    m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+    m.flags_add(new_current_object, y)
+    m.flags_move(0xC000u16)
+    m.charge(84 + 112 + 28 + 84 + 84 + 84 + 56 + 56 + 56 + 126)
+    m.call(code.PLANE_SCROLL_UPDATE, 0x00AF50)?
+    let at_a1 = m.cpu.a[1].long()
+    let y = level_object.Y.read(mut m, at_a1)
+    let current_object = CURRENT_OBJECT.read(mut m)
+    let new_y = y.wrapping_sub(current_object)
+    level_object.Y.write(mut m, at_a1, new_y)
+    let y_4 = level_object.Y.read(mut m, at_a1)
+    object_slot.STATUS.write(mut m, at_a1, y_4)
+    m.cpu.d[2].set_word(new_y)
+    m.flags_sub(y, current_object)
+    m.flags_move(y_4)
+    m.charge(84 + 84 + 84 + 140 + 112)
+    m.rts()
+}

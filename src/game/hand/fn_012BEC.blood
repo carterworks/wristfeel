@@ -1,0 +1,13 @@
+namespace game
+
+pub fn scene_14_state_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012BEC)?
+
+    let level_area_index = LEVEL_AREA_INDEX.read(mut m)
+    let scaled_level_area_index = level_area_index.to_u16() << 1
+    let scaled_level_area_index_2 = scaled_level_area_index << 1
+    m.cpu.d[0].set_long(scaled_level_area_index_2.to_u32())
+    m.flags_add(scaled_level_area_index, scaled_level_area_index)
+    m.charge(28 + 84 + 28 + 28 + 98)
+    m.jump(code.GAMEPLAY_B_SET_OBJECT_LIMIT_X_MIN_2A8.wrapping_add(sign_extended(scaled_level_area_index_2)), 0x012BF6)
+}

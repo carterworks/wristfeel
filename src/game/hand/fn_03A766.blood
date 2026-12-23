@@ -1,0 +1,69 @@
+namespace game
+
+priv const ATTACKS: u32 = 0x03A8C4
+priv const LAST_ATTACKS: u32 = 0x03A8D4
+
+pub fn routine_590_state_04_choose_attack(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A766)?
+
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.cpu.a[2].set_long(ATTACKS)
+    m.charge(70 + 84 + 112)
+    if contact_countdown.to_i8() < 0x1A {
+        m.cpu.a[2].set_long(LAST_ATTACKS)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let x = level_object.X.read(mut m, m.cpu.a[1].long())
+    let x_2 = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_sub(x_2)
+    m.cpu.d[0].set_word(new_x)
+    m.charge(84 + 84)
+    if new_x.to_i16() < 0 {
+        m.cpu.d[0].set_word(negated(new_x))
+        m.flags_sub(0u16, new_x)
+        m.charge(56 + 28)
+    } else {
+        m.flags_sub(x, x_2)
+        m.charge(70)
+    }
+    let x = m.cpu.d[0].word()
+    m.flags_cmp(x, 0x38)
+    m.charge(56)
+    if x.to_i16() > 0x38 {
+        m.cpu.a[2].set_long(m.cpu.a[2].long().wrapping_add(8))
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x03A87A)?
+    let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+    OBJECT_SCREEN_Y.write(mut m, object_screen_y.wrapping_add(1))
+    let object_screen_y_2 = OBJECT_SCREEN_Y.read(mut m)
+    OBJECT_SCREEN_Y.write(mut m, object_screen_y_2 & 7)
+    let entry = m.cpu.a[2].long().wrapping_add(sign_extended(object_screen_y))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(object_screen_y)
+    m.flags_add(object_screen_y, 1)
+    m.flags_cmp(listed, 4)
+    m.cpu.d[0].set_byte(listed)
+    m.charge(84 + 112 + 140 + 98 + 56)
+    if listed != 4 {
+        m.charge(70)
+        return routine_590_start_attack(mut m)?
+    }
+    let launcher_records_place = LAUNCHER_RECORDS + 1
+    let launcher_records_01 = read_byte(mut m, launcher_records_place)
+    m.flags_move(launcher_records_01)
+    m.charge(56 + 84)
+    if launcher_records_01 == 0 {
+        m.charge(70)
+        return routine_590_start_attack(mut m)?
+    }
+    m.cpu.d[0].set_byte(2)
+    m.flags_move(2u8)
+    m.charge(56 + 56)
+    routine_590_start_attack(mut m)?
+}

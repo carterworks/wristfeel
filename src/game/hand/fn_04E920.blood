@@ -1,0 +1,48 @@
+namespace game
+
+pub fn routine_304_circle_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04E920)?
+
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, timer_limit.wrapping_add(1) & 0xFF)
+    let frame_step_controller_object = FRAME_STEP_CONTROLLER_OBJECT.read(mut m)
+    let at_a1 = sign_extended(frame_step_controller_object)
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, object, y)
+    let timer_limit_2 = object_slot.TIMER_LIMIT.read(mut m, object)
+    m.cpu.d[0].set_word(timer_limit_2)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_add(timer_limit, 1)
+    m.flags_move(timer_limit_2)
+    m.charge(84 + 28 + 56 + 84 + 56 + 56 + 140 + 140 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x04E94A)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d1 = (m.cpu.d[1].word().to_i16() >> 3).to_u16()
+    let shifted_left_in_d2 = (m.cpu.d[2].word().to_i16() >> 3).to_u16()
+    let subphase = level_object.SUBPHASE.read(mut m, object)
+    let wide_subphase = subphase.wrapping_add(4).to_u16()
+    let shifted_subphase = wide_subphase >> 2
+    let multiply_clocks = 7 * muls_extra_cycles(shifted_subphase)
+    let product = (shifted_left_in_d1.to_i16().to_i32() * shifted_subphase.to_i16().to_i32()).to_u32()
+    m.cpu.d[0].set_long(shifted_subphase.to_u32())
+    m.cpu.d[1].set_long(product)
+    m.cpu.d[2].set_word(shifted_left_in_d2)
+    m.cpu.x.set(wide_subphase >> 1 & 1 != 0)
+    m.flags_move(product)
+    m.charge(42 + 42 + 42 + 42 + 28 + 84 + 28 + 42 + 28 + 266 + multiply_clocks)
+    m.sync(0x04E95A)?
+    let multiply_clocks = 7 * muls_extra_cycles(shifted_subphase)
+    let product_2 = (shifted_left_in_d2.to_i16().to_i32() * shifted_subphase.to_i16().to_i32()).to_u32()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(product.to_u16()))
+    let wide_product = product_2.to_u16()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(wide_product))
+    m.cpu.d[2].set_long(product_2)
+    m.flags_add(y, wide_product)
+    m.charge(266 + multiply_clocks + 112 + 112 + 112)
+    m.rts()
+}

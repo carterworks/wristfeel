@@ -1,0 +1,78 @@
+namespace game
+
+priv const LISTED_BY_FACING: u32 = 0x04BCA6
+priv const ANIMATIONS_04BC1E: u32 = 0x04BCAA
+
+pub fn routine_540_slide_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    m.charge(112)
+    if velocity_x.to_i16() < 0x0800 {
+        let state_scratch = read_long(mut m, object_slot.STATE_SCRATCH.of(object))
+        let velocity_x_2 = read_long(mut m, object_slot.VELOCITY_X.of(object))
+        write_long(mut m, object_slot.VELOCITY_X.of(object), velocity_x_2.wrapping_add(state_scratch))
+        m.cpu.d[0].set_long(state_scratch)
+        m.flags_add(velocity_x_2, state_scratch)
+        m.charge(56 + 112 + 168)
+    } else {
+        m.flags_cmp(velocity_x, 0x0800)
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04BC34)?
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let scaled_facing = facing << 1
+    let at_a1 = LISTED_BY_FACING
+    let entry = at_a1.wrapping_add(sign_extended(scaled_facing))
+    let listed = read_word(mut m, entry)
+    m.flags_add(facing, facing)
+    m.cpu.d[0].set_word(scaled_facing)
+    m.cpu.d[1].set_word(listed)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 28 + 84 + 98 + 28)
+    if scaled_facing == 0 {
+        let x = level_object.X.read(mut m, object)
+        m.flags_cmp(listed, x)
+        m.charge(56 + 84)
+        if listed.to_i16() <= x.to_i16() {
+            m.charge(56 + 70)
+            m.sync(0x04BC56)?
+            let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+            level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFE)
+            m.charge(140)
+            if touch_flags & 1 != 0 {
+                m.charge(56)
+                return routine_540_slide_drop_player(mut m)?
+            }
+            m.charge(70)
+            return routine_540_slide_end(mut m)?
+        }
+        m.cpu.a[1].set_long(ANIMATIONS_04BC1E)
+        m.charge(70 + 84 + 140)
+        m.call(code.OBJECT_ANIM_UPDATE, 0x04BCA0)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04BCA0)
+    }
+    let x = level_object.X.read(mut m, object)
+    m.flags_cmp(listed, x)
+    m.charge(70 + 84)
+    if listed.to_i16() < x.to_i16() {
+        m.cpu.a[1].set_long(ANIMATIONS_04BC1E)
+        m.charge(70 + 84 + 140)
+        m.call(code.OBJECT_ANIM_UPDATE, 0x04BCA0)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04BCA0)
+    }
+    m.charge(56)
+    m.sync(0x04BC56)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFE)
+    m.charge(140)
+    if touch_flags & 1 != 0 {
+        m.charge(56)
+        return routine_540_slide_drop_player(mut m)?
+    }
+    m.charge(70)
+    routine_540_slide_end(mut m)?
+}

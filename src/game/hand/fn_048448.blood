@@ -1,0 +1,134 @@
+namespace game
+
+priv const SCRIPT_048448: u32 = 0x1FAE86
+priv const CAMERA_X_BY_FACING: u32 = 0x048536
+priv const LISTED_BY_DELAY_FRAMES: u32 = 0x04854E
+
+pub fn routine_184_explode(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x048448)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.cpu.z.set(routine & 0x80 == 0)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        m.cpu.d[0].set_byte(0x35)
+        m.flags_move(0x35u8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x048458)?
+        let object_2 = m.cpu.a[0].long()
+        let scene_flags = SCENE_FLAGS.read(mut m)
+        SCENE_FLAGS.write(mut m, scene_flags | 8)
+        CAMERA_Y_EFFECT_WORD.write(mut m, 0x6028)
+        let scene_flags = SCENE_FLAGS.read(mut m)
+        SCENE_FLAGS.write(mut m, scene_flags | 0x10)
+        PLANE_B_Y_EFFECT_WORD.write(mut m, 0x6028)
+        object_slot.SCRIPT.write(mut m, object_2, SCRIPT_048448)
+        m.flags_move(SCRIPT_048448)
+        m.charge(140 + 112 + 140 + 112 + 168)
+        m.sync(0x048478)?
+        object_slot.LAYER.write(mut m, object_2, 1)
+        let flags = object_slot.FLAGS.read(mut m, object_2)
+        object_slot.FLAGS.write(mut m, object_2, flags & 0xFB)
+        object_slot.TILE_BASE.write(mut m, object_2, 0x24EE)
+        object_slot.ANIMATION.write(mut m, object_2, 0)
+        let flags = object_slot.FLAGS.read(mut m, object_2)
+        object_slot.FLAGS.write(mut m, object_2, flags & 0xFD)
+        object_slot.DELAY_FRAMES.write(mut m, object_2, 0)
+        let facing = object_slot.FACING.read(mut m, object_2)
+        m.flags_cmp(facing, 5)
+        m.charge(112 + 140 + 112 + 112 + 140 + 112 + 112)
+        if facing.to_i8() >= 5 {
+            m.charge(56)
+            m.sync(0x0484A4)?
+            write_byte(mut m, OBJECT_03F0_OBJECT.address, 0)
+            m.flags_move(0u8)
+            m.charge(112 + 126)
+            m.call(code.ROUTINE_184_SPAWN_FOUR_SPARKS, 0x0484AE)?
+            m.charge(84)
+            return m.jump(code.OBJECT_FREE, 0x0484AE)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0484B4)?
+    let object = m.cpu.a[0].long()
+    let facing = object_slot.FACING.read(mut m, object)
+    let scaled_facing = facing.to_u16() << 2
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let shifted_camera_x = camera_x >> 3
+    let at_a2 = CAMERA_X_BY_FACING.wrapping_add(sign_extended(scaled_facing))
+    let first_word = read_word(mut m, at_a2)
+    let new_camera_x = negated(shifted_camera_x).wrapping_add(first_word)
+    level_object.X.write(mut m, object, new_camera_x.wrapping_add(camera_x))
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[0].set_long(camera_y.to_u32())
+    m.cpu.d[1].set_word(camera_y)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(28 + 84 + 28 + 28 + 84 + 84 + 28 + 42 + 42 + 28 + 84 + 28 + 84 + 84 + 28 + 84)
+    if is_pal != 0 {
+        m.flags_add(new_camera_x, camera_x)
+        m.flags_move(is_pal)
+        m.charge(56)
+        m.sync(0x0484E2)?
+        let shifted_camera_y = camera_y >> 6
+        m.cpu.d[0].set_long(shifted_camera_y.to_u32())
+        m.flags_move(shifted_camera_y)
+        m.cpu.c.set(camera_y >> 5 & 1 != 0)
+        m.cpu.x.set(camera_y >> 5 & 1 != 0)
+        m.charge(42 + 84 + 70)
+    } else {
+        let shifted_camera_y = camera_y >> 5
+        m.cpu.d[0].set_long(shifted_camera_y.to_u32())
+        m.flags_move(shifted_camera_y)
+        m.cpu.c.set(camera_y >> 4 & 1 != 0)
+        m.cpu.x.set(camera_y >> 4 & 1 != 0)
+        m.charge(70 + 42 + 70)
+    }
+    m.sync(0x0484E8)?
+    let camera_y_2 = m.cpu.d[0].word()
+    let place_02 = at_a2.wrapping_add(2)
+    let word_02 = read_word(mut m, place_02)
+    let new_camera_y = negated(camera_y_2).wrapping_add(word_02)
+    level_object.Y.write(mut m, object, new_camera_y.wrapping_add(camera_y))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let at_a1 = LISTED_BY_DELAY_FRAMES
+    let entry = at_a1.wrapping_add(sign_extended(delay_frames))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(delay_frames)
+    m.flags_add(new_camera_y, camera_y)
+    m.flags_move(listed)
+    m.cpu.d[0].set_byte(listed)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(28 + 84 + 28 + 84 + 140 + 84 + 84 + 98)
+    if listed.to_i8() < 0 {
+        write_byte(mut m, OBJECT_03F0_OBJECT.address, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 126)
+        m.call(code.ROUTINE_184_SPAWN_FOUR_SPARKS, 0x048530)?
+        m.charge(84)
+        return m.jump(code.OBJECT_FREE, 0x048530)
+    }
+    m.charge(56)
+    m.sync(0x04850A)?
+    m.charge(56)
+    if listed == 4 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 2)
+        m.cpu.d[0].set_long(0)
+        m.charge(56 + 140 + 28)
+    } else {
+        m.charge(70)
+    }
+    object_slot.FRAME.write(mut m, object, m.cpu.d[0].byte())
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    object_slot.DELAY_FRAMES.write(mut m, object, delay_frames.wrapping_add(1))
+    m.flags_add(delay_frames, 1)
+    m.charge(84 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x048520)
+}

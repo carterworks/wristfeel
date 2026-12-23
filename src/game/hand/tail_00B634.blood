@@ -1,0 +1,19 @@
+namespace game
+
+pub fn scene_17_script_follow_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 126)
+    m.call(code.CAMERA_UPDATE_PLAYER, 0x00B63C)?
+    let x = level_object.X.read(mut m, m.cpu.a[1].long())
+    write_word(mut m, PLANE_B_X.address, x)
+    m.cpu.d[0].set_word(0x10)
+    m.flags_move(0x10u16)
+    m.charge(140 + 56 + 126)
+    m.call(code.PLANE_B_SCROLL_BY_CAMERA_RATIO, 0x00B64A)?
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    object_slot.STATE_SCRATCH.write(mut m, at_a1, x)
+    m.flags_move(x)
+    m.charge(140 + 112)
+    m.rts()
+}

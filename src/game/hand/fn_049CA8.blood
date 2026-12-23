@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_11c_state_24_throw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049CA8)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let at_a1 = short_address(ROUTINE_11C_HELD_FLAGS.address).wrapping_add(sign_extended(substate.to_u16()))
+    write_byte(mut m, at_a1, 0)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[0].set_long(0xFC00)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(70 + 56 + 28 + 84 + 56 + 84 + 56 + 56 + 112)
+    if motion_flags & 1 == 0 {
+        let value = m.cpu.d[0].word()
+        m.cpu.d[0].set_long(negated(value).to_u32())
+        m.flags_sub(0u16, value)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    object_slot.VELOCITY_X.write(mut m, object, m.cpu.d[0].word())
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFB80)
+    level_object.STATE.write(mut m, object, 0x28)
+    m.flags_move(0x28u8)
+    m.charge(84 + 112 + 112)
+    routine_11c_fall(mut m)?
+}

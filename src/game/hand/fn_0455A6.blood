@@ -1,0 +1,46 @@
+namespace game
+
+pub fn routine_3fc_state_10_burst_after_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0455A6)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.flags_sub(blink_mask, 1)
+        m.charge(70)
+        return m.jump(0x045936, 0x045780)
+    }
+    object_slot.ANIMATION.write(mut m, object, 4)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, 0xFFFC)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let scaled_timer_limit = timer_limit << 1
+    object_slot.VELOCITY_X.write(mut m, object, scaled_timer_limit)
+    m.cpu.d[0].set_word(scaled_timer_limit)
+    m.flags_add(timer_limit, timer_limit)
+    m.flags_move(scaled_timer_limit)
+    m.charge(84 + 112 + 112 + 112 + 84 + 28 + 84 + 126)
+    m.call(0x045936, 0x0457A2)?
+    m.cpu.d[7].set_long(7)
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.flags_move(7u32)
+    m.charge(28 + 56)
+    while true {
+        m.sync(0x0457A8)?
+        m.charge(126)
+        m.call(0x0457B2, 0x0457AC)?
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

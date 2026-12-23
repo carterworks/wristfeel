@@ -1,0 +1,43 @@
+namespace game
+
+priv const COLOURS_013B02: u32 = 0x013D60
+priv const COLOURS_2_013B02: u32 = 0x013A6A
+
+pub fn scene_palette_update_scene_27_vscroll_offset_step_0c_blend_colour(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x013B02)?
+
+    let tile_anim_timer = TILE_ANIM_TIMER.read(mut m)
+    m.cpu.d[0].set_word(tile_anim_timer)
+    m.charge(70 + 84)
+    if tile_anim_timer != 0 {
+        let new_tile_anim_timer = tile_anim_timer.wrapping_sub(1)
+        TILE_ANIM_TIMER.write(mut m, new_tile_anim_timer)
+        m.cpu.d[0].set_word(new_tile_anim_timer)
+        m.flags_sub(tile_anim_timer, 1)
+        m.flags_move(new_tile_anim_timer)
+        m.charge(56 + 28 + 84 + 112)
+        return m.rts()
+    }
+    TILE_ANIM_TIMER.write(mut m, 8)
+    let scene_18_line0_colour13_step = SCENE_18_LINE0_COLOUR13_STEP.read(mut m)
+    let new_scene_18_line0_colour13_step = scene_18_line0_colour13_step.wrapping_sub(1)
+    m.cpu.d[1].set_word(new_scene_18_line0_colour13_step)
+    m.charge(70 + 112 + 84 + 28 + 56)
+    if new_scene_18_line0_colour13_step.to_i16() <= 4 {
+        let vscroll_offset_step = VSCROLL_OFFSET_STEP.read(mut m)
+        VSCROLL_OFFSET_STEP.write(mut m, vscroll_offset_step.wrapping_add(1))
+        m.flags_add(vscroll_offset_step, 1)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    SCENE_18_LINE0_COLOUR13_STEP.write(mut m, new_scene_18_line0_colour13_step)
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x20))
+    m.cpu.a[3].set_long(COLOURS_2_013B02)
+    m.cpu.a[4].set_long(COLOURS_013B02)
+    m.flags_sub(scene_18_line0_colour13_step, 1)
+    m.flags_move(new_scene_18_line0_colour13_step)
+    m.charge(56 + 84 + 84 + 84 + 56 + 140)
+    m.call(code.PALETTE_BLEND_ONE_LINE, 0x013BD8)?
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_3a8_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x045CEA)?
+
+    let object = m.cpu.a[0].long()
+    let object_03f0_done_flag = OBJECT_03F0_DONE_FLAG.read(mut m)
+    m.flags_move(object_03f0_done_flag)
+    m.charge(84)
+    if object_03f0_done_flag != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x045CF0)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(70 + 28 + 84 + 98)
+    m.jump(code.ROUTINE_3A8_STATE_00_INIT.wrapping_add(sign_extended(state.to_u16())), 0x045CFC)
+}

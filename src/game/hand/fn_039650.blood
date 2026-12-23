@@ -1,0 +1,57 @@
+namespace game
+
+pub fn routine_4c8_state_0c_pinned_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x039650)?
+
+    let object = m.cpu.a[0].long()
+    write_byte(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112 + 112)
+    if new_blink_mask.to_i16() < 0 {
+        let place_1D = object.wrapping_add(0x1D)
+        let byte_1D = read_byte(mut m, place_1D)
+        m.flags_move(byte_1D)
+        m.cpu.d[0].set_byte(byte_1D)
+        m.charge(56 + 84)
+        if byte_1D.to_i8() < 0 {
+            m.charge(70 + 126)
+            m.call(code.ROUTINE_4C8_OWNER_FOLLOW_LEADER, 0x039AEA)?
+            m.charge(126)
+            m.call(code.ROUTINE_4C8_CHECK_PLAYER_GRAB, 0x039AEE)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039AEE)
+        }
+        m.charge(84)
+        m.sync(0x039AD8)?
+        if byte_1D == 0 {
+            let place_1D = object.wrapping_add(0x1D)
+            write_byte(mut m, place_1D, 0xFF)
+            write_byte(mut m, object_slot.VELOCITY_X.of(object), 0x21)
+            m.flags_move(0x21u8)
+            m.charge(56 + 112 + 112 + 126)
+            m.call(code.ROUTINE_4C8_OWNER_FOLLOW_LEADER, 0x039AEA)?
+            m.charge(126)
+            m.call(code.ROUTINE_4C8_CHECK_PLAYER_GRAB, 0x039AEE)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039AEE)
+        }
+        let place_1D = object.wrapping_add(0x1D)
+        write_byte(mut m, place_1D, 0)
+        object_slot.BLINK_MASK.write(mut m, object, 0x28)
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        m.flags_add(state, 4)
+        m.charge(70 + 112 + 112 + 112 + 70)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.ROUTINE_4C8_OWNER_FOLLOW_LEADER, 0x039AEA)?
+    m.charge(126)
+    m.call(code.ROUTINE_4C8_CHECK_PLAYER_GRAB, 0x039AEE)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039AEE)
+}

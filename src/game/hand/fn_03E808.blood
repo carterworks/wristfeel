@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_5d4_state_0c_fly_at_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E808)?
+
+    let object = m.cpu.a[0].long()
+    let object_limit_x_min = OBJECT_LIMIT_X_MIN.read(mut m)
+    let x = level_object.X.read(mut m, object)
+    m.flags_cmp(object_limit_x_min, x)
+    m.cpu.d[0].set_word(object_limit_x_min)
+    m.charge(70 + 84 + 84)
+    if object_limit_x_min.to_i16() >= x.to_i16() {
+        m.cpu.d[7].set_long(0x03E93A)
+        m.flags_move(0x03E93Au32)
+        m.charge(56 + 84 + 140)
+        m.call(code.OBJECT_HURT_PLAYER_THEN_JUMP, 0x03E8DA)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03E8E0)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(0xB0u16, y)
+    m.cpu.d[0].set_word(0xB0)
+    m.charge(56 + 84)
+    if 0xB0 > y.to_i16() {
+        m.charge(70 + 126)
+        m.call(0x03E748, 0x03E904)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03E904)
+    }
+    level_object.Y.write(mut m, object, 0xB0)
+    m.cpu.d[1].set_long(0)
+    m.cpu.d[2].set_word(1)
+    m.flags_move(1u16)
+    m.charge(56 + 84 + 28 + 56 + 140)
+    m.call(0x048A2C, 0x03E8FA)?
+    m.charge(84)
+    m.jump(code.OBJECT_FREE, 0x03E8FA)
+}

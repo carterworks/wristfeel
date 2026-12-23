@@ -1,0 +1,34 @@
+namespace game
+
+priv const ANIMATIONS_03E2F0: u32 = 0x03E356
+
+pub fn routine_5f4_state_0c_ride_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03E2F0)?
+
+    let object = m.cpu.a[0].long()
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let new_state_scratch = state_scratch.wrapping_sub(1)
+    object_slot.STATE_SCRATCH.write(mut m, object, new_state_scratch)
+    m.charge(70 + 112)
+    if new_state_scratch == 0 {
+        m.flags_sub(state_scratch, 1)
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x03E392)
+    }
+    let object_pair_position = read_word(mut m, OBJECT_PAIR_POSITION.address)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    level_object.X.write(mut m, object, object_pair_position.wrapping_add(timer_limit))
+    let object_pair_position_place = OBJECT_PAIR_POSITION.address + 2
+    let object_pair_position_02 = read_word(mut m, object_pair_position_place)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let new_object_pair_position = object_pair_position_02.wrapping_add(countdown_reload)
+    level_object.Y.write(mut m, object, new_object_pair_position)
+    m.cpu.d[0].set_word(new_object_pair_position)
+    m.cpu.a[1].set_long(ANIMATIONS_03E2F0)
+    m.flags_add(object_pair_position_02, countdown_reload)
+    m.flags_move(new_object_pair_position)
+    m.charge(70 + 84 + 84 + 84 + 84 + 84 + 84 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x03E3BC)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03E3BC)
+}

@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_170_state_08_wait_for_stomp(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04CBA4)?
+
+    m.charge(70)
+    routine_170_wait_for_stomp(mut m)?
+}

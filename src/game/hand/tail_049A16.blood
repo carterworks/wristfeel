@@ -1,0 +1,45 @@
+namespace game
+
+priv const X_BY_BLINK_MASK_049A16: u32 = 0x049A66
+priv const Y_BY_BLINK_MASK_049A16: u32 = 0x049A76
+
+pub fn routine_27c_lean_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    level_object.X.write(mut m, object, facing)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    level_object.Y.write(mut m, object, delay_frames)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x1F)
+    m.charge(140 + 140 + 112 + 112)
+    if blink_mask.to_i16() >= 0x1F {
+        m.charge(56)
+        m.sync(0x049A30)?
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x049A36)?
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask & 0x1C
+    let shifted_blink_mask = new_blink_mask >> 1
+    let x = level_object.X.read(mut m, object)
+    let entry = X_BY_BLINK_MASK_049A16.wrapping_add(sign_extended(shifted_blink_mask))
+    let listed = read_word(mut m, entry)
+    level_object.X.write(mut m, object, x.wrapping_add(listed))
+    let y = level_object.Y.read(mut m, object)
+    let entry = Y_BY_BLINK_MASK_049A16.wrapping_add(sign_extended(shifted_blink_mask))
+    let listed = read_word(mut m, entry)
+    let new_y = y.wrapping_add(listed)
+    level_object.Y.write(mut m, object, new_y)
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.cpu.d[0].set_word(shifted_blink_mask)
+    m.cpu.d[1].set_word(new_y)
+    m.flags_add(y, listed)
+    m.flags_move(1u32)
+    m.charge(84 + 56 + 42 + 14 + 84 + 98 + 84 + 84 + 98 + 84 + 196 + 70)
+    object_map_interact_then_draw(mut m)?
+}

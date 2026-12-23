@@ -1,0 +1,48 @@
+namespace game
+
+priv const SCRIPT_0126AA: u32 = 0x1FAEAA
+
+pub fn routine_1a4_dispatch_substate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0126AA)?
+
+    let object = m.cpu.a[0].long()
+    let routine = read_byte(mut m, object_slot.ROUTINE.of(object))
+    write_byte(mut m, object_slot.ROUTINE.of(object), routine | 0x80)
+    m.charge(112)
+    if routine & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_0126AA)
+        object_slot.LAYER.write(mut m, object, 1)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+        object_slot.TILE_BASE.write(mut m, object, 0x248D)
+        object_slot.STEP_OFFSET.write(mut m, object, 1)
+        object_slot.ANIMATION.write(mut m, object, 0)
+        object_slot.VELOCITY_Y.write(mut m, object, 0x0A)
+        m.flags_move(0x0Au16)
+        m.charge(56 + 168 + 112 + 140 + 112 + 112 + 112 + 112)
+        m.sync(0x0126DC)?
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, 0x10)
+        write_byte(mut m, object_slot.COUNTDOWN.of(object), 0x0C)
+        object_slot.SIZE_B.write(mut m, object, 0x0303)
+        object_slot.SIZE_A.write(mut m, object, 0)
+        level_object.SUBSTATE.write(mut m, object, 0)
+        m.flags_move(0u8)
+        m.charge(112 + 112 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 1 == 0)
+    m.charge(112)
+    if flags & 1 != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0127C6)
+    }
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.cpu.d[0].set_byte(substate)
+    let new_substate = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_substate)
+    m.flags_move(new_substate)
+    m.charge(84 + 84 + 56 + 98)
+    m.jump(code.ROUTINE_1A4_SUBSTATE_00_WAIT_START.wrapping_add(sign_extended(new_substate)), 0x01270C)
+}

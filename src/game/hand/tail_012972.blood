@@ -1,0 +1,29 @@
+namespace game
+
+pub fn scene_12_flash_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x0F
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(code.PALETTE_FLASH_APPLY, 0x012980)?
+    let palette_flash_level = PALETTE_FLASH_LEVEL.read(mut m)
+    let new_palette_flash_level = palette_flash_level.wrapping_sub(1)
+    PALETTE_FLASH_LEVEL.write(mut m, new_palette_flash_level)
+    m.flags_sub(palette_flash_level, 1)
+    m.charge(112)
+    if new_palette_flash_level.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a3 = m.cpu.a[3].long()
+    write_byte(mut m, at_a3, 5)
+    m.flags_move(5u8)
+    m.charge(56 + 84 + 112)
+    m.rts()
+}

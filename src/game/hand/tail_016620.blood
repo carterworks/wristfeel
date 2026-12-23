@@ -1,0 +1,58 @@
+namespace game
+
+pub fn player_tile_attribute_dispatch_hang_on_pole(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x016626)?
+    let player = m.cpu.a[0].long()
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0x15)
+    player_object_layout.GROUND_SPEED.write(mut m, player, 0)
+    player_object_layout.STATE.write(mut m, player, 0x0F)
+    player_object_layout.CONTACT_TILE_ATTRIBUTES.write(mut m, player, 0)
+    let probe_position_y = PROBE_POSITION_Y.read(mut m)
+    let new_probe_position_y = probe_position_y & 0xFFF0
+    player_object_layout.Y.write(mut m, player, new_probe_position_y.wrapping_add(0x1C))
+    let probe_position_x = PROBE_POSITION_X.read(mut m)
+    m.cpu.d[1].set_word(probe_position_x)
+    m.flags_add(new_probe_position_y, 0x1C)
+    m.flags_move(probe_position_x)
+    m.charge(112 + 112 + 112 + 112 + 112 + 56 + 56 + 84 + 112)
+    m.sync(0x016654)?
+    player_object_layout.X.write(mut m, player, probe_position_x & 0xFFF0)
+    let left_in_d5 = m.cpu.d[5].long()
+    m.cpu.d[1].set_long(0)
+    m.charge(56 + 84 + 28 + 70)
+    if left_in_d5 & 0x1000 != 0 {
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        m.cpu.d[1].set_long(3)
+        m.charge(70 + 56 + 112)
+        if motion_flags & 1 == 0 {
+            let x = player_object_layout.X.read(mut m, player)
+            player_object_layout.X.write(mut m, player, x.wrapping_add(3))
+            m.flags_add(x, 3)
+            m.charge(70 + 112 + 112)
+            return m.rts()
+        }
+        let x = player_object_layout.X.read(mut m, player)
+        player_object_layout.X.write(mut m, player, x.wrapping_add(0xFFFD))
+        m.cpu.d[1].set_long(0xFFFD)
+        m.flags_add(x, 0xFFFD)
+        m.charge(56 + 56 + 112 + 112)
+        return m.rts()
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.d[1].set_long(0x13)
+    m.charge(56 + 56 + 112)
+    if motion_flags & 1 == 0 {
+        let x = player_object_layout.X.read(mut m, player)
+        player_object_layout.X.write(mut m, player, x.wrapping_add(0x13))
+        m.flags_add(x, 0x13)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let x = player_object_layout.X.read(mut m, player)
+    player_object_layout.X.write(mut m, player, x.wrapping_add(0x0D))
+    m.cpu.d[1].set_long(0x0D)
+    m.flags_add(x, 0x0D)
+    m.charge(56 + 56 + 70 + 112 + 112)
+    m.rts()
+}

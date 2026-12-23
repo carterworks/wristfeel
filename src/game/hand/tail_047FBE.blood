@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_16c_show_unlit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.FRAME.write(mut m, object, 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let bit = substate & 7
+    let mask = 1u8 << bit
+    let sprite_entry_count = SPRITE_ENTRY_COUNT.read(mut m)
+    SPRITE_ENTRY_COUNT.write(mut m, sprite_entry_count & ~mask)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_move(substate)
+    m.cpu.z.set(sprite_entry_count & mask == 0)
+    m.charge(112 + 28 + 84 + 112 + 70 + 126)
+    m.call(code.ROUTINE_16C_MAP_TOUCH_AND_DRAW, 0x048048)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(8))
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_sub(2))
+    m.flags_sub(x, 2)
+    m.charge(112 + 112 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x048056)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(8))
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(2))
+    m.flags_add(x, 2)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

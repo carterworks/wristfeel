@@ -1,0 +1,40 @@
+namespace game
+
+pub fn routine_190_state_08_stand(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04886A)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 != 0 {
+        m.charge(70)
+        return routine_190_check_player_grab(mut m)?
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    let place_53 = m.cpu.a[1].long().wrapping_add(0x53)
+    let byte_53 = read_byte(mut m, place_53)
+    write_byte(mut m, place_53, byte_53 & 0xFE)
+    m.cpu.d[0].set_word(0xB0)
+    m.flags_move(0xB0u16)
+    m.charge(56 + 112 + 140 + 56 + 126)
+    m.call(code.OBJECT_SIZE_FROM_PAIR_TABLE, 0x048914)?
+    m.charge(140)
+    m.call(code.TERRAIN_TILE_LOOKUP, 0x04891A)?
+    let object = m.cpu.a[0].long()
+    let left_in_d5 = m.cpu.d[5].word()
+    m.flags_move(left_in_d5)
+    m.charge(28)
+    if left_in_d5 == 0 {
+        m.charge(70)
+        return routine_190_check_player_grab(mut m)?
+    }
+    let place_53 = m.cpu.a[1].long().wrapping_add(0x53)
+    let byte_53 = read_byte(mut m, place_53)
+    write_byte(mut m, place_53, byte_53 | 1)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0303)
+    m.flags_move(0x0303u16)
+    m.charge(56 + 140 + 112)
+    routine_190_check_player_grab(mut m)?
+}

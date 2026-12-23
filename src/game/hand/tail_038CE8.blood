@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_4c4_held_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x038CE8)?
+    let object = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    level_object.STATE.write(mut m, object, 0x14)
+    ACTION_REPEAT_COUNT.write(mut m, 1)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(168 + 112 + 112 + 140 + 112)
+    if touch_flags & 1 != 0 {
+        INTERACTION_FLAGS.write(mut m, 0x010001)
+        m.flags_move(0x010001u32)
+        m.charge(70 + 196 + 70)
+        return m.jump(code.OBJECT_MAP_AND_INTERACT_AND_DRAW, 0x038D1C)
+    }
+    level_object.STATE.write(mut m, object, 0x18)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(56 + 112 + 196 + 70)
+    m.jump(code.OBJECT_MAP_AND_INTERACT_AND_DRAW, 0x038D1C)
+}

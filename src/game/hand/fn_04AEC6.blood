@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_1d4_slot_08_choose_slide_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04AEC6)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 0x18)
+    object_slot.VELOCITY_X.write(mut m, object, 0xFD80)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    m.flags_move(sprite_record)
+    m.charge(70 + 112 + 112 + 112 + 84)
+    if sprite_record == 0 {
+        m.charge(70 + 70)
+        return object_map_animate_and_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x14)
+    object_slot.VELOCITY_X.write(mut m, object, 0x0280)
+    m.flags_move(0x0280u16)
+    m.charge(56 + 112 + 112 + 70)
+    object_map_animate_and_draw(mut m)?
+}

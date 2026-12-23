@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_5d8_spit_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D3A2)?
+
+    let object = m.cpu.a[0].long()
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let new_state_scratch = state_scratch.wrapping_sub(1)
+    object_slot.STATE_SCRATCH.write(mut m, object, new_state_scratch)
+    m.flags_sub(state_scratch, 1)
+    m.charge(112)
+    if new_state_scratch != 0 {
+        m.charge(70)
+        return m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D3A6)
+    }
+    level_object.SUBSTATE.write(mut m, object, 4)
+    object_slot.STATE_SCRATCH.write(mut m, object, 1)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let place_16 = sign_extended(timer_limit).wrapping_add(0x16)
+    write_byte(mut m, place_16, 4)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let at_a3 = sign_extended(countdown_reload)
+    let place_16 = at_a3.wrapping_add(0x16)
+    write_byte(mut m, place_16, 4)
+    m.cpu.d[0].set_byte(0x47)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0x47u8)
+    m.charge(84 + 112 + 112 + 84 + 112 + 84 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x03D3D4)?
+    m.charge(70)
+    m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D3D4)
+}

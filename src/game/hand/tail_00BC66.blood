@@ -1,0 +1,65 @@
+namespace game
+
+pub fn gameplay_a_level_effect_shake_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.LEVEL_SCROLL_EFFECT_NO_OP, 0x00BC6A)?
+    VINT_FRAME_CALLBACK.write(mut m, 0xBDB6)
+    m.cpu.d[7].set_word(0x13)
+    m.cpu.a[1].set_long(short_address(COLUMN_VSCROLL_TABLE))
+    m.flags_move(0x13u16)
+    m.charge(168 + 56 + 56)
+    while true {
+        m.sync(0x00BC7A)?
+        let random_value = read_word(mut m, RANDOM_VALUE.address)
+        let new_random_value = random_value & 7
+        let at_a1 = m.cpu.a[1].long()
+        write_word(mut m, at_a1, new_random_value)
+        m.cpu.d[0].set_word(new_random_value)
+        m.cpu.d[1].set_word(new_random_value)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.flags_move(new_random_value)
+        m.charge(84 + 56 + 28 + 70 + 56 + 140)
+        m.call(code.RANDOM_NEXT_A, 0x00BCA6)?
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let hud_text_scene_state_a = read_word(mut m, HUD_TEXT_SCENE_STATE_A.address)
+    let new_random_value = random_value & hud_text_scene_state_a
+    write_word(mut m, LEVEL_SCENE_DISMISS_FLAG.address, new_random_value)
+    write_word(mut m, HUD_TEXT_SCENE_STATE_B.address, new_random_value)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x0F
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.cpu.d[1].set_word(hud_text_scene_state_a)
+    m.charge(84 + 84 + 28 + 84 + 84 + 84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x00BCC6)?
+    let hud_text_scene_state_a = read_word(mut m, HUD_TEXT_SCENE_STATE_A.address)
+    let new_hud_text_scene_state_a = hud_text_scene_state_a.wrapping_add(1)
+    m.flags_add(hud_text_scene_state_a, 1)
+    m.cpu.d[1].set_word(new_hud_text_scene_state_a)
+    m.charge(84 + 28 + 56)
+    if new_hud_text_scene_state_a.to_i16() < 7 {
+        write_word(mut m, HUD_TEXT_SCENE_STATE_A.address, new_hud_text_scene_state_a)
+        m.flags_move(new_hud_text_scene_state_a)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    write_word(mut m, HUD_TEXT_SCENE_STATE_A.address, 7)
+    m.cpu.d[1].set_word(7)
+    m.flags_move(7u16)
+    m.charge(56 + 56 + 84 + 112)
+    m.rts()
+}

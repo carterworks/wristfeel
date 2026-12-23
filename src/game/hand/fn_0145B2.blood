@@ -1,0 +1,47 @@
+namespace game
+
+priv const LIST_FOR_SCENE_LAYER_SCROLL_ROWS_RUN_0145B2: u32 = 0x014AE4
+priv const LIST_FOR_SCENE_LAYER_SCROLL_ROWS_RUN_2: u32 = 0x014AC4
+
+pub fn scene_view_update_slot_38_fill_layer_rows_and_copy(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0145B2)?
+
+    let hud_row_pending = HUD_ROW_PENDING.read(mut m)
+    m.flags_move(hud_row_pending)
+    m.cpu.a[3].set_long(LIST_FOR_SCENE_LAYER_SCROLL_ROWS_RUN_0145B2)
+    m.charge(70 + 84 + 84)
+    if hud_row_pending.to_i16() >= 0 {
+        m.cpu.a[3].set_long(LIST_FOR_SCENE_LAYER_SCROLL_ROWS_RUN_2)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.SCENE_LAYER_SCROLL_ROWS_RUN, 0x01475C)?
+    let scene_5_stage = SCENE_5_STAGE.read(mut m)
+    m.cpu.d[0].set_word(scene_5_stage.wrapping_sub(0x0240))
+    m.cpu.d[7].set_word(0xDF)
+    m.cpu.a[1].set_long(short_address(SCANLINE_SCROLL_TABLE))
+    m.flags_sub(scene_5_stage, 0x0240)
+    m.flags_move(0xDFu16)
+    m.charge(56 + 84 + 56 + 56)
+    while true {
+        m.sync(0x01476C)?
+        let scene_5_stage = m.cpu.d[0].word()
+        let at_a1 = m.cpu.a[1].long()
+        let first_word = read_word(mut m, at_a1)
+        write_word(mut m, at_a1, first_word.wrapping_add(scene_5_stage))
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_add(first_word, scene_5_stage)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84 + 112)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

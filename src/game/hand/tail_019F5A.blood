@@ -1,0 +1,30 @@
+namespace game
+
+priv const ANIMATIONS_019F5A: u32 = 0x019FA0
+
+pub fn player_swim_set_moving_pose_flip(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019F5A)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xBF)
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(m.cpu.d[0].word())).wrapping_add(2)
+    let listed = read_byte(mut m, entry)
+    m.flags_move(listed)
+    m.cpu.d[1].set_byte(listed)
+    m.charge(140 + 98)
+    if listed != 0 {
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags | 0x40)
+        m.cpu.z.set(flags & 0x40 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_019F5A)
+    m.charge(84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE, 0x019F78)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x019F7E)?
+    m.charge(112)
+    m.rts()
+}

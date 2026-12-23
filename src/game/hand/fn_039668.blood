@@ -1,0 +1,157 @@
+namespace game
+
+pub fn routine_4c8_state_24_arm_follow(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x039668)?
+
+    let object = m.cpu.a[0].long()
+    let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x0F
+    let decompressor_saved_context_0F = read_byte(mut m, decompressor_saved_context_place)
+    m.flags_move(decompressor_saved_context_0F)
+    m.charge(70 + 84)
+    if decompressor_saved_context_0F.to_i8() < 0 {
+        level_object.STATE.write(mut m, object, 0x18)
+        m.flags_move(0x18u8)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039D5C)
+    }
+    m.charge(84)
+    m.sync(0x039C4A)?
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_1C = at_a2.wrapping_add(0x1C)
+    let byte_1C = read_byte(mut m, place_1C)
+    m.flags_move(byte_1C)
+    m.cpu.d[0].set_long(byte_1C.to_u32())
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 28 + 84)
+    if byte_1C != 0 {
+        m.charge(84)
+        m.sync(0x039C58)?
+        let place_1C = at_a2.wrapping_add(0x1C)
+        let byte_1C_2 = read_byte(mut m, place_1C)
+        m.charge(112)
+        if byte_1C_2 & 0x40 != 0 {
+            let state = level_object.STATE.read(mut m, object)
+            level_object.STATE.write(mut m, object, state.wrapping_add(8))
+            let state = level_object.STATE.read(mut m, object)
+            level_object.STATE.write(mut m, object, state.wrapping_add(8))
+            object_slot.VELOCITY_X.write(mut m, object, 0xFE00)
+            object_slot.VELOCITY_Y.write(mut m, object, 0xFE00)
+            object_slot.FRAME.write(mut m, object, 3)
+            m.flags_add(state, 8)
+            m.flags_move(3u8)
+            m.charge(70 + 112 + 112 + 112 + 112 + 112 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039D50)
+        }
+        let place_1C = at_a2.wrapping_add(0x1C)
+        let byte_1C_3 = read_byte(mut m, place_1C)
+        m.charge(84 + 112)
+        if byte_1C_3 & 4 != 0 {
+            let state = level_object.STATE.read(mut m, object)
+            level_object.STATE.write(mut m, object, state.wrapping_add(8))
+            object_slot.VELOCITY_X.write(mut m, object, 0x0100)
+            object_slot.VELOCITY_Y.write(mut m, object, 0xFE00)
+            object_slot.FRAME.write(mut m, object, 3)
+            m.flags_add(state, 8)
+            m.flags_move(3u8)
+            m.charge(70 + 112 + 112 + 112 + 112 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039CE0)
+        }
+        m.cpu.z.set(byte_1C_3 & 4 == 0)
+        m.charge(56)
+        m.sync(0x039C6A)?
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        let new_substate = substate & 1
+        let new_byte_1c = byte_1C & 1
+        m.flags_cmp(new_substate, new_byte_1c)
+        m.cpu.d[0].set_long(new_byte_1c.to_u32())
+        m.cpu.d[1].set_byte(new_substate)
+        m.charge(84 + 56 + 56 + 28)
+        if new_substate != new_byte_1c {
+            let place_1C = at_a2.wrapping_add(0x1C)
+            let byte_1C = read_byte(mut m, place_1C)
+            m.charge(70 + 112)
+            if byte_1C & 8 != 0 {
+                m.charge(70)
+                return routine_4c8_arm_rest(mut m)?
+            }
+            object_slot.FRAME.write(mut m, object, 2)
+            m.flags_move(2u8)
+            m.charge(84 + 112 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039C9C)
+        }
+        m.charge(84)
+        m.sync(0x039C7C)?
+        let place_1C = at_a2.wrapping_add(0x1C)
+        let byte_1C = read_byte(mut m, place_1C)
+        m.charge(112)
+        if byte_1C & 2 != 0 {
+            object_slot.FRAME.write(mut m, object, 2)
+            let state = level_object.STATE.read(mut m, object)
+            level_object.STATE.write(mut m, object, state.wrapping_add(4))
+            object_slot.VELOCITY_X.write(mut m, object, 0xFF60)
+            object_slot.VELOCITY_Y.write(mut m, object, 0xFF00)
+            let x = level_object.X.read(mut m, object)
+            object_slot.TIMER_LIMIT.write(mut m, object, x)
+            let y = level_object.Y.read(mut m, object)
+            object_slot.COUNTDOWN_RELOAD.write(mut m, object, y)
+            m.flags_add(state, 4)
+            m.flags_move(y)
+            m.charge(70 + 112 + 112 + 112 + 112 + 140 + 140 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039CC4)
+        }
+        let place_1C = at_a2.wrapping_add(0x1C)
+        let byte_1C = read_byte(mut m, place_1C)
+        m.charge(56 + 112)
+        if byte_1C & 8 == 0 {
+            let place_1C = at_a2.wrapping_add(0x1C)
+            let byte_1C = read_byte(mut m, place_1C)
+            m.charge(56 + 112)
+            if byte_1C & 8 != 0 {
+                m.charge(70)
+                return routine_4c8_arm_rest(mut m)?
+            }
+            object_slot.FRAME.write(mut m, object, 2)
+            m.flags_move(2u8)
+            m.charge(84 + 112 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039C9C)
+        }
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(8))
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        m.flags_add(state, 4)
+        m.charge(70 + 112 + 112)
+        m.sync(0x039CEE)?
+        let x = level_object.X.read(mut m, object)
+        object_slot.TIMER_LIMIT.write(mut m, object, x)
+        let y = level_object.Y.read(mut m, object)
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, y)
+        write_byte(mut m, object_slot.COUNTDOWN.of(object), 0xC0)
+        object_slot.BLINK_MASK.write(mut m, object, 0x28)
+        let x = level_object.X.read(mut m, object)
+        let new_x = x.wrapping_add(8)
+        object_slot.VELOCITY_X.write(mut m, object, new_x)
+        let y = level_object.Y.read(mut m, object)
+        let new_y = y.wrapping_sub(8)
+        object_slot.VELOCITY_Y.write(mut m, object, new_y)
+        object_slot.FRAME.write(mut m, object, 3)
+        m.cpu.d[1].set_word(new_x)
+        m.cpu.d[2].set_word(new_y)
+        m.flags_sub(y, 8)
+        m.flags_move(3u8)
+        m.charge(140 + 140 + 112 + 112 + 84 + 28 + 84 + 84 + 28 + 84 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039D20)
+    }
+    let place_1C = at_a2.wrapping_add(0x1C)
+    let byte_1C = read_byte(mut m, place_1C)
+    m.charge(70 + 112)
+    if byte_1C & 8 != 0 {
+        m.charge(70)
+        return routine_4c8_arm_rest(mut m)?
+    }
+    object_slot.FRAME.write(mut m, object, 2)
+    m.flags_move(2u8)
+    m.charge(84 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039C9C)
+}

@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_b4_empty(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x043A48)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(140)
+    if state & 0x80 != 0 {
+        m.charge(70)
+        return container_object_vanish(mut m)?
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x043A5A)?
+    if m.cpu.z.is_set() {
+        m.charge(70)
+        return container_object_vanish(mut m)?
+    }
+    m.charge(56 + 126)
+    m.call(code.OBJECT_SPAWN_ROUTINE_10C_BELOW, 0x043A60)?
+    container_object_vanish(mut m)?
+}

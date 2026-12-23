@@ -1,0 +1,46 @@
+namespace game
+
+pub fn player_stun_touch_terrain(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01D84E)?
+
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, m.cpu.a[0].long())
+    m.flags_move(velocity_y)
+    m.charge(84)
+    if velocity_y.to_i16() < 0 {
+        let sprite_screen_x_place = SPRITE_SCREEN_X.address + 2
+        write_word(mut m, sprite_screen_x_place, 0)
+        m.flags_move(0u16)
+        m.charge(70 + 112 + 140)
+        m.call(code.PLAYER_PUSH_OUT_OF_WALLS_AND_CEILING, 0x01D884)?
+        let left_in_d5 = m.cpu.d[5].long()
+        m.cpu.z.set(left_in_d5 & 0x4000 == 0)
+        m.charge(70)
+        if left_in_d5 & 0x4000 != 0 {
+            m.charge(56 + 84)
+            return m.jump(code.PLAYER_TILE_ATTRIBUTE_DISPATCH, 0x01D88A)
+        }
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84 + 126)
+    m.call(code.OBJECT_SCREEN_POSITION, 0x01D85A)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        m.flags_move(left_in_d3)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    player_object_layout.STUN_FLAGS.write(mut m, player, 0)
+    player_object_layout.AIM_ANGLE.write(mut m, player, m.cpu.d[0].byte())
+    player_object_layout.CONTACT_TILE_ATTRIBUTES.write(mut m, player, m.cpu.d[5].word())
+    let left_in_d3 = m.cpu.d[3].word()
+    let y = player_object_layout.Y.read(mut m, player)
+    player_object_layout.Y.write(mut m, player, y.wrapping_add(left_in_d3))
+    m.flags_add(y, left_in_d3)
+    m.charge(70 + 112 + 84 + 84 + 112 + 140)
+    m.call(code.PLAYER_LANDING_TILE_DISPATCH, 0x01D876)?
+    m.charge(112)
+    m.rts()
+}

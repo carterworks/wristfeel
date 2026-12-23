@@ -1,0 +1,82 @@
+namespace game
+
+priv const COLOURS_BY_STEP_012B10: u32 = 0x012B66
+
+pub fn scene_palette_update_slot_10_scene_13(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012B10)?
+
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 126)
+    m.call(code.OBJECT_SLOT_SET_PRIORITY_BY_Y, 0x012B18)?
+    m.cpu.d[7].set_long(5)
+    m.cpu.a[1].set_long(short_address(LEVEL_OBJECT_SLOTS))
+    m.flags_move(5u32)
+    m.charge(56 + 28)
+    while true {
+        m.sync(0x012B1E)?
+        m.charge(126)
+        m.call(code.OBJECT_SLOT_SET_PRIORITY_BY_Y, 0x012B22)?
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags & 0xFE)
+    m.charge(140)
+    if scene_flags & 1 == 0 {
+        m.cpu.z.set(scene_flags & 1 == 0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let tile_anim_timer = TILE_ANIM_TIMER.read(mut m)
+    let new_tile_anim_timer = tile_anim_timer.wrapping_sub(1)
+    TILE_ANIM_TIMER.write(mut m, new_tile_anim_timer)
+    m.flags_sub(tile_anim_timer, 1)
+    m.charge(56 + 112)
+    if new_tile_anim_timer.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x012B34)?
+    TILE_ANIM_TIMER.write(mut m, 1)
+    let tile_anim_step_x = TILE_ANIM_STEP_X.read(mut m)
+    let new_tile_anim_step_x = tile_anim_step_x.wrapping_add(1) & 7
+    TILE_ANIM_STEP_X.write(mut m, new_tile_anim_step_x)
+    let multiply_clocks = 7 * mulu_extra_cycles(0x0A)
+    let product = new_tile_anim_step_x.to_u32() * 0x0A
+    m.cpu.d[0].set_long(product)
+    m.flags_add(tile_anim_step_x, 1)
+    m.flags_move(product)
+    m.charge(112 + 84 + 28 + 56 + 84 + 294 + multiply_clocks)
+    m.sync(0x012B4C)?
+    let at_a1 = COLOURS_BY_STEP_012B10.wrapping_add(sign_extended(product.to_u16()))
+    let item = read_word(mut m, at_a1)
+    let palette_buffer_place = PALETTE_BUFFER + 0x22
+    write_word(mut m, palette_buffer_place, item)
+    let at_a1_2 = at_a1.wrapping_add(2)
+    let item = read_word(mut m, at_a1_2)
+    let palette_buffer_place = PALETTE_BUFFER + 0x24
+    write_word(mut m, palette_buffer_place, item)
+    let at_a1 = at_a1_2.wrapping_add(2)
+    let item = read_word(mut m, at_a1)
+    let palette_buffer_place = PALETTE_BUFFER + 0x26
+    write_word(mut m, palette_buffer_place, item)
+    let at_a1_3 = at_a1.wrapping_add(2)
+    let item = read_word(mut m, at_a1_3)
+    let palette_buffer_place = PALETTE_BUFFER + 0x36
+    write_word(mut m, palette_buffer_place, item)
+    let at_a1 = at_a1_3.wrapping_add(2)
+    let first_word = read_word(mut m, at_a1)
+    let palette_buffer_place = PALETTE_BUFFER + 0x38
+    write_word(mut m, palette_buffer_place, first_word)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(first_word)
+    m.charge(84 + 112 + 112 + 112 + 112 + 112 + 112)
+    m.rts()
+}

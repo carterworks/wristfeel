@@ -1,0 +1,103 @@
+namespace game
+
+pub fn scene_level_script_dispatch_slot_28_rise_until_off_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B7AC)?
+
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(y, 0xFFF0)
+    m.charge(112)
+    if y.to_i16() < -0x10 {
+        SCENE_PHASE.write(mut m, 6)
+        m.flags_move(6u16)
+        m.charge(84 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.SCENE_20_SCRIPT_FOLLOW_PLAYER, 0x00B7C0)?
+    let vint_frame_callback = VINT_FRAME_CALLBACK.read(mut m)
+    m.flags_cmp(vint_frame_callback, 0xE0D8)
+    m.charge(168)
+    if vint_frame_callback != 0xE0D8 {
+        m.charge(84 + 112)
+        return m.rts()
+    }
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let plane_b_y = read_word(mut m, PLANE_B_Y.address)
+    let scene_2_wave_amplitude = SCENE_2_WAVE_AMPLITUDE.read(mut m)
+    m.cpu.d[3].set_word(camera_y)
+    m.cpu.d[4].set_word(plane_b_y)
+    m.cpu.d[5].set_word(0xC0)
+    m.cpu.d[6].set_word(scene_2_wave_amplitude)
+    m.cpu.d[7].set_long(0x13)
+    m.cpu.a[1].set_long(short_address(COLUMN_VSCROLL_TABLE))
+    m.flags_move(0x13u32)
+    m.charge(70 + 56 + 84 + 84 + 56 + 84 + 28)
+    while true {
+        m.sync(0x00B7E4)?
+        let new_value = m.cpu.d[5].word() & 0xFF
+        let scaled = new_value << 1
+        let at_a2 = SINE_TABLE
+        let entry = at_a2.wrapping_add(sign_extended(scaled))
+        let listed_sine = read_word(mut m, entry)
+        m.cpu.d[0].set_word(listed_sine)
+        m.cpu.a[2].set_long(SINE_TABLE)
+        m.charge(28 + 56 + 28 + 84 + 98)
+        if listed_sine.to_i16() < 0 {
+            m.cpu.d[0].set_word(negated(listed_sine))
+            m.flags_sub(0u16, listed_sine)
+            m.charge(56 + 28)
+        } else {
+            m.flags_add(new_value, new_value)
+            m.flags_move(listed_sine)
+            m.charge(70)
+        }
+        m.sync(0x00B7FA)?
+        let listed_sine = m.cpu.d[0].word()
+        let factor = m.cpu.d[6].word()
+        let multiply_clocks = 7 * muls_extra_cycles(factor)
+        let product = (listed_sine.wrapping_sub(0x0100).to_i16().to_i32() * factor.to_i16().to_i32()).to_u32()
+        let swapped = product << 16 | product >> 16
+        let wide_swapped = swapped.to_u16()
+        let place_before = m.cpu.a[7].long().wrapping_sub(2)
+        write_word(mut m, place_before, wide_swapped)
+        m.cpu.d[0].set_long(swapped)
+        m.cpu.a[7].set_long(place_before)
+        m.flags_sub(listed_sine, 0x0100)
+        m.flags_move(wide_swapped)
+        m.charge(56 + 266 + multiply_clocks + 28 + 56 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x00B80A)?
+        let new_left_in_d0 = m.cpu.d[0].word() & 7
+        let new_left_in_d0_2 = new_left_in_d0.wrapping_sub(4)
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_word(mut m, at_a7)
+        let new_left_in_d0 = new_left_in_d0_2.wrapping_add(saved)
+        let left_in_d3 = m.cpu.d[3].word()
+        let left_in_d4 = m.cpu.d[4].word()
+        let new_left_in_d3 = left_in_d3.wrapping_add(new_left_in_d0)
+        let at_a1 = m.cpu.a[1].long()
+        write_word(mut m, at_a1, new_left_in_d3)
+        let negative_left_in_d0 = negated(new_left_in_d0)
+        let new_left_in_d4 = left_in_d4.wrapping_add(negative_left_in_d0)
+        let at_a1_2 = at_a1.wrapping_add(2)
+        write_word(mut m, at_a1_2, new_left_in_d4)
+        let left_in_d5 = m.cpu.d[5].word()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_add(left_in_d5, 6)
+        m.cpu.d[0].set_word(negative_left_in_d0)
+        m.cpu.d[1].set_word(new_left_in_d3)
+        m.cpu.d[2].set_word(new_left_in_d4)
+        m.cpu.d[5].set_word(left_in_d5.wrapping_add(6))
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1_2.wrapping_add(2))
+        m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+        m.charge(56 + 28 + 56 + 28 + 28 + 28 + 56 + 28 + 28 + 56 + 28)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

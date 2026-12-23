@@ -1,0 +1,17 @@
+namespace game
+
+pub fn player_swim_finish_turn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(m.cpu.d[0].word())).wrapping_add(2)
+    let listed = read_byte(mut m, entry)
+    m.flags_move(listed)
+    m.charge(98)
+    if listed != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01A4F8)
+    }
+    player_object_layout.SUBSTATE.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01A4EE)
+}

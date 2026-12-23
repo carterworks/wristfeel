@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_574_map_and_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03FE9A)?
+
+    let object = m.cpu.a[0].long()
+    let object_03f0_object = OBJECT_03F0_OBJECT.read(mut m)
+    let at_a5 = sign_extended(object_03f0_object)
+    let flags = object_slot.FLAGS.read(mut m, at_a5)
+    let new_flags = flags & 0xC0
+    level_object.SLOT_ROW.write(mut m, object, new_flags)
+    object_slot.LAYER.write(mut m, object, 6)
+    m.cpu.d[0].set_byte(new_flags)
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.cpu.a[5].set_long(at_a5)
+    m.flags_move(6u8)
+    m.charge(84 + 84 + 56 + 84 + 112 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x03FEBC)?
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let scaled_state = new_state << 1
+    let scaled_state_2 = scaled_state << 1
+    m.cpu.d[0].set_word(scaled_state_2)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_add(scaled_state, scaled_state)
+    m.charge(56 + 84 + 56 + 28 + 28 + 98)
+    m.jump(code.ROUTINE_574_STATE_00_INIT.wrapping_add(sign_extended(scaled_state_2)), 0x03FECC)
+}

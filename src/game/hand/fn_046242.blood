@@ -1,0 +1,23 @@
+namespace game
+
+pub fn routine_268_swim_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046242)?
+
+    let place_before = m.cpu.a[0].long().wrapping_sub(2)
+    let item = read_word(mut m, place_before)
+    write_word(mut m, place_before, item | 0x80)
+    let place_before_2 = place_before.wrapping_sub(4)
+    let item = read_long(mut m, place_before_2)
+    let new_item = item | 0xC00100
+    write_long(mut m, place_before_2, new_item)
+    let bit = m.cpu.d[0].byte() & 31
+    let mask = 1u32 << bit
+    let passed_d0 = m.cpu.d[0].long()
+    let bit_clocks = if bit > 15 { 14 } else { 0 }
+    m.cpu.d[0].set_long(passed_d0 ^ mask)
+    m.cpu.a[0].set_long(place_before_2.wrapping_sub(1))
+    m.flags_move(new_item)
+    m.cpu.z.set(passed_d0 & mask == 0)
+    m.charge(126 + 210 + 70 + 42 + bit_clocks)
+    routine_268_swim_until_off_screen(mut m)?
+}

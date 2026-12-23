@@ -1,0 +1,16 @@
+namespace game
+
+pub fn scene_palette_update_slot_16_scene_17(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012DA2)?
+
+    let scene_3_done_flag = read_word(mut m, SCENE_3_DONE_FLAG.address)
+    let scaled_scene_3_done_flag = scene_3_done_flag << 1
+    let scaled_scene_3_done_flag_2 = scaled_scene_3_done_flag << 1
+    let target = code.SCENE_PALETTE_UPDATE_SCENE_17_SLOT_00_CYCLE_LINE_1_SLOWLY.wrapping_add(sign_extended(scaled_scene_3_done_flag_2))
+    m.cpu.d[0].set_word(scaled_scene_3_done_flag_2)
+    m.flags_add(scaled_scene_3_done_flag, scaled_scene_3_done_flag)
+    m.charge(84 + 28 + 28 + 154)
+    m.call(target, 0x012DAE)?
+    m.charge(112)
+    m.rts()
+}

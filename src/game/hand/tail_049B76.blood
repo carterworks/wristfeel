@@ -1,0 +1,55 @@
+namespace game
+
+priv const SCRIPT_049B76: u32 = 0x1FB32A
+
+pub fn routine_278_init_with_part_body(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_049B76)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    let frame = object_slot.FRAME.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, frame)
+    object_slot.FRAME.write(mut m, object, 2)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.LAYER.write(mut m, object, 6)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(substate.to_u16()))
+    let listed = read_byte(mut m, entry)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(listed)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.charge(168 + 140 + 140 + 112 + 112 + 112 + 28 + 84 + 98)
+    if listed == 0 {
+        m.charge(56)
+        m.sync(0x049BA8)?
+        let next = object_slot.NEXT.read(mut m, object)
+        let routine = object_slot.ROUTINE.read(mut m, object)
+        let at_a1 = sign_extended(next)
+        write_word(mut m, at_a1, routine)
+        let first_word = read_word(mut m, at_a1)
+        write_word(mut m, at_a1, first_word.wrapping_add(4))
+        let x = level_object.X.read(mut m, object)
+        level_object.X.write(mut m, at_a1, x)
+        let y = level_object.Y.read(mut m, object)
+        level_object.Y.write(mut m, at_a1, y)
+        object_slot.SIGNAL_FLAGS.write(mut m, at_a1, 0x0101)
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, at_a1, substate)
+        let tile_base = object_slot.TILE_BASE.read(mut m, object)
+        object_slot.TILE_BASE.write(mut m, at_a1, tile_base)
+        m.cpu.a[1].set_long(at_a1)
+        m.flags_add(first_word, 4)
+        m.flags_move(tile_base)
+        m.charge(84 + 84 + 84 + 140 + 140 + 112 + 140 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x049BCE)?
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(0x55))
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_sub(0x20))
+    m.flags_sub(x, 0x20)
+    m.charge(140 + 140 + 112)
+    m.rts()
+}

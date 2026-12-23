@@ -1,0 +1,11 @@
+namespace game
+
+pub fn routine_11c_state_34_splash(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x049CB8)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFE00)
+    level_object.STATE.write(mut m, object, 0x2C)
+    m.charge(70 + 112 + 112)
+    routine_11c_sway_in_water(mut m)?
+}

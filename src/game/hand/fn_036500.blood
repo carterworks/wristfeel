@@ -1,0 +1,50 @@
+namespace game
+
+pub fn routine_6a4_companion_shared_state_18_swing_down_while_panning(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036500)?
+
+    let object = m.cpu.a[0].long()
+    let bit = m.cpu.d[7].byte() & 31
+    let mask = 1u32 << bit
+    let passed_d6 = m.cpu.d[6].long()
+    let bit_clocks = if bit > 15 { 14 } else { 0 }
+    let new_passed_d6 = passed_d6 | mask
+    m.cpu.z.set(passed_d6 & mask == 0)
+    m.cpu.d[6].set_long(new_passed_d6)
+    m.charge(70 + 42 + bit_clocks)
+    if passed_d6 & mask == 0 {
+        COMPANION_SHARED_STATE.write(mut m, new_passed_d6)
+        write_word(mut m, EFFECT_STEP_BYTES.address, 0xA000)
+        m.flags_move(0xA000u16)
+        m.charge(84 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0365BE)?
+    let level_pan_mode = LEVEL_PAN_MODE.read(mut m)
+    m.charge(112)
+    if level_pan_mode == 0 {
+        object_slot.TIMER_LIMIT.write(mut m, object, 0x6000)
+        m.charge(70 + 112 + 70)
+        return companion_draw_when_timer_changes(mut m)?
+    }
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.charge(56 + 112)
+    if facing == 9 {
+        let side_part_left_object = SIDE_PART_LEFT_OBJECT.read(mut m)
+        let effect_step_bytes = read_word(mut m, EFFECT_STEP_BYTES.address)
+        write_word(mut m, EFFECT_STEP_BYTES.address, effect_step_bytes.wrapping_sub(side_part_left_object))
+        m.cpu.d[0].set_word(side_part_left_object)
+        m.flags_sub(effect_step_bytes, side_part_left_object)
+        m.charge(56 + 84 + 112)
+    } else {
+        m.flags_cmp(facing, 9)
+        m.charge(70)
+    }
+    m.sync(0x0365D6)?
+    let effect_step_bytes = read_word(mut m, EFFECT_STEP_BYTES.address)
+    object_slot.TIMER_LIMIT.write(mut m, object, effect_step_bytes)
+    m.cpu.d[0].set_word(effect_step_bytes)
+    m.charge(84 + 84 + 70)
+    companion_draw_when_timer_changes(mut m)?
+}

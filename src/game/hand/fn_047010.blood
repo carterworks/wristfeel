@@ -1,0 +1,64 @@
+namespace game
+
+pub fn routine_2a8_slot_04_rise_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x047010)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(70)
+    m.sync(0x047060)?
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0x0B)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFEC0)
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    let x = level_object.X.read(mut m, object)
+    m.flags_add(state, 4)
+    m.flags_cmp(x, 0x0800)
+    m.charge(112 + 112 + 112 + 112 + 112 + 140 + 112 + 112 + 112)
+    if x.to_i16() >= 0x0800 {
+        m.charge(56)
+        m.sync(0x047096)?
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
+        m.flags_sub(0u16, velocity_x)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04709A)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return held_object_start_wait(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x0470A6)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 2 == 0)
+    m.charge(112)
+    if touch_flags & 2 == 0 {
+        m.charge(70)
+        return routine_2a8_rise_until_y_88(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x0470AE)?
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, PLAYER_OBJECT)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84)
+    if velocity_x != 0 {
+        m.charge(56)
+        return routine_2a8_rise_until_y_88(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    INTERACTION_FLAGS.write(mut m, 0x010101)
+    m.flags_move(0x010101u32)
+    m.charge(70 + 112 + 196 + 70)
+    object_animate_move_and_touch(mut m)?
+}

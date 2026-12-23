@@ -1,0 +1,11 @@
+namespace game
+
+priv const LIST_FOR_LINKED_PART_PLACE_ON_BODY_03BA44: u32 = 0x03BA92
+
+pub fn routine_594_place_on_body(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BA44)?
+
+    m.cpu.a[1].set_long(LIST_FOR_LINKED_PART_PLACE_ON_BODY_03BA44)
+    m.charge(84 + 70)
+    linked_part_place_on_body(mut m)?
+}

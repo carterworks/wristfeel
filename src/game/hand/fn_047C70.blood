@@ -1,0 +1,26 @@
+namespace game
+
+pub fn routine_17c_state_04_run_command(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x047C70)?
+
+    let object = m.cpu.a[0].long()
+    let subphase = read_word(mut m, level_object.SUBPHASE.of(object))
+    let at_a1 = sign_extended(subphase)
+    let first_byte = read_byte(mut m, at_a1)
+    m.cpu.d[0].set_word(first_byte.to_u16())
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 56 + 84 + 56)
+    if first_byte == 0 {
+        m.flags_move(first_byte)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let new_first_byte = first_byte.to_u16().wrapping_sub(1)
+    let scaled_first_byte = new_first_byte << 2
+    m.cpu.d[0].set_word(scaled_first_byte)
+    m.flags_move(scaled_first_byte)
+    m.cpu.c.set(new_first_byte >> 14 & 1 != 0)
+    m.cpu.x.set(new_first_byte >> 14 & 1 != 0)
+    m.charge(70 + 28 + 42 + 28 + 98)
+    m.jump(code.ROUTINE_17C_SLOT_00_FLASH_START.wrapping_add(sign_extended(scaled_first_byte)), 0x047CCA)
+}

@@ -1,0 +1,11 @@
+namespace game
+
+pub fn player_throw_clear_grab(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    player_object_layout.GRAB_KIND.write(mut m, m.cpu.a[0].long(), 0)
+    m.cpu.d[0].set_byte(0x27)
+    m.flags_move(0x27u8)
+    m.charge(112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x01E41C)?
+    m.charge(112)
+    m.rts()
+}

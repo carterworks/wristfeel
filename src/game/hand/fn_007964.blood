@@ -1,0 +1,12 @@
+namespace game
+
+pub fn level_frame_scene_phase_30_fade_out_and_restart(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x007964)?
+
+    m.charge(70 + 140)
+    m.call(code.SCREEN_FADE_OUT, 0x00EADE)?
+    SCENE_PHASE.write(mut m, 3)
+    m.flags_move(3u16)
+    m.charge(112 + 112)
+    m.rts()
+}

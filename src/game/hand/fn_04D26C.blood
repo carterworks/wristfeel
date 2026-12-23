@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_328_state_00_init_with_parts(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D26C)?
+
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_long(0)
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.flags_move(0u32)
+    m.charge(70 + 28 + 84 + 126)
+    m.call(code.ROUTINE_328_INIT_PART, 0x04D3DA)?
+    let next = object_slot.NEXT.read(mut m, m.cpu.a[1].long())
+    m.cpu.d[0].set_long(1)
+    m.cpu.a[1].set_long(sign_extended(next))
+    m.flags_move(1u32)
+    m.charge(28 + 84 + 126)
+    m.call(code.ROUTINE_328_INIT_PART, 0x04D3E4)?
+    let object = m.cpu.a[0].long()
+    routine_328_object.PART_INDEX.write(mut m, object, 2)
+    object_slot.FRAME.write(mut m, object, 0)
+    let x_max = routine_328_object.X_MAX.read(mut m, object)
+    routine_328_object.X_MAX.write(mut m, object, x_max.wrapping_add(0x20))
+    m.cpu.d[0].set_word(0x20)
+    m.flags_add(x_max, 0x20)
+    m.charge(56 + 112 + 112 + 112)
+    m.sync(0x04D3F8)?
+    let x_min = routine_328_object.X_MIN.read(mut m, object)
+    routine_328_object.X_MIN.write(mut m, object, x_min.wrapping_sub(0x20))
+    m.flags_sub(x_min, 0x20)
+    m.charge(112)
+    routine_32c_init(mut m)?
+}

@@ -1,0 +1,66 @@
+namespace game
+
+pub fn routine_694_state_40_fall_and_stop(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0520DE)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.charge(70)
+        m.sync(0x052A36)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052A36)
+    }
+    m.charge(84 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x052978)?
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    m.flags_move(substate)
+    m.charge(84)
+    if substate != 0 {
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        m.cpu.d[2].set_word(velocity_y)
+        m.charge(84 + 84)
+        if velocity_y.to_i16() < 0 {
+            m.charge(70)
+            return routine_694_slide_down(mut m)?
+        }
+        m.flags_move(velocity_y)
+        m.charge(84)
+        m.sync(0x052988)?
+        if velocity_y.to_i16() <= 0 {
+            object_slot.VELOCITY_Y.write(mut m, object, 0xFFF0)
+            object_slot.COUNTDOWN_RELOAD.write(mut m, object, 0x0400)
+            m.charge(84 + 112 + 112)
+            return routine_694_slide_down(mut m)?
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0529FE)?
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    m.cpu.d[2].set_word(velocity_y)
+    m.charge(84)
+    if velocity_y.to_i16() < 0 {
+        m.charge(70)
+        return routine_694_fall_step(mut m)?
+    }
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[4].set_word(y)
+    m.charge(84 + 84 + 56)
+    if y.to_i16() < 0xA8 {
+        m.charge(70)
+        return routine_694_fall_step(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 1)
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, 0xFFC0)
+    object_slot.BLINK_MASK.write(mut m, object, 0x14)
+    m.charge(84 + 112 + 112 + 112 + 112)
+    routine_694_fall_step(mut m)?
+}

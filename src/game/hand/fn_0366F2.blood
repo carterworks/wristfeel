@@ -1,0 +1,29 @@
+namespace game
+
+pub fn routine_6a8_companion_shared_state_20_swing_to_20(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0366F2)?
+
+    let object = m.cpu.a[0].long()
+    let bit = m.cpu.d[7].byte() & 31
+    let mask = 1u32 << bit
+    let passed_d6 = m.cpu.d[6].long()
+    let bit_clocks = if bit > 15 { 14 } else { 0 }
+    let new_passed_d6 = passed_d6 | mask
+    m.cpu.z.set(passed_d6 & mask == 0)
+    m.cpu.d[6].set_long(new_passed_d6)
+    m.charge(70 + 42 + bit_clocks)
+    if passed_d6 & mask != 0 {
+        m.charge(70)
+        m.sync(0x036AE4)?
+        m.charge(70)
+        return effect_part_draw(mut m)?
+    }
+    COMPANION_SHARED_STATE.write(mut m, new_passed_d6)
+    object_slot.TIMER_LIMIT.write(mut m, object, 0x2000)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(84 + 112 + 112 + 112)
+    m.sync(0x036AE4)?
+    m.charge(70)
+    effect_part_draw(mut m)?
+}

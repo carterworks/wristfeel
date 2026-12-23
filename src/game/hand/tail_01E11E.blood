@@ -1,0 +1,26 @@
+namespace game
+
+priv const ANIMATIONS_01E11E: u32 = 0x01EF72
+
+pub fn player_throw_animate_on_ground(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    object_slot.ANIMATION.write(mut m, m.cpu.a[0].long(), 0x10)
+    m.cpu.a[1].set_long(ANIMATIONS_01E11E)
+    m.flags_move(0x10u16)
+    m.charge(112 + 84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE_WITH_TURN, 0x01E130)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01E136)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(140)
+    if flags & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    player_object_layout.STATE.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

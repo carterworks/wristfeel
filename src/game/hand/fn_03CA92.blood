@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_5f0_state_10_formation_start_leave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03CA92)?
+
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), 0x14)
+    m.flags_move(0x14u8)
+    m.charge(70 + 112 + 70)
+    routine_5f0_formation_stand(mut m)?
+}

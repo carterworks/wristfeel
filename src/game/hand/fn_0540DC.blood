@@ -1,0 +1,88 @@
+namespace game
+
+priv const COLOURS_0540DC: u32 = 0x054412
+
+pub fn routine_64c_state_0c_held_with_palette_fade(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0540DC)?
+
+    let object = m.cpu.a[0].long()
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 7
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(70 + 84 + 56)
+    if new_frame_counter == 0 {
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        m.cpu.d[1].set_word(timer_limit)
+        m.charge(56 + 84 + 56)
+        if timer_limit.to_i16() <= 0x0A {
+            let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+            m.flags_cmp(timer_limit, 0x0A)
+            m.cpu.z.set(low_byte & 2 == 0)
+            m.charge(70 + 112)
+            if low_byte & 2 == 0 {
+                m.charge(56)
+                return routine_64c_held_with_sparkle(mut m)?
+            }
+            let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+            m.cpu.z.set(touch_flags & 1 == 0)
+            m.charge(70 + 112)
+            if touch_flags & 1 != 0 {
+                m.charge(70 + 84)
+                return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x054374)
+            }
+            let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, PLAYER_OBJECT)
+            m.cpu.z.set(motion_flags & 4 == 0)
+            m.charge(56 + 112)
+            if motion_flags & 4 == 0 {
+                m.charge(56)
+                return routine_64c_rise_start(mut m)?
+            }
+            m.charge(70 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x054374)
+        }
+        let new_timer_limit = timer_limit.wrapping_sub(1)
+        object_slot.TIMER_LIMIT.write(mut m, object, new_timer_limit)
+        m.cpu.d[1].set_word(new_timer_limit)
+        m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+        m.cpu.a[3].set_long(COLOURS_0540DC)
+        m.cpu.a[4].set_long(short_address(PALETTE_SAVED_COPY))
+        m.flags_sub(timer_limit, 1)
+        m.flags_move(new_timer_limit)
+        m.charge(56 + 28 + 84 + 84 + 56 + 56 + 140)
+        m.call(code.PALETTE_BLEND_ONE_LINE, 0x0542E6)?
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, m.cpu.a[0].long())
+        m.cpu.d[1].set_word(timer_limit)
+        m.cpu.a[1].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x20))
+        m.cpu.a[3].set_long(COLOURS_0540DC)
+        m.cpu.a[4].set_long(short_address(PALETTE_SAVED_COPY).wrapping_add(0x20))
+        m.flags_move(timer_limit)
+        m.charge(84 + 84 + 56 + 56 + 140)
+        m.call(code.PALETTE_BLEND_ONE_LINE, 0x0542FE)?
+    } else {
+        m.charge(70)
+    }
+    let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    m.cpu.z.set(low_byte & 2 == 0)
+    m.charge(112)
+    if low_byte & 2 == 0 {
+        m.charge(56)
+        return routine_64c_held_with_sparkle(mut m)?
+    }
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x054374)
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, PLAYER_OBJECT)
+    m.cpu.z.set(motion_flags & 4 == 0)
+    m.charge(56 + 112)
+    if motion_flags & 4 == 0 {
+        m.charge(56)
+        return routine_64c_rise_start(mut m)?
+    }
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x054374)
+}

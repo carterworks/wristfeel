@@ -1,0 +1,70 @@
+namespace game
+
+pub fn player_reach_tile_dispatch_slot_14_enter_pipe(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x016730)?
+
+    let player = m.cpu.a[0].long()
+    player_object_layout.SUBSTATE.write(mut m, player, 0)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFE)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    let passed_d5 = m.cpu.d[5].long()
+    m.flags_move(0u8)
+    m.cpu.z.set(passed_d5 & 0x2000 == 0)
+    m.charge(70 + 112 + 84 + 140 + 140 + 70)
+    if passed_d5 & 0x2000 != 0 {
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 1)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags | 0x80)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(56 + 140 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0165CE)?
+    player_object_layout.GROUND_SPEED.write(mut m, player, 0)
+    player_object_layout.STATE.write(mut m, player, 0x0E)
+    player_object_layout.CONTACT_TILE_ATTRIBUTES.write(mut m, player, 0)
+    let probe_position_x = PROBE_POSITION_X.read(mut m)
+    let new_probe_position_x = probe_position_x & 0xFFF0
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.flags_move(0xFFFF_FFFEu32)
+    m.cpu.z.set(motion_flags & 1 == 0)
+    m.cpu.d[1].set_word(new_probe_position_x)
+    m.cpu.d[2].set_long(0xFFFF_FFFE)
+    m.charge(112 + 112 + 112 + 112 + 56 + 28 + 112)
+    if motion_flags & 1 != 0 {
+        m.cpu.d[2].set_long(0x12)
+        m.flags_move(0x12u32)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0165F4)?
+    player_object_layout.X.write(mut m, player, new_probe_position_x.wrapping_add(m.cpu.d[2].word()))
+    let probe_position_y = PROBE_POSITION_Y.read(mut m)
+    let new_probe_position_y = probe_position_y & 0xFFF0
+    let passed_d5 = m.cpu.d[5].long()
+    m.cpu.d[1].set_word(new_probe_position_y)
+    m.cpu.d[2].set_long(0x0C)
+    m.charge(28 + 84 + 112 + 56 + 28 + 70)
+    if passed_d5 & 0x1000 != 0 {
+        m.cpu.d[2].set_long(0xFFFF_FFFC)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[2].word()
+    let new_probe_position_y_2 = new_probe_position_y.wrapping_add(value)
+    player_object_layout.Y.write(mut m, player, new_probe_position_y_2)
+    m.cpu.d[0].set_byte(0x23)
+    m.cpu.d[1].set_word(new_probe_position_y_2)
+    m.flags_add(new_probe_position_y, value)
+    m.flags_move(0x23u8)
+    m.charge(28 + 84 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x01661E)?
+    m.charge(112)
+    m.rts()
+}

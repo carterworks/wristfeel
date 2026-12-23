@@ -1,0 +1,57 @@
+namespace game
+
+pub fn player_swim_pull_to_object_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01AABA)?
+    let player = m.cpu.a[0].long()
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    player_object_layout.INTERACTION_MODE.write(mut m, player, interaction_mode.wrapping_sub(4))
+    m.flags_sub(interaction_mode, 4)
+    m.charge(112)
+    if interaction_mode.to_i8() > 4 {
+        m.charge(56 + 126)
+        m.call(code.OBJECT_SINE_OFFSET, 0x01AAC4)?
+        let player_2 = m.cpu.a[0].long()
+        player_object_layout.X.write(mut m, player_2, m.cpu.d[1].word())
+        player_object_layout.Y.write(mut m, player_2, m.cpu.d[2].word())
+        OBJECT_HOTSPOT_X.write(mut m, m.cpu.d[1].word())
+        let left_in_d2 = m.cpu.d[2].word()
+        OBJECT_HOTSPOT_Y.write(mut m, left_in_d2)
+        m.flags_move(left_in_d2)
+        m.charge(84 + 84 + 112 + 112 + 84)
+        return m.jump(code.PLAYER_SET_ANIMATION_BY_ANGLE, 0x01AAD8)
+    }
+    player_object_layout.INTERACTION_MODE.write(mut m, player, 0)
+    let place_5C = player.wrapping_add(0x5C)
+    let byte_5C = read_byte(mut m, place_5C)
+    write_byte(mut m, place_5C, byte_5C | 1)
+    m.flags_move(0u8)
+    m.cpu.z.set(byte_5C & 1 == 0)
+    m.charge(70 + 112 + 140)
+    if byte_5C & 1 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    player_object_layout.SUBSTATE.write(mut m, player, 9)
+    m.cpu.d[0].set_byte(0x2A)
+    m.flags_move(0x2Au8)
+    m.charge(70 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x01AAFC)?
+    let player = m.cpu.a[0].long()
+    let place_4A = player.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    m.flags_move(word_4A)
+    m.charge(84)
+    if word_4A == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let place_4A = player.wrapping_add(0x4A)
+    let word_4A = read_word(mut m, place_4A)
+    let at_a1 = sign_extended(word_4A)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, at_a1)
+    level_object.TOUCH_FLAGS.write(mut m, at_a1, touch_flags & 0xFE)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(56 + 84 + 140 + 112)
+    m.rts()
+}

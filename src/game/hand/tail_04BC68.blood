@@ -1,0 +1,28 @@
+namespace game
+
+pub fn routine_540_slide_end(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 0x0C)
+    object_slot.DELAY_FRAMES.write(mut m, object, 0x1E)
+    m.cpu.d[0].set_byte(0x5A)
+    m.flags_move(0x5Au8)
+    m.charge(112 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x04BC7E)?
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.cpu.d[0].set_word(facing)
+    m.cpu.a[1].set_long(short_address(PART_OBJECT_0.address))
+    m.charge(84 + 56 + 28)
+    if facing == 0 {
+        scene_13_push_zones_layout.CURRENT.write(mut m, SCENE_13_PUSH_ZONES.address, 1)
+        m.flags_move(1u8)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    let at_a1 = short_address(PART_OBJECT_0.address).wrapping_add(1)
+    write_byte(mut m, at_a1, 1)
+    m.cpu.a[1].set_long(at_a1)
+    m.flags_move(1u8)
+    m.charge(56 + 84 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,51 @@
+namespace game
+
+pub fn player_launch_input_dispatch_roll_input(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01D4F2)?
+
+    let player = m.cpu.a[0].long()
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    m.cpu.d[0].set_byte(pad1_state_01)
+    let pad1_state = m.cpu.d[0].long()
+    m.charge(84 + 70)
+    if pad1_state & 0x10 != 0 {
+        player_object_layout.LAUNCH_PHASE.write(mut m, player, 1)
+        player_object_layout.LAUNCH_KIND.write(mut m, player, 1)
+        m.flags_move(1u8)
+        m.charge(70 + 112 + 112 + 112)
+        return m.rts()
+    }
+    let new_pad1_state = pad1_state_01 & 0x60
+    m.flags_move(new_pad1_state)
+    m.cpu.d[0].set_byte(new_pad1_state)
+    m.charge(56 + 56)
+    if new_pad1_state != 0 {
+        m.charge(70)
+        return player_bump_ceiling(mut m)?
+    }
+    let pad1_state = read_byte(mut m, PAD1_STATE.address)
+    m.cpu.d[0].set_byte(pad1_state)
+    let pad1_state_3 = m.cpu.d[0].long()
+    m.flags_move(pad1_state)
+    m.charge(84 + 84 + 70)
+    if pad1_state_3 & 8 != 0 {
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFE)
+        m.cpu.z.set(motion_flags & 1 == 0)
+        m.charge(70 + 140 + 112)
+        return m.rts()
+    }
+    let pad1_state = m.cpu.d[0].long()
+    m.cpu.z.set(pad1_state & 4 == 0)
+    m.charge(56 + 70)
+    if pad1_state & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 1)
+    m.cpu.z.set(motion_flags & 1 == 0)
+    m.charge(70 + 140 + 112)
+    m.rts()
+}

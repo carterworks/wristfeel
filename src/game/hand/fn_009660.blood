@@ -1,0 +1,27 @@
+namespace game
+
+pub fn level_object_spawn_script_slot_10_scene_4_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x009660)?
+
+    let scene_act = SCENE_ACT.read(mut m)
+    m.cpu.d[0].set_word(0)
+    m.charge(56 + 84)
+    if scene_act != 0 {
+        m.cpu.d[0].set_word(0x0B)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    PLAYER_ACTION_STATE.write(mut m, m.cpu.d[0].word())
+    write_word(mut m, SPRITE_LIST0_FRAME.address, 0)
+    write_word(mut m, LEVEL_EFFECT_TOGGLE.address, 0)
+    let hud_vram_offset = HUD_VRAM_OFFSET.read(mut m)
+    HUD_VRAM_OFFSET.write(mut m, hud_vram_offset.wrapping_add(0x80))
+    m.flags_add(hud_vram_offset, 0x80)
+    m.charge(84 + 112 + 112 + 140 + 126)
+    m.call(code.PLANE_B_TILE_INDICES_DECOMPRESS, 0x009688)?
+    m.charge(126)
+    m.call(code.GAMEPLAY_A_STATE_INIT, 0x00968C)?
+    m.charge(112)
+    m.rts()
+}

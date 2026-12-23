@@ -1,0 +1,70 @@
+namespace game
+
+priv const LIST_FOR_RANDOM_NEXT_A: u32 = 0x03F34E
+priv const LIST_FOR_VELOCITY_FROM_ANGLE: u32 = 0x03F356
+priv const LIST_FOR_VELOCITY_FROM_ANGLE_2: u32 = 0x03F362
+
+pub fn routine_570_swoop_aim(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F2F0)?
+
+    let routine_5b8_countdown = ROUTINE_5B8_COUNTDOWN.read(mut m)
+    m.cpu.a[3].set_long(LIST_FOR_RANDOM_NEXT_A)
+    m.charge(56 + 112)
+    if routine_5b8_countdown.to_i16() > 0x0100 {
+        let at_a3 = LIST_FOR_RANDOM_NEXT_A
+        m.cpu.a[3].set_long(at_a3.wrapping_add(2))
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+    m.flags_cmp(object_screen_y, 0x50)
+    m.charge(112)
+    if object_screen_y.to_i16() > 0x50 {
+        m.cpu.a[3].set_long(m.cpu.a[3].long().wrapping_add(4))
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.RANDOM_NEXT_A, 0x03F312)?
+    let new_left_in_d0 = m.cpu.d[0].word() & 0x1F
+    let at_a3 = m.cpu.a[3].long()
+    let first_word = read_word(mut m, at_a3)
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    let scaled_difficulty_level = difficulty_level.to_u16() << 1
+    let scaled_difficulty_level_2 = scaled_difficulty_level << 1
+    let is_pal = IS_PAL.read(mut m)
+    m.flags_add(scaled_difficulty_level, scaled_difficulty_level)
+    m.cpu.d[0].set_word(new_left_in_d0.wrapping_add(first_word))
+    m.cpu.d[3].set_long(scaled_difficulty_level_2.to_u32())
+    m.cpu.a[3].set_long(LIST_FOR_VELOCITY_FROM_ANGLE)
+    m.charge(56 + 56 + 28 + 84 + 28 + 28 + 56 + 84)
+    if is_pal != 0 {
+        m.cpu.a[3].set_long(LIST_FOR_VELOCITY_FROM_ANGLE_2)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let entry = m.cpu.a[3].long().wrapping_add(sign_extended(scaled_difficulty_level_2))
+    let listed = read_long(mut m, entry)
+    m.cpu.d[3].set_long(listed)
+    m.flags_move(listed)
+    m.charge(126 + 140)
+    m.call(code.VELOCITY_FROM_ANGLE, 0x03F33A)?
+    let object = m.cpu.a[0].long()
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    object_slot.VELOCITY_X.write(mut m, object, shifted_left_in_d0.to_u16())
+    let wide_left_in_d1 = shifted_left_in_d1.to_u16()
+    object_slot.VELOCITY_Y.write(mut m, object, wide_left_in_d1)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(wide_left_in_d1)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 140)
+    m.call(code.ROUTINE_570_APPLY_VELOCITY, 0x03F34C)?
+    m.charge(112)
+    m.rts()
+}

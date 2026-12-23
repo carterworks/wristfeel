@@ -1,0 +1,77 @@
+namespace game
+
+priv const LIST_FOR_OBJECT_TOUCH_HURTING_AND_DRAW: u32 = 0x037F4E
+priv const X_BY_LISTED: u32 = 0x037F76
+
+pub fn routine_2e0_place_and_touch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037ED2)?
+    let object = m.cpu.a[0].long()
+    let at_a1 = m.cpu.a[1].long()
+    let entry = at_a1.wrapping_add(sign_extended(m.cpu.d[0].word()))
+    let listed = read_byte(mut m, entry)
+    let extended_listed = listed.to_i8().to_u16()
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(extended_listed))
+    let entry = at_a1.wrapping_add(sign_extended(m.cpu.d[0].word())).wrapping_add(1)
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[1].set_word(extended_listed)
+    let extended_listed = listed.to_i8().to_u16()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(extended_listed))
+    let routine_scratch = object_slot.ROUTINE_SCRATCH.read(mut m, object)
+    m.flags_add(y, extended_listed)
+    m.flags_move(routine_scratch)
+    m.cpu.d[1].set_word(extended_listed)
+    m.charge(98 + 28 + 112 + 98 + 28 + 112 + 84)
+    if routine_scratch != 0 {
+        INTERACTION_FLAGS.write(mut m, 0x030001)
+        m.flags_move(0x030001u32)
+        m.charge(56 + 196 + 70)
+        return m.jump(code.OBJECT_MAP_INTERACT_AND_DRAW, 0x037EF6)
+    }
+    m.charge(70 + 84)
+    m.sync(0x037F08)?
+    let entry = m.cpu.a[2].long().wrapping_add(sign_extended(extended_listed)).wrapping_add(1)
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[1].set_byte(listed)
+    let scaled_listed = m.cpu.d[1].word() << 1
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, y)
+    let place_before_2 = place_before.wrapping_sub(2)
+    write_word(mut m, place_before_2, x)
+    let at_a2 = X_BY_LISTED
+    let entry = at_a2.wrapping_add(sign_extended(scaled_listed))
+    let listed = read_word(mut m, entry)
+    let new_x = x.wrapping_add(listed)
+    let entry = at_a2.wrapping_add(sign_extended(scaled_listed)).wrapping_add(2)
+    let listed = read_word(mut m, entry)
+    let new_y = y.wrapping_add(listed)
+    level_object.X.write(mut m, object, new_x)
+    level_object.Y.write(mut m, object, new_y)
+    m.cpu.d[0].set_word(new_x)
+    m.cpu.d[1].set_word(scaled_listed)
+    m.cpu.d[2].set_word(new_y)
+    m.cpu.a[1].set_long(LIST_FOR_OBJECT_TOUCH_HURTING_AND_DRAW)
+    m.cpu.a[2].set_long(at_a2)
+    m.cpu.a[7].set_long(place_before_2)
+    m.flags_add(y, listed)
+    m.flags_move(new_y)
+    m.charge(84 + 98 + 28 + 84 + 84 + 56 + 56 + 84 + 98 + 98 + 84 + 84 + 126)
+    m.call(code.OBJECT_TOUCH_HURTING_AND_DRAW, 0x037F3A)?
+    let object = m.cpu.a[0].long()
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let next = at_a7.wrapping_add(2)
+    let saved_2 = read_word(mut m, next)
+    level_object.X.write(mut m, object, saved)
+    level_object.Y.write(mut m, object, saved_2)
+    m.cpu.d[0].set_long(sign_extended(saved))
+    m.cpu.d[2].set_long(sign_extended(saved_2))
+    m.cpu.a[7].set_long(next.wrapping_add(2))
+    m.flags_move(saved_2)
+    m.charge(112 + 56 + 84 + 84 + 84 + 112)
+    m.rts()
+}

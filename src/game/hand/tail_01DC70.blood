@@ -1,0 +1,65 @@
+namespace game
+
+priv const ANIMATION_BY_BYTE: u32 = 0x01DDBC
+priv const ANIMATIONS_01DC70: u32 = 0x01EF72
+
+pub fn player_star_next_pose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01DC70)?
+    let player = m.cpu.a[0].long()
+    let place_66 = player.wrapping_add(0x66)
+    let word_66 = read_word(mut m, place_66)
+    m.charge(84)
+    if word_66 == 0 {
+        let place_79 = player.wrapping_add(0x79)
+        let byte_79 = read_byte(mut m, place_79)
+        let at_a1 = ANIMATION_BY_BYTE
+        let at_a1_2 = at_a1.wrapping_add(sign_extended(byte_79.to_u16()))
+        let first_word = read_word(mut m, at_a1_2)
+        object_slot.ANIMATION.write(mut m, player, first_word)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+        let flags = object_slot.FLAGS.read(mut m, at_a1_2)
+        m.flags_move(flags)
+        m.cpu.d[0].set_long(byte_79.to_u32())
+        m.cpu.a[1].set_long(at_a1_2)
+        m.charge(56 + 28 + 84 + 84 + 56 + 112 + 140 + 84)
+        if flags != 0 {
+            let flags = object_slot.FLAGS.read(mut m, player)
+            object_slot.FLAGS.write(mut m, player, flags | 0x80)
+            m.cpu.z.set(flags & 0x80 == 0)
+            m.charge(56 + 140)
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x01DC9A)?
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0xEF)
+        let frame = object_slot.FRAME.read(mut m, at_a1_2)
+        m.charge(140 + 84)
+        if frame != 0 {
+            let flags = object_slot.FLAGS.read(mut m, player)
+            object_slot.FLAGS.write(mut m, player, flags | 0x10)
+            m.charge(56 + 140)
+        } else {
+            m.charge(70)
+        }
+        let animation = object_slot.ANIMATION.read(mut m, at_a1_2)
+        let place_66 = player.wrapping_add(0x66)
+        write_word(mut m, place_66, animation)
+        let place_79 = player.wrapping_add(0x79)
+        let byte_79 = read_byte(mut m, place_79)
+        write_byte(mut m, place_79, byte_79.wrapping_add(8))
+        m.charge(140 + 112)
+    } else {
+        m.charge(70)
+    }
+    let place_66 = player.wrapping_add(0x66)
+    let word_66 = read_word(mut m, place_66)
+    write_word(mut m, place_66, word_66.wrapping_sub(1))
+    m.cpu.a[1].set_long(ANIMATIONS_01DC70)
+    m.flags_sub(word_66, 1)
+    m.charge(112 + 84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE, 0x01DCC6)?
+    m.charge(84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01DCC6)
+}

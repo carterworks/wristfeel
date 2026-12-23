@@ -1,0 +1,19 @@
+namespace game
+
+pub fn routine_3cc_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04BEBC)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_entry_flags = read_word(mut m, SPRITE_ENTRY_FLAGS.address)
+    m.flags_move(sprite_entry_flags)
+    m.charge(84)
+    if sprite_entry_flags != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04BEC2)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_move(state)
+    m.charge(70 + 28 + 84 + 98)
+    m.jump(code.ROUTINE_3CC_STATE_00_INIT.wrapping_add(sign_extended(state.to_u16())), 0x04BECE)
+}

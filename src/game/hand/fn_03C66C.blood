@@ -1,0 +1,51 @@
+namespace game
+
+priv const ITEM_BY_TRAIL_SLOT: u32 = 0x03C6A2
+
+pub fn routine_5a8_spring_to_leader(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C66C)?
+
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x03C672)?
+    let object = m.cpu.a[0].long()
+    let trail_slot = routine_5a8_object.TRAIL_SLOT.read(mut m, object)
+    let entry = ITEM_BY_TRAIL_SLOT.wrapping_add(sign_extended(trail_slot))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(trail_slot)
+    m.cpu.d[1].set_long(listed.to_u32())
+    m.cpu.a[2].set_long(short_address(VELOCITY_TRAIL_HEAD.address))
+    m.flags_move(listed)
+    m.charge(56 + 84 + 28 + 98)
+    m.sync(0x03C680)?
+    let at_a2 = short_address(VELOCITY_TRAIL_HEAD.address)
+    let item = read_word(mut m, at_a2)
+    let new_item = item.wrapping_sub(listed.to_u16()) & 7
+    let scaled_item = new_item << 2
+    let at_a2_2 = at_a2.wrapping_add(2)
+    let at_a2 = at_a2_2.wrapping_add(sign_extended(scaled_item))
+    let item = read_word(mut m, at_a2)
+    let shifted_item = (item.to_i16() >> 3).to_u16()
+    let multiply_clocks = 7 * muls_extra_cycles(trail_slot)
+    let product = (shifted_item.to_i16().to_i32() * trail_slot.to_i16().to_i32()).to_u32()
+    m.cpu.d[1].set_long(product)
+    m.cpu.d[5].set_word(scaled_item)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+    m.cpu.x.set(item >> 2 & 1 != 0)
+    m.flags_move(product)
+    m.charge(56 + 28 + 56 + 42 + 28 + 56 + 56 + 42 + 42 + 266 + multiply_clocks)
+    m.sync(0x03C692)?
+    object_slot.VELOCITY_X.write(mut m, object, product.to_u16())
+    let at_a2_3 = at_a2.wrapping_add(2)
+    let item = read_word(mut m, at_a2_3)
+    let shifted_item = (item.to_i16() >> 3).to_u16()
+    let multiply_clocks = 7 * muls_extra_cycles(trail_slot)
+    let product = (shifted_item.to_i16().to_i32() * trail_slot.to_i16().to_i32()).to_u32()
+    let wide_product = product.to_u16()
+    object_slot.VELOCITY_Y.write(mut m, object, wide_product)
+    m.cpu.d[1].set_long(product)
+    m.cpu.a[2].set_long(at_a2_3.wrapping_add(2))
+    m.cpu.x.set(item >> 2 & 1 != 0)
+    m.flags_move(wide_product)
+    m.charge(84 + 56 + 42 + 42 + 266 + multiply_clocks + 84 + 112)
+    m.rts()
+}

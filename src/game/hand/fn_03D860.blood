@@ -1,0 +1,10 @@
+namespace game
+
+pub fn routine_5dc_slot_00_hold_formation(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D860)?
+
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_5DC_HOLD_FORMATION, 0x03D87C)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03D87C)
+}

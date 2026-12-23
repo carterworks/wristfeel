@@ -1,0 +1,11 @@
+namespace game
+
+pub fn routine_58c_state_04_flicker_and_hurt(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040990)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    m.charge(70 + 140)
+    routine_58c_hurt_player(mut m)?
+}

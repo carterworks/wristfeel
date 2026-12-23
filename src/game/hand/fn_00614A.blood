@@ -1,0 +1,10 @@
+namespace game
+
+pub fn palette_fade_step_fast(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00614A)?
+
+    m.cpu.d[0].set_long(4)
+    m.flags_move(4u32)
+    m.charge(28)
+    m.jump(code.PALETTE_FADE_STEP, 0x00614A)
+}

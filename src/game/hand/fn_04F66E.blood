@@ -1,0 +1,88 @@
+namespace game
+
+priv const FRAME_BY_BYTE: u32 = 0x04F8F0
+
+pub fn routine_2d8_follow_leader_and_dispatch_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F66E)?
+
+    let object = m.cpu.a[0].long()
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    let first_word = read_word(mut m, at_a3)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(84 + 56)
+    if first_word != 0 {
+        let next = object_slot.NEXT.read(mut m, object)
+        m.cpu.a[1].set_long(sign_extended(next))
+        m.flags_move(first_word)
+        m.charge(56 + 84 + 140)
+        m.call(code.OBJECT_FREE_A1, 0x04F680)?
+        let object_2 = m.cpu.a[0].long()
+        let at_a3 = m.cpu.a[3].long()
+        write_word(mut m, at_a3, 0x0101)
+        let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object_2)
+        m.cpu.a[3].set_long(sign_extended(spawn_state_slot))
+        m.flags_move(0x0101u16)
+        m.charge(84 + 84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04F688)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_add(1))
+    let state = level_object.STATE.read(mut m, object)
+    let target = code.ROUTINE_2D8_STATE_00_INIT.wrapping_add(sign_extended(state.to_u16()))
+    m.cpu.d[0].set_long(state.to_u32())
+    m.flags_add(blink_mask, 1)
+    m.flags_move(state)
+    m.charge(70 + 112 + 28 + 84 + 154)
+    m.call(target, 0x04F69C)?
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, m.cpu.a[1].long(), flags)
+    let next = object_slot.NEXT.read(mut m, object)
+    let x = level_object.X.read(mut m, object)
+    let at_a1 = sign_extended(next)
+    level_object.X.write(mut m, at_a1, x)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, at_a1, y)
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, at_a1, y.wrapping_sub(0x0C))
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 3
+    m.flags_sub(y, 0x0C)
+    m.flags_move(new_frame_counter)
+    m.cpu.d[1].set_word(new_frame_counter)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 140 + 84 + 140 + 140 + 140 + 84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x04F8CA)?
+    let flags = object_slot.FLAGS.read(mut m, at_a1)
+    object_slot.FLAGS.write(mut m, at_a1, flags & 0x7F)
+    let place_35 = object.wrapping_add(0x35)
+    let byte_35 = read_byte(mut m, place_35)
+    write_byte(mut m, place_35, byte_35.wrapping_add(1))
+    let place_35 = object.wrapping_add(0x35)
+    let byte_35_2 = read_byte(mut m, place_35)
+    m.cpu.d[0].set_byte(byte_35_2)
+    let new_byte_35 = m.cpu.d[0].word() & 3
+    let entry = FRAME_BY_BYTE.wrapping_add(sign_extended(new_byte_35))
+    let listed = read_byte(mut m, entry)
+    object_slot.FRAME.write(mut m, at_a1, listed)
+    let low_byte_of_byte = new_byte_35.to_u8()
+    m.flags_add(byte_35, 1)
+    m.flags_cmp(low_byte_of_byte, 3)
+    m.cpu.d[0].set_word(new_byte_35)
+    m.charge(140 + 112 + 84 + 56 + 154 + 56)
+    if low_byte_of_byte != 3 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, at_a1)
+    object_slot.FLAGS.write(mut m, at_a1, flags | 0x80)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 140 + 112)
+    m.rts()
+}

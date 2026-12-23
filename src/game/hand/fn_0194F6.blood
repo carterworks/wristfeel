@@ -1,0 +1,44 @@
+namespace game
+
+pub fn routine_24_slot_00_swim_idle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0194F6)?
+
+    let player = m.cpu.a[0].long()
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
+    m.cpu.z.set(substate & 0x80 == 0)
+    m.charge(70 + 140)
+    if substate & 0x80 != 0 {
+        m.charge(70)
+        return player_swim_idle_step(mut m)?
+    }
+    player_object_layout.TERRAIN.write(mut m, player, 0)
+    player_object_layout.TURN_DELAY.write(mut m, player, 0)
+    write_word(mut m, player_object_layout.STATE_FRAMES.of(player), 0)
+    OBJECT_ANGLE_STEP.write(mut m, 2)
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    m.flags_move(2u8)
+    m.cpu.z.set(level_flag & 8 == 0)
+    m.charge(56 + 112 + 112 + 112 + 140 + 112)
+    if level_flag & 8 != 0 {
+        m.charge(70)
+        return player_swim_idle_step(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x01966C)?
+    OBJECT_ANGLE_TARGET.write(mut m, 0xC0)
+    OBJECT_ANGLE_HOLD.write(mut m, 0x14)
+    player_object_layout.ANIM_LOOKUP_BYTE.write(mut m, player, 1)
+    let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
+    m.flags_move(1u8)
+    m.cpu.z.set(level_flag & 4 == 0)
+    m.charge(140 + 140 + 112 + 112)
+    if level_flag & 4 == 0 {
+        m.charge(70)
+        return player_swim_idle_step(mut m)?
+    }
+    player_object_layout.ANIM_LOOKUP_BYTE.write(mut m, player, 5)
+    m.flags_move(5u8)
+    m.charge(56 + 112)
+    player_swim_idle_step(mut m)?
+}

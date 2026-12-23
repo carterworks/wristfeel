@@ -1,0 +1,12 @@
+namespace game
+
+pub fn scene_3_state_set_shared_value(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0119D2)?
+
+    SCENE_3_STATE.write(mut m, 0x1C)
+    let passed_d0 = m.cpu.d[0].word()
+    write_word(mut m, GAMEPLAY_SHARED_VALUE.address, passed_d0)
+    m.flags_move(passed_d0)
+    m.charge(112 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_2bc_broken(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    m.flags_move(substate)
+    m.charge(84)
+    if substate == 0 {
+        m.charge(70)
+        return switch_object_stop_push_field(mut m)?
+    }
+    OBJECT_03F0_OBJECT.write(mut m, 4)
+    m.flags_move(4u16)
+    m.charge(56 + 112)
+    switch_object_stop_push_field(mut m)?
+}

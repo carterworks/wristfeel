@@ -1,0 +1,26 @@
+namespace game
+
+priv const ANIMATIONS_05010C: u32 = 0x0502A0
+
+pub fn routine_3dc_state_18_rise_and_vanish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05010C)?
+
+    let object = m.cpu.a[0].long()
+    let blink_countdown = release_wait_object.BLINK_COUNTDOWN.read(mut m, object)
+    let new_blink_countdown = blink_countdown.wrapping_sub(1)
+    release_wait_object.BLINK_COUNTDOWN.write(mut m, object, new_blink_countdown)
+    m.charge(70 + 112)
+    if new_blink_countdown.to_i16() < 0 {
+        m.flags_sub(blink_countdown, 1)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x05029A)
+    }
+    let position_y = object_slot.POSITION_Y.read(mut m, object)
+    object_slot.POSITION_Y.write(mut m, object, position_y.wrapping_sub(0x010000))
+    m.cpu.a[1].set_long(ANIMATIONS_05010C)
+    m.flags_sub(position_y, 0x010000)
+    m.charge(56 + 224 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x050294)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x050294)
+}

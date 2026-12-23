@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_4c4_slot_08_shake_rest_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03872A)?
+
+    let object = m.cpu.a[0].long()
+    let place_41 = object.wrapping_add(0x41)
+    write_byte(mut m, place_41, 1)
+    object_slot.FRAME.write(mut m, object, 4)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    write_byte(mut m, object_slot.TIMER_LIMIT.of(object), timer_limit.wrapping_add(4))
+    m.flags_add(timer_limit, 4)
+    m.charge(70 + 112 + 112 + 112 + 168 + 112)
+    routine_4c4_shake_rest(mut m)?
+}

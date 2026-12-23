@@ -1,0 +1,66 @@
+namespace game
+
+pub fn player_star_fly_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01DC18)?
+    let player = m.cpu.a[0].long()
+    let size_b = read_byte(mut m, object_slot.SIZE_B.of(player))
+    let extended_size_b = size_b.to_i8().to_u16()
+    let place_13 = player.wrapping_add(0x13)
+    let byte_13 = read_byte(mut m, place_13)
+    let extended_byte = byte_13.to_i8().to_u16()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, player)
+    object_slot.VELOCITY_X.write(mut m, player, velocity_x.wrapping_add(extended_size_b))
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+    object_slot.VELOCITY_Y.write(mut m, player, velocity_y.wrapping_add(extended_byte))
+    m.cpu.d[1].set_word(extended_size_b)
+    m.cpu.d[2].set_word(extended_byte)
+    m.flags_add(velocity_y, extended_byte)
+    m.charge(84 + 28 + 84 + 28 + 112 + 112 + 126)
+    m.call(code.SCREEN_SPACE_OBJECT_MOVE, 0x01DC30)?
+    let player = m.cpu.a[0].long()
+    let state_frames = read_word(mut m, player_object_layout.STATE_FRAMES.of(player))
+    let new_state_frames = state_frames.wrapping_sub(1)
+    write_word(mut m, player_object_layout.STATE_FRAMES.of(player), new_state_frames)
+    m.flags_sub(state_frames, 1)
+    m.charge(112)
+    if new_state_frames != 0 {
+        m.charge(70)
+        return player_star_next_pose(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x01DC36)?
+    let place_78 = player.wrapping_add(0x78)
+    let byte_78 = read_byte(mut m, place_78)
+    write_byte(mut m, place_78, byte_78 & 0x7F)
+    let place_78 = player.wrapping_add(0x78)
+    let byte_78 = read_byte(mut m, place_78)
+    write_byte(mut m, place_78, byte_78.wrapping_add(4))
+    let place_78 = player.wrapping_add(0x78)
+    let byte_78_3 = read_byte(mut m, place_78)
+    m.flags_add(byte_78, 4)
+    m.charge(140 + 112 + 112)
+    if byte_78_3 == 0x70 {
+        m.cpu.d[0].set_byte(0x92)
+        m.flags_move(0x92u8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x01DC52)?
+    } else {
+        m.charge(70)
+    }
+    let player = m.cpu.a[0].long()
+    let place_78 = player.wrapping_add(0x78)
+    let byte_78 = read_byte(mut m, place_78)
+    m.flags_cmp(byte_78, 0x78)
+    m.charge(112)
+    if byte_78 != 0x78 {
+        m.charge(70)
+        return player_star_next_pose(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+    STAR_FLY_STEP.write(mut m, 2)
+    OBJECT_SCREEN_UPDATE_MODE.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 140 + 140 + 140)
+    player_star_next_pose(mut m)?
+}

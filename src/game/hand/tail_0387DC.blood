@@ -1,0 +1,28 @@
+namespace game
+
+priv const SPRITE_ATTRIBUTES_0387DC: u32 = 0x1DDF1A
+priv const SPRITE_ART_0387DC: u32 = 0x1A9812
+
+pub fn routine_4c4_shake_rest(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x10)
+    m.charge(112)
+    if blink_mask.to_i16() >= 0x10 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0387EA)?
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.flags_move(1u32)
+    m.charge(196 + 126)
+    m.call(code.OBJECT_MAP_AND_INTERACT_AND_DRAW, 0x0387F8)?
+    m.cpu.d[2].set_long(SPRITE_ART_0387DC)
+    m.cpu.a[1].set_long(SPRITE_ATTRIBUTES_0387DC)
+    m.flags_move(SPRITE_ART_0387DC)
+    m.charge(84 + 84 + 84)
+    m.jump(code.OBJECT_SPRITE_ATTR_SET, 0x038804)
+}

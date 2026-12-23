@@ -1,0 +1,48 @@
+namespace game
+
+priv const ANIMATIONS_03DBDE: u32 = 0x03DC9E
+
+pub fn routine_5e4_substate_04_roar(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03DBDE)?
+
+    m.cpu.a[1].set_long(ANIMATIONS_03DBDE)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x03DC32)?
+    let object = m.cpu.a[0].long()
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let new_state_scratch = state_scratch.wrapping_sub(1)
+    object_slot.STATE_SCRATCH.write(mut m, object, new_state_scratch)
+    m.flags_sub(state_scratch, 1)
+    m.charge(112)
+    if new_state_scratch != 0 {
+        m.charge(70)
+        return routine_5e4_follow_body(mut m)?
+    }
+    let spawn_source_object = SPAWN_SOURCE_OBJECT.read(mut m)
+    let at_a3 = sign_extended(spawn_source_object)
+    let place_17 = at_a3.wrapping_add(0x17)
+    write_byte(mut m, place_17, 8)
+    level_object.SUBSTATE.write(mut m, object, 8)
+    object_slot.ANIMATION.write(mut m, object, 4)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(4u16)
+    m.charge(84 + 84 + 112 + 112 + 112 + 140)
+    m.call(code.OBJECT_ANIMATION_RESTART, 0x03DC56)?
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, m.cpu.a[0].long())
+    let at_a3 = sign_extended(timer_limit)
+    let place_16 = at_a3.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0x0C)
+    m.cpu.a[3].set_long(at_a3)
+    m.flags_move(0x0Cu8)
+    m.charge(84 + 112 + 126)
+    m.call(0x03E982, 0x03DC64)?
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x1010)
+    m.cpu.d[0].set_byte(0x6E)
+    m.flags_move(0x6Eu8)
+    m.charge(140 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x03DC7A)?
+    m.charge(70)
+    routine_5e4_follow_body(mut m)?
+}

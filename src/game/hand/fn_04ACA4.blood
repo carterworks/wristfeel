@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_1d4_state_04_sink(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04ACA4)?
+
+    m.charge(70 + 126)
+    m.call(code.ROUTINE_1D4_GRAB_PLAYER_IN_REACH, 0x04ADCA)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04ADD0)?
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(delay_frames, y)
+    m.cpu.d[0].set_word(delay_frames)
+    m.charge(84 + 84)
+    if delay_frames.to_i16() > y.to_i16() {
+        m.charge(70 + 70)
+        return object_map_animate_and_draw(mut m)?
+    }
+    level_object.Y.write(mut m, object, delay_frames)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    level_object.STATE.write(mut m, object, 0x1C)
+    let end_countdown = read_byte(mut m, level_object.END_COUNTDOWN.of(object))
+    m.flags_move(0x1Cu8)
+    m.cpu.z.set(end_countdown & 1 == 0)
+    m.charge(56 + 84 + 112 + 112 + 112)
+    if end_countdown & 1 == 0 {
+        level_object.STATE.write(mut m, object, 8)
+        m.flags_move(8u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x04ADF8)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    object_slot.FRAME_INDEX.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(140 + 112 + 70)
+    object_map_animate_and_draw(mut m)?
+}

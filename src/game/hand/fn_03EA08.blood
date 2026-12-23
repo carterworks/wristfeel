@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_5f8_dispatch_state_while_boss_attacks(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03EA08)?
+
+    let spawn_source_object = SPAWN_SOURCE_OBJECT.read(mut m)
+    let at_a3 = sign_extended(spawn_source_object)
+    let place_16 = at_a3.wrapping_add(0x16)
+    let byte_16 = read_byte(mut m, place_16)
+    m.cpu.d[0].set_byte(byte_16)
+    let new_byte = m.cpu.d[0].word() & 0x7F
+    m.flags_cmp(new_byte, 7)
+    m.cpu.d[0].set_word(new_byte)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(84 + 84 + 56 + 56)
+    if new_byte != 7 {
+        m.flags_cmp(new_byte, 0x0B)
+        m.charge(56 + 56)
+        if new_byte != 0x0B {
+            m.charge(56 + 84)
+            return m.jump(code.OBJECT_FREE, 0x03EA20)
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.OBJECT_FREE_ON_RETURN_IF_FLAG0, 0x03EA2A)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x03EA36)?
+    let state = level_object.STATE.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    m.cpu.d[0].set_word(new_state)
+    m.flags_move(new_state)
+    m.charge(84 + 56 + 98)
+    m.jump(code.ROUTINE_5F8_STATE_00_ANIMATE.wrapping_add(sign_extended(new_state)), 0x03EA3E)
+}

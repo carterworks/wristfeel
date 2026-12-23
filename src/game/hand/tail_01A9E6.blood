@@ -1,0 +1,74 @@
+namespace game
+
+pub fn player_swim_pull_to_terrain_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01A9E6)?
+    let player = m.cpu.a[0].long()
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    let new_interaction_mode = interaction_mode.wrapping_sub(4)
+    player_object_layout.INTERACTION_MODE.write(mut m, player, new_interaction_mode)
+    m.flags_sub(interaction_mode, 4)
+    m.charge(112)
+    if new_interaction_mode.to_i8() < 0 {
+        player_object_layout.INTERACTION_MODE.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.OBJECT_SINE_OFFSET, 0x01A9F4)?
+    let player = m.cpu.a[0].long()
+    player_object_layout.X.write(mut m, player, m.cpu.d[1].word())
+    player_object_layout.Y.write(mut m, player, m.cpu.d[2].word())
+    OBJECT_HOTSPOT_X.write(mut m, m.cpu.d[1].word())
+    OBJECT_HOTSPOT_Y.write(mut m, m.cpu.d[2].word())
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    let y = player_object_layout.Y.read(mut m, player)
+    m.flags_cmp(gameplay_shared_value, y)
+    m.cpu.d[0].set_word(gameplay_shared_value)
+    m.charge(84 + 84 + 112 + 112 + 84 + 84)
+    if gameplay_shared_value > y {
+        player_object_layout.LEVEL_FLAG.write(mut m, player, 0)
+        player_object_layout.STATE.write(mut m, player, 0x0A)
+        player_object_layout.SUBSTATE.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 112 + 112 + 140)
+        m.call(0x01BD54, 0x01AA28)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.OBJECT_PROBE_FORWARD, 0x01AA2C)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+        m.flags_move(interaction_mode)
+        m.charge(56 + 84)
+        if interaction_mode != 0 {
+            m.charge(56 + 126)
+            m.call(code.PLAYER_SET_ANIMATION_BY_ANGLE, 0x01AA3A)?
+            m.charge(112)
+            return m.rts()
+        }
+        player_object_layout.SUBSTATE.write(mut m, player, 9)
+        m.flags_move(9u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let left_in_d5 = m.cpu.d[5].long()
+    m.charge(70 + 70)
+    if left_in_d5 & 0x8000 == 0 {
+        player_object_layout.SUBSTATE.write(mut m, player, 9)
+        m.flags_move(9u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 140 + 140)
+    m.call(code.PLAYER_REACH_TILE_DISPATCH, 0x01AA56)?
+    m.charge(84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01AA56)
+}

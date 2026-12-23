@@ -1,0 +1,38 @@
+namespace game
+
+priv const ANIMATIONS_03C762: u32 = 0x03C81A
+
+pub fn routine_5ac_run_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C762)?
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    m.charge(84)
+    if state == 0 {
+        let level_effect_phase = LEVEL_EFFECT_PHASE.read(mut m)
+        let new_level_effect_phase = level_effect_phase & 0x7F
+        let target = code.ROUTINE_5AC_STATE_00_FLASH_AT_HAND.wrapping_add(sign_extended(new_level_effect_phase))
+        m.cpu.d[0].set_word(new_level_effect_phase)
+        m.flags_move(new_level_effect_phase)
+        m.charge(84 + 84 + 56 + 98)
+        return m.jump(target, 0x03C772)
+    }
+    let level_effect_phase = LEVEL_EFFECT_PHASE.read(mut m)
+    m.flags_cmp(level_effect_phase, 1)
+    m.charge(70 + 112)
+    if level_effect_phase != 1 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(70 + 112)
+    if flags & 4 != 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x03C802)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_03C762)
+    m.charge(70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x03C814)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03C814)
+}

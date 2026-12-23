@@ -1,0 +1,55 @@
+namespace game
+
+pub fn player_carry_animate_in_air(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E354)?
+
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 0x80 == 0)
+    m.charge(112)
+    if motion_flags & 0x80 != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01E39E)
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 1 == 0)
+    m.charge(84 + 140 + 112)
+    if motion_flags & 1 != 0 {
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags | 0x80)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x01E372)?
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, player)
+    m.cpu.d[0].set_word(velocity_y)
+    m.charge(84)
+    if velocity_y.to_i16() >= 0 {
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0x38)
+        m.flags_cmp(velocity_y, 0x0100)
+        m.charge(70 + 112 + 56)
+        if velocity_y.to_i16() < 0x0100 {
+            m.charge(70 + 84)
+            return m.jump(code.PALETTE_FADE_UPDATE, 0x01E39E)
+        }
+        player_object_layout.ANIMATION_ID.write(mut m, player, 0x39)
+        m.flags_move(0x39u16)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01E39E)
+    }
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0x36)
+    m.flags_cmp(velocity_y, 0xFE00)
+    m.charge(56 + 112 + 56)
+    if velocity_y.to_i16() < -0x0200 {
+        m.charge(70 + 70 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01E39E)
+    }
+    player_object_layout.ANIMATION_ID.write(mut m, player, 0x37)
+    m.flags_move(0x37u16)
+    m.charge(56 + 112 + 70 + 84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x01E39E)
+}

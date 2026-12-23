@@ -1,0 +1,50 @@
+namespace game
+
+pub fn player_swim_add_current(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019CCC)?
+
+    m.charge(126)
+    m.call(code.AREA_PUSH_FIELD_FORCE, 0x019CD0)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let left_in_d1 = m.cpu.d[1].word()
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT).wrapping_add(0x1C))
+    m.charge(56 + 56 + 28)
+    if left_in_d1 == 0 {
+        let left = m.cpu.d[1].long()
+        m.cpu.d[1].set_long(m.cpu.d[2].long())
+        m.cpu.d[2].set_long(left)
+        m.cpu.a[1].set_long(short_address(PLAYER_OBJECT).wrapping_add(0x1E))
+        m.charge(56 + 56 + 42)
+    } else {
+        m.charge(70)
+    }
+    let right = m.cpu.d[1].word()
+    let at_a1 = m.cpu.a[1].long()
+    let first_word = read_word(mut m, at_a1)
+    write_word(mut m, at_a1, first_word.wrapping_add(right))
+    let first_word_2 = read_word(mut m, at_a1)
+    m.cpu.d[1].set_word(first_word_2)
+    m.charge(84 + 56 + 56)
+    if first_word_2.to_i16() > 0x0C00 {
+        write_word(mut m, at_a1, 0x0C00)
+        m.flags_add(first_word, right)
+        m.flags_move(0x0C00u16)
+        m.charge(56 + 84 + 70)
+        return player_swim_enter_strong_current(mut m)?
+    }
+    let new_first_word = first_word_2.wrapping_add(0x0C00)
+    m.flags_add(first_word_2, 0x0C00)
+    m.cpu.d[1].set_word(new_first_word)
+    m.charge(70 + 56)
+    if new_first_word.to_i16() >= 0 {
+        m.charge(70)
+        return player_swim_enter_strong_current(mut m)?
+    }
+    write_word(mut m, at_a1, 0xF400)
+    m.flags_move(0xF400u16)
+    m.charge(56 + 84)
+    player_swim_enter_strong_current(mut m)?
+}

@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_16c_map_touch_and_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x048004)?
+
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.flags_move(0x010001u32)
+    m.charge(196 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x04801A)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04801A)
+}

@@ -1,0 +1,38 @@
+namespace game
+
+priv const STATE_FRAMES_BY_FRAME_INDEX: u32 = 0x01D56C
+
+pub fn player_launch_input_dispatch_launch_phase_08_skid_input(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01D4EE)?
+
+    let player = m.cpu.a[0].long()
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    let new_pad1_state = pad1_state_01 & 0x60
+    m.flags_move(new_pad1_state)
+    m.cpu.d[0].set_long(new_pad1_state.to_u32())
+    m.charge(70 + 28 + 84)
+    if new_pad1_state != 0 {
+        m.charge(70)
+        return player_bump_ceiling(mut m)?
+    }
+    let pad1_state = read_byte(mut m, PAD1_STATE.address)
+    let wide_pad1_state = pad1_state.to_u32()
+    m.flags_move(pad1_state)
+    m.cpu.z.set(wide_pad1_state & 1 == 0)
+    m.cpu.d[0].set_long(pad1_state.to_u32())
+    m.charge(84 + 84 + 70)
+    if wide_pad1_state & 1 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    player_object_layout.DECAY_FRAMES.write(mut m, player, 2)
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, player)
+    let entry = STATE_FRAMES_BY_FRAME_INDEX.wrapping_add(sign_extended(frame_index.to_u16()))
+    let listed = read_byte(mut m, entry)
+    player_object_layout.STATE_FRAMES.write(mut m, player, listed)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.flags_move(listed)
+    m.charge(70 + 112 + 28 + 84 + 98 + 84 + 112)
+    m.rts()
+}

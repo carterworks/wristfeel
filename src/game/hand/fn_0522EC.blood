@@ -1,0 +1,73 @@
+namespace game
+
+pub fn routine_694_flash_palette_line(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0522EC)?
+
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let new_countdown_reload = countdown_reload.wrapping_sub(1)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, new_countdown_reload)
+    m.flags_sub(countdown_reload, 1)
+    m.charge(112)
+    if new_countdown_reload.to_i16() >= 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    m.flags_move(timer_limit)
+    m.charge(70 + 84)
+    if timer_limit != 0 {
+        write_byte(mut m, object_slot.TIMER_LIMIT.of(object), 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x052306)?
+        let object_2 = m.cpu.a[0].long()
+        let new_left_in_d0 = m.cpu.d[0].word() & 0x1F
+        let new_left_in_d0_2 = new_left_in_d0.wrapping_add(0x10)
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object_2, new_left_in_d0_2)
+        m.cpu.d[0].set_word(new_left_in_d0_2)
+        m.flags_add(new_left_in_d0, 0x10)
+        m.charge(56 + 56 + 84 + 70)
+    } else {
+        m.charge(70 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x05231C)?
+        let object_3 = m.cpu.a[0].long()
+        let new_left_in_d0 = m.cpu.d[0].word() & 7
+        let low_byte_of_left_in_d0 = new_left_in_d0.to_u8()
+        write_byte(mut m, object_slot.TIMER_LIMIT.of(object_3), low_byte_of_left_in_d0)
+        m.cpu.d[0].set_word(new_left_in_d0)
+        m.flags_move(low_byte_of_left_in_d0)
+        m.charge(56 + 84 + 140)
+        m.call(code.RANDOM_NEXT_B, 0x05232A)?
+        let object_4 = m.cpu.a[0].long()
+        let new_left_in_d0 = m.cpu.d[0].word() & 7
+        let new_left_in_d0_5 = new_left_in_d0.wrapping_add(4)
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object_4, new_left_in_d0_5)
+        m.cpu.d[0].set_word(new_left_in_d0_5)
+        m.flags_add(new_left_in_d0, 4)
+        m.flags_move(new_left_in_d0_5)
+        m.charge(56 + 28 + 84 + 126)
+        m.call(0x05261E, 0x052338)?
+    }
+    let object = m.cpu.a[0].long()
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+    m.flags_move(timer_limit)
+    m.cpu.z.set(game_option_flags & 0x10 == 0)
+    m.cpu.d[1].set_byte(timer_limit)
+    m.cpu.a[3].set_long(PALETTE_REQUEST_START_TABLES)
+    m.charge(84 + 84 + 112)
+    if game_option_flags & 0x10 != 0 {
+        let at_a3 = PALETTE_REQUEST_START_TABLES
+        m.cpu.a[3].set_long(at_a3.wrapping_add(0x20))
+        m.charge(84 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.a[4].set_long(PALETTE_REQUEST_FOLLOW_TABLE)
+    m.charge(84 + 56 + 140)
+    m.call(code.PALETTE_BLEND_ONE_LINE, 0x052360)?
+    m.charge(112)
+    m.rts()
+}

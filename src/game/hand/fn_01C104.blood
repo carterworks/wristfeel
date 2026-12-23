@@ -1,0 +1,51 @@
+namespace game
+
+priv const SCRIPT_01C104: u32 = 0x1F9C72
+priv const ANIMATIONS_01C104: u32 = 0x01C4D0
+
+pub fn routine_600_state_04_play_large_splash(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C104)?
+
+    let player = m.cpu.a[0].long()
+    let routine = read_byte(mut m, player_object_layout.ROUTINE.of(player))
+    write_byte(mut m, player_object_layout.ROUTINE.of(player), routine | 0x80)
+    m.charge(70 + 112)
+    if routine & 0x80 == 0 {
+        object_slot.SCRIPT.write(mut m, player, SCRIPT_01C104)
+        let flags = object_slot.FLAGS.read(mut m, player)
+        object_slot.FLAGS.write(mut m, player, flags & 0xFD)
+        object_slot.LAYER.write(mut m, player, 2)
+        let x = level_object.X.read(mut m, m.cpu.a[1].long())
+        player_object_layout.X.write(mut m, player, x)
+        m.flags_move(x)
+        m.charge(56 + 168 + 140 + 112 + 140 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x01C1A0)?
+    } else {
+        m.charge(70)
+    }
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    let player = m.cpu.a[0].long()
+    player_object_layout.Y.write(mut m, player, gameplay_shared_value)
+    let y = player_object_layout.Y.read(mut m, player)
+    player_object_layout.Y.write(mut m, player, y.wrapping_add(3))
+    m.cpu.a[1].set_long(ANIMATIONS_01C104)
+    m.flags_add(y, 3)
+    m.charge(140 + 112 + 84 + 140)
+    m.call(code.OBJECT_ANIM_STEP, 0x01C1B6)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(140)
+    if flags & 4 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01C1CE)
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_FREE, 0x01C1C4)?
+    let level_object_init_bits = LEVEL_OBJECT_INIT_BITS.read(mut m)
+    LEVEL_OBJECT_INIT_BITS.write(mut m, level_object_init_bits & 0xFD)
+    m.cpu.z.set(level_object_init_bits & 2 == 0)
+    m.charge(168 + 112)
+    m.rts()
+}

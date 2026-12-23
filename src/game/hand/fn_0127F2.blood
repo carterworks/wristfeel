@@ -1,0 +1,17 @@
+namespace game
+
+pub fn scene_12_flash_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0127F2)?
+
+    let at_a3 = m.cpu.a[3].long()
+    let first_byte = read_byte(mut m, at_a3)
+    m.cpu.d[0].set_byte(first_byte)
+    let new_first_byte = m.cpu.d[0].word() & 0x7F
+    let scaled_first_byte = new_first_byte << 1
+    let scaled_first_byte_2 = scaled_first_byte << 1
+    let at_a0 = m.cpu.a[0].long()
+    m.cpu.d[0].set_word(scaled_first_byte_2)
+    m.flags_add(scaled_first_byte, scaled_first_byte)
+    m.charge(56 + 56 + 28 + 28 + 98)
+    m.jump(at_a0.wrapping_add(sign_extended(scaled_first_byte_2)), 0x0127FC)
+}

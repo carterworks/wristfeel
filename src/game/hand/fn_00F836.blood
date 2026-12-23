@@ -1,0 +1,12 @@
+namespace game
+
+pub fn vint_upload_timer_digits_scene_3(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00F836)?
+
+    m.charge(126)
+    m.call(code.TIMER_DIGITS_UPLOAD_WHEN_CHANGED, 0x00F83A)?
+    m.charge(126)
+    m.call(0x00F842, 0x00F83E)?
+    m.charge(70)
+    m.jump(code.SCENE_3_VINT_FRAME_CALLBACK, 0x00F83E)
+}

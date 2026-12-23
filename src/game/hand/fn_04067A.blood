@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_57c_substate_00_defeated_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04067A)?
+
+    m.charge(70 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0406C8)
+}

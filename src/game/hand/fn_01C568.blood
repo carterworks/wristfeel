@@ -1,0 +1,74 @@
+namespace game
+
+priv const ANIMATIONS_01C568: u32 = 0x01D350
+
+pub fn routine_24_state_30_scripted_talk(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01C568)?
+
+    let player = m.cpu.a[0].long()
+    let substate = player_object_layout.SUBSTATE.read(mut m, player)
+    player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
+    m.charge(70 + 140)
+    if substate & 0x80 == 0 {
+        player_object_layout.TERRAIN.write(mut m, player, 0)
+        write_word(mut m, player_object_layout.IDLE_TIMER.of(player), 0)
+        player_object_layout.IDLE_ACTION.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 112 + 112 + 112 + 140)
+        m.call(code.OBJECT_ANIMATION_RESTART, 0x01CB2A)?
+        let player_2 = m.cpu.a[0].long()
+        object_slot.ANIMATION.write(mut m, player_2, 0)
+        player_object_layout.ANIMATION_ID.write(mut m, player_2, 0x72)
+        OBJECT_ATTACH_STATE.write(mut m, 0)
+        write_word(mut m, player_object_layout.STATE_FRAMES.of(player_2), 0)
+        m.charge(112 + 112 + 140 + 112)
+    } else {
+        m.charge(70)
+    }
+    let player = m.cpu.a[0].long()
+    let decay_frames = player_object_layout.DECAY_FRAMES.read(mut m, player)
+    m.charge(84)
+    if decay_frames == 0 {
+        let place_6A = player.wrapping_add(0x6A)
+        let byte_6A = read_byte(mut m, place_6A)
+        m.flags_move(byte_6A)
+        m.charge(56 + 84)
+        if byte_6A == 0 {
+            m.charge(56 + 84)
+            return m.jump(code.PALETTE_FADE_UPDATE, 0x01CB50)
+        }
+        m.cpu.a[1].set_long(ANIMATIONS_01C568)
+        m.charge(70 + 84 + 140)
+        m.call(code.PLAYER_ANIMATION_ID_UPDATE_WITH_TURN, 0x01CB62)?
+        m.charge(140)
+        m.call(code.PALETTE_FADE_UPDATE, 0x01CB68)?
+        let player_3 = m.cpu.a[0].long()
+        let flags = object_slot.FLAGS.read(mut m, player_3)
+        object_slot.FLAGS.write(mut m, player_3, flags & 0xFB)
+        m.charge(140)
+        if flags & 4 == 0 {
+            m.charge(70)
+            return player_scripted_play_step_sound(mut m)?
+        }
+        let place_6A = player_3.wrapping_add(0x6A)
+        write_byte(mut m, place_6A, 0)
+        player_object_layout.STATE_FRAMES.write(mut m, player_3, 0x3C)
+        player_object_layout.DECAY_FRAMES.write(mut m, player_3, 1)
+        m.charge(84 + 112 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let player = m.cpu.a[0].long()
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    m.charge(84)
+    if state_frames != 0 {
+        player_object_layout.STATE_FRAMES.write(mut m, player, state_frames.wrapping_sub(1))
+        m.flags_sub(state_frames, 1)
+        m.charge(56 + 112 + 84)
+        return m.jump(code.PALETTE_FADE_UPDATE, 0x01CB8C)
+    }
+    player_object_layout.STATE.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

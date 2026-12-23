@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_190_state_00_wait_for_signal(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x048862)?
+
+    m.charge(70)
+    routine_190_wait_for_signal(mut m)?
+}

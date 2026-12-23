@@ -1,0 +1,19 @@
+namespace game
+
+priv const ANIMATIONS_010496: u32 = 0x0105F4
+
+pub fn routine_67c_state_08_grabbed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010496)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFE)
+    m.cpu.a[1].set_long(ANIMATIONS_010496)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 140 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0105E8)?
+    object_slot.MAPPING.write(mut m, m.cpu.a[0].long(), 1)
+    m.flags_move(1u8)
+    m.charge(112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0105EE)
+}

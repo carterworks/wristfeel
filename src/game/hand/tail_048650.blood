@@ -1,0 +1,61 @@
+namespace game
+
+priv const X_BY_FACING_048650: u32 = 0x0486AA
+priv const ANIMATIONS_048650: u32 = 0x0486AE
+
+pub fn routine_188_place_on_kill_line(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x048650)?
+    let object = m.cpu.a[0].long()
+    let kill_line_screen_y = KILL_LINE_SCREEN_Y.read(mut m)
+    m.flags_move(kill_line_screen_y)
+    m.cpu.d[0].set_word(kill_line_screen_y)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84)
+    if kill_line_screen_y == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(kill_line_screen_y, 0xF0)
+    m.charge(84 + 56)
+    if kill_line_screen_y.to_i16() >= 0xF0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let is_pal = IS_PAL.read(mut m)
+    m.flags_move(is_pal)
+    m.charge(84 + 84)
+    if is_pal == 0 {
+        m.flags_cmp(kill_line_screen_y, 0xE0)
+        m.charge(56 + 56)
+        if kill_line_screen_y.to_i16() >= 0xE0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x048672)?
+    let kill_line_y = KILL_LINE_Y.read(mut m)
+    level_object.Y.write(mut m, object, kill_line_y)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_sub(0x0A))
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let scaled_facing = facing << 1
+    let entry = X_BY_FACING_048650.wrapping_add(sign_extended(scaled_facing))
+    let listed = read_word(mut m, entry)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_listed = listed.wrapping_add(camera_x)
+    level_object.X.write(mut m, object, new_listed)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    m.cpu.d[0].set_word(new_listed)
+    m.cpu.a[1].set_long(ANIMATIONS_048650)
+    m.flags_add(listed, camera_x)
+    m.flags_move(new_listed)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(140 + 140 + 84 + 28 + 98 + 84 + 84 + 140 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0486A2)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0486A2)
+}

@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_6a8_slot_08_lift_hold(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0367B6)?
+
+    m.charge(70 + 126)
+    m.call(code.OBJECT_PLACE_LINKED_OBJECT_ABOVE, 0x03681E)?
+    let object = m.cpu.a[0].long()
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.flags_sub(delay_frames, 1)
+    m.charge(112)
+    if new_delay_frames != 0 {
+        m.charge(70)
+        return routine_6a8_lift_draw(mut m)?
+    }
+    level_object.SUBSTATE.write(mut m, object, 0x0C)
+    level_object.STATE.write(mut m, m.cpu.a[1].long(), 4)
+    m.charge(84 + 112 + 112 + 70)
+    routine_6a8_lift_draw(mut m)?
+}

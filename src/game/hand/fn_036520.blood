@@ -1,0 +1,44 @@
+namespace game
+
+priv const SCRIPT_036520: u32 = 0x1F67EA
+
+pub fn routine_6a4_companion_shared_state_38_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036520)?
+
+    let object = m.cpu.a[0].long()
+    let bit = m.cpu.d[7].byte() & 31
+    let mask = 1u32 << bit
+    let passed_d6 = m.cpu.d[6].long()
+    let bit_clocks = if bit > 15 { 14 } else { 0 }
+    let new_passed_d6 = passed_d6 | mask
+    m.cpu.d[6].set_long(new_passed_d6)
+    m.charge(42 + bit_clocks)
+    if passed_d6 & mask != 0 {
+        m.charge(70 + 70)
+        return companion_draw_when_timer_changes(mut m)?
+    }
+    COMPANION_SHARED_STATE.write(mut m, new_passed_d6)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_036520)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    object_slot.TILE_BASE.write(mut m, object, 0x2344)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    m.charge(84 + 112 + 168 + 140 + 112 + 112)
+    if facing == 9 {
+        object_slot.TILE_BASE.write(mut m, object, 0x0344)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    object_slot.LAYER.write(mut m, object, 5)
+    m.flags_move(5u8)
+    m.charge(112)
+    m.sync(0x036552)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x10)
+    object_slot.TIMER_LIMIT.write(mut m, object, 0x6000)
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    m.charge(140 + 112 + 112 + 112 + 70)
+    companion_draw_when_timer_changes(mut m)?
+}

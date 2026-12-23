@@ -1,0 +1,11 @@
+namespace game
+
+priv const ANIMATIONS_00C98C: u32 = 0xCF54
+
+pub fn sprite_list_build_entry_a(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00C98C)?
+
+    m.cpu.a[2].set_long(ANIMATIONS_00C98C)
+    m.charge(56 + 70)
+    m.jump(code.SPRITE_ENTRY_ANIMATE, 0x00C990)
+}

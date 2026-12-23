@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_4c8_state_3c_hand_return(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x039680)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let place_1D = at_a1.wrapping_add(0x1D)
+    let byte_1D = read_byte(mut m, place_1D)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 84 + 84)
+    if byte_1D != 0 {
+        m.cpu.d[2].set_word(0x8000)
+        m.flags_move(0x8000u16)
+        m.charge(84 + 56 + 126)
+        m.call(code.ROUTINE_4C8_HAND_SPRING_AND_PLACE, 0x03A07E)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A07E)
+    }
+    level_object.STATE.write(mut m, object, 0x38)
+    m.flags_move(0x38u8)
+    m.charge(70 + 112 + 70 + 126)
+    m.call(code.ROUTINE_4C8_HAND_SPRING_AND_PLACE, 0x03A07E)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A07E)
+}

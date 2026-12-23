@@ -1,0 +1,23 @@
+namespace game
+
+priv const SCRIPT_04C660: u32 = 0x1FB852
+
+pub fn routine_240_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04C660)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.LAYER.write(mut m, object, 1)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_04C660)
+    let frame = object_slot.FRAME.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, frame)
+    object_slot.FRAME.write(mut m, object, 0)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0))
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_add(tile_base, 0)
+    m.flags_move(4u8)
+    m.charge(112 + 168 + 140 + 112 + 140 + 140 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_258_dispatch_state_unless_player_leaves(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04C25A)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    m.charge(112)
+    if state.to_i8() >= 0x14 {
+        m.charge(70)
+        return routine_258_tick_and_dispatch_state(mut m)?
+    }
+    let grab_objects_leave_flag = GRAB_OBJECTS_LEAVE_FLAG.read(mut m)
+    m.charge(56 + 84)
+    if grab_objects_leave_flag == 0 {
+        m.charge(70)
+        return routine_258_tick_and_dispatch_state(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 0x14)
+    m.charge(56 + 112)
+    routine_258_tick_and_dispatch_state(mut m)?
+}

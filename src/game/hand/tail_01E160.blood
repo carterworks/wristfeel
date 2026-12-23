@@ -1,0 +1,48 @@
+namespace game
+
+priv const ANIMATIONS_01E160: u32 = 0x01EF72
+priv const FRAME_INDEX_BY_FRAME_INDEX_01E160: u32 = 0x01E1BA
+
+pub fn player_throw_in_air(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(126)
+    m.call(code.FALL_WITH_SPEED_CAP, 0x01E164)?
+    m.charge(140)
+    m.call(code.OBJECT_APPLY_LIMITS, 0x01E16A)?
+    m.charge(126)
+    m.call(code.PLAYER_TOUCH_FLOOR_OR_CEILING, 0x01E16E)?
+    m.charge(126)
+    m.call(code.PLAYER_PUSH_OUT_OF_WALLS_IN_AIR, 0x01E172)?
+    object_slot.ANIMATION.write(mut m, m.cpu.a[0].long(), 0x12)
+    m.cpu.a[1].set_long(ANIMATIONS_01E160)
+    m.flags_move(0x12u16)
+    m.charge(112 + 84 + 140)
+    m.call(code.PLAYER_ANIMATION_ID_UPDATE_WITH_TURN, 0x01E184)?
+    m.charge(140)
+    m.call(code.PALETTE_FADE_UPDATE, 0x01E18A)?
+    let player = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+    m.charge(140)
+    if flags & 4 != 0 {
+        player_object_layout.STATE.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & 2 == 0)
+    m.charge(56 + 112)
+    if motion_flags & 2 != 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    object_slot.FRAME_TIMER.write(mut m, player, 0)
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, player)
+    let entry = FRAME_INDEX_BY_FRAME_INDEX_01E160.wrapping_add(sign_extended(frame_index.to_u16()))
+    let listed = read_byte(mut m, entry)
+    object_slot.FRAME_INDEX.write(mut m, player, listed)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.flags_move(listed)
+    m.charge(70 + 112 + 28 + 84 + 98 + 84 + 112)
+    m.rts()
+}

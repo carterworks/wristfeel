@@ -1,0 +1,18 @@
+namespace game
+
+pub fn scene_6_slot_00_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A754)?
+
+    let kill_line_start_flag = KILL_LINE_START_FLAG.read(mut m)
+    KILL_LINE_START_FLAG.write(mut m, kill_line_start_flag & 0xFE)
+    m.cpu.z.set(kill_line_start_flag & 1 == 0)
+    m.charge(70 + 140)
+    if kill_line_start_flag & 1 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    KILL_LINE_MOVE_STATE.write(mut m, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

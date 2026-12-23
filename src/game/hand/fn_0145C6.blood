@@ -1,0 +1,39 @@
+namespace game
+
+priv const LIST_FOR_SCENE_LAYER_SCROLL_ROWS_RUN_0145C6: u32 = 0x014C3E
+
+pub fn scene_view_update_slot_4c_fill_layer_rows_and_flatten_top(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0145C6)?
+
+    m.cpu.a[3].set_long(LIST_FOR_SCENE_LAYER_SCROLL_ROWS_RUN_0145C6)
+    m.charge(70 + 84 + 126)
+    m.call(code.SCENE_LAYER_SCROLL_ROWS_RUN, 0x0147AC)?
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let negative_camera_x = negated(camera_x)
+    let shifted_camera_x = (negative_camera_x.to_i16() >> 3).to_u16()
+    m.cpu.d[0].set_word(shifted_camera_x)
+    m.cpu.d[7].set_word(0x8F)
+    m.cpu.a[1].set_long(short_address(SCANLINE_SCROLL_TABLE))
+    m.flags_move(shifted_camera_x)
+    m.cpu.c.set(negative_camera_x >> 2 & 1 != 0)
+    m.cpu.x.set(negative_camera_x >> 2 & 1 != 0)
+    m.charge(56 + 56 + 84 + 28 + 42 + 42)
+    while true {
+        m.sync(0x0147BC)?
+        let camera_x = m.cpu.d[0].word()
+        let at_a1 = m.cpu.a[1].long()
+        write_word(mut m, at_a1, camera_x)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(camera_x)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(56 + 112)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

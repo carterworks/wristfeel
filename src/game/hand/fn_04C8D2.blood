@@ -1,0 +1,33 @@
+namespace game
+
+pub fn routine_168_play_once_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04C8D2)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 0x10)
+    let animation = object_slot.ANIMATION.read(mut m, object)
+    object_slot.ANIMATION.write(mut m, object, animation.wrapping_add(6))
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
+    m.flags_add(animation, 6)
+    m.flags_move(0u32)
+    m.charge(112 + 112 + 140 + 168)
+    m.sync(0x04C8EA)?
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 1)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.flags_move(1u16)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(112 + 112)
+    if flags & 4 != 0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.flags_move(4u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.charge(70 + 126)
+    m.call(code.OBJECT_ANIMATE_WITH_ATTRIBUTES, 0x04CA96)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04CA96)
+}

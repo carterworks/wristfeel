@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_154_wait_until_on_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053ECA)?
+
+    m.charge(140)
+    m.call(code.OBJECT_ON_SCREEN_TEST, 0x053ED0)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

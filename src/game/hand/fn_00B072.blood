@@ -1,0 +1,34 @@
+namespace game
+
+pub fn scene_12_script_step_04_lock_camera_at_boss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B072)?
+
+    PAD_OVERRIDE_FLAG.write(mut m, 1)
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    m.flags_cmp(x, 0x1D20)
+    m.charge(70 + 112 + 112)
+    if x.to_i16() < 0x1D20 {
+        m.charge(70)
+        return scroll_right_and_advance(mut m)?
+    }
+    m.charge(84)
+    m.sync(0x00B0A6)?
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+    PAD_OVERRIDE_FLAG.write(mut m, 0)
+    let object_limit_x_min = read_long(mut m, OBJECT_LIMIT_X_MIN.address)
+    VRAM_ADDR_SAVED.write(mut m, object_limit_x_min)
+    let x = level_object.X.read(mut m, at_a1)
+    m.cpu.d[0].set_long(object_limit_x_min)
+    let new_x = x.wrapping_add(0x10)
+    OBJECT_LIMIT_X_MAX.write(mut m, new_x)
+    OBJECT_LIMIT_X_MIN.write(mut m, 0x1DC0)
+    write_word(mut m, object_slot.MAPPING.of(at_a1), 0x1D20)
+    write_word(mut m, at_a1, 0x1E60)
+    m.cpu.d[0].set_word(new_x)
+    m.flags_add(x, 0x10)
+    m.flags_move(0x1E60u16)
+    m.charge(112 + 112 + 112 + 112 + 84 + 56 + 84 + 112 + 112 + 112 + 112)
+    m.rts()
+}

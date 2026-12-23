@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_11c_vanish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 0x10)
+    m.charge(112)
+    if blink_mask.to_i16() > 0x10 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04A0EE)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(70 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A0FA)
+}

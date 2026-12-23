@@ -1,0 +1,10 @@
+namespace game
+
+pub fn level_object_slot_40_state_10_stay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0602D0)?
+
+    m.charge(70 + 140)
+    m.call(code.LEVEL_SCENE_CHARACTER_REQUEST_TILES, 0x060426)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x060426)
+}

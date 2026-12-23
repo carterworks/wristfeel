@@ -1,0 +1,34 @@
+namespace game
+
+pub fn scene_20_script_follow_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B828)?
+
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags & 0xFD)
+    m.cpu.z.set(scene_flags & 2 == 0)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 140)
+    if scene_flags & 2 == 0 {
+        m.charge(70)
+        return scene_20_script_scroll_planes(mut m)?
+    }
+    let plane_a_scroll_freeze = PLANE_A_SCROLL_FREEZE.read(mut m)
+    m.flags_move(plane_a_scroll_freeze)
+    m.charge(84 + 84)
+    if plane_a_scroll_freeze.to_i8() < 0 {
+        m.charge(70)
+        return scene_20_script_scroll_planes(mut m)?
+    }
+    m.refresh_skip(56 + 140 + 84 + 84 + 56 + 112)
+    let player_object_place = PLAYER_OBJECT + 0x20
+    let player_object_20 = read_long(mut m, player_object_place)
+    let next = short_address(player_object_layout.X.of(PLAYER_OBJECT)).wrapping_add(4)
+    let saved = read_long(mut m, next)
+    m.cpu.d[1].set_long(player_object_20)
+    m.cpu.d[2].set_long(saved)
+    m.charge(56 + 112 + 112 + 126)
+    m.call(code.CAMERA_FOLLOW_DEAD_ZONE, 0x00B846)?
+    m.charge(126)
+    m.call(code.CAMERA_ADVANCE, 0x00B84A)?
+    scene_20_script_scroll_planes(mut m)?
+}

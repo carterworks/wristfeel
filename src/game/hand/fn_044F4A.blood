@@ -1,0 +1,62 @@
+namespace game
+
+pub fn routine_38c_state_08_hang_until_swing(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x044F4A)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_16 = at_a2.wrapping_add(0x16)
+    let byte_16 = read_byte(mut m, place_16)
+    m.cpu.d[0].set_byte(byte_16)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(70 + 84 + 84 + 56)
+    if byte_16 == 8 {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        m.flags_add(state, 4)
+        m.charge(70 + 112 + 140)
+        m.call(code.RANDOM_NEXT_A, 0x044FD6)?
+        let object_2 = m.cpu.a[0].long()
+        object_slot.VELOCITY_X.write(mut m, object_2, m.cpu.d[0].word() & 3)
+        let random_value_place = RANDOM_VALUE.address + 2
+        let random_value_02 = read_word(mut m, random_value_place)
+        let new_random_value = random_value_02 & 0x1F
+        object_slot.BLINK_MASK.write(mut m, object_2, new_random_value)
+        m.cpu.d[0].set_word(new_random_value)
+        m.flags_move(new_random_value)
+        m.charge(56 + 84 + 84 + 56 + 84 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x044FEA)
+    }
+    let swing_arm_angle = SWING_ARM_ANGLE.read(mut m)
+    m.charge(56 + 84)
+    if swing_arm_angle == 0 {
+        let place_20 = at_a2.wrapping_add(0x20)
+        let word_20 = read_word(mut m, place_20)
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        level_object.X.write(mut m, object, word_20.wrapping_add(timer_limit))
+        let place_24 = at_a2.wrapping_add(0x24)
+        let word_24 = read_word(mut m, place_24)
+        let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+        let new_word = word_24.wrapping_add(countdown_reload)
+        level_object.Y.write(mut m, object, new_word)
+        m.cpu.d[1].set_word(new_word)
+        m.flags_add(word_24, countdown_reload)
+        m.flags_move(new_word)
+        m.charge(56 + 84 + 84 + 84 + 84 + 84 + 84 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x044FC6)
+    }
+    level_object.STATE.write(mut m, object, 0x10)
+    m.flags_move(0x10u8)
+    m.charge(70 + 112 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x044FFC)?
+    let object = m.cpu.a[0].long()
+    let new_left_in_d0 = m.cpu.d[0].word() & 0x1F
+    object_slot.BLINK_MASK.write(mut m, object, new_left_in_d0)
+    let new_left_in_d0_3 = new_left_in_d0 & 3
+    object_slot.VELOCITY_X.write(mut m, object, new_left_in_d0_3)
+    m.cpu.d[0].set_word(new_left_in_d0_3)
+    m.flags_move(new_left_in_d0_3)
+    m.charge(56 + 84 + 56 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04500C)
+}

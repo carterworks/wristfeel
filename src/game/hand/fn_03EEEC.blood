@@ -1,0 +1,12 @@
+namespace game
+
+pub fn routine_580_state_0c_flicker(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03EEEC)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(70 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03EF5E)
+}

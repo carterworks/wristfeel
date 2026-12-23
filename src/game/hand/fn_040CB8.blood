@@ -1,0 +1,51 @@
+namespace game
+
+priv const ANIMATIONS_040CB8: u32 = 0x04124E
+
+pub fn routine_56c_state_2c_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x040CB8)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        object_slot.DELAY_FRAMES.write(mut m, object, 0x78)
+        m.flags_move(0x78u16)
+        m.charge(56 + 112 + 126)
+        m.call(0x040B32, 0x0410C0)?
+    } else {
+        m.charge(70)
+    }
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.charge(84)
+    if contact_countdown == 0 {
+        level_object.STATE.write(mut m, object, 0x34)
+        m.flags_move(0x34u8)
+        m.charge(70 + 112 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0410FC)
+    }
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    let new_delay_frames = delay_frames.wrapping_sub(1)
+    object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
+    m.flags_sub(delay_frames, 1)
+    m.charge(84 + 112)
+    if new_delay_frames == 0 {
+        level_object.STATE.write(mut m, object, 0x28)
+        m.flags_move(0x28u8)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_040CB8)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0410E0)?
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x0410EC)?
+    m.charge(126)
+    m.call(code.ROUTINE_56C_CHECK_PLAYER_GRAB_AND_REMEMBER_STATE, 0x0410F0)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0410F0)
+}

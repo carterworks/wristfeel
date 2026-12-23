@@ -1,0 +1,34 @@
+namespace game
+
+priv const SCRIPT_04FC10: u32 = 0x1FC0CC
+
+pub fn routine_110_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04FC10)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.LAYER.write(mut m, object, 7)
+    object_slot.SCRIPT.write(mut m, object, SCRIPT_04FC10)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x10)
+    object_slot.TILE_BASE.write(mut m, object, 0x23BF)
+    let place_33 = object.wrapping_add(0x33)
+    let byte_33 = read_byte(mut m, place_33)
+    object_slot.FRAME.write(mut m, object, byte_33)
+    m.flags_add(state, 4)
+    m.flags_move(byte_33)
+    m.charge(112 + 112 + 168 + 140 + 112 + 140)
+    m.sync(0x04FC34)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 8)
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    object_slot.COUNTDOWN_RELOAD.write(mut m, object, facing)
+    let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
+    object_slot.COUNTDOWN.write(mut m, object, delay_frames)
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    object_slot.TIMER_LIMIT.write(mut m, object, state_scratch)
+    m.flags_move(state_scratch)
+    m.charge(140 + 140 + 140 + 140 + 112)
+    m.rts()
+}

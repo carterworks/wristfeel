@@ -1,0 +1,29 @@
+namespace game
+
+pub fn level_object_slot_39_state_04_wait_for_start_button(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x06024A)?
+
+    let object = m.cpu.a[0].long()
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    m.charge(70 + 112)
+    if pad1_state_01 & 0x80 == 0 {
+        let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+        let new_blink_mask = blink_mask.wrapping_sub(1)
+        object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+        m.flags_sub(blink_mask, 1)
+        m.charge(84 + 112)
+        if new_blink_mask.to_i16() >= 0 {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    LEVEL_SPAWN_STATE.write(mut m, 0xFF)
+    object_pair_position_layout.FLAG.write(mut m, OBJECT_PAIR_POSITION.address, 1)
+    m.flags_move(1u8)
+    m.charge(112 + 112 + 84)
+    m.jump(code.OBJECT_FREE, 0x0602B0)
+}
