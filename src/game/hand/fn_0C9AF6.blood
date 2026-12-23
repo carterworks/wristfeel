@@ -1,0 +1,39 @@
+namespace game
+
+priv const PSG_NOTE_PERIODS: u32 = 0x0C9C44
+
+pub fn sound_psg_note(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9AF6)?
+
+    let passed_d5 = m.cpu.d[5].byte()
+    let new_passed_d5 = passed_d5.wrapping_sub(0x81)
+    m.cpu.d[5].set_byte(new_passed_d5)
+    m.charge(56)
+    if passed_d5 < 0x81 {
+        let at_a5 = m.cpu.a[5].long()
+        let flags = sound_channel.FLAGS.read(mut m, at_a5)
+        sound_channel.FLAGS.write(mut m, at_a5, flags | 2)
+        sound_channel.PITCH.write(mut m, at_a5, 0xFFFF)
+        m.flags_sub(passed_d5, 0x81)
+        m.flags_move(0xFFFFu16)
+        m.charge(70 + 112 + 112 + 126)
+        m.call(code.SOUND_NOTE_START, 0x0C9B22)?
+        m.charge(70)
+        return m.jump(0x0C9C16, 0x0C9B22)
+    }
+    let at_a5 = m.cpu.a[5].long()
+    let transpose = sound_channel.TRANSPOSE.read(mut m, at_a5)
+    m.cpu.d[5].set_byte(new_passed_d5.wrapping_add(transpose))
+    let new_passed_d5 = m.cpu.d[5].word() & 0x7F
+    let scaled_passed_d5 = new_passed_d5 << 1
+    let at_a0 = PSG_NOTE_PERIODS
+    let entry = at_a0.wrapping_add(sign_extended(scaled_passed_d5))
+    let listed = read_word(mut m, entry)
+    sound_channel.PITCH.write(mut m, at_a5, listed)
+    m.cpu.d[5].set_word(scaled_passed_d5)
+    m.cpu.a[0].set_long(at_a0)
+    m.cpu.x.set(new_passed_d5 >> 15 & 1 != 0)
+    m.flags_move(listed)
+    m.charge(56 + 84 + 56 + 42 + 14 + 56 + 154 + 70)
+    m.jump(code.SOUND_NOTE_START, 0x0C9B10)
+}

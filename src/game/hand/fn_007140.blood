@@ -1,0 +1,41 @@
+namespace game
+
+pub fn plane_scroll_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x007140)?
+
+    let at_a1 = m.cpu.a[1].long()
+    let x = read_word(mut m, camera_block.X.of(at_a1))
+    let previous_x = read_word(mut m, camera_block.PREVIOUS_X.of(at_a1))
+    let new_x = x ^ previous_x
+    let new_x_2 = new_x & 0xFFF0
+    m.flags_move(new_x_2)
+    m.cpu.d[1].set_word(new_x_2)
+    m.cpu.d[2].set_word(previous_x)
+    m.charge(84 + 84 + 28 + 56)
+    if new_x_2 == 0 {
+        m.charge(70)
+        return plane_scroll_update_rows(mut m)?
+    }
+    let place_38 = at_a1.wrapping_add(0x38)
+    let word_38 = read_word(mut m, place_38)
+    m.cpu.d[0].set_word(word_38)
+    m.charge(56 + 84 + 84)
+    if previous_x.to_i16() >= x.to_i16() {
+        let y = read_word(mut m, camera_block.Y.of(at_a1))
+        m.cpu.d[1].set_word(x)
+        m.cpu.d[2].set_word(y)
+        m.flags_move(y)
+        m.charge(56 + 84 + 84 + 126)
+        m.call(code.PLANE_BUILD_COLUMN_REQUEST, 0x007166)?
+        m.charge(70)
+        return plane_scroll_update_rows(mut m)?
+    }
+    let y = read_word(mut m, camera_block.Y.of(at_a1))
+    m.cpu.d[1].set_word(previous_x.wrapping_add(0x0200))
+    m.cpu.d[2].set_word(y)
+    m.flags_add(previous_x, 0x0200)
+    m.flags_move(y)
+    m.charge(70 + 84 + 56 + 84 + 126)
+    m.call(code.PLANE_BUILD_COLUMN_REQUEST, 0x007178)?
+    plane_scroll_update_rows(mut m)?
+}

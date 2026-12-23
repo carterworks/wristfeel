@@ -1,0 +1,38 @@
+namespace game
+
+pub fn sound_stop_keep_priority(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C977C)?
+
+    m.cpu.d[0].set_long(0x27)
+    m.cpu.d[1].set_long(0)
+    m.flags_move(0u32)
+    m.charge(28 + 28 + 126)
+    m.call(code.SOUND_YM_WRITE_PORT_0, 0x0C9784)?
+    let left_in_a6 = m.cpu.a[6].long()
+    let priority = sound_state_layout.PRIORITY.read(mut m, m.cpu.a[6].long())
+    m.cpu.d[0].set_word(0x91)
+    m.cpu.d[1].set_byte(priority)
+    m.cpu.a[0].set_long(left_in_a6)
+    m.flags_move(0x91u16)
+    m.charge(28 + 84 + 56)
+    while true {
+        m.sync(0x0C978E)?
+        let at_a0 = m.cpu.a[0].long()
+        write_long(mut m, at_a0, 0)
+        let remaining = m.cpu.d[0].word().wrapping_sub(1)
+        m.flags_move(0u32)
+        m.cpu.d[0].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+        m.charge(140)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    let priority = m.cpu.d[1].byte()
+    sound_state_layout.PRIORITY.write(mut m, m.cpu.a[6].long(), priority)
+    m.flags_move(priority)
+    m.charge(84 + 112)
+    m.rts()
+}

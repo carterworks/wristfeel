@@ -1,0 +1,37 @@
+namespace game
+
+priv const LEVEL_PLANE_B_TILE_MAPS: u32 = 0x163726
+priv const LEVEL_SPRITE_MAPPINGS: u32 = 0x188796
+
+pub fn level_graphics_load_mappings(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x008854)?
+
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    let scaled_level_data_index = level_data_index.to_u16() << 1
+    let scaled_level_data_index_2 = scaled_level_data_index << 1
+    let at_a1 = LEVEL_PLANE_B_TILE_MAPS
+    let entry = at_a1.wrapping_add(sign_extended(scaled_level_data_index_2))
+    let listed = read_long(mut m, entry)
+    m.cpu.d[0].set_long(scaled_level_data_index_2.to_u32())
+    m.cpu.a[0].set_long(listed)
+    m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+    m.flags_add(scaled_level_data_index, scaled_level_data_index)
+    m.charge(84 + 28 + 84 + 28 + 28 + 126 + 84 + 140)
+    m.call(code.DECOMPRESSOR_RUN, 0x008874)?
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    let scaled_level_data_index = level_data_index.to_u16() << 1
+    let scaled_level_data_index_4 = scaled_level_data_index << 1
+    let at_a1 = LEVEL_SPRITE_MAPPINGS
+    let entry = at_a1.wrapping_add(sign_extended(scaled_level_data_index_4))
+    let listed = read_long(mut m, entry)
+    m.cpu.d[0].set_long(scaled_level_data_index_4.to_u32())
+    m.cpu.a[1].set_long(listed)
+    m.cpu.a[2].set_long(short_address(SPRITE_MAPPING_BUFFER))
+    m.flags_add(scaled_level_data_index, scaled_level_data_index)
+    m.charge(84 + 28 + 84 + 28 + 28 + 126 + 56 + 140)
+    m.call(code.SPRITE_MAPPING_EXPAND, 0x008892)?
+    m.charge(140)
+    m.call(code.TILEMAP_SET_BASE, 0x008898)?
+    m.charge(84)
+    m.jump(code.TILE_ATTRIBUTES_LOAD, 0x008898)
+}

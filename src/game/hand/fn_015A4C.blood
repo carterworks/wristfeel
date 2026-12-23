@@ -1,0 +1,99 @@
+namespace game
+
+priv const ATTACK_CHOICES_LEFT: u32 = 0x015ADC
+priv const ATTACK_CHOICES_RIGHT: u32 = 0x015AEC
+priv const ATTACK_BY_CHOICE: u32 = 0x015AB8
+
+pub fn player_b_press_action(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015A4C)?
+
+    let player = m.cpu.a[0].long()
+    player_object_layout.ANIMATION_HOLD_FRAMES.write(mut m, player, 0)
+    let terrain_response_bits = player_object_layout.TERRAIN_RESPONSE_BITS.read(mut m, player)
+    player_object_layout.TERRAIN_RESPONSE_BITS.write(mut m, player, terrain_response_bits & 0xFE)
+    let pad1_state = read_byte(mut m, PAD1_STATE.address)
+    let new_pad1_state = pad1_state & 0x0F
+    m.flags_move(new_pad1_state)
+    m.cpu.d[0].set_long(new_pad1_state.to_u32())
+    m.charge(112 + 140 + 28 + 84)
+    if new_pad1_state == 0 {
+        let flags = object_slot.FLAGS.read(mut m, player)
+        m.cpu.d[0].set_long(0)
+        m.charge(70 + 56 + 112)
+        if flags & 0x80 != 0 {
+            m.cpu.d[0].set_long(0x80)
+            m.charge(56 + 56)
+        } else {
+            m.charge(70)
+        }
+        player_object_layout.MOVE_ANGLE.write(mut m, player, m.cpu.d[0].byte())
+        player_object_layout.STATE.write(mut m, player, 3)
+        m.flags_move(3u8)
+        m.charge(84 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x015A5E)?
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.a[1].set_long(ATTACK_CHOICES_LEFT)
+    m.charge(56 + 112)
+    if motion_flags & 2 != 0 {
+        player_object_layout.STUN_FLAGS.write(mut m, player, 0)
+        m.cpu.a[1].set_long(ATTACK_CHOICES_RIGHT)
+        m.charge(56 + 112 + 56)
+    } else {
+        m.charge(70)
+    }
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(new_pad1_state.to_u16()))
+    let listed = read_byte(mut m, entry)
+    m.flags_cmp(listed, 0xFF)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.charge(98 + 56)
+    if listed == 0xFF {
+        m.charge(70 + 140)
+        m.call(0x0185F4, 0x015AB6)?
+        m.charge(112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x015A7C)?
+    player_object_layout.MOVE_ANGLE.write(mut m, player, listed)
+    let wide_listed = listed.to_u16()
+    let shifted_listed = wide_listed >> 5
+    let at_a1 = ATTACK_BY_CHOICE
+    let entry = at_a1.wrapping_add(sign_extended(shifted_listed))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(shifted_listed.to_u32())
+    m.cpu.x.set(wide_listed >> 4 & 1 != 0)
+    m.flags_move(listed)
+    m.cpu.d[0].set_byte(listed)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(84 + 84 + 42 + 70 + 98)
+    if listed == 0 {
+        player_object_layout.STATE.write(mut m, player, 3)
+        m.flags_move(3u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x015A8E)?
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & 0x7F)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFE)
+    m.charge(140 + 140)
+    if listed.to_i8() >= 0 {
+        player_object_layout.STATE.write(mut m, player, 3)
+        m.flags_move(3u8)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags | 0x80)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 1)
+    player_object_layout.STATE.write(mut m, player, 3)
+    m.flags_move(3u8)
+    m.charge(56 + 140 + 140 + 112 + 112)
+    m.rts()
+}

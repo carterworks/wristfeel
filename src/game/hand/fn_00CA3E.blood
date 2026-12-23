@@ -1,0 +1,39 @@
+namespace game
+
+priv const SPRITE_LIST_B_FRAMES: u32 = 0xD08A
+
+pub fn build_sprite_list_b(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00CA3E)?
+
+    let sprite_list3_phase_timer = SPRITE_LIST3_PHASE_TIMER.read(mut m)
+    let new_sprite_list3_phase_timer = sprite_list3_phase_timer.wrapping_sub(1)
+    SPRITE_LIST3_PHASE_TIMER.write(mut m, new_sprite_list3_phase_timer)
+    m.cpu.a[1].set_long(short_address(DMA_QUEUE).wrapping_add(0x60))
+    m.charge(56 + 112)
+    if new_sprite_list3_phase_timer.to_i8() >= 0 {
+        m.flags_sub(sprite_list3_phase_timer, 1)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let low_byte = random_value_layout.LOW_BYTE.read(mut m, RANDOM_VALUE.address)
+    let new_low_byte = low_byte & 0x1F
+    let new_low_byte_2 = new_low_byte.wrapping_add(0x10)
+    SPRITE_LIST3_PHASE_TIMER.write(mut m, new_low_byte_2)
+    let sprite_list3_phase = SPRITE_LIST3_PHASE.read(mut m)
+    let at_a1 = short_address(DMA_QUEUE).wrapping_add(0x60)
+    let place_0B = at_a1.wrapping_add(0x0B)
+    write_byte(mut m, place_0B, sprite_list3_phase)
+    m.cpu.d[2].set_byte(new_low_byte_2)
+    m.cpu.a[2].set_long(SPRITE_LIST_B_FRAMES)
+    m.flags_add(new_low_byte, 0x10)
+    m.flags_move(sprite_list3_phase)
+    m.charge(56 + 84 + 56 + 56 + 84 + 140 + 56 + 126)
+    m.call(code.DMA_QUEUE_PUSH, 0x00CA66)?
+    let sprite_list3_phase = SPRITE_LIST3_PHASE.read(mut m)
+    let new_sprite_list3_phase = sprite_list3_phase ^ 1
+    SPRITE_LIST3_PHASE.write(mut m, new_sprite_list3_phase)
+    m.cpu.d[2].set_byte(new_sprite_list3_phase)
+    m.flags_move(new_sprite_list3_phase)
+    m.charge(84 + 56 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,55 @@
+namespace game
+
+priv const PART_SCRIPT: u32 = 0x1F624E
+
+pub fn routine_2d4_part_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029A5C)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, PART_SCRIPT)
+    object_slot.TILE_BASE.write(mut m, object, 0x64DA)
+    object_slot.LAYER.write(mut m, object, 2)
+    routine_2d4_object.STATE.write(mut m, object, 0x20)
+    object_slot.STEP_OFFSET.write(mut m, object, 2)
+    object_slot.TIMER.write(mut m, object, 0x18)
+    let part_index = routine_2d4_object.PART_INDEX.read(mut m, object)
+    routine_2d4_object.SUBSTATE.write(mut m, object, part_index)
+    m.cpu.d[0].set_long(part_index.to_u32())
+    m.cpu.a[1].set_long(short_address(ROUTINE_2D4_PART_FLAGS.address))
+    m.flags_move(part_index)
+    m.charge(70 + 168 + 112 + 112 + 112 + 112 + 112 + 28 + 84 + 84 + 56)
+    m.sync(0x029D2E)?
+    let at_a1 = short_address(ROUTINE_2D4_PART_FLAGS.address).wrapping_add(sign_extended(part_index.to_u16()))
+    write_byte(mut m, at_a1, 0)
+    routine_2d4_object.PART_FLAG_ADDRESS.write(mut m, object, at_a1.to_u16())
+    let player_area_index = read_byte(mut m, PLAYER_AREA_INDEX.address)
+    let player_area_index_2 = PLAYER_AREA_INDEX.read(mut m)
+    m.cpu.d[0].set_long(player_area_index.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(56 + 84 + 84 + 28 + 84 + 112)
+    if player_area_index_2.to_i16() < 8 {
+        let entry = ROUTINE_2D4_LAUNCH_VELOCITY_TABLE.wrapping_add(sign_extended(player_area_index.to_u16()))
+        let listed_routine_2d4_launch_velocity = read_long(mut m, entry)
+        routine_2d4_object.LAUNCH_VELOCITY.write(mut m, object, listed_routine_2d4_launch_velocity)
+        m.flags_move(listed_routine_2d4_launch_velocity)
+        m.charge(70 + 210 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    if player_area_index_2 == 8 {
+        let entry = ROUTINE_2D4_LAUNCH_VELOCITY_TABLE.wrapping_add(4)
+        let listed_routine_2d4_launch_velocity = read_long(mut m, entry)
+        routine_2d4_object.LAUNCH_VELOCITY.write(mut m, object, listed_routine_2d4_launch_velocity)
+        m.cpu.d[0].set_long(4)
+        m.flags_move(listed_routine_2d4_launch_velocity)
+        m.charge(70 + 56 + 210 + 112)
+        return m.rts()
+    }
+    let entry = ROUTINE_2D4_LAUNCH_VELOCITY_TABLE.wrapping_add(8)
+    let listed_routine_2d4_launch_velocity = read_long(mut m, entry)
+    routine_2d4_object.LAUNCH_VELOCITY.write(mut m, object, listed_routine_2d4_launch_velocity)
+    m.cpu.d[0].set_long(8)
+    m.flags_move(listed_routine_2d4_launch_velocity)
+    m.charge(56 + 56 + 70 + 210 + 112)
+    m.rts()
+}

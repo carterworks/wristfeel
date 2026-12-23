@@ -1,0 +1,35 @@
+namespace game
+
+pub fn sound_command_push(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006474)?
+
+    m.refresh_skip(56)
+    m.push(m.cpu.a[1].long())
+    let sound_command_count = SOUND_COMMAND_COUNT.read(mut m)
+    let wide_sound_command_count = sign_extended(sound_command_count)
+    m.cpu.a[1].set_long(sign_extended(sound_command_count))
+    m.charge(56 + 56 + 84 + 70)
+    if wide_sound_command_count >= 8 {
+        m.refresh_skip(56 + 56 + 84 + 70 + 70 + 56)
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_long(mut m, at_a7)
+        m.cpu.a[1].set_long(saved)
+        m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+        m.flags_cmp(wide_sound_command_count, 8)
+        m.charge(70 + 56 + 84 + 112)
+        return m.rts()
+    }
+    let passed_d0 = m.cpu.d[0].byte()
+    let place_before = sign_extended(sound_command_count).wrapping_sub(0x15F0)
+    write_byte(mut m, place_before, passed_d0)
+    let sound_command_count = SOUND_COMMAND_COUNT.read(mut m)
+    SOUND_COMMAND_COUNT.write(mut m, sound_command_count.wrapping_add(1))
+    m.refresh_skip(56 + 56 + 84 + 70 + 56 + 84 + 112 + 56)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    m.cpu.a[1].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.flags_add(sound_command_count, 1)
+    m.charge(56 + 84 + 112 + 56 + 84 + 112)
+    m.rts()
+}

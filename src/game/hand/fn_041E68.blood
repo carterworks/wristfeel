@@ -1,0 +1,124 @@
+namespace game
+
+priv const TILE_CLASS_OFFSETS: u32 = 0x01F38A
+
+pub fn terrain_tile_lookup(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041E68)?
+
+    let enabled = player_object_layout.ENABLED.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[5].set_long(0)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(28 + 56 + 84)
+    if enabled == 0 {
+        m.flags_move(enabled)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let scaled_enabled = enabled.to_u16() << 1
+    let scaled_enabled_2 = scaled_enabled << 1
+    let at_a2 = TILE_CLASS_OFFSETS
+    let at_a2_2 = at_a2.wrapping_add(sign_extended(scaled_enabled_2))
+    let first_byte = read_byte(mut m, at_a2_2)
+    let extended_first_byte = first_byte.to_i8().to_u16()
+    let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[0].set_long(scaled_enabled_2.to_u32())
+    m.cpu.d[1].set_long(extended_first_byte.to_u32())
+    m.cpu.a[2].set_long(at_a2_2)
+    m.charge(84 + 28 + 84 + 28 + 28 + 84 + 56 + 28 + 56 + 28 + 112)
+    if flags & 0x80 != 0 {
+        m.cpu.d[1].set_long(negated(extended_first_byte).to_u32())
+        m.flags_sub(0u16, extended_first_byte)
+        m.charge(56 + 28)
+    } else {
+        m.flags_add(scaled_enabled, scaled_enabled)
+        m.flags_move(extended_first_byte)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+    }
+    m.sync(0x041E98)?
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let first_byte = m.cpu.d[1].word()
+    let place_01 = at_a2_2.wrapping_add(1)
+    let byte_01 = read_byte(mut m, place_01)
+    let extended_byte = byte_01.to_i8().to_u16()
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[1].set_word(first_byte.wrapping_add(x))
+    m.cpu.d[2].set_long(extended_byte.wrapping_add(y).to_u32())
+    m.flags_add(extended_byte, y)
+    m.charge(84 + 28 + 84 + 28 + 84 + 126)
+    m.call(code.TERRAIN_COLLISION_TEST, 0x041EAC)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let new_left_in_d1 = m.cpu.d[1].word().wrapping_sub(x)
+    m.cpu.d[1].set_word(new_left_in_d1)
+    m.charge(84)
+    if new_left_in_d1.to_i16() < 0 {
+        m.cpu.d[1].set_word(negated(new_left_in_d1))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let at_a2 = m.cpu.a[2].long()
+    let place_02 = at_a2.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+    let new_byte = byte_02.wrapping_add(size_b)
+    let wide_byte = new_byte.to_u16()
+    let left_in_d1 = m.cpu.d[1].word()
+    let new_left_in_d1 = left_in_d1.wrapping_sub(wide_byte)
+    m.flags_sub(left_in_d1, wide_byte)
+    m.cpu.d[1].set_word(new_left_in_d1)
+    m.cpu.d[3].set_long(new_byte.to_u32())
+    m.charge(28 + 84 + 84 + 28)
+    if new_left_in_d1.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x041EC4)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(112)
+    if touch_flags & 0x10 != 0 {
+        m.cpu.d[1].set_word(negated(new_left_in_d1))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let y = level_object.Y.read(mut m, object)
+    let new_left_in_d2 = m.cpu.d[2].word().wrapping_sub(y)
+    m.cpu.d[2].set_word(new_left_in_d2)
+    m.charge(84)
+    if new_left_in_d2.to_i16() < 0 {
+        m.cpu.d[2].set_word(negated(new_left_in_d2))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let place_03 = at_a2.wrapping_add(3)
+    let byte_03 = read_byte(mut m, place_03)
+    let bottom_offset = surface_object.BOTTOM_OFFSET.read(mut m, object)
+    let new_byte = byte_03.wrapping_add(bottom_offset)
+    let wide_byte = new_byte.to_u16()
+    let left_in_d2 = m.cpu.d[2].word()
+    let new_left_in_d2 = left_in_d2.wrapping_sub(wide_byte)
+    m.flags_sub(left_in_d2, wide_byte)
+    m.cpu.d[2].set_word(new_left_in_d2)
+    m.cpu.d[3].set_long(new_byte.to_u32())
+    m.charge(28 + 84 + 84 + 28)
+    if new_left_in_d2.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[5].set_long(1)
+    m.charge(56 + 28 + 112)
+    if touch_flags & 0x20 != 0 {
+        m.flags_move(1u32)
+        m.cpu.z.set(touch_flags & 0x20 == 0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[2].set_word(negated(new_left_in_d2))
+    m.flags_sub(0u16, new_left_in_d2)
+    m.charge(56 + 28 + 112)
+    m.rts()
+}

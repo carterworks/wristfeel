@@ -1,0 +1,57 @@
+namespace game
+
+pub fn edge_bounce_turn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0422FC)?
+
+    let object = m.cpu.a[0].long()
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_camera_x = camera_x.wrapping_add(0x10)
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[1].set_word(new_camera_x)
+    m.cpu.d[2].set_word(x)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 84 + 56 + 84 + 28)
+    if x <= new_camera_x {
+        m.cpu.d[0].set_long(3)
+        m.flags_add(camera_x, 0x10)
+        m.flags_move(3u32)
+        m.charge(56 + 28 + 70)
+        return edge_bounce_from_new_edge(mut m)?
+    }
+    let new_camera_x_2 = new_camera_x.wrapping_add(0x0120)
+    m.cpu.d[1].set_word(new_camera_x_2)
+    m.charge(70 + 56 + 28)
+    if x >= new_camera_x_2 {
+        m.cpu.d[0].set_long(1)
+        m.flags_add(new_camera_x, 0x0120)
+        m.flags_move(1u32)
+        m.charge(56 + 28 + 70)
+        return edge_bounce_from_new_edge(mut m)?
+    }
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_camera_y = camera_y.wrapping_add(0x10)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_word(new_camera_y)
+    m.cpu.d[2].set_word(y)
+    m.charge(70 + 84 + 56 + 84 + 28)
+    if y <= new_camera_y {
+        m.cpu.d[0].set_long(2)
+        m.flags_add(camera_y, 0x10)
+        m.flags_move(2u32)
+        m.charge(56 + 28 + 70)
+        return edge_bounce_from_new_edge(mut m)?
+    }
+    let new_camera_y_2 = new_camera_y.wrapping_add(0xC0)
+    m.flags_add(new_camera_y, 0xC0)
+    m.flags_cmp(y, new_camera_y_2)
+    m.cpu.d[1].set_word(new_camera_y_2)
+    m.charge(70 + 56 + 28)
+    if y < new_camera_y_2 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_long(0)
+    m.flags_move(0u32)
+    m.charge(56 + 28)
+    edge_bounce_from_new_edge(mut m)?
+}

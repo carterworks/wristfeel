@@ -1,0 +1,42 @@
+namespace game
+
+priv const RADIUS_BY_FACING: u32 = 0x036B50
+
+pub fn companion_draw_at_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(object))
+    m.cpu.d[0].set_long(timer_limit.to_u32())
+    m.flags_move(timer_limit)
+    m.charge(28 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x036B30)?
+    let object = m.cpu.a[0].long()
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let entry = RADIUS_BY_FACING.wrapping_add(sign_extended(facing))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(facing)
+    let extended_listed = listed.to_i8().to_u16()
+    let left_in_d1 = m.cpu.d[1].word()
+    let multiply_clocks = 7 * muls_extra_cycles(extended_listed)
+    let product = (left_in_d1.to_i16().to_i32() * extended_listed.to_i16().to_i32()).to_u32()
+    let shifted_product = (product.to_i32() >> 8).to_u32()
+    m.cpu.d[0].set_word(extended_listed)
+    m.cpu.d[1].set_long(shifted_product)
+    m.flags_move(shifted_product)
+    m.cpu.c.set(product >> 7 & 1 != 0)
+    m.cpu.x.set(product >> 7 & 1 != 0)
+    m.charge(84 + 98 + 28 + 266 + multiply_clocks + 56 + 112)
+    m.sync(0x036B3E)?
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(shifted_product.to_u16()))
+    let left_in_d2 = m.cpu.d[2].word()
+    let multiply_clocks = 7 * muls_extra_cycles(extended_listed)
+    let product = (left_in_d2.to_i16().to_i32() * extended_listed.to_i16().to_i32()).to_u32()
+    let shifted_product = (product.to_i32() >> 8).to_u32()
+    let wide_product = shifted_product.to_u16()
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(wide_product))
+    m.cpu.d[2].set_long(shifted_product)
+    m.flags_add(y, wide_product)
+    m.charge(112 + 266 + multiply_clocks + 56 + 112 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x036B4A)
+}

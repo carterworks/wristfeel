@@ -1,0 +1,33 @@
+namespace game
+
+pub fn level_scene_script_d(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00E958)?
+
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    write_word(mut m, CAMERA_X.address, camera_x.wrapping_add(4))
+    m.flags_add(camera_x, 4)
+    m.charge(112 + 140)
+    m.call(code.SCENE_VIEW_UPDATE, 0x00E962)?
+    m.cpu.d[7].set_word(0xEF)
+    m.cpu.a[0].set_long(short_address(SCANLINE_SCROLL_TABLE))
+    m.flags_move(0xEFu16)
+    m.charge(56 + 56)
+    while true {
+        m.sync(0x00E96A)?
+        let at_a0 = m.cpu.a[0].long()
+        write_word(mut m, at_a0, 0)
+        let at_a0_2 = at_a0.wrapping_add(2)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(0u16)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0_2.wrapping_add(2))
+        m.charge(84 + 84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

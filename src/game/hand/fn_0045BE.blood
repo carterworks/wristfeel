@@ -1,0 +1,83 @@
+namespace game
+
+pub fn vram_clear_planes(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0045BE)?
+
+    m.cpu.d[0].set_word(0x1000)
+    m.cpu.d[2].set_word(0xC000)
+    m.flags_move(0x1000u16)
+    m.charge(56 + 56 + 126)
+    m.call(code.VDP_FILL_RECT_ZERO, 0x0045CA)?
+    m.cpu.d[0].set_word(0x1000)
+    m.cpu.d[2].set_word(0xE000)
+    m.flags_move(0x1000u16)
+    m.charge(56 + 56 + 126)
+    m.call(code.VDP_FILL_RECT_ZERO, 0x0045D6)?
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0xFF)
+    m.cpu.a[1].set_long(short_address(SCANLINE_SCROLL_TABLE))
+    m.flags_move(0xFFu16)
+    m.charge(56 + 28 + 56)
+    while true {
+        m.sync(0x0045E0)?
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0x13)
+    m.cpu.a[1].set_long(short_address(UI_PALETTE_BUFFER))
+    m.flags_move(0x13u16)
+    m.charge(56 + 28 + 56)
+    while true {
+        m.sync(0x0045F0)?
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0x7F)
+    m.cpu.a[1].set_long(short_address(SPRITE_ATTRIBUTE_BUFFER))
+    m.flags_move(0x7Fu16)
+    m.charge(56 + 28 + 56)
+    while true {
+        m.sync(0x004600)?
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

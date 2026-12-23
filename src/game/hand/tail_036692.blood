@@ -1,0 +1,30 @@
+namespace game
+
+pub fn companion_draw_when_timer_changes(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    m.cpu.d[0].set_word(timer_limit)
+    m.charge(84 + 84)
+    if timer_limit != countdown_reload {
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, timer_limit)
+        m.flags_move(timer_limit)
+        m.charge(56 + 84 + 70)
+    } else {
+        let object_draw_enable = OBJECT_DRAW_ENABLE.read(mut m)
+        m.flags_move(object_draw_enable)
+        m.charge(70 + 84)
+        if object_draw_enable == 0 {
+            m.charge(84 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0366AC)
+        }
+        m.charge(70)
+    }
+    m.sync(0x036B08)?
+    let object_probe_left_x = OBJECT_PROBE_LEFT_X.read(mut m)
+    level_object.X.write(mut m, object, object_probe_left_x)
+    let object_probe_left_y = OBJECT_PROBE_LEFT_Y.read(mut m)
+    level_object.Y.write(mut m, object, object_probe_left_y)
+    m.charge(140 + 140 + 70)
+    companion_draw_at_angle(mut m)?
+}

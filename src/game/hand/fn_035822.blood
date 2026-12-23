@@ -1,0 +1,20 @@
+namespace game
+
+priv const STATE_JUMPS: u32 = 0x03583C
+
+pub fn dispatch_object_state(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035822)?
+
+    let object = m.cpu.a[0].long()
+    OBJECT_DRAW_ENABLE.write(mut m, 0)
+    let state = player_object_layout.STATE.read(mut m, object)
+    m.cpu.d[0].set_byte(state)
+    let new_state = m.cpu.d[0].word() & 0x7F
+    let scaled_state = new_state << 1
+    let scaled_state_2 = scaled_state << 1
+    m.cpu.d[0].set_word(scaled_state_2)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.flags_add(scaled_state, scaled_state)
+    m.charge(112 + 56 + 84 + 56 + 28 + 28 + 98)
+    m.jump(STATE_JUMPS.wrapping_add(sign_extended(scaled_state_2)), 0x035838)
+}

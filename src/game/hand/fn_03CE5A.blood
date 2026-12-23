@@ -1,0 +1,32 @@
+namespace game
+
+priv const FRAMES_FOR_EACH_STEP: u32 = 0x03CE78
+
+pub fn formation_clock_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03CE5A)?
+
+    let new_passed_d0 = m.cpu.d[0].word().wrapping_add(1)
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    let wide_difficulty_level = difficulty_level.to_u16()
+    let scaled_difficulty_level = wide_difficulty_level << 1
+    let entry = FRAMES_FOR_EACH_STEP.wrapping_add(sign_extended(scaled_difficulty_level))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[0].set_word(new_passed_d0)
+    m.cpu.d[2].set_long(listed.to_u32())
+    m.charge(28 + 28 + 84 + 28 + 98 + 28)
+    if new_passed_d0.to_i16() < listed.to_i16() {
+        FORMATION_CLOCK.write(mut m, new_passed_d0)
+        m.flags_add(wide_difficulty_level, wide_difficulty_level)
+        m.flags_move(new_passed_d0)
+        m.charge(70 + 84 + 112)
+        return m.rts()
+    }
+    let formation_step = FORMATION_STEP.read(mut m)
+    FORMATION_STEP.write(mut m, formation_step.wrapping_add(1))
+    FORMATION_CLOCK.write(mut m, 0)
+    m.cpu.d[0].set_long(0)
+    m.flags_add(formation_step, 1)
+    m.flags_move(0u16)
+    m.charge(56 + 28 + 112 + 84 + 112)
+    m.rts()
+}

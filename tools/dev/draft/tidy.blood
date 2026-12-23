@@ -47,18 +47,30 @@ priv fn holds_until(lines: Vec<Line>, from: u64, to: u64, value: str) -> bool {
     true
 }
 
+/// One shift by both counts, when `text` only shifts the local on and its value is a shift by a number.
+priv fn joined_shifts(text: str, local: Local) -> Option<str> {
+    let start = " = ${local.name} << "
+    let at = (try text.find(start)).ok()?
+    let parts = local.value.split(" << ")
+    if parts.len() != 2 || atom(parts[0]) != parts[0] { return .None }
+    let first = (try std.num.parse_u64_radix(parts[1], 10)).ok()?
+    let second = (try std.num.parse_u64_radix(text[at + start.len()..], 10)).ok()?
+    .Some("${text[..at]} = ${parts[0]} << ${first + second}")
+}
+
 /// The line `text` with the local replaced, if it is as easy to read.
 priv fn joined(line: Line, local: Local) -> Option<str> {
     let Line { text, depth } = line
     if text.starts_with("m.charge") || text.starts_with("m.refresh_skip") || text.starts_with("m.call") { return .None }
+    if joined_shifts(text, local) is .Some(shift) { return .Some(shift) }
     if reads_memory(local.value) || text.contains("= read_") { return .None }
     let is_last = text.ends_with(", ${local.name})") || text.starts_with("m.cpu.") && text.ends_with("(${local.name})")
     let is_whole = text.ends_with(" = ${local.name}")
     // The address in a write must be a name.
     let is_operand = !local.value.contains(" ") && !text.starts_with("write_")
     if !is_whole && !is_operand && !is_last { return .None }
-    // The sum of a name and a number would be a number that the original does not have.
-    if is_constant(local.value) && text.contains("${local.name}.wrapping_") { return .None }
+    // The sum of names and numbers would be a number that the original does not have.
+    if (is_constant(local.value) || local.value.contains(".wrapping_")) && text.contains("${local.name}.wrapping_") { return .None }
     let value = if is_last || is_whole { local.value.clone() } else { atom(local.value) }
     let result = substitute(text, local.name, value)
     if result.len() + 4 * depth > MOST_COLUMNS { .None } else { .Some(result) }
@@ -79,6 +91,39 @@ pub fn tidy(mut lines: Vec<Line>) {
         lines[first].text = text
         let _ = try lines.remove(at)
     }
+}
+
+/// `state` for `state_2` when the drafter calls several locals that, or None.
+priv fn plain_name(name: str, hints: Map<str, u64>) -> Option<str> {
+    if hints.contains(name) { return .None }
+    let end = name.len()
+    while end > 0 && std.text.is_ascii_digit(name.byte(end - 1)) { end -= 1 }
+    if end == name.len() || end < 2 || name.byte(end - 1) != '_' { return .None }
+    let plain: str = name[..end - 1].clone()
+    if hints.contains(plain) { .Some(plain) } else { .None }
+}
+
+/// Takes the numbers from the names of locals, where nothing needs the one that had the name before.
+pub fn renumber(mut lines: Vec<Line>, hints: Map<str, u64>) {
+    for at in 0..lines.len() {
+        let local = local_of(lines[at]) ?? continue
+        let plain = plain_name(local.name, hints) ?? continue
+        let is_needed = mentions(local.value, plain) > 0
+        for index in at + 1..lines.len() { is_needed = is_needed || mentions(lines[index].text, plain) > 0 }
+        if is_needed { continue }
+        for index in at..lines.len() { lines[index].text = substitute(lines[index].text, local.name, plain) }
+    }
+}
+
+test "a number stays only while the first local of the name is needed" {
+    let lines: Vec<Line> = []
+    for text in ["let x = 1", "f(x)", "let x_2 = 2", "f(x_2)", "let x_3 = 3", "f(x_2, x_3)"] {
+        lines.push(Line { depth: 1, text: text.clone() })
+    }
+    let hints: Map<str, u64> = []
+    hints.insert("x", 3)
+    renumber(mut lines, hints)
+    assert lines[3].text == "f(x)" && lines[5].text == "f(x, x_3)"
 }
 
 test "a local that is used once goes where it is used" {

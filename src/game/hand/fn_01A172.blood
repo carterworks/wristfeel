@@ -1,0 +1,40 @@
+namespace game
+
+pub fn player_frame_step_with_terrain_hold(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01A172)?
+
+    let player = m.cpu.a[0].long()
+    let state_frames = player_object_layout.STATE_FRAMES.read(mut m, player)
+    player_object_layout.STATE_FRAMES.write(mut m, player, state_frames.wrapping_add(1))
+    let frame_timer = object_slot.FRAME_TIMER.read(mut m, player)
+    object_slot.FRAME_TIMER.write(mut m, player, frame_timer.wrapping_add(1))
+    let frame_timer_2 = object_slot.FRAME_TIMER.read(mut m, player)
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, player)
+    let at_a1 = PLAYER_FRAME_DURATION_TABLE
+    let entry = at_a1.wrapping_add(sign_extended(frame_index.to_u16()))
+    let listed_player_frame_duration = read_byte(mut m, entry)
+    m.cpu.d[0].set_long(frame_index.to_u32())
+    m.cpu.d[1].set_long(frame_timer_2.to_u32())
+    m.cpu.a[1].set_long(PLAYER_FRAME_DURATION_TABLE)
+    m.flags_add(frame_timer, 1)
+    m.flags_cmp(frame_timer_2, listed_player_frame_duration)
+    m.charge(112 + 28 + 28 + 112 + 84 + 84 + 84 + 98)
+    m.sync(0x01A190)?
+    if frame_timer_2 != listed_player_frame_duration {
+        m.charge(70)
+        return player_land_on_frame_3(mut m)?
+    }
+    object_slot.FRAME_TIMER.write(mut m, player, 0)
+    let frame_index = object_slot.FRAME_INDEX.read(mut m, player)
+    object_slot.FRAME_INDEX.write(mut m, player, frame_index.wrapping_add(1))
+    let frame_index_3 = object_slot.FRAME_INDEX.read(mut m, player)
+    m.flags_add(frame_index, 1)
+    m.charge(56 + 112 + 112 + 112)
+    if frame_index_3 != 5 {
+        m.charge(70)
+        return player_land_on_frame_3(mut m)?
+    }
+    player_object_layout.ANIM_LOOKUP_BYTE.write(mut m, player, 2)
+    m.charge(56 + 112)
+    player_land_on_frame_3(mut m)?
+}

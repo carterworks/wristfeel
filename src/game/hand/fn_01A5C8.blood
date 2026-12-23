@@ -1,0 +1,142 @@
+namespace game
+
+pub fn area_push_field_force(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01A5C8)?
+
+    let player = m.cpu.a[0].long()
+    let countdown = player_object_layout.COUNTDOWN.read(mut m, player)
+    m.charge(84)
+    if countdown != 0 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    let active = area_push_field_layout.ACTIVE.read(mut m, AREA_PUSH_FIELD)
+    m.flags_move(active)
+    m.cpu.a[1].set_long(AREA_PUSH_FIELD)
+    m.charge(56 + 84 + 84)
+    if active == 0 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(56 + 28 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x01A5DE)?
+    let x = area_push_field_layout.X.read(mut m, AREA_PUSH_FIELD)
+    let y = area_push_field_layout.Y.read(mut m, AREA_PUSH_FIELD)
+    let x_2 = player_object_layout.X.read(mut m, player)
+    let new_x = x.wrapping_sub(x_2)
+    let y_2 = player_object_layout.Y.read(mut m, player)
+    let new_y = y.wrapping_sub(y_2)
+    let side = area_push_field_layout.SIDE.read(mut m, AREA_PUSH_FIELD)
+    m.flags_sub(y, y_2)
+    m.cpu.d[1].set_long(new_x.to_u32())
+    m.cpu.d[2].set_long(new_y.to_u32())
+    m.cpu.d[5].set_long(side.to_u32())
+    m.charge(28 + 28 + 84 + 84 + 84 + 84 + 28 + 84 + 70)
+    if side.to_u32() & 2 != 0 {
+        m.cpu.d[1].set_long(new_y.to_u32())
+        m.cpu.d[2].set_long(new_x.to_u32())
+        m.charge(56 + 42)
+    } else {
+        m.charge(70)
+    }
+    let right = m.cpu.d[1].word()
+    let wide_side = side.to_u32()
+    m.cpu.d[3].set_word(right)
+    m.charge(28 + 70)
+    if wide_side & 1 != 0 {
+        m.cpu.d[3].set_word(right.wrapping_add(0x0500))
+        m.flags_add(right, 0x0500)
+        m.charge(56 + 56)
+    } else {
+        m.flags_move(right)
+        m.cpu.z.set(wide_side & 1 == 0)
+        m.charge(70)
+    }
+    m.sync(0x01A60C)?
+    let right = m.cpu.d[3].word()
+    m.charge(28)
+    if right.to_i16() < 0 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    let right = m.cpu.d[3].word()
+    m.flags_cmp(right, 0x0500)
+    m.charge(56 + 56)
+    if right > 0x0500 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x01A616)?
+    let left = m.cpu.d[2].word()
+    m.cpu.d[3].set_word(left)
+    m.charge(28)
+    if left.to_i16() < 0 {
+        m.cpu.d[3].set_word(negated(left))
+        m.flags_sub(0u16, left)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let left = m.cpu.d[3].word()
+    m.charge(56)
+    if left > 0x38 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    let strength = area_push_field_layout.STRENGTH.read(mut m, AREA_PUSH_FIELD)
+    let right = m.cpu.d[1].word()
+    m.cpu.d[0].set_long(strength.to_u32())
+    m.charge(56 + 28 + 84 + 28)
+    if right.to_i16() < 0 {
+        m.cpu.d[1].set_word(negated(m.cpu.d[1].word()))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let right = m.cpu.d[1].word()
+    let new_strength = strength.wrapping_sub(right)
+    m.flags_sub(strength, right)
+    m.cpu.d[0].set_long(new_strength.to_u32())
+    m.charge(28)
+    if strength.to_i16() <= right.to_i16() {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(70 + 28 + 112)
+        return m.rts()
+    }
+    m.cpu.d[1].set_long(0)
+    m.cpu.d[2].set_long(0)
+    m.cpu.d[3].set_word(new_strength)
+    m.charge(56 + 28 + 28 + 28 + 70)
+    if side.to_u32() & 1 == 0 {
+        m.cpu.d[3].set_word(negated(new_strength))
+        m.flags_sub(0u16, new_strength)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.charge(70)
+    if side.to_u32() & 2 != 0 {
+        let strength = m.cpu.d[3].word()
+        m.cpu.d[2].set_long(strength.to_u32())
+        m.flags_move(strength)
+        m.charge(56 + 28 + 112)
+        return m.rts()
+    }
+    let strength = m.cpu.d[3].word()
+    m.cpu.d[1].set_long(strength.to_u32())
+    m.flags_move(strength)
+    m.charge(70 + 28 + 112)
+    m.rts()
+}

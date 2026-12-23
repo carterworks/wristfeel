@@ -1,0 +1,72 @@
+namespace game
+
+pub fn sound_duration_cut_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let passed_d0 = m.cpu.d[0].byte()
+    let at_a6 = m.cpu.a[6].long()
+    let duration_cut_fraction = sound_state_layout.DURATION_CUT_FRACTION.read(mut m, at_a6)
+    let new_duration_cut_fraction = duration_cut_fraction.wrapping_add(passed_d0)
+    sound_state_layout.DURATION_CUT_FRACTION.write(mut m, at_a6, new_duration_cut_fraction)
+    m.flags_add(duration_cut_fraction, passed_d0)
+    m.charge(112)
+    if new_duration_cut_fraction >= duration_cut_fraction {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_long(0x34)
+    m.cpu.d[1].set_long(9)
+    m.cpu.a[0].set_long(at_a6.wrapping_add(0x4A))
+    m.flags_move(9u32)
+    m.charge(56 + 56 + 28 + 28)
+    while true {
+        m.sync(0x0C9668)?
+        let at_a0 = m.cpu.a[0].long()
+        let rate = duration_cut_ramp_layout.RATE.read(mut m, at_a0)
+        m.charge(56)
+        if rate.to_i8() < 0 {
+            let place_2C = at_a0.wrapping_add(0x2C)
+            let byte_2C = read_byte(mut m, place_2C)
+            let new_byte_2c = byte_2C.wrapping_add(1)
+            let place_0E = at_a0.wrapping_add(0x0E)
+            let byte_0E = read_byte(mut m, place_0E)
+            m.cpu.d[2].set_byte(new_byte_2c)
+            m.charge(56 + 84 + 28 + 84)
+            if new_byte_2c < byte_0E {
+                let place_0E = at_a0.wrapping_add(0x0E)
+                let byte_0E = read_byte(mut m, place_0E)
+                write_byte(mut m, place_0E, byte_0E.wrapping_sub(new_byte_2c))
+                let value = at_a0.wrapping_add(sign_extended(m.cpu.d[0].word()))
+                let remaining = m.cpu.d[1].word().wrapping_sub(1)
+                m.flags_sub(byte_0E, new_byte_2c)
+                m.cpu.d[1].set_word(remaining)
+                m.cpu.a[0].set_long(value)
+                m.charge(70 + 112 + 56)
+                if remaining == 0xFFFF {
+                    m.charge(98)
+                    break
+                }
+                m.charge(70)
+                continue
+            }
+            let place_2C = at_a0.wrapping_add(0x2C)
+            let byte_2C = read_byte(mut m, place_2C)
+            write_byte(mut m, place_2C, byte_2C.wrapping_add(1))
+            m.flags_add(byte_2C, 1)
+            m.charge(84 + 112 + 70)
+        } else {
+            m.flags_move(rate)
+            m.charge(70)
+        }
+        let value = at_a0.wrapping_add(sign_extended(m.cpu.d[0].word()))
+        let remaining = m.cpu.d[1].word().wrapping_sub(1)
+        m.cpu.d[1].set_word(remaining)
+        m.cpu.a[0].set_long(value)
+        m.charge(56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

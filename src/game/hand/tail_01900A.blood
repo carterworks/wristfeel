@@ -1,0 +1,51 @@
+namespace game
+
+pub fn player_spin_turn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01900A)?
+    let player = m.cpu.a[0].long()
+    let player_spin_speed = PLAYER_SPIN_SPEED.read(mut m)
+    m.cpu.d[1].set_word(player_spin_speed)
+    m.charge(112)
+    if player_spin_speed.to_i16() < 0 {
+        m.cpu.d[1].set_byte(negated(player_spin_speed.to_u8()))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let low_byte_of_player_spin_speed = m.cpu.d[1].word()
+    m.charge(56)
+    if low_byte_of_player_spin_speed <= 0x0100 {
+        let passed_d5 = m.cpu.d[5].word()
+        m.charge(56 + 28)
+        if passed_d5 != 0 {
+            let player_spin_speed = read_byte(mut m, PLAYER_SPIN_SPEED.address)
+            let move_angle = player_object_layout.MOVE_ANGLE.read(mut m, player)
+            player_object_layout.MOVE_ANGLE.write(mut m, player, move_angle.wrapping_add(player_spin_speed))
+            m.cpu.d[1].set_byte(player_spin_speed)
+            m.flags_add(move_angle, player_spin_speed)
+            m.charge(70 + 112 + 112 + 112)
+            return m.rts()
+        }
+        let passed_d0 = m.cpu.d[0].byte()
+        let new_passed_d0 = passed_d0.wrapping_add(2)
+        m.cpu.d[0].set_byte(new_passed_d0)
+        m.charge(56 + 28 + 56)
+        if new_passed_d0 <= 4 {
+            PLAYER_SPIN_SPEED.write(mut m, 0)
+            m.flags_add(passed_d0, 2)
+            m.flags_move(0u16)
+            m.charge(56 + 140 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let player_spin_speed = read_byte(mut m, PLAYER_SPIN_SPEED.address)
+    let move_angle = player_object_layout.MOVE_ANGLE.read(mut m, player)
+    player_object_layout.MOVE_ANGLE.write(mut m, player, move_angle.wrapping_add(player_spin_speed))
+    m.cpu.d[1].set_byte(player_spin_speed)
+    m.flags_add(move_angle, player_spin_speed)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

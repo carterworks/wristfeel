@@ -1,0 +1,65 @@
+namespace game
+
+pub fn sound_note_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8AB8)?
+
+    let at_a5 = m.cpu.a[5].long()
+    sound_channel.HOLD.write(mut m, at_a5, 0)
+    let at_a4 = m.cpu.a[4].long()
+    let first_byte = read_byte(mut m, at_a4)
+    m.cpu.d[0].set_byte(first_byte)
+    m.charge(112 + 56 + 56)
+    if first_byte == 0xE7 {
+        sound_channel.HOLD.write(mut m, at_a5, 1)
+        m.charge(84 + 112)
+    } else {
+        m.charge(70)
+    }
+    sound_channel.SEQUENCE_POINTER.write(mut m, at_a5, at_a4)
+    let duration_reload = sound_channel.DURATION_RELOAD.read(mut m, at_a5)
+    sound_channel.DURATION.write(mut m, at_a5, duration_reload)
+    m.flags_move(duration_reload)
+    m.charge(112 + 140 + 140)
+    m.call(code.SOUND_APPLY_GATE, 0x0C8ADE)?
+    let at_a5 = m.cpu.a[5].long()
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.cpu.z.set(flags & 0x10 == 0)
+    m.charge(84)
+    if flags & 0x10 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    sound_channel.PSG_ENVELOPE_STEP.write(mut m, at_a5, 0)
+    sound_channel.PITCH_ENVELOPE_STEP.write(mut m, at_a5, 0)
+    sound_channel.PITCH_MULTIPLIER.write(mut m, at_a5, 0)
+    let modulation_control = sound_channel.MODULATION_CONTROL.read(mut m, at_a5)
+    m.flags_move(0u8)
+    m.cpu.z.set(modulation_control & 0x80 == 0)
+    m.charge(56 + 112 + 112 + 112 + 112)
+    if modulation_control & 0x80 == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x0C8AF8)?
+    let vibrato_pointer = sound_channel.VIBRATO_POINTER.read(mut m, at_a5)
+    let item = read_byte(mut m, vibrato_pointer)
+    sound_channel.VIBRATO_DELAY.write(mut m, at_a5, item)
+    let at_a0 = vibrato_pointer.wrapping_add(1)
+    let item = read_byte(mut m, at_a0)
+    sound_channel.VIBRATO_SPEED.write(mut m, at_a5, item)
+    let at_a0_2 = at_a0.wrapping_add(1)
+    let item = read_byte(mut m, at_a0_2)
+    sound_channel.VIBRATO_DELTA.write(mut m, at_a5, item)
+    let at_a0 = at_a0_2.wrapping_add(1)
+    let item = read_byte(mut m, at_a0)
+    let shifted_item = item >> 1
+    sound_channel.VIBRATO_STEP.write(mut m, at_a5, shifted_item)
+    sound_channel.VIBRATO_ACCUMULATOR.write(mut m, at_a5, 0)
+    m.cpu.d[0].set_byte(shifted_item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(1))
+    m.cpu.x.set(item & 1 != 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112 + 112 + 56 + 42 + 14 + 84 + 112 + 112)
+    m.rts()
+}

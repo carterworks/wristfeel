@@ -1,0 +1,14 @@
+namespace game
+
+pub fn segment_angle_to_object(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05443E)?
+
+    let at_a1 = m.cpu.a[1].long()
+    let x = level_object.X.read(mut m, at_a1)
+    let y = level_object.Y.read(mut m, at_a1)
+    m.cpu.d[0].set_word(x)
+    m.cpu.d[1].set_word(y)
+    m.flags_move(y)
+    m.charge(84 + 84)
+    m.jump(0x054446, 0x054442)
+}

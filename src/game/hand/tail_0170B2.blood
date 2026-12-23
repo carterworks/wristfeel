@@ -1,0 +1,64 @@
+namespace game
+
+pub fn pan_speed_approach(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0170B2)?
+    let level_pan_speed = LEVEL_PAN_SPEED.read(mut m)
+    let new_level_pan_speed = level_pan_speed.wrapping_add(0xFE00)
+    m.cpu.d[2].set_word(new_level_pan_speed)
+    m.charge(56 + 112 + 56)
+    if new_level_pan_speed.to_i16() < -0x0380 {
+        m.cpu.d[2].set_word(0xFC80)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[2].word()
+    let passed_d0 = m.cpu.d[0].word()
+    let new_passed_d0 = passed_d0.wrapping_sub(value)
+    m.cpu.d[0].set_word(new_passed_d0)
+    m.charge(28)
+    if new_passed_d0 == 0 {
+        m.flags_sub(passed_d0, value)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    if passed_d0.to_i16() >= value.to_i16() {
+        let new_passed_d0_2 = new_passed_d0.wrapping_sub(0x60)
+        m.cpu.d[0].set_word(new_passed_d0_2)
+        m.charge(56 + 56)
+        if new_passed_d0_2.to_i16() < 0 {
+            let value = m.cpu.d[2].word()
+            let at_a1 = m.cpu.a[1].long()
+            write_word(mut m, at_a1, value)
+            m.flags_sub(new_passed_d0, 0x60)
+            m.flags_move(value)
+            m.charge(70 + 56 + 112)
+            return m.rts()
+        }
+        let at_a1 = m.cpu.a[1].long()
+        let first_word = read_word(mut m, at_a1)
+        write_word(mut m, at_a1, first_word.wrapping_sub(0x60))
+        m.flags_sub(first_word, 0x60)
+        m.charge(56 + 112 + 70 + 112)
+        return m.rts()
+    }
+    let new_passed_d0_3 = new_passed_d0.wrapping_add(0x60)
+    m.cpu.d[0].set_word(new_passed_d0_3)
+    m.charge(70 + 56)
+    if new_passed_d0_3.to_i16() >= 0 {
+        let value = m.cpu.d[2].word()
+        let at_a1 = m.cpu.a[1].long()
+        write_word(mut m, at_a1, value)
+        m.flags_add(new_passed_d0, 0x60)
+        m.flags_move(value)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    let at_a1 = m.cpu.a[1].long()
+    let first_word = read_word(mut m, at_a1)
+    write_word(mut m, at_a1, first_word.wrapping_add(0x60))
+    m.flags_add(first_word, 0x60)
+    m.charge(56 + 112 + 70 + 112)
+    m.rts()
+}

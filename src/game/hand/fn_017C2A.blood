@@ -1,0 +1,42 @@
+namespace game
+
+pub fn turn_match_frames_count(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x017C2A)?
+
+    let player = m.cpu.a[0].long()
+    let turn_direction = TURN_DIRECTION.read(mut m)
+    m.cpu.d[0].set_byte(turn_direction)
+    m.charge(84)
+    if turn_direction.to_i8() < 0 {
+        m.cpu.d[0].set_byte(negated(turn_direction))
+        m.flags_sub(0u8, turn_direction)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let turn_speed_max = level_start_position_layout.TURN_SPEED_MAX.read(mut m, LEVEL_START_POSITION.address)
+    let turn_direction = m.cpu.d[0].byte()
+    m.charge(112)
+    if turn_direction != turn_speed_max {
+        let status_bits = rotating_object.STATUS_BITS.read(mut m, player)
+        rotating_object.STATUS_BITS.write(mut m, player, status_bits & 0xFB)
+        player_object_layout.DECAY_FRAMES.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 140 + 112 + 112)
+        return m.rts()
+    }
+    let decay_frames = player_object_layout.DECAY_FRAMES.read(mut m, player)
+    m.charge(56 + 112)
+    if decay_frames != 3 {
+        player_object_layout.DECAY_FRAMES.write(mut m, player, decay_frames.wrapping_add(1))
+        m.flags_add(decay_frames, 1)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let status_bits = rotating_object.STATUS_BITS.read(mut m, player)
+    rotating_object.STATUS_BITS.write(mut m, player, status_bits | 4)
+    m.flags_cmp(decay_frames, 3)
+    m.cpu.z.set(status_bits & 4 == 0)
+    m.charge(70 + 140 + 112)
+    m.rts()
+}

@@ -1,0 +1,35 @@
+namespace game
+
+pub fn player_drop_grab_when_latch_ended(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E010)?
+
+    let player = m.cpu.a[0].long()
+    let grab_kind = player_object_layout.GRAB_KIND.read(mut m, player)
+    m.flags_cmp(grab_kind, 0x0D)
+    m.charge(112)
+    if grab_kind != 0x0D {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let held_object = player_object_layout.HELD_OBJECT.read(mut m, player)
+    let at_a1 = sign_extended(held_object)
+    let substate = level_object.SUBSTATE.read(mut m, at_a1)
+    let entry = short_address(ROUTINE_11C_HELD_FLAGS.address).wrapping_add(sign_extended(substate.to_u16()))
+    let listed_routine_11c_held_flags = read_byte(mut m, entry)
+    m.flags_cmp(listed_routine_11c_held_flags, 1)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.d[1].set_byte(listed_routine_11c_held_flags)
+    m.cpu.a[1].set_long(at_a1)
+    m.cpu.a[2].set_long(short_address(ROUTINE_11C_HELD_FLAGS.address))
+    m.charge(56 + 56 + 28 + 84 + 84 + 98 + 56)
+    if listed_routine_11c_held_flags == 1 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    player_object_layout.STATE.write(mut m, player, 0)
+    player_object_layout.HELD_OBJECT.write(mut m, player, 0)
+    player_object_layout.GRAB_KIND.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 112 + 112 + 112)
+    m.rts()
+}

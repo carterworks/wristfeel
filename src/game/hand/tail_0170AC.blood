@@ -1,0 +1,10 @@
+namespace game
+
+pub fn player_face_left_and_brake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 1)
+    m.cpu.z.set(motion_flags & 1 == 0)
+    m.charge(140)
+    pan_speed_approach(mut m)?
+}

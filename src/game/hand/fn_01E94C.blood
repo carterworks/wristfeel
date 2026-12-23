@@ -1,0 +1,64 @@
+namespace game
+
+pub fn health_icon_watch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E94C)?
+
+    let player = m.cpu.a[0].long()
+    let health = player_object_layout.HEALTH.read(mut m, m.cpu.a[1].long())
+    m.cpu.d[0].set_byte(health)
+    m.charge(70 + 84)
+    if health != 0 {
+        let substate = player_object_layout.SUBSTATE.read(mut m, player)
+        m.flags_cmp(health, substate)
+        m.charge(56 + 84)
+        if health.to_i8() < substate.to_i8() {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let previous_health = health_icon_object.PREVIOUS_HEALTH.read(mut m, player)
+        m.flags_cmp(health, previous_health)
+        m.charge(56 + 84)
+        if health.to_i8() > previous_health.to_i8() {
+            let flags = object_slot.FLAGS.read(mut m, player)
+            object_slot.FLAGS.write(mut m, player, flags & 0xFB)
+            player_object_layout.STATE.write(mut m, player, 8)
+            m.flags_move(8u8)
+            m.charge(56 + 140 + 112)
+            m.sync(0x01E9DA)?
+            let x = player_object_layout.X.read(mut m, player)
+            player_object_layout.SCREEN_X.write(mut m, player, x)
+            let y = player_object_layout.Y.read(mut m, player)
+            player_object_layout.SCREEN_Y.write(mut m, player, y)
+            m.flags_move(y)
+            m.charge(140 + 140 + 84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01E9E6)
+        }
+        m.charge(70)
+    } else {
+        let substate = player_object_layout.SUBSTATE.read(mut m, player)
+        m.flags_cmp(substate, 1)
+        m.charge(70 + 112)
+        if substate != 1 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let level_end_stage = LEVEL_END_STAGE.read(mut m)
+        m.flags_cmp(level_end_stage, 1)
+        m.charge(56 + 140)
+        if level_end_stage != 1 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        player_object_layout.STATE.write(mut m, player, 0x0C)
+        m.flags_move(0x0Cu8)
+        m.charge(56 + 112 + 70)
+    }
+    m.sync(0x01E9DA)?
+    let x = player_object_layout.X.read(mut m, player)
+    player_object_layout.SCREEN_X.write(mut m, player, x)
+    let y = player_object_layout.Y.read(mut m, player)
+    player_object_layout.SCREEN_Y.write(mut m, player, y)
+    m.flags_move(y)
+    m.charge(140 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01E9E6)
+}

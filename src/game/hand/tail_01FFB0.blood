@@ -1,0 +1,13 @@
+namespace game
+
+pub fn terrain_cell_record_load(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let at_a3 = m.cpu.a[3].long()
+    let first_byte = read_byte(mut m, at_a3)
+    let place_02 = at_a3.wrapping_add(2)
+    let word_02 = read_word(mut m, place_02)
+    m.cpu.d[1].set_long(first_byte.to_u32())
+    m.cpu.d[5].set_long(word_02.to_u32())
+    m.flags_move(word_02)
+    m.charge(28 + 28 + 56 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,59 @@
+namespace game
+
+priv const PLANE_B_INDEX_STREAMS_0088B6: u32 = 0x1856B4
+priv const LEVEL_TILE_MAPPINGS: u32 = 0x188856
+
+pub fn level_palette_load(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0088B6)?
+
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    let scaled_level_data_index = level_data_index.to_u16() << 1
+    let scaled_level_data_index_2 = scaled_level_data_index << 1
+    let at_a1 = PLANE_B_INDEX_STREAMS_0088B6
+    let entry = at_a1.wrapping_add(sign_extended(scaled_level_data_index_2))
+    let listed = read_long(mut m, entry)
+    m.cpu.d[0].set_long(scaled_level_data_index_2.to_u32())
+    m.cpu.a[0].set_long(listed)
+    m.cpu.a[1].set_long(PLANE_B_TILE_INDEX_DATA)
+    m.flags_add(scaled_level_data_index, scaled_level_data_index)
+    m.charge(84 + 28 + 84 + 28 + 28 + 126 + 84 + 140)
+    m.call(code.DECOMPRESSOR_RUN, 0x0088D6)?
+    m.cpu.d[7].set_word(0xFF)
+    m.cpu.a[0].set_long(PLANE_B_TILE_INDEX_DATA)
+    m.cpu.a[1].set_long(PLANE_B_TILE_INDEX_COPY)
+    m.flags_move(0xFFu16)
+    m.charge(84 + 84 + 56)
+    while true {
+        m.sync(0x0088E6)?
+        let at_a0 = m.cpu.a[0].long()
+        let item = read_long(mut m, at_a0)
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, item)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(140)
+        if remaining != 0xFFFF {
+            m.flags_move(item)
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    let scaled_level_data_index = level_data_index.to_u16() << 1
+    let scaled_level_data_index_4 = scaled_level_data_index << 1
+    let at_a1 = LEVEL_TILE_MAPPINGS
+    let entry = at_a1.wrapping_add(sign_extended(scaled_level_data_index_4))
+    let listed = read_long(mut m, entry)
+    m.cpu.d[0].set_long(scaled_level_data_index_4.to_u32())
+    m.cpu.a[1].set_long(listed)
+    m.cpu.a[2].set_long(short_address(LEVEL_SPRITE_MAPPING_BUFFER))
+    m.flags_add(scaled_level_data_index, scaled_level_data_index)
+    m.charge(84 + 28 + 84 + 28 + 28 + 126 + 56 + 140)
+    m.call(code.SPRITE_MAPPING_EXPAND, 0x00890A)?
+    m.charge(112)
+    m.rts()
+}

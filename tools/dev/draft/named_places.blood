@@ -5,10 +5,18 @@ namespace dev.draft
 /// What any object in a slot has.
 const OBJECT_FIELDS: [str; 2] = ["object_slot", "level_object"]
 const PLAYER_FIELDS: str = "player_object_layout"
-const SOUND_FIELDS: str = "sound_channel"
+/// What the sound driver keeps the addresses of in a5 and a6.
+const CHANNEL_FIELDS: str = "sound_channel"
+const DRIVER_FIELDS: str = "sound_state_layout"
+/// The code that scrolls the planes keeps the address of the camera in a1.
+const CAMERA_FIELDS: str = "camera_block"
+const PLANE_CODE_START: i64 = 0x00_70C4
+const PLANE_CODE_END: i64 = 0x00_7700
 const PLAYER_CODE_START: i64 = 0x01_4E00
 const PLAYER_CODE_END: i64 = 0x01_FC00
 const SOUND_CODE_START: i64 = 0x0C_8000
+/// Code this near to where a field is used is probably of the same kind of object.
+const NEAR_BYTES: i64 = 0x800
 /// How the name of a structure ends when it is that of one variable.
 const LAYOUT: str = "_layout"
 
@@ -28,6 +36,8 @@ priv struct Rank { is_elsewhere: bool, fit: u64, distance: i64, index: u64 }
 pub struct Scope { pub start: i64, pub end: i64 }
 
 pub fn Scope.is_player(scope: Scope) -> bool { scope.start >= PLAYER_CODE_START && scope.start < PLAYER_CODE_END }
+
+pub fn Scope.is_sound(scope: Scope) -> bool { scope.start >= SOUND_CODE_START }
 
 priv fn Scope.distance(scope: Scope, address: i64) -> i64 {
     if address < scope.start { scope.start - address } else { std.num.max(address - scope.end, 0) }
@@ -84,6 +94,12 @@ priv fn constant(place: dev.names.Named) -> str {
     "${std.text.upper(place.name)}${if place.is_value { ".address" } else { "" }}"
 }
 
+/// Where the variable is that this constant names.
+pub fn NamedPlaces.address_of(places: NamedPlaces, name: str) -> Option<u32> {
+    for place in places.all { if place.kind == .Variable && constant(place) == name { return .Some(place.start.to_u32()) } }
+    .None
+}
+
 /// The field of `structure` at `offset`: one value of `size` bytes, or anything if that is None.
 priv fn NamedPlaces.field_of(places: NamedPlaces, structure: str, offset: u64, size: Option<u8>) -> Option<str> {
     for place in places.all {
@@ -123,8 +139,17 @@ pub fn NamedPlaces.ram(places: NamedPlaces, scope: Scope, address: u32, size: Op
     .At(Address { name: constant(place), offset })
 }
 
-/// The best name for the field at `offset` of what the address register `register` points at, and whether it is a
-/// value of `size` bytes. `base` is the constant that the register holds, if it holds one.
+pub enum Field {
+    /// Name.read(mut m, base)
+    Value(str)
+    /// Name.of(base), for a value of another size.
+    Part(str)
+    /// base + Name
+    Offset(str)
+}
+
+/// The best name for the `size` bytes at `offset` of what the address register `register` points at. `base` is the
+/// constant that the register holds, if it holds one.
 pub fn NamedPlaces.field(
     places: NamedPlaces,
     scope: Scope,
@@ -132,17 +157,21 @@ pub fn NamedPlaces.field(
     base: str,
     offset: u64,
     size: u8,
-) -> Option<(str, bool)> {
-    let best: Option<(Rank, bool)> = .None
+) -> Option<Field> {
+    let best: Option<Rank> = .None
     let of_base = "${std.text.ascii_lower_str(base)}$LAYOUT"
-    let is_object = register == 0 || register == 1 || register == 5
+    let is_sound = scope.is_sound()
+    let is_camera = register == 1 && scope.start >= PLANE_CODE_START && scope.start < PLANE_CODE_END
+    let is_object = !is_sound && !is_camera && (register == 0 || register == 1 || register == 5)
     for index in 0..places.all.len() {
         let place = places.all[index]
         if place.kind != .Field || place.start != offset { continue }
         let is_value = place.is_value && place.bytes == .Some(size.to_u64())
         let known: u64 = if place.group == of_base {
             0
-        } else if register == 5 && scope.start >= SOUND_CODE_START && place.group == SOUND_FIELDS {
+        } else if is_sound && (register == 5 && place.group == CHANNEL_FIELDS || register == 6 && place.group == DRIVER_FIELDS) {
+            1
+        } else if is_camera && place.group == CAMERA_FIELDS {
             1
         } else if register == 0 && scope.is_player() && place.group == PLAYER_FIELDS {
             1
@@ -151,11 +180,19 @@ pub fn NamedPlaces.field(
         }
         let rank = places.rank(scope, index, known + (if is_value { 0 } else { 8 }))
         if known <= 1 { rank.is_elsewhere = false }
-        if rank.is_elsewhere && !is_object { continue }
-        if best is .Some((other, _)) && other <= rank { continue }
-        best = .Some((rank, is_value))
+        let is_general = OBJECT_FIELDS.find_index({ name => name == place.group }).is_some()
+        let is_near = place.group.contains("object") && rank.distance <= NEAR_BYTES
+        if rank.is_elsewhere && !(is_object && (is_general || is_near)) { continue }
+        // What stands in a table is no object.
+        if base is "object" | "player" && known > 1 && !place.group.contains("object") { continue }
+        // At its start most things have something else than an object has.
+        if (rank.is_elsewhere || is_sound && known > 1) && offset == 0 && register != 0 { continue }
+        if best is .Some(other) && other <= rank { continue }
+        best = .Some(rank)
     }
-    let (rank, is_value) = best?
+    let rank = best?
     let place = places.all[rank.index]
-    .Some(("${place.group}.${std.text.upper(place.name)}", is_value))
+    let name = "${place.group}.${std.text.upper(place.name)}"
+    if !place.is_value { return .Some(.Offset(name)) }
+    .Some(if place.bytes == .Some(size.to_u64()) { .Value(name) } else { .Part(name) })
 }

@@ -1,0 +1,14 @@
+namespace game
+
+pub fn sprite_records_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054774)?
+
+    m.charge(126)
+    m.call(code.SPRITE_RECORDS_ALLOC, 0x054778)?
+    m.charge(126)
+    m.call(code.SPRITE_RECORDS_UPDATE, 0x05477C)?
+    m.charge(140)
+    m.call(code.SPRITE_ATTRIBUTES_BUILD, 0x054782)?
+    m.charge(112)
+    m.rts()
+}

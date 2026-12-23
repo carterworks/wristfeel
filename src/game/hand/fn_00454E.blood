@@ -1,0 +1,22 @@
+namespace game
+
+pub fn pad_decode_extra_buttons(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00454E)?
+
+    let pad_button_mapping = PAD_BUTTON_MAPPING.read(mut m)
+    let scaled_pad_button_mapping = pad_button_mapping.to_u16() << 1
+    let scaled_pad_button_mapping_2 = scaled_pad_button_mapping << 1
+    let target = code.PAD_EXTRA_BUTTONS_COPY.wrapping_add(sign_extended(scaled_pad_button_mapping_2))
+    m.cpu.d[2].set_long(scaled_pad_button_mapping_2.to_u32())
+    m.cpu.d[6].set_long(0)
+    m.flags_add(scaled_pad_button_mapping, scaled_pad_button_mapping)
+    m.charge(28 + 84 + 28 + 28 + 28 + 154)
+    m.call(target, 0x00455E)?
+    let new_left_in_d1 = m.cpu.d[1].word() & 0x8F8F
+    let new_left_in_d6 = m.cpu.d[6].word() | new_left_in_d1
+    m.cpu.d[1].set_word(new_left_in_d6)
+    m.cpu.d[6].set_word(new_left_in_d6)
+    m.flags_move(new_left_in_d6)
+    m.charge(56 + 28 + 28 + 112)
+    m.rts()
+}

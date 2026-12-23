@@ -1,0 +1,40 @@
+namespace game
+
+pub fn mark_hit_sprite_entries(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    m.cpu.d[7].set_long(5)
+    m.cpu.a[1].set_long(short_address(OBJECT_PAIR_POSITION.address))
+    m.cpu.a[2].set_long(short_address(SPRITE_ENTRY_FLAGS.address))
+    m.flags_add(substate, 4)
+    m.flags_move(5u32)
+    m.charge(112 + 56 + 56 + 28)
+    while true {
+        m.sync(0x047BCA)?
+        let at_a1 = m.cpu.a[1].long()
+        let first_byte = read_byte(mut m, at_a1)
+        m.flags_move(first_byte)
+        m.charge(56)
+        if first_byte != 0 {
+            let at_a2 = m.cpu.a[2].long()
+            write_byte(mut m, at_a2, 2)
+            m.flags_move(2u8)
+            m.charge(56 + 84)
+        } else {
+            m.charge(70)
+        }
+        let at_a2 = m.cpu.a[2].long()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+        m.cpu.a[2].set_long(at_a2.wrapping_add(1))
+        m.charge(84 + 84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    mark_sprite_entries_when_all_clear(mut m)?
+}

@@ -1,0 +1,42 @@
+namespace game
+
+pub fn load_pointer_pair(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03CE4A)?
+
+    let object = m.cpu.a[0].long()
+    PLAYER_NEAR_DISABLED.write(mut m, 1)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(70 + 112 + 112)
+    if touch_flags & 1 == 0 {
+        let countdown = object_slot.COUNTDOWN.read(mut m, object)
+        object_slot.STATE.write(mut m, object, countdown)
+        let next_object_pointer_pair = NEXT_OBJECT_POINTER_PAIR.read(mut m)
+        OBJECT_POINTER_PAIR.write(mut m, next_object_pointer_pair)
+        FORMATION_ORDER.write(mut m, 0xFFFF)
+        m.cpu.d[0].set_long(next_object_pointer_pair)
+        m.flags_move(0xFFFFu16)
+        m.charge(70 + 140 + 112 + 112 + 112 + 70)
+        return m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D514)
+    }
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 5)
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(56 + 112 + 196 + 140)
+    m.call(code.PLAYER_INTERACTION_CHECK, 0x03D4E2)?
+    let object = m.cpu.a[0].long()
+    let health = routine_5d8_object.HEALTH.read(mut m, object)
+    let shown_health = routine_5d8_object.SHOWN_HEALTH.read(mut m, object)
+    m.flags_cmp(health, shown_health)
+    m.cpu.d[0].set_byte(health)
+    m.charge(84 + 84)
+    if health == shown_health {
+        m.charge(70 + 70)
+        return m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D4FC)
+    }
+    routine_5d8_object.SHOWN_HEALTH.write(mut m, object, health)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 0x0E)
+    m.flags_move(0x0Eu8)
+    m.charge(56 + 84 + 112 + 112 + 70)
+    m.jump(code.OBJECT_PAIR_POSITION_PUBLISH, 0x03D4FC)
+}

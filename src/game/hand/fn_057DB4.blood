@@ -1,0 +1,95 @@
+namespace game
+
+pub fn level_object_slot_11_follow_leader(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057DB4)?
+
+    let object = m.cpu.a[0].long()
+    let leader = level_object_slot_11_object.LEADER.read(mut m, object)
+    let at_a6 = sign_extended(leader)
+    let mirror_mode = part_frame_offset_row.MIRROR_MODE.read(mut m, at_a6)
+    m.cpu.d[0].set_long(mirror_mode.to_u32())
+    m.cpu.a[6].set_long(at_a6)
+    m.flags_move(mirror_mode)
+    m.charge(70 + 84 + 28 + 84)
+    m.sync(0x057E08)?
+    let part = level_object_slot_11_object.PART.read(mut m, object)
+    let scaled_mirror_mode = mirror_mode.to_u16() << 2
+    let multiply_clocks = 7 * mulu_extra_cycles(0x28)
+    let product = part.to_u32() * 0x28
+    let wide_product = product.to_u16()
+    let new_mirror_mode = scaled_mirror_mode.wrapping_add(wide_product)
+    let at_a1 = LEVEL_OBJECT_SLOT_11_PART_OFFSET_TABLE.wrapping_add(sign_extended(new_mirror_mode))
+    let item = read_byte(mut m, at_a1)
+    m.flags_add(scaled_mirror_mode, wide_product)
+    m.flags_move(item)
+    m.cpu.d[0].set_long(new_mirror_mode.to_u32())
+    m.cpu.d[5].set_byte(item)
+    m.cpu.d[6].set_long(product)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(1))
+    m.charge(84 + 28 + 28 + 294 + multiply_clocks + 28 + 84 + 56)
+    if item.to_i8() < 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x057E1E)?
+    let at_a1_2 = at_a1.wrapping_add(1)
+    let item_2 = read_byte(mut m, at_a1_2)
+    let at_a1 = at_a1_2.wrapping_add(1)
+    let item_3 = read_byte(mut m, at_a1)
+    let at_a1_3 = at_a1.wrapping_add(1)
+    let item_4 = read_byte(mut m, at_a1_3)
+    let extended_item = item_3.to_i8().to_u16()
+    let place_20 = at_a6.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    let new_item = item_2.to_i8().to_u16().wrapping_add(word_20)
+    m.cpu.d[3].set_word(new_item)
+    m.cpu.d[4].set_word(extended_item)
+    m.cpu.d[6].set_byte(item_4)
+    m.cpu.a[1].set_long(at_a1_3.wrapping_add(1))
+    m.charge(56 + 56 + 56 + 28 + 28 + 84 + 56)
+    if extended_item != 0xFF80 {
+        m.charge(70)
+        return part_place_and_draw(mut m)?
+    }
+    m.charge(56 + 56)
+    if item_4 == 2 {
+        let drop_offset = level_object_slot_11_object.DROP_OFFSET.read(mut m, object)
+        let new_drop_offset = drop_offset.wrapping_add(2)
+        m.cpu.d[4].set_word(new_drop_offset)
+        m.charge(70 + 84 + 28 + 56)
+        if new_drop_offset.to_i16() > 0x20 {
+            m.cpu.d[4].set_word(0x20)
+            m.charge(56 + 56)
+        } else {
+            m.charge(70)
+        }
+        level_object_slot_11_object.DROP_OFFSET.write(mut m, object, m.cpu.d[4].word())
+        m.cpu.d[4].set_word(m.cpu.d[4].word().wrapping_add(0x10))
+        m.charge(84 + 56)
+        return part_place_and_draw(mut m)?
+    }
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let negative_camera_y = negated(camera_y)
+    let new_camera_y = negative_camera_y.wrapping_add(0x0140)
+    m.cpu.d[4].set_word(new_camera_y)
+    m.flags_add(negative_camera_y, 0x0140)
+    m.charge(56 + 84 + 28 + 56 + 70)
+    m.sync(0x057E60)?
+    level_object.X.write(mut m, object, new_item)
+    level_object.Y.write(mut m, object, new_camera_y)
+    object_slot.FRAME.write(mut m, object, item)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0x7F)
+    m.flags_move(item_4)
+    m.charge(84 + 84 + 84 + 140 + 28)
+    if item_4 == 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x057E7C)
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 0x80)
+    m.cpu.z.set(flags & 0x80 == 0)
+    m.charge(56 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x057E7C)
+}

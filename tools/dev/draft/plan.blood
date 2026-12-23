@@ -4,7 +4,7 @@ namespace dev.draft
 
 const HAND_WRITTEN: str = "src/game/hand"
 const REPLACEMENTS: str = "src/game/replacements.txt"
-/// Shared code of fewer instructions is written where it is used.
+/// Shared code of fewer steps is written where it is used.
 const LEAST_SHARED: u64 = 3
 /// How often code that a draft has twice may move to a file of its own before the drafter gives up.
 const MOST_ROUNDS: u64 = 12
@@ -55,6 +55,16 @@ priv fn asks_for_flags(leaf: dev.verify.Leaf, start: i64) -> bool {
     false
 }
 
+/// How many steps the instructions from `start` on are: one for each, and for each register of a list.
+priv fn Area.size_from(area: Area, start: i64) -> u64 {
+    let size: u64 = 0
+    for address in area.reach(start, []).items_view() {
+        let insn = area.leaf.insn(address)
+        size += if insn.op == .Movem { dev.verify.listed_registers(insn).len() } else { 1 }
+    }
+    size
+}
+
 priv fn Drafter.owners_of(drafter: Drafter, address: i64) -> Vec<i64> { drafter.owners.get_cloned(address) ?? [] }
 
 /// Where code that other functions have too starts in this one, each with a file of its own.
@@ -71,7 +81,7 @@ priv fn Drafter.tails(drafter: Drafter, leaf: dev.verify.Leaf) -> Set<i64> {
         let owners = drafter.owners_of(address)
         let is_start = leaf.predecessors(address).view_of().any({ from => drafter.owners_of(from) != owners })
         if owners.len() < 2 || !is_start || whole.is_in_loop(address) && whole.loop_at(address).is_none() { continue }
-        if whole.reach(address, []).len() >= LEAST_SHARED && !asks_for_flags(leaf, address) { tails.insert(address) }
+        if whole.size_from(address) >= LEAST_SHARED && !asks_for_flags(leaf, address) { tails.insert(address) }
     }
     tails
 }
@@ -108,7 +118,7 @@ priv fn Drafter.write(
         for address in writer.times.keys_view() {
             if (writer.times.get_cloned(address) ?? 0) < 2 || address == start { continue }
             if area.is_in_loop(address) || asks_for_flags(leaf, address) { continue }
-            let size = area.reach(address, []).len()
+            let size = area.size_from(address)
             if size > LEAST_SHARED && (twice is .None || twice is .Some(known) && known < (size, address)) {
                 twice = .Some((size, address))
             }
@@ -118,6 +128,7 @@ priv fn Drafter.write(
             continue
         }
         tidy(mut writer.lines)
+        renumber(mut writer.lines, writer.names)
         return (file_text(writer, name), writer.used.clone())
     }
     fail dev.Failure { message: "too much code would be there twice" }

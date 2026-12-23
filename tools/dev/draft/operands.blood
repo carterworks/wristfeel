@@ -28,6 +28,15 @@ priv fn hint_of(name: str) -> str {
     std.text.ascii_lower_str(parts[parts.len() - 1])
 }
 
+/// What to call an entry of the table at `base`: `scene_text` in SCENE_TEXT_TABLE.
+priv fn entry_hint(base: str) -> str {
+    let table = base.replace("short_address(", "").replace(")", "")
+    if !is_constant(table) || table.starts_with("TABLE_") { return "listed" }
+    let name = hint_of(table)
+    if name.ends_with("_table") { name = name[..name.len() - "_table".len()].clone() }
+    "listed_$name"
+}
+
 priv fn field(size: u8, name: str, base: str) -> Access {
     Access {
         read: Value { text: "$name.read(mut m, $base)", size, is_fixed: false },
@@ -41,7 +50,7 @@ priv fn Writer.at_address(mut writer: Writer, address: u32, size: u8) -> Access 
     if address < RAM_START {
         if writer.places.rom(address.to_i64()) is .Some(name) { return raw(size, name, hint_of(name)) }
         let table = Value { text: writer.constant("DATA", address), size: 4 }
-        return raw(size, writer.bind("data", table).text, "value")
+        return raw(size, writer.bind("data", table).text, "data_${part(size)}")
     }
     match writer.places.ram(writer.scope, address, .Some(size)) {
         .Variable(name) => Access {
@@ -53,7 +62,8 @@ priv fn Writer.at_address(mut writer: Writer, address: u32, size: u8) -> Access 
         .At(Address { name, offset }) => {
             if offset == 0 { return raw(size, name, hint_of(name)) }
             let place = Value { text: "$name + ${number_text(offset)}", size: 4 }
-            raw(size, writer.bind("${hint_of(name)}_place", place).text, "value")
+            let hint = "${hint_of(name)}_${translator.hex(offset.to_i64(), 2)}"
+            raw(size, writer.bind("${hint_of(name)}_place", place).text, hint)
         }
     }
 }
@@ -62,17 +72,31 @@ priv fn Writer.at_offset(mut writer: Writer, register: u8, offset: i32, size: u8
     if offset < 0 {
         let base = writer.pointer(register)
         let place = Value { text: "$base.wrapping_sub(${number_text((0 - offset).to_u32())})", size: 4 }
-        return raw(size, writer.bind("place_before", place).text, "value")
+        return raw(size, writer.bind("place_before", place).text, "${part(size)}_before")
     }
     let base = writer.base(register)
-    let found = writer.places.field(writer.scope, register, base, offset.to_u64(), size)
-    if found is .Some((name, is_value)) {
-        return if is_value { field(size, name, base) } else { raw(size, "$name.of($base)", hint_of(name)) }
+    if writer.places.address_of(base) is .Some(start) {
+        let address = start + offset.to_u32()
+        let is_inside = if writer.places.ram(writer.scope, address, .Some(size)) is .At(Address { name, .. }) {
+            name == base
+        } else {
+            false
+        }
+        if !is_inside { return writer.at_address(address, size) }
     }
-    if offset == 0 { return raw(size, base, "value") }
+    let found = writer.places.field(writer.scope, register, base, offset.to_u64(), size)
+    if found is .Some(found) {
+        return match found {
+            .Value(name) => field(size, name, base),
+            .Part(name) => raw(size, "$name.of($base)", hint_of(name)),
+            .Offset(name) => raw(size, "$base.wrapping_add($name)", hint_of(name)),
+        }
+    }
+    if offset == 0 { return raw(size, base, "first_${part(size)}") }
     let base = writer.pointer(register)
     let place = Value { text: "$base.wrapping_add(${number_text(offset.to_u32())})", size: 4 }
-    raw(size, writer.bind("place_${translator.hex(offset.to_i64(), 2)}", place).text, "value")
+    let digits = translator.hex(offset.to_i64(), 2)
+    raw(size, writer.bind("place_$digits", place).text, "${part(size)}_$digits")
 }
 
 /// The word or long that an indexed operand adds.
@@ -97,10 +121,18 @@ pub fn Writer.access(mut writer: Writer, operand: translator.EA, size: u8) -> Ac
                 base = after.text.clone()
             }
             writer.set_register(operand.reg + 8, after)
-            raw(size, base, "value")
+            raw(size, base, if operand.reg == 7 { "saved" } else { "item" })
         }
-        .Index => raw(size, writer.bind("entry", writer.indexed(operand)).text, "value"),
-        .Pcindex => raw(size, writer.bind("entry", writer.table_entry(operand)).text, "value"),
+        .Index => {
+            let hint = entry_hint(writer.register(operand.reg + 8, 4).text)
+            raw(size, writer.bind("entry", writer.indexed(operand)).text, hint)
+        }
+        .Pcindex => {
+            let entry = writer.table_entry(operand)
+            let table: str = entry.text.split(".wrapping_add(")[0]
+            let hint = entry_hint(table)
+            raw(size, writer.bind("entry", entry).text, hint)
+        }
         .Dreg | .Areg | .Imm => fail dev.Failure { message: "no place in memory" },
     }
 }
@@ -147,7 +179,7 @@ pub fn Writer.read(mut writer: Writer, operand: translator.EA, size: u8) -> Valu
         .Imm => Value.of_number(operand.value, size),
         _ => {
             let Access { read, hint, .. } = writer.access(operand, size)?
-            writer.bind(hint, read)
+            writer.load(read, hint)
         }
     }
 }

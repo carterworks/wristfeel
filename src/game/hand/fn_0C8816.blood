@@ -1,0 +1,190 @@
+namespace game
+
+pub fn sound_tick_channels(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8816)?
+
+    let at_a6 = m.cpu.a[6].long()
+    sound_state_layout.CHANNEL_GROUP.write(mut m, at_a6, 0)
+    sound_state_layout.MUTE_FLAGS.write(mut m, at_a6, 0x80)
+    m.cpu.d[7].set_long(1)
+    m.cpu.a[5].set_long(at_a6.wrapping_add(0x4A))
+    m.flags_move(1u32)
+    m.charge(112 + 56 + 112 + 28)
+    while true {
+        m.sync(0x0C8826)?
+        let flags = sound_channel.FLAGS.read(mut m, m.cpu.a[5].long())
+        m.flags_move(flags)
+        m.charge(56)
+        if flags.to_i8() < 0 {
+            m.charge(56 + 126)
+            m.call(code.SOUND_PCM_CHANNEL_TICK, 0x0C882E)?
+        } else {
+            m.charge(70)
+        }
+        let at_a5 = m.cpu.a[5].long()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[5].set_long(at_a5.wrapping_add(0x34))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    sound_state_layout.MUTE_FLAGS.write(mut m, m.cpu.a[6].long(), 0)
+    m.cpu.d[7].set_long(4)
+    m.flags_move(4u32)
+    m.charge(112 + 28)
+    while true {
+        m.sync(0x0C883C)?
+        let flags = sound_channel.FLAGS.read(mut m, m.cpu.a[5].long())
+        m.flags_move(flags)
+        m.charge(56)
+        if flags.to_i8() < 0 {
+            m.charge(56 + 126)
+            m.call(code.SOUND_FM_CHANNEL_TICK, 0x0C8844)?
+        } else {
+            m.charge(70)
+        }
+        let at_a5 = m.cpu.a[5].long()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[5].set_long(at_a5.wrapping_add(0x34))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[7].set_long(2)
+    m.flags_move(2u32)
+    m.charge(28)
+    while true {
+        m.sync(0x0C884E)?
+        let flags = sound_channel.FLAGS.read(mut m, m.cpu.a[5].long())
+        m.flags_move(flags)
+        m.charge(56)
+        if flags.to_i8() < 0 {
+            m.charge(56 + 126)
+            m.call(code.SOUND_PSG_CHANNEL_TICK, 0x0C8856)?
+        } else {
+            m.charge(70)
+        }
+        let at_a5 = m.cpu.a[5].long()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[5].set_long(at_a5.wrapping_add(0x34))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    sound_state_layout.CHANNEL_GROUP.write(mut m, m.cpu.a[6].long(), 0x80)
+    m.cpu.d[7].set_long(2)
+    m.flags_move(2u32)
+    m.charge(112 + 28)
+    while true {
+        m.sync(0x0C8866)?
+        let flags = sound_channel.FLAGS.read(mut m, m.cpu.a[5].long())
+        m.flags_move(flags)
+        m.charge(56)
+        if flags.to_i8() < 0 {
+            m.charge(56 + 126)
+            m.call(code.SOUND_FM_CHANNEL_TICK, 0x0C886E)?
+        } else {
+            m.charge(70)
+        }
+        let at_a5 = m.cpu.a[5].long()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[5].set_long(at_a5.wrapping_add(0x34))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[7].set_long(2)
+    m.flags_move(2u32)
+    m.charge(28)
+    while true {
+        m.sync(0x0C8878)?
+        let flags = sound_channel.FLAGS.read(mut m, m.cpu.a[5].long())
+        m.flags_move(flags)
+        m.charge(56)
+        if flags.to_i8() < 0 {
+            m.charge(56 + 126)
+            m.call(code.SOUND_PSG_CHANNEL_TICK, 0x0C8880)?
+        } else {
+            m.charge(70)
+        }
+        let at_a5 = m.cpu.a[5].long()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[5].set_long(at_a5.wrapping_add(0x34))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    sound_state_layout.CHANNEL_GROUP.write(mut m, m.cpu.a[6].long(), 0x40)
+    m.cpu.d[7].set_long(1)
+    m.flags_move(1u32)
+    m.charge(112 + 28)
+    while true {
+        m.sync(0x0C8890)?
+        let at_a5 = m.cpu.a[5].long()
+        let flags = sound_channel.FLAGS.read(mut m, at_a5)
+        m.flags_move(flags)
+        m.charge(56)
+        if flags.to_i8() < 0 {
+            let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, at_a5)
+            m.flags_move(channel_register)
+            m.charge(56 + 84)
+            if channel_register.to_i8() < 0 {
+                m.charge(70 + 126)
+                m.call(code.SOUND_PSG_CHANNEL_TICK, 0x0C88A4)?
+                let at_a5_2 = m.cpu.a[5].long()
+                let remaining = m.cpu.d[7].word().wrapping_sub(1)
+                m.cpu.d[7].set_word(remaining)
+                m.cpu.a[5].set_long(at_a5_2.wrapping_add(0x34))
+                m.charge(84)
+                if remaining == 0xFFFF {
+                    m.charge(98)
+                    break
+                }
+                m.charge(70)
+                continue
+            }
+            m.charge(56 + 126)
+            m.call(code.SOUND_FM_CHANNEL_TICK, 0x0C889E)?
+            m.charge(70)
+        } else {
+            m.charge(70)
+        }
+        let at_a5 = m.cpu.a[5].long()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[5].set_long(at_a5.wrapping_add(0x34))
+        m.charge(84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

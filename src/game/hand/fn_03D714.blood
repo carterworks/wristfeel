@@ -1,0 +1,18 @@
+namespace game
+
+pub fn object_pair_position_publish(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D714)?
+
+    m.charge(126)
+    m.call(code.ROUTINE_5DC_HOLD_FORMATION, 0x03D718)?
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    write_word(mut m, OBJECT_PAIR_POSITION.address, x)
+    let y = level_object.Y.read(mut m, object)
+    let object_pair_position_place = OBJECT_PAIR_POSITION.address + 2
+    write_word(mut m, object_pair_position_place, y)
+    m.cpu.d[0].set_word(y)
+    m.flags_move(y)
+    m.charge(84 + 84 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03D728)
+}

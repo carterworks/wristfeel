@@ -1,0 +1,51 @@
+namespace game
+
+priv const LINK_SCRIPT: u32 = 0x1F700C
+
+pub fn object_spawn_link_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03CE16)?
+
+    let object = m.cpu.a[0].long()
+    let wide_object = object.to_u16()
+    SPAWN_SOURCE_OBJECT.write(mut m, wide_object)
+    m.flags_move(wide_object)
+    m.charge(70 + 84)
+    m.sync(0x03CE82)?
+    level_object.STATE.write(mut m, object, 1)
+    write_word(mut m, HINT_DMA_BLOCK.address, 0)
+    let hint_dma_block_place = HINT_DMA_BLOCK.address + 2
+    write_word(mut m, hint_dma_block_place, 0)
+    object_slot.SCRIPT.write(mut m, object, LINK_SCRIPT)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
+    object_slot.LAYER.write(mut m, object, 5)
+    object_slot.STEP_OFFSET.write(mut m, object, 0x19)
+    write_word(mut m, routine_5d8_object.HEALTH.of(object), 0x0505)
+    m.flags_add(tile_base, 0x6000)
+    m.flags_move(0x0505u16)
+    m.charge(112 + 112 + 112 + 168 + 140 + 140 + 112 + 112 + 112)
+    m.sync(0x03CEBA)?
+    object_slot.FRAME.write(mut m, object, 0)
+    routine_5a8_object.TRAIL_SLOT.write(mut m, object, 9)
+    m.flags_move(9u16)
+    m.charge(112 + 112)
+    m.sync(0x03CEC6)?
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
+    write_word(mut m, ANCHOR_X_FIXED.address, 0x0270)
+    write_word(mut m, ANCHOR_Y_FIXED.address, 0x50)
+    write_word(mut m, PLAYER_NEAR.address, 0)
+    FORMATION_STEP.write(mut m, 0)
+    let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x0F
+    write_byte(mut m, decompressor_saved_context_place, 0)
+    let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 6
+    write_word(mut m, decompressor_saved_context_place, 0)
+    OBJECT_EVENT_UNREAD_FLAG.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(140 + 112 + 112 + 112 + 112 + 112 + 112 + 112 + 126)
+    m.call(0x03D7E0, 0x03CEFA)?
+    m.charge(112)
+    m.rts()
+}

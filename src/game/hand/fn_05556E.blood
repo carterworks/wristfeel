@@ -1,0 +1,12 @@
+namespace game
+
+pub fn palette_blend_colors(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05556E)?
+
+    let new_passed_d1 = m.cpu.d[1].word() & 0xFF
+    m.cpu.d[0].set_long(0x0Fu16.wrapping_sub(new_passed_d1).to_u32())
+    m.cpu.d[1].set_word(new_passed_d1)
+    m.flags_sub(0x0Fu16, new_passed_d1)
+    m.charge(28 + 56 + 28)
+    palette_blend_steps(mut m)?
+}

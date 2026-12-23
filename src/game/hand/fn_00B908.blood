@@ -1,0 +1,65 @@
+namespace game
+
+pub fn camera_update_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B908)?
+
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags & 0xFD)
+    m.cpu.z.set(scene_flags & 2 == 0)
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    m.charge(56 + 140)
+    if scene_flags & 2 != 0 {
+        m.refresh_skip(56 + 140 + 84 + 112)
+        let player_object_place = PLAYER_OBJECT + 0x20
+        let player_object_20 = read_long(mut m, player_object_place)
+        let next = short_address(player_object_layout.X.of(PLAYER_OBJECT)).wrapping_add(4)
+        let saved = read_long(mut m, next)
+        let state = player_object_layout.STATE.read(mut m, PLAYER_OBJECT)
+        m.cpu.d[3].set_byte(state)
+        let new_state = m.cpu.d[3].word() & 0x7F
+        let low_byte_of_state = new_state.to_u8()
+        m.flags_cmp(low_byte_of_state, 7)
+        m.cpu.d[1].set_long(player_object_20)
+        m.cpu.d[2].set_long(saved)
+        m.cpu.d[3].set_word(new_state)
+        m.charge(84 + 112 + 112 + 84 + 56 + 56)
+        if low_byte_of_state == 7 {
+            m.charge(56)
+            m.sync(0x00B92A)?
+            let spawn_screen_x = SPAWN_SCREEN_X.read(mut m)
+            let spawn_screen_y = SPAWN_SCREEN_Y.read(mut m)
+            let wide_spawn_screen_x = sign_extended(spawn_screen_x)
+            let wide_spawn_screen_y = sign_extended(spawn_screen_y)
+            CAMERA_DEAD_ZONE_LEFT.write(mut m, 0x88)
+            CAMERA_DEAD_ZONE_RIGHT.write(mut m, 0xB8)
+            CAMERA_DEAD_ZONE_TOP.write(mut m, 0x68)
+            CAMERA_DEAD_ZONE_BOTTOM.write(mut m, 0x88)
+            m.cpu.d[1].set_long(wide_spawn_screen_x << 16 | wide_spawn_screen_x >> 16)
+            m.cpu.d[2].set_long(wide_spawn_screen_y << 16 | wide_spawn_screen_y >> 16)
+            m.flags_move(0x88u16)
+            m.charge(28 + 28 + 56 + 112 + 28 + 28 + 112 + 112 + 112 + 112 + 126)
+            m.call(code.CAMERA_FOLLOW_DEAD_ZONE, 0x00B954)?
+            CAMERA_DEAD_ZONE_LEFT.write(mut m, 0x80)
+            CAMERA_DEAD_ZONE_RIGHT.write(mut m, 0xC0)
+            CAMERA_DEAD_ZONE_TOP.write(mut m, 0x60)
+            CAMERA_DEAD_ZONE_BOTTOM.write(mut m, 0x90)
+            m.flags_move(0x90u16)
+            m.charge(112 + 112 + 112 + 112 + 70)
+        } else {
+            m.charge(70 + 126)
+            m.call(code.CAMERA_FOLLOW_DEAD_ZONE, 0x00B972)?
+        }
+        m.charge(126)
+        m.call(code.CAMERA_ADVANCE, 0x00B976)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(0x00B9D0, 0x00B97A)?
+    m.cpu.d[0].set_word(0xC000)
+    m.cpu.a[3].set_long(short_address(PLANE_A_ROW_REQUEST))
+    m.cpu.a[4].set_long(short_address(PLANE_A_COLUMN_REQUEST))
+    m.flags_move(0xC000u16)
+    m.charge(56 + 56 + 56 + 84)
+    m.jump(code.PLANE_SCROLL_UPDATE, 0x00B986)
+}

@@ -1,0 +1,77 @@
+namespace game
+
+priv const PAIR_ANIMATIONS_02D272: u32 = 0x02DAA2
+
+pub fn object_pair_store_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02D272)?
+
+    let object = m.cpu.a[0].long()
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a1 = sign_extended(sprite_record)
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, at_a1)
+    m.flags_move(contact_countdown)
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(70 + 84 + 84)
+    if contact_countdown.to_i8() <= 0 {
+        m.cpu.a[1].set_long(PAIR_ANIMATIONS_02D272)
+        m.charge(70 + 84 + 84)
+        return m.jump(code.OBJECT_ANIM_UPDATE, 0x02D37A)
+    }
+    m.charge(84)
+    m.sync(0x02D2F6)?
+    let x = level_object.X.read(mut m, at_a1)
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, at_a1)
+    level_object.Y.write(mut m, object, y)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
+    m.flags_move(y)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(140 + 140 + 140)
+    if state & 0x80 == 0 {
+        object_slot.ANIMATION.write(mut m, object, 2)
+        object_slot.LAYER.write(mut m, object, 6)
+        let wide_object = object.to_u16()
+        let next_object_pointer_pair_place = NEXT_OBJECT_POINTER_PAIR.address + 2
+        write_word(mut m, next_object_pointer_pair_place, wide_object)
+        m.flags_move(wide_object)
+        m.charge(56 + 112 + 112 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x02D326)?
+    m.cpu.a[1].set_long(PAIR_ANIMATIONS_02D272)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x02D332)?
+    m.charge(140)
+    m.call(code.LAYOUT_REGION_OFF_SCREEN, 0x02D338)?
+    let object = m.cpu.a[0].long()
+    if !m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let x = level_object.X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, y)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, object, y.wrapping_add(8))
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(0xFFD8))
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 3)
+    m.cpu.d[0].set_word(0x0C)
+    m.flags_add(x, 0xFFD8)
+    m.flags_move(0x0Cu16)
+    m.charge(56 + 140 + 140 + 112 + 140 + 112 + 56 + 140)
+    m.call(0x02D196, 0x02D360)?
+    let object = m.cpu.a[0].long()
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    level_object.X.write(mut m, object, velocity_x)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    level_object.Y.write(mut m, object, velocity_y)
+    m.flags_move(velocity_y)
+    m.charge(140 + 140 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x02D36C)
+}

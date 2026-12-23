@@ -1,0 +1,150 @@
+namespace game
+
+pub fn palette_blend_steps(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    while true {
+        m.sync(0x055576)?
+        let at_a4 = m.cpu.a[4].long()
+        let item = read_word(mut m, at_a4)
+        let at_a3 = m.cpu.a[3].long()
+        let item_2 = read_word(mut m, at_a3)
+        let scaled_passed_d0 = m.cpu.d[0].word() << 8
+        let scaled_passed_d1 = m.cpu.d[1].word() << 8
+        let new_item = item & 0x0E00
+        let new_item_2 = item_2 & 0x0E00
+        m.cpu.d[0].set_word(scaled_passed_d0)
+        m.cpu.d[1].set_word(scaled_passed_d1)
+        m.cpu.d[2].set_word(item)
+        m.cpu.d[3].set_word(item_2)
+        m.cpu.d[4].set_word(new_item)
+        m.cpu.d[5].set_word(new_item_2)
+        m.cpu.a[3].set_long(at_a3.wrapping_add(2))
+        m.cpu.a[4].set_long(at_a4.wrapping_add(2))
+        m.charge(56 + 56 + 42 + 112 + 42 + 112 + 28 + 28 + 56 + 56 + 28)
+        if new_item.to_i16() < new_item_2.to_i16() {
+            let new_item_3 = new_item_2.wrapping_sub(new_item)
+            let new_item_4 = new_item_3.wrapping_sub(scaled_passed_d1)
+            m.cpu.d[5].set_word(new_item_4)
+            m.charge(56 + 28 + 28)
+            if new_item_4.to_i16() < 0 {
+                m.cpu.d[5].set_long(0)
+                m.charge(56 + 28)
+            } else {
+                m.charge(70)
+            }
+            let value = m.cpu.d[5].word()
+            m.cpu.d[4].set_word(new_item.wrapping_add(value))
+            m.flags_add(new_item, value)
+            m.charge(28 + 70)
+        } else {
+            let new_item_6 = new_item.wrapping_sub(new_item_2)
+            let new_item = new_item_6.wrapping_sub(scaled_passed_d0)
+            m.cpu.d[4].set_word(new_item)
+            m.charge(70 + 28 + 28)
+            if new_item.to_i16() < 0 {
+                m.cpu.d[4].set_long(0)
+                m.charge(56 + 28)
+            } else {
+                m.charge(70)
+            }
+            let value = m.cpu.d[4].word()
+            m.cpu.d[4].set_word(value.wrapping_add(new_item_2))
+            m.flags_add(value, new_item_2)
+            m.charge(28)
+        }
+        m.sync(0x0555A4)?
+        let value = m.cpu.d[4].word()
+        let place_before = m.cpu.a[7].long().wrapping_sub(2)
+        write_word(mut m, place_before, value)
+        let shifted_passed_d0 = scaled_passed_d0 >> 4
+        let shifted_passed_d1 = scaled_passed_d1 >> 4
+        let new_item = item & 0xE0
+        let new_item_9 = item_2 & 0xE0
+        m.cpu.x.set(scaled_passed_d1 >> 3 & 1 != 0)
+        m.flags_cmp(new_item, new_item_9)
+        m.cpu.d[0].set_word(shifted_passed_d0)
+        m.cpu.d[1].set_word(shifted_passed_d1)
+        m.cpu.d[4].set_word(new_item)
+        m.cpu.d[5].set_word(new_item_9)
+        m.cpu.a[7].set_long(place_before)
+        m.charge(56 + 42 + 56 + 42 + 56 + 28 + 28 + 56 + 56 + 28)
+        if new_item.to_i16() >= new_item_9.to_i16() {
+            m.charge(70)
+            return m.jump(0x0555C6, 0x0555B8)
+        }
+        m.charge(56)
+        m.sync(0x0555BA)?
+        let new_item_10 = new_item_9.wrapping_sub(new_item)
+        let new_item_11 = new_item_10.wrapping_sub(shifted_passed_d1)
+        m.cpu.d[5].set_word(new_item_11)
+        m.charge(28 + 28)
+        if new_item_11.to_i16() < 0 {
+            m.cpu.d[5].set_long(0)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let new_item_12 = new_item.wrapping_add(m.cpu.d[5].word())
+        let shifted_passed_d0_2 = shifted_passed_d0 >> 4
+        let shifted_passed_d1_2 = shifted_passed_d1 >> 4
+        let new_item = item & 0x0E
+        let new_item_14 = item_2 & 0x0E
+        m.cpu.d[0].set_word(shifted_passed_d0_2)
+        m.cpu.d[1].set_word(shifted_passed_d1_2)
+        m.cpu.d[4].set_word(new_item_12)
+        m.cpu.d[5].set_word(new_item)
+        m.cpu.d[6].set_word(new_item_14)
+        m.charge(28 + 70 + 42 + 56 + 42 + 56 + 28 + 28 + 56 + 56 + 28)
+        if new_item.to_i16() < new_item_14.to_i16() {
+            let new_item_15 = new_item_14.wrapping_sub(new_item)
+            let new_item_16 = new_item_15.wrapping_sub(shifted_passed_d1_2)
+            m.cpu.d[6].set_word(new_item_16)
+            m.charge(56 + 28 + 28)
+            if new_item_16.to_i16() < 0 {
+                m.cpu.d[6].set_long(0)
+                m.charge(56 + 28)
+            } else {
+                m.charge(70)
+            }
+            let value = m.cpu.d[6].word()
+            m.cpu.d[5].set_word(new_item.wrapping_add(value))
+            m.flags_add(new_item, value)
+            m.charge(28 + 70)
+        } else {
+            let new_item_18 = new_item.wrapping_sub(new_item_14)
+            let new_item = new_item_18.wrapping_sub(shifted_passed_d0_2)
+            m.cpu.d[5].set_word(new_item)
+            m.charge(70 + 28 + 28)
+            if new_item.to_i16() < 0 {
+                m.cpu.d[5].set_long(0)
+                m.charge(56 + 28)
+            } else {
+                m.charge(70)
+            }
+            let value = m.cpu.d[5].word()
+            m.cpu.d[5].set_word(value.wrapping_add(new_item_14))
+            m.flags_add(value, new_item_14)
+            m.charge(28)
+        }
+        m.sync(0x0555FA)?
+        let new_item = new_item_12 | m.cpu.d[5].word()
+        let saved = read_word(mut m, place_before)
+        let new_item_21 = new_item | saved
+        let at_a1 = m.cpu.a[1].long()
+        write_word(mut m, at_a1, new_item_21)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(new_item_21)
+        m.cpu.d[4].set_word(new_item_21)
+        m.cpu.d[6].set_word(saved)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.cpu.a[7].set_long(place_before.wrapping_add(2))
+        m.charge(28 + 56 + 28 + 56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

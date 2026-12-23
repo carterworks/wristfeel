@@ -1,0 +1,35 @@
+namespace game
+
+pub fn player_in_alcove_flag(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011F8A)?
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+    object_slot.FLAGS.write(mut m, PLAYER_OBJECT, flags & 0xEF)
+    m.flags_cmp(x, 0x1110)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(56 + 84 + 84 + 140 + 56)
+    if x.to_i16() < 0x1110 {
+        m.charge(70)
+        return scene_parts_in_view_draw(mut m)?
+    }
+    m.flags_cmp(x, 0x11C0)
+    m.charge(56 + 56)
+    if x.to_i16() > 0x11C0 {
+        m.charge(70)
+        return scene_parts_in_view_draw(mut m)?
+    }
+    m.flags_cmp(y, 0x0270)
+    m.charge(56 + 56)
+    if y.to_i16() < 0x0270 {
+        m.charge(70)
+        return scene_parts_in_view_draw(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, PLAYER_OBJECT)
+    object_slot.FLAGS.write(mut m, PLAYER_OBJECT, flags | 0x10)
+    m.cpu.z.set(flags & 0x10 == 0)
+    m.charge(56 + 140)
+    scene_parts_in_view_draw(mut m)?
+}

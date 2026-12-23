@@ -1,0 +1,56 @@
+namespace game
+
+pub fn area_push_field_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011C74)?
+
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    m.cpu.d[0].set_word(player_area_index)
+    m.cpu.a[1].set_long(AREA_PUSH_FIELD)
+    m.charge(84 + 84 + 56)
+    if player_area_index != 0x0A {
+        m.charge(56 + 56)
+        if player_area_index != 5 {
+            area_push_field_layout.PERIOD.write(mut m, AREA_PUSH_FIELD, 0)
+            m.flags_move(0u16)
+            m.charge(56 + 112 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    let entry = short_address(AREA_STATE_FLAGS).wrapping_add(sign_extended(player_area_index))
+    let listed_area_state_flags = read_byte(mut m, entry)
+    m.flags_move(listed_area_state_flags)
+    m.cpu.d[1].set_byte(listed_area_state_flags)
+    m.cpu.a[2].set_long(short_address(AREA_STATE_FLAGS))
+    m.charge(56 + 98)
+    if listed_area_state_flags == 0 {
+        area_push_field_layout.PERIOD.write(mut m, AREA_PUSH_FIELD, 0)
+        m.flags_move(0u16)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x011CA4)?
+    area_push_field_layout.SIDE.write(mut m, AREA_PUSH_FIELD, 0)
+    area_push_field_layout.STRENGTH.write(mut m, AREA_PUSH_FIELD, 0)
+    area_push_field_layout.TIMER.write(mut m, AREA_PUSH_FIELD, 0)
+    area_push_field_layout.ACTIVE.write(mut m, AREA_PUSH_FIELD, 0)
+    area_push_field_layout.PERIOD.write(mut m, AREA_PUSH_FIELD, 0xF0)
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    m.cpu.d[0].set_long(0)
+    m.charge(28 + 84 + 84 + 84 + 84 + 112 + 112)
+    if player_area_index.to_i16() <= 5 {
+        area_push_field_layout.X.write(mut m, AREA_PUSH_FIELD, 0x09F0)
+        area_push_field_layout.Y.write(mut m, AREA_PUSH_FIELD, 0x0380)
+        m.flags_move(0x0380u16)
+        m.charge(56 + 112 + 112 + 112)
+        return m.rts()
+    }
+    area_push_field_layout.X.write(mut m, AREA_PUSH_FIELD, 0x1170)
+    area_push_field_layout.Y.write(mut m, AREA_PUSH_FIELD, 0x0380)
+    m.flags_move(0x0380u16)
+    m.charge(70 + 112 + 112 + 112)
+    m.rts()
+}

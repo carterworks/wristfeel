@@ -145,6 +145,9 @@ priv fn known_after(before: State, after: Vec<State>, mixes_flags: bool) -> Stat
         if !is_kept { state.registers[place] = Held {} }
     }
     if mixes_flags { state.flags = Flags {} }
+    state.reads.retain { read => after.view_of().all({ other =>
+        other.reads.view_of().any({ found => found.text == read.text && found.value.same(read.value) })
+    }) }
     state.since = .None
     if !after.is_empty() && after[0].since is .Some(first) {
         let is_same = after.view_of().all({ other => other.since is .Some(since) && same_clocks(since, first) })

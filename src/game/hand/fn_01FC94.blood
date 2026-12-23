@@ -1,0 +1,72 @@
+namespace game
+
+priv const TILE_HEIGHT_OFFSETS_01FC94: u32 = 0x01F3FA
+
+pub fn tilemap_lookup(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01FC94)?
+
+    let plane_tile_flags = PLANE_TILE_FLAGS.read(mut m)
+    m.cpu.a[1].set_long(plane_tile_flags)
+    m.charge(112 + 140)
+    m.call(code.LEVEL_BLOCK_CELL_ADDRESS, 0x01FC9E)?
+    let at_a1 = m.cpu.a[1].long()
+    let terrain_class = read_word(mut m, terrain_probe_hit.TERRAIN_CLASS.of(at_a1))
+    let bit = m.cpu.d[7].byte() & 31
+    let mask = 1u32 << bit
+    m.cpu.d[0].set_word(terrain_class)
+    let terrain_class_2 = m.cpu.d[0].long()
+    m.charge(56 + 42)
+    if terrain_class_2 & mask != 0 {
+        let new_terrain_class = terrain_class & 0x01FF
+        m.cpu.d[0].set_word(new_terrain_class)
+        m.charge(56 + 56)
+        if new_terrain_class == 0 {
+            m.cpu.d[0].set_long(0)
+            m.cpu.d[3].set_long(1)
+            m.flags_move(1u32)
+            m.charge(70 + 28 + 28 + 112)
+            return m.rts()
+        }
+        let scaled_terrain_class = new_terrain_class << 1
+        let entry = short_address(TILEMAP_TILE_ATTRIBUTES).wrapping_add(sign_extended(scaled_terrain_class))
+        let listed_tilemap_tile_attributes = read_word(mut m, entry)
+        let at_a3 = m.cpu.a[3].long()
+        terrain_probe_hit.TILE_ATTRIBUTES.write(mut m, at_a3, listed_tilemap_tile_attributes)
+        let tilemap_base = TILEMAP_BASE.read(mut m)
+        let entry = tilemap_base.wrapping_add(sign_extended(new_terrain_class))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_byte(listed)
+        m.cpu.d[3].set_word(scaled_terrain_class)
+        m.cpu.a[1].set_long(tilemap_base)
+        m.flags_add(new_terrain_class, new_terrain_class)
+        m.flags_move(listed)
+        m.charge(56 + 28 + 28 + 56 + 154 + 112 + 98)
+        m.sync(0x01FCC0)?
+        terrain_probe_hit.TILE.write(mut m, at_a3, listed)
+        let new_listed = m.cpu.d[0].word() & 0xFF
+        let at_a1 = TILE_TERRAIN_CLASS_TABLE
+        let entry = at_a1.wrapping_add(sign_extended(new_listed))
+        let listed_tile_terrain_class = read_byte(mut m, entry)
+        terrain_probe_hit.TERRAIN_CLASS.write(mut m, at_a3, listed_tile_terrain_class)
+        let scaled_listed = new_listed << 4
+        let new_left_in_d1 = m.cpu.d[1].word() & 0x0F
+        let new_left_in_d1_2 = new_left_in_d1.wrapping_add(scaled_listed)
+        let at_a1 = TILE_HEIGHT_OFFSETS_01FC94
+        let entry = at_a1.wrapping_add(sign_extended(new_left_in_d1_2))
+        let listed = read_byte(mut m, entry)
+        m.cpu.d[0].set_word(scaled_listed)
+        let extended_listed = listed.to_i8().to_u16()
+        m.cpu.d[0].set_word(extended_listed)
+        m.cpu.d[3].set_word(new_left_in_d1_2)
+        m.cpu.a[1].set_long(at_a1)
+        m.flags_add(new_left_in_d1, scaled_listed)
+        m.flags_move(extended_listed)
+        m.charge(84 + 56 + 56 + 126 + 42 + 56 + 28 + 56 + 28 + 56 + 98 + 28 + 112)
+        return m.rts()
+    }
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[3].set_long(1)
+    m.flags_move(1u32)
+    m.charge(70 + 28 + 28 + 112)
+    m.rts()
+}

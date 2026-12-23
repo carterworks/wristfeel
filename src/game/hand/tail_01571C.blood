@@ -1,0 +1,17 @@
+namespace game
+
+pub fn player_terrain_hold_airborne(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    player_object_layout.TERRAIN.write(mut m, player, 3)
+    let terrain_hold_frames = player_object_layout.TERRAIN_HOLD_FRAMES.read(mut m, player)
+    m.charge(112 + 84)
+    if terrain_hold_frames == 0 {
+        m.flags_move(terrain_hold_frames)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    player_object_layout.TERRAIN_HOLD_FRAMES.write(mut m, player, terrain_hold_frames.wrapping_sub(1))
+    m.flags_sub(terrain_hold_frames, 1)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,53 @@
+namespace game
+
+pub fn palette_cycle_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x013A8A)?
+
+    let palette_cycle_offset = PALETTE_CYCLE_OFFSET.read(mut m)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let low_byte_of_frame_counter = frame_counter.to_u8()
+    m.cpu.d[0].set_word(frame_counter)
+    m.cpu.d[0].set_byte(low_byte_of_frame_counter.wrapping_add(1))
+    let new_low_byte_of_frame_counter = m.cpu.d[0].word() & 7
+    m.flags_add(low_byte_of_frame_counter, 1)
+    m.flags_move(new_low_byte_of_frame_counter)
+    m.cpu.d[0].set_word(new_low_byte_of_frame_counter)
+    m.cpu.d[1].set_long(palette_cycle_offset.to_u32())
+    m.charge(28 + 84 + 84 + 28 + 56)
+    if new_low_byte_of_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let palette_cycle_mode = PALETTE_CYCLE_MODE.read(mut m)
+    m.charge(56 + 112)
+    if palette_cycle_mode != 1 {
+        m.charge(56)
+        if palette_cycle_mode.to_i8() <= 1 {
+            m.flags_cmp(palette_cycle_mode, 1)
+            m.charge(56 + 112)
+            return m.rts()
+        }
+        let entry = PALETTE_CYCLE_COLOUR7_TABLE.wrapping_add(sign_extended(palette_cycle_offset.to_u16()))
+        let listed_palette_cycle_colour7 = read_word(mut m, entry)
+        let at_a1 = short_address(palette_saved_copy_layout.LINE3_COLOUR7.of(PALETTE_SAVED_COPY))
+        write_word(mut m, at_a1, listed_palette_cycle_colour7)
+        m.cpu.a[1].set_long(at_a1)
+        m.charge(70 + 56 + 126)
+    } else {
+        let entry = PALETTE_CYCLE_COLOUR15_TABLE.wrapping_add(sign_extended(palette_cycle_offset.to_u16()))
+        let listed_palette_cycle_colour15 = read_word(mut m, entry)
+        let at_a1 = short_address(PALETTE_SAVED_COPY).wrapping_add(0x7E)
+        write_word(mut m, at_a1, listed_palette_cycle_colour15)
+        m.cpu.a[1].set_long(at_a1)
+        m.charge(70 + 56 + 126 + 70)
+    }
+    let wide_palette_cycle_offset = palette_cycle_offset.to_u16()
+    let new_palette_cycle_offset = wide_palette_cycle_offset.wrapping_add(2) & 0x0E
+    let low_byte_of_palette_cycle_offset = new_palette_cycle_offset.to_u8()
+    PALETTE_CYCLE_OFFSET.write(mut m, low_byte_of_palette_cycle_offset)
+    m.cpu.d[1].set_long(new_palette_cycle_offset.to_u32())
+    m.flags_add(wide_palette_cycle_offset, 2)
+    m.flags_move(low_byte_of_palette_cycle_offset)
+    m.charge(28 + 56 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,28 @@
+namespace game
+
+pub fn level_scene_script_c(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00E8D4)?
+
+    m.charge(140)
+    m.call(code.OBJECT_UPDATE_GROUPS, 0x00E8DA)?
+    m.charge(126)
+    m.call(code.LEVEL_SCENE_SCRIPT_D, 0x00E8DE)?
+    m.cpu.a[0].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_UPDATE_LIST, 0x00E8E8)?
+    m.charge(126)
+    m.call(code.OBJECT_DRAW_PHASE, 0x00E8EC)?
+    m.charge(140)
+    m.call(code.SPRITE_TABLE_BUILD_FROM_OBJECTS, 0x00E8F2)?
+    let scene_id = SCENE_ID.read(mut m)
+    m.flags_cmp(scene_id, 0x0C)
+    m.charge(112)
+    if scene_id != 0x0C {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.SPRITE_FRAME_UPDATE, 0x00E900)?
+    m.charge(112)
+    m.rts()
+}

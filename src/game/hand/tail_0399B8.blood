@@ -1,0 +1,30 @@
+namespace game
+
+pub fn leader_part_spring_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0399B8)?
+    let object = m.cpu.a[0].long()
+    object_slot.TIMER_LIMIT.write(mut m, object, m.cpu.d[4].word())
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let new_passed_d6 = m.cpu.d[6].word() ^ countdown
+    m.cpu.d[0].set_word(new_passed_d6)
+    m.cpu.d[2].set_word(countdown)
+    m.charge(84 + 84 + 28 + 28)
+    if new_passed_d6.to_i16() < 0 {
+        m.cpu.d[6].set_word(m.cpu.d[6].word() << 2)
+        m.charge(56 + 42 + 28)
+    } else {
+        m.charge(70)
+    }
+    let new_countdown = countdown.wrapping_add(m.cpu.d[6].word())
+    object_slot.COUNTDOWN.write(mut m, object, new_countdown)
+    let scaled_countdown = new_countdown.to_i16().to_u32() << 8
+    let position_y = object_slot.POSITION_Y.read(mut m, object)
+    let new_position_y = position_y.wrapping_add(scaled_countdown)
+    object_slot.POSITION_Y.write(mut m, object, new_position_y)
+    m.cpu.d[2].set_long(scaled_countdown)
+    m.cpu.d[4].set_long(new_position_y)
+    m.flags_add(position_y, scaled_countdown)
+    m.flags_move(new_position_y)
+    m.charge(28 + 84 + 28 + 56 + 112 + 112 + 56 + 112 + 112)
+    m.rts()
+}

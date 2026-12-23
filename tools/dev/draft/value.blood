@@ -10,6 +10,8 @@ pub struct Value {
     pub is_fixed: bool = true
     /// The narrower value it was made from.
     pub low: Option<Low> = .None
+    /// What to call it, when its text does not say.
+    pub origin: Option<str> = .None
 }
 
 pub struct Low { pub text: str, pub size: u8, pub is_zero_extended: bool }
@@ -90,6 +92,40 @@ pub fn substitute(text: str, name: str, value: str) -> str {
     result
 }
 
+/// What the names of values made from others start with.
+const PREFIXES: [str; 6] = ["new_", "scaled_", "shifted_", "extended_", "negative_", "wide_"]
+
+/// The word that the name of a value made from this one should have: `state` for `new_state_2.to_u16()`.
+pub fn Value.subject(value: Value) -> Option<str> {
+    if value.origin.is_some() { return value.origin.clone() }
+    let name = value.text.clone()
+    if name.starts_with("sign_extended(") { name = name["sign_extended(".len()..].clone() }
+    if (try name.find(".to_")) is .Ok(end) { name = name[..end].clone() }
+    while name.ends_with(")") { name = name[..name.len() - 1].clone() }
+    while name.starts_with("(") { name = name[1..].clone() }
+    if !is_name(name) { return .None }
+    let end = name.len()
+    while end > 0 && std.text.is_ascii_digit(name.byte(end - 1)) { end -= 1 }
+    // The number that tells locals apart is no part of the name.
+    if end < name.len() && end > 1 && name.byte(end - 1) == '_' { name = name[..end - 1].clone() }
+    for prefix in PREFIXES { if name.starts_with(prefix) { name = name[prefix.len()..].clone() } }
+    if name is "value" | "shifted" | "extended" { .None } else { .Some(std.text.ascii_lower_str(name)) }
+}
+
+/// A name for what `prefix` says was done to this value.
+pub fn Value.derived(value: Value, prefix: str) -> str {
+    if value.subject() is .Some(name) { return "${prefix}_$name" }
+    if prefix == "new" { "new_value" } else { prefix.clone() }
+}
+
+/// A name for the value itself.
+pub fn Value.hint(value: Value) -> str {
+    let name = value.subject() ?? return "value"
+    if value.origin.is_some() { return name }
+    if value.text.contains(".to_u8()") { return "low_byte_of_$name" }
+    if value.text.contains(".to_u") || value.text.contains("sign_extended(") { "wide_$name" } else { name }
+}
+
 pub fn Value.of_number(number: u32, size: u8) -> Value {
     let number = number & mask_of(size)
     Value { text: number_text(number), size, number: .Some(number) }
@@ -107,13 +143,14 @@ pub fn Value.cast(value: Value, size: u8) -> Value {
     if value.size == size { return value.clone() }
     if value.number is .Some(number) { return Value.of_number(number, size) }
     let is_fixed = value.is_fixed
+    let origin = value.origin.clone()
     if size < value.size && value.low is .Some(low) {
-        if low.size == size { return Value { text: low.text.clone(), size, is_fixed } }
-        return Value { text: "${atom(low.text)}.to_u${bits_of(size)}()", size, is_fixed }
+        if low.size == size { return Value { text: low.text.clone(), size, is_fixed, origin } }
+        return Value { text: "${atom(low.text)}.to_u${bits_of(size)}()", size, is_fixed, origin }
     }
     let low: Option<Low> = .None
     if size > value.size { low = .Some(Low { text: value.text.clone(), size: value.size, is_zero_extended: true }) }
-    Value { text: "${atom(value.text)}.to_u${bits_of(size)}()", size, is_fixed, low }
+    Value { text: "${atom(value.text)}.to_u${bits_of(size)}()", size, is_fixed, low, origin }
 }
 
 /// As a long whose high word repeats the sign of this word.
@@ -144,4 +181,12 @@ test "values keep their meaning when their size changes" {
     let minus = Value.of_number(0xFFF0, 2)
     assert minus.text == "0xFFF0" && minus.signed() == "-0x10" && minus.sign_extended().text == "0xFFFF_FFF0"
     assert substitute("a.b + b + bb", "b", "(1)") == "a.b + (1) + bb" && mentions("a.b + b + bb", "b") == 1
+}
+
+test "a value is named after what it is made from" {
+    let value = Value { text: "new_scene_id_2.to_u16()", size: 2 }
+    assert value.derived("scaled") == "scaled_scene_id" && value.hint() == "wide_scene_id"
+    let register = Value { text: "m.cpu.d[1].word()", size: 2, origin: .Some("frame") }
+    assert register.hint() == "frame" && register.derived("new") == "new_frame"
+    assert (Value { text: "a + b", size: 4 }).derived("new") == "new_value"
 }

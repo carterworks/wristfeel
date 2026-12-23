@@ -1,0 +1,13 @@
+namespace game
+
+pub fn sprite_overlap_answer_y(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let sprite_screen_y = read_byte(mut m, SPRITE_SCREEN_Y.address)
+    let sprite_screen_y_place = SPRITE_SCREEN_Y.address + 2
+    let sprite_screen_y_02 = read_word(mut m, sprite_screen_y_place)
+    m.cpu.d[0].set_byte(sprite_screen_y)
+    m.cpu.d[5].set_word(sprite_screen_y_02)
+    m.cpu.d[6].set_long(1)
+    m.flags_move(sprite_screen_y_02)
+    m.charge(28 + 84 + 84 + 112)
+    m.rts()
+}
