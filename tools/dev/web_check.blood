@@ -149,7 +149,8 @@ priv fn button(name: str) -> str { "document.querySelector('button[aria-label=\"
 
 priv fn open_page(mut browser: dev.browser.Browser, base: str) needs { std.sys.Clock } fails { dev.Failure } {
     browser.go("$base/")?
-    browser.wait_for("the page", "window.__stats", 20)?
+    // web/isolate.js loads the page again when the host did not isolate it.
+    browser.wait_for("the isolated page", "window.crossOriginIsolated && window.__stats", 20)?
 }
 
 priv fn expect(what: str, holds: bool) fails { dev.Failure } {
