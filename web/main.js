@@ -337,6 +337,10 @@ function listen() {
   window.addEventListener("pointerdown", () => running && startSound());
 }
 
+const sharesMemory = shareMemory();
+// This clears the message, so it comes before the page takes any file.
+if (sharesMemory && !testMode) await idle("");
+
 window.__stats = () => ({
   frame: Atomics.load(control, W.FRAME),
   pad: Atomics.load(control, W.LAST_PAD),
@@ -355,11 +359,10 @@ async function fetched(url) {
   return answer.blob();
 }
 
-if (shareMemory()) {
+if (sharesMemory) {
   createWorker();
   listen();
   requestAnimationFrame(tick);
-  if (!testMode) await idle("");
   if (romUrl) {
     try {
       if (movieUrl) movieText = await (await fetched(movieUrl)).text();
