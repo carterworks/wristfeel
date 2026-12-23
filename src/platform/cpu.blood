@@ -79,6 +79,9 @@ pub extern service Game {
     /// Lets the machine catch up before the instruction at `pc`. Returns whether an interrupt handler dropped the
     /// caller's return address, so that the caller must return at once.
     fn catch_up(mut m: Machine, pc: u32) -> i32 = "m68k_sync"
+    /// Runs the function at the program counter, whose return address was just pushed. Returns whether it, or an
+    /// interrupt handler, dropped that address, so that the caller must return at once.
+    fn call(mut m: Machine, return_to: u32) -> i32 = "m68k_call"
     fn stop_at_divide(mut m: Machine, pc: u32) = "game_divide_by_zero"
     fn read_device_byte(mut m: Machine, address: u32) -> u8 = "io_read8"
     fn read_device_word(mut m: Machine, address: u32) -> u16 = "io_read16"
@@ -146,6 +149,15 @@ pub fn Machine.jump(mut m: Machine, target: u32, from: u32) -> Exit {
     m.cpu.jump_from = from
     m.cpu.jump_kind = 'j'
     Exit { is_jump: true }
+}
+
+/// Calls the function at `target`, which goes on at the original's instruction at `return_to`. It may change every
+/// register, the flags and RAM. Clocks charged before it are over when it starts, as at a sync point.
+@inline
+pub fn Machine.call(mut m: Machine, target: u32, return_to: u32) needs { Game } fails { Dropped } {
+    m.push(return_to)
+    m.cpu.pc = target & ADDRESS_BITS
+    if Game.call(mut m, return_to) != 0 { fail Dropped {} }
 }
 
 /// The status register.

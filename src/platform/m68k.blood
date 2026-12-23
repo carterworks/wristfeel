@@ -78,6 +78,20 @@ pub fn catch_up(mut m: game.Machine, pc: u32) -> i32
     0
 }
 
+/// Goes on until the callee comes back to `return_to`, as the translated calls do.
+@c_fn("m68k_call")
+pub fn call(mut m: game.Machine, return_to: u32) -> i32 needs { Code } {
+    let return_slot = m.cpu.a[7].long() & game.ADDRESS_BITS
+    m.cpu.jump_from = m.cpu.instruction
+    m.cpu.jump_kind = 'c'
+    Code.jump(mut m)
+    while target(m) != return_to & game.ADDRESS_BITS {
+        if m.cpu.a[7].long() & game.ADDRESS_BITS > return_slot || Code.resume(mut m) == 0 { return 1 }
+    }
+    m.settle_pending()
+    0
+}
+
 priv fn enter_interrupt(mut m: game.Machine, return_to: u32, is_inside_instruction: bool) needs { game.Game } {
     let level = m.cpu.irq
     let status = m.status()

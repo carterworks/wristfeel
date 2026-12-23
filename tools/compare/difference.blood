@@ -6,7 +6,7 @@ pub const LONGEST_WAIT: i64 = 1120
 
 /// A sync point, or the end when there is no index.
 @derive(Copy)
-pub struct Moment { pub index: Option<u64>, pub pc: u32 }
+pub struct Moment { pub index: Option<u64>, pub pc: u32, pub kind: u32 = 0 }
 
 pub enum Difference {
     SyncAddress { at: Moment, rewrite: u32 }
@@ -31,6 +31,8 @@ pub fn long_wait(original: Run) -> Option<Difference> {
     let count = original.sync_count
     if count == 0 { return .Some(.MissingSync(Moment { index: .Some(0), pc: 0 })) }
     for index in 1..count {
+        // The callee's own sync points are between these two.
+        if original.syncs[index].kind == IS_RETURN { continue }
         let clocks = original.syncs[index].cpu.cycles - original.syncs[index - 1].cpu.cycles
         let found = wait(original.syncs[index - 1].pc, original.syncs[index].pc, clocks)
         if found is .Some(_) { return found }
@@ -48,10 +50,14 @@ pub fn difference(original: Run, rewrite: Run, start: Fill) -> Option<Difference
     if rewrite.has_extra_read { .Some(.ExtraRead(rewrite.extra_read)) } else { .None }
 }
 
+priv fn Run.moment(run: Run, index: u64) -> Moment {
+    Moment { index: .Some(index), pc: run.syncs[index].pc, kind: run.syncs[index].kind }
+}
+
 priv fn sync_difference(original: Run, rewrite: Run) -> Option<Difference> {
     for index in 0..std.num.min(original.sync_count, rewrite.sync_count) {
-        let at = Moment { index: .Some(index), pc: original.syncs[index].pc }
-        if at.pc != rewrite.syncs[index].pc {
+        let at = original.moment(index)
+        if at.pc != rewrite.syncs[index].pc || at.kind != rewrite.syncs[index].kind {
             return .Some(.SyncAddress { at, rewrite: rewrite.syncs[index].pc })
         }
         let is_ram_same = original.syncs[index].ram_sums == rewrite.syncs[index].ram_sums
@@ -60,11 +66,11 @@ priv fn sync_difference(original: Run, rewrite: Run) -> Option<Difference> {
     }
     if rewrite.sync_count > original.sync_count {
         let index = original.sync_count
-        return .Some(.ExtraSync(Moment { index: .Some(index), pc: rewrite.syncs[index].pc }))
+        return .Some(.ExtraSync(rewrite.moment(index)))
     }
     if original.sync_count > rewrite.sync_count {
         let index = rewrite.sync_count
-        return .Some(.MissingSync(Moment { index: .Some(index), pc: original.syncs[index].pc }))
+        return .Some(.MissingSync(original.moment(index)))
     }
     .None
 }

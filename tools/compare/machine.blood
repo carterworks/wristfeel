@@ -15,6 +15,17 @@ priv const RAM_START: u32 = 0xE0_0000
 @inline
 pub fn is_ram(address: u32) -> bool { address & 0xFF_FFFF >= RAM_START }
 
+/// Where a result of a call seems to be read from. The game has nothing there.
+const RESULTS: u32 = 0x80_0000
+
+/// Whether what is at `address` is up to the state.
+pub fn is_input(address: u32) -> bool { is_ram(address) || address & 0xFF_0000 == RESULTS }
+
+/// Where a byte behind `address` is in what the state starts from.
+pub fn input_offset(address: u32, byte: u32) -> u32 {
+    further(if is_ram(address) { address & 0xFFFF } else { address | 0x1_0000 }, byte)
+}
+
 /// Which function runs; they are also the places of what each did.
 pub const ORIGINAL: u32 = 0
 pub const REWRITE: u32 = 1
@@ -53,11 +64,12 @@ pub struct Stop { pub kind: StopKind, pub pc: u32 = 0 }
 
 @repr(C)
 @derive(Copy)
-pub struct Record { pub pc: u32, pub cpu: Cpu, pub ram_sums: [u64; 2] }
+pub struct Record { pub pc: u32, pub kind: u32, pub cpu: Cpu, pub ram_sums: [u64; 2] }
 
 /// What one side did.
 @repr(C)
 pub struct Run {
+    /// The sync points, and for each call what it was given and what it left.
     pub sync_count: u64
     pub syncs: [Record; 0x10_0000]
     /// By the places of instructions, edges and loops in the case.
@@ -65,6 +77,7 @@ pub struct Run {
     pub taken: Places
     pub repeats: [u32; 0x400]
     pub insns: u64
+    pub calls: u32
     pub fault: Fault
     pub exit: Exit
     /// RAM the rewrite read and the original did not.
@@ -103,6 +116,8 @@ priv struct Cycle {
     steps: u64
     next_snapshot: u64
     head: u32
+    /// Where the next call's result was.
+    result: u32
     cpu: Cpu
     ram: Ram
 }
@@ -133,6 +148,8 @@ pub struct Machine {
     pub runs: [Run; 2]
     /// The place of the original's current instruction.
     priv at: u32
+    /// Whether that made its call.
+    priv has_called: bool
     priv cycle: Cycle
     priv blocks: u64
     pub reads: Reads
@@ -141,7 +158,7 @@ pub struct Machine {
     /// What the original read in the run that the rewrite is compared with.
     priv read_by_original: Stamps
     /// The marks of each byte, below the number of the state that set them.
-    priv marks: [u32; 0x1_0000]
+    priv marks: [u32; 0x2_0000]
     priv marking: u32
     pub interrupts: Interrupts
     /// The sync point to stop at, when there is one.
@@ -184,6 +201,7 @@ priv fn Machine.forget_run(mut m: Machine, side: u32) {
     m.runs[side].taken.clear()
     for place in 0..m.tables.loop_count { m.runs[side].repeats[place] = 0 }
     m.runs[side].insns = 0
+    m.runs[side].calls = 0
     m.runs[side].fault = Fault {}
     m.runs[side].exit = Exit {}
     m.runs[side].has_extra_read = false
@@ -208,7 +226,7 @@ priv fn Machine.fault(mut m: Machine, kind: FaultKind, address: u32) -> Stop {
     Stop { kind: .Fault }
 }
 
-priv fn Machine.peek(mut m: Machine, address: u32, size: u8) -> u32 fails { Stop } {
+pub fn Machine.peek(mut m: Machine, address: u32, size: u8) -> u32 fails { Stop } {
     if size > 1 && address & 1 != 0 { fail m.fault(.Odd, address) }
     if size == 4 {
         let high = m.peek(address, 2)?
@@ -246,7 +264,7 @@ priv fn Machine.settle_bytes(mut m: Machine, address: u32, size: u8) {
 priv fn Machine.log_read(mut m: Machine, address: u32, size: u8, value: u32) {
     if !is_ram(address) { return }
     let offset = address & 0xFFFF
-    for index in 0u32..size.to_u32() { let _ = m.read_by_original.insert(offset + index) }
+    for index in 0u32..size.to_u32() { let _ = m.read_by_original.insert(further(offset, index)) }
     if m.is_logging && m.logged.insert(offset) {
         if m.reads.count < MOST_READS {
             m.reads.list[m.reads.count] = Read { offset, size, value }
@@ -262,7 +280,7 @@ priv fn Machine.log_read(mut m: Machine, address: u32, size: u8, value: u32) {
 priv fn Machine.check_read(mut m: Machine, address: u32, size: u8) {
     if !is_ram(address) || m.runs[REWRITE].has_extra_read { return }
     for index in 0u32..size.to_u32() {
-        if !m.read_by_original.has(address.wrapping_add(index)) {
+        if !m.read_by_original.has(address.wrapping_add(index) & 0xFFFF) {
             m.runs[REWRITE].has_extra_read = true
             m.runs[REWRITE].extra_read = address.wrapping_add(index)
             return
@@ -302,6 +320,7 @@ pub fn Machine.insn(mut m: Machine, cpu: Cpu, pc: u32) fails { Stop } {
     if place == NOWHERE { fail Stop { kind: .Left } }
     m.trace.step(place, m.runs[ORIGINAL].taken)
     m.at = place
+    m.has_called = false
     m.runs[ORIGINAL].reached.add(place)
     if m.is_logging { m.log_divisor(cpu, pc) }
     if m.tables.syncs.has(place) { m.sync(cpu, pc)? }
@@ -333,7 +352,9 @@ priv fn Machine.follow(mut m: Machine, cpu: Cpu, to: u32) -> u32 fails { Stop } 
 
 priv fn Machine.check_cycle(mut m: Machine, cpu: Cpu, head: u32) fails { Stop } {
     let now = cpu.timeless()
-    if m.cycle.steps > 0 && head == m.cycle.head && now == m.cycle.cpu && m.runs[ORIGINAL].ram.sums == m.cycle.ram.sums
+    let result = m.next_result()
+    let is_same_place = m.cycle.steps > 0 && head == m.cycle.head && result == m.cycle.result
+    if is_same_place && now == m.cycle.cpu && m.runs[ORIGINAL].ram.sums == m.cycle.ram.sums
         && m.runs[ORIGINAL].ram.difference(m.cycle.ram, m.start.ram) is .None {
         fail Stop { kind: .Endless }
     }
@@ -341,6 +362,7 @@ priv fn Machine.check_cycle(mut m: Machine, cpu: Cpu, head: u32) fails { Stop } 
     if m.cycle.steps == m.cycle.next_snapshot {
         m.cycle.next_snapshot *= 2
         m.cycle.head = head
+        m.cycle.result = result
         m.cycle.cpu = now
         m.cycle.ram.become(m.runs[ORIGINAL].ram)
     }
@@ -350,38 +372,67 @@ priv fn Machine.check_cycle(mut m: Machine, cpu: Cpu, head: u32) fails { Stop } 
 pub fn Machine.endless_loop(m: Machine) -> (u32, u64) { (m.cycle.head, m.cycle.steps) }
 
 pub fn Machine.sync(mut m: Machine, cpu: Cpu, pc: u32) fails { Stop } {
+    m.record(cpu, pc, IS_SYNC)?
+    if m.runs[m.side].sync_count > 1 && m.interrupts.is_on { m.interrupt(cpu.a[7]) }
+}
+
+pub fn Machine.record(mut m: Machine, cpu: Cpu, pc: u32, kind: u32) fails { Stop } {
     let side = m.side
     let count = m.runs[side].sync_count
     if count == MOST_SYNCS { fail Stop { kind: .TooManySyncs } }
     if m.is_sync_wanted && m.wanted_sync == count { fail Stop { kind: .Reached } }
-    m.runs[side].syncs[count] = Record { pc, cpu: cpu.settled(), ram_sums: m.runs[side].ram.sums }
+    m.runs[side].syncs[count] = Record { pc, kind, cpu: cpu.settled(), ram_sums: m.runs[side].ram.sums }
     m.runs[side].sync_count = count + 1
-    if count > 0 && m.interrupts.is_on { m.interrupt(cpu.a[7]) }
 }
 
 pub fn Machine.is_marked(m: Machine, offset: u32, mark: u8) -> bool { m.marks_at(offset) & mark.to_u32() != 0 }
 
 @inline
 priv fn Machine.marks_at(m: Machine, offset: u32) -> u32 {
-    let marks = m.marks[offset & 0xFFFF]
+    let marks = m.marks[offset & (INPUT_SIZE - 1)]
     if marks >> MARK_BITS == m.marking { marks & ((1 << MARK_BITS) - 1) } else { 0 }
 }
 
 pub fn Machine.mark(mut m: Machine, offset: u32, mark: u8) {
-    m.marks[offset & 0xFFFF] = m.marking << MARK_BITS | m.marks_at(offset) | mark.to_u32()
+    m.marks[offset & (INPUT_SIZE - 1)] = m.marking << MARK_BITS | m.marks_at(offset) | mark.to_u32()
 }
 
 pub fn Machine.forget_marks(mut m: Machine) { m.marking += 1 }
 
-/// The original goes on in another function.
-pub fn Machine.leave_original(mut m: Machine, cpu: Cpu, target: u32) -> Stop {
+/// Whether the original is at a call that it has not made yet. After the call it may go on in another function.
+priv fn Machine.is_calling(m: Machine) -> bool {
+    m.side == ORIGINAL && m.at != NOWHERE && m.tables.calls.has(m.at) && !m.has_called
+}
+
+/// The original goes on in another function, or calls it.
+pub fn Machine.leave_original(mut m: Machine, mut cpu: Cpu, target: u32) fails { Stop } {
+    if m.is_calling() {
+        m.has_called = true
+        cpu.pc = target
+        m.call(mut cpu)?
+        return
+    }
+    fail m.exit_of_original(cpu, target)
+}
+
+priv fn Machine.exit_of_original(mut m: Machine, cpu: Cpu, target: u32) -> Stop {
     let site = cpu.insn_pc & 0xFF_FFFF
     let exit = m.tables.direct_exit(site, target)
     if exit == NOWHERE { return Stop { kind: .Left } }
     m.leave(if m.tables.falls.has(exit) { .Fall } else { .Jump }, site, target)
 }
 
-pub fn Machine.jump(mut m: Machine, cpu: Cpu) -> Stop {
+/// Either side jumps through its program counter, or the original calls that way.
+pub fn Machine.jump(mut m: Machine, mut cpu: Cpu) fails { Stop } {
+    if m.is_calling() {
+        m.has_called = true
+        m.call(mut cpu)?
+        return
+    }
+    fail m.exit_by_jump(cpu)
+}
+
+priv fn Machine.exit_by_jump(mut m: Machine, cpu: Cpu) -> Stop {
     let site = cpu.jump_from & 0xFF_FFFF
     let target = cpu.pc & 0xFF_FFFF
     if m.tables.is_computed(site) { return m.leave(.Computed, site, target) }

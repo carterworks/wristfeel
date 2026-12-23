@@ -21,7 +21,6 @@ pub fn Checkable.problems(checkable: Checkable, entry: i64) -> Vec<str> {
     let function = checkable.code.functions[place]
     let problems: Vec<str> = []
     if function.ram { problems.push("in a RAM segment") }
-    if !function.calls.is_empty() { problems.push("makes ${function.calls.len()} call(s)") }
     if function.exits.is_empty() { problems.push("has no exit") }
     for exit in function.exits {
         let site = translator.hex06(exit.site)
@@ -68,8 +67,7 @@ pub fn Checkable.print_next(
     let rows: Vec<Row> = []
     for function in checkable.code.functions {
         let entry = function.entry()
-        let is_open = function.calls.is_empty() && !done.contains(entry)
-        if !is_open || !checkable.problems(entry).is_empty() { continue }
+        if done.contains(entry) || !checkable.problems(entry).is_empty() { continue }
         let bytes: u32 = 0
         let memory: u64 = 0
         for insn in function.body.insns {

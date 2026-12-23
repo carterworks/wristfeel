@@ -109,7 +109,8 @@ priv fn case_insns(leaf: Leaf, facts: Facts, sync: Vec<i64>) -> Vec<compare.Insn
     for insn in leaf.body.insns {
         let is_sync = sync.contains(insn.addr)
         let is_dead = !facts.live.contains(insn.addr)
-        found.push(compare.Insn { address: insn.addr.to_u32(), effects: effects_of(insn), is_sync, is_dead })
+        let address = insn.addr.to_u32()
+        found.push(compare.Insn { address, effects: effects_of(insn), is_sync, is_call: is_call(insn), is_dead })
     }
     found
 }

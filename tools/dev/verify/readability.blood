@@ -148,10 +148,10 @@ priv fn Rules.flag_problems(rules: Rules, source: Vec<Token>) -> Vec<str> {
     for step in steps(source) {
         let name = source[step.name].text
         if name.starts_with("flags_") { sets += 1 }
-        if name is "rts" | "jump" | "sync" { seen += 1 }
+        if name is "rts" | "jump" | "sync" | "call" { seen += 1 }
     }
     if rules.instructions <= 2 || sets <= 2 * seen { return [] }
-    ["$sets flags_ calls for $seen exits and syncs: set the flags once for each"]
+    ["$sets flags_ calls for $seen exits, calls and syncs: set the flags once for each"]
 }
 
 priv fn is_charge(name: str) -> bool { name is "charge" | "refresh_skip" }
@@ -241,7 +241,7 @@ priv fn sites_and_costs(source: Vec<Token>) -> Set<u64> {
     for step in steps(source) {
         let name = source[step.name].text
         if name is "sync" | "charge" { add_arguments(step, mut exempt) }
-        if !(name is "jump" | "divide_by_zero") { continue }
+        if !(name is "jump" | "call" | "divide_by_zero") { continue }
         for index in 0..step.arguments.len() {
             let Span { start, end } = step.arguments[index]
             if index == 0 && lone_number(source, start, end).is_none() { continue }

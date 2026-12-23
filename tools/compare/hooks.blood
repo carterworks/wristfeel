@@ -71,10 +71,38 @@ pub fn compare_block(mut m: Machine) -> bool {
 }
 
 @c_fn("compare_jump", signal_safe: true)
-pub fn compare_jump(mut m: Machine, cpu: Cpu) { m.stop = m.jump(cpu) }
+pub fn compare_jump(mut m: Machine, mut cpu: Cpu) -> bool {
+    m.jump(mut cpu) catch {
+        stop => {
+            m.stop = stop
+            return true
+        }
+    }
+    false
+}
+
+/// The rewrite calls a function.
+@c_fn("compare_rewrite_calls", signal_safe: true)
+pub fn compare_rewrite_calls(mut m: Machine, mut cpu: Cpu) -> bool {
+    m.call(mut cpu) catch {
+        stop => {
+            m.stop = stop
+            return true
+        }
+    }
+    false
+}
 
 @c_fn("compare_leave", signal_safe: true)
-pub fn compare_leave(mut m: Machine, cpu: Cpu, target: u32) { m.stop = m.leave_original(cpu, target) }
+pub fn compare_leave(mut m: Machine, mut cpu: Cpu, target: u32) -> bool {
+    m.leave_original(mut cpu, target) catch {
+        stop => {
+            m.stop = stop
+            return true
+        }
+    }
+    false
+}
 
 @c_fn("compare_trap", signal_safe: true)
 pub fn compare_trap(mut m: Machine, pc: u32, is_divide: bool) { m.stop = m.trap(pc, is_divide) }
@@ -92,9 +120,11 @@ pub extern service Callbacks {
     @c_symbol("compare_block")
     fn block() -> std.ffi.CFn<fn(mut Machine) -> bool>;
     @c_symbol("compare_jump")
-    fn jump() -> std.ffi.CFn<fn(mut Machine, Cpu) -> ()>;
+    fn jump() -> std.ffi.CFn<fn(mut Machine, mut Cpu) -> bool>;
+    @c_symbol("compare_rewrite_calls")
+    fn rewrite_calls() -> std.ffi.CFn<fn(mut Machine, mut Cpu) -> bool>;
     @c_symbol("compare_leave")
-    fn leave() -> std.ffi.CFn<fn(mut Machine, Cpu, u32) -> ()>;
+    fn leave() -> std.ffi.CFn<fn(mut Machine, mut Cpu, u32) -> bool>;
     @c_symbol("compare_trap")
     fn trap() -> std.ffi.CFn<fn(mut Machine, u32, bool) -> ()>;
 }
@@ -106,6 +136,7 @@ pub fn keep_callbacks() needs { Callbacks } {
     let _ = Callbacks.insn()
     let _ = Callbacks.block()
     let _ = Callbacks.jump()
+    let _ = Callbacks.rewrite_calls()
     let _ = Callbacks.leave()
     let _ = Callbacks.trap()
 }

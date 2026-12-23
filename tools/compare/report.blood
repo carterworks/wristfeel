@@ -88,11 +88,19 @@ priv fn print_registers(cpu: Cpu) needs { std.sys.Stdio } {
     say(line)
 }
 
+priv fn kind_name(at: Moment) -> str {
+    match at.kind {
+        IS_CALL => "call"
+        IS_RETURN => "return from a call"
+        _ => "sync point"
+    }
+}
+
 /// Names a moment, after the line that locates a sync point.
 priv fn moment(at: Moment, exit: Exit) -> str needs { std.sys.Stdio } {
     if at.index is .Some(index) {
         say("  record index $index pc=${hex6(at.pc)}")
-        return "this sync point"
+        return "this ${kind_name(at)}"
     }
     if exit.kind == .Return { "the return" } else { "the exit" }
 }
@@ -130,10 +138,10 @@ priv fn print_difference(found: Difference, m: Machine) needs { std.sys.Stdio } 
     match found {
         .SyncAddress { at, rewrite } => {
             let where = "#${at.index ?? 0} original pc=${hex6(at.pc)}"
-            say("  sync sequence differs at $where candidate pc=${hex6(rewrite)}")
+            say("  sync sequence differs at $where (${kind_name(at)}) candidate pc=${hex6(rewrite)}")
         }
-        .ExtraSync(at) => say("  extra SYNC at #${at.index ?? 0} candidate pc=${hex6(at.pc)}"),
-        .MissingSync(at) => say("  missing SYNC at #${at.index ?? 0} original pc=${hex6(at.pc)}"),
+        .ExtraSync(at) => say("  extra ${kind_name(at)} at #${at.index ?? 0} candidate pc=${hex6(at.pc)}"),
+        .MissingSync(at) => say("  missing ${kind_name(at)} at #${at.index ?? 0} original pc=${hex6(at.pc)}"),
         .Field(at, field) => print_field(moment(at, m.runs[ORIGINAL].exit), field),
         .Time { at, original, rewrite } => {
             let where = moment(at, m.runs[ORIGINAL].exit)

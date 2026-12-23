@@ -16,6 +16,8 @@ pub extern service ForTheGame {
     fn m68k_set_sr() -> std.ffi.CFn<fn()>;
     @c_symbol("m68k_sync")
     fn m68k_sync() -> std.ffi.CFn<fn()>;
+    @c_symbol("m68k_call")
+    fn m68k_call() -> std.ffi.CFn<fn()>;
     @c_symbol("m68k_irq_in_insn")
     fn m68k_irq_in_insn() -> std.ffi.CFn<fn()>;
     @c_symbol("m68k_unknown_target")
@@ -75,6 +77,7 @@ pub fn offer_to_game() needs { ForTheGame } {
     let _ = ForTheGame.m68k_note_jump()
     let _ = ForTheGame.m68k_set_sr()
     let _ = ForTheGame.m68k_sync()
+    let _ = ForTheGame.m68k_call()
     let _ = ForTheGame.m68k_irq_in_insn()
     let _ = ForTheGame.m68k_unknown_target()
     let _ = ForTheGame.m68k_trap()

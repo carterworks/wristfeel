@@ -133,6 +133,20 @@ priv fn push_or_pop(mut effects: compare.Effects, insn: translator.Insn) {
     }
 }
 
+/// Everything a call may change comes from its result, or stays: `CallResult` in the harness has the order.
+priv fn call(mut effects: compare.Effects) {
+    let choice = compare.Locations { memory: compare.RESULT_CHOICE }
+    for register in 0u8..15 {
+        let kept = of_registers(register_bytes(register, 4))
+        add(mut effects, kept, kept.with(compare.Locations { memory: register + 1 }))
+        add(mut effects, kept, choice)
+    }
+    add(mut effects, of_flags(ALL_FLAGS), compare.Locations { memory: compare.RESULT_FLAGS })
+    add(mut effects, compare.Locations { memory: 1 }, NOTHING)
+    effects.reads = compare.RESULT_FLAGS.to_u64()
+    effects.writes = 1
+}
+
 priv fn target_register(insn: translator.Insn) -> u8 { if insn.dst is .Some(operand) { operand.reg } else { 0 } }
 
 pub fn effects_of(insn: translator.Insn) -> compare.Effects {
@@ -215,7 +229,8 @@ pub fn effects_of(insn: translator.Insn) -> compare.Effects {
             }
         }
         .Movem => copy_registers(mut effects, insn, size),
-        .Illegal | .OriSr | .AndiSr | .EoriSr | .MoveToSr | .Jsr | .Bsr | .Trap | .Trapv | .Reset | .Stop | .Rte
+        .Jsr | .Bsr => call(mut effects),
+        .Illegal | .OriSr | .AndiSr | .EoriSr | .MoveToSr | .Trap | .Trapv | .Reset | .Stop | .Rte
         | .Rtr => {
             let anything = compare.Locations { registers: std.u64.MAX, flags: ALL_FLAGS }
             add(mut effects, anything.with(MEMORY), anything.with(MEMORY))

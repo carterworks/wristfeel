@@ -32,8 +32,9 @@ bool compare_write(struct machine *m, uint32_t address, uint8_t size, uint32_t v
 bool compare_sync(struct machine *m, const struct cpu *c, uint32_t pc);
 bool compare_insn(struct machine *m, const struct cpu *c, uint32_t pc);
 bool compare_block(struct machine *m);
-void compare_jump(struct machine *m, const struct cpu *c);
-void compare_leave(struct machine *m, const struct cpu *c, uint32_t target);
+bool compare_jump(struct machine *m, struct cpu *c);
+bool compare_rewrite_calls(struct machine *m, struct cpu *c);
+bool compare_leave(struct machine *m, struct cpu *c, uint32_t target);
 void compare_trap(struct machine *m, uint32_t pc, bool is_divide);
 int32_t compare_body(struct machine *m);
 
@@ -74,11 +75,16 @@ int m68k_sync(struct cpu *c, uint32_t pc)
   return 0;
 }
 
-_Noreturn void m68k_jump(struct cpu *c)
+int m68k_call(struct cpu *c, uint32_t return_to)
 {
-  compare_jump(machine, c);
-  longjmp(end, 1);
+  check(compare_rewrite_calls(machine, c));
+  return 0;
 }
+
+/* These two only return from a call, and then to where it was made. */
+void m68k_jump(struct cpu *c) { check(compare_jump(machine, c)); }
+void verify_leaf_original_exit(struct cpu *c, uint32_t target) { check(compare_leave(machine, c, target)); }
+int m68k_resume(struct cpu *c) { return 0; }
 
 _Noreturn void m68k_trap(struct cpu *c, uint32_t pc, const char *reason)
 {
@@ -93,12 +99,6 @@ _Noreturn void game_divide_by_zero(struct cpu *c, uint32_t pc)
 }
 
 void verify_leaf_original_insn(struct cpu *c, uint32_t pc) { check(compare_insn(machine, c, pc)); }
-
-_Noreturn void verify_leaf_original_exit(struct cpu *c, uint32_t target)
-{
-  compare_leave(machine, c, target);
-  longjmp(end, 1);
-}
 
 /* An instrumented rewrite calls this in each of its basic blocks. */
 void __sanitizer_cov_trace_pc_guard(uint32_t *guard) { check(compare_block(machine)); }

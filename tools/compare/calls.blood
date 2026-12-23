@@ -1,0 +1,77 @@
+/// What a function finds after a call. The callee does not run: each side must call it with the same registers, RAM
+/// and time, and then finds the same results, in which anything that a callee may change can have changed.
+namespace compare
+
+/// How many calls of a run have results of their own; more get the same again.
+priv const MOST_RESULTS: u32 = 0x400
+/// Each has D0-D7 and A0-A6, then the two below.
+priv const RESULT_SIZE: u32 = 64
+/// A bit for each register that takes its value from the result.
+priv const CHOICE_AT: u32 = 60
+/// The flags in the high byte, how long the call took in the low one.
+priv const FLAGS_AT: u32 = 62
+/// Which of the accesses of a call those are.
+pub const RESULT_CHOICE: u8 = 16
+pub const RESULT_FLAGS: u8 = 17
+
+priv const CLOCKS_FOR_EACH: i64 = 56
+priv const REFRESH_FOR_EACH: i64 = 16
+/// In one state of this many, a call changes half of the registers instead of an eighth.
+priv const WILD_SHARE: u64 = 4
+
+/// What a record is of.
+pub const IS_SYNC: u32 = 0
+pub const IS_CALL: u32 = 1
+pub const IS_RETURN: u32 = 2
+
+/// Where the result of the next call is.
+pub fn Machine.next_result(m: Machine) -> u32 { m.runs[m.side].calls % MOST_RESULTS * RESULT_SIZE }
+
+priv fn Machine.draw_result(mut m: Machine, offset: u32) {
+    let random = Random.new(m.seed, m.token, 0xCA11_0000 | offset.to_u64())
+    for index in 0u32..8 {
+        let choice = random.next()
+        let value = random.word()
+        if choice & 1 != 0 {
+            let near = random.one_of(m.tables.pool[0..m.tables.pool_count])
+            value = replaced(value, if choice & 2 != 0 { 0xFFFF } else { 0xFFFF_FFFF }, near)
+        }
+        m.start.ram.put(offset + 4 * index, value, 4)
+    }
+    for index in 8u32..15 { m.start.ram.put(offset + 4 * index, random.address_in_ram(), 4) }
+    let changed = random.word()
+    if mix(m.token ^ 0xCA11_5EED) % WILD_SHARE != 0 { changed &= random.word() & random.word() }
+    m.start.ram.put(offset + CHOICE_AT, changed, 2)
+    m.start.ram.put(offset + FLAGS_AT, random.word(), 2)
+}
+
+/// Reads a part of the result, and records that for the original.
+priv fn Machine.result(mut m: Machine, offset: u32, size: u8) -> u32 {
+    if m.side == ORIGINAL { m.trace.read(RESULTS | offset & 0xFFFF, size, m.at) }
+    m.start.ram.get(offset, size)
+}
+
+/// The function at the program counter was called, its return address pushed.
+pub fn Machine.call(mut m: Machine, mut cpu: Cpu) fails { Stop } {
+    cpu = Cpu { insn_pc: cpu.insn_pc, jump_from: 0, jump_kind: 0, ..cpu.settled() }
+    m.record(Cpu { pc: 0, ..cpu }, cpu.pc & 0xFF_FFFF, IS_CALL)?
+    let offset = 0x1_0000 | m.next_result()
+    m.runs[m.side].calls = m.runs[m.side].calls.wrapping_add(1)
+    if !m.start.ram.has(offset) { m.draw_result(offset) }
+    let left: [u32; 15] = [0u32; 15]
+    for index in 0u32..15 { left[index] = m.result(offset + 4 * index, 4) }
+    let changed = m.result(offset + CHOICE_AT, 2)
+    let rest = m.result(offset + FLAGS_AT, 2)
+    for index in 0u32..15 {
+        if changed >> index & 1 == 0 { continue }
+        if index < 8 { cpu.d[index] = left[index] } else { cpu.a[index - 8] = left[index] }
+    }
+    cpu.set_ccr(rest >> 8)
+    let time = (rest & 0xFF).to_i64()
+    cpu.cycles += time * CLOCKS_FOR_EACH
+    cpu.refresh_deadline = cpu.cycles + time * REFRESH_FOR_EACH
+    cpu.pc = m.peek(cpu.a[7], 4)?
+    cpu.a[7] = cpu.a[7].wrapping_add(4)
+    if m.interrupts.is_on { m.interrupt(cpu.a[7]) }
+    m.record(cpu, cpu.pc & 0xFF_FFFF, IS_RETURN)?
+}

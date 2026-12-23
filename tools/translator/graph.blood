@@ -97,8 +97,8 @@ pub fn Program.check_deferred(program: Program, addresses: [i64]) fails { Error 
         }
     }
     for address in addresses {
-        let is_translated = translated.contains(address)
-        let reason = if is_translated { refused.lookup(address) } else { .Some("is not a translated instruction") }
+        let reason = refused.lookup(address)
+        if !translated.contains(address) { reason = .Some("is not a translated instruction") }
         if reason is .Some(reason) { fail Error { message: "${hex06(address)} needs a sync point: it $reason" } }
     }
 }

@@ -92,6 +92,11 @@ priv const RAM_BASES: [u32; 3] = [0x00FF_0000, 0xFFFF_0000, 0x00E0_0000]
 
 priv fn ram_address(mut random: Random, offset: u32) -> u32 { RAM_BASES[random.below(3)] | offset }
 
+pub fn Random.address_in_ram(mut random: Random) -> u32 {
+    let offset = random.word() & 0xFFFE
+    ram_address(mut random, offset)
+}
+
 priv fn likely_address(mut random: Random, passed_tables: [u32], rom_size: u64) -> u32 {
     let choice = random.below(100)
     if choice < 85 {
@@ -157,7 +162,7 @@ priv fn Machine.apply(mut m: Machine, constraint: Constraint, token: Token) {
 
 priv fn Machine.fix(mut m: Machine, offset: u32, value: u32, size: u8) {
     m.start.ram.put(offset, value, size)
-    for byte in 0u32..size.to_u32() { m.mark(offset.wrapping_add(byte), FIXED) }
+    for byte in 0u32..size.to_u32() { m.mark(further(offset, byte), FIXED) }
 }
 
 /// `register` with the bytes that four bits of `pinned` select from `parent`.

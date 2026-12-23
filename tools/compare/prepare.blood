@@ -80,8 +80,8 @@ priv fn Machine.apply_pins(mut m: Machine, pins: Pins) -> bool {
         // From the first read that is not the parent's, the rest no longer correspond.
         if pin.event >= m.trace.reads.count { break }
         let read = m.trace.reads.list[pin.event]
-        if !is_ram(read.address) || read.place != pin.place || read.from_start >> pin.byte & 1 == 0 { break }
-        let offset = (read.address + pin.byte.to_u32()) & 0xFFFF
+        if !is_input(read.address) || read.place != pin.place || read.from_start >> pin.byte & 1 == 0 { break }
+        let offset = input_offset(read.address, pin.byte.to_u32())
         if pinned.get_view(offset) is .Some(value) {
             if value != pin.value { break }
         } else {
@@ -118,7 +118,7 @@ priv fn pointer(value: u32, size: u8) -> u32 { if size == 2 { value.to_u16().to_
 
 priv fn is_any_marked(m: Machine, read: Read, mark: u8) -> bool {
     for byte in 0u32..read.size.to_u32() {
-        if m.is_marked(read.offset + byte, mark) { return true }
+        if m.is_marked(further(read.offset, byte), mark) { return true }
     }
     false
 }

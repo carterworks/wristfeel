@@ -9,19 +9,19 @@ pub const NOWHERE: u32 = 0xFFFF_FFFF
 
 /// Numbers for bytes of RAM, forgotten all at once.
 @repr(C)
-pub struct Stamps { priv of: [u32; 0x1_0000], priv current: u32 }
+pub struct Stamps { priv of: [u32; 0x2_0000], priv current: u32 }
 
 /// Must come before anything else, because the bytes start as zero.
 pub fn Stamps.clear(mut stamps: Stamps) { stamps.current += 1 }
 
 @inline
-pub fn Stamps.has(stamps: Stamps, offset: u32) -> bool { stamps.of[offset & 0xFFFF] == stamps.current }
+pub fn Stamps.has(stamps: Stamps, offset: u32) -> bool { stamps.of[offset & (INPUT_SIZE - 1)] == stamps.current }
 
 /// Returns whether it is new.
 @inline
 pub fn Stamps.insert(mut stamps: Stamps, offset: u32) -> bool {
-    let is_new = stamps.of[offset & 0xFFFF] != stamps.current
-    stamps.of[offset & 0xFFFF] = stamps.current
+    let is_new = stamps.of[offset & (INPUT_SIZE - 1)] != stamps.current
+    stamps.of[offset & (INPUT_SIZE - 1)] = stamps.current
     is_new
 }
 
@@ -129,9 +129,9 @@ pub fn Trace.read(mut trace: Trace, address: u32, size: u8, place: u32) {
         return
     }
     let from_start: u8 = 0
-    if is_ram(address) {
+    if is_input(address) {
         for byte in 0u32..size.to_u32() {
-            if !trace.written.has(address.wrapping_add(byte)) { from_start |= 1u8 << byte.to_u8() }
+            if !trace.written.has(input_offset(address, byte)) { from_start |= 1u8 << byte.to_u8() }
         }
     }
     let step = last_step(trace)
@@ -141,7 +141,7 @@ pub fn Trace.read(mut trace: Trace, address: u32, size: u8, place: u32) {
 
 pub fn Trace.write(mut trace: Trace, address: u32, size: u8, place: u32) {
     if trace.mode == .Off { return }
-    for byte in 0u32..size.to_u32() { let _ = trace.written.insert(address.wrapping_add(byte)) }
+    for byte in 0u32..size.to_u32() { let _ = trace.written.insert(input_offset(address, byte)) }
     if trace.mode != .Until { return }
     if trace.writes.count >= MOST_EVENTS {
         trace.is_cut_short = true
@@ -207,7 +207,7 @@ priv struct Slice {
     pins: Vec<Pin> = Vec.new()
 }
 
-priv fn offset_in(event: Event, byte: u32) -> u32 { (event.address + byte) & 0xFFFF }
+priv fn offset_in(event: Event, byte: u32) -> u32 { input_offset(event.address, byte) }
 
 priv fn writes_needed(slice: Slice, trace: Trace, writes: Span) -> bool {
     for index in writes.from..writes.to {
@@ -244,7 +244,7 @@ priv fn Slice.step_back(mut slice: Slice, trace: Trace, ram: Fill, effects: Effe
         slice.flags |= each.uses.flags
         let read = selected(each.uses.memory, effects.reads, reads)
         for index in read.from..read.to {
-            if is_ram(trace.reads.list[index].address) {
+            if is_input(trace.reads.list[index].address) {
                 slice.need_read(trace, ram, index)
             } else {
                 slice.registers |= effects.address_registers

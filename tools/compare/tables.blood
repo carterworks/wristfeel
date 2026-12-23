@@ -29,6 +29,7 @@ pub struct Tables {
     pub insn_count: u64
     pub insns: [u32; 0x400]
     pub syncs: Places
+    pub calls: Places
     pub edge_count: u64
     /// In the order of where they start.
     priv edges: [Link; 0x400]
@@ -64,6 +65,7 @@ pub fn Tables.fill(mut tables: Tables, case: Case) fails { Failure } {
     for place in 0..case.insns.len() {
         tables.insns[place] = case.insns[place].address
         if case.insns[place].is_sync { tables.syncs.add(place.to_u32()) }
+        if case.insns[place].is_call { tables.calls.add(place.to_u32()) }
     }
     tables.edge_count = case.edges.len()
     for place in 0..case.edges.len() {

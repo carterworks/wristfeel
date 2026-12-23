@@ -84,7 +84,7 @@ priv fn Walk.step(mut walk: Walk, leaf: Leaf, counts: Vec<u8>, here: i64, before
         walk.ends.insert(counts.clone())
         return true
     }
-    if insn.flow != .Next { return false }
+    if insn.flow != .Next && !is_call(insn) { return false }
     // A run that faults is not a valid one.
     let result = try machine.run(insn, rom)
     if result.is_ok() { for to in next { walk.go(leaf, here, to, counts, machine) } }
