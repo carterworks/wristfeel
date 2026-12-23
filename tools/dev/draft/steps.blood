@@ -28,7 +28,7 @@ priv fn Writer.open(
             writer.write_register(operand.reg)
             value = Value { text: register_text(operand.reg, size), size, is_fixed: false }
         }
-        return Changed { value: writer.named(value, "value"), place: .None }
+        return Changed { value: writer.named(value, value.hint()), place: .None }
     }
     let place = writer.access(operand, size)?
     Changed { value: writer.load(place.read, place.hint), place: .Some(place) }
@@ -54,17 +54,6 @@ priv fn Writer.close(
 const STACK: u8 = 15
 const WORK_RAM_START: u32 = 0xFFFF_0000
 
-/// `new_state` after `state`.
-priv fn new_hint(value: Value) -> str {
-    let name = value.text.clone()
-    if name.starts_with("new_") || !is_name(name) { return "new_value" }
-    // The number that tells locals apart is no part of the hint.
-    let end = name.len()
-    while end > 0 && std.text.is_ascii_digit(name.byte(end - 1)) { end -= 1 }
-    if end < name.len() && end > 1 && name.byte(end - 1) == '_' { name = name[..end - 1].clone() }
-    "new_$name"
-}
-
 priv fn Writer.step_move(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
     let from = source(insn)?
     let to = destination(insn)?
@@ -78,7 +67,7 @@ priv fn Writer.step_move(mut writer: Writer, insn: translator.Insn) fails { dev.
         let is_address = insn.op == .Movea || hint != "TABLE" || number >= WORK_RAM_START
         if is_address { value = writer.address_value(number, hint) }
     }
-    if insn.op != .Movea { value = writer.named_or_constant(value, "value") }
+    if insn.op != .Movea { value = writer.named_or_constant(value, value.hint()) }
     writer.write(to, value)?
     if insn.op != .Movea { writer.state.flags.set(.Result(value)) }
 }
@@ -151,7 +140,7 @@ priv fn Writer.step_compare(mut writer: Writer, insn: translator.Insn) fails { d
     if insn.op == .Cmpa && right.number is .Some(number) { right = writer.address_value(number, "LIMIT") }
     right = writer.named_or_constant(right, "limit")
     let left = writer.read(destination(insn)?, if insn.op == .Cmpa { 4 } else { insn.size })?
-    left = writer.named(left, "value")
+    left = writer.named(left, left.hint())
     writer.state.flags.set(.Compare { left, right })
 }
 
@@ -172,7 +161,7 @@ priv fn Writer.step_sum(mut writer: Writer, insn: translator.Insn) fails { dev.F
     if to.mode == .Areg { return writer.step_address(insn, method)? }
     let amount = writer.read(source(insn)?, insn.size)?
     let is_doubled = is_sum && to.mode == .Dreg && source(insn)? == to
-    amount = writer.named(amount, if is_doubled { "value" } else { "amount" })
+    amount = writer.named(amount, amount.hint())
     let changed = if is_doubled {
         Changed { value: amount.clone(), place: .None }
     } else {
@@ -184,7 +173,8 @@ priv fn Writer.step_sum(mut writer: Writer, insn: translator.Insn) fails { dev.F
     if is_sum && left.number.is_some() && amount.number.is_none() {
         result.text = "${amount.text}.$method(${left.text})"
     }
-    let hint = new_hint(if left.number.is_none() { left } else { amount })
+    let subject = if left.number.is_none() { left.clone() } else { amount.clone() }
+    let hint = subject.derived(if is_doubled { "scaled" } else { "new" })
     let result = writer.close(to, changed, hint, result)
     writer.state.flags.set(
         if is_sum { .Sum { left, right: amount, result } } else { .Difference { left, right: amount, result } }
@@ -203,7 +193,7 @@ priv fn Writer.step_logic(mut writer: Writer, insn: translator.Insn, operator: s
     } else {
         "${left.text} $operator ${right.text}"
     }
-    let hint = new_hint(if is_left_known { right } else { left })
+    let hint = (if is_left_known { right.clone() } else { left.clone() }).derived("new")
     let result = writer.close(to, changed, hint, Value { text, size: insn.size })
     writer.state.flags.set(.Result(result))
 }
@@ -250,7 +240,7 @@ priv fn Writer.change_bit(
         .Bchg => "$left ^ $mask",
         _ => return,
     }
-    let _ = writer.close(to, changed, new_hint(changed.value), Value { text, size: changed.value.size })
+    let _ = writer.close(to, changed, changed.value.derived("new"), Value { text, size: changed.value.size })
 }
 
 priv fn Writer.step_single(mut writer: Writer, insn: translator.Insn) fails { dev.Failure } {
@@ -258,7 +248,7 @@ priv fn Writer.step_single(mut writer: Writer, insn: translator.Insn) fails { de
     match insn.op {
         .Tst => {
             let value = writer.read(to, insn.size)?
-            writer.state.flags.set(.Result(writer.named(value, "value")))
+            writer.state.flags.set(.Result(writer.named(value, value.hint())))
         }
         .Clr => {
             let zero = Value.of_number(0, insn.size)
@@ -269,7 +259,7 @@ priv fn Writer.step_single(mut writer: Writer, insn: translator.Insn) fails { de
             let changed = writer.open(to, insn.size)?
             let right = changed.value.clone()
             let result = Value { text: "negated(${right.typed()})", size: insn.size }
-            let result = writer.close(to, changed, "negative", result)
+            let result = writer.close(to, changed, right.derived("negative"), result)
             writer.state.flags.set(.Difference { left: Value.of_number(0, insn.size), right, result })
         }
         .Not => {
@@ -281,7 +271,8 @@ priv fn Writer.step_single(mut writer: Writer, insn: translator.Insn) fails { de
             let half = insn.size / 2
             let changed = writer.open(to, half)?
             let text = "${atom(changed.value.typed())}.to_i${bits_of(half)}().to_u${bits_of(insn.size)}()"
-            writer.state.flags.set(.Result(writer.close(to, changed, "extended", Value { text, size: insn.size })))
+            let hint = changed.value.derived("extended")
+            writer.state.flags.set(.Result(writer.close(to, changed, hint, Value { text, size: insn.size })))
         }
         _ => {
             let changed = writer.open(to, 4)?
@@ -303,9 +294,9 @@ priv fn Writer.step_shift(mut writer: Writer, insn: translator.Insn) fails { dev
     let value = changed.value.clone()
     let left = value.typed()
     let (text, hint) = match insn.op {
-        .Lsr => ("$left >> $count", "shifted"),
-        .Lsl | .Asl => ("$left << $count", "shifted"),
-        .Asr => ("(${value.signed()} >> $count).to_u$bits()", "shifted"),
+        .Lsr => ("$left >> $count", value.derived("shifted")),
+        .Lsl | .Asl => ("$left << $count", value.derived("scaled")),
+        .Asr => ("(${value.signed()} >> $count).to_u$bits()", value.derived("shifted")),
         .Rol if count < bits => ("$left << $count | ${value.text} >> ${bits - count}", "rotated"),
         .Ror if count < bits => ("$left >> $count | ${value.text} << ${bits - count}", "rotated"),
         _ => fail refused(insn),
@@ -364,7 +355,7 @@ priv fn Writer.step_shift_by_register(
         ),
         _ => fail refused(insn),
     }
-    let result = writer.close(to, changed, "shifted", Value { text, size: insn.size })
+    let result = writer.close(to, changed, value.derived("shifted"), Value { text, size: insn.size })
     if live & X != 0 { writer.line("if ${count.text} != 0 { m.cpu.x.set($carry) }") }
     writer.state.flags.set(.Shift { result, carry, overflow: "", is_rotation: true })
 }
@@ -427,7 +418,8 @@ priv fn Writer.step_multiply(mut writer: Writer, insn: translator.Insn) fails { 
     let to = destination(insn)?
     let factor = writer.read(source(insn)?, 2)?
     factor = writer.named(factor, "factor")
-    let value = writer.named(writer.register(to.reg, 2), "value")
+    let value = writer.register(to.reg, 2)
+    value = writer.named(value, value.hint())
     let clocks = writer.fresh("multiply_clocks")
     let is_signed = insn.op == .Muls
     let function = if is_signed { "muls_extra_cycles" } else { "mulu_extra_cycles" }

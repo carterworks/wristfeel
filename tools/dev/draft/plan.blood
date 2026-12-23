@@ -128,6 +128,7 @@ priv fn Drafter.write(
             continue
         }
         tidy(mut writer.lines)
+        renumber(mut writer.lines, writer.names)
         return (file_text(writer, name), writer.used.clone())
     }
     fail dev.Failure { message: "too much code would be there twice" }

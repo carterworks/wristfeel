@@ -44,7 +44,7 @@ pub struct Writer {
     /// The heads of the loops around this point.
     pub open_loops: Set<i64>
     /// How often a local was named after each hint.
-    names: Map<str, u64>
+    pub names: Map<str, u64>
     /// What the states of the branches around this point still refer to.
     pub outer: Vec<str>
 }
@@ -160,7 +160,7 @@ pub fn Writer.register(mut writer: Writer, register: u8, size: u8) -> Value {
 
 /// Keeps `value` for the low part of the register that it fills.
 pub fn Writer.set_register(mut writer: Writer, register: u8, value: Value) {
-    let value = if value.is_fixed { value.clone() } else { writer.bind("value", value) }
+    let value = if value.is_fixed { value.clone() } else { writer.bind(value.hint(), value) }
     let held = writer.state.registers[register.to_u64()].clone()
     if held.value is .Some(old) && old.size > value.size {
         let is_high_clear = if old.number is .Some(number) {
