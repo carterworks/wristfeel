@@ -1,17 +1,14 @@
-//! How long the 68000 multiplies and divides, which depends on the numbers. The verifier uses this file too.
+//! How long the 68000 multiplies and divides, which depends on the numbers.
 
-#[unsafe(export_name = "m68k_mulu_extra_cycles")]
-pub extern "C" fn mulu_extra_cycles(factor: u16) -> i64 {
+pub fn mulu_extra_cycles(factor: u16) -> i64 {
     2 * i64::from(factor.count_ones())
 }
 
-#[unsafe(export_name = "m68k_muls_extra_cycles")]
-pub extern "C" fn muls_extra_cycles(factor: u16) -> i64 {
+pub fn muls_extra_cycles(factor: u16) -> i64 {
     2 * i64::from((factor << 1 ^ factor).count_ones())
 }
 
-#[unsafe(export_name = "m68k_divu_cycles")]
-pub extern "C" fn divu_cycles(dividend: u32, divisor: u16) -> i64 {
+pub fn divu_cycles(dividend: u32, divisor: u16) -> i64 {
     if divisor == 0 {
         return 38;
     }
@@ -36,8 +33,7 @@ pub extern "C" fn divu_cycles(dividend: u32, divisor: u16) -> i64 {
     cycles
 }
 
-#[unsafe(export_name = "m68k_divs_cycles")]
-pub extern "C" fn divs_cycles(dividend: u32, divisor: u16) -> i64 {
+pub fn divs_cycles(dividend: u32, divisor: u16) -> i64 {
     if divisor == 0 {
         return 38;
     }

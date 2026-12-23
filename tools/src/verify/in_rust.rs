@@ -12,10 +12,11 @@ use super::checkable::function_names;
 const ROOT: &str = "lib.rs";
 
 /// What a rewrite sees besides itself, in the game as in the harness.
-const SHARED: [&str; 4] = [
+const SHARED: [&str; 5] = [
     "build/gen/names.rs",
     "src/platform/cpu.rs",
     "src/platform/places.rs",
+    "src/platform/timing.rs",
     "src/game/prelude.rs",
 ];
 
@@ -26,23 +27,6 @@ const CRATE: &str =
 const OPTIMIZED: &str = "-Copt-level=3";
 const CHECKED: &str = "-Copt-level=1 -Coverflow-checks=on -Cdebug-assertions=on -Cpasses=sancov-module \
     -Cllvm-args=-sanitizer-coverage-level=3 -Cllvm-args=-sanitizer-coverage-trace-pc-guard";
-
-/// The harness has these too, for the original.
-const HARNESS_TIMING: &str = r#"
-mod harness {
-    unsafe extern "C" {
-        pub safe fn m68k_mulu_extra_cycles(factor: u16) -> i64;
-        pub safe fn m68k_muls_extra_cycles(factor: u16) -> i64;
-        pub safe fn m68k_divu_cycles(dividend: u32, divisor: u16) -> i64;
-        pub safe fn m68k_divs_cycles(dividend: u32, divisor: u16) -> i64;
-    }
-}
-
-pub use harness::{
-    m68k_divs_cycles as divs_cycles, m68k_divu_cycles as divu_cycles,
-    m68k_muls_extra_cycles as muls_extra_cycles, m68k_mulu_extra_cycles as mulu_extra_cycles,
-};
-"#;
 
 /// Stands in for the platform: C-unwind, because the harness unwinds through a function that it stops.
 const HARNESS_BUS: &str = r#"
@@ -125,7 +109,6 @@ pub fn write_crate(entry: i64, directory: &Path) -> Result<String> {
         HARNESS_CRATE.to_string() + &module(".", entry, name, "C-unwind"),
     )?;
     fs::write(directory.join("bus.rs"), HARNESS_BUS)?;
-    fs::write(directory.join("timing.rs"), HARNESS_TIMING)?;
     let rewrite = source(entry);
     for file in SHARED {
         let file = Path::new(file);

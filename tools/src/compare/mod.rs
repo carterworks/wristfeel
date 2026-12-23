@@ -17,5 +17,7 @@ mod session;
 mod state;
 #[path = "../../../src/platform/timing.rs"]
 mod timing;
+#[path = "../../../src/platform/timing_exports.rs"]
+mod timing_exports;
 mod trace;
 mod watchdog;

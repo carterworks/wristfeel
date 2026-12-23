@@ -1,7 +1,7 @@
 //! What the translated functions need to know about the platform. Only what every instruction goes through is C;
 //! the rest are calls to Rust.
 
-/// `struct cpu` is `Cpu` in src/platform/cpu.rs, and the functions are those of m68k.rs and timing.rs beside it.
+/// `struct cpu` is `Cpu` in src/platform/cpu.rs, and the functions are those of m68k.rs and timing_exports.rs beside it.
 pub const PROCESSOR: &str = "\
 #include <stdint.h>
 #include <string.h>

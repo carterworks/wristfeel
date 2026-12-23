@@ -90,7 +90,7 @@ fn is_code(section: &str) -> bool {
 
 /// Whether it is a step that the platform offers to hand-written functions.
 fn is_shared(symbol: &str) -> bool {
-    let shared = ["7rewrite3bus", "7rewrite3cpu"];
+    let shared = ["7rewrite3bus", "7rewrite3cpu", "7rewrite6timing"];
     shared.iter().any(|module| symbol.contains(module))
 }
 
