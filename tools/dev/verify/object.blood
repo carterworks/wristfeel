@@ -12,6 +12,7 @@ const BESIDE: str = " m68k_mulu_extra_cycles m68k_muls_extra_cycles m68k_divu_cy
 const BESIDE_STARTS: [str; 3] = ["blood$$std.Vec.new_", "blood$$std.mem.replace_", "blood$$std.ffi.Ptr.raw_"]
 const OWN: str = "blood$$rewrite_"
 const HAND: str = "hand_"
+const CONSTANT: str = ".LCPI"
 /// Where in the source an overflow is.
 const SITE: str = ".site_."
 const SITE_FUNCTION: str = ".fn_"
@@ -48,13 +49,15 @@ priv fn data_sections(listed: str) -> Vec<DataSection> fails { dev.Failure } {
     found
 }
 
+priv fn DataSection.is_constant(section: DataSection) -> bool {
+    section.flags == "AM" && section.name == ".rodata.cst${section.entry_size}"
+}
+
 priv fn data_problems(sections: Vec<DataSection>) -> Vec<str> {
     let problems: Vec<str> = []
-    let constant_bytes: u64 = 0
     for section in sections {
-        let DataSection { name, size, entry_size, flags, relocations } = section
-        let is_constant = flags == "AM" && name == ".rodata.cst$entry_size"
-        if is_constant { constant_bytes += size }
+        let is_constant = section.is_constant()
+        let DataSection { name, size, flags, relocations, .. } = section
         // A `match` becomes a table of the function's own addresses.
         let is_jump_table = relocations > 0 && (size == 4 * relocations || size == 8 * relocations)
         let is_table = flags == "A" && name.starts_with(".rodata") && is_jump_table
@@ -62,16 +65,42 @@ priv fn data_problems(sections: Vec<DataSection>) -> Vec<str> {
             problems.push("has data of its own in section $name")
         }
     }
-    if constant_bytes > CONSTANT_BYTES {
-        problems.push("has $constant_bytes bytes of constants, at most $CONSTANT_BYTES")
-    }
     problems
+}
+
+/// The most bytes of constants that one function can have, each counted as the widest in the object. LLVM names
+/// them .LCPI, the number of the function, _ and their own, but not all: the others could be of any function.
+priv fn constant_bytes(sections: Vec<DataSection>, symbols: str) -> u64 {
+    let total: u64 = 0
+    let count: u64 = 0
+    let widest: u64 = 0
+    for section in sections {
+        if !section.is_constant() { continue }
+        total += section.size
+        count += section.size / section.entry_size
+        widest = std.num.max(widest, section.entry_size)
+    }
+    let owners: Vec<str> = []
+    for line in symbols.lines() {
+        if line.starts_with(CONSTANT) { owners.push(line.split("_")[0].clone()) }
+    }
+    if owners.len() > count { return total }
+    let most: u64 = 0
+    for owner in owners {
+        let own: u64 = 0
+        for other in owners { if other == owner { own += 1 } }
+        most = std.num.max(most, own)
+    }
+    std.num.min(total, (most + count - owners.len()) * widest)
 }
 
 /// What an object file holds that rewrites must not, from what llvm-readelf and llvm-nm
 /// say of it.
 pub fn object_problems(sections: str, symbols: str) -> Vec<str> fails { dev.Failure } {
-    let problems = data_problems(data_sections(sections)?)
+    let sections = data_sections(sections)?
+    let bytes = constant_bytes(sections, symbols)
+    let problems = data_problems(sections)
+    if bytes > CONSTANT_BYTES { problems.push("has $bytes bytes of constants, at most $CONSTANT_BYTES") }
     for line in symbols.lines() {
         let fields = dev.system.words(line)
         if fields.len() < 2 { continue }
@@ -86,4 +115,10 @@ pub fn object_problems(sections: str, symbols: str) -> Vec<str> fails { dev.Fail
         if !name.starts_with(HAND) && !is_beside { problems.push("defines $name") }
     }
     problems
+}
+
+test "constants are counted for each function, and those of nobody for all" {
+    let sections = data_sections("[1] .rodata.cst16 PROGBITS 0 40 000040 10 AM 0 0 16")?
+    assert constant_bytes(sections.clone(), ".LCPI1_0 r 0 0\n.LCPI1_1 r 10 0\n.LCPI2_0 r 20 0\n.LCPI3_0 r 30 0") == 32
+    assert constant_bytes(sections, ".LCPI1_0 r 0 0\n.LCPI1_1 r 10 0\n.LCPI2_0 r 20 0") == 48
 }
