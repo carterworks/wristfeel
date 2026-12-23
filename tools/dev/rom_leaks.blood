@@ -1,11 +1,11 @@
-/// Nothing we publish may hold ROM data: neither the files of this repository, nor build/site, nor the game.
+/// Nothing we publish may hold ROM data: neither the files of this repository, nor build/site, nor the download.
 namespace dev.rom_leaks
 
 const RUN: u64 = 32
 const LEAST_VALUES: u64 = 8
 const PLANTED: u64 = 0x400
 const SITE: str = "build/site"
-const GAME: str = "build/ristar"
+const DOWNLOAD: str = "build/linux/Ristar"
 
 /// Pieces of the ROM, and of what it holds compressed, that no other file holds by chance.
 priv struct Rom {
@@ -115,6 +115,7 @@ pub fn check() needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
     let home = std.sys.Env.var("HOME") ?? fail dev.Failure { message: "HOME is not set" }
     let files = dev.limits.repository_files()?
     files.append_move(files_in(SITE)?)
+    files.append_move(files_in(DOWNLOAD)?)
     let results = std.tasks.for_n_bounded(files.len(), dev.parallel.jobs()) { index => try leaks(rom, files[index], home) }
     let found: Vec<str> = []
     for result in move results {
@@ -123,7 +124,6 @@ pub fn check() needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
             .Err(failure) => fail failure
         }
     }
-    if holds(rom, dev.system.read(GAME)?) { found.push("$GAME holds ROM data") }
     if !found.is_empty() { fail dev.Failure { message: "${std.text.join(found, "\n")}\nFAIL: rom-leaks" } }
-    dev.system.print("PASS: rom-leaks, ${files.len()} files and the game\n")?
+    dev.system.print("PASS: rom-leaks, ${files.len()} files\n")?
 }

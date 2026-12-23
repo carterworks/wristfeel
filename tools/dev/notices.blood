@@ -1,13 +1,14 @@
-/// Prints the licence notices of the third-party code inside build/site.
+/// Prints the licence notices of what comes from Blood in build/site (`page`) or in the download.
 ///
-/// That is Blood's standard library and the packages of Blood that the WebAssembly programs depend on, with the
-/// scripts of `ui.web` that the site serves. They all come from Blood's repository, whose licence files the build
-/// environment holds.
+/// That is its standard library and the packages that the programs depend on, on the site with the scripts of
+/// `ui.web`. They all come from Blood's repository, whose licence files the build environment holds.
 namespace dev.notices
 
-const PROGRAMS: [str; 3] = ["tools/translator_web", "src/web", "src/launcher_web"]
+const OF_PAGE: [str; 3] = ["tools/translator_web", "src/web", "src/launcher_web"]
+const OF_DOWNLOAD: [str; 2] = ["src/desktop", "src/launcher_desktop"]
 const REPOSITORY: str = "BLOOD_PKG_OFFICIAL_REPO"
-const INTRODUCTION: str = "The page contains compiled code of the open-source components below. Their licences\napply to those components only.\n"
+const SOURCE: str = "https://github.com/carterworks/wristfeel"
+const COMPONENTS: str = "contains compiled code of the open-source components below. Their licences\napply to those components only.\n"
 
 /// Adds the packages that `manifest` names to `linked`, and those that the members of its workspace name.
 priv fn follow(workspace: str, member: str, mut linked: std.BTreeSet<str>, mut seen: Set<str>)
@@ -29,18 +30,36 @@ priv fn follow(workspace: str, member: str, mut linked: std.BTreeSet<str>, mut s
     }
 }
 
-pub fn write() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+/// Our own licence wants whoever gets the download to learn where its source is.
+priv fn about_download() -> str needs { std.sys.Process } fails { dev.Failure } {
+    let commit = dev.system.output_of("git", ["rev-parse", "HEAD"])?
+    """
+    Ristar as a native program: free software under the GNU General Public License, version 3 or later, which is
+    in LICENSE. Its source is at $SOURCE, commit ${commit.trim()}.
+    The game itself, translated from its ROM, belongs to Sega. This is a fan project, not affiliated with or
+    endorsed by Sega.
+
+    The program $COMPONENTS
+    """
+}
+
+pub fn write(product: str) needs { std.sys.Host } fails { dev.Failure } {
     let repository = std.sys.Env.var(REPOSITORY) ?? fail dev.Failure { message: "$REPOSITORY is not set" }
+    let (programs, introduction): (Vec<str>, str) = match product {
+        "page" => (OF_PAGE.to_vec(), "The page $COMPONENTS")
+        "download" => (OF_DOWNLOAD.to_vec(), about_download()?)
+        _ => fail dev.Failure { message: "'$product' is neither page nor download" }
+    }
     let linked: std.BTreeSet<str> = std.BTreeSet.new()
     let seen: Set<str> = Set.new()
-    for program in PROGRAMS {
+    for program in programs {
         let slash = program.find("/") ?? program.len()
         follow(program[..slash], program[slash + 1..], mut linked, mut seen)?
     }
     let titles = "Blood standard library"
     linked.for_each { name => titles.push("\nBlood package $name") }
     let rule = std.text.repeat("=", 78)
-    let text = "$INTRODUCTION\n"
+    let text = "$introduction\n"
     for (title, file) in [
         (titles, "LICENSE"),
         ("Code of others in Blood", "THIRD-PARTY-NOTICES.md"),

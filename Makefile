@@ -86,13 +86,14 @@ build/lib/%/libgame.a:
 	@rm -f $@
 	@llvm-ar rcs $@ $^
 
-PROGRAMS := $(addprefix build/,ristar ristar-headless ristar-reference ristar-decomp ristar-decomp-headless tests/ristar-sdl)
-build/ristar: ENTRY := desktop
+LINUX := build/linux
+PROGRAMS := $(addprefix build/,ristar linux/ristar ristar-headless ristar-reference ristar-decomp ristar-decomp-headless tests/ristar-sdl)
+build/ristar $(LINUX)/ristar: ENTRY := desktop
 build/ristar-headless build/ristar-reference: ENTRY := headless
 build/ristar-decomp: ENTRY := decomp_desktop
 build/ristar-decomp-headless: ENTRY := decomp_headless
 build/tests/ristar-sdl: ENTRY := window_test
-build/ristar build/ristar-headless build/tests/ristar-sdl: build/lib/exact/libgame.a
+build/ristar $(LINUX)/ristar build/ristar-headless build/tests/ristar-sdl: build/lib/exact/libgame.a
 build/ristar-reference: build/lib/reference/libgame.a
 build/ristar-decomp build/ristar-decomp-headless: build/lib/decomp/libgame.a \
   $(call blood_sources,src/game src/decomp_headless src/decomp_desktop) $(NAMES)
@@ -101,18 +102,46 @@ build/ristar-decomp build/ristar-decomp-headless: build/lib/decomp/libgame.a \
 $(PROGRAMS): $(call blood_sources,src/platform src/player src/native src/window src/headless src/desktop src/window_test) src/workspace.blood | $(NAMES)
 	@mkdir -p $(@D)
 	@rm -f $@
-	cd src && $(FETCH) && LIBRARY_PATH=$(CURDIR)/$(dir $(filter %/libgame.a,$^)) $(BLOOD_BUILD) $(ENTRY).main -o ../$@
+	cd src && $(FETCH) && LIBRARY_PATH=$(CURDIR)/$(dir $(filter %/libgame.a,$^)) $(TOOLCHAIN) $(BLOOD_BUILD) $(ENTRY).main -o ../$@
 
 link-build: build/ristar build/ristar-headless
 link-decomp: build/ristar-decomp build/ristar-decomp-headless
 link-headless: $(addprefix build/,ristar-headless ristar-decomp-headless ristar-reference)
 link-all: link-build link-decomp build/ristar-reference
 
-# Takes the ROM and starts the game, which it expects at lib/ristar beside it.
-LAUNCHER := build/ristar-launcher
-$(LAUNCHER): $(call blood_sources,src/launcher src/launcher_desktop src/player) src/workspace.blood src/package.lock | $(NAMES)
+# ---- the download for Linux: the built game and the launcher, for people who have only a ROM ----
+LINUX_DOWNLOAD := build/ristar-linux-x86_64.tar.gz
+# What it takes from the player's system: glibc, and what every desktop has. The graphics driver brings Vulkan.
+LINUX_SYSTEM := ld-linux-x86-64.so.2 libc.so.6 libdl.so.2 libgcc_s.so.1 libm.so.6 libpthread.so.0 \
+  libdbus-1.so.3 libfontconfig.so.1 libfreetype.so.6 libharfbuzz.so.0 libvulkan.so.1 libwayland-client.so.0 \
+  libxcb-randr.so.0 libxcb.so.1 libxkbcommon.so.0
+LINUX_BINARIES := Ristar $(addprefix lib/,ristar $(notdir $(LINUX_LIBRARIES)))
+LINUX_FILES := $(addprefix Ristar/,$(LINUX_BINARIES) LICENSE licenses.txt)
+# Private, because the programs that build these run here.
+$(LINUX)/%: private TOOLCHAIN := BLOOD_CC=$(LINUX_CC) BLOOD_CPU=generic BLOOD_NO_RELR=1
+
+$(LINUX)/ristar-launcher: $(call blood_sources,src/launcher src/launcher_desktop src/player) src/workspace.blood src/package.lock | $(NAMES)
 	@mkdir -p $(@D)
-	cd src && $(FETCH) && $(BLOOD_BUILD) launcher_desktop.main -o ../$@
+	cd src && $(FETCH) && $(TOOLCHAIN) $(BLOOD_BUILD) launcher_desktop.main -o ../$@
+
+.PHONY: linux-download link-linux-download
+linux-download: $(GEN)/.stamp
+	@$(MAKE) -j$(JOBS) link-linux-download
+
+link-linux-download: $(LINUX)/ristar $(LINUX)/ristar-launcher $(DEV)
+	mkdir -p $(LINUX)/Ristar/lib
+	llvm-strip $(LINUX)/ristar-launcher -o $(LINUX)/Ristar/Ristar
+	llvm-strip $(LINUX)/ristar -o $(LINUX)/Ristar/lib/ristar
+	install -m755 $(LINUX_LIBRARIES) $(LINUX)/Ristar/lib
+	install -m644 LICENSE $(LINUX)/Ristar
+	{ $(DEV) notices download && cat $(LINUX_NOTICES); } > $(LINUX)/Ristar/licenses.txt
+	@missing=$$(cd $(LINUX)/Ristar && llvm-readelf --needed-libs $(LINUX_BINARIES) | sed -n 's/^  //p' | sort -u \
+	  | grep -vxF $(addprefix -e ,$(LINUX_SYSTEM) $(notdir $(LINUX_LIBRARIES)))); \
+	  [ -z "$$missing" ] || { echo "neither the download nor every Linux has" $$missing; exit 1; }
+	@! grep -lF /nix/store $(addprefix $(LINUX)/Ristar/,Ristar lib/ristar) || { echo "a program for players needs Nix"; exit 1; }
+	@! (cd $(LINUX)/Ristar && llvm-readelf -dV $(LINUX_BINARIES)) | grep -oE "\(RELR\)|GLIBC_2\.(3[5-9]|[4-9][0-9])" || { echo "a program for players needs a glibc newer than 2.34"; exit 1; }
+	tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$$(git log -1 --format=%ct) \
+	  -C $(LINUX) -czf $(LINUX_DOWNLOAD) $(LINUX_FILES)
 
 -include $(shell find build/obj -name '*.d' 2>/dev/null)
 
@@ -150,7 +179,7 @@ $(SITE)/version.js: $(SITE)/ristar-translator.wasm $(SITE)/ristar-database.txt
 
 $(SITE)/licenses.txt: $(DEV)
 	@mkdir -p $(@D)
-	$(DEV) notices > $@
+	$(DEV) notices page > $@
 
 $(SITE)/launcher.wasm: $(call blood_sources,src/launcher src/launcher_web) src/workspace.blood src/package.lock | $(NAMES)
 	@mkdir -p $(@D)
@@ -167,7 +196,7 @@ $(SITE_FILES): $(SITE)/%: web/%
 # ---- checks ----
 .PHONY: test lint lint-blood lint-text test-blood test-movies test-speed test-sdl test-web rom-leaks movies-record speed-record verify next sync-points trap-to-db clean
 test:
-	@$(MAKE) all web-site
+	@$(MAKE) all web-site linux-download
 	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-blood test-movies test-speed rom-leaks
 # These two play in real time, so nothing heavy may run beside them.
 	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target test-sdl test-web
@@ -213,7 +242,7 @@ test-sdl: all
 test-web: build web-site
 	$(DEV) test-web
 
-rom-leaks: build web-site
+rom-leaks: web-site linux-download
 	$(DEV) rom-leaks
 
 # FN="ADDR ..." or FN=all; without it, the hand-written files git sees as changed.

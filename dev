@@ -8,5 +8,9 @@ case "${1:-}" in
 esac
 [ -z "${IN_DEV_SHELL:-}" ] || exec "$@"
 shell=.
-case " $* " in *" test "* | *" test-web "*) shell=.#web ;; esac
+case " $* " in
+  *" test "*) shell=.#test ;;
+  *" test-web "*) shell=.#web ;;
+  *linux* | *" rom-leaks "*) shell=.#download ;;
+esac
 IN_DEV_SHELL=1 exec nix develop "$shell" --command "$@"
