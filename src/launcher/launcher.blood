@@ -34,7 +34,6 @@ pub struct State {
     place: Place
     stage: Stage = .Choosing
     path: str = ""
-    can_browse: bool = false
     /// One line about what happened last. The page also reads it out.
     note: str = ""
     wrong: bool = false
@@ -59,10 +58,7 @@ pub fn steps(place: Place) -> [str; 4] {
 
 pub fn on(mut s: State, move msg: Msg) {
     match move msg {
-        .Typed(path) => {
-            s.path = move path
-            s.say("")
-        }
+        .Typed(path) => s.choose(path)
         .Browse => s.request = .Some(.Choose)
         .Start => {
             if s.path.trim().is_empty() {
@@ -88,6 +84,11 @@ pub fn State.say(mut s: State, note: str) {
 pub fn State.complain(mut s: State, note: str) {
     s.note = note.clone()
     s.wrong = true
+}
+
+pub fn State.choose(mut s: State, path: str) {
+    s.path = path.clone()
+    s.say("")
 }
 
 pub fn State.work(mut s: State) {

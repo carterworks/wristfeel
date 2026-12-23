@@ -6,14 +6,21 @@ const WIDTH: f32 = 680.0
 const HEIGHT: f32 = 620.0
 const ROM: str = "rom/ristar.md"
 const LOG: str = "build/launcher.log"
+const DIALOG_TITLE: str = "Choose the ROM of Ristar"
+const WRITE_INSTEAD: str = "Write the path of the ROM in the field instead."
+const NO_DIALOG: str = "This desktop has no portal that could show a file dialog. $WRITE_INSTEAD"
 const POLL_MS: i64 = 100
 
 @derive(Copy, Eq)
-enum Work { Browse, Build, Play }
+enum Work { Build, Play }
+
+/// What the launcher uses besides its window.
+layer Machine = { std.sys.Host, ui.desktop.Host, Bus, Helper }
 
 struct Desk {
     shown: launcher.State
     work: Option<Work> = .None
+    dialog: Option<Portal> = .None
     output: Vec<u8> = []
     /// How much of the output has been followed.
     read: u64 = 0u64
@@ -21,10 +28,10 @@ struct Desk {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, Helper.Live } { start() }
+    provide { std.sys.Host, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, Bus, Helper.Live } { start() }
 }
 
-fn start() -> u8 needs { std.sys.Host, ui.WindowHost, Helper } {
+fn start() -> u8 needs { Machine, ui.WindowHost } {
     if !is_there("./dev") {
         std.sys.Stdio.eprintln("ristar-launcher: start it in the folder that holds the source code of the game")
         return 1u8
@@ -54,7 +61,7 @@ fn draw(d: Desk, mut v: ui.View<launcher.Msg>) { launcher.draw(d.shown, mut v) }
 
 /// The first screen: a game that is built and up to date can be played at once.
 fn opening() -> launcher.State needs { std.sys.Host } {
-    let s = launcher.State { place: .Desktop, can_browse: chooser().is_some() }
+    let s = launcher.State { place: .Desktop }
     if judge(ROM) is .Some(_) { return s }
     s.path = ROM
     if is_there("build/ristar") && is_up_to_date() { s.stage = .Ready }
@@ -84,39 +91,32 @@ fn judge(path: str) -> Option<str> needs { std.sys.Host } {
     launcher.wrong_rom(bytes.len(), std.text.to_hex(std.crypto.sha1(bytes.view_of()).to_vec()))
 }
 
-/// The program that shows a dialog for choosing a file, where the desktop has one.
-fn chooser() -> Option<std.sys.Command> needs { std.sys.Host } {
-    for (name, args) in [
-        ("zenity", ["--file-selection", "--title=Choose the ROM of Ristar"]),
-        ("kdialog", ["--getopenfilename", "."]),
-    ] {
-        if std.sys.which(name, .BinaryOnly) is .Some(program) {
-            let command = std.sys.command(program)
-            command.args = args.to_vec()
-            return .Some(command)
-        }
-    }
-    .None
-}
-
 fn on(mut d: Desk, move msg: launcher.Msg, move cmds: ui.Cmds<launcher.Msg>) -> ui.Cmds<launcher.Msg>
-    needs { std.sys.Host, Helper } {
-    let was_working = d.work.is_some()
+    needs { Machine } {
+    let was_waiting = d.is_waiting()
     let is_tick = msg is .Tick
     launcher.on(mut d.shown, move msg)
     if d.shown.request is .Some(request) {
         d.shown.request = .None
         perform(mut d, request)
     }
-    if is_tick { listen(mut d) }
-    if d.work.is_some() && (is_tick || !was_working) { cmds.after(std.time.millis(POLL_MS), .Tick) }
+    if is_tick {
+        listen(mut d)
+        look_at_dialog(mut d)
+    }
+    if d.is_waiting() && (is_tick || !was_waiting) { cmds.after(std.time.millis(POLL_MS), .Tick) }
     move cmds
 }
 
-fn perform(mut d: Desk, request: launcher.Request) needs { std.sys.Host, Helper } {
+fn Desk.is_waiting(d: Desk) -> bool { d.work.is_some() || d.dialog.is_some() }
+
+fn perform(mut d: Desk, request: launcher.Request) needs { Machine } {
     match request {
-        .Choose => if chooser() is .Some(command) { run(mut d, .Browse, command) }
-        .Check => take_rom(mut d)
+        .Choose => browse(mut d)
+        .Check => {
+            close_dialog(mut d)
+            take_rom(mut d)
+        }
         .Cancel => {
             Helper.stop()
             d.work = .None
@@ -132,6 +132,48 @@ fn perform(mut d: Desk, request: launcher.Request) needs { std.sys.Host, Helper 
         }
         .Forget | .Stop | .Fullscreen => {}
     }
+}
+
+/// The toolkit's own dialog waits until the player is done. It has none for Linux, where the portal shows one.
+fn browse(mut d: Desk) needs { std.sys.Env, ui.desktop.Host, Bus } {
+    if d.dialog.is_some() { return }
+    let options = ui.desktop.OpenFileOptions { title: .Some(DIALOG_TITLE) }
+    let chosen: Result<Option<Vec<str>>, ui.desktop.Error> = try ui.desktop.open_files(options)
+    match chosen {
+        .Ok(.Some(paths)) => if paths.get_cloned(0) is .Some(path) { d.shown.choose(path) }
+        .Ok(.None) => {}
+        .Err(.Unsupported) => {
+            d.dialog = Portal.ask(session_bus(), DIALOG_TITLE)
+            if d.dialog.is_none() { d.shown.complain(NO_DIALOG) }
+        }
+        .Err(.Failed { message } | .InvalidInput { message } | .InvalidUrl { message }) =>
+            d.shown.complain("$message $WRITE_INSTEAD")
+    }
+}
+
+fn session_bus() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") is .Some(address) { return address }
+    "unix:path=${std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""}/bus"
+}
+
+fn look_at_dialog(mut d: Desk) needs { Bus } {
+    let .Some(portal) = move std.mem.replace<Option<Portal>>(mut d.dialog, .None) else { return }
+    match portal.hear() {
+        .Waiting => {
+            d.dialog = .Some(move portal)
+            return
+        }
+        .Chosen(path) => d.shown.choose(path)
+        .Closed => {}
+        .NoPortal => d.shown.complain(NO_DIALOG)
+        .Failed(message) => d.shown.complain("$message $WRITE_INSTEAD")
+    }
+    portal.close()
+}
+
+fn close_dialog(mut d: Desk) needs { Bus } {
+    if d.dialog is .Some(portal) { portal.close() }
+    d.dialog = .None
 }
 
 fn take_rom(mut d: Desk) needs { std.sys.Host, Helper } {
@@ -193,13 +235,6 @@ fn listen(mut d: Desk) needs { std.sys.Host, Helper } {
 
 fn finish(mut d: Desk, work: Work, is_good: bool) needs { std.sys.Host } {
     let output = std.text.from_utf8_lossy(d.output.view_of())
-    if work is .Browse {
-        if is_good && !output.trim().is_empty() {
-            d.shown.path = output.trim().clone()
-            d.shown.say("")
-        }
-        return
-    }
     let kept: Result<(), std.sys.IoError> = try std.sys.Fs.write_atomic(LOG, d.output.view_of())
     d.shown.stage = if is_good || work is .Play { .Ready } else { .Failed }
     if is_good { return }

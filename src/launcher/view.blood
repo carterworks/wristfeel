@@ -169,7 +169,7 @@ priv fn choosing(s: State, mut v: ui.View<Msg>) {
                 pad: ui.Insets.xy(12.0, 10.0)
             })
             v.field("path", "Path of the ROM file", s.path, ui.FieldSpec { w: .Fill, h: .Fixed { pt: TARGET }, style }) { move path => .Typed(move path) }
-            if s.can_browse { button(mut v, "browse", "Browse…", false, .Browse) }
+            button(mut v, "browse", "Browse…", false, .Browse)
         }
         note(s, mut v)
     }

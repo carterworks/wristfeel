@@ -18,7 +18,7 @@
       packages = forAll (pkgs: { blood = blood pkgs; });
       devShells = forAll (pkgs: let
         shell = packages: pkgs.mkShellNoCC {
-          packages = [ (blood pkgs) (bloodCc pkgs) pkgs.lld pkgs.llvm pkgs.gnumake pkgs.git pkgs.util-linux pkgs.ast-grep ] ++ packages;
+          packages = [ (blood pkgs) (bloodCc pkgs) pkgs.lld pkgs.llvm pkgs.gnumake pkgs.git pkgs.util-linux pkgs.dbus pkgs.ast-grep ] ++ packages;
           BLOOD_CC = "${bloodCc pkgs}/bin/clang";
           BLOOD_PKG_OFFICIAL_REPO = "${bloodPackages pkgs}";
         };

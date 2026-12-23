@@ -6,7 +6,7 @@
   `tools/dev/notices.blood` writes their notices to `licenses.txt` beside the page, and the build fails if one is missing.
 - The native binaries link glibc (LGPL-2.1-or-later) and SDL2 (zlib) dynamically, and contain Blood's standard
   library. They hold the translated game, so they are never distributed.
-  The launcher also links wgpu-native, HarfBuzz, FreeType, Fontconfig, Wayland, libxkbcommon and libxcb dynamically.
+  The launcher also links wgpu-native, HarfBuzz, FreeType, Fontconfig, Wayland, libxkbcommon, libxcb and libdbus dynamically.
 - Commits before 044e741 hold versions of some `src/platform` functions (among them `vdp_dma_update`,
   `vdp_read_status`, `fifo_schedule_write`, `fifo_timing_h32` and `fifo_timing_h40`) that came from
   Genesis Plus GX. Those versions are under `LICENSES/Genesis-Plus-GX.txt`: non-commercial use only, with its

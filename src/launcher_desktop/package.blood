@@ -4,7 +4,8 @@ Package {
     deps: [
         Dep { name: "launcher", allow_ffi: true },
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true },
     ]
     // The graphics library loads Vulkan by its short name, which finds it only when it is loaded already.
-    ffi: Ffi { linux: Link { libs: ["vulkan"] } }
+    ffi: Ffi { symbols: ["dbus_*", "memcpy", "strlen"], linux: Link { libs: ["vulkan", "dbus-1"] } }
 }

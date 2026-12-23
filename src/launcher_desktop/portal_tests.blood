@@ -1,0 +1,217 @@
+/// The launcher asks for a file on a bus of its own, where this file plays the portal.
+namespace launcher_desktop
+
+/// Unlike the bus of a desktop it starts no services, so that no test can reach the real portal.
+priv const BUS_WITHOUT_SERVICES: str = """
+    <busconfig>
+      <type>session</type>
+      <listen>unix:abstract=replaced by --address</listen>
+      <policy context="default"><allow send_destination="*"/><allow eavesdrop="true"/><allow own="*"/></policy>
+    </busconfig>
+    """
+priv const REQUEST: std.ffi.CStr = c"/org/freedesktop/portal/desktop/request/1_1/ours"
+priv const REQUEST_OF_ANOTHER: std.ffi.CStr = c"/org/freedesktop/portal/desktop/request/1_2/theirs"
+priv const LONGEST_WAIT_MS: u64 = 5000
+
+extern service PortalBus {
+    fn take_name(bus: std.ffi.MutPtr<u8>, name: std.ffi.CStr, flags: u32, error: Option<std.ffi.Ptr<u8>>) -> i32
+        = "dbus_bus_request_name"
+    fn is_call(message: std.ffi.MutPtr<u8>, interface: std.ffi.CStr, method: std.ffi.CStr) -> u32
+        = "dbus_message_is_method_call"
+    fn reply(call: std.ffi.MutPtr<u8>) -> std.ffi.MutPtr<u8> = "dbus_message_new_method_return"
+    fn refuse(call: std.ffi.MutPtr<u8>, name: std.ffi.CStr, message: std.ffi.CStr) -> std.ffi.MutPtr<u8>
+        = "dbus_message_new_error"
+    fn signal(path: std.ffi.CStr, interface: std.ffi.CStr, name: std.ffi.CStr) -> std.ffi.MutPtr<u8>
+        = "dbus_message_new_signal"
+}
+
+layer Test = { std.sys.Host, ui.desktop.Host, Bus, PortalBus }
+
+/// What the player does in the dialog.
+@derive(Copy)
+enum Player {
+    Chooses(std.ffi.CStr)
+    /// With this response.
+    Closes(u32)
+    /// The portal itself fails, as it does where no program can draw its dialog.
+    MeetsAnError
+}
+
+fn put_text(mut place: Place, kind: i32, text: std.ffi.CStr) needs { Bus } {
+    assert Bus.append(mut place, kind, Word { value: text.as_ptr() }) != 0
+}
+
+fn put_entry(mut results: Place, name: std.ffi.CStr, content: std.ffi.CStr, texts: [std.ffi.CStr]) needs { Bus } {
+    let entry = Place {}
+    let value = Place {}
+    let list = Place {}
+    assert Bus.begin(mut results, ENTRY, .None, mut entry) != 0
+    put_text(mut entry, STRING, name)
+    assert Bus.begin(mut entry, VARIANT, .Some(content), mut value) != 0
+    assert Bus.begin(mut value, ARRAY, .Some(c"s"), mut list) != 0
+    for text in texts { put_text(mut list, STRING, text) }
+    assert Bus.end(mut value, mut list) != 0
+    assert Bus.end(mut entry, mut value) != 0
+    assert Bus.end(mut results, mut entry) != 0
+}
+
+fn send(bus: std.ffi.MutPtr<u8>, message: std.ffi.MutPtr<u8>) needs { Bus } {
+    let serial = 0u32
+    assert Bus.send(bus, message, mut serial) != 0
+    Bus.drop_message(message)
+}
+
+fn send_response(bus: std.ffi.MutPtr<u8>, request: std.ffi.CStr, response: u32, uris: [std.ffi.CStr])
+    needs { Bus, PortalBus } {
+    let signal = PortalBus.signal(request, c"org.freedesktop.portal.Request", c"Response")
+    let place = Place {}
+    let results = Place {}
+    Bus.write_to(signal, mut place)
+    assert Bus.append(mut place, 'u', Word { value: response.to_u64() }) != 0
+    assert Bus.begin(mut place, ARRAY, .Some(c"{sv}"), mut results) != 0
+    put_entry(mut results, c"choices", c"as", [c"not a file"])
+    if !uris.is_empty() { put_entry(mut results, c"uris", c"as", uris) }
+    assert Bus.end(mut place, mut results) != 0
+    send(bus, signal)
+}
+
+/// Answers a call for a dialog, if one has come.
+fn serve(bus: std.ffi.MutPtr<u8>, player: Player) needs { Bus, PortalBus } {
+    let _ = Bus.exchange(bus, 0)
+    while Bus.next(bus) is .Some(message) {
+        if PortalBus.is_call(message, c"org.freedesktop.portal.FileChooser", c"OpenFile") != 0 {
+            let place = Place {}
+            assert Bus.read_from(message, mut place) != 0
+            assert Bus.advance(mut place) != 0
+            assert text_at(mut place) == DIALOG_TITLE
+            answer(bus, message, player)
+        }
+        Bus.drop_message(message)
+    }
+}
+
+fn answer(bus: std.ffi.MutPtr<u8>, call: std.ffi.MutPtr<u8>, player: Player) needs { Bus, PortalBus } {
+    if player is .MeetsAnError {
+        send(bus, PortalBus.refuse(call, c"org.freedesktop.portal.Error.Failed", c"No backend."))
+        return
+    }
+    let reply = PortalBus.reply(call)
+    let place = Place {}
+    Bus.write_to(reply, mut place)
+    put_text(mut place, OBJECT_PATH, REQUEST)
+    send(bus, reply)
+    send_response(bus, REQUEST_OF_ANOTHER, CHOSEN, [c"file:///home/another/file"])
+    match player {
+        .Chooses(uri) => send_response(bus, REQUEST, CHOSEN, [uri])
+        .Closes(response) => send_response(bus, REQUEST, response, [])
+        .MeetsAnError => {}
+    }
+}
+
+/// What the launcher shows after a click on Browse, with no portal when there is no `player`.
+fn click_browse(player: Option<Player>) -> launcher.State needs { Test } fails { std.sys.IoError } {
+    let directory = std.r#test.TempDir.with_prefix("ristar-bus")?
+    let shown: Option<launcher.State> = try click_browse_in(directory.path(), player)
+    directory.close()?
+    let .Some(shown) = shown else { assert false }
+    shown.clone()
+}
+
+fn click_browse_in(directory: str, player: Option<Player>) -> launcher.State
+    needs { Test } fails { std.sys.IoError, std.Malformed } {
+    let config = "$directory/bus.conf"
+    let address = "unix:path=$directory/bus"
+    std.sys.Fs.write_atomic(config, std.bytes.of_str(BUS_WITHOUT_SERVICES))?
+    // A test that fails ends at once, and its bus with it.
+    let command = std.sys.command("setpriv")
+    command.args = [
+        "--pdeathsig", "TERM", "dbus-daemon", "--nofork", "--print-address", "--config-file=$config", "--address=$address",
+    ]
+    let daemon = std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?
+    defer std.sys.IoChild.abort(move daemon)
+    // It prints its address once it listens.
+    let printed = std.bytes.Bytes.new()
+    let _ = daemon.read_stdout_some(mut printed)?
+    click_browse_on(address, player)?
+}
+
+fn click_browse_on(address: str, player: Option<Player>) -> launcher.State needs { Test } fails { std.Malformed } {
+    let portal: Option<std.ffi.MutPtr<u8>> = .None
+    if player.is_some() {
+        provide { std.mem.Arena } { portal = Bus.connect(std.ffi.CStr.from_str(address)?, .None) }
+        let .Some(bus) = portal else { assert false }
+        assert Bus.register(bus, .None) != 0
+        assert PortalBus.take_name(bus, c"org.freedesktop.portal.Desktop", 0, .None) == 1
+    }
+    let desk = Desk { shown: launcher.State { place: .Desktop, path: "typed before" } }
+    let environment = std.sys.EnvPatch.new().set("DBUS_SESSION_BUS_ADDRESS", address)?
+    provide { std.sys.Env.Overlay(environment) } { browse(mut desk) }
+    assert desk.dialog.is_some()
+    for _ in 0..LONGEST_WAIT_MS {
+        if portal is .Some(bus) && player is .Some(player) { serve(bus, player) }
+        look_at_dialog(mut desk)
+        if desk.dialog.is_none() { break }
+        std.sys.Clock.sleep(std.time.millis(1))
+    }
+    assert desk.dialog.is_none()
+    if portal is .Some(bus) {
+        Bus.close(bus)
+        Bus.forget(bus)
+    }
+    desk.shown.clone()
+}
+
+test "the file chosen in the desktop's dialog is the path of the ROM" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live, Bus, PortalBus } {
+        let shown = click_browse(.Some(.Chooses(c"file:///home/a/My%20ROMs/Ristar%20%28USA%2C%20Europe%29%20%C3%A9.md")))?
+        assert shown.path == "/home/a/My ROMs/Ristar (USA, Europe) é.md"
+        assert shown.note == ""
+    }
+}
+
+test "closing the desktop's dialog changes nothing" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live, Bus, PortalBus } {
+        for response in [1u32, 2] {
+            let shown = click_browse(.Some(.Closes(response)))?
+            assert shown.path == "typed before"
+            assert shown.note == ""
+        }
+    }
+}
+
+test "without a dialog, Browse says to write the path" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live, Bus, PortalBus } {
+        let without_portal = click_browse(.None)?
+        assert without_portal.note == NO_DIALOG
+        let with_a_broken_one = click_browse(.Some(.MeetsAnError))?
+        assert with_a_broken_one.note == "The desktop's file dialog cannot be opened: No backend. $WRITE_INSTEAD"
+        for shown in [without_portal, with_a_broken_one] {
+            assert shown.wrong
+            assert shown.path == "typed before"
+        }
+        let desk = Desk { shown: launcher.State { place: .Desktop } }
+        let no_bus = std.sys.EnvPatch.new().set("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nowhere/bus")?
+        provide { std.sys.Env.Overlay(no_bus) } { browse(mut desk) }
+        assert desk.dialog.is_none()
+        assert desk.shown.note == NO_DIALOG
+    }
+}
+
+test "the toolkit's own dialog goes first, and the portal follows only where it has none" {
+    provide { std.sys.Env.Empty, ui.desktop.Host.Memory, Bus } {
+        let desk = Desk { shown: launcher.State { place: .Desktop, path: "typed before" } }
+        browse(mut desk)
+        assert desk.shown.path == "typed before"
+        assert desk.shown.note == ""
+
+        ui.desktop.MemoryDesktopCtrl.set_next_error(.Some(.Failed { message: "It broke." }))
+        browse(mut desk)
+        assert desk.shown.note == "It broke. $WRITE_INSTEAD"
+
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/home/a/ROM.md"]))
+        browse(mut desk)
+        assert desk.shown.path == "/home/a/ROM.md"
+        assert desk.shown.note == ""
+        assert desk.dialog.is_none()
+    }
+}
