@@ -1,0 +1,9 @@
+namespace game
+
+pub fn routine_70_start_choice(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C944)?
+
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), 0x14)
+    m.charge(112)
+    routine_70_choice(mut m)?
+}

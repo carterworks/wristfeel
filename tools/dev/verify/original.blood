@@ -9,12 +9,15 @@ pub struct Original {
     pub sync: Map<i64, Vec<i64>>
     /// Those in db/names/functions.txt.
     pub names: Map<i64, str>
+    /// Those in db/impossible.txt.
+    pub impossible: Vec<Edge>
 }
 
 pub fn failed(move error: translator.Error) -> dev.Failure { dev.Failure { message: error.message } }
 
 pub fn Original.read() -> Original needs { std.sys.Fs } fails { dev.Failure } {
     let rom = dev.system.read("rom/ristar.md")?
+    let impossible = impossible_edges()?
     let listed_names = dev.system.read_text("db/names/functions.txt")?
     try {
         let database = translator.Database.from_repository(".")?
@@ -25,7 +28,7 @@ pub fn Original.read() -> Original needs { std.sys.Fs } fails { dev.Failure } {
             if fields.len() > 1 { names.insert(translator.parse_hex(fields[0])?, fields[1].clone()) }
         }
         let sync = translator.sync_lists(database.replacements)?
-        Original { rom, database, program, sync, names }
+        Original { rom, database, program, sync, names, impossible }
     } catch { error => fail failed(move error) }
 }
 

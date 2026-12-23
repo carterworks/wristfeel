@@ -27,7 +27,7 @@ priv struct Problem { line: u64, rule: Rule }
 const KEYWORDS: str = " let if else for in while break continue return mut true false "
 const TYPES: str = " u8 u16 u32 u64 i8 i16 i32 i64 "
 const FUNCTIONS: str = " read_byte read_word read_long write_byte write_word write_long sign_extended short_address negated mulu_extra_cycles muls_extra_cycles divu_cycles divs_cycles "
-const STEPS: str = " cpu sync call charge refresh_skip push rts jump divide_by_zero status flags_move flags_add flags_sub flags_cmp "
+const STEPS: str = " cpu sync call charge refresh_skip push rts jump divide_by_zero impossible status flags_move flags_add flags_sub flags_cmp "
 const PARTS: str = " d a x n z v c "
 /// How the drafter calls what it has no name for.
 pub const UNNAMED: str = "unnamed_"
@@ -250,12 +250,14 @@ pub fn check() needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
     let names = dev.verify.numbers_by_name(dev.names.text()?)
     let files = dev.verify.HandFiles.read()?
     let shared = files.names()
+    let declared = dev.verify.impossible_edges()?
     let found = ["$stem: no function ends in it" for stem in files.unused()]
     for file in files.all {
         for Problem { line, rule } in problems(file.text, names, shared) {
             found.push("${file.stem()}.blood:$line: ${rule.message()}")
         }
     }
+    found.append_move(dev.verify.impossible_problems(files, declared)?)
     if !found.is_empty() { fail dev.Failure { message: "${std.text.join(found, "\n")}\nFAIL: hand-rules" } }
     dev.system.print("PASS: hand-rules, ${files.all.len()} files\n")?
 }

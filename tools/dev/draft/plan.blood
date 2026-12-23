@@ -60,7 +60,7 @@ priv fn Drafter.owners_of(drafter: Drafter, address: i64) -> Vec<i64> { drafter.
 /// Where code that other functions have too starts in this one, each with a file of its own.
 priv fn Drafter.tails(drafter: Drafter, leaf: dev.verify.Leaf) -> Set<i64> {
     let tails: Set<i64> = []
-    let whole = Area.new(leaf, leaf.entry, [], [])
+    let whole = Area.new(leaf, leaf.entry, [], [], drafter.original.impossible)
     for insn in leaf.body.insns {
         let address = insn.addr
         if address == leaf.entry { continue }
@@ -101,7 +101,7 @@ priv fn Drafter.write(
 ) -> (str, Set<i64>) fails { dev.Failure } {
     let name = drafter.files.get_cloned(start) ?? drafter.original.names.get_cloned(start) ?? unnamed(start)
     for _ in 0..MOST_ROUNDS {
-        let area = Area.new(leaf, start, tails, sync)
+        let area = Area.new(leaf, start, tails, sync, drafter.original.impossible)
         let writer = Writer.new(area, drafter.places, costs, drafter.files, drafter.original.rom.len().to_u32())
         writer.write_all()?
         let twice: Option<(u64, i64)> = .None

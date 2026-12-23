@@ -18,6 +18,8 @@ pub struct Area {
     pub tails: Set<i64>
     /// Where it lets an interrupt in.
     pub sync: Set<i64>
+    /// The branches that the game never takes.
+    pub impossible: view Vec<dev.verify.Edge>
     /// In order.
     pub insns: Vec<i64>
     pub loops: Vec<Cycle>
@@ -60,8 +62,15 @@ pub fn Area.live_before(area: Area, address: i64) -> u8 {
 
 pub fn Area.live_after(area: Area, address: i64) -> u8 { area.live.get_cloned(address) ?? ALL_FLAGS }
 
-pub fn Area.new(leaf: dev.verify.Leaf, start: i64, tails: Set<i64>, sync: Set<i64>) -> Area {
-    let area = Area { leaf, start, tails: tails.clone(), sync: sync.clone(), insns: [], loops: [], live: [] }
+pub fn Area.new(
+    leaf: dev.verify.Leaf,
+    start: i64,
+    tails: Set<i64>,
+    sync: Set<i64>,
+    impossible: Vec<dev.verify.Edge>,
+) -> Area {
+    let (tails, sync) = (tails.clone(), sync.clone())
+    let area = Area { leaf, start, tails, sync, impossible, insns: [], loops: [], live: [] }
     let _ = area.tails.remove(start)
     area.insns = area.reach(start, []).items()
     area.insns.retain { address => !area.tails.contains(address) }
@@ -91,7 +100,11 @@ priv fn Area.find_live(mut area: Area) {
 
 pub fn Area.next(area: Area, address: i64) -> Vec<i64> {
     if area.tails.contains(address) || area.leaf.insn(address).flow is .Jumpind | .Ret { return [] }
-    area.leaf.successors(address)
+    [to for to in area.leaf.successors(address) if !area.is_impossible(address, to)]
+}
+
+pub fn Area.is_impossible(area: Area, from: i64, to: i64) -> bool {
+    area.impossible.contains(dev.verify.Edge { from, to })
 }
 
 /// What control can come to from `start`, without going on from the places in `ends`.

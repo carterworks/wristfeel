@@ -1,0 +1,121 @@
+namespace game
+
+pub fn routine_70_state_04_decide(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C928)?
+
+    let object = m.cpu.a[0].long()
+    let action = object_slot.ACTION.read(mut m, object)
+    m.charge(70 + 84)
+    if action != 0 {
+        let action_now = object_slot.ACTION.read(mut m, object)
+        m.flags_cmp(action_now, 1)
+        m.charge(56 + 112)
+        if action_now != 1 {
+            m.charge(56 + 70)
+            return routine_70_start_choice(mut m)?
+        }
+        let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+        m.cpu.d[0].set_word(velocity_x)
+        m.flags_move(velocity_x)
+        m.charge(70 + 70 + 84)
+        m.sync(0x02CEF6)?
+        object_slot.VELOCITY_X.write(mut m, object, (negated(velocity_x).to_i16() >> 1).to_u16())
+        let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+        let flipped_y = negated(velocity_y)
+        let new_velocity_y = (flipped_y.to_i16() >> 1).to_u16()
+        object_slot.VELOCITY_Y.write(mut m, object, new_velocity_y)
+        object_slot.ANIMATION.write(mut m, object, 2)
+        write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+        level_object.STATE.write(mut m, object, 0x10)
+        m.cpu.d[0].set_word(new_velocity_y)
+        m.cpu.x.set(flipped_y & 1 != 0)
+        m.flags_move(0x10u8)
+        m.charge(28 + 42 + 14 + 84 + 84 + 28 + 42 + 14 + 84 + 112 + 112 + 112 + 112)
+        return routine_70_fall(mut m)?
+    }
+    let terrain = player_object_layout.TERRAIN.read(mut m, PLAYER_OBJECT)
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    m.charge(70 + 56 + 84)
+    if terrain != 0 {
+        m.flags_move(terrain)
+        m.charge(70)
+        return routine_70_stand(mut m)?
+    }
+    let player_y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
+    let lowest_y = state_scratch.wrapping_add(0x30)
+    m.flags_add(state_scratch, 0x30)
+    m.flags_cmp(player_y, lowest_y)
+    m.cpu.d[0].set_word(player_y)
+    m.cpu.d[1].set_word(lowest_y)
+    m.charge(56 + 84 + 84 + 56 + 28)
+    if player_y.to_i16() < lowest_y.to_i16() {
+        m.charge(70)
+        return routine_70_stand(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x02CAF0)?
+    let player_x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let slot_column = level_object.SLOT_COLUMN.read(mut m, object)
+    m.cpu.d[1].set_word(player_x)
+    m.charge(84 + 84)
+    if slot_column == 0 {
+        m.flags_cmp(player_x, 0x05F0)
+        m.charge(56 + 56)
+        if player_x.to_i16() < 0x05F0 {
+            m.charge(70)
+            return routine_70_stand(mut m)?
+        }
+        m.flags_cmp(player_x, 0x0670)
+        m.charge(56 + 56)
+        if player_x.to_i16() > 0x0670 {
+            m.charge(70)
+            return routine_70_stand(mut m)?
+        }
+        m.charge(56 + 70)
+        return routine_70_start_dive(mut m)?
+    }
+    let object_x = level_object.X.read(mut m, object)
+    let object_column = object_x.wrapping_sub(0x0BC0) >> 5
+    let object_entry = LEDGE_GROUP_TABLE.wrapping_add(sign_extended(object_column))
+    let object_ledge = read_byte(mut m, object_entry)
+    m.cpu.d[0].set_long(object_column.to_u32())
+    let ledge_x = player_x.wrapping_sub(0x0BC0)
+    m.flags_sub(player_x, 0x0BC0)
+    m.cpu.d[0].set_byte(object_ledge)
+    m.cpu.d[1].set_word(ledge_x)
+    m.charge(70 + 28 + 84 + 56 + 42 + 70 + 98 + 56)
+    if ledge_x.to_i16() < 0 {
+        m.charge(70)
+        return routine_70_stand(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x02CB20)?
+    m.charge(56)
+    if ledge_x.to_i16() > 0x0200 {
+        m.flags_cmp(ledge_x, 0x0200)
+        m.charge(70)
+        return routine_70_stand(mut m)?
+    }
+    let player_column = ledge_x >> 5
+    let player_entry = LEDGE_GROUP_TABLE.wrapping_add(sign_extended(player_column))
+    let player_ledge = read_byte(mut m, player_entry)
+    m.cpu.d[1].set_word(player_column)
+    m.cpu.x.set(ledge_x >> 4 & 1 != 0)
+    m.flags_cmp(player_ledge, object_ledge)
+    m.cpu.d[1].set_byte(player_ledge)
+    m.charge(56 + 42 + 70 + 98 + 28)
+    if player_ledge != object_ledge {
+        m.charge(70)
+        return routine_70_stand(mut m)?
+    }
+    m.flags_move(object_ledge)
+    m.charge(56 + 28)
+    if object_ledge != 0 {
+        m.charge(56)
+        return routine_70_start_dive(mut m)?
+    }
+    m.charge(70)
+    routine_70_stand(mut m)?
+}

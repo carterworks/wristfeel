@@ -266,7 +266,9 @@ priv fn judge(output: std.sys.Output) -> str fails { dev.Failure } {
     }
     let insns = "${field(result, "insns")}/${field(result, "insns_total")}"
     let edges = "${field(result, "edges")}/${field(result, "edges_total")}"
-    "states=${field(result, "valid")} coverage=$insns edges=$edges rarest_edge=${field(result, "rarest_edge")}"
+    let covered = "coverage=$insns edges=$edges rarest_edge=${field(result, "rarest_edge")}"
+    let declared = field(result, "declared")
+    "states=${field(result, "valid")} $covered${if declared == "0" { "" } else { " declared_impossible=$declared" }}"
 }
 
 priv fn field(line: str, name: str) -> str {

@@ -31,8 +31,8 @@ To decompile a function: name it in `db/names/functions.txt`, then `./dev draft 
 `src/game/hand/fn_ADDR.blood` and its line in `src/game/replacements.txt`. Give everything it calls `unnamed` a name,
 make it say what the function is for, then `./dev verify` and `./dev test-movies`. What it refuses, write by hand.
 
-When the game stops at a trap, a jump target is missing from `db/`:
-`./dev trap-to-db REPORT=FILE.trap` adds it. Never work around a trap in code.
+When the game stops at a trap, `db/` lacks a jump target, or `db/impossible.txt` rules out a branch that the game takes:
+`./dev trap-to-db REPORT=FILE.trap` corrects it. Never work around a trap in code.
 
 ## Rules
 

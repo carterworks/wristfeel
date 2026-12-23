@@ -2,6 +2,8 @@
 namespace native
 
 priv const STACK_LONGS: u32 = 8
+/// Most address registers point to an object of the game, which is this long.
+priv const OBJECT_WORDS: u32 = 32
 priv const SCENE_ID: u32 = 0xFF_E57D
 priv const SCENE_ACT: u32 = 0xFF_E5A2
 priv const SCENE_LOADED_ID: u32 = 0xFF_E5BE
@@ -45,6 +47,7 @@ priv fn report_text(m: game.Machine, program: Program, line: str) -> str needs {
     report.push("binary: ${program_path()}\nfunctions: ${Console.function_count()}\n")
     report.push(scene_line(m))
     report.push(cpu_lines(m))
+    report.push(object_lines(m))
     report.push(transfer_lines(m))
     report
 }
@@ -95,6 +98,21 @@ priv fn cpu_lines(m: game.Machine) -> str {
             let address = stack.wrapping_add(4 * place)
             let long = platform.hex(ram_long(m, address), 8)
             lines.push(" ${platform.hex(address & game.ADDRESS_BITS, 6)}:$long")
+        }
+        lines.push("\n")
+    }
+    lines
+}
+
+priv fn object_lines(m: game.Machine) -> str {
+    let lines = "what the address registers point to in RAM ($OBJECT_WORDS words each):\n"
+    for number in 0u32..7 {
+        let start = m.cpu.a[number].long()
+        if start & game.ADDRESS_BITS < 0xE0_0000 { continue }
+        lines.push("  a$number ${platform.hex(start & game.ADDRESS_BITS, 6)}:")
+        for place in 0..OBJECT_WORDS {
+            let word = ram_long(m, start.wrapping_add(2 * place)) >> 16
+            lines.push(" ${platform.hex(word, 4)}")
         }
         lines.push("\n")
     }

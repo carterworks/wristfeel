@@ -1,4 +1,5 @@
-/// Adds the jump target a trap report names to db/indirect.txt, and keeps its inputs as a movie.
+/// Corrects db/ where a trap report shows that it is wrong, and keeps the inputs that led there as a movie: adds a jump
+/// target to db/indirect.txt, or takes a branch out of db/impossible.txt.
 namespace dev.trap_to_db
 
 const FRAMES_AFTER_TRAP: u64 = 300
@@ -32,23 +33,45 @@ priv fn write_movie(session: str, last_frame: u64, path: str) needs { std.sys.Fs
     dev.system.print("wrote $path; when it plays without a trap: ./dev movies-record\n")?
 }
 
-pub fn run(report_path: str) needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
-    let report = dev.system.read_text(report_path)?
-    let trap = field(report, "trap")?
-    let unknown = dev.system.pattern("UNKNOWN TARGET ([0-9A-F]{6}) from ([0-9A-F]{6}) kind ([cjv])$$")?
-    let .Some(found) = unknown.captures(trap) else {
-        fail dev.Failure { message: "no database line can fix this trap: $trap" }
-    }
-    let target: str = found.text(trap, 1) ?? ""
-    let site: str = found.text(trap, 2) ?? ""
-    let kind: str = found.text(trap, 3) ?? ""
-    let edge = "$kind $site $target"
+/// The addresses and letters that `text` has where `form` has groups, if it has that form.
+priv fn parts(form: str, text: str, count: u64) -> Option<Vec<str>> fails { dev.Failure } {
+    let matcher = dev.system.pattern(form)?
+    let .Some(found) = matcher.captures(text) else { return .None }
+    .Some([(found.text(text, group) ?? "").clone() for group in 1..=count])
+}
+
+priv fn add_target(edge: str) needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
     let edges = dev.system.read_text(DATABASE)?.lines()
     if edges.contains(edge) { fail dev.Failure { message: "$edge is already in $DATABASE: rebuild" } }
     edges.push(edge.clone())
     edges.sort_by { a, b => order(a).cmp(order(b)) }
     dev.system.write_text(DATABASE, "${std.text.join(edges, "\n")}\n")?
+    let site = dev.system.words(edge)[1].clone()
     dev.system.print("added to $DATABASE: $edge\nother entries of the table read at $site are probably missing too\n")?
+}
+
+priv fn take_out_branch(from: str, target: str) needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+    let list = dev.verify.IMPOSSIBLE
+    let lines = dev.system.read_text(list)?.lines()
+    let count = lines.len()
+    lines.retain { line => !line.starts_with("$from $target ") }
+    if lines.len() == count { fail dev.Failure { message: "$from $target is not in $list: rebuild" } }
+    dev.system.write_text(list, "${std.text.join(lines, "\n")}\n")?
+    dev.system.print("taken out of $list: $from $target\nthe functions that stop there must take the branch now\n")?
+}
+
+pub fn run(report_path: str) needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+    let report = dev.system.read_text(report_path)?
+    let trap = field(report, "trap")?
+    let (site, target) = if parts("UNKNOWN TARGET ([0-9A-F]{6}) from ([0-9A-F]{6}) kind ([cjv])$$", trap, 3)? is .Some(jump) {
+        add_target("${jump[2]} ${jump[1]} ${jump[0]}")?
+        (jump[1].clone(), jump[0].clone())
+    } else if parts("pc=([0-9A-F]{6}): took the branch to ([0-9A-F]{6}), which", trap, 2)? is .Some(branch) {
+        take_out_branch(branch[0], branch[1])?
+        (branch[0].clone(), branch[1].clone())
+    } else {
+        fail dev.Failure { message: "no database line can fix this trap: $trap" }
+    }
 
     let path = field(report, "session")?
     let session: Option<str> = try std.sys.Fs.read_text(path)

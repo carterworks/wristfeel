@@ -1,0 +1,67 @@
+/// Branches that the game has code for and never takes, for a reason that no tool here can prove. Someone gives it in
+/// db/impossible.txt, and the hand-written function stops the program there with `m.impossible(FROM, TO)`.
+namespace dev.verify
+
+pub const IMPOSSIBLE: str = "db/impossible.txt"
+const FEWEST_WORDS: u64 = 5
+
+pub fn impossible_edges() -> Vec<Edge> needs { std.sys.Fs } fails { dev.Failure } {
+    edges_in(dev.system.read_text(IMPOSSIBLE)?)?
+}
+
+priv fn edges_in(text: str) -> Vec<Edge> fails { dev.Failure } {
+    let found: Vec<Edge> = []
+    for line in translator.content_lines(text) {
+        let words = dev.system.words(line.text)
+        if words.len() < 2 + FEWEST_WORDS {
+            fail dev.Failure { message: "$IMPOSSIBLE:${line.number}: expected FROM TO and why the game never goes there" }
+        }
+        found.push(Edge { from: address(words[0])?, to: address(words[1])? })
+    }
+    found
+}
+
+priv fn address(text: str) -> i64 fails { dev.Failure } {
+    translator.parse_hex(text.strip_prefix("0x") ?? text) catch { error => fail failed(move error) }
+}
+
+/// The step that stands where the original takes a branch that it never takes.
+pub fn step_for(edge: Edge) -> str { "m.impossible(0x${translator.hex06(edge.from)}, 0x${translator.hex06(edge.to)})" }
+
+/// The branches that the files stop at.
+pub fn stops_in(files: Vec<HandFile>) -> Vec<Edge> fails { dev.Failure } {
+    let found: Vec<Edge> = []
+    for file in files {
+        let tokens = blood_tokens(file.text)
+        for step in steps(tokens) {
+            if tokens[step.name].text != "impossible" || step.arguments.len() != 2 { continue }
+            let from = address(tokens[step.arguments[0].start].text)?
+            found.push(Edge { from, to: address(tokens[step.arguments[1].start].text)? })
+        }
+    }
+    found
+}
+
+/// What the hand-written files and db/impossible.txt do not agree on.
+pub fn impossible_problems(files: HandFiles, declared: Vec<Edge>) -> Vec<str> fails { dev.Failure } {
+    let stops = stops_in(files.all)?
+    let problems = ["${step_for(stop)}: say in $IMPOSSIBLE why" for stop in stops if !declared.contains(stop)]
+    for edge in declared {
+        if !stops.contains(edge) { problems.push("$IMPOSSIBLE: no function has ${step_for(edge)}") }
+    }
+    problems
+}
+
+priv fn file_with(step: str) -> HandFiles {
+    let text = "namespace game\npub fn f(mut m: Machine) -> Exit {\n    $step\n    m.rts()\n}\n"
+    HandFiles.new([HandFile { address: 0x10, is_function: true, text, name: "f" }])
+}
+
+test "a branch is impossible only where both the list and a function say so" {
+    let declared = edges_in("# FROM TO why\n000010 000020 the word is set to 0 just before\n")?
+    assert declared.len() == 1 && declared[0] == Edge { from: 0x10, to: 0x20 }
+    assert (try edges_in("000010 000020 never\n")).is_err()
+    assert impossible_problems(file_with(step_for(declared[0])), declared)?.is_empty()
+    assert impossible_problems(file_with("m.charge(4)"), declared)?.len() == 1
+    assert impossible_problems(file_with("m.impossible(0x000010, 0x000022)"), declared)?.len() == 2
+}

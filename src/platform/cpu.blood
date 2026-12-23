@@ -85,7 +85,8 @@ pub extern service Game {
     /// Runs the function at the program counter, whose return address was just pushed. Returns whether it, or an
     /// interrupt handler, dropped that address, so that the caller must return at once.
     fn call(mut m: Machine, return_to: u32) -> i32 = "m68k_call"
-    fn stop_at_divide(mut m: Machine, pc: u32) = "game_divide_by_zero"
+    /// Ends the program at the instruction at `pc`: a divide by zero, or a branch that is declared impossible.
+    fn stop(mut m: Machine, pc: u32, is_divide: bool) = "game_stop"
     fn read_device_byte(mut m: Machine, address: u32) -> u8 = "io_read8"
     fn read_device_word(mut m: Machine, address: u32) -> u16 = "io_read16"
     fn write_device_byte(mut m: Machine, address: u32, value: u8) = "io_write8"
@@ -173,7 +174,16 @@ pub fn Machine.status(m: Machine) -> u16 {
 @cold
 pub fn Machine.divide_by_zero(mut m: Machine, pc: u32) needs { Game } {
     m.cpu.instruction = pc
-    Game.stop_at_divide(mut m, pc)
+    Game.stop(mut m, pc, true)
+}
+
+/// Stops the program where the original's branch at `from` would go to `target`, which it never does: the reason is in
+/// db/impossible.txt, and the trap report tells how the game got here if that is wrong.
+@cold
+pub fn Machine.impossible(mut m: Machine, from: u32, target: u32) needs { Game } {
+    m.cpu.instruction = from
+    m.cpu.pc = target
+    Game.stop(mut m, from, false)
 }
 
 @inline

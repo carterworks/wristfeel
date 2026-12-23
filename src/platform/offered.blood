@@ -24,8 +24,8 @@ pub extern service ForTheGame {
     fn m68k_unknown_target() -> std.ffi.CFn<fn()>;
     @c_symbol("m68k_trap")
     fn m68k_trap() -> std.ffi.CFn<fn()>;
-    @c_symbol("game_divide_by_zero")
-    fn game_divide_by_zero() -> std.ffi.CFn<fn()>;
+    @c_symbol("game_stop")
+    fn game_stop() -> std.ffi.CFn<fn()>;
     @c_symbol("m68k_mulu_extra_cycles")
     fn m68k_mulu_extra_cycles() -> std.ffi.CFn<fn()>;
     @c_symbol("m68k_muls_extra_cycles")
@@ -81,7 +81,7 @@ pub fn offer_to_game() needs { ForTheGame } {
     let _ = ForTheGame.m68k_irq_in_insn()
     let _ = ForTheGame.m68k_unknown_target()
     let _ = ForTheGame.m68k_trap()
-    let _ = ForTheGame.game_divide_by_zero()
+    let _ = ForTheGame.game_stop()
     let _ = ForTheGame.m68k_mulu_extra_cycles()
     let _ = ForTheGame.m68k_muls_extra_cycles()
     let _ = ForTheGame.m68k_divu_cycles()

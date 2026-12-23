@@ -122,17 +122,27 @@ priv fn case_edges(leaf: Leaf, facts: Facts) -> Vec<compare.Edge> {
     let found: Vec<compare.Edge> = []
     for edge in leaf.edges {
         let is_dead = facts.never_taken.contains(edge) || !facts.live.contains(edge.from)
-        found.push(compare.Edge { from: edge.from.to_u32(), to: edge.to.to_u32(), is_dead })
+        let is_declared = facts.declared.contains(edge)
+        found.push(compare.Edge { from: edge.from.to_u32(), to: edge.to.to_u32(), is_dead, is_declared })
     }
     found
 }
 
-/// The data for the harness: `literals` are the numbers the rewrite mentions.
+/// Whether the rewrite stops at every branch that it could take if db/impossible.txt were wrong.
+priv fn Facts.check_stops(facts: Facts, stops: Vec<Edge>) fails { dev.Failure } {
+    for edge in facts.declared {
+        if stops.contains(edge) || !facts.live.contains(edge.from) { continue }
+        fail dev.Failure { message: "$IMPOSSIBLE says it never happens, so write ${step_for(edge)} there" }
+    }
+}
+
+/// The data for the harness: `literals` are the numbers the rewrite mentions, `stops` the branches it stops at.
 pub fn Original.case(
     original: Original,
     code: Code,
     function: Function,
     literals: Vec<u32>,
+    stops: Vec<Edge>,
     by_hand: Vec<Vec<compare.Constraint>>,
     seed: u64,
 ) -> compare.Case fails { dev.Failure } {
@@ -140,7 +150,8 @@ pub fn Original.case(
     let sync = original.sync.get_cloned(leaf.entry) ?? []
     sync.push(leaf.entry)
     check_sync(leaf, sync)?
-    let facts = Facts.new(code, leaf, sync, original.rom)
+    let facts = Facts.new(code, leaf, sync, original.rom, original.impossible)
+    facts.check_stops(stops)?
     let unknown = facts.unknown_counters()
     if !unknown.is_empty() {
         fail dev.Failure { message: "caller_counter_unknown\n${std.text.join(unknown, "\n")}" }

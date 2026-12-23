@@ -9,22 +9,27 @@ pub struct Facts {
     pub live: Set<i64>
     /// The ways out of conditional branches that no run takes.
     pub never_taken: Vec<Edge>
+    /// Those of them that nothing here proves: db/impossible.txt says so.
+    pub declared: Vec<Edge>
     /// None when that is not known.
     runs: Option<Runs>
     pub counters: Vec<Counter>
 }
 
-pub fn Facts.new(code: Code, leaf: Leaf, sync: Vec<i64>, rom: [u8]) -> Facts {
+pub fn Facts.new(code: Code, leaf: Leaf, sync: Vec<i64>, rom: [u8], impossible: Vec<Edge>) -> Facts {
     let never_taken = never_taken(leaf, rom)
     let runs = runs_of(leaf, sync, rom)
     if runs is .Some(runs) {
         for edge in leaf.edges { if !runs.can_pass(edge) && !never_taken.contains(edge) { never_taken.push(edge) } }
     }
+    let declared = [edge for edge in leaf.edges if impossible.contains(edge) && !never_taken.contains(edge)]
+    never_taken.append_copy(declared)
     Facts {
         impossible_counts: impossible_counts(leaf, runs),
         divides: divides(leaf, rom),
         live: leaf.reachable(leaf.entry, never_taken),
         never_taken,
+        declared,
         runs,
         counters: counters(code, leaf, rom),
     }

@@ -163,9 +163,29 @@ priv fn Writer.shape(writer: Writer, start: i64, join: Option<i64>, ends: Set<i6
     Shape { gets_there: if join is .Some(join) { reached.contains(join) } else { false }, size: reached.len() }
 }
 
+/// Writes a branch that goes only one way, and stops the program where it would go the other.
+priv fn Writer.only_way(mut writer: Writer, from: i64, never: Way, way: Way) -> Option<i64> {
+    let state = writer.state.clone()
+    let clocks = writer.clocks.clone()
+    writer.line("if ${never.question} {")
+    writer.depth += 1
+    writer.settle(ALL_FLAGS)
+    writer.line(dev.verify.step_for(dev.verify.Edge { from, to: never.target }))
+    writer.depth -= 1
+    writer.line("}")
+    writer.state = state
+    writer.clocks = clocks
+    writer.charge(way.clocks)
+    if writer.area.leaf.contains(way.target) { return .Some(way.target) }
+    writer.jump_to(way.target, from)
+    .None
+}
+
 /// Writes a branch and both its ways. Returns where to go on, if control goes on anywhere.
 priv fn Writer.branch(mut writer: Writer, insn: translator.Insn, around: Around) -> Option<i64> fails { dev.Failure } {
     let (first, second) = writer.ways(insn)?
+    if writer.area.is_impossible(insn.addr, first.target) { return writer.only_way(insn.addr, first, second) }
+    if writer.area.is_impossible(insn.addr, second.target) { return writer.only_way(insn.addr, second, first) }
     let is_inside = [writer.area.leaf.contains(first.target), writer.area.leaf.contains(second.target)]
     let live = [
         if is_inside[0] { writer.area.live_before(first.target) } else { ALL_FLAGS },

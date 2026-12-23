@@ -168,8 +168,11 @@ pub fn trap(mut m: game.Machine, pc: u32, reason: std.ffi.CStr) needs { platform
     stop(mut m, pc, text)
 }
 
-@c_fn("game_divide_by_zero")
-pub fn stop_at_divide(mut m: game.Machine, pc: u32) needs { platform.Host } { stop(mut m, pc, "division by zero") }
+@c_fn("game_stop")
+pub fn stop_in_function(mut m: game.Machine, pc: u32, is_divide: bool) needs { platform.Host } {
+    let branch = "took the branch to ${platform.hex(target(m), 6)}, which db/impossible.txt says never happens"
+    stop(mut m, pc, if is_divide { "division by zero" } else { branch })
+}
 
 @c_fn("m68k_mulu_extra_cycles", signal_safe: true)
 pub fn mulu_extra_cycles(factor: u16) -> i64 { game.mulu_extra_cycles(factor) }

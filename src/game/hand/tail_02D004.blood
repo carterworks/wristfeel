@@ -1,0 +1,11 @@
+namespace game
+
+pub fn routine_70_end_dive(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    object_slot.ACTION.write(mut m, object, 1)
+    level_object.STATE.write(mut m, object, 4)
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.flags_move(1u32)
+    m.charge(112 + 112 + 196 + 70)
+    routine_70_touch_and_draw(mut m)?
+}
