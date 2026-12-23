@@ -1,0 +1,32 @@
+namespace game
+
+priv const PALETTE_LONGS_006308: u32 = 0x20
+
+pub fn palette_save(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006308)?
+
+    m.cpu.a[0].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.a[1].set_long(short_address(PALETTE_SAVED_COPY))
+    m.cpu.d[0].set_long(PALETTE_LONGS_006308 - 1)
+    m.flags_move(m.cpu.d[0].long())
+    m.charge(56 + 56 + 28)
+
+    while true {
+        m.sync(0x006312)?
+        let colours = read_long(mut m, m.cpu.a[0].long())
+        write_long(mut m, m.cpu.a[1].long(), colours)
+        m.cpu.a[0].advance(4)
+        m.cpu.a[1].advance(4)
+        m.flags_move(colours)
+
+        let remaining = m.cpu.d[0].word().wrapping_sub(1)
+        m.cpu.d[0].set_word(remaining)
+        if remaining == 0xFFFF {
+            break
+        }
+        m.charge(140 + 70)
+    }
+
+    m.charge(140 + 98 + 112)
+    m.rts()
+}

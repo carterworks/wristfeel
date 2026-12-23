@@ -1,0 +1,62 @@
+/// The parts of the C library that std does not offer.
+namespace native
+
+@repr(C)
+@derive(Copy)
+pub struct ThreadTime {
+    seconds: i64 = 0
+    nanoseconds: i64 = 0
+}
+
+pub extern service System {
+    fn on_signal(signal: i32, handler: std.ffi.CFn<fn(i32)>) -> u64 = "signal"
+    fn at_exit(handler: std.ffi.CFn<fn()>) -> i32 = "atexit"
+    fn raise(signal: i32) -> i32 = "raise"
+    fn exit(status: i32) = "exit"
+    /// Runs no exit handlers, which must not run inside a signal handler.
+    fn exit_at_once(status: i32) = "_exit"
+    fn write(file: i32, bytes: [u8]) -> i64 = "write"
+    fn clock(clock: i32, mut time: ThreadTime) -> i32 = "clock_gettime"
+}
+
+/// Where the translated code keeps the console.
+pub extern service Console {
+    /// Calls the function with the console and the number.
+    fn use_machine(function: std.ffi.CFn<fn(mut game.Machine, i32)>, number: i32) = "m68k_use_machine"
+    /// How much room there is for the console.
+    fn machine_bytes() -> u32 = "m68k_machine_bytes"
+    fn function_count() -> u32 = "m68k_function_count"
+}
+
+/// What the program with the game in it defines.
+pub extern service Symbols {
+    @c_symbol("host_power_on")
+    fn power_on() -> std.ffi.CFn<fn(mut game.Machine, i32)>;
+    @c_symbol("host_buttons")
+    fn buttons() -> std.ffi.CFn<fn()>;
+    @c_symbol("host_finish_frame")
+    fn finish_frame() -> std.ffi.CFn<fn()>;
+    @c_symbol("host_stop")
+    fn stop() -> std.ffi.CFn<fn()>;
+}
+
+/// The program contains what the translated game calls only if it asks for it.
+pub fn offer_to_game() needs { Symbols, platform.ForTheGame } {
+    platform.offer_to_game()
+    let _ = Symbols.buttons()
+    let _ = Symbols.finish_frame()
+    let _ = Symbols.stop()
+}
+
+/// What the programs here get from C.
+pub layer C = { System, Console, Handlers, DefaultAction, ThisProcess, game.Game, platform.Host, platform.m68k.Code }
+
+/// Losing part of a recording never stops the game, so nobody is told that a write failed.
+pub fn append(file: i32, bytes: [u8]) needs { System } {
+    let left = bytes
+    while left.len() > 0 {
+        let count = System.write(file, left)
+        if count <= 0 { return }
+        left = left[count.to_u64()..]
+    }
+}

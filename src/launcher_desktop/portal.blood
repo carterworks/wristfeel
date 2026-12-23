@@ -1,0 +1,205 @@
+/// The file dialog of a Linux desktop, which its portal shows for any program that asks over D-Bus:
+/// https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.FileChooser.html
+namespace launcher_desktop
+
+priv const STRING: i32 = 's'
+priv const OBJECT_PATH: i32 = 'o'
+priv const ARRAY: i32 = 'a'
+priv const VARIANT: i32 = 'v'
+priv const ENTRY: i32 = 'e'
+priv const METHOD_RETURN: i32 = 2
+priv const ERROR: i32 = 3
+/// How the portal says that a file was chosen. Anything else is a dialog that was closed: 1 by its button, and for
+/// GTK 2 by Escape.
+priv const CHOSEN: u32 = 0
+priv const ANSWERS: std.ffi.CStr =
+    c"type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Request',member='Response'"
+
+/// Where libdbus stands in a message. Its header calls each part of it a dummy.
+@repr(C)
+@derive(Copy)
+struct Place { parts: [u64; 9] = [0; 9] }
+
+/// A word of memory that libdbus reads through a pointer, here the address of a text.
+@repr(C)
+@derive(Copy)
+struct Word { value: u64 }
+
+extern service Bus {
+    fn connect(address: std.ffi.CStr, error: Option<std.ffi.Ptr<u8>>) -> Option<std.ffi.MutPtr<u8>>
+        = "dbus_connection_open_private"
+    fn register(bus: std.ffi.MutPtr<u8>, error: Option<std.ffi.Ptr<u8>>) -> u32 = "dbus_bus_register"
+    fn close(bus: std.ffi.MutPtr<u8>) = "dbus_connection_close"
+    fn forget(bus: std.ffi.MutPtr<u8>) = "dbus_connection_unref"
+    fn is_connected(bus: std.ffi.MutPtr<u8>) -> u32 = "dbus_connection_get_is_connected"
+    fn listen_for(bus: std.ffi.MutPtr<u8>, rule: std.ffi.CStr, error: Option<std.ffi.Ptr<u8>>) = "dbus_bus_add_match"
+    fn send(bus: std.ffi.MutPtr<u8>, message: std.ffi.MutPtr<u8>, mut serial: u32) -> u32 = "dbus_connection_send"
+    fn exchange(bus: std.ffi.MutPtr<u8>, wait_ms: i32) -> u32 = "dbus_connection_read_write"
+    fn next(bus: std.ffi.MutPtr<u8>) -> Option<std.ffi.MutPtr<u8>> = "dbus_connection_pop_message"
+
+    fn call(to: std.ffi.CStr, path: std.ffi.CStr, interface: std.ffi.CStr, method: std.ffi.CStr) -> std.ffi.MutPtr<u8>
+        = "dbus_message_new_method_call"
+    fn drop_message(message: std.ffi.MutPtr<u8>) = "dbus_message_unref"
+    fn kind(message: std.ffi.MutPtr<u8>) -> i32 = "dbus_message_get_type"
+    fn answered(message: std.ffi.MutPtr<u8>) -> u32 = "dbus_message_get_reply_serial"
+    fn path(message: std.ffi.MutPtr<u8>) -> Option<std.ffi.CStr> = "dbus_message_get_path"
+    fn error_name(message: std.ffi.MutPtr<u8>) -> Option<std.ffi.CStr> = "dbus_message_get_error_name"
+    fn is_signal(message: std.ffi.MutPtr<u8>, interface: std.ffi.CStr, name: std.ffi.CStr) -> u32
+        = "dbus_message_is_signal"
+
+    fn write_to(message: std.ffi.MutPtr<u8>, mut place: Place) = "dbus_message_iter_init_append"
+    fn append(mut place: Place, kind: i32, value: Word) -> u32 = "dbus_message_iter_append_basic"
+    fn begin(mut place: Place, kind: i32, content: Option<std.ffi.CStr>, mut inside: Place) -> u32
+        = "dbus_message_iter_open_container"
+    fn end(mut place: Place, mut inside: Place) -> u32 = "dbus_message_iter_close_container"
+    fn read_from(message: std.ffi.MutPtr<u8>, mut place: Place) -> u32 = "dbus_message_iter_init"
+    fn kind_at(mut place: Place) -> i32 = "dbus_message_iter_get_arg_type"
+    fn read(mut place: Place, mut value: Word) = "dbus_message_iter_get_basic"
+    fn enter(mut place: Place, mut inside: Place) = "dbus_message_iter_recurse"
+    fn advance(mut place: Place) -> u32 = "dbus_message_iter_next"
+
+    fn length(text: u64) -> u64 = "strlen"
+    fn copy(@ptr mut to: [u8], from: u64, bytes: u64) -> u64 = "memcpy"
+}
+
+pub enum Answer {
+    Waiting
+    Chosen(str)
+    Closed
+    /// Nothing here shows file dialogs for other programs.
+    NoPortal
+    Failed(str)
+}
+
+/// A dialog that is open. It closes with the connection, on which the portal answers when the player is done.
+pub struct Portal {
+    bus: std.ffi.MutPtr<u8>
+    /// The number of the call, by which its answer names it.
+    call: u32 = 0
+    /// The object that will tell what was chosen, once the portal has named it.
+    request: str = ""
+}
+
+/// None where there is no bus.
+pub fn Portal.ask(address: str, title: str) -> Option<Portal> needs { Bus } {
+    provide { std.mem.Arena } {
+        let (address, title) = try {
+            (std.ffi.CStr.from_str(address)?, std.ffi.CStr.from_str(title)?)
+        } catch {
+            std.Malformed { .. } => return .None
+        }
+        let .Some(bus) = Bus.connect(address, .None) else { return .None }
+        let portal = Portal { bus }
+        if Bus.register(bus, .None) == 0 {
+            portal.close()
+            return .None
+        }
+        Bus.listen_for(bus, ANSWERS, .None)
+        let call = Bus.call(
+            c"org.freedesktop.portal.Desktop", c"/org/freedesktop/portal/desktop",
+            c"org.freedesktop.portal.FileChooser", c"OpenFile",
+        )
+        let place = Place {}
+        Bus.write_to(call, mut place)
+        let no_parent = c""
+        let _ = Bus.append(mut place, STRING, Word { value: no_parent.as_ptr() })
+        let _ = Bus.append(mut place, STRING, Word { value: title.as_ptr() })
+        let no_options = Place {}
+        let _ = Bus.begin(mut place, ARRAY, .Some(c"{sv}"), mut no_options)
+        let _ = Bus.end(mut place, mut no_options)
+        let _ = Bus.send(bus, call, mut portal.call)
+        Bus.drop_message(call)
+        .Some(portal)
+    }
+}
+
+pub fn Portal.close(portal: Portal) needs { Bus } {
+    Bus.close(portal.bus)
+    Bus.forget(portal.bus)
+}
+
+/// Does not wait.
+pub fn Portal.hear(mut portal: Portal) -> Answer needs { Bus } {
+    let _ = Bus.exchange(portal.bus, 0)
+    while Bus.next(portal.bus) is .Some(message) {
+        let answer = understand(mut portal, message)
+        Bus.drop_message(message)
+        if !(answer is .Waiting) { return answer }
+    }
+    if Bus.is_connected(portal.bus) != 0 { .Waiting } else { .Failed("The connection to the desktop is lost.") }
+}
+
+priv fn understand(mut portal: Portal, message: std.ffi.MutPtr<u8>) -> Answer needs { Bus } {
+    let place = Place {}
+    let _ = Bus.read_from(message, mut place)
+    if Bus.answered(message) == portal.call {
+        match Bus.kind(message) {
+            METHOD_RETURN => portal.request = text_at(mut place)
+            ERROR => return refusal(text(Bus.error_name(message)), text_at(mut place))
+            _ => {}
+        }
+        return .Waiting
+    }
+    let is_answer = Bus.is_signal(message, c"org.freedesktop.portal.Request", c"Response") != 0
+    if !is_answer || text(Bus.path(message)) != portal.request { return .Waiting }
+    if word_at(mut place) != CHOSEN.to_u64() { return .Closed }
+    let _ = Bus.advance(mut place)
+    let uri = first_uri(mut place)
+    // The path of a file is in its address, with other signs than letters and digits in percent notation.
+    if uri.starts_with("file://") { .Chosen(path_in(uri, "")) } else { .Failed("The file is not on this computer.") }
+}
+
+priv fn refusal(name: str, message: str) -> Answer {
+    for missing in ["ServiceUnknown", "NameHasNoOwner", "UnknownInterface", "UnknownMethod", "UnknownObject"] {
+        if name == "org.freedesktop.DBus.Error.$missing" { return .NoPortal }
+    }
+    .Failed("The desktop's file dialog cannot be opened: $message")
+}
+
+/// The first of "uris" in the results, which are names with values of any type.
+priv fn first_uri(mut results: Place) -> str needs { Bus } {
+    let entries = inside(mut results)
+    while Bus.kind_at(mut entries) == ENTRY {
+        let entry = inside(mut entries)
+        if text_at(mut entry) == "uris" {
+            let _ = Bus.advance(mut entry)
+            let value = inside(mut entry)
+            if Bus.kind_at(mut value) != ARRAY { return "" }
+            let uris = inside(mut value)
+            return text_at(mut uris)
+        }
+        let _ = Bus.advance(mut entries)
+    }
+    ""
+}
+
+priv fn inside(mut place: Place) -> Place needs { Bus } {
+    let inner = Place {}
+    let kind = Bus.kind_at(mut place)
+    if kind == ARRAY || kind == ENTRY || kind == VARIANT { Bus.enter(mut place, mut inner) }
+    inner
+}
+
+priv fn word_at(mut place: Place) -> u64 needs { Bus } {
+    let word = Word { value: 0 }
+    Bus.read(mut place, mut word)
+    word.value
+}
+
+/// Empty where no text is.
+priv fn text_at(mut place: Place) -> str needs { Bus } {
+    let kind = Bus.kind_at(mut place)
+    if kind != STRING && kind != OBJECT_PATH { return "" }
+    text_from(word_at(mut place))
+}
+
+priv fn text(found: Option<std.ffi.CStr>) -> str needs { Bus } {
+    if found is .Some(found) { text_from(found.as_ptr()) } else { "" }
+}
+
+priv fn text_from(address: u64) -> str needs { Bus } {
+    let length = Bus.length(address)
+    let bytes = Vec.filled<u8>(length, 0)
+    if length > 0 { let _ = Bus.copy(mut bytes, address, length) }
+    std.text.from_utf8_lossy(bytes)
+}

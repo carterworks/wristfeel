@@ -1,0 +1,12 @@
+namespace game
+
+pub fn story_text_show_evil_tyrant(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0595BA)?
+
+    LEVEL_SPAWN_STATE.write(mut m, 0)
+    m.flags_move(0u8)
+    m.cpu.a[4].set_long(STORY_EVIL_TYRANT_TEXT_DESCRIPTOR)
+
+    m.charge(112 + 56 + 70)
+    m.jump(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x0595C4)
+}

@@ -1,0 +1,12 @@
+namespace game
+
+pub fn level_zero_d4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B49E)?
+
+    let zero: u32 = 0
+    m.cpu.d[4].set_long(zero)
+    m.flags_move(zero)
+
+    m.charge(70 + 28 + 112)
+    m.rts()
+}

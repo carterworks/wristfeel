@@ -1,0 +1,126 @@
+/// Finds the functions of the program: everything reachable from the vectors and the database.
+namespace translator
+
+priv const FIRST_VECTOR: i64 = 4
+priv const VECTORS_END: i64 = 0x100
+
+pub struct Function {
+    pub entry: i64
+    /// Every instruction reachable from the entry without passing the entry of another function,
+    /// by address.
+    pub insns: Vec<Insn>
+}
+
+pub fn Function.index_of(function: Function, addr: i64) -> Option<u64> {
+    (try function.insns.view_of().binary_search_by({ insn => insn.addr.cmp(addr) })).ok()
+}
+
+pub fn Function.insn_at(function: Function, addr: i64) -> Option<view Insn> {
+    function.insns.get_view(function.index_of(addr)?)
+}
+
+pub fn Function.contains(function: Function, addr: i64) -> bool { function.index_of(addr).is_some() }
+
+pub struct Analysis {
+    pub image: Image
+    /// By entry.
+    pub functions: Vec<Function>
+}
+
+pub fn Analysis.function(analysis: Analysis, entry: i64) -> Option<view Function> {
+    let index = (try analysis.functions.view_of().binary_search_by({ function => function.entry.cmp(entry) })).ok()?
+    analysis.functions.get_view(index)
+}
+
+/// The addresses in `text`, whose lines hold `labels` fields before them.
+priv fn listed_addresses(file: str, text: str, labels: u64) -> Vec<i64> fails { Error } {
+    let found: Vec<i64> = []
+    for line in content_lines(text) {
+        let fields = line.text.words_views()
+        for i in labels..fields.len() {
+            let address = parse_hex(fields[i]) catch {
+                Error { message } => fail Error { message: "$file:${line.number}: $message" }
+            }
+            found.push(address)
+        }
+    }
+    found
+}
+
+priv fn is_code(image: Image, addr: i64) -> bool { addr & 1 == 0 && image.contains(addr) }
+
+/// Where a jump, branch or call leads, if its address is in the instruction.
+pub fn Insn.masked_target(insn: Insn) -> Option<i64> { .Some(mask(insn.target?)) }
+
+/// Adds to `stack` where control goes after `insn` without a call.
+priv fn push_successors(mut stack: Vec<i64>, image: Image, insn: Insn) {
+    if insn.flow is .Next | .Cond | .Call | .Callind && is_code(image, insn.next_addr()) {
+        stack.push(insn.next_addr())
+    }
+    if insn.flow is .Cond | .Jump && insn.masked_target() is .Some(target) && is_code(image, target) {
+        stack.push(target)
+    }
+}
+
+/// Adds to `entries` what is called, or entered from another segment.
+priv fn discover(image: Image, mut entries: Set<i64>) {
+    let stack = entries.items()
+    let visited: Set<i64> = []
+    while (try stack.pop()).ok() is .Some(addr) {
+        if !visited.insert(addr) { continue }
+        let insn = decode(image.flat, addr)
+        let segment = image.segment_index_of(addr)
+        let known = stack.len()
+        push_successors(mut stack, image, insn)
+        for i in known..stack.len() {
+            if image.segment_index_of(stack[i]) != segment { entries.insert(stack[i]) }
+        }
+        if insn.flow == .Call && insn.masked_target() is .Some(target) && is_code(image, target) {
+            entries.insert(target)
+            stack.push(target)
+        }
+    }
+}
+
+priv fn walk(image: Image, entries: Set<i64>, entry: i64) -> Function {
+    let insns: Vec<Insn> = []
+    let visited: Set<i64> = []
+    let stack: Vec<i64> = [entry]
+    while (try stack.pop()).ok() is .Some(addr) {
+        if addr != entry && entries.contains(addr) || !visited.insert(addr) { continue }
+        let insn = decode(image.flat, addr)
+        push_successors(mut stack, image, insn)
+        insns.push(insn)
+    }
+    insns.sort_unstable_by { a, b => a.addr.cmp(b.addr) }
+    Function { entry, insns }
+}
+
+pub fn analyze(move image: Image, database: Database, extra_entries: [i64]) -> Analysis fails { Error } {
+    let listed: Vec<i64> = []
+    let vector = FIRST_VECTOR
+    while vector < VECTORS_END {
+        if image.read_long(vector) is .Some(address) { listed.push(mask(address.to_i64())) }
+        vector += 4
+    }
+    listed.append_copy(listed_addresses("entries.txt", database.entries, 0)?)
+    listed.append_copy(listed_addresses("indirect.txt", database.indirect, 2)?)
+    listed.append_copy(listed_addresses("tables.txt", database.tables, 2)?)
+    let entries: Set<i64> = []
+    for address in listed { if is_code(image, address) { entries.insert(address) } }
+    for address in extra_entries { if is_code(image, address) { entries.insert(address) } }
+    discover(image, mut entries)
+    let functions = [walk(image, entries, entry) for entry in entries.items_view()]
+    let known = entries.clone()
+    let pending = listed_addresses("unproven.txt", database.unproven, 0)?
+    while (try pending.pop()).ok() is .Some(entry) {
+        if !is_code(image, entry) || !known.insert(entry) { continue }
+        let function = walk(image, entries, entry)
+        for insn in function.insns {
+            if insn.flow == .Call && insn.masked_target() is .Some(target) { pending.push(target) }
+        }
+        functions.push(function)
+    }
+    functions.sort_unstable_by { a, b => a.entry.cmp(b.entry) }
+    Analysis { image, functions }
+}

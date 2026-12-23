@@ -1,0 +1,28 @@
+namespace game
+
+priv const FIRST_STAGES_LAST_02B8BA: u16 = 1
+priv const SHARED_Y_OFFSET_02B8BA: u16 = 0x18
+priv const CAMERA_Y_OFFSET_02B8BA: u16 = 0x60
+
+pub fn routine_5b8_set_y_for_stage(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02B8BA)?
+
+    let stage = ROUTINE_5B8_STAGE.read(mut m)
+    m.flags_cmp(stage, FIRST_STAGES_LAST_02B8BA)
+    let base: u16 = 0
+    let offset = if stage.to_i16() > FIRST_STAGES_LAST_02B8BA.to_i16() {
+        base = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+        m.charge(84 + 56 + 56 + 84 + 56 + 84 + 112)
+        SHARED_Y_OFFSET_02B8BA
+    } else {
+        base = read_word(mut m, CAMERA_Y.address)
+        m.charge(84 + 56 + 70 + 84 + 56 + 84 + 112)
+        CAMERA_Y_OFFSET_02B8BA
+    }
+    let y = base.wrapping_add(offset)
+    m.cpu.d[0].set_word(y)
+    m.flags_add(base, offset)
+    level_object.Y.write(mut m, m.cpu.a[0].long(), y)
+    m.flags_move(y)
+    m.rts()
+}

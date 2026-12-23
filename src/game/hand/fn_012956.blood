@@ -1,0 +1,57 @@
+namespace game
+
+priv const PALETTE_LONGS_012956: u32 = 32
+priv const FULL_FLASH: u16 = 7
+priv const WHITE_COLOUR_PAIR: u32 = 0x00EE_EEEE
+
+priv fn count_down_012956(mut m: Machine) {
+    let count = m.cpu.d[0].word().wrapping_sub(1)
+    m.cpu.d[0].set_word(count)
+    if count != 0xFFFF {
+        m.charge(70)
+    } else {
+        m.charge(98)
+    }
+}
+
+pub fn palette_flash_restart(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012956)?
+
+    // lea of an absolute short address sign-extends it, so a0 and a1 carry the high byte.
+    m.cpu.a[0].set_long(short_address(PALETTE_SAVED_COPY))
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.d[0].set_long(PALETTE_LONGS_012956 - 1)
+    m.flags_move(m.cpu.d[0].long())
+    m.charge(56 + 56 + 28)
+    for _ in 0..PALETTE_LONGS_012956 {
+        m.sync(0x012960)?
+        let colours = read_long(mut m, m.cpu.a[0].long())
+        write_long(mut m, m.cpu.a[1].long(), colours)
+        m.cpu.a[0].advance(4)
+        m.cpu.a[1].advance(4)
+        m.flags_move(colours)
+        m.charge(140)
+        count_down_012956(mut m)
+    }
+    PALETTE_FLASH_LEVEL.write(mut m, FULL_FLASH)
+    m.flags_move(FULL_FLASH)
+    m.cpu.a[0].set_long(short_address(PALETTE_BUFFER))
+    m.cpu.a[1].set_long(short_address(PALETTE_SAVED_COPY))
+    m.cpu.d[1].set_long(WHITE_COLOUR_PAIR)
+    m.cpu.d[0].set_long(PALETTE_LONGS_012956 - 1)
+    m.flags_move(m.cpu.d[0].long())
+    m.charge(112 + 84 + 56 + 56 + 84 + 28)
+    for _ in 0..PALETTE_LONGS_012956 {
+        m.sync(0x00632A)?
+        let colours = read_long(mut m, m.cpu.a[0].long())
+        write_long(mut m, m.cpu.a[1].long(), colours)
+        m.cpu.a[1].advance(4)
+        write_long(mut m, m.cpu.a[0].long(), WHITE_COLOUR_PAIR)
+        m.cpu.a[0].advance(4)
+        m.flags_move(WHITE_COLOUR_PAIR)
+        m.charge(140 + 84)
+        count_down_012956(mut m)
+    }
+    m.charge(112)
+    m.rts()
+}

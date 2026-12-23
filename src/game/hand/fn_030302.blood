@@ -1,0 +1,19 @@
+namespace game
+
+priv const AWAITED_SCRIPT_STEP: u8 = 1
+priv const ENTERED_STATE_030302: u8 = 8
+
+pub fn level_object_enter_state_8_at_script_step_1(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x030302)?
+
+    let script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    if script_step != AWAITED_SCRIPT_STEP {
+        m.flags_cmp(script_step, AWAITED_SCRIPT_STEP)
+        m.charge(70 + 112 + 70 + 112)
+    } else {
+        level_object.STATE.write(mut m, m.cpu.a[0].long(), ENTERED_STATE_030302)
+        m.flags_move(ENTERED_STATE_030302)
+        m.charge(70 + 112 + 56 + 112 + 112)
+    }
+    m.rts()
+}

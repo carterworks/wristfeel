@@ -1,0 +1,23 @@
+/// What the program keeps while the game runs, in a box whose handle the console carries.
+namespace native
+
+pub struct Exit {
+    status: i32
+    reason: str
+}
+
+pub struct Program {
+    movie: Option<platform.Movie> = .None
+    wav: Option<Wav> = .None
+    log: Option<FrameLog> = .None
+    /// The run ends after so many frames; 0 is no limit.
+    frame_limit: u32 = 0
+    /// Where the run's inputs came from and where its log goes.
+    replayed: Option<str> = .None
+    out: Option<str> = .None
+    last_buttons: Option<u32> = .None
+    times: FrameTimes = FrameTimes {}
+    exit: Option<Exit> = .None
+    trap: Option<str> = .None
+    trap_report: Option<str> = .None
+}

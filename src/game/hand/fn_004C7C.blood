@@ -1,0 +1,11 @@
+namespace game
+
+pub fn decompressor_match_length_bias(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C7C)?
+    let length = m.cpu.d[3].word()
+    let biased = length.wrapping_add(1)
+    m.cpu.d[3].set_word(biased)
+    m.flags_add(length, 1)
+    m.charge(28)
+    m.jump(code.DECOMPRESSOR_MATCH_SOURCE_START, 0x004C7C)
+}

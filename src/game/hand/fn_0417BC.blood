@@ -1,0 +1,24 @@
+namespace game
+
+priv const SLOPE_CLASS_8_STATE: u8 = 0x21
+priv const SUBSTATE_COUNTING: u8 = 1
+
+pub fn terrain_slope_class_8_set_object_state_21(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0417BC)?
+
+    let player = m.cpu.a[1].long()
+    player_object_layout.STATE.write(mut m, player, SLOPE_CLASS_8_STATE)
+    player_object_layout.SUBSTATE.write(mut m, player, 0)
+    let countdown = level_object.CONTACT_COUNTDOWN.read(mut m, m.cpu.a[0].long())
+    m.flags_move(countdown)
+
+    if countdown == 0 {
+        m.charge(70 + 112 + 112 + 84 + 56 + 112)
+        return m.rts()
+    }
+
+    player_object_layout.SUBSTATE.write(mut m, player, SUBSTATE_COUNTING)
+    m.flags_move(SUBSTATE_COUNTING)
+    m.charge(70 + 112 + 112 + 84 + 70 + 112 + 112)
+    m.rts()
+}

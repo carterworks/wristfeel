@@ -1,0 +1,108 @@
+namespace game
+
+priv const LEVEL_ANGLE_LOW: u8 = 0x20
+priv const LEVEL_ANGLE_SPAN: u8 = 0xC0
+priv const PAD_LEFT_RIGHT_015624: u8 = 0x0C
+priv const LAUNCH_HOLDS_FACING: u8 = 0x01
+priv const FACING_LEFT: u8 = 0x01
+priv const HALF_TURN_015624: u8 = 0x80
+priv const ANGLE_SECTOR_SHIFT_015624: u8 = 4
+
+priv fn angle_sector_offset(angle: u8) -> u16 {
+    ((angle >> ANGLE_SECTOR_SHIFT_015624) * 2).to_u16()
+}
+
+pub fn player_ground_speed_by_aim_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015624)?
+    let player = m.cpu.a[0].long()
+    let angle = player_object_layout.AIM_ANGLE.read(mut m, player)
+    m.cpu.d[0].set_byte(angle)
+    let from_level = angle.wrapping_sub(LEVEL_ANGLE_LOW)
+    m.cpu.d[1].set_long(from_level.to_u32())
+    m.flags_sub(angle, LEVEL_ANGLE_LOW)
+    m.flags_cmp(from_level, LEVEL_ANGLE_SPAN)
+    m.charge(28 + 84 + 28 + 56 + 56)
+    if from_level > LEVEL_ANGLE_SPAN {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let left_right = (pad_state_bytes.HELD.read(mut m, PAD1_STATE.address) & PAD_LEFT_RIGHT_015624).to_u16()
+    m.cpu.d[1].set_long(left_right.to_u32())
+    m.flags_move(left_right)
+    m.charge(56 + 84 + 56)
+    if left_right != 0 {
+        m.charge(70)
+    } else {
+        let launch_flags = player_object_layout.LAUNCH_FLAGS.read(mut m, player)
+        m.cpu.z.set(launch_flags & LAUNCH_HOLDS_FACING == 0)
+        m.charge(56 + 112)
+        if launch_flags & LAUNCH_HOLDS_FACING != 0 {
+            m.charge(70)
+        } else {
+            let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+            m.cpu.z.set(motion_flags & FACING_LEFT == 0)
+            player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & ~FACING_LEFT)
+            m.flags_cmp(angle, HALF_TURN_015624)
+            m.charge(56 + 140 + 56)
+            if angle < HALF_TURN_015624 {
+                m.charge(70)
+            } else {
+                let cleared = player_object_layout.MOTION_FLAGS.read(mut m, player)
+                m.cpu.z.set(cleared & FACING_LEFT == 0)
+                player_object_layout.MOTION_FLAGS.write(mut m, player, cleared | FACING_LEFT)
+                m.charge(56 + 140)
+            }
+        }
+    }
+    m.sync(0x01565A)?
+    let angle = m.cpu.d[0].byte()
+    m.cpu.a[1].set_long(AIM_ANGLE_SPEED_LIMIT_TABLE)
+    let limit_offset = angle_sector_offset(angle)
+    m.cpu.d[1].set_word(limit_offset)
+    let limit = read_word(mut m, AIM_ANGLE_SPEED_LIMIT_TABLE + limit_offset.to_u32())
+    LEVEL_SCROLL_DELTA.write(mut m, limit)
+    m.flags_move(limit)
+    m.cpu.x.set(false)
+    m.charge(84 + 28 + 98 + 28 + 154)
+    m.sync(0x01566C)?
+    let player = m.cpu.a[0].long()
+    let angle = m.cpu.d[0].byte()
+    let step_offset = angle_sector_offset(angle)
+    m.cpu.d[0].set_word(step_offset)
+    m.cpu.a[1].set_long(AIM_ANGLE_SPEED_STEP_TABLE)
+    let step = read_word(mut m, AIM_ANGLE_SPEED_STEP_TABLE + step_offset.to_u32())
+    m.cpu.d[2].set_long(step.to_u32())
+    let speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    let limit = LEVEL_SCROLL_DELTA.read(mut m)
+    m.cpu.d[0].set_word(limit)
+    let new_speed = speed.wrapping_add(step)
+    m.flags_add(speed, step)
+    m.charge(28 + 56 + 98 + 28 + 84 + 98 + 84 + 84 + 28)
+    if new_speed.to_i16() < 0 {
+        let negative_limit = negated(limit)
+        m.cpu.d[0].set_word(negative_limit)
+        m.flags_sub(0u16, limit)
+        m.flags_cmp(new_speed, negative_limit)
+        m.charge(70 + 28 + 28)
+        if new_speed.to_i16() >= negative_limit.to_i16() {
+            m.charge(70)
+        } else {
+            new_speed = negative_limit
+            m.charge(56 + 28)
+        }
+    } else {
+        m.flags_cmp(new_speed, limit)
+        m.charge(56 + 28)
+        if new_speed.to_i16() <= limit.to_i16() {
+            m.charge(70)
+        } else {
+            new_speed = limit
+            m.charge(56 + 28)
+        }
+    }
+    m.cpu.d[1].set_word(new_speed)
+    player_object_layout.GROUND_SPEED.write(mut m, player, new_speed)
+    m.flags_move(new_speed)
+    m.charge(84 + 112)
+    m.rts()
+}

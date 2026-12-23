@@ -1,0 +1,400 @@
+/// Machine states worth trying on a function: built from the numbers it and its rewrite mention.
+namespace dev.verify
+
+const MOST_NUMBERS: u64 = 512
+const MOST_STATES: u64 = 16384
+const TELLING: [u32; 13] = [0, 1, 2, 3, 0x7F, 0x80, 0xFF, 0x100, 0x7FFF, 0x8000, 0xFFFF, 0x1_0000, 0x7FFF_FFFF]
+
+priv fn size_mask(size: u8) -> u32 { low_bits(8 * size.to_u32()) }
+
+/// Adds a number, its negative, and what is next to them.
+priv fn add_around(mut found: Set<u32>, value: u32) {
+    for center in [value, 0u32.wrapping_sub(value)] {
+        found.insert(center.wrapping_sub(1))
+        found.insert(center)
+        found.insert(center.wrapping_add(1))
+    }
+}
+
+/// Adds what the immediate operand of an instruction suggests.
+priv fn add_immediate(mut found: Set<u32>, insn: translator.Insn, value: u32) {
+    if insn.op is .Btst | .Bset | .Bclr | .Bchg {
+        let bit: u32 = 1 << (value & 31)
+        found.insert(bit)
+        found.insert(~bit)
+        found.insert(1 << (value & 7))
+        return
+    }
+    let (narrow, extended) = match if insn.op == .Moveq { 1 } else { insn.size } {
+        1 => (value & 0xFF, value.to_i8().to_u32()),
+        2 => (value & 0xFFFF, value.to_i16().to_u32()),
+        _ => (value, value),
+    }
+    add_around(mut found, narrow)
+    add_around(mut found, extended)
+    if insn.op is .Andi | .Ori | .Eori | .And | .Or | .Eor { let _ = found.insert(~narrow) }
+}
+
+/// The numbers to put where the original reads: its own, the rewrite's, and their neighbours.
+pub fn interesting_numbers(leaf: Leaf, tables: Vec<Vec<i64>>, literals: Vec<u32>, seed: u64) -> Vec<u32> {
+    let found: Set<u32> = []
+    for value in TELLING { add_around(mut found, value) }
+    for insn in leaf.body.insns {
+        if insn.src is .Some(source) && source.mode == .Imm { add_immediate(mut found, insn, source.value) }
+    }
+    // A random word rarely picks an entry of a jump table, and every entry must be reached.
+    for targets in tables {
+        for index in 0..4 * targets.len().to_u32() {
+            found.insert(index)
+            found.insert(0x80 | index)
+        }
+    }
+    let own: Set<u32> = []
+    for value in literals {
+        for near in [value.wrapping_sub(1), value, value.wrapping_add(1)] { own.insert(near) }
+    }
+    let rest = [value for value in found.items_view() if !own.contains(value)]
+    rest.sort_unstable()
+    let numbers = own.items()
+    numbers.sort_unstable()
+    let picked = sample(rest.len(), MOST_NUMBERS.saturating_sub(numbers.len()), seed)
+    numbers.truncate(MOST_NUMBERS)
+    for index in picked { numbers.push(rest[index]) }
+    numbers.sort_unstable()
+    numbers
+}
+
+/// All of `total` things, or `most` of them picked at random.
+priv fn sample(total: u64, most: u64, seed: u64) -> Vec<u64> {
+    if total <= most { return [index for index in 0..total] }
+    let picked: Set<u64> = []
+    let state = seed
+    while picked.len() < most {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15)
+        let mixed = (state ^ state >> 30).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+        mixed = (mixed ^ mixed >> 27).wrapping_mul(0x94D0_49BB_1331_11EB)
+        picked.insert((mixed ^ mixed >> 31) % total)
+    }
+    let sorted = picked.items()
+    sorted.sort_unstable()
+    sorted
+}
+
+/// A value the original takes from its caller.
+@derive(Copy, Eq)
+priv enum Read {
+    /// A register, 8 and up being the address registers, and how many of its bytes.
+    Register(u8, u8)
+    /// An operand and how many bytes it has.
+    Memory(translator.EA, u8)
+}
+
+priv fn Read.size(read: Read) -> u8 {
+    match read {
+        .Register(_, size) => size,
+        .Memory(_, size) => size,
+    }
+}
+
+priv fn in_ram(size: u8) -> compare.Place {
+    match size {
+        1 => .RamByte,
+        2 => .RamWord,
+        _ => .RamLong,
+    }
+}
+
+/// The constraints that make it read `value`, or none when no state can.
+priv fn Read.reading(read: Read, value: u32) -> Option<Vec<compare.Constraint>> {
+    let (operand, size) = match read {
+        .Register(register, size) => {
+            let at = register.to_u32() & 7
+            if register < 8 {
+                let place: compare.Place = match size {
+                    1 => .DataByte,
+                    2 => .DataWord,
+                    _ => .Data,
+                }
+                return .Some([compare.Constraint { place, at, value: value & size_mask(size) }])
+            }
+            let address = value & 0xFF_FFFF
+            if value & 1 != 0 || address < 0xE0_1000 || address > 0xFF_E000 { return .None }
+            return .Some([compare.Constraint { place: .Address, at, value }])
+        }
+        .Memory(operand, size) => (operand, size),
+    }
+    let value = value & size_mask(size)
+    if operand.mode is .Absw | .Absl {
+        return .Some([compare.Constraint { place: in_ram(size), at: operand.value & 0xFFFF, value }])
+    }
+    let base = 0x1000 + operand.reg.to_u32() * 0x1000
+    let moved: i64 = if operand.mode == .Predec { -size.to_i64() } else { operand.disp.to_i64() }
+    let offset = base.to_i64() + moved
+    if offset < 0 || offset > 0xFFFF || size != 1 && offset & 1 != 0 { return .None }
+    let state = [compare.Constraint { place: .AddressInRam, at: operand.reg.to_u32(), value: base }]
+    let constraints: Vec<compare.Constraint> = []
+    for constraint in state { constraints.push(constraint) }
+    if operand.mode == .Index {
+        if operand.xreg == operand.reg { return .None }
+        let place: compare.Place = if operand.xareg { .Address } else { .Data }
+        constraints.push(compare.Constraint { place, at: operand.xreg.to_u32(), value: 0 })
+    }
+    constraints.push(compare.Constraint { place: in_ram(size), at: offset.to_u32(), value })
+    .Some(constraints)
+}
+
+priv struct Reads {
+    /// Where each register, 8 and up being the address registers, is first written.
+    written: [Option<i64>; 16]
+    values: Vec<Read>
+    /// Reads that load an address register: they need a usable address there.
+    pointers: Vec<Read>
+}
+
+priv fn Reads.of(leaf: Leaf) -> Reads {
+    let written: [Option<i64>; 16] = [.None; 16]
+    for insn in leaf.body.insns {
+        let registers: Vec<u8> = if insn.op == .Movem && insn.extra.to_mem != .Some(true) { listed_registers(insn) } else { [] }
+        if insn.dst is .Some(target) && target.mode is .Dreg | .Areg {
+            registers.push(target.reg + (if target.mode == .Areg { 8 } else { 0 }))
+        }
+        for register in registers {
+            if written[register.to_u64()].is_none() { written[register.to_u64()] = .Some(insn.addr) }
+        }
+    }
+    let reads = Reads { written, values: [], pointers: [] }
+    for insn in leaf.body.insns { reads.add_instruction(insn) }
+    reads
+}
+
+/// Whether `register` still holds at `address` what the caller left there.
+priv fn Reads.is_input(reads: Reads, register: u8, address: i64) -> bool {
+    if reads.written[register.to_u64()] is .Some(written) { written >= address } else { true }
+}
+
+priv fn Reads.add_register(mut reads: Reads, register: u8, size: u8, address: i64) {
+    if register == 15 || !reads.is_input(register, address) { return }
+    for read in reads.values {
+        if read is .Register(known, _) && known == register { return }
+    }
+    reads.values.push(.Register(register, if register < 8 { size } else { 4 }))
+}
+
+priv fn Reads.add_memory(mut reads: Reads, operand: translator.EA, size: u8, address: i64, is_pointer: bool) {
+    let has_known_base = operand.reg == 7 || reads.is_input(8 + operand.reg, address)
+    let is_known = match operand.mode {
+        .Ind | .Postinc | .Predec | .Disp => has_known_base,
+        .Index => has_known_base && reads.is_input(index_number(operand), address),
+        .Absw | .Absl => operand.value & 0xFF_FFFF >= RAM_START,
+        .Dreg | .Areg | .Pcdisp | .Pcindex | .Imm => false,
+    }
+    if !is_known { return }
+    let place = operand
+    if operand.mode is .Absw | .Absl { place = translator.EA { mode: .Absl, value: operand.value & 0xFF_FFFF } }
+    let read = Read.Memory(place, size)
+    if is_pointer {
+        if !reads.pointers.contains(read) { reads.pointers.push(read) }
+    } else if !reads.values.contains(read) {
+        reads.values.push(read)
+    }
+}
+
+/// Adds the registers `operand` is addressed through, and what it holds when `is_read` says so.
+priv fn Reads.add_operand(
+    mut reads: Reads,
+    operand: translator.EA,
+    size: u8,
+    address: i64,
+    is_read: bool,
+    is_pointer: bool,
+) {
+    if operand.mode is .Ind | .Postinc | .Predec | .Disp | .Index { reads.add_register(8 + operand.reg, 4, address) }
+    if operand.mode == .Index {
+        reads.add_register(index_number(operand), if operand.xlong { 4 } else { 2 }, address)
+    }
+    if !is_read { return }
+    match operand.mode {
+        .Dreg => reads.add_register(operand.reg, size, address),
+        .Areg => reads.add_register(8 + operand.reg, 4, address),
+        _ => reads.add_memory(operand, size, address, is_pointer),
+    }
+}
+
+priv fn Reads.add_instruction(mut reads: Reads, insn: translator.Insn) {
+    let address = insn.addr
+    let size: u8 = if insn.size == 0 { 2 } else { insn.size }
+    if insn.src is .Some(source) {
+        let is_read = !(insn.op is .Lea | .Pea)
+        reads.add_operand(source, size, address, is_read, has_mode(insn.dst, .Areg))
+    }
+    if insn.dst is .Some(target) {
+        if insn.op == .Dbcc {
+            reads.add_register(target.reg, 2, address)
+        } else {
+            let only_writes = insn.op is .Move | .Movea | .Moveq | .Lea | .Pea | .Clr | .MoveFromSr
+            reads.add_operand(target, size, address, !only_writes, false)
+        }
+    }
+    if insn.op == .Movem && insn.extra.to_mem == .Some(true) {
+        for register in listed_registers(insn) { reads.add_register(register, size, address) }
+    }
+}
+
+priv fn is_address(place: compare.Place) -> bool { place is .Address | .AddressInRam | .AddressInRom }
+
+/// How many bytes of RAM a place is.
+priv fn ram_bytes(place: compare.Place) -> u32 {
+    match place {
+        .RamByte => 1,
+        .RamWord => 2,
+        .RamLong => 4,
+        .Data | .DataWord | .DataByte | .Address | .AddressInRam | .AddressInRom | .Flags => 0,
+    }
+}
+
+/// The byte at `offset` in RAM, when `constraint` fixes it.
+priv fn ram_byte(constraint: compare.Constraint, offset: u32) -> Option<u32> {
+    let bytes = ram_bytes(constraint.place)
+    let index = offset.wrapping_sub(constraint.at) & 0xFFFF
+    if index < bytes { .Some(constraint.value >> (8 * (bytes - 1 - index)) & 0xFF) } else { .None }
+}
+
+/// Whether no state fits both.
+priv fn disagree(one: compare.Constraint, other: compare.Constraint) -> bool {
+    let bytes = ram_bytes(one.place)
+    if bytes == 0 {
+        let is_same_register = one.at == other.at && is_address(one.place) == is_address(other.place)
+        return ram_bytes(other.place) == 0 && is_same_register && one != other
+    }
+    for index in 0..bytes {
+        let offset = one.at + index
+        if ram_byte(other, offset) is .Some(byte) && ram_byte(one, offset) != .Some(byte) { return true }
+    }
+    false
+}
+
+/// Adds everything `more` fixes. Returns false when that disagrees with `state`.
+priv fn merge(mut state: Vec<compare.Constraint>, more: Vec<compare.Constraint>) -> bool {
+    for constraint in more {
+        for known in state { if disagree(constraint, known) { return false } }
+        if ram_bytes(constraint.place) > 0 || !state.contains(constraint) { state.push(constraint) }
+    }
+    true
+}
+
+/// States in which two of the values read hold two literals of the rewrite, or differ by one.
+pub fn paired_states(
+    leaf: Leaf,
+    literals: Vec<u32>,
+    numbers: Vec<u32>,
+    seed: u64,
+) -> Vec<Vec<compare.Constraint>> {
+    let reads = Reads.of(leaf)
+    let usable: Vec<compare.Constraint> = []
+    let is_possible = true
+    for pointer in reads.pointers {
+        let address: u32 = match pointer.size() {
+            1 => 0x10,
+            2 => 0xF000,
+            _ => 0xFFFF_F000,
+        }
+        if pointer.reading(address) is .Some(constraints) {
+            is_possible = is_possible && merge(mut usable, constraints)
+        }
+    }
+    let states: Vec<Vec<compare.Constraint>> = []
+    if !is_possible { return states }
+    let of_literals: Vec<(Read, Read)> = []
+    let related: Vec<(Read, Read)> = []
+    for first in 0..reads.values.len() {
+        for second in 0..reads.values.len() {
+            let pair = (reads.values[first], reads.values[second])
+            if first < second { of_literals.push(pair) }
+            if first != second { related.push(pair) }
+        }
+    }
+    let count = literals.len()
+    for index in sample(of_literals.len() * count * count, MOST_STATES, seed) {
+        let (first, second) = of_literals[index / count / count]
+        add_pair(mut states, usable, first.reading(literals[index / count % count]), second.reading(literals[index % count]))
+    }
+    for index in sample(related.len() * count * numbers.len() * 3, MOST_STATES, seed.wrapping_add(1)) {
+        let rest = index / 3 / numbers.len()
+        let (first, second) = related[rest / count]
+        let literal = literals[rest % count]
+        let value = numbers[index / 3 % numbers.len()] & size_mask(first.size())
+        let other = match index % 3 {
+            0 => value ^ literal,
+            1 => value.wrapping_add(literal),
+            _ => value.wrapping_sub(literal),
+        }
+        add_pair(mut states, usable, first.reading(value), second.reading(other))
+    }
+    states
+}
+
+/// Adds the state that has everything in `usable` and in both of a pair, if there is one.
+priv fn add_pair(
+    mut states: Vec<Vec<compare.Constraint>>,
+    usable: Vec<compare.Constraint>,
+    first: Option<Vec<compare.Constraint>>,
+    second: Option<Vec<compare.Constraint>>,
+) {
+    let state = usable.clone()
+    if first is .Some(first) && second is .Some(second) && merge(mut state, first) && merge(mut state, second) {
+        states.push(state)
+    }
+}
+
+/// Reads a fn_ADDR.states.txt: one state on each line, such as `a0=ram+0x400 ramw[0x41C]=7`.
+pub fn states_by_hand(text: str) -> Vec<Vec<compare.Constraint>> fails { dev.Failure } {
+    let states: Vec<Vec<compare.Constraint>> = []
+    for line in text.lines() {
+        let state = [constraint(word)? for word in dev.system.words(line.split("#")[0])]
+        if !state.is_empty() { states.push(state) }
+    }
+    states
+}
+
+priv fn parse_value(text: str) -> u32 fails { dev.Failure } {
+    let value = if text.starts_with("0x") { dev.system.parse_hex(text[2..])? } else { dev.system.parse_number(text)? }
+    if value > 0xFFFF_FFFF { fail dev.Failure { message: "$text is out of range" } }
+    value.to_u32()
+}
+
+priv fn constraint(word: str) -> compare.Constraint fails { dev.Failure } {
+    let sides = word.split("=")
+    if sides.len() != 2 { fail dev.Failure { message: "unknown constraint $word" } }
+    let (name, value) = (sides[0].clone(), sides[1].clone())
+    let is_ram = name.starts_with("ram") && name.contains("[") && name.ends_with("]")
+    let parts = name.replace("]", "").split("[")
+    let at: u32 = if is_ram { parse_value(parts[1])? } else { 0 }
+    let register = name.len() > 1 && name.byte(1) >= '0' && name.byte(1) <= '7'
+    if register { at = (name.byte(1) - '0').to_u32() }
+    let kind: str = if is_ram { parts[0].clone() } else if register { "${name[..1]}${name[2..]}" } else { name }
+    let segment = ""
+    for start in ["ram+", "rom+"] {
+        if kind == "a" && value.starts_with(start) {
+            segment = start.clone()
+            value = value[start.len()..].clone()
+        }
+    }
+    let (place, most): (compare.Place, u32) = match "$kind$segment" {
+        "d" | "d.l" => (.Data, std.u32.MAX),
+        "d.w" => (.DataWord, 0xFFFF),
+        "d.b" => (.DataByte, 0xFF),
+        "a" => (.Address, std.u32.MAX),
+        "aram+" => (.AddressInRam, 0xFFFE),
+        "arom+" => (.AddressInRom, 0x1F_FFFE),
+        "ccr" => (.Flags, 0x1F),
+        "ram" => (.RamByte, 0xFF),
+        "ramw" => (.RamWord, 0xFFFF),
+        "raml" => (.RamLong, std.u32.MAX),
+        _ => fail dev.Failure { message: "unknown constraint $word" },
+    }
+    let value = parse_value(value)?
+    if at > 0xFFFF || value > most { fail dev.Failure { message: "$word: out of range" } }
+    let is_odd = place is .AddressInRam | .AddressInRom && value & 1 != 0 || ram_bytes(place) > 1 && at & 1 != 0
+    if is_odd { fail dev.Failure { message: "$word: must be even" } }
+    compare.Constraint { place, at, value }
+}

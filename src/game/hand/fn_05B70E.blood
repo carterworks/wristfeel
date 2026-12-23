@@ -1,0 +1,21 @@
+namespace game
+
+priv const NEXT_STATE_STEP_05B70E: u8 = 4
+
+pub fn spawner_object_wait_event_flag(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B70E)?
+
+    let event = LEVEL_SCENE_EVENT_FLAG.read(mut m)
+    if event == 0 {
+        m.flags_move(event)
+        m.charge(70 + 84 + 56 + 112)
+    } else {
+        let object = m.cpu.a[0].long()
+        let state = read_byte(mut m, object_slot.STATE.of(object))
+        let next_state = state.wrapping_add(NEXT_STATE_STEP_05B70E)
+        write_byte(mut m, object_slot.STATE.of(object), next_state)
+        m.flags_add(state, NEXT_STATE_STEP_05B70E)
+        m.charge(70 + 84 + 70 + 112 + 112)
+    }
+    m.rts()
+}

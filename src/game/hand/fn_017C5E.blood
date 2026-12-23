@@ -1,0 +1,87 @@
+namespace game
+
+priv const PAD_RIGHT_017C5E: u8 = 0x08
+priv const PAD_LEFT_017C5E: u8 = 0x04
+
+priv fn held_bit(mut m: Machine, mask: u8) -> u8 needs { Game } {
+    pad_state_bytes.HELD.read(mut m, PAD1_STATE.address) & mask
+}
+
+pub fn player_turn_direction_from_pad(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x017C5E)?
+    let turn_max = level_start_position_layout.TURN_SPEED_MAX.read(mut m, LEVEL_START_POSITION.address)
+    let turn_min = level_start_position_layout.TURN_SPEED_MIN.read(mut m, LEVEL_START_POSITION.address)
+    m.cpu.d[5].set_long(turn_max.to_u32())
+    m.cpu.d[6].set_long(turn_min.to_u32())
+    let direction = TURN_DIRECTION.read(mut m)
+    m.cpu.d[0].set_byte(direction)
+    m.flags_move(direction)
+    let turned_left = direction.to_i8() < 0
+    m.charge(28 + 28 + 112 + 112 + 84)
+    m.sync(0x017C72)?
+    let direction = m.cpu.d[0].byte()
+    let stepping_down: bool = false
+    let bound = if turned_left {
+        let negative_max = negated(m.cpu.d[5].word())
+        let negative_min = negated(m.cpu.d[6].word())
+        m.cpu.d[5].set_word(negative_max)
+        m.cpu.d[6].set_word(negative_min)
+        m.flags_sub(0u16, turn_min.to_u16())
+        let right_held = held_bit(mut m, PAD_RIGHT_017C5E)
+        m.cpu.z.set(right_held == 0)
+        if right_held != 0 {
+            stepping_down = true
+            m.charge(56 + 28 + 28 + 112 + 70)
+            negative_max.to_u8()
+        } else {
+            let left_held = held_bit(mut m, PAD_LEFT_017C5E)
+            m.cpu.z.set(left_held == 0)
+            if left_held == 0 {
+                m.charge(56 + 28 + 28 + 112 + 56 + 112 + 56 + 112)
+                return m.rts()
+            }
+            stepping_down = false
+            m.charge(56 + 28 + 28 + 112 + 56 + 112 + 70)
+            negative_min.to_u8()
+        }
+    } else {
+        let left_held = held_bit(mut m, PAD_LEFT_017C5E)
+        m.cpu.z.set(left_held == 0)
+        if left_held != 0 {
+            stepping_down = false
+            m.charge(70 + 112 + 70)
+            m.cpu.d[5].byte()
+        } else {
+            let right_held = held_bit(mut m, PAD_RIGHT_017C5E)
+            m.cpu.z.set(right_held == 0)
+            if right_held == 0 {
+                m.charge(70 + 112 + 56 + 112 + 56 + 112)
+                return m.rts()
+            }
+            stepping_down = true
+            m.charge(70 + 112 + 56 + 112 + 70)
+            m.cpu.d[6].byte()
+        }
+    }
+    let stepped: u8 = 0
+    let past_bound = if stepping_down {
+        stepped = direction.wrapping_sub(1)
+        m.flags_sub(direction, 1)
+        stepped.to_i8() < bound.to_i8()
+    } else {
+        stepped = direction.wrapping_add(1)
+        m.flags_add(direction, 1)
+        stepped.to_i8() > bound.to_i8()
+    }
+    m.flags_cmp(stepped, bound)
+    if past_bound {
+        stepped = bound
+        m.charge(28 + 28 + 56 + 28 + 84 + 112)
+    } else {
+        m.charge(28 + 28 + 70 + 84 + 112)
+    }
+    m.cpu.d[0].set_byte(stepped)
+    TURN_DIRECTION.write(mut m, stepped)
+    m.flags_move(stepped)
+    m.rts()
+}

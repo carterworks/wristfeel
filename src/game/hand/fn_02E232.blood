@@ -1,0 +1,63 @@
+namespace game
+
+priv const LEAP_VELOCITY_Y: u16 = 0xFB80
+priv const LEAP_RIGHT: u16 = 0x0440
+priv const LEAP_LEFT: u16 = 0xFBC0
+priv const SCREEN_MIDDLE_X: u16 = 0x120
+priv const OTHER_LEFT_LIMIT: u16 = 0xF8
+priv const OTHER_RIGHT_LIMIT: u16 = 0x148
+
+pub fn object_leap_to_other_screen_side(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02E232)?
+
+    let object = m.cpu.a[0].long()
+    let other_x = object_slot.SCREEN_X.read(mut m, m.cpu.a[1].long())
+    let velocity_y = LEAP_VELOCITY_Y
+    let own_x = object_slot.SCREEN_X.read(mut m, object)
+    m.flags_cmp(own_x, SCREEN_MIDDLE_X)
+    m.charge(84 + 56 + 112)
+
+    let velocity_x: u16 = 0
+    let other_offset: u16 = 0
+    let leap: bool = false
+    if own_x.to_i16() >= SCREEN_MIDDLE_X.to_i16() {
+        velocity_x = LEAP_LEFT
+        other_offset = other_x.wrapping_sub(OTHER_RIGHT_LIMIT)
+        m.flags_sub(other_x, OTHER_RIGHT_LIMIT)
+        leap = other_offset & 0x8000 == 0
+        m.charge(70 + 56 + 56)
+        if leap {
+            m.charge(70)
+        } else {
+            m.charge(56)
+        }
+    } else {
+        velocity_x = LEAP_RIGHT
+        other_offset = other_x.wrapping_sub(OTHER_LEFT_LIMIT)
+        m.flags_sub(other_x, OTHER_LEFT_LIMIT)
+        leap = other_offset & 0x8000 != 0
+        m.charge(56 + 56 + 56)
+        if leap {
+            m.charge(70)
+        } else {
+            m.charge(56 + 70)
+        }
+    }
+    m.cpu.d[3].set_word(other_offset)
+
+    if leap {
+        m.cpu.d[0].set_word(velocity_x)
+        m.cpu.d[1].set_word(velocity_y)
+    } else {
+        velocity_x = 0
+        velocity_y = 0
+        m.cpu.d[0].set_long(0)
+        m.cpu.d[1].set_long(0)
+        m.charge(28 + 28)
+    }
+    object_slot.VELOCITY_X.write(mut m, object, velocity_x)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y)
+    m.flags_move(velocity_y)
+    m.charge(84 + 84 + 112)
+    m.rts()
+}

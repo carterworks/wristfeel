@@ -1,0 +1,233 @@
+/// What each instruction needs and what it sets, so the harness can tell which bytes decided a branch.
+namespace dev.verify
+
+const X: u8 = 1
+const N: u8 = 2
+const Z: u8 = 4
+const V: u8 = 8
+const C: u8 = 16
+const NZVC: u8 = N | Z | V | C
+const ALL_FLAGS: u8 = X | NZVC
+
+const NOTHING: compare.Locations = compare.Locations {}
+const MEMORY: compare.Locations = compare.Locations { memory: compare.ALL_ACCESSES }
+
+priv fn of_registers(registers: u64) -> compare.Locations { compare.Locations { registers } }
+
+priv fn of_flags(flags: u8) -> compare.Locations { compare.Locations { flags } }
+
+/// The low `size` bytes of register `number`, 8 and up being the address registers.
+priv fn register_bytes(number: u8, size: u8) -> u64 {
+    ((1u64 << std.num.min(size, 4).to_u32()) - 1) << (4 * number.to_u32())
+}
+
+priv fn of_data(number: u8, size: u8) -> compare.Locations { of_registers(register_bytes(number, size)) }
+
+priv fn of_address(number: u8) -> compare.Locations { of_registers(register_bytes(8 + number, 4)) }
+
+/// The index register of an operand, 8 and up being the address registers.
+priv fn index_number(operand: translator.EA) -> u8 { operand.xreg + (if operand.xareg { 8 } else { 0 }) }
+
+priv fn index_bytes(operand: translator.EA) -> u64 {
+    register_bytes(index_number(operand), if operand.xlong { 4 } else { 2 })
+}
+
+/// The registers an operand is addressed through.
+priv fn addressing_bytes(operand: Option<translator.EA>) -> u64 {
+    let .Some(operand) = operand else { return 0 }
+    match operand.mode {
+        .Ind | .Postinc | .Predec | .Disp => register_bytes(8 + operand.reg, 4),
+        .Index => register_bytes(8 + operand.reg, 4) | index_bytes(operand),
+        .Pcindex => index_bytes(operand),
+        .Dreg | .Areg | .Absw | .Absl | .Pcdisp | .Imm => 0,
+    }
+}
+
+priv fn used(operand: Option<translator.EA>, size: u8) -> compare.Locations {
+    let .Some(operand) = operand else { return NOTHING }
+    match operand.mode {
+        .Imm => NOTHING,
+        .Dreg => of_data(operand.reg, size),
+        .Areg => of_registers(register_bytes(8 + operand.reg, std.num.max(size, 2))),
+        .Pcindex => of_registers(index_bytes(operand)).with(MEMORY),
+        .Ind | .Postinc | .Predec | .Disp | .Index | .Absw | .Absl | .Pcdisp => MEMORY,
+    }
+}
+
+priv fn set(operand: Option<translator.EA>, size: u8) -> compare.Locations {
+    let .Some(operand) = operand else { return NOTHING }
+    match operand.mode {
+        .Dreg => of_data(operand.reg, size),
+        .Areg => of_address(operand.reg),
+        .Imm | .Pcdisp | .Pcindex => NOTHING,
+        .Ind | .Postinc | .Predec | .Disp | .Index | .Absw | .Absl => MEMORY,
+    }
+}
+
+priv fn condition_flags(insn: translator.Insn) -> compare.Locations {
+    of_flags(match (insn.cond ?? 0) >> 1 {
+        0 => 0,
+        1 => C | Z,
+        2 => C,
+        3 => Z,
+        4 => V,
+        5 => N,
+        6 => N | V,
+        _ => N | V | Z,
+    })
+}
+
+priv fn add(mut effects: compare.Effects, sets: compare.Locations, uses: compare.Locations) {
+    effects.steps.push(compare.Step { sets, uses })
+}
+
+/// `movem` copies each register on its own, in order.
+priv fn copy_registers(mut effects: compare.Effects, insn: translator.Insn, size: u8) {
+    let list = listed_registers(insn)
+    let stores = insn.extra.to_mem == .Some(true)
+    for index in 0..list.len() {
+        let access = compare.Locations { memory: index.to_u8() + 1 }
+        if stores {
+            add(mut effects, access, of_data(list[index], size))
+        } else {
+            add(mut effects, of_data(list[index], 4), access)
+        }
+    }
+    if stores { effects.writes = list.len() } else { effects.reads = list.len() }
+}
+
+priv fn shift(mut effects: compare.Effects, insn: translator.Insn, size: u8) {
+    let through_x = if insn.op is .Roxl | .Roxr { of_flags(X) } else { NOTHING }
+    let shifted = set(insn.dst, size)
+    if shifted.memory != 0 {
+        add(mut effects, of_flags(ALL_FLAGS).with(MEMORY), through_x.with(MEMORY))
+        return
+    }
+    let uses = shifted.with(through_x)
+    // A count of zero in a register leaves X as it was.
+    if insn.src is .Some(count) && count.mode == .Dreg { uses = uses.with(of_data(count.reg, 1)).with(of_flags(X)) }
+    add(mut effects, shifted.with(of_flags(ALL_FLAGS)), uses)
+}
+
+/// The instructions that use or set all four bytes of a data register, whatever their size.
+priv fn on_whole_register(mut effects: compare.Effects, insn: translator.Insn, source: compare.Locations) {
+    let target = target_register(insn)
+    let used_bytes: u8 = if insn.op is .Mulu | .Muls { 2 } else { 4 }
+    add(mut effects, of_data(target, 4).with(of_flags(NZVC)), source.with(of_data(target, used_bytes)))
+    if insn.op is .Divu | .Divs { effects.decides = of_registers(source.registers) }
+}
+
+priv fn push_or_pop(mut effects: compare.Effects, insn: translator.Insn) {
+    let frame = of_address(if insn.src is .Some(operand) { operand.reg } else { 0 })
+    let stack = of_address(7)
+    if insn.op == .Pea {
+        add(mut effects, MEMORY, of_registers(addressing_bytes(insn.src)))
+        add(mut effects, stack, stack)
+    } else if insn.op == .Link {
+        add(mut effects, MEMORY, frame)
+        add(mut effects, frame, stack)
+        add(mut effects, stack, stack)
+    } else {
+        add(mut effects, stack, frame)
+        add(mut effects, frame, MEMORY)
+    }
+}
+
+priv fn target_register(insn: translator.Insn) -> u8 { if insn.dst is .Some(operand) { operand.reg } else { 0 } }
+
+pub fn effects_of(insn: translator.Insn) -> compare.Effects {
+    let effects = compare.Effects {}
+    let size: u8 = if insn.size == 0 { 2 } else { insn.size }
+    let source = used(insn.src, size)
+    let target = used(insn.dst, size)
+    let both = source.with(target)
+    let sets = set(insn.dst, size)
+    let register = target_register(insn)
+    let result = sets.with(of_flags(NZVC))
+    let result_and_x = sets.with(of_flags(ALL_FLAGS))
+    match insn.op {
+        .Move => {
+            add(mut effects, sets, source)
+            add(mut effects, of_flags(NZVC), source)
+        }
+        .Movea => add(mut effects, sets, source),
+        .Moveq => add(mut effects, of_data(register, 4).with(of_flags(NZVC)), NOTHING),
+        .Lea => add(mut effects, sets, of_registers(addressing_bytes(insn.src))),
+        .Clr => add(mut effects, result, NOTHING),
+        .Add | .Sub | .Addi | .Subi | .Addq | .Subq | .Adda | .Suba => {
+            if has_mode(insn.dst, .Areg) {
+                add(mut effects, sets, source.with(sets))
+            } else {
+                add(mut effects, result_and_x, both)
+            }
+        }
+        .And | .Or | .Eor | .Andi | .Ori | .Eori => add(mut effects, result, both),
+        .Cmpa => add(mut effects, of_flags(NZVC), source.with(of_address(register))),
+        .Cmp | .Cmpi | .Cmpm => add(mut effects, of_flags(NZVC), both),
+        .Tst => add(mut effects, of_flags(NZVC), target),
+        .Btst => add(mut effects, of_flags(Z), both),
+        .Bchg | .Bclr | .Bset => {
+            add(mut effects, sets, both)
+            add(mut effects, of_flags(Z), both)
+        }
+        .Neg => add(mut effects, result_and_x, target),
+        .Not | .Tas => add(mut effects, result, target),
+        .Negx | .Nbcd | .Addx | .Subx | .Abcd | .Sbcd => {
+            add(mut effects, result_and_x, both.with(of_flags(X | Z)))
+        }
+        .Ext => add(mut effects, result, sets),
+        .Exg => {
+            let first = used(insn.src, 4)
+            let second = used(insn.dst, 4)
+            add(mut effects, first, second)
+            add(mut effects, second, first)
+        }
+        .Asl | .Asr | .Lsl | .Lsr | .Rol | .Ror | .Roxl | .Roxr => shift(mut effects, insn, size),
+        .Mulu | .Muls | .Divu | .Divs | .Swap => on_whole_register(mut effects, insn, source),
+        .Scc => add(mut effects, sets, condition_flags(insn)),
+        .Dbcc => {
+            let counter = of_data(register, 2)
+            add(mut effects, counter, counter)
+            effects.decides = counter.with(condition_flags(insn))
+        }
+        .Bcc => effects.decides = condition_flags(insn),
+        .Jmp => {
+            if insn.flow != .Jump { effects.decides = of_registers(addressing_bytes(insn.src)) }
+        }
+        .Bra | .Nop | .Rts => {}
+        .Chk => {
+            let compared = source.with(of_data(register, 2))
+            add(mut effects, of_flags(N), compared.with(of_flags(N)))
+            effects.decides = of_registers(compared.registers)
+        }
+        .Pea | .Link | .Unlk => push_or_pop(mut effects, insn),
+        .MoveToCcr => add(mut effects, of_flags(ALL_FLAGS), source),
+        .AndiCcr | .OriCcr | .EoriCcr => add(mut effects, of_flags(ALL_FLAGS), of_flags(ALL_FLAGS)),
+        .MoveFromSr => add(mut effects, sets, of_flags(ALL_FLAGS)),
+        .MoveUsp => {
+            if insn.extra.to_usp != .Some(true) { add(mut effects, sets, NOTHING) }
+        }
+        .Movep => {
+            if insn.extra.to_mem == .Some(true) {
+                add(mut effects, MEMORY, of_registers(source.registers))
+            } else {
+                add(mut effects, of_registers(sets.registers), MEMORY)
+            }
+        }
+        .Movem => copy_registers(mut effects, insn, size),
+        .Illegal | .OriSr | .AndiSr | .EoriSr | .MoveToSr | .Jsr | .Bsr | .Trap | .Trapv | .Reset | .Stop | .Rte
+        | .Rtr => {
+            let anything = compare.Locations { registers: std.u64.MAX, flags: ALL_FLAGS }
+            add(mut effects, anything.with(MEMORY), anything.with(MEMORY))
+            effects.decides = anything
+        }
+    }
+    if !(insn.op is .Lea | .Pea | .Jmp) {
+        for operand in operands(insn) {
+            let moved = of_address(operand.reg)
+            if operand.mode is .Postinc | .Predec { add(mut effects, moved, moved) }
+        }
+    }
+    effects.address_registers = addressing_bytes(insn.src) | addressing_bytes(insn.dst)
+    effects
+}

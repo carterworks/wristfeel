@@ -1,0 +1,58 @@
+namespace game
+
+priv const CUT_CHANNELS: u32 = 10
+priv const CHANNEL_ACTIVE: u8 = 0x80
+
+pub fn sound_apply_duration_cuts(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C86EE)?
+
+    m.cpu.a[0].set_long(m.cpu.a[6].long().wrapping_add(SOUND_CHANNELS - SOUND_STATE))
+    m.cpu.d[0].set_long(SOUND_CHANNEL_SIZE)
+    m.cpu.d[1].set_long(CUT_CHANNELS - 1)
+    m.flags_move(m.cpu.d[1].long())
+    m.charge(56 + 28 + 28)
+    for _ in 0..CUT_CHANNELS {
+        m.sync(0x0C86F6)?
+        let channel = m.cpu.a[0].long()
+        let flags = sound_channel.FLAGS.read(mut m, channel)
+        m.flags_move(flags)
+        m.charge(56)
+        if flags & CHANNEL_ACTIVE == 0 {
+            m.charge(70)
+        } else {
+            let cut = sound_channel.DURATION_CUT.read(mut m, channel)
+            m.flags_move(cut)
+            m.charge(56 + 84)
+            if cut == 0 {
+                m.charge(70)
+            } else {
+                m.cpu.d[2].set_byte(cut)
+                let duration = sound_channel.DURATION.read(mut m, channel)
+                let difference = cut.wrapping_sub(duration)
+                m.flags_cmp(cut, duration)
+                m.charge(84 + 84 + 84)
+                if difference & 0x80 == 0 {
+                    m.charge(70)
+                } else {
+                    let shortened = duration.wrapping_sub(cut)
+                    sound_channel.DURATION.write(mut m, channel, shortened)
+                    m.flags_sub(duration, cut)
+                    sound_channel.DURATION_CUT.write(mut m, channel, 0)
+                    m.flags_move(0u8)
+                    m.charge(84 + 112 + 112)
+                }
+            }
+        }
+        m.cpu.a[0].advance(SOUND_CHANNEL_SIZE)
+        let count = m.cpu.d[1].word().wrapping_sub(1)
+        m.cpu.d[1].set_word(count)
+        m.charge(56)
+        if count != 0xFFFF {
+            m.charge(70)
+        } else {
+            m.charge(98)
+        }
+    }
+    m.charge(112)
+    m.rts()
+}

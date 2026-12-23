@@ -1,0 +1,217 @@
+/// The sound driver.
+namespace translator.z80
+
+/// The driver keeps its data after this address and may write there freely.
+priv const CODE_END: i64 = 0x02DC
+
+/// Bytes the driver changes in its own code.
+@derive(Copy)
+priv struct SelfmodRange {
+    start: i64
+    end: i64
+}
+
+/// The driver in the ROM, and its Z80 address.
+priv struct DriverImage {
+    source: u64
+    size: u64
+    base: i64
+    sha1: str
+}
+
+priv fn parse_image(text: str) -> DriverImage fails { translator.Error } {
+    let lines = translator.content_lines(text)
+    if lines.is_empty() { fail translator.Error { message: "z80/image.txt: no image line" } }
+    let fields = lines[0].text.words_views()
+    if fields.len() != 5 {
+        fail translator.Error { message: "z80/image.txt: expected SOURCE BASE SIZE SHA1 NAME" }
+    }
+    DriverImage {
+        source: translator.parse_hex(fields[0])?.to_u64(),
+        size: translator.parse_hex(fields[2])?.to_u64(),
+        base: translator.parse_hex(fields[1])?,
+        sha1: fields[3].to_owned(),
+    }
+}
+
+priv fn parse_selfmod(text: str) -> Vec<SelfmodRange> fails { translator.Error } {
+    let ranges: Vec<SelfmodRange> = []
+    for line in translator.content_lines(text) {
+        let fields = line.text.words_views()
+        if fields.len() < 2 {
+            fail translator.Error { message: "z80/selfmod.txt:${line.number}: expected START END REASON" }
+        }
+        ranges.push(SelfmodRange { start: translator.parse_hex(fields[0])?, end: translator.parse_hex(fields[1])? })
+    }
+    ranges
+}
+
+/// Every instruction reachable from `pending`, by address.
+priv fn reachable(image: [u8], base: i64, move pending: Vec<i64>) -> Vec<Insn> fails { translator.Error } {
+    let insns: Vec<Insn> = []
+    let visited: Set<i64> = []
+    while (try pending.pop()).ok() is .Some(address) {
+        if !visited.insert(address) { continue }
+        let insn = decode(image, address, base)?
+        let ends = insn.cond.is_none() && insn.op is "jp" | "jr" | "ret"
+        if !ends { pending.push(insn.next_addr().to_i64()) }
+        if insn.target is .Some(target) { pending.push(target.to_i64()) }
+        insns.push(insn)
+    }
+    insns.sort_unstable_by { a, b => a.addr.cmp(b.addr) }
+    insns
+}
+
+priv const POINTER: code.Type = .Pointer("struct z80")
+priv const BYTE: code.Type = .Int(.U8)
+priv const WORD: code.Type = .Int(.U16)
+
+const READ: code.Declaration = code.Declaration { name: "z80_read8", params: [WORD], ret: BYTE }
+const WRITE: code.Declaration = code.Declaration { name: "z80_write8", params: [WORD, BYTE] }
+
+priv const MACHINE_READ: code.Declaration = code.Declaration {
+    name: "z80_machine_read8", params: [translator.CPU_POINTER, WORD], ret: BYTE
+}
+priv const MACHINE_WRITE: code.Declaration = code.Declaration {
+    name: "z80_machine_write8", params: [translator.CPU_POINTER, WORD, BYTE]
+}
+priv const UNTRANSLATED: code.Declaration = code.Declaration {
+    name: "z80_untranslated", params: [translator.CPU_POINTER], noreturn: true
+}
+const ADD8: code.Declaration = code.Declaration { name: "z80_add8", params: [POINTER, BYTE, BYTE, BYTE], ret: BYTE }
+const SUB8: code.Declaration = code.Declaration { name: "z80_sub8", params: [POINTER, BYTE, BYTE, BYTE], ret: BYTE }
+const CP8: code.Declaration = code.Declaration { name: "z80_cp8", params: [POINTER, BYTE, BYTE] }
+const INC8: code.Declaration = code.Declaration { name: "z80_inc8", params: [POINTER, BYTE], ret: BYTE }
+const DEC8: code.Declaration = code.Declaration { name: "z80_dec8", params: [POINTER, BYTE], ret: BYTE }
+const RRCA: code.Declaration = code.Declaration { name: "z80_rrca", params: [POINTER] }
+const RLA: code.Declaration = code.Declaration { name: "z80_rla", params: [POINTER] }
+const RRA: code.Declaration = code.Declaration { name: "z80_rra", params: [POINTER] }
+const RL: code.Declaration = code.Declaration { name: "z80_rl", params: [POINTER, BYTE], ret: BYTE }
+const BIT: code.Declaration = code.Declaration { name: "z80_bit", params: [POINTER, BYTE, BYTE, BYTE] }
+const ADD16: code.Declaration = code.Declaration { name: "z80_add16", params: [POINTER, WORD, WORD], ret: WORD }
+const LDI_FLAGS: code.Declaration = code.Declaration { name: "z80_ldi_flags", params: [POINTER, BYTE, WORD] }
+
+/// The functions of z80_alu.blood and sound.blood in src/platform.
+const PLATFORM: [code.Declaration; 15] = [
+    MACHINE_READ, MACHINE_WRITE, UNTRANSLATED, ADD8, SUB8, CP8, INC8, DEC8, RRCA, RLA, RRA, RL, BIT, ADD16, LDI_FLAGS,
+]
+
+priv const IMAGE: str = "z80_image_bytes"
+priv const MUTABLE_STARTS: str = "z80_mutable_starts"
+priv const MUTABLE_ENDS: str = "z80_mutable_ends"
+
+priv fn machine_cpu() -> code.Expr { translator.machine(translator.MACHINE_CPU).address() }
+
+priv fn read_function() -> code.Function {
+    let body = code.Body.new(READ, .Inline, ["addr"])
+    body.leave_with(MACHINE_READ.call([machine_cpu(), body.param(0)]))
+    body.finish()
+}
+
+priv fn write_function() -> code.Function {
+    let body = code.Body.new(WRITE, .Inline, ["addr", "value"])
+    body.run(MACHINE_WRITE.call([machine_cpu(), body.param(0), body.param(1)]))
+    body.finish()
+}
+
+priv fn is_driver_loaded(size: u64) -> code.Function {
+    let declaration = code.Declaration {
+        name: "z80_is_driver_loaded", params: [.Pointer("const uint8_t"), .Size], ret: .Int(.I32)
+    }
+    let body = code.Body.new(declaration, .External, ["z80_ram", "bytes"])
+    let count = code.bits(size.to_u32())
+    let difference = translator.MEMCMP.call([body.param(0), code.object(IMAGE), count.clone()])
+    body.leave_with(body.param(1).ge(count).both(difference.is_zero()))
+    body.finish()
+}
+
+/// `count` is that of the ranges the driver changes.
+priv fn is_translated_code(count: u64) -> code.Function {
+    let declaration = code.Declaration { name: "z80_is_translated_code", params: [WORD], ret: .Int(.I32) }
+    let body = code.Body.new(declaration, .External, ["addr"])
+    let addr = body.param(0)
+    translator.leave_if(mut body, addr.ge(code.int(CODE_END)), code.int(0))
+    let at = body.define("at", .U32, code.int(0))
+    let start = code.object(MUTABLE_STARTS).at(.U16, at)
+    let end = code.object(MUTABLE_ENDS).at(.U16, at)
+    body.open()
+    translator.leave_if(mut body, addr.ge(start).both(addr.lt(end)), code.int(0))
+    body.add_to(at, code.int(1))
+    let look = body.close()
+    body.repeat_while(at.lt(code.bits(count.to_u32())), look)
+    body.leave_with(code.int(1))
+    body.finish()
+}
+
+/// Runs the driver from where its program counter stands until its time is up.
+priv fn run_function(insns: Vec<Insn>, labels: Set<i64>, mutable: Set<i64>) -> code.Function fails { translator.Error } {
+    let declaration = code.Declaration { name: "z80_run", params: [.Pointer("struct machine")] }
+    let body = code.Body.new(declaration, .External, ["machine"])
+    let machine = body.param(0)
+    let z = body.define_pointer("z", "struct z80", machine.field(translator.MACHINE_Z80).address())
+    let numbers: Map<i64, u32> = []
+    let cases: Vec<code.Case> = []
+    for insn in insns {
+        let label = body.new_label("L_${translator.hex(insn.addr.to_i64(), 4)}")
+        numbers.insert(insn.addr.to_i64(), label)
+        cases.push(code.Case { value: insn.addr, label })
+    }
+    let starts = cases.clone()
+    body.switch(z.field(PC), cases)
+    body.run(UNTRANSLATED.call([machine.field(translator.MACHINE_CPU).address()]))
+    let body = Body { code: body, z, labels: numbers }
+    for i in 0..insns.len() {
+        body.code.place_label(starts[i].label)
+        body.set(PC, code.int(insns[i].addr.to_i64()))
+        body.code.open()
+        body.code.leave()
+        let leave = body.code.close()
+        body.code.when(body.get(CYCLES).ge(body.get(STOP_AT)), leave)
+        write_instruction(mut body, Place { insn: insns[i], labels, mutable })?
+    }
+    let Body { code: finished, .. } = move body
+    finished.finish()
+}
+
+/// The translation of the sound driver.
+pub fn driver(rom: [u8], database: translator.Database) -> code.Unit fails { translator.Error } {
+    let driver = parse_image(database.z80_image)?
+    if driver.source + driver.size > rom.len() {
+        fail translator.Error { message: "z80/image.txt: the driver is not inside the ROM" }
+    }
+    let image = rom[driver.source..driver.source + driver.size]
+    if translator.sha1_hex(image) != driver.sha1 {
+        fail translator.Error { message: "z80/image.txt: the driver in this ROM has another SHA-1" }
+    }
+    let entries: Vec<i64> = []
+    for line in translator.content_lines(database.z80_entries) {
+        entries.push(translator.parse_hex(line.text.words_views()[0])?)
+    }
+    let ranges = parse_selfmod(database.z80_selfmod)?
+    let insns = reachable(image, driver.base, entries)?
+    let labels: Set<i64> = []
+    for insn in insns { labels.insert(insn.addr.to_i64()) }
+    let mutable: Set<i64> = []
+    for range in ranges { for address in range.start..range.end { mutable.insert(address) } }
+
+    code.Unit {
+        objects: [
+            logic_flags()
+            code.Object { name: IMAGE, contents: .Bytes(image.to_vec()) }
+            code.Object { name: MUTABLE_STARTS, contents: .Halves([range.start.to_u16() for range in ranges]) }
+            code.Object { name: MUTABLE_ENDS, contents: .Halves([range.end.to_u16() for range in ranges]) }
+        ]
+        functions: [
+            read_function(), write_function(), is_driver_loaded(driver.size), is_translated_code(ranges.len())
+            run_function(insns, labels, mutable)?
+        ]
+    }
+}
+
+/// The driver as a file of C.
+pub fn driver_source(rom: [u8], database: translator.Database) -> str fails { translator.Error } {
+    let text = translator.INCLUDE_HEADER.clone()
+    text.push("\n")
+    for declaration in PLATFORM { text.push(declaration.prototype()) }
+    "$text\n${translator.unit_text(driver(rom, database)?)}"
+}

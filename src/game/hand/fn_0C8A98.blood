@@ -1,0 +1,36 @@
+namespace game
+
+priv fn count_down_0c8a98(mut m: Machine, remaining: u32) -> u32 {
+    let next = remaining.wrapping_sub(1) & 0xFF
+    m.cpu.d[1].set_byte(next.to_u8())
+    m.flags_sub(remaining.to_u8(), 1)
+    next
+}
+
+pub fn sound_set_note_duration(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8A98)?
+
+    let note_length = m.cpu.d[5].byte()
+    let duration = note_length
+    m.cpu.d[0].set_byte(duration)
+    let multiplier = sound_channel.NOTE_MULTIPLIER.read(mut m, m.cpu.a[5].long()).to_u32()
+    let remaining = count_down_0c8a98(mut m, multiplier)
+    m.charge(28 + 84 + 28)
+
+    while true {
+        m.sync(0x0C8AA0)?
+        if remaining == 0 {
+            break
+        }
+        duration = duration.wrapping_add(note_length)
+        m.cpu.d[0].set_byte(duration)
+        remaining = count_down_0c8a98(mut m, remaining)
+        m.charge(56 + 28 + 70 + 28)
+    }
+
+    sound_channel.DURATION_RELOAD.write(mut m, m.cpu.a[5].long(), duration)
+    sound_channel.DURATION.write(mut m, m.cpu.a[5].long(), duration)
+    m.flags_move(duration)
+    m.charge(70 + 84 + 84 + 112)
+    m.rts()
+}

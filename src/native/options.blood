@@ -1,0 +1,77 @@
+/// The command line.
+namespace native
+
+pub struct Options {
+    rom: str = "rom/ristar.md"
+    movie: Option<str> = .None
+    out: Option<str> = .None
+    wav: Option<str> = .None
+    session_dir: Option<str> = .None
+    frames: u32 = 0
+    frame_every: u32 = 0
+    scale: i32 = 3
+    keeps_keyboard: bool = false
+}
+
+pub struct BadOption { problem: str }
+
+priv const USAGE: str = """
+    usage: ristar [options]
+      --rom FILE          cartridge image (default rom/ristar.md)
+      --movie FILE        input movie
+      --out DIR           write per-frame hashes, frames and states
+      --frames N          stop after N frames (0 = unlimited)
+      --frame-every K     write every K-th frame as a PPM
+      --scale N           window scale (default 3)
+      --wav FILE          write the game's audio as a 48 kHz stereo WAV
+    """
+priv const WINDOW_USAGE: str = """
+      --session-dir DIR   record the session's inputs there (default: local/sessions/ in the repository)
+      --keyboard-too      keep the keyboard's game keys after a controller is used
+    """
+
+pub fn usage(is_interactive: bool) -> str {
+    if is_interactive { "$USAGE\n$WINDOW_USAGE\n" } else { "$USAGE\n" }
+}
+
+pub fn parse_options(arguments: Vec<str>, is_interactive: bool) -> Options fails { BadOption } {
+    let options = Options {}
+    let place = 0u64
+    while place < arguments.len() {
+        let name = arguments[place].clone()
+        place += 1
+        if name == "--keyboard-too" {
+            if !is_interactive {
+                fail BadOption { problem: "$name is for the binary with a window (build/ristar)" }
+            }
+            options.keeps_keyboard = true
+            continue
+        }
+        if !takes_value(name) { fail BadOption { problem: "unknown option $name" } }
+        if place == arguments.len() { fail BadOption { problem: "$name needs a value" } }
+        let value = arguments[place].clone()
+        place += 1
+        match name {
+            "--rom" => options.rom = value
+            "--movie" => options.movie = .Some(value)
+            "--out" => options.out = .Some(value)
+            "--wav" => options.wav = .Some(value)
+            "--session-dir" => options.session_dir = .Some(value)
+            "--frames" => options.frames = number(name, value)?
+            "--frame-every" => options.frame_every = number(name, value)?
+            _ => options.scale = number(name, value)?.to_i32()
+        }
+    }
+    options
+}
+
+priv fn takes_value(name: str) -> bool {
+    match name {
+        "--rom" | "--movie" | "--out" | "--wav" | "--session-dir" | "--frames" | "--frame-every" | "--scale" => true
+        _ => false
+    }
+}
+
+priv fn number(name: str, value: str) -> u32 fails { BadOption } {
+    std.num.parse_u32(value) catch { _ => fail BadOption { problem: "$name needs a number, not $value" } }
+}

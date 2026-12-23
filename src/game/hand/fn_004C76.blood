@@ -1,0 +1,11 @@
+namespace game
+
+pub fn decompressor_short_length_low_bit_shift(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C76)?
+    let flags = m.cpu.d[0].byte()
+    let shifted = flags.wrapping_add(flags)
+    m.cpu.d[0].set_byte(shifted)
+    m.flags_add(flags, flags)
+    m.charge(28)
+    m.jump(code.DECOMPRESSOR_SHORT_LENGTH_LOW_BIT_INSERT, 0x004C76)
+}

@@ -1,0 +1,92 @@
+namespace game
+
+priv const NO_AREA: u16 = 0x0E
+priv const AREA_LONGS: u16 = 14
+
+pub fn area_state_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00931C)?
+    PLAYER_AREA_PREVIOUS.write(mut m, NO_AREA)
+    let act = SCENE_ACT.read(mut m)
+    if act != 0 {
+        m.flags_move(act)
+        m.charge(112 + 84 + 70)
+        m.sync(0x009356)?
+
+        let area = PLAYER_AREA_INDEX.read(mut m)
+        m.cpu.d[0].set_word(area)
+        let flags = short_address(AREA_STATE_FLAGS)
+        m.cpu.a[2].set_long(flags)
+        let initial_flag = read_byte(mut m, AREA_STATE_FLAGS_INITIAL_TABLE.wrapping_add(sign_extended(area)))
+        m.cpu.d[1].set_byte(initial_flag)
+        let flag = read_byte(mut m, flags.wrapping_add(sign_extended(area)))
+        if flag == 0 {
+            m.flags_move(flag)
+            m.charge(84 + 56 + 98 + 98 + 70)
+        } else {
+            write_byte(mut m, flags.wrapping_add(sign_extended(area)), initial_flag)
+            let offset = area << 2
+            m.cpu.d[0].set_word(offset)
+            let source = AREA_PARAMETER_LONGS_INITIAL_TABLE.wrapping_add(sign_extended(offset))
+            m.cpu.a[1].set_long(source)
+            let longs = short_address(AREA_PARAMETER_LONGS)
+            m.cpu.a[2].set_long(longs)
+            let parameter = read_long(mut m, source)
+            write_long(mut m, longs.wrapping_add(sign_extended(offset)), parameter)
+            m.flags_move(parameter)
+            // lsl.w #2 is the last instruction before the sync that sets X
+            m.cpu.x.set(area >> 14 & 1 != 0)
+            m.charge(84 + 56 + 98 + 98 + 56 + 98 + 70 + 84 + 56 + 182)
+        }
+        m.sync(0x00937A)?
+
+        let area = PLAYER_AREA_INDEX.read(mut m)
+        let word_offset = area.wrapping_add(area)
+        let shared = read_word(mut m, AREA_SHARED_VALUE_TABLE.wrapping_add(sign_extended(word_offset)))
+        write_word(mut m, GAMEPLAY_SHARED_VALUE.address, shared)
+        let swapped = shared.to_u32() << 16
+        m.cpu.d[0].set_long(swapped)
+        write_long(mut m, EFFECT_X_FIXED.address, swapped)
+        m.flags_move(swapped)
+        // add.w d0,d0 is the last instruction that sets X
+        m.cpu.x.set((area.to_u32() + area.to_u32()) >> 16 != 0)
+        m.charge(28 + 84 + 28 + 98 + 84 + 28 + 112 + 112)
+        return m.rts()
+    }
+
+    PLAYER_AREA_INDEX.write(mut m, 0)
+    m.cpu.a[1].set_long(AREA_PARAMETER_LONGS_INITIAL_TABLE)
+    m.cpu.a[2].set_long(short_address(AREA_PARAMETER_LONGS))
+    m.cpu.d[5].set_word(AREA_LONGS - 1)
+    m.flags_move(AREA_LONGS - 1)
+    m.charge(112 + 84 + 56 + 112 + 84 + 56 + 56)
+    while true {
+        m.sync(0x00933C)?
+        let parameter = read_long(mut m, m.cpu.a[1].long())
+        write_long(mut m, m.cpu.a[2].long(), parameter)
+        m.cpu.a[1].advance(4)
+        m.cpu.a[2].advance(4)
+        m.flags_move(parameter)
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.cpu.d[5].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(140 + 98)
+            break
+        }
+        m.charge(140 + 70)
+    }
+
+    let source = AREA_STATE_FLAGS_INITIAL_TABLE
+    let flags = short_address(AREA_STATE_FLAGS)
+    let last: u32 = 0
+    let offset: u32 = 0
+    while offset < AREA_STATE_FLAGS_INITIAL_TABLE_SIZE {
+        last = read_long(mut m, source + offset)
+        write_long(mut m, flags.wrapping_add(offset), last)
+        offset += 4
+    }
+    m.cpu.a[1].set_long(source + AREA_STATE_FLAGS_INITIAL_TABLE_SIZE)
+    m.cpu.a[2].set_long(flags.wrapping_add(AREA_STATE_FLAGS_INITIAL_TABLE_SIZE))
+    m.flags_move(last)
+    m.charge(84 + 56 + 140 + 140 + 140 + 140 + 112)
+    m.rts()
+}

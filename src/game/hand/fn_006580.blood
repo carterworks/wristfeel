@@ -1,0 +1,48 @@
+namespace game
+
+priv const DEFAULT_SEED: u32 = 0x2A6D_365A
+
+pub fn random_next_a(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006580)?
+
+    let enabled = RANDOM_ENABLED.read(mut m)
+    m.flags_move(enabled)
+    if enabled == 0 {
+        m.cpu.d[0].set_long(0)
+        RANDOM_VALUE.write(mut m, 0)
+        m.flags_move(0u32)
+        m.charge(28 + 84 + 70 + 112 + 112)
+        return m.rts()
+    }
+
+    let seed = RANDOM_SEED_A.read(mut m)
+    m.flags_move(seed)
+    m.charge(28 + 84 + 56 + 112)
+    if seed == 0 {
+        seed = DEFAULT_SEED
+        m.flags_move(seed)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[1].set_long(seed)
+    m.cpu.d[0].set_long(0)
+
+    m.sync(0x006594)?
+    let times_five = (seed << 2).wrapping_add(seed)
+    let product = (times_five << 3).wrapping_add(seed)
+    let low = product.to_u16()
+    let high = product >> 16
+    let folded = low.wrapping_add(high.to_u16()).to_u32()
+    // X is the carry out of the add.w that folds the two halves.
+    m.cpu.x.set((low.to_u32() + high) >> 16 != 0)
+    let result = seed & 0xFFFF_0000 | folded
+    let next_seed = folded << 16 | low.to_u32()
+    m.cpu.d[0].set_long(result)
+    m.cpu.d[1].set_long(next_seed)
+    RANDOM_SEED_A.write(mut m, next_seed)
+    RANDOM_VALUE.write(mut m, result)
+    m.flags_move(result)
+    m.charge(28 + 84 + 56 + 98 + 56 + 28 + 28 + 28 + 28 + 28 + 112 + 112 + 112)
+    m.rts()
+}

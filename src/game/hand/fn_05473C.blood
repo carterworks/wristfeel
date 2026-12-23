@@ -1,0 +1,31 @@
+namespace game
+
+priv const LAST_LONG_INDEX_05473C: u16 = 0x4E
+
+pub fn sprite_records_clear(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05473C)?
+
+    // lea with an absolute short address sign-extends it into the full 32-bit register.
+    m.cpu.a[1].set_long(short_address(SPRITE_RECORD_BUFFER))
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(LAST_LONG_INDEX_05473C)
+    m.flags_move(LAST_LONG_INDEX_05473C)
+    m.charge(56 + 28 + 56)
+
+    while true {
+        m.sync(0x054746)?
+        write_long(mut m, m.cpu.a[1].long(), 0)
+        m.cpu.a[1].advance(4)
+        m.flags_move(0u32)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            break
+        }
+        m.charge(84 + 70)
+    }
+
+    SPRITE_RECORD_PARITY.write(mut m, 0)
+    m.charge(84 + 98 + 112 + 112)
+    m.rts()
+}

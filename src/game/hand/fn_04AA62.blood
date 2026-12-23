@@ -1,0 +1,71 @@
+namespace game
+
+priv const NO_ZONE: u8 = 0
+priv const ZONE_TABLE_INDEX_BASE: u8 = 8
+
+priv fn return_inside(mut m: Machine, inside: u16) {
+    m.cpu.d[0].set_long(inside.to_u32())
+    m.flags_move(inside)
+}
+
+pub fn routine_11c_pick_zone_and_test_inside(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04AA62)?
+
+    let object = m.cpu.a[0].long()
+    let x_column = read_byte(mut m, level_object.X.of(object))
+    let zone_entry = read_byte(mut m, ROUTINE_11C_ZONE_BY_X_TABLE + x_column.to_u32())
+    m.cpu.d[1].set_long(0)
+    m.charge(28 + 28 + 84 + 98)
+    if zone_entry == NO_ZONE {
+        return_inside(mut m, 0)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+
+    let zone_offset = zone_entry.wrapping_sub(ZONE_TABLE_INDEX_BASE).to_u32()
+    m.cpu.d[0].set_long(zone_offset)
+    m.flags_sub(zone_entry, ZONE_TABLE_INDEX_BASE)
+    let zone = ROUTINE_11C_ZONE_TABLE + zone_offset
+    m.cpu.a[1].set_long(zone)
+    routine_11c_object.ZONE.write(mut m, object, zone)
+    let x = level_object.X.read(mut m, object)
+    m.cpu.d[1].set_long(x.to_u32())
+    let x_min = routine_11c_zone.X_MIN.read(mut m, zone)
+    m.charge(56 + 28 + 84 + 112 + 84 + 56)
+    if x.to_i16() < x_min.to_i16() {
+        return_inside(mut m, 0)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(x, x_min)
+    m.charge(56)
+
+    m.sync(0x04AA82)?
+
+    let x_max = routine_11c_zone.X_MAX.read(mut m, zone)
+    m.charge(84)
+    if x.to_i16() > x_max.to_i16() {
+        return_inside(mut m, 0)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_long(y.to_u32())
+    let y_min = routine_11c_zone.Y_MIN.read(mut m, zone)
+    m.charge(56 + 84 + 84)
+    if y.to_i16() < y_min.to_i16() {
+        return_inside(mut m, 0)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    let y_max = routine_11c_zone.Y_MAX.read(mut m, zone)
+    m.charge(56 + 84)
+    if y.to_i16() > y_max.to_i16() {
+        return_inside(mut m, 0)
+        m.charge(70 + 56 + 112)
+        return m.rts()
+    }
+    return_inside(mut m, 1)
+    m.charge(56 + 56 + 112)
+    m.rts()
+}

@@ -1,0 +1,17 @@
+namespace game
+
+pub fn gameplay_d_decrement_counter1_40_clear_y_high(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022A4C)?
+
+    let counter = GAMEPLAY_SHARED_COUNTER_1.read(mut m)
+    let remaining = counter.wrapping_sub(0x40)
+    GAMEPLAY_SHARED_COUNTER_1.write(mut m, remaining)
+    m.flags_sub(counter, 0x40)
+
+    let object = m.cpu.a[5].long()
+    object_y_fixed_layout.HIGH_BYTE.write(mut m, object, 0)
+    m.flags_move(0u8)
+
+    m.charge(70 + 140 + 112 + 112)
+    m.rts()
+}

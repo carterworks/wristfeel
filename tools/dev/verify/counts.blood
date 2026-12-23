@@ -1,0 +1,172 @@
+/// How often each loop of a function can run.
+namespace dev.verify
+
+/// States of one instruction kept apart before they are joined.
+const KEPT_APART: u64 = 8
+const MOST_STEPS: u64 = 200_000
+
+const COUNTS: [compare.Count; 3] = [compare.Count.Zero, compare.Count.One, compare.Count.Many]
+/// Of a loop whose head has not run. Otherwise how often it has jumped back, as a place in `COUNTS`.
+const NOT_ENTERED: u8 = 3
+const NEVER: u8 = 1
+
+@derive(Eq, Hash)
+priv struct Moment { address: i64, counts: Vec<u8> }
+
+priv struct Seen { machines: Vec<Machine> = [], is_joined: bool = false }
+
+/// Returns the machine to go on with, unless what was seen covers it.
+priv fn Seen.add(mut seen: Seen, machine: Machine) -> Option<Machine> {
+    for known in seen.machines { if known.covers(machine) { return .None } }
+    if !seen.is_joined && seen.machines.len() < KEPT_APART {
+        seen.machines.push(machine)
+        return .Some(machine)
+    }
+    let joined = machine
+    for known in seen.machines { joined = joined.join(known) }
+    seen.is_joined = true
+    seen.machines = [joined]
+    .Some(joined)
+}
+
+priv struct Pending { moment: Moment, machine: Machine }
+
+priv struct Walk {
+    seen: Map<Moment, Seen>
+    work: Vec<Pending>
+    /// The counts at the end of each kind of run.
+    ends: Set<Vec<u8>>
+}
+
+priv fn Walk.go(mut walk: Walk, leaf: Leaf, from: i64, to: i64, counts: Vec<u8>, machine: Machine) {
+    if !leaf.contains(from) || !leaf.successors(from).contains(to) {
+        walk.ends.insert(counts.clone())
+        return
+    }
+    let counts = counts.clone()
+    for index in 0..counts.len() {
+        let Loop { head, back } = leaf.loops[index]
+        if head != to { continue }
+        let old: u8 = if counts[index] == NOT_ENTERED { 0 } else { counts[index] }
+        counts[index] = if back == from { std.num.min(old + 1, 2) } else { old }
+    }
+    let moment = Moment { address: to, counts }
+    let seen = walk.seen.remove(moment) ?? Seen {}
+    let next = seen.add(machine)
+    walk.seen.insert(moment.clone(), seen)
+    if next is .Some(machine) { walk.work.push(Pending { moment, machine }) }
+}
+
+/// Returns false for an instruction that goes on in a way this walk does not follow.
+priv fn Walk.step(mut walk: Walk, leaf: Leaf, counts: Vec<u8>, here: i64, before: Machine, rom: [u8]) -> bool {
+    let insn = leaf.insn(here)
+    let machine = before
+    if insn.op is .Bcc | .Dbcc | .Bra && insn.masked_target() is .Some(taken) {
+        if insn.op == .Bra {
+            walk.go(leaf, here, taken, counts, machine)
+            return true
+        }
+        let fall = insn.next_addr()
+        for met in machine.outcomes(insn.cond ?? 0) {
+            if insn.op == .Bcc || met {
+                walk.go(leaf, here, if insn.op == .Bcc && met { taken } else { fall }, counts, machine)
+                continue
+            }
+            let counted = machine
+            for ends in counted.count_down(if insn.dst is .Some(operand) { operand.reg } else { 0 }) {
+                walk.go(leaf, here, if ends { fall } else { taken }, counts, counted)
+            }
+        }
+        return true
+    }
+    let next = leaf.successors(here)
+    if next.is_empty() {
+        walk.ends.insert(counts.clone())
+        return true
+    }
+    if insn.flow != .Next { return false }
+    // A run that faults is not a valid one.
+    let result = try machine.run(insn, rom)
+    if result.is_ok() { for to in next { walk.go(leaf, here, to, counts, machine) } }
+    true
+}
+
+/// The counts at the end of each kind of run, or none when that is not known.
+priv fn ends_of_runs(leaf: Leaf, rom: [u8]) -> Option<Set<Vec<u8>>> {
+    let entered: Vec<u8> = [if one.head == leaf.entry { 0 } else { NOT_ENTERED } for one in leaf.loops]
+    let walk = Walk { seen: [], work: [], ends: [] }
+    walk.work.push(Pending { moment: Moment { address: leaf.entry, counts: entered }, machine: Machine.unknown() })
+    let steps: u64 = 0
+    while walk.work.try_pop() is .Some(pending) {
+        let Pending { moment, machine } = pending
+        let Moment { address, counts } = moment
+        steps += 1
+        if steps > MOST_STEPS { return .None }
+        let insn = leaf.insn(address)
+        if insn.op is .Divu | .Divs {
+            let reader = machine
+            let divisor = try reader.read(insn.src, 2, rom)
+            let .Ok(divisor) = divisor else { continue }
+            if divisor.may_be_zero(16) { walk.ends.insert(counts.clone()) }
+        }
+        if !walk.step(leaf, counts, address, machine, rom) { return .None }
+    }
+    .Some(walk.ends)
+}
+
+/// The counts no run can give each loop.
+pub fn impossible_counts(leaf: Leaf, rom: [u8]) -> Vec<Vec<compare.Count>> {
+    let ends = ends_of_runs(leaf, rom)
+    let found: Vec<Vec<compare.Count>> = []
+    for index in 0..leaf.loops.len() {
+        let Loop { head, back } = leaf.loops[index]
+        if leaf.is_shared(head) {
+            found.push([])
+            continue
+        }
+        let least = counted_from_immediate(leaf, head, back) ?? 0
+        let is_possible: [bool; 4] = [false; 4]
+        if ends is .Some(ends) { for counts in ends.items_view() { is_possible[counts[index].to_u64()] = true } }
+        let is_known = is_possible[0] || is_possible[1] || is_possible[2]
+        let impossible: Vec<compare.Count> = []
+        for count in 0u64..3 {
+            let is_too_few = count < std.num.min(least.to_u64(), 2)
+            if is_too_few || is_known && !is_possible[count] { impossible.push(COUNTS[count]) }
+        }
+        found.push(impossible)
+    }
+    found
+}
+
+/// How often at least a DBF jumps back whose counter only immediates set.
+priv fn counted_from_immediate(leaf: Leaf, head: i64, back: i64) -> Option<u16> {
+    let insn = leaf.insn(back)
+    if insn.op != .Dbcc || insn.cond != .Some(NEVER) || head == leaf.entry { return .None }
+    let register = insn.dst?.reg
+    let body = leaf.loop_body(head, back)
+    for address in body.items_view() {
+        if address != head {
+            for from in leaf.predecessors(address) { if !body.contains(from) { return .None } }
+        }
+        if address != back {
+            for to in leaf.successors(address) { if !body.contains(to) { return .None } }
+            let inside = leaf.insn(address)
+            if inside.flow == .Ret || writes_data_register(inside, register) { return .None }
+        }
+    }
+    let least: Option<u16> = .None
+    let work = leaf.entrances(head, body)
+    let seen = body
+    while work.try_pop() is .Some(address) {
+        if !seen.insert(address) { continue }
+        let insn = leaf.insn(address)
+        if immediate_load(insn, register) is .Some(value) {
+            least = .Some(std.num.min(least ?? value, value))
+        } else if writes_data_register(insn, register) || address == leaf.entry {
+            return .None
+        } else {
+            work.append_copy(leaf.predecessors(address))
+        }
+    }
+    least
+}

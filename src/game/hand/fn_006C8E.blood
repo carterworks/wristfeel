@@ -1,0 +1,8 @@
+namespace game
+
+pub fn decompressor_resume_saved_pc(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006C8E)?
+    let saved_pc = m.cpu.a[3].long() & 0xFFFFFF
+    m.charge(56)
+    m.jump(saved_pc, 0x006C8E)
+}

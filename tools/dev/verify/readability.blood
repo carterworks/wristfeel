@@ -1,0 +1,252 @@
+/// The rules for a rewrite's text that need to know the original: its registers, sync points and numbers.
+namespace dev.verify
+
+const PLAIN_NUMBERS: [u32; 25] = [
+    0, 1, 2, 3, 4, 7, 8, 15, 16, 24, 31, 32, 0x7F, 0x80, 0xFF, 0x7FFF, 0x8000, 0xFFFF, 0xFF00, 0xFF_FFFF, 0xFFFF_0000,
+    0xFFFF_FF00, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFF,
+]
+
+/// Constants whose value lies in the RAM range but is data.
+const DATA_CONSTANTS: [(i64, str, u32); 3] = [
+    // Two palette words, 0x00EE and 0xEEEE, that fill palette RAM.
+    (0x01_2956, "WHITE_COLOUR_PAIR", 0x00EE_EEEE),
+    // The bank that `ori.l` at 015326 adds to a word from a table: no single address.
+    (0x01_4F2A, "WORK_RAM_BANK", 0x00FF_0000),
+    // The 16.16 number 0xE0.0, which 01352E stores into FFE580.
+    (0x01_34AE, "ENTRY_SHARED_VALUE", 0x00E0_0000),
+]
+
+/// What the original's C counts clocks with, besides INSN.
+const CLOCK_COUNTS: str = " m68k_refresh_skip m68k_mulu_extra_cycles m68k_muls_extra_cycles m68k_divu_cycles m68k_divs_cycles "
+
+pub struct Rules {
+    pub entry: i64
+    /// The original in C.
+    pub translated: str
+    pub instructions: u64
+    /// Those the original names.
+    pub registers: Set<str>
+    pub sync: Vec<i64>
+    pub names: view Map<str, str>
+}
+
+pub struct Judged {
+    pub problems: Vec<str>
+    /// The numbers the rewrite mentions, for the harness to try as inputs, in order.
+    pub numbers: Vec<u32>
+}
+
+pub fn Rules.judge(rules: Rules, text: str) -> Judged fails { dev.Failure } {
+    let rewrite = Rewrite.read(text, rules.names)?
+    let folded = folded(rewrite.expanded)
+    let charged: Set<u64> = []
+    let clocks: Set<u64> = []
+    for step in steps(rewrite.expanded) {
+        let name = rewrite.expanded[step.name].text
+        if is_charge(name) { add_arguments(step, mut charged) }
+        if is_charge(name) || name == "sync" { add_arguments(step, mut clocks) }
+    }
+    let problems = rules.register_problems(rewrite.source)
+    problems.append_move(rules.sync_problems(rewrite.source))
+    problems.append_move(rules.constant_problems(rewrite.constants))
+    problems.append_move(rules.flag_problems(rewrite.source))
+    problems.append_move(rules.number_problems(rewrite, folded, clocks))
+    let numbers: Vec<u32> = []
+    for at in 0..rewrite.expanded.len() {
+        let token = rewrite.expanded[at]
+        if token.kind != .Number || charged.contains(at) { continue }
+        if number(token.text) is .Some(value) { numbers.push(value) }
+    }
+    for constant in folded { if !charged.contains(constant.start) { numbers.push(constant.value) } }
+    numbers.sort_unstable()
+    numbers.dedup()
+    Judged { problems, numbers }
+}
+
+priv fn Rules.register_problems(rules: Rules, source: Vec<Token>) -> Vec<str> {
+    let unknown: Vec<str> = []
+    for at in 0..source.len() {
+        let is_register = reads(source, at, ". d [") || reads(source, at, ". a [")
+        if !is_register || text_at(source, at + 4) != "]" { continue }
+        let register = "${source[at + 1].text}${source[at + 3].text}"
+        if !rules.registers.contains(register) { unknown.push(register) }
+    }
+    unknown.sort()
+    unknown.dedup()
+    ["uses $register, which the original never reads or writes" for register in unknown]
+}
+
+priv fn Rules.sync_problems(rules: Rules, source: Vec<Token>) -> Vec<str> {
+    let problems: Vec<str> = []
+    let found: Vec<i64> = []
+    for at in 0..source.len() {
+        if !reads(source, at, "m . sync") { continue }
+        let address = text_at(source, at + 4)
+        if text_at(source, at + 3) == "(" && text_at(source, at + 5) == ")" && address.starts_with("0x") {
+            if number(address) is .Some(value) { found.push(value.to_i64()) }
+        } else {
+            problems.push("a sync without a hexadecimal address")
+        }
+    }
+    let declared = rules.sync.clone()
+    declared.push(rules.entry)
+    let count = declared.len()
+    declared = sorted_set(move declared)
+    if declared.len() != count { problems.push("the sync list has an address twice, or the entry") }
+    let all = found.clone()
+    all.append_copy(declared)
+    for point in sorted_set(move all) {
+        let name = "0x${translator.hex06(point)}"
+        if !declared.contains(point) { problems.push("sync($name) is not in the function's sync list") }
+        if !found.contains(point) { problems.push("the sync list has $name, but there is no sync for it") }
+    }
+    let start = "m . sync ( 0x${translator.hex06(rules.entry)} ) ?"
+    if !reads(source, body_start(source), start) {
+        problems.push("the first statement is not m.sync(0x${translator.hex06(rules.entry)})?")
+    }
+    problems
+}
+
+/// The first token in the body of the public function.
+priv fn body_start(source: Vec<Token>) -> u64 {
+    let is_public = false
+    for at in 1..source.len() {
+        if reads(source, at - 1, "pub fn") { is_public = true }
+        let is_effect = source[at - 1].text is "needs" | "fails"
+        if is_public && source[at].text == "{" && !is_effect { return at + 1 }
+    }
+    source.len()
+}
+
+priv fn Rules.constant_problems(rules: Rules, constants: Vec<OwnConstant>) -> Vec<str> {
+    let named: Set<str> = []
+    for path in rules.names.keys_view() { named.insert(std.text.upper(path.replace(".", "_"))) }
+    let suffix = "_${translator.hex06(rules.entry)}"
+    let problems: Vec<str> = []
+    for own in constants {
+        // Constants of several functions that share a name end in their function's address.
+        let name = own.name.clone()
+        if name.ends_with(suffix) { name = name[..name.len() - suffix.len()].clone() }
+        if named.contains(name) {
+            problems.push("line ${own.line}: db/names already has $name")
+            continue
+        }
+        let value = lone_number(own.value, 0, own.value.len()) ?? continue
+        let in_ram = value >= RAM_START && value <= 0xFF_FFFF || value >= 0xFFE0_0000
+        let is_data = value is 0xFFFF_FFFF | 0xFFFF_0000 | 0xFFFF_FF00
+        for data in DATA_CONSTANTS { is_data = is_data || data == (rules.entry, name.clone(), value) }
+        if in_ram && !is_data {
+            problems.push("line ${own.line}: $name is a RAM address: use its name in db/names, or add one there")
+        }
+    }
+    problems
+}
+
+priv fn Rules.flag_problems(rules: Rules, source: Vec<Token>) -> Vec<str> {
+    let sets: u64 = 0
+    let seen: u64 = 0
+    for step in steps(source) {
+        let name = source[step.name].text
+        if name.starts_with("flags_") { sets += 1 }
+        if name is "rts" | "jump" | "sync" { seen += 1 }
+    }
+    if rules.instructions <= 2 || sets <= 2 * seen { return [] }
+    ["$sets flags_ calls for $seen exits and syncs: set the flags once for each"]
+}
+
+priv fn is_charge(name: str) -> bool { name is "charge" | "refresh_skip" }
+
+/// The numbers a rewrite may use without being asked where they come from.
+priv fn Rules.known(rules: Rules) -> Set<u32> {
+    let translated = c_tokens(rules.translated)
+    let addresses: Set<u64> = []
+    let clock_counts: Set<u64> = []
+    for at in 0..translated.len() {
+        let is_instruction = translated[at].text == "INSN"
+        if !is_instruction && !CLOCK_COUNTS.contains(" ${translated[at].text} ") { continue }
+        let call = call_at(translated, at) ?? continue
+        if is_instruction { add_arguments(Call { name: at, arguments: [call.arguments[1]] }, mut addresses) }
+        add_arguments(call, mut clock_counts)
+    }
+    let costs: Vec<u32> = []
+    let written: Set<u32> = []
+    for at in 0..translated.len() {
+        let value = number(translated[at].text) ?? continue
+        if value.to_i64() == rules.entry || addresses.contains(at) { continue }
+        if clock_counts.contains(at) { costs.push(value) } else { written.insert(value) }
+    }
+    let known = explained(written)
+    for cost in costs { known.insert(cost) }
+    known
+}
+
+priv fn Rules.number_problems(
+    rules: Rules,
+    rewrite: Rewrite,
+    folded: Vec<Folded>,
+    clocks: Set<u64>,
+) -> Vec<str> {
+    let known = rules.known()
+    let problems: Vec<str> = []
+    let exempt = sites_and_costs(rewrite.source)
+    for at in 0..rewrite.source.len() {
+        let Token { line, text, .. } = rewrite.source[at]
+        let value = number(text) ?? continue
+        if known.contains(value) || exempt.contains(at) { continue }
+        problems.push("line $line: the original does not use the number $text")
+    }
+    for Folded { value, before_cast, start } in folded {
+        if known.contains(value) || known.contains(before_cast ?? value) || clocks.contains(start) { continue }
+        let hexadecimal = translator.hex(value.to_i64(), 1)
+        let line = rewrite.expanded[start].line
+        problems.push("line $line: the original does not use the number 0x$hexadecimal, which this computes")
+    }
+    problems
+}
+
+/// `written`, and what a readable rewrite makes of those numbers: parts, negatives, neighbours, distances and products.
+priv fn explained(written: Set<u32>) -> Set<u32> {
+    let explained: Set<u32> = []
+    for value in PLAIN_NUMBERS { explained.insert(value) }
+    for value in written.items_view() {
+        let parts = [
+            value, 0u32.wrapping_sub(value), value & 0xFF, value & 0xFFFF, value & 0xFF_FFFF, value.to_i8().to_u32(),
+            value.to_i16().to_u32(),
+        ]
+        for part in parts {
+            explained.insert(part)
+            explained.insert(0u32.wrapping_sub(part))
+        }
+        for neighbour in [value.wrapping_add(1), value.wrapping_sub(1)] {
+            explained.insert(neighbour)
+            if value <= 0xFFFF { explained.insert(neighbour & 0xFFFF) }
+            if value <= 0xFF { explained.insert(neighbour & 0xFF) }
+        }
+        for other in written.items_view() {
+            let distance = value.wrapping_sub(other)
+            explained.insert(distance)
+            explained.insert(distance & 0xFFFF)
+            let product = value.to_u64() * other.to_u64()
+            if product >= 0x1_0000 { continue }
+            explained.insert(product.to_u32())
+            explained.insert(0u32.wrapping_sub(product.to_u32()))
+        }
+    }
+    explained
+}
+
+/// The arguments that say where the original is or what it costs.
+priv fn sites_and_costs(source: Vec<Token>) -> Set<u64> {
+    let exempt: Set<u64> = []
+    for step in steps(source) {
+        let name = source[step.name].text
+        if name is "sync" | "charge" { add_arguments(step, mut exempt) }
+        if !(name is "jump" | "divide_by_zero") { continue }
+        for index in 0..step.arguments.len() {
+            let Span { start, end } = step.arguments[index]
+            if index == 0 && lone_number(source, start, end).is_none() { continue }
+            for at in start..end { exempt.insert(at) }
+        }
+    }
+    exempt
+}

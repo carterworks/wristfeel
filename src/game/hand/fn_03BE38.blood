@@ -1,0 +1,27 @@
+namespace game
+
+priv const VISIBLE_LEFT: i16 = 0x80
+priv const VISIBLE_RIGHT: u16 = 0x1C0
+
+priv fn return_through_object_free(mut m: Machine) needs { Game } {
+    write_long(mut m, m.cpu.a[7].long(), code.OBJECT_FREE_CLEARING_PLAYER_ACTION_STATE)
+    m.flags_move(code.OBJECT_FREE_CLEARING_PLAYER_ACTION_STATE)
+}
+
+pub fn object_free_when_off_screen_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03BE38)?
+
+    let screen_x = object_slot.SCREEN_X.read(mut m, m.cpu.a[0].long()).to_i16()
+
+    if screen_x <= VISIBLE_LEFT {
+        return_through_object_free(mut m)
+        m.charge(112 + 70 + 140 + 112)
+    } else if screen_x >= VISIBLE_RIGHT.to_i16() {
+        return_through_object_free(mut m)
+        m.charge(112 + 56 + 112 + 70 + 140 + 112)
+    } else {
+        m.flags_cmp(screen_x.to_u16(), VISIBLE_RIGHT)
+        m.charge(112 + 56 + 112 + 56 + 112)
+    }
+    m.rts()
+}

@@ -1,0 +1,25 @@
+/// The game in a window.
+namespace desktop
+
+/// What the console's calls below run with.
+layer Desktop = { std.sys.Host, native.C, window.C, window.Sdl }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, native.C, window.C } { window.answer_if_requested() }
+    provide { native.Console, native.Symbols, platform.ForTheGame } { start() }
+    0
+}
+
+pub fn start() needs { native.Console, native.Symbols, platform.ForTheGame } {
+    native.offer_to_game()
+    native.Console.use_machine(native.Symbols.power_on(), 0)
+}
+
+@c_fn("host_power_on")
+pub fn power_on(mut m: game.Machine, _number: i32) { provide { Desktop } { native.play(mut m) } }
+
+@c_fn("host_buttons")
+pub fn buttons(mut m: game.Machine, player: u32) -> u32 { provide { Desktop } { native.buttons(mut m, player) } }
+
+@c_fn("host_finish_frame")
+pub fn finish_frame(mut m: game.Machine) { provide { Desktop } { native.finish_frame(mut m) } }

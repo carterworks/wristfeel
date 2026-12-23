@@ -1,0 +1,11 @@
+namespace game
+
+priv const EMPTY_LENGTH: u32 = 0
+
+pub fn decompressor_short_length_clear(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C60)?
+    m.cpu.d[3].set_long(EMPTY_LENGTH)
+    m.flags_move(EMPTY_LENGTH)
+    m.charge(28)
+    m.jump(code.DECOMPRESSOR_SHORT_LENGTH_HIGH_BIT_COUNT, 0x004C60)
+}

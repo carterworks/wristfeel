@@ -1,0 +1,21 @@
+namespace game
+
+priv const END_OF_COMMANDS: u8 = 0x80
+
+pub fn level_bytecode_run(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0557A4)?
+
+    let cursor = script_object.SCRIPT_CURSOR.read(mut m, m.cpu.a[0].long())
+    let command = read_byte(mut m, cursor)
+    m.cpu.a[2].set_long(cursor.wrapping_add(1))
+    m.cpu.d[1].set_long(command.to_u32())
+    m.flags_move(command)
+
+    if command & END_OF_COMMANDS != 0 {
+        m.charge(112 + 28 + 56 + 70)
+        return m.jump(code.SCRIPT_OBJECT_UPDATE, 0x0557AC)
+    }
+    let target = 0x0557B8 + command.to_u32()
+    m.charge(112 + 28 + 56 + 56 + 98)
+    m.jump(target, 0x0557AE)
+}

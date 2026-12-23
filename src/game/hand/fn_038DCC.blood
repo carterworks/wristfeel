@@ -1,0 +1,20 @@
+namespace game
+
+priv const RECORD_SIZE_038DCC: u16 = 4
+
+pub fn launcher_record_address(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x038DCC)?
+
+    let index = launcher_object.RECORD_INDEX.read(mut m, m.cpu.a[0].long())
+    let record_offset = index.to_u16() * RECORD_SIZE_038DCC
+    // lea of a short address: the register holds it sign-extended.
+    let records = short_address(LAUNCHER_RECORDS)
+
+    m.cpu.a[1].set_long(records.wrapping_add(record_offset.to_u32()))
+    m.cpu.d[0].set_long(record_offset.to_u32())
+    m.flags_move(record_offset)
+    // lsl clears X: an index byte shifted left twice never reaches bit 15.
+    m.cpu.x.set(false)
+    m.charge(56 + 28 + 84 + 42 + 28 + 56 + 112)
+    m.rts()
+}

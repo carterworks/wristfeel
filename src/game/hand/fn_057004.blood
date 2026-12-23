@@ -1,0 +1,12 @@
+namespace game
+
+pub fn level_stream_counts_reset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057004)?
+
+    LEVEL_STREAM_COUNT_0.write(mut m, 0)
+    LEVEL_STREAM_COUNT_1.write(mut m, 0x0144)
+    m.flags_move(0x0144u16)
+
+    m.charge(140 + 140 + 112)
+    m.rts()
+}

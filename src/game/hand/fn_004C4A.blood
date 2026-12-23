@@ -1,0 +1,11 @@
+namespace game
+
+pub fn decompressor_command_flags_reload(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C4A)?
+    let flags = read_byte(mut m, m.cpu.a[0].long())
+    m.cpu.a[0].advance(1)
+    m.cpu.d[0].set_byte(flags)
+    m.flags_move(flags)
+    m.charge(56)
+    m.jump(code.DECOMPRESSOR_COMMAND_FLAGS_COUNT_RESET, 0x004C4A)
+}

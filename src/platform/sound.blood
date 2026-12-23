@@ -1,0 +1,224 @@
+/// The sound half of the console: the Z80, its memory, the two sound chips and the way out to stereo.
+namespace platform.sound
+
+priv const CYCLE_MCLK: i64 = 15
+/// Measured: the driver's sample loop takes 429, 432 or 435 cycles for 0, 1 or 2 reads of the 68000's memory.
+priv const BANKED_ACCESS_CYCLES: i64 = 3
+/// The FM chip is busy from the next point of a grid that starts with each frame.
+priv const FM_BUSY_GRID_MCLK: i64 = 42
+priv const FM_BUSY_MCLK: i64 = 1344
+priv const RAM_MASK: u16 = 0x1FFF
+/// Sega's start-up code puts this in the Z80's memory to clear the rest of it.
+priv const CLEAR_STUB: u32 = 0x2CA
+priv const CLEAR_STUB_END: u32 = 0x2F0
+
+@repr(C)
+pub struct SoundBoard {
+    ram: [u8; 0x2000]
+    bank: u16
+    /// The 68000 asks for the Z80's bus.
+    requested: platform.Switch
+    /// The 68000 lets the Z80 out of reset.
+    released: platform.Switch
+    /// The Z80's memory holds the driver.
+    driver_loaded: platform.Switch
+    /// The Z80 waits for its next reset.
+    parked: platform.Switch
+    /// The time at which the Z80's cycle count was 0.
+    z80_start: i64
+    frame_start: i64
+    fm_busy_until: i64
+    pub fm: platform.ym2612.Ym2612
+    psg: platform.psg.Psg
+    pub mixer: platform.mixer.Mixer
+    /// The sound of the last frame, left and right.
+    pub samples: [[i16; 2]; 1024]
+    pub sample_count: u32
+}
+
+/// Starts the board again, from time 0.
+pub fn SoundBoard.reset(mut b: SoundBoard) {
+    for byte in mut b.ram { byte = 0 }
+    b.bank = 0
+    b.requested.set(false)
+    b.released.set(false)
+    b.driver_loaded.set(false)
+    b.parked.set(false)
+    b.z80_start = 0
+    b.frame_start = 0
+    b.fm_busy_until = 0
+    b.fm.reset()
+    b.psg.reset()
+    b.mixer.reset()
+    b.sample_count = 0
+}
+
+@cold
+priv fn trap(mut m: game.Machine, problem: str) needs { platform.Host } {
+    let line = "TRAP z80 pc=${platform.hex(m.z80.pc.to_u32(), 4)}: $problem"
+    platform.Host.stop(mut m, line)
+}
+
+@c_fn("z80_untranslated")
+pub fn stop_at_untranslated_address(mut m: game.Machine) needs { platform.Host } {
+    trap(mut m, "resume at an untranslated address")
+}
+
+/// How many whole steps cover `time`, which is not negative.
+priv fn round_up(time: i64, step: i64) -> i64 { (time + step - 1) / step }
+
+priv fn z80_time(m: game.Machine) -> i64 { m.board.z80_start + m.z80.cycles * CYCLE_MCLK }
+
+priv fn run_z80_until(mut m: game.Machine, time: i64) needs { platform.z80.Driver } {
+    let behind = time - z80_time(m)
+    if !m.board.released.is_on() || m.board.requested.is_on() || !m.board.driver_loaded.is_on() || behind <= 0 { return }
+    m.z80.stop_at = m.z80.cycles + round_up(behind, CYCLE_MCLK)
+    while m.z80.cycles < m.z80.stop_at { platform.z80.Driver.run(mut m) }
+}
+
+/// Whether the memory holds nothing but Sega's clear stub, or nothing at all.
+priv fn holds_no_program(m: game.Machine) -> bool {
+    let holds_stub = m.rom_size >= CLEAR_STUB_END
+    for place in 0..CLEAR_STUB_END - CLEAR_STUB {
+        if holds_stub && m.board.ram[place] != m.rom[CLEAR_STUB + place] { holds_stub = false }
+    }
+    let from = if holds_stub { CLEAR_STUB_END - CLEAR_STUB } else { 0 }
+    for place in from..0x2000 {
+        if m.board.ram[place] != 0 { return false }
+    }
+    true
+}
+
+/// Only the translated driver can run. The game also starts the Z80 with Sega's clear stub, and with empty
+/// memory. Neither does anything the 68000 can see before it loads the driver, so the Z80 waits there.
+priv fn start_z80(mut m: game.Machine, time: i64) needs { platform.Host, platform.z80.Driver } {
+    let resume = round_up(time, CYCLE_MCLK) * CYCLE_MCLK
+    if z80_time(m) < resume { m.board.z80_start = resume - m.z80.cycles * CYCLE_MCLK }
+    if m.board.driver_loaded.is_on() || m.board.parked.is_on() { return }
+    m.board.driver_loaded.set(platform.z80.Driver.is_loaded_in(m.board.ram) != 0)
+    m.board.parked.set(!m.board.driver_loaded.is_on())
+    if m.board.parked.is_on() && !holds_no_program(m) {
+        trap(mut m, "reset released with a Z80 RAM image that is not the driver")
+    }
+}
+
+pub fn request_bus(mut m: game.Machine, requested: bool) needs { platform.Host, platform.z80.Driver } {
+    if requested == m.board.requested.is_on() { return }
+    let time = m.time()
+    run_z80_until(mut m, time)
+    m.board.requested.set(requested)
+    if m.board.released.is_on() && !requested { start_z80(mut m, time) }
+}
+
+pub fn release_reset(mut m: game.Machine, released: bool) needs { platform.Host, platform.z80.Driver } {
+    if released == m.board.released.is_on() { return }
+    let time = m.time()
+    run_z80_until(mut m, time)
+    m.board.released.set(released)
+    if !released {
+        m.z80.reset()
+        m.board.z80_start = time
+        m.board.driver_loaded.set(false)
+        m.board.parked.set(false)
+    } else if !m.board.requested.is_on() {
+        start_z80(mut m, time)
+    }
+}
+
+pub fn SoundBoard.is_bus_granted(b: SoundBoard) -> bool { b.requested.is_on() && b.released.is_on() }
+
+priv fn fm_status(mut b: SoundBoard, time: i64) -> u8 {
+    let busy: u8 = if time < b.fm_busy_until { 0x80 } else { 0 }
+    b.fm.expired_timers(time.to_u64()) | busy
+}
+
+priv fn write_fm(mut b: SoundBoard, port: u8, value: u8, time: i64) {
+    if port & 1 != 0 {
+        let steps = round_up(time - b.frame_start, FM_BUSY_GRID_MCLK)
+        b.fm_busy_until = b.frame_start + steps * FM_BUSY_GRID_MCLK + FM_BUSY_MCLK
+    }
+    b.fm.write(port, value, time.to_u64())
+}
+
+pub fn SoundBoard.write_psg(mut b: SoundBoard, value: u8, time: i64) { b.psg.write(value, time.to_u64()) }
+
+priv fn write_bank(mut b: SoundBoard, value: u8) { b.bank = b.bank >> 1 | (value & 1).to_u16() << 8 }
+
+priv fn write_ram(mut m: game.Machine, address: u16, value: u8) needs { platform.Host, platform.z80.Driver } {
+    let place = address & RAM_MASK
+    if m.board.ram[place] == value { return }
+    m.board.ram[place] = value
+    if m.board.driver_loaded.is_on() {
+        if platform.z80.Driver.is_translated_code(place) != 0 {
+            trap(mut m, "write into translated code at ${platform.hex(place.to_u32(), 4)}")
+        }
+    }
+}
+
+pub fn read_from_68000(mut m: game.Machine, address: u16) -> u8 {
+    if address < 0x4000 { return m.board.ram[address & RAM_MASK] }
+    if address == 0x4000 { return fm_status(mut m.board, m.time()) }
+    if address < 0x4004 { 0 } else { 0xFF }
+}
+
+pub fn write_from_68000(mut m: game.Machine, address: u16, value: u8) needs { platform.Host, platform.z80.Driver } {
+    if address < 0x4000 {
+        write_ram(mut m, address, value)
+    } else if address < 0x4004 {
+        write_fm(mut m.board, (address & 3).to_u8(), value, m.time())
+    } else if address >= 0x6000 && address < 0x6100 {
+        write_bank(mut m.board, value)
+    }
+}
+
+/// Where a banked access of the Z80 goes. It costs the Z80 time, and only the ROM is there.
+priv fn banked_address(mut m: game.Machine, address: u16, does: str) -> u32 needs { platform.Host } {
+    m.z80.cycles += BANKED_ACCESS_CYCLES
+    let place = m.board.bank.to_u32() << 15 | (address & 0x7FFF).to_u32()
+    if place >= game.ROM_SPACE { trap(mut m, "banked $does 68000 address ${platform.hex(place, 6)}") }
+    place
+}
+
+@c_fn("z80_machine_read8", signal_safe: true)
+pub fn read_from_z80(mut m: game.Machine, address: u16) -> u8 needs { platform.Host } {
+    if address < 0x4000 { return m.board.ram[address & RAM_MASK] }
+    if address >= 0x8000 {
+        let place = banked_address(mut m, address, "read of")
+        return if place < m.rom_size { m.rom[place & (game.ROM_SPACE - 1)] } else { 0xFF }
+    }
+    if address < 0x6000 && address & 3 == 0 {
+        let time = z80_time(m)
+        return fm_status(mut m.board, time)
+    }
+    if address < 0x6000 || address >= 0x6100 {
+        trap(mut m, "Z80 read of unmapped ${platform.hex(address.to_u32(), 4)}")
+    }
+    0xFF
+}
+
+@c_fn("z80_machine_write8", signal_safe: true)
+pub fn write_from_z80(mut m: game.Machine, address: u16, value: u8) needs { platform.Host, platform.z80.Driver } {
+    let time = z80_time(m)
+    if address < 0x4000 {
+        write_ram(mut m, address, value)
+    } else if address < 0x6000 {
+        write_fm(mut m.board, (address & 3).to_u8(), value, time)
+    } else if address < 0x6100 {
+        write_bank(mut m.board, value)
+    } else if address >= 0x8000 {
+        let _ = banked_address(mut m, address, "write to")
+    } else if address is 0x7F11 | 0x7F13 | 0x7F15 | 0x7F17 {
+        m.board.write_psg(value, time)
+    } else {
+        trap(mut m, "Z80 write ${platform.hex(value.to_u32(), 2)} to unmapped ${platform.hex(address.to_u32(), 4)}")
+    }
+}
+
+/// Runs everything to `end` and leaves the sound since the last frame in `samples`.
+pub fn end_frame(mut m: game.Machine, end: i64) needs { platform.z80.Driver } {
+    run_z80_until(mut m, end)
+    m.board.fm.take_until(end.to_u64(), mut m.board.mixer)
+    m.board.psg.take_until(end.to_u64(), mut m.board.mixer)
+    m.board.sample_count = m.board.mixer.render((end - m.board.frame_start).to_u64(), mut m.board.samples)
+    m.board.frame_start = end
+}

@@ -1,0 +1,226 @@
+/// One operator of the FM chip: a sine wave with its own pitch and envelope.
+namespace platform.operator
+
+priv const SILENT: i32 = 1023
+priv const QUIETEST: i32 = 3328
+/// Where a repeating envelope turns around.
+priv const SSG_END: i32 = 0x200
+
+priv const KEY_CODE: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 3, 3, 3, 3, 3, 3]
+
+/// Measured on the chip: detune in frequency-number units, by the low bits of the setting and the key code.
+priv const DETUNE: [[u8; 32]; 4] = [
+    [0; 32],
+    [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8, 8, 8],
+    [1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8, 9, 10, 11, 12, 13, 14, 16, 16, 16, 16],
+    [2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 20, 22, 22, 22, 22]
+]
+
+priv const SLOW_RATES: [[i32; 8]; 4] = [
+    [0, 1, 0, 1, 0, 1, 0, 1],
+    [0, 1, 0, 1, 1, 1, 0, 1],
+    [0, 1, 1, 1, 0, 1, 1, 1],
+    [0, 1, 1, 1, 1, 1, 1, 1]
+]
+priv const FAST_RATES: [[i32; 8]; 4] = [
+    [1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 2, 1, 1, 1, 2],
+    [1, 2, 1, 2, 1, 2, 1, 2],
+    [1, 2, 2, 2, 1, 2, 2, 2]
+]
+
+@repr(C)
+@derive(Copy)
+pub struct Pitch {
+    pub frequency: u16 = 0
+    pub block: u8 = 0
+}
+
+@inline
+pub fn Pitch.key_code(pitch: Pitch) -> u8 { pitch.block << 2 | KEY_CODE[(pitch.frequency >> 7) & 15] }
+
+@derive(Copy, Eq, std.arena.Ordinal)
+enum Envelope {
+    Off
+    Attack
+    Decay
+    Sustain
+    Release
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Operator {
+    phase: u32 = 0
+    attenuation: i32 = SILENT
+    stage: u8 = 0
+    keyed: platform.Switch = platform.Switch {}
+    total_level: u8 = 0
+    multiple: u8 = 0
+    detune: u8 = 0
+    key_scale: u8 = 0
+    attack: u8 = 0
+    decay: u8 = 0
+    sustain: u8 = 0
+    release: u8 = 0
+    sustain_level: u8 = 0
+    tremolo: platform.Switch = platform.Switch {}
+    ssg: u8 = 0
+    ssg_flipped: platform.Switch = platform.Switch {}
+}
+
+@inline
+priv fn envelope(op: Operator) -> Envelope { Envelope.of(op.stage.to_u64()) }
+
+@inline
+priv fn enter(mut op: Operator, envelope: Envelope) { op.stage = envelope.index().to_u8() }
+
+pub fn Operator.set(mut op: Operator, register: u8, value: u8) {
+    match register & 0xF0 {
+        0x30 => {
+            op.detune = (value >> 4) & 7
+            op.multiple = value & 15
+        }
+        0x40 => { op.total_level = value & 0x7F }
+        0x50 => {
+            op.key_scale = value >> 6
+            op.attack = value & 0x1F
+        }
+        0x60 => {
+            op.tremolo.set(value & 0x80 != 0)
+            op.decay = value & 0x1F
+        }
+        0x70 => { op.sustain = value & 0x1F }
+        0x80 => {
+            op.sustain_level = value >> 4
+            op.release = value & 15
+        }
+        _ => { op.ssg = value & 15 }
+    }
+}
+
+@inline
+priv fn is_released(op: Operator) -> bool { envelope(op) is .Release | .Off }
+
+@inline
+priv fn repeats(op: Operator) -> bool { op.ssg & 8 != 0 }
+
+@inline
+priv fn is_inverted(op: Operator) -> bool {
+    repeats(op) && !is_released(op) && (op.ssg & 4 != 0) != op.ssg_flipped.is_on()
+}
+
+/// Moves on by one sample. The vibrato wraps within 12 bits without touching the block, and detune keeps the plain
+/// key code.
+@inline
+@overflow(wrap)
+pub fn Operator.advance(mut op: Operator, pitch: Pitch, vibrato: i32) {
+    let frequency = ((pitch.frequency.to_u32() << 1) + vibrato.to_u32()) & 0xFFF
+    let plain = frequency << pitch.block.to_u32() >> 2
+    let detune = DETUNE[op.detune & 3][pitch.key_code() & 31].to_u32()
+    let detuned = (if op.detune & 4 == 0 { plain + detune } else { plain - detune }) & 0x1FFFF
+    op.phase += if op.multiple == 0 { detuned >> 1 } else { detuned * op.multiple.to_u32() }
+}
+
+@inline
+pub fn Operator.output(op: Operator, modulation: i32, tremolo: i32, tables: platform.ym2612.Tables) -> i32 {
+    if envelope(op) == Envelope.Off { return 0 }
+    let step = (op.phase >> 10).wrapping_add(modulation.to_u32()) & 0x3FF
+    let attenuation = if is_inverted(op) { (SSG_END - op.attenuation) & 0x3FF } else { op.attenuation }
+    attenuation += op.total_level.to_i32() * 8
+    if op.tremolo.is_on() { attenuation += tremolo }
+    let place = 4 * attenuation + tables.log_sine[step]
+    let level = if place >= 0 && place < QUIETEST { tables.level[place.to_u32()] } else { 0 }
+    if step & 0x200 != 0 { -level } else { level }
+}
+
+priv fn scaled_key(op: Operator, key_code: u8) -> u8 { key_code >> (3 - op.key_scale) }
+
+priv fn start(mut op: Operator, key_code: u8) {
+    let rate = 2 * op.attack + scaled_key(op, key_code)
+    if rate >= 62 { op.attenuation = 0 }
+    if op.attenuation == 0 { end_attack(mut op) } else { enter(mut op, .Attack) }
+}
+
+priv fn end_attack(mut op: Operator) {
+    op.attenuation = 0
+    enter(mut op, if op.sustain_level == 0 { Envelope.Sustain } else { Envelope.Decay })
+}
+
+pub fn Operator.key(mut op: Operator, on: bool, key_code: u8) {
+    if on == op.keyed.is_on() { return }
+    op.keyed.set(on)
+    if on {
+        op.phase = 0
+        op.ssg_flipped.set(false)
+        start(mut op, key_code)
+    } else if !is_released(op) {
+        if is_inverted(op) { op.attenuation = (SSG_END - op.attenuation) & 0x3FF }
+        enter(mut op, .Release)
+    }
+}
+
+@inline
+pub fn Operator.repeat(mut op: Operator, key_code: u8) {
+    if !repeats(op) || op.attenuation < SSG_END || is_released(op) { return }
+    let alternates = op.ssg & 2 != 0
+    let attacking = envelope(op) == Envelope.Attack
+    if op.ssg & 1 != 0 {
+        op.ssg_flipped.set(op.ssg_flipped.is_on() || alternates)
+        if !attacking && !is_inverted(op) { op.attenuation = SILENT }
+        return
+    }
+    if alternates { op.ssg_flipped.set(!op.ssg_flipped.is_on()) } else { op.phase = 0 }
+    if !attacking { start(mut op, key_code) }
+}
+
+priv fn envelope_rate(op: Operator, key_code: u8) -> u8 {
+    let rate = match envelope(op) {
+        .Off => 0
+        .Attack => 2 * op.attack
+        .Decay => 2 * op.decay
+        .Sustain => 2 * op.sustain
+        .Release => 4 * op.release + 2
+    }
+    if rate == 0 { return 0 }
+    std.num.min(rate + scaled_key(op, key_code), 63)
+}
+
+/// How far an envelope moves at this count, or None between its steps.
+priv fn envelope_step(rate: u8, counter: u16) -> Option<i32> {
+    if rate >= 60 { return .Some(8) }
+    if rate >= 48 { return .Some(FAST_RATES[rate & 3][counter & 7] << ((rate - 48) >> 2).to_i32()) }
+    let shift = (11 - (rate >> 2)).to_u16()
+    let one: u16 = 1
+    if counter & ((one << shift) - 1) != 0 { return .None }
+    .Some(SLOW_RATES[rate & 3][(counter >> shift) & 7])
+}
+
+pub fn Operator.update_envelope(mut op: Operator, key_code: u8, counter: u16) {
+    let rate = envelope_rate(op, key_code)
+    if envelope(op) == Envelope.Off || rate == 0 { return }
+    let .Some(step) = envelope_step(rate, counter) else { return }
+    if envelope(op) == Envelope.Attack {
+        op.attenuation += (~op.attenuation * step) >> 4
+        if op.attenuation <= 0 { end_attack(mut op) }
+        return
+    }
+    if repeats(op) {
+        if op.attenuation >= SSG_END { return }
+        step *= 4
+    }
+    op.attenuation += step
+    match envelope(op) {
+        .Decay => {
+            let level = op.sustain_level.to_i32()
+            if op.attenuation >= (if level == 15 { 992 } else { 32 * level }) { enter(mut op, .Sustain) }
+        }
+        .Sustain => { op.attenuation = std.num.min(op.attenuation, SILENT) }
+        _ => {
+            if op.attenuation >= (if repeats(op) { SSG_END } else { SILENT }) {
+                op.attenuation = SILENT
+                enter(mut op, .Off)
+            }
+        }
+    }
+}

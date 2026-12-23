@@ -1,0 +1,243 @@
+/// What must hold before an instruction, from the instructions that always run just before it.
+namespace dev.verify
+
+const LONGEST_CHAIN: u64 = 48
+/// A byte load multiplies the possible words: past this it is not worth following.
+const MOST_WORDS: u64 = 64
+
+/// How the flags follow from the low word of a register.
+@derive(Copy)
+priv enum FlagsOf {
+    Value { bits: u32 }
+    Comparison { with: u32, bits: u32 }
+}
+
+priv fn FlagsOf.word(flags_of: FlagsOf, value: u16) -> Flags {
+    match flags_of {
+        .Value { bits } => Flags.of_result(value.to_u32(), bits),
+        .Comparison { with, bits } => Flags.of_difference(with, value.to_u32(), bits),
+    }
+}
+
+pub struct Known {
+    /// The values the low word of each data register can have, or none when it can have any.
+    words: Vec<Option<Vec<u16>>>
+    pub flags: Vec<Flags>
+    flags_follow: Option<(u8, FlagsOf)>
+}
+
+priv fn words_up_to(most: u32) -> Vec<u16> { [word.to_u16() for word in 0..=most] }
+
+priv fn distinct(words: Vec<u16>) -> Vec<u16> {
+    let is_there: Vec<bool> = Vec.filled(0x1_0000, false)
+    for word in words { is_there[word.to_u64()] = true }
+    [word.to_u16() for word in 0u32..0x1_0000 if is_there[word.to_u64()]]
+}
+
+/// Holds on every path to `address`.
+pub fn Known.before(leaf: Leaf, rom: [u8], address: i64) -> Known {
+    let known = Known { words: [.None for _ in 0..8], flags: Flags.all(), flags_follow: .None }
+    for edge in chain(leaf, address) {
+        let insn = leaf.insn(edge.from)
+        known.run(insn, rom)
+        if insn.op == .Bcc && insn.cond is .Some(condition) && insn.masked_target() is .Some(taken) {
+            if insn.next_addr() != taken { known.pass_branch(condition, edge.to == taken) }
+        }
+    }
+    known
+}
+
+pub fn Known.is_never_zero(known: Known, register: u8) -> bool {
+    if known.words[register.to_u64()] is .Some(words) { !words.contains(0) } else { false }
+}
+
+priv fn Known.word_values(known: Known, register: u8) -> Vec<u16> {
+    known.words[register.to_u64()].clone() ?? words_up_to(0xFFFF)
+}
+
+priv fn Known.set_words(mut known: Known, register: u8, move words: Option<Vec<u16>>) {
+    known.words[register.to_u64()] = words
+    if known.flags_follow is .Some((followed, _)) && followed == register { known.flags_follow = .None }
+}
+
+priv fn Known.set_flags(mut known: Known, possible: Vec<Flags>) {
+    known.flags.clear()
+    for flags in possible { if !known.flags.contains(flags) { known.flags.push(flags) } }
+    known.flags_follow = .None
+}
+
+priv fn Known.follow(mut known: Known, register: u8, flags_of: FlagsOf) {
+    let words = known.word_values(register)
+    known.set_flags([flags_of.word(word) for word in words])
+    known.flags_follow = .Some((register, flags_of))
+}
+
+priv fn Known.pass_branch(mut known: Known, condition: u8, taken: bool) {
+    known.flags.retain { flags => flags.meet(condition) == taken }
+    if known.flags_follow is .Some((register, flags_of)) {
+        let words = known.word_values(register)
+        words.retain { word => flags_of.word(word).meet(condition) == taken }
+        known.words[register.to_u64()] = .Some(words)
+    }
+}
+
+priv fn Known.run(mut known: Known, insn: translator.Insn, rom: [u8]) {
+    let bits = width_of(insn)
+    if insn.op is .Tst | .Cmp | .Cmpi && bits <= 16 && known.compare(insn, bits) { return }
+    if insn.op is .Divu | .Divs {
+        known.divide(insn)
+        return
+    }
+    if insn.dst is .Some(target) && target.mode == .Dreg {
+        if insn.op is .Move | .Moveq | .Clr {
+            known.load(insn, target.reg, bits, rom)
+            return
+        }
+        if insn.op is .Addq | .Subq | .Addi | .Subi | .Andi && insn.src is .Some(source) {
+            if source.mode == .Imm {
+                known.combine(insn.op, target.reg, source.value, bits)
+                return
+            }
+        }
+    }
+    known.forget(insn)
+}
+
+priv fn Known.forget(mut known: Known, insn: translator.Insn) {
+    for register in 0u8..8 { if writes_data_register(insn, register) { known.set_words(register, .None) } }
+    let keeps_flags = insn.op is .Addq | .Subq && has_mode(insn.dst, .Areg)
+        || insn.op is .Movea | .Lea | .Pea | .Adda | .Suba | .Exg | .Movem
+        || insn.op is .Nop | .Bra | .Bcc | .Dbcc | .Jmp
+    if !keeps_flags { known.set_flags(Flags.all()) }
+}
+
+/// Returns false for a comparison with something other than an immediate.
+priv fn Known.compare(mut known: Known, insn: translator.Insn, bits: u32) -> bool {
+    let flags_of = FlagsOf.Value { bits }
+    if insn.op != .Tst {
+        let .Some(source) = insn.src else { return false }
+        if source.mode != .Imm { return false }
+        flags_of = FlagsOf.Comparison { with: source.value, bits }
+    }
+    let compared = if insn.dst.is_some() { insn.dst } else { insn.src }
+    if compared is .Some(operand) && operand.mode == .Dreg {
+        known.follow(operand.reg, flags_of)
+    } else {
+        known.set_flags([flags_of.word(value) for value in words_up_to(low_bits(bits))])
+    }
+    true
+}
+
+/// Execution only goes on when the divisor is not zero.
+priv fn Known.divide(mut known: Known, insn: translator.Insn) {
+    known.forget(insn)
+    let .Some(divisor) = insn.src else { return }
+    if divisor.mode != .Dreg || writes_data_register(insn, divisor.reg) { return }
+    let words = known.word_values(divisor.reg)
+    words.retain { word => word != 0 }
+    known.set_words(divisor.reg, .Some(words))
+}
+
+priv fn Known.load(mut known: Known, insn: translator.Insn, register: u8, bits: u32, rom: [u8]) {
+    let bits: u32 = if insn.op == .Moveq { 32 } else { bits }
+    let exact: Option<u32> = .None
+    let loaded: Option<Vec<u16>> = .None
+    if insn.op == .Clr || insn.src.is_none() {
+        exact = .Some(0)
+    } else if insn.src is .Some(source) {
+        if source.mode == .Imm {
+            exact = .Some(source.value)
+        } else if source.mode == .Dreg && bits <= 16 {
+            loaded = .Some(distinct([word & low_bits(bits).to_u16() for word in known.word_values(source.reg)]))
+        } else {
+            loaded = known.read_rom(source, bits, rom)
+        }
+    }
+    if exact is .Some(value) { loaded = .Some([(value & low_bits(bits)).to_u16()]) }
+    let is_known = loaded.is_some()
+    known.set_words(register, if bits >= 16 { loaded } else { known.with_low_byte(register, loaded) })
+    if is_known && bits <= 16 {
+        known.follow(register, .Value { bits })
+    } else if exact is .Some(value) {
+        known.set_flags([Flags.of_result(value, bits)])
+    } else {
+        known.set_flags(Flags.all())
+    }
+}
+
+priv fn Known.with_low_byte(known: Known, register: u8, loaded: Option<Vec<u16>>) -> Option<Vec<u16>> {
+    if loaded.is_none() {
+        let old = known.words[register.to_u64()].clone()?
+        if old.len() > MOST_WORDS { return .None }
+    }
+    let low = loaded.clone() ?? words_up_to(0xFF)
+    let high = distinct([old & 0xFF00 for old in known.word_values(register)])
+    let words: Vec<u16> = []
+    for start in high { for end in low { words.push(start | end) } }
+    .Some(distinct(words))
+}
+
+priv fn Known.combine(mut known: Known, op: translator.Op, register: u8, immediate: u32, bits: u32) {
+    let old = known.word_values(register)
+    let subtracts = op is .Subq | .Subi
+    let changed: u16 = if bits == 8 { 0xFF } else { 0xFFFF }
+    let operand = immediate.to_u16()
+    let words: Vec<u16> = []
+    for word in old {
+        let result = if op == .Andi {
+            word & operand
+        } else if subtracts {
+            word.wrapping_sub(operand)
+        } else {
+            word.wrapping_add(operand)
+        }
+        words.push(word & ~changed | result & changed)
+    }
+    known.set_words(register, .Some(distinct(words)))
+    if bits > 16 {
+        known.set_flags(Flags.all())
+    } else if op == .Andi {
+        known.follow(register, .Value { bits })
+    } else if subtracts {
+        known.set_flags([Flags.of_difference(immediate, word.to_u32(), bits) for word in old])
+    } else {
+        known.set_flags([Flags.of_sum(immediate, word.to_u32(), bits) for word in old])
+    }
+}
+
+priv fn Known.read_rom(known: Known, source: translator.EA, bits: u32, rom: [u8]) -> Option<Vec<u16>> {
+    let offsets: Vec<i64> = [0]
+    if source.mode == .Pcindex && !source.xareg && !source.xlong {
+        offsets = [index.to_i16().to_i64() for index in known.words[source.xreg.to_u64()].clone()?]
+    } else if !(source.mode is .Absw | .Absl | .Pcdisp) {
+        return .None
+    }
+    let words: Vec<u16> = []
+    for offset in offsets {
+        let place = translator.mask(source.value.to_i64() + offset).to_u64()
+        if bits == 8 && place < rom.len() {
+            words.push(rom[place].to_u16())
+        } else if bits == 16 && place % 2 == 0 && place + 2 <= rom.len() {
+            words.push(rom[place].to_u16() << 8 | rom[place + 1].to_u16())
+        } else {
+            return .None
+        }
+    }
+    .Some(distinct(words))
+}
+
+/// The instructions that always run before `address` in this order, each with the one after it.
+priv fn chain(leaf: Leaf, address: i64) -> Vec<Edge> {
+    let found: Vec<Edge> = []
+    let here = address
+    while found.len() < LONGEST_CHAIN && here != leaf.entry {
+        let before = leaf.predecessors(here)
+        if before.len() != 1 { break }
+        let only = before[0]
+        if only == address || found.view_of().any({ edge => edge.from == only }) { break }
+        found.push(Edge { from: only, to: here })
+        here = only
+    }
+    found.reverse()
+    found
+}

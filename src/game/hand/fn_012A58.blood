@@ -1,0 +1,28 @@
+namespace game
+
+priv const COMPONENT_MASK: u16 = 0x000F
+priv const COMPONENT_MAX: u16 = 0x000E
+
+pub fn palette_component_brighten_clamped(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012A58)?
+
+    let component = m.cpu.d[1].word() & COMPONENT_MASK
+    let step = m.cpu.d[6].word()
+    let brightened = component.wrapping_add(step)
+    m.charge(56 + 28 + 56 + 112)
+
+    // X survives from the add.w: neither the cmpi.w nor the move.w touches it.
+    m.cpu.x.set(component.to_u32() + step.to_u32() > 0xFFFF)
+
+    if brightened.to_i16() <= COMPONENT_MAX.to_i16() {
+        m.flags_cmp(brightened, COMPONENT_MAX)
+        m.charge(70)
+    } else {
+        brightened = COMPONENT_MAX
+        m.flags_move(brightened)
+        m.charge(56 + 56)
+    }
+
+    m.cpu.d[1].set_word(brightened)
+    m.rts()
+}

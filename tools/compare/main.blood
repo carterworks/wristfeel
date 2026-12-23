@@ -1,0 +1,37 @@
+/// Runs a rewrite and the original from the same starting states, and finds whether anything differs.
+/// `ristar-dev verify` links this with the two and with the C of `native.blood`.
+namespace compare
+
+/// Why nothing could be compared.
+pub struct Failure { pub message: str }
+
+/// Why a rewrite is refused, as `ristar-dev verify` prints it.
+pub struct Refused { pub reason: str }
+
+@c_fn("compare_body")
+pub fn compare_body(mut m: Machine) -> i32 {
+    let status: i32 = 2
+    provide { std.sys.Host, Native, Callbacks } {
+        keep_callbacks()
+        try {
+            status = if run(mut m, std.os.args())? { 0 } else { 1 }
+        } catch {
+            Failure { message } => std.sys.Stdio.eprintln(message)
+        }
+    }
+    status
+}
+
+extern service Body {
+    @c_symbol("compare_body")
+    fn body() -> std.ffi.CFn<fn(mut Machine) -> i32>;
+}
+
+/// C holds the machine, because only that can hand one record to C and to the callbacks at once.
+pub fn main() -> u8 {
+    let size = std.mem.size_of<Machine>()
+    provide { Native, Body } {
+        let _ = Body.body()
+        Native.start(size).to_u8()
+    }
+}

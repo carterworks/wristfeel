@@ -1,0 +1,27 @@
+namespace game
+
+priv const KEY_OFF_PENDING_BIT_0C8DAE: u8 = 0x02
+
+pub fn sound_pan_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8DAE)?
+
+    let channel = m.cpu.a[5].long()
+    let flags = sound_channel.FLAGS.read(mut m, channel)
+    if flags & KEY_OFF_PENDING_BIT_0C8DAE != 0 {
+        // btst sets only Z; N, V, C and X stay as the caller left them.
+        m.cpu.z.set(false)
+        m.charge(84 + 70)
+        return m.jump(code.SOUND_PAN_STEP_NO_OP, 0x0C8DB2)
+    }
+
+    let pan_type = sound_channel.PAN_ENVELOPE_TYPE.read(mut m, channel)
+    let entry_offset = pan_type.to_u16() << 1
+    m.cpu.d[0].set_long(entry_offset.to_u32())
+    m.flags_move(entry_offset)
+    // lsl.w of a byte value shifts out a zero bit into X.
+    m.cpu.x.set(false)
+
+    let target = code.SOUND_PAN_STEP_NO_OP + entry_offset.to_u32()
+    m.charge(84 + 56 + 28 + 84 + 42 + 14 + 98)
+    m.jump(target, 0x0C8DBC)
+}

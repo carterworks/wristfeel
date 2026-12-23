@@ -1,0 +1,76 @@
+namespace game
+
+priv const NEXT_STATE_STEP_0581AE: u8 = 4
+priv const DISMISSED: u8 = 0xFF
+priv const TWO_LINES_WORDS: u32 = 32
+priv const ONE_LINE_WORDS: u32 = 16
+priv const FADE_STEPS: u16 = 0x0F
+
+priv fn copy_colour(mut m: Machine) needs { Game } {
+    let colour = read_word(mut m, m.cpu.a[1].long())
+    write_word(mut m, m.cpu.a[2].long(), colour)
+    m.cpu.a[2].advance(2)
+    m.cpu.a[1].advance(2)
+    m.flags_move(colour)
+}
+
+priv fn count_down_0581ae(mut m: Machine) -> bool {
+    let remaining = m.cpu.d[7].word().wrapping_sub(1)
+    m.cpu.d[7].set_word(remaining)
+    if remaining == 0xFFFF {
+        m.charge(98)
+        return false
+    }
+    m.charge(70)
+    true
+}
+
+pub fn level_scene_object_load_palette(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0581AE)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(NEXT_STATE_STEP_0581AE))
+    m.flags_add(state, NEXT_STATE_STEP_0581AE)
+    LEVEL_SCENE_DISMISS_FLAG.write(mut m, DISMISSED)
+
+    m.cpu.a[1].set_long(LEVEL_SCENE_PALETTE)
+    m.cpu.a[2].set_long(short_address(PALETTE_SAVED_COPY))
+    m.cpu.a[3].set_long(LEVEL_SCENE_SAVED_PALETTE)
+    m.cpu.d[7].set_long(TWO_LINES_WORDS - 1)
+    m.flags_move(TWO_LINES_WORDS - 1)
+    m.charge(70 + 112 + 112 + 84 + 56 + 84 + 28)
+
+    while true {
+        m.sync(0x0581D6)?
+        let current_colour = m.cpu.a[2].long() - (PALETTE_SAVED_COPY - PALETTE_BUFFER)
+        write_word(mut m, m.cpu.a[3].long(), read_word(mut m, current_colour))
+        m.cpu.a[3].advance(2)
+        copy_colour(mut m)
+        m.charge(112 + 84)
+        if !count_down_0581ae(mut m) {
+            break
+        }
+    }
+
+    m.cpu.a[1].set_long(short_address(PALETTE_BUFFER + PALETTE_LINE_LAYOUT_SIZE))
+    m.cpu.d[7].set_long(ONE_LINE_WORDS - 1)
+    m.flags_move(ONE_LINE_WORDS - 1)
+    m.charge(56 + 28)
+
+    while true {
+        m.sync(0x0581E6)?
+        copy_colour(mut m)
+        m.charge(84)
+        if !count_down_0581ae(mut m) {
+            break
+        }
+    }
+
+    let object = m.cpu.a[0].long()
+    level_scene_object.STEPS_LEFT.write(mut m, object, FADE_STEPS)
+    level_scene_object.TIMER.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

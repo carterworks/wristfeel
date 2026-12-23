@@ -1,0 +1,64 @@
+namespace game
+
+priv const NEAR_MARGIN: u16 = 0x20
+priv const FAR_MARGIN: u32 = 0x60
+priv const STATE_AT_TARGET: u16 = 0x0904
+
+priv fn enter_state_at_target(mut m: Machine, player: u32) needs { Game } {
+    write_word(mut m, level_object.STATE.of(player), STATE_AT_TARGET)
+    m.flags_move(STATE_AT_TARGET)
+}
+
+pub fn player_set_state_904_at_pan_target(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x016DC8)?
+
+    let player = m.cpu.a[0].long()
+    let pan_mode = LEVEL_PAN_MODE.read(mut m)
+    m.flags_move(pan_mode)
+    if pan_mode == 0 {
+        m.charge(112 + 70 + 112)
+        return m.rts()
+    }
+    if pan_mode.to_i16() < 0 {
+        m.cpu.d[5].set_long(FAR_MARGIN)
+        m.flags_move(FAR_MARGIN)
+        m.charge(112 + 84 + 70 + 28 + 70)
+    } else {
+        m.cpu.d[5].set_long(NEAR_MARGIN.to_u32())
+        let pan_speed = LEVEL_PAN_SPEED.read(mut m)
+        m.flags_move(pan_speed)
+        if pan_speed.to_i16() < 0 {
+            let target = LEVEL_PAN_TARGET_X.read(mut m)
+            let far_edge = target.wrapping_add(NEAR_MARGIN)
+            m.cpu.d[0].set_word(far_edge)
+            let x = level_object.X.read(mut m, player)
+            m.cpu.d[1].set_word(x)
+            m.flags_add(target, NEAR_MARGIN)
+            m.flags_cmp(x, far_edge)
+            if x > far_edge {
+                m.charge(112 + 84 + 56 + 28 + 112 + 70 + 112 + 28 + 84 + 28 + 70 + 112)
+                return m.rts()
+            }
+            enter_state_at_target(mut m, player)
+            m.charge(112 + 84 + 56 + 28 + 112 + 70 + 112 + 28 + 84 + 28 + 56 + 70 + 112 + 112)
+            return m.rts()
+        }
+        m.charge(112 + 84 + 56 + 28 + 112 + 56)
+    }
+
+    let margin = m.cpu.d[5].word()
+    let target = LEVEL_PAN_TARGET_X.read(mut m)
+    let near_edge = target.wrapping_sub(margin)
+    m.cpu.d[0].set_word(near_edge)
+    let x = level_object.X.read(mut m, player)
+    m.cpu.d[1].set_word(x)
+    m.flags_sub(target, margin)
+    m.flags_cmp(x, near_edge)
+    if x < near_edge {
+        m.charge(112 + 28 + 84 + 28 + 70 + 112)
+        return m.rts()
+    }
+    enter_state_at_target(mut m, player)
+    m.charge(112 + 28 + 84 + 28 + 56 + 70 + 112 + 112)
+    m.rts()
+}

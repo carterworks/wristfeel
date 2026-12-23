@@ -1,0 +1,85 @@
+namespace game
+
+pub fn camera_advance(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0070C4)?
+
+    let camera = m.cpu.a[1].long()
+    let x = camera_block.X.read(mut m, camera)
+    m.cpu.d[0].set_long(x)
+    if x.to_i32() < 0 {
+        m.cpu.d[0].set_long(0)
+        m.charge(112 + 56 + 28)
+    } else {
+        m.charge(112 + 70)
+    }
+    m.flags_move(m.cpu.d[0].long())
+
+    m.sync(0x0070CC)?
+    camera_block.PREVIOUS_X.write(mut m, camera, m.cpu.d[0].long())
+    let x = camera_block.X.read(mut m, camera)
+    let dx = camera_block.DX.read(mut m, camera)
+    let moved_x = x.wrapping_add(dx)
+    m.flags_add(x, dx)
+    m.cpu.d[0].set_long(moved_x)
+    let min_x = camera_block.MIN_X.read(mut m, camera)
+    m.flags_cmp(moved_x, min_x)
+    if moved_x.to_i32() < min_x.to_i32() {
+        let new_min_x = camera_block.MIN_X.read(mut m, camera)
+        m.cpu.d[0].set_long(new_min_x)
+        camera_block.DX.write(mut m, camera, 0)
+        m.flags_move(0u32)
+        m.charge(112 + 112 + 126 + 126 + 70 + 112 + 168 + 70)
+    } else {
+        let max_x = camera_block.MAX_X.read(mut m, camera)
+        m.flags_cmp(moved_x, max_x)
+        if moved_x.to_i32() > max_x.to_i32() {
+            let new_max_x = camera_block.MAX_X.read(mut m, camera)
+            m.cpu.d[0].set_long(new_max_x)
+            camera_block.DX.write(mut m, camera, 0)
+            m.flags_move(0u32)
+            m.charge(112 + 112 + 126 + 126 + 56 + 126 + 70 + 112 + 168)
+        } else {
+            m.charge(112 + 112 + 126 + 126 + 56 + 126 + 56 + 70)
+        }
+    }
+
+    m.sync(0x007100)?
+    camera_block.X.write(mut m, camera, m.cpu.d[0].long())
+    let new_y = camera_block.Y.read(mut m, camera)
+    camera_block.PREVIOUS_Y.write(mut m, camera, new_y)
+    let y = camera_block.Y.read(mut m, camera)
+    let dy = camera_block.DY.read(mut m, camera)
+    let moved_y = y.wrapping_add(dy)
+    m.flags_add(y, dy)
+    m.cpu.d[0].set_long(moved_y)
+    let min_y = camera_block.MIN_Y.read(mut m, camera)
+    m.flags_cmp(moved_y, min_y)
+    if moved_y.to_i32() < min_y.to_i32() {
+        let new_min_y = camera_block.MIN_Y.read(mut m, camera)
+        m.cpu.d[0].set_long(new_min_y)
+        camera_block.DY.write(mut m, camera, 0)
+        m.flags_move(0u32)
+        m.charge(112 + 196 + 112 + 126 + 126 + 70 + 112 + 168 + 70)
+    } else {
+        m.charge(112 + 196 + 112 + 126 + 126 + 56)
+
+        m.sync(0x007118)?
+        let max_y = camera_block.MAX_Y.read(mut m, camera)
+        m.flags_cmp(moved_y, max_y)
+        if moved_y.to_i32() > max_y.to_i32() {
+            let new_max_y = camera_block.MAX_Y.read(mut m, camera)
+            m.cpu.d[0].set_long(new_max_y)
+            camera_block.DY.write(mut m, camera, 0)
+            m.flags_move(0u32)
+            m.charge(126 + 70 + 112 + 168)
+        } else {
+            m.charge(126 + 56 + 70)
+        }
+    }
+
+    m.sync(0x00713A)?
+    camera_block.Y.write(mut m, camera, m.cpu.d[0].long())
+    m.flags_move(m.cpu.d[0].long())
+    m.charge(112 + 112)
+    m.rts()
+}

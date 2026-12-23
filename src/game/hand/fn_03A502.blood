@@ -1,0 +1,18 @@
+namespace game
+
+priv const MIRROR_BIT_03A502: u8 = 0x80
+priv const BIT_6_03A502: u8 = 0x40
+
+pub fn object_flags_set_bits_7_6(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A502)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | MIRROR_BIT_03A502)
+    let mirrored = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, mirrored | BIT_6_03A502)
+    m.cpu.z.set(mirrored & BIT_6_03A502 == 0)
+
+    m.charge(70 + 140 + 140 + 112)
+    m.rts()
+}

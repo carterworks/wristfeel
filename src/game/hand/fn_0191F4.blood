@@ -1,0 +1,38 @@
+namespace game
+
+priv const COUNTDOWN_STARTED_BIT: u8 = 0x80
+priv const HIDDEN_BIT_0191F4: u8 = 0x02
+priv const END_COUNTDOWN_FRAMES: u16 = 0x78
+priv const LEVEL_END_LEAVE: u8 = 2
+
+pub fn level_end_countdown_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0191F4)?
+
+    let object = m.cpu.a[0].long()
+    m.charge(70 + 140)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate | COUNTDOWN_STARTED_BIT)
+    if substate & COUNTDOWN_STARTED_BIT != 0 {
+        m.charge(70)
+    } else {
+        let flags = level_object.FLAGS.read(mut m, object) | HIDDEN_BIT_0191F4
+        level_object.FLAGS.write(mut m, object, flags)
+        level_object.END_COUNTDOWN.write(mut m, object, END_COUNTDOWN_FRAMES)
+        m.charge(56 + 140 + 112)
+    }
+
+    let countdown = level_object.END_COUNTDOWN.read(mut m, object)
+    let remaining = countdown.wrapping_sub(1)
+    level_object.END_COUNTDOWN.write(mut m, object, remaining)
+    m.flags_sub(countdown, 1)
+    m.charge(112)
+    if remaining != 0 {
+        m.charge(70)
+    } else {
+        LEVEL_END_STATE.write(mut m, LEVEL_END_LEAVE)
+        m.flags_move(LEVEL_END_LEAVE)
+        m.charge(56 + 140)
+    }
+    m.charge(112)
+    m.rts()
+}

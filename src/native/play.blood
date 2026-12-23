@@ -1,0 +1,163 @@
+/// A program started from the command line as the host of the game.
+namespace native
+
+pub const EXIT_QUIT: i32 = 0
+priv const EXIT_START_FAILED: i32 = 2
+priv const EXIT_TRAP: i32 = 3
+
+struct StartFailed { problem: str }
+
+/// The whole program, once it has decided what the player sees.
+pub fn play(mut m: game.Machine)
+    needs {
+        Window, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Env, System, Handlers, Console, ThisProcess, game.Game, platform.Host, platform.m68k.Code
+    } {
+    assert std.mem.size_of<game.Machine>() <= Console.machine_bytes().to_u64()
+    if Window.is_there() { guard(mut m) }
+    m.program = std.hot.box_new(Program {})
+    let options = parse_options(std.os.args(), Window.is_there()) catch {
+        BadOption { problem } => {
+            std.sys.Stdio.eprintln("$problem\n${usage(Window.is_there()).trim_end()}")
+            end(mut m, EXIT_START_FAILED, "bad command line (the option list is above)")
+            return
+        }
+    }
+    start(mut m, options) catch {
+        StartFailed { problem } => {
+            std.sys.Stdio.eprintln(problem)
+            end(mut m, EXIT_START_FAILED, "start-up failed: $problem")
+            return
+        }
+    }
+    m.prepare()
+    m.reset()
+    platform.m68k.start(mut m)
+}
+
+priv fn start(mut m: game.Machine, options: Options)
+    needs { Window, std.sys.Fs, std.sys.Stdio, std.sys.Clock, System, ThisProcess } fails { StartFailed } {
+    let program = Program { frame_limit: options.frames }
+    program.replayed = options.movie.clone()
+    program.out = options.out.clone()
+    let rom = std.sys.Fs.read(options.rom) catch {
+        _ => fail StartFailed { problem: "cannot read ROM image ${options.rom}" }
+    }
+    m.rom_size = std.num.min(rom.len(), game.ROM_SPACE.to_u64()).to_u32()
+    for place in 0..m.rom_size { m.rom[place] = rom[place] }
+    if options.wav is .Some(path) {
+        program.wav = .Some(Wav.create(path) catch {
+            _ => fail StartFailed { problem: "cannot write WAV file $path" }
+        })
+    }
+    if options.movie is .Some(path) {
+        let movie = std.sys.Fs.read(path) catch { _ => fail StartFailed { problem: "cannot read movie $path" } }
+        program.movie = .Some(platform.Movie.parse(movie))
+    }
+    if options.out is .Some(directory) {
+        program.log = .Some(FrameLog.create(directory, options.frame_every) catch {
+            _ => fail StartFailed { problem: "cannot write run directory $directory" }
+        })
+    }
+    if !Window.open(mut m, options.scale, options.keeps_keyboard) {
+        fail StartFailed { problem: "cannot initialise the platform backend" }
+    }
+    if Window.is_there() && options.movie is .None { open_session(mut m, options.session_dir) }
+    std.hot.box_drop<Program>(m.program)
+    m.program = std.hot.box_new(program)
+    m.ending.is_running.set(true)
+}
+
+pub fn buttons(mut m: game.Machine, player: u32) -> u32 needs { Window, std.sys.Clock, System } {
+    let program = std.hot.box_take<Program>(m.program)
+    let replayed = match program.movie {
+        .Some(movie) => Option<u32>.Some(if player == 0 { movie.buttons(m.frames_done) } else { 0 })
+        .None => Option<u32>.None
+    }
+    std.hot.box_put(m.program, program)
+    if replayed is .Some(buttons) { return buttons }
+    let buttons = Window.buttons(mut m, player)
+    if player == 0 {
+        let program = std.hot.box_take<Program>(m.program)
+        program.record(m, buttons)
+        std.hot.box_put(m.program, program)
+    }
+    buttons
+}
+
+pub fn finish_frame(mut m: game.Machine)
+    needs { Window, std.sys.Fs, std.sys.Stdio, std.sys.Clock, System } {
+    let program = std.hot.box_take<Program>(m.program)
+    program.record_sound(m)
+    m.vdp.picture.blank_margins()
+    if program.log.take() is .Some(log) {
+        log.record(m)
+        program.log = .Some(log)
+    }
+    std.hot.box_put(m.program, program)
+    Window.play(mut m)
+    Window.present(mut m)
+    if Window.is_there() {
+        let notes = Window.take_notes(mut m)
+        let program = std.hot.box_take<Program>(m.program)
+        program.finish_frame_work(mut m, notes)
+        std.hot.box_put(m.program, program)
+    }
+    Window.wait_for_next_frame(mut m)
+    let frames = m.frames_done + 1
+    m.ending.frames = frames
+    let program = std.hot.box_take<Program>(m.program)
+    if Window.is_there() { program.times.start_work() }
+    let frame_limit = program.frame_limit
+    std.hot.box_put(m.program, program)
+    if end_of_run(mut m, frames, frame_limit) is .Some(exit) {
+        Window.close(mut m)
+        end(mut m, exit.status, exit.reason)
+    }
+}
+
+priv fn Program.record_sound(mut program: Program, m: game.Machine) needs { std.sys.Stdio, System } {
+    if program.wav.take() is .Some(wav) {
+        if wav.write(m.board.samples[..m.board.sample_count]) {
+            program.wav = .Some(wav)
+        } else {
+            std.sys.Stdio.eprintln("ristar: the WAV file is incomplete: a WAV file cannot be larger than 4 GB")
+        }
+    }
+}
+
+priv fn end_of_run(mut m: game.Machine, frames: u32, frame_limit: u32) -> Option<Exit> needs { Window } {
+    if frame_limit > 0 && frames >= frame_limit {
+        return .Some(Exit { status: EXIT_QUIT, reason: "reached --frames $frame_limit" })
+    }
+    if Window.quit_reason(mut m) is .Some(reason) { return .Some(Exit { status: EXIT_QUIT, reason }) }
+    quit_request(m, frames)
+}
+
+pub fn stop(mut m: game.Machine, line: str)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, System, ThisProcess, Console } {
+    std.sys.Stdio.eprintln(line)
+    let program = std.hot.box_take<Program>(m.program)
+    program.note_trap(line)
+    program.write_trap_report(m, line)
+    if program.log.take() is .Some(log) { log.hashes.flush() }
+    std.hot.box_put(m.program, program)
+    System.exit(EXIT_TRAP)
+}
+
+priv fn end(mut m: game.Machine, status: i32, reason: str) needs { std.sys.Fs, std.sys.Stdio, System } {
+    let program = std.hot.box_take<Program>(m.program)
+    if program.log.take() is .Some(log) { log.hashes.flush() }
+    if program.wav.take() is .Some(wav) {
+        wav.finish() catch {
+            problem => std.sys.Stdio.eprintln("ristar: the WAV file is incomplete: ${problem.kind.message()}")
+        }
+    }
+    program.exit = .Some(Exit { status, reason: reason.clone() })
+    std.hot.box_put(m.program, program)
+    System.exit(status)
+}
+
+@c_fn("host_stop")
+pub fn on_stop(mut m: game.Machine, bytes: [u8]) {
+    provide { std.sys.Host, System, ThisProcess, Console } { stop(mut m, std.text.from_utf8_lossy(bytes)) }
+}

@@ -1,0 +1,33 @@
+namespace game
+
+priv const LATCH_BIT: u8 = 0x01
+priv const HURT_STATE_01641C: u8 = 0x14
+priv const HURT_TERRAIN_01641C: u8 = 3
+priv const HURT_RESPONSE_BIT: u8 = 0x04
+
+pub fn player_hurt_once_per_latch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01641C)?
+
+    let latch = PLAYER_DEATH_LATCH.read(mut m)
+    PLAYER_DEATH_LATCH.write(mut m, latch | LATCH_BIT)
+    if latch & LATCH_BIT != 0 {
+        m.cpu.z.set(false)
+        m.charge(70 + 168 + 70 + 112)
+        return m.rts()
+    }
+
+    let player = m.cpu.a[0].long()
+    let health = player_object_layout.HEALTH.read(mut m, player)
+    let remaining = health.wrapping_sub(1)
+    player_object_layout.HEALTH.write(mut m, player, remaining)
+    m.flags_sub(health, 1)
+    player_object_layout.STATE.write(mut m, player, HURT_STATE_01641C)
+    player_object_layout.TERRAIN.write(mut m, player, HURT_TERRAIN_01641C)
+    m.flags_move(HURT_TERRAIN_01641C)
+    let response = player_object_layout.TERRAIN_RESPONSE_BITS.read(mut m, player)
+    player_object_layout.TERRAIN_RESPONSE_BITS.write(mut m, player, response | HURT_RESPONSE_BIT)
+    m.cpu.z.set(response & HURT_RESPONSE_BIT == 0)
+
+    m.charge(70 + 168 + 56 + 112 + 112 + 112 + 140 + 112)
+    m.rts()
+}

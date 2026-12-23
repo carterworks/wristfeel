@@ -1,0 +1,11 @@
+namespace game
+
+priv const LAST_COLOUR: u32 = 15
+
+pub fn palette_blend_one_line(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05556C)?
+    m.cpu.d[7].set_long(LAST_COLOUR)
+    m.flags_move(LAST_COLOUR)
+    m.charge(28)
+    m.jump(code.PALETTE_BLEND_COLORS, 0x05556C)
+}

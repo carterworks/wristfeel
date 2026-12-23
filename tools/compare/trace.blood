@@ -1,0 +1,268 @@
+/// Records a run of the original, and finds which of its inputs led it along an edge.
+namespace compare
+
+priv const MOST_STEPS: u64 = 1 << 21
+priv const MOST_EVENTS: u64 = 1 << 20
+
+/// Stands for no place in a list.
+pub const NOWHERE: u32 = 0xFFFF_FFFF
+
+/// Numbers for bytes of RAM, forgotten all at once.
+@repr(C)
+pub struct Stamps { priv of: [u32; 0x1_0000], priv current: u32 }
+
+/// Must come before anything else, because the bytes start as zero.
+pub fn Stamps.clear(mut stamps: Stamps) { stamps.current += 1 }
+
+@inline
+pub fn Stamps.has(stamps: Stamps, offset: u32) -> bool { stamps.of[offset & 0xFFFF] == stamps.current }
+
+/// Returns whether it is new.
+@inline
+pub fn Stamps.insert(mut stamps: Stamps, offset: u32) -> bool {
+    let is_new = stamps.of[offset & 0xFFFF] != stamps.current
+    stamps.of[offset & 0xFFFF] = stamps.current
+    is_new
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Event {
+    priv step: u64
+    pub address: u32
+    /// The instruction's place in the case.
+    pub place: u32
+    priv size: u8
+    /// A bit for each byte that nothing had written before.
+    pub from_start: u8
+}
+
+@repr(C)
+pub struct Events { pub count: u64, pub list: [Event; 0x10_0000] }
+
+@repr(u8)
+@derive(Copy, Eq)
+pub enum TraceMode {
+    Off
+    /// Until the run takes an edge.
+    Until
+    /// Only so many reads.
+    Reads
+}
+
+@repr(C)
+pub struct Trace {
+    priv mode: TraceMode
+    priv edge: u64
+    priv most_reads: u64
+    /// The places of the instructions that ran.
+    priv step_count: u64
+    priv steps: [u32; 0x20_0000]
+    pub reads: Events
+    priv writes: Events
+    pub written: Stamps
+    priv is_cut_short: bool
+    /// How many steps led to the edge; 0 before the run takes it.
+    priv steps_to_edge: u64
+}
+
+/// A byte that a run read from RAM: which of its reads, and which byte of that.
+@derive(Copy)
+pub struct Pin { pub event: u64, pub place: u32, pub byte: u8, pub value: u8 }
+
+/// The inputs that led a run along an edge.
+pub struct Pins {
+    pub cpu: Cpu
+    /// As in `Locations`.
+    pub registers: u64
+    pub flags: u8
+    pub bytes: Vec<Pin>
+}
+
+priv fn start(mut trace: Trace, mode: TraceMode) {
+    trace.mode = mode
+    trace.step_count = 0
+    trace.reads.count = 0
+    trace.writes.count = 0
+    trace.written.clear()
+    trace.is_cut_short = false
+    trace.steps_to_edge = 0
+}
+
+pub fn Trace.start_until(mut trace: Trace, edge: u64) {
+    start(mut trace, .Until)
+    trace.edge = edge
+}
+
+pub fn Trace.start_reads(mut trace: Trace, most: u64) {
+    start(mut trace, .Reads)
+    trace.most_reads = most
+}
+
+pub fn Trace.stop(mut trace: Trace) { trace.mode = .Off }
+
+/// Whether the run took the edge, and all that led to it was recorded.
+pub fn Trace.is_complete(trace: Trace) -> bool { !trace.is_cut_short && trace.steps_to_edge > 0 }
+
+pub fn Trace.step(mut trace: Trace, place: u32, taken: Places) {
+    if trace.mode != .Until { return }
+    if taken.has(trace.edge.to_u32()) {
+        // What comes after decides nothing about the edge.
+        trace.steps_to_edge = trace.step_count
+        trace.mode = .Off
+    } else if trace.step_count < MOST_STEPS {
+        trace.steps[trace.step_count] = place
+        trace.step_count += 1
+    } else {
+        trace.is_cut_short = true
+        trace.mode = .Off
+    }
+}
+
+priv fn last_step(trace: Trace) -> u64 { if trace.step_count == 0 { 0 } else { trace.step_count - 1 } }
+
+pub fn Trace.read(mut trace: Trace, address: u32, size: u8, place: u32) {
+    if trace.mode == .Off { return }
+    let most = if trace.mode == .Reads { std.num.min(trace.most_reads, MOST_EVENTS) } else { MOST_EVENTS }
+    if trace.reads.count >= most {
+        if most == MOST_EVENTS { trace.is_cut_short = true }
+        return
+    }
+    let from_start: u8 = 0
+    if is_ram(address) {
+        for byte in 0u32..size.to_u32() {
+            if !trace.written.has(address.wrapping_add(byte)) { from_start |= 1u8 << byte.to_u8() }
+        }
+    }
+    let step = last_step(trace)
+    trace.reads.list[trace.reads.count] = Event { step, address: address & 0xFF_FFFF, place, size, from_start }
+    trace.reads.count += 1
+}
+
+pub fn Trace.write(mut trace: Trace, address: u32, size: u8, place: u32) {
+    if trace.mode == .Off { return }
+    for byte in 0u32..size.to_u32() { let _ = trace.written.insert(address.wrapping_add(byte)) }
+    if trace.mode != .Until { return }
+    if trace.writes.count >= MOST_EVENTS {
+        trace.is_cut_short = true
+        return
+    }
+    let step = last_step(trace)
+    trace.writes.list[trace.writes.count] = Event { step, address: address & 0xFF_FFFF, place, size, from_start: 0 }
+    trace.writes.count += 1
+}
+
+/// Goes back from the edge and keeps the inputs of every decision on the way: what each needs, what that was
+/// computed from, and so on to the start. A byte of ROM is given by its address, so that is needed instead.
+pub fn Trace.pins(trace: Trace, case: Case, cpu: Cpu, ram: Ram) -> Pins {
+    let slice = Slice {}
+    let step = trace.steps_to_edge
+    while step > 0 {
+        step -= 1
+        slice.step_back(trace, ram, case.insns[trace.steps[step]].effects, step)
+    }
+    slice.pins.reverse()
+    Pins { cpu, registers: slice.registers, flags: slice.flags, bytes: move slice.pins }
+}
+
+@derive(Copy)
+priv struct Span { from: u64 = 0, to: u64 = 0 }
+
+/// The first event that is not of a step before `step`.
+priv fn first_from(events: Events, step: u64) -> u64 {
+    let low: u64 = 0
+    let high = events.count
+    while low < high {
+        let middle = (low + high) / 2
+        if events.list[middle].step < step { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+/// The events of one step.
+priv fn events_of(events: Events, step: u64) -> Span {
+    Span { from: first_from(events, step), to: first_from(events, step + 1) }
+}
+
+/// The events that `which` of an instruction's `expected` accesses stands for.
+priv fn selected(which: u8, expected: u64, events: Span) -> Span {
+    if which == 0 { return Span {} }
+    let nth = which.to_u64()
+    let count = events.to - events.from
+    if which != ALL_ACCESSES && expected == count && nth <= count {
+        Span { from: events.from + nth - 1, to: events.from + nth }
+    } else {
+        events
+    }
+}
+
+/// What the edge needs from the steps before the one looked at.
+priv struct Slice {
+    registers: u64 = 0
+    flags: u8 = 0
+    /// Offsets in RAM.
+    needed: Set<u32> = Set.new()
+    /// Events and bytes of them.
+    pinned: Set<u64> = Set.new()
+    pins: Vec<Pin> = Vec.new()
+}
+
+priv fn offset_in(event: Event, byte: u32) -> u32 { (event.address + byte) & 0xFFFF }
+
+priv fn writes_needed(slice: Slice, trace: Trace, writes: Span) -> bool {
+    for index in writes.from..writes.to {
+        let event = trace.writes.list[index]
+        for byte in 0u32..event.size.to_u32() {
+            if slice.needed.contains(offset_in(event, byte)) { return true }
+        }
+    }
+    false
+}
+
+priv fn Slice.step_back(mut slice: Slice, trace: Trace, ram: Ram, effects: Effects, step: u64) {
+    let reads = events_of(trace.reads, step)
+    let writes = events_of(trace.writes, step)
+    let active: Vec<Step> = []
+    for each in effects.steps {
+        let written = selected(each.sets.memory, effects.writes, writes)
+        if each.sets.registers & slice.registers != 0 || each.sets.flags & slice.flags != 0
+            || writes_needed(slice, trace, written) {
+            active.push(each)
+        }
+    }
+    for each in active {
+        slice.registers &= ~each.sets.registers
+        slice.flags &= ~each.sets.flags
+        let written = selected(each.sets.memory, effects.writes, writes)
+        for index in written.from..written.to {
+            let event = trace.writes.list[index]
+            for byte in 0u32..event.size.to_u32() { let _ = slice.needed.remove(offset_in(event, byte)) }
+        }
+    }
+    for each in active {
+        slice.registers |= each.uses.registers
+        slice.flags |= each.uses.flags
+        let read = selected(each.uses.memory, effects.reads, reads)
+        for index in read.from..read.to {
+            if is_ram(trace.reads.list[index].address) {
+                slice.need_read(trace, ram, index)
+            } else {
+                slice.registers |= effects.address_registers
+            }
+        }
+    }
+    slice.registers |= effects.decides.registers
+    slice.flags |= effects.decides.flags
+}
+
+priv fn Slice.need_read(mut slice: Slice, trace: Trace, ram: Ram, index: u64) {
+    let read = trace.reads.list[index]
+    for byte in 0u32..read.size.to_u32() {
+        let offset = offset_in(read, byte)
+        if read.from_start & (1u8 << byte.to_u8()) == 0 {
+            let _ = slice.needed.insert(offset)
+        } else if slice.pinned.insert(index * 8 + byte.to_u64()) {
+            slice.pins.push(Pin { event: index, place: read.place, byte: byte.to_u8(), value: ram.byte(offset) })
+        }
+    }
+}

@@ -1,0 +1,38 @@
+namespace game
+
+priv const START_TILE_BASE_026E48: u16 = 0x6508
+priv const START_LAYER_026E48: u8 = 4
+priv const START_FRAME_026E48: u8 = 0
+priv const START_ANIMATION_026E48: u16 = 6
+priv const RUNNING_STATE_026E48: u8 = 4
+priv const SCORE_RECORD_026E48: u16 = 1
+priv const START_RISE: u16 = 8
+
+pub fn routine_29c_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026E48)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, ROUTINE_490_SPRITE_SCRIPT)
+    object_slot.TILE_BASE.write(mut m, object, START_TILE_BASE_026E48)
+    object_slot.LAYER.write(mut m, object, START_LAYER_026E48)
+    object_slot.FRAME.write(mut m, object, START_FRAME_026E48)
+    object_slot.ANIMATION.write(mut m, object, START_ANIMATION_026E48)
+    level_object.X_FRACTION.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(70 + 168 + 112 + 112 + 112 + 112 + 112)
+
+    m.sync(0x026F90)?
+    level_object.Y_FRACTION.write(mut m, object, 0)
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    write_byte(mut m, object_slot.STATE.of(object), RUNNING_STATE_026E48)
+    routine_29c_object.SCORE_INDEX.write(mut m, object, SCORE_RECORD_026E48)
+    let y = level_object.Y.read(mut m, object)
+    let risen_y = y.wrapping_sub(START_RISE)
+    level_object.Y.write(mut m, object, risen_y)
+    m.flags_sub(y, START_RISE)
+    routine_29c_object.STATE_FRAMES.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112 + 112 + 112 + 112 + 112 + 112)
+    m.rts()
+}

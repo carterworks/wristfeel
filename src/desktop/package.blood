@@ -1,0 +1,17 @@
+Package {
+    name: "desktop"
+    entry: "desktop.main"
+    deps: [
+        Dep { name: "platform", allow_ffi: true },
+        Dep { name: "native", allow_ffi: true },
+        Dep { name: "window", allow_ffi: true },
+    ]
+    ffi: Ffi {
+        symbols: [
+            "host_*", "m68k_*", "game_*", "z80_*", "SDL_*",
+            "getpid", "getppid", "signal", "raise", "exit", "_exit", "atexit", "write", "clock_gettime",
+            "memcpy", "prctl", "kill", "close_range", "dup", "dup2",
+        ]
+        linux: Link { libs: ["game"] }
+    }
+}

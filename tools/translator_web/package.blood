@@ -1,0 +1,8 @@
+Package {
+    name: "translator_web"
+    deps: [Dep { name: "translator" }]
+    ffi: Ffi {
+        symbols: ["translate_rom", "page_finish_translation"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}

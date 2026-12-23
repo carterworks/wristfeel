@@ -1,0 +1,14 @@
+namespace game
+
+pub fn sound_channel_load_instrument_number(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D2E)?
+
+    let channel = m.cpu.a[5].long()
+    let value = read_byte(mut m, m.cpu.a[4].long())
+    m.cpu.a[4].advance(1)
+    sound_channel.INSTRUMENT.write(mut m, channel, value)
+    m.flags_move(value)
+
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,12 @@
+namespace game
+
+pub fn decompressor_long_word_combine(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C90)?
+    let low_byte = m.cpu.d[6].byte()
+    let high_part = m.cpu.d[2].byte()
+    let combined = low_byte.wrapping_add(high_part)
+    m.cpu.d[2].set_byte(combined)
+    m.flags_add(high_part, low_byte)
+    m.charge(28)
+    m.jump(code.DECOMPRESSOR_LONG_LENGTH_COPY, 0x004C90)
+}

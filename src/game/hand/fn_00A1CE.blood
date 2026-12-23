@@ -1,0 +1,7 @@
+namespace game
+
+pub fn level_script_slot_0_camera_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A1CE)?
+    m.charge(70)
+    m.jump(code.LEVEL_SCRIPT_CAMERA_WAIT_LATCH_TEST, 0x00A1CE)
+}

@@ -1,0 +1,111 @@
+/// A rewrite with its names replaced by the numbers they stand for.
+namespace dev.verify
+
+/// A constant that a rewrite defines.
+pub struct OwnConstant {
+    pub name: str
+    pub line: u64
+    pub value: Vec<Token>
+}
+
+pub struct Rewrite {
+    pub source: Vec<Token>
+    /// With the value of each constant in its place, and of each jump only a target that is computed.
+    pub expanded: Vec<Token>
+    pub constants: Vec<OwnConstant>
+}
+
+/// The numbers that `NAME` and `structure.NAME` stand for, from the text of the names in Blood.
+pub fn numbers_by_name(text: str) -> Map<str, str> {
+    let names: Map<str, str> = []
+    let structure = ""
+    for line in text.lines() {
+        let fields = dev.system.words(line)
+        if fields.len() == 2 { structure = fields[1].replace("game", "").replace(".", "") }
+        if fields.len() < 5 || fields[1] != "const" { continue }
+        let value = fields[fields.len() - 1].clone()
+        if value == "}" { value = fields[fields.len() - 2].clone() }
+        let name = fields[2].replace(":", "")
+        names.insert(if structure.is_empty() { name } else { "$structure.$name" }, value)
+    }
+    names
+}
+
+pub fn Rewrite.read(text: str, names: Map<str, str>) -> Rewrite fails { dev.Failure } {
+    let source = blood_tokens(text)
+    for token in source {
+        if token.kind == .Odd { fail dev.Failure { message: "line ${token.line}: unexpected ${token.text}" } }
+    }
+    let constants: Vec<OwnConstant> = []
+    let code: Vec<Token> = []
+    let start: u64 = 0
+    for end in 0..source.len() {
+        if source[end].text != ";" && end + 1 < source.len() { continue }
+        let item = source.slice(start, end + 1)
+        start = end + 1
+        if reads(item, 0, "priv const") && item.len() > 3 {
+            let line = item[2].line
+            let .Some(equals) = item.find_index({ token => token.text == "=" }) else {
+                fail dev.Failure { message: "line $line: a const without a value" }
+            }
+            let value = item.slice(equals + 1, item.len() - 1)
+            constants.push(OwnConstant { name: item[2].text.clone(), line, value })
+        } else {
+            code.append_cloned(item)
+        }
+    }
+    let expanded = without_jumps(expanded(code, constants, names))
+    Rewrite { source, expanded, constants }
+}
+
+priv fn expanded(tokens: Vec<Token>, constants: Vec<OwnConstant>, names: Map<str, str>) -> Vec<Token> {
+    let result: Vec<Token> = []
+    let at: u64 = 0
+    while at < tokens.len() {
+        let token = tokens[at]
+        let line = token.line
+        let is_member = at > 0 && tokens[at - 1].text == "."
+        let own = constants.find_index({ own => own.name == token.text })
+        if own is .Some(own) && !is_member {
+            result.push(Token { kind: .Mark, text: "(", line })
+            for inner in expanded(constants[own].value, constants, names) {
+                result.push(Token { kind: inner.kind, text: inner.text.clone(), line })
+            }
+            result.push(Token { kind: .Mark, text: ")", line })
+            at += 1
+            continue
+        }
+        let last = at
+        let value = names.lookup(token.text)
+        if value.is_none() && text_at(tokens, at + 1) == "." {
+            value = names.lookup("${token.text}.${text_at(tokens, at + 2)}")
+            last = at + 2
+        }
+        let member = if text_at(tokens, last + 1) == "." { text_at(tokens, last + 2) } else { "" }
+        let is_place = member == "address" || member == "offset"
+        let is_number = member.is_empty() || is_place || member.starts_with("to_")
+        if value is .Some(text) && !is_member && is_number {
+            result.push(Token { kind: .Number, text, line })
+            at = last + (if is_place { 3 } else { 1 })
+        } else {
+            result.push(token.clone())
+            at += 1
+        }
+    }
+    result
+}
+
+priv fn without_jumps(tokens: Vec<Token>) -> Vec<Token> {
+    let kept: Vec<Token> = []
+    let at: u64 = 0
+    for jump in steps(tokens) {
+        if tokens[jump.name].text != "jump" { continue }
+        for place in at..jump.name - 2 { kept.push(tokens[place].clone()) }
+        let target = jump.arguments[0]
+        let is_named = lone_number(tokens, target.start, target.end).is_some() || target.end - target.start == 1
+        if !is_named { for place in target.start..target.end { kept.push(tokens[place].clone()) } }
+        at = jump.arguments[jump.arguments.len() - 1].end + 1
+    }
+    for place in at..tokens.len() { kept.push(tokens[place].clone()) }
+    kept
+}

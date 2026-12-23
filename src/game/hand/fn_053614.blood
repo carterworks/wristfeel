@@ -1,0 +1,92 @@
+namespace game
+
+priv const TARGET_COUNT: u16 = 4
+priv const POINTER_BYTES: u32 = 4
+
+priv fn distance_from(mut m: Machine, own: u16, other: u16) -> u16 {
+    let distance = own.wrapping_sub(other)
+    m.flags_sub(own, other)
+    if own.to_i16() < other.to_i16() {
+        let negated_value = negated(distance)
+        m.flags_sub(0u16, distance)
+        m.charge(56 + 28)
+        return negated_value
+    }
+    m.charge(70)
+    distance
+}
+
+priv fn within_053614(mut m: Machine, distance: u16, own_half: u8, other_half: u8) -> bool {
+    let reach = own_half.wrapping_add(other_half)
+    m.flags_add(own_half, other_half)
+    m.cpu.d[3].set_long(reach.to_u32())
+    m.flags_cmp(reach.to_u16(), distance)
+    reach.to_i16() >= distance.to_i16()
+}
+
+pub fn routine_ec_mark_overlapping_targets(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053614)?
+    m.cpu.d[0].set_long(0)
+    m.flags_move(0u32)
+    m.cpu.a[2].set_long(short_address(ROUTINE_EC_TARGET_OBJECTS))
+    m.charge(28 + 56)
+    while true {
+        m.sync(0x05361A)?
+        let slot = m.cpu.a[2].long()
+        let target = read_long(mut m, slot)
+        m.cpu.a[1].set_long(target)
+        m.cpu.a[2].set_long(slot.wrapping_add(POINTER_BYTES))
+        let pointer = read_long(mut m, slot)
+        m.flags_move(pointer)
+        m.charge(84 + 112)
+        if pointer != 0 {
+            let object = m.cpu.a[0].long()
+            let own_x = level_object.X.read(mut m, object)
+            let own_y = level_object.Y.read(mut m, object)
+            m.charge(56 + 84 + 84 + 84)
+            let target_x = level_object.X.read(mut m, target)
+            let distance_x = distance_from(mut m, own_x, target_x)
+            m.cpu.d[1].set_word(distance_x)
+            m.charge(84)
+            let target_y = level_object.Y.read(mut m, target)
+            let distance_y = distance_from(mut m, own_y, target_y)
+            m.cpu.d[2].set_word(distance_y)
+            m.sync(0x05363A)?
+
+            let object = m.cpu.a[0].long()
+            target = m.cpu.a[1].long()
+            let own_width = object_size_bytes.SIZE_B_HIGH.read(mut m, object)
+            let target_width = object_size_bytes.SIZE_B_HIGH.read(mut m, target)
+            m.charge(28 + 84 + 84 + 28)
+            if !within_053614(mut m, m.cpu.d[1].word(), own_width, target_width) {
+                m.charge(70)
+            } else {
+                let own_height = object_size_bytes.SIZE_B_LOW.read(mut m, object)
+                let target_height = object_size_bytes.SIZE_B_LOW.read(mut m, target)
+                m.charge(56 + 28 + 84 + 84 + 28)
+                if !within_053614(mut m, m.cpu.d[2].word(), own_height, target_height) {
+                    m.charge(70)
+                } else {
+                    let hit_bit: u8 = 1 << (m.cpu.d[0].long() & 7).to_u8()
+                    let hits = ROUTINE_EC_HIT_BITS.read(mut m)
+                    m.cpu.z.set(hits & hit_bit == 0)
+                    ROUTINE_EC_HIT_BITS.write(mut m, hits | hit_bit)
+                    m.charge(56 + 112)
+                }
+            }
+        } else {
+            m.charge(70)
+        }
+        let counted = m.cpu.d[0].word().wrapping_add(1)
+        m.flags_add(m.cpu.d[0].word(), 1)
+        m.cpu.d[0].set_word(counted)
+        m.flags_cmp(counted, TARGET_COUNT)
+        m.charge(28 + 56)
+        if counted.to_i16() >= TARGET_COUNT.to_i16() {
+            m.charge(56 + 112)
+            break
+        }
+        m.charge(70)
+    }
+    m.rts()
+}

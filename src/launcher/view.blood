@@ -1,0 +1,270 @@
+/// The one view of `State`, for a window and for the page.
+namespace launcher
+
+/// Places on the page that the browser fills or reads by itself.
+pub const SLOT_SCREEN: u32 = 1u32
+pub const SLOT_NOTE: u32 = 2u32
+pub const SLOT_KEYS: u32 = 3u32
+pub const SLOT_LINKS: u32 = 4u32
+
+priv const COLUMN: f32 = 600.0
+priv const SCREEN_W: f32 = 320.0
+priv const SCREEN_H: f32 = 224.0
+priv const TARGET: f32 = 44.0
+
+priv fn sky() -> ui.Color { ui.Color.from_rgb(0x0B1030u32, 1.0) }
+priv fn raised() -> ui.Color { ui.Color.from_rgb(0x161D4Au32, 1.0) }
+priv fn line() -> ui.Color { ui.Color.from_rgb(0x4A5596u32, 1.0) }
+priv fn ink() -> ui.Color { ui.Color.from_rgb(0xF2F3FFu32, 1.0) }
+priv fn muted() -> ui.Color { ui.Color.from_rgb(0xAEB6E0u32, 1.0) }
+priv fn yellow() -> ui.Color { ui.Color.from_rgb(0xFFD23Eu32, 1.0) }
+priv fn on_yellow() -> ui.Color { ui.Color.from_rgb(0x1A1503u32, 1.0) }
+priv fn red() -> ui.Color { ui.Color.from_rgb(0xFF9C8Au32, 1.0) }
+
+/// Rows of a five-pointed star, 11 by 11: where a run of squares starts, and how long it is.
+priv const STAR: [(f32, f32, f32); 13] = [
+    (5.0, 0.0, 1.0), (5.0, 1.0, 1.0), (4.0, 2.0, 3.0), (4.0, 3.0, 3.0), (0.0, 4.0, 11.0), (1.0, 5.0, 9.0),
+    (2.0, 6.0, 7.0), (3.0, 7.0, 5.0), (2.0, 8.0, 7.0), (2.0, 9.0, 3.0), (6.0, 9.0, 3.0), (1.0, 10.0, 2.0),
+    (8.0, 10.0, 2.0),
+]
+priv const STAR_SQUARES: f32 = 11.0
+priv const SQUARE: f32 = 3.0
+/// Between the small stars on the way.
+priv const STEP: f32 = 15.0
+
+/// The way to the game: a star that reaches out for the end of it.
+priv fn way(s: State, mut v: ui.View<Msg>, room: f32) {
+    let size = STAR_SQUARES * SQUARE
+    let reached = v.spring("star", s.fraction(), ui.motion.REFLOW) * (room - size)
+    let at = std.f32.round(reached / SQUARE) * SQUARE
+    v.stack("way", ui.Box { h: .Fixed { pt: size } }) { mut v =>
+        let dot = std.f32.ceil((at + size + SQUARE) / STEP) * STEP
+        while dot + SQUARE <= room {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(dot, 5.0 * SQUARE, SQUARE, SQUARE), fill: line() })
+            dot += STEP
+        }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 4.0 * SQUARE, at + 3.0 * SQUARE, 2.0 * SQUARE), fill: yellow() })
+        for (x, y, length) in STAR {
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect.new(at + x * SQUARE, y * SQUARE, length * SQUARE, SQUARE)
+                fill: yellow()
+            })
+        }
+    }
+}
+
+priv fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+    let style = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(color) })
+    v.text_box(key, text, .Fill, .Hug, style)
+}
+
+priv fn button(mut v: ui.View<Msg>, key: str, label: str, main: bool, move msg: Msg) {
+    let style = v.style(ui.Style {
+        font: ui.Font.aligned(15.0, if main { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
+        color: .Some(if main { on_yellow() } else { ink() })
+        bg: .Some(if main { yellow() } else { raised() })
+        hover_bg: .Some(ui.Color.from_rgb(if main { 0xFFDF73u32 } else { 0x212A63u32 }, 1.0))
+        pressed_bg: .Some(ui.Color.from_rgb(if main { 0xE8B920u32 } else { 0x2B3678u32 }, 1.0))
+        border_w: if main { 0.0 } else { 1.0 }
+        border: .Some(line())
+        radius: 8.0
+        pad: ui.Insets.xy(if main { 28.0 } else { 20.0 }, 10.0)
+        focus_for: v.scope_id().child(key)
+    })
+    v.button_box(key, label, .Hug, .Fixed { pt: TARGET }, style, move msg)
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let narrow = v.width() < 560.0
+    let side: f32 = if narrow { 16.0 } else { 40.0 }
+    let width = (v.width() - 2.0 * side).max(1.0)
+    let screen = screen_width(width, s.window_h)
+    let column = if s.playing_here() { screen.max(width.min(COLUMN)) } else { width.min(COLUMN) }
+    let root = v.style(ui.Style { bg: .Some(sky()) })
+    let height: ui.Sizing = if s.place is .Desktop { .Fill } else { .Hug }
+    let outer = ui.Box { w: .Fill, h: height, align: .Center, style: root, pad: ui.Insets.xy(side, if narrow { 32.0 } else { 56.0 }) }
+    v.col("page", outer) { mut v =>
+        v.col("column", ui.Box { w: .Fixed { pt: column }, h: height, gap: 24.0 }) { mut v =>
+            heading(s, mut v, column)
+            match s.stage {
+                .Choosing => choosing(s, mut v)
+                .Working => working(s, mut v)
+                .Failed => failed(s, mut v)
+                .Ready => ready(s, mut v)
+                .Playing => playing(s, mut v, screen)
+            }
+            if s.stage is .Ready || s.playing_here() || s.place is .Browser { keys(s, mut v) }
+            if s.place is .Browser {
+                v.col("foot", ui.Box {}) { mut v =>
+                    words(mut v, "own", "Nothing on this page comes from the ROM.", 14.0, ui.FACE_REGULAR, muted())
+                    v.surface("links", SLOT_LINKS, .Fill, .Fixed { pt: TARGET })
+                }
+            }
+        }
+    }
+}
+
+priv fn State.playing_here(s: State) -> bool { s.stage is .Playing && s.place is .Browser }
+
+/// Where there is room, the game's picture is enlarged by a whole number, so that its squares stay equal.
+priv fn screen_width(room: f32, window_h: f32) -> f32 {
+    if room < 2.0 * SCREEN_W { return room }
+    let times = (room / SCREEN_W).min(window_h * 0.72 / SCREEN_H)
+    SCREEN_W * std.f32.floor(times).max(1.0)
+}
+
+priv fn heading(s: State, mut v: ui.View<Msg>, room: f32) {
+    if s.playing_here() { return }
+    let (title, lead) = match (s.place, s.stage) {
+        (.Desktop, .Choosing) => (
+            "Build Ristar from your own ROM",
+            "You need your own dump of Ristar (USA, Europe). It stays on this computer.",
+        )
+        (.Browser, .Choosing) => (
+            "Ristar, in your browser",
+            "Bring your own ROM of Ristar (USA, Europe). It is translated on this page, stays in this browser and is never uploaded.",
+        )
+        (.Desktop, .Working) => ("Building the game", "The first build takes a minute or two.")
+        (.Browser, .Working) => ("Getting the game ready", "")
+        (_, .Failed) => ("The game could not be built", "")
+        (.Desktop, .Ready) => ("Ristar is ready", "")
+        (.Browser, .Ready) => ("Ristar is ready", "Your ROM and the translated game are saved in this browser.")
+        (_, .Playing) => ("Ristar is running", "It plays in its own window. Ctrl+Q closes it.")
+    }
+    way(s, mut v, room)
+    v.col("heading", ui.Box { gap: 12.0 }) { mut v =>
+        words(mut v, "title", title, if v.width() < 560.0 { 26.0 } else { 32.0 }, ui.FACE_BOLD, ink())
+        if !lead.is_empty() { words(mut v, "lead", lead, 16.0, ui.FACE_REGULAR, muted()) }
+    }
+}
+
+priv fn note(s: State, mut v: ui.View<Msg>) {
+    if s.note.is_empty() { return }
+    v.stack("note", ui.Box {}) { mut v =>
+        v.surface("slot", SLOT_NOTE, .Fill, .Fill)
+        words(mut v, "text", s.note, 15.0, ui.FACE_REGULAR, if s.wrong { red() } else { muted() })
+    }
+}
+
+priv fn choosing(s: State, mut v: ui.View<Msg>) {
+    if s.place is .Browser {
+        v.col("file", ui.Box { gap: 12.0 }) { mut v =>
+            button(mut v, "choose", "Choose the ROM file", true, .Browse)
+            words(mut v, "drop", "Or drop it anywhere on this page.", 15.0, ui.FACE_REGULAR, muted())
+            note(s, mut v)
+        }
+        return
+    }
+    v.col("file", ui.Box { gap: 8.0 }) { mut v =>
+        words(mut v, "label", "Path of the ROM file", 14.0, ui.FACE_MEDIUM, ink())
+        v.row("line", ui.Box { gap: 8.0 }) { mut v =>
+            let style = v.style(ui.Style {
+                font: ui.Font.sized(15.0, ui.FACE_REGULAR)
+                // An empty field shows its label.
+                color: .Some(if s.path.is_empty() { muted() } else { ink() })
+                bg: .Some(raised())
+                border_w: 1.0
+                border: .Some(if s.wrong { red() } else { line() })
+                radius: 8.0
+                pad: ui.Insets.xy(12.0, 10.0)
+            })
+            v.field("path", "Path of the ROM file", s.path, ui.FieldSpec { w: .Fill, h: .Fixed { pt: TARGET }, style }) { move path => .Typed(move path) }
+            button(mut v, "browse", "Browse…", false, .Browse)
+        }
+        note(s, mut v)
+    }
+    button(mut v, "build", "Build the game", true, .Start)
+    v.key(.Enter, ui.Mods {}, .Start)
+}
+
+priv fn working(s: State, mut v: ui.View<Msg>) {
+    v.col("steps", ui.Box { gap: 10.0 }) { mut v =>
+        let steps = steps(s.place)
+        for i in 0u64..steps.len() {
+            if steps[i].is_empty() { continue }
+            v.row_at("step", i, ui.Box { gap: 12.0, align: .Baseline }) { mut v =>
+                let now = i == s.step
+                let color = if now { yellow() } else if i < s.step { ink() } else { muted() }
+                let mark = if i < s.step { "Done" } else if now { "Now" } else { "Next" }
+                words_in(mut v, "mark", mark, 48.0, 14.0, ui.FACE_REGULAR, if now { yellow() } else { muted() })
+                words(mut v, "name", steps[i], 16.0, if now { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, color)
+                if now && s.of > 0 {
+                    words_in(mut v, "count", "${s.done} of ${s.of}", 72.0, 15.0, ui.FACE_REGULAR, ink())
+                }
+                if now { words_in(mut v, "clock", clock(s.elapsed_s), 48.0, 15.0, ui.FACE_TABULAR_MONO, muted()) }
+            }
+        }
+    }
+    note(s, mut v)
+    if s.place is .Desktop { button(mut v, "cancel", "Cancel", false, .Cancel) }
+}
+
+priv fn words_in(mut v: ui.View<Msg>, key: str, text: str, w: f32, size: f32, face: u8, color: ui.Color) {
+    let style = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(color) })
+    v.text_box(key, text, .Fixed { pt: w }, .Hug, style)
+}
+
+priv fn failed(s: State, mut v: ui.View<Msg>) {
+    note(s, mut v)
+    if !s.output.is_empty() {
+        let paper = v.style(ui.Style { bg: .Some(raised()), radius: 8.0, pad: ui.Insets.xy(16.0, 12.0) })
+        v.scroll("output", ui.Box { h: .Fill, style: paper }) { mut v =>
+            words(mut v, "text", s.output, 13.0, ui.FACE_MONO, ink())
+        }
+    }
+    button(mut v, "again", "Try again", true, .Start)
+}
+
+priv fn ready(s: State, mut v: ui.View<Msg>) {
+    note(s, mut v)
+    let actions = ui.Box { gap: 12.0 }
+    if v.width() < 360.0 {
+        v.col("actions", actions) { mut v => choices(s, mut v) }
+    } else {
+        v.row("actions", actions) { mut v => choices(s, mut v) }
+    }
+}
+
+priv fn choices(s: State, mut v: ui.View<Msg>) {
+    button(mut v, "play", "Play", true, .Play)
+    if s.place is .Browser { button(mut v, "forget", "Delete the saved ROM", false, .Forget) }
+}
+
+priv fn playing(s: State, mut v: ui.View<Msg>, screen: f32) {
+    if s.place is .Desktop { return }
+    v.surface("screen", SLOT_SCREEN, .Fixed { pt: screen }, .Fixed { pt: screen * SCREEN_H / SCREEN_W })
+    v.row("bar", ui.Box { w: .Fixed { pt: screen }, gap: 12.0, align: .Center }) { mut v =>
+        words(mut v, "rate", s.frame_rate, 15.0, ui.FACE_TABULAR_MONO, muted())
+        button(mut v, "fullscreen", "Fullscreen", false, .Fullscreen)
+        button(mut v, "stop", "Stop", false, .Stop)
+    }
+    note(s, mut v)
+}
+
+priv const KEYS: [(str, str, str); 6] = [
+    ("Move", "Arrow keys", "D-pad or stick"),
+    ("A", "A or Z", "X"),
+    ("B", "S or X", "A"),
+    ("C", "D or C", "B"),
+    ("Start", "Return", "Start"),
+    ("Fullscreen", "F11 or Alt+Return", ""),
+]
+
+priv fn keys(s: State, mut v: ui.View<Msg>) {
+    v.stack("keys", ui.Box { pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.surface("slot", SLOT_KEYS, .Fill, .Fill)
+        v.col("rows", ui.Box { gap: 6.0 }) { mut v =>
+            row(mut v, 0u64, ("Button", "Key", "Gamepad"), muted())
+            for i in 0u64..KEYS.len() { row(mut v, i + 1, KEYS[i], ink()) }
+            row(mut v, KEYS.len() + 1, ("Stop", if s.place is .Browser { "Escape" } else { "Ctrl+Q" }, ""), ink())
+        }
+    }
+}
+
+priv fn row(mut v: ui.View<Msg>, i: u64, cells: (str, str, str), color: ui.Color) {
+    v.row_at("key", i, ui.Box { gap: 12.0 }) { mut v =>
+        words_in(mut v, "button", cells.0, 84.0, 14.0, ui.FACE_MEDIUM, color)
+        words_in(mut v, "key", cells.1, if v.width() < 560.0 { 136.0 } else { 184.0 }, 14.0, ui.FACE_REGULAR, muted())
+        words(mut v, "pad", cells.2, 14.0, ui.FACE_REGULAR, muted())
+    }
+}

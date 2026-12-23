@@ -1,0 +1,19 @@
+namespace game
+
+pub fn decompressor_save_context(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C24)?
+
+    let context = DECOMPRESSOR_SAVED_CONTEXT
+    decompressor_context.SR.write(mut m, context, m.status())
+    decompressor_context.PC.write(mut m, context, code.DECOMPRESSOR_RESUME)
+    decompressor_context.A0.write(mut m, context, m.cpu.a[0].long())
+    decompressor_context.A1.write(mut m, context, m.cpu.a[1].long())
+    decompressor_context.A2.write(mut m, context, m.cpu.a[2].long())
+    // The movem.l of three registers ends 112 + 168 + 168 clocks in, where the reference's refresh may move on.
+    m.refresh_skip(112 + 168 + 168)
+    DECOMPRESSOR_SAVE_FLAG.write(mut m, 1)
+    m.flags_move(1u8)
+
+    m.charge(112 + 168 + 84 + 168 + 112 + 112)
+    m.rts()
+}

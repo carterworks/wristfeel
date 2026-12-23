@@ -1,0 +1,19 @@
+namespace game
+
+priv const NEXT_SUBSTATE_02DED0: u8 = 4
+
+pub fn object_set_velocity_from_handler_row(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02DED0)?
+
+    let object = m.cpu.a[0].long()
+    let row = m.cpu.a[2].long()
+    let argument_a = handler_with_arguments_row.ARGUMENT_A.read(mut m, row)
+    object_slot.VELOCITY_X.write(mut m, object, argument_a)
+    let argument_b = handler_with_arguments_row.ARGUMENT_B.read(mut m, row)
+    object_slot.VELOCITY_Y.write(mut m, object, argument_b)
+    level_object.SUBSTATE.write(mut m, object, NEXT_SUBSTATE_02DED0)
+    m.flags_move(NEXT_SUBSTATE_02DED0)
+
+    m.charge(140 + 140 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,17 @@
+namespace game
+
+priv const LENGTH_BITS: i32 = 3
+
+pub fn decompressor_long_offset_extract(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C96)?
+    let word = m.cpu.d[2].long()
+    let distance = (word.to_i32() >> LENGTH_BITS).to_u32()
+    m.cpu.d[2].set_long(distance)
+    m.flags_move(distance)
+    // asr: X and C take the last bit shifted out.
+    let is_carried = word >> 2 & 1 != 0
+    m.cpu.x.set(is_carried)
+    m.cpu.c.set(is_carried)
+    m.charge(56 + 42)
+    m.jump(code.DECOMPRESSOR_LONG_LENGTH_EXTRACT, 0x004C96)
+}

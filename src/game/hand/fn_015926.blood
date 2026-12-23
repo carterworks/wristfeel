@@ -1,0 +1,65 @@
+namespace game
+
+priv const ANGLE_ROUNDING_015926: u8 = 0x10
+priv const ANGLE_TO_DIRECTION_SHIFT: u8 = 5
+priv const AIRBORNE_BIT_015926: u8 = 0x02
+priv const MIRROR_BIT_015926: u8 = 0x80
+priv const FACING_BIT_015926: u8 = 0x01
+
+priv fn set_bit(mut m: Machine, address: u32, mask: u8) needs { Game } {
+    let old = read_byte(mut m, address)
+    write_byte(mut m, address, old | mask)
+    m.cpu.z.set(old & mask == 0)
+}
+
+priv fn clear_bit(mut m: Machine, address: u32, mask: u8) needs { Game } {
+    let old = read_byte(mut m, address)
+    write_byte(mut m, address, old & ~mask)
+    m.cpu.z.set(old & mask == 0)
+}
+
+pub fn player_set_animation_by_move_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x015926)?
+
+    let player = m.cpu.a[0].long()
+    let rounded_angle = player_object_layout.MOVE_ANGLE.read(mut m, player).wrapping_add(ANGLE_ROUNDING_015926)
+    let direction = (rounded_angle >> ANGLE_TO_DIRECTION_SHIFT).to_u16()
+    let entry_offset = (direction + direction).to_u32()
+    m.cpu.d[0].set_long(entry_offset)
+    m.flags_add(direction, direction)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.cpu.z.set(motion_flags & AIRBORNE_BIT_015926 == 0)
+    m.charge(28 + 84 + 56 + 112 + 28 + 84 + 112)
+    if motion_flags & AIRBORNE_BIT_015926 != 0 {
+        m.cpu.a[1].set_long(PLAYER_AIR_ANIMATION_BY_MOVE_ANGLE_TABLE)
+        m.charge(56 + 84)
+    } else {
+        m.cpu.a[1].set_long(PLAYER_ANIMATION_BY_MOVE_ANGLE_TABLE)
+        m.charge(70)
+    }
+
+    m.sync(0x015948)?
+
+    let pair_cursor = m.cpu.a[1].long().wrapping_add(entry_offset)
+    let animation = read_byte(mut m, pair_cursor)
+    player_object_layout.ANIMATION_ID.write(mut m, player, animation.to_u16())
+    pair_cursor = pair_cursor.wrapping_add(1)
+    let facing = read_byte(mut m, pair_cursor)
+    m.cpu.d[1].set_long(facing.to_u32())
+    m.flags_move(facing)
+    m.charge(28 + 98 + 84 + 98)
+    if facing == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    if facing.to_i8() < 0 {
+        set_bit(mut m, object_slot.FLAGS.of(player), MIRROR_BIT_015926)
+        set_bit(mut m, player_object_layout.MOTION_FLAGS.of(player), FACING_BIT_015926)
+        m.charge(84 + 70 + 140 + 140 + 112)
+    } else {
+        clear_bit(mut m, object_slot.FLAGS.of(player), MIRROR_BIT_015926)
+        clear_bit(mut m, player_object_layout.MOTION_FLAGS.of(player), FACING_BIT_015926)
+        m.charge(84 + 56 + 140 + 140 + 70 + 112)
+    }
+    m.rts()
+}

@@ -1,0 +1,12 @@
+namespace game
+
+pub fn trademark_text_show(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05AB2A)?
+
+    LEVEL_SPAWN_STATE.write(mut m, 0)
+    m.flags_move(0u8)
+    m.cpu.a[4].set_long(TRADEMARK_TEXT_DESCRIPTOR)
+
+    m.charge(112 + 56 + 70)
+    m.jump(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x05AB34)
+}

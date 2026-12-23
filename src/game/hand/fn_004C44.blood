@@ -1,0 +1,12 @@
+namespace game
+
+pub fn decompressor_literal_copy(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C44)?
+    let literal = read_byte(mut m, m.cpu.a[0].long())
+    m.cpu.a[0].advance(1)
+    write_byte(mut m, m.cpu.a[1].long(), literal)
+    m.cpu.a[1].advance(1)
+    m.flags_move(literal)
+    m.charge(84)
+    m.jump(code.DECOMPRESSOR_COMMAND_BIT_COUNT, 0x004C44)
+}

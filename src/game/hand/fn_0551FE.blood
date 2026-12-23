@@ -1,0 +1,7 @@
+namespace game
+
+pub fn level_graphics_offset_spans_decompress(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0551FE)?
+    m.charge(84)
+    m.jump(code.DECOMPRESSOR_TILE_SPANS, 0x0551FE)
+}

@@ -1,0 +1,108 @@
+/// How long the work of each frame took, and which part of it was slow.
+namespace native
+
+pub const FRAME_BUDGET_MS: f64 = platform.clock.FRAME_MCLK.to_f64() * 1000.0 / platform.mixer.MASTER_CLOCK.to_f64()
+priv const THREAD_CLOCK: i32 = 3
+
+/// The processor time of the thread beside the time of day tells a busy frame from one in which the game was not
+/// running, because another program had the processor or a call blocked.
+@derive(Copy)
+struct Moment {
+    wall_ms: f64
+    cpu_ms: f64
+}
+
+pub fn wall_ms() -> f64 needs { std.sys.Clock } { std.sys.Clock.now().to_f64() / 1e6 }
+
+priv fn moment() -> Moment needs { std.sys.Clock, System } {
+    let time = ThreadTime {}
+    let _ = System.clock(THREAD_CLOCK, mut time)
+    Moment { wall_ms: wall_ms(), cpu_ms: time.seconds.to_f64() * 1000.0 + time.nanoseconds.to_f64() / 1e6 }
+}
+
+pub struct FrameTimes {
+    /// The first frame also loads the game, so it is not timed.
+    started: Option<Moment> = .None
+    write_ms: f64 = 0.0
+    frames: u32 = 0
+    slow_frames: u32 = 0
+    dropped_submits: u32 = 0
+    writes: u32 = 0
+    longest_frame: u32 = 0
+    work_ms: f64 = 0.0
+    longest_frame_ms: f64 = 0.0
+    longest_write_ms: f64 = 0.0
+}
+
+pub fn FrameTimes.note_write(mut times: FrameTimes, took_ms: f64) {
+    times.write_ms += took_ms
+    times.writes += 1
+    times.longest_write_ms = std.num.max(times.longest_write_ms, took_ms)
+}
+
+/// The work of a frame runs from the end of one wait for the sound device to the start of the next.
+pub fn FrameTimes.start_work(mut times: FrameTimes) needs { std.sys.Clock, System } { times.started = .Some(moment()) }
+
+/// With `decimals` digits after the point.
+priv fn fixed(number: f64, decimals: u64) -> str { std.text.fmt_f64_fixed(number, decimals) }
+
+/// Returns what the log should say about the frame.
+pub fn FrameTimes.finish_work(mut times: FrameTimes, frame: u32, notes: FrameNotes) -> str
+    needs { std.sys.Clock, System } {
+    let .Some(started) = times.started else { return "" }
+    let now = moment()
+    let work_ms = now.wall_ms - started.wall_ms
+    let queue = "${notes.queued_before} -> ${notes.queued_after}"
+    let lines = ""
+    if notes.audio_refills > 0 { lines.push("frame $frame audio refill: the device ran dry; queue $queue\n") }
+    if work_ms > FRAME_BUDGET_MS {
+        times.slow_frames += 1
+        let parts = describe_parts(work_ms, now.cpu_ms - started.cpu_ms, times.write_ms, notes)
+        lines.push("frame $frame over budget: ${fixed(work_ms, 2)} ms, $parts; audio queue $queue\n")
+    }
+    times.frames += 1
+    times.work_ms += work_ms
+    times.dropped_submits += notes.audio_dropped
+    if work_ms > times.longest_frame_ms {
+        times.longest_frame_ms = work_ms
+        times.longest_frame = frame
+    }
+    times.write_ms = 0.0
+    lines
+}
+
+pub fn FrameTimes.totals(times: FrameTimes, refills: u32) -> str {
+    let mean = times.work_ms / std.num.max(times.frames, 1).to_f64()
+    let longest = "longest ${fixed(times.longest_frame_ms, 2)} ms at frame ${times.longest_frame}"
+    let counted = "# totals: ${times.frames} frames timed, $refills audio refill(s)"
+    let slow = "${times.slow_frames} frame(s) over budget ($longest), mean frame work ${fixed(mean, 2)} ms"
+    let dropped = "${times.dropped_submits} audio submit(s) dropped on a full queue"
+    "$counted, $slow, $dropped, ${times.writes} session write(s) (longest ${fixed(times.longest_write_ms, 3)} ms)"
+}
+
+/// The time outside the measured calls, less the time the thread did not run, is the game's own work. A measured call
+/// that blocks keeps its time.
+priv fn describe_parts(work_ms: f64, cpu_ms: f64, write: f64, notes: FrameNotes) -> str {
+    let picture = notes.present_ms
+    let events = notes.events_ms
+    let outside_calls = work_ms - (write + picture + events)
+    let idle = std.num.min(std.num.max(outside_calls - cpu_ms, 0.0), std.num.max(outside_calls, 0.0))
+    let game_work = outside_calls - idle
+    let slowest = "game work"
+    let longest = game_work
+    let others: [(str, f64); 4] = [
+        ("not running (another program had the CPU)", idle),
+        ("session write", write),
+        ("picture rebuild", picture),
+        ("window event burst", events),
+    ]
+    for (name, took) in others {
+        if took > longest {
+            slowest = name.clone()
+            longest = took
+        }
+    }
+    let own = "game ${fixed(game_work, 2)}, not running ${fixed(idle, 2)}, session write ${fixed(write, 3)}"
+    let calls = "picture ${fixed(picture, 2)}, events ${fixed(events, 2)} in ${notes.events}"
+    "mostly $slowest ($own, $calls)"
+}

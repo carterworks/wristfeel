@@ -1,0 +1,27 @@
+namespace game
+
+priv const STATE_STEP_057F7E: u8 = 4
+priv const DISMISS_057F7E: u8 = 0xFF
+priv const DISMISS_FRAMES_057F7E: u16 = 0x14
+
+pub fn level_scene_object_wait_dismiss_flag(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057F7E)?
+
+    let dismiss = LEVEL_SCENE_DISMISS_FLAG.read(mut m)
+    if dismiss.to_i8() >= 0 {
+        m.flags_move(dismiss)
+        m.charge(70 + 84 + 56 + 112)
+        return m.rts()
+    }
+
+    let object = m.cpu.a[0].long()
+    let state = read_byte(mut m, object_slot.STATE.of(object))
+    write_byte(mut m, object_slot.STATE.of(object), state.wrapping_add(STATE_STEP_057F7E))
+    LEVEL_SCENE_DISMISS_FLAG.write(mut m, DISMISS_057F7E)
+    timed_object_layout.COUNTDOWN.write(mut m, object, DISMISS_FRAMES_057F7E)
+    m.flags_move(DISMISS_FRAMES_057F7E)
+    // X survives from the state addq: the moves after it leave X alone.
+    m.cpu.x.set(state.to_u16() + STATE_STEP_057F7E.to_u16() > 0xFF)
+    m.charge(70 + 84 + 70 + 112 + 112 + 112 + 112)
+    m.rts()
+}

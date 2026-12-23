@@ -1,0 +1,17 @@
+namespace game
+
+pub fn scene_level_script_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A136)?
+
+    let scene = SCENE_ID.read(mut m).to_u16()
+    let entry_offset = (scene + scene).to_u32()
+    m.cpu.d[0].set_long(entry_offset)
+    m.flags_add(scene, scene)
+
+    let handler_offset = sign_extended(read_word(mut m, SCENE_LEVEL_SCRIPT_OFFSET_TABLE + entry_offset))
+    let handler = SCENE_LEVEL_SCRIPT_OFFSET_TABLE.wrapping_add(handler_offset)
+    m.cpu.a[1].set_long(handler)
+
+    m.charge(28 + 84 + 28 + 84 + 126 + 56)
+    m.jump(handler, 0x00A148)
+}

@@ -1,0 +1,178 @@
+/// The functions and the macro that every translated function uses.
+namespace translator
+
+const INSN: str = "INSN"
+
+/// How long a refresh of the memory is put off for, in master clocks.
+priv const REFRESH_INTERVAL: i64 = 128 * CLOCKS
+
+const RAM_START: u32 = 0xE0_0000
+const DEVICES_START: u32 = 0xA0_0000
+const ROM_END: u32 = 0x40_0000
+
+priv const BUS_MASK: u32 = 0xFF_FFFF
+
+/// The part of an address that the bus has.
+fn on_bus(address: code.Expr) -> code.Expr { address.and(code.bits(BUS_MASK)) }
+
+/// The start of every instruction.
+priv fn start_of_instruction(mut body: code.Body, cpu: code.Expr, pc: code.Expr, cost: code.Expr) {
+    body.add_to(cpu.field(CYCLES), cpu.field(PENDING))
+    body.set(cpu.field(PENDING), code.int(0))
+    body.open()
+    body.leave()
+    let leave = body.close()
+    let is_due = cpu.field(CYCLES).ge(cpu.field(CYCLE_END))
+    body.when(is_due.both(SYNC.call([cpu.clone(), pc.clone()])), leave)
+    body.set(cpu.field(INSN_PC), pc)
+    body.set(cpu.field(PENDING), cost)
+}
+
+fn start_instruction(mut body: code.Body, pc: i64, cost: i64) {
+    let args = [cpu_pointer(), literal(pc), code.int(cost)]
+    body.open()
+    start_of_instruction(mut body, args[0], args[1], args[2])
+    let statements = body.close()
+    body.expand(INSN, args, statements)
+}
+
+priv fn instruction_macro() -> str {
+    let declaration = code.Declaration { name: INSN, params: [CPU_POINTER, .Int(.U32), .Int(.I32)] }
+    let body = code.Body.new(declaration, .Inline, ["c_", "pc_", "cost_"])
+    start_of_instruction(mut body, body.param(0), body.param(1), body.param(2))
+    body.finish().c_macro()
+}
+
+/// What needs only the processor.
+priv fn status_functions() -> Vec<code.Function> { [get_sr(), refresh_skip_function(), slot_popped()] }
+
+/// As src/platform/bus.blood has it.
+priv fn memory_functions() -> Vec<code.Function> { [read8(), read16(), read32(), write8(), write16(), write32()] }
+
+priv fn get_sr() -> code.Function {
+    let body = code.Body.new(GET_SR, .Inline, ["c"])
+    let sr = cpu(SUPERVISOR).shl(code.int(13)).or(cpu(INTERRUPT_MASK).shl(code.int(8)))
+    sr = sr.or(cpu(EXTEND).shl(code.int(4))).or(cpu(NEGATIVE).shl(code.int(3))).or(cpu(ZERO).shl(code.int(2)))
+    body.leave_with(sr.or(cpu(OVERFLOW).shl(code.int(1))).or(cpu(CARRY)))
+    body.finish()
+}
+
+priv fn refresh_skip_function() -> code.Function {
+    let body = code.Body.new(REFRESH_SKIP, .Inline, ["c", "busy_mclk"])
+    body.open()
+    body.add_to(cpu(REFRESH_DEADLINE), code.int(REFRESH_INTERVAL))
+    let skip = body.close()
+    body.when(cpu(CYCLES).add(body.param(1)).ge(cpu(REFRESH_DEADLINE)), skip)
+    body.finish()
+}
+
+priv fn slot_popped() -> code.Function {
+    let body = code.Body.new(SLOT_POPPED, .Inline, ["c", "slot"])
+    body.leave_with(on_bus(address_register(7)).gt(on_bus(body.param(1))))
+    body.finish()
+}
+
+/// A function that reads or writes memory. The bus does not have the highest byte of an address.
+priv fn bus_function(declaration: code.Declaration, params: [str]) -> code.Body {
+    let body = code.Body.new(declaration, .Inline, params)
+    body.keep_bits(body.param(0), code.int(BUS_MASK.to_i64()))
+    body
+}
+
+fn leave_if(mut body: code.Body, condition: code.Expr, value: code.Expr) {
+    body.open()
+    body.leave_with(value)
+    let leave = body.close()
+    body.when(condition, leave)
+}
+
+priv fn start_of(area: u32) -> code.Expr { code.int(area.to_i64()) }
+
+/// The byte in RAM that `addr` and what follows it repeat.
+priv fn ram_at(addr: code.Expr) -> code.Expr { ram(addr.and(code.int(0xFFFF))) }
+
+priv fn io_cpu() -> code.Expr { machine(MACHINE_CPU).address() }
+
+priv fn read8() -> code.Function {
+    let body = bus_function(READ8, ["addr"])
+    let addr = body.param(0)
+    let rom = code.object(MACHINE_NAME).element(ROM, addr)
+    leave_if(mut body, addr.lt(start_of(ROM_END)), addr.lt(machine(ROM_SIZE)).choose(rom, code.int(0xFF)))
+    leave_if(mut body, addr.ge(start_of(RAM_START)), ram_at(addr))
+    leave_if(mut body, addr.ge(start_of(DEVICES_START)), IO_READ8.call([io_cpu(), addr]))
+    body.leave_with(code.int(0xFF))
+    body.finish()
+}
+
+/// Two bytes as a word.
+priv fn word(high: code.Expr, low: code.Expr) -> code.Expr { high.shl(code.int(8)).or(low) }
+
+priv fn read16() -> code.Function {
+    let body = bus_function(READ16, ["addr"])
+    let addr = body.param(0)
+    let next = addr.add(code.int(1))
+    leave_if(mut body, addr.ge(start_of(RAM_START)), word(ram_at(addr), ram_at(next)))
+    leave_if(mut body, addr.lt(start_of(ROM_END)), word(READ8.call([addr.clone()]), READ8.call([next])))
+    leave_if(mut body, addr.lt(start_of(DEVICES_START)), code.int(0xFFFF))
+    body.leave_with(IO_READ16.call([io_cpu(), addr]))
+    body.finish()
+}
+
+priv fn read32() -> code.Function {
+    let body = code.Body.new(READ32, .Inline, ["addr"])
+    let addr = body.param(0)
+    let high = READ16.call([addr.clone()]).to(.U32).shl(code.int(16))
+    body.leave_with(high.or(READ16.call([addr.add(code.int(2))])))
+    body.finish()
+}
+
+/// Runs `in_ram` for an address in RAM and `device` for one of a device.
+priv fn write_where(
+    mut body: code.Body,
+    addr: code.Expr,
+    move in_ram: Vec<code.Stmt>,
+    move device: Vec<code.Stmt>,
+) {
+    body.open()
+    body.when(addr.ge(start_of(DEVICES_START)), device)
+    let elsewhere = body.close()
+    body.when_else(addr.ge(start_of(RAM_START)), in_ram, elsewhere)
+}
+
+priv fn write8() -> code.Function {
+    let body = bus_function(WRITE8, ["addr", "value"])
+    let addr = body.param(0)
+    let value = body.param(1)
+    body.open()
+    body.set(ram_at(addr), value)
+    let in_ram = body.close()
+    body.open()
+    body.run(IO_WRITE8.call([io_cpu(), addr.clone(), value]))
+    let device = body.close()
+    write_where(mut body, addr, in_ram, device)
+    body.finish()
+}
+
+priv fn write16() -> code.Function {
+    let body = bus_function(WRITE16, ["addr", "value"])
+    let addr = body.param(0)
+    let value = body.param(1)
+    body.open()
+    body.set(ram_at(addr), value.shr(code.int(8)))
+    body.set(ram_at(addr.add(code.int(1))), value)
+    let in_ram = body.close()
+    body.open()
+    body.run(IO_WRITE16.call([io_cpu(), addr.clone(), value]))
+    let device = body.close()
+    write_where(mut body, addr, in_ram, device)
+    body.finish()
+}
+
+priv fn write32() -> code.Function {
+    let body = code.Body.new(WRITE32, .Inline, ["addr", "value"])
+    let addr = body.param(0)
+    let value = body.param(1)
+    body.run(WRITE16.call([addr.clone(), value.shr(code.int(16))]))
+    body.run(WRITE16.call([addr.add(code.int(2)), value]))
+    body.finish()
+}

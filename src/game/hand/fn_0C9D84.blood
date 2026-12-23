@@ -1,0 +1,25 @@
+namespace game
+
+pub fn sound_channel_load_pal_duration(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D84)?
+
+    let pal = IS_PAL.read(mut m)
+    m.flags_move(pal)
+
+    if pal == 0 {
+        m.cpu.a[4].advance(1)
+        m.charge(70 + 112 + 84 + 112 + 112)
+        return m.rts()
+    }
+
+    let channel = m.cpu.a[5].long()
+    let byte = read_byte(mut m, m.cpu.a[4].long())
+    sound_channel.DURATION.write(mut m, channel, byte)
+    let duration = read_byte(mut m, m.cpu.a[4].long())
+    m.cpu.a[4].advance(1)
+    sound_channel.DURATION_RELOAD.write(mut m, channel, duration)
+    m.flags_move(duration)
+
+    m.charge(70 + 112 + 70 + 112 + 112 + 112)
+    m.rts()
+}

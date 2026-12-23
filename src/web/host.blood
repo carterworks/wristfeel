@@ -1,0 +1,86 @@
+/// The browser page as the host of the game.
+namespace web
+
+priv const EXIT_QUIT: i32 = 0
+priv const EXIT_TRAP: i32 = 3
+priv const TICKS_PER_SECOND: u64 = 1_000_000
+
+/// What the page asked for, in a box whose handle the console carries.
+priv struct Run {
+    /// The run ends after so many frames; 0 is no limit.
+    frame_limit: u32
+    /// Prints the checksums of the last frame, which the page's tests read.
+    prints_checksums: bool
+    /// Plays the buttons instead of the player.
+    movie: Option<platform.Movie> = .None
+    /// None for a run that waits for no clock.
+    pace: Option<platform.pacing.Pace> = .None
+}
+
+/// Where the translated code keeps the console.
+pub extern service Console {
+    /// How much room there is for the console.
+    fn machine_bytes() -> u32 = "m68k_machine_bytes"
+}
+
+priv fn now() -> u64 needs { Page } { (Page.milliseconds() * 1000.0).to_u64() }
+
+/// Starts the game in the console, which must be zero. It ends in `Page.exit`. An empty `movie` is none.
+@export("start_game")
+pub fn start_game(
+    mut m: game.Machine, rom: [u8], movie: [u8], frame_limit: u32, prints_checksums: i32, is_paced: i32,
+)
+    needs { Page, Console, game.Game, platform.Host, platform.m68k.Code, platform.ForTheGame } {
+    assert std.mem.size_of<game.Machine>() <= Console.machine_bytes().to_u64()
+    platform.offer_to_game()
+    m.rom_size = std.num.min(rom.len(), game.ROM_SPACE.to_u64()).to_u32()
+    for place in 0..m.rom_size { m.rom[place] = rom[place] }
+    m.program = std.hot.box_new(Run {
+        frame_limit
+        prints_checksums: prints_checksums != 0
+        movie: if movie.is_empty() { .None } else { .Some(platform.Movie.parse(movie)) }
+        pace: if is_paced == 0 { .None } else { .Some(platform.pacing.Pace.starting(now(), TICKS_PER_SECOND)) }
+    })
+    m.prepare()
+    m.reset()
+    platform.m68k.start(mut m)
+}
+
+@c_fn("host_buttons")
+pub fn buttons(mut m: game.Machine, player: u32) -> u32 needs { Page } {
+    if player != 0 { return 0 }
+    let run = std.hot.box_take<Run>(m.program)
+    let buttons = if run.movie is .Some(movie) { movie.buttons(m.frames_done) } else { Page.buttons() }
+    std.hot.box_put(m.program, run)
+    buttons
+}
+
+priv fn wait_for_next_frame(mut run: Run) needs { Page } {
+    let .Some(pace) = run.pace else { return }
+    if Page.wait_while_hidden() != 0 { pace = platform.pacing.Pace.starting(now(), TICKS_PER_SECOND) }
+    let queued = Page.queued_sound()
+    pace.end_frame(now(), if queued < 0 { .None } else { .Some(queued.to_u32()) })
+    run.pace = .Some(pace)
+    while pace.milliseconds_left(now()) is .Some(milliseconds) { Page.sleep(milliseconds) }
+}
+
+@c_fn("host_finish_frame")
+pub fn finish_frame(mut m: game.Machine) needs { Page } {
+    m.vdp.picture.blank_margins()
+    Page.play(m.board.samples[..m.board.sample_count])
+    Page.present(m.vdp.picture.frame, m.frames_done)
+    let run = std.hot.box_take<Run>(m.program)
+    wait_for_next_frame(mut run)
+    let is_over = run.frame_limit > 0 && m.frames_done + 1 >= run.frame_limit
+    let prints_checksums = run.prints_checksums
+    std.hot.box_put(m.program, run)
+    if !is_over && Page.wants_to_quit() == 0 { return }
+    if prints_checksums { Page.print(platform.hashes.line(m)) }
+    Page.exit(EXIT_QUIT)
+}
+
+@c_fn("host_stop")
+pub fn stop(mut _m: game.Machine, line: [u8]) needs { Page } {
+    Page.print_error(line)
+    Page.exit(EXIT_TRAP)
+}

@@ -1,0 +1,38 @@
+namespace game
+
+priv const SEGMENT_OFFSET_MASK: u16 = 0x3F
+priv const ODD_SEGMENT_BIT: u16 = 0x40
+priv const SEGMENT_SIZE: u8 = 0x40
+priv const SEGMENT_SHIFT: u16 = 6
+priv const SEGMENT_INDEX_MASK: u16 = 7
+
+pub fn angle_split_segment(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05453C)?
+
+    let angle = m.cpu.d[0].word()
+    let offset = angle & SEGMENT_OFFSET_MASK
+    m.charge(28 + 56 + 70)
+
+    if angle & ODD_SEGMENT_BIT != 0 {
+        let negated_value = negated(offset)
+        let low = negated_value.to_u8()
+        let mirrored_low = low.wrapping_add(SEGMENT_SIZE)
+        offset = negated_value & 0xFF00 | mirrored_low.to_u16()
+        // X keeps the carry of the byte add: the moves and masks after it leave X alone.
+        m.cpu.x.set(mirrored_low < low)
+        m.charge(56 + 28 + 56)
+    } else {
+        m.charge(70)
+    }
+
+    let segment = angle >> SEGMENT_SHIFT & SEGMENT_INDEX_MASK
+    let code = read_byte(mut m, ANGLE_SEGMENT_CODE_TABLE + segment.to_u32())
+
+    m.cpu.d[1].set_word(offset)
+    m.cpu.d[2].set_word(code.to_u16())
+    m.cpu.a[3].set_long(ANGLE_SEGMENT_CODE_TABLE)
+    m.flags_move(code)
+
+    m.charge(28 + 42 + 84 + 56 + 56 + 98 + 112)
+    m.rts()
+}

@@ -1,0 +1,22 @@
+namespace game
+
+priv const LIMIT_X_MIN_BASE_012C06: u16 = 0x1488
+priv const LIMIT_X_MIN_RAISED_012C06: u16 = 0x14C8
+priv const PLAYER_Y_SPLIT_012C06: u16 = 0x0300
+
+pub fn gameplay_b_set_object_limit_x_min_1488_by_player_y(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012C06)?
+
+    OBJECT_LIMIT_X_MIN.write(mut m, LIMIT_X_MIN_BASE_012C06)
+    let player_y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+
+    if player_y.to_i16() >= PLAYER_Y_SPLIT_012C06.to_i16() {
+        m.flags_cmp(player_y, PLAYER_Y_SPLIT_012C06)
+        m.charge(70 + 112 + 112 + 70 + 112)
+    } else {
+        OBJECT_LIMIT_X_MIN.write(mut m, LIMIT_X_MIN_RAISED_012C06)
+        m.flags_move(LIMIT_X_MIN_RAISED_012C06)
+        m.charge(70 + 112 + 112 + 56 + 112 + 112)
+    }
+    m.rts()
+}

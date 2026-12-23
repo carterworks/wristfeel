@@ -1,0 +1,37 @@
+namespace game
+
+priv const WALK_PHASE_BIT: u8 = 0x80
+priv const PHASE_FRAME_MASK_024DF2: u16 = 0x7F
+priv const VELOCITY_CHOICE_MASK: u16 = 3
+
+pub fn walk_or_stand_by_frame_counter(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x024DF2)?
+
+    let frame_low = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+    let standing = frame_low & WALK_PHASE_BIT == 0
+    if standing {
+        object_slot.VELOCITY_X.write(mut m, m.cpu.a[0].long(), 0)
+        m.flags_move(0u16)
+        m.charge(112 + 56 + 112 + 112)
+        return m.rts()
+    }
+
+    let phase_frame = FRAME_COUNTER.read(mut m) & PHASE_FRAME_MASK_024DF2
+    m.cpu.d[0].set_word(phase_frame)
+    m.flags_move(phase_frame)
+    m.charge(112 + 70 + 84 + 56)
+    if phase_frame != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+
+    let choice = read_word(mut m, RANDOM_VALUE.address) & VELOCITY_CHOICE_MASK
+    let table_offset = choice + choice
+    m.cpu.d[0].set_word(table_offset)
+    m.cpu.x.set(false)
+    let velocity = read_word(mut m, RANDOM_WALK_VELOCITY_X_TABLE + table_offset.to_u32())
+    object_slot.VELOCITY_X.write(mut m, m.cpu.a[0].long(), velocity)
+    m.flags_move(velocity)
+    m.charge(56 + 84 + 56 + 28 + 154 + 112)
+    m.rts()
+}

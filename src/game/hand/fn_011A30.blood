@@ -1,0 +1,85 @@
+namespace game
+
+priv const PAUSED_BIT: u8 = 0x40
+priv const MOVING_UP_BIT: u8 = 0x80
+priv const MODE_BITS: u8 = 0xC0
+priv const PAUSE_COUNT_BITS: u8 = 0x3F
+priv const FRAME_SKIP_BIT: u8 = 0x02
+priv const MOVE_STEP: u32 = 0x0000_C000
+priv const TOP_LIMIT_011A30: u16 = 0x100
+priv const BOTTOM_LIMIT: u16 = 0x200
+
+pub fn scene_3_moving_y_bounce(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011A30)?
+
+    let flags = LEVEL_SCRIPT_FLAGS.read(mut m)
+    if flags & PAUSED_BIT != 0 {
+        let mode = flags & MODE_BITS
+        let count = flags & PAUSE_COUNT_BITS
+        m.flags_move(count)
+        m.charge(112 + 70 + 84 + 28 + 56 + 56 + 112)
+        let frame_low = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
+        if frame_low & FRAME_SKIP_BIT != 0 {
+            m.charge(70)
+        } else {
+            let counted = count.wrapping_sub(1)
+            m.flags_sub(count, 1)
+            count = counted
+            m.charge(56 + 28)
+            if counted != 0 {
+                m.charge(70)
+            } else {
+                mode &= ~PAUSED_BIT
+                m.charge(56 + 84)
+            }
+        }
+        let updated = count | mode
+        m.cpu.d[1].set_byte(mode)
+        m.cpu.d[0].set_byte(updated)
+        LEVEL_SCRIPT_FLAGS.write(mut m, updated)
+        m.flags_move(updated)
+        m.charge(28 + 84 + 112)
+        return m.rts()
+    }
+
+    m.cpu.d[3].set_long(MOVE_STEP)
+    m.charge(112 + 56 + 84 + 112)
+    if flags & MOVING_UP_BIT != 0 {
+        m.cpu.d[3].set_long(negated(MOVE_STEP))
+        m.flags_sub(0u32, MOVE_STEP)
+        m.charge(56 + 42)
+    } else {
+        m.flags_move(MOVE_STEP)
+        m.cpu.z.set(true)
+        m.charge(70)
+    }
+
+    m.sync(0x011A48)?
+    let position = SCENE_3_MOVING_Y_FIXED.read(mut m)
+    let moved = position.wrapping_add(m.cpu.d[3].long())
+    SCENE_3_MOVING_Y_FIXED.write(mut m, moved)
+    m.flags_add(position, m.cpu.d[3].long())
+    let y = read_word(mut m, SCENE_3_MOVING_Y_FIXED.address)
+    m.cpu.d[0].set_word(y)
+    write_word(mut m, GAMEPLAY_SHARED_VALUE.address, y)
+    m.flags_cmp(y, TOP_LIMIT_011A30)
+    m.charge(168 + 84 + 84 + 56)
+    if y.to_i16() >= TOP_LIMIT_011A30.to_i16() {
+        m.flags_cmp(y, BOTTOM_LIMIT)
+        m.charge(56 + 56)
+        if y.to_i16() <= BOTTOM_LIMIT.to_i16() {
+            m.charge(56 + 112)
+            return m.rts()
+        }
+    }
+    m.charge(70)
+    let turned = LEVEL_SCRIPT_FLAGS.read(mut m) ^ MOVING_UP_BIT | PAUSED_BIT | PAUSE_COUNT_BITS
+    let level_script_flags = LEVEL_SCRIPT_FLAGS.read(mut m) ^ MOVING_UP_BIT
+    LEVEL_SCRIPT_FLAGS.write(mut m, level_script_flags)
+    let new_level_script_flags = LEVEL_SCRIPT_FLAGS.read(mut m) | PAUSED_BIT
+    LEVEL_SCRIPT_FLAGS.write(mut m, new_level_script_flags)
+    LEVEL_SCRIPT_FLAGS.write(mut m, turned)
+    m.flags_move(turned)
+    m.charge(140 + 140 + 140 + 112)
+    m.rts()
+}

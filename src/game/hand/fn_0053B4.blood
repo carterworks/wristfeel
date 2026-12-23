@@ -1,0 +1,29 @@
+namespace game
+
+pub fn object_free(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0053B4)?
+
+    let object = m.cpu.a[0].long()
+    let free_head = object_list_heads_layout.FREE.of(OBJECT_LIST_HEADS)
+    let next = object_slot.NEXT.read(mut m, object)
+    m.cpu.d[0].set_word(next)
+    m.charge(84)
+    if next == 0 {
+        m.charge(70)
+    } else {
+        m.cpu.a[6].set_long(sign_extended(next))
+        let previous = object_slot.PREVIOUS.read(mut m, object)
+        object_slot.PREVIOUS.write(mut m, m.cpu.a[6].long(), previous)
+        m.charge(56 + 28 + 140)
+    }
+    let new_previous = sign_extended(object_slot.PREVIOUS.read(mut m, object))
+    m.cpu.a[5].set_long(new_previous)
+    let new_next = object_slot.NEXT.read(mut m, object)
+    object_slot.NEXT.write(mut m, m.cpu.a[5].long(), new_next)
+    let word = read_word(mut m, free_head)
+    object_slot.NEXT.write(mut m, object, word)
+    write_word(mut m, free_head, object.to_u16())
+    m.flags_move(object.to_u16())
+    m.charge(84 + 140 + 140 + 84 + 112)
+    m.rts()
+}

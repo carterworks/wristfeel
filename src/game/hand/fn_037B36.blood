@@ -1,0 +1,34 @@
+namespace game
+
+priv const FOLLOWER_ROUTINE_STEP: u16 = 8
+priv const MIRRORED_037B36: u16 = 1
+priv const BOTH_SIGNALS_037B36: u16 = 0x0101
+
+pub fn follower_pair_attach_to_leader(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x037B36)?
+
+    let leader = m.cpu.a[0].long()
+    let leader_routine = object_slot.ROUTINE.read(mut m, leader)
+    let follower_routine = leader_routine.wrapping_add(FOLLOWER_ROUTINE_STEP)
+    m.cpu.d[0].set_word(follower_routine)
+
+    // movea.w: the link words become sign-extended addresses.
+    let first = sign_extended(object_slot.NEXT.read(mut m, leader))
+    object_slot.ROUTINE.write(mut m, first, follower_routine)
+    follower_object.LEADER.write(mut m, first, leader.to_u16())
+    follower_object.OFFSET_NEGATE.write(mut m, first, 0)
+    object_slot.SIGNAL_FLAGS.write(mut m, first, BOTH_SIGNALS_037B36)
+
+    let second = sign_extended(object_slot.NEXT.read(mut m, first))
+    object_slot.ROUTINE.write(mut m, second, follower_routine)
+    follower_object.LEADER.write(mut m, second, leader.to_u16())
+    follower_object.OFFSET_NEGATE.write(mut m, second, MIRRORED_037B36)
+    object_slot.SIGNAL_FLAGS.write(mut m, second, BOTH_SIGNALS_037B36)
+    m.cpu.a[1].set_long(second)
+
+    // X comes from the addq; the moves after it leave X alone.
+    m.flags_add(leader_routine, FOLLOWER_ROUTINE_STEP)
+    m.flags_move(BOTH_SIGNALS_037B36)
+    m.charge(56 + 28 + 84 + 56 + 84 + 112 + 112 + 84 + 56 + 84 + 112 + 112 + 112)
+    m.rts()
+}

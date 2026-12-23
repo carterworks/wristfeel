@@ -1,0 +1,32 @@
+namespace game
+
+priv const FLAGS_BIT_3: u8 = 0x08
+priv const MIRROR_BIT_05DB64: u8 = 0x80
+priv const TILE_BASE_05DB64: u16 = 0x6680
+priv const LAYER_05DB64: u8 = 3
+priv const ANIMATION: u16 = 8
+priv const FIRST_FRAME_05DB64: u8 = 0
+
+pub fn level_object_slot_46_init_sprite(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05DB64)?
+
+    let object = m.cpu.a[6].long()
+    object_slot.SCRIPT.write(mut m, object, LEVEL_OBJECT_SLOT_46_SPRITE_SCRIPT)
+    let new_flags = object_slot.FLAGS.read(mut m, object) | FLAGS_BIT_3
+    object_slot.FLAGS.write(mut m, object, new_flags)
+    object_slot.TILE_BASE.write(mut m, object, TILE_BASE_05DB64)
+    object_slot.LAYER.write(mut m, object, LAYER_05DB64)
+    object_slot.ANIMATION.write(mut m, object, ANIMATION)
+    object_slot.FRAME.write(mut m, object, FIRST_FRAME_05DB64)
+    let record = m.cpu.a[0].word()
+    object_slot.SPRITE_RECORD.write(mut m, object, record)
+    m.flags_move(record)
+
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | MIRROR_BIT_05DB64)
+    // Z is the bit test of the last bset, made before bit 7 is set.
+    m.cpu.z.set(flags & MIRROR_BIT_05DB64 == 0)
+
+    m.charge(168 + 140 + 112 + 112 + 112 + 112 + 84 + 140 + 112)
+    m.rts()
+}

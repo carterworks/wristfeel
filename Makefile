@@ -4,7 +4,6 @@ endif
 
 ROM := rom/ristar.md
 GEN := build/gen
-CARGO := build/cargo/release
 JOBS ?= 4
 .DEFAULT_GOAL := build
 .SECONDARY:
@@ -12,32 +11,44 @@ MAKEFLAGS += --no-print-directory
 .DELETE_ON_ERROR:
 
 # The generated file list exists only after translation, so linking is a second make.
-.PHONY: build decomp all link-build link-decomp link-all
-build decomp all: $(GEN)/.stamp build/gen-decomp/.stamp
+.PHONY: build decomp headless all link-build link-decomp link-headless link-all
+build decomp headless all: $(GEN)/.stamp build/gen-decomp/.stamp
 	@$(MAKE) -j$(JOBS) link-$@
 
 # ---- translation ----
-RUST_SOURCES := $(shell find translator tools -name '*.rs' -o -name '*.toml') translator/Cargo.lock
+blood_sources = $(shell find $(1) -type f -name '*.blood' -not -path '*/.blood/*') $(wildcard $(firstword $(subst /, ,$(1)))/package.lock)
 DB := $(wildcard db/*.txt db/z80/*) src/game/replacements.txt
+TRANSLATE := build/ristar-translator
+DEV := build/ristar-dev
+# Blood checks the whole workspace, so these are there before any program in it is built.
+NAMES := src/game/generated/names.blood src/game/generated/functions.blood
+export BLOOD_JOBS ?= $(JOBS)
+# A second build in the same workspace would cancel the first.
+BLOOD := flock $(CURDIR)/build/.blood-lock blood
+# On a machine that has not built this before, the packages of the lock file are not there yet.
+FETCH := $(BLOOD) pkg fetch >/dev/null
+BLOOD_BUILD := $(BLOOD) build
 
-$(CARGO)/.stamp: $(RUST_SOURCES)
-	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-translator -p ristar-dev
-	@touch $@
+$(TRANSLATE): $(call blood_sources,tools/translator tools/code) tools/workspace.blood
+	@mkdir -p $(@D)
+	cd tools && $(FETCH) && $(BLOOD_BUILD) translator.main -o ../$@
+
+$(DEV): $(call blood_sources,tools) tools/workspace.blood
+	@mkdir -p $(@D)
+	cd tools && $(FETCH) && $(BLOOD_BUILD) dev.main -o ../$@
 
 $(ROM):
 	$(error copy your own dump of Ristar (USA, Europe) to $(ROM))
 
-TRANSLATE := $(CARGO)/ristar-translator
-DEV := $(CARGO)/ristar-dev
-$(GEN)/names.rs: $(CARGO)/.stamp $(wildcard db/names/*.txt)
+src/game/generated/names.blood: $(DEV) $(wildcard db/names/*.txt)
+src/game/generated/functions.blood: $(DEV) src/game/replacements.txt db/names/functions.txt
+# An unchanged file keeps its age, so that the games are not built again. The checks run several makes at once,
+# so each writes a file of its own first.
+src/game/generated/%.blood:
 	@mkdir -p $(@D)
-	$(DEV) names > $@
+	$(DEV) $* > $@.$$$$ && if cmp -s $@.$$$$ $@; then rm $@.$$$$; else mv $@.$$$$ $@; fi
 
-$(GEN)/functions.rs: $(CARGO)/.stamp src/game/replacements.txt db/names/functions.txt
-	@mkdir -p $(@D)
-	$(DEV) functions > $@
-
-$(GEN)/.stamp: $(CARGO)/.stamp $(DB) $(ROM)
+$(GEN)/.stamp: $(TRANSLATE) $(DB) $(ROM)
 	cd rom && sha1sum -c --quiet SHA1SUMS
 	@mkdir -p $(GEN)/z80
 	$(TRANSLATE) exact $(ROM) $(GEN)
@@ -50,31 +61,13 @@ build/gen-decomp/.stamp: $(GEN)/.stamp
 
 # ---- native binaries ----
 CC := clang
-PLATFORM_SOURCES := $(wildcard src/platform/*.rs) src/platform/Cargo.toml translator/Cargo.toml translator/Cargo.lock Makefile
-# Each holds all the Rust of its program.
-DESKTOP := $(CARGO)/libristar_desktop.a
-HEADLESS := $(CARGO)/libristar_headless.a
-WINDOW_TEST := $(CARGO)/libristar_window_test.a
-DECOMP_DESKTOP := $(CARGO)/libristar_decomp_desktop.a
-DECOMP_HEADLESS := $(CARGO)/libristar_decomp_headless.a
-HAND := $(wildcard src/game/hand/*.rs)
-GAME_SOURCES := $(HAND) $(wildcard src/game/*.rs) src/game/Cargo.toml $(GEN)/names.rs $(GEN)/functions.rs
-
-$(DESKTOP) $(HEADLESS) $(WINDOW_TEST) &: $(PLATFORM_SOURCES) $(wildcard src/window/* src/desktop/* src/headless/* tests/sdl/*.rs tests/sdl/Cargo.toml)
-	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-desktop -p ristar-headless -p ristar-window-test
-	@touch $(DESKTOP) $(HEADLESS) $(WINDOW_TEST)
-
-# After the others, because cargo locks out a second cargo and both would build the platform.
-$(DECOMP_DESKTOP) $(DECOMP_HEADLESS) &: $(DESKTOP) $(HEADLESS) $(GAME_SOURCES) $(wildcard src/decomp-desktop/* src/decomp-headless/*)
-	cd translator && cargo build --release --locked -j$(JOBS) -p ristar-decomp-desktop -p ristar-decomp-headless
-	@touch $(DECOMP_DESKTOP) $(DECOMP_HEADLESS)
-
-GAME_CFLAGS := -O2 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
+# The game's own code is a small part of each frame: with -O2 a frame takes 5% less time, but the build two minutes more.
+GAME_CFLAGS := -O0 -g -Wall -Wextra -Wno-unused-label -Wno-unused-variable \
   -Wno-unused-but-set-variable -I$(GEN)
 objects = $(patsubst %.c,build/obj/%.o,$(1))
 
-EXACT := $(call objects,$(wildcard $(GEN)/gen_*.c) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c)
-DECOMP := $(call objects,$(wildcard build/gen-decomp/gen_*.c) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c)
+EXACT := $(call objects,$(wildcard $(GEN)/*.c) $(GEN)/z80/z80_driver.c)
+DECOMP := $(call objects,$(filter-out %/defer_set.c,$(wildcard build/gen-decomp/*.c)) $(GEN)/z80/z80_driver.c $(GEN)/defer_set.c)
 # The original code, but interruptible only where the hand-written functions are: what they must equal.
 REFERENCE := $(filter-out %/defer_set.o,$(EXACT)) build/obj/build/gen-decomp/defer_set.o
 
@@ -85,121 +78,157 @@ build/obj/%.o: %.c Makefile
 	@echo CC $<
 	@$(CC) $(GAME_CFLAGS) -MMD -MP -c $< -o $@
 
-build/ristar: $(EXACT) $(DESKTOP)
-build/ristar-headless: $(EXACT) $(HEADLESS)
-build/ristar-decomp: $(DECOMP) $(DECOMP_DESKTOP)
-build/ristar-decomp-headless: $(DECOMP) $(DECOMP_HEADLESS)
-build/ristar-reference: $(REFERENCE) $(HEADLESS)
-build/tests/ristar-sdl: $(EXACT) $(WINDOW_TEST)
-build/ristar build/ristar-decomp build/tests/ristar-sdl: LIBS = $(shell pkg-config --libs sdl2)
-build/tests/ristar-sdl: LIBS += -Wl,--wrap=SDL_SetWindowFullscreen
-build/ristar build/ristar-headless build/ristar-decomp build/ristar-decomp-headless build/ristar-reference build/tests/ristar-sdl:
+build/lib/exact/libgame.a: $(EXACT)
+build/lib/decomp/libgame.a: $(DECOMP)
+build/lib/reference/libgame.a: $(REFERENCE)
+build/lib/%/libgame.a:
 	@mkdir -p $(@D)
-	@echo LINK $@
-	@$(CC) -g $(filter %.o,$^) $(filter %.a,$^) $(LIBS) -lm -o $@
+	@rm -f $@
+	@llvm-ar rcs $@ $^
+
+PROGRAMS := $(addprefix build/,ristar ristar-headless ristar-reference ristar-decomp ristar-decomp-headless tests/ristar-sdl)
+build/ristar: ENTRY := desktop
+build/ristar-headless build/ristar-reference: ENTRY := headless
+build/ristar-decomp: ENTRY := decomp_desktop
+build/ristar-decomp-headless: ENTRY := decomp_headless
+build/tests/ristar-sdl: ENTRY := window_test
+build/ristar build/ristar-headless build/tests/ristar-sdl: build/lib/exact/libgame.a
+build/ristar-reference: build/lib/reference/libgame.a
+build/ristar-decomp build/ristar-decomp-headless: build/lib/decomp/libgame.a \
+  $(call blood_sources,src/game src/decomp_headless src/decomp_desktop) $(NAMES)
+
+# Blood does not notice a changed libgame.a, so the old program goes first.
+$(PROGRAMS): $(call blood_sources,src/platform src/native src/window src/headless src/desktop src/window_test) src/workspace.blood | $(NAMES)
+	@mkdir -p $(@D)
+	@rm -f $@
+	cd src && $(FETCH) && LIBRARY_PATH=$(CURDIR)/$(dir $(filter %/libgame.a,$^)) $(BLOOD_BUILD) $(ENTRY).main -o ../$@
 
 link-build: build/ristar build/ristar-headless
 link-decomp: build/ristar-decomp build/ristar-decomp-headless
+link-headless: $(addprefix build/,ristar-headless ristar-decomp-headless ristar-reference)
 link-all: link-build link-decomp build/ristar-reference
+
+# Shows the way from a ROM to the game: takes the file, runs `make build` and starts what comes out.
+LAUNCHER := build/ristar-launcher
+$(LAUNCHER): $(call blood_sources,src/launcher src/launcher_desktop) src/workspace.blood src/package.lock | $(NAMES)
+	@mkdir -p $(@D)
+	cd src && $(FETCH) && $(BLOOD_BUILD) launcher_desktop.main -o ../$@
 
 -include $(shell find build/obj -name '*.d' 2>/dev/null)
 
 # ---- web page (build/site): built without the ROM ----
 SITE := build/site
 SITE_FILES := $(addprefix $(SITE)/,$(notdir $(wildcard web/*)))
-WASM_CARGO := build/cargo/wasm32-unknown-unknown/release
-# The remapped prefixes keep the builder's home directory out of the published files.
-CARGO_WASM = cd translator && CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="\
-  --remap-path-prefix=$(or $(CARGO_HOME),$(HOME)/.cargo)=/cargo --remap-path-prefix=$(CURDIR)=/ristar" \
-  cargo build --release --locked -j$(JOBS) --lib --target wasm32-unknown-unknown
+# What Blood's `ui.web` needs beside the program.
+TOOLKIT := $(BLOOD_PKG_OFFICIAL_REPO)/pkg/ui/web/js
+TOOLKIT_FILES := $(addprefix $(SITE)/ui/,abi.js editor.js host.js render.js trap.js window.js)
+WASM_BUILD := $(BLOOD_BUILD) --emit cdylib --target wasm32-unknown-unknown
 
 .PHONY: web-site web-serve
-web-site: $(SITE_FILES) $(SITE)/ristar-platform.wasm $(SITE)/version.js $(SITE)/licenses.txt
+web-site: $(SITE_FILES) $(SITE)/launcher.wasm $(TOOLKIT_FILES) \
+  $(addprefix $(SITE)/ristar-,platform.wasm translator.wasm database.txt) $(SITE)/version.js $(SITE)/licenses.txt
 
 web-serve: web-site
 	$(DEV) serve
 
-# The game module is loaded into the platform's table and calls memcmp.
-$(SITE)/ristar-platform.wasm: $(PLATFORM_SOURCES)
+# Without SIMD the page plays a tenth faster: V8 is slow at the mixer's 64-bit products in vectors.
+$(SITE)/ristar-platform.wasm: $(call blood_sources,src/web src/platform) src/workspace.blood src/web/link.sh | $(NAMES)
 	@mkdir -p $(@D)
-	$(subst cargo build,cargo rustc,$(CARGO_WASM)) -p ristar-platform --crate-type cdylib -- \
-	  -C link-args="--export-table --growable-table --export=memcmp"
-	cp $(WASM_CARGO)/ristar_platform.wasm $@
+	cd src && $(FETCH) && BLOOD_WASM_LD=$(CURDIR)/src/web/link.sh BLOOD_CPU=-mno-simd128 $(WASM_BUILD) web -o ../$@
 
-$(SITE)/ristar-translator.wasm: $(RUST_SOURCES) $(DB)
+$(SITE)/ristar-translator.wasm: $(call blood_sources,tools/translator_web tools/translator tools/code) tools/workspace.blood
 	@mkdir -p $(@D)
-	$(CARGO_WASM) -p ristar-translator
-	cp $(WASM_CARGO)/ristar_translator.wasm $@
+	cd tools && $(FETCH) && $(WASM_BUILD) translator_web -o ../$@
 
-$(SITE)/version.js: $(SITE)/ristar-translator.wasm
-	printf 'self.RISTAR_TRANSLATOR_ID = "%s";\n' "$$(sha256sum $< | cut -c1-16)" > $@
+# Each file's name and text, both ended by a zero.
+$(SITE)/ristar-database.txt: $(DB)
+	@mkdir -p $(@D)
+	for file in $^; do printf '%s\0' $$file; cat $$file; printf '\0'; done > $@
 
-$(SITE)/licenses.txt: $(CARGO)/.stamp
+$(SITE)/version.js: $(SITE)/ristar-translator.wasm $(SITE)/ristar-database.txt
+	printf 'self.RISTAR_TRANSLATOR_ID = "%s";\n' "$$(cat $^ | sha256sum | cut -c1-16)" > $@
+
+$(SITE)/licenses.txt: $(DEV)
 	@mkdir -p $(@D)
 	$(DEV) notices > $@
+
+$(SITE)/launcher.wasm: $(call blood_sources,src/launcher src/launcher_web) src/workspace.blood src/package.lock | $(NAMES)
+	@mkdir -p $(@D)
+	cd src && $(FETCH) && $(WASM_BUILD) launcher_web.open_surface -o ../$@
+
+$(TOOLKIT_FILES): $(SITE)/ui/%: $(TOOLKIT)/%
+	@mkdir -p $(@D)
+	install -m644 $< $@
 
 $(SITE_FILES): $(SITE)/%: web/%
 	@mkdir -p $(@D)
 	cp $< $@
 
 # ---- checks ----
-.PHONY: test lint lint-rust lint-text format test-movies test-sdl test-web rom-leaks movies-record verify next sync-points trap-to-db clean
+.PHONY: test lint lint-blood lint-text test-blood test-movies test-speed test-sdl test-web rom-leaks movies-record speed-record verify next sync-points trap-to-db clean
 test:
 	@$(MAKE) all web-site
-	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-movies rom-leaks
+	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target lint test-blood test-movies test-speed rom-leaks
 # These two play in real time, so nothing heavy may run beside them.
 	@timeout 20m $(MAKE) -k -j$(JOBS) --output-sync=target test-sdl test-web
 	@echo "PASS: test"
 
 # ALL=1 replays every movie instead of the short ones.
-test-movies: all
+test-movies: headless
 	$(DEV) movies $(if $(ALL),--all)
 
 # Only for a new movie: what the exact build plays never changes.
 movies-record: build
 	$(DEV) movies --record
 
+test-speed: build
+	$(DEV) speed
+
+# After a change that is worth more work for each frame, or a new compiler.
+speed-record: build
+	$(DEV) speed --record
+
 # Needs no ROM: GitHub runs it on every pull request.
 lint:
-	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-rust lint-text
+	@$(MAKE) -k -j$(JOBS) --output-sync=target lint-blood lint-text
 
-lint-rust: $(GEN)/names.rs $(GEN)/functions.rs
-	rustfmt --edition 2024 --check $(HAND)
-	cd translator && cargo fmt --all --check && cargo clippy --release --locked --workspace -- -D warnings && \
-	  cargo clippy --release --locked -p ristar-platform --target wasm32-unknown-unknown -- -D warnings
+lint-blood: $(NAMES)
+	cd tools && $(FETCH) && $(BLOOD) check && $(BLOOD) lint
+	cd src && $(FETCH) && $(BLOOD) check && $(BLOOD) lint
 
-lint-text: $(CARGO)/.stamp
+test-blood: $(NAMES)
+	cd tools && $(FETCH) && $(BLOOD) test
+	cd src && $(FETCH) && $(BLOOD) test
+
+lint-text: $(DEV)
 	ast-grep test -c tests/ast-grep/sgconfig.yml --skip-snapshot-tests
 	ast-grep scan -c tests/ast-grep/sgconfig.yml --report-style short src tests web
+	$(DEV) hand-rules
 	$(DEV) limits
-
-format:
-	cd translator && cargo fmt --all
-	rustfmt --edition 2024 $(HAND)
 
 test-sdl: all
 	@$(MAKE) build/tests/ristar-sdl
-	tests/sdl/check.sh
+	$(DEV) test-sdl
 
 test-web: build web-site
-	tests/web/check.sh
+	$(DEV) test-web
 
 rom-leaks: web-site
 	$(DEV) rom-leaks
 
 # FN="ADDR ..." or FN=all; without it, the hand-written files git sees as changed.
-verify: $(GEN)/.stamp $(GEN)/names.rs
+verify: $(DEV) $(ROM)
 	$(DEV) verify $(if $(STATES),--states $(STATES)) $(FN)
 
-next: $(CARGO)/.stamp
+next: $(DEV) $(ROM)
 	$(DEV) next $(or $(LIMIT),20)
 
-sync-points: $(CARGO)/.stamp
+sync-points: $(DEV) $(ROM)
 	$(DEV) sync-points $(FN)
 
 # REPORT is the file the game wrote when it stopped at a trap.
-trap-to-db: $(CARGO)/.stamp
+trap-to-db: $(DEV)
 	$(DEV) trap-to-db $(REPORT)
 
 clean:
-	rm -rf build
+	rm -rf build src/game/generated

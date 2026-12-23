@@ -1,0 +1,248 @@
+/// The launcher in a window: it takes the ROM, runs the build of the game and starts it.
+namespace launcher_desktop
+
+const TITLE: str = "Ristar"
+const WIDTH: f32 = 680.0
+const HEIGHT: f32 = 620.0
+const ROM: str = "rom/ristar.md"
+const LOG: str = "build/launcher.log"
+const DIALOG_TITLE: str = "Choose the ROM of Ristar"
+const WRITE_INSTEAD: str = "Write the path of the ROM in the field instead."
+const NO_DIALOG: str = "This desktop has no portal that could show a file dialog. $WRITE_INSTEAD"
+const POLL_MS: i64 = 100
+
+@derive(Copy, Eq)
+enum Work { Build, Play }
+
+/// What the launcher uses besides its window.
+layer Machine = { std.sys.Host, ui.desktop.Host, Bus, Helper }
+
+struct Desk {
+    shown: launcher.State
+    work: Option<Work> = .None
+    dialog: Option<Portal> = .None
+    output: Vec<u8> = []
+    /// How much of the output has been followed.
+    read: u64 = 0u64
+    since_ns: u64 = 0u64
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, Bus, Helper.Live } { start() }
+}
+
+fn start() -> u8 needs { Machine, ui.WindowHost } {
+    if !is_there("./dev") {
+        std.sys.Stdio.eprintln("ristar-launcher: start it in the folder that holds the source code of the game")
+        return 1u8
+    }
+    let window = open_window()
+    if !window.is_open() {
+        std.sys.Stdio.eprintln("ristar-launcher: no window can be opened here. Copy your ROM to $ROM and run ./play instead")
+        return 1u8
+    }
+    defer window.close()
+    let desk = Desk { shown: opening() }
+    let scene = ui.Scene.new<launcher.Msg>(WIDTH, HEIGHT)
+    window.run_with(mut scene, mut desk, 16u64, draw, on)
+    0u8
+}
+
+/// Where no graphics driver is, the graphics library ends the program as soon as it is given a window. Without
+/// one it only says no, so it is asked that first.
+fn open_window() -> ui.Window needs { ui.WindowHost } {
+    let trial = ui.Window.open(16.0, 16.0, TITLE, .Dark, ui.SurfaceMode.Headless {})
+    if !trial.is_open() { return move trial }
+    trial.close()
+    ui.Window.open(WIDTH, HEIGHT, TITLE, .Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 520.0 })
+}
+
+fn draw(d: Desk, mut v: ui.View<launcher.Msg>) { launcher.draw(d.shown, mut v) }
+
+/// The first screen: a game that is built and up to date can be played at once.
+fn opening() -> launcher.State needs { std.sys.Host } {
+    let s = launcher.State { place: .Desktop }
+    if judge(ROM) is .Some(_) { return s }
+    s.path = ROM
+    if is_there("build/ristar") && is_up_to_date() { s.stage = .Ready }
+    s
+}
+
+fn is_there(path: str) -> bool needs { std.sys.Host } {
+    let found: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+    found.is_some()
+}
+
+fn is_up_to_date() -> bool needs { std.sys.Host } {
+    let command = std.sys.command("./dev")
+    command.args = ["--", "make", "--question", "build"]
+    let result: Option<std.sys.Output> = try std.sys.Process.run(command)
+    result is .Some(output) && output.status is .Code(0)
+}
+
+/// What is wrong with the file at `path`, or nothing when it is the ROM.
+fn judge(path: str) -> Option<str> needs { std.sys.Host } {
+    let found: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+    let .Some(file) = found else { return .Some("There is no file at $path.") }
+    if !(file.kind is .File) { return .Some("$path is not a file.") }
+    if file.len != launcher.ROM_SIZE { return launcher.wrong_rom(file.len, "") }
+    let read: Option<Vec<u8>> = try std.sys.Fs.read(path)
+    let .Some(bytes) = read else { return .Some("$path cannot be read.") }
+    launcher.wrong_rom(bytes.len(), std.text.to_hex(std.crypto.sha1(bytes.view_of()).to_vec()))
+}
+
+fn on(mut d: Desk, move msg: launcher.Msg, move cmds: ui.Cmds<launcher.Msg>) -> ui.Cmds<launcher.Msg>
+    needs { Machine } {
+    let was_waiting = d.is_waiting()
+    let is_tick = msg is .Tick
+    launcher.on(mut d.shown, move msg)
+    if d.shown.request is .Some(request) {
+        d.shown.request = .None
+        perform(mut d, request)
+    }
+    if is_tick {
+        listen(mut d)
+        look_at_dialog(mut d)
+    }
+    if d.is_waiting() && (is_tick || !was_waiting) { cmds.after(std.time.millis(POLL_MS), .Tick) }
+    move cmds
+}
+
+fn Desk.is_waiting(d: Desk) -> bool { d.work.is_some() || d.dialog.is_some() }
+
+fn perform(mut d: Desk, request: launcher.Request) needs { Machine } {
+    match request {
+        .Choose => browse(mut d)
+        .Check => {
+            close_dialog(mut d)
+            take_rom(mut d)
+        }
+        .Cancel => {
+            Helper.stop()
+            d.work = .None
+            d.shown.stage = .Choosing
+            d.shown.say("Stopped. What is built already is kept.")
+        }
+        .Play => {
+            let command = std.sys.command("./dev")
+            command.args = ["--", "build/ristar", "--rom", ROM]
+            d.shown.stage = .Playing
+            d.shown.say("")
+            run(mut d, .Play, command)
+        }
+        .Forget | .Stop | .Fullscreen => {}
+    }
+}
+
+/// The toolkit's own dialog waits until the player is done. It has none for Linux, where the portal shows one.
+fn browse(mut d: Desk) needs { std.sys.Env, ui.desktop.Host, Bus } {
+    if d.dialog.is_some() { return }
+    let options = ui.desktop.OpenFileOptions { title: .Some(DIALOG_TITLE) }
+    let chosen: Result<Option<Vec<str>>, ui.desktop.Error> = try ui.desktop.open_files(options)
+    match chosen {
+        .Ok(.Some(paths)) => if paths.get_cloned(0) is .Some(path) { d.shown.choose(path) }
+        .Ok(.None) => {}
+        .Err(.Unsupported) => {
+            d.dialog = Portal.ask(session_bus(), DIALOG_TITLE)
+            if d.dialog.is_none() { d.shown.complain(NO_DIALOG) }
+        }
+        .Err(.Failed { message } | .InvalidInput { message } | .InvalidUrl { message }) =>
+            d.shown.complain("$message $WRITE_INSTEAD")
+    }
+}
+
+fn session_bus() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") is .Some(address) { return address }
+    "unix:path=${std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""}/bus"
+}
+
+fn look_at_dialog(mut d: Desk) needs { Bus } {
+    let .Some(portal) = move std.mem.replace<Option<Portal>>(mut d.dialog, .None) else { return }
+    match portal.hear() {
+        .Waiting => {
+            d.dialog = .Some(move portal)
+            return
+        }
+        .Chosen(path) => d.shown.choose(path)
+        .Closed => {}
+        .NoPortal => d.shown.complain(NO_DIALOG)
+        .Failed(message) => d.shown.complain("$message $WRITE_INSTEAD")
+    }
+    portal.close()
+}
+
+fn close_dialog(mut d: Desk) needs { Bus } {
+    if d.dialog is .Some(portal) { portal.close() }
+    d.dialog = .None
+}
+
+fn take_rom(mut d: Desk) needs { std.sys.Host, Helper } {
+    let path = path_in(d.shown.path, std.sys.Env.var("HOME") ?? "")
+    if judge(path) is .Some(problem) {
+        d.shown.stage = .Choosing
+        d.shown.complain(problem)
+        return
+    }
+    // The build goes by the date of the ROM, so one that is there already stays as it is.
+    if judge(ROM) is .Some(_) {
+        let copied: Result<(), std.sys.IoError> = try copy_rom(path)
+        if copied is .Err(_) {
+            d.shown.stage = .Choosing
+            d.shown.complain("The ROM cannot be copied to $ROM.")
+            return
+        }
+    }
+    let command = std.sys.command("./dev")
+    command.args = ["--", "make", "build"]
+    d.shown.work()
+    run(mut d, .Build, command)
+}
+
+fn copy_rom(path: str) needs { std.sys.Host } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    std.sys.Fs.write_atomic(ROM, bytes.view_of())?
+}
+
+fn run(mut d: Desk, work: Work, command: std.sys.Command) needs { std.sys.Host, Helper } {
+    d.output = []
+    d.read = 0u64
+    d.since_ns = std.sys.Clock.now()
+    let started: Result<(), std.sys.IoError> = try Helper.start(command, work is .Play)
+    if started is .Err(problem) {
+        d.output = std.bytes.of_str("error: ${command.program} cannot be started: ${problem.kind.message()}")
+        finish(mut d, work, false)
+    } else {
+        d.work = .Some(work)
+    }
+}
+
+fn listen(mut d: Desk) needs { std.sys.Host, Helper } {
+    let .Some(work) = d.work else { return }
+    let heard = Helper.hear()
+    d.output.append_copy(heard.printed)
+    if work is .Build {
+        d.shown.elapsed_s = (std.sys.Clock.now() - d.since_ns) / 1_000_000_000u64
+        let end = d.output.len()
+        while end > d.read && d.output[end - 1] != 0x0A { end -= 1 }
+        for line in std.text.lines(std.text.from_utf8_lossy(d.output[d.read..end])) { follow(mut d.shown, line) }
+        d.read = end
+    }
+    if heard.ended is .Some(is_good) {
+        d.work = .None
+        finish(mut d, work, is_good)
+    }
+}
+
+fn finish(mut d: Desk, work: Work, is_good: bool) needs { std.sys.Host } {
+    let output = std.text.from_utf8_lossy(d.output.view_of())
+    let kept: Result<(), std.sys.IoError> = try std.sys.Fs.write_atomic(LOG, d.output.view_of())
+    d.shown.stage = if is_good || work is .Play { .Ready } else { .Failed }
+    if is_good { return }
+    let more = if kept is .Ok(_) { "All that it printed is in $LOG." } else { "" }
+    if work is .Play {
+        d.shown.complain("The game stopped with an error: ${last_line(output)}\n$more")
+    } else {
+        d.shown.complain("This step failed: ${launcher.steps(.Desktop)[d.shown.step]}. $more")
+        d.shown.output = complaint(output)
+    }
+}

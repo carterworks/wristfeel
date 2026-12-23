@@ -1,0 +1,45 @@
+namespace game
+
+priv const VELOCITY_TO_FIXED_SHIFT: u32 = 8
+
+priv fn velocity_to_fixed(mut m: Machine, velocity: u16) -> u32 {
+    let step = sign_extended(velocity) << VELOCITY_TO_FIXED_SHIFT
+    m.flags_move(step)
+    // asl of a sign-extended word by 8 never changes the sign, so V stays 0 and C/X get the sign
+    // bit.
+    let is_carried = velocity.to_i16() < 0
+    m.cpu.c.set(is_carried)
+    m.cpu.x.set(is_carried)
+    step
+}
+
+priv fn add_fixed(mut m: Machine, field: u32, step: u32) -> u32 needs { Game } {
+    let old = read_long(mut m, m.cpu.a[0].long().wrapping_add(field))
+    let sum = old.wrapping_add(step)
+    write_long(mut m, m.cpu.a[0].long().wrapping_add(field), sum)
+    m.flags_add(old, step)
+    sum
+}
+
+pub fn screen_space_object_move(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01DDD4)?
+
+    let value = velocity_to_fixed(mut m, object_slot.VELOCITY_X.read(mut m, m.cpu.a[0].long()))
+    m.cpu.d[1].set_long(value)
+    add_fixed(mut m, screen_space_object_layout.SCREEN_X_FIXED.offset, m.cpu.d[1].long())
+    let new_value = velocity_to_fixed(mut m, object_slot.VELOCITY_Y.read(mut m, m.cpu.a[0].long()))
+    m.cpu.d[2].set_long(new_value)
+    m.charge(84 + 28 + 56 + 112 + 168 + 84 + 28 + 56 + 112)
+    m.sync(0x01DDE8)?
+
+    add_fixed(mut m, screen_space_object_layout.SCREEN_Y_FIXED.offset, m.cpu.d[2].long())
+    let screen_x = read_word(mut m, screen_space_object_layout.SCREEN_X_FIXED.of(m.cpu.a[0].long()))
+    let screen_y = read_word(mut m, screen_space_object_layout.SCREEN_Y_FIXED.of(m.cpu.a[0].long()))
+    m.cpu.d[1].set_word(screen_x)
+    m.cpu.d[2].set_word(screen_y)
+    m.flags_move(screen_y)
+    object_slot.SCREEN_X.write(mut m, m.cpu.a[0].long(), screen_x)
+    object_slot.SCREEN_Y.write(mut m, m.cpu.a[0].long(), screen_y)
+    m.charge(168 + 84 + 84 + 84 + 56 + 112)
+    m.rts()
+}

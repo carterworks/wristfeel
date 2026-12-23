@@ -1,0 +1,31 @@
+namespace game
+
+priv const EMPTY_SEED_REPLACEMENT: u32 = 0x2A6D_365A
+
+pub fn random_next_b(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0065B2)?
+
+    let seed = RANDOM_SEED_B.read(mut m)
+    m.charge(112)
+    if seed != 0 {
+        m.charge(70)
+    } else {
+        seed = EMPTY_SEED_REPLACEMENT
+        m.charge(56 + 84)
+    }
+
+    let times_five = (seed << 2).wrapping_add(seed)
+    let product = (times_five << 3).wrapping_add(seed)
+    let low = product.to_u16()
+    let high = (product >> 16).to_u16()
+    let folded = low.wrapping_add(high).to_u32()
+    m.flags_add(low, high)
+    m.cpu.d[0].set_long(seed & 0xFFFF_0000 | folded)
+    let next_seed = folded << 16 | low.to_u32()
+    m.cpu.d[1].set_long(next_seed)
+    RANDOM_SEED_B.write(mut m, next_seed)
+    m.flags_move(next_seed)
+
+    m.charge(28 + 56 + 28 + 56 + 56 + 42 + 56 + 28 + 28 + 28 + 28 + 28 + 112 + 112)
+    m.rts()
+}

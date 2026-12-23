@@ -1,0 +1,519 @@
+namespace translator
+
+/// A set of operand modes, a bit for each.
+@derive(Copy, Eq)
+priv struct ModeSet { bits: u16 }
+
+priv fn ModeSet.of(modes: [Mode]) -> ModeSet {
+    let bits: u16 = 0
+    for mode in modes { bits |= mode.bit() }
+    ModeSet { bits }
+}
+
+priv fn Mode.bit(mode: Mode) -> u16 { 1u16 << mode.index().to_u16() }
+
+priv fn ModeSet.with(set: ModeSet, modes: [Mode]) -> ModeSet { ModeSet { bits: set.bits | ModeSet.of(modes).bits } }
+
+priv fn ModeSet.without(set: ModeSet, modes: [Mode]) -> ModeSet {
+    ModeSet { bits: set.bits & ~ModeSet.of(modes).bits }
+}
+
+priv fn ModeSet.contains(set: ModeSet, mode: Mode) -> bool { set.bits & mode.bit() != 0 }
+
+priv const DATA_ALTERABLE: ModeSet = ModeSet.of([.Dreg, .Ind, .Postinc, .Predec, .Disp, .Index, .Absw, .Absl])
+priv const ALTERABLE: ModeSet = DATA_ALTERABLE.with([.Areg])
+priv const MEMORY_ALTERABLE: ModeSet = DATA_ALTERABLE.without([.Dreg])
+priv const CONTROL: ModeSet = ModeSet.of([.Ind, .Disp, .Index, .Absw, .Absl, .Pcdisp, .Pcindex])
+priv const ALL: ModeSet = DATA_ALTERABLE.with([.Areg, .Pcdisp, .Pcindex, .Imm])
+priv const ALL_BUT_AREG: ModeSet = ALL.without([.Areg])
+priv const MOVEM_TO_MEMORY: ModeSet = ModeSet.of([.Ind, .Predec, .Disp, .Index, .Absw, .Absl])
+priv const MOVEM_FROM_MEMORY: ModeSet = CONTROL.with([.Postinc])
+
+/// An address register has no byte to read or write.
+priv fn ModeSet.without_areg_bytes(set: ModeSet, size: u8) -> ModeSet {
+    if size == 1 { set.without([.Areg]) } else { set }
+}
+
+priv fn size_of_field(field: u16) -> u8 { 1u8 << field.to_u8() }
+
+priv fn pair_mode(mode: u16) -> Mode { if mode == 1 { .Predec } else { .Dreg } }
+
+priv fn word_or_long(long: bool) -> u8 { if long { 4 } else { 2 } }
+
+/// By the type field, to the right and to the left.
+priv const SHIFT_OPS: [[Op; 2]; 4] = [[.Asr, .Asl], [.Lsr, .Lsl], [.Roxr, .Roxl], [.Ror, .Rol]]
+
+priv const BIT_OPS: [Op; 4] = [.Btst, .Bchg, .Bclr, .Bset]
+
+priv const UNARY_OPS: [Op; 4] = [.Negx, .Clr, .Neg, .Not]
+
+/// By the mode field; mode 7 goes on by the register field.
+priv const MODES: [Mode; 12] = [
+    .Dreg, .Areg, .Ind, .Postinc, .Predec, .Disp, .Index, .Absw, .Absl, .Pcdisp, .Pcindex, .Imm,
+]
+
+/// A word the 68000 has no instruction for.
+priv struct NoInstruction {}
+
+priv fn signed_byte(value: u16) -> i32 { value.to_i8().to_i32() }
+
+priv fn signed_word(value: u16) -> i32 { value.to_i16().to_i32() }
+
+priv fn mode_of(mode: u16, reg: u16) -> Mode fails { NoInstruction } {
+    let index = if mode == 7 { 7 + reg } else { mode }
+    if index.to_u64() >= MODES.len() { fail NoInstruction {} }
+    MODES[index.to_u64()]
+}
+
+priv fn allowed(mode: u16, reg: u16, set: ModeSet) -> bool {
+    let mode = mode_of(mode, reg) catch { NoInstruction {} => return false }
+    set.contains(mode)
+}
+
+priv fn shift_op(shift_type: u16, left: bool) -> Op {
+    let direction: u64 = if left { 1 } else { 0 }
+    SHIFT_OPS[(shift_type & 3).to_u64()][direction]
+}
+
+priv fn movem_registers(register_mask: u16, predec: bool) -> Vec<u8> {
+    [if predec { 15 - bit } else { bit } for bit in 0u8..16 if register_mask & (1u16 << bit) != 0]
+}
+
+priv struct Decoder {
+    rom: [u8]
+    addr: i64
+    word: u16
+    pos: i64
+}
+
+priv fn Decoder.read_word(mut d: Decoder) -> u16 fails { NoInstruction } {
+    if d.pos + 2 > d.rom.len().to_i64() { fail NoInstruction {} }
+    let word = word_at(d.rom, d.pos)
+    d.pos += 2
+    word
+}
+
+priv fn word_at(rom: [u8], pos: i64) -> u16 {
+    let at = pos.to_u64()
+    rom[at].to_u16() << 8 | rom[at + 1].to_u16()
+}
+
+priv fn Decoder.read_displacement(mut d: Decoder) -> i32 fails { NoInstruction } { signed_word(d.read_word()?) }
+
+priv fn Decoder.read_long(mut d: Decoder) -> u32 fails { NoInstruction } {
+    let high = d.read_word()?.to_u32()
+    let low = d.read_word()?.to_u32()
+    high << 16 | low
+}
+
+priv fn Decoder.read_immediate(mut d: Decoder, size: u8) -> u32 fails { NoInstruction } {
+    match size {
+        1 => d.read_word()?.to_u32() & 0xFF,
+        2 => d.read_word()?.to_u32(),
+        _ => d.read_long()?,
+    }
+}
+
+priv fn Decoder.read_index(mut d: Decoder, ea: EA) -> EA fails { NoInstruction } {
+    let extension = d.read_word()?
+    EA {
+        disp: signed_byte(extension),
+        xreg: (extension >> 12 & 7).to_u8(),
+        xareg: extension & 0x8000 != 0,
+        xlong: extension & 0x0800 != 0,
+        ..ea
+    }
+}
+
+priv fn Decoder.read_ea(mut d: Decoder, mode: u16, reg: u16, size: u8) -> EA fails { NoInstruction } {
+    let mode = mode_of(mode, reg)?
+    let reg = reg.to_u8()
+    let extension_addr = d.pos
+    match mode {
+        .Dreg | .Areg | .Ind | .Postinc | .Predec => EA { mode, reg },
+        .Disp => EA { mode, reg, disp: d.read_displacement()? },
+        .Index => d.read_index(EA { mode, reg })?,
+        .Absw => EA { mode, value: d.read_displacement()?.to_u32() },
+        .Absl => EA { mode, value: d.read_long()? },
+        .Pcdisp => {
+            let disp = d.read_displacement()?
+            EA { mode, disp, value: (extension_addr + disp.to_i64()).to_u32() }
+        }
+        .Pcindex => {
+            let ea = d.read_index(EA { mode })?
+            EA { value: (extension_addr + ea.disp.to_i64()).to_u32(), ..ea }
+        }
+        .Imm => EA { mode, value: d.read_immediate(size)? },
+    }
+}
+
+priv fn immediate_operand(value: u32) -> EA { EA { mode: .Imm, value } }
+
+priv fn Decoder.insn(d: Decoder, op: Op) -> Insn { Insn { addr: d.addr, length: (d.pos - d.addr).to_u32(), op } }
+
+priv fn Decoder.sized(d: Decoder, op: Op, size: u8, src: Option<EA>, dst: Option<EA>) -> Insn {
+    Insn { size, src, dst, ..d.insn(op) }
+}
+
+priv fn Decoder.mode(d: Decoder) -> u16 { d.word >> 3 & 7 }
+
+priv fn Decoder.reg(d: Decoder) -> u16 { d.word & 7 }
+
+priv fn Decoder.low_register(d: Decoder, mode: Mode) -> EA { EA { mode, reg: d.reg().to_u8() } }
+
+priv fn Decoder.high_register(d: Decoder, mode: Mode) -> EA { EA { mode, reg: (d.word >> 9 & 7).to_u8() } }
+
+priv fn Decoder.checked_ea(mut d: Decoder, set: ModeSet, size: u8) -> EA fails { NoInstruction } {
+    if !allowed(d.mode(), d.reg(), set) { fail NoInstruction {} }
+    let mode = d.mode()
+    let reg = d.reg()
+    d.read_ea(mode, reg, size)?
+}
+
+priv fn Decoder.ea_operand(mut d: Decoder, op: Op, size: u8, set: ModeSet) -> Insn fails { NoInstruction } {
+    let operand = d.checked_ea(set, size)?
+    d.sized(op, size, .None, .Some(operand))
+}
+
+priv fn Decoder.ea_source(mut d: Decoder, op: Op, size: u8, set: ModeSet) -> Insn fails { NoInstruction } {
+    let operand = d.checked_ea(set, size)?
+    d.sized(op, size, .Some(operand), .None)
+}
+
+priv fn Decoder.immediate_ea(mut d: Decoder, op: Op) -> Insn fails { NoInstruction } {
+    let field = d.word >> 6 & 3
+    if field == 3 { fail NoInstruction {} }
+    let size = size_of_field(field)
+    let value = immediate_operand(d.read_immediate(size)?)
+    Insn { src: .Some(value), ..d.ea_operand(op, size, DATA_ALTERABLE)? }
+}
+
+priv fn Decoder.immediate_special(mut d: Decoder, op: Op, size: u8) -> Insn fails { NoInstruction } {
+    let value = d.read_immediate(size)?
+    d.sized(op, size, .Some(immediate_operand(value)), .None)
+}
+
+priv fn Decoder.bit_op(d: Decoder) -> Op { BIT_OPS[(d.word >> 6 & 3).to_u64()] }
+
+priv fn Decoder.bit_size(d: Decoder) -> u8 { if d.mode() == 0 { 4 } else { 1 } }
+
+priv fn Decoder.dynamic_bit(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let op = d.bit_op()
+    let size = d.bit_size()
+    d.register_to_ea(op, size, if op == .Btst { ALL_BUT_AREG } else { DATA_ALTERABLE })?
+}
+
+priv fn Decoder.static_bit(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let op = d.bit_op()
+    let size = d.bit_size()
+    let bit_number = immediate_operand(d.read_word()?.to_u32())
+    let set = if op == .Btst { DATA_ALTERABLE.with([.Pcdisp, .Pcindex]) } else { DATA_ALTERABLE }
+    Insn { src: .Some(bit_number), ..d.ea_operand(op, size, set)? }
+}
+
+priv fn Decoder.movep(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let to_memory = d.word & 0x80 != 0
+    let size = word_or_long(d.word & 0x40 != 0)
+    let memory = EA { disp: d.read_displacement()?, ..d.low_register(.Disp) }
+    let data = d.high_register(.Dreg)
+    let source = if to_memory { data } else { memory }
+    let destination = if to_memory { memory } else { data }
+    Insn { extra: Extra { to_mem: .Some(to_memory) }, ..d.sized(.Movep, size, .Some(source), .Some(destination)) }
+}
+
+priv fn Decoder.line0(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let word = d.word
+    if word & 0x0100 != 0 {
+        return if word & 0x0038 == 0x0008 { d.movep()? } else { d.dynamic_bit()? }
+    }
+    match word {
+        0x003C => return d.immediate_special(.OriCcr, 1)?,
+        0x007C => return d.immediate_special(.OriSr, 2)?,
+        0x023C => return d.immediate_special(.AndiCcr, 1)?,
+        0x027C => return d.immediate_special(.AndiSr, 2)?,
+        0x0A3C => return d.immediate_special(.EoriCcr, 1)?,
+        0x0A7C => return d.immediate_special(.EoriSr, 2)?,
+        _ => {}
+    }
+    match word & 0x0F00 {
+        0x0000 => d.immediate_ea(.Ori)?,
+        0x0200 => d.immediate_ea(.Andi)?,
+        0x0400 => d.immediate_ea(.Subi)?,
+        0x0600 => d.immediate_ea(.Addi)?,
+        0x0800 => d.static_bit()?,
+        0x0A00 => d.immediate_ea(.Eori)?,
+        0x0C00 => d.immediate_ea(.Cmpi)?,
+        _ => fail NoInstruction {},
+    }
+}
+
+priv fn Decoder.line_move(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let size = match d.word >> 12 {
+        1 => 1u8,
+        2 => 4,
+        _ => 2,
+    }
+    let source_mode = d.mode()
+    let source_reg = d.reg()
+    let destination_mode = d.word >> 6 & 7
+    let destination_reg = d.word >> 9 & 7
+    if !allowed(source_mode, source_reg, ALL.without_areg_bytes(size))
+        || !allowed(destination_mode, destination_reg, ALTERABLE.without_areg_bytes(size)) {
+        fail NoInstruction {}
+    }
+    let source = d.read_ea(source_mode, source_reg, size)?
+    let destination = d.read_ea(destination_mode, destination_reg, size)?
+    d.sized(if destination_mode == 1 { .Movea } else { .Move }, size, .Some(source), .Some(destination))
+}
+
+priv fn Decoder.ea_to_register(mut d: Decoder, op: Op, size: u8, set: ModeSet, register: Mode) -> Insn fails {
+    NoInstruction
+} {
+    let source = d.checked_ea(set, size)?
+    d.sized(op, size, .Some(source), .Some(d.high_register(register)))
+}
+
+priv fn Decoder.register_to_ea(mut d: Decoder, op: Op, size: u8, set: ModeSet) -> Insn fails { NoInstruction } {
+    let destination = d.checked_ea(set, size)?
+    d.sized(op, size, .Some(d.high_register(.Dreg)), .Some(destination))
+}
+
+priv fn Decoder.sized_ea_to_register(mut d: Decoder, op: Op, field: u16) -> Insn fails { NoInstruction } {
+    let size = size_of_field(field)
+    d.ea_to_register(op, size, ALL.without_areg_bytes(size), .Dreg)?
+}
+
+priv fn Decoder.register_pair(d: Decoder, op: Op, size: u8, mode: Mode) -> Insn {
+    d.sized(op, size, .Some(d.low_register(mode)), .Some(d.high_register(mode)))
+}
+
+priv fn Decoder.line4(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let n = d.word >> 9 & 7
+    let g = d.word >> 6 & 7
+    if g == 6 { return d.ea_to_register(.Chk, 2, ALL_BUT_AREG, .Dreg)? }
+    if g == 7 { return d.ea_to_register(.Lea, 4, CONTROL, .Areg)? }
+    match n {
+        4 => d.line4_group4(g)?,
+        5 => d.line4_tst(g)?,
+        6 if g == 2 || g == 3 => d.movem(word_or_long(g == 3), false)?,
+        7 if g == 1 => d.line4_misc()?,
+        7 if g == 2 => d.jump(.Jsr, .Call, .Callind)?,
+        7 if g == 3 => d.jump(.Jmp, .Jump, .Jumpind)?,
+        _ if n < 4 => d.line4_unary(n, g)?,
+        _ => fail NoInstruction {},
+    }
+}
+
+priv fn Decoder.line4_unary(mut d: Decoder, n: u16, g: u16) -> Insn fails { NoInstruction } {
+    if g == 3 {
+        return match n {
+            0 => d.ea_operand(.MoveFromSr, 2, DATA_ALTERABLE)?,
+            2 => d.ea_source(.MoveToCcr, 2, ALL_BUT_AREG)?,
+            3 => d.ea_source(.MoveToSr, 2, ALL_BUT_AREG)?,
+            _ => fail NoInstruction {},
+        }
+    }
+    if g > 2 { fail NoInstruction {} }
+    d.ea_operand(UNARY_OPS[n.to_u64()], size_of_field(g), DATA_ALTERABLE)?
+}
+
+priv fn Decoder.line4_group4(mut d: Decoder, g: u16) -> Insn fails { NoInstruction } {
+    let on_register = d.mode() == 0
+    let register: Option<EA> = .Some(d.low_register(.Dreg))
+    match g {
+        0 => d.ea_operand(.Nbcd, 1, DATA_ALTERABLE)?,
+        1 if on_register => Insn { dst: register, ..d.insn(.Swap) },
+        1 => d.ea_source(.Pea, 4, CONTROL)?,
+        2 | 3 if on_register => d.sized(.Ext, word_or_long(g == 3), .None, register),
+        2 | 3 => d.movem(word_or_long(g == 3), true)?,
+        _ => fail NoInstruction {},
+    }
+}
+
+priv fn Decoder.line4_tst(mut d: Decoder, g: u16) -> Insn fails { NoInstruction } {
+    if g > 3 || d.word == 0x4AFC { fail NoInstruction {} }
+    if g == 3 { d.ea_operand(.Tas, 1, DATA_ALTERABLE)? } else { d.ea_operand(.Tst, size_of_field(g), DATA_ALTERABLE)? }
+}
+
+priv fn Decoder.jump(mut d: Decoder, op: Op, direct: Flow, indirect: Flow) -> Insn fails { NoInstruction } {
+    let source = d.checked_ea(CONTROL, 4)?
+    let insn = Insn { src: .Some(source), flow: indirect, ..d.insn(op) }
+    if source.mode is .Absw | .Absl | .Pcdisp {
+        return Insn { target: .Some(source.value.to_i64()), flow: direct, ..insn }
+    }
+    insn
+}
+
+priv fn Decoder.line4_misc(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let low = d.word & 0xFF
+    let register: Option<EA> = .Some(d.low_register(.Areg))
+    match low {
+        0x70 => d.insn(.Reset),
+        0x71 => d.insn(.Nop),
+        0x72 => Insn { flow: .Stop, ..d.immediate_special(.Stop, 2)? },
+        0x73 => Insn { flow: .Rte, ..d.insn(.Rte) },
+        0x75 => Insn { flow: .Ret, ..d.insn(.Rts) },
+        0x76 => d.insn(.Trapv),
+        0x77 => Insn { flow: .Ret, ..d.insn(.Rtr) },
+        _ => match low >> 3 {
+            8 | 9 => Insn { flow: .Trap, extra: Extra { vector: .Some((low & 0xF).to_u8()) }, ..d.insn(.Trap) },
+            10 => {
+                let disp = d.read_displacement()?
+                Insn { src: register, extra: Extra { disp: .Some(disp) }, ..d.insn(.Link) }
+            }
+            11 => Insn { src: register, ..d.insn(.Unlk) },
+            12 => Insn { src: register, extra: Extra { to_usp: .Some(true) }, ..d.insn(.MoveUsp) },
+            13 => Insn { dst: register, extra: Extra { to_usp: .Some(false) }, ..d.insn(.MoveUsp) },
+            _ => fail NoInstruction {},
+        },
+    }
+}
+
+priv fn Decoder.movem(mut d: Decoder, size: u8, to_memory: bool) -> Insn fails { NoInstruction } {
+    let register_mask = d.read_word()?
+    let regs = movem_registers(register_mask, d.mode() == 4)
+    let extra = Extra { to_mem: .Some(to_memory), regs: .Some(regs) }
+    if to_memory { return Insn { extra, ..d.ea_operand(.Movem, size, MOVEM_TO_MEMORY)? } }
+    Insn { extra, ..d.ea_source(.Movem, size, MOVEM_FROM_MEMORY)? }
+}
+
+priv fn Decoder.branch_target(d: Decoder, displacement: i32) -> Option<i64> {
+    .Some(d.addr + 2 + displacement.to_i64() & 0xFFFF_FFFF)
+}
+
+priv fn Decoder.quick_count(d: Decoder) -> EA {
+    let count = (d.word >> 9 & 7).to_u32()
+    immediate_operand(if count == 0 { 8 } else { count })
+}
+
+priv fn Decoder.line5(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let word = d.word
+    if word & 0x00C0 == 0x00C0 {
+        let cond: Option<u8> = .Some((word >> 8 & 0xF).to_u8())
+        if word & 0x00F8 == 0x00C8 {
+            let displacement = d.read_displacement()?
+            let target = d.branch_target(displacement)
+            return Insn { cond, dst: .Some(d.low_register(.Dreg)), target, flow: .Cond, ..d.insn(.Dbcc) }
+        }
+        return Insn { cond, ..d.ea_operand(.Scc, 1, DATA_ALTERABLE)? }
+    }
+    let op = if word & 0x0100 != 0 { Op.Subq } else { Op.Addq }
+    let size = size_of_field(word >> 6 & 3)
+    let count = d.quick_count()
+    Insn { src: .Some(count), ..d.ea_operand(op, size, ALTERABLE.without_areg_bytes(size))? }
+}
+
+priv fn Decoder.line6(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let word = d.word
+    // Musashi gives the 68020 Bcc.L encoding priority, so it marks every
+    // 0x6?FF word as a 68020-only instruction and thus invalid on a 68000.
+    if word & 0x00FF == 0x00FF { fail NoInstruction {} }
+    let displacement = if word & 0x00FF == 0 { d.read_displacement()? } else { signed_byte(word) }
+    let target = d.branch_target(displacement)
+    match (word >> 8 & 0xF).to_u8() {
+        0 => Insn { target, flow: .Jump, ..d.insn(.Bra) },
+        1 => Insn { target, flow: .Call, ..d.insn(.Bsr) },
+        cond => Insn { cond: .Some(cond), target, flow: .Cond, ..d.insn(.Bcc) },
+    }
+}
+
+priv fn Decoder.line7(d: Decoder) -> Insn fails { NoInstruction } {
+    if d.word & 0x0100 != 0 { fail NoInstruction {} }
+    let value = immediate_operand(signed_byte(d.word).to_u32())
+    d.sized(.Moveq, 4, .Some(value), .Some(d.high_register(.Dreg)))
+}
+
+priv fn Decoder.line8(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let g = d.word >> 6 & 7
+    let mode = d.mode()
+    match g {
+        3 => d.ea_to_register(.Divu, 2, ALL_BUT_AREG, .Dreg)?,
+        7 => d.ea_to_register(.Divs, 2, ALL_BUT_AREG, .Dreg)?,
+        4 if mode <= 1 => d.register_pair(.Sbcd, 1, pair_mode(mode)),
+        // PACK shadows OR.W Dn,Dm and UNPK shadows OR.L Dn,Dm; neither exists on the 68000.
+        5 | 6 if mode == 0 => fail NoInstruction {},
+        _ if g <= 2 => d.ea_to_register(.Or, size_of_field(g), ALL_BUT_AREG, .Dreg)?,
+        _ => d.register_to_ea(.Or, size_of_field(g - 4), MEMORY_ALTERABLE)?,
+    }
+}
+
+priv fn Decoder.arithmetic_line(mut d: Decoder, op: Op, address_op: Op, extend_op: Op) -> Insn fails {
+    NoInstruction
+} {
+    let g = d.word >> 6 & 7
+    let mode = d.mode()
+    match g {
+        3 => d.ea_to_register(address_op, 2, ALL, .Areg)?,
+        7 => d.ea_to_register(address_op, 4, ALL, .Areg)?,
+        _ if g <= 2 => d.sized_ea_to_register(op, g)?,
+        _ if mode <= 1 => d.register_pair(extend_op, size_of_field(g - 4), pair_mode(mode)),
+        _ => d.register_to_ea(op, size_of_field(g - 4), MEMORY_ALTERABLE)?,
+    }
+}
+
+priv fn Decoder.line_b(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let g = d.word >> 6 & 7
+    match g {
+        3 => d.ea_to_register(.Cmpa, 2, ALL, .Areg)?,
+        7 => d.ea_to_register(.Cmpa, 4, ALL, .Areg)?,
+        _ if g <= 2 => d.sized_ea_to_register(.Cmp, g)?,
+        _ if d.mode() == 1 => d.register_pair(.Cmpm, size_of_field(g - 4), .Postinc),
+        _ => d.register_to_ea(.Eor, size_of_field(g - 4), DATA_ALTERABLE)?,
+    }
+}
+
+priv fn Decoder.exchange(d: Decoder, high: Mode, low: Mode) -> Insn {
+    Insn { src: .Some(d.high_register(high)), dst: .Some(d.low_register(low)), ..d.insn(.Exg) }
+}
+
+priv fn Decoder.line_c(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let g = d.word >> 6 & 7
+    let mode = d.mode()
+    match g {
+        3 => d.ea_to_register(.Mulu, 2, ALL_BUT_AREG, .Dreg)?,
+        7 => d.ea_to_register(.Muls, 2, ALL_BUT_AREG, .Dreg)?,
+        4 if mode <= 1 => d.register_pair(.Abcd, 1, pair_mode(mode)),
+        5 if mode == 0 => d.exchange(.Dreg, .Dreg),
+        5 if mode == 1 => d.exchange(.Areg, .Areg),
+        6 if mode == 1 => d.exchange(.Dreg, .Areg),
+        _ if g <= 2 => d.ea_to_register(.And, size_of_field(g), ALL_BUT_AREG, .Dreg)?,
+        _ => d.register_to_ea(.And, size_of_field(g - 4), MEMORY_ALTERABLE)?,
+    }
+}
+
+priv fn Decoder.line_e(mut d: Decoder) -> Insn fails { NoInstruction } {
+    let word = d.word
+    let left = word & 0x0100 != 0
+    if word & 0x00C0 != 0x00C0 {
+        let source = if word & 0x0020 != 0 { d.high_register(.Dreg) } else { d.quick_count() }
+        let op = shift_op(word >> 3, left)
+        return d.sized(op, size_of_field(word >> 6 & 3), .Some(source), .Some(d.low_register(.Dreg)))
+    }
+    if word & 0x0800 != 0 { fail NoInstruction {} }
+    d.ea_operand(shift_op(word >> 9, left), 2, MEMORY_ALTERABLE)?
+}
+
+priv fn Decoder.insn_at(mut d: Decoder) -> Insn fails { NoInstruction } {
+    match d.word >> 12 {
+        0 => d.line0()?,
+        1 | 2 | 3 => d.line_move()?,
+        4 => d.line4()?,
+        5 => d.line5()?,
+        6 => d.line6()?,
+        7 => d.line7()?,
+        8 => d.line8()?,
+        9 => d.arithmetic_line(.Sub, .Suba, .Subx)?,
+        0xB => d.line_b()?,
+        0xC => d.line_c()?,
+        0xD => d.arithmetic_line(.Add, .Adda, .Addx)?,
+        0xE => d.line_e()?,
+        _ => fail NoInstruction {},
+    }
+}
+
+pub fn decode(rom: [u8], addr: i64) -> Insn {
+    let illegal = Insn { addr, length: 2, op: .Illegal, flow: .Illegal }
+    if addr < 0 || addr + 2 > rom.len().to_i64() { return illegal }
+    let d = Decoder { rom, addr, word: word_at(rom, addr), pos: addr + 2 }
+    d.insn_at() catch { NoInstruction {} => illegal }
+}

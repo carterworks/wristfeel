@@ -1,0 +1,24 @@
+/// A file that is written a little every frame.
+namespace native
+
+priv const MOST_WAITING: u64 = 0x1_0000
+
+pub struct File {
+    number: i32
+    waiting: Vec<u8>
+}
+
+pub fn File.create(path: str) -> File needs { std.sys.Fs } fails { std.sys.IoError } {
+    let number = std.os.into_raw(std.sys.Fs.open(path, .Truncate)?)
+    File { number, waiting: [] }
+}
+
+pub fn File.write(mut file: File, bytes: [u8]) needs { System } {
+    file.waiting.push_bytes(bytes)
+    if file.waiting.len() >= MOST_WAITING { file.flush() }
+}
+
+pub fn File.flush(mut file: File) needs { System } {
+    append(file.number, file.waiting)
+    file.waiting.clear()
+}

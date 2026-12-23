@@ -1,0 +1,426 @@
+/// The YM2612 sound chip: six channels of four FM operators, the last of which can play samples instead.
+namespace platform.ym2612
+
+pub const SAMPLE_MCLK: u64 = 1008
+/// A caller that drains once per frame, 889 samples, never fills the queue.
+priv const QUEUED_SAMPLES: u32 = 8192
+priv const SAMPLED_CHANNEL: u32 = 5
+/// The channel whose operators can each have their own pitch.
+priv const SPLIT_CHANNEL: u32 = 2
+
+/// By vibrato depth and quarter-wave step: each of the top seven bits of the frequency number contributes its
+/// weight shifted right by both amounts, scaled and truncated bit by bit. A shift of 7 contributes nothing.
+priv const VIBRATO_SHIFTS: [[[u8; 8]; 2]; 8] = [
+    [[7, 7, 7, 7, 7, 7, 7, 7], [7, 7, 7, 7, 7, 7, 7, 7]],
+    [[7, 7, 7, 7, 7, 7, 7, 7], [7, 7, 7, 7, 2, 2, 2, 2]],
+    [[7, 7, 7, 7, 7, 7, 1, 1], [7, 7, 7, 2, 2, 2, 7, 7]],
+    [[7, 7, 7, 7, 1, 1, 1, 1], [7, 7, 2, 2, 7, 7, 2, 2]],
+    [[7, 7, 7, 1, 1, 1, 1, 0], [7, 7, 2, 7, 7, 7, 2, 7]],
+    [[7, 7, 1, 1, 0, 0, 0, 0], [7, 7, 7, 2, 7, 7, 2, 1]],
+    [[7, 7, 1, 1, 0, 0, 0, 0], [7, 7, 7, 2, 7, 7, 2, 1]],
+    [[7, 7, 1, 1, 0, 0, 0, 0], [7, 7, 7, 2, 7, 7, 2, 1]]
+]
+priv const LFO_PERIOD: [u8; 8] = [108, 77, 71, 67, 62, 44, 8, 5]
+priv const TREMOLO_SHIFT: [i32; 4] = [8, 3, 1, 0]
+/// Registers list the operators in this order.
+priv const OPERATOR_OF_REGISTER: [u32; 4] = [0, 2, 1, 3]
+
+@repr(C)
+pub struct Tables {
+    /// The sine wave as attenuation, 256 steps to a halving.
+    pub log_sine: [i32; 1024]
+    /// Attenuation back to a level.
+    pub level: [i32; 3328]
+    vibrato: [[[i32; 8]; 128]; 8]
+}
+
+priv fn log_sine_at(step: u64) -> i32 {
+    let sine = ((2.0 * step.to_f64() + 1.0) * std.f64.PI / 1024.0).sin()
+    let attenuation = - sine.abs().log2() * 256.0
+    ((if attenuation > 0.0 { attenuation } else { 0.0 }) + 0.5).floor().to_i32()
+}
+
+/// A 12-bit mantissa rounded from 16 bits, then shifted per octave: the plain curve differs by up to 2.
+priv fn level_at(step: u64) -> i32 {
+    let power = ((step & 255) + 1).to_f64() / 256.0
+    let exact = (65536.0 / std.f64.pow(2.0, power)).floor().to_i32() >> 4
+    let mantissa = ((exact >> 1) + (exact & 1)) << 2
+    mantissa >> (step >> 8).to_i32()
+}
+
+priv fn vibrato_at(depth: u32, frequency: i32, step: u32) -> i32 {
+    let first = VIBRATO_SHIFTS[depth][0][step].to_i32()
+    let second = VIBRATO_SHIFTS[depth][1][step].to_i32()
+    let scale: i32 = if depth > 5 { depth.to_i32() - 5 } else { 0 }
+    let one: i32 = 1
+    let sum: i32 = 0
+    for place in 0i32..7 {
+        let bit = frequency & one << place
+        sum += ((bit >> first) + (bit >> second)) << scale >> 2
+    }
+    sum
+}
+
+pub fn Tables.prepare(mut t: Tables) {
+    for step in 0u64..1024 { t.log_sine[step] = log_sine_at(step) }
+    for step in 0u64..3328 { t.level[step] = level_at(step) }
+    for depth in 0u32..8 {
+        for frequency in 0u32..128 {
+            for step in 0u32..8 { t.vibrato[depth][frequency][step] = vibrato_at(depth, frequency.to_i32(), step) }
+        }
+    }
+}
+
+@repr(C)
+@derive(Copy)
+struct Lfo {
+    enabled: platform.Switch = platform.Switch {}
+    rate: u8 = 0
+    counter: u8 = 0
+    step: u8 = 0
+}
+
+priv fn Lfo.control(mut lfo: Lfo, value: u8) {
+    let rate = value & 7
+    if value & 8 == 0 {
+        lfo = Lfo { rate }
+        return
+    }
+    if !lfo.enabled.is_on() || rate != lfo.rate { lfo.counter = LFO_PERIOD[rate] }
+    lfo.enabled.set(true)
+    lfo.rate = rate
+}
+
+priv fn Lfo.tick(mut lfo: Lfo) {
+    if !lfo.enabled.is_on() { return }
+    lfo.counter -= 1
+    if lfo.counter == 0 {
+        lfo.counter = LFO_PERIOD[lfo.rate & 7]
+        lfo.step = (lfo.step + 1) & 127
+    }
+}
+
+@inline
+priv fn Lfo.tremolo(lfo: Lfo) -> i32 {
+    let distance = if lfo.step < 64 { lfo.step ^ 63 } else { lfo.step & 63 }
+    distance.to_i32() * 2
+}
+
+/// 32 steps per cycle: the second quarter mirrors the first, and the second half negates the first.
+@inline
+priv fn Lfo.vibrato(lfo: Lfo, frequency: u16, depth: u8, tables: Tables) -> i32 {
+    if !lfo.enabled.is_on() || depth == 0 { return 0 }
+    let step = lfo.step >> 2
+    let quarter = if step & 8 != 0 { ~step & 7 } else { step & 7 }
+    let offset = tables.vibrato[depth & 7][(frequency >> 4) & 127][quarter]
+    if step & 16 != 0 { -offset } else { offset }
+}
+
+@repr(C)
+struct Channel {
+    operators: [platform.operator.Operator; 4] = [platform.operator.Operator {}; 4]
+    pitch: platform.operator.Pitch = platform.operator.Pitch {}
+    feedback: u8 = 0
+    algorithm: u8 = 0
+    pan: u8 = 0xC0
+    tremolo: u8 = 0
+    vibrato: u8 = 0
+    last_2: i32 = 0
+    last_1_and_2: i32 = 0
+    last_1: [i32; 2] = [0, 0]
+}
+
+@inline
+priv fn output(channel: Channel, operator: u32, input: i32, tremolo: i32, tables: Tables) -> i32 {
+    channel.operators[operator].output(input >> 1, tremolo, tables)
+}
+
+priv fn Channel.sample(mut c: Channel, pitches: [platform.operator.Pitch; 4], lfo: Lfo, t: Tables) -> i32 {
+    let tremolo = lfo.tremolo() >> TREMOLO_SHIFT[c.tremolo & 3]
+    let feedback = if c.feedback == 0 { 0 } else { (c.last_1[0] + c.last_1[1]) >> (9 - c.feedback.to_i32()) }
+    let out1 = output(c, 0, feedback, tremolo, t)
+    let algorithm = c.algorithm
+    let out2 = output(c, 1, if algorithm is 1 | 2 | 7 { 0 } else { out1 }, tremolo, t)
+    let sum = match algorithm {
+        0 => output(c, 3, output(c, 2, c.last_2, tremolo, t), tremolo, t)
+        1 => output(c, 3, output(c, 2, c.last_1_and_2, tremolo, t), tremolo, t)
+        2 => output(c, 3, output(c, 2, c.last_2, tremolo, t) + out1, tremolo, t)
+        3 => output(c, 3, c.last_2 + output(c, 2, 0, tremolo, t), tremolo, t)
+        4 => out2 + output(c, 3, output(c, 2, 0, tremolo, t), tremolo, t)
+        5 => out2 + output(c, 2, c.last_1[0], tremolo, t) + output(c, 3, out1, tremolo, t)
+        6 => out2 + output(c, 2, 0, tremolo, t) + output(c, 3, 0, tremolo, t)
+        _ => out1 + out2 + output(c, 2, 0, tremolo, t) + output(c, 3, 0, tremolo, t)
+    }
+    c.last_2 = out2
+    c.last_1_and_2 = out1 + out2
+    c.last_1 = [out1, c.last_1[0]]
+    for number in 0u32..4 {
+        let pitch = pitches[number]
+        let vibrato = lfo.vibrato(pitch.frequency, c.vibrato, t)
+        c.operators[number].advance(pitch, vibrato)
+    }
+    std.num.clamp(sum, -8192, 8191)
+}
+
+@repr(C)
+@derive(Copy)
+struct Timers {
+    mode: u8 = 0
+    expired: u8 = 0
+    period_a: u16 = 0
+    period_b: u8 = 0
+    counter_a: u16 = 1024
+    counter_b: u16 = 4096
+    next_sample: u64 = 0
+    /// Timer A pressed the split channel's keys.
+    keyed: platform.Switch = platform.Switch {}
+}
+
+priv fn Timers.reload_a(timers: Timers) -> u16 { 1024 - timers.period_a }
+
+priv fn Timers.reload_b(timers: Timers) -> u16 { (256 - timers.period_b.to_u16()) * 16 }
+
+priv fn Timers.set(mut timers: Timers, register: u8, value: u8) {
+    match register {
+        0x24 => { timers.period_a = value.to_u16() << 2 | timers.period_a & 3 }
+        0x25 => { timers.period_a = timers.period_a & 0x3FC | (value & 3).to_u16() }
+        0x26 => { timers.period_b = value }
+        _ => {
+            let started = value & ~timers.mode
+            if started & 1 != 0 { timers.counter_a = timers.reload_a() }
+            if started & 2 != 0 { timers.counter_b = timers.reload_b() }
+            timers.mode = value
+            timers.expired &= ~(value >> 4)
+        }
+    }
+}
+
+/// Returns whether timer A presses the split channel's keys.
+@inline
+priv fn Timers.tick(mut timers: Timers) -> bool {
+    let presses_keys = false
+    if timers.mode & 1 != 0 {
+        timers.counter_a -= 1
+        if timers.counter_a == 0 {
+            timers.counter_a = timers.reload_a()
+            timers.expired |= (timers.mode >> 2) & 1
+            presses_keys = timers.mode & 0xC0 == 0x80
+        }
+    }
+    if timers.mode & 2 != 0 {
+        timers.counter_b -= 1
+        if timers.counter_b == 0 {
+            timers.counter_b = timers.reload_b()
+            timers.expired |= (timers.mode >> 2) & 2
+        }
+    }
+    presses_keys
+}
+
+/// Writes take effect in call order at the first sample at or after their time that is not yet made.
+/// A write or a status read first makes every sample before it; those wait in a queue for `take_until`.
+@repr(C)
+pub struct Ym2612 {
+    tables: Tables
+    channels: [Channel; 6]
+    split_pitches: [platform.operator.Pitch; 3]
+    split_high: u8
+    address: u8
+    second_part: platform.Switch
+    dac: u8
+    dac_enabled: platform.Switch
+    lfo: Lfo
+    envelope_phase: u8
+    envelope_counter: u16
+    timers: Timers
+    next_sample: u64
+    queue: [[i16; 2]; 8192]
+    first: u32
+    queued: u32
+}
+
+/// Makes the tables, which every reset keeps.
+pub fn Ym2612.prepare(mut fm: Ym2612) { fm.tables.prepare() }
+
+pub fn Ym2612.reset(mut fm: Ym2612) {
+    for channel in mut fm.channels { channel = Channel {} }
+    fm.split_pitches = [platform.operator.Pitch {}; 3]
+    fm.split_high = 0
+    fm.address = 0
+    fm.second_part.set(false)
+    fm.dac = 128
+    fm.dac_enabled.set(false)
+    fm.lfo = Lfo {}
+    fm.envelope_phase = 0
+    fm.envelope_counter = 0
+    fm.timers = Timers {}
+    fm.next_sample = 0
+    fm.first = 0
+    fm.queued = 0
+}
+
+@inline
+priv fn pitches(fm: Ym2612, channel: u32) -> [platform.operator.Pitch; 4] {
+    let whole = fm.channels[channel].pitch
+    if channel == SPLIT_CHANNEL && fm.timers.mode & 0xC0 != 0 {
+        return [fm.split_pitches[1], fm.split_pitches[2], fm.split_pitches[0], whole]
+    }
+    [whole; 4]
+}
+
+/// Bit 4 of `pressed` is the first operator's key, as in the register.
+priv fn key(mut fm: Ym2612, channel: u32, pressed: u8) {
+    let of = pitches(fm, channel)
+    for number in 0u32..4 {
+        fm.channels[channel].operators[number].key((pressed >> (4 + number.to_u8())) & 1 != 0, of[number].key_code())
+    }
+}
+
+priv fn run_timers(mut fm: Ym2612, sample: u64) {
+    while fm.timers.next_sample < sample {
+        if fm.timers.keyed.is_on() { key(mut fm, SPLIT_CHANNEL, 0x00) }
+        fm.timers.keyed.set(fm.timers.tick())
+        if fm.timers.keyed.is_on() { key(mut fm, SPLIT_CHANNEL, 0xF0) }
+        fm.timers.next_sample += 1
+    }
+}
+
+@inline
+priv fn is_sampled(fm: Ym2612, channel: u32) -> bool { channel == SAMPLED_CHANNEL && fm.dac_enabled.is_on() }
+
+priv fn sample(mut fm: Ym2612) -> [i16; 2] {
+    for channel in 0u32..6 {
+        if is_sampled(fm, channel) { continue }
+        let of = pitches(fm, channel)
+        for number in 0u32..4 { fm.channels[channel].operators[number].repeat(of[number].key_code()) }
+    }
+    let left: i32 = 0
+    let right: i32 = 0
+    for channel in 0u32..6 {
+        let level = if is_sampled(fm, channel) {
+            (fm.dac.to_i32() - 128) * 64
+        } else {
+            let of = pitches(fm, channel)
+            let lfo = fm.lfo
+            fm.channels[channel].sample(of, lfo, fm.tables)
+        }
+        let pan = fm.channels[channel].pan
+        if pan & 0x80 != 0 { left += level }
+        if pan & 0x40 != 0 { right += level }
+    }
+    fm.lfo.tick()
+    fm.envelope_phase += 1
+    if fm.envelope_phase == 3 {
+        fm.envelope_phase = 0
+        fm.envelope_counter = fm.envelope_counter % 4095 + 1
+        let counter = fm.envelope_counter
+        for channel in 0u32..6 {
+            if is_sampled(fm, channel) { continue }
+            let of = pitches(fm, channel)
+            for number in 0u32..4 {
+                fm.channels[channel].operators[number].update_envelope(of[number].key_code(), counter)
+            }
+        }
+    }
+    fm.next_sample += 1
+    run_timers(mut fm, fm.next_sample)
+    [std.num.clamp(left, -32768, 32767).to_i16(), std.num.clamp(right, -32768, 32767).to_i16()]
+}
+
+priv fn queue_until(mut fm: Ym2612, until: u64) {
+    while fm.next_sample < until {
+        if fm.queued == QUEUED_SAMPLES {
+            fm.first += 1
+            fm.queued -= 1
+        }
+        fm.queue[(fm.first + fm.queued) & (QUEUED_SAMPLES - 1)] = sample(mut fm)
+        fm.queued += 1
+    }
+}
+
+@inline
+priv fn sample_at(time: u64) -> u64 { (time + SAMPLE_MCLK - 1) / SAMPLE_MCLK }
+
+/// One address latch serves both data ports, and the address port that set it picks the part.
+pub fn Ym2612.write(mut fm: Ym2612, port: u8, value: u8, time: u64) {
+    queue_until(mut fm, sample_at(time))
+    if port & 1 == 0 {
+        fm.address = value
+        fm.second_part.set(port & 2 != 0)
+        return
+    }
+    let address = fm.address
+    if address >= 0x30 {
+        if !fm.second_part.is_on() && address >= 0xA8 && address <= 0xAA {
+            fm.split_pitches[address - 0xA8] = platform.operator.Pitch {
+                frequency: (fm.split_high & 7).to_u16() << 8 | value.to_u16()
+                block: fm.split_high >> 3
+            }
+        } else if !fm.second_part.is_on() && address >= 0xAB && address <= 0xAE {
+            fm.split_high = value & 0x3F
+        } else if address & 3 != 3 {
+            let first_channel: u8 = if fm.second_part.is_on() { 3 } else { 0 }
+            fm.channels[first_channel + (address & 3)].set(address, value)
+        }
+        return
+    }
+    if fm.second_part.is_on() { return }
+    match address {
+        0x22 => fm.lfo.control(value)
+        0x24 | 0x25 | 0x26 | 0x27 => {
+            run_timers(mut fm, fm.next_sample)
+            fm.timers.set(address, value)
+        }
+        0x28 => {
+            if value & 3 != 3 { key(mut fm, (value & 3).to_u32() + (if value & 4 != 0 { 3 } else { 0 }), value) }
+        }
+        0x2A => { fm.dac = value }
+        0x2B => { fm.dac_enabled.set(value & 0x80 != 0) }
+        _ => {}
+    }
+}
+
+priv fn Channel.set(mut channel: Channel, address: u8, value: u8) {
+    if address < 0xA0 {
+        channel.operators[OPERATOR_OF_REGISTER[(address >> 2) & 3]].set(address, value)
+        return
+    }
+    match address & 0xFC {
+        0xA0 => { channel.pitch.frequency = channel.pitch.frequency & 0x700 | value.to_u16() }
+        0xA4 => {
+            channel.pitch.frequency = channel.pitch.frequency & 0xFF | (value & 7).to_u16() << 8
+            channel.pitch.block = (value >> 3) & 7
+        }
+        0xB0 => {
+            channel.feedback = (value >> 3) & 7
+            channel.algorithm = value & 7
+        }
+        0xB4 => {
+            channel.pan = value & 0xC0
+            channel.tremolo = (value >> 4) & 3
+            channel.vibrato = value & 7
+        }
+        _ => {}
+    }
+}
+
+/// Bit 0 for timer A and bit 1 for timer B.
+pub fn Ym2612.expired_timers(mut fm: Ym2612, time: u64) -> u8 {
+    let until = sample_at(time)
+    queue_until(mut fm, until)
+    run_timers(mut fm, until)
+    fm.timers.expired
+}
+
+/// Gives the mixer every sample before `time` that was not taken yet.
+pub fn Ym2612.take_until(mut fm: Ym2612, time: u64, mut mixer: platform.mixer.Mixer) {
+    let until = sample_at(time)
+    queue_until(mut fm, until)
+    let ahead = (fm.next_sample - until).to_u32()
+    while fm.queued > ahead {
+        let sides = fm.queue[fm.first & (QUEUED_SAMPLES - 1)]
+        mixer.push_fm(sides[0], sides[1])
+        fm.first = (fm.first + 1) & (QUEUED_SAMPLES - 1)
+        fm.queued -= 1
+    }
+}

@@ -1,0 +1,55 @@
+namespace translator
+
+/// The files of a [[Database]], from the root of the repository, in the order of its fields.
+pub const DATABASE_FILES: [str; 9] = [
+    "db/entries.txt",
+    "db/indirect.txt",
+    "db/tables.txt",
+    "db/unproven.txt",
+    "db/ramcode.txt",
+    "src/game/replacements.txt",
+    "db/z80/image.txt",
+    "db/z80/entries.txt",
+    "db/z80/selfmod.txt",
+]
+
+/// What is known about the ROM beyond its bytes: the files of `db/` and the list of
+/// hand-written functions.
+pub struct Database {
+    pub entries: str
+    pub indirect: str
+    pub tables: str
+    pub unproven: str
+    pub ramcode: str
+    pub replacements: str
+    pub z80_image: str
+    pub z80_entries: str
+    pub z80_selfmod: str
+}
+
+/// From the texts of [[DATABASE_FILES]].
+pub fn Database.from_texts(texts: [str]) -> Database {
+    Database {
+        entries: texts[0].clone(),
+        indirect: texts[1].clone(),
+        tables: texts[2].clone(),
+        unproven: texts[3].clone(),
+        ramcode: texts[4].clone(),
+        replacements: texts[5].clone(),
+        z80_image: texts[6].clone(),
+        z80_entries: texts[7].clone(),
+        z80_selfmod: texts[8].clone(),
+    }
+}
+
+pub fn Database.from_repository(root: str) -> Database needs { std.sys.Fs } fails { Error } {
+    let texts: Vec<str> = []
+    for name in DATABASE_FILES {
+        let text = std.sys.Fs.read_text(std.path.join(root, name)) catch {
+            std.sys.IoError { kind, .. } => fail Error { message: "$name: $kind" },
+            std.Malformed { .. } => fail Error { message: "$name: is not UTF-8" },
+        }
+        texts.push(text)
+    }
+    Database.from_texts(texts)
+}

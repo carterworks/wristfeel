@@ -1,0 +1,12 @@
+namespace game
+
+pub fn gameplay_b_set_effect_x_150(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011E4E)?
+
+    write_word(mut m, GAMEPLAY_SHARED_VALUE.address, 0x0150)
+    write_long(mut m, EFFECT_X_FIXED.address, 0x0150_0000)
+    m.flags_move(0x0150_0000u32)
+
+    m.charge(70 + 112 + 168 + 112)
+    m.rts()
+}

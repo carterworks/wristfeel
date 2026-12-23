@@ -1,0 +1,12 @@
+namespace game
+
+pub fn gameplay_f_set_effect_step_bytes_02020200(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x045F3A)?
+
+    let step_bytes: u32 = 0x0202_0200
+    EFFECT_STEP_BYTES.write(mut m, step_bytes)
+    m.flags_move(step_bytes)
+
+    m.charge(70 + 168 + 112)
+    m.rts()
+}

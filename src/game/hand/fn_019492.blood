@@ -1,0 +1,25 @@
+namespace game
+
+priv const PUSH_STEP: u16 = 0x0020
+priv const FACING_FLIPPED_BIT: u8 = 0x01
+
+pub fn object_velocity_x_push_by_facing(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x019492)?
+
+    let object = m.cpu.a[0].long()
+    let flipped = object_slot.FACING.read(mut m, object) & FACING_FLIPPED_BIT != 0
+    let step = if flipped { negated(PUSH_STEP) } else { PUSH_STEP }
+    let velocity = object_slot.VELOCITY_X.read(mut m, object)
+    let pushed = velocity.wrapping_add(step)
+
+    object_slot.VELOCITY_X.write(mut m, object, pushed)
+    m.cpu.d[1].set_word(step)
+    m.flags_add(velocity, step)
+
+    if flipped {
+        m.charge(56 + 112 + 56 + 56 + 112 + 112)
+    } else {
+        m.charge(56 + 112 + 70 + 112 + 112)
+    }
+    m.rts()
+}

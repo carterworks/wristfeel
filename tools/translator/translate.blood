@@ -1,0 +1,154 @@
+/// The whole program as files of C.
+namespace translator
+
+priv const MAX_INSTRUCTIONS_PER_FILE: u64 = 2500
+
+const INCLUDE_HEADER: str = "#include \"gen.h\"\n"
+
+pub struct File {
+    pub name: str
+    pub text: str
+}
+
+/// The highest byte of the program counter in each segment that other segments enter with only one.
+priv fn infer_pc_highs(analysis: Analysis) -> Map<i64, i64> {
+    let image: view Image = analysis.image
+    let found: Map<i64, Set<i64>> = []
+    for function in analysis.functions {
+        let source = image.segment_index_of(function.entry)
+        for insn in function.insns {
+            let .Some(target) = insn.target else { continue }
+            let .Some(index) = image.segment_index_of(mask(target)) else { continue }
+            let base = image.segments[index].base
+            if source == .Some(index) || base == 0 { continue }
+            let highs = found.lookup(base) ?? []
+            highs.insert(target >> 24 & 0xFF)
+            found.insert(base, highs)
+        }
+    }
+    let known: Map<i64, i64> = []
+    for base in found.keys_view() {
+        let highs = (found.lookup(base) ?? []).items()
+        if highs.len() == 1 { known.insert(base, highs[0]) }
+    }
+    known
+}
+
+/// What a file of C has besides what it includes.
+fn unit_text(unit: code.Unit) -> str {
+    let text = ""
+    for object in unit.objects { text.push("${object.c_text()}\n") }
+    for function in unit.functions { text.push("${function.c_text()}\n") }
+    text
+}
+
+/// The segments in RAM that hold instructions of `functions`.
+priv fn segments_of(program: Program, functions: [Function]) -> Vec<u64> {
+    let segments: Vec<u64> = []
+    for function in functions {
+        for index in program.segments_of(function) { if !segments.contains(index) { segments.push(index) } }
+    }
+    segments
+}
+
+priv fn function_file(program: Program, functions: [Function]) -> str fails { Error } {
+    let text = INCLUDE_HEADER.clone()
+    for index in segments_of(program, functions) {
+        text.push("\n${program.analysis.image.segments[index].expected_bytes().c_text()}")
+    }
+    for function in functions {
+        let body = program.function_body(function, program.name_of(function.entry))?.function
+        let end = mask(function.insns[function.insns.len() - 1].next_addr())
+        text.push("\n/* ${hex06(function.entry)}-${hex06(end)} */\n${body.c_text()}")
+        if program.by_hand.contains(function.entry) {
+            text.push(wrapper(translated(function.entry).name, function.entry).c_text())
+        }
+    }
+    text
+}
+
+/// The program's functions in groups of about the same size, each from one place up to another.
+fn Program.groups(program: Program) -> Vec<(u64, u64)> {
+    let functions: view Vec<Function> = program.analysis.functions
+    let groups: Vec<(u64, u64)> = []
+    let start: u64 = 0
+    let count: u64 = 0
+    for i in 0..functions.len() {
+        let size = functions[i].insns.len()
+        if i > start && count + size > MAX_INSTRUCTIONS_PER_FILE {
+            groups.push((start, i))
+            start = i
+            count = 0
+        }
+        count += size
+    }
+    if start < functions.len() { groups.push((start, functions.len())) }
+    groups
+}
+
+priv fn function_files(program: Program) -> Vec<File> fails { Error } {
+    let files: Vec<File> = []
+    for (start, end) in program.groups() {
+        let number = files.len()
+        let padding = if number < 10 { "00" } else if number < 100 { "0" } else { "" }
+        let text = function_file(program, program.analysis.functions[start..end])?
+        files.push(File { name: "gen_$padding$number.c", text })
+    }
+    files
+}
+
+priv fn header(program: Program) -> str {
+    let text = "${processor()}\n${Z80.c_text()}\n${MACHINE.c_text()}extern struct machine $MACHINE_NAME;\n"
+    text.push("\n${instruction_macro()}\n")
+    for function in memory_functions() { text.push("${function.c_text()}\n") }
+    text.push(program.prototypes())
+    text
+}
+
+/// How a native program gets at the machine. A web page hands its address over instead.
+priv const MACHINE_USER: str = r"
+void m68k_use_machine(void (*use)(struct machine *, int32_t), int32_t number)
+{
+  use(&m68k_machine, number);
+}
+"
+
+priv fn loaded_image(rom: [u8], database: Database) -> Image fails { Error } {
+    let image = Image.from_rom(rom)?
+    for block in read_blocks(database.ramcode)? {
+        image.add_segment(block.destination, block.decompress(rom)?, block.name)?
+    }
+    image
+}
+
+/// The program with the functions of `by_hand` left to their hand-written versions.
+priv fn analyzed(rom: [u8], database: Database, move by_hand: Set<i64>) -> Program fails { Error } {
+    let known = by_hand.items()
+    known.push(LINE_INTERRUPT_JUMP)
+    let analysis = analyze(loaded_image(rom, database)?, database, known)?
+    let pc_highs = infer_pc_highs(analysis)
+    Program.new(analysis, by_hand, [LINE_INTERRUPT_JUMP], pc_highs)
+}
+
+/// The program as files of C. With `hand`, the functions of `replacements.txt` are left to their hand-written versions.
+pub fn translate(rom: [u8], database: Database, hand: bool) -> Vec<File> fails { Error } {
+    let sync = if hand { sync_lists(database.replacements)? } else { [] }
+    let by_hand: Set<i64> = []
+    for entry in sync.keys_view() { by_hand.insert(entry) }
+    let program = analyzed(rom, database, by_hand)?
+    let files = function_files(program)?
+    let deferred = validate_sync_lists(program, sync)?
+    program.check_deferred(deferred)?
+    let table = code.c_table(program.table(), CPU_TYPE)
+    files.push(File { name: "gen.h", text: header(program) })
+    files.push(File { name: "defer_set.c", text: "$INCLUDE_HEADER\n${unit_text(defer_set(deferred))}" })
+    files.push(File { name: "gen_functab.c", text: "$INCLUDE_HEADER\n$table\n${unit_text(jumps(program)?)}" })
+    let user = "$INCLUDE_HEADER$MACHINE_USER\n${function_count(program).c_text()}"
+    files.push(File { name: "use_machine.c", text: user })
+    files
+}
+
+/// The program as the ROM holds it, before anything replaces a function.
+pub fn original_program(rom: [u8], database: Database) -> Program fails { Error } {
+    Program.new(analyze(loaded_image(rom, database)?, database, [])?, [], [], [])
+}

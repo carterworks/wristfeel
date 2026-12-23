@@ -1,0 +1,63 @@
+/// What is known about a function before any state of it is run.
+namespace dev.verify
+
+pub struct Facts {
+    /// Of each loop.
+    pub impossible_counts: Vec<Vec<compare.Count>>
+    pub divides: Vec<compare.Divide>
+    /// The instructions that some run gets to.
+    pub live: Set<i64>
+    /// The ways out of conditional branches that no run takes.
+    pub never_taken: Vec<Edge>
+    pub counters: Vec<Counter>
+}
+
+pub fn Facts.new(code: Code, leaf: Leaf, rom: [u8]) -> Facts {
+    let never_taken = never_taken(leaf, rom)
+    Facts {
+        impossible_counts: impossible_counts(leaf, rom),
+        divides: divides(leaf, rom),
+        live: leaf.reachable(leaf.entry, never_taken),
+        never_taken,
+        counters: counters(code, leaf, rom),
+    }
+}
+
+/// The counters some caller passes a value that cannot be told.
+pub fn Facts.unknown_counters(facts: Facts) -> Vec<str> {
+    let found: Vec<str> = []
+    for counter in facts.counters {
+        for reason in counter.unknown { found.push("counter d${counter.register}: $reason") }
+    }
+    found
+}
+
+priv fn never_taken(leaf: Leaf, rom: [u8]) -> Vec<Edge> {
+    let found: Vec<Edge> = []
+    for insn in leaf.body.insns {
+        if insn.op != .Bcc { continue }
+        let condition = insn.cond ?? continue
+        let taken = insn.masked_target() ?? continue
+        if taken == insn.next_addr() { continue }
+        let flags = Known.before(leaf, rom, insn.addr).flags
+        if flags.is_empty() { continue }
+        let always = flags[0].meet(condition)
+        let dead = Edge { from: insn.addr, to: if always { insn.next_addr() } else { taken } }
+        let is_same = flags.view_of().all({ flags => flags.meet(condition) == always })
+        if is_same && leaf.edges.contains(dead) { found.push(dead) }
+    }
+    found
+}
+
+priv fn divides(leaf: Leaf, rom: [u8]) -> Vec<compare.Divide> {
+    let found: Vec<compare.Divide> = []
+    for insn in leaf.body.insns {
+        if !(insn.op is .Divu | .Divs) { continue }
+        let source = insn.src ?? continue
+        if source.mode == .Imm && source.value & 0xFFFF != 0 { continue }
+        let register: Option<u8> = if source.mode == .Dreg { .Some(source.reg) } else { .None }
+        let never_by_zero = register.is_some() && Known.before(leaf, rom, insn.addr).is_never_zero(source.reg)
+        found.push(compare.Divide { site: insn.addr.to_u32(), register, never_by_zero })
+    }
+    found
+}

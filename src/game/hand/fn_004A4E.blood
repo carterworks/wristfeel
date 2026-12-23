@@ -1,0 +1,24 @@
+namespace game
+
+priv const WINDOW_BITS: u32 = 0x10
+
+priv fn next_stream_byte(mut m: Machine) -> u8 needs { Game } {
+    let value = read_byte(mut m, m.cpu.a[0].long())
+    m.cpu.a[0].advance(1)
+    value
+}
+
+pub fn bitstream_load(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004A4E)?
+
+    let high = next_stream_byte(mut m)
+    let low = next_stream_byte(mut m)
+    // X keeps the last bit the asl.w #8 shifted out: bit 8 of d5 before the call.
+    m.cpu.x.set(m.cpu.d[5].long() >> 8 & 1 != 0)
+    m.cpu.d[5].set_word(high.to_u16() << 8 | low.to_u16())
+    m.cpu.d[6].set_long(WINDOW_BITS)
+    m.flags_move(WINDOW_BITS)
+
+    m.charge(56 + 42 + 112 + 56 + 28 + 112)
+    m.rts()
+}

@@ -1,0 +1,11 @@
+namespace game
+
+priv const FLAG_BITS: u32 = 8
+
+pub fn decompressor_flag_count_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C40)?
+    m.cpu.d[1].set_long(FLAG_BITS)
+    m.flags_move(FLAG_BITS)
+    m.charge(28)
+    m.jump(code.DECOMPRESSOR_LOOP_ENTER, 0x004C40)
+}

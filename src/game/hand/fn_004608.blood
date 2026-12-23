@@ -1,0 +1,19 @@
+namespace game
+
+priv const TILE_SHIFT: u16 = 5
+
+pub fn vdp_set_vram_address_tiles(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004608)?
+    let tile = m.cpu.d[0].word()
+    let address = tile << TILE_SHIFT
+    m.cpu.d[0].set_word(address)
+    m.flags_move(address)
+    // asl: X and C take the last bit shifted out, V is set when the bits shifted through the sign
+    // differ.
+    let is_carried = tile >> 11 & 1 != 0
+    m.cpu.x.set(is_carried)
+    m.cpu.c.set(is_carried)
+    m.cpu.v.set(tile & 0xFC00 != 0 && tile & 0xFC00 != 0xFC00)
+    m.charge(42 + 70)
+    m.jump(code.VDP_SET_VRAM_ADDRESS_WORD, 0x004608)
+}

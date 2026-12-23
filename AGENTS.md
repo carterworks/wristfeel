@@ -1,14 +1,17 @@
 # Ristar as a native program
 
-Rust is the only compiled language we write: every line of C is generated, so add none.
+Blood (https://github.com/anomalyco/blood) is the only compiled language we write: every line of C is generated, so add none.
+Before you write any, read `skills/blood/SKILL.md` in Blood's repository, or run `./dev -- blood guide`.
 
-`translator/` (Rust) turns the ROM into C, or into WebAssembly in the browser, using the code addresses
-listed in `db/`. `src/platform` is the console's hardware, `src/window` the SDL window.
-`src/desktop` and `src/headless` are the programs with and without it, `src/decomp-*` the same in the decompiled build;
-each is the one Rust library its program links.
+There are two Blood workspaces. In `tools/`, `translator` turns the ROM into the statements of `code`, which writes them
+as C, or as WebAssembly in the browser (`translator_web`), using the code addresses listed in `db/`; `dev` is the developers' program, `ristar-dev`, with one subcommand
+per script; `compare` runs a hand-written function beside the original.
+In `src/`, `platform` is the console's hardware, `native` what every program outside a browser shares, `window` the SDL
+window. `desktop` and `headless` are the programs with and without it, `decomp_*` the same in the decompiled build,
+`web` the game's worker in a page. `launcher` is the interface that takes a ROM to the game, in Blood's `pkg/ui`;
+`launcher_desktop` shows it in a window and runs `make build`, `launcher_web` draws it on the page.
 `src/game/hand/` holds the readable functions that replace translated ones in the decompiled build;
-`src/game/replacements.txt` lists them.
-`tools/` is the developers' program, `ristar-dev`: one subcommand per script.
+`src/game/replacements.txt` lists them. They are in the same namespace as the console, `game`.
 
 ## Commands
 
@@ -17,12 +20,12 @@ Everything runs through `./dev`, which supplies the toolchain: `./dev TARGET`, o
 - `./play`: build and play. `./dev web-serve`: the same in a browser.
 - `./dev test`: every check. Run it before a merge.
 - `./dev test-movies ALL=1 JOBS=8`: the long movies too, in about 11 minutes. Run nothing that plays in real time beside it.
-- `./dev lint`: style and size limits only, in seconds. `./dev format` fixes the layout.
+- `./dev lint`: types, style and size limits only, in seconds. Blood has no formatter: write as the file around you does.
 - `./dev next`: functions that can be decompiled now, easiest first.
 - `./dev verify`: check the hand-written functions you changed against the original (`FN="ADDR ..."` picks them).
 - `./dev sync-points FN=ADDR`: where a hand-written function must allow interrupts.
 
-To decompile a function: write it in `src/game/hand/fn_ADDR.rs`, under its name in `db/names/functions.txt`, add
+To decompile a function: write it in `src/game/hand/fn_ADDR.blood`, under its name in `db/names/functions.txt`, add
 `ADDR sync=...` to `src/game/replacements.txt`, then `./dev verify` and `./dev test-movies`.
 
 When the game stops at a trap, a jump target is missing from `db/`:
@@ -35,7 +38,7 @@ When the game stops at a trap, a jump target is missing from `db/`:
 - Nothing in the game interprets ROM or RAM bytes as instructions at run time.
 - Never copy emulator source into `src/`.
 - Never weaken or dodge a check to get it to pass: no comment that silences it, no raised limit in
-  `tools/src/limits.rs`. Only the owner changes those.
+  `tools/dev/limits.blood`. Only the owner changes those.
 - One change is one short branch off `main` and one pull request. Once it is merged, delete its branch and worktree.
   There is no second long-lived branch.
 - Replace, don't add beside: the old way goes in the same pull request as the new one.

@@ -1,0 +1,29 @@
+namespace game
+
+priv const FADE_MODE_DONE: u8 = 2
+priv const FADE_MODE_FADE_OUT: u8 = 1
+
+pub fn sound_start_fade_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D6C)?
+
+    let sound = m.cpu.a[6].long()
+    let mode = sound_state_layout.FADE_MODE.read(mut m, sound)
+
+    if mode == FADE_MODE_DONE {
+        m.flags_cmp(mode, FADE_MODE_DONE)
+        m.charge(70 + 112 + 70 + 112)
+        return m.rts()
+    }
+
+    sound_state_layout.FADE_MODE.write(mut m, sound, FADE_MODE_FADE_OUT)
+    let fm_step = read_byte(mut m, m.cpu.a[4].long())
+    m.cpu.a[4].advance(1)
+    sound_state_layout.FM_FADE_STEP.write(mut m, sound, fm_step)
+    let psg_step = read_byte(mut m, m.cpu.a[4].long())
+    m.cpu.a[4].advance(1)
+    sound_state_layout.PSG_FADE_STEP.write(mut m, sound, psg_step)
+    m.flags_move(psg_step)
+
+    m.charge(70 + 112 + 84 + 112 + 112 + 112 + 112)
+    m.rts()
+}

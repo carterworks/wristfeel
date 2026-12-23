@@ -1,0 +1,145 @@
+/// Which of the plugged-in controllers is player 1's, and what it is pressing.
+namespace window.controllers
+
+priv const STICK_THRESHOLD: i16 = 13107
+priv const NO_NAME: str = "(no name)"
+
+priv const BINDINGS: [(i32, u32); 8] = [
+    (window.sdl.BUTTON_UP, platform.buttons.UP),
+    (window.sdl.BUTTON_DOWN, platform.buttons.DOWN),
+    (window.sdl.BUTTON_LEFT, platform.buttons.LEFT),
+    (window.sdl.BUTTON_RIGHT, platform.buttons.RIGHT),
+    (window.sdl.BUTTON_X, platform.buttons.A),
+    (window.sdl.BUTTON_A, platform.buttons.B),
+    (window.sdl.BUTTON_B, platform.buttons.C),
+    (window.sdl.BUTTON_START, platform.buttons.START),
+]
+/// In Steam's desktop layout Y opens Steam's keyboard, so a button without a binding counts as use too.
+priv const UNBOUND: [i32; 13] = [
+    window.sdl.BUTTON_Y,
+    window.sdl.BUTTON_BACK,
+    window.sdl.BUTTON_GUIDE,
+    window.sdl.BUTTON_LEFT_STICK,
+    window.sdl.BUTTON_RIGHT_STICK,
+    window.sdl.BUTTON_LEFT_SHOULDER,
+    window.sdl.BUTTON_RIGHT_SHOULDER,
+    window.sdl.BUTTON_MISC,
+    window.sdl.BUTTON_PADDLE_1,
+    window.sdl.BUTTON_PADDLE_2,
+    window.sdl.BUTTON_PADDLE_3,
+    window.sdl.BUTTON_PADDLE_4,
+    window.sdl.BUTTON_TOUCHPAD,
+]
+priv const STICKS: [i32; 4] = [
+    window.sdl.LEFT_STICK_X,
+    window.sdl.LEFT_STICK_Y,
+    window.sdl.RIGHT_STICK_X,
+    window.sdl.RIGHT_STICK_Y,
+]
+
+/// The names SDL gives Valve's own controllers. Steam's virtual one ("Steam Virtual Gamepad") is left out on purpose:
+/// SDL sees it only while Steam applies a game configuration, which is the remedy, not the problem.
+priv const STEAM_NAMES: [str; 2] = ["Steam Controller", "Steam Deck"]
+
+pub struct Controllers {
+    chosen: Option<window.sdl.Controller> = .None
+    report: str = ""
+    is_steam_explained: bool = false
+}
+
+pub fn Controllers.close(mut c: Controllers) needs { window.sdl.Library } {
+    if c.chosen is .Some(controller) { controller.close() }
+    c.chosen = .None
+}
+
+pub fn Controllers.choose(mut c: Controllers) needs { window.sdl.Library } {
+    if c.chosen is .Some(controller) {
+        if controller.is_attached() { return }
+    }
+    c.close()
+    for joystick in 0..window.sdl.Library.joystick_count() {
+        if window.sdl.Library.is_controller(joystick) == 0 { continue }
+        c.chosen = window.sdl.Controller.open(joystick)
+        if c.chosen.is_some() { return }
+    }
+}
+
+/// Keyboards and mice can show up as joysticks without a mapping (a wireless keyboard's system-control interface does),
+/// so such a joystick is only mentioned, never called the controller.
+priv fn description(c: Controllers) -> str needs { window.sdl.Library, window.sdl.Memory } {
+    let mapped: Vec<i32> = []
+    let unmapped: Vec<i32> = []
+    for joystick in 0..window.sdl.Library.joystick_count() {
+        if window.sdl.Library.is_controller(joystick) != 0 { mapped.push(joystick) } else { unmapped.push(joystick) }
+    }
+    if c.chosen is .Some(chosen) {
+        let name = chosen.name() ?? NO_NAME
+        let id = chosen.id()
+        let others = 0u32
+        for joystick in mapped {
+            if window.sdl.Library.joystick_id(joystick) != id { others += 1 }
+        }
+        let player = "controller: $name (GameController mapping) is player 1"
+        return if others == 0 { player } else { "$player; $others more not used" }
+    }
+    let none = "no controller seen by SDL (keyboard only)"
+    if unmapped.is_empty() { return none }
+    let first = window.sdl.joystick_name(unmapped[0]) ?? NO_NAME
+    let what = "${unmapped.len()} joystick(s) without a GameController mapping not used"
+    "$none; $what, first: $first (SDL_GAMECONTROLLERCONFIG can map one)"
+}
+
+/// SDL also announces every device present at start-up, so only a change is reported.
+pub fn Controllers.report(mut c: Controllers, prefix: str)
+    needs { window.sdl.Library, window.sdl.Memory, native.System } {
+    let description = description(c)
+    if description == c.report { return }
+    window.tell("$prefix$description")
+    c.report = description
+    explain_steam(mut c)
+}
+
+priv fn explain_steam(mut c: Controllers) needs { window.sdl.Library, window.sdl.Memory, native.System } {
+    if c.is_steam_explained { return }
+    let .Some(chosen) = c.chosen else { return }
+    let .Some(name) = chosen.name() else { return }
+    for steam in STEAM_NAMES {
+        if !name.starts_with(steam) { continue }
+        c.is_steam_explained = true
+        let problem = "while Steam runs, its desktop layout may also type keys and open Steam's keyboard"
+        window.tell("$name: $problem; adding ./play to Steam as a non-Steam game stops that")
+        return
+    }
+}
+
+pub fn Controllers.buttons(c: Controllers) -> u32 needs { window.sdl.Library } {
+    let .Some(controller) = c.chosen else { return 0 }
+    let pressed = 0u32
+    for (button, bit) in BINDINGS {
+        if controller.is_pressed(button) { pressed |= bit }
+    }
+    let x = controller.stick(window.sdl.LEFT_STICK_X)
+    let y = controller.stick(window.sdl.LEFT_STICK_Y)
+    pressed
+        | direction(x, platform.buttons.LEFT, platform.buttons.RIGHT)
+        | direction(y, platform.buttons.UP, platform.buttons.DOWN)
+}
+
+pub fn Controllers.is_used(c: Controllers) -> bool needs { window.sdl.Library } {
+    let .Some(controller) = c.chosen else { return false }
+    for (button, _) in BINDINGS {
+        if controller.is_pressed(button) { return true }
+    }
+    for button in UNBOUND {
+        if controller.is_pressed(button) { return true }
+    }
+    for stick in STICKS {
+        if direction(controller.stick(stick), 1, 1) != 0 { return true }
+    }
+    false
+}
+
+priv fn direction(stick: i16, negative: u32, positive: u32) -> u32 {
+    if stick <= -STICK_THRESHOLD { return negative }
+    if stick >= STICK_THRESHOLD { positive } else { 0 }
+}

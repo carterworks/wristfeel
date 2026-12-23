@@ -1,0 +1,36 @@
+namespace game
+
+priv const LAST_ENTRY: u8 = 3
+priv const ENTRY_SHIFT: u32 = 3
+
+priv fn copy_long_024f64(mut m: Machine) needs { Game } {
+    let colours = read_long(mut m, m.cpu.a[2].long())
+    write_long(mut m, m.cpu.a[3].long(), colours)
+    m.cpu.a[2].advance(4)
+    m.cpu.a[3].advance(4)
+    m.flags_move(colours)
+}
+
+pub fn palette_line3_colours_7_10_from_signal(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x024F64)?
+
+    let entry = read_byte(mut m, object_slot.SIGNAL_FLAGS.of(m.cpu.a[0].long()))
+    m.charge(28 + 84 + 56)
+    if entry > LAST_ENTRY {
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let entry_offset = std.num.min(entry, LAST_ENTRY).to_u32() << ENTRY_SHIFT
+    m.cpu.d[0].set_long(entry_offset)
+    // The lsl.w shifts out only zero bits, so X and C end clear.
+    m.cpu.x.set(false)
+    m.cpu.a[2].set_long(PALETTE_LINE3_COLOUR_7_10_BY_SIGNAL_TABLE + entry_offset)
+    let colour7 = palette_buffer_layout.LINE3_COLOUR7.of(PALETTE_BUFFER)
+    m.cpu.a[3].set_long(short_address(colour7))
+
+    copy_long_024f64(mut m)
+    copy_long_024f64(mut m)
+    m.charge(42 + 42 + 84 + 56 + 140 + 140 + 112)
+    m.rts()
+}

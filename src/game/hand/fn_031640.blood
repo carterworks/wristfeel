@@ -1,0 +1,57 @@
+namespace game
+
+priv const MATCH_DISTANCE: i16 = 0x20
+
+priv fn axis_distance(mut m: Machine, own: u16, target: u16) -> i16 {
+    m.charge(84 + 84)
+    if own.to_i16() < target.to_i16() {
+        m.cpu.x.set(true)
+        m.charge(84)
+        return target.to_i16().wrapping_sub(own.to_i16())
+    }
+    m.cpu.x.set(own < target)
+    m.charge(70)
+    own.to_i16().wrapping_sub(target.to_i16())
+}
+
+priv fn set_result_031640(mut m: Machine, value: u16) {
+    m.cpu.d[0].set_word(value)
+    m.flags_move(value)
+}
+
+pub fn object_within_target_box(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031640)?
+
+    let object = m.cpu.a[0].long()
+    let target = sign_extended(object_slot.SPRITE_RECORD.read(mut m, object))
+    m.cpu.a[1].set_long(target)
+    m.charge(84)
+
+    let distance_x = axis_distance(
+        mut m,
+        read_word(mut m, object_slot.POSITION_X.of(object)),
+        read_word(mut m, object_slot.POSITION_X.of(target))
+    )
+    m.charge(56)
+    if distance_x > MATCH_DISTANCE {
+        m.charge(70 + 56 + 112)
+        set_result_031640(mut m, 0)
+        return m.rts()
+    }
+    m.charge(56)
+
+    let distance_y = axis_distance(
+        mut m,
+        read_word(mut m, object_slot.POSITION_Y.of(object)),
+        read_word(mut m, object_slot.POSITION_Y.of(target))
+    )
+    m.charge(56)
+    if distance_y > MATCH_DISTANCE {
+        m.charge(70 + 56 + 112)
+        set_result_031640(mut m, 0)
+        return m.rts()
+    }
+    m.charge(56 + 56 + 112)
+    set_result_031640(mut m, 1)
+    m.rts()
+}

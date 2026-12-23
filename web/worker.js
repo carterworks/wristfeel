@@ -2,24 +2,13 @@ importScripts("shared.js");
 importScripts("version.js");
 
 const W = self.RISTAR_WEB;
-const TRANSLATED = 0;
-const FRAME_MS = 1000 * 1000 / 59920;
-const MOVIE_BUTTONS = {
-  U: W.PAD_UP, D: W.PAD_DOWN, L: W.PAD_LEFT, R: W.PAD_RIGHT,
-  A: W.PAD_A, B: W.PAD_B, C: W.PAD_C, S: W.PAD_START,
-};
-
 let control = null;
 let pixels = null;
 let audio = null;
-let audioLevel = W.AUDIO_TARGET_FRAMES;
 let platform = null;
-let pacing = true;
-let frameLimit = 0;
+let machine = 0;
 let wantHash = false;
 let lastPrinted = "";
-let movieEvents = null;
-let nextDeadline = 0;
 
 self.onmessage = (event) => {
   const message = event.data;
@@ -88,41 +77,68 @@ async function saveModule(saved, url, game) {
   }
 }
 
+async function siteFile(name) {
+  const response = await fetch(name);
+  if (!response.ok) throw new Error("cannot load " + name + ": HTTP " + response.status);
+  return response;
+}
+
+// A copy in the memory of a Blood module, as the pointer and the length by which it takes bytes.
+function given(module, bytes) {
+  const pointer = module.blood_alloc(bytes.length, 16) >>> 0;
+  if (!pointer) throw new Error("not enough memory");
+  new Uint8Array(module.memory.buffer, pointer, bytes.length).set(bytes);
+  return [pointer, bytes.length];
+}
+
 async function translate(rom) {
-  const response = await fetch("ristar-translator.wasm");
-  if (!response.ok) throw new Error("cannot load the translator: HTTP " + response.status);
-  const { instance } = await WebAssembly.instantiateStreaming(response, {});
-  const translator = instance.exports;
-  const address = translator.rom_buffer(rom.length);
-  new Uint8Array(translator.memory.buffer, address, rom.length).set(rom);
-  const status = translator.translate_rom();
-  // Copied out, so that the translator's whole memory is freed before the game runs.
-  const output = new Uint8Array(translator.memory.buffer, translator.output_pointer(),
-    translator.output_length()).slice();
-  if (status !== TRANSLATED) throw new Error(new TextDecoder().decode(output));
-  return output.buffer;
+  let translator = null;
+  let game = null;
+  const env = {
+    page_finish_translation(isTranslated, pointer, length) {
+      // Copied out, so that the translator's whole memory is freed before the game runs.
+      const result = new Uint8Array(translator.memory.buffer, pointer, length).slice();
+      if (!isTranslated) throw new Error(new TextDecoder().decode(result));
+      game = result.buffer;
+    },
+  };
+  const [{ instance }, database] = await Promise.all([
+    WebAssembly.instantiateStreaming(siteFile("ristar-translator.wasm"), { env }),
+    siteFile("ristar-database.txt").then((response) => response.arrayBuffer()),
+  ]);
+  translator = instance.exports;
+  translator.translate_rom(...given(translator, rom), ...given(translator, new Uint8Array(database)));
+  return game;
 }
 
 class GameOver extends Error {}
 
-// The platform owns the memory and the function table. The game gets a place in both, and finds the
-// platform's functions and data by name.
-async function boot(game) {
-  const response = await fetch("ristar-platform.wasm");
-  if (!response.ok) throw new Error("cannot load the platform: HTTP " + response.status);
-  const { instance } = await WebAssembly.instantiateStreaming(response, { page });
+// The platform owns the memory, in which the game keeps the console. Each calls the other's functions
+// by name. The platform is there first, so what it calls are functions that find the game later.
+async function boot(bytes) {
+  const module = await WebAssembly.compile(bytes);
+  let game = null;
+  const env = { ...page };
+  for (const { name, kind } of WebAssembly.Module.exports(module))
+    if (kind === "function") env[name] = (first, second) => game[name](first, second);
+  const { instance } = await WebAssembly.instantiateStreaming(siteFile("ristar-platform.wasm"), { env });
   platform = instance.exports;
-  const module = await WebAssembly.compile(game);
   const [layout] = WebAssembly.Module.customSections(module, "layout");
   const [size, align, slots] = new Uint32Array(layout);
-  const memoryBase = platform.game_memory(size, align);
+  const memoryBase = platform.blood_alloc(size, align) >>> 0;
   if (!memoryBase) throw new Error("not enough memory for the game");
-  const tableBase = platform.__indirect_function_table.grow(slots);
-  const { exports } = await WebAssembly.instantiate(module, {
-    env: { ...platform, __memory_base: memoryBase, __table_base: tableBase },
+  // The module holds only the start of the game's memory, and the game takes the rest to be zero.
+  new Uint8Array(platform.memory.buffer, memoryBase, size).fill(0);
+  const translated = await WebAssembly.instantiate(module, {
+    env: {
+      ...platform,
+      __memory_base: memoryBase,
+      __table_base: 0,
+      __indirect_function_table: new WebAssembly.Table({ element: "anyfunc", initial: slots }),
+    },
   });
-  platform.load_game(...["m68k_functab", "m68k_functab_len", "m68k_defer_set", "m68k_defer_len",
-    "z80_driver_image"].map((name) => memoryBase + exports[name].value));
+  game = translated.exports;
+  machine = memoryBase + game.m68k_machine.value;
 }
 
 function textAt(pointer, length) {
@@ -130,30 +146,22 @@ function textAt(pointer, length) {
 }
 
 const page = {
-  present(pointer, width, frame) {
-    const source = new Uint32Array(platform.memory.buffer, pointer, W.SCREEN_W * W.SCREEN_H);
-    pixels.set(source);
-    if (width < W.SCREEN_W) {
-      for (let y = 0; y < W.SCREEN_H; y++)
-        pixels.fill(0, y * W.SCREEN_W + width, (y + 1) * W.SCREEN_W);
-    }
-    Atomics.store(control, W.WIDTH, width);
+  page_present(pointer, frame) {
+    pixels.set(new Uint32Array(platform.memory.buffer, pointer, W.SCREEN_W * W.SCREEN_H));
     Atomics.store(control, W.FRAME, frame + 1);
     Atomics.notify(control, W.FRAME);
   },
 
-  buttons(player, frame) {
-    if (player !== 0) return 0;
-    const pad = (movieEvents ? movieButtons(frame) : Atomics.load(control, W.PAD)) >>> 0;
-    Atomics.store(control, W.LAST_PAD, pad | 0);
+  page_buttons() {
+    const pad = Atomics.load(control, W.PAD);
+    Atomics.store(control, W.LAST_PAD, pad);
     return pad;
   },
 
-  play(pointer, frames) {
+  page_play(pointer, frames) {
     if (!Atomics.load(control, W.AUDIO_ON)) return;
     const write = Atomics.load(control, W.AUDIO_WRITE);
-    const queued = (write - Atomics.load(control, W.AUDIO_READ)) | 0;
-    if (queued + frames > W.AUDIO_RING_FRAMES) return;
+    if (queuedSound() + frames > W.AUDIO_RING_FRAMES) return;
     const samples = new Int16Array(platform.memory.buffer, pointer, frames * 2);
     const at = (write & (W.AUDIO_RING_FRAMES - 1)) * 2;
     const first = Math.min(samples.length, audio.length - at);
@@ -162,90 +170,51 @@ const page = {
     Atomics.store(control, W.AUDIO_WRITE, (write + frames) | 0);
   },
 
-  wants_to_quit: () => (Atomics.load(control, W.STOP) ? 1 : 0),
+  page_wants_to_quit: () => (Atomics.load(control, W.STOP) ? 1 : 0),
 
-  wait_for_next_frame() {
-    if (!pacing) return;
-    if (Atomics.load(control, W.PAUSE)) {
-      while (Atomics.load(control, W.PAUSE))
-        Atomics.wait(control, W.PAUSE, 1, 100);
-      nextDeadline = performance.now();
-    }
-    const now = performance.now();
-    if (now > nextDeadline + 100) nextDeadline = now;
-    nextDeadline += frameInterval();
-    for (;;) {
-      const remain = nextDeadline - performance.now();
-      if (remain <= 0) break;
-      Atomics.wait(control, W.WAKE, 0, Math.max(1, Math.ceil(remain)));
-    }
+  page_queued_sound: () => (Atomics.load(control, W.AUDIO_ON) ? queuedSound() : -1),
+
+  page_wait_while_hidden() {
+    const isHidden = Atomics.load(control, W.PAUSE);
+    while (Atomics.load(control, W.PAUSE)) Atomics.wait(control, W.PAUSE, 1, 100);
+    return isHidden;
   },
 
-  print(pointer, length) {
+  page_milliseconds: () => performance.now(),
+
+  page_sleep: (milliseconds) => void Atomics.wait(control, W.WAKE, 0, milliseconds),
+
+  page_print(pointer, length) {
     lastPrinted = textAt(pointer, length);
     console.log(lastPrinted);
   },
 
-  print_error(pointer, length) {
+  page_print_error(pointer, length) {
     const text = textAt(pointer, length);
     console.error(text);
     postMessage({ type: "log", text });
   },
 
-  exit(status) {
+  page_exit(status) {
     throw new GameOver("exit status " + status);
   },
 };
 
-// The sound device's clock is the real one, as in src/window/pacing.rs: a frame lasts as long
-// as its sound plays, so the frame time follows how much sound is queued.
-function frameInterval() {
-  if (!Atomics.load(control, W.AUDIO_ON)) {
-    audioLevel = W.AUDIO_TARGET_FRAMES;
-    return FRAME_MS;
-  }
-  const queued = (Atomics.load(control, W.AUDIO_WRITE) - Atomics.load(control, W.AUDIO_READ)) | 0;
-  audioLevel += (queued - audioLevel) / 16;
-  const correction = (audioLevel - W.AUDIO_TARGET_FRAMES) / (W.AUDIO_RATE / 2);
-  return FRAME_MS * (1 + Math.max(-0.02, Math.min(0.02, correction)));
-}
-
-function parseMovie(text) {
-  const events = [];
-  for (const line of text.split("\n")) {
-    const match = line.trim().match(/^(\d+)\s+(\S+)/);
-    if (!match) continue;
-    let buttons = 0;
-    for (const key of match[2]) buttons |= MOVIE_BUTTONS[key] || 0;
-    events.push([Number(match[1]), buttons]);
-  }
-  events.sort((a, b) => a[0] - b[0]);
-  return events;
-}
-
-function movieButtons(frame) {
-  let buttons = 0;
-  for (let i = 0; i < movieEvents.length && movieEvents[i][0] <= frame; i++)
-    buttons = movieEvents[i][1];
-  return buttons;
+function queuedSound() {
+  return (Atomics.load(control, W.AUDIO_WRITE) - Atomics.load(control, W.AUDIO_READ)) | 0;
 }
 
 function start(message) {
-  pacing = message.pacing !== false;
-  frameLimit = message.frames | 0;
   wantHash = !!message.hash;
-  movieEvents = message.movieText ? parseMovie(message.movieText) : null;
-  nextDeadline = 0;
   Atomics.store(control, W.STOP, 0);
   Atomics.store(control, W.PAUSE, 0);
-
-  const rom = new Uint8Array(message.rom);
-  new Uint8Array(platform.memory.buffer).set(rom, platform.rom_buffer());
 
   postMessage({ type: "started" });
   let error = "";
   try {
-    platform.start_game(rom.length, frameLimit, wantHash);
+    const rom = given(platform, new Uint8Array(message.rom));
+    const movie = given(platform, new TextEncoder().encode(message.movieText ?? ""));
+    platform.start_game(machine, ...rom, ...movie, message.frames, wantHash, message.pacing);
   } catch (failure) {
     if (!(failure instanceof GameOver)) error = String(failure);
   }

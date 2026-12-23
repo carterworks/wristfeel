@@ -1,0 +1,179 @@
+/// The graphics chip's own copying: from the 68000's memory, within video memory, and fills.
+namespace platform.dma
+
+priv const FOREVER: i64 = 0x7FFF_FFFF_FFFF_FFFF
+
+@repr(u8)
+@derive(Copy, Eq)
+pub enum Kind {
+    BusToVram
+    BusToColoursOrScroll
+    Fill
+    Copy
+}
+
+/// Units moved in one line: a word from the bus, or a byte of a fill or a copy.
+priv fn Kind.units_per_line(kind: Kind, is_blanking: bool, is_wide: bool) -> i64 {
+    match kind {
+        .BusToVram | .Copy => {
+            if is_blanking { if is_wide { 102 } else { 83 } } else { if is_wide { 9 } else { 8 } }
+        }
+        .BusToColoursOrScroll => {
+            if is_blanking { if is_wide { 198 } else { 161 } } else { if is_wide { 18 } else { 16 } }
+        }
+        .Fill => {
+            if is_blanking { if is_wide { 204 } else { 166 } } else { if is_wide { 18 } else { 16 } }
+        }
+    }
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Dma {
+    kind: Kind
+    units_left: i64
+    busy_until: i64
+    source: u16
+    line_start: i64
+    picture_lines: i64
+    is_fill_waiting: platform.Switch
+}
+
+pub fn Dma.reset(mut d: Dma) {
+    d.kind = .BusToVram
+    d.units_left = 0
+    d.busy_until = 0
+    d.source = 0
+    d.line_start = 0
+    d.picture_lines = 0
+    d.is_fill_waiting.set(false)
+}
+
+pub fn Dma.is_finished(d: Dma, now: i64) -> bool { d.units_left == 0 && now >= d.busy_until }
+
+priv fn register_pair(v: platform.vdp.Vdp, low: u32) -> u16 {
+    game.word_of(v.picture.registers[low + 1], v.picture.registers[low])
+}
+
+priv fn load_length(mut v: platform.vdp.Vdp) {
+    let length = register_pair(v, 19).to_i64()
+    v.dma.units_left = if length == 0 { 0x1_0000 } else { length }
+}
+
+pub fn start(mut m: game.Machine) needs { game.Game } {
+    if !m.vdp.picture.register_bit(1, 0x10) { return }
+    let mode = m.vdp.picture.registers[23] >> 6
+    if mode == 2 {
+        m.vdp.dma.kind = .Fill
+        m.vdp.dma.units_left = 0
+        m.vdp.dma.is_fill_waiting.set(true)
+        m.vdp.dma.busy_until = FOREVER
+        m.vdp.mark_dma_busy()
+        return
+    }
+    m.vdp.dma.kind = if mode == 3 {
+        Kind.Copy
+    } else if m.vdp.code & 0x06 == 0 {
+        Kind.BusToVram
+    } else {
+        Kind.BusToColoursOrScroll
+    }
+    load_length(mut m.vdp)
+    m.vdp.dma.source = register_pair(m.vdp, 21)
+    go_on(mut m, m.cpu.cycles)
+}
+
+/// A fill starts when the word to fill with is written.
+pub fn start_waiting_fill(mut m: game.Machine) needs { game.Game } {
+    if m.vdp.dma.is_fill_waiting.is_on() {
+        load_length(mut m.vdp)
+        go_on(mut m, m.cpu.cycles)
+        m.vdp.dma.is_fill_waiting.set(false)
+    }
+}
+
+pub fn set_picture_lines(mut v: platform.vdp.Vdp) {
+    v.dma.picture_lines = if !v.is_mode_5() { 192 } else if v.picture.register_bit(1, 0x08) { 240 } else { 224 }
+}
+
+pub fn start_line(mut m: game.Machine, line_start: i64) needs { game.Game } {
+    m.vdp.dma.line_start = line_start
+    go_on(mut m, line_start)
+}
+
+/// Moves what fits before the end of the line, or of the vertical blank.
+priv fn go_on(mut m: game.Machine, now: i64) needs { game.Game } {
+    if m.vdp.dma.units_left == 0 { return }
+    let kind = m.vdp.dma.kind
+    let line_mclk = platform.vdp.LINE_MCLK
+    let rate = kind.units_per_line(m.vdp.is_blanking(), m.vdp.picture.is_wide())
+    let start = if kind == Kind.Fill && m.vdp.dma.is_fill_waiting.is_on() { now + 2 * (line_mclk / rate) } else { now }
+    let line_limit = if m.vdp.is_in_vblank() {
+        (platform.vdp.FRAME_LINES - m.vdp.dma.picture_lines - 1) * line_mclk
+    } else {
+        m.vdp.dma.line_start + line_mclk
+    }
+    let limit = std.num.max(line_limit, start)
+    let fit = (limit - start) * rate / line_mclk
+    let units = std.num.min(fit, m.vdp.dma.units_left)
+    let end = if units < fit { start + units * line_mclk / rate } else { limit }
+
+    let is_from_bus = kind is .BusToVram | .BusToColoursOrScroll
+    if is_from_bus {
+        m.hold_cpu_until(end)
+    } else {
+        m.vdp.mark_dma_busy()
+        m.vdp.dma.busy_until = end
+    }
+    if units == 0 { return }
+    match kind {
+        .Fill => fill(mut m.vdp, units)
+        .Copy => copy(mut m.vdp, units)
+        _ => move_from_bus(mut m, units)
+    }
+    m.vdp.dma.units_left -= units
+    if m.vdp.dma.units_left == 0 { finish(mut m.vdp) }
+}
+
+priv fn finish(mut v: platform.vdp.Vdp) {
+    let end = register_pair(v, 21).wrapping_add(register_pair(v, 19))
+    v.picture.registers[19] = 0
+    v.picture.registers[20] = 0
+    v.picture.registers[21] = end.to_u8()
+    v.picture.registers[22] = (end >> 8).to_u8()
+}
+
+priv fn move_from_bus(mut m: game.Machine, words: i64) needs { game.Game } {
+    let bank = m.vdp.picture.registers[23].to_u32()
+    let is_rom = bank >> 4 <= 3 || bank >> 4 == 5
+    for _ in 0i64..words {
+        let within_bank = m.vdp.dma.source.to_u32() << 1
+        let address = if is_rom { bank << 17 | within_bank } else { 0xE0_0000 | within_bank & 0xFFFF }
+        m.vdp.dma.source = m.vdp.dma.source.wrapping_add(1)
+        let word = game.read_word(mut m, address)
+        m.vdp.write_word(word)
+    }
+}
+
+priv fn fill(mut v: platform.vdp.Vdp, bytes: i64) {
+    let byte = (v.last_queued() >> 8).to_u8()
+    let word = v.next_queued()
+    for _ in 0i64..bytes {
+        match v.code & 0x0F {
+            1 => { v.picture.vram[v.address] = byte }
+            3 => v.write_colour(word)
+            5 => v.write_scroll(word)
+            _ => {}
+        }
+        v.advance_address()
+    }
+}
+
+priv fn copy(mut v: platform.vdp.Vdp, bytes: i64) {
+    if v.code & 0x10 == 0 { return }
+    for _ in 0i64..bytes {
+        v.picture.vram[v.address] = v.picture.vram[v.dma.source]
+        v.dma.source = v.dma.source.wrapping_add(1)
+        v.advance_address()
+    }
+}

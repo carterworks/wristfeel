@@ -1,0 +1,20 @@
+namespace game
+
+priv const FIRST_COMMAND: u16 = 0xE0
+
+pub fn channel_command(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9CD0)?
+
+    let command = m.cpu.d[5].word().wrapping_sub(FIRST_COMMAND)
+    let entry_offset = command << 2
+    m.cpu.d[5].set_word(entry_offset)
+    m.flags_move(entry_offset)
+    // lsl.w leaves the last bit shifted out in both C and X.
+    let shifted_out = command >> 14 & 1
+    m.cpu.c.set(shifted_out != 0)
+    m.cpu.x.set(shifted_out != 0)
+
+    let target = sign_extended(entry_offset).wrapping_add(0x0C9CDA) & 0xFFFFFF
+    m.charge(56 + 42 + 28 + 98)
+    m.jump(target, 0x0C9CD6)
+}

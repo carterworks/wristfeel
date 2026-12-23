@@ -1,0 +1,13 @@
+namespace game
+
+pub fn scene_3_effects_reset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x045F46)?
+
+    EFFECT_STEP_BYTES.write(mut m, 0x0303_0300)
+    SCENE_3_SPAWNED_FLAGS.write(mut m, 0)
+    SCENE_3_EFFECT_STEP.write(mut m, 0)
+    m.flags_move(0u16)
+
+    m.charge(168 + 168 + 112 + 112)
+    m.rts()
+}

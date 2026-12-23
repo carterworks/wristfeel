@@ -1,0 +1,157 @@
+/// A player brings the ROM, it is turned into the game, and the game plays: what the desktop program and the
+/// page have in common. The view depends on `State` alone. What only a host can do leaves `on` as a `Request`.
+namespace launcher
+
+pub const ROM_SIZE: u64 = 2_097_152u64
+pub const ROM_SHA1: str = "cf0215feddd38f19cd2d27bfa96dd4d742ba8bf7"
+/// Some copiers put this many bytes of their own before the ROM.
+priv const COPIER_HEADER: u64 = 512u64
+
+@derive(Copy, Eq, Show)
+pub enum Place { Desktop, Browser }
+
+@derive(Copy, Eq, Show)
+pub enum Stage { Choosing, Working, Failed, Ready, Playing }
+
+@derive(Eq, Show)
+pub enum Msg {
+    Typed(str)
+    Browse
+    Start
+    Cancel
+    Play
+    Forget
+    Stop
+    Fullscreen
+    /// The host's own clock.
+    Tick
+}
+
+@derive(Copy, Eq, Show, std.arena.Ordinal)
+pub enum Request { Choose, Check, Cancel, Play, Forget, Stop, Fullscreen }
+
+pub struct State {
+    place: Place
+    stage: Stage = .Choosing
+    path: str = ""
+    /// One line about what happened last. The page also reads it out.
+    note: str = ""
+    wrong: bool = false
+    /// Which of `steps` runs, and how much of it is done when it can be counted.
+    step: u64 = 0u64
+    done: u64 = 0u64
+    of: u64 = 0u64
+    elapsed_s: u64 = 0u64
+    /// What a failed step printed.
+    output: str = ""
+    frame_rate: str = ""
+    window_h: f32 = 0.0
+    request: Option<Request> = .None
+}
+
+pub fn steps(place: Place) -> [str; 4] {
+    match place {
+        .Desktop => ["Prepare the translator", "Translate the ROM to C", "Compile the C files", "Link the game"]
+        .Browser => ["Check the ROM", "Prepare the game", "Start it", ""]
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Typed(path) => s.choose(path)
+        .Browse => s.request = .Some(.Choose)
+        .Start => {
+            if s.path.trim().is_empty() {
+                s.complain("Write the path of the ROM file first.")
+            } else {
+                s.request = .Some(.Check)
+            }
+        }
+        .Cancel => s.request = .Some(.Cancel)
+        .Play => s.request = .Some(.Play)
+        .Forget => s.request = .Some(.Forget)
+        .Stop => s.request = .Some(.Stop)
+        .Fullscreen => s.request = .Some(.Fullscreen)
+        .Tick => {}
+    }
+}
+
+pub fn State.say(mut s: State, note: str) {
+    s.note = note.clone()
+    s.wrong = false
+}
+
+pub fn State.complain(mut s: State, note: str) {
+    s.note = note.clone()
+    s.wrong = true
+}
+
+pub fn State.choose(mut s: State, path: str) {
+    s.path = path.clone()
+    s.say("")
+}
+
+pub fn State.work(mut s: State) {
+    s.stage = .Working
+    s.step = 0u64
+    s.done = 0u64
+    s.of = 0u64
+    s.elapsed_s = 0u64
+    s.output = ""
+    s.say("")
+}
+
+/// A build prints the lines of one step after those of the next, so a step never goes back.
+pub fn State.reach(mut s: State, step: u64) {
+    if step <= s.step { return }
+    s.step = step
+    s.done = 0u64
+    s.of = 0u64
+}
+
+/// How far the whole work is. A step that cannot be counted stands at its start.
+pub fn State.fraction(s: State) -> f32 {
+    match s.stage {
+        .Choosing => return 0.0
+        .Ready | .Playing => return 1.0
+        .Working | .Failed => {}
+    }
+    // Shares of the time of a first build that took 46 seconds, and of a first visit.
+    let begins: [f32; 5] = match s.place {
+        .Desktop => [0.0, 0.45, 0.49, 0.83, 1.0]
+        .Browser => [0.0, 0.05, 0.9, 1.0, 1.0]
+    }
+    let step = std.num.min(s.step, 3u64)
+    let from = begins[step]
+    let to = begins[step + 1]
+    if s.of == 0 { from } else { from + (to - from) * std.num.min(s.done, s.of).to_f32() / s.of.to_f32() }
+}
+
+/// What is wrong with a file of `size` bytes, or nothing when it is the ROM the game is made from.
+pub fn wrong_rom(size: u64, sha1: str) -> Option<str> {
+    if size == ROM_SIZE && sha1 == ROM_SHA1 { return .None }
+    let why = if size == ROM_SIZE {
+        "Your file has the right size, but its SHA-1 is $sha1: it is another version, or a damaged copy."
+    } else if size == ROM_SIZE + COPIER_HEADER {
+        "Your file has 512 bytes too many: a copier put a header before the ROM. Remove it and try again."
+    } else {
+        "Your file has ${grouped(size)} bytes; the ROM has ${grouped(ROM_SIZE)}."
+    }
+    .Some("This is not the ROM of Ristar (USA, Europe). $why")
+}
+
+pub fn grouped(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0u64..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+pub fn clock(seconds: u64) -> str {
+    let rest = seconds % 60
+    let zero = if rest < 10 { "0" } else { "" }
+    "${seconds / 60}:$zero$rest"
+}

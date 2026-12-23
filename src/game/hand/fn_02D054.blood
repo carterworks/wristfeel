@@ -1,0 +1,31 @@
+namespace game
+
+priv const LAST_UNMIRRORED_FRAME: u8 = 6
+priv const MIRRORED_FRAME_OFFSET: u8 = 7
+priv const MIRROR_BIT_02D054: u8 = 0x80
+
+pub fn object_frame_fold_mirrored(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02D054)?
+
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    if frame.to_i8() <= LAST_UNMIRRORED_FRAME.to_i8() {
+        m.cpu.d[0].set_byte(frame)
+        object_slot.FLAGS.write(mut m, object, flags & (0xFF ^ MIRROR_BIT_02D054))
+        m.flags_cmp(frame, LAST_UNMIRRORED_FRAME)
+        m.charge(84 + 56 + 56 + 140 + 112)
+    } else {
+        let folded = frame.wrapping_sub(MIRRORED_FRAME_OFFSET)
+        m.cpu.d[0].set_byte(folded)
+        object_slot.FRAME.write(mut m, object, folded)
+        object_slot.FLAGS.write(mut m, object, flags | MIRROR_BIT_02D054)
+        // X survives from the subq.b, which never borrows for a frame above 6.
+        m.cpu.x.set(false)
+        m.flags_move(folded)
+        m.charge(84 + 56 + 70 + 28 + 84 + 140 + 112)
+    }
+    // Z is the bit test of the bclr or bset, made before the bit changes.
+    m.cpu.z.set(flags & MIRROR_BIT_02D054 == 0)
+    m.rts()
+}

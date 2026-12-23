@@ -1,0 +1,119 @@
+/// Runs the rest of the machine when the 68000's clock reaches the next line, interrupt or frame.
+namespace platform.clock
+
+pub const FRAME_MCLK: i64 = platform.vdp.FRAME_LINES * platform.vdp.LINE_MCLK
+priv const CPU_CYCLE_MCLK: i64 = 7
+
+priv const LINE_AFTER_RESET: i64 = 229
+priv const MCLK_INTO_LINE_AFTER_RESET: i64 = 1004
+priv const RESET_EXCEPTION_MCLK: i64 = 40 * CPU_CYCLE_MCLK
+
+@derive(Copy)
+enum Event {
+    LineStart
+    VerticalInterrupt
+    FrameEnd
+}
+
+@derive(Copy)
+struct Due {
+    time: i64
+    event: Event
+}
+
+/// The CPU's clock counts from the first line below the picture, where a frame starts here.
+@repr(C)
+@derive(Copy)
+pub struct FrameClock {
+    next_line: i64
+    is_interrupt_passed: platform.Switch
+    skips_interrupt: platform.Switch
+    is_interrupt_level_stale: platform.Switch
+}
+
+/// The machine starts in the middle of a frame that is already past its interrupt.
+pub fn reset(mut m: game.Machine) {
+    m.clock.next_line = 0
+    m.clock.is_interrupt_passed.set(false)
+    m.clock.skips_interrupt.set(true)
+    m.clock.is_interrupt_level_stale.set(false)
+    m.frames_done = 0
+    let start = LINE_AFTER_RESET * platform.vdp.LINE_MCLK + MCLK_INTO_LINE_AFTER_RESET
+    let now = start / CPU_CYCLE_MCLK * CPU_CYCLE_MCLK + RESET_EXCEPTION_MCLK
+    m.cpu.cycles = now
+    m.cpu.irq = 0
+    m.cpu.refresh_deadline = (now / game.REFRESH_PERIOD_MCLK + 1) * game.REFRESH_PERIOD_MCLK
+    set_next_stop(mut m)
+}
+
+/// Where two events fall together, the start of a line happens before the interrupt.
+priv fn next_event(m: game.Machine) -> Due {
+    let due = Due { time: FRAME_MCLK, event: .FrameEnd }
+    if !m.clock.is_interrupt_passed.is_on() { due = Due { time: m.vdp.interrupt_place(), event: .VerticalInterrupt } }
+    if m.clock.next_line < platform.vdp.FRAME_LINES {
+        let line_start = m.clock.next_line * platform.vdp.LINE_MCLK
+        if line_start <= due.time { due = Due { time: line_start, event: .LineStart } }
+    }
+    due
+}
+
+/// The refresh deadline is a stop too, but it is charged for after the interrupt test, at the instruction about
+/// to run.
+priv fn set_next_stop(mut m: game.Machine) {
+    let due = next_event(m)
+    m.cpu.cycle_end = std.num.min(m.cpu.refresh_deadline, due.time)
+}
+
+pub fn note_stale_interrupt_level(mut m: game.Machine) {
+    m.clock.is_interrupt_level_stale.set(true)
+    m.cpu.cycle_end = m.cpu.cycles + 1
+}
+
+pub fn catch_up(mut m: game.Machine) needs { game.Game, platform.Host, platform.z80.Driver } {
+    let is_stale = m.clock.is_interrupt_level_stale.is_on()
+    m.clock.is_interrupt_level_stale.set(false)
+    while true {
+        let due = next_event(m)
+        if due.time > m.cpu.cycles { break }
+        match due.event {
+            .LineStart => { if start_line(mut m) { is_stale = true } }
+            .VerticalInterrupt => { if interrupt(mut m) { is_stale = true } }
+            .FrameEnd => end_frame(mut m)
+        }
+    }
+    if is_stale { m.refresh_interrupt_level() }
+    set_next_stop(mut m)
+}
+
+priv fn start_line(mut m: game.Machine) -> bool needs { game.Game, platform.Host } {
+    let line = m.clock.next_line
+    m.clock.next_line += 1
+    let requests_interrupt = platform.vdp.start_line(mut m, line)
+    if line == 0 {
+        for player in 0u32..2 {
+            let held = platform.Host.buttons(mut m, player).to_u8()
+            m.controllers.buttons[player] = held
+        }
+    }
+    requests_interrupt
+}
+
+priv fn interrupt(mut m: game.Machine) -> bool {
+    m.clock.is_interrupt_passed.set(true)
+    if m.clock.skips_interrupt.is_on() {
+        m.clock.skips_interrupt.set(false)
+        return false
+    }
+    m.vdp.request_vertical_interrupt()
+    true
+}
+
+priv fn end_frame(mut m: game.Machine) needs { platform.Host, platform.z80.Driver } {
+    platform.sound.end_frame(mut m, (m.frames_done.to_i64() + 1) * FRAME_MCLK)
+    platform.Host.finish_frame(mut m)
+    m.frames_done += 1
+    m.cpu.cycles -= FRAME_MCLK
+    m.cpu.refresh_deadline -= FRAME_MCLK
+    m.clock.next_line = 0
+    m.clock.is_interrupt_passed.set(false)
+}

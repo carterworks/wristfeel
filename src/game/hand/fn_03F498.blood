@@ -1,0 +1,36 @@
+namespace game
+
+priv const LEFT_EDGE_X_03F498: u16 = 0x80
+priv const COLUMN_SHIFT: u16 = 4
+priv const COLUMN_BIAS: u16 = 5
+priv const FRAME_JITTER_MASK: u16 = 0x7
+priv const POSITION_COUNT_MASK: u16 = 0xF
+
+pub fn routine_570_jump_to_table_position(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03F498)?
+
+    let object = m.cpu.a[0].long()
+    let column = level_object.X.read(mut m, object).wrapping_sub(LEFT_EDGE_X_03F498) >> COLUMN_SHIFT
+    let jitter = FRAME_COUNTER.read(mut m) & FRAME_JITTER_MASK
+    m.cpu.d[0].set_word(jitter)
+    let choice = (column + COLUMN_BIAS + jitter) & POSITION_COUNT_MASK
+    let entry_offset = choice * POSITION_PAIR_SIZE.to_u16()
+    m.cpu.d[2].set_word(entry_offset)
+    m.flags_move(entry_offset)
+    // lsl.w #2 of a 4-bit value shifts out only zero bits, so X is clear.
+    m.cpu.x.set(false)
+    let entry = ROUTINE_570_POSITION_TABLE + entry_offset.to_u32()
+    m.cpu.a[2].set_long(entry)
+    m.charge(84 + 56 + 42 + 56 + 28 + 84 + 56 + 28 + 56 + 42 + 28 + 84)
+
+    m.sync(0x03F4B8)?
+    write_word(mut m, OBJECT_03F0_X_FIXED.address, position_pair.X.read(mut m, entry))
+    write_word(mut m, OBJECT_03F0_Y_FIXED.address, position_pair.Y.read(mut m, entry))
+    let new_x = position_pair.X.read(mut m, entry)
+    level_object.X.write(mut m, object, new_x)
+    let y = position_pair.Y.read(mut m, entry)
+    level_object.Y.write(mut m, object, y)
+    m.flags_move(y)
+    m.charge(140 + 140 + 140 + 140 + 112)
+    m.rts()
+}

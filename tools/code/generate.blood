@@ -1,0 +1,370 @@
+/// The code generator: one function's statements, as WebAssembly.
+namespace code
+
+/// What a function can call.
+@derive(Copy)
+struct Known { index: u32, ty: u32, ret: ValueType, imported: bool }
+
+/// The numbers of what a function refers to. The table's functions all have the type `table_type`.
+struct Resolver {
+    functions: Map<str, Known>
+    /// Where each object and each text lies in the data area.
+    objects: Map<str, u32>
+    texts: Map<str, u32>
+    table_type: u32
+}
+
+/// The function being generated, and what it can refer to.
+@derive(Copy)
+struct Within { resolver: view Resolver, function: view Function }
+
+@derive(Copy, Eq)
+priv enum Frame { Plain, Label(u32), Dispatch }
+
+/// `free` has the unused locals of each type, `scopes` those each open scope took, and `segment` is
+/// the label whose statements are being generated.
+struct Generator {
+    code: std.bytes.Bytes
+    params: u32
+    local_map: Vec<Option<u32>>
+    local_types: Vec<u8>
+    free_i32: Vec<u32> = []
+    free_i64: Vec<u32> = []
+    scopes: Vec<Vec<u32>> = [[]]
+    frames: Vec<Frame> = []
+    label_position: Vec<u64>
+    dispatch_slot: Vec<Option<u32>>
+    selector: Option<u32> = .None
+    segment: u64 = 0
+}
+
+fn wasm_type(ty: ValueType) -> Option<u8> {
+    match ty {
+        .Void => .None
+        .Int(kind) => .Some(if kind.is_wide() { I64 } else { I32 })
+        .Pointer => .Some(I32)
+    }
+}
+
+/// The function's entry in the code section, without its length.
+fn function_body(within: Within) -> std.bytes.Bytes fails { Error } {
+    let function = within.function
+    let params = function.declaration.params.len()
+    let g = Generator {
+        code: std.bytes.Bytes.with_capacity(256)
+        params: params.to_u32()
+        local_map: Vec.filled(function.locals.len(), .None)
+        local_types: []
+        label_position: Vec.filled(function.labels.len(), 0)
+        dispatch_slot: Vec.filled(function.labels.len(), .None)
+    }
+    for id in 0..params { g.local_map[id] = .Some(id.to_u32()) }
+    g.body(within, function.body)?
+    if !(function.declaration.ret is .Void) { g.code.push_byte(UNREACHABLE) }
+    g.code.push_byte(END)
+    let body = std.bytes.Bytes.with_capacity(g.code.len() + 16)
+    push_locals(mut body, g.local_types)
+    body.push_bytes(g.code)
+    body
+}
+
+/// Locals are declared as runs of one type.
+priv fn push_locals(mut body: std.bytes.Bytes, types: Vec<u8>) {
+    let runs = std.bytes.Bytes.new()
+    let count: u64 = 0
+    let start: u64 = 0
+    while start < types.len() {
+        let end = start + 1
+        while end < types.len() && types[end] == types[start] { end += 1 }
+        push_unsigned(mut runs, end - start)
+        runs.push_byte(types[start])
+        count += 1
+        start = end
+    }
+    push_unsigned(mut body, count)
+    body.push_bytes(runs)
+}
+
+priv fn collect_gotos(stmts: [Stmt], mut found: Vec<u32>) {
+    for stmt in stmts {
+        match stmt {
+            .Goto(label) => { found.push(label) }
+            .Block(body) => collect_gotos(body, mut found)
+            .While(_, body) => collect_gotos(body, mut found)
+            .Macro(_, body) => collect_gotos(body, mut found)
+            .Switch(_, cases) => {
+                for case in cases { found.push(case.label) }
+            }
+            .If(_, then, otherwise) => {
+                collect_gotos(then, mut found)
+                collect_gotos(otherwise, mut found)
+            }
+            .Expr(_) | .Return(_) | .TailCall(_) | .Label(_) => {}
+            .Local(_, _) => {}
+        }
+    }
+}
+
+@cold
+fn Within.error(within: Within, move message: str) -> Error {
+    Error { message: "${within.function.declaration.name}: $message" }
+}
+
+fn Within.callee(within: Within, name: str) -> Known fails { Error } {
+    let .Some(known) = within.resolver.functions.get_cloned(name) else { fail within.error("$name has no index") }
+    known
+}
+
+/// Where `name` lies in the data area.
+fn Within.place(within: Within, places: Map<str, u32>, name: str) -> u32 fails { Error } {
+    let .Some(offset) = places.get_cloned(name) else { fail within.error("$name has no address") }
+    offset
+}
+
+fn Within.value_type(within: Within, ty: ValueType, what: str) -> u8 fails { Error } {
+    let .Some(val) = wasm_type(ty) else { fail within.error("void $what") }
+    val
+}
+
+@inline
+fn Generator.op(mut g: Generator, op: u8) { g.code.push_byte(op) }
+
+@inline
+fn Generator.indexed(mut g: Generator, op: u8, index: u32) { push_indexed(mut g.code, op, index) }
+
+fn Generator.i32_const(mut g: Generator, value: i32) { push_i32_const(mut g.code, value) }
+
+fn Generator.i64_const(mut g: Generator, value: i64) {
+    g.code.push_byte(I64_CONST)
+    push_signed(mut g.code, value)
+}
+
+/// How many frames out the innermost `wanted` is.
+priv fn Generator.depth(g: Generator, within: Within, wanted: Frame) -> u32 fails { Error } {
+    let index = g.frames.len()
+    while index > 0 {
+        index -= 1
+        if g.frames[index] == wanted { return (g.frames.len() - 1 - index).to_u32() }
+    }
+    fail within.error("branch target not open")
+}
+
+/// Begins a block, loop or if, whichever `op` is, that leaves a value of type `result`.
+priv fn Generator.open(mut g: Generator, op: u8, frame: Frame, result: u8) {
+    g.code.push_byte(op)
+    g.code.push_byte(result)
+    g.frames.push(frame)
+}
+
+fn Generator.open_if(mut g: Generator, result: u8) { g.open(IF, .Plain, result) }
+
+fn Generator.close(mut g: Generator) {
+    g.code.push_byte(END)
+    g.frames.truncate(g.frames.len() - 1)
+}
+
+/// A local of type `ty` for as long as the innermost scope is open.
+fn Generator.temp(mut g: Generator, ty: u8) -> u32 {
+    let reused = if ty == I64 { g.free_i64.try_pop() } else { g.free_i32.try_pop() }
+    let index = reused ?? g.params + g.local_types.len().to_u32()
+    if reused.is_none() { g.local_types.push(ty) }
+    let last = g.scopes.len() - 1
+    g.scopes[last].push(index)
+    index
+}
+
+fn Generator.open_scope(mut g: Generator) { g.scopes.push([]) }
+
+fn Generator.release_scope(mut g: Generator) {
+    let .Some(scope) = g.scopes.try_pop() else { return }
+    for index in scope {
+        if g.local_types[(index - g.params).to_u64()] == I64 { g.free_i64.push(index) } else { g.free_i32.push(index) }
+    }
+}
+
+fn Generator.local(g: Generator, within: Within, id: u32) -> u32 fails { Error } {
+    let .Some(index) = g.local_map[id.to_u64()] else { fail within.error("local $id used before its declaration") }
+    index
+}
+
+/// Statements between two labels.
+@derive(Copy)
+priv struct Segment { start: u64, end: u64 }
+
+/// Every label ends a block that begins before the first statement, so that a goto forwards leaves its
+/// block. A goto backwards sets `selector` and repeats a loop around them all, which begins by leaving
+/// the block the selector chooses.
+priv fn Generator.body(mut g: Generator, within: Within, body: Vec<Stmt>) fails { Error } {
+    let segments: Vec<Segment> = []
+    let order: Vec<u32> = []
+    let start: u64 = 0
+    for index in 0..body.len() {
+        if body[index] is .Label(label) {
+            segments.push(Segment { start, end: index })
+            start = index + 1
+            order.push(label)
+            g.label_position[label.to_u64()] = order.len()
+        }
+    }
+    segments.push(Segment { start, end: body.len() })
+    let statements = body.view_of()
+    let backward: Vec<u32> = []
+    if !order.is_empty() {
+        for position in 0..segments.len() {
+            let gotos: Vec<u32> = []
+            collect_gotos(statements[segments[position].start..segments[position].end], mut gotos)
+            for label in gotos {
+                if g.label_position[label.to_u64()] <= position && !backward.contains(label) { backward.push(label) }
+            }
+        }
+    }
+    if !backward.is_empty() {
+        g.selector = .Some(g.temp(I32))
+        g.open(LOOP, .Dispatch, NO_RESULT)
+    }
+    let left = order.len()
+    while left > 0 {
+        left -= 1
+        g.open(BLOCK, .Label(order[left]), NO_RESULT)
+    }
+    if g.selector is .Some(selector) {
+        g.open(BLOCK, .Plain, NO_RESULT)
+        let targets: Vec<u32> = [0]
+        for slot in 0..backward.len() {
+            g.dispatch_slot[backward[slot].to_u64()] = .Some(slot.to_u32() + 1)
+            targets.push(g.depth(within, .Label(backward[slot]))?)
+        }
+        g.indexed(LOCAL_GET, selector)
+        g.br_table(targets, 0)
+        g.close()
+    }
+    for position in 0..segments.len() {
+        if position > 0 { g.close() }
+        g.segment = position
+        for stmt in statements[segments[position].start..segments[position].end] { g.stmt(within, stmt)? }
+    }
+    if g.selector.is_some() { g.close() }
+}
+
+priv fn Generator.br_table(mut g: Generator, targets: Vec<u32>, default: u32) {
+    g.indexed(BR_TABLE, targets.len().to_u32())
+    for target in targets { push_unsigned(mut g.code, target.to_u64()) }
+    push_unsigned(mut g.code, default.to_u64())
+}
+
+priv fn Generator.scoped(mut g: Generator, within: Within, stmts: Vec<Stmt>) fails { Error } {
+    g.open_scope()
+    for stmt in stmts { g.stmt(within, stmt)? }
+    g.release_scope()
+}
+
+priv fn Generator.goto(mut g: Generator, within: Within, label: u32) fails { Error } {
+    if g.label_position[label.to_u64()] > g.segment {
+        g.indexed(BR, g.depth(within, .Label(label))?)
+        return
+    }
+    let .Some(selector) = g.selector else { fail within.error("backward goto without dispatch") }
+    let .Some(slot) = g.dispatch_slot[label.to_u64()] else { fail within.error("backward goto without dispatch") }
+    let depth = g.depth(within, .Dispatch)?
+    g.i32_const(slot.to_i32())
+    g.indexed(LOCAL_SET, selector)
+    g.indexed(BR, depth)
+}
+
+priv fn Generator.stmt(mut g: Generator, within: Within, stmt: Stmt) fails { Error } {
+    match stmt {
+        .Expr(e) => g.discard(within, e)?
+        .Local(id, init) => {
+            let ty = within.value_type(within.function.locals[id.to_u64()].ty.value_type(), "local")?
+            let index = g.temp(ty)
+            g.local_map[id.to_u64()] = .Some(index)
+            if init is .Some(value) {
+                g.expr(within, value)?
+                g.indexed(LOCAL_SET, index)
+            }
+        }
+        .Block(body) => g.scoped(within, body)?
+        .If(cond, then, otherwise) => g.if_stmt(within, cond, then, otherwise)?
+        .While(cond, body) => {
+            if cond.as_const() == .Some(0) { return }
+            g.open(BLOCK, .Plain, NO_RESULT)
+            g.open(LOOP, .Plain, NO_RESULT)
+            if cond.as_const().is_none() { g.leave_unless(within, cond)? }
+            g.scoped(within, body)?
+            g.indexed(BR, 0)
+            g.close()
+            g.close()
+        }
+        .Return(value) => {
+            if value is .Some(e) {
+                if e.ty is .Void { g.discard(within, e)? } else { g.expr(within, e)? }
+            }
+            g.op(RETURN)
+        }
+        .TailCall(call) => {
+            for arg in call.args { g.expr(within, arg)? }
+            match call.callee {
+                .Function(name) => g.indexed(RETURN_CALL, within.callee(name)?.index)
+                .Pointer(pointer) => g.call_pointer(within, RETURN_CALL_INDIRECT, pointer)?
+            }
+        }
+        .Goto(label) => g.goto(within, label)?
+        .Label(_) => { fail within.error("label inside a nested statement") }
+        .Switch(value, cases) => g.switch(within, value, cases)?
+        .Macro(_, body) => g.scoped(within, body)?
+    }
+}
+
+/// Leaves the block around the innermost loop where `cond` is false.
+priv fn Generator.leave_unless(mut g: Generator, within: Within, cond: Expr) fails { Error } {
+    g.cond(within, cond)?
+    g.op(I32_EQZ)
+    g.indexed(BR_IF, 1)
+}
+
+priv fn Generator.switch(mut g: Generator, within: Within, value: Expr, cases: Vec<Case>) fails { Error } {
+    if cases.is_empty() { fail within.error("a switch without cases") }
+    let min = std.u16.MAX
+    let max: u16 = 0
+    for case in cases {
+        min = std.num.min(min, case.value)
+        max = std.num.max(max, case.value)
+    }
+    g.open(BLOCK, .Plain, NO_RESULT)
+    let targets: Vec<u32> = Vec.filled((max - min).to_u64() + 1, 0)
+    for case in cases { targets[(case.value - min).to_u64()] = g.depth(within, .Label(case.label))? }
+    g.expr(within, value)?
+    if min != 0 {
+        g.i32_const(min.to_i32())
+        g.op(I32_SUB)
+    }
+    g.br_table(targets, 0)
+    g.close()
+}
+
+priv fn Generator.if_stmt(
+    mut g: Generator,
+    within: Within,
+    cond: Expr,
+    then: Vec<Stmt>,
+    otherwise: Vec<Stmt>,
+) fails { Error } {
+    if cond.as_const() is .Some(value) {
+        if value != 0 { g.scoped(within, then)? } else { g.scoped(within, otherwise)? }
+        return
+    }
+    g.cond(within, cond)?
+    if then.len() == 1 && otherwise.is_empty() {
+        if then[0] is .Goto(label) && g.label_position[label.to_u64()] > g.segment {
+            g.indexed(BR_IF, g.depth(within, .Label(label))?)
+            return
+        }
+    }
+    g.open_if(NO_RESULT)
+    g.scoped(within, then)?
+    if !otherwise.is_empty() {
+        g.op(ELSE)
+        g.scoped(within, otherwise)?
+    }
+    g.close()
+}

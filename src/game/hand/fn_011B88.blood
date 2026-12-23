@@ -1,0 +1,43 @@
+namespace game
+
+priv const LINE_3_011B88: u32 = 3
+priv const LONGS_BEFORE_SYNC: i64 = 3
+priv const LONGS_AFTER_SYNC: i64 = 5
+
+priv fn copy_longs_011b88(mut m: Machine, count: i64) needs { Game } {
+    for _ in 0..count {
+        let colours = read_long(mut m, m.cpu.a[1].long())
+        write_long(mut m, m.cpu.a[2].long(), colours)
+        m.cpu.a[1].advance(4)
+        m.cpu.a[2].advance(4)
+        m.flags_move(colours)
+    }
+    m.charge(count * 140)
+}
+
+pub fn hint_palette_line3_load_for_area(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011B88)?
+
+    m.cpu.a[1].set_long(HINT_PALETTE_LINE3_TABLE)
+    let area = PLAYER_AREA_INDEX.read(mut m)
+    let signed_area = sign_extended(area)
+    let choice = read_byte(mut m, HINT_PALETTE_LINE3_CHOICE_BY_AREA_TABLE.wrapping_add(signed_area))
+    m.cpu.d[0].set_word(area & 0xFF00 | choice.to_u16())
+    m.flags_move(choice)
+    m.charge(84 + 84 + 98)
+    if choice != 0 {
+        m.cpu.a[1].advance(PALETTE_LINE_LAYOUT_SIZE)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    // lea of an absolute short address sign-extends it, so a2 carries the high byte.
+    m.cpu.a[2].set_long(short_address(HINT_PALETTE_BUFFER + LINE_3_011B88 * PALETTE_LINE_LAYOUT_SIZE))
+    m.charge(56)
+    copy_longs_011b88(mut m, LONGS_BEFORE_SYNC)
+
+    m.sync(0x011BA6)?
+    copy_longs_011b88(mut m, LONGS_AFTER_SYNC)
+    m.charge(112)
+    m.rts()
+}

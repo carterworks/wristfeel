@@ -1,0 +1,119 @@
+/// Serves build/site on 127.0.0.1.
+///
+/// --test-rom also serves the ROM and the movies under /__test, for the browser check. --plain-host sends no
+/// isolation headers, like GitHub Pages.
+namespace dev.serve
+
+const SITE: str = "build/site"
+// Without these two a page gets no SharedArrayBuffer; web/isolate.js adds them on a host that cannot.
+const ISOLATION: str = "Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n"
+const DEFAULT_PORT: u16 = 8123
+const LONGEST_REQUEST: u64 = 0x1_0000
+// A browser opens some that it never uses.
+const CONNECTIONS: u64 = 64
+
+@derive(Copy)
+priv struct Options {
+    port: u16 = DEFAULT_PORT
+    test_rom: bool = false
+    plain_host: bool = false
+}
+
+priv fn parse(arguments: Vec<str>) -> Options fails { dev.Failure } {
+    let options = Options {}
+    let index: u64 = 0
+    while index < arguments.len() {
+        match arguments[index].clone() {
+            "--port" => {
+                index += 1
+                let port = arguments.get_cloned(index)
+                    ?? fail dev.Failure { message: "--port needs a number, 0 picks a free one" }
+                options.port = std.num.parse_u16(port) catch { _ => fail dev.Failure { message: "no port '$port'" } }
+            }
+            "--test-rom" => options.test_rom = true
+            "--plain-host" => options.plain_host = true
+            other => fail dev.Failure { message: "unknown option $other" }
+        }
+        index += 1
+    }
+    options
+}
+
+/// None for a path that leaves the site.
+priv fn file_of(url: str, options: Options) -> Option<str> needs { std.sys.Fs } {
+    let parts: Vec<str> = []
+    for part in url.replace("#", "?").split("?")[0].split("/") {
+        if part == ".." || part.contains("\0") { return .None }
+        if !part.is_empty() && part != "." { parts.push(part.clone()) }
+    }
+    let path = std.text.join(parts, "/")
+    let movies = "__test/movie/"
+    if options.test_rom && path == "__test/rom" { return .Some("rom/ristar.md") }
+    if options.test_rom && path.starts_with(movies) { return .Some("movies/${path[movies.len()..]}.txt") }
+    let file = std.path.join(SITE, path)
+    let status = try std.sys.Fs.stat(file)
+    if status is .Ok(status) && status.kind is .Dir { return .Some("$file/index.html") }
+    .Some(file)
+}
+
+priv fn content_type(path: str) -> str {
+    match std.path.extension(path) ?? "" {
+        "html" => "text/html"
+        "js" => "text/javascript"
+        "css" => "text/css"
+        "wasm" => "application/wasm"
+        "txt" => "text/plain"
+        _ => "application/octet-stream"
+    }
+}
+
+/// The first line of a request, once all its headers are here.
+priv fn request(stream: std.os.Fd) -> str needs { std.sys.Net } fails { std.sys.IoError } {
+    let received = std.bytes.Bytes.new()
+    while received.len() < LONGEST_REQUEST {
+        if std.sys.Net.recv(stream, mut received)? == 0 { break }
+        let text = std.text.from_utf8_lossy(received)
+        if text.contains("\r\n\r\n") || text.contains("\n\n") { return text.lines()[0].clone() }
+    }
+    ""
+}
+
+priv fn answer(stream: std.os.Fd, options: Options) needs { std.sys.Fs, std.sys.Net } fails { std.sys.IoError } {
+    let request = request(stream)?
+    if request.is_empty() { return }
+    let status = "404 Not Found"
+    let kind = "text/plain"
+    let body: Vec<u8> = b"not found\n"
+    if request.starts_with("GET ") && file_of(request.split(" ")[1], options) is .Some(path) {
+        if (try std.sys.Fs.read(path)) is .Ok(found) {
+            status = "200 OK"
+            kind = content_type(path)
+            body = found.clone()
+        }
+    }
+    let isolation = if options.plain_host { "" } else { ISOLATION }
+    let headers = "HTTP/1.1 $status\r\nContent-Type: $kind\r\nContent-Length: ${body.len()}\r\n${isolation}Cache-Control: no-store\r\nConnection: close\r\n\r\n"
+    std.sys.Net.send(stream, headers)?
+    std.sys.Net.send(stream, body)?
+}
+
+/// Answers one connection after the other.
+priv fn work(listener: std.os.Fd, options: Options) needs { std.sys.Fs, std.sys.Net } {
+    while true {
+        let stream = std.sys.Net.accept(listener) catch { std.sys.IoError { .. } => continue }
+        // A browser that goes away in the middle of a file is no reason to stop.
+        let _ = try answer(stream, options)
+        std.sys.Net.close_quiet(move stream)
+    }
+}
+
+pub fn run(arguments: Vec<str>) needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
+    let options = parse(arguments)?
+    if !(std.sys.Fs.exists(SITE) ?? false) { fail dev.Failure { message: "run ./dev web-site first" } }
+    let address = std.sys.SocketAddr.localhost(options.port)
+    let listener = std.sys.Net.listen(address, std.sys.ListenOptions {}) catch { error => fail dev.system.failed(error) }
+    defer std.sys.Net.close_quiet(move listener)
+    let port = std.sys.Net.local_port(listener) catch { error => fail dev.system.failed(error) }
+    dev.system.print("http://127.0.0.1:$port\n")?
+    std.tasks.parallel_for(CONNECTIONS) { _ => work(listener, options) }
+}

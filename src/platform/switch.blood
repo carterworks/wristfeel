@@ -1,0 +1,16 @@
+/// A `bool` for the console's record. Blood checks each real `bool` and enum in it whenever C calls, and with a few
+/// hundred of them that took a fifth of the time.
+namespace platform
+
+@repr(C)
+@derive(Copy)
+pub struct Switch { level: u8 = 0 }
+
+@inline
+pub fn Switch.is_on(switch: Switch) -> bool { switch.level != 0 }
+
+@inline
+pub fn Switch.set(mut switch: Switch, on: bool) { switch.level = if on { 1 } else { 0 } }
+
+@inline
+pub fn switched(on: bool) -> Switch { Switch { level: if on { 1 } else { 0 } } }

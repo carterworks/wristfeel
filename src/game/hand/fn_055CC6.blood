@@ -1,0 +1,108 @@
+namespace game
+
+priv const LOWEST: u32 = 0x8000_0000
+priv const MINUS_ONE: u16 = 0xFFFF
+
+priv fn scale_difference(mut m: Machine, end: u16, start: u16) -> i64 {
+    m.cpu.d[2].set_word(start)
+    let difference = end.wrapping_sub(start)
+    m.flags_sub(end, start)
+    let step = m.cpu.d[4].word()
+    let product = difference.to_i16().to_i32() * step.to_i16().to_i32()
+    m.cpu.d[1].set_long(product.to_u32())
+    m.flags_move(product.to_u32())
+    84 + 84 + 28 + 266 + 7 * muls_extra_cycles(step)
+}
+
+priv fn divide_by_count(mut m: Machine, count: u16) -> i64 {
+    if count == 0 {
+        return 0
+    }
+    let dividend = m.cpu.d[1].long()
+    let cycles = divs_cycles(dividend, count)
+    if dividend == LOWEST && count == MINUS_ONE {
+        m.cpu.d[1].set_long(0)
+        m.flags_move(0u16)
+    } else {
+        let quotient = dividend.to_i32() / count.to_i16().to_i32()
+        let remainder = dividend.to_i32() % count.to_i16().to_i32()
+        if quotient == quotient.to_i16().to_i32() {
+            m.cpu.d[1].set_long(quotient.to_u16().to_u32() | remainder.to_u32() << 16)
+            m.flags_move(quotient.to_u16())
+        } else {
+            m.cpu.v.set(true)
+        }
+    }
+    m.refresh_skip(7 * cycles)
+    7 * cycles
+}
+
+priv fn add_start(mut m: Machine) -> u8 {
+    let (quotient, start) = (m.cpu.d[1].word(), m.cpu.d[2].word())
+    let value = quotient.wrapping_add(start)
+    m.cpu.d[1].set_word(value)
+    m.flags_add(quotient, start)
+    m.flags_move(value.to_u8())
+    value.to_u8()
+}
+
+pub fn blend_object_advance(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055CC6)?
+
+    let object = m.cpu.a[0].long()
+    let step_count = blend_object.STEP_COUNT.read(mut m, object)
+    m.cpu.d[3].set_word(step_count)
+    let new_step = blend_object.STEP.read(mut m, object)
+    m.cpu.d[4].set_word(new_step)
+    let (end, start) = (blend_object.FIRST_END.read(mut m, object), blend_object.FIRST_START.read(mut m, object))
+    let clocks = scale_difference(mut m, end, start)
+    m.charge(70 + 84 + 84 + clocks)
+
+    m.sync(0x055D84)?
+    let count = m.cpu.d[3].word()
+    if count == 0 {
+        m.divide_by_zero(0x055D84)
+    }
+    let clocks = divide_by_count(mut m, count)
+    m.charge(clocks)
+
+    m.sync(0x055D86)?
+    let new_first_value = add_start(mut m)
+    blend_object.FIRST_VALUE.write(mut m, object, new_first_value)
+    let (end, start) = (blend_object.SECOND_END.read(mut m, object), blend_object.SECOND_START.read(mut m, object))
+    let clocks = scale_difference(mut m, end, start)
+    m.charge(28 + 84 + clocks)
+
+    m.sync(0x055D98)?
+    let clocks = divide_by_count(mut m, count)
+    m.charge(clocks)
+
+    m.sync(0x055D9A)?
+    let new_second_value = add_start(mut m)
+    blend_object.SECOND_VALUE.write(mut m, object, new_second_value)
+    let (end, start) = (blend_object.THIRD_END.read(mut m, object), blend_object.THIRD_START.read(mut m, object))
+    let clocks = scale_difference(mut m, end, start)
+    m.charge(28 + 84 + clocks)
+
+    m.sync(0x055DAC)?
+    let clocks = divide_by_count(mut m, count)
+    m.charge(clocks)
+
+    m.sync(0x055DAE)?
+    let new_third_value = add_start(mut m)
+    blend_object.THIRD_VALUE.write(mut m, object, new_third_value)
+    let step = m.cpu.d[4].word()
+    let next_step = step.wrapping_add(1)
+    m.cpu.d[4].set_word(next_step)
+    m.flags_add(step, 1)
+    if next_step.to_i16() <= count.to_i16() {
+        blend_object.STEP.write(mut m, object, next_step)
+        m.flags_move(next_step)
+        m.charge(28 + 84 + 28 + 28 + 70 + 84 + 112)
+        return m.rts()
+    }
+    blend_object.ACTIVE.write(mut m, object, 0)
+    m.flags_move(0u8)
+    m.charge(28 + 84 + 28 + 28 + 56 + 112 + 112)
+    m.rts()
+}

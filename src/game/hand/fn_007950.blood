@@ -1,0 +1,13 @@
+namespace game
+
+pub fn scene_phase_advance(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x007950)?
+
+    let phase = SCENE_PHASE.read(mut m)
+    let next_phase = phase.wrapping_add(1)
+    SCENE_PHASE.write(mut m, next_phase)
+    m.flags_add(phase, 1)
+
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

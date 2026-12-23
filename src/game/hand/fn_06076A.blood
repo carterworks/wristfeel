@@ -1,0 +1,20 @@
+namespace game
+
+priv const START_BUTTON_06076A: u8 = 0x80
+priv const FLAG_SET: u8 = 0xFF
+
+pub fn level_scene_object_flag_on_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x06076A)?
+
+    let newly_pressed = pad_state_bytes.NEWLY_PRESSED.read(mut m, PAD1_STATE.address)
+    if newly_pressed & START_BUTTON_06076A == 0 {
+        // btst only changes Z; N, V and C keep their values from before the call.
+        m.cpu.z.set(true)
+        m.charge(70 + 112 + 70 + 112)
+    } else {
+        object_pair_position_layout.FLAG.write(mut m, OBJECT_PAIR_POSITION.address, FLAG_SET)
+        m.flags_move(FLAG_SET)
+        m.charge(70 + 112 + 56 + 112 + 112)
+    }
+    m.rts()
+}

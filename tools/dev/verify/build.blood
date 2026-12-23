@@ -1,0 +1,193 @@
+/// Builds a rewrite and the original into one program that compares them, and runs it.
+namespace dev.verify
+
+const WORK: str = "build/work/verify"
+const HARNESS_SOURCES: str = "tools/compare"
+/// The Makefile's lock: two builds in one workspace cancel each other.
+const BUILD_LOCK: str = "build/.blood-lock"
+/// What a rewrite sees besides itself, in the game as in the harness.
+const SHARED: [str; 3] = ["cpu.blood", "places.blood", "timing.blood"]
+
+const HOUR_HALF_NS: u64 = 1_800_000_000_000
+const LINES_SHOWN: u64 = 300
+
+/// Each function is compared twice: once built as in the game, once with every check there is.
+@derive(Copy, Eq)
+priv enum Build { Optimized, Checked }
+
+priv fn Build.name(build: Build) -> str { if build == .Checked { "sanitized-harness" } else { "harness" } }
+
+priv struct Request { functions: Vec<i64>, states: u64, seed: u64 }
+
+/// Runs a program that must succeed, with `flags` separated by spaces and then `files`.
+priv fn run_tool(
+    program: str,
+    flags: str,
+    files: Vec<str>,
+    directory: str,
+) -> str needs { std.sys.Process } fails { dev.Failure } {
+    let command = std.sys.command(program)
+    command.cwd = directory.clone()
+    command.args = dev.system.words(flags)
+    command.args.append_cloned(files)
+    let output = std.sys.Process.run_status(command) catch { error => fail dev.system.failed(error) }
+    if output.status is .Code(0) { return output.stdout }
+    fail dev.Failure { message: "$program:\n${output.stdout}${output.stderr}" }
+}
+
+/// The flags with which Blood wants what it made compiled.
+priv fn compiler_flags(directory: str) -> str needs { std.sys.Fs } fails { dev.Failure } {
+    let start = "cflags: "
+    for line in dev.system.read_text("$directory/MANIFEST.txt")?.lines() {
+        if line.starts_with(start) { return line[start.len()..].clone() }
+    }
+    fail dev.Failure { message: "$directory/MANIFEST.txt has no cflags" }
+}
+
+priv fn llvm_files(directory: str) -> Vec<str> needs { std.sys.Fs } fails { dev.Failure } {
+    [entry.name.clone() for entry in dev.system.list(directory)? if entry.name.ends_with(".ll")]
+}
+
+/// Builds the comparison itself, unless that is done, and returns its object file.
+priv fn build_harness(work: str) -> str needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
+    let directory = "$work/harness"
+    let object = "$directory/harness.o"
+    let sources = run_tool("blood", "--version", [], "")?
+    for entry in dev.system.list(HARNESS_SOURCES)? {
+        sources.push(dev.system.read_text("$HARNESS_SOURCES/${entry.name}")?)
+    }
+    let digest = translator.sha1_hex(std.bytes.of_str(sources))
+    let known = "$directory/digest"
+    if (try std.sys.Fs.read_text(known)).ok() == .Some(digest.clone()) { return object }
+    dev.system.fresh_directory(directory)?
+    run_tool("blood", "build compare.main --emit ir -o $directory/ir", [], "tools")?
+    let flags = compiler_flags("$directory/ir")?
+    dev.system.write_text("$directory/glue.c", compare.glue_source())?
+    let files = llvm_files("$directory/ir")?
+    let compiled = std.tasks.for_n_bounded(files.len(), dev.parallel.jobs()) { index =>
+        let file = files[index]
+        try run_tool("clang", "$flags -c ir/$file -o $file.o", [], directory)
+    }
+    while compiled.try_pop() is .Some(result) { let _ = result? }
+    run_tool("clang", "-std=gnu11 -O2 -c glue.c -o glue.o", [], directory)?
+    run_tool("ld.lld", "-r glue.o -o harness.o", ["$file.o" for file in files], directory)?
+    dev.system.write_text(known, digest)?
+    object
+}
+
+/// Writes the package that holds the rewrite, and has Blood turn it into LLVM's language.
+priv fn write_package(
+    directory: str,
+    entry: i64,
+    name: str,
+    names: str,
+    text: str,
+) needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
+    dev.system.fresh_directory(directory)?
+    for file in compare.rewrite_files(name, translator.hand_symbol(entry)) {
+        dev.system.write_text("$directory/${file.name}", file.text)?
+    }
+    for file in SHARED {
+        dev.system.write_text("$directory/$file", dev.system.read_text("src/platform/$file")?)?
+    }
+    dev.system.write_text("$directory/names.blood", names)?
+    dev.system.write_text("$directory/fn_${translator.hex06(entry)}.blood", text)?
+    let _ = run_tool("blood", "build game.main --emit ir -o ir", [], directory)?
+}
+
+/// Compiles the rewrite, which the original's C calls `function`, into one object file, and checks what
+/// that holds.
+priv fn compile_rewrite(
+    work: str,
+    function: str,
+    build: Build,
+) -> str needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
+    let directory = "$work/source/ir"
+    let flags = compiler_flags(directory)?
+    let rewrite_flags = if build == .Checked { flags.replace("-O3", compare.CHECKED_REWRITE) } else { flags.clone() }
+    let objects: Vec<str> = []
+    for file in llvm_files(directory)? {
+        let is_entry = file.contains("entry")
+        let is_rewrite = !is_entry && dev.system.read_text("$directory/$file")?.contains("blood$$rewrite_")
+        if !is_entry && !is_rewrite { continue }
+        let object = "$file-${build.name()}.o"
+        run_tool("clang", "${if is_rewrite { rewrite_flags } else { flags }} -c source/ir/$file -o $object", [], work)?
+        if is_rewrite && build == .Optimized {
+            let sections = run_tool("llvm-readelf", "-SW $object", [], work)?
+            let symbols = run_tool("llvm-nm", "--format=posix $object", [], work)?
+            let problems = object_problems(sections, symbols, function)?
+            if !problems.is_empty() {
+                fail dev.Failure { message: "the compiled rewrite ${std.text.join(problems, "; ")}" }
+            }
+        }
+        objects.push(object)
+    }
+    let joined = "rewrite.o-${build.name()}"
+    run_tool("ld.lld", "-r -o $joined", objects, work)?
+    // The original's C defines some of the same functions.
+    run_tool("llvm-objcopy", "--weaken $joined", [], work)?
+    joined
+}
+
+/// Returns what the comparison covered.
+priv fn compare_with(
+    build: Build,
+    function: str,
+    work: str,
+    harness: str,
+    request: Request,
+) -> str needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
+    let rewrite = compile_rewrite(work, function, build)?
+    let original = "original.o-${build.name()}"
+    let flags = if build == .Checked { compare.CHECKED_ORIGINAL } else { "-O2" }
+    run_tool("clang", "$flags -std=c11 -w -c original.c -o $original", [], work)?
+    let program = "$work/compare-${build.name()}"
+    let link = if build == .Checked { flags } else { "" }
+    run_tool("clang", "$link -fuse-ld=lld -o $program $harness $original $rewrite -lm", [], work)?
+
+    let command = std.sys.command("env")
+    command.args = [
+        "ASAN_OPTIONS=detect_leaks=0:abort_on_error=1",
+        "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=0",
+        program,
+        "$work/case.json",
+        "${request.seed}",
+        "${request.states}",
+    ]
+    command.timeout_ns = HOUR_HALF_NS
+    let output = std.sys.Process.run_status(command) catch {
+        std.sys.IoError { kind: .TimedOut, .. } => {
+            fail dev.Failure { message: "ran for half an hour: the rewrite may never end" }
+        }
+        error => fail dev.system.failed(error)
+    }
+    judge(output) catch { dev.Failure { message } => fail dev.Failure { message: "${build.name()}: $message" } }
+}
+
+/// Turns the harness's report into what it covered, or into why it failed.
+priv fn judge(output: std.sys.Output) -> str fails { dev.Failure } {
+    let result = ""
+    let details: Vec<str> = []
+    for line in "${output.stdout}${output.stderr}".lines() {
+        if line.starts_with("RESULT ") {
+            result = line.clone()
+        } else if details.len() < LINES_SHOWN {
+            details.push(line.clone())
+        }
+    }
+    let details = std.text.join(details, "\n")
+    if result.is_empty() { fail dev.Failure { message: "stopped with ${output.status}\n$details" } }
+    if !(output.status is .Code(0)) || field(result, "status") != "PASS" {
+        fail dev.Failure { message: "${field(result, "reason")}\n$details" }
+    }
+    let insns = "${field(result, "insns")}/${field(result, "insns_total")}"
+    let edges = "${field(result, "edges")}/${field(result, "edges_total")}"
+    "states=${field(result, "valid")} coverage=$insns edges=$edges rarest_edge=${field(result, "rarest_edge")}"
+}
+
+priv fn field(line: str, name: str) -> str {
+    for word in dev.system.words(line) {
+        if word.starts_with("$name=") { return word[name.len() + 1..].clone() }
+    }
+    "?"
+}

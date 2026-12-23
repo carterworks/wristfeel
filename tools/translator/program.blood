@@ -1,0 +1,245 @@
+/// The program and the code of its functions.
+namespace translator
+
+/// The master clocks of a processor cycle.
+priv const CLOCKS: i64 = 7
+
+priv const HARDWARE_START: i64 = 0xA0_0000
+priv const HARDWARE_END: i64 = 0xDF_FFFF
+
+/// The most cycles that the data of `insn` can add, if that is known.
+priv fn extra_max_cycles(insn: Insn) -> Option<i64> {
+    match insn.op {
+        .Bcc => .Some(if insn.length == 2 { 0 } else { 2 }),
+        .Dbcc | .Bchg | .Bclr | .Bset => .Some(2),
+        .Scc => {
+            let on_register = if insn.dst is .Some(dst) { dst.mode == .Dreg } else { false }
+            .Some(if on_register && !(insn.cond is .Some(0)) { 2 } else { 0 })
+        }
+        .Movem => {
+            let count = if insn.extra.regs is .Some(regs) { regs.len().to_i64() } else { 0 }
+            .Some(count * (if insn.is_long() { 8 } else { 4 }))
+        }
+        .Asl | .Asr | .Lsl | .Lsr | .Rol | .Ror | .Roxl | .Roxr => match insn.src {
+            .None => .Some(0),
+            .Some(src) if src.mode == .Imm => .Some(2 * src.value.to_i64()),
+            .Some(_) => .Some(2 * 63),
+        },
+        .Mulu | .Muls => .Some(32),
+        .Divu => .Some(136),
+        .Divs => .Some(156),
+        _ => .None,
+    }
+}
+
+priv fn hardware_operand(operand: Option<EA>) -> Option<i64> {
+    let operand = operand?
+    let address = mask(operand.value.to_i64())
+    let is_hardware = address >= HARDWARE_START && address <= HARDWARE_END
+    if operand.mode is .Absw | .Absl && is_hardware { .Some(address) } else { .None }
+}
+
+/// The address of the hardware that `insn` names and reads or writes.
+priv fn hardware_address(insn: Insn) -> Option<i64> {
+    if insn.op is .Lea | .Jmp | .Jsr | .Pea { return .None }
+    if hardware_operand(insn.src) is .Some(address) { return .Some(address) }
+    hardware_operand(insn.dst)
+}
+
+priv fn writes_sr(insn: Insn) -> bool { insn.op is .MoveToSr | .OriSr | .AndiSr | .EoriSr | .Rte }
+
+/// The master clocks of an instruction.
+@derive(Copy, Eq, Show)
+pub struct InstructionCost {
+    pub addr: i64
+    pub cost: i64
+    /// Whether its data can add to them, and by how much at most, if that is known.
+    pub extra: bool
+    pub max_extra: Option<i64>
+}
+
+pub struct FunctionBody {
+    pub function: code.Function
+    pub costs: Vec<InstructionCost>
+}
+
+pub struct Program {
+    pub analysis: Analysis
+    /// The highest byte of the program counter in each segment of RAM, by its base.
+    pub pc_highs: Map<i64, i64>
+    pub by_hand: Set<i64>
+    /// The functions and what the platform defines, in order.
+    pub entries: Vec<i64>
+}
+
+/// With `by_hand`, the functions that are left to their hand-written versions, and `outside`, functions in RAM,
+/// which only the platform defines.
+pub fn Program.new(
+    move analysis: Analysis,
+    move by_hand: Set<i64>,
+    outside: [i64],
+    move pc_highs: Map<i64, i64>,
+) -> Program {
+    let entries = [function.entry for function in analysis.functions]
+    for entry in outside { entries.push(entry) }
+    entries.sort()
+    entries.dedup()
+    Program { analysis, pc_highs, by_hand, entries }
+}
+
+pub fn Program.image(program: Program) -> view Image { program.analysis.image }
+
+/// By entry.
+pub fn Program.functions(program: Program) -> view Vec<Function> { program.analysis.functions }
+
+pub fn Program.function(program: Program, entry: i64) -> Option<view Function> { program.analysis.function(entry) }
+
+pub fn Program.runs_from_ram(program: Program, addr: i64) -> bool {
+    if program.analysis.image.segment_of(addr) is .Some(segment) { segment.base != 0 } else { false }
+}
+
+pub fn Program.is_entry(program: Program, addr: i64) -> bool { (try program.entries.binary_search(addr)).is_ok() }
+
+/// `addr` as the program counter holds it, whose highest byte the processor ignores.
+pub fn Program.logical_pc(program: Program, addr: i64) -> i64 {
+    let addr = mask(addr)
+    let .Some(segment) = program.analysis.image.segment_of(addr) else { return addr }
+    if segment.base == 0 { return addr }
+    addr | (program.pc_highs.lookup(segment.base) ?? 0) << 24
+}
+
+pub fn Program.name_of(program: Program, entry: i64) -> str {
+    if program.by_hand.contains(entry) { "orig_${hex06(entry)}" } else { "fn_${hex06(entry)}" }
+}
+
+/// The segments in RAM that hold instructions of `function`.
+pub fn Program.segments_of(program: Program, function: Function) -> Vec<u64> {
+    let image: view Image = program.analysis.image
+    let found: Vec<u64> = []
+    for insn in function.insns {
+        let .Some(index) = image.segment_index_of(insn.addr) else { continue }
+        if image.segments[index].base != 0 && !found.contains(index) { found.push(index) }
+    }
+    found
+}
+
+fn Segment.expected_bytes(segment: Segment) -> code.Object {
+    code.Object { name: "seg_${hex06(segment.base)}_expected", contents: .Bytes(segment.data.clone()) }
+}
+
+fn Segment.trap_reason(segment: Segment) -> str {
+    "RAM code differs from the translated segment ${segment.name}"
+}
+
+/// Stops the program if the code in RAM is not what was translated.
+priv fn guard_segment(mut body: code.Body, function: Function, segment: Segment) {
+    let place = ram(literal(segment.base & 0xFFFF)).address()
+    let expected = code.object(segment.expected_bytes().name)
+    let difference = MEMCMP.call([place, expected, literal(segment.data.len().to_i64())])
+    body.open()
+    stop(mut body, function.entry, segment.trap_reason())
+    let differs = body.close()
+    body.when(difference.ne(code.int(0)), differs)
+}
+
+priv fn write_instruction(mut body: Body, at: Place) -> InstructionCost fails { Error } {
+    let addr = at.insn.addr
+    let cost = base_cost(at.insn)?.to_i64() * CLOCKS
+    start_instruction(mut body.code, at.program.logical_pc(addr), cost)
+    body.extra = false
+    body.code.open()
+    emit_operation(mut body, at)?
+    let operation = body.code.close()
+    check_continuation(operation, at)?
+    body.code.block(operation)
+    let bound: Option<i64> = if body.extra { extra_max_cycles(at.insn) } else { .Some(0) }
+    let max_extra: Option<i64> = if bound is .Some(bound) { .Some(bound * CLOCKS) } else { .None }
+    InstructionCost { addr, cost, extra: body.extra, max_extra }
+}
+
+/// Refuses an instruction whose code goes on with anything but what comes after it in the program.
+priv fn check_continuation(operation: Vec<code.Stmt>, at: Place) fails { Error } {
+    let expected: Option<i64> = match at.insn.flow {
+        .Next | .Call | .Callind | .Cond => .Some(mask(at.insn.next_addr())),
+        .Jump => .Some(at.target()?),
+        .Jumpind | .Ret | .Rte | .Trap | .Stop | .Illegal => .None,
+    }
+    if at.following == expected || code.never_goes_on(operation) { return }
+    let following = if at.following is .Some(addr) { hex06(addr) } else { "the end" }
+    let wanted = if expected is .Some(addr) { hex06(addr) } else { "a transfer" }
+    fail Error { message: "instruction ${hex06(at.insn.addr)} falls through to $following instead of $wanted" }
+}
+
+/// The code of `function` under `name`, and what its instructions cost.
+pub fn Program.function_body(program: Program, function: Function, name: str) -> FunctionBody fails { Error } {
+    let count = function.insns.len()
+    if count == 0 { fail Error { message: "a function has no instructions" } }
+    let body = code.Body.new(cpu_function(name), .External, ["c"])
+    let labels = [body.new_label("L_${hex06(insn.addr)}") for insn in function.insns]
+    let has_calls = function.insns.view_of().any({ insn => insn.flow is .Call | .Callind })
+    let return_slot: Option<code.Expr> = if has_calls { .Some(body.declare("return_slot", .U32)) } else { .None }
+    for index in program.segments_of(function) {
+        guard_segment(mut body, function, program.analysis.image.segments[index])
+    }
+    if function.insns[0].addr != function.entry {
+        let .Some(entry) = function.index_of(function.entry) else {
+            fail Error { message: "function ${hex06(function.entry)} does not have its entry" }
+        }
+        body.go_to(labels[entry])
+    }
+    let costs: Vec<InstructionCost> = []
+    let body = Body { code: body, return_slot }
+    for i in 0..count {
+        let following: Option<i64> = if i + 1 < count { .Some(function.insns[i + 1].addr) } else { .None }
+        body.code.place_label(labels[i])
+        costs.push(write_instruction(mut body, Place { program, function, insn: function.insns[i], following })?)
+    }
+    let Body { code: finished, .. } = move body
+    FunctionBody { function: finished.finish(), costs }
+}
+
+/// What a translated function is called where another goes to it.
+fn translated(entry: i64) -> code.Declaration { cpu_function("fn_${hex06(entry)}") }
+
+pub fn Program.prototypes(program: Program) -> str {
+    let lines = ""
+    for entry in program.entries {
+        if program.by_hand.contains(entry) {
+            lines.push(prototype(entry))
+            lines.push(cpu_function(program.name_of(entry)).prototype())
+        }
+        lines.push(translated(entry).prototype())
+    }
+    lines
+}
+
+/// Everything that the program's functions say when they stop it.
+fn Program.trap_reasons(program: Program) -> Vec<str> {
+    let reasons = [DIVISION_BY_ZERO]
+    for segment in program.analysis.image.segments { reasons.push(segment.trap_reason()) }
+    for function in program.analysis.functions {
+        for insn in function.insns {
+            if insn.extra.vector is .Some(vector) { reasons.push(trap_reason(vector)) }
+        }
+    }
+    reasons.sort()
+    reasons.dedup()
+    reasons
+}
+
+/// What the hand-written version of a function is called where it meets the translator's C.
+pub fn hand_symbol(entry: i64) -> str { "hand_${hex06(entry)}" }
+
+pub fn prototype(entry: i64) -> str { "extern _Bool ${hand_symbol(entry)}(struct cpu *);\n" }
+
+/// The function `name`, which does what the hand-written version of `entry` does. That has returned, and so given its
+/// stack back, before the jump that it asks for.
+pub fn wrapper(name: str, entry: i64) -> code.Function {
+    let body = code.Body.new(cpu_function(name), .External, ["c"])
+    let by_hand = code.Declaration { name: hand_symbol(entry), params: [CPU_POINTER], ret: .Int(.I32) }
+    body.open()
+    body.leave_for(JUMP, [cpu_pointer()])
+    let jump = body.close()
+    body.when(by_hand.call([cpu_pointer()]), jump)
+    body.finish()
+}

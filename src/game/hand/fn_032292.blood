@@ -1,0 +1,24 @@
+namespace game
+
+priv const BOB_PHASE_MASK_032292: u16 = 0x3F
+priv const PHASES_PER_OFFSET_SHIFT: u16 = 2
+
+pub fn bob_object_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x032292)?
+
+    let object = m.cpu.a[0].long()
+    let phase = bob_object.BOB_PHASE.read(mut m, object).wrapping_add(1) & BOB_PHASE_MASK_032292
+    bob_object.BOB_PHASE.write(mut m, object, phase)
+
+    let offset_index = phase >> PHASES_PER_OFFSET_SHIFT
+    let offset = read_byte(mut m, BOB_Y_OFFSET_TABLE + offset_index.to_u32()).to_i8()
+    let base_y = bob_object.BASE_Y.read(mut m, object)
+    let y = base_y.wrapping_add(offset.to_u16())
+    m.cpu.d[0].set_word(y)
+    m.flags_add(offset.to_u16(), base_y)
+    bob_object.Y.write(mut m, object, y)
+    m.flags_move(y)
+
+    m.charge(112 + 140 + 84 + 42 + 28 + 98 + 28 + 84 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,31 @@
+namespace game
+
+pub fn camera_x_outside_window(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02118C)?
+
+    let row_offset = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long()).to_u32() * X_WINDOW_LAYOUT_SIZE
+    let row = CAMERA_X_WINDOW_TABLE + row_offset
+    let camera = read_word(mut m, CAMERA_X.address)
+    m.cpu.d[1].set_word(camera)
+    m.charge(28 + 84 + 42 + 28 + 84 + 98)
+    let outside: bool = false
+    if camera.to_i16() < x_window_layout.MIN.read(mut m, row).to_i16() {
+        m.charge(70)
+        outside = true
+    } else {
+        outside = camera.to_i16() > x_window_layout.MAX.read(mut m, row).to_i16()
+        m.charge(56 + 98)
+        if outside {
+            m.charge(70)
+        } else {
+            m.charge(56)
+        }
+    }
+
+    m.cpu.x.set(false)
+    m.cpu.d[0].set_long(if outside { 1 } else { 0 })
+    m.flags_move(if outside { 1u16 } else { 0 })
+
+    m.charge(56 + 112)
+    m.rts()
+}

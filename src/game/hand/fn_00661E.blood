@@ -1,0 +1,24 @@
+namespace game
+
+priv const PHASE_MASK_00661E: u16 = 0xFF
+priv const COSINE_OFFSET: u16 = 0x80
+
+pub fn sine_cosine_pair(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00661E)?
+
+    let phase = m.cpu.d[0].word() & PHASE_MASK_00661E
+    let sine_index = phase * 2
+    let cosine_index = sine_index + COSINE_OFFSET
+
+    let sine = read_word(mut m, SINE_TABLE + sine_index.to_u32())
+    let cosine = read_word(mut m, SINE_TABLE + cosine_index.to_u32())
+
+    m.cpu.d[0].set_word(cosine_index)
+    m.cpu.d[1].set_word(cosine)
+    m.cpu.d[2].set_word(sine)
+    // X is cleared by the original's add.w, which the move that ends it does not touch.
+    m.cpu.x.set(false)
+    m.flags_move(cosine)
+    m.charge(56 + 28 + 98 + 56 + 98 + 112)
+    m.rts()
+}

@@ -1,0 +1,12 @@
+namespace game
+
+pub fn pad_extra_buttons_copy(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004568)?
+
+    let extra_buttons = m.cpu.d[1].word()
+    m.cpu.d[6].set_word(extra_buttons)
+    m.flags_move(extra_buttons)
+
+    m.charge(70 + 28 + 112)
+    m.rts()
+}

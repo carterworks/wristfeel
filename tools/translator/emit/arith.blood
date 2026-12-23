@@ -1,0 +1,134 @@
+/// Additions, subtractions and comparisons.
+namespace translator
+
+@derive(Copy, Eq)
+priv enum Direction { Add, Subtract }
+
+/// `value` with `change` added or taken away.
+priv fn Direction.applied(direction: Direction, value: code.Expr, change: code.Expr) -> code.Expr {
+    if direction == .Add { value.add(change) } else { value.sub(change) }
+}
+
+priv fn set_flags(mut body: Body, direction: Direction, of: Calculation) {
+    match direction {
+        .Add => flag_add(mut body, of, .None),
+        .Subtract => flag_sub(mut body, of),
+    }
+}
+
+priv fn emit_binary(mut body: Body, at: Place, direction: Direction) fails { Error } {
+    let size = at.size()?
+    let destination = at.destination(size)?
+    let src = materialize(mut body, at, at.source(size)?, .None, "src")?
+    let addr = ea_preload_addr(mut body, at, destination)?
+    let dst = materialize(mut body, at, destination, addr, "dst")?
+    let result = body.mask_result(if direction == .Add { src.add(dst) } else { dst.sub(src) }, size)
+    set_flags(mut body, direction, Calculation { src, dst, result: result.clone(), size })
+    ea_write(mut body, at, destination, result, addr)?
+}
+
+/// The source operand as a long word.
+priv fn extended_source(mut body: Body, at: Place) -> code.Expr fails { Error } {
+    let size = at.size()?
+    let source = materialize(mut body, at, at.source(size)?, .None, "src")?
+    if size == .Word { body.define("src", sign_extended_word(source)) } else { source }
+}
+
+priv fn emit_address_binary(mut body: Body, at: Place, direction: Direction) fails { Error } {
+    let source = extended_source(mut body, at)?
+    let register = address_register(at.dst()?.reg)
+    body.set(register, direction.applied(register, source))
+}
+
+priv fn emit_quick(mut body: Body, at: Place, direction: Direction) fails { Error } {
+    let src = code.bits(at.src()?.value)
+    if at.dst()?.mode == .Areg {
+        let register = address_register(at.dst()?.reg)
+        if direction == .Add { body.code.add_to(register, src) } else { body.code.subtract_from(register, src) }
+        return
+    }
+    let size = at.size()?
+    let destination = at.destination(size)?
+    let addr = ea_preload_addr(mut body, at, destination)?
+    let dst = materialize(mut body, at, destination, addr, "dst")?
+    let result = body.mask_result(direction.applied(dst, src), size)
+    set_flags(mut body, direction, Calculation { src, dst, result: result.clone(), size })
+    ea_write(mut body, at, destination, result, addr)?
+}
+
+priv fn emit_addx(mut body: Body, at: Place) fails { Error } {
+    let size = at.size()?
+    let destination = at.destination(size)?
+    let extend = body.define("x", cpu(EXTEND))
+    let src = materialize(mut body, at, at.source(size)?, .None, "src")?
+    let addr = ea_preload_addr(mut body, at, destination)?
+    let dst = materialize(mut body, at, destination, addr, "dst")?
+    let result = body.mask_result(src.add(dst).add(extend), size)
+    flag_add(mut body, Calculation { src, dst, result: result.clone(), size }, .Some(extend))
+    ea_write(mut body, at, destination, result, addr)?
+}
+
+priv fn compare(mut body: Body, src: code.Expr, dst: code.Expr, size: Size) {
+    let result = body.mask_result(dst.sub(src), size)
+    flag_cmp(mut body, Calculation { src: src.clone(), dst: dst.clone(), result, size })
+}
+
+priv fn emit_compare(mut body: Body, at: Place) fails { Error } {
+    let size = at.size()?
+    let source = materialize(mut body, at, at.source(size)?, .None, "src")?
+    let value = materialize(mut body, at, at.destination(size)?, .None, "dst")?
+    compare(mut body, source, value, size)
+}
+
+priv fn emit_cmpa(mut body: Body, at: Place) fails { Error } {
+    let source = extended_source(mut body, at)?
+    let value = body.define("dst", address_register(at.dst()?.reg))
+    compare(mut body, source, value, .Long)
+}
+
+/// The address of `operand`, if it has one, and a local with its value.
+priv fn read_to_modify(mut body: Body, at: Place, operand: Operand) -> (Option<code.Expr>, code.Expr) fails {
+    Error
+} {
+    let addr = ea_preload_addr(mut body, at, operand)?
+    let value = ea_read(mut body, at, operand, addr)?
+    (addr, body.define("src", value))
+}
+
+priv fn emit_neg(mut body: Body, at: Place) fails { Error } {
+    let size = at.size()?
+    let destination = at.destination(size)?
+    let (addr, src) = read_to_modify(mut body, at, destination)?
+    let dst = code.bits(0)
+    let result = body.mask_result(dst.sub(src), size)
+    flag_sub(mut body, Calculation { src, dst, result: result.clone(), size })
+    ea_write(mut body, at, destination, result, addr)?
+}
+
+@derive(Copy)
+priv enum Logic { And, Or, ExclusiveOr }
+
+priv fn emit_logic(mut body: Body, at: Place, logic: Logic) fails { Error } {
+    let size = at.size()?
+    let destination = at.destination(size)?
+    let source = materialize(mut body, at, at.source(size)?, .None, "src")?
+    let addr = ea_preload_addr(mut body, at, destination)?
+    let value = materialize(mut body, at, destination, addr, "dst")?
+    let combined = match logic {
+        .And => source.and(value),
+        .Or => source.or(value),
+        .ExclusiveOr => source.xor(value),
+    }
+    let result = body.mask_result(combined, size)
+    set_logic_flags(mut body, result, size)
+    ea_write(mut body, at, destination, result, addr)?
+}
+
+priv fn emit_not(mut body: Body, at: Place) fails { Error } {
+    let size = at.size()?
+    let destination = at.destination(size)?
+    let (addr, value) = read_to_modify(mut body, at, destination)?
+    let result = body.mask_result(value.inverted(), size)
+    set_logic_flags(mut body, result, size)
+    ea_write(mut body, at, destination, result, addr)?
+}

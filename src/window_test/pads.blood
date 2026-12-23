@@ -1,0 +1,102 @@
+/// Virtual joysticks, which SDL shows the game like real ones.
+namespace window_test.pads
+
+priv const BUTTONS: u16 = 21
+priv const AXES: u16 = 6
+priv const DESCRIPTION_VERSION: u16 = 1
+priv const UNKNOWN: u16 = 0
+priv const GAME_CONTROLLER: u16 = 1
+priv const HAT_UP: u8 = 1
+
+@repr(C)
+struct Description {
+    version: u16 = DESCRIPTION_VERSION
+    kind: u16
+    axes: u16
+    buttons: u16
+    hats: u16 = 0
+    vendor: u16 = 0
+    product: u16 = 0
+    padding: u16 = 0
+    button_mask: u32 = 0
+    axis_mask: u32 = 0
+    /// The address of its text. A `CStr` in a record takes twice the room of a pointer.
+    name: u64
+    user_data: u64 = 0
+    callbacks: [u64; 6] = [0; 6]
+}
+
+pub extern service Library {
+    fn quit_part(parts: u32) = "SDL_QuitSubSystem"
+    fn attach(description: Description) -> i32 = "SDL_JoystickAttachVirtualEx"
+    fn detach(joystick: i32) -> i32 = "SDL_JoystickDetachVirtual"
+    fn open(joystick: i32) -> Option<std.ffi.MutPtr<u8>> = "SDL_JoystickOpen"
+    fn close(joystick: std.ffi.MutPtr<u8>) = "SDL_JoystickClose"
+    fn set_button(joystick: std.ffi.MutPtr<u8>, button: i32, is_down: u8) -> i32 = "SDL_JoystickSetVirtualButton"
+    fn set_axis(joystick: std.ffi.MutPtr<u8>, axis: i32, place: i16) -> i32 = "SDL_JoystickSetVirtualAxis"
+    fn set_hat(joystick: std.ffi.MutPtr<u8>, hat: i32, place: u8) -> i32 = "SDL_JoystickSetVirtualHat"
+}
+
+/// Before the game starts SDL, a test that plugs something in must do so.
+pub fn start_joysticks() needs { window.sdl.Library, native.System } {
+    if window.sdl.Library.start(window.sdl.JOYSTICK) != 0 {
+        window_test.cases.stop("SDL cannot start its joysticks")
+    }
+}
+
+pub fn stop_joysticks() needs { Library } { Library.quit_part(window.sdl.JOYSTICK) }
+
+@derive(Copy)
+pub struct Pad {
+    index: i32
+    joystick: std.ffi.MutPtr<u8>
+}
+
+priv fn plug_in_kind(description: Description) -> Pad needs { Library, native.System } {
+    let index = Library.attach(description)
+    let joystick = Library.open(index)
+    if joystick.is_none() { window_test.cases.stop("cannot plug in a virtual joystick") }
+    Pad { index, joystick: joystick ?? std.ffi.MutPtr.null() }
+}
+
+pub fn Pad.plug_in(name: std.ffi.CStr) -> Pad needs { Library, native.System } {
+    plug_in_kind(Description {
+        kind: GAME_CONTROLLER,
+        axes: AXES,
+        buttons: BUTTONS,
+        button_mask: (1 << BUTTONS.to_u32()) - 1,
+        axis_mask: (1 << AXES.to_u32()) - 1,
+        name: name.as_ptr()
+    })
+}
+
+pub fn Pad.plug_in_unmapped(name: std.ffi.CStr) -> Pad needs { Library, native.System } {
+    plug_in_kind(Description { kind: UNKNOWN, axes: 2, buttons: 12, hats: 1, name: name.as_ptr() })
+}
+
+pub fn Pad.has_mapping(pad: Pad) -> bool needs { window.sdl.Library } {
+    window.sdl.Library.is_controller(pad.index) != 0
+}
+
+pub fn Pad.close(pad: Pad) needs { Library } { Library.close(pad.joystick) }
+
+pub fn Pad.unplug(pad: Pad) needs { Library, window.sdl.Library, native.System } {
+    let id = window.sdl.Library.id_of(pad.joystick)
+    pad.close()
+    for index in 0..window.sdl.Library.joystick_count() {
+        if window.sdl.Library.joystick_id(index) != id { continue }
+        if Library.detach(index) == 0 { return }
+        break
+    }
+    window_test.cases.stop("cannot unplug a virtual joystick")
+}
+
+pub fn Pad.press(pad: Pad, button: i32) needs { Library } { let _ = Library.set_button(pad.joystick, button, 1) }
+
+pub fn Pad.release(pad: Pad, button: i32) needs { Library } { let _ = Library.set_button(pad.joystick, button, 0) }
+
+pub fn Pad.tilt(pad: Pad, axis: i32, place: i16) needs { Library } {
+    let _ = Library.set_axis(pad.joystick, axis, place)
+}
+
+pub fn Pad.push_hat_up(pad: Pad) needs { Library } { let _ = Library.set_hat(pad.joystick, 0, HAT_UP) }

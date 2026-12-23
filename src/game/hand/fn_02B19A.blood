@@ -1,0 +1,26 @@
+namespace game
+
+priv const PARALLAX_SHIFT: u16 = 3
+priv const PARALLAX_BASE: u16 = 0x128
+priv const DIRECTION_OFFSET: u16 = 0x20
+
+pub fn parallax_x_from_camera(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02B19A)?
+
+    let camera = read_word(mut m, CAMERA_X.address)
+    let slowed = negated((camera >> PARALLAX_SHIFT)).wrapping_add(PARALLAX_BASE).wrapping_add(camera)
+    let moving_left = object_slot.VELOCITY_X.read(mut m, m.cpu.a[0].long()).to_i16() < 0
+    let offset = if moving_left { DIRECTION_OFFSET } else { negated(DIRECTION_OFFSET) }
+    let parallax = slowed.wrapping_add(offset)
+
+    m.cpu.d[0].set_word(parallax)
+    m.cpu.d[1].set_word(offset)
+    m.flags_add(slowed, offset)
+
+    if moving_left {
+        m.charge(84 + 28 + 42 + 42 + 28 + 56 + 28 + 56 + 84 + 70 + 28 + 112)
+    } else {
+        m.charge(84 + 28 + 42 + 42 + 28 + 56 + 28 + 56 + 84 + 56 + 28 + 28 + 112)
+    }
+    m.rts()
+}

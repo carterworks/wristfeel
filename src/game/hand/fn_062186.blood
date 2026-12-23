@@ -1,0 +1,63 @@
+namespace game
+
+priv const LAST_BYTE_VALUE: u16 = 0xFF
+priv const PIXEL_BITS: u8 = 4
+priv const PIXEL_MASK: u16 = 0x0F
+
+pub fn tiles_remap_pixel_colours(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x062186)?
+
+    let remap_table = m.cpu.a[3].long()
+    m.push(remap_table)
+    m.cpu.d[6].set_long(0)
+    m.cpu.d[4].set_word(LAST_BYTE_VALUE)
+    m.flags_move(LAST_BYTE_VALUE)
+    m.charge(84 + 28 + 56)
+
+    while true {
+        m.sync(0x06218E)?
+
+        let byte_value = m.cpu.d[6].word()
+        let left_pixel = (byte_value & 0xFF) >> PIXEL_BITS.to_u16()
+        let right_pixel = (byte_value & PIXEL_MASK).to_u32()
+        let left_colour = read_byte(mut m, m.cpu.a[2].long().wrapping_add(left_pixel.to_u32()))
+        let right_colour = read_byte(mut m, m.cpu.a[2].long().wrapping_add(right_pixel))
+        let remapped = left_colour << PIXEL_BITS | right_colour
+        m.cpu.d[0].set_byte(remapped)
+        m.cpu.d[5].set_long(right_pixel)
+        write_byte(mut m, m.cpu.a[3].long(), remapped)
+        m.cpu.a[3].advance(1)
+        let next_value = byte_value.wrapping_add(1)
+        m.cpu.d[6].set_word(next_value)
+        m.flags_add(byte_value, 1)
+        m.flags_cmp(next_value, LAST_BYTE_VALUE)
+        m.charge(28 + 28 + 98 + 98 + 98 + 28 + 56 + 98 + 56 + 28 + 28)
+        if next_value.to_i16() > LAST_BYTE_VALUE.to_i16() {
+            m.charge(56 + 84)
+            break
+        }
+        m.charge(70)
+    }
+    let new_long = read_long(mut m, m.cpu.a[7].long())
+    m.cpu.a[3].set_long(new_long)
+    m.cpu.a[7].advance(4)
+
+    while true {
+        m.sync(0x0621AE)?
+
+        let pixel_pair = read_byte(mut m, m.cpu.a[1].long())
+        m.cpu.d[5].set_byte(pixel_pair)
+        let remapped = read_byte(mut m, m.cpu.a[3].long().wrapping_add(pixel_pair.to_u32()))
+        write_byte(mut m, m.cpu.a[1].long(), remapped)
+        m.cpu.a[1].advance(1)
+        m.flags_move(remapped)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(56 + 126 + 98 + 112)
+            break
+        }
+        m.charge(56 + 126 + 70)
+    }
+    m.rts()
+}

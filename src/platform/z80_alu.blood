@@ -1,0 +1,115 @@
+/// The Z80's arithmetic and rotations: what each makes of its operands and of the flags.
+/// The translated sound driver calls these functions with its own registers.
+namespace platform.z80_alu
+
+priv const CARRY: u8 = 0x01
+priv const SUBTRACT: u8 = 0x02
+/// Even parity after a rotation, overflow after an arithmetic one.
+priv const PARITY: u8 = 0x04
+priv const HALF_CARRY: u8 = 0x10
+priv const ZERO: u8 = 0x40
+priv const SIGN: u8 = 0x80
+/// Two bits without a meaning, which most operations copy from their result.
+priv const COPIED: u8 = 0x28
+
+@inline
+priv fn flag_if(condition: bool, flag: u8) -> u8 { if condition { flag } else { 0 } }
+
+@inline
+priv fn sign_and_zero(result: u8) -> u8 { result & (SIGN | COPIED) | flag_if(result == 0, ZERO) }
+
+@c_fn("z80_add8", signal_safe: true)
+pub fn add8(mut z: platform.z80.Z80, a: u8, b: u8, carry: u8) -> u8 { sum(mut z, a, b, carry) }
+
+priv fn sum(mut z: platform.z80.Z80, a: u8, b: u8, carry: u8) -> u8 {
+    let sum = a.to_u16() + b.to_u16() + carry.to_u16()
+    let result = sum.to_u8()
+    z.f = sign_and_zero(result)
+        | flag_if((a & 0x0F) + (b & 0x0F) + carry > 0x0F, HALF_CARRY)
+        | flag_if(~(a ^ b) & (a ^ result) & 0x80 != 0, PARITY)
+        | flag_if(sum > 0xFF, CARRY)
+    result
+}
+
+@c_fn("z80_sub8", signal_safe: true)
+pub fn sub8(mut z: platform.z80.Z80, a: u8, b: u8, carry: u8) -> u8 { difference(mut z, a, b, carry) }
+
+priv fn difference(mut z: platform.z80.Z80, a: u8, b: u8, borrow: u8) -> u8 {
+    let result = a.wrapping_sub(b).wrapping_sub(borrow)
+    z.f = sign_and_zero(result)
+        | SUBTRACT
+        | flag_if(a & 0x0F < (b & 0x0F) + borrow, HALF_CARRY)
+        | flag_if((a ^ b) & (a ^ result) & 0x80 != 0, PARITY)
+        | flag_if(a.to_u16() < b.to_u16() + borrow.to_u16(), CARRY)
+    result
+}
+
+/// A subtraction that keeps only the flags, and copies the two bits from its operand.
+@c_fn("z80_cp8", signal_safe: true)
+pub fn cp8(mut z: platform.z80.Z80, a: u8, b: u8) {
+    let _ = difference(mut z, a, b, 0)
+    z.f = z.f & ~COPIED | b & COPIED
+}
+
+@c_fn("z80_inc8", signal_safe: true)
+pub fn inc8(mut z: platform.z80.Z80, value: u8) -> u8 {
+    let carry = z.f & CARRY
+    let result = sum(mut z, value, 1, 0)
+    z.f = z.f & ~CARRY | carry
+    result
+}
+
+@c_fn("z80_dec8", signal_safe: true)
+pub fn dec8(mut z: platform.z80.Z80, value: u8) -> u8 {
+    let carry = z.f & CARRY
+    let result = difference(mut z, value, 1, 0)
+    z.f = z.f & ~CARRY | carry
+    result
+}
+
+@inline
+priv fn rotate_a(mut z: platform.z80.Z80, result: u8, carry: bool) {
+    z.a = result
+    z.f = z.f & (SIGN | ZERO | PARITY) | result & COPIED | flag_if(carry, CARRY)
+}
+
+@c_fn("z80_rrca", signal_safe: true)
+pub fn rrca(mut z: platform.z80.Z80) { rotate_a(mut z, z.a.rotate_right(1), z.a & 1 != 0) }
+
+@c_fn("z80_rla", signal_safe: true)
+pub fn rla(mut z: platform.z80.Z80) { rotate_a(mut z, z.a << 1 | z.f & CARRY, z.a & 0x80 != 0) }
+
+@c_fn("z80_rra", signal_safe: true)
+pub fn rra(mut z: platform.z80.Z80) { rotate_a(mut z, z.a >> 1 | (z.f & CARRY) << 7, z.a & 1 != 0) }
+
+@c_fn("z80_rl", signal_safe: true)
+pub fn rl(mut z: platform.z80.Z80, value: u8) -> u8 {
+    let result = value << 1 | z.f & CARRY
+    z.f = sign_and_zero(result) | flag_if(result.popcount() % 2 == 0, PARITY) | flag_if(value & 0x80 != 0, CARRY)
+    result
+}
+
+/// `copied_from` depends on where the value came from.
+@c_fn("z80_bit", signal_safe: true)
+pub fn test_bit(mut z: platform.z80.Z80, value: u8, bit: u8, copied_from: u8) {
+    let one: u8 = 1
+    let tested = value & one << bit
+    z.f = z.f & CARRY | HALF_CARRY | copied_from & COPIED | flag_if(tested == 0, ZERO | PARITY) | tested & SIGN
+}
+
+@c_fn("z80_add16", signal_safe: true)
+pub fn add16(mut z: platform.z80.Z80, a: u16, b: u16) -> u16 {
+    let sum = a.to_u32() + b.to_u32()
+    z.f = z.f & (SIGN | ZERO | PARITY)
+        | (sum >> 8).to_u8() & COPIED
+        | flag_if((a & 0x0FFF) + (b & 0x0FFF) > 0x0FFF, HALF_CARRY)
+        | flag_if(sum > 0xFFFF, CARRY)
+    sum.to_u16()
+}
+
+/// For a copy of `value` with `left` more to go.
+@c_fn("z80_ldi_flags", signal_safe: true)
+pub fn ldi_flags(mut z: platform.z80.Z80, value: u8, left: u16) {
+    let sum = z.a.wrapping_add(value)
+    z.f = z.f & (SIGN | ZERO | CARRY) | sum & 0x08 | flag_if(sum & 0x02 != 0, 0x20) | flag_if(left != 0, PARITY)
+}

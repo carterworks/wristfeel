@@ -1,0 +1,126 @@
+/// How a jump to an address that only the running program knows finds its function.
+namespace translator
+
+priv const ADDRESSES: str = "function_addresses"
+priv const DEFERRED: str = "defer_set"
+
+/// A jump that the game writes into RAM, where the vector for line interrupts leads.
+const LINE_INTERRUPT_JUMP: i64 = 0xFF_EA70
+priv const JUMP_ABSOLUTE: u32 = 0x4EF9
+const NOT_A_JUMP: str = "H-int trampoline is not a jmp abs.l"
+
+priv const FUNCTION_PLACE: code.Declaration = code.Declaration {
+    name: "function_place", params: [.Int(.U32)], ret: .Int(.U32)
+}
+priv const MACHINE_BYTES: code.Declaration = code.Declaration { name: "m68k_machine_bytes", ret: .Int(.U32) }
+priv const FUNCTION_COUNT: code.Declaration = code.Declaration { name: "m68k_function_count", ret: .Int(.U32) }
+priv const MUST_NOT_INTERRUPT: code.Declaration = code.Declaration {
+    name: "m68k_must_not_interrupt", params: [.Int(.U32)], ret: .Int(.I32)
+}
+
+/// The place of `wanted` among the `count` numbers of the object `sorted`, or of the next higher one.
+priv fn search(mut body: code.Body, sorted: str, count: code.Expr, wanted: code.Expr) -> code.Expr {
+    let low = body.define("low", .U32, code.int(0))
+    let high = body.define("high", .U32, count)
+    body.open()
+    let middle = body.define("middle", .U32, low.add(high).div(code.int(2)))
+    body.open()
+    body.set(low, middle.add(code.int(1)))
+    let look_above = body.close()
+    body.open()
+    body.set(high, middle)
+    let look_below = body.close()
+    body.when_else(code.object(sorted).at(.U32, middle).lt(wanted), look_above, look_below)
+    let halve = body.close()
+    body.repeat_while(low.lt(high), halve)
+    low
+}
+
+/// The place of a function in the table, or the number of functions if none is at the address.
+priv fn function_place(count: code.Expr) -> code.Function {
+    let body = code.Body.new(FUNCTION_PLACE, .Static, ["addr"])
+    let addr = body.param(0)
+    let place = search(mut body, ADDRESSES, count, addr)
+    let is_missing = place.eq(count).either(code.object(ADDRESSES).at(.U32, place).ne(addr))
+    leave_if(mut body, is_missing, count)
+    body.leave_with(place)
+    body.finish()
+}
+
+priv fn define_place(mut body: code.Body) -> code.Expr {
+    body.define("place", .U32, FUNCTION_PLACE.call([on_bus(cpu(PC))]))
+}
+
+/// These must be tail calls: a jump must not use up the stack.
+priv fn jump_function(count: code.Expr) -> code.Function {
+    let body = code.Body.new(JUMP, .External, ["c"])
+    let place = define_place(mut body)
+    body.run(NOTE_JUMP.call([cpu_pointer()]))
+    body.open()
+    body.run(UNKNOWN_TARGET.call([cpu_pointer()]))
+    let unknown = body.close()
+    body.when(place.eq(count), unknown)
+    body.leave_for_pointer(code.table_entry(place), [cpu_pointer()])
+    body.finish()
+}
+
+priv fn resume_function(count: code.Expr) -> code.Function {
+    let body = code.Body.new(RESUME, .External, ["c"])
+    let place = define_place(mut body)
+    leave_if(mut body, place.eq(count), code.int(0))
+    body.run(code.call_pointer(code.table_entry(place), [cpu_pointer()]))
+    body.leave_with(code.int(1))
+    body.finish()
+}
+
+priv fn line_interrupt() -> code.Function fails { Error } {
+    let body = code.Body.new(translated(LINE_INTERRUPT_JUMP), .External, ["c"])
+    body.open()
+    stop(mut body, LINE_INTERRUPT_JUMP, NOT_A_JUMP)
+    let is_other = body.close()
+    body.when(READ16.call([literal(LINE_INTERRUPT_JUMP)]).ne(code.bits(JUMP_ABSOLUTE)), is_other)
+    let jump = decode([0x4E, 0xF9, 0, 0, 0, 0], 0)
+    start_instruction(mut body, LINE_INTERRUPT_JUMP, base_cost(jump)?.to_i64() * CLOCKS)
+    let target = on_bus(READ32.call([literal(LINE_INTERRUPT_JUMP + 2)]))
+    dispatch(mut body, LINE_INTERRUPT_JUMP, target, JUMPED)
+    body.leave_for(JUMP, [cpu_pointer()])
+    body.finish()
+}
+
+priv fn constant_function(declaration: code.Declaration, value: i64) -> code.Function {
+    let body = code.Body.new(declaration, .External, [])
+    body.leave_with(code.int(value))
+    body.finish()
+}
+
+fn function_count(program: Program) -> code.Function {
+    constant_function(FUNCTION_COUNT, program.entries.len().to_i64())
+}
+
+/// The functions at each place of the table.
+fn Program.table(program: Program) -> Vec<str> { [translated(entry).name.clone() for entry in program.entries] }
+
+fn jumps(program: Program) -> code.Unit fails { Error } {
+    let addresses = [entry.to_u32() for entry in program.entries]
+    let count = code.bits(addresses.len().to_u32())
+    code.Unit {
+        objects: [machine_object(), code.Object { name: ADDRESSES, contents: .Words(addresses) }]
+        functions: [
+            function_place(count), jump_function(count), resume_function(count)
+            constant_function(MACHINE_BYTES, MACHINE.size().to_i64()), line_interrupt()?
+        ]
+    }
+}
+
+/// Whether an address is one of `addresses`, the instructions inside hand-written functions. There the original code
+/// must not be interrupted either when the two are compared.
+fn defer_set(addresses: [i64]) -> code.Unit {
+    let count = code.bits(addresses.len().to_u32())
+    let body = code.Body.new(MUST_NOT_INTERRUPT, .External, ["addr"])
+    let place = search(mut body, DEFERRED, count, body.param(0))
+    body.leave_with(place.lt(count).both(code.object(DEFERRED).at(.U32, place).eq(body.param(0))))
+    let words = [address.to_u32() for address in addresses]
+    // C has no empty arrays.
+    if words.is_empty() { words.push(0) }
+    code.Unit { objects: [code.Object { name: DEFERRED, contents: .Words(words) }], functions: [body.finish()] }
+}

@@ -1,0 +1,193 @@
+namespace game
+
+priv const PAD_LEFT_RIGHT_016E6A: u8 = 0x0C
+priv const PAD_ABC: u8 = 0x70
+
+priv const PLAYER_ATTACHED_BIT: u8 = 0x04
+priv const PENDING_BIT_016E6A: u8 = 0x80
+priv const IDLE_TIMER_DONE: u8 = 0x80
+priv const HELD_TIMER_DONE: u8 = 0x10
+
+priv const ATTACH_FREE: u8 = 0
+priv const ATTACH_RELEASE_HELD: u8 = 1
+priv const ATTACH_THROW: u8 = 3
+priv const ATTACH_THROWN: u8 = 4
+priv const ATTACH_RELEASE_THROWN: u8 = 5
+
+priv const STATE_HOLD: u16 = 0x090B
+priv const STATE_THROW: u16 = 0x090C
+
+/// d0.b and the flags must end as the original's last test left them, because the caller can observe both.
+priv fn has_input_or_motion(mut m: Machine) -> bool needs { Game } {
+    let left_right = pad_state_bytes.HELD.read(mut m, PAD1_STATE.address) & PAD_LEFT_RIGHT_016E6A
+    m.cpu.d[0].set_byte(left_right)
+    m.flags_move(left_right)
+    m.charge(84 + 56)
+    if left_right != 0 {
+        m.charge(70)
+        return true
+    }
+    m.charge(56)
+
+    let abc = pad_state_bytes.NEWLY_PRESSED.read(mut m, PAD1_STATE.address) & PAD_ABC
+    m.cpu.d[0].set_byte(abc)
+    m.flags_move(abc)
+    m.charge(84 + 56)
+    if abc != 0 {
+        m.charge(70)
+        return true
+    }
+    m.charge(56)
+
+    let velocity = read_long(mut m, object_slot.VELOCITY_X.of(m.cpu.a[0].long()))
+    m.flags_move(velocity)
+    m.charge(112)
+    if velocity != 0 {
+        m.charge(70)
+        return true
+    }
+    m.charge(56)
+    false
+}
+
+priv fn clear_idle_timer_and_action(mut m: Machine) needs { Game } {
+    let player = m.cpu.a[0].long()
+    write_word(mut m, player_object_layout.IDLE_TIMER.of(player), 0)
+    player_object_layout.IDLE_ACTION.write(mut m, player, 0)
+    m.flags_move(0u8)
+}
+
+priv fn increment_idle_timer(mut m: Machine) needs { Game } {
+    let player = m.cpu.a[0].long()
+    let timer = player_object_layout.IDLE_TIMER.read(mut m, player)
+    player_object_layout.IDLE_TIMER.write(mut m, player, timer.wrapping_add(1))
+    m.flags_add(timer, 1)
+}
+
+/// Returns whether it was pending already.
+priv fn set_action_pending(mut m: Machine) -> bool needs { Game } {
+    let player = m.cpu.a[0].long()
+    let action = player_object_layout.IDLE_ACTION.read(mut m, player)
+    player_object_layout.IDLE_ACTION.write(mut m, player, action | PENDING_BIT_016E6A)
+    m.cpu.z.set(action & PENDING_BIT_016E6A == 0)
+    action & PENDING_BIT_016E6A != 0
+}
+
+priv fn reset_animation_and_detach(mut m: Machine) needs { Game } {
+    let player = m.cpu.a[0].long()
+    object_slot.FRAME_TIMER.write(mut m, player, 0)
+    object_slot.FRAME_INDEX.write(mut m, player, 0)
+    object_slot.ANIMATION.write(mut m, player, 0)
+    write_word(mut m, player_object_layout.STATE_FRAMES.of(player), 0)
+    m.flags_move(0u8)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags & ~PLAYER_ATTACHED_BIT)
+    m.cpu.z.set(flags & PLAYER_ATTACHED_BIT == 0)
+}
+
+pub fn player_idle_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x016E6A)?
+
+    let player = m.cpu.a[0].long()
+    let attach = OBJECT_ATTACH_STATE.read(mut m)
+    m.flags_move(attach)
+    if attach == ATTACH_FREE {
+        m.charge(112 + 84)
+        if has_input_or_motion(mut m) {
+            m.sync(0x016E9E)?
+            clear_idle_timer_and_action(mut m)
+            m.charge(112 + 112 + 112)
+            return m.rts()
+        }
+
+        m.sync(0x016E8E)?
+        let timer = player_object_layout.IDLE_TIMER.read(mut m, player)
+        m.cpu.z.set(timer & IDLE_TIMER_DONE == 0)
+        if timer & IDLE_TIMER_DONE == 0 {
+            increment_idle_timer(mut m)
+            m.charge(112 + 84 + 112 + 112)
+            return m.rts()
+        }
+        m.charge(112 + 70 + 140)
+        if set_action_pending(mut m) {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(56)
+
+        m.sync(0x016EB4)?
+        reset_animation_and_detach(mut m)
+        let level = read_byte(mut m, LEVEL_DATA_INDEX.address)
+        let idle_action = level.wrapping_add(5)
+        m.flags_add(level, 5)
+        m.cpu.d[0].set_byte(idle_action)
+        let action = player_object_layout.IDLE_ACTION.read(mut m, player) | idle_action
+        player_object_layout.IDLE_ACTION.write(mut m, player, action)
+        m.flags_move(action)
+        m.charge(4 * 112 + 140 + 84 + 28 + 112 + 112)
+        return m.rts()
+    }
+
+    m.charge(112 + 70)
+    m.sync(0x016ED6)?
+    let attach = OBJECT_ATTACH_STATE.read(mut m)
+    if attach == ATTACH_RELEASE_HELD {
+        object_slot.STATE.write(mut m, player, STATE_HOLD)
+        m.flags_move(STATE_HOLD)
+        m.charge(140 + 70 + 112 + 112)
+        return m.rts()
+    }
+    if attach == ATTACH_RELEASE_THROWN {
+        object_slot.STATE.write(mut m, player, STATE_THROW)
+        m.flags_move(STATE_THROW)
+        m.charge(140 + 84 + 140 + 70 + 112 + 112)
+        return m.rts()
+    }
+
+    m.charge(2 * (140 + 84))
+    if !has_input_or_motion(mut m) {
+        m.sync(0x016F08)?
+        let state = OBJECT_ATTACH_STATE.read(mut m)
+        OBJECT_ATTACH_STATE.write(mut m, state & ~PENDING_BIT_016E6A)
+        m.cpu.z.set(state & PENDING_BIT_016E6A == 0)
+        m.charge(168)
+        if state & PENDING_BIT_016E6A != 0 {
+            m.charge(70)
+        } else {
+            m.charge(56)
+            let timer = player_object_layout.IDLE_TIMER.read(mut m, player)
+            m.cpu.z.set(timer & HELD_TIMER_DONE == 0)
+            if timer & HELD_TIMER_DONE == 0 {
+                increment_idle_timer(mut m)
+                m.charge(112 + 84 + 112 + 112)
+                return m.rts()
+            }
+            m.charge(112 + 70)
+
+            m.sync(0x016F42)?
+            if set_action_pending(mut m) {
+                m.charge(140 + 70 + 112)
+                return m.rts()
+            }
+            reset_animation_and_detach(mut m)
+            let action = player_object_layout.IDLE_ACTION.read(mut m, player)
+            player_object_layout.IDLE_ACTION.write(mut m, player, action.wrapping_add(3))
+            m.flags_add(action, 3)
+            m.charge(140 + 56 + 4 * 112 + 140 + 112 + 112)
+            return m.rts()
+        }
+    }
+
+    m.sync(0x016F22)?
+    clear_idle_timer_and_action(mut m)
+    let attach = OBJECT_ATTACH_STATE.read(mut m)
+    if attach == ATTACH_THROW {
+        OBJECT_ATTACH_STATE.write(mut m, ATTACH_THROWN)
+        m.flags_move(ATTACH_THROWN)
+        m.charge(112 + 112 + 140 + 56 + 140 + 112)
+    } else {
+        m.flags_cmp(attach, ATTACH_THROW)
+        m.charge(112 + 112 + 140 + 70 + 112)
+    }
+    m.rts()
+}

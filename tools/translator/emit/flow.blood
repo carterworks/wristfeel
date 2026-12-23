@@ -1,0 +1,182 @@
+/// Jumps, calls and returns.
+namespace translator
+
+/// How a jump came about, for the platform.
+priv const JUMPED: i64 = 'j'
+priv const CALLED: i64 = 'c'
+
+/// The label of the instruction at `target`, if this function has it. An instruction's label has its number.
+priv fn Place.label(at: Place, target: i64) -> Option<u32> { .Some(at.function.index_of(target)?.to_u32()) }
+
+/// Goes to `target`, even when it comes next.
+priv fn jump(mut body: Body, at: Place, target: i64) {
+    if at.label(target) is .Some(label) {
+        body.code.go_to(label)
+    } else if at.program.is_entry(target) {
+        body.code.leave_for(translated(target), [cpu_pointer()])
+    } else {
+        jump_far(mut body, at, literal(target))
+    }
+}
+
+/// Leaves for wherever `pc` says.
+priv fn jump_far(mut body: Body, at: Place, pc: code.Expr) {
+    dispatch(mut body.code, at.insn.addr, pc, JUMPED)
+    body.code.leave_for(JUMP, [cpu_pointer()])
+}
+
+/// Tells the platform where to go on from the instruction at `from`, and how that came about.
+fn dispatch(mut body: code.Body, from: i64, pc: code.Expr, kind: i64) {
+    body.set(cpu(PC), pc)
+    body.set(cpu(JUMP_FROM), literal(from))
+    body.set(cpu(JUMP_KIND), code.int(kind))
+}
+
+priv fn go_to(mut body: Body, at: Place, target: i64) {
+    let comes_next = if at.following is .Some(following) { target == following } else { false }
+    if !comes_next { jump(mut body, at, target) }
+}
+
+priv fn fall_through(mut body: Body, at: Place) { go_to(mut body, at, mask(at.insn.next_addr())) }
+
+priv fn branch_if(mut body: Body, at: Place, condition: code.Expr, target: i64) {
+    let next = at.insn.next_addr()
+    let comes_next = if at.following is .Some(following) { target == following && target == next } else { false }
+    if comes_next { return }
+    body.code.open()
+    jump(mut body, at, target)
+    let branch = body.code.close()
+    body.code.when(condition, branch)
+}
+
+priv fn push_long(mut body: Body, value: code.Expr) {
+    let stack = address_register(7)
+    body.code.subtract_from(stack, code.int(4))
+    write_memory(mut body, .Long, stack, value)
+}
+
+/// Goes on after a call, once the callee has come back to the instruction behind it.
+priv fn resume(mut body: Body, at: Place, return_slot: code.Expr) {
+    body.code.open()
+    body.code.open()
+    body.code.leave()
+    let leave = body.code.close()
+    let is_popped = SLOT_POPPED.call([cpu_pointer(), return_slot.clone()])
+    body.code.when(is_popped.either(RESUME.call([cpu_pointer()]).is_zero()), leave)
+    let go_on = body.code.close()
+    let is_elsewhere = on_bus(cpu(PC)).ne(literal(mask(at.insn.next_addr())))
+    body.code.repeat_while(is_elsewhere, go_on)
+    fall_through(mut body, at)
+}
+
+priv fn push_return(mut body: Body, at: Place) -> code.Expr fails { Error } {
+    let .Some(return_slot) = body.return_slot.clone() else { fail at.insn.lacks("place to keep its return address") }
+    push_long(mut body, literal(at.program.logical_pc(at.insn.next_addr())))
+    body.set(return_slot, address_register(7))
+    return_slot
+}
+
+priv fn call(mut body: Body, at: Place, target: i64) fails { Error } {
+    let return_slot = push_return(mut body, at)?
+    if at.program.is_entry(target) {
+        body.run(translated(target).call([cpu_pointer()]))
+    } else {
+        call_far(mut body, at, literal(target))
+    }
+    resume(mut body, at, return_slot)
+}
+
+priv fn call_far(mut body: Body, at: Place, pc: code.Expr) {
+    dispatch(mut body.code, at.insn.addr, pc, CALLED)
+    body.run(JUMP.call([cpu_pointer()]))
+}
+
+priv fn call_indirect(mut body: Body, at: Place, address: code.Expr) fails { Error } {
+    let target = body.define("target", address)
+    let return_slot = push_return(mut body, at)?
+    call_far(mut body, at, on_bus(target))
+    resume(mut body, at, return_slot)
+}
+
+priv fn return_to(mut body: Body, address: code.Expr) {
+    body.set(cpu(PC), address)
+    body.code.leave()
+}
+
+priv fn trap(mut body: Body, at: Place, reason: str) { stop(mut body.code, at.insn.addr, reason) }
+
+fn stop(mut body: code.Body, addr: i64, reason: str) {
+    body.run(TRAP.call([cpu_pointer(), literal(addr), code.text(reason)]))
+}
+
+priv fn refresh_skip(mut body: Body, busy_clocks: code.Expr) {
+    body.run(REFRESH_SKIP.call([cpu_pointer(), busy_clocks.clone()]))
+}
+
+/// Lets in an interrupt that a write to SR no longer masks; `next_pc` is where the program goes on.
+priv fn after_sr_write(mut body: Body, next_pc: code.Expr) {
+    body.code.open()
+    body.code.leave()
+    let leave = body.code.close()
+    let is_let_in = cpu(INTERRUPT).gt(cpu(INTERRUPT_MASK))
+    body.code.when(is_let_in.both(INTERRUPT_IN_INSN.call([cpu_pointer(), next_pc.clone()])), leave)
+}
+
+priv fn emit_bcc(mut body: Body, at: Place) fails { Error } {
+    let condition = at.condition()?
+    let target = at.target()?
+    body.add_cycles(condition.choose(code.int(0), code.int(if at.insn.length == 2 { -2 } else { 2 })))
+    branch_if(mut body, at, condition, target)
+    fall_through(mut body, at)
+}
+
+priv fn emit_dbcc(mut body: Body, at: Place) fails { Error } {
+    let condition = at.condition()?
+    let register = data_register(at.dst()?.reg)
+    let target = at.target()?
+    let count = body.define("count", register.sub(code.bits(1)).to(.U16))
+    body.code.open()
+    body.set(register, register.and(code.bits(0xFFFF_0000)).or(count))
+    let count_down = body.code.close()
+    body.code.when(condition.is_zero(), count_down)
+    let goes_on = count.ne(code.bits(0xFFFF))
+    body.add_cycles(condition.choose(code.int(0), goes_on.choose(code.int(-2), code.int(2))))
+    branch_if(mut body, at, condition.is_zero().both(goes_on), target)
+    fall_through(mut body, at)
+}
+
+priv fn emit_scc(mut body: Body, at: Place) fails { Error } {
+    let condition = at.condition()?
+    let destination = at.destination(.Byte)?
+    if destination.ea.mode == .Dreg && !(at.insn.cond is .Some(0)) {
+        body.add_cycles(condition.choose(code.int(2), code.int(0)))
+    }
+    let addr = ea_preload_addr(mut body, at, destination)?
+    let value = body.define("value", condition.choose(code.bits(0xFF), code.bits(0)))
+    ea_write(mut body, at, destination, value, addr)?
+}
+
+priv fn emit_jmp(mut body: Body, at: Place) fails { Error } {
+    if at.insn.masked_target() is .Some(target) {
+        go_to(mut body, at, target)
+        return
+    }
+    let address = ea_addr(mut body, at, at.source(.Long)?)?
+    jump_far(mut body, at, on_bus(address))
+}
+
+priv fn emit_jsr(mut body: Body, at: Place) fails { Error } {
+    if at.insn.masked_target() is .Some(target) {
+        call(mut body, at, target)?
+        return
+    }
+    let address = ea_addr(mut body, at, at.source(.Long)?)?
+    call_indirect(mut body, at, address)?
+}
+
+priv fn emit_rts(mut body: Body) {
+    let stack = address_register(7)
+    let address = body.define("ret", read_memory(.Long, stack))
+    body.code.add_to(stack, code.int(4))
+    return_to(mut body, address)
+}

@@ -1,0 +1,35 @@
+namespace game
+
+priv const NEXT_STATE_STEP_050104: u8 = 4
+priv const TILE_BASE_050104: u16 = 0x534
+priv const LAYER_050104: u8 = 1
+priv const BLINK_FRAMES: u16 = 0x3C
+priv const FIRST_FRAME_050104: u8 = 0
+
+pub fn release_wait_object_appear_at_leader(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x050104)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    let next_state = state.wrapping_add(NEXT_STATE_STEP_050104)
+    level_object.STATE.write(mut m, object, next_state)
+    m.flags_add(state, NEXT_STATE_STEP_050104)
+    object_slot.SCRIPT.write(mut m, object, ROUTINE_3DC_SPRITE_SCRIPT)
+    object_slot.TILE_BASE.write(mut m, object, TILE_BASE_050104)
+    object_slot.LAYER.write(mut m, object, LAYER_050104)
+    release_wait_object.BLINK_COUNTDOWN.write(mut m, object, BLINK_FRAMES)
+    m.flags_move(BLINK_FRAMES)
+    m.charge(70 + 112 + 168 + 112 + 112 + 112)
+
+    m.sync(0x0501CE)?
+    object_slot.FRAME.write(mut m, object, FIRST_FRAME_050104)
+    let leader = sign_extended(follower_object.LEADER.read(mut m, object))
+    m.cpu.a[2].set_long(leader)
+    let x = level_object.X.read(mut m, m.cpu.a[2].long())
+    level_object.X.write(mut m, object, x)
+    let y = level_object.Y.read(mut m, m.cpu.a[2].long())
+    level_object.Y.write(mut m, object, y)
+    m.flags_move(y)
+    m.charge(112 + 84 + 140 + 140 + 112)
+    m.rts()
+}

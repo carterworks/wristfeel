@@ -1,0 +1,42 @@
+namespace game
+
+priv const FALL_FRAMES_LIMIT: u8 = 0x7F
+
+pub fn fall_with_speed_cap(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x017472)?
+
+    let max_speed = LEVEL_BOUND_Y_MAX.read(mut m)
+    m.cpu.d[1].set_word(max_speed)
+    let speed = object_slot.VELOCITY_Y.read(mut m, m.cpu.a[0].long())
+
+    m.charge(84 + 84)
+    if speed.to_i16() < 0 {
+        m.charge(70)
+    } else {
+        m.charge(56 + 112)
+        let fall_frames = falling_object_layout.FALL_FRAMES.read(mut m, m.cpu.a[0].long())
+        if fall_frames == FALL_FRAMES_LIMIT {
+            m.charge(70)
+        } else {
+            falling_object_layout.FALL_FRAMES.write(mut m, m.cpu.a[0].long(), fall_frames.wrapping_add(1))
+            m.charge(56 + 112)
+        }
+    }
+
+    let gravity = LEVEL_BOUND_Y_SPAN.read(mut m)
+    let new_speed = speed.wrapping_add(gravity)
+    m.flags_add(speed, gravity)
+    m.charge(84 + 28)
+    if new_speed.to_i16() <= max_speed.to_i16() {
+        m.charge(70)
+    } else {
+        new_speed = max_speed
+        m.charge(56 + 28)
+    }
+
+    m.cpu.d[0].set_word(new_speed)
+    object_slot.VELOCITY_Y.write(mut m, m.cpu.a[0].long(), new_speed)
+    m.flags_move(new_speed)
+    m.charge(84 + 112)
+    m.rts()
+}

@@ -1,0 +1,238 @@
+/// Turns what the two sound chips make, each at its own rate, into 48 kHz stereo.
+namespace platform.mixer
+
+pub const MASTER_CLOCK: u64 = 53_693_175
+pub const OUTPUT_RATE: u64 = 48_000
+priv const CUTOFF: u64 = 22_000
+priv const PHASES: u64 = 256
+priv const Q24: i64 = 0x100_0000
+priv const PI_Q24: i64 = 52_707_179
+
+priv const UNITY: i64 = 0x4000_0000
+
+priv const FM_MCLK: u64 = 1008
+priv const PSG_MCLK: u64 = 240
+/// How many samples of a chip make one of the output.
+priv const FM_TAPS: u64 = 87
+priv const PSG_TAPS: u64 = 351
+priv const BUFFERED: u64 = 8704
+
+/// The samples that are still needed, and how many before them, the silence at the start included, are not.
+@repr(C)
+@derive(Copy)
+struct Window {
+    held: u64
+    dropped: u64
+}
+
+@repr(C)
+pub struct Mixer {
+    /// One row of coefficients for each fraction of an input sample.
+    fm_filter: [i32; 22_359]
+    psg_filter: [i32; 90_207]
+    fm: Window
+    left: [i16; 8704]
+    right: [i16; 8704]
+    psg: Window
+    mono: [i16; 8704]
+    elapsed_mclk: u64
+    next_output: u64
+}
+
+priv fn quarter(sine: [i32], phase: u32) -> i32 {
+    let step = (phase >> 22).to_u64()
+    if step == 256 { return sine[256] }
+    let fraction = ((phase >> 14) & 0xFF).to_i64()
+    sine[step] + (((sine[step + 1] - sine[step]).to_i64() * fraction) >> 8).to_i32()
+}
+
+/// The whole range of `phase` is one turn, and the result has 15 bits of fraction.
+priv fn sine_at(sine: [i32], phase: u32) -> i64 {
+    let within = phase & 0x3FFF_FFFF
+    let level = quarter(sine, if (phase >> 30) & 1 == 0 { within } else { 0x4000_0000 - within })
+    if phase >> 31 == 0 { level.to_i64() } else { -level.to_i64() }
+}
+
+/// `half_turns` and the result have 24 bits of fraction.
+priv fn sinc(sine: [i32], half_turns: i64) -> i64 {
+    let angle = (PI_Q24 * half_turns) >> 24
+    if angle == 0 { return Q24 }
+    sine_at(sine, (half_turns << 7).to_u32()) * 512 * Q24 / angle
+}
+
+priv fn cosine(sine: [i32], turns: i64) -> i64 { sine_at(sine, ((turns + (Q24 >> 1)) << 7).to_u32()) }
+
+priv fn coefficient(sine: [i32], cutoff: i64, taps: i64, phase: i64, tap: i64) -> i64 {
+    let middle = taps / 2
+    let samples_away = taps - 1 - tap - middle
+    let offset = (phase << 8) + (samples_away << 16)
+    let distance = if offset < 0 { -offset } else { offset }
+    if distance >= middle << 16 { return 0 }
+    let across = distance / middle
+    let blackman = 13_763 + 16_384 * cosine(sine, across << 8) / 32_768 + 2_621 * cosine(sine, across << 9) / 32_768
+    let kernel = sinc(sine, (cutoff * distance) >> 16) * cutoff / Q24
+    kernel * std.num.max(blackman, 0) / 32_768 * 64
+}
+
+/// A windowed-sinc low-pass filter.
+priv fn fill_filter(mut filter: [i32], sine: [i32], taps: u64, input_mclk: u64) {
+    let cutoff = 2 * (((CUTOFF * input_mclk) << 24) / MASTER_CLOCK).to_i64()
+    let raw: Vec<i64> = Vec.with_capacity(taps)
+    for phase in 0..=PHASES {
+        raw.clear()
+        let sum: i64 = 0
+        for tap in 0..taps {
+            let value = coefficient(sine, cutoff, taps.to_i64(), phase.to_i64(), tap.to_i64())
+            raw.push(value)
+            sum += value
+        }
+        let left = UNITY
+        for tap in 0..taps {
+            let value = raw[tap] * UNITY / sum
+            left -= value
+            filter[phase * taps + tap] = value.to_i32()
+        }
+        let middle = phase * taps + taps / 2
+        filter[middle] = filter[middle] + left.to_i32()
+    }
+}
+
+/// Makes the filters, which every reset keeps.
+pub fn Mixer.prepare(mut mixer: Mixer) {
+    let sine = [0i32; 257]
+    for step in 0..sine.len() { sine[step] = ((step.to_f64() * std.f64.PI / 512.0).sin() * 32767.0).round().to_i32() }
+    fill_filter(mut mixer.fm_filter, sine, FM_TAPS, FM_MCLK)
+    fill_filter(mut mixer.psg_filter, sine, PSG_TAPS, PSG_MCLK)
+}
+
+/// Starts with silence, so that the first output has a whole window behind it.
+pub fn Mixer.reset(mut mixer: Mixer) {
+    for sample in mut mixer.left { sample = 0 }
+    for sample in mut mixer.right { sample = 0 }
+    for sample in mut mixer.mono { sample = 0 }
+    mixer.fm = Window { held: FM_TAPS - 1, dropped: 0 }
+    mixer.psg = Window { held: PSG_TAPS - 1, dropped: 0 }
+    mixer.elapsed_mclk = 0
+    mixer.next_output = 0
+}
+
+@inline
+pub fn Mixer.push_fm(mut mixer: Mixer, left: i16, right: i16) {
+    mixer.left[mixer.fm.held] = left
+    mixer.right[mixer.fm.held] = right
+    mixer.fm.held += 1
+}
+
+@inline
+pub fn Mixer.push_psg(mut mixer: Mixer, sample: i16) {
+    mixer.mono[mixer.psg.held] = sample
+    mixer.psg.held += 1
+}
+
+/// Where the window of an output sample starts, and how to weigh the two rows of the filter it lies between.
+@derive(Copy)
+struct Place {
+    start: u64
+    row: u64
+    weight: i64
+}
+
+priv fn place_of(window: Window, output: u64, input_mclk: u64) -> Place {
+    let time = output * MASTER_CLOCK * 16 / OUTPUT_RATE
+    let period = input_mclk * 16
+    let phase = time % period * PHASES
+    Place {
+        start: time / period - window.dropped
+        row: phase / period
+        weight: (phase % period * 1024 / period).to_i64()
+    }
+}
+
+/// The coefficient at `tap` between two rows of a filter.
+@inline
+@overflow(wrap)
+priv fn weighed(first: [i32], second: [i32], tap: u64, weight: i64) -> i64 {
+    (first[tap].to_i64() * (1024 - weight) + second[tap].to_i64() * weight) / 1024
+}
+
+@inline
+@overflow(wrap)
+priv fn rounded(sum: i64) -> i64 { (sum + UNITY / 2) / UNITY }
+
+@inline
+priv fn window(samples: [i16], held: u64, place: Place, taps: u64) -> [i16] {
+    let first = std.num.min(place.start, held)
+    samples[first..std.num.min(first + taps, held)]
+}
+
+@overflow(wrap)
+priv fn filtered(input: [i16], first: [i32], second: [i32], weight: i64) -> i64 {
+    let count = std.num.min(input.len(), std.num.min(first.len(), second.len()))
+    let sum: i64 = 0
+    for tap in 0..count { sum += input[tap].to_i64() * weighed(first, second, tap, weight) }
+    rounded(sum)
+}
+
+/// Both sides at once, because working out a coefficient takes longer than using it.
+@overflow(wrap)
+priv fn both_filtered(left: [i16], right: [i16], first: [i32], second: [i32], weight: i64) -> (i64, i64) {
+    let count = std.num.min(std.num.min(left.len(), right.len()), std.num.min(first.len(), second.len()))
+    let left_sum: i64 = 0
+    let right_sum: i64 = 0
+    for tap in 0..count {
+        let coefficient = weighed(first, second, tap, weight)
+        left_sum += left[tap].to_i64() * coefficient
+        right_sum += right[tap].to_i64() * coefficient
+    }
+    (rounded(left_sum), rounded(right_sum))
+}
+
+@inline
+priv fn clamped(level: i64) -> i16 { std.num.clamp(level, -32768, 32767).to_i16() }
+
+priv fn unneeded(window: Window, output: u64, input_mclk: u64) -> u64 {
+    let first_needed = output * MASTER_CLOCK * 16 / OUTPUT_RATE / (input_mclk * 16)
+    std.num.min(first_needed - window.dropped, window.held)
+}
+
+priv fn drop_front(mut samples: [i16], held: u64, count: u64) {
+    for place in count..held { samples[place - count] = samples[place] }
+}
+
+/// Fills `out` with the sound of the next `mclk` master clocks, and returns how much of it that took.
+pub fn Mixer.render(mut mixer: Mixer, mclk: u64, mut out: [[i16; 2]]) -> u32 {
+    mixer.elapsed_mclk += mclk
+    let end = (mixer.elapsed_mclk * OUTPUT_RATE + MASTER_CLOCK - 1) / MASTER_CLOCK
+    let count = std.num.min(end - mixer.next_output, out.len())
+    for slot in 0..count {
+        let of_psg = place_of(mixer.psg, mixer.next_output, PSG_MCLK)
+        let of_fm = place_of(mixer.fm, mixer.next_output, FM_MCLK)
+        let psg_row = of_psg.row * PSG_TAPS
+        let fm_row = of_fm.row * FM_TAPS
+        let psg = filtered(
+            window(mixer.mono, mixer.psg.held, of_psg, PSG_TAPS),
+            mixer.psg_filter[psg_row..psg_row + PSG_TAPS],
+            mixer.psg_filter[psg_row + PSG_TAPS..psg_row + 2 * PSG_TAPS],
+            of_psg.weight,
+        )
+        let (left, right) = both_filtered(
+            window(mixer.left, mixer.fm.held, of_fm, FM_TAPS),
+            window(mixer.right, mixer.fm.held, of_fm, FM_TAPS),
+            mixer.fm_filter[fm_row..fm_row + FM_TAPS],
+            mixer.fm_filter[fm_row + FM_TAPS..fm_row + 2 * FM_TAPS],
+            of_fm.weight,
+        )
+        out[slot] = [clamped(left + psg), clamped(right + psg)]
+        mixer.next_output += 1
+    }
+    let of_fm = unneeded(mixer.fm, mixer.next_output, FM_MCLK)
+    drop_front(mut mixer.left, mixer.fm.held, of_fm)
+    drop_front(mut mixer.right, mixer.fm.held, of_fm)
+    mixer.fm.held -= of_fm
+    mixer.fm.dropped += of_fm
+    let of_psg = unneeded(mixer.psg, mixer.next_output, PSG_MCLK)
+    drop_front(mut mixer.mono, mixer.psg.held, of_psg)
+    mixer.psg.held -= of_psg
+    mixer.psg.dropped += of_psg
+    count.to_u32()
+}

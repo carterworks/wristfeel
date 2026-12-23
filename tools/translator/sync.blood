@@ -1,0 +1,131 @@
+/// Checks the sync points of the hand-written functions: the addresses where one lets an
+/// interrupt in, besides its entry.
+namespace translator
+
+/// The most master clocks a hand-written function may charge at once.
+priv const MAX_LUMP_CLOCKS: i64 = 1120
+
+/// Where each hand-written function lets an interrupt in, besides its entry, as replacements.txt lists it.
+pub fn sync_lists(replacements: str) -> Map<i64, Vec<i64>> fails { Error } {
+    let lists: Map<i64, Vec<i64>> = []
+    for line in content_lines(replacements) {
+        let place = "replacements.txt:${line.number}"
+        let halves = line.text.to_owned().split_once(" sync=") catch {
+            NotFound {} => fail Error { message: "$place: expected ADDRESS sync=A,B,..." }
+        }
+        let address = parse_hex(halves.before)?
+        let points = [parse_hex(point)? for point in halves.after.split(",") if !point.is_empty()]
+        if lists.contains(address) { fail Error { message: "$place: ${hex06(address)} is listed twice" } }
+        lists.insert(address, points)
+    }
+    lists
+}
+
+priv fn InstructionCost.most(cost: InstructionCost, entry: i64) -> i64 fails { Error } {
+    let .Some(max_extra) = cost.max_extra else {
+        let what = "has a data-dependent extra this tool cannot bound; make it a sync point"
+        fail Error { message: "function ${hex06(entry)}: instruction ${hex06(cost.addr)} $what" }
+    }
+    cost.cost + max_extra
+}
+
+/// Every loop must hold a sync point, and no path between two boundaries may cost too much.
+priv fn check_lumps(program: Program, function: Function, boundaries: Vec<i64>) fails { Error } {
+    let name = hex06(function.entry)
+    let edges = program.function_graph(function)?.edges
+    let costs = program.function_body(function, "")?.costs
+    let worst: Map<i64, i64> = []
+    let pending = [i for i in 0..function.insns.len()]
+    while !pending.is_empty() {
+        let waiting: Vec<u64> = []
+        for at in 0..pending.len() {
+            let i = pending[pending.len() - 1 - at]
+            let is_call = function.insns[i].flow is .Call | .Callind
+            let rest: Option<i64> = .Some(0)
+            for next in edges[i].1 {
+                if boundaries.contains(next) { continue }
+                let after = worst.lookup(next)
+                // A call ends the lump: the callee's entry is a sync point.
+                rest = if rest is .Some(most) && after is .Some(after) {
+                    .Some(if is_call { 0 } else { std.num.max(most, after) })
+                } else {
+                    .None
+                }
+            }
+            if rest is .Some(rest) {
+                worst.insert(costs[i].addr, costs[i].most(function.entry)? + rest)
+            } else {
+                waiting.push(i)
+            }
+        }
+        if waiting.len() == pending.len() {
+            let first = hex06(function.insns[pending[0]].addr)
+            fail Error { message: "function $name: a loop through $first has no sync point" }
+        }
+        waiting.reverse()
+        pending = waiting
+    }
+    let starts = boundaries.clone()
+    for i in 0..function.insns.len() {
+        if function.insns[i].flow is .Call | .Callind {
+            for next in edges[i].1 { if !boundaries.contains(next) { starts.push(next) } }
+        }
+    }
+    for start in starts {
+        let total = worst.lookup(start) ?? 0
+        if total > MAX_LUMP_CLOCKS {
+            let what = "$total master clocks, more than $MAX_LUMP_CLOCKS (add a sync point)"
+            fail Error {
+                message: "function $name: cost from ${hex06(start)} to the next sync point, call or exit is $what"
+            }
+        }
+    }
+}
+
+priv fn check_function(program: Program, function: Function, sync: Vec<i64>) fails { Error } {
+    let entry = function.entry
+    let name = hex06(entry)
+    if sync.contains(entry) {
+        let why = "the entry is always a sync point and is not listed"
+        fail Error { message: "function $name: sync= lists the entry $name; $why" }
+    }
+    for point in sync {
+        let place = "function $name: sync point ${hex06(point)}"
+        if !function.contains(point) { fail Error { message: "$place is not an instruction start" } }
+        if program.is_entry(point) {
+            let why = "entering the hand-written body at an interior sync point is not supported"
+            fail Error { message: "$place is a function table entry; $why" }
+        }
+    }
+    for insn in function.insns {
+        if insn.addr == entry || sync.contains(insn.addr) { continue }
+        let place = "function $name: instruction ${hex06(insn.addr)}"
+        if hardware_address(insn) is .Some(hardware) {
+            fail Error { message: "$place accesses hardware address ${hex06(hardware)} but is not a sync point" }
+        }
+        if writes_sr(insn) { fail Error { message: "$place writes SR but is not a sync point" } }
+    }
+    let boundaries = sync.clone()
+    boundaries.push(entry)
+    boundaries.sort()
+    check_lumps(program, function, boundaries)?
+}
+
+/// The addresses inside the listed functions that are no sync points, in order.
+priv fn validate_sync_lists(program: Program, lists: Map<i64, Vec<i64>>) -> Vec<i64> fails { Error } {
+    let deferred: Vec<i64> = []
+    for entry in lists.keys_view() {
+        let .Some(function) = program.function(entry) else {
+            fail Error { message: "replacements.txt: ${hex06(entry)} is no function in the ROM" }
+        }
+        let sync = lists.lookup(entry) ?? []
+        sync.sort()
+        check_function(program, function, sync)?
+        for insn in function.insns {
+            if insn.addr != entry && !sync.contains(insn.addr) { deferred.push(insn.addr) }
+        }
+    }
+    deferred.sort()
+    deferred.dedup()
+    deferred
+}

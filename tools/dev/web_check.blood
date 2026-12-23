@@ -1,0 +1,207 @@
+/// Plays the page in a headless Chromium: the same frames as the native game, then what a player does.
+namespace dev.web_check
+
+const RUN: str = "build/run/web"
+const ROM: str = "rom/ristar.md"
+const ARROW_UP: u32 = 38
+const ARROW_RIGHT: u32 = 39
+/// A gamepad with its Start button down and its stick to the left, and a little up.
+const HOLD_START_AND_LEFT: str = """
+    navigator.getGamepads = () => [{ connected: true, mapping: "standard", axes: [-1, -0.2, 0, 0],
+      buttons: Array.from({ length: 17 }, (_, place) => ({ pressed: place === 9 })) }]; 0
+    """
+const MEASURED_SECONDS: i64 = 10
+/// The movies and how many frames of them the page plays as well.
+const COMPARED: [(str, u64); 4] = [("idle", 600), ("idle", 900), ("level1", 1200), ("level1", 2000)]
+
+// What a task of its own may use.
+layer Machine = { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+
+/// The page as a part of the check sees it. Not every host sends the headers that isolate a page.
+@derive(Copy, Eq)
+priv enum Part { Frames, Player, PlayerOnPlainHost }
+
+priv fn Part.name(part: Part) -> str {
+    match part {
+        .Frames => "frames"
+        .Player => "player"
+        .PlayerOnPlainHost => "player-on-plain-host"
+    }
+}
+
+pub fn run() needs { std.sys.Host, std.tasks.Tasks } fails { dev.Failure } {
+    dev.system.fresh_directory(RUN)?
+    let parts: [Part; 3] = [.Frames, .Player, .PlayerOnPlainHost]
+    let native = std.tasks.for_n_bounded(2, 2) { index => try play_natively(["idle", "level1"][index], [900u64, 2000u64][index]) }
+    for played in native { played.clone()? }
+    let results = std.tasks.for_n_bounded(parts.len(), parts.len()) { index => try check(parts[index]) }
+    let problems: Vec<str> = []
+    for index in 0..parts.len() {
+        if results[index] is .Err(failure) { problems.push("${parts[index].name()}: ${failure.message}") }
+    }
+    if !problems.is_empty() { fail dev.Failure { message: "${std.text.join(problems, "\n")}\nFAIL: web" } }
+    dev.system.print("PASS: web, screenshots in $RUN\n")?
+}
+
+priv fn play_natively(movie: str, frames: u64) needs { std.sys.Process } fails { dev.Failure } {
+    let _ = dev.system.output_of(
+        "build/ristar-headless",
+        ["--rom", ROM, "--movie", "movies/$movie.txt", "--frames", "$frames", "--out", "$RUN/$movie"],
+    )?
+}
+
+priv fn check(part: Part) needs { Machine } fails { dev.Failure } {
+    let program = std.sys.Process.self_path() catch { error => fail dev.system.failed(error) }
+    let command = std.sys.command(program)
+    command.args = ["serve", "--port", "0", if part == .PlayerOnPlainHost { "--plain-host" } else { "--test-rom" }]
+    let options = std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Capture, stderr: .Inherit, own_group: true, reset_sigpipe: true
+    }
+    let server = std.sys.spawn_io(command, options) catch { error => fail dev.system.failed(error) }
+    let checked = try check_with(mut server, part)
+    std.sys.IoChild.abort(move server)
+    checked?
+}
+
+priv fn check_with(mut server: std.sys.IoChild, part: Part) needs { Machine } fails { dev.Failure } {
+    let address = std.bytes.Bytes.new()
+    let _ = server.read_stdout_some(mut address) catch { error => fail dev.system.failed(error) }
+    let base = std.text.from_utf8_lossy(address.view_of()).trim().clone()
+    let browser = dev.browser.open("$RUN/${part.name()}")?
+    let checked = try {
+        if part == .Frames { compare_frames(mut browser, base)? } else { play_as_a_player(mut browser, base, part)? }
+    }
+    browser.close()
+    std.sys.Fs.remove_tree("$RUN/${part.name()}/profile") catch { error => fail dev.system.failed(error) }
+    checked?
+}
+
+priv fn number(value: std.json.Value, key: str) -> f64 {
+    let .Some(found) = value.get_view(key) else { return 0.0 }
+    found.as_f64() ?? 0.0
+}
+
+/// What the page's `__stats` gain in a second, over some seconds.
+@derive(Copy)
+priv struct Speed { frames: f64, sound: f64 }
+
+priv fn measure(mut browser: dev.browser.Browser) -> Speed needs { std.sys.Clock } fails { dev.Failure } {
+    let read = "Object.assign(window.__stats(), { at: performance.now() })"
+    let before = browser.evaluate(read)?
+    std.sys.Clock.sleep(std.time.seconds(MEASURED_SECONDS))
+    let after = browser.evaluate(read)?
+    let seconds = (number(after, "at") - number(before, "at")) / 1000.0
+    Speed {
+        frames: (number(after, "frame") - number(before, "frame")) / seconds
+        sound: (number(after, "soundPlayed") - number(before, "soundPlayed")) / seconds
+    }
+}
+
+priv fn native_line(movie: str, frame: u64) -> str needs { std.sys.Fs } fails { dev.Failure } {
+    let file = "$RUN/$movie/hashes.txt"
+    for line in dev.system.read_text(file)?.lines() {
+        if line.starts_with("$frame ") { return line.trim().clone() }
+    }
+    fail dev.Failure { message: "no frame $frame in $file" }
+}
+
+priv fn compare_frames(mut browser: dev.browser.Browser, base: str) needs { Machine } fails { dev.Failure } {
+    for (movie, frames) in COMPARED {
+        browser.go("$base/?rom=/__test/rom&movie=/__test/movie/$movie&frames=$frames&hash=1")?
+        browser.wait_for("$movie", "window.__testState?.done", 240)?
+        let line = browser.evaluate("window.__testState.line")?.as_str() ?? ""
+        let native = native_line(movie, frames - 1)?
+        if line != native {
+            let said = std.text.join(browser.said, "\n")
+            fail dev.Failure { message: "$movie frame $frames: browser $line, native $native\n$said" }
+        }
+        let place = browser.evaluate(
+            "(({ x, y, width, height }) => JSON.stringify({ x, y, width, height, scale: 1 }))(document.getElementById('screen').getBoundingClientRect())",
+        )?.as_str() ?? ""
+        browser.picture(place, "$RUN/$movie-$frames.png")?
+        dev.system.print("$movie: $frames frames equal to native\n")?
+    }
+    browser.go("$base/?rom=/__test/rom")?
+    wait_until_it_plays(mut browser)?
+    let _ = browser.call("Page.bringToFront", "{}")?
+    browser.key("rawKeyDown", "ArrowRight", ARROW_RIGHT)?
+    browser.wait_for("ArrowRight to reach the game", "window.__lastPad() & 8", 5)?
+    browser.key("keyUp", "ArrowRight", ARROW_RIGHT)?
+    browser.wait_for("ArrowRight's release", "!(window.__lastPad() & 8)", 5)?
+    let _ = browser.evaluate(HOLD_START_AND_LEFT)?
+    browser.wait_for("the gamepad to reach the game", "window.__lastPad() === (128 | 4)", 5)?
+    let _ = browser.evaluate("navigator.getGamepads = () => []; 0")?
+    browser.wait_for("the gamepad to go away", "window.__lastPad() === 0", 5)?
+    let speed = measure(mut browser)?
+    dev.system.print("fps=${speed.frames}\n")?
+    if speed.frames < 59.0 || speed.frames > 61.0 {
+        fail dev.Failure { message: "the game runs at ${speed.frames} fps" }
+    }
+}
+
+priv fn wait_until_it_plays(mut browser: dev.browser.Browser) needs { std.sys.Clock } fails { dev.Failure } {
+    browser.wait_for("the game", "window.__testState?.error || (window.__stats?.().running && window.__stats().frame > 30)", 120)?
+    let error = browser.evaluate("window.__testState.error")?.as_str() ?? ""
+    if !error.is_empty() { fail dev.Failure { message: error } }
+}
+
+priv fn button(name: str) -> str { "document.querySelector('button[aria-label=\"$name\"]')" }
+
+priv fn open_page(mut browser: dev.browser.Browser, base: str) needs { std.sys.Clock } fails { dev.Failure } {
+    browser.go("$base/")?
+    browser.wait_for("the page", "window.__stats", 20)?
+}
+
+priv fn expect(what: str, holds: bool) fails { dev.Failure } {
+    if !holds { fail dev.Failure { message: what.clone() } }
+}
+
+/// What a player does, on a browser that has seen nothing: a wrong file, the right one, sound at the first key, a
+/// second visit that starts from the saved copy, and deleting it.
+priv fn play_as_a_player(mut browser: dev.browser.Browser, base: str, part: Part)
+    needs { Machine } fails { dev.Failure } {
+    let translates = "window.__testState.progress.join().includes('Translating')"
+    open_page(mut browser, base)?
+    browser.wait_for("the button for the ROM", button("Choose the ROM file"), 5)?
+    expect("Play is offered with nothing saved", !browser.holds(button("Play"))?)?
+
+    let wrong = "$RUN/${part.name()}/wrong.md"
+    dev.system.write_text(wrong, "not a ROM")?
+    browser.choose_file("#file", wrong)?
+    browser.wait_for(
+        "the wrong file to be refused",
+        "document.getElementById('rom-status').textContent.startsWith('This is not the ROM')", 10,
+    )?
+
+    open_page(mut browser, base)?
+    let first = std.sys.Clock.now()
+    browser.choose_file("#file", ROM)?
+    wait_until_it_plays(mut browser)?
+    let first_ms = (std.sys.Clock.now() - first) / 1_000_000
+    expect("the first visit did not translate", browser.holds(translates)?)?
+
+    browser.key("rawKeyDown", "ArrowUp", ARROW_UP)?
+    browser.wait_for("sound", "window.__stats().sound", 10)?
+    browser.wait_for("the title music", "window.__stats().loudest > 1000", 60)?
+    let speed = measure(mut browser)?
+    expect("the sound runs at ${speed.sound} samples a second", speed.sound > 46500.0 && speed.sound < 49500.0)?
+    expect("with sound the game runs at ${speed.frames} fps", speed.frames > 58.5 && speed.frames < 61.5)?
+
+    open_page(mut browser, base)?
+    browser.wait_for("Play to be offered", button("Play"), 5)?
+    let second = std.sys.Clock.now()
+    let _ = browser.evaluate("${button("Play")}.click()")?
+    wait_until_it_plays(mut browser)?
+    let second_ms = (std.sys.Clock.now() - second) / 1_000_000
+    expect("the second visit translated again", !browser.holds(translates)?)?
+
+    open_page(mut browser, base)?
+    browser.wait_for("Play to be offered", button("Play"), 5)?
+    browser.picture("", "$RUN/page.png")?
+    let _ = browser.evaluate("${button("Delete the saved ROM")}.click()")?
+    browser.wait_for("Play to go away", "!${button("Play")}", 5)?
+    expect("something is still saved", browser.evaluate("caches.has('ristar-game')")?.as_bool() == .Some(false))?
+    dev.system.print(
+        "${part.name()}: first visit $first_ms ms, second $second_ms ms, sound ${speed.sound}/s, ${speed.frames} fps\n",
+    )?
+}

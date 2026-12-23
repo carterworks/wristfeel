@@ -1,0 +1,35 @@
+namespace game
+
+priv const FULL_COUNT_1: u16 = 0x144
+priv const LONGS_MINUS_ONE: u16 = 0x50
+priv const EMPTY_PAIR: u32 = 0xFFFF_FFFF
+
+pub fn level_stream_buffers_fill(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057122)?
+
+    LEVEL_STREAM_COUNT_0.write(mut m, 0)
+    LEVEL_STREAM_COUNT_1.write(mut m, FULL_COUNT_1)
+    m.cpu.a[1].set_long(LEVEL_STREAM_BUFFER_0)
+    m.cpu.a[2].set_long(LEVEL_STREAM_BUFFER_1)
+    m.cpu.d[7].set_word(LONGS_MINUS_ONE)
+    m.cpu.d[0].set_long(EMPTY_PAIR)
+    m.flags_move(EMPTY_PAIR)
+    m.charge(140 + 140 + 84 + 84 + 56 + 28)
+
+    while true {
+        m.sync(0x057144)?
+        write_long(mut m, m.cpu.a[1].long(), EMPTY_PAIR)
+        m.cpu.a[1].advance(4)
+        write_long(mut m, m.cpu.a[2].long(), EMPTY_PAIR)
+        m.cpu.a[2].advance(4)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            break
+        }
+        m.charge(84 + 84 + 70)
+    }
+
+    m.charge(84 + 84 + 98 + 112)
+    m.rts()
+}

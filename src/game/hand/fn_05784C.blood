@@ -1,0 +1,16 @@
+namespace game
+
+pub fn level_scene_phase_2_if_flag_2(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05784C)?
+
+    let layout_flag = object_pair_position_layout.FLAG.read(mut m, OBJECT_PAIR_POSITION.address)
+    if layout_flag != 0 {
+        SCENE_PHASE.write(mut m, 2)
+        m.flags_move(2u16)
+        m.charge(84 + 56 + 112 + 112)
+    } else {
+        m.flags_move(layout_flag)
+        m.charge(84 + 70 + 112)
+    }
+    m.rts()
+}

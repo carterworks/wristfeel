@@ -1,0 +1,180 @@
+namespace translator
+
+@derive(Copy, Eq, Ord, Hash, Show, std.arena.Ordinal)
+pub enum Mode {
+    Dreg
+    Areg
+    Ind
+    Postinc
+    Predec
+    Disp
+    Index
+    Absw
+    Absl
+    Pcdisp
+    Pcindex
+    Imm
+}
+
+pub fn Mode.name(mode: Mode) -> str { snake_case(std.text.show(mode)) }
+
+/// Where an instruction leads.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum Flow {
+    Next
+    Call
+    Callind
+    Jump
+    Jumpind
+    Cond
+    Ret
+    Rte
+    Trap
+    Stop
+    Illegal
+}
+
+pub fn Flow.name(flow: Flow) -> str { snake_case(std.text.show(flow)) }
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum Op {
+    Illegal
+    OriCcr
+    OriSr
+    Ori
+    AndiCcr
+    AndiSr
+    Andi
+    Subi
+    Addi
+    EoriCcr
+    EoriSr
+    Eori
+    Cmpi
+    Btst
+    Bchg
+    Bclr
+    Bset
+    Movep
+    Move
+    Movea
+    Chk
+    Lea
+    MoveFromSr
+    MoveToCcr
+    MoveToSr
+    Negx
+    Clr
+    Neg
+    Not
+    Nbcd
+    Swap
+    Pea
+    Ext
+    Movem
+    Tst
+    Tas
+    Jsr
+    Jmp
+    Trap
+    Link
+    Unlk
+    MoveUsp
+    Reset
+    Nop
+    Stop
+    Rte
+    Rts
+    Trapv
+    Rtr
+    Dbcc
+    Scc
+    Addq
+    Subq
+    Bra
+    Bsr
+    Bcc
+    Moveq
+    Or
+    Divu
+    Divs
+    Sbcd
+    Sub
+    Suba
+    Subx
+    Cmp
+    Cmpa
+    Cmpm
+    Eor
+    And
+    Mulu
+    Muls
+    Abcd
+    Exg
+    Add
+    Adda
+    Addx
+    Asr
+    Asl
+    Lsr
+    Lsl
+    Roxr
+    Roxl
+    Ror
+    Rol
+}
+
+pub fn Op.name(op: Op) -> str { snake_case(std.text.show(op)) }
+
+/// `Op.MoveFromSr` as `move_from_sr`.
+priv fn snake_case(shown: str) -> str {
+    let name = ""
+    let start = true
+    for byte in std.bytes.of_str(shown) {
+        if byte == '.' {
+            name = ""
+            start = true
+            continue
+        }
+        if byte >= 'A' && byte <= 'Z' && !start { name.push("_") }
+        std.text.push_scalar(mut name, byte.to_u32())
+        start = false
+    }
+    std.text.ascii_lower_str(name)
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct EA {
+    pub mode: Mode
+    pub reg: u8 = 0
+    pub disp: i32 = 0
+    pub xreg: u8 = 0
+    pub xareg: bool = false
+    pub xlong: bool = false
+    pub value: u32 = 0
+}
+
+@derive(Eq, Hash, Show)
+pub struct Extra {
+    pub to_mem: Option<bool> = .None
+    pub regs: Option<Vec<u8>> = .None
+    pub vector: Option<u8> = .None
+    pub disp: Option<i32> = .None
+    pub to_usp: Option<bool> = .None
+}
+
+@derive(Eq, Hash, Show)
+pub struct Insn {
+    pub addr: i64
+    pub length: u32
+    pub op: Op
+    pub size: u8 = 0
+    pub src: Option<EA> = .None
+    pub dst: Option<EA> = .None
+    pub cond: Option<u8> = .None
+    pub target: Option<i64> = .None
+    pub flow: Flow = .Next
+    pub extra: Extra = Extra {}
+}
+
+pub fn Insn.next_addr(insn: Insn) -> i64 { insn.addr + insn.length.to_i64() }

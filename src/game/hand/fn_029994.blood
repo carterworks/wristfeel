@@ -1,0 +1,70 @@
+namespace game
+
+priv const CHILD_COUNT: u32 = 3
+priv const CHILD_ROUTINE: u16 = 0x02D4
+priv const CHILD_SIGNALS: u16 = 0x0101
+priv const MIDDLE_AREA: u16 = 8
+priv const POSITION_GROUP_BYTES: u32 = 0x10
+priv const POSITION_PAIR_BYTES: u16 = 4
+priv const FRAME_PARITY_BIT: u16 = 1
+priv const PAIR_SHIFT_029994: u16 = 2
+
+pub fn routine_2c8_spawn_children(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x029994)?
+
+    let parent = m.cpu.a[0].long()
+    // movea.w sign-extends the parent's word address, so a1 carries the high byte.
+    m.cpu.a[1].set_long(short_address(parent))
+    m.cpu.d[7].set_long(CHILD_COUNT - 1)
+    m.cpu.d[0].set_word(0)
+    let pair_offset = (FRAME_COUNTER.read(mut m) & FRAME_PARITY_BIT) << PAIR_SHIFT_029994
+    m.cpu.d[1].set_word(pair_offset)
+    m.cpu.x.set(false)
+    m.cpu.a[2].set_long(ROUTINE_2C8_CHILD_POSITION_TABLE)
+    let area = PLAYER_AREA_INDEX.read(mut m)
+    m.flags_cmp(area, MIDDLE_AREA)
+    m.charge(28 + 28 + 56 + 84 + 56 + 70 + 84 + 112)
+    if area.to_i16() < MIDDLE_AREA.to_i16() {
+        m.charge(70)
+    } else if area == MIDDLE_AREA {
+        m.cpu.a[2].advance(POSITION_GROUP_BYTES)
+        m.charge(56 + 70 + 84)
+    } else {
+        m.cpu.a[2].advance(2 * POSITION_GROUP_BYTES)
+        m.charge(56 + 56 + 84 + 84)
+    }
+
+    while true {
+        m.sync(0x0299BE)?
+        let child = sign_extended(object_slot.NEXT.read(mut m, m.cpu.a[1].long()))
+        m.cpu.a[1].set_long(child)
+        object_slot.ROUTINE.write(mut m, child, CHILD_ROUTINE)
+        let child_x_limits = routine_2c8_object.CHILD_X_LIMITS.read(mut m, parent)
+        routine_2d4_object.X_LIMITS.write(mut m, child, child_x_limits)
+        let y_limits = routine_2c8_object.CHILD_Y_LIMITS.read(mut m, parent)
+        routine_2d4_object.Y_LIMITS.write(mut m, child, y_limits)
+        m.flags_move(y_limits)
+        m.charge(84 + 84 + 196 + 196)
+
+        m.sync(0x0299D2)?
+        object_slot.SIGNAL_FLAGS.write(mut m, child, CHILD_SIGNALS)
+        let part = m.cpu.d[0].word()
+        routine_2d4_object.PART_INDEX.write(mut m, child, part.to_u8())
+        let pair = m.cpu.a[2].long().wrapping_add(sign_extended(m.cpu.d[1].word()))
+        write_word(mut m, object_slot.POSITION_X.of(child), position_pair.X.read(mut m, pair))
+        write_word(mut m, object_slot.POSITION_Y.of(child), position_pair.Y.read(mut m, pair))
+        m.cpu.d[0].set_word(part.wrapping_add(1))
+        let offset = m.cpu.d[1].word()
+        let next_offset = offset.wrapping_add(POSITION_PAIR_BYTES)
+        m.cpu.d[1].set_word(next_offset)
+        m.flags_add(offset, POSITION_PAIR_BYTES)
+        let count = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(count)
+        if count == 0xFFFF {
+            m.charge(112 + 84 + 154 + 154 + 28 + 28 + 98 + 112)
+            break
+        }
+        m.charge(112 + 84 + 154 + 154 + 28 + 28 + 70)
+    }
+    m.rts()
+}

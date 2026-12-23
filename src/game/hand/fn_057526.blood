@@ -1,0 +1,13 @@
+namespace game
+
+pub fn level_object_step_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057526)?
+
+    let step_offset = object_slot.STEP_OFFSET.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_word(step_offset)
+    m.flags_move(step_offset)
+
+    let target = sign_extended(step_offset).wrapping_add(0x05752E) & 0xFFFFFF
+    m.charge(84 + 98)
+    m.jump(target, 0x05752A)
+}

@@ -1,0 +1,118 @@
+namespace game
+
+priv const BOUNDS_ENTRY_SHIFT: u32 = 2
+priv const PAL_MASKED_SCENE_LIMIT: i8 = 0x28
+priv const PAL_KEEP_HEIGHT_SCENE_BITS: u32 = 0xA4100
+priv const PAL_HEIGHT_TRIM: u16 = 0x10
+priv const SCENE_TOP_MARGIN_A: u16 = 0x13
+priv const SCENE_LEFT_MARGIN: u16 = 0x14
+priv const SCENE_TOP_MARGIN_B: u16 = 0x2A
+priv const TOP_MARGIN_00890C: u16 = 0x10
+priv const LEFT_MARGIN_00890C: u16 = 0x60
+priv const PLANE_B_WIDTH: u16 = 0x6C0
+priv const PLANE_B_HEIGHT: u16 = 0x120
+priv const TALL_PLANE_B_SCENE: u16 = 0x08
+priv const TALL_PLANE_B_HEIGHT: u16 = 0x300
+
+pub fn level_scroll_state_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00890C)?
+    let scene = SCENE_ID.read(mut m).to_u32()
+    let entry = scene << BOUNDS_ENTRY_SHIFT
+    m.cpu.d[0].set_long(entry)
+    m.cpu.d[1].set_word(scene.to_u16())
+    m.cpu.a[2].set_long(SCENE_CAMERA_BOUNDS_TABLE)
+    // lea ($F000).w sign-extends the short address
+    m.cpu.a[1].set_long(short_address(CAMERA_MAX_X.address))
+    write_word(mut m, CAMERA_MIN_X.address, 0)
+    write_word(mut m, CAMERA_MIN_Y.address, 0)
+    let bounds = SCENE_CAMERA_BOUNDS_TABLE + entry
+    write_word(mut m, CAMERA_MAX_X.address, scene_camera_bounds.MAX_X.read(mut m, bounds))
+    write_word(mut m, CAMERA_MAX_Y.address, scene_camera_bounds.MAX_Y.read(mut m, bounds))
+    let pal = IS_PAL.read(mut m)
+    m.flags_move(pal)
+    // lsl.l #2 of a byte shifts out a zero bit into X
+    m.cpu.x.set(false)
+    m.charge(28 + 84 + 28 + 84 + 84 + 56 + 112 + 112 + 154 + 154 + 84)
+    if pal == 0 {
+        m.charge(70)
+    } else {
+        m.charge(56)
+        m.sync(0x00893E)?
+
+        scene = SCENE_ID.read(mut m).to_u32()
+        m.cpu.d[2].set_long(scene)
+        m.charge(28 + 84 + 56)
+        let keeps_height: u32 = 0
+        if scene.to_i8() < PAL_MASKED_SCENE_LIMIT {
+            m.cpu.d[3].set_long(PAL_KEEP_HEIGHT_SCENE_BITS)
+            keeps_height = PAL_KEEP_HEIGHT_SCENE_BITS >> (scene & 31) & 1
+            m.charge(56 + 84 + 42)
+        } else {
+            m.charge(70)
+        }
+        if keeps_height != 0 {
+            // btst sets only Z, and the bit it found set leaves the move.l flags as they were
+            m.flags_move(PAL_KEEP_HEIGHT_SCENE_BITS)
+            m.charge(70)
+        } else {
+            if scene.to_i8() < PAL_MASKED_SCENE_LIMIT {
+                m.charge(56)
+            }
+            let height = read_word(mut m, CAMERA_MAX_Y.address)
+            let trimmed = height.wrapping_sub(PAL_HEIGHT_TRIM)
+            write_word(mut m, CAMERA_MAX_Y.address, trimmed)
+            m.flags_sub(height, PAL_HEIGHT_TRIM)
+            m.charge(140)
+            if trimmed.to_i16() >= 0 {
+                m.charge(70)
+            } else {
+                write_word(mut m, CAMERA_MAX_Y.address, 0)
+                m.flags_move(0u16)
+                m.charge(84 + 112)
+            }
+        }
+    }
+    m.sync(0x008964)?
+
+    let scene_word = m.cpu.d[1].word()
+    if scene_word == SCENE_TOP_MARGIN_A {
+        write_word(mut m, CAMERA_MIN_Y.address, TOP_MARGIN_00890C)
+        m.charge(56 + 56 + 112)
+    } else {
+        m.charge(56 + 70)
+    }
+    if scene_word == SCENE_LEFT_MARGIN {
+        write_word(mut m, CAMERA_MIN_X.address, LEFT_MARGIN_00890C)
+        m.charge(56 + 56 + 112)
+    } else {
+        m.charge(56 + 70)
+    }
+    if scene_word == SCENE_TOP_MARGIN_B {
+        write_word(mut m, CAMERA_MIN_Y.address, TOP_MARGIN_00890C)
+        m.flags_move(TOP_MARGIN_00890C)
+        m.charge(56 + 56 + 112)
+    } else {
+        m.flags_cmp(scene_word, SCENE_TOP_MARGIN_B)
+        m.charge(56 + 70)
+    }
+    m.sync(0x008988)?
+
+    // lea ($F080).w sign-extends the short address
+    m.cpu.a[1].set_long(short_address(PLANE_B_MAX_X.address))
+    write_word(mut m, PLANE_B_MIN_X.address, 0)
+    write_word(mut m, PLANE_B_MAX_X.address, PLANE_B_WIDTH)
+    write_word(mut m, PLANE_B_MIN_Y.address, 0)
+    write_word(mut m, PLANE_B_MAX_Y.address, PLANE_B_HEIGHT)
+    let scene_word = m.cpu.d[1].word()
+    m.charge(56 + 112 + 112 + 112 + 112 + 56)
+    if scene_word == TALL_PLANE_B_SCENE {
+        write_word(mut m, PLANE_B_MAX_Y.address, TALL_PLANE_B_HEIGHT)
+        m.flags_move(TALL_PLANE_B_HEIGHT)
+        m.charge(56 + 112)
+    } else {
+        m.flags_cmp(scene_word, TALL_PLANE_B_SCENE)
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

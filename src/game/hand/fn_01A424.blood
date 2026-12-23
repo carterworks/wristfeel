@@ -1,0 +1,64 @@
+namespace game
+
+priv const SLOW_VERTICAL_BIT: u8 = 0x02
+priv const SLOW_STEP: u16 = 0x28
+
+priv fn step_toward_zero(mut m: Machine, address: u32, velocity: u16) -> bool needs { Game } {
+    if velocity.to_i16() < 0 {
+        let stepped = velocity.wrapping_add(SLOW_STEP)
+        m.flags_add(velocity, SLOW_STEP)
+        write_word(mut m, address, stepped)
+        m.charge(56 + 140)
+        if stepped.to_i16() < 0 {
+            m.charge(70)
+            return false
+        }
+        write_word(mut m, address, 0)
+        m.charge(56 + 112 + 70)
+        return true
+    }
+    let stepped = velocity.wrapping_sub(SLOW_STEP)
+    m.flags_sub(velocity, SLOW_STEP)
+    write_word(mut m, address, stepped)
+    m.charge(70 + 140)
+    if stepped.to_i16() >= 0 {
+        m.charge(70)
+        return false
+    }
+    write_word(mut m, address, 0)
+    m.charge(56 + 112)
+    true
+}
+
+pub fn player_velocity_slow_toward_zero(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01A424)?
+
+    let player = m.cpu.a[0].long()
+    let vertical = player_object_layout.SLOW_AXIS_FLAGS.read(mut m, player) & SLOW_VERTICAL_BIT != 0
+    let address = player.wrapping_add(
+        if vertical { object_slot.VELOCITY_Y.offset } else { object_slot.VELOCITY_X.offset }
+    )
+    m.charge(112 + 84)
+    if vertical {
+        m.charge(70)
+    } else {
+        m.charge(56)
+    }
+    let velocity = read_word(mut m, address)
+    m.flags_move(velocity)
+    if velocity == 0 {
+        m.charge(70)
+    } else {
+        m.charge(56)
+        let cleared = step_toward_zero(mut m, address, velocity)
+        if cleared {
+            m.flags_move(0u16)
+        }
+        if cleared && vertical && velocity.to_i16() > 0 {
+            m.charge(112)
+            return m.rts()
+        }
+    }
+    m.charge(112)
+    m.rts()
+}

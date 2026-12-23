@@ -1,0 +1,11 @@
+namespace game
+
+pub fn decompressor_short_offset_fetch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C7A)?
+    let distance = read_byte(mut m, m.cpu.a[0].long())
+    m.cpu.a[0].advance(1)
+    m.cpu.d[2].set_byte(distance)
+    m.flags_move(distance)
+    m.charge(56)
+    m.jump(code.DECOMPRESSOR_MATCH_LENGTH_BIAS, 0x004C7A)
+}

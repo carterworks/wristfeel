@@ -1,0 +1,9 @@
+Package {
+    name: "headless"
+    entry: "headless.main"
+    deps: [Dep { name: "platform", allow_ffi: true }, Dep { name: "native", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["host_*", "m68k_*", "game_*", "z80_*", "getpid", "signal", "raise", "exit", "_exit", "atexit", "write", "clock_gettime"]
+        linux: Link { libs: ["game"] }
+    }
+}

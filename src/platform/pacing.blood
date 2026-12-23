@@ -1,0 +1,53 @@
+/// How long a frame lasts, and how much sound waits in the queue of the sound device.
+namespace platform.pacing
+
+priv const MASTER_CLOCK: f64 = 53_693_175.0
+pub const SAMPLE_RATE: u32 = 48000
+pub const DEVICE_BUFFER_FRAMES: u32 = 1024
+pub const TARGET_FRAMES: u32 = 3 * DEVICE_BUFFER_FRAMES
+priv const MOST_QUEUED_FRAMES: u32 = SAMPLE_RATE / 4
+priv const MOST_CORRECTION: f64 = 0.02
+
+/// The silence to queue before the next `frames` of sound, or nothing when the queue is too full for them.
+///
+/// An empty queue means that the device ran dry or has just opened: filling the cushion at once avoids crackling until
+/// the pacing catches up.
+pub fn silence_before(queued: u32, frames: u32) -> Option<u32> {
+    if queued > MOST_QUEUED_FRAMES { return .None }
+    .Some(if queued == 0 { TARGET_FRAMES.saturating_sub(frames) } else { 0 })
+}
+
+/// The sound device's clock is the real one: a frame lasts as long as its sound plays, so its time follows the level of
+/// the queue. The device drains whole buffers, hence the smoothing. The limit bounds how far a wrong device clock can
+/// change the game's speed (SDL's dummy driver runs about 1% fast).
+@derive(Copy)
+pub struct Pace {
+    ticks_per_second: u64
+    frame_ticks: f64
+    queue_level: f64
+    next: u64
+}
+
+pub fn Pace.starting(now: u64, ticks_per_second: u64) -> Pace {
+    let frame_ticks = ticks_per_second.to_f64() * platform.clock.FRAME_MCLK.to_f64() / MASTER_CLOCK
+    Pace { ticks_per_second, frame_ticks, queue_level: TARGET_FRAMES.to_f64(), next: now }
+}
+
+priv fn frame_length(mut pace: Pace, queued: Option<u32>) -> u64 {
+    let .Some(level) = queued else { return pace.frame_ticks.to_u64() }
+    pace.queue_level += (level.to_f64() - pace.queue_level) / 16.0
+    let correction = (pace.queue_level - TARGET_FRAMES.to_f64()) / (SAMPLE_RATE.to_f64() / 2.0)
+    correction = std.num.min(std.num.max(correction, -MOST_CORRECTION), MOST_CORRECTION)
+    (pace.frame_ticks * (1.0 + correction)).to_u64()
+}
+
+/// `queued` is the level of the sound queue, if there is sound.
+pub fn Pace.end_frame(mut pace: Pace, now: u64, queued: Option<u32>) {
+    if now > pace.next + pace.ticks_per_second / 10 { pace.next = now }
+    pace.next += frame_length(mut pace, queued)
+}
+
+pub fn Pace.milliseconds_left(pace: Pace, now: u64) -> Option<u32> {
+    if now >= pace.next { return .None }
+    .Some(std.num.max((pace.next - now) * 1000 / pace.ticks_per_second, 1).to_u32())
+}

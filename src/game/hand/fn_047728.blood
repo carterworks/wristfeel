@@ -1,0 +1,24 @@
+namespace game
+
+priv const QUARTER_TURN_047728: u16 = 0x40
+priv const ANGLE_OFFSET_MASK: u16 = 0x1FE
+priv const QUARTER_PERIOD_BYTES_047728: u32 = 0x80
+priv const SCALE_SHIFT: u8 = 6
+
+pub fn wave_object_set_x_offset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x047728)?
+
+    let angle_offset = m.cpu.d[0].word().wrapping_add(QUARTER_TURN_047728).wrapping_mul(2) & ANGLE_OFFSET_MASK
+    m.cpu.d[0].set_word(angle_offset)
+    m.cpu.a[1].set_long(SINE_TABLE + QUARTER_PERIOD_BYTES_047728)
+    let sample = read_word(mut m, m.cpu.a[1].long().wrapping_add(angle_offset.to_u32()))
+    let offset = (sample.to_i16() >> SCALE_SHIFT.to_i16()).to_u16()
+    m.cpu.d[3].set_long(offset.to_u32())
+    wave_object.X_WAVE_OFFSET.write(mut m, m.cpu.a[0].long(), offset)
+    // X keeps the last bit the asr.w #6 shifted out.
+    m.cpu.x.set(sample >> (SCALE_SHIFT - 1).to_u16() & 1 != 0)
+    m.flags_move(offset)
+
+    m.charge(56 + 28 + 56 + 28 + 84 + 98 + 42 + 84 + 84 + 112)
+    m.rts()
+}

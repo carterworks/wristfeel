@@ -1,0 +1,76 @@
+namespace game
+
+priv const NEAR_SPEED_X: u16 = 0xFD00
+priv const FAR_SPEED_X: u16 = 0x0200
+priv const NEAR_SPEED_X_PAL: u16 = 0xFC67
+priv const FAR_SPEED_X_PAL: u16 = 0x0266
+priv const NEAR_DISTANCE_03A97C: i16 = 0x40
+
+pub fn routine_590_jump_relative_to_target(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03A97C)?
+    let object = m.cpu.a[0].long()
+    let level = DIFFICULTY_LEVEL.read(mut m).to_u16()
+    let level_offset = level + level
+    // add.w d0,d0 on a zero-extended byte never carries, so it leaves X clear.
+    m.cpu.x.set(false)
+    let pal = IS_PAL.read(mut m)
+    let jump_table = if pal != 0 { ROUTINE_590_JUMP_VELOCITY_PAL_TABLE } else { ROUTINE_590_JUMP_VELOCITY_TABLE }
+    m.cpu.a[3].set_long(jump_table)
+    let velocity_y = read_word(mut m, jump_table + level_offset.to_u32())
+    m.cpu.d[0].set_long(velocity_y.to_u32())
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y)
+    // The velocity write can land on is_pal, so the original reads it again here.
+    let pal_speeds = IS_PAL.read(mut m)
+    let near_speed = if pal_speeds != 0 { NEAR_SPEED_X_PAL } else { NEAR_SPEED_X }
+    let far_speed = if pal_speeds != 0 { FAR_SPEED_X_PAL } else { FAR_SPEED_X }
+    m.cpu.d[1].set_word(near_speed)
+    m.cpu.d[2].set_word(far_speed)
+    m.flags_move(if pal_speeds != 0 { far_speed } else { 0 })
+    m.charge(28 + 84 + 28 + 56 + 84 + 98 + 84 + 56 + 56 + 84)
+    if pal != 0 {
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    if pal_speeds != 0 {
+        m.charge(56 + 56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x03A9B0)?
+
+    let object = m.cpu.a[0].long()
+    let target_x = level_object.X.read(mut m, m.cpu.a[1].long())
+    let self_x = level_object.X.read(mut m, object)
+    let distance = target_x.wrapping_sub(self_x)
+    m.cpu.x.set(target_x < self_x)
+    let near_speed = m.cpu.d[1].word()
+    let far_speed = m.cpu.d[2].word()
+    m.charge(84 + 84)
+    if distance.to_i16() < 0 {
+        let negated_value = negated(distance)
+        distance = negated_value
+        near_speed = negated(near_speed)
+        let negated_far = negated(far_speed)
+        m.cpu.x.set(far_speed != 0)
+        far_speed = negated_far
+        m.charge(56 + 28 + 28 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.d[0].set_word(distance)
+    m.cpu.d[2].set_word(far_speed)
+    let speed_x = near_speed
+    m.charge(56)
+    if distance.to_i16() <= NEAR_DISTANCE_03A97C {
+        m.charge(70)
+    } else {
+        speed_x = far_speed
+        m.charge(56 + 28)
+    }
+    m.cpu.d[1].set_word(speed_x)
+    object_slot.VELOCITY_X.write(mut m, object, speed_x)
+    m.flags_move(speed_x)
+    m.charge(84 + 112)
+    m.rts()
+}

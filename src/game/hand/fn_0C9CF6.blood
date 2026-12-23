@@ -1,0 +1,15 @@
+namespace game
+
+priv const FLAGS_BIT4: u8 = 0x10
+
+pub fn sound_channel_set_flags_bit4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9CF6)?
+
+    let channel = m.cpu.a[5].long()
+    let flags = sound_channel.FLAGS.read(mut m, channel)
+    m.cpu.z.set(flags & FLAGS_BIT4 == 0)
+    sound_channel.FLAGS.write(mut m, channel, flags | FLAGS_BIT4)
+
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,27 @@
+namespace game
+
+priv const PLAYER_X_LIMIT: u16 = 0x2C0
+priv const HOLDING_PLAYER_STATE: u8 = 8
+priv const PAD_OVERRIDE_ON: u8 = 1
+
+pub fn object_hold_player_at_x_limit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03EEE4)?
+
+    // lea of an absolute short address sign-extends it, so a1 carries the high byte.
+    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
+    let player_x = player_object_layout.X.read(mut m, m.cpu.a[1].long())
+    m.flags_cmp(player_x, PLAYER_X_LIMIT)
+    if player_x.to_i16() < PLAYER_X_LIMIT.to_i16() {
+        m.charge(70 + 56 + 112 + 70 + 112)
+        return m.rts()
+    }
+
+    level_object.STATE.write(mut m, m.cpu.a[0].long(), HOLDING_PLAYER_STATE)
+    player_object_layout.X.write(mut m, m.cpu.a[1].long(), PLAYER_X_LIMIT)
+    object_slot.VELOCITY_X.write(mut m, m.cpu.a[1].long(), 0)
+    object_slot.VELOCITY_Y.write(mut m, m.cpu.a[1].long(), 0)
+    PAD_OVERRIDE_FLAG.write(mut m, PAD_OVERRIDE_ON)
+    m.flags_move(PAD_OVERRIDE_ON)
+    m.charge(70 + 56 + 112 + 56 + 112 + 112 + 168 + 112 + 112)
+    m.rts()
+}

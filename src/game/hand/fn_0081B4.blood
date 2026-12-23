@@ -1,0 +1,41 @@
+namespace game
+
+priv const GAME_MODE_DEMO: u16 = 0x4C
+
+pub fn demo_input_reset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0081B4)?
+
+    DEMO_INPUT_OFFSET.write(mut m, 0)
+    DEMO_INPUT_TIMER.write(mut m, 0)
+    let mode = GAME_MODE.read(mut m)
+    m.flags_cmp(mode, GAME_MODE_DEMO)
+    if mode != GAME_MODE_DEMO {
+        m.charge(112 + 112 + 112 + 70 + 112)
+        return m.rts()
+    }
+
+    let script_table = DEMO_INPUT_SCRIPT_TABLE
+    let pal = IS_PAL.read(mut m)
+    m.flags_move(pal)
+    m.charge(112 + 112 + 112 + 56 + 56 + 84)
+    if pal != 0 {
+        script_table = PAL_DEMO_INPUT_SCRIPT_TABLE
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(script_table)
+
+    m.sync(0x0081D6)?
+    let entry_offset = (SCENE_SELECT_INDEX.read(mut m).to_u16() << 2).to_u32()
+    m.cpu.d[0].set_long(entry_offset)
+    // lsl.w #2 of a zero-extended byte shifts out bit 14, always 0, into X.
+    m.cpu.x.set(false)
+    let script = read_long(mut m, script_table + entry_offset)
+    m.cpu.a[1].set_long(script)
+    let first_delay = demo_input_record.FRAMES.read(mut m, script)
+    DEMO_INPUT_TIMER.write(mut m, first_delay)
+    m.flags_move(first_delay)
+    m.charge(28 + 84 + 70 + 126 + 140 + 112)
+    m.rts()
+}

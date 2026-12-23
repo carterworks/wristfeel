@@ -1,0 +1,76 @@
+namespace game
+
+priv fn absolute_gap_041e24(mut m: Machine, other: u16, own: u16) -> u16 {
+    let difference = other.wrapping_sub(own)
+    m.flags_sub(other, own)
+    m.charge(84)
+    if difference.to_i16() >= 0 {
+        m.charge(70)
+        return difference
+    }
+    let negated_value = negated(difference)
+    m.flags_sub(0u16, difference)
+    m.charge(56 + 28)
+    negated_value
+}
+
+priv fn gap_beyond_extents(mut m: Machine, gap: u16, other_extent: u8, own_extent: u8) -> u16 {
+    let extent = other_extent.wrapping_add(own_extent).to_u16()
+    m.cpu.d[3].set_long(extent.to_u32())
+    let beyond = gap.wrapping_sub(extent)
+    m.flags_sub(gap, extent)
+    beyond
+}
+
+pub fn object_size_boxes_overlap(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041E24)?
+
+    let other = m.cpu.a[2].long()
+    let own = m.cpu.a[0].long()
+    m.cpu.d[5].set_long(0)
+    let other_mapping = object_slot.MAPPING.read(mut m, other)
+    if other_mapping == 0 {
+        m.flags_move(0u8)
+        m.charge(28 + 84 + 70 + 112)
+        return m.rts()
+    }
+    let y = level_object.Y.read(mut m, other)
+    m.cpu.d[2].set_word(y)
+    m.charge(28 + 84 + 84 + 84 + 84)
+    let gap_x = absolute_gap_041e24(mut m, level_object.X.read(mut m, other), level_object.X.read(mut m, own))
+    m.cpu.d[1].set_word(gap_x)
+
+    m.sync(0x041E3E)?
+    let beyond_x = gap_beyond_extents(
+        mut m,
+        gap_x,
+        object_size_bytes.SIZE_B_HIGH.read(mut m, other),
+        object_size_bytes.SIZE_B_HIGH.read(mut m, own)
+    )
+    m.cpu.d[1].set_word(beyond_x)
+    m.charge(28 + 84 + 84 + 28)
+    if beyond_x.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+
+    let gap_y = absolute_gap_041e24(mut m, m.cpu.d[2].word(), level_object.Y.read(mut m, own))
+    let beyond_y = gap_beyond_extents(
+        mut m,
+        gap_y,
+        object_size_bytes.SIZE_B_LOW.read(mut m, other),
+        object_size_bytes.SIZE_B_LOW.read(mut m, own)
+    )
+    m.cpu.d[2].set_word(beyond_y)
+    m.charge(28 + 84 + 84 + 28)
+    if beyond_y.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+
+    m.cpu.d[5].set_long(1)
+    m.flags_move(1u32)
+    m.charge(56 + 28 + 112)
+    m.rts()
+}

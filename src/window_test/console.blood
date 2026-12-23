@@ -1,0 +1,73 @@
+/// The console without its game: time passes, and the controller ports can be read as the game reads them.
+namespace window_test.console
+
+priv const LINES_PER_FRAME: i64 = 262
+priv const PORT_A: u32 = 0xA1_0003
+priv const PORT_B: u32 = 0xA1_0005
+priv const DATA_TO_CONTROL: u32 = 6
+priv const SELECT: u8 = 0x40
+priv const WIRES: u8 = 0x3F
+
+/// The console's devices, as the game reaches them.
+pub extern service Bus {
+    fn read(mut m: game.Machine, address: u32) -> u8 = "io_read8"
+    fn write(mut m: game.Machine, address: u32, value: u8) = "io_write8"
+}
+
+/// What it takes to use the console and to let its time pass.
+pub layer Running = { game.Game, platform.Host, platform.z80.Driver, Bus }
+
+/// What a port reads while the game selects one half of the controller's buttons and then the other.
+@derive(Copy, Eq)
+pub struct Port {
+    first: u8
+    second: u8
+}
+
+pub const IDLE: Port = Port { first: 0x3F, second: 0x33 }
+pub const UP: Port = Port { first: 0x3E, second: 0x32 }
+pub const DOWN: Port = Port { first: 0x3D, second: 0x31 }
+pub const LEFT: Port = Port { first: 0x3B, second: 0x33 }
+pub const RIGHT: Port = Port { first: 0x37, second: 0x33 }
+pub const A: Port = Port { first: 0x3F, second: 0x23 }
+pub const B: Port = Port { first: 0x2F, second: 0x33 }
+pub const C: Port = Port { first: 0x1F, second: 0x33 }
+pub const START: Port = Port { first: 0x3F, second: 0x13 }
+
+pub fn Port.text(port: Port) -> str {
+    "${platform.hex(port.first.to_u32(), 2)}/${platform.hex(port.second.to_u32(), 2)}"
+}
+
+pub fn open(mut m: game.Machine, keeps_keyboard: bool) needs { native.Window, native.System } {
+    if m.program == 0 { m.program = std.hot.box_new(native.Program {}) }
+    m.prepare()
+    if !native.Window.open(mut m, 1, keeps_keyboard) { window_test.cases.stop("no window opened") }
+    m.reset()
+}
+
+pub fn run_frames(mut m: game.Machine, count: u32) needs { Running } {
+    let end = m.frames_done + count
+    while m.frames_done < end {
+        let next_line = m.cpu.cycles + platform.clock.FRAME_MCLK / LINES_PER_FRAME
+        m.hold_cpu_until(next_line)
+        platform.clock.catch_up(mut m)
+    }
+}
+
+priv fn read(mut m: game.Machine, data: u32) -> Port needs { Running } {
+    Bus.write(mut m, data + DATA_TO_CONTROL, SELECT)
+    Bus.write(mut m, data, SELECT)
+    let first = Bus.read(mut m, data) & WIRES
+    Bus.write(mut m, data, 0)
+    let second = Bus.read(mut m, data) & WIRES
+    Bus.write(mut m, data, SELECT)
+    Port { first, second }
+}
+
+pub fn port_a(mut m: game.Machine) -> Port needs { Running } {
+    read(mut m, PORT_A)
+}
+
+pub fn port_b(mut m: game.Machine) -> Port needs { Running } {
+    read(mut m, PORT_B)
+}

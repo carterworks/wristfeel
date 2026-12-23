@@ -1,0 +1,152 @@
+/// The SN76489 sound chip: three square waves and a noise channel.
+namespace platform.psg
+
+pub const SAMPLE_MCLK: u64 = 240
+/// A caller that drains once per frame, 3734 samples, never fills the queue.
+pub const QUEUED_SAMPLES: u32 = 8192
+
+/// Full volume is a +-2040 square in the same units as one FM channel's +-8191, and each attenuation step is
+/// 2 dB. The mixer adds the two chips with equal gain, so this table also sets their ratio.
+priv const VOLUME: [i16; 16] = [2040, 1620, 1287, 1022, 812, 645, 512, 407, 323, 257, 204, 162, 129, 102, 81, 0]
+priv const SILENT: u8 = 15
+priv const RATE_OF_TONE_3: u8 = 3
+priv const SHIFT_START: u16 = 0x8000
+
+@repr(C)
+@derive(Copy)
+struct Tone {
+    period: u16 = 0
+    counter: u16 = 0
+    attenuation: u8 = SILENT
+    high: platform.Switch = platform.Switch {}
+}
+
+/// Returns whether the wave went from low to high.
+@inline
+priv fn Tone.tick(mut tone: Tone) -> bool {
+    let reload = std.num.max(tone.period, 1)
+    if tone.counter == 0 { tone.counter = reload }
+    tone.counter -= 1
+    if tone.counter > 0 { return false }
+    tone.high.set(!tone.high.is_on())
+    tone.counter = reload
+    tone.high.is_on()
+}
+
+@repr(C)
+@derive(Copy)
+struct Noise {
+    shift: u16 = SHIFT_START
+    counter: u16 = 0
+    rate: u8 = 0
+    white: platform.Switch = platform.Switch {}
+    high: platform.Switch = platform.Switch {}
+    attenuation: u8 = SILENT
+}
+
+priv fn Noise.step(mut noise: Noise) {
+    let tap = if noise.white.is_on() { noise.shift >> 3 } else { 0 }
+    let feedback = (noise.shift ^ tap) & 1
+    noise.shift = noise.shift >> 1 | feedback << 15
+}
+
+@inline
+priv fn Noise.tick(mut noise: Noise, tone_3_rose: bool) {
+    if noise.rate == RATE_OF_TONE_3 {
+        if tone_3_rose { noise.step() }
+        return
+    }
+    let sixteen: u16 = 16
+    let period = sixteen << noise.rate
+    if noise.counter == 0 { noise.counter = period }
+    noise.counter -= 1
+    if noise.counter == 0 {
+        noise.high.set(!noise.high.is_on())
+        noise.counter = period
+        if noise.high.is_on() { noise.step() }
+    }
+}
+
+/// Writes take effect in call order at the first sample at or after their time that is not yet made.
+/// A write first makes every sample before it; those wait in a queue for `take_until`.
+@repr(C)
+pub struct Psg {
+    tones: [Tone; 3]
+    noise: Noise
+    latch: u8
+    next_sample: u64
+    queue: [i16; 8192]
+    first: u32
+    queued: u32
+}
+
+pub fn Psg.reset(mut psg: Psg) {
+    psg.tones = [Tone {}; 3]
+    psg.noise = Noise {}
+    psg.latch = 3
+    psg.next_sample = 0
+    psg.first = 0
+    psg.queued = 0
+}
+
+@inline
+priv fn signed(attenuation: u8, high: bool) -> i16 {
+    let gain = VOLUME[attenuation & 15]
+    if high { gain } else { -gain }
+}
+
+@inline
+priv fn sample(mut psg: Psg) -> i16 {
+    let sum = signed(psg.noise.attenuation, psg.noise.shift & 1 != 0)
+    for tone in psg.tones { sum += signed(tone.attenuation, tone.high.is_on()) }
+    let _ = psg.tones[0].tick()
+    let _ = psg.tones[1].tick()
+    let tone_3_rose = psg.tones[2].tick()
+    psg.noise.tick(tone_3_rose)
+    psg.next_sample += SAMPLE_MCLK
+    sum
+}
+
+priv fn queue_until(mut psg: Psg, time: u64) {
+    while psg.next_sample < time {
+        if psg.queued == QUEUED_SAMPLES {
+            psg.first += 1
+            psg.queued -= 1
+        }
+        psg.queue[(psg.first + psg.queued) & (QUEUED_SAMPLES - 1)] = sample(mut psg)
+        psg.queued += 1
+    }
+}
+
+pub fn Psg.write(mut psg: Psg, value: u8, time: u64) {
+    queue_until(mut psg, time)
+    let first_byte = value & 0x80 != 0
+    if first_byte { psg.latch = (value >> 4) & 7 }
+    let sets_attenuation = psg.latch & 1 != 0
+    let tone = psg.latch >> 1
+    if tone == 3 {
+        if sets_attenuation {
+            psg.noise.attenuation = value & 15
+        } else {
+            psg.noise = Noise { rate: value & 3, white: platform.switched(value & 4 != 0), attenuation: psg.noise.attenuation }
+        }
+    } else if sets_attenuation {
+        psg.tones[tone].attenuation = value & 15
+    } else if first_byte {
+        psg.tones[tone].period = psg.tones[tone].period & 0x3F0 | (value & 15).to_u16()
+    } else {
+        psg.tones[tone].period = psg.tones[tone].period & 0x00F | (value & 0x3F).to_u16() << 4
+    }
+}
+
+/// Gives the mixer every sample before `time` that was not taken yet.
+pub fn Psg.take_until(mut psg: Psg, time: u64, mut mixer: platform.mixer.Mixer) {
+    queue_until(mut psg, time)
+    let due = (time + SAMPLE_MCLK - 1) / SAMPLE_MCLK * SAMPLE_MCLK
+    let ahead = ((psg.next_sample - due) / SAMPLE_MCLK).to_u32()
+    while psg.queued > ahead {
+        mixer.push_psg(psg.queue[psg.first & (QUEUED_SAMPLES - 1)])
+        psg.first = (psg.first + 1) & (QUEUED_SAMPLES - 1)
+        psg.queued -= 1
+    }
+}

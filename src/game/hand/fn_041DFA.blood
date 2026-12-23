@@ -1,0 +1,48 @@
+namespace game
+
+priv fn distance_041dfa(mut m: Machine, point: u16, centre: u16) -> u16 {
+    let difference = point.wrapping_sub(centre)
+    m.flags_sub(point, centre)
+    m.charge(84)
+    if difference.to_i16() >= 0 {
+        m.charge(70)
+        return difference
+    }
+    let negated_value = negated(difference)
+    m.flags_sub(0u16, difference)
+    m.charge(56 + 28)
+    negated_value
+}
+
+priv fn within_041dfa(mut m: Machine, gap: u16, extent: u8) -> bool {
+    m.cpu.d[3].set_long(extent.to_u32())
+    m.flags_cmp(gap, extent.to_u16())
+    m.charge(28 + 84 + 28)
+    gap <= extent.to_u16()
+}
+
+pub fn point_inside_object_size_box(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x041DFA)?
+
+    m.cpu.d[5].set_long(0)
+    m.charge(28)
+    let gap_x = distance_041dfa(mut m, m.cpu.d[1].word(), level_object.X.read(mut m, m.cpu.a[0].long()))
+    m.cpu.d[1].set_word(gap_x)
+    if !within_041dfa(mut m, gap_x, object_size_bytes.SIZE_B_HIGH.read(mut m, m.cpu.a[0].long())) {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+
+    let gap_y = distance_041dfa(mut m, m.cpu.d[2].word(), level_object.Y.read(mut m, m.cpu.a[0].long()))
+    m.cpu.d[2].set_word(gap_y)
+    if !within_041dfa(mut m, gap_y, object_size_bytes.SIZE_B_LOW.read(mut m, m.cpu.a[0].long())) {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+
+    m.cpu.d[5].set_long(1)
+    m.flags_move(1u32)
+    m.charge(56 + 28 + 112)
+    m.rts()
+}

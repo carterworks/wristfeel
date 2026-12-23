@@ -1,0 +1,38 @@
+namespace game
+
+priv const FILLED_MODE: u16 = 8
+priv const LAST_RECORD_022C74: u16 = 9
+priv const RECORD_BYTES_022C74: u32 = 4
+
+pub fn level_effect_records_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x022C74)?
+
+    LEVEL_EFFECT_RECORD_MODE.write(mut m, FILLED_MODE)
+    m.cpu.a[2].set_long(short_address(LEVEL_EFFECT_RECORDS))
+    m.cpu.a[3].set_long(LEVEL_EFFECT_RECORD_BASE_TABLE)
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[1].set_word(LAST_RECORD_022C74)
+    m.flags_move(LAST_RECORD_022C74)
+    m.charge(112 + 56 + 84 + 28 + 56)
+
+    while true {
+        m.sync(0x022C8A)?
+        let record = m.cpu.a[2].long()
+        let byte = read_byte(mut m, m.cpu.a[3].long())
+        level_effect_record.BASE.write(mut m, record, byte)
+        m.cpu.a[3].advance(1)
+        level_effect_record.PHASE.write(mut m, record, 0)
+        write_word(mut m, level_effect_record.ORDER_KEY.of(record), 0)
+        m.cpu.a[2].set_long(record.wrapping_add(RECORD_BYTES_022C74))
+        m.flags_move(0u16)
+        let remaining = m.cpu.d[1].word().wrapping_sub(1)
+        m.cpu.d[1].set_word(remaining)
+        if remaining == 0xFFFF {
+            break
+        }
+        m.charge(84 + 56 + 56 + 70)
+    }
+
+    m.charge(84 + 56 + 56 + 98 + 112)
+    m.rts()
+}

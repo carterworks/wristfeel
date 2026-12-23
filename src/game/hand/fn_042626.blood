@@ -1,0 +1,10 @@
+namespace game
+
+pub fn vdp_script_run_static(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x042626)?
+
+    m.cpu.a[1].set_long(VDP_STATIC_UPLOAD_SCRIPT)
+
+    m.charge(84 + 84)
+    m.jump(code.VDP_SCRIPT_RUN, 0x04262C)
+}

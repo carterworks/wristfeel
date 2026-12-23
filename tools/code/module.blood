@@ -1,0 +1,245 @@
+/// A WebAssembly side module: one that runs in the memory and with the functions of another, here the platform's.
+namespace code
+
+pub struct Error { pub message: str }
+
+/// What the functions at each place of [[c_table]] are called together, in C.
+const TABLE: str = "table"
+
+const WASM_PAGE: u32 = 65536
+
+/// The two imported globals, in the order they are imported.
+const MEMORY_BASE: u32 = 0
+const TABLE_BASE: u32 = 1
+
+/// All of a program but the code of its functions.
+pub struct Program {
+    pub imports: Vec<Declaration>
+    pub functions: Vec<Declaration>
+    pub objects: Vec<Object>
+    /// The texts that the functions hold the addresses of.
+    pub texts: Vec<str>
+    /// The functions that can be reached by their place in this list.
+    pub table: Vec<str>
+    /// Functions and objects.
+    pub exports: Vec<str>
+}
+
+/// A module whose functions and objects have their numbers and places.
+pub struct Module {
+    resolver: Resolver
+    /// Function types in their encoding, which is all that tells one from another.
+    types: Map<Vec<u8>, ()>
+    imports: std.bytes.Bytes
+    import_count: u64 = 0
+    function_types: std.bytes.Bytes
+    function_count: u64 = 0
+    exports: Vec<str>
+    table: Vec<str>
+    data: Data
+}
+
+/// The data area. From `size` bytes `initialized` on it is zero, as the page's memory is already.
+priv struct Data { initialized: std.bytes.Bytes, size: u32, align: u32 = 1 }
+
+priv fn Module.type_of(mut wasm: Module, declaration: Declaration) -> u32 {
+    let encoded = std.bytes.Bytes.new()
+    encoded.push_byte(0x60)
+    push_unsigned(mut encoded, declaration.params.len())
+    for param in declaration.params { encoded.push_byte(wasm_type(param.value_type()) ?? I32) }
+    if wasm_type(declaration.ret.value_type()) is .Some(result) {
+        encoded.push_byte(1)
+        encoded.push_byte(result)
+    } else {
+        encoded.push_byte(0)
+    }
+    wasm.types.ensure(encoded.into_vec(), ()).to_u32()
+}
+
+priv fn Module.import(mut wasm: Module, name: str, kind: u8) {
+    push_name(mut wasm.imports, "env")
+    push_name(mut wasm.imports, name)
+    wasm.imports.push_byte(kind)
+    wasm.import_count += 1
+}
+
+priv fn Module.import_memory_and_table(mut wasm: Module) {
+    let without_maximum: u8 = 0
+    wasm.import("memory", MEMORY)
+    wasm.imports.push_byte(without_maximum)
+    push_unsigned(mut wasm.imports, ((wasm.data.size + WASM_PAGE - 1) / WASM_PAGE).to_u64())
+    wasm.import("__indirect_function_table", FUNCTION_TABLE)
+    wasm.imports.push_byte(FUNCREF)
+    wasm.imports.push_byte(without_maximum)
+    push_unsigned(mut wasm.imports, wasm.table.len())
+    for base in ["__memory_base", "__table_base"] {
+        wasm.import(base, GLOBAL)
+        push_address_type(mut wasm.imports)
+    }
+}
+
+/// A constant 32-bit address.
+priv fn push_address_type(mut out: std.bytes.Bytes) {
+    let constant: u8 = 0
+    out.push_byte(I32)
+    out.push_byte(constant)
+}
+
+priv fn Module.number(mut wasm: Module, declaration: Declaration, ty: u32, imported: bool) {
+    let known = Known {
+        index: wasm.resolver.functions.len().to_u32(), ty, ret: declaration.ret.value_type(), imported
+    }
+    wasm.resolver.functions.insert(declaration.name.clone(), known)
+}
+
+priv fn Object.align(object: Object) -> u32 {
+    match object.contents {
+        .Bytes(_) => 1
+        .Halves(_) => 2
+        .Words(_) => 4
+        .Zeros(record) => record.align()
+    }
+}
+
+/// Puts the objects that start as zeros after everything else.
+priv fn Module.place(mut wasm: Module, objects: Vec<Object>, texts: Vec<str>) {
+    for object in objects {
+        if object.contents is .Zeros(_) { continue }
+        let offset = align_up(wasm.data.initialized.len().to_u32(), object.align())
+        wasm.data.initialized.resize(offset.to_u64(), 0)
+        wasm.data.align = std.num.max(wasm.data.align, object.align())
+        wasm.resolver.objects.insert(object.name.clone(), offset)
+        match object.contents {
+            .Bytes(values) => wasm.data.initialized.push_bytes(values)
+            .Halves(values) => { for value in values { wasm.data.initialized.push_u16_le(value) } }
+            .Words(values) => { for value in values { wasm.data.initialized.push_u32_le(value) } }
+            .Zeros(_) => {}
+        }
+    }
+    for content in texts {
+        if wasm.resolver.texts.contains(content) { continue }
+        wasm.resolver.texts.insert(content.clone(), wasm.data.initialized.len().to_u32())
+        wasm.data.initialized.push_str(content)
+        wasm.data.initialized.push_byte(0)
+    }
+    wasm.data.size = wasm.data.initialized.len().to_u32()
+    for object in objects {
+        let .Zeros(record) = object.contents else { continue }
+        let offset = align_up(wasm.data.size, object.align())
+        wasm.data.align = std.num.max(wasm.data.align, object.align())
+        wasm.resolver.objects.insert(object.name.clone(), offset)
+        wasm.data.size = offset + record.size()
+    }
+}
+
+/// Numbers the functions, the imported ones first, and the types as they come.
+pub fn Module.new(program: Program) -> Module {
+    let wasm = Module {
+        resolver: Resolver { functions: Map.new(), objects: Map.new(), texts: Map.new(), table_type: 0 }
+        types: Map.new(), imports: std.bytes.Bytes.new(), function_types: std.bytes.Bytes.new()
+        exports: program.exports.clone(), table: program.table.clone()
+        data: Data { initialized: std.bytes.Bytes.new(), size: 0 }
+    }
+    wasm.place(program.objects, program.texts)
+    wasm.import_memory_and_table()
+    for declaration in program.imports {
+        let ty = wasm.type_of(declaration)
+        wasm.import(declaration.name, FUNCTION)
+        push_unsigned(mut wasm.imports, ty.to_u64())
+        wasm.number(declaration, ty, true)
+    }
+    for declaration in program.functions {
+        let ty = wasm.type_of(declaration)
+        push_unsigned(mut wasm.function_types, ty.to_u64())
+        wasm.function_count += 1
+        wasm.number(declaration, ty, false)
+    }
+    if program.table.get_view(0) is .Some(name) && wasm.resolver.functions.get_cloned(name) is .Some(known) {
+        wasm.resolver.table_type = known.ty
+    }
+    wasm
+}
+
+/// The code of a function, which [[Module.finish]] takes.
+pub fn Module.encode(wasm: Module, function: Function) -> std.bytes.Bytes fails { Error } {
+    let encoded = std.bytes.Bytes.new()
+    let body = function_body(Within { resolver: wasm.resolver, function })?
+    push_unsigned(mut encoded, body.len())
+    encoded.push_bytes(body)
+    encoded
+}
+
+/// The module, `code` being that of the program's functions in their order.
+pub fn Module.finish(wasm: Module, code: Vec<std.bytes.Bytes>) -> Vec<u8> fails { Error } {
+    let code_size: u64 = 0
+    for part in code { code_size += part.len() }
+    let out = std.bytes.Bytes.with_capacity(code_size + wasm.data.initialized.len() + 65536)
+    out.push_bytes(b"\0asm\x01\0\0\0")
+    wasm.push_layout(mut out)
+    let types = std.bytes.Bytes.new()
+    for encoded in wasm.types.keys_view() { types.push_bytes(encoded) }
+    push_section(mut out, TYPES, wasm.types.len(), types)
+    push_section(mut out, IMPORTS, wasm.import_count, wasm.imports)
+    push_section(mut out, FUNCTIONS, wasm.function_count, wasm.function_types)
+    wasm.push_exports(mut out)?
+    let table = std.bytes.Bytes.new()
+    push_active_segment(mut table, TABLE_BASE)
+    push_unsigned(mut table, wasm.table.len())
+    for name in wasm.table { push_unsigned(mut table, wasm.function_index(name)?.to_u64()) }
+    push_section(mut out, ELEMENTS, 1, table)
+    push_section(mut out, DATA_COUNT, 1, std.bytes.Bytes.new())
+    let bodies = std.bytes.Bytes.with_capacity(code_size)
+    for part in code { bodies.push_bytes(part) }
+    push_section(mut out, CODE, wasm.function_count, bodies)
+    let data = std.bytes.Bytes.with_capacity(wasm.data.initialized.len() + 16)
+    push_active_segment(mut data, MEMORY_BASE)
+    push_unsigned(mut data, wasm.data.initialized.len())
+    data.push_bytes(wasm.data.initialized)
+    push_section(mut out, DATA, 1, data)
+    out.into_vec()
+}
+
+priv fn Module.function_index(wasm: Module, name: str) -> u32 fails { Error } {
+    let .Some(known) = wasm.resolver.functions.get_cloned(name) else { fail Error { message: "$name has no index" } }
+    known.index
+}
+
+/// What the page must set aside before it can load the module, as three little-endian numbers.
+priv fn Module.push_layout(wasm: Module, mut out: std.bytes.Bytes) {
+    let section = std.bytes.Bytes.new()
+    push_name(mut section, "layout")
+    section.push_u32_le(wasm.data.size)
+    section.push_u32_le(wasm.data.align)
+    section.push_u32_le(wasm.table.len().to_u32())
+    out.push_byte(CUSTOM)
+    push_unsigned(mut out, section.len())
+    out.push_bytes(section)
+}
+
+/// An object's export is a global that holds its place in the data area.
+priv fn Module.push_exports(wasm: Module, mut out: std.bytes.Bytes) fails { Error } {
+    let globals = std.bytes.Bytes.new()
+    let global_count: u32 = 0
+    let exports = std.bytes.Bytes.new()
+    for name in wasm.exports {
+        push_name(mut exports, name)
+        if wasm.resolver.objects.get_cloned(name) is .Some(offset) {
+            push_address_type(mut globals)
+            push_i32_const(mut globals, offset.to_i32())
+            globals.push_byte(END)
+            push_indexed(mut exports, GLOBAL, TABLE_BASE + 1 + global_count)
+            global_count += 1
+        } else {
+            push_indexed(mut exports, FUNCTION, wasm.function_index(name)?)
+        }
+    }
+    push_section(mut out, GLOBALS, global_count.to_u64(), globals)
+    push_section(mut out, EXPORTS, wasm.exports.len(), exports)
+}
+
+/// The head of a segment of the only table or memory that begins where the global `base` says.
+priv fn push_active_segment(mut section: std.bytes.Bytes, base: u32) {
+    section.push_byte(0)
+    push_indexed(mut section, GLOBAL_GET, base)
+    section.push_byte(END)
+}

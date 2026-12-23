@@ -1,0 +1,71 @@
+namespace game
+
+priv const VIEW_MARGIN: u16 = 0x20
+priv const VIEW_SPAN_042398: u16 = 0x160
+priv const OFF_SCREEN: u8 = 1
+priv const ON_SCREEN: u8 = 0
+
+priv fn view_near_edge(mut m: Machine, camera: u16) -> u16 {
+    let edge = camera.wrapping_sub(VIEW_MARGIN)
+    m.flags_sub(camera, VIEW_MARGIN)
+    edge
+}
+
+priv fn view_far_edge(mut m: Machine, near_edge: u16) -> u16 {
+    let edge = near_edge.wrapping_add(VIEW_SPAN_042398)
+    m.flags_add(near_edge, VIEW_SPAN_042398)
+    edge
+}
+
+priv fn set_result_042398(mut m: Machine, result: u8) {
+    m.cpu.d[0].set_long(result.to_u32())
+    m.flags_move(result.to_u32())
+}
+
+pub fn layout_region_off_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x042398)?
+    let object = m.cpu.a[0].long()
+    let view_left = view_near_edge(mut m, read_word(mut m, CAMERA_X.address))
+    m.cpu.d[0].set_word(view_left)
+    let region_right = layout_region_object.RIGHT_X.read(mut m, object)
+    m.flags_cmp(view_left, region_right)
+    if view_left.to_i16() > region_right.to_i16() {
+        set_result_042398(mut m, OFF_SCREEN)
+        m.charge(84 + 56 + 84 + 70 + 28 + 112)
+        return m.rts()
+    }
+    let view_right = view_far_edge(mut m, view_left)
+    m.cpu.d[0].set_word(view_right)
+    let region_left = layout_region_object.LEFT_X.read(mut m, object)
+    m.flags_cmp(view_right, region_left)
+    if view_right.to_i16() < region_left.to_i16() {
+        set_result_042398(mut m, OFF_SCREEN)
+        m.charge(84 + 56 + 84 + 56 + 56 + 84 + 70 + 28 + 112)
+        return m.rts()
+    }
+    m.charge(84 + 56 + 84 + 56 + 56 + 84 + 56)
+    m.sync(0x0423B0)?
+
+    let object = m.cpu.a[0].long()
+    let view_top = view_near_edge(mut m, read_word(mut m, CAMERA_Y.address))
+    m.cpu.d[0].set_word(view_top)
+    let region_bottom = layout_region_object.BOTTOM_Y.read(mut m, object)
+    m.flags_cmp(view_top, region_bottom)
+    if view_top.to_i16() > region_bottom.to_i16() {
+        set_result_042398(mut m, OFF_SCREEN)
+        m.charge(84 + 56 + 84 + 70 + 28 + 112)
+        return m.rts()
+    }
+    let view_bottom = view_far_edge(mut m, view_top)
+    m.cpu.d[0].set_word(view_bottom)
+    let region_top = layout_region_object.TOP_Y.read(mut m, object)
+    m.flags_cmp(view_bottom, region_top)
+    if view_bottom.to_i16() < region_top.to_i16() {
+        set_result_042398(mut m, OFF_SCREEN)
+        m.charge(84 + 56 + 84 + 56 + 56 + 84 + 70 + 28 + 112)
+        return m.rts()
+    }
+    set_result_042398(mut m, ON_SCREEN)
+    m.charge(84 + 56 + 84 + 56 + 56 + 84 + 56 + 28 + 112)
+    m.rts()
+}

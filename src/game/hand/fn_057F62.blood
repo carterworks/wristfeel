@@ -1,0 +1,63 @@
+namespace game
+
+priv const START_BUTTON_057F62: u8 = 0x80
+priv const STATE_STEP_057F62: u8 = 4
+priv const DROP_VELOCITY: u16 = 0x400
+priv const CLEARED_WORDS: u32 = 0x30
+priv const STEPS: u16 = 0x0F
+priv const TIMER_RAN_OUT: u8 = 0xFF
+
+pub fn level_scene_object_skip_on_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057F62)?
+    let object = m.cpu.a[0].long()
+    let timer = level_scene_object.TIMER.read(mut m, object)
+    let remaining = timer.wrapping_sub(1)
+    level_scene_object.TIMER.write(mut m, object, remaining)
+    // subq sets X like C
+    m.cpu.x.set(timer == 0)
+    if remaining & 0x8000 != 0 {
+        object_pair_position_layout.FLAG.write(mut m, OBJECT_PAIR_POSITION.address, TIMER_RAN_OUT)
+        m.flags_move(TIMER_RAN_OUT)
+        m.charge(70 + 112 + 70 + 112 + 112)
+        return m.rts()
+    }
+    let held = pad_state_bytes.HELD.read(mut m, PAD1_STATE.address)
+    if held & START_BUTTON_057F62 == 0 {
+        m.flags_sub(timer, 1)
+        m.cpu.z.set(true)
+        m.charge(70 + 112 + 56 + 112 + 56 + 112)
+        return m.rts()
+    }
+
+    let state = read_byte(mut m, object_slot.STATE.of(object))
+    write_byte(mut m, object_slot.STATE.of(object), state.wrapping_add(STATE_STEP_057F62))
+    LEVEL_SCENE_DISMISS_FLAG.write(mut m, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, DROP_VELOCITY)
+    m.cpu.d[0].set_long(0)
+    m.cpu.a[2].set_long(short_address(PALETTE_SAVED_COPY))
+    m.cpu.d[7].set_long(CLEARED_WORDS - 1)
+    m.flags_move(CLEARED_WORDS - 1)
+    // addq.b is the last instruction before the loop that sets X
+    m.cpu.x.set((state.to_u16() + STATE_STEP_057F62.to_u16()) >> 8 != 0)
+    m.charge(70 + 112 + 56 + 112 + 70 + 112 + 112 + 112 + 28 + 56 + 28)
+
+    while true {
+        m.sync(0x05809A)?
+        write_word(mut m, m.cpu.a[2].long(), m.cpu.d[0].word())
+        m.cpu.a[2].advance(2)
+        m.flags_move(m.cpu.d[0].word())
+        let count = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(count)
+        if count == 0xFFFF {
+            m.charge(56 + 98)
+            break
+        }
+        m.charge(56 + 70)
+    }
+
+    level_scene_object.STEPS_LEFT.write(mut m, m.cpu.a[0].long(), STEPS)
+    level_scene_object.TIMER.write(mut m, m.cpu.a[0].long(), 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 112)
+    m.rts()
+}

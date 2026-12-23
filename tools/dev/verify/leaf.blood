@@ -1,0 +1,108 @@
+/// One function that calls no other, and the paths through it.
+namespace dev.verify
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct Edge { pub from: i64, pub to: i64 }
+
+/// The head of a loop and the instruction that jumps back to it.
+@derive(Copy, Eq)
+pub struct Loop { pub head: i64, pub back: i64 }
+
+pub struct Leaf {
+    pub entry: i64
+    pub body: view translator.Function
+    /// In order.
+    pub edges: Vec<Edge>
+    pub loops: Vec<Loop>
+    next: Vec<Vec<i64>>
+    previous: Vec<Vec<i64>>
+}
+
+pub fn Leaf.new(function: Function) -> Leaf {
+    let edges: Vec<Edge> = []
+    let next: Vec<Vec<i64>> = []
+    let previous: Vec<Vec<i64>> = [[] for _ in 0..function.body.insns.len()]
+    for index in 0..function.body.insns.len() {
+        let from = function.body.insns[index].addr
+        let targets = sorted_set(function.successors[index].clone())
+        for to in targets {
+            edges.push(Edge { from, to })
+            if function.body.index_of(to) is .Some(target) { previous[target].push(from) }
+        }
+        next.push(targets)
+    }
+    let leaf = Leaf { entry: function.body.entry, body: function.body, edges, loops: [], next, previous }
+    let loops: Vec<Loop> = []
+    for edge in leaf.edges {
+        if edge.to <= edge.from && leaf.reachable(edge.to, []).contains(edge.from) {
+            loops.push(Loop { head: edge.to, back: edge.from })
+        }
+    }
+    leaf.loops = loops
+    leaf
+}
+
+pub fn Leaf.insn(leaf: Leaf, address: i64) -> view translator.Insn { leaf.body.insns[leaf.place(address)] }
+
+pub fn Leaf.contains(leaf: Leaf, address: i64) -> bool { leaf.body.contains(address) }
+
+pub fn Leaf.place(leaf: Leaf, address: i64) -> u64 { leaf.body.index_of(address) ?? std.u64.MAX }
+
+/// Both in the order of their addresses.
+pub fn Leaf.successors(leaf: Leaf, address: i64) -> Vec<i64> { leaf.next[leaf.place(address)].clone() }
+
+pub fn Leaf.predecessors(leaf: Leaf, address: i64) -> Vec<i64> { leaf.previous[leaf.place(address)].clone() }
+
+pub fn Leaf.reachable(leaf: Leaf, start: i64, without: Vec<Edge>) -> Set<i64> {
+    let seen: Set<i64> = []
+    let work: Vec<i64> = [start]
+    while work.try_pop() is .Some(from) {
+        if !seen.insert(from) { continue }
+        for to in leaf.successors(from) {
+            if !without.contains(Edge { from, to }) { work.push(to) }
+        }
+    }
+    seen
+}
+
+/// The instructions between the head of a loop and its jump back.
+pub fn Leaf.loop_body(leaf: Leaf, head: i64, back: i64) -> Set<i64> {
+    let body: Set<i64> = [head]
+    let work: Vec<i64> = [back]
+    while work.try_pop() is .Some(address) {
+        if body.insert(address) { work.append_copy(leaf.predecessors(address)) }
+    }
+    body
+}
+
+/// The instructions outside the loop that go on at its head.
+pub fn Leaf.entrances(leaf: Leaf, head: i64, body: Set<i64>) -> Vec<i64> {
+    [from for from in leaf.predecessors(head) if !body.contains(from)]
+}
+
+/// Whether several jumps go back to `head`: counting one says nothing about the others.
+pub fn Leaf.is_shared(leaf: Leaf, head: i64) -> bool {
+    let jumps: u64 = 0
+    for other in leaf.loops { if other.head == head { jumps += 1 } }
+    jumps > 1
+}
+
+pub fn is_data_register(operand: Option<translator.EA>, register: u8) -> bool {
+    if operand is .Some(operand) { operand.mode == .Dreg && operand.reg == register } else { false }
+}
+
+pub fn writes_data_register(insn: translator.Insn, register: u8) -> bool {
+    if insn.op == .Movem { return insn.extra.to_mem == .Some(false) && listed_registers(insn).contains(register) }
+    if insn.op == .Exg { return is_data_register(insn.src, register) || is_data_register(insn.dst, register) }
+    let only_reads = insn.op is .Cmp | .Cmpi | .Cmpm | .Tst | .Btst
+    !only_reads && is_data_register(insn.dst, register)
+}
+
+/// The low word `insn` puts in `register`, when it is an immediate.
+pub fn immediate_load(insn: translator.Insn, register: u8) -> Option<u16> {
+    if !is_data_register(insn.dst, register) { return .None }
+    if insn.op == .Clr && insn.size >= 2 { return .Some(0) }
+    let source = insn.src?
+    let loads = insn.op == .Moveq || insn.op == .Move && insn.size >= 2
+    if loads && source.mode == .Imm { .Some(source.value.to_u16()) } else { .None }
+}

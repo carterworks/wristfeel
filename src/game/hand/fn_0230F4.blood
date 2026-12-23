@@ -1,0 +1,41 @@
+namespace game
+
+priv const HIDDEN_FLAG_0230F4: u8 = 0x02
+priv const TILE_STEP_0230F4: u16 = 0x6000
+priv const START_LAYER_0230F4: u8 = 2
+priv const RUNNING_STATE_0230F4: u8 = 4
+priv const RESUME_STATE_0230F4: u8 = 0x18
+priv const START_ANIMATION_0230F4: u16 = 4
+priv const SCORE_RECORD_0230F4: u16 = 0x0D
+
+pub fn routine_410_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0230F4)?
+
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, frame)
+    object_slot.SCRIPT.write(mut m, object, ROUTINE_410_SPRITE_SCRIPT)
+    let flags = object_slot.FLAGS.read(mut m, object) | HIDDEN_FLAG_0230F4
+    object_slot.FLAGS.write(mut m, object, flags)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    let moved_tile_base = tile_base.wrapping_add(TILE_STEP_0230F4)
+    object_slot.TILE_BASE.write(mut m, object, moved_tile_base)
+    state_timer_object.STATE_FRAMES.write(mut m, object, 0)
+    // X comes from the addi; the bset and the moves leave X alone.
+    m.flags_add(tile_base, TILE_STEP_0230F4)
+    m.flags_move(0u16)
+    m.charge(70 + 140 + 168 + 140 + 140 + 112)
+
+    m.sync(0x023302)?
+
+    object_slot.LAYER.write(mut m, object, START_LAYER_0230F4)
+    write_byte(mut m, object_slot.STATE.of(object), RUNNING_STATE_0230F4)
+    state_timer_object.RESUME_STATE.write(mut m, object, RESUME_STATE_0230F4)
+    object_slot.ANIMATION.write(mut m, object, START_ANIMATION_0230F4)
+    state_timer_object.SCORE_INDEX.write(mut m, object, SCORE_RECORD_0230F4)
+    object_slot.VELOCITY_X.write(mut m, object, 0)
+    object_slot.VELOCITY_Y.write(mut m, object, 0)
+    m.flags_move(0u32)
+    m.charge(112 + 112 + 112 + 112 + 112 + 168 + 112)
+    m.rts()
+}

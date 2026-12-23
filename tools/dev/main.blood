@@ -1,0 +1,49 @@
+/// The commands behind `./dev`. Each runs from the root of the repository.
+namespace dev
+
+/// Why a command stopped, for the person who ran it.
+pub struct Failure { pub message: str }
+
+const USAGE: str = "usage: ristar-dev play [OPTION...] | test-sdl | test-web | names | functions | verify [--states N] [--seed N] [all | ADDR...] | next COUNT | sync-points ADDR | hand-rules | limits | rom-leaks | movies [--all | --record] | speed [--record] | serve [--port N] [--test-rom] [--plain-host] | notices | trap-to-db REPORT"
+
+priv fn run(arguments: Vec<str>) needs { std.sys.Host, std.sys.ProcSys, std.tasks.Tasks } fails { Failure } {
+    let command: str = arguments.get_cloned(0) ?? ""
+    let options: Vec<str> = if arguments.is_empty() { [] } else { arguments.slice(1, arguments.len()) }
+    match (command.clone(), options.len()) {
+        ("play", _) => play.run(options)?
+        ("test-sdl", 0) => sdl_check.run()?
+        ("test-sdl", 1) if options[0] == "--without-devices" => sdl_check.check()?
+        ("test-web", 0) => web_check.run()?
+        ("names", 0) => names.write()?
+        ("functions", 0) => functions.write()?
+        ("verify", _) => verify.run(options)?
+        ("next", 1) => verify.print_next(options[0])?
+        ("sync-points", 1) => verify.print_sync_points(options[0])?
+        ("hand-rules", 0) => hand_rules.check()?
+        ("limits", 0) => limits.check()?
+        ("rom-leaks", 0) => rom_leaks.check()?
+        ("movies", 0) => movies.check(false)?
+        ("movies", 1) if options[0] == "--all" => movies.check(true)?
+        ("movies", 1) if options[0] == "--record" => movies.record()?
+        ("speed", 0) => speed.check()?
+        ("speed", 1) if options[0] == "--record" => speed.record()?
+        ("serve", _) => serve.run(options)?
+        ("notices", 0) => notices.write()?
+        ("trap-to-db", 1) => trap_to_db.run(options[0])?
+        _ => fail Failure { message: USAGE }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.ProcSys, std.tasks.PoolTasks } {
+        try {
+            run(std.os.args())?
+            0
+        } catch {
+            Failure { message } => {
+                std.sys.Stdio.eprintln("Error: $message")
+                1
+            }
+        }
+    }
+}

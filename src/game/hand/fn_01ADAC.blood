@@ -1,0 +1,27 @@
+namespace game
+
+priv const HELD_BIT4: u8 = 0x10
+priv const RELEASED_SUBSTATE: u8 = 0x0C
+priv const RELEASED_MARK: u8 = 1
+
+pub fn player_check_held_bit4_released(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01ADAC)?
+
+    let held = read_byte(mut m, PAD1_STATE.address)
+    m.cpu.d[0].set_byte(held)
+
+    if held & HELD_BIT4 != 0 {
+        m.flags_move(held)
+        m.cpu.z.set(false)
+        m.charge(84 + 70 + 56 + 112)
+        return m.rts()
+    }
+
+    let player = m.cpu.a[0].long()
+    player_object_layout.SUBSTATE.write(mut m, player, RELEASED_SUBSTATE)
+    player_object_layout.TERRAIN.write(mut m, player, RELEASED_MARK)
+    m.flags_move(RELEASED_MARK)
+
+    m.charge(84 + 70 + 70 + 112 + 112 + 112)
+    m.rts()
+}

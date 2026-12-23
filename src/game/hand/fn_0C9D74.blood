@@ -1,0 +1,14 @@
+namespace game
+
+pub fn sound_load_bend_enable(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D74)?
+
+    let sound = m.cpu.a[6].long()
+    let value = read_byte(mut m, m.cpu.a[4].long())
+    m.cpu.a[4].advance(1)
+    sound_state_layout.BEND_ENABLE.write(mut m, sound, value)
+    m.flags_move(value)
+
+    m.charge(70 + 112 + 112)
+    m.rts()
+}

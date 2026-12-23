@@ -1,0 +1,47 @@
+namespace game
+
+pub fn object_alloc(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00537A)?
+
+    let free_slot = object_list_heads_layout.FREE.read(mut m, OBJECT_LIST_HEADS)
+    m.cpu.d[0].set_word(free_slot)
+    m.flags_move(free_slot)
+    if free_slot == 0 {
+        m.charge(84 + 70 + 112)
+        return m.rts()
+    }
+
+    let slot = sign_extended(free_slot)
+    m.cpu.a[6].set_long(slot)
+    let next = object_slot.NEXT.read(mut m, slot)
+    object_list_heads_layout.FREE.write(mut m, OBJECT_LIST_HEADS, next)
+    let first = read_word(mut m, m.cpu.a[1].long())
+    m.cpu.d[0].set_word(first)
+    object_slot.NEXT.write(mut m, slot, first)
+    m.flags_move(first)
+    m.charge(84 + 56 + 28 + 140 + 56 + 84)
+    if first == 0 {
+        m.charge(70)
+    } else {
+        m.cpu.a[5].set_long(sign_extended(first))
+        object_slot.PREVIOUS.write(mut m, m.cpu.a[5].long(), slot.to_u16())
+        m.flags_move(slot.to_u16())
+        m.charge(56 + 28 + 84)
+    }
+    m.sync(0x005396)?
+
+    write_word(mut m, m.cpu.a[1].long(), slot.to_u16())
+    // The list head acts as the next link of a pseudo slot that starts object_slot_next bytes
+    // before it.
+    m.cpu.a[5].set_long(m.cpu.a[1].long().wrapping_sub(object_slot.NEXT.offset))
+    object_slot.PREVIOUS.write(mut m, slot, m.cpu.a[5].word())
+    write_long(mut m, slot, 0)
+    object_slot.STATE.write(mut m, slot, 0)
+    object_slot.STATUS.write(mut m, slot, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, slot, 0)
+    let found = ~m.cpu.d[0].word()
+    m.cpu.d[0].set_word(found)
+    m.flags_move(found)
+    m.charge(56 + 56 + 84 + 140 + 112 + 112 + 112 + 28 + 112)
+    m.rts()
+}

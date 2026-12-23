@@ -1,0 +1,40 @@
+/// The game must not get slower unnoticed. Time depends on what else the machine does, but the number of
+/// instructions that a movie takes is the same every time, on a busy machine too.
+namespace dev.speed
+
+const EXPECTED: str = "tests/speed.txt"
+const RECEIPT: str = "build/run/speed.json"
+const MOVIE: str = "movies/level1.txt"
+const FRAMES: u64 = 1500
+const MOST_PERCENT_MORE: f64 = 1.0
+
+pub fn check() needs { std.sys.Host } fails { dev.Failure } {
+    let expected = dev.system.parse_number(dev.system.read_text(EXPECTED)?.trim())?
+    let counted = instructions_per_frame()?
+    let growth = (counted.to_f64() / expected.to_f64() - 1.0) * 100.0
+    let result = "$counted instructions a frame, $expected in $EXPECTED"
+    if growth > MOST_PERCENT_MORE {
+        fail dev.Failure { message: "FAIL: speed, $result; if the change is worth that, run ./dev speed-record" }
+    }
+    dev.system.print("PASS: speed, $result\n")?
+}
+
+pub fn record() needs { std.sys.Host } fails { dev.Failure } {
+    dev.system.write_text(EXPECTED, "${instructions_per_frame()?}\n")?
+}
+
+priv fn instructions_per_frame() -> u64 needs { std.sys.Fs, std.sys.Process } fails { dev.Failure } {
+    let game = std.sys.Fs.resolve("build/ristar-headless") catch { error => fail dev.system.failed(error) }
+    std.sys.Fs.make_dir_all("build/run") catch { error => fail dev.system.failed(error) }
+    let _ = dev.system.output_of("blood", [
+        "profile", "--bin", game, "--runs", "1", "--warmup", "0", "--no-checksum", "--save", RECEIPT, "--",
+        "--rom", "rom/ristar.md", "--movie", MOVIE, "--frames", "$FRAMES",
+    ])?
+    let receipts = dev.system.read_text(RECEIPT)?.trim().lines()
+    let receipt = std.json.Value.parse(receipts[receipts.len() - 1]) catch {
+        bad => fail dev.Failure { message: "$RECEIPT: ${bad.format()}" }
+    }
+    let counted: Option<u64> = if receipt.get_view("insns") is .Some(count) { count.as_u64() } else { .None }
+    if counted is .Some(count) { return count / FRAMES }
+    fail dev.Failure { message: "FAIL: speed, this machine counts no instructions" }
+}

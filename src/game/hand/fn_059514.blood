@@ -1,0 +1,10 @@
+namespace game
+
+pub fn story_text_show_far_off_galaxy(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x059514)?
+
+    m.cpu.a[4].set_long(STORY_FAR_OFF_GALAXY_TEXT_DESCRIPTOR)
+
+    m.charge(56 + 70)
+    m.jump(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x059518)
+}

@@ -1,0 +1,18 @@
+namespace game
+
+pub fn gameplay_a_apply_camera_limits(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00A832)?
+
+    let camera_max_address = m.cpu.a[1].long()
+    let camera_min_address = camera_max_address.wrapping_add(CAMERA_MIN_X.address - CAMERA_MAX_X.address)
+
+    OBJECT_LIMIT_X_MAX.write(mut m, 0x02D0)
+    OBJECT_LIMIT_X_MIN.write(mut m, 0x03F0)
+    write_word(mut m, camera_min_address, 0x02C0)
+    write_word(mut m, camera_max_address, 0x02C0)
+    PLAYER_ACTION_STATE.write(mut m, 0x0003)
+    m.flags_move(0x0003u16)
+
+    m.charge(70 + 6 * 112)
+    m.rts()
+}

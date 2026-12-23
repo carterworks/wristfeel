@@ -1,0 +1,26 @@
+/// The last jumps to computed addresses, for the trap report.
+namespace platform.jumps
+
+pub const KEPT: u32 = 32
+
+@repr(C)
+@derive(Copy)
+pub struct Jump {
+    pub from: u32
+    pub to: u32
+    pub kind: u8
+}
+
+/// The newest is at `count - 1`, modulo how many are kept.
+@repr(C)
+pub struct Jumps {
+    pub last: [Jump; 32]
+    pub count: u32
+}
+
+@c_fn("m68k_note_jump", signal_safe: true)
+pub fn note(mut m: game.Machine) {
+    let jump = Jump { from: m.cpu.jump_from, to: m.cpu.pc & game.ADDRESS_BITS, kind: m.cpu.jump_kind }
+    m.jumps.last[m.jumps.count % KEPT] = jump
+    m.jumps.count = m.jumps.count.wrapping_add(1)
+}

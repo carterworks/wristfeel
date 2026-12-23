@@ -1,0 +1,239 @@
+/// Runs the directed states: those written by hand, the values callers load into counters, and the paired ones.
+namespace compare
+
+priv const ATTEMPTS_FOR_EACH_LINE: u64 = 8
+priv const PAIRED_ATTEMPTS: u64 = 8
+priv const COUNTED_ATTEMPTS: u64 = 32
+priv const MOST_IMPOSSIBLE_SHOWN: u64 = 20
+
+/// What the perturbed states of a line written by hand did. Only those tell whether the rewrite keeps a value it
+/// should read again.
+priv struct Line {
+    in_full: u64 = 0
+    in_part: u64 = 0
+    loops: std.BTreeSet<u64> = std.BTreeSet.new()
+    loops_in_full: std.BTreeSet<u64> = std.BTreeSet.new()
+}
+
+/// The states for one value that a caller loads into a counter.
+priv struct Counted {
+    attempts: u64 = 0
+    plain: u64 = 0
+    /// The first attempt that worked both perturbed and not.
+    perturbed: Option<u64> = .None
+    is_in_part: bool = false
+    /// The loops that ran for longer than `COUNTER_CAP` both ways.
+    above: std.BTreeSet<u64> = std.BTreeSet.new()
+    last_invalid: Option<Invalid> = .None
+}
+
+pub fn Session.run_directed(mut s: Session, mut m: Machine) needs { Native, std.sys.Stdio } fails { Refused } {
+    let by_hand: Vec<Line> = []
+    for _ in 0..s.runner.case.by_hand.states.len() { by_hand.push(Line {}) }
+    let above: Vec<std.BTreeSet<u64>> = []
+    for _ in 0..s.runner.case.counters.len() { above.push(std.BTreeSet.new()) }
+    let in_part: u64 = 0
+    let impossible: u64 = 0
+    for line in 0..s.runner.case.directed_lines() {
+        match s.runner.case.source(line) {
+            .ByHand => {
+                let number = s.runner.case.by_hand.line(line)
+                s.run_by_hand(mut m, line, mut by_hand[number])?
+            }
+            .Counted => {
+                if !s.run_counted(mut m, line, mut above)? { in_part += 1 }
+            }
+            .Paired => {
+                if !s.run_paired(mut m, line, impossible < MOST_IMPOSSIBLE_SHOWN)? { impossible += 1 }
+            }
+        }
+    }
+    let lines = "directed tool lines=${s.runner.case.paired.len()} infeasible=$impossible"
+    say("$lines caller_counter_lines=${s.runner.case.counted.len()}")
+    for index in 0..by_hand.len() { check_line(s.runner.case, index + 1, by_hand[index])? }
+    if in_part > 0 {
+        let what = "$in_part caller value line(s) could not be perturbed at every sync point and address"
+        say("$what; the function is refused rather than tested without it")
+        fail Refused { reason: "counter_line_perturb_budget" }
+    }
+    for index in 0..above.len() { check_counter(s.runner.case, s.runner.case.counters[index], above[index])? }
+}
+
+/// A line written by hand states an input the game has, so it must run.
+priv fn Session.run_by_hand(
+    mut s: Session, mut m: Machine, line: u64, mut found: Line,
+) needs { Native, std.sys.Stdio } fails { Refused } {
+    let wanted = s.runner.case.variants
+    // So that each line is tried perturbed even when only one state is wanted.
+    let repeat = line / s.runner.case.by_hand.states.len() % 2
+    let got: u64 = 0
+    for attempt in 0..wanted * ATTEMPTS_FOR_EACH_LINE {
+        if got == wanted { break }
+        let token = Token.directed(line, attempt ^ repeat)
+        if s.try_directed(mut m, line, token)? is .Some(_) { continue }
+        got += 1
+        let is_in_part = m.is_perturbed_in_part(token)
+        for counter in s.runner.case.counters {
+            for index in counter.loops {
+                let head = s.runner.case.place(s.runner.case.loops[index].head)
+                if !m.runs[ORIGINAL].reached.has(head.to_u32()) { continue }
+                let _ = found.loops.insert(index)
+                if token.is_perturbed() && !is_in_part { let _ = found.loops_in_full.insert(index) }
+            }
+        }
+        if is_in_part {
+            found.in_part += 1
+        } else if token.is_perturbed() {
+            found.in_full += 1
+        }
+    }
+    if got == 0 {
+        say("directed state line $line never produced a valid state")
+        fail Refused { reason: "directed_state_invalid" }
+    }
+}
+
+priv fn Session.try_directed(
+    mut s: Session, mut m: Machine, line: u64, token: Token,
+) -> Option<Invalid> needs { Native, std.sys.Stdio } fails { Refused } {
+    s.try_state(mut m, token, .None) catch { Refused { reason } => fail Refused { reason: "$reason line=$line" } }
+}
+
+/// Two values put together may be ones the original cannot run on. Then no state of the game has them either.
+priv fn Session.run_paired(
+    mut s: Session, mut m: Machine, line: u64, is_shown: bool,
+) -> bool needs { Native, std.sys.Stdio } fails { Refused } {
+    let got: u64 = 0
+    let attempts: u64 = 0
+    let last = ""
+    while got < s.runner.case.variants && attempts < PAIRED_ATTEMPTS {
+        let token = Token.directed(line, attempts)
+        attempts += 1
+        if s.try_directed(mut m, line, token)? is .Some(invalid) {
+            let address = hex(m.runs[ORIGINAL].fault.address, 8)
+            last = "${invalid.name()} at pc=${hex6(s.runner.cpu.insn_pc & 0xFF_FFFF)} address=$address"
+        } else {
+            got += 1
+        }
+    }
+    if got == 0 && is_shown && last != "" {
+        let name = "directed tool line ${line - s.runner.case.first_paired()} infeasible"
+        say("$name: the original is invalid in all $attempts attempts (last: $last), not compared")
+    }
+    got > 0
+}
+
+priv fn Counted.is_above_in(found: Counted, loops: Vec<u64>) -> bool {
+    for index in loops {
+        if !found.above.contains(index) { return false }
+    }
+    true
+}
+
+/// Runs a value above the cap in full, on the same RAM perturbed and not, until every loop it counts has run
+/// that long. Returns whether the perturbed state was perturbed in full.
+priv fn Session.run_counted(
+    mut s: Session, mut m: Machine, line: u64, mut above: Vec<std.BTreeSet<u64>>,
+) -> bool needs { Native, std.sys.Stdio } fails { Refused } {
+    let state = s.runner.case.directed(line)
+    if state.len() == 0 { return true }
+    let register = state[0].at
+    let value = state[0].value
+    let is_this = s.runner.case.counters.find_index(|counter| counter.register.to_u32() == register)
+    let .Some(index) = is_this else { return true }
+    let loops = s.runner.case.counters[index].loops.clone()
+    let found = Counted {}
+    while found.attempts < COUNTED_ATTEMPTS && !found.is_in_part
+        && (found.perturbed is .None || value > COUNTER_CAP && !found.is_above_in(loops)) {
+        s.try_counted(mut m, line, loops, mut found)?
+    }
+    for each in found.above.to_vec_cloned() { let _ = above[index].insert(each) }
+
+    let name = "counter line ${line - s.runner.case.first_counted()} (d$register.w=0x${hex(value, 4)}"
+    let cap = hex(COUNTER_CAP, 1)
+    if found.perturbed is .Some(attempt) {
+        let heads = if above[index].len() == 0 { "none" } else { heads_of(s.runner.case, above[index].to_vec_cloned()) }
+        let how = "compared unperturbed and perturbed at every sync point on the same fill (attempt $attempt)"
+        say("$name): $how; loops of d$register above 0x$cap in both passes so far: $heads")
+        return true
+    }
+    if found.is_in_part {
+        let why = "the perturbed variant was cut short (${m.why_in_part()})"
+        say("$name): $why, so its later reads were never checked against stale values")
+        return false
+    }
+    let (what, reason) = if found.plain > 0 {
+        ("no fill valid unperturbed was also valid perturbed", "counter_line_unperturbed")
+    } else {
+        ("no valid state", "caller_counter_uncovered")
+    }
+    let last = if found.last_invalid is .Some(invalid) { invalid.name() } else { "none" }
+    let pc = hex6(s.runner.cpu.insn_pc & 0xFF_FFFF)
+    say("$name, a value a caller loads): $what in ${found.attempts} attempts (last: $last at pc=$pc)")
+    fail Refused { reason }
+}
+
+priv fn Session.try_counted(
+    mut s: Session, mut m: Machine, line: u64, loops: Vec<u64>, mut found: Counted,
+) needs { Native, std.sys.Stdio } fails { Refused } {
+    let attempt = found.attempts
+    found.attempts += 1
+    let above_plain: Set<u64> = Set.new()
+    for is_perturbed in [false, true] {
+        let token = Token.Directed { line, attempt, is_perturbed }
+        if s.try_directed(mut m, line, token)? is .Some(invalid) {
+            found.last_invalid = .Some(invalid)
+            break
+        }
+        if !is_perturbed {
+            found.plain += 1
+            for index in loops {
+                if m.runs[ORIGINAL].repeats[index] > COUNTER_CAP { let _ = above_plain.insert(index) }
+            }
+        } else if m.is_perturbed_in_part(token) {
+            found.is_in_part = true
+        } else {
+            if found.perturbed is .None { found.perturbed = .Some(attempt + 1) }
+            for index in loops {
+                if m.runs[ORIGINAL].repeats[index] > COUNTER_CAP && above_plain.contains(index) {
+                    let _ = found.above.insert(index)
+                }
+            }
+        }
+    }
+}
+
+priv fn heads_of(case: Case, loops: Vec<u64>) -> str {
+    let heads: Vec<str> = [hex6(case.loops[index].head) for index in loops]
+    std.text.join(heads, ",")
+}
+
+priv fn check_line(case: Case, number: u64, line: Line) needs { std.sys.Stdio } fails { Refused } {
+    let counts = "in full=${line.in_full}, cut short=${line.in_part}"
+    say("writer line $number: perturbed replicas compared $counts")
+    let missing = line.loops.to_vec_cloned()
+    missing.retain(|index| !line.loops_in_full.contains(index))
+    if missing.len() > 0 {
+        let what = "no replica perturbed in full ran through the counted loop(s) ${heads_of(case, missing)}"
+        say("writer line $number: $what that its other replicas reach")
+    } else if line.in_full == 0 {
+        say("writer line $number: no perturbed variant was compared in full")
+    } else {
+        return
+    }
+    fail Refused { reason: if line.in_part > 0 { "writer_line_perturb_budget" } else { "writer_line_unperturbed" } }
+}
+
+priv fn check_counter(
+    case: Case, counter: Counter, above: std.BTreeSet<u64>,
+) needs { std.sys.Stdio } fails { Refused } {
+    let missing = counter.loops.clone()
+    missing.retain(|index| !above.contains(index))
+    missing.sort()
+    if counter.highest.to_u32() <= COUNTER_CAP || missing.len() == 0 { return }
+    let cap = hex(COUNTER_CAP, 1)
+    let loops = "the dbf loop(s) ${heads_of(case, missing)} above 0x$cap in total in one run"
+    let what = "no caller value line ran $loops, unperturbed and perturbed in full"
+    say("counter d${counter.register}: a caller loads it above 0x$cap, but $what")
+    fail Refused { reason: "caller_counter_loop_uncovered" }
+}

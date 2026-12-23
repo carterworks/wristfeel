@@ -1,0 +1,11 @@
+namespace game
+
+priv const NEGATIVE_DISTANCE_FILL: u32 = 0xFFFF_FFFF
+
+pub fn decompressor_match_offset_preset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C52)?
+    m.cpu.d[2].set_long(NEGATIVE_DISTANCE_FILL)
+    m.flags_move(NEGATIVE_DISTANCE_FILL)
+    m.charge(28)
+    m.jump(code.DECOMPRESSOR_MATCH_KIND_BIT_COUNT, 0x004C52)
+}

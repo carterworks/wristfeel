@@ -1,0 +1,189 @@
+/// Which starting states there are, and how each is drawn.
+namespace compare
+
+/// Callers can make a loop run 65,536 times. States that no caller or person chose stay at or below this.
+pub const COUNTER_CAP: u32 = 0xFF
+
+/// Names a state: everything about it follows from this and the seed.
+@derive(Copy)
+pub enum Token {
+    Generated(u64)
+    Directed { line: u64, attempt: u64, is_perturbed: bool }
+    /// A state with the inputs that led `parent` along an edge, and all else random.
+    Focused { parent: Parent, attempt: u64 }
+}
+
+@derive(Copy)
+pub enum Parent {
+    Generated(u64)
+    /// A directed state written by hand. `slot` tells it apart from the other edges' parents.
+    ByHand { slot: u64, line: u64, attempt: u64 }
+}
+
+pub fn Parent.token(parent: Parent) -> Token {
+    match parent {
+        .Generated(number) => Token.Generated(number),
+        .ByHand { line, attempt, .. } => Token.directed(line, attempt),
+    }
+}
+
+priv const DIRECTED: u64 = 0xD000_0000_0000_0000
+priv const FOCUSED: u64 = 0xE000_0000_0000_0000
+priv const FOCUSED_BY_HAND: u64 = 0xF000_0000_0000_0000
+
+pub fn Token.directed(line: u64, attempt: u64) -> Token {
+    Token.Directed { line, attempt, is_perturbed: attempt & 1 != 0 }
+}
+
+pub fn Token.number(token: Token) -> u64 {
+    match token {
+        .Generated(number) => number,
+        .Directed { line, attempt, .. } => DIRECTED | line << 32 | attempt,
+        .Focused { parent, attempt } => {
+            let from = match parent {
+                .Generated(number) => FOCUSED | number << 24,
+                .ByHand { slot, .. } => FOCUSED_BY_HAND | slot << 24,
+            }
+            from | attempt & 0xFF_FFFF
+        }
+    }
+}
+
+/// Whether the numbers the function compares with are put where it reads.
+pub fn Token.is_boundary(token: Token) -> bool {
+    match token {
+        .Generated(number) => number & 1 != 0,
+        .Focused { parent: .Generated(number), .. } => number & 1 != 0,
+        _ => false,
+    }
+}
+
+/// Whether RAM changes at sync points.
+pub fn Token.is_perturbed(token: Token) -> bool {
+    match token {
+        .Generated(number) => number & 2 != 0,
+        .Directed { is_perturbed, .. } => is_perturbed,
+        .Focused { attempt, .. } => attempt & 1 != 0,
+    }
+}
+
+pub fn Token.is_generated(token: Token) -> bool { token is .Generated(_) }
+
+pub fn Token.is_directed(token: Token) -> bool { token is .Directed { .. } }
+
+/// Where a directed state is from.
+pub fn Token.source(token: Token, case: Case) -> Option<Source> {
+    match token {
+        .Directed { line, .. } => .Some(case.source(line)),
+        _ => .None,
+    }
+}
+
+/// What a directed state fixes.
+pub fn Token.constraints(token: Token, case: Case) -> Vec<Constraint> {
+    match token {
+        .Directed { line, .. } => case.directed(line),
+        _ => Vec.new(),
+    }
+}
+
+/// The game writes RAM addresses in these three ways, so a rewrite must not tell them apart.
+priv const RAM_BASES: [u32; 3] = [0x00FF_0000, 0xFFFF_0000, 0x00E0_0000]
+
+priv fn ram_address(mut random: Random, offset: u32) -> u32 { RAM_BASES[random.below(3)] | offset }
+
+priv fn likely_address(mut random: Random, passed_tables: [u32], rom_size: u64) -> u32 {
+    let choice = random.below(100)
+    if choice < 85 {
+        let offset = random.word() & 0xFFFE
+        return ram_address(mut random, offset)
+    }
+    if choice >= 95 { return random.word() & 0xFF_FFFE }
+    if passed_tables.len() > 0 { return random.pick(passed_tables) }
+    random.below(std.num.max(rom_size / 2, 1)).to_u32() * 2
+}
+
+/// Draws everything.
+priv fn Machine.randomise(mut m: Machine, mut random: Random, case: Case) {
+    let bytes: [u8; 128] = [0u8; 128]
+    for index in 0u64..CPU_SIZE { bytes[index] = random.next().to_u8() }
+    let cpu = Cpu.from_bytes(bytes)
+    for index in 0u64..7 { cpu.a[index] = likely_address(mut random, case.passed_tables, m.rom_size) }
+    let stack = 0x800 + (random.word() & 0xF7FE)
+    cpu.a[7] = ram_address(mut random, stack)
+    cpu.x &= 1
+    cpu.n &= 1
+    cpu.z &= 1
+    cpu.v &= 1
+    cpu.c &= 1
+    cpu.s &= 1
+    cpu.imask &= 7
+    cpu.irq &= 7
+    cpu.cycles = (random.next() & 0xFF_FFFF_FFFF).to_i64()
+    cpu.pending = random.below(2048).to_i64()
+    // In the past, so that every sync calls the machine.
+    cpu.cycle_end = cpu.cycles - (random.next() & 0xFFFF).to_i64()
+    // Close enough for either outcome of a test for the next refresh.
+    cpu.refresh_deadline = cpu.cycles + (cpu.cycles >> 8 & 0xFFF)
+    m.start.cpu = cpu
+    m.start.ram.randomise(m.weights, mut random)
+}
+
+pub fn Machine.draw(mut m: Machine, token: Token, case: Case) {
+    let random = Random.new(m.seed, token.number(), 0x51ED_2701)
+    m.randomise(mut random, case)
+    m.forget_marks()
+    for constraint in token.constraints(case) { m.apply(constraint, token) }
+}
+
+priv fn Machine.apply(mut m: Machine, constraint: Constraint, token: Token) {
+    let Constraint { place, at, value } = constraint
+    match place {
+        .Data => m.start.cpu.d[at] = value,
+        .DataWord => m.start.cpu.d[at] = replaced(m.start.cpu.d[at], 0xFFFF, value),
+        .DataByte => m.start.cpu.d[at] = replaced(m.start.cpu.d[at], 0xFF, value),
+        .Address => m.start.cpu.a[at] = value,
+        .AddressInRam => {
+            let base = RAM_BASES[mix(token.number() ^ 0x6A09_E667) % 3]
+            m.start.cpu.a[at] = base | value & 0xFFFE
+        }
+        .AddressInRom => m.start.cpu.a[at] = value & 0xFF_FFFE,
+        .Flags => m.start.cpu.set_ccr(value),
+        .RamByte => m.fix(at, value, 1),
+        .RamWord => m.fix(at, value, 2),
+        .RamLong => m.fix(at, value, 4),
+    }
+}
+
+priv fn Machine.fix(mut m: Machine, offset: u32, value: u32, size: u8) {
+    m.start.ram.put(m.weights, offset, value, size)
+    for byte in 0u32..size.to_u32() { m.mark(offset.wrapping_add(byte), FIXED) }
+}
+
+/// `register` with the bytes that four bits of `pinned` select from `parent`.
+priv fn pinned_bytes(register: u32, parent: u32, pinned: u64) -> u32 {
+    let value = register
+    for byte in 0u32..4 {
+        if pinned >> byte.to_u64() & 1 != 0 { value = replaced(value, 0xFFu32 << (8 * byte), parent) }
+    }
+    value
+}
+
+/// Draws everything but the registers and flags that led the parent along its edge.
+pub fn Machine.draw_near(mut m: Machine, token: Token, pins: Pins, case: Case) {
+    let random = Random.new(m.seed, token.number(), 0xF0C0_5EED)
+    m.randomise(mut random, case)
+    m.forget_marks()
+    for index in 0u64..8 {
+        m.start.cpu.d[index] = pinned_bytes(m.start.cpu.d[index], pins.cpu.d[index], pins.registers >> (4 * index))
+        m.start.cpu.a[index] = pinned_bytes(m.start.cpu.a[index], pins.cpu.a[index], pins.registers >> (32 + 4 * index))
+    }
+    if pins.flags & 1 != 0 { m.start.cpu.x = pins.cpu.x }
+    if pins.flags & 2 != 0 { m.start.cpu.n = pins.cpu.n }
+    if pins.flags & 4 != 0 { m.start.cpu.z = pins.cpu.z }
+    if pins.flags & 8 != 0 { m.start.cpu.v = pins.cpu.v }
+    if pins.flags & 16 != 0 { m.start.cpu.c = pins.cpu.c }
+}
+
+/// `register` with the bits of `mask` from `value`.
+pub fn replaced(register: u32, mask: u32, value: u32) -> u32 { register & ~mask | value & mask }

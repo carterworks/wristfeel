@@ -1,0 +1,29 @@
+namespace game
+
+priv const DIAGONAL_SCALE_04153C: i32 = 0xB5
+priv const DIAGONAL_SHIFT_04153C: i32 = 8
+priv const START_ANGLE_04153C: u16 = 0xC000
+
+pub fn orbit_object_offset_up_left(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04153C)?
+
+    let radius = m.cpu.d[3].word().to_i16().to_i32()
+    let scaled = ((radius * DIAGONAL_SCALE_04153C) >> DIAGONAL_SHIFT_04153C).to_u32()
+    let offset = scaled.to_u16()
+    let centre_x = m.cpu.d[5].word()
+    let centre_y = m.cpu.d[6].word()
+    let moved_x = centre_x.wrapping_sub(offset)
+    let moved_y = centre_y.wrapping_sub(offset)
+
+    m.cpu.d[3].set_long(scaled)
+    m.cpu.d[5].set_word(moved_x)
+    m.cpu.d[6].set_word(moved_y)
+    orbit_object_layout.ANGLE.write(mut m, m.cpu.a[0].long(), START_ANGLE_04153C)
+
+    // X keeps the borrow of the centre y update: the angle store leaves X alone.
+    m.cpu.x.set(centre_y < offset)
+    m.flags_move(START_ANGLE_04153C)
+
+    m.charge(70 + 294 + 112 + 56 + 112 + 28 + 28 + 112 + 112)
+    m.rts()
+}

@@ -7,18 +7,24 @@
     let
       forAll = f: nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ]
         (system: f nixpkgs.legacyPackages.${system});
+      blood = pkgs: pkgs.callPackage ./tools/nix/blood.nix { };
+      bloodPackages = pkgs: pkgs.callPackage ./tools/nix/blood-packages.nix { blood = blood pkgs; };
+      bloodCc = pkgs: pkgs.callPackage ./tools/nix/blood-cc.nix {
+        libraries = with pkgs; [
+          SDL2 wgpu-native wayland libxkbcommon libxcb freetype harfbuzz fontconfig dbus vulkan-loader
+        ];
+      };
     in {
+      packages = forAll (pkgs: { blood = blood pkgs; });
       devShells = forAll (pkgs: let
-        site = with pkgs; [ gnumake cargo rustc lld nodejs ];
-        lint = with pkgs; [ cargo rustc lld clippy rustfmt ast-grep gnumake git ];
-        native = lint ++ [ pkgs.pkg-config pkgs.SDL2 ];
-        shell = pkgs.mkShell.override { stdenv = pkgs.clangStdenv; };
+        shell = packages: pkgs.mkShellNoCC {
+          packages = [ (blood pkgs) (bloodCc pkgs) pkgs.lld pkgs.llvm pkgs.gnumake pkgs.git pkgs.util-linux pkgs.dbus pkgs.ast-grep ] ++ packages;
+          BLOOD_CC = "${bloodCc pkgs}/bin/clang";
+          BLOOD_PKG_OFFICIAL_REPO = "${bloodPackages pkgs}";
+        };
       in {
-        default = shell { packages = native; };
-        # What the web page needs and nothing else: CI builds it in this shell.
-        site = pkgs.mkShell { packages = site; };
-        lint = pkgs.mkShell { packages = lint; };
-        web = shell { packages = native ++ site ++ [ pkgs.chromium ]; };
+        default = shell [ ];
+        web = shell [ pkgs.chromium ];
       });
 
       # rom/ and build/ never enter the nix store, so `nix run` plays from the checkout it is started in.

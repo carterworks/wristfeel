@@ -1,0 +1,251 @@
+/// The names in db/names, in Blood: src/game/generated/names.blood.
+namespace dev.names
+
+priv struct Row {
+    place: str
+    fields: Vec<str>
+}
+
+@derive(Eq, Ord)
+priv struct Extent {
+    group: str
+    start: u64
+    size: u64
+    place: str
+}
+
+/// "N", "COUNT*N" or "-".
+@derive(Copy)
+priv struct Size {
+    bytes: Option<u64> = .None
+    count: Option<u64> = .None
+}
+
+/// Of a value that one instruction moves.
+priv fn bits(size: Size) -> Option<u64> {
+    match size.bytes {
+        .Some(bytes) if bytes == 1 || bytes == 2 || bytes == 4 => .Some(8 * bytes)
+        _ => .None
+    }
+}
+
+priv struct Structure {
+    name: str
+    end: u64
+}
+
+priv struct Names {
+    constants: Vec<str>
+    functions: Vec<str>
+    /// Of each structure.
+    fields: std.BTreeMap<str, Vec<str>>
+    errors: Vec<str>
+    owners: Map<str, str>
+    evidence: regex.Matcher
+    name: regex.Matcher
+}
+
+priv fn constant(name: str, value: str) -> str {
+    "pub const ${std.text.upper(name)}: u32 = $value"
+}
+
+priv fn hex(value: u64, width: u64) -> str {
+    let text = "0x"
+    std.text.push_hex_u64_upper(mut text, value, width)
+    text
+}
+
+priv fn parse_size(text: str) -> Size fails { dev.Failure } {
+    if text == "-" { return Size {} }
+    let parts = text.split("*")
+    let number = dev.system.parse_number(parts[0])?
+    if parts.len() == 1 { return Size { bytes: .Some(number) } }
+    if parts.len() > 2 { fail dev.Failure { message: "'$text' is no size" } }
+    Size { bytes: .Some(number * dev.system.parse_number(parts[1])?), count: .Some(number) }
+}
+
+priv fn size_of_place(place: str, size: Size) -> u64 fails { dev.Failure } {
+    size.bytes ?? fail dev.Failure { message: "$place: no size" }
+}
+
+priv fn parse_offset(text: str) -> u64 fails { dev.Failure } {
+    if text.starts_with("0x") { return dev.system.parse_hex(text[2..])? }
+    dev.system.parse_number(text)?
+}
+
+priv fn rows(mut names: Names, file: str, columns: u64) -> Vec<Row> needs { std.sys.Fs } fails { dev.Failure } {
+    let text = dev.system.read_text("db/names/$file")?
+    let rows: Vec<Row> = []
+    let number: u64 = 0
+    for line in text.lines() {
+        number += 1
+        let place = "db/names/$file:$number"
+        let fields = dev.system.words(line)
+        if fields.len() == 2 && fields[0] == "struct" {
+            rows.push(Row { place, fields })
+        } else if fields.len() < columns {
+            names.errors.push("$place: expected $columns fields")
+        } else if names.evidence.captures(std.text.join(fields.slice(columns - 1, fields.len()), " ")) is .None {
+            names.errors.push("$place: the evidence names no 6-digit address")
+        } else {
+            fields.truncate(columns - 1)
+            rows.push(Row { place, fields })
+        }
+    }
+    rows
+}
+
+priv fn check_name(mut names: Names, place: str, name: str) {
+    // The end `_size` is for the constants made here.
+    if name.ends_with("_size") || !names.name.matches(name) {
+        names.errors.push("$place: bad name '$name'")
+    }
+}
+
+priv fn claim(mut names: Names, place: str, identifier: str) {
+    match names.owners.get_cloned(identifier) {
+        .Some(owner) => {
+            if owner != place { names.errors.push("$place: '$identifier' is already defined by $owner") }
+        }
+        .None => names.owners.insert(identifier.clone(), place.clone())
+    }
+}
+
+priv fn number(mut names: Names, place: str, name: str, value: str) {
+    claim(mut names, place, name)
+    names.constants.push(constant(name, value))
+}
+
+priv fn check_overlaps(mut names: Names, move extents: Vec<Extent>) {
+    extents.sort()
+    for index in 1..std.num.max(extents.len(), 1) {
+        let before = extents[index - 1]
+        let after = extents[index]
+        if before.group == after.group && after.start < before.start + before.size {
+            names.errors.push("${after.place}: overlaps the entry before it")
+        }
+    }
+}
+
+priv fn variables(mut names: Names) needs { std.sys.Fs } fails { dev.Failure } {
+    let found: Vec<Row> = []
+    for row in rows(mut names, "ram.txt", 4)? {
+        let fields: Vec<str> = [""]
+        fields.append_cloned(row.fields)
+        found.push(Row { place: row.place.clone(), fields })
+    }
+    found.append_move(rows(mut names, "overlays.txt", 5)?)
+    let extents: Vec<Extent> = []
+    for row in found {
+        if row.fields.len() != 4 { continue }
+        let place = row.place.clone()
+        let name = row.fields[3].clone()
+        check_name(mut names, place, name)
+        let size = parse_size(row.fields[2])?
+        let bytes = size_of_place(place, size)?
+        let start = dev.system.parse_hex(row.fields[1])?
+        let address = hex(start, 6)
+        claim(mut names, place, name)
+        names.constants.push(match bits(size) {
+            .Some(bits) => "pub const ${std.text.upper(name)}: Variable<u$bits> = Variable { address: $address }"
+            .None => constant(name, address)
+        })
+        number(mut names, place, "${name}_size", "$bytes")
+        extents.push(Extent { group: row.fields[0].clone(), start, size: bytes, place })
+    }
+    check_overlaps(mut names, move extents)
+}
+
+priv fn functions(mut names: Names) needs { std.sys.Fs } fails { dev.Failure } {
+    for row in rows(mut names, "functions.txt", 3)? {
+        if row.fields.len() != 2 { continue }
+        let name = row.fields[1].clone()
+        check_name(mut names, row.place, name)
+        claim(mut names, row.place, name)
+        names.functions.push(constant(name, hex(dev.system.parse_hex(row.fields[0])?, 1)))
+    }
+}
+
+priv fn structures(mut names: Names) needs { std.sys.Fs } fails { dev.Failure } {
+    let structures: Vec<Structure> = []
+    let extents: Vec<Extent> = []
+    for row in rows(mut names, "structs.txt", 6)? {
+        let place = row.place.clone()
+        if row.fields.len() != 5 {
+            check_name(mut names, place, row.fields[1])
+            structures.push(Structure { name: row.fields[1].clone(), end: 0 })
+            continue
+        }
+        let structure = row.fields[1].clone()
+        let name = row.fields[4].clone()
+        check_name(mut names, place, name)
+        let .Some(known) = structures.find_index({ other => other.name == structure }) else {
+            names.errors.push("$place: unknown struct '$structure'")
+            continue
+        }
+        let start = parse_offset(row.fields[2])?
+        let size = parse_size(row.fields[3])?
+        let bytes = size_of_place(place, size)?
+        structures[known].end = std.num.max(structures[known].end, start + bytes)
+        claim(mut names, place, "${structure}_$name")
+        let offset = hex(start, 2)
+        let line = match bits(size) {
+            .Some(bits) if size.count.is_none() => {
+                "pub const ${std.text.upper(name)}: game.Field<u$bits> = game.Field { offset: $offset }"
+            }
+            _ => constant(name, offset)
+        }
+        let lines: Vec<str> = names.fields.remove(structure) ?? []
+        lines.push(line)
+        names.fields.insert(structure.clone(), lines)
+        extents.push(Extent { group: structure, start, size: bytes, place })
+    }
+    for structure in structures {
+        number(mut names, "struct ${structure.name}", "${structure.name}_size", hex(structure.end, 1))
+    }
+    check_overlaps(mut names, move extents)
+}
+
+priv fn rom_symbols(mut names: Names) needs { std.sys.Fs } fails { dev.Failure } {
+    for row in rows(mut names, "rom.txt", 5)? {
+        if row.fields.len() != 4 { continue }
+        let place = row.place.clone()
+        let name = row.fields[3].clone()
+        check_name(mut names, place, name)
+        let size = parse_size(row.fields[2])?
+        number(mut names, place, name, hex(dev.system.parse_hex(row.fields[0])?, 1))
+        if size.bytes is .Some(bytes) { number(mut names, place, "${name}_size", "$bytes") }
+        if size.count is .Some(count) { number(mut names, place, "${name}_count", "$count") }
+    }
+}
+
+priv fn read() -> Names needs { std.sys.Fs } fails { dev.Failure } {
+    let names = Names {
+        constants: []
+        functions: []
+        fields: std.BTreeMap.new()
+        errors: []
+        owners: Map.new()
+        evidence: dev.system.pattern(r"\b[0-9A-Fa-f]{6}\b")?
+        name: dev.system.pattern(r"[a-z][a-z0-9_]*")?
+    }
+    variables(mut names)?
+    functions(mut names)?
+    structures(mut names)?
+    rom_symbols(mut names)?
+    if !names.errors.is_empty() { fail dev.Failure { message: std.text.join(names.errors, "\n") } }
+    names
+}
+
+/// The names in db/names, in Blood.
+pub fn text() -> str needs { std.sys.Fs } fails { dev.Failure } {
+    let names = read()?
+    let text = "namespace game\n${std.text.join(names.constants, "\n")}\n"
+    for (structure, fields) in names.fields.entries_cloned() {
+        text.push("\nnamespace game.$structure\n${std.text.join(fields, "\n")}\n")
+    }
+    text.push("\nnamespace game.code\n${std.text.join(names.functions, "\n")}\n")
+    text
+}
+
+pub fn write() needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } { dev.system.print(text()?)? }

@@ -1,0 +1,14 @@
+namespace game
+
+pub fn decompressor_short_length_high_bit_count(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C62)?
+    let bits_left = m.cpu.d[1].word().wrapping_sub(1)
+    m.cpu.d[1].set_word(bits_left)
+    if bits_left != 0xFFFF {
+        m.charge(70)
+        m.jump(code.DECOMPRESSOR_SHORT_LENGTH_HIGH_BIT_SHIFT, 0x004C62)
+    } else {
+        m.charge(84 + 14)
+        m.jump(code.DECOMPRESSOR_SHORT_LENGTH_HIGH_FLAGS_RELOAD, 0x004C62)
+    }
+}

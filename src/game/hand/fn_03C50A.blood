@@ -1,0 +1,28 @@
+namespace game
+
+priv const TOP_LIMIT_03C50A: i16 = -0x30
+priv const CLAMPED_STATE: u8 = 4
+
+pub fn level_object_clamp_y_at_minus_30(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C50A)?
+
+    let object = m.cpu.a[0].long()
+    let limit = TOP_LIMIT_03C50A.to_u16()
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[0].set_word(limit)
+
+    if y.to_i16() > TOP_LIMIT_03C50A {
+        m.flags_cmp(limit, y)
+        m.charge(56 + 84 + 70 + 112)
+        return m.rts()
+    }
+
+    level_object.Y.write(mut m, object, limit)
+    level_object.STATE.write(mut m, object, CLAMPED_STATE)
+    // The new return address makes the rts draw the object and skip the rest of the caller.
+    write_long(mut m, m.cpu.a[7].long(), code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A)
+    m.flags_move(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A)
+
+    m.charge(56 + 84 + 56 + 84 + 112 + 140 + 112)
+    m.rts()
+}

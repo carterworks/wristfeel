@@ -1,0 +1,29 @@
+namespace game
+
+priv const RELEASED_STATE_0417C4: u8 = 0x1C
+priv const STATUS_INTERACTING_BIT: u8 = 0x01
+priv const FACING_BIT_0417C4: u8 = 0x01
+priv const MIRROR_BIT_0417C4: u8 = 0x80
+priv const ONE_REPEAT: u8 = 1
+
+pub fn player_release_interaction(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0417C4)?
+
+    let player = m.cpu.a[1].long()
+    player_object_layout.INTERACTION_MODE.write(mut m, player, 0)
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    player_object_layout.STATE.write(mut m, player, RELEASED_STATE_0417C4)
+    let status = player_object_layout.STATUS.read(mut m, m.cpu.a[0].long()) & ~STATUS_INTERACTING_BIT
+    player_object_layout.STATUS.write(mut m, m.cpu.a[0].long(), status)
+    ACTION_REPEAT_COUNT.write(mut m, ONE_REPEAT)
+    let facing = object_slot.FACING.read(mut m, player) & ~FACING_BIT_0417C4
+    object_slot.FACING.write(mut m, player, facing)
+    let flags = object_slot.FLAGS.read(mut m, player)
+    object_slot.FLAGS.write(mut m, player, flags ^ flags & MIRROR_BIT_0417C4)
+
+    m.flags_move(ONE_REPEAT)
+    // Z is the bit test of the last bclr, made before the mirror bit is cleared.
+    m.cpu.z.set(flags & MIRROR_BIT_0417C4 == 0)
+    m.charge(70 + 112 + 140 + 112 + 140 + 140 + 140 + 140 + 112)
+    m.rts()
+}

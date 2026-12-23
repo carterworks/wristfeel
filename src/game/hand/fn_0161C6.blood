@@ -1,0 +1,45 @@
+namespace game
+
+priv const QUARTER_TURN_0161C6: u8 = 0x40
+priv const HALF_TURN_0161C6: u8 = 0x80
+priv const FACING_BIT_0161C6: u8 = 0x01
+priv const MIRROR_BIT_0161C6: u8 = 0x80
+
+pub fn object_facing_from_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0161C6)?
+
+    let object = m.cpu.a[0].long()
+    let angle = rotating_object.ANGLE.read(mut m, object)
+    let from_quarter = angle.wrapping_sub(QUARTER_TURN_0161C6)
+    m.cpu.d[0].set_long(from_quarter.to_u32())
+    m.flags_sub(angle, QUARTER_TURN_0161C6)
+    m.charge(28 + 84 + 56)
+    if from_quarter == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+
+    m.flags_cmp(from_quarter, HALF_TURN_0161C6)
+    m.charge(56 + 56)
+    if from_quarter == HALF_TURN_0161C6 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+
+    m.flags_move(from_quarter)
+    m.charge(56 + 28)
+    let facing = object_slot.FACING.read(mut m, object)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    if from_quarter & 0x80 != 0 {
+        object_slot.FACING.write(mut m, object, facing & ~FACING_BIT_0161C6)
+        object_slot.FLAGS.write(mut m, object, flags & ~MIRROR_BIT_0161C6)
+        m.charge(56 + 140 + 140 + 70)
+    } else {
+        object_slot.FACING.write(mut m, object, facing | FACING_BIT_0161C6)
+        object_slot.FLAGS.write(mut m, object, flags | MIRROR_BIT_0161C6)
+        m.charge(70 + 140 + 140)
+    }
+    m.cpu.z.set(flags & MIRROR_BIT_0161C6 == 0)
+    m.charge(112)
+    m.rts()
+}

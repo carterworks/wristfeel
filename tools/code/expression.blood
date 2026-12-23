@@ -1,0 +1,236 @@
+/// Expressions, which follow C's rules for types so that C and WebAssembly calculate the same. What only
+/// has constants in it is calculated at once.
+namespace code
+
+@derive(Copy, Eq)
+enum BinaryOp { Add, Sub, Mul, Div, Rem, And, Or, Xor, Shl, Shr }
+
+@derive(Copy, Eq)
+enum CompareOp { Eq, Ne, Lt, Le, Gt, Ge }
+
+/// A local or something in memory can also be assigned to.
+pub struct Expr { kind: ExprKind, ty: ValueType }
+
+enum ExprKind {
+    Const(i64)
+    Local(u32)
+    Load(Memory)
+    AddressOf(Memory)
+    /// The address of the object with this name.
+    Object(str)
+    /// The address of this text, which a zero ends.
+    Text(str)
+    /// The function at a place in the table of functions.
+    TableEntry(Expr)
+    Convert(Expr)
+    BitNot(Expr)
+    Not(Expr)
+    Binary(BinaryOp, Expr, Expr)
+    Compare(CompareOp, Expr, Expr)
+    LogicalAnd(Expr, Expr)
+    LogicalOr(Expr, Expr)
+    Cond(Expr, Expr, Expr)
+    Call(Call)
+    Assign(Expr, Expr)
+    Update(Update)
+}
+
+/// A field of the struct at `base`, or with an empty name the array there, and which of its elements.
+struct Memory { base: Expr, field: Field, index: Option<Expr> }
+
+/// Combines `target` with `value` in the type `kind`.
+struct Update { target: Expr, op: BinaryOp, kind: IntKind, value: Expr }
+
+enum Callee { Function(str), Pointer(Expr) }
+
+struct Call { callee: Callee, args: Vec<Expr>, noreturn: bool }
+
+fn constant(value: i64, kind: IntKind) -> Expr { Expr { kind: .Const(kind.normalize(value)), ty: .Int(kind) } }
+
+/// A signed number, as C has it without a suffix.
+pub fn int(value: i64) -> Expr { constant(value, .I32) }
+
+/// An unsigned number.
+pub fn bits(value: u32) -> Expr { constant(value.to_i64(), .U32) }
+
+pub fn wide_bits(value: u64) -> Expr { constant(value.to_i64(), .U64) }
+
+fn truth(value: bool) -> Expr { int(if value { 1 } else { 0 }) }
+
+/// The address of an object, or of the first element of an array.
+pub fn object(name: str) -> Expr { Expr { kind: .Object(name.clone()), ty: .Pointer } }
+
+pub fn text(content: str) -> Expr { Expr { kind: .Text(content.clone()), ty: .Pointer } }
+
+pub fn table_entry(index: Expr) -> Expr { Expr { kind: .TableEntry(index.clone()), ty: .Pointer } }
+
+/// The member `field` of the struct that `base` points to.
+pub fn Expr.field(base: Expr, field: Field) -> Expr {
+    Expr { kind: .Load(Memory { base: base.clone(), field: field.clone(), index: .None }), ty: .Int(field.kind) }
+}
+
+/// An element of an array in the struct that `base` points to.
+pub fn Expr.element(base: Expr, field: Field, index: Expr) -> Expr {
+    let memory = Memory { base: base.clone(), field: field.clone(), index: .Some(index.clone()) }
+    Expr { kind: .Load(memory), ty: .Int(field.kind) }
+}
+
+/// An element of the array of `kind` that `base` points to.
+pub fn Expr.at(base: Expr, kind: IntKind, index: Expr) -> Expr {
+    base.element(Field { name: "", kind, offset: 0 }, index)
+}
+
+/// The address of something in memory.
+pub fn Expr.address(place: Expr) -> Expr {
+    let .Load(memory) = place.kind else {
+        assert false
+        return place.clone()
+    }
+    Expr { kind: .AddressOf(memory.clone()), ty: .Pointer }
+}
+
+fn Expr.as_const(e: Expr) -> Option<i64> { if e.kind is .Const(value) { .Some(value) } else { .None } }
+
+pub fn Expr.to(e: Expr, kind: IntKind) -> Expr {
+    if e.ty == .Int(kind) { return e.clone() }
+    if e.as_const() is .Some(value) { return constant(value, kind) }
+    Expr { kind: .Convert(e.clone()), ty: .Int(kind) }
+}
+
+fn Expr.converted(e: Expr, ty: ValueType) -> Expr { if ty is .Int(kind) { e.to(kind) } else { e.clone() } }
+
+pub fn Expr.add(a: Expr, b: Expr) -> Expr { arithmetic(.Add, a, b) }
+pub fn Expr.sub(a: Expr, b: Expr) -> Expr { arithmetic(.Sub, a, b) }
+pub fn Expr.mul(a: Expr, b: Expr) -> Expr { arithmetic(.Mul, a, b) }
+pub fn Expr.div(a: Expr, b: Expr) -> Expr { arithmetic(.Div, a, b) }
+pub fn Expr.rem(a: Expr, b: Expr) -> Expr { arithmetic(.Rem, a, b) }
+pub fn Expr.and(a: Expr, b: Expr) -> Expr { arithmetic(.And, a, b) }
+pub fn Expr.or(a: Expr, b: Expr) -> Expr { arithmetic(.Or, a, b) }
+pub fn Expr.xor(a: Expr, b: Expr) -> Expr { arithmetic(.Xor, a, b) }
+pub fn Expr.shl(a: Expr, count: Expr) -> Expr { shifted(.Shl, a, count) }
+pub fn Expr.shr(a: Expr, count: Expr) -> Expr { shifted(.Shr, a, count) }
+
+pub fn Expr.eq(a: Expr, b: Expr) -> Expr { compared(.Eq, a, b) }
+pub fn Expr.ne(a: Expr, b: Expr) -> Expr { compared(.Ne, a, b) }
+pub fn Expr.lt(a: Expr, b: Expr) -> Expr { compared(.Lt, a, b) }
+pub fn Expr.le(a: Expr, b: Expr) -> Expr { compared(.Le, a, b) }
+pub fn Expr.gt(a: Expr, b: Expr) -> Expr { compared(.Gt, a, b) }
+pub fn Expr.ge(a: Expr, b: Expr) -> Expr { compared(.Ge, a, b) }
+
+priv fn arithmetic(op: BinaryOp, a: Expr, b: Expr) -> Expr {
+    let kind = IntKind.common(a.ty.int_kind(), b.ty.int_kind())
+    calculated(op, a.to(kind), b.to(kind), kind)
+}
+
+priv fn shifted(op: BinaryOp, a: Expr, count: Expr) -> Expr {
+    let kind = a.ty.int_kind().promote()
+    calculated(op, a.to(kind), count.to(count.ty.int_kind().promote()), kind)
+}
+
+fn calculated(op: BinaryOp, move a: Expr, move b: Expr, kind: IntKind) -> Expr {
+    if a.as_const() is .Some(x) && b.as_const() is .Some(y) {
+        if fold(op, x, y, kind) is .Some(value) { return constant(value, kind) }
+    }
+    Expr { kind: .Binary(op, a, b), ty: .Int(kind) }
+}
+
+priv fn fold(op: BinaryOp, a: i64, b: i64, kind: IntKind) -> Option<i64> {
+    let unsigned64 = kind is .U64
+    let overflows = b == -1 && ((kind is .I32 && a == std.i32.MIN.to_i64()) || (kind is .I64 && a == std.i64.MIN))
+    .Some(match op {
+        .Add => a.wrapping_add(b)
+        .Sub => a.wrapping_sub(b)
+        .Mul => a.wrapping_mul(b)
+        .Div | .Rem if b == 0 || overflows => { return .None }
+        .Div if unsigned64 => (a.to_u64() / b.to_u64()).to_i64()
+        .Rem if unsigned64 => (a.to_u64() % b.to_u64()).to_i64()
+        .Div => a / b
+        .Rem => a % b
+        .And => a & b
+        .Or => a | b
+        .Xor => a ^ b
+        .Shl | .Shr if b < 0 || b >= kind.bits().to_i64() => { return .None }
+        .Shl => a << b
+        .Shr if unsigned64 => (a.to_u64() >> b.to_u64()).to_i64()
+        .Shr => a >> b
+    })
+}
+
+priv fn compared(op: CompareOp, a: Expr, b: Expr) -> Expr {
+    let kind = IntKind.common(a.ty.int_kind(), b.ty.int_kind())
+    let x = a.to(kind)
+    let y = b.to(kind)
+    if x.as_const() is .Some(left) && y.as_const() is .Some(right) {
+        let less = if kind is .U64 { left.to_u64() < right.to_u64() } else { left < right }
+        return truth(match op {
+            .Eq => left == right
+            .Ne => left != right
+            .Lt => less
+            .Le => less || left == right
+            .Gt => !less && left != right
+            .Ge => !less
+        })
+    }
+    Expr { kind: .Compare(op, x, y), ty: .Int(.I32) }
+}
+
+/// `~` in C.
+pub fn Expr.inverted(e: Expr) -> Expr {
+    let kind = e.ty.int_kind().promote()
+    let value = e.to(kind)
+    if value.as_const() is .Some(known) { return constant(~known, kind) }
+    Expr { kind: .BitNot(value), ty: .Int(kind) }
+}
+
+/// `!` in C.
+pub fn Expr.is_zero(e: Expr) -> Expr {
+    if e.as_const() is .Some(value) { return truth(value == 0) }
+    Expr { kind: .Not(e.clone()), ty: .Int(.I32) }
+}
+
+/// `&&` in C.
+pub fn Expr.both(a: Expr, b: Expr) -> Expr {
+    if a.as_const() is .Some(value) { return if value != 0 { b.ne(int(0)) } else { truth(false) } }
+    Expr { kind: .LogicalAnd(a.clone(), b.clone()), ty: .Int(.I32) }
+}
+
+/// `||` in C.
+pub fn Expr.either(a: Expr, b: Expr) -> Expr {
+    if a.as_const() is .Some(value) { return if value == 0 { b.ne(int(0)) } else { truth(true) } }
+    Expr { kind: .LogicalOr(a.clone(), b.clone()), ty: .Int(.I32) }
+}
+
+/// `?:` in C.
+pub fn Expr.choose(condition: Expr, a: Expr, b: Expr) -> Expr {
+    let kind = IntKind.common(a.ty.int_kind(), b.ty.int_kind())
+    if condition.as_const() is .Some(value) { return if value == 0 { b.to(kind) } else { a.to(kind) } }
+    Expr { kind: .Cond(condition.clone(), a.to(kind), b.to(kind)), ty: .Int(kind) }
+}
+
+/// Assigns, and gives what it assigned.
+pub fn Expr.assign(target: Expr, value: Expr) -> Expr {
+    Expr { kind: .Assign(target.clone(), value.converted(target.ty)), ty: target.ty }
+}
+
+fn Expr.update(target: Expr, op: BinaryOp, value: Expr) -> Expr {
+    let kind = IntKind.common(target.ty.int_kind(), value.ty.int_kind())
+    Expr { kind: .Update(Update { target: target.clone(), op, kind, value: value.to(kind) }), ty: target.ty }
+}
+
+/// Whether calculating `e` when it is not needed changes nothing and cannot trap.
+fn Expr.is_speculatable(e: Expr) -> bool {
+    match e.kind {
+        .Const(_) | .Local(_) => true
+        .Object(_) | .Text(_) => true
+        .Convert(a) | .BitNot(a) | .Not(a) => a.is_speculatable()
+        .Binary(op, a, b) => !(op is .Div | .Rem) && a.is_speculatable() && b.is_speculatable()
+        .Compare(_, a, b) => a.is_speculatable() && b.is_speculatable()
+        .LogicalAnd(a, b) | .LogicalOr(a, b) => a.is_speculatable() && b.is_speculatable()
+        .Cond(c, a, b) => c.is_speculatable() && a.is_speculatable() && b.is_speculatable()
+        .Load(_) | .AddressOf(_) => false
+        .TableEntry(_) => false
+        .Call(_) => false
+        .Update(_) => false
+        .Assign(_, _) => false
+    }
+}

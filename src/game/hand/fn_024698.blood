@@ -1,0 +1,37 @@
+namespace game
+
+priv const PATROL_TILE_BASE: u16 = 0x60E2
+priv const HALF_WIDTH_024698: u16 = 8
+priv const BOX_TOP: u16 = 0
+priv const BOX_BOTTOM: u16 = 0x400
+priv const RESUME_STATE_024698: u8 = 0x18
+
+pub fn routine_40_set_patrol_bounds(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x024698)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.SCRIPT.write(mut m, object, ROUTINE_40_PATROL_SPRITE_SCRIPT)
+    object_slot.TILE_BASE.write(mut m, object, PATROL_TILE_BASE)
+    object_slot.FRAME.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    let x = read_word(mut m, object_slot.POSITION_X.of(object))
+    let left = x.wrapping_sub(HALF_WIDTH_024698)
+    m.cpu.d[0].set_word(left)
+    m.flags_sub(x, HALF_WIDTH_024698)
+    m.charge(168 + 112 + 112 + 112 + 84 + 28)
+
+    m.sync(0x0246B8)?
+
+    patrol_object.X_MIN.write(mut m, object, left)
+    let right = left.wrapping_add(2 * HALF_WIDTH_024698)
+    m.cpu.d[0].set_word(right)
+    patrol_object.X_MAX.write(mut m, object, right)
+    patrol_object.Y_MIN.write(mut m, object, BOX_TOP)
+    patrol_object.Y_MAX.write(mut m, object, BOX_BOTTOM)
+    state_timer_object.RESUME_STATE.write(mut m, object, RESUME_STATE_024698)
+    // X comes from the addi; the moves after it leave X alone.
+    m.flags_add(left, 2 * HALF_WIDTH_024698)
+    m.flags_move(RESUME_STATE_024698)
+    m.charge(84 + 56 + 84 + 112 + 112 + 112 + 112)
+    m.rts()
+}

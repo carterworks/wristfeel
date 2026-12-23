@@ -1,0 +1,82 @@
+namespace game
+
+priv const WAVE_ENABLED_BIT: u8 = 0x01
+priv const WAVE_TIMER_RELOAD: u16 = 3
+priv const LAST_WAVE_STEP: u16 = 0x17
+priv const LAST_RISING_STEP: i16 = 0x0B
+priv const WAVE_ROW_SHIFT: u8 = 5
+priv const PALETTE_LINE_BYTES_05C616: u32 = 0x20
+priv const PALETTE_LINE_COLOURS: u32 = 16
+
+pub fn palette_line1_wave_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05C616)?
+
+    let enabled = SCENE_FLAGS.read(mut m) & WAVE_ENABLED_BIT != 0
+    m.cpu.z.set(!enabled)
+    if !enabled {
+        m.charge(112 + 70 + 112)
+        return m.rts()
+    }
+    let timer = PALETTE_WAVE_TIMER.read(mut m)
+    let counted = timer.wrapping_sub(1)
+    PALETTE_WAVE_TIMER.write(mut m, counted)
+    m.flags_sub(timer, 1)
+    if counted.to_i16() >= 0 {
+        m.charge(112 + 56 + 112 + 70 + 112)
+        return m.rts()
+    }
+
+    PALETTE_WAVE_TIMER.write(mut m, WAVE_TIMER_RELOAD)
+    let previous = PALETTE_WAVE_STEP.read(mut m)
+    let step = previous.wrapping_add(1)
+    m.flags_add(previous, 1)
+    m.flags_cmp(step, LAST_WAVE_STEP)
+    m.charge(112 + 56 + 112 + 56 + 112 + 84 + 28 + 56)
+    if step.to_i16() <= LAST_WAVE_STEP.to_i16() {
+        m.charge(70)
+    } else {
+        step = 0
+        m.flags_move(0u16)
+        m.charge(56 + 56)
+    }
+    m.cpu.d[0].set_word(step)
+
+    m.sync(0x05C63A)?
+    PALETTE_WAVE_STEP.write(mut m, step)
+    m.charge(84 + 56)
+    let row = step
+    if step.to_i16() <= LAST_RISING_STEP {
+        m.charge(70)
+    } else {
+        m.cpu.d[1].set_long(LAST_WAVE_STEP.to_u32())
+        row = LAST_WAVE_STEP.wrapping_sub(step)
+        m.cpu.d[1].set_word(row)
+        m.charge(56 + 28 + 28 + 28)
+    }
+    let row_offset = row << WAVE_ROW_SHIFT.to_u16()
+    m.cpu.d[0].set_word(row_offset)
+    m.cpu.x.set(row >> (16 - WAVE_ROW_SHIFT).to_u16() & 1 != 0)
+    m.cpu.a[1].set_long(PALETTE_LINE1_WAVE_TABLE.wrapping_add(sign_extended(row_offset)))
+    // lea of an absolute short address sign-extends it, so a2 carries the high byte.
+    m.cpu.a[2].set_long(short_address(PALETTE_BUFFER + PALETTE_LINE_BYTES_05C616))
+    m.cpu.d[7].set_long(PALETTE_LINE_COLOURS - 1)
+    m.flags_move(PALETTE_LINE_COLOURS - 1)
+    m.charge(112 + 84 + 56 + 28)
+
+    while true {
+        m.sync(0x05C656)?
+        let colour = read_word(mut m, m.cpu.a[1].long())
+        m.cpu.a[1].advance(2)
+        write_word(mut m, m.cpu.a[2].long(), colour)
+        m.cpu.a[2].advance(2)
+        m.flags_move(colour)
+        let count = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(count)
+        if count == 0xFFFF {
+            m.charge(84 + 98 + 112)
+            break
+        }
+        m.charge(84 + 70)
+    }
+    m.rts()
+}

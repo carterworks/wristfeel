@@ -1,0 +1,38 @@
+namespace game
+
+priv const RIGHT_MARGIN_02BA50: u16 = 0x190
+priv const LEFT_MARGIN_02BA50: u16 = 0x50
+
+pub fn object_x_outside_camera_window(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02BA50)?
+
+    let x = read_word(mut m, object_slot.POSITION_X.of(m.cpu.a[0].long()))
+    m.cpu.d[1].set_word(x)
+
+    let camera = read_word(mut m, CAMERA_X.address)
+    let right_edge = camera.wrapping_add(RIGHT_MARGIN_02BA50)
+    // X survives from the addi that formed the edge: cmp and moveq leave X alone.
+    m.cpu.x.set(camera.to_u32() + RIGHT_MARGIN_02BA50.to_u32() > 0xFFFF)
+    m.charge(84 + 84 + 56 + 28)
+    let outside: bool = false
+    if x.to_i16() >= right_edge.to_i16() {
+        m.charge(70)
+        outside = true
+    } else {
+        camera = read_word(mut m, CAMERA_X.address)
+        let left_edge = camera.wrapping_sub(LEFT_MARGIN_02BA50)
+        m.cpu.x.set(camera >= LEFT_MARGIN_02BA50)
+        outside = x.to_i16() <= left_edge.to_i16()
+        m.charge(56 + 84 + 56 + 28)
+        if outside {
+            m.charge(70)
+        } else {
+            m.charge(56)
+        }
+    }
+
+    m.cpu.d[0].set_long(if outside { 1 } else { 0 })
+    m.flags_move(if outside { 1u32 } else { 0 })
+    m.charge(28 + 112)
+    m.rts()
+}

@@ -1,0 +1,11 @@
+namespace game
+
+pub fn decompressor_long_length_fetch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004C9E)?
+    let length = read_byte(mut m, m.cpu.a[0].long())
+    m.cpu.a[0].advance(1)
+    m.cpu.d[3].set_byte(length)
+    m.flags_move(length)
+    m.charge(56)
+    m.jump(code.DECOMPRESSOR_LONG_LENGTH_READ_DONE, 0x004C9E)
+}

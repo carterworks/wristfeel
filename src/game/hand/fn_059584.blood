@@ -1,0 +1,15 @@
+namespace game
+
+priv const NEXT_SPAWN_STATE_059584: u8 = 7
+
+pub fn story_text_show_at_work(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x059584)?
+
+    LEVEL_SPAWN_STATE.write(mut m, NEXT_SPAWN_STATE_059584)
+    LEVEL_SCENE_DISMISS_FLAG.write(mut m, 0)
+    m.flags_move(0u8)
+    m.cpu.a[4].set_long(STORY_AT_WORK_TEXT_DESCRIPTOR)
+
+    m.charge(112 + 112 + 56 + 70)
+    m.jump(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x059594)
+}

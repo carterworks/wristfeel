@@ -1,0 +1,439 @@
+/// Which controller is player 1's as controllers come and go, what each of its buttons and sticks does, and when it
+/// takes over from the keyboard. The lines that the game prints are read back from its error output.
+namespace window_test.controller
+
+priv const EDGE: i16 = 13107
+priv const LEAST: i16 = -32768
+priv const MOST: i16 = 32767
+priv const ONE: str = "Ristar Test Pad 1"
+priv const TWO: str = "Ristar Test Pad 2"
+priv const UP_LEFT: window_test.console.Port = window_test.console.Port { first: 0x3A, second: 0x32 }
+priv const UP_RIGHT: window_test.console.Port = window_test.console.Port { first: 0x36, second: 0x32 }
+priv const RIGHT_B: window_test.console.Port = window_test.console.Port { first: 0x27, second: 0x33 }
+
+priv const BUTTONS: [(str, i32, window_test.console.Port); 13] = [
+    ("dpad-up-is-UP", window.sdl.BUTTON_UP, window_test.console.UP),
+    ("dpad-down-is-DOWN", window.sdl.BUTTON_DOWN, window_test.console.DOWN),
+    ("dpad-left-is-LEFT", window.sdl.BUTTON_LEFT, window_test.console.LEFT),
+    ("dpad-right-is-RIGHT", window.sdl.BUTTON_RIGHT, window_test.console.RIGHT),
+    ("X-is-A", window.sdl.BUTTON_X, window_test.console.A),
+    ("A-is-B", window.sdl.BUTTON_A, window_test.console.B),
+    ("B-is-C", window.sdl.BUTTON_B, window_test.console.C),
+    ("Start-is-START", window.sdl.BUTTON_START, window_test.console.START),
+    ("Y-is-nothing", window.sdl.BUTTON_Y, window_test.console.IDLE),
+    ("Back-is-nothing", window.sdl.BUTTON_BACK, window_test.console.IDLE),
+    ("Guide-is-nothing", window.sdl.BUTTON_GUIDE, window_test.console.IDLE),
+    ("LeftShoulder-is-nothing", window.sdl.BUTTON_LEFT_SHOULDER, window_test.console.IDLE),
+    ("RightShoulder-is-nothing", window.sdl.BUTTON_RIGHT_SHOULDER, window_test.console.IDLE),
+]
+
+priv const STICKS: [(str, i32, i16, window_test.console.Port); 12] = [
+    ("left-x", window.sdl.LEFT_STICK_X, LEAST, window_test.console.LEFT),
+    ("left-x", window.sdl.LEFT_STICK_X, MOST, window_test.console.RIGHT),
+    ("left-y", window.sdl.LEFT_STICK_Y, LEAST, window_test.console.UP),
+    ("left-y", window.sdl.LEFT_STICK_Y, MOST, window_test.console.DOWN),
+    ("left-x in dead zone", window.sdl.LEFT_STICK_X, 1 - EDGE, window_test.console.IDLE),
+    ("left-x in dead zone", window.sdl.LEFT_STICK_X, EDGE - 1, window_test.console.IDLE),
+    ("left-y in dead zone", window.sdl.LEFT_STICK_Y, 1 - EDGE, window_test.console.IDLE),
+    ("left-y in dead zone", window.sdl.LEFT_STICK_Y, EDGE - 1, window_test.console.IDLE),
+    ("left-x at edge", window.sdl.LEFT_STICK_X, -EDGE, window_test.console.LEFT),
+    ("left-x at edge", window.sdl.LEFT_STICK_X, EDGE, window_test.console.RIGHT),
+    ("right-x, not mapped", window.sdl.RIGHT_STICK_X, LEAST, window_test.console.IDLE),
+    ("right-y, not mapped", window.sdl.RIGHT_STICK_Y, MOST, window_test.console.IDLE),
+]
+
+priv const GAME_KEYS: [window_test.keys.Key; 11] = [
+    window_test.keys.UP,
+    window_test.keys.DOWN,
+    window_test.keys.LEFT,
+    window_test.keys.RIGHT,
+    window_test.keys.A,
+    window_test.keys.Z,
+    window_test.keys.S,
+    window_test.keys.X,
+    window_test.keys.D,
+    window_test.keys.C,
+    window_test.keys.RETURN,
+]
+
+priv const PLUGGED: str = "hot-plug: "
+priv const NO_CONTROLLER: str = "no controller seen by SDL (keyboard only)"
+priv const SWITCHED: str = "ristar: controller in use, keyboard game keys ignored (--keyboard-too to keep both)\n"
+priv const STEAM_PROBLEM: str = "while Steam runs, its desktop layout may also type keys and open Steam's keyboard"
+priv const STEAM_REMEDY: str = "adding ./play to Steam as a non-Steam game stops that"
+
+layer Everything = {
+    native.Window, native.System, window_test.console.Running, window_test.keys.Library, window_test.pads.Library,
+    window.sdl.Library, std.sys.Fs,
+}
+
+struct Session {
+    cases: window_test.cases.Cases
+    error_log: str
+    read: u64
+}
+
+/// The game reads its input once a frame, and SDL can take one more to report a change.
+priv fn settle(mut m: game.Machine) needs { window_test.console.Running } { window_test.console.run_frames(mut m, 2) }
+
+priv fn Session.new_lines(mut session: Session) -> str needs { std.sys.Fs, native.System } {
+    let log = window_test.cases.text_in(session.error_log)
+    let lines = log[session.read..].clone()
+    session.read = log.len()
+    lines
+}
+
+priv fn Session.check_port(mut session: Session, mut m: game.Machine, name: str, wanted: window_test.console.Port)
+    needs { window_test.console.Running, native.System } {
+    let port = window_test.console.port_a(mut m)
+    session.cases.check(name, port == wanted, "port A ${port.text()}, expected ${wanted.text()}")
+}
+
+/// The line must be printed once since the last look, whatever else is.
+priv fn Session.check_line(mut session: Session, name: str, line: str) needs { std.sys.Fs, native.System } {
+    let lines = session.new_lines()
+    session.cases.check(name, lines.split(line).len() == 2, lines)
+}
+
+priv fn Session.check_player(mut session: Session, name: str, prefix: str, description: str)
+    needs { std.sys.Fs, native.System } {
+    session.check_line(name, "ristar: $prefix$description\n")
+}
+
+priv fn Session.check_no_line(mut session: Session, name: str, text: str) needs { std.sys.Fs, native.System } {
+    let lines = session.new_lines()
+    session.cases.check(name, !lines.contains(text), lines)
+}
+
+priv fn Session.check_press(
+    mut session: Session, mut m: game.Machine, name: str, pad: window_test.pads.Pad, button: i32,
+    wanted: window_test.console.Port
+) needs { window_test.console.Running, window_test.pads.Library, native.System } {
+    pad.press(button)
+    settle(mut m)
+    let pressed = window_test.console.port_a(mut m)
+    pad.release(button)
+    settle(mut m)
+    let released = window_test.console.port_a(mut m)
+    let is_right = pressed == wanted && released == window_test.console.IDLE
+    session.cases.check(name, is_right, "${pressed.text()}, then ${released.text()}")
+}
+
+priv fn Session.check_second_is_ignored(
+    mut session: Session, mut m: game.Machine, name: str, second: window_test.pads.Pad, button: i32
+) needs { window_test.console.Running, window_test.pads.Library, native.System } {
+    second.press(button)
+    settle(mut m)
+    let first_port = window_test.console.port_a(mut m)
+    let second_port = window_test.console.port_b(mut m)
+    let is_ignored = first_port == window_test.console.IDLE && second_port == window_test.console.IDLE
+    session.cases.check(name, is_ignored, "neither port reads the second controller")
+    second.release(button)
+    settle(mut m)
+}
+
+priv fn Session.check_key(
+    mut session: Session, mut m: game.Machine, name: str, key: window_test.keys.Key, wanted: window_test.console.Port
+) needs { window_test.console.Running, window_test.keys.Library, native.System } {
+    key.press()
+    settle(mut m)
+    session.check_port(mut m, name, wanted)
+    key.release()
+    settle(mut m)
+}
+
+priv fn open(mut m: game.Machine, keeps_keyboard: bool)
+    needs { native.Window, native.System, window_test.console.Running } {
+    window_test.console.open(mut m, keeps_keyboard)
+    settle(mut m)
+}
+
+priv fn player_1(name: str) -> str { "controller: $name (GameController mapping) is player 1" }
+
+priv fn plug_in_one() -> window_test.pads.Pad needs { window_test.pads.Library, native.System } {
+    window_test.pads.Pad.plug_in(c"Ristar Test Pad 1")
+}
+
+priv fn plug_in_two() -> window_test.pads.Pad needs { window_test.pads.Library, native.System } {
+    window_test.pads.Pad.plug_in(c"Ristar Test Pad 2")
+}
+
+priv fn two_at_start(mut m: game.Machine, mut session: Session) needs { Everything } {
+    window_test.pads.start_joysticks()
+    let one = plug_in_one()
+    let two = plug_in_two()
+    open(mut m, false)
+    session.check_player("start-two-pads-line", "", "${player_1(ONE)}; 1 more not used")
+    session.check_second_is_ignored(mut m, "start-two-pads-second-ignored", two, window.sdl.BUTTON_A)
+    let wanted = window_test.console.B
+    session.check_press(mut m, "start-two-pads-first-is-player-1", one, window.sdl.BUTTON_A, wanted)
+    one.close()
+    two.close()
+    native.Window.close(mut m)
+    window_test.pads.stop_joysticks()
+}
+
+priv fn joystick_only(mut m: game.Machine, mut session: Session) needs { Everything } {
+    window_test.pads.start_joysticks()
+    let stick = window_test.pads.Pad.plug_in_unmapped(c"Ristar Test Stick")
+    session.cases.check("joystick-only-has-no-mapping", !stick.has_mapping(), "")
+    open(mut m, false)
+    let what = "1 joystick(s) without a GameController mapping not used, first: Ristar Test Stick"
+    let line = "$NO_CONTROLLER; $what (SDL_GAMECONTROLLERCONFIG can map one)"
+    session.check_player("joystick-only-line", "", line)
+    for button in 0i32..12 { stick.press(button) }
+    stick.tilt(window.sdl.LEFT_STICK_X, LEAST)
+    stick.push_hat_up()
+    settle(mut m)
+    session.check_port(mut m, "joystick-only-not-used", window_test.console.IDLE)
+    stick.close()
+    native.Window.close(mut m)
+    window_test.pads.stop_joysticks()
+}
+
+priv fn every_button_and_stick(mut m: game.Machine, mut session: Session, pad: window_test.pads.Pad)
+    needs { Everything } {
+    for (name, button, wanted) in BUTTONS { session.check_press(mut m, "button-$name", pad, button, wanted) }
+    for (name, axis, place, wanted) in STICKS {
+        pad.tilt(axis, place)
+        settle(mut m)
+        let tilted = window_test.console.port_a(mut m)
+        pad.tilt(axis, 0)
+        settle(mut m)
+        let let_go = window_test.console.port_a(mut m)
+        let is_right = tilted == wanted && let_go == window_test.console.IDLE
+        session.cases.check("stick $name $place", is_right, "${tilted.text()}, then ${let_go.text()}")
+    }
+    for axis in [window.sdl.LEFT_STICK_X, window.sdl.LEFT_STICK_Y] { pad.tilt(axis, -20000) }
+    settle(mut m)
+    session.check_port(mut m, "stick diagonal up-left", UP_LEFT)
+    for axis in [window.sdl.LEFT_STICK_X, window.sdl.LEFT_STICK_Y] { pad.tilt(axis, 0) }
+    settle(mut m)
+}
+
+priv fn hot_plug(mut m: game.Machine, mut session: Session) needs { Everything } {
+    open(mut m, false)
+    session.check_player("start-none-line", "", NO_CONTROLLER)
+
+    let one = plug_in_one()
+    settle(mut m)
+    session.check_player("attach-after-start-line", PLUGGED, player_1(ONE))
+    every_button_and_stick(mut m, mut session, one)
+    let _ = session.new_lines()
+
+    one.press(window.sdl.BUTTON_A)
+    settle(mut m)
+    session.check_port(mut m, "held-before-detach", window_test.console.B)
+    one.unplug()
+    settle(mut m)
+    session.check_port(mut m, "detach-while-held-releases", window_test.console.IDLE)
+    session.check_player("detach-line", PLUGGED, NO_CONTROLLER)
+
+    one = plug_in_one()
+    settle(mut m)
+    session.check_player("reattach-line", PLUGGED, player_1(ONE))
+    session.check_press(mut m, "reattach-works", one, window.sdl.BUTTON_START, window_test.console.START)
+
+    let two = plug_in_two()
+    settle(mut m)
+    session.check_player("second-pad-line", PLUGGED, "${player_1(ONE)}; 1 more not used")
+    session.check_second_is_ignored(mut m, "second-pad-ignored", two, window.sdl.BUTTON_X)
+    session.check_press(mut m, "first-pad-still-player-1", one, window.sdl.BUTTON_X, window_test.console.A)
+
+    one.unplug()
+    settle(mut m)
+    session.check_player("second-takes-over-line", PLUGGED, player_1(TWO))
+    session.check_press(mut m, "second-pad-now-player-1", two, window.sdl.BUTTON_B, window_test.console.C)
+
+    window_test.keys.RIGHT.press()
+    two.press(window.sdl.BUTTON_UP)
+    settle(mut m)
+    session.check_port(mut m, "keyboard-ignored-next-to-pad", window_test.console.UP)
+    two.release(window.sdl.BUTTON_UP)
+    window_test.keys.RIGHT.release()
+    settle(mut m)
+
+    two.unplug()
+    settle(mut m)
+    session.check_player("last-detach-line", PLUGGED, NO_CONTROLLER)
+    native.Window.close(mut m)
+}
+
+priv fn before_the_switch(mut m: game.Machine, mut session: Session, pad: window_test.pads.Pad) needs { Everything } {
+    let start = window_test.console.START
+    session.check_key(mut m, "keyboard-works-with-an-idle-pad", window_test.keys.RETURN, start)
+    let sticks: [(i32, i16); 4] = [
+        (window.sdl.LEFT_STICK_X, EDGE - 1),
+        (window.sdl.LEFT_STICK_Y, 1 - EDGE),
+        (window.sdl.RIGHT_STICK_X, 1 - EDGE),
+        (window.sdl.RIGHT_STICK_Y, EDGE - 1),
+    ]
+    for (axis, place) in sticks { pad.tilt(axis, place) }
+    window_test.console.run_frames(mut m, 4)
+    window_test.keys.RIGHT.press()
+    settle(mut m)
+    session.check_port(mut m, "stick-noise-keeps-keyboard", window_test.console.RIGHT)
+    session.check_no_line("stick-noise-prints-nothing", SWITCHED)
+    for (axis, _) in sticks { pad.tilt(axis, 0) }
+
+    pad.press(window.sdl.BUTTON_A)
+    settle(mut m)
+    session.check_line("first-pad-input-prints-switch-line", SWITCHED)
+    session.check_port(mut m, "key-held-across-switch-is-released", window_test.console.B)
+    pad.release(window.sdl.BUTTON_A)
+    settle(mut m)
+    window_test.keys.RIGHT.release()
+    settle(mut m)
+    session.check_port(mut m, "released-key-stays-released", window_test.console.IDLE)
+}
+
+priv fn after_the_switch(mut m: game.Machine, mut session: Session, pad: window_test.pads.Pad) needs { Everything } {
+    for index in 0u32..11 {
+        let name = "key-$index-ignored-after-switch"
+        session.check_key(mut m, name, GAME_KEYS[index], window_test.console.IDLE)
+    }
+    window_test.keys.RETURN.press()
+    settle(mut m)
+    let has_start = native.Window.buttons(mut m, 0) & platform.buttons.START != 0
+    session.cases.check("return-does-not-pause-after-switch", !has_start, "in the pad state")
+    session.check_port(mut m, "return-not-on-the-port-after-switch", window_test.console.IDLE)
+    window_test.keys.RETURN.release()
+    settle(mut m)
+
+    let start = window_test.console.START
+    session.check_press(mut m, "pad-still-works-after-switch", pad, window.sdl.BUTTON_START, start)
+    pad.tilt(window.sdl.LEFT_STICK_X, MOST)
+    settle(mut m)
+    pad.tilt(window.sdl.LEFT_STICK_X, 0)
+    settle(mut m)
+    session.check_no_line("switch-line-printed-once", SWITCHED)
+}
+
+priv fn is_fullscreen(m: game.Machine) -> bool needs { window.sdl.Library } {
+    let screen = std.hot.with_box<window.Open, window.sdl.Screen>(m.window) { open => open.screen }
+    screen.is_fullscreen()
+}
+
+priv fn Session.check_fullscreen(mut session: Session, m: game.Machine, name: str, wanted: bool)
+    needs { window.sdl.Library, native.System } {
+    let is_full = is_fullscreen(m)
+    session.cases.check(name, is_full == wanted, "fullscreen: $is_full")
+}
+
+priv fn window_keys_after_the_switch(mut m: game.Machine, mut session: Session) needs { Everything } {
+    session.check_fullscreen(m, "not-fullscreen-at-first", false)
+    window_test.keys.F11.press()
+    settle(mut m)
+    window_test.keys.F11.release()
+    settle(mut m)
+    session.check_fullscreen(m, "f11-still-works-after-switch", true)
+    window_test.keys.RETURN.press_with(window_test.keys.LEFT_ALT)
+    settle(mut m)
+    session.check_port(mut m, "alt-return-presses-nothing", window_test.console.IDLE)
+    window_test.keys.RETURN.release()
+    settle(mut m)
+    session.check_fullscreen(m, "alt-return-still-works-after-switch", false)
+}
+
+priv fn controller_takes_over(mut m: game.Machine, mut session: Session) needs { Everything } {
+    let right = window_test.console.RIGHT
+    open(mut m, false)
+    session.check_key(mut m, "keyboard-works-before-any-pad", window_test.keys.RIGHT, right)
+    let pad = plug_in_one()
+    settle(mut m)
+    let _ = session.new_lines()
+    before_the_switch(mut m, mut session, pad)
+    after_the_switch(mut m, mut session, pad)
+    window_keys_after_the_switch(mut m, mut session)
+    pad.unplug()
+    settle(mut m)
+    let idle = window_test.console.IDLE
+    session.check_key(mut m, "keyboard-stays-ignored-after-unplug", window_test.keys.RIGHT, idle)
+
+    window_test.keys.Q.press_with(window_test.keys.LEFT_CONTROL)
+    let _ = native.Window.buttons(mut m, 0)
+    let reason = native.Window.quit_reason(mut m) ?? "none"
+    session.cases.check("ctrl-q-still-works-after-switch", reason == "Ctrl+Q", reason)
+    native.Window.close(mut m)
+
+    open(mut m, false)
+    session.check_key(mut m, "next-session-starts-with-keyboard", window_test.keys.RIGHT, right)
+    native.Window.close(mut m)
+}
+
+priv fn keyboard_too(mut m: game.Machine, mut session: Session) needs { Everything } {
+    open(mut m, true)
+    let pad = plug_in_one()
+    settle(mut m)
+    let _ = session.new_lines()
+    window_test.keys.RIGHT.press()
+    pad.press(window.sdl.BUTTON_UP)
+    settle(mut m)
+    session.check_port(mut m, "keyboard-too-right-with-pad-up", UP_RIGHT)
+    pad.release(window.sdl.BUTTON_UP)
+    settle(mut m)
+    pad.press(window.sdl.BUTTON_A)
+    settle(mut m)
+    session.check_port(mut m, "keyboard-too-right-with-pad-a", RIGHT_B)
+    pad.release(window.sdl.BUTTON_A)
+    window_test.keys.RIGHT.release()
+    settle(mut m)
+    session.check_no_line("keyboard-too-prints-no-switch-line", SWITCHED)
+    let start = window_test.console.START
+    session.check_key(mut m, "keyboard-too-return-still-start", window_test.keys.RETURN, start)
+    pad.unplug()
+    settle(mut m)
+    native.Window.close(mut m)
+}
+
+priv fn steam_advice(name: str) -> str { "ristar: $name: $STEAM_PROBLEM; $STEAM_REMEDY\n" }
+
+/// Every start of SDL takes seconds where the real devices are hidden, so all but the first case share one.
+priv fn steam_controller(mut m: game.Machine, mut session: Session) needs { Everything } {
+    window_test.pads.start_joysticks()
+    let pad = window_test.pads.Pad.plug_in(c"Steam Controller")
+    open(mut m, false)
+    session.check_line("steam-controller-line-at-start", steam_advice("Steam Controller"))
+    pad.close()
+    native.Window.close(mut m)
+    window_test.pads.stop_joysticks()
+
+    open(mut m, false)
+    let _ = session.new_lines()
+    pad = window_test.pads.Pad.plug_in(c"Steam Virtual Gamepad")
+    settle(mut m)
+    session.check_no_line("steam-virtual-gamepad-no-line", "desktop layout")
+    pad.unplug()
+    settle(mut m)
+    pad = plug_in_one()
+    settle(mut m)
+    session.check_no_line("other-pad-no-steam-line", "desktop layout")
+    pad.unplug()
+    settle(mut m)
+    pad = window_test.pads.Pad.plug_in(c"Steam Deck")
+    settle(mut m)
+    session.check_line("steam-deck-line-on-hot-plug", steam_advice("Steam Deck"))
+    pad.unplug()
+    settle(mut m)
+    pad = window_test.pads.Pad.plug_in(c"Steam Deck")
+    settle(mut m)
+    session.check_no_line("steam-line-once-per-session", "desktop layout")
+    pad.unplug()
+    settle(mut m)
+    native.Window.close(mut m)
+}
+
+pub fn check(mut m: game.Machine, error_log: str) -> i32 needs { Everything } {
+    window_test.pads.start_joysticks()
+    let real = window.sdl.Library.joystick_count()
+    window_test.pads.stop_joysticks()
+    if real != 0 { window_test.cases.stop("SDL sees $real real joystick(s), which a test must never reach") }
+    let session = Session { cases: window_test.cases.Cases {}, error_log: error_log.clone(), read: 0 }
+    two_at_start(mut m, mut session)
+    joystick_only(mut m, mut session)
+    hot_plug(mut m, mut session)
+    controller_takes_over(mut m, mut session)
+    keyboard_too(mut m, mut session)
+    steam_controller(mut m, mut session)
+    session.cases.finish()
+}

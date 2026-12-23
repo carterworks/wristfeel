@@ -1,0 +1,193 @@
+/// A headless Chromium with one page, driven through the pipes of its DevTools protocol.
+namespace dev.browser
+
+const ANSWER_NS: u64 = 30_000_000_000
+const POLL_MS: i64 = 100
+const FLAGS: str = "--headless --no-sandbox --disable-gpu --disable-dev-shm-usage --hide-scrollbars --no-first-run --no-default-browser-check --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --window-size=1280,900 --remote-debugging-pipe"
+// Chromium reads its commands from file 3 and answers on file 4.
+const START: str = r#"log=$1; shift; exec "$@" 3<&0 4>&1 <&- >"$log" 2>&1"#
+
+pub linear struct Browser {
+    child: std.sys.IoChild
+    received: std.bytes.Bytes
+    calls: u64
+    session: str
+    /// What the page wrote to its console.
+    said: Vec<str>
+}
+
+/// `directory` keeps what the browser saves, and its log.
+pub fn open(directory: str) -> Browser needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { dev.Failure } {
+    dev.system.fresh_directory(directory)?
+    let place = std.sys.Fs.resolve(directory) catch { error => fail dev.system.failed(error) }
+    let command = std.sys.command("sh")
+    command.args = ["-c", START, "sh", "$place/chromium.log", "chromium"]
+    command.args.append_cloned(dev.system.words(FLAGS))
+    command.args.append_cloned(["--user-data-dir=$place/profile", "about:blank"])
+    let options = std.sys.SpawnOptions {
+        stdin: .Pipe, stdout: .Capture, stderr: .Inherit, own_group: true, reset_sigpipe: true
+    }
+    let child = std.sys.spawn_io(command, options) catch { error => fail dev.system.failed(error) }
+    let browser = Browser { child: move child, received: std.bytes.Bytes.new(), calls: 0, session: "", said: [] }
+    let started = try start(mut browser)
+    if started is .Err(failure) {
+        let copy = failure.clone()
+        browser.close()
+        fail copy
+    }
+    move browser
+}
+
+priv fn start(mut browser: Browser) needs { std.sys.Clock } fails { dev.Failure } {
+    let page = text_of(browser.call("Target.createTarget", r#"{"url":"about:blank"}"#)?, "targetId")
+    let answer = browser.call("Target.attachToTarget", "{\"targetId\":${std.json.encode(page)},\"flatten\":true}")?
+    browser.session = text_of(answer, "sessionId")
+    let _ = browser.call("Page.enable", "{}")?
+    let _ = browser.call("Runtime.enable", "{}")?
+    let _ = browser.call(
+        "Emulation.setDeviceMetricsOverride",
+        r#"{"width":1280,"height":900,"deviceScaleFactor":1,"mobile":false}"#,
+    )?
+}
+
+pub fn Browser.close(move browser: Browser) needs { std.sys.Process } {
+    let Browser { child, received: _, calls: _, session: _, said: _ } = move browser
+    std.sys.IoChild.abort(move child)
+}
+
+pub fn text_of(answer: std.json.Value, key: str) -> str {
+    let .Some(value) = answer.get_view(key) else { return "" }
+    value.as_str() ?? ""
+}
+
+/// The next message, up to the zero that ends it.
+priv fn Browser.message(mut browser: Browser, deadline: u64) -> std.json.Value needs { std.sys.Clock } fails { dev.Failure } {
+    while true {
+        let bytes: [u8] = browser.received.view_of()
+        let end: u64 = 0
+        while end < bytes.len() && bytes[end] != 0 { end += 1 }
+        if end < bytes.len() {
+            let message = std.json.Value.parse_bytes(bytes[..end]) catch {
+                bad => fail dev.Failure { message: "Chromium: ${bad.format()}" }
+            }
+            let rest = std.bytes.Bytes.new()
+            rest.push_bytes(bytes[end + 1..])
+            browser.received = move rest
+            return message
+        }
+        let now = std.sys.Clock.now()
+        if now >= deadline { fail dev.Failure { message: "no answer from Chromium" } }
+        let count = browser.child.read_stdout_within(mut browser.received, deadline - now) catch {
+            error => fail dev.system.failed(error)
+        }
+        if count == 0 { fail dev.Failure { message: "Chromium ended; its log is beside its profile" } }
+    }
+    fail dev.Failure { message: "" }
+}
+
+/// Runs one command of the protocol. `parameters` is a JSON object.
+pub fn Browser.call(mut browser: Browser, method: str, parameters: str) -> std.json.Value
+    needs { std.sys.Clock } fails { dev.Failure } {
+    browser.calls += 1
+    let call = browser.calls
+    let session = if browser.session.is_empty() { "" } else { "\"sessionId\":${std.json.encode(browser.session)}," }
+    let text = "{\"id\":$call,$session\"method\":\"$method\",\"params\":$parameters}\0"
+    browser.child.write_all(text) catch { error => fail dev.system.failed(error) }
+    let deadline = std.sys.Clock.now() + ANSWER_NS
+    while true {
+        let message = browser.message(deadline)?
+        if message.get_view("id") is .Some(id) {
+            if id.as_u64() != .Some(call) { continue }
+            if message.get_view("error") is .Some(error) {
+                fail dev.Failure { message: "$method: ${text_of(error, "message")}" }
+            }
+            let .Some(result) = message.get_view("result") else { break }
+            return result.to_owned()
+        }
+        browser.listen(message)
+    }
+    fail dev.Failure { message: "$method: an answer without a result" }
+}
+
+priv fn Browser.listen(mut browser: Browser, message: std.json.Value) {
+    if text_of(message, "method") != "Runtime.consoleAPICalled" { return }
+    let .Some(event) = message.get_view("params") else { return }
+    let .Some(arguments) = event.get_view("args") else { return }
+    let words: Vec<str> = []
+    for place in 0..arguments.len() {
+        let .Some(argument) = arguments.at_view(place) else { continue }
+        words.push(text_of(argument, if argument.get_view("value").is_some() { "value" } else { "description" }))
+    }
+    browser.said.push(std.text.join(words, " "))
+}
+
+/// The value of an expression, or of the promise that it is.
+pub fn Browser.evaluate(mut browser: Browser, expression: str) -> std.json.Value
+    needs { std.sys.Clock } fails { dev.Failure } {
+    let answer = browser.call(
+        "Runtime.evaluate",
+        "{\"expression\":${std.json.encode(expression)},\"returnByValue\":true,\"awaitPromise\":true}",
+    )?
+    if answer.get_view("exceptionDetails") is .Some(details) {
+        let what = if details.get_view("exception") is .Some(exception) { text_of(exception, "description") } else { "" }
+        fail dev.Failure { message: "$expression: $what" }
+    }
+    let .Some(result) = answer.get_view("result") else { return .Null }
+    let .Some(value) = result.get_view("value") else { return .Null }
+    value.to_owned()
+}
+
+pub fn Browser.holds(mut browser: Browser, condition: str) -> bool needs { std.sys.Clock } fails { dev.Failure } {
+    browser.evaluate("!!($condition)")?.as_bool() ?? false
+}
+
+/// Waits until a condition of the page holds. While a page loads, asking may fail.
+pub fn Browser.wait_for(mut browser: Browser, what: str, condition: str, seconds: u64)
+    needs { std.sys.Clock } fails { dev.Failure } {
+    let deadline = std.sys.Clock.now() + seconds * 1_000_000_000
+    let problem = ""
+    while std.sys.Clock.now() < deadline {
+        let held = try browser.holds(condition)
+        problem = match held {
+            .Ok(holds) => {
+                if holds { return }
+                ""
+            }
+            .Err(failure) => ": ${failure.message}"
+        }
+        std.sys.Clock.sleep(std.time.millis(POLL_MS))
+    }
+    fail dev.Failure { message: "timeout waiting for $what$problem" }
+}
+
+pub fn Browser.go(mut browser: Browser, url: str) needs { std.sys.Clock } fails { dev.Failure } {
+    let _ = browser.evaluate("window.__stale = true; location.href = ${std.json.encode(url)}; 0")?
+    browser.wait_for("the page", "!window.__stale", 20)?
+}
+
+/// `kind` is keyDown, rawKeyDown or keyUp. `code` is that of the browser, as in KeyboardEvent.code.
+pub fn Browser.key(mut browser: Browser, kind: str, code: str, number: u32) needs { std.sys.Clock } fails { dev.Failure } {
+    let _ = browser.call(
+        "Input.dispatchKeyEvent",
+        "{\"type\":\"$kind\",\"key\":\"$code\",\"code\":\"$code\",\"windowsVirtualKeyCode\":$number,\"nativeVirtualKeyCode\":$number}",
+    )?
+}
+
+pub fn Browser.choose_file(mut browser: Browser, selector: str, file: str) needs { std.sys.Clock, std.sys.Fs } fails { dev.Failure } {
+    let path = std.sys.Fs.resolve(file) catch { error => fail dev.system.failed(error) }
+    let element = browser.call("Runtime.evaluate", "{\"expression\":\"document.querySelector('$selector')\"}")?
+    let .Some(found) = element.get_view("result") else { fail dev.Failure { message: "no $selector" } }
+    let object = std.json.encode(text_of(found, "objectId"))
+    let _ = browser.call("DOM.setFileInputFiles", "{\"objectId\":$object,\"files\":[${std.json.encode(path)}]}")?
+}
+
+/// A picture of the page, or of the part that `clip` names: a JSON object, or nothing for all of it.
+pub fn Browser.picture(mut browser: Browser, clip: str, file: str) needs { std.sys.Clock, std.sys.Fs } fails { dev.Failure } {
+    let part = if clip.is_empty() { "" } else { ",\"clip\":$clip" }
+    let answer = browser.call("Page.captureScreenshot", "{\"format\":\"png\"$part}")?
+    let bytes: buf<u8> = std.buf.new()
+    let count = std.enc.base64_decode(text_of(answer, "data"), std.enc.Base64.Standard, mut bytes) catch {
+        std.Malformed { .. } => fail dev.Failure { message: "$file: Chromium sent no picture" }
+    }
+    std.sys.Fs.write_atomic(file, bytes.view_of()[..count]) catch { error => fail dev.system.failed(error) }
+}

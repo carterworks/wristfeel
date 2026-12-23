@@ -1,0 +1,56 @@
+/// The game in a window that waits for no clock. It types a movie at itself, or checks its input instead of playing.
+namespace window_test
+
+extern service Checks {
+    @c_symbol("window_test_buttons")
+    fn buttons() -> std.ffi.CFn<fn(mut game.Machine, i32)>;
+    @c_symbol("window_test_controller")
+    fn controller() -> std.ffi.CFn<fn(mut game.Machine, i32)>;
+}
+
+/// The real window, except that the time between two frames goes to the typist.
+layer Unpaced: native.Window needs { native.Window, std.sys.Env, std.sys.Fs, native.System, keys.Library } {
+    fn wait_for_next_frame(mut m: game.Machine) { typist.type_for_frame(m.frames_done + 1) }
+    ..
+}
+
+/// What the console's calls below run with, besides the window.
+layer Desktop = { std.sys.Host, native.C, window.C, keys.Library, pads.Library, console.Running }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, native.C, window.C } { window.answer_if_requested() }
+    provide { std.sys.Host, native.Console, native.Symbols, platform.ForTheGame, Checks } {
+        native.offer_to_game()
+        let words = std.os.args()
+        let work = native.Symbols.power_on()
+        if words.len() == 1 && words[0] == "buttons" { work = Checks.buttons() }
+        if words.len() == 2 && words[0] == "controller" { work = Checks.controller() }
+        native.Console.use_machine(work, 0)
+    }
+    0
+}
+
+@c_fn("host_power_on")
+pub fn power_on(mut m: game.Machine, _number: i32) {
+    provide { Desktop, window.Sdl, Unpaced } { native.play(mut m) }
+}
+
+@c_fn("host_buttons")
+pub fn buttons(mut m: game.Machine, player: u32) -> u32 {
+    provide { Desktop, window.Sdl, Unpaced } { native.buttons(mut m, player) }
+}
+
+@c_fn("host_finish_frame")
+pub fn finish_frame(mut m: game.Machine) {
+    provide { Desktop, window.Sdl, Unpaced } { native.finish_frame(mut m) }
+}
+
+@c_fn("window_test_buttons")
+pub fn on_buttons(mut m: game.Machine, _number: i32) {
+    provide { Desktop, window.Sdl } { native.System.exit(keyboard.check(mut m)) }
+}
+
+@c_fn("window_test_controller")
+pub fn on_controller(mut m: game.Machine, _number: i32) {
+    provide { Desktop, window.Sdl } { native.System.exit(controller.check(mut m, std.os.args()[1])) }
+}

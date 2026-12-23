@@ -1,0 +1,104 @@
+namespace game
+
+priv const NEAR_SPAWN_INDEX_LIMIT: u8 = 1
+priv const PARALLAX_MASK: u16 = 0x1FFF
+priv const NEAR_DIVISOR: u32 = 5
+priv const FAR_SHIFT: u16 = 2
+priv const FAR_CAMERA_MARGIN: u16 = 0x40
+priv const WRAP_STEP: u16 = 0x200
+priv const CAMERA_Y_SHIFT_NTSC: u8 = 5
+priv const CAMERA_Y_SHIFT_PAL: u8 = 6
+
+priv fn add_wrap_unless_camera_left(mut m: Machine, x: u16, camera_edge: u16) -> u16 {
+    if camera_edge.to_i16() < x.to_i16() {
+        m.flags_cmp(camera_edge, x)
+        m.charge(70)
+        return x
+    }
+    let wrapped = x.wrapping_add(WRAP_STEP)
+    m.flags_add(x, WRAP_STEP)
+    m.charge(56 + 56)
+    wrapped
+}
+
+pub fn routine_22c_add_parallax(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04A934)?
+    let object = m.cpu.a[0].long()
+    let view_x = read_word(mut m, CAMERA_X.address)
+    m.cpu.d[1].set_word(view_x)
+    let spawn_index = routine_22c_object.SPAWN_INDEX.read(mut m, object)
+    m.charge(84 + 112)
+
+    if spawn_index.to_i8() <= NEAR_SPAWN_INDEX_LIMIT.to_i8() {
+        m.flags_cmp(spawn_index, NEAR_SPAWN_INDEX_LIMIT)
+        m.charge(56)
+        m.sync(0x04A940)?
+
+        let masked = m.cpu.d[1].word() & PARALLAX_MASK
+        let dividend = m.cpu.d[0].long() & 0xFFFF_0000 | masked.to_u32()
+        m.cpu.d[0].set_long(dividend)
+        m.flags_move(masked)
+        let divide = divu_cycles(dividend, NEAR_DIVISOR.to_u16())
+        let quotient = dividend / NEAR_DIVISOR
+        if quotient <= 0xFFFF {
+            m.cpu.d[0].set_long(quotient | (dividend % NEAR_DIVISOR) << 16)
+            m.flags_move(quotient.to_u16())
+            m.refresh_skip(28 + 56 + 7 * divide)
+        } else {
+            m.cpu.v.set(true)
+        }
+        m.charge(28 + 56 + 28 + 7 * divide)
+        m.sync(0x04A94A)?
+
+        object = m.cpu.a[0].long()
+        let lag = m.cpu.d[0].word()
+        let start = m.cpu.d[1].word()
+        let lagged = start.wrapping_sub(lag)
+        let object_x = read_word(mut m, object_slot.POSITION_X.of(object))
+        let x = lagged.wrapping_add(object_x)
+        // add.w is the last instruction that sets X unless the wrap step follows
+        m.cpu.x.set((lagged.to_u32() + object_x.to_u32()) >> 16 != 0)
+        let edge = read_word(mut m, CAMERA_X.address)
+        m.cpu.d[0].set_word(edge)
+        let wrapped = add_wrap_unless_camera_left(mut m, x, edge)
+        m.cpu.d[1].set_word(wrapped)
+        m.charge(28 + 84 + 84 + 28)
+        if wrapped != x {
+            m.charge(70)
+        }
+    } else {
+        let lag = (view_x & PARALLAX_MASK) >> FAR_SHIFT
+        let lagged = view_x.wrapping_sub(lag)
+        let x = lagged.wrapping_add(read_word(mut m, object_slot.POSITION_X.of(object)))
+        let view_edge = read_word(mut m, CAMERA_X.address)
+        let edge = view_edge.wrapping_sub(FAR_CAMERA_MARGIN)
+        // subi is the last instruction that sets X unless the wrap step follows
+        m.cpu.x.set(view_edge < FAR_CAMERA_MARGIN)
+        m.cpu.d[0].set_word(edge)
+        let wrapped = add_wrap_unless_camera_left(mut m, x, edge)
+        m.cpu.d[1].set_word(wrapped)
+        m.charge(70 + 28 + 56 + 70 + 28 + 84 + 84 + 56 + 28)
+    }
+    m.sync(0x04A97E)?
+
+    let view_y = read_word(mut m, CAMERA_Y.address)
+    m.charge(84 + 28 + 84)
+    let shift = if IS_PAL.read(mut m) != 0 {
+        m.charge(56 + 126 + 70)
+        CAMERA_Y_SHIFT_PAL
+    } else {
+        m.charge(70 + 112)
+        CAMERA_Y_SHIFT_NTSC
+    }
+    let lag_y = view_y >> shift.to_u16()
+    let offset_y = view_y.wrapping_sub(lag_y)
+    m.cpu.d[0].set_word(lag_y)
+    m.cpu.d[2].set_word(offset_y)
+    write_word(mut m, object_slot.POSITION_X.of(m.cpu.a[0].long()), m.cpu.d[1].word())
+    let y = read_word(mut m, object_slot.POSITION_Y.of(m.cpu.a[0].long()))
+    let moved_y = y.wrapping_add(offset_y)
+    write_word(mut m, object_slot.POSITION_Y.of(m.cpu.a[0].long()), moved_y)
+    m.flags_add(y, offset_y)
+    m.charge(28 + 84 + 112 + 112)
+    m.rts()
+}

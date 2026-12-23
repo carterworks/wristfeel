@@ -1,0 +1,15 @@
+namespace game
+
+pub fn scene_view_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01456C)?
+
+    let scene = SCENE_ID.read(mut m).to_u16()
+    let doubled = scene + scene
+    let entry_offset = (doubled + doubled).to_u32()
+    m.cpu.d[0].set_long(entry_offset)
+    m.flags_add(doubled, doubled)
+
+    let target = 0x01457A + entry_offset
+    m.charge(28 + 84 + 28 + 28 + 98)
+    m.jump(target, 0x014576)
+}

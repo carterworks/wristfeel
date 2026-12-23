@@ -1,0 +1,12 @@
+namespace game
+
+pub fn level_bytecode_continue(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0557B2)?
+
+    let script = m.cpu.a[2].long()
+    script_object.SCRIPT_CURSOR.write(mut m, m.cpu.a[0].long(), script)
+    m.flags_move(script)
+
+    m.charge(112 + 70)
+    m.jump(code.LEVEL_BYTECODE_RUN, 0x0557B6)
+}

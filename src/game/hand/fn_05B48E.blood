@@ -1,0 +1,50 @@
+namespace game
+
+priv const SCENES_PER_GROUP_05B48E: u8 = 3
+
+/// divu for a quotient that fits in 16 bits: 16 cycles of setup, then each of the 15 quotient steps
+/// costs 4 when the remainder's top bit is set, else 8, or 6 when that step subtracts.
+priv fn divide_cycles(dividend: u32, divisor: u8) -> i32 {
+    let high = divisor.to_u32() << 16
+    let remainder = dividend
+    let cycles: i32 = 16
+    for _ in 0..15 {
+        if remainder & 0x8000_0000 != 0 {
+            remainder = (remainder << 1).wrapping_sub(high)
+            cycles += 4
+        } else {
+            remainder <<= 1
+            cycles += 8
+            if remainder >= high {
+                remainder = remainder.wrapping_sub(high)
+                cycles -= 2
+            }
+        }
+    }
+    cycles
+}
+
+pub fn scene_group_velocity_y_lookup(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B48E)?
+    m.charge(70)
+    m.sync(0x05B538)?
+
+    let scene = SCENE_LOADED_ID.read(mut m)
+    let group = (scene / SCENES_PER_GROUP_05B48E).to_u16()
+    m.cpu.d[0].set_long(group.to_u32() | (scene % SCENES_PER_GROUP_05B48E).to_u32() << 16)
+    m.flags_move(group)
+    let divide = divide_cycles(scene.to_u32(), SCENES_PER_GROUP_05B48E).to_i64()
+    m.refresh_skip(112 + 7 * divide)
+    m.charge(112 + 28 + 7 * divide)
+    m.sync(0x05B542)?
+
+    let row_offset = m.cpu.d[0].word().wrapping_sub(1).wrapping_mul(2)
+    // X comes from the add.w doubling group - 1, which carries only when group was 0.
+    m.cpu.x.set(m.cpu.d[0].word() == 0)
+    m.cpu.d[0].set_word(row_offset)
+    let velocity_y = read_word(mut m, SCENE_GROUP_VELOCITY_Y_TABLE.wrapping_add(sign_extended(row_offset)))
+    m.cpu.d[4].set_long(velocity_y.to_u32())
+    m.flags_move(velocity_y)
+    m.charge(28 + 28 + 28 + 98 + 112)
+    m.rts()
+}

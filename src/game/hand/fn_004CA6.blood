@@ -1,0 +1,7 @@
+namespace game
+
+pub fn decompressor_finish_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004CA6)?
+    m.charge(84)
+    m.jump(code.DECOMPRESSOR_WAIT_STUB, 0x004CA6)
+}

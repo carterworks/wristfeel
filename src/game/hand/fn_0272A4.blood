@@ -1,0 +1,18 @@
+namespace game
+
+pub fn surface_object_stand_on_moving_y(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0272A4)?
+
+    let object = m.cpu.a[0].long()
+    let line_y = SCENE_3_MOVING_Y.read(mut m)
+    write_word(mut m, object_slot.POSITION_Y.of(object), line_y)
+    let bottom_offset = surface_object.BOTTOM_OFFSET.read(mut m, object)
+    let negated_offset = negated(bottom_offset.to_u16())
+    let standing_y = line_y.wrapping_add(negated_offset)
+    write_word(mut m, object_slot.POSITION_Y.of(object), standing_y)
+
+    m.cpu.d[1].set_long(negated_offset.to_u32())
+    m.flags_add(line_y, negated_offset)
+    m.charge(140 + 28 + 84 + 28 + 112 + 112)
+    m.rts()
+}

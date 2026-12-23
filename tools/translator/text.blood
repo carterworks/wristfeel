@@ -1,0 +1,52 @@
+namespace translator
+
+@derive(Eq)
+pub struct Error { pub message: str }
+
+impl std.Show for Error {
+    fn show(error: Self, mut out: str) { out.push(error.message) }
+}
+
+/// Uppercase, with at least `width` digits.
+pub fn hex(value: i64, width: u64) -> str { value.to_u64().fmt_hex(width) }
+
+priv fn std.u64.fmt_hex(value: u64, width: u64) -> str { std.text.fmt_hex_u64_upper(value, width) }
+
+pub fn hex06(value: i64) -> str { hex(value, 6) }
+
+pub fn parse_hex(text: str) -> i64 fails { Error } {
+    let value: u64 = 0
+    for digit in std.bytes.of_str(text) {
+        let .Some(nibble) = std.enc.hex_nibble(digit) else { fail not_hexadecimal(text) }
+        if value >> 59 != 0 { fail not_hexadecimal(text) }
+        value = value << 4 | nibble.to_u64()
+    }
+    if text.is_empty() { fail not_hexadecimal(text) }
+    value.to_i64()
+}
+
+priv fn not_hexadecimal(text: str) -> Error { Error { message: "'$text' is not hexadecimal" } }
+
+pub fn parse_decimal(text: str) -> i64 fails { Error } {
+    std.num.parse_i64(text) catch { _ => fail Error { message: "'$text' is not decimal" } }
+}
+
+/// A line of a database file and its number.
+pub struct Line {
+    pub number: u64
+    pub text: view str
+}
+
+/// The lines of a database file, without blank lines and `#` comments.
+pub fn content_lines(text: str) -> Vec<Line> {
+    let found: Vec<Line> = []
+    let number: u64 = 0
+    for line in text.lines_views() {
+        number += 1
+        let content: view str = line.trim_view()
+        if !content.is_empty() && !content.starts_with("#") { found.push(Line { number, text: content }) }
+    }
+    found
+}
+
+pub fn sha1_hex(data: [u8]) -> str { std.text.to_hex(std.crypto.sha1(data).to_vec()) }

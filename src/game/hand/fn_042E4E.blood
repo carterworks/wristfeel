@@ -1,0 +1,22 @@
+namespace game
+
+priv const FRAME_PHASE_MASK_042E4E: u16 = 0x0F
+priv const HIDDEN_BIT_042E4E: u8 = 0x02
+
+pub fn object_blink_every_16_frames(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x042E4E)?
+
+    let phase = FRAME_COUNTER.read(mut m) & FRAME_PHASE_MASK_042E4E
+    m.cpu.d[0].set_word(phase)
+    m.flags_move(phase)
+    if phase != 0 {
+        m.charge(84 + 56 + 70 + 112)
+    } else {
+        let object = m.cpu.a[0].long()
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags ^ HIDDEN_BIT_042E4E)
+        m.cpu.z.set(flags & HIDDEN_BIT_042E4E == 0)
+        m.charge(84 + 56 + 56 + 140 + 112)
+    }
+    m.rts()
+}

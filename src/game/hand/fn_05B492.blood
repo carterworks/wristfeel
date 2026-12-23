@@ -1,0 +1,51 @@
+namespace game
+
+priv const FIRST_SCENE_ID: u8 = 3
+priv const SCENE_FLAG_BIT: u8 = 0x01
+priv const SCORE_PER_FLAG: u32 = 500
+priv const SCENES_PER_GROUP_05B492: u32 = 2
+
+pub fn scene_flag_score_lookup(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05B492)?
+
+    m.cpu.d[4].set_long(0)
+    let loaded_scene = SCENE_LOADED_ID.read(mut m)
+    let scene_offset = loaded_scene.to_u16().wrapping_sub(FIRST_SCENE_ID.to_u16()).to_u32()
+    m.cpu.d[0].set_long(scene_offset)
+    // X is the borrow of subq.w; the counting addq.w below clears it when it runs.
+    m.cpu.x.set(loaded_scene < FIRST_SCENE_ID)
+    m.cpu.a[3].set_long(short_address(SCENE_PROGRESS_FLAGS).wrapping_add(short_address(scene_offset)))
+    m.cpu.d[7].set_long(SCENES_PER_GROUP_05B492 - 1)
+    m.flags_move(m.cpu.d[7].long())
+    m.charge(70 + 28 + 28 + 84 + 28 + 56 + 56 + 28)
+
+    while true {
+        m.sync(0x05B56C)?
+        let progress_flags = read_byte(mut m, m.cpu.a[3].long())
+        m.cpu.a[3].advance(1)
+        m.charge(84)
+        m.cpu.z.set(progress_flags & SCENE_FLAG_BIT == 0)
+        if progress_flags & SCENE_FLAG_BIT != 0 {
+            let count = m.cpu.d[4].word()
+            let counted = count.wrapping_add(1)
+            m.cpu.d[4].set_word(counted)
+            m.flags_add(count, 1)
+            m.charge(56 + 28)
+        } else {
+            m.charge(70)
+        }
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+
+    let flag_score = m.cpu.d[4].word().to_u32() * SCORE_PER_FLAG
+    m.cpu.d[4].set_long(flag_score)
+    m.flags_move(flag_score)
+    m.charge(294 + 2 * 6 * 7 + 112)
+    m.rts()
+}
