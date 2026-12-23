@@ -12,10 +12,11 @@ use super::checkable::function_names;
 const ROOT: &str = "lib.rs";
 
 /// What a rewrite sees besides itself, in the game as in the harness.
-const SHARED: [&str; 4] = [
+const SHARED: [&str; 5] = [
     "build/gen/names.rs",
     "src/platform/cpu.rs",
     "src/platform/places.rs",
+    "src/platform/timing.rs",
     "src/game/prelude.rs",
 ];
 
@@ -68,6 +69,7 @@ pub mod cpu;
 pub mod names { include!("names.rs"); }
 pub mod places;
 pub mod prelude;
+pub mod timing;
 "#;
 
 fn source(entry: i64) -> PathBuf {

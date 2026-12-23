@@ -1,4 +1,4 @@
-//! The processor's state, laid out as `struct cpu` in m68k.h.
+//! The processor's state, laid out as `struct cpu` in what the translator declares.
 
 use std::fmt::Write;
 use std::mem::{offset_of, size_of};

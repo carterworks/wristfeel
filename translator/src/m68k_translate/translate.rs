@@ -9,6 +9,7 @@ use crate::m68k_core::{Image, opcode_table};
 use crate::ramcode;
 use crate::text::{Error, hex06};
 
+use super::declarations::{INSTRUCTION, MEMORY, PROCESSOR};
 use super::program::{FunctionBody, Program, segment_array_name};
 use super::replacements::{SyncLists, sync_lists};
 use super::sync::validate_sync_lists;
@@ -178,23 +179,9 @@ pub fn function_files(program: &Program, units: &[Unit]) -> Vec<File> {
 }
 
 pub fn header(program: &Program) -> String {
-    let mut lines: Vec<String> = [
-        "#ifndef RISTAR_GEN_H",
-        "#define RISTAR_GEN_H",
-        "",
-        "#include <stdint.h>",
-        "#include <string.h>",
-        "",
-        "#include \"m68k.h\"",
-        "#include \"bus.h\"",
-        "",
-    ]
-    .map(String::from)
-    .to_vec();
-    lines.extend(program.prototypes());
-    lines.push(String::new());
-    lines.push("#endif".to_string());
-    lines.join("\n") + "\n"
+    let mut prototypes = program.prototypes();
+    prototypes.push(String::new());
+    [PROCESSOR, INSTRUCTION, MEMORY, "\n", &prototypes.join("\n")].concat()
 }
 
 /// Where the interrupt vector for lines leads: a jump in RAM, which the game fills in.

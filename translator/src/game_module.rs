@@ -12,16 +12,9 @@ use crate::wasm_emit::{GeneratedC, PLATFORM_EXPORTS, emit_side_module};
 use crate::z80;
 
 const SUPPORTED_ROM_SHA1: &str = "cf0215feddd38f19cd2d27bfa96dd4d742ba8bf7";
-const PLATFORM_HEADERS: [(&str, &str); 2] = [
-    ("m68k.h", include_str!("../../src/platform/m68k.h")),
-    ("bus.h", include_str!("../../src/platform/bus.h")),
-];
 
 pub fn side_module(rom: &[u8], database: &Database) -> Result<Vec<u8>> {
     let mut sources = GeneratedC::new();
-    for (name, text) in PLATFORM_HEADERS {
-        sources.add_header(name, text);
-    }
     for symbol in PLATFORM_EXPORTS {
         sources.add_export(symbol);
     }

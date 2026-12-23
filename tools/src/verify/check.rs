@@ -20,7 +20,6 @@ use super::{Original, case, registers};
 use crate::parallel;
 
 const WORK: &str = "build/work/verify";
-const PLATFORM: &str = "src/platform";
 const NAMES: &str = "build/gen/names.rs";
 /// The comparison itself, which cargo builds beside this program.
 const COMPARISON: &str = "libristar_dev.a";
@@ -28,7 +27,6 @@ const HAND_WRITTEN: &str = "src/game/hand";
 
 const OPTIMIZED: &str = "-O2";
 const SANITIZED: &str = "-O1 -fsanitize=undefined,address -fno-sanitize-recover=all";
-const HARNESS_MEMORY: &str = "-DM68K_BUS_EXTERN";
 
 const SECONDS: &str = "1800";
 const LINES_SHOWN: usize = 300;
@@ -208,14 +206,7 @@ impl Checker<'_> {
             "the compiled rewrite {}",
             problems.join("; ")
         );
-        let include = format!("-I{PLATFORM}");
-        let flags = [
-            harness.flags,
-            HARNESS_MEMORY,
-            UNWINDS,
-            "-std=c11 -w",
-            &include,
-        ];
+        let flags = [harness.flags, UNWINDS, "-std=c11 -w"];
         let original = harness.file(work, "original.o");
         compile(&flags, &work.join("original.c"), &original)?;
         let comparison = std::env::current_exe()?.with_file_name(COMPARISON);

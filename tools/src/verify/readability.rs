@@ -178,6 +178,7 @@ fn is_clock_count(name: &str) -> bool {
     let counts = [
         "INSN",
         "m68k_refresh_skip",
+        "m68k_mulu_extra_cycles",
         "m68k_muls_extra_cycles",
         "m68k_divu_cycles",
         "m68k_divs_cycles",

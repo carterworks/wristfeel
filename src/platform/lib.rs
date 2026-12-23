@@ -31,6 +31,8 @@ mod session;
 #[cfg(not(target_family = "wasm"))]
 mod signals;
 mod sound;
+pub mod timing;
+mod timing_exports;
 #[cfg(not(target_family = "wasm"))]
 mod trap_report;
 mod vdp;

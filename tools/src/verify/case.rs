@@ -12,8 +12,8 @@ use ristar_dev::compare::case::{
 };
 use ristar_dev::compare::cpu;
 use ristar_translator::{
-    Database, ExitKind as TranslatedExit, Mode, content_lines, parse_hex, prototype, sync_lists,
-    wrapper_code,
+    Database, ExitKind as TranslatedExit, Mode, PROCESSOR, content_lines, parse_hex, prototype,
+    sync_lists, wrapper_code,
 };
 
 use super::calls::{Code, Function};
@@ -28,10 +28,13 @@ const VARIANTS: usize = 64;
 
 // `cycle_end` is INT64_MAX in every state, so the real INSN never stops here; leaving that out keeps its
 // `return` out of the translated body.
-const ORIGINAL_START: &str = r#"#include "m68k.h"
-#include "bus.h"
-
-#undef INSN
+const HARNESS: &str = r#"
+uint8_t rd8(uint32_t addr);
+uint16_t rd16(uint32_t addr);
+uint32_t rd32(uint32_t addr);
+void wr8(uint32_t addr, uint8_t value);
+void wr16(uint32_t addr, uint16_t value);
+void wr32(uint32_t addr, uint32_t value);
 void verify_leaf_original_insn(struct cpu *c, uint32_t pc);
 void verify_leaf_original_exit(struct cpu *c, uint32_t target);
 
@@ -46,7 +49,7 @@ void verify_leaf_original_exit(struct cpu *c, uint32_t target);
 
 /// The program that compares: the original's C, with every function it leaves for reporting that instead.
 pub fn original_source(translated: &str, entry: i64) -> Result<String> {
-    let mut source = ORIGINAL_START.to_string() + &cpu::layout_check();
+    let mut source = [PROCESSOR, HARNESS, &cpu::layout_check()].concat();
     let leaves_for: BTreeSet<&str> = Regex::new(r"\bfn_[0-9A-F]{6}\b")?
         .find_iter(translated)
         .map(|found| found.as_str())

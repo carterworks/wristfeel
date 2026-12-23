@@ -11,22 +11,6 @@ enum Signedness {
     Signed,
 }
 
-fn popcount(ctx: &mut Ctx<'_>, expression: &str, hint: &str) -> String {
-    let total = ctx.new_local(hint);
-    ctx.emit(format!("uint32_t {total} = {expression};"));
-    ctx.emit(format!(
-        "{total} = {total} - (({total} >> 1) & 0x55555555u);"
-    ));
-    ctx.emit(format!(
-        "{total} = ({total} & 0x33333333u) + (({total} >> 2) & 0x33333333u);"
-    ));
-    ctx.emit(format!(
-        "{total} = ({total} + ({total} >> 4)) & 0x0F0F0F0Fu;"
-    ));
-    ctx.emit(format!("{total} = ({total} * 0x01010101u) >> 24;"));
-    total
-}
-
 fn multiply(
     ctx: &mut Ctx<'_>,
     flow: &mut dyn Flow,
@@ -45,8 +29,7 @@ fn multiply(
             multiplier
         }
         Signedness::Unsigned => {
-            let cycles = popcount(ctx, &source, "cycles");
-            ctx.add_cycles(flow, format!("2 * {cycles}"));
+            ctx.add_cycles(flow, format!("m68k_mulu_extra_cycles((uint16_t){source})"));
             source
         }
     };
