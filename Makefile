@@ -20,6 +20,7 @@ blood_sources = $(shell find $(1) -type f -name '*.blood' -not -path '*/.blood/*
 DB := $(wildcard db/*.txt db/z80/*) src/game/replacements.txt
 TRANSLATE := build/ristar-translator
 DEV := build/ristar-dev
+# Blood checks the whole workspace, so these are there before any program in it is built.
 NAMES := src/game/generated/names.blood src/game/generated/functions.blood
 export BLOOD_JOBS ?= $(JOBS)
 # A second build in the same workspace would cancel the first.
@@ -96,7 +97,7 @@ build/ristar-decomp build/ristar-decomp-headless: build/lib/decomp/libgame.a \
   $(call blood_sources,src/game src/decomp_headless src/decomp_desktop) $(NAMES)
 
 # Blood does not notice a changed libgame.a, so the old program goes first.
-$(PROGRAMS): $(call blood_sources,src/platform src/native src/window src/headless src/desktop src/window_test) src/workspace.blood
+$(PROGRAMS): $(call blood_sources,src/platform src/native src/window src/headless src/desktop src/window_test) src/workspace.blood | $(NAMES)
 	@mkdir -p $(@D)
 	@rm -f $@
 	cd src && $(FETCH) && LIBRARY_PATH=$(CURDIR)/$(dir $(filter %/libgame.a,$^)) $(BLOOD_BUILD) $(ENTRY).main -o ../$@
@@ -107,7 +108,7 @@ link-all: link-build link-decomp build/ristar-reference
 
 # Shows the way from a ROM to the game: takes the file, runs `make build` and starts what comes out.
 LAUNCHER := build/ristar-launcher
-$(LAUNCHER): $(call blood_sources,src/launcher src/launcher_desktop) src/workspace.blood src/package.lock
+$(LAUNCHER): $(call blood_sources,src/launcher src/launcher_desktop) src/workspace.blood src/package.lock | $(NAMES)
 	@mkdir -p $(@D)
 	cd src && $(FETCH) && $(BLOOD_BUILD) launcher_desktop.main -o ../$@
 
@@ -129,7 +130,7 @@ web-serve: web-site
 	$(DEV) serve
 
 # Without SIMD the page plays a tenth faster: V8 is slow at the mixer's 64-bit products in vectors.
-$(SITE)/ristar-platform.wasm: $(call blood_sources,src/web src/platform) src/workspace.blood src/web/link.sh $(NAMES)
+$(SITE)/ristar-platform.wasm: $(call blood_sources,src/web src/platform) src/workspace.blood src/web/link.sh | $(NAMES)
 	@mkdir -p $(@D)
 	cd src && $(FETCH) && BLOOD_WASM_LD=$(CURDIR)/src/web/link.sh BLOOD_CPU=-mno-simd128 $(WASM_BUILD) web -o ../$@
 
@@ -149,7 +150,7 @@ $(SITE)/licenses.txt: $(DEV)
 	@mkdir -p $(@D)
 	$(DEV) notices > $@
 
-$(SITE)/launcher.wasm: $(call blood_sources,src/launcher src/launcher_web) src/workspace.blood src/package.lock $(NAMES)
+$(SITE)/launcher.wasm: $(call blood_sources,src/launcher src/launcher_web) src/workspace.blood src/package.lock | $(NAMES)
 	@mkdir -p $(@D)
 	cd src && $(FETCH) && $(WASM_BUILD) launcher_web.open_surface -o ../$@
 
