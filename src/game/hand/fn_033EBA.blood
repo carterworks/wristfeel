@@ -1,0 +1,8 @@
+namespace game
+
+pub fn routine_5c_slot_04_wait_for_player(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x033EBA)?
+
+    m.charge(70)
+    routine_5c_wait_for_player(mut m)?
+}

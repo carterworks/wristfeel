@@ -1,0 +1,32 @@
+namespace game
+
+pub fn level_graphics_decompress_by_kind_slot_04_upload_kind_4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055006)?
+
+    m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+    m.charge(70 + 84 + 140)
+    m.call(code.DECOMPRESSOR_RUN, 0x055046)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    m.cpu.d[4].set_word(vdp_register_shadow_02)
+    let vdp_register_shadow = m.cpu.d[4].long()
+    let new_vdp_register_shadow = vdp_register_shadow | 0x10
+    m.cpu.d[4].set_long(new_vdp_register_shadow)
+    m.flags_move(vdp_register_shadow_02)
+    m.cpu.z.set(vdp_register_shadow & 0x10 == 0)
+    m.charge(84 + 70)
+    m.sync(0x05504E)?
+    let wide_vdp_register_shadow = new_vdp_register_shadow.to_u16()
+    let at_a6 = m.cpu.a[6].long()
+    write_port_word(mut m, at_a6, wide_vdp_register_shadow)
+    m.flags_move(wide_vdp_register_shadow)
+    let status = m.status()
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, status)
+    m.cpu.a[7].set_long(place_before)
+    m.charge(56 + 98)
+    m.sync(0x055052)?
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x055056)?
+    m.jump(code.LEVEL_GRAPHICS_UPLOAD_TWO_PLANES, 0x055052)
+}

@@ -1,0 +1,23 @@
+namespace game
+
+pub fn vdp_set_vram_address_word(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00460A)?
+
+    let wide_passed_d0 = m.cpu.d[0].word().to_u32()
+    let passed_d0 = m.cpu.d[0].word()
+    m.cpu.d[1].set_long(wide_passed_d0 << 2)
+    let new_passed_d0 = passed_d0 & 0x3FFF
+    m.cpu.d[1].set_word(new_passed_d0 | 0x4000)
+    let passed_d0 = m.cpu.d[1].long()
+    let swapped = passed_d0 << 16 | passed_d0 >> 16
+    m.cpu.d[1].set_long(swapped)
+    m.cpu.x.set(wide_passed_d0 >> 30 & 1 != 0)
+    m.flags_move(swapped)
+    m.charge(42 + 28 + 56 + 28 + 28 + 56 + 56 + 28)
+    m.sync(0x00461C)?
+    let at_a6 = m.cpu.a[6].long()
+    write_port_long(mut m, at_a6, swapped)
+    m.flags_move(swapped)
+    m.charge(84 + 112)
+    m.rts()
+}

@@ -1,0 +1,45 @@
+namespace game
+
+priv const SCRIPT_057F7A: u32 = 0x058586
+
+pub fn level_object_slot_24_state_20_drop_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057F7A)?
+
+    let object = m.cpu.a[0].long()
+    let timer = level_scene_object.TIMER.read(mut m, object)
+    let new_timer = timer.wrapping_sub(1)
+    level_scene_object.TIMER.write(mut m, object, new_timer)
+    m.charge(70 + 112)
+    if new_timer.to_i16() >= 0 {
+        let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+        let at_a2 = sign_extended(timer_limit)
+        let place_24 = at_a2.wrapping_add(0x24)
+        let word_24 = read_word(mut m, place_24)
+        write_word(mut m, place_24, word_24.wrapping_add(7))
+        m.cpu.a[2].set_long(at_a2)
+        m.flags_add(word_24, 7)
+        m.charge(56 + 84 + 112 + 112)
+        return m.rts()
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    LEVEL_SCENE_DISMISS_FLAG.write(mut m, 0)
+    LEVEL_SPAWN_STATE.write(mut m, 0)
+    m.cpu.a[4].set_long(SCRIPT_057F7A)
+    m.flags_add(state, 4)
+    m.flags_move(0u8)
+    m.charge(70 + 112 + 112 + 112 + 56 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x05856A)?
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x058574)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x7C)
+    write_long(mut m, level_scene_object.STEPS_LEFT.of(at_a6), SCENE_TILE_BUFFER.address)
+    let wide_at_a6 = at_a6.to_u16()
+    object_slot.SPRITE_RECORD.write(mut m, object, wide_at_a6)
+    m.flags_move(wide_at_a6)
+    m.charge(84 + 168 + 84 + 112)
+    m.rts()
+}

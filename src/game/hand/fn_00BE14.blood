@@ -1,0 +1,143 @@
+namespace game
+
+pub fn step_scroll_effect(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00BE14)?
+
+    let status = m.status()
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, status)
+    m.cpu.a[7].set_long(place_before)
+    m.charge(98)
+    m.sync(0x00BE16)?
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x00BE1A)?
+    m.sync(0x00BE1A)?
+    m.refresh_skip(280)
+    m.push(m.cpu.a[0].long())
+    m.push(m.cpu.d[3].long())
+    m.push(m.cpu.d[2].long())
+    m.push(m.cpu.d[1].long())
+    m.push(m.cpu.d[0].long())
+    let scroll_effect_target = SCROLL_EFFECT_TARGET.read(mut m)
+    let scroll_effect_current = SCROLL_EFFECT_CURRENT.read(mut m)
+    let new_scroll_effect_current = scroll_effect_current.wrapping_add(8)
+    m.cpu.d[0].set_word(scroll_effect_target)
+    m.cpu.d[1].set_word(new_scroll_effect_current)
+    m.charge(280 + 56 + 84 + 84 + 28 + 28)
+    if new_scroll_effect_current.to_i16() <= scroll_effect_target.to_i16() {
+        SCROLL_EFFECT_CURRENT.write(mut m, new_scroll_effect_current)
+        let negative_scroll_effect_current = negated(new_scroll_effect_current)
+        m.cpu.d[1].set_word(negative_scroll_effect_current)
+        m.flags_sub(0u16, new_scroll_effect_current)
+        m.charge(56 + 84 + 28)
+        m.sync(0x00BE32)?
+        VDP_CONTROL.write_long(mut m, 0x4000_0010)
+        m.flags_move(0x4000_0010u32)
+        m.charge(196)
+        m.sync(0x00BE3C)?
+        VDP_DATA.write_word(mut m, negative_scroll_effect_current)
+        m.refresh_skip(112 + 280)
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_long(mut m, at_a7)
+        let next = at_a7.wrapping_add(4)
+        let saved_2 = read_long(mut m, next)
+        let next_2 = next.wrapping_add(4)
+        let saved_3 = read_long(mut m, next_2)
+        let next = next_2.wrapping_add(4)
+        let saved_4 = read_long(mut m, next)
+        let next_4 = next.wrapping_add(4)
+        let saved_5 = read_long(mut m, next_4)
+        m.cpu.d[0].set_long(saved)
+        m.cpu.d[1].set_long(saved_2)
+        m.cpu.d[2].set_long(saved_3)
+        m.cpu.d[3].set_long(saved_4)
+        m.cpu.a[0].set_long(saved_5)
+        m.cpu.a[7].set_long(next_4.wrapping_add(4))
+        m.flags_move(negative_scroll_effect_current)
+        m.charge(112 + 280 + 84)
+        m.sync(0x00BE46)?
+        let at_a7 = next_4.wrapping_add(4)
+        let saved = read_word(mut m, at_a7)
+        m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+        m.charge(112)
+        m.set_status(saved, 0x00BE48)?
+        m.sync(0x00BE48)?
+        m.charge(140)
+        return m.rte()?
+    }
+    m.flags_add(scroll_effect_current, 8)
+    m.flags_cmp(new_scroll_effect_current, scroll_effect_target)
+    m.charge(70)
+    m.sync(0x00BE4A)?
+    VDP_CONTROL.write_word(mut m, 0x8B07)
+    m.flags_move(0x8B07u16)
+    m.charge(140)
+    m.sync(0x00BE52)?
+    VDP_CONTROL.write_long(mut m, 0x4000_0010)
+    let hud_text_scene_state_b = read_word(mut m, HUD_TEXT_SCENE_STATE_B.address)
+    let scroll_effect_target = SCROLL_EFFECT_TARGET.read(mut m)
+    m.cpu.d[1].set_word(0x14)
+    m.cpu.d[2].set_word(scroll_effect_target)
+    m.cpu.d[3].set_word(hud_text_scene_state_b)
+    m.cpu.a[0].set_long(short_address(COLUMN_VSCROLL_TABLE))
+    m.flags_move(0x14u16)
+    m.charge(196 + 84 + 56 + 84 + 56)
+    while true {
+        m.sync(0x00BE6C)?
+        let at_a0 = m.cpu.a[0].long()
+        let item = read_word(mut m, at_a0)
+        let new_item = item.wrapping_add(m.cpu.d[2].word())
+        let negative_item = negated(new_item)
+        m.cpu.d[0].set_word(negative_item)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(2))
+        m.flags_sub(0u16, new_item)
+        m.charge(56 + 28 + 28)
+        m.sync(0x00BE72)?
+        VDP_DATA.write_word(mut m, negative_item)
+        m.flags_move(negative_item)
+        m.charge(112)
+        m.sync(0x00BE78)?
+        let hud_text_scene_state_b = m.cpu.d[3].word()
+        VDP_DATA.write_word(mut m, hud_text_scene_state_b)
+        let remaining = m.cpu.d[1].word().wrapping_sub(1)
+        m.flags_move(hud_text_scene_state_b)
+        m.cpu.d[1].set_word(remaining)
+        m.charge(112)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.sync(0x00BE82)?
+    VDP_CONTROL.write_word(mut m, 0x8AFF)
+    hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, 0xBE9A)
+    m.refresh_skip(140 + 168 + 280)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let next = at_a7.wrapping_add(4)
+    let saved_8 = read_long(mut m, next)
+    let next_6 = next.wrapping_add(4)
+    let saved_9 = read_long(mut m, next_6)
+    let next = next_6.wrapping_add(4)
+    let saved_10 = read_long(mut m, next)
+    let next_8 = next.wrapping_add(4)
+    let saved_11 = read_long(mut m, next_8)
+    m.cpu.d[0].set_long(saved)
+    m.cpu.d[1].set_long(saved_8)
+    m.cpu.d[2].set_long(saved_9)
+    m.cpu.d[3].set_long(saved_10)
+    m.cpu.a[0].set_long(saved_11)
+    m.cpu.a[7].set_long(next_8.wrapping_add(4))
+    m.flags_move(0xBE9Au32)
+    m.charge(140 + 168 + 280 + 84)
+    m.sync(0x00BE96)?
+    let at_a7 = next_8.wrapping_add(4)
+    let saved = read_word(mut m, at_a7)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.charge(112)
+    m.set_status(saved, 0x00BE98)?
+    m.sync(0x00BE98)?
+    m.charge(140)
+    m.rte()?
+}

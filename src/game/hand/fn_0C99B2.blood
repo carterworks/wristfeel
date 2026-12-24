@@ -1,0 +1,48 @@
+namespace game
+
+pub fn ym2612_write_bank1(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C99B2)?
+
+    m.cpu.a[0].set_long(YM2612_ADDRESS_0.address)
+    m.charge(84)
+    while true {
+        m.sync(0x0C99B8)?
+        let at_a0 = m.cpu.a[0].long()
+        let answer = read_port_byte(mut m, at_a0)
+        m.cpu.z.set(answer & 0x80 == 0)
+        m.charge(84)
+        if answer & 0x80 != 0 {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    m.sync(0x0C99BE)?
+    let at_a0 = m.cpu.a[0].long()
+    let passed_d0 = m.cpu.d[0].byte()
+    let port = at_a0.wrapping_add(2)
+    write_port_byte(mut m, port, passed_d0)
+    m.flags_move(passed_d0)
+    m.charge(84 + 28)
+    while true {
+        m.sync(0x0C99C4)?
+        let at_a0 = m.cpu.a[0].long()
+        let answer = read_port_byte(mut m, at_a0)
+        m.cpu.z.set(answer & 0x80 == 0)
+        m.charge(84)
+        if answer & 0x80 == 0 {
+            m.charge(56)
+            break
+        }
+        m.charge(70)
+    }
+    m.sync(0x0C99CA)?
+    let at_a0 = m.cpu.a[0].long()
+    let passed_d1 = m.cpu.d[1].byte()
+    let port = at_a0.wrapping_add(3)
+    write_port_byte(mut m, port, passed_d1)
+    m.flags_move(passed_d1)
+    m.charge(84 + 112)
+    m.rts()
+}

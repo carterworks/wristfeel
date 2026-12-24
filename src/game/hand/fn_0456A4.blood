@@ -1,0 +1,15 @@
+namespace game
+
+pub fn routine_3fc_slot_04_choose_random_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0456A4)?
+
+    m.charge(70 + 140)
+    m.call(code.RANDOM_NEXT_B, 0x0456B6)?
+    let new_left_in_d0 = m.cpu.d[0].word() & 0x7F
+    let place_18 = m.cpu.a[6].long().wrapping_add(0x18)
+    write_word(mut m, place_18, new_left_in_d0)
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.flags_move(new_left_in_d0)
+    m.charge(56 + 84 + 112)
+    m.rts()
+}

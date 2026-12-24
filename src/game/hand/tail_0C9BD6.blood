@@ -1,0 +1,15 @@
+namespace game
+
+pub fn sound_psg_write_volume(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, m.cpu.a[5].long())
+    let new_passed_d6 = m.cpu.d[6].byte() | channel_register
+    let new_passed_d6_2 = new_passed_d6.wrapping_add(0x10)
+    m.cpu.d[6].set_byte(new_passed_d6_2)
+    m.flags_add(new_passed_d6, 0x10)
+    m.charge(84 + 56)
+    m.sync(0x0C9BDE)?
+    PSG.write_byte(mut m, new_passed_d6_2)
+    m.flags_move(new_passed_d6_2)
+    m.charge(112 + 112)
+    m.rts()
+}

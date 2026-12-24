@@ -1,0 +1,9 @@
+namespace game
+
+pub fn scene_14_script_push_sound_and_follow(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B13C)?
+
+    m.charge(140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x00B142)?
+    scene_14_script_follow_after_sound(mut m)?
+}

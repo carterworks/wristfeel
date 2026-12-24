@@ -1,0 +1,99 @@
+namespace game
+
+priv const SPAWN_RECORDS_0588F4: u32 = 0x05899E
+
+pub fn level_object_slot_31_start_with_rows(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0588F4)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.TIMER_LIMIT.write(mut m, object, 0)
+    write_byte(mut m, object_slot.SIZE_B.of(object), 0)
+    let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+    m.cpu.d[7].set_long(0x1B)
+    m.cpu.a[3].set_long(velocity_x)
+    m.flags_add(state, 4)
+    m.flags_move(0x1Bu32)
+    m.charge(112 + 112 + 112 + 112 + 28)
+    while true {
+        m.sync(0x05890A)?
+        m.charge(126)
+        m.call(code.LEVEL_OBJECT_SLOT_31_SPAWN_ROW, 0x05890E)?
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let left_in_a6 = m.cpu.a[6].word()
+    let object = m.cpu.a[0].long()
+    object_slot.SPRITE_RECORD.write(mut m, object, left_in_a6)
+    let velocity_x = read_long(mut m, object_slot.VELOCITY_X.of(object))
+    m.cpu.d[7].set_long(5)
+    m.cpu.a[3].set_long(velocity_x.wrapping_add(0x1000))
+    m.flags_move(5u32)
+    m.charge(84 + 112 + 112 + 28)
+    while true {
+        m.sync(0x058922)?
+        m.charge(126)
+        m.call(code.LEVEL_OBJECT_SLOT_31_SPAWN_MARKED_ROW, 0x058926)?
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let left_in_a6 = m.cpu.a[6].word()
+    let object = m.cpu.a[0].long()
+    object_slot.VELOCITY_Y.write(mut m, object, left_in_a6)
+    object_slot.BLINK_MASK.write(mut m, object, 0x1E)
+    m.cpu.d[5].set_word(0x641B)
+    m.cpu.d[6].set_word(5)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.cpu.a[2].set_long(SPAWN_RECORDS_0588F4)
+    m.cpu.a[3].set_long(ROW_TEXT_TILES.address)
+    m.flags_move(5u16)
+    m.charge(84 + 112 + 56 + 84 + 84 + 56 + 56 + 140)
+    m.call(code.TEXT_OBJECT_SPAWN, 0x058952)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x7C)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 8)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 5)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0x10)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0xD0)
+    let left_in_a0 = m.cpu.a[0].word()
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, left_in_a0)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_move(left_in_a0)
+    m.charge(84 + 112 + 140 + 112 + 112 + 112 + 84 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x058982)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x7C)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0x0C)
+    let place_12 = at_a6.wrapping_add(0x12)
+    write_byte(mut m, place_12, 0)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0)
+    let left_in_a0 = m.cpu.a[0].word()
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, left_in_a0)
+    m.flags_move(left_in_a0)
+    m.charge(84 + 112 + 112 + 112 + 84 + 112)
+    m.rts()
+}

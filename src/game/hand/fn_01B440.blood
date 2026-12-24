@@ -1,0 +1,285 @@
+namespace game
+
+pub fn path_walk_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01B440)?
+
+    let player = m.cpu.a[0].long()
+    let x = player_object_layout.X.read(mut m, player)
+    let y = player_object_layout.Y.read(mut m, player)
+    m.cpu.d[1].set_word(x)
+    m.cpu.d[2].set_word(y)
+    m.cpu.d[7].set_word(0x0D)
+    m.flags_move(y)
+    m.charge(56 + 84 + 84 + 140)
+    m.call(code.TERRAIN_CELL_PROBE, 0x01B452)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.flags_move(left_in_d3)
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        let x = player_object_layout.X.read(mut m, player)
+        PATH_WALK_X.write(mut m, x)
+        let y = player_object_layout.Y.read(mut m, player)
+        PATH_WALK_Y.write(mut m, y)
+        PATH_WALK_STEPS.write(mut m, m.cpu.d[0].byte())
+        let left_in_d1 = m.cpu.d[1].byte()
+        PATH_WALK_ANGLE.write(mut m, left_in_d1)
+        m.flags_move(left_in_d1)
+        m.charge(84 + 168 + 168 + 112 + 112 + 126)
+        m.call(code.GROUND_SPEED_DECAY, 0x01B478)?
+        m.charge(112)
+        return m.rts()
+    }
+    m.charge(70 + 126)
+    m.call(code.PATH_WALK_PLAY_SOUND, 0x01B47E)?
+    let player = m.cpu.a[0].long()
+    let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
+    player_object_layout.GROUND_SPEED.write(mut m, player, ground_speed.wrapping_add(0x20))
+    let ground_speed_2 = player_object_layout.GROUND_SPEED.read(mut m, player)
+    m.flags_add(ground_speed, 0x20)
+    m.charge(140 + 112)
+    if ground_speed_2 > 0x0E00 {
+        player_object_layout.GROUND_SPEED.write(mut m, player, 0x0E00)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    player_object_layout.DECAY_FRAMES.write(mut m, player, 0)
+    let x = player_object_layout.X.read(mut m, player)
+    PATH_WALK_TARGET_X.write(mut m, x)
+    let y = player_object_layout.Y.read(mut m, player)
+    PATH_WALK_TARGET_Y.write(mut m, y)
+    PATH_WALK_AIM_STEPS.write(mut m, m.cpu.d[0].byte())
+    let left_in_d1 = m.cpu.d[1].byte()
+    PATH_WALK_AIM_ANGLE.write(mut m, left_in_d1)
+    m.flags_move(left_in_d1)
+    m.charge(112 + 168 + 168 + 112 + 112)
+    while true {
+        m.sync(0x01B4B4)?
+        let path_walk_target_x = PATH_WALK_TARGET_X.read(mut m)
+        let path_walk_x = PATH_WALK_X.read(mut m)
+        let new_path_walk_target_x = path_walk_target_x.wrapping_sub(path_walk_x)
+        let new_path_walk_target_x_2 = new_path_walk_target_x.wrapping_add(1)
+        m.cpu.d[1].set_word(new_path_walk_target_x_2)
+        m.charge(112 + 112 + 28)
+        if new_path_walk_target_x_2.to_i16() >= 0 {
+            m.charge(56 + 56)
+            if new_path_walk_target_x_2 < 3 {
+                m.flags_add(new_path_walk_target_x, 1)
+                m.flags_cmp(new_path_walk_target_x_2, 3)
+                m.charge(56)
+                m.sync(0x01B4CA)?
+                let path_walk_target_y = PATH_WALK_TARGET_Y.read(mut m)
+                let path_walk_y = PATH_WALK_Y.read(mut m)
+                let new_path_walk_target_y = path_walk_target_y.wrapping_sub(path_walk_y)
+                m.cpu.d[2].set_word(new_path_walk_target_y)
+                m.charge(112 + 112)
+                if new_path_walk_target_y == 0 {
+                    m.flags_sub(path_walk_target_y, path_walk_y)
+                    m.charge(70)
+                    break
+                }
+                let new_path_walk_target_y_2 = new_path_walk_target_y.wrapping_add(1)
+                m.cpu.d[2].set_word(new_path_walk_target_y_2)
+                m.charge(56 + 28)
+                if new_path_walk_target_y_2.to_i16() >= 0 {
+                    m.charge(56 + 56)
+                    if new_path_walk_target_y_2 < 3 {
+                        m.flags_add(new_path_walk_target_y, 1)
+                        m.charge(56 + 56)
+                        if new_path_walk_target_x_2.to_u8() == 1 {
+                            m.charge(70)
+                            break
+                        }
+                        let path_walk_x_2 = PATH_WALK_X.read(mut m)
+                        m.cpu.d[1].set_word(path_walk_x_2)
+                        m.cpu.d[2].set_word(path_walk_target_y)
+                        m.flags_move(path_walk_target_y)
+                        m.charge(56 + 112 + 112 + 70)
+                        m.sync(0x01B528)?
+                        m.refresh_skip(112)
+                        m.push(m.cpu.d[2].long())
+                        m.push(m.cpu.d[1].long())
+                        m.charge(112 + 56 + 140)
+                        m.call(code.TERRAIN_CELL_PROBE, 0x01B532)?
+                        let left_in_d1 = m.cpu.d[1].long()
+                        m.refresh_skip(28 + 112)
+                        let at_a7 = m.cpu.a[7].long()
+                        let saved = read_long(mut m, at_a7)
+                        let next = at_a7.wrapping_add(4)
+                        let saved_2 = read_long(mut m, next)
+                        let left_in_d3 = m.cpu.d[3].word()
+                        m.cpu.d[1].set_long(saved)
+                        m.cpu.d[2].set_long(saved_2)
+                        m.cpu.d[4].set_long(left_in_d1)
+                        m.cpu.a[7].set_long(next.wrapping_add(4))
+                        m.charge(28 + 112 + 84 + 28)
+                        if left_in_d3.to_i16() >= 0 {
+                            PATH_WALK_X.write(mut m, saved.to_u16())
+                            PATH_WALK_Y.write(mut m, saved_2.to_u16())
+                            PATH_WALK_STEPS.write(mut m, m.cpu.d[0].byte())
+                            let low_byte_of_left_in_d1 = left_in_d1.to_u8()
+                            PATH_WALK_ANGLE.write(mut m, low_byte_of_left_in_d1)
+                            m.flags_move(low_byte_of_left_in_d1)
+                            m.charge(84 + 112 + 112 + 112 + 112 + 70)
+                            continue
+                        }
+                        PATH_WALK_TARGET_X.write(mut m, saved.to_u16())
+                        PATH_WALK_TARGET_Y.write(mut m, saved_2.to_u16())
+                        PATH_WALK_AIM_STEPS.write(mut m, m.cpu.d[0].byte())
+                        let low_byte_of_left_in_d1 = left_in_d1.to_u8()
+                        PATH_WALK_AIM_ANGLE.write(mut m, low_byte_of_left_in_d1)
+                        m.flags_move(low_byte_of_left_in_d1)
+                        m.charge(70 + 112 + 112 + 112 + 112 + 70)
+                        continue
+                    }
+                    let path_walk_x_3 = PATH_WALK_X.read(mut m)
+                    let path_walk_target_x_2 = PATH_WALK_TARGET_X.read(mut m)
+                    let new_path_walk_y = path_walk_y.wrapping_add(path_walk_target_y)
+                    let shifted_path_walk_y = new_path_walk_y >> 1
+                    m.cpu.d[1].set_word(path_walk_x_3.wrapping_add(path_walk_target_x_2) >> 1)
+                    m.cpu.d[2].set_word(shifted_path_walk_y)
+                    m.flags_move(shifted_path_walk_y)
+                    m.cpu.c.set(new_path_walk_y & 1 != 0)
+                    m.cpu.x.set(new_path_walk_y & 1 != 0)
+                    m.charge(70 + 112 + 112 + 112 + 112 + 42 + 14 + 42 + 14)
+                } else {
+                    let path_walk_x_4 = PATH_WALK_X.read(mut m)
+                    let path_walk_target_x_3 = PATH_WALK_TARGET_X.read(mut m)
+                    let new_path_walk_y = path_walk_y.wrapping_add(path_walk_target_y)
+                    let shifted_path_walk_y = new_path_walk_y >> 1
+                    m.cpu.d[1].set_word(path_walk_x_4.wrapping_add(path_walk_target_x_3) >> 1)
+                    m.cpu.d[2].set_word(shifted_path_walk_y)
+                    m.flags_move(shifted_path_walk_y)
+                    m.cpu.c.set(new_path_walk_y & 1 != 0)
+                    m.cpu.x.set(new_path_walk_y & 1 != 0)
+                    m.charge(70 + 112 + 112 + 112 + 112 + 42 + 14 + 42 + 14)
+                }
+                m.sync(0x01B528)?
+                m.refresh_skip(112)
+                m.push(m.cpu.d[2].long())
+                m.push(m.cpu.d[1].long())
+                m.charge(112 + 56 + 140)
+                m.call(code.TERRAIN_CELL_PROBE, 0x01B532)?
+                let left_in_d1 = m.cpu.d[1].long()
+                m.refresh_skip(28 + 112)
+                let at_a7 = m.cpu.a[7].long()
+                let saved = read_long(mut m, at_a7)
+                let next = at_a7.wrapping_add(4)
+                let saved_4 = read_long(mut m, next)
+                let left_in_d3 = m.cpu.d[3].word()
+                m.cpu.d[1].set_long(saved)
+                m.cpu.d[2].set_long(saved_4)
+                m.cpu.d[4].set_long(left_in_d1)
+                m.cpu.a[7].set_long(next.wrapping_add(4))
+                m.charge(28 + 112 + 84 + 28)
+                if left_in_d3.to_i16() >= 0 {
+                    PATH_WALK_X.write(mut m, saved.to_u16())
+                    PATH_WALK_Y.write(mut m, saved_4.to_u16())
+                    PATH_WALK_STEPS.write(mut m, m.cpu.d[0].byte())
+                    let low_byte_of_left_in_d1 = left_in_d1.to_u8()
+                    PATH_WALK_ANGLE.write(mut m, low_byte_of_left_in_d1)
+                    m.flags_move(low_byte_of_left_in_d1)
+                    m.charge(84 + 112 + 112 + 112 + 112 + 70)
+                    continue
+                }
+                PATH_WALK_TARGET_X.write(mut m, saved.to_u16())
+                PATH_WALK_TARGET_Y.write(mut m, saved_4.to_u16())
+                PATH_WALK_AIM_STEPS.write(mut m, m.cpu.d[0].byte())
+                let low_byte_of_left_in_d1 = left_in_d1.to_u8()
+                PATH_WALK_AIM_ANGLE.write(mut m, low_byte_of_left_in_d1)
+                m.flags_move(low_byte_of_left_in_d1)
+                m.charge(70 + 112 + 112 + 112 + 112 + 70)
+                continue
+            }
+            let path_walk_y = PATH_WALK_Y.read(mut m)
+            let path_walk_target_y = PATH_WALK_TARGET_Y.read(mut m)
+            let new_path_walk_y = path_walk_y.wrapping_add(path_walk_target_y)
+            let shifted_path_walk_y = new_path_walk_y >> 1
+            m.cpu.d[1].set_word(path_walk_x.wrapping_add(path_walk_target_x) >> 1)
+            m.cpu.d[2].set_word(shifted_path_walk_y)
+            m.flags_move(shifted_path_walk_y)
+            m.cpu.c.set(new_path_walk_y & 1 != 0)
+            m.cpu.x.set(new_path_walk_y & 1 != 0)
+            m.charge(70 + 112 + 112 + 112 + 112 + 42 + 14 + 42 + 14)
+        } else {
+            let path_walk_y = PATH_WALK_Y.read(mut m)
+            let path_walk_target_y = PATH_WALK_TARGET_Y.read(mut m)
+            let new_path_walk_y = path_walk_y.wrapping_add(path_walk_target_y)
+            let shifted_path_walk_y = new_path_walk_y >> 1
+            m.cpu.d[1].set_word(path_walk_x.wrapping_add(path_walk_target_x) >> 1)
+            m.cpu.d[2].set_word(shifted_path_walk_y)
+            m.flags_move(shifted_path_walk_y)
+            m.cpu.c.set(new_path_walk_y & 1 != 0)
+            m.cpu.x.set(new_path_walk_y & 1 != 0)
+            m.charge(70 + 112 + 112 + 112 + 112 + 42 + 14 + 42 + 14)
+        }
+        m.sync(0x01B528)?
+        m.refresh_skip(112)
+        m.push(m.cpu.d[2].long())
+        m.push(m.cpu.d[1].long())
+        m.charge(112 + 56 + 140)
+        m.call(code.TERRAIN_CELL_PROBE, 0x01B532)?
+        let left_in_d1 = m.cpu.d[1].long()
+        m.refresh_skip(28 + 112)
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_long(mut m, at_a7)
+        let next = at_a7.wrapping_add(4)
+        let saved_6 = read_long(mut m, next)
+        let left_in_d3 = m.cpu.d[3].word()
+        m.cpu.d[1].set_long(saved)
+        m.cpu.d[2].set_long(saved_6)
+        m.cpu.d[4].set_long(left_in_d1)
+        m.cpu.a[7].set_long(next.wrapping_add(4))
+        m.charge(28 + 112 + 84 + 28)
+        if left_in_d3.to_i16() >= 0 {
+            PATH_WALK_X.write(mut m, saved.to_u16())
+            PATH_WALK_Y.write(mut m, saved_6.to_u16())
+            PATH_WALK_STEPS.write(mut m, m.cpu.d[0].byte())
+            let low_byte_of_left_in_d1 = left_in_d1.to_u8()
+            PATH_WALK_ANGLE.write(mut m, low_byte_of_left_in_d1)
+            m.flags_move(low_byte_of_left_in_d1)
+            m.charge(84 + 112 + 112 + 112 + 112 + 70)
+            continue
+        }
+        PATH_WALK_TARGET_X.write(mut m, saved.to_u16())
+        PATH_WALK_TARGET_Y.write(mut m, saved_6.to_u16())
+        PATH_WALK_AIM_STEPS.write(mut m, m.cpu.d[0].byte())
+        let low_byte_of_left_in_d1 = left_in_d1.to_u8()
+        PATH_WALK_AIM_ANGLE.write(mut m, low_byte_of_left_in_d1)
+        m.flags_move(low_byte_of_left_in_d1)
+        m.charge(70 + 112 + 112 + 112 + 112 + 70)
+    }
+    let path_walk_x = PATH_WALK_X.read(mut m)
+    let player = m.cpu.a[0].long()
+    player_object_layout.X.write(mut m, player, path_walk_x)
+    let path_walk_y = PATH_WALK_Y.read(mut m)
+    player_object_layout.Y.write(mut m, player, path_walk_y)
+    m.flags_move(path_walk_y)
+    m.charge(168 + 168 + 84)
+    m.sync(0x01B5DE)?
+    let path_walk_x = PATH_WALK_X.read(mut m)
+    let new_path_walk_x = path_walk_x & 0xFFF0
+    let path_walk_target_x = PATH_WALK_TARGET_X.read(mut m)
+    let new_path_walk_target_x = path_walk_target_x & 0xFFF0
+    m.cpu.d[1].set_word(new_path_walk_x)
+    m.cpu.d[2].set_word(new_path_walk_target_x)
+    m.cpu.d[5].set_long(0)
+    m.charge(28 + 112 + 56 + 112 + 56 + 28)
+    if new_path_walk_target_x == new_path_walk_x {
+        m.flags_cmp(new_path_walk_target_x, new_path_walk_x)
+        m.charge(70)
+        return path_walk_choose_vertical(mut m)?
+    }
+    m.charge(56)
+    if new_path_walk_target_x > new_path_walk_x {
+        m.cpu.d[5].set_long(0u16.wrapping_add(1).to_u32())
+        m.flags_add(0u16, 1u16)
+        m.charge(70 + 28)
+        return path_walk_choose_vertical(mut m)?
+    }
+    m.cpu.d[5].set_long(0u16.wrapping_add(2).to_u32())
+    m.flags_add(0u16, 2u16)
+    m.charge(56 + 28 + 70)
+    path_walk_choose_vertical(mut m)?
+}

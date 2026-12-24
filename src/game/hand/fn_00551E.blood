@@ -1,0 +1,86 @@
+namespace game
+
+pub fn level_object_stream_spawn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00551E)?
+
+    let level_stream_record_base = LEVEL_STREAM_RECORD_BASE.read(mut m)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_camera_x = camera_x.wrapping_add(0xA0)
+    let new_camera_x_2 = new_camera_x.wrapping_sub(0x0220)
+    m.flags_sub(new_camera_x, 0x0220)
+    m.cpu.d[1].set_word(new_camera_x)
+    m.cpu.d[3].set_word(new_camera_x_2)
+    m.cpu.d[7].set_long(0)
+    m.cpu.a[3].set_long(short_address(LEVEL_OBJECT_SPAWN_STATE))
+    m.cpu.a[4].set_long(level_stream_record_base)
+    m.charge(56 + 112 + 28 + 84 + 56 + 28 + 56)
+    if new_camera_x_2.to_i16() < 0 {
+        m.cpu.d[3].set_long(0)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let place_04 = level_stream_record_base.wrapping_add(4)
+    let word_04 = read_word(mut m, place_04)
+    m.cpu.d[4].set_word(word_04)
+    m.flags_move(word_04)
+    m.charge(84)
+    while true {
+        m.sync(0x00553E)?
+        let limit = m.cpu.d[3].word()
+        let word = m.cpu.d[4].word()
+        m.charge(28)
+        if word < limit {
+            let at_a3 = m.cpu.a[3].long()
+            let at_a4_2 = m.cpu.a[4].long().wrapping_add(0x1A)
+            let place_04 = at_a4_2.wrapping_add(4)
+            let word_04 = read_word(mut m, place_04)
+            m.cpu.d[4].set_word(word_04)
+            m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+            m.cpu.a[4].set_long(at_a4_2)
+            m.flags_move(word_04)
+            m.charge(56 + 56 + 56 + 84 + 70)
+            continue
+        }
+        m.charge(70)
+        break
+    }
+    LEVEL_STREAM_START_ENTRY.write(mut m, m.cpu.a[3].word())
+    LEVEL_STREAM_START_RECORD.write(mut m, m.cpu.a[4].long())
+    let camera_x = m.cpu.d[1].word()
+    m.cpu.d[3].set_word(camera_x.wrapping_add(0x0220))
+    m.flags_add(camera_x, 0x0220)
+    m.charge(84 + 112 + 28 + 56)
+    while true {
+        m.sync(0x00555E)?
+        let limit = m.cpu.d[3].word()
+        let word_04 = m.cpu.d[4].word()
+        m.flags_cmp(word_04, limit)
+        m.charge(28)
+        if word_04 > limit {
+            m.charge(70)
+            return level_object_stream_reset_end(mut m)?
+        }
+        let at_a3 = m.cpu.a[3].long()
+        let at_a4_3 = m.cpu.a[4].long().wrapping_add(0x1A)
+        let place_04 = at_a4_3.wrapping_add(4)
+        let word_04 = read_word(mut m, place_04)
+        let first_word = read_word(mut m, at_a4_3)
+        m.flags_move(first_word)
+        m.cpu.d[4].set_word(word_04)
+        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+        m.cpu.a[4].set_long(at_a4_3)
+        m.charge(56 + 56 + 56 + 84 + 56)
+        if first_word != 0 {
+            m.charge(56 + 70)
+            continue
+        }
+        m.charge(70)
+        break
+    }
+    let at_a4 = m.cpu.a[4].long()
+    m.cpu.a[3].set_long(m.cpu.a[3].long().wrapping_sub(4))
+    m.cpu.a[4].set_long(at_a4.wrapping_sub(0x1A))
+    m.charge(56 + 56)
+    level_object_stream_reset_end(mut m)?
+}

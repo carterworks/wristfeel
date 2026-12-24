@@ -1,0 +1,26 @@
+namespace game
+
+pub fn boss_palette_slot_04_spawn_routine_2f8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04F372)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(70 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x04F3CC)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x02F8)
+    let frame_step_controller_step = FRAME_STEP_CONTROLLER_STEP.read(mut m)
+    FRAME_STEP_CONTROLLER_STEP.write(mut m, frame_step_controller_step.wrapping_add(4))
+    let routine_11c_object_pointers = read_byte(mut m, ROUTINE_11C_OBJECT_POINTERS)
+    write_byte(mut m, ROUTINE_11C_OBJECT_POINTERS, routine_11c_object_pointers.wrapping_add(4))
+    let routine_11c_object_pointers_2 = read_byte(mut m, ROUTINE_11C_OBJECT_POINTERS)
+    let new_routine_11c_object_pointers = routine_11c_object_pointers_2 & 0x0C
+    write_byte(mut m, ROUTINE_11C_OBJECT_POINTERS, new_routine_11c_object_pointers)
+    m.flags_add(routine_11c_object_pointers, 4)
+    m.flags_move(new_routine_11c_object_pointers)
+    m.charge(56 + 84 + 112 + 112 + 140 + 112)
+    m.rts()
+}

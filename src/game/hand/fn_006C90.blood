@@ -1,0 +1,38 @@
+namespace game
+
+pub fn vdp_script_run(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006C90)?
+
+    let at_a1 = m.cpu.a[1].long()
+    let item = read_word(mut m, at_a1)
+    m.cpu.d[7].set_word(item)
+    m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(item)
+    m.charge(84 + 56)
+    while true {
+        m.sync(0x006C98)?
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_word(mut m, at_a1)
+        m.cpu.d[0].set_word(item)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.flags_move(item)
+        m.charge(56 + 126)
+        m.call(code.VDP_SET_VRAM_ADDRESS_TILES, 0x006C9E)?
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_long(mut m, at_a1)
+        m.cpu.a[0].set_long(item)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84 + 126)
+        m.call(code.DECOMPRESSOR_TILE_SPANS, 0x006CA4)?
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

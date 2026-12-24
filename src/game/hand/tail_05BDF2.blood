@@ -1,0 +1,44 @@
+namespace game
+
+pub fn level_object_slot_35_wrap_before_0(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let passed_d0 = m.cpu.d[0].byte()
+    let new_passed_d0 = passed_d0.wrapping_sub(3)
+    m.flags_sub(passed_d0, 3)
+    m.cpu.d[0].set_byte(new_passed_d0)
+    m.charge(28)
+    if new_passed_d0.to_i8() < 0 {
+        m.cpu.d[0].set_long(0x14)
+        m.flags_move(0x14u32)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x05BDF8)?
+    let dividend = m.cpu.d[0].long()
+    let divide_clocks = 7 * divu_cycles(dividend, 3)
+    let quotient = dividend / 3
+    if quotient <= 0xFFFF {
+        m.cpu.d[0].set_long(quotient | dividend % 3 << 16)
+        m.flags_move(quotient.to_u16())
+        m.refresh_skip(divide_clocks)
+    } else {
+        m.cpu.v.set(true)
+    }
+    m.charge(divide_clocks + 28)
+    m.sync(0x05BDFC)?
+    let value = m.cpu.d[0].word()
+    let multiply_clocks = 7 * mulu_extra_cycles(3)
+    let product = value.to_u32() * 3
+    let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+    m.cpu.d[0].set_long(product)
+    m.charge(294 + multiply_clocks + 112)
+    if size_b & 2 != 0 {
+        m.charge(56)
+        return level_object_slot_35_wrap_column(mut m)?
+    }
+    m.flags_move(product)
+    m.cpu.z.set(size_b & 2 == 0)
+    m.charge(70)
+    level_object_slot_35_select(mut m)?
+}

@@ -1,0 +1,67 @@
+namespace game
+
+pub fn scene_3_vint_frame_callback(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00D3BA)?
+
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.d[1].set_word(0xDE)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.cpu.d[1].set_word(0xEE)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, 0xE142)
+    HINT_PALETTE_PENDING.write(mut m, 1)
+    SOUND_DRIVER_HOLD.write(mut m, 1)
+    let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
+    m.cpu.d[0].set_word(gameplay_shared_value)
+    m.flags_move(gameplay_shared_value)
+    m.charge(168 + 112 + 112 + 84)
+    m.sync(0x00D3E0)?
+    if gameplay_shared_value == 0 {
+        m.charge(70)
+        return vint_scene_3_redraw_hud(mut m)?
+    }
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_gameplay_shared_value = gameplay_shared_value.wrapping_sub(camera_y)
+    m.cpu.d[0].set_word(new_gameplay_shared_value)
+    m.charge(56 + 84)
+    if new_gameplay_shared_value.to_i16() < 0 {
+        m.cpu.d[0].set_long(0)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[0].word()
+    m.charge(56)
+    if value.to_i16() >= 0x80 {
+        SOUND_DRIVER_HOLD.write(mut m, 0)
+        let limit = m.cpu.d[1].word()
+        let value = m.cpu.d[0].word()
+        m.charge(56 + 112 + 28)
+        if value.to_i16() >= limit.to_i16() {
+            m.charge(56)
+            return vint_scene_3_redraw_hud(mut m)?
+        }
+        m.charge(70)
+    } else {
+        m.charge(70)
+    }
+    SURFACE_SCREEN_LINE.write(mut m, m.cpu.d[0].word())
+    VIEW_HEIGHT.write(mut m, m.cpu.d[0].word())
+    let value = m.cpu.d[0].word()
+    let new_value = value.wrapping_add(0x8A00)
+    m.cpu.d[0].set_word(new_value)
+    m.flags_add(value, 0x8A00)
+    m.charge(84 + 84 + 56)
+    m.sync(0x00D410)?
+    VDP_CONTROL.write_word(mut m, new_value)
+    m.flags_move(new_value)
+    m.charge(112 + 140)
+    m.call(code.HUD_REDRAW, 0x00D41C)?
+    m.charge(140)
+    m.call(code.READ_PADS, 0x00D422)?
+    m.jump(code.VINT_UPLOAD_SPRITE_TABLE, 0x00D41C)
+}

@@ -1,0 +1,120 @@
+namespace game
+
+pub fn level_object_slot_18_fill_rows(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05ED10)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.cpu.d[7].set_word(0xFF)
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.flags_add(state, 4)
+    m.flags_move(0xFFu16)
+    m.charge(112 + 56 + 56)
+    while true {
+        m.sync(0x05ED1C)?
+        m.cpu.d[2].set_word(m.cpu.d[7].word())
+        m.cpu.d[6].set_word(0x3B)
+        m.flags_move(0x3Bu16)
+        m.charge(28 + 56)
+        while true {
+            m.sync(0x05ED22)?
+            m.charge(140)
+            m.call(code.OBJECT_ALLOC, 0x05ED28)?
+            let at_a6 = m.cpu.a[6].long()
+            write_word(mut m, at_a6, 0x44)
+            let left_in_a0 = m.cpu.a[0].word()
+            let place_3A = at_a6.wrapping_add(0x3A)
+            write_word(mut m, place_3A, left_in_a0)
+            let place_02 = at_a6.wrapping_add(2)
+            let byte_02 = read_byte(mut m, place_02)
+            write_byte(mut m, place_02, byte_02 | 8)
+            let place_02 = at_a6.wrapping_add(2)
+            let byte_02 = read_byte(mut m, place_02)
+            write_byte(mut m, place_02, byte_02 | 0x10)
+            m.flags_move(left_in_a0)
+            m.cpu.z.set(byte_02 & 0x10 == 0)
+            m.charge(84 + 84 + 140 + 140)
+            m.sync(0x05ED3C)?
+            let place_08 = at_a6.wrapping_add(8)
+            write_long(mut m, place_08, 0x08CE90)
+            let place_0E = at_a6.wrapping_add(0x0E)
+            write_word(mut m, place_0E, 0x6592)
+            let place_05 = at_a6.wrapping_add(5)
+            write_byte(mut m, place_05, 7)
+            let left_in_d6 = m.cpu.d[6].word()
+            let place_40 = at_a6.wrapping_add(0x40)
+            write_word(mut m, place_40, left_in_d6)
+            let left_in_d6 = m.cpu.d[6].word()
+            let place_42 = at_a6.wrapping_add(0x42)
+            write_word(mut m, place_42, left_in_d6)
+            let place_44 = at_a6.wrapping_add(0x44)
+            write_word(mut m, place_44, 0x0100)
+            let left_in_d2 = m.cpu.d[2].byte()
+            let place_1C = at_a6.wrapping_add(0x1C)
+            write_byte(mut m, place_1C, left_in_d2)
+            let place_1E = at_a6.wrapping_add(0x1E)
+            write_byte(mut m, place_1E, 0)
+            m.flags_move(0u8)
+            m.charge(168 + 112 + 112 + 84 + 84 + 112 + 84 + 112 + 140)
+            m.call(code.RANDOM_NEXT_B, 0x05ED6E)?
+            let new_left_in_d0 = m.cpu.d[0].word() & 1
+            let at_a6 = m.cpu.a[6].long()
+            let place_03 = at_a6.wrapping_add(3)
+            write_byte(mut m, place_03, 2)
+            let left_in_d6 = m.cpu.d[6].word()
+            m.cpu.d[0].set_word(new_left_in_d0.wrapping_add(7))
+            m.charge(56 + 28 + 112 + 56)
+            if left_in_d6.to_i16() <= 0x24 {
+                let place_03 = at_a6.wrapping_add(3)
+                write_byte(mut m, place_03, 1)
+                let left_in_d6 = m.cpu.d[6].word()
+                m.charge(56 + 112 + 56)
+                if left_in_d6.to_i16() <= 0x12 {
+                    let place_03 = at_a6.wrapping_add(3)
+                    write_byte(mut m, place_03, 0)
+                    let left_in_d2 = m.cpu.d[2].word()
+                    let left_in_d6 = m.cpu.d[6].word()
+                    let new_left_in_d6 = left_in_d6.wrapping_sub(6)
+                    m.cpu.d[2].set_word(left_in_d2.wrapping_add(0x15))
+                    m.cpu.d[6].set_word(new_left_in_d6)
+                    m.charge(56 + 112 + 56 + 28)
+                    if new_left_in_d6.to_i16() < 0 {
+                        m.charge(56)
+                        break
+                    }
+                    m.flags_sub(left_in_d6, 6)
+                    m.charge(70)
+                    continue
+                }
+                m.charge(70)
+            } else {
+                m.charge(70)
+            }
+            let left_in_d2 = m.cpu.d[2].word()
+            let left_in_d6 = m.cpu.d[6].word()
+            let new_left_in_d6 = left_in_d6.wrapping_sub(6)
+            m.cpu.d[2].set_word(left_in_d2.wrapping_add(0x15))
+            m.cpu.d[6].set_word(new_left_in_d6)
+            m.charge(56 + 28)
+            if new_left_in_d6.to_i16() < 0 {
+                m.charge(56)
+                break
+            }
+            m.flags_sub(left_in_d6, 6)
+            m.charge(70)
+        }
+        let left_in_d7 = m.cpu.d[7].word()
+        let new_left_in_d7 = left_in_d7.wrapping_sub(0x56)
+        m.flags_sub(left_in_d7, 0x56)
+        m.cpu.d[7].set_word(new_left_in_d7)
+        m.charge(56)
+        if new_left_in_d7.to_i16() < 0 {
+            m.charge(84)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

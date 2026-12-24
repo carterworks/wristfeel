@@ -1,0 +1,33 @@
+namespace game
+
+pub fn hud_redraw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006A92)?
+
+    let hud_refresh_request = HUD_REFRESH_REQUEST.read(mut m)
+    m.cpu.a[4].set_long(VDP_DATA.address)
+    m.charge(84 + 84)
+    if hud_refresh_request == 0 {
+        m.charge(70)
+        return hud_redraw_if_asked(mut m)?
+    }
+    m.charge(56 + 112)
+    if hud_refresh_request != 2 {
+        HUD_REFRESH_REQUEST.write(mut m, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 112 + 126)
+        m.call(code.HUD_SCORE_DRAW, 0x006AC2)?
+        return hud_redraw_if_asked(mut m)?
+    }
+    HUD_REFRESH_REQUEST.write(mut m, 0)
+    let random_enabled = RANDOM_ENABLED.read(mut m)
+    m.flags_move(random_enabled)
+    m.charge(56 + 112 + 84)
+    if random_enabled == 0 {
+        m.charge(70)
+        return hud_redraw_if_asked(mut m)?
+    }
+    m.charge(56 + 126)
+    m.call(code.HUD_BONUS_DRAW, 0x006AB6)?
+    m.charge(70)
+    hud_redraw_if_asked(mut m)?
+}

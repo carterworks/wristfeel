@@ -1,0 +1,68 @@
+namespace game
+
+priv const LISTED_043B5A: u32 = 0x043BBC
+
+pub fn routine_658_spawn_drop(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x043B5A)?
+
+    let object = m.cpu.a[0].long()
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    let at_a1_2 = short_address(AREA_STATE_FLAGS).wrapping_add(sign_extended(player_area_index))
+    let first_byte = read_byte(mut m, at_a1_2)
+    m.flags_move(first_byte)
+    m.cpu.d[0].set_word(player_area_index)
+    m.cpu.a[1].set_long(at_a1_2)
+    m.charge(56 + 84 + 56 + 56)
+    if first_byte == 0 {
+        m.charge(56 + 126)
+        m.call(code.OBJECT_PICK_SUBSTATE_AND_FACING_BY_FRAME, 0x043B6C)?
+        m.charge(70)
+        return m.jump(code.OBJECT_SPAWN_ROUTINE_10C_BELOW, 0x043B6C)
+    }
+    m.charge(70)
+    m.sync(0x043B6E)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0498)
+    let place_36 = at_a6.wrapping_add(0x36)
+    write_word(mut m, place_36, 0x0101)
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let place_24 = at_a6.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_sub(0x20))
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, 7)
+    let player_area_index = PLAYER_AREA_INDEX.read(mut m)
+    m.flags_sub(word_24, 0x20)
+    m.flags_cmp(player_area_index, 0x0C)
+    m.cpu.a[1].set_long(LISTED_043B5A)
+    m.charge(84 + 112 + 140 + 140 + 140 + 112 + 84 + 112)
+    if player_area_index != 0x0C {
+        let at_a1 = LISTED_043B5A
+        m.cpu.a[1].set_long(at_a1.wrapping_add(8))
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x043BA2)?
+    let at_a1 = m.cpu.a[1].long()
+    let item = read_long(mut m, at_a1)
+    let place_2C = at_a6.wrapping_add(0x2C)
+    write_long(mut m, place_2C, item)
+    let at_a1_3 = at_a1.wrapping_add(4)
+    let first_long = read_long(mut m, at_a1_3)
+    let place_30 = at_a6.wrapping_add(0x30)
+    write_long(mut m, place_30, first_long)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 2)
+    m.cpu.a[1].set_long(at_a1_3)
+    m.flags_move(2u8)
+    m.charge(168 + 168 + 112 + 140 + 112 + 112)
+    m.rts()
+}

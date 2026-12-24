@@ -1,0 +1,43 @@
+namespace game
+
+pub fn tilemap_find_floor_down_next_row(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let new_passed_d2 = m.cpu.d[2].word() & 0x0F
+    let passed_d0 = m.cpu.d[0].word()
+    let new_passed_d0 = passed_d0.wrapping_add(new_passed_d2)
+    m.cpu.d[0].set_word(new_passed_d0)
+    m.cpu.d[3].set_word(new_passed_d2)
+    m.charge(28 + 56 + 28)
+    if new_passed_d0.to_i16() >= 0 {
+        m.flags_add(passed_d0, new_passed_d2)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let passed_d2 = m.cpu.d[2].word()
+    m.cpu.d[2].set_word(passed_d2.wrapping_sub(0x10))
+    m.cpu.d[3].set_word(negated(new_passed_d2).wrapping_sub(1))
+    m.flags_sub(passed_d2, 0x10)
+    m.charge(84 + 28 + 28 + 56)
+    m.sync(0x01FBF2)?
+    m.refresh_skip(56)
+    m.push(m.cpu.d[3].long())
+    m.charge(56 + 56 + 126)
+    m.call(code.TILEMAP_LOOKUP, 0x01FBFA)?
+    m.refresh_skip(56)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let left_in_d0 = m.cpu.d[0].word()
+    m.cpu.d[3].set_long(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(4))
+    m.charge(56 + 84 + 28)
+    if left_in_d0 == 0 {
+        m.flags_move(left_in_d0)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let left_in_d0 = m.cpu.d[0].word()
+    let wide_saved = saved.to_u16()
+    m.cpu.d[3].set_word(wide_saved.wrapping_sub(left_in_d0))
+    m.flags_sub(wide_saved, left_in_d0)
+    m.charge(84 + 28 + 112)
+    m.rts()
+}

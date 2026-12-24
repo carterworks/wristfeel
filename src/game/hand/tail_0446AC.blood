@@ -1,0 +1,46 @@
+namespace game
+
+pub fn routine_394_dive(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let scene_3_moving_y_place = SCENE_3_MOVING_Y.address + 1
+    let scene_3_moving_y_01 = read_byte(mut m, scene_3_moving_y_place)
+    m.charge(112)
+    if scene_3_moving_y_01 == 2 {
+        m.charge(70)
+        return routine_380_draw(mut m)?
+    }
+    level_object.STATE.write(mut m, object, 8)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    write_word(mut m, level_object.SUBPHASE.of(object), 0x0300)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0404)
+    level_object.SUBSTATE.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(56 + 112 + 112 + 112 + 112 + 112)
+    m.sync(0x0446D2)?
+    let scene_flags = SCENE_FLAGS.read(mut m)
+    SCENE_FLAGS.write(mut m, scene_flags | 8)
+    CAMERA_Y_EFFECT_WORD.write(mut m, 0x3C)
+    let routine = object_slot.ROUTINE.read(mut m, object)
+    m.flags_cmp(routine, 0x0394)
+    m.charge(140 + 112 + 84)
+    if routine == 0x0394 {
+        m.charge(70)
+        return routine_380_draw(mut m)?
+    }
+    m.charge(56 + 126)
+    m.call(code.BOSS_SPAWN_ROUTINE_684_BURST, 0x0446E8)?
+    let x = level_object.X.read(mut m, m.cpu.a[0].long())
+    let x_2 = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let new_x = x.wrapping_sub(x_2)
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    write_word(mut m, place_20, word_20.wrapping_add(new_x))
+    let place_24 = at_a6.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_sub(0x60))
+    m.cpu.d[1].set_word(new_x)
+    m.flags_sub(word_24, 0x60)
+    m.charge(84 + 84 + 112 + 140)
+    routine_380_draw(mut m)?
+}

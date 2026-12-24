@@ -1,0 +1,60 @@
+namespace game
+
+pub fn routine_5d8_spawn_routine_5fc_now_and_then(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03EAFC)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x0F
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(84 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x03EB12)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x05FC)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1FC7A0)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x641A)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 1)
+    let place_38 = at_a6.wrapping_add(0x38)
+    write_word(mut m, place_38, 1)
+    let place_03 = at_a6.wrapping_add(3)
+    write_byte(mut m, place_03, 0)
+    m.flags_move(0u8)
+    m.charge(84 + 84 + 168 + 112 + 112 + 112 + 112)
+    m.sync(0x03EB3A)?
+    let object_pair_position = read_word(mut m, OBJECT_PAIR_POSITION.address)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, object_pair_position.wrapping_sub(0x28))
+    let object_pair_position_place = OBJECT_PAIR_POSITION.address + 2
+    let object_pair_position_02 = read_word(mut m, object_pair_position_place)
+    let new_object_pair_position = object_pair_position_02.wrapping_add(0x20)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_object_pair_position)
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_long(mut m, place_1C, 0xFFC0_0000)
+    m.cpu.d[0].set_word(new_object_pair_position)
+    m.flags_add(object_pair_position_02, 0x20)
+    m.flags_move(0xFFC0_0000u32)
+    m.charge(84 + 56 + 84 + 84 + 56 + 84 + 168 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x03EB60)?
+    let new_left_in_d0 = m.cpu.d[0].word() & 0x7F
+    let place_1C = m.cpu.a[6].long().wrapping_add(0x1C)
+    let word_1C = read_word(mut m, place_1C)
+    write_word(mut m, place_1C, word_1C.wrapping_sub(new_left_in_d0))
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.flags_sub(word_1C, new_left_in_d0)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

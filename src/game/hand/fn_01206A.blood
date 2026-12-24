@@ -1,0 +1,11 @@
+namespace game
+
+priv const SPAWN_RECORDS_01206A: u32 = 0x0120B2
+
+pub fn scene_11_slot_08_quake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01206A)?
+
+    m.cpu.a[3].set_long(SPAWN_RECORDS_01206A)
+    m.charge(70 + 56 + 70)
+    scene_11_quake_and_spawn(mut m)?
+}

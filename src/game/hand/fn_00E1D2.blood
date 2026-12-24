@@ -1,0 +1,283 @@
+namespace game
+
+pub fn hint_palette_upload_persistent(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00E1D2)?
+
+    let hint_palette_pending = HINT_PALETTE_PENDING.read(mut m)
+    m.flags_move(hint_palette_pending)
+    m.charge(84)
+    if hint_palette_pending == 0 {
+        m.charge(70)
+        m.sync(0x00E24E)?
+        m.charge(140)
+        return m.rte()?
+    }
+    HINT_PALETTE_PENDING.write(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(84 + 112)
+    m.sync(0x00E1E0)?
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x00E1E4)?
+    m.sync(0x00E1E4)?
+    m.refresh_skip(168)
+    m.push(m.cpu.a[1].long())
+    m.push(m.cpu.a[0].long())
+    m.push(m.cpu.d[0].long())
+    m.cpu.a[0].set_long(short_address(HINT_PALETTE_BUFFER))
+    m.cpu.a[1].set_long(VDP_DATA.address)
+    m.charge(168 + 56 + 84 + 56)
+    m.sync(0x00E1F2)?
+    VDP_CONTROL.write_long(mut m, 0xC000_0000)
+    m.flags_move(0xC000_0000u32)
+    m.charge(168)
+    m.sync(0x00E1FA)?
+    let at_a0 = short_address(HINT_PALETTE_BUFFER)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E1FC)?
+    let at_a0_2 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_2)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_2.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E1FE)?
+    let at_a0 = at_a0_2.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E200)?
+    let at_a0_3 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_3)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_3.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E202)?
+    let at_a0 = at_a0_3.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E204)?
+    let at_a0_4 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_4)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_4.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E206)?
+    let at_a0 = at_a0_4.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E208)?
+    let at_a0_5 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_5)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_5.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E20A)?
+    let at_a0 = at_a0_5.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E20C)?
+    let at_a0_6 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_6)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_6.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E20E)?
+    let at_a0 = at_a0_6.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E210)?
+    let at_a0_7 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_7)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_7.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E212)?
+    let at_a0 = at_a0_7.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E214)?
+    let at_a0_8 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_8)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_8.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E216)?
+    let at_a0 = at_a0_8.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E218)?
+    let at_a0_9 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_9)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_9.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E21A)?
+    let at_a0 = at_a0_9.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E21C)?
+    let at_a0_10 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_10)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_10.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E21E)?
+    let at_a0 = at_a0_10.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E220)?
+    let at_a0_11 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_11)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_11.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E222)?
+    let at_a0 = at_a0_11.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E224)?
+    let at_a0_12 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_12)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_12.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E226)?
+    let at_a0 = at_a0_12.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E228)?
+    let at_a0_13 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_13)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_13.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E22A)?
+    let at_a0 = at_a0_13.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E22C)?
+    let at_a0_14 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_14)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_14.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E22E)?
+    let at_a0 = at_a0_14.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E230)?
+    let at_a0_15 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_15)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_15.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E232)?
+    let at_a0 = at_a0_15.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E234)?
+    let at_a0_16 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_16)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0_16.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E236)?
+    let at_a0 = at_a0_16.wrapping_add(4)
+    let item = read_long(mut m, at_a0)
+    VDP_DATA.write_long(mut m, item)
+    m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+    m.flags_move(item)
+    m.charge(140)
+    m.sync(0x00E238)?
+    let at_a0_17 = at_a0.wrapping_add(4)
+    let item = read_long(mut m, at_a0_17)
+    VDP_DATA.write_long(mut m, item)
+    let sound_driver_hold = SOUND_DRIVER_HOLD.read(mut m)
+    m.flags_move(sound_driver_hold)
+    m.cpu.a[0].set_long(at_a0_17.wrapping_add(4))
+    m.charge(140 + 84)
+    if sound_driver_hold != 0 {
+        m.charge(56 + 140)
+        m.call(code.SOUND_DRIVER_TICK, 0x00E246)?
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x00E246)?
+    m.refresh_skip(168)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let next = at_a7.wrapping_add(4)
+    let saved_2 = read_long(mut m, next)
+    let next_2 = next.wrapping_add(4)
+    let saved_3 = read_long(mut m, next_2)
+    m.cpu.d[0].set_long(saved)
+    m.cpu.a[0].set_long(saved_2)
+    m.cpu.a[1].set_long(saved_3)
+    m.cpu.a[7].set_long(next_2.wrapping_add(4))
+    m.charge(168 + 84)
+    m.sync(0x00E24A)?
+    m.charge(140)
+    m.set_status(m.status() & 0xF8FF, 0x00E24E)?
+    m.sync(0x00E24E)?
+    m.charge(140)
+    m.rte()?
+}

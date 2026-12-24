@@ -1,0 +1,39 @@
+namespace game
+
+pub fn routine_308_spawn_when_signalled(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0494F8)?
+
+    let object = m.cpu.a[0].long()
+    let signal_flags = read_byte(mut m, object_slot.SIGNAL_FLAGS.of(object))
+    m.flags_cmp(signal_flags, 1)
+    m.charge(112)
+    if signal_flags != 1 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let place_37 = object.wrapping_add(0x37)
+    let byte_37 = read_byte(mut m, place_37)
+    m.flags_cmp(byte_37, 1)
+    m.charge(56 + 112)
+    if byte_37 == 1 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x049512)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, object.to_u16())
+    write_word(mut m, at_a6, 0x030C)
+    object_slot.FRAME.write(mut m, object, 1)
+    object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
+    m.flags_move(0x0101u16)
+    m.charge(56 + 84 + 84 + 112 + 112 + 112)
+    m.rts()
+}

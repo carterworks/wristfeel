@@ -1,0 +1,38 @@
+namespace game
+
+pub fn routine_678_state_44_fall_to_a8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D998)?
+
+    let y = level_object.Y.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(y, 0xA8)
+    m.charge(70 + 112)
+    if y == 0xA8 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x04E050)?
+    let object = m.cpu.a[0].long()
+    let y = level_object.Y.read(mut m, object)
+    m.flags_cmp(y, 0xA8)
+    m.charge(112)
+    if y.to_i16() < 0xA8 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.Y.write(mut m, object, 0xA8)
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.flags_move(0xA8u16)
+    m.charge(56 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x04E068)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0150)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x02CC)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x58)
+    write_word(mut m, OBJECT_ANGLE_RAMP_TIMER.address, 0x0AC0)
+    m.flags_move(0x0AC0u16)
+    m.charge(84 + 112 + 112 + 140 + 112)
+    m.rts()
+}

@@ -1,0 +1,22 @@
+namespace game
+
+pub fn sound_command_dispatch_slot_24_stop_psg_channel(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8FB8)?
+
+    let at_a6 = m.cpu.a[6].long()
+    let at_a5 = at_a6.wrapping_add(0x0356)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    sound_channel.FLAGS.write(mut m, at_a5, flags | 0x80)
+    let at_a5 = at_a6.wrapping_add(0x021E)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    let new_flags = flags | 4
+    sound_channel.FLAGS.write(mut m, at_a5, new_flags)
+    m.cpu.a[5].set_long(at_a5)
+    m.flags_move(new_flags)
+    m.charge(70 + 56 + 112 + 56 + 112)
+    m.sync(0x0C95FE)?
+    PSG.write_byte(mut m, 0xFF)
+    m.flags_move(0xFFu8)
+    m.charge(140 + 112)
+    m.rts()
+}

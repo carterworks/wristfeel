@@ -1,0 +1,79 @@
+namespace game
+
+pub fn routine_334_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D1A6)?
+
+    let object = m.cpu.a[0].long()
+    let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+    let at_a3 = sign_extended(spawn_state_slot)
+    let first_word = read_word(mut m, at_a3)
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(84 + 56)
+    if first_word != 0 {
+        write_word(mut m, at_a3, 0x0101)
+        m.flags_move(0x0101u16)
+        m.charge(56 + 84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04D1B2)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_add(1))
+    let blink_mask_2 = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask_2 & 0x7F
+    m.flags_add(blink_mask, 1)
+    m.flags_move(new_blink_mask)
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.charge(70 + 112 + 84 + 56)
+    if new_blink_mask != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x04D1D0)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x04D1D2)?
+    let frame = object_slot.FRAME.read(mut m, object)
+    m.charge(84)
+    if frame != 0 {
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x0324)
+        let x = level_object.X.read(mut m, object)
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, x)
+        let y = level_object.Y.read(mut m, object)
+        let place_24 = at_a6.wrapping_add(0x24)
+        write_word(mut m, place_24, y)
+        let place_17 = at_a6.wrapping_add(0x17)
+        write_byte(mut m, place_17, 1)
+        let place_36 = at_a6.wrapping_add(0x36)
+        write_word(mut m, place_36, 0x0101)
+        let y = level_object.Y.read(mut m, object)
+        let place_1A = at_a6.wrapping_add(0x1A)
+        write_word(mut m, place_1A, y)
+        m.flags_move(y)
+        m.charge(56 + 70 + 84 + 140 + 140 + 112 + 112 + 140 + 112)
+        return m.rts()
+    }
+    let x = level_object.X.read(mut m, object)
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    write_word(mut m, at_a6, 0x04DC)
+    let place_32 = at_a6.wrapping_add(0x32)
+    write_word(mut m, place_32, 0x0110)
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, 3)
+    let place_40 = at_a6.wrapping_add(0x40)
+    write_byte(mut m, place_40, 1)
+    m.flags_move(1u8)
+    m.charge(70 + 70 + 140 + 140 + 84 + 112 + 112 + 112 + 112)
+    m.rts()
+}

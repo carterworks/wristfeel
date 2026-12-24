@@ -1,0 +1,15 @@
+namespace game
+
+pub fn level_object_stream_reset_end(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00557C)?
+    LEVEL_STREAM_END_RECORD.write(mut m, m.cpu.a[4].long())
+    LEVEL_STREAM_END_ENTRY.write(mut m, m.cpu.a[3].word())
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    CAMERA_PREVIOUS_X.write(mut m, camera_x)
+    CAMERA_PREVIOUS_Y.write(mut m, camera_y)
+    m.cpu.d[1].set_word(camera_x)
+    m.cpu.d[2].set_word(camera_y)
+    m.charge(112 + 84 + 84 + 84 + 84 + 84 + 70)
+    level_object_stream_spawn_in_view(mut m)?
+}

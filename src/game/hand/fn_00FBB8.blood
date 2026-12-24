@@ -1,0 +1,124 @@
+namespace game
+
+priv const SPAWN_RECORDS_00FBB8: u32 = 0xFF66
+priv const SPAWN_RECORDS_2_00FBB8: u32 = 0xFF68
+priv const SPAWN_RECORDS_3_00FBB8: u32 = 0xFF84
+priv const SPAWN_RECORDS_4_00FBB8: u32 = 0xFF88
+
+pub fn routine_654_state_10_wait_and_cue_sounds(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00FBB8)?
+
+    let object = m.cpu.a[0].long()
+    let pad_override_flag = PAD_OVERRIDE_FLAG.read(mut m)
+    PAD_OVERRIDE_FLAG.write(mut m, pad_override_flag | 1)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.charge(70 + 140 + 112)
+    if new_blink_mask.to_i16() < 0 {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        let level_flags = read_byte(mut m, LEVEL_FLAGS.address)
+        write_byte(mut m, LEVEL_FLAGS.address, level_flags | 2)
+        write_long(mut m, PART_OBJECT_2.address, 0x0E0000)
+        object_slot.BLINK_MASK.write(mut m, object, 0x3C)
+        m.flags_add(state, 4)
+        m.flags_move(0x3Cu16)
+        m.charge(70 + 112 + 140 + 168 + 112 + 112)
+        return m.rts()
+    }
+    let blink_mask_2 = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_sub(blink_mask, 1)
+    m.flags_cmp(blink_mask_2, 0x64)
+    m.charge(84 + 112)
+    if blink_mask_2 == 0x64 {
+        m.cpu.d[0].set_byte(0x14)
+        m.flags_move(0x14u8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x00FEC2)?
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x00FEC2)?
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(blink_mask, 0x44)
+    m.charge(112)
+    if blink_mask == 0x44 {
+        m.cpu.a[2].set_long(SPAWN_RECORDS_00FBB8)
+        m.cpu.a[3].set_long(SCORE_TEXT_TILES.address)
+        m.charge(56 + 84 + 56 + 126)
+        m.call(code.TEXT_SPAWN_ROUTINE_65C_AT_70, 0x00FED6)?
+        let place_16 = m.cpu.a[6].long().wrapping_add(0x16)
+        write_byte(mut m, place_16, 0x10)
+        m.cpu.a[2].set_long(SPAWN_RECORDS_00FBB8)
+        m.flags_move(0x10u8)
+        m.charge(56 + 112 + 126)
+        m.call(code.TEXT_SPAWN_ROUTINE_65C_AT_70, 0x00FEE2)?
+        let at_a6 = m.cpu.a[6].long()
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, 0xA0)
+        let place_16 = at_a6.wrapping_add(0x16)
+        write_byte(mut m, place_16, 0x10)
+        m.charge(112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(blink_mask, 0x1C)
+    m.charge(112)
+    if blink_mask == 0x1C {
+        m.cpu.a[2].set_long(SPAWN_RECORDS_2_00FBB8)
+        m.cpu.a[3].set_long(MENU_TEXT_TILES_SECOND.address)
+        m.charge(56 + 84 + 56 + 126)
+        m.call(code.TEXT_SPAWN_ROUTINE_65C_AT_70, 0x00FF02)?
+        let place_16 = m.cpu.a[6].long().wrapping_add(0x16)
+        write_byte(mut m, place_16, 0x10)
+        m.cpu.a[2].set_long(SPAWN_RECORDS_2_00FBB8)
+        m.flags_move(0x10u8)
+        m.charge(112 + 56 + 126)
+        m.call(code.TEXT_SPAWN_ROUTINE_65C_AT_70, 0x00FF10)?
+        let at_a6 = m.cpu.a[6].long()
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, 0xA0)
+        let place_16 = at_a6.wrapping_add(0x16)
+        write_byte(mut m, place_16, 0x10)
+        m.charge(112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, m.cpu.a[0].long())
+    m.flags_cmp(blink_mask, 0x14)
+    m.charge(112)
+    if blink_mask != 0x14 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let level_effect_phase_place = LEVEL_EFFECT_PHASE.address + 1
+    write_byte(mut m, level_effect_phase_place, 0)
+    m.cpu.a[2].set_long(SPAWN_RECORDS_3_00FBB8)
+    m.cpu.a[3].set_long(LEVEL_SCENE_SAVED_PALETTE)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 84 + 56 + 126)
+    m.call(code.TEXT_SPAWN_ROUTINE_65C_AT_4220, 0x00FF38)?
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x90)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x70)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, 0xE677)
+    m.cpu.a[2].set_long(SPAWN_RECORDS_4_00FBB8)
+    m.flags_move(0xE677u16)
+    m.charge(112 + 112 + 112 + 56 + 126)
+    m.call(code.TEXT_SPAWN_ROUTINE_65C_AT_4220, 0x00FF52)?
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0xB0)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x70)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, 0xE677)
+    m.flags_move(0xE677u16)
+    m.charge(112 + 112 + 112 + 112)
+    m.rts()
+}

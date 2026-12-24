@@ -1,0 +1,58 @@
+namespace game
+
+pub fn level_object_spawn_random_star(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05A9AE)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 3
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.charge(84 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x05A9C4)?
+    let object = m.cpu.a[0].long()
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x1F
+    let new_random_value_2 = new_random_value.wrapping_sub(0x10)
+    let random_value_place = RANDOM_VALUE.address + 2
+    let random_value_02 = read_word(mut m, random_value_place)
+    let new_random_value = random_value_02 & 0x1F
+    let new_random_value_4 = new_random_value.wrapping_sub(0x10)
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let place_32 = m.cpu.a[6].long().wrapping_add(0x32)
+    write_word(mut m, place_32, 0x20)
+    m.cpu.d[1].set_long(0)
+    m.cpu.d[2].set_long(0)
+    m.cpu.d[3].set_word(new_random_value_2.wrapping_add(x))
+    m.cpu.d[4].set_word(new_random_value_4.wrapping_add(y))
+    m.flags_add(new_random_value_4, y)
+    m.flags_move(0x20u16)
+    m.charge(84 + 56 + 56 + 84 + 56 + 56 + 84 + 84 + 28 + 28 + 112 + 126)
+    m.call(code.TIMED_CHILD_INIT, 0x05A9F2)?
+    let object = m.cpu.a[0].long()
+    let random_value = read_byte(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 3
+    let new_random_value_8 = new_random_value.wrapping_sub(1)
+    let layer = object_slot.LAYER.read(mut m, object)
+    let at_a6 = m.cpu.a[6].long()
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, layer.wrapping_add(new_random_value_8))
+    let random_value_place = RANDOM_VALUE.address + 2
+    let random_value_02 = read_word(mut m, random_value_place)
+    let new_random_value_02 = random_value_02 & 7
+    let new_random_value = new_random_value_02.wrapping_add(0x10)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, new_random_value)
+    m.cpu.d[0].set_word(new_random_value)
+    m.cpu.d[1].set_byte(new_random_value_8)
+    m.flags_add(new_random_value_02, 0x10)
+    m.flags_move(new_random_value)
+    m.charge(84 + 56 + 28 + 84 + 28 + 84 + 84 + 56 + 56 + 84 + 112)
+    m.rts()
+}

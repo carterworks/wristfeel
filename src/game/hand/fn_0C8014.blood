@@ -1,0 +1,8 @@
+namespace game
+
+pub fn sound_entry_upload(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8014)?
+
+    m.charge(70)
+    z80_program_upload(mut m)?
+}

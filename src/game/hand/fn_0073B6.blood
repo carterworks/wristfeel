@@ -1,0 +1,172 @@
+namespace game
+
+pub fn sprite_buffer_flush_rows(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0073B6)?
+
+    let at_a3 = m.cpu.a[3].long()
+    let first_word = read_word(mut m, at_a3)
+    m.cpu.d[1].set_word(first_word)
+    m.charge(56)
+    if first_word != 0 {
+        write_word(mut m, at_a3, 0)
+        m.cpu.d[1].set_word(first_word & 0x7FFF)
+        m.cpu.d[7].set_long(0x1F)
+        m.cpu.a[3].set_long(at_a3.wrapping_add(2))
+        m.flags_move(0x1Fu32)
+        m.charge(56 + 84 + 56 + 28)
+        while true {
+            m.sync(0x0073C2)?
+            let first_word = m.cpu.d[1].word()
+            m.cpu.d[0].set_word(first_word)
+            m.flags_move(first_word)
+            m.charge(28)
+            m.sync(0x0073C4)?
+            let at_a6 = m.cpu.a[6].long()
+            write_port_word(mut m, at_a6, first_word)
+            m.flags_move(first_word)
+            m.charge(56)
+            m.sync(0x0073C6)?
+            let passed_d4 = m.cpu.d[4].word()
+            write_port_word(mut m, at_a6, passed_d4)
+            m.flags_move(passed_d4)
+            m.charge(56)
+            m.sync(0x0073C8)?
+            let at_a3 = m.cpu.a[3].long()
+            let item = read_long(mut m, at_a3)
+            let at_a5 = m.cpu.a[5].long()
+            write_port_long(mut m, at_a5, item)
+            let passed_d3 = m.cpu.d[3].word()
+            let new_first_word = first_word.wrapping_add(passed_d3)
+            m.cpu.d[0].set_word(new_first_word)
+            m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+            m.flags_add(first_word, passed_d3)
+            m.charge(140 + 28)
+            m.sync(0x0073CC)?
+            write_port_word(mut m, at_a6, new_first_word)
+            m.flags_move(new_first_word)
+            m.charge(56)
+            m.sync(0x0073CE)?
+            let passed_d4 = m.cpu.d[4].word()
+            write_port_word(mut m, at_a6, passed_d4)
+            m.flags_move(passed_d4)
+            m.charge(56)
+            m.sync(0x0073D0)?
+            let at_a3_3 = at_a3.wrapping_add(4)
+            let item = read_long(mut m, at_a3_3)
+            write_port_long(mut m, at_a5, item)
+            let first_word = m.cpu.d[1].word()
+            let new_first_word = first_word.wrapping_add(4) & m.cpu.d[6].word()
+            let remaining = m.cpu.d[7].word().wrapping_sub(1)
+            m.flags_add(first_word, 4)
+            m.flags_move(new_first_word)
+            m.cpu.d[1].set_word(new_first_word)
+            m.cpu.d[7].set_word(remaining)
+            m.cpu.a[3].set_long(at_a3_3.wrapping_add(4))
+            m.charge(140 + 28 + 28)
+            if remaining != 0xFFFF {
+                m.charge(70)
+                continue
+            }
+            m.charge(98)
+            break
+        }
+    } else {
+        m.charge(70)
+    }
+    let at_a4 = m.cpu.a[4].long()
+    let first_word = read_word(mut m, at_a4)
+    m.flags_move(first_word)
+    m.cpu.d[0].set_word(first_word)
+    m.charge(56)
+    if first_word == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    write_word(mut m, at_a4, 0)
+    let scene_id = SCENE_ID.read(mut m)
+    let at_a2 = m.cpu.a[2].long()
+    let entry = at_a2.wrapping_add(sign_extended(scene_id.to_u16()))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(first_word & 0x7FFF)
+    m.cpu.d[7].set_long(0x0F)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(listed.to_i8().to_u16())))
+    m.cpu.a[4].set_long(at_a4.wrapping_add(2))
+    m.flags_move(0x0Fu32)
+    m.charge(56 + 84 + 56 + 28 + 84 + 98 + 28 + 56 + 28)
+    while true {
+        m.sync(0x0073F4)?
+        let at_a2 = m.cpu.a[2].long()
+        let item = read_byte(mut m, at_a2)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(1))
+        m.charge(56)
+        if item != 0 {
+            let new_first_word = m.cpu.d[0].word().wrapping_add(m.cpu.d[3].word())
+            let passed_d3 = m.cpu.d[3].word()
+            let at_a4 = m.cpu.a[4].long()
+            let remaining = m.cpu.d[7].word().wrapping_sub(1)
+            m.flags_add(new_first_word, passed_d3)
+            m.cpu.d[0].set_word(new_first_word.wrapping_add(passed_d3))
+            m.cpu.d[7].set_word(remaining)
+            m.cpu.a[4].set_long(at_a4.wrapping_add(8))
+            m.charge(70 + 28 + 28 + 112)
+            if remaining == 0xFFFF {
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+            continue
+        }
+        let new_first_word = m.cpu.d[0].word() & m.cpu.d[5].word()
+        m.cpu.d[0].set_word(new_first_word)
+        m.flags_move(new_first_word)
+        m.charge(56 + 28)
+        m.sync(0x0073FA)?
+        let at_a6 = m.cpu.a[6].long()
+        write_port_word(mut m, at_a6, new_first_word)
+        m.flags_move(new_first_word)
+        m.charge(56)
+        m.sync(0x0073FC)?
+        let passed_d4 = m.cpu.d[4].word()
+        write_port_word(mut m, at_a6, passed_d4)
+        m.flags_move(passed_d4)
+        m.charge(56)
+        m.sync(0x0073FE)?
+        let at_a4 = m.cpu.a[4].long()
+        let item = read_long(mut m, at_a4)
+        let at_a5 = m.cpu.a[5].long()
+        write_port_long(mut m, at_a5, item)
+        let passed_d3 = m.cpu.d[3].word()
+        let new_first_word_9 = new_first_word.wrapping_add(passed_d3)
+        m.cpu.d[0].set_word(new_first_word_9)
+        m.cpu.a[4].set_long(at_a4.wrapping_add(4))
+        m.flags_add(new_first_word, passed_d3)
+        m.charge(140 + 28)
+        m.sync(0x007402)?
+        write_port_word(mut m, at_a6, new_first_word_9)
+        m.flags_move(new_first_word_9)
+        m.charge(56)
+        m.sync(0x007404)?
+        let passed_d4 = m.cpu.d[4].word()
+        write_port_word(mut m, at_a6, passed_d4)
+        m.flags_move(passed_d4)
+        m.charge(56)
+        m.sync(0x007406)?
+        let at_a4_2 = at_a4.wrapping_add(4)
+        let item = read_long(mut m, at_a4_2)
+        write_port_long(mut m, at_a5, item)
+        let passed_d3 = m.cpu.d[3].word()
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_add(new_first_word_9, passed_d3)
+        m.cpu.d[0].set_word(new_first_word_9.wrapping_add(passed_d3))
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[4].set_long(at_a4_2.wrapping_add(4))
+        m.charge(140 + 28)
+        if remaining == 0xFFFF {
+            m.charge(98 + 112)
+            return m.rts()
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

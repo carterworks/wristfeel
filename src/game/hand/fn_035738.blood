@@ -1,0 +1,73 @@
+namespace game
+
+pub fn routine_400_spawn_five_parts(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x035738)?
+
+    SIDE_PART_LEFT_OBJECT.write(mut m, 0x0200)
+    SIDE_PART_RIGHT_OBJECT.write(mut m, 0x2000)
+    m.cpu.d[5].set_long(4)
+    m.cpu.d[6].set_long(0)
+    m.flags_move(4u32)
+    m.charge(112 + 112 + 28 + 28)
+    while true {
+        m.sync(0x035748)?
+        m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x035752)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x06A8)
+        let place_03 = at_a6.wrapping_add(3)
+        write_byte(mut m, place_03, 4)
+        let left_in_d6 = m.cpu.d[6].word()
+        let place_2C = at_a6.wrapping_add(0x2C)
+        write_word(mut m, place_2C, left_in_d6)
+        let left_in_d6 = m.cpu.d[6].word()
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.flags_add(left_in_d6, 1)
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.d[6].set_word(left_in_d6.wrapping_add(1))
+        m.charge(84 + 112 + 84 + 28)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let place_03 = m.cpu.a[6].long().wrapping_add(3)
+    write_byte(mut m, place_03, 3)
+    write_word(mut m, EFFECT_STEP_BYTES.address, 0x2000)
+    m.cpu.d[5].set_long(2)
+    m.cpu.d[6].set_long(9)
+    m.cpu.d[7].set_byte(3)
+    m.flags_move(2u32)
+    m.charge(112 + 56 + 112 + 28 + 28)
+    while true {
+        m.sync(0x03577A)?
+        m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x035784)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x06A4)
+        let left_in_d7 = m.cpu.d[7].byte()
+        let place_03 = at_a6.wrapping_add(3)
+        write_byte(mut m, place_03, left_in_d7)
+        let left_in_d6 = m.cpu.d[6].word()
+        let place_2C = at_a6.wrapping_add(0x2C)
+        write_word(mut m, place_2C, left_in_d6)
+        let left_in_d6 = m.cpu.d[6].word()
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.flags_sub(left_in_d6, 1)
+        m.cpu.d[5].set_word(remaining)
+        m.cpu.d[6].set_word(left_in_d6.wrapping_sub(1))
+        m.cpu.d[7].set_byte(4)
+        m.charge(84 + 84 + 56 + 84 + 28)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

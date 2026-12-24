@@ -1,0 +1,35 @@
+namespace game
+
+pub fn scene_5_effects_slot_08_spawn_routine_3a4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01140A)?
+
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(70 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x0114C0)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x03A4)
+    let place_03 = at_a6.wrapping_add(3)
+    write_byte(mut m, place_03, 0)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x0320)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x02A8)
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.flags_move(0x02A8u16)
+    m.charge(84 + 112 + 112 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x0114E0)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x03A4)
+    let place_03 = at_a6.wrapping_add(3)
+    write_byte(mut m, place_03, 1)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x031F)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x02A8)
+    SCENE_2_STEP.write(mut m, 3)
+    TILEMAP_ATTRIBUTES.write(mut m, 0x8000)
+    m.cpu.d[1].set_long(0x0F)
+    m.flags_move(0x0Fu32)
+    m.charge(84 + 112 + 112 + 112 + 112 + 112 + 28 + 70)
+    scene_2_palette_blend(mut m)?
+}

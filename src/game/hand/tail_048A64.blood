@@ -1,0 +1,36 @@
+namespace game
+
+pub fn splash_place_at_random(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    m.flags_move(y)
+    m.charge(140 + 140 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x048A76)?
+    let shifted_left_in_d2 = m.cpu.d[2].word() >> 1
+    let new_left_in_d0 = m.cpu.d[0].word() & m.cpu.d[2].word()
+    let new_left_in_d0_2 = new_left_in_d0.wrapping_sub(shifted_left_in_d2)
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    write_word(mut m, place_20, word_20.wrapping_add(new_left_in_d0_2))
+    m.cpu.d[0].set_word(new_left_in_d0_2)
+    let left_in_d0 = m.cpu.d[0].long()
+    let swapped = left_in_d0 << 16 | left_in_d0 >> 16
+    let new_swapped = swapped.to_u16() & m.cpu.d[2].word()
+    m.cpu.d[0].set_long(swapped)
+    let new_swapped_2 = new_swapped.wrapping_sub(shifted_left_in_d2)
+    let place_24 = at_a6.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_add(new_swapped_2))
+    m.cpu.d[0].set_word(new_swapped_2)
+    m.cpu.d[1].set_word(shifted_left_in_d2)
+    m.flags_add(word_24, new_swapped_2)
+    m.charge(28 + 42 + 14 + 28 + 28 + 112 + 28 + 28 + 28 + 112 + 112)
+    m.rts()
+}

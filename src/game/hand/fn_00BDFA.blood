@@ -1,0 +1,27 @@
+namespace game
+
+pub fn hint_effect_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00BDFA)?
+
+    let status = m.status()
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, status)
+    m.cpu.a[7].set_long(place_before)
+    m.charge(98)
+    m.sync(0x00BDFC)?
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x00BE00)?
+    m.sync(0x00BE00)?
+    VDP_CONTROL.write_word(mut m, 0x8A07)
+    hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, 0xBE14)
+    m.flags_move(0xBE14u32)
+    m.charge(140 + 168)
+    m.sync(0x00BE10)?
+    let saved = read_word(mut m, place_before)
+    m.cpu.a[7].set_long(place_before.wrapping_add(2))
+    m.charge(112)
+    m.set_status(saved, 0x00BE12)?
+    m.sync(0x00BE12)?
+    m.charge(140)
+    m.rte()?
+}

@@ -1,0 +1,36 @@
+namespace game
+
+pub fn routine_5b0_spawn_four(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03C826)?
+
+    let routine_460_cue_pattern_place = ROUTINE_460_CUE_PATTERN.address + 2
+    write_word(mut m, routine_460_cue_pattern_place, 0)
+    m.cpu.d[5].set_word(3)
+    m.cpu.a[3].set_long(ROUTINE_5B0_PART_SETUP_TABLE)
+    m.flags_move(3u16)
+    m.charge(112 + 56 + 56)
+    while true {
+        m.sync(0x03C834)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x03C83E)?
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x05B0)
+        m.flags_move(0x05B0u16)
+        m.charge(84 + 84 + 126)
+        m.call(code.ROUTINE_5B0_PART_SETUP_FROM_ROW, 0x03C84A)?
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.cpu.d[5].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

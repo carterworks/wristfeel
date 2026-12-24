@@ -1,0 +1,24 @@
+namespace game
+
+pub fn routine_17c_slot_08_burst_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x047CD6)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 0x10)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let factor = substate.to_u16()
+    let multiply_clocks = 7 * muls_extra_cycles(factor)
+    let product = (0x20 * factor.to_i16().to_i32()).to_u32()
+    m.cpu.d[0].set_long(product)
+    m.cpu.d[1].set_long(substate.to_u32())
+    m.flags_move(product)
+    m.charge(70 + 112 + 56 + 28 + 84 + 266 + multiply_clocks)
+    m.sync(0x047DEE)?
+    let wide_product = product.to_u16()
+    let negative_product = negated(wide_product)
+    object_slot.BLINK_MASK.write(mut m, object, negative_product)
+    m.cpu.d[0].set_word(negative_product)
+    m.flags_sub(0u16, wide_product)
+    m.charge(28 + 84)
+    routine_17c_burst_after_delay(mut m)?
+}

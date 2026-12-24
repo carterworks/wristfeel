@@ -1,0 +1,13 @@
+namespace game
+
+priv const ANIMATIONS_035512: u32 = 0x0356CE
+
+pub fn routine_4dc_move_and_touch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x035518)?
+    m.cpu.a[1].set_long(ANIMATIONS_035512)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x035524)?
+    m.charge(70)
+    object_interact_map_and_draw(mut m)?
+}

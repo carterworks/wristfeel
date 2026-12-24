@@ -1,0 +1,75 @@
+namespace game
+
+pub fn routine_534_spawn_at_random_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0266BC)?
+
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0534)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1F9B9A)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x23B2)
+    let place_0D = at_a6.wrapping_add(0x0D)
+    write_byte(mut m, place_0D, 0)
+    let place_1E = at_a6.wrapping_add(0x1E)
+    write_word(mut m, place_1E, 0)
+    let random_value_place = RANDOM_VALUE.address + 2
+    let random_value_02 = read_word(mut m, random_value_place)
+    let new_random_value = random_value_02 & 0x03FF
+    let new_random_value_2 = new_random_value.wrapping_sub(0x01FF)
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_word(mut m, place_1C, new_random_value_2)
+    m.flags_sub(new_random_value, 0x01FF)
+    m.flags_move(new_random_value_2)
+    m.cpu.d[0].set_word(new_random_value_2)
+    m.cpu.d[1].set_word(random_value_02)
+    m.charge(84 + 168 + 112 + 112 + 112 + 84 + 28 + 56 + 56 + 84)
+    if new_random_value_2.to_i16() < 0 {
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags | 0x80)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(56 + 140)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0266F4)?
+    let new_random_value = random_value_02 & 0xFF
+    let new_random_value_4 = new_random_value.wrapping_sub(0x7F)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_camera_x = camera_x.wrapping_add(0xA0)
+    let new_camera_x_2 = new_camera_x.wrapping_add(new_random_value_4)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, new_camera_x_2)
+    m.cpu.d[1].set_word(new_random_value_4)
+    m.cpu.d[3].set_word(new_camera_x_2)
+    m.flags_add(new_camera_x, new_random_value_4)
+    m.flags_move(new_camera_x_2)
+    m.charge(56 + 56 + 84 + 56 + 28 + 84)
+    m.sync(0x02670A)?
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x02F8)
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, 0)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 1)
+    let place_28 = at_a6.wrapping_add(0x28)
+    write_long(mut m, place_28, 0)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xFD)
+    let spawn_variant_counter = SPAWN_VARIANT_COUNTER.read(mut m)
+    let new_spawn_variant_counter = spawn_variant_counter & 1
+    SPAWN_VARIANT_COUNTER.write(mut m, new_spawn_variant_counter)
+    m.flags_move(new_spawn_variant_counter)
+    m.charge(112 + 112 + 112 + 168 + 140 + 140)
+    if new_spawn_variant_counter == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags | 2)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(56 + 140 + 112)
+    m.rts()
+}

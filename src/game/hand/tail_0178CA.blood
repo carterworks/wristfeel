@@ -1,0 +1,69 @@
+namespace game
+
+pub fn player_state_pull_arms_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let interaction_mode = player_object_layout.INTERACTION_MODE.read(mut m, player)
+    player_object_layout.INTERACTION_MODE.write(mut m, player, interaction_mode.wrapping_sub(6))
+    m.flags_sub(interaction_mode, 6)
+    m.charge(112)
+    if interaction_mode.to_i8() <= 6 {
+        GRAB_SEARCH_ACTIVE.write(mut m, 0)
+        let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+        player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFB)
+        player_object_layout.INTERACTION_MODE.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(70 + 140 + 140 + 112 + 126)
+        m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x017910)?
+        let object_pending_action = OBJECT_PENDING_ACTION.read(mut m)
+        OBJECT_PENDING_ACTION.write(mut m, 0)
+        let scaled_object_pending_action = object_pending_action.to_u16() << 1
+        let scaled_object_pending_action_2 = scaled_object_pending_action << 1
+        let target = code.LEVEL_OBJECT_CLEAR_STATE.wrapping_add(sign_extended(scaled_object_pending_action_2))
+        m.cpu.d[0].set_long(scaled_object_pending_action_2.to_u32())
+        m.flags_add(scaled_object_pending_action, scaled_object_pending_action)
+        m.charge(28 + 112 + 140 + 28 + 28 + 98)
+        return m.jump(target, 0x017924)
+    }
+    m.charge(56 + 140)
+    m.call(code.OBJECT_HOTSPOT_UPDATE, 0x0178D6)?
+    m.charge(140)
+    m.call(code.OBJECT_SPRITE_POSITION, 0x0178DC)?
+    m.charge(140)
+    m.call(code.PLAYER_REACH_PROBE_TERRAIN, 0x0178E2)?
+    let player = m.cpu.a[0].long()
+    let left_in_d3 = m.cpu.d[3].word()
+    m.flags_move(left_in_d3)
+    m.charge(28)
+    if left_in_d3.to_i16() >= 0 {
+        m.charge(56 + 84)
+        return m.jump(code.PLAYER_ANIMATE_BY_MOVE_ANGLE_AND_FADE, 0x0178E6)
+    }
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    let left_in_d5 = m.cpu.d[5].word()
+    REACHED_TERRAIN_ATTRIBUTES.write(mut m, left_in_d5)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    m.flags_move(left_in_d5)
+    m.cpu.z.set(motion_flags & 4 == 0)
+    m.charge(70 + 140 + 84 + 84 + 112)
+    if motion_flags & 4 == 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    let left_in_d5 = m.cpu.d[5].word()
+    m.cpu.d[0].set_word(left_in_d5)
+    let left_in_d5_3 = m.cpu.d[0].long()
+    m.charge(70 + 28 + 70)
+    if left_in_d5_3 & 0x8000 != 0 {
+        player_object_layout.STATE.write(mut m, player, 0x0A)
+        m.flags_move(0x0Au8)
+        m.charge(56 + 112 + 112)
+        return m.rts()
+    }
+    let new_left_in_d5 = left_in_d5 & 0xFF
+    let scaled_left_in_d5 = new_left_in_d5 << 1
+    let scaled_left_in_d5_2 = scaled_left_in_d5 << 1
+    m.cpu.d[0].set_word(scaled_left_in_d5_2)
+    m.flags_add(scaled_left_in_d5, scaled_left_in_d5)
+    m.charge(70 + 56 + 28 + 28 + 98)
+    m.jump(code.ROUTINE_24_STATE_00_ENTER_STATE_4.wrapping_add(sign_extended(scaled_left_in_d5_2)), 0x0162E8)
+}

@@ -1,0 +1,182 @@
+namespace game
+
+priv const ITEM_BY_SCENE_ID: u32 = 0x056364
+priv const SPAWN_RECORDS_05619C: u32 = 0x0563E8
+priv const ITEM_BY_INDEX: u32 = 0x056388
+priv const SPAWN_RECORDS_2_05619C: u32 = 0x0564C8
+priv const CAMERA_X_BY_INDEX_05619C: u32 = 0x0562D4
+
+pub fn level_scene_font_dispatch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05619C)?
+
+    LEVEL_EFFECT_COUNTER.write(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(112)
+    m.sync(0x0561A2)?
+    object_pair_position_layout.FLAG.write(mut m, OBJECT_PAIR_POSITION.address, 0)
+    let spawn_source_object_place = SPAWN_SOURCE_OBJECT.address + 1
+    write_byte(mut m, spawn_source_object_place, 0)
+    HINT_DMA_PENDING.write(mut m, 0)
+    let object_pair_position_place = OBJECT_PAIR_POSITION.address + 3
+    write_byte(mut m, object_pair_position_place, 0)
+    write_byte(mut m, SPAWN_SOURCE_OBJECT.address, 0)
+    let scene_id = SCENE_ID.read(mut m)
+    let wide_scene_id = scene_id.to_u16()
+    let scaled_scene_id = wide_scene_id << 1
+    let at_a2 = ITEM_BY_SCENE_ID
+    let entry = at_a2.wrapping_add(sign_extended(scaled_scene_id))
+    let listed = read_word(mut m, entry)
+    let level_restart_request = LEVEL_RESTART_REQUEST.read(mut m)
+    m.flags_add(wide_scene_id, wide_scene_id)
+    m.flags_move(level_restart_request)
+    m.cpu.d[1].set_long(scaled_scene_id.to_u32())
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(listed)))
+    m.charge(112 + 112 + 112 + 112 + 112 + 28 + 84 + 28 + 56 + 84 + 126 + 84)
+    if level_restart_request != 0 {
+        m.charge(56)
+        m.sync(0x0561DC)?
+        m.cpu.a[2].set_long(SPAWN_RECORDS_05619C)
+        m.charge(84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0561E2)?
+    let at_a2 = m.cpu.a[2].long()
+    let item = read_word(mut m, at_a2)
+    m.cpu.d[7].set_word(item)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+    m.cpu.a[3].set_long(at_a2.wrapping_add(0))
+    m.flags_move(item)
+    m.charge(28 + 56)
+    while true {
+        m.sync(0x0561E6)?
+        m.charge(140)
+        m.call(code.OBJECT_ALLOC, 0x0561EC)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 4)
+        let at_a2 = m.cpu.a[2].long()
+        let item = read_word(mut m, at_a2)
+        let left_in_a3 = m.cpu.a[3].long()
+        let wide_item = item.to_u32()
+        let new_item = wide_item.wrapping_add(left_in_a3)
+        let place_10 = at_a6.wrapping_add(0x10)
+        write_long(mut m, place_10, new_item)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_add(wide_item, left_in_a3)
+        m.flags_move(new_item)
+        m.cpu.d[0].set_long(new_item)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(84 + 28 + 56 + 56 + 112)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let at_a2 = ITEM_BY_INDEX
+    let entry = at_a2.wrapping_add(sign_extended(m.cpu.d[1].word()))
+    let listed = read_word(mut m, entry)
+    let level_restart_request = LEVEL_RESTART_REQUEST.read(mut m)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(listed)))
+    m.charge(56 + 84 + 126 + 84)
+    if level_restart_request != 0 {
+        m.cpu.a[2].set_long(SPAWN_RECORDS_2_05619C)
+        m.charge(56 + 84)
+    } else {
+        m.charge(70)
+    }
+    let at_a2 = m.cpu.a[2].long()
+    let item = read_word(mut m, at_a2)
+    m.cpu.d[7].set_word(item)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+    m.cpu.a[3].set_long(at_a2.wrapping_add(0))
+    m.flags_move(item)
+    m.charge(28 + 56)
+    while true {
+        m.sync(0x05621C)?
+        m.charge(140)
+        m.call(code.OBJECT_ALLOC, 0x056222)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 4)
+        let at_a2 = m.cpu.a[2].long()
+        let item = read_word(mut m, at_a2)
+        let left_in_a3 = m.cpu.a[3].long()
+        let wide_item = item.to_u32()
+        let new_item = wide_item.wrapping_add(left_in_a3)
+        let place_10 = at_a6.wrapping_add(0x10)
+        write_long(mut m, place_10, new_item)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[0].set_long(new_item)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(84 + 28 + 56 + 56 + 112)
+        if remaining != 0xFFFF {
+            m.flags_add(wide_item, left_in_a3)
+            m.flags_move(new_item)
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let scaled_left_in_d1 = m.cpu.d[1].word() << 1
+    let scaled_left_in_d1_2 = scaled_left_in_d1 << 1
+    let at_a2 = CAMERA_X_BY_INDEX_05619C
+    m.cpu.d[1].set_word(scaled_left_in_d1_2)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(scaled_left_in_d1_2)))
+    m.flags_add(scaled_left_in_d1, scaled_left_in_d1)
+    m.charge(28 + 28 + 84 + 84)
+    m.sync(0x056242)?
+    let at_a2_2 = at_a2.wrapping_add(sign_extended(scaled_left_in_d1_2))
+    let first_word = read_word(mut m, at_a2_2)
+    write_word(mut m, CAMERA_X.address, first_word)
+    let item = read_word(mut m, at_a2_2)
+    CAMERA_PREVIOUS_X.write(mut m, item)
+    let at_a2 = at_a2_2.wrapping_add(2)
+    let first_word = read_word(mut m, at_a2)
+    write_word(mut m, CAMERA_Y.address, first_word)
+    let item = read_word(mut m, at_a2)
+    CAMERA_PREVIOUS_Y.write(mut m, item)
+    let at_a2_3 = at_a2.wrapping_add(2)
+    let first_word = read_word(mut m, at_a2_3)
+    write_word(mut m, PLANE_B_X.address, first_word)
+    let item = read_word(mut m, at_a2_3)
+    PLANE_B_PREVIOUS_X.write(mut m, item)
+    let at_a2 = at_a2_3.wrapping_add(2)
+    let first_word = read_word(mut m, at_a2)
+    write_word(mut m, PLANE_B_Y.address, first_word)
+    let item = read_word(mut m, at_a2)
+    PLANE_B_PREVIOUS_Y.write(mut m, item)
+    write_long(mut m, LEVEL_SCRIPT_TRIGGER.address, 0)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+    m.flags_move(0u32)
+    m.charge(112 + 112 + 112 + 112 + 112 + 112 + 112 + 112 + 168)
+    m.sync(0x05626A)?
+    write_long(mut m, SCROLL_EFFECT_CURRENT.address, 0)
+    HINT_DMA_PENDING.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(168 + 112)
+    m.sync(0x056278)?
+    SCROLL_SPLIT_LINE.write(mut m, 0)
+    PLANE_B_SCROLL_SPLIT_LINE.write(mut m, 0)
+    PLANE_A_SCROLL_WORD.write(mut m, 0)
+    PLANE_B_SCROLL_WORD.write(mut m, 0)
+    PLANE_A_SPLIT_SCROLL_WORD.write(mut m, 0)
+    PLANE_B_SPLIT_SCROLL_WORD.write(mut m, 0)
+    let scene_id = SCENE_ID.read(mut m)
+    let wide_scene_id = scene_id.to_u16()
+    let scaled_scene_id = wide_scene_id << 1
+    let at_a1 = LEVEL_SCENE_TABLE
+    let entry = at_a1.wrapping_add(sign_extended(scaled_scene_id))
+    let listed_level_scene = read_word(mut m, entry)
+    let at_a1_2 = at_a1.wrapping_add(sign_extended(listed_level_scene))
+    m.cpu.d[0].set_long(scaled_scene_id.to_u32())
+    m.cpu.a[1].set_long(at_a1_2)
+    m.flags_add(wide_scene_id, wide_scene_id)
+    m.charge(112 + 112 + 112 + 112 + 112 + 112 + 28 + 84 + 28 + 84 + 126 + 56)
+    m.jump(at_a1_2, 0x0562AE)
+}

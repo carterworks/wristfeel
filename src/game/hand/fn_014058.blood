@@ -1,0 +1,415 @@
+namespace game
+
+priv const LISTED_BY_LEVEL_DATA_INDEX_014058: u32 = 0x1290B2
+priv const LIST_FOR_DECOMPRESSOR_RUN_014058: u32 = 0x129162
+
+pub fn level_tiles_decompress_to_vram(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x014058)?
+
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    let scaled_level_data_index = level_data_index.to_u16() << 1
+    let scaled_level_data_index_2 = scaled_level_data_index << 1
+    let at_a0 = LISTED_BY_LEVEL_DATA_INDEX_014058
+    let entry = at_a0.wrapping_add(sign_extended(scaled_level_data_index_2))
+    let listed = read_long(mut m, entry)
+    m.flags_add(scaled_level_data_index, scaled_level_data_index)
+    m.flags_cmp(scaled_level_data_index_2, 4)
+    m.cpu.d[0].set_long(scaled_level_data_index_2.to_u32())
+    m.cpu.a[0].set_long(listed)
+    m.charge(28 + 84 + 84 + 28 + 28 + 126 + 56)
+    if scaled_level_data_index_2.to_i16() > 4 {
+        m.charge(70)
+        m.sync(0x014206)?
+        VDP_CONTROL.write_long(mut m, 0x6400_0000)
+        m.flags_move(0x6400_0000u32)
+        m.charge(196 + 84)
+        return m.jump(code.DECOMPRESSOR_TILE_SPANS, 0x014210)
+    }
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, scaled_level_data_index_2)
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() & 0xBF
+    m.cpu.d[0].set_long(vdp_register_shadow_02.to_u32())
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(84 + 56 + 84 + 84 + 56)
+    m.sync(0x014084)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56 + 84 + 140)
+    m.call(code.DECOMPRESSOR_RUN, 0x014092)?
+    let at_a7 = m.cpu.a[7].long()
+    let first_word = read_word(mut m, at_a7)
+    m.charge(56)
+    if first_word == 0 {
+        m.cpu.d[0].set_long(0x9416_9310)
+        m.cpu.d[5].set_long(0x7860_0000)
+        m.charge(56 + 84 + 84 + 70)
+    } else {
+        m.cpu.d[0].set_long(0x9414_93B0)
+        m.cpu.d[5].set_long(0x7820_0000)
+        m.charge(70 + 84 + 84)
+    }
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    m.cpu.d[4].set_word(vdp_register_shadow_02)
+    let vdp_register_shadow_02_3 = m.cpu.d[4].long()
+    let new_vdp_register_shadow_02 = vdp_register_shadow_02_3 | 0x10
+    m.cpu.d[4].set_long(new_vdp_register_shadow_02)
+    m.flags_move(vdp_register_shadow_02)
+    m.cpu.z.set(vdp_register_shadow_02_3 & 0x10 == 0)
+    m.charge(84 + 70)
+    m.sync(0x0140B8)?
+    let wide_vdp_register_shadow = new_vdp_register_shadow_02.to_u16()
+    let at_a6 = m.cpu.a[6].long()
+    write_port_word(mut m, at_a6, wide_vdp_register_shadow)
+    m.flags_move(wide_vdp_register_shadow)
+    let status = m.status()
+    let place_before = at_a7.wrapping_sub(2)
+    write_word(mut m, place_before, status)
+    m.cpu.a[7].set_long(place_before)
+    m.charge(56 + 98)
+    m.sync(0x0140BC)?
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x0140C0)?
+    m.sync(0x0140C0)?
+    Z80_BUS_CONTROL.write_word(mut m, 0x0100)
+    m.flags_move(0x0100u16)
+    m.charge(140)
+    while true {
+        m.sync(0x0140C8)?
+        let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+        m.cpu.z.set(z80_bus_control & 1 == 0)
+        m.charge(140)
+        if z80_bus_control & 1 != 0 {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    m.sync(0x0140D2)?
+    let value = m.cpu.d[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_port_long(mut m, at_a6, value)
+    m.flags_move(value)
+    m.charge(84)
+    m.sync(0x0140D4)?
+    write_port_long(mut m, at_a6, 0x9680_9500)
+    m.flags_move(0x9680_9500u32)
+    m.charge(140)
+    m.sync(0x0140DA)?
+    write_port_word(mut m, at_a6, 0x977F)
+    let new_value = m.cpu.d[5].word() | 0x80
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, new_value)
+    m.cpu.d[5].set_word(new_value)
+    let value = m.cpu.d[5].long()
+    let swapped = value << 16 | value >> 16
+    m.cpu.d[5].set_long(swapped)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(swapped)
+    m.charge(84 + 56 + 56 + 28)
+    m.sync(0x0140E6)?
+    let wide_swapped = swapped.to_u16()
+    write_port_word(mut m, at_a6, wide_swapped)
+    m.flags_move(wide_swapped)
+    m.charge(56)
+    while true {
+        m.sync(0x0140E8)?
+        let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+        m.cpu.z.set(z80_bus_control & 1 == 0)
+        m.charge(140)
+        if z80_bus_control & 1 != 0 {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    m.sync(0x0140F2)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let at_a6 = m.cpu.a[6].long()
+    write_port_word(mut m, at_a6, saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_move(saved)
+    m.charge(84)
+    m.sync(0x0140F4)?
+    Z80_BUS_CONTROL.write_word(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(140)
+    m.sync(0x0140FC)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    write_port_word(mut m, at_a6, vdp_register_shadow_02)
+    let swapped = m.cpu.d[5].long()
+    let swapped_3 = swapped << 16 | swapped >> 16
+    m.cpu.d[5].set_long(swapped_3)
+    m.flags_move(swapped_3)
+    m.charge(112 + 28)
+    m.sync(0x014102)?
+    write_port_long(mut m, at_a6, swapped_3)
+    m.flags_move(swapped_3)
+    m.charge(84)
+    m.sync(0x014104)?
+    let level_block_tiles = read_word(mut m, LEVEL_BLOCK_TILES)
+    let port = at_a6.wrapping_add(0xFFFF_FFFC)
+    write_port_word(mut m, port, level_block_tiles)
+    m.flags_move(level_block_tiles)
+    m.charge(168)
+    m.sync(0x01410C)?
+    let at_a7_2 = at_a7.wrapping_add(2)
+    let saved = read_word(mut m, at_a7_2)
+    m.cpu.a[7].set_long(at_a7_2.wrapping_add(2))
+    m.charge(112)
+    m.set_status(saved, 0x01410E)?
+    m.sync(0x01410E)?
+    m.cpu.a[0].set_long(LIST_FOR_DECOMPRESSOR_RUN_014058)
+    m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+    m.charge(84 + 84 + 140)
+    m.call(code.DECOMPRESSOR_RUN, 0x014120)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.charge(56)
+    if saved == 0 {
+        let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+        let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+        m.cpu.d[4].set_word(vdp_register_shadow_02)
+        let vdp_register_shadow_02_6 = m.cpu.d[4].long()
+        let new_vdp_register_shadow_02 = vdp_register_shadow_02_6 | 0x10
+        m.cpu.d[4].set_long(new_vdp_register_shadow_02)
+        m.flags_move(vdp_register_shadow_02)
+        m.cpu.z.set(vdp_register_shadow_02_6 & 0x10 == 0)
+        m.charge(84 + 84 + 70)
+        m.sync(0x01412E)?
+        let wide_vdp_register_shadow_02 = new_vdp_register_shadow_02.to_u16()
+        let at_a6 = m.cpu.a[6].long()
+        write_port_word(mut m, at_a6, wide_vdp_register_shadow_02)
+        m.flags_move(wide_vdp_register_shadow_02)
+        let status = m.status()
+        let at_a7_3 = at_a7.wrapping_add(2)
+        let place_before = at_a7_3.wrapping_sub(2)
+        write_word(mut m, place_before, status)
+        m.cpu.a[7].set_long(place_before)
+        m.charge(56 + 98)
+        m.sync(0x014132)?
+        m.charge(140)
+        m.set_status(m.status() | 0x0700, 0x014136)?
+        m.sync(0x014136)?
+        Z80_BUS_CONTROL.write_word(mut m, 0x0100)
+        m.flags_move(0x0100u16)
+        m.charge(140)
+        while true {
+            m.sync(0x01413E)?
+            let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+            m.cpu.z.set(z80_bus_control & 1 == 0)
+            m.charge(140)
+            if z80_bus_control & 1 != 0 {
+                m.charge(70)
+                continue
+            }
+            m.charge(56)
+            break
+        }
+        m.sync(0x014148)?
+        let at_a6 = m.cpu.a[6].long()
+        write_port_long(mut m, at_a6, 0x9409_93C0)
+        m.flags_move(0x9409_93C0u32)
+        m.charge(140)
+        m.sync(0x01414E)?
+        write_port_long(mut m, at_a6, 0x9680_9550)
+        m.flags_move(0x9680_9550u32)
+        m.charge(140)
+        m.sync(0x014154)?
+        write_port_word(mut m, at_a6, 0x977F)
+        m.flags_move(0x977Fu16)
+        m.charge(84)
+        m.sync(0x014158)?
+        write_port_word(mut m, at_a6, 0x64E0)
+        let place_before = m.cpu.a[7].long().wrapping_sub(2)
+        write_word(mut m, place_before, 0x80)
+        m.cpu.a[7].set_long(place_before)
+        m.flags_move(0x80u16)
+        m.charge(84 + 84)
+        while true {
+            m.sync(0x014160)?
+            let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+            m.cpu.z.set(z80_bus_control & 1 == 0)
+            m.charge(140)
+            if z80_bus_control & 1 != 0 {
+                m.charge(70)
+                continue
+            }
+            m.charge(56)
+            break
+        }
+        m.sync(0x01416A)?
+        let at_a7_5 = m.cpu.a[7].long()
+        let saved = read_word(mut m, at_a7_5)
+        let at_a6 = m.cpu.a[6].long()
+        write_port_word(mut m, at_a6, saved)
+        m.cpu.a[7].set_long(at_a7_5.wrapping_add(2))
+        m.flags_move(saved)
+        m.charge(84)
+        m.sync(0x01416C)?
+        Z80_BUS_CONTROL.write_word(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(140)
+        m.sync(0x014174)?
+        let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+        let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+        write_port_word(mut m, at_a6, vdp_register_shadow_02)
+        m.flags_move(vdp_register_shadow_02)
+        m.charge(112)
+        m.sync(0x014178)?
+        write_port_long(mut m, at_a6, 0x64E0_0000)
+        m.flags_move(0x64E0_0000u32)
+        m.charge(140)
+        m.sync(0x01417E)?
+        let level_block_tiles_place = LEVEL_BLOCK_TILES + 0xA0
+        let level_block_tiles_A0 = read_word(mut m, level_block_tiles_place)
+        let port = at_a6.wrapping_add(0xFFFF_FFFC)
+        write_port_word(mut m, port, level_block_tiles_A0)
+        m.flags_move(level_block_tiles_A0)
+        m.charge(168)
+        m.sync(0x014186)?
+        let at_a7_6 = at_a7_5.wrapping_add(2)
+        let saved = read_word(mut m, at_a7_6)
+        m.cpu.a[7].set_long(at_a7_6.wrapping_add(2))
+        m.charge(112)
+        m.set_status(saved, 0x014188)?
+        m.sync(0x014188)?
+        m.cpu.d[0].set_long(0x9400_9370)
+        m.charge(84 + 70)
+    } else {
+        m.cpu.d[0].set_long(0x940A_9310)
+        m.charge(70 + 84)
+    }
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    m.cpu.d[4].set_word(vdp_register_shadow_02)
+    let vdp_register_shadow_02_9 = m.cpu.d[4].long()
+    let new_vdp_register_shadow_02 = vdp_register_shadow_02_9 | 0x10
+    m.cpu.d[4].set_long(new_vdp_register_shadow_02)
+    m.flags_move(vdp_register_shadow_02)
+    m.cpu.z.set(vdp_register_shadow_02_9 & 0x10 == 0)
+    m.charge(84 + 70)
+    m.sync(0x01419E)?
+    let wide_vdp_register_shadow_02 = new_vdp_register_shadow_02.to_u16()
+    let at_a6 = m.cpu.a[6].long()
+    write_port_word(mut m, at_a6, wide_vdp_register_shadow_02)
+    m.flags_move(wide_vdp_register_shadow_02)
+    let status = m.status()
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, status)
+    m.cpu.a[7].set_long(place_before)
+    m.charge(56 + 98)
+    m.sync(0x0141A2)?
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x0141A6)?
+    m.sync(0x0141A6)?
+    Z80_BUS_CONTROL.write_word(mut m, 0x0100)
+    m.flags_move(0x0100u16)
+    m.charge(140)
+    while true {
+        m.sync(0x0141AE)?
+        let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+        m.cpu.z.set(z80_bus_control & 1 == 0)
+        m.charge(140)
+        if z80_bus_control & 1 != 0 {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    m.sync(0x0141B8)?
+    let value = m.cpu.d[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_port_long(mut m, at_a6, value)
+    m.flags_move(value)
+    m.charge(84)
+    m.sync(0x0141BA)?
+    write_port_long(mut m, at_a6, 0x9680_9500)
+    m.flags_move(0x9680_9500u32)
+    m.charge(140)
+    m.sync(0x0141C0)?
+    write_port_word(mut m, at_a6, 0x977F)
+    m.flags_move(0x977Fu16)
+    m.charge(84)
+    m.sync(0x0141C4)?
+    write_port_word(mut m, at_a6, 0x6400)
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, 0x80)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(0x80u16)
+    m.charge(84 + 84)
+    while true {
+        m.sync(0x0141CC)?
+        let z80_bus_control = Z80_BUS_CONTROL.read_byte(mut m)
+        m.cpu.z.set(z80_bus_control & 1 == 0)
+        m.charge(140)
+        if z80_bus_control & 1 != 0 {
+            m.charge(70)
+            continue
+        }
+        m.charge(56)
+        break
+    }
+    m.sync(0x0141D6)?
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    let at_a6 = m.cpu.a[6].long()
+    write_port_word(mut m, at_a6, saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_move(saved)
+    m.charge(84)
+    m.sync(0x0141D8)?
+    Z80_BUS_CONTROL.write_word(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(140)
+    m.sync(0x0141E0)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    write_port_word(mut m, at_a6, vdp_register_shadow_02)
+    m.flags_move(vdp_register_shadow_02)
+    m.charge(112)
+    m.sync(0x0141E4)?
+    write_port_long(mut m, at_a6, 0x6400_0000)
+    m.flags_move(0x6400_0000u32)
+    m.charge(140)
+    m.sync(0x0141EA)?
+    let level_block_tiles = read_word(mut m, LEVEL_BLOCK_TILES)
+    let port = at_a6.wrapping_add(0xFFFF_FFFC)
+    write_port_word(mut m, port, level_block_tiles)
+    m.flags_move(level_block_tiles)
+    m.charge(168)
+    m.sync(0x0141F2)?
+    let at_a7_7 = at_a7.wrapping_add(2)
+    let saved = read_word(mut m, at_a7_7)
+    m.cpu.a[7].set_long(at_a7_7.wrapping_add(2))
+    m.charge(112)
+    m.set_status(saved, 0x0141F4)?
+    m.sync(0x0141F4)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() | 0x40
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(84 + 84 + 56)
+    m.sync(0x014202)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56 + 112)
+    m.rts()
+}

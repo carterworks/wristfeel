@@ -1,0 +1,12 @@
+namespace game
+
+priv const LIST_FOR_LEVEL_GRAPHICS_UPLOAD_TILE_SPANS: u32 = 0x06BF1C
+
+pub fn level_graphics_kind_tile_spans(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.DECOMPRESSOR_TILE_SPANS, 0x05520A)?
+    m.cpu.a[0].set_long(LIST_FOR_LEVEL_GRAPHICS_UPLOAD_TILE_SPANS)
+    m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+    m.charge(84 + 84)
+    m.jump(code.LEVEL_GRAPHICS_UPLOAD_TILE_SPANS, 0x055210)
+}

@@ -1,0 +1,180 @@
+namespace game
+
+priv const SPAWN_RECORDS_05D116: u32 = 0x066EB8
+priv const SPAWN_RECORDS_2_05D116: u32 = 0x07FA5E
+priv const LISTED_BY_LEVEL_SCENE_OFFSET_SOURCE_OBJECT: u32 = 0x066EE8
+priv const LISTED_BY_LEVEL_SCENE_OFFSET_SOURCE_OBJECT_2: u32 = 0x07FA8E
+priv const LISTED_BY_PRODUCT: u32 = 0x05CC4E
+
+pub fn level_object_slot_20_state_04_type_text(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05D116)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.flags_sub(blink_mask, 1)
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    object_slot.BLINK_MASK.write(mut m, object, 2)
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let new_timer_limit = timer_limit.wrapping_sub(1)
+    m.cpu.d[1].set_word(new_timer_limit)
+    m.charge(70 + 112 + 84 + 28)
+    if new_timer_limit.to_i16() >= 0 {
+        object_slot.TIMER_LIMIT.write(mut m, object, new_timer_limit)
+        let position_x = object_slot.POSITION_X.read(mut m, object)
+        let position_y = object_slot.POSITION_Y.read(mut m, object)
+        m.cpu.d[0].set_long(0x0Fu16.wrapping_sub(new_timer_limit).to_u32())
+        m.cpu.d[7].set_long(0x2F)
+        m.cpu.a[1].set_long(short_address(PALETTE_BUFFER))
+        m.cpu.a[3].set_long(position_y)
+        m.cpu.a[4].set_long(position_x)
+        m.flags_sub(0x0Fu16, new_timer_limit)
+        m.flags_move(0x2Fu32)
+        m.charge(56 + 84 + 112 + 112 + 56 + 28 + 28 + 28 + 84)
+        return m.jump(code.PALETTE_BLEND_COLORS, 0x05D1A6)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_add(state, 4)
+    m.charge(70 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x05D1BA)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x4C)
+    let level_scene_offset_source_object = read_byte(mut m, LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address)
+    let place_2C = at_a6.wrapping_add(0x2C)
+    write_word(mut m, place_2C, 0x1000)
+    let place_2E = at_a6.wrapping_add(0x2E)
+    write_word(mut m, place_2E, 0xC480)
+    m.cpu.d[3].set_long(level_scene_offset_source_object.to_u32())
+    m.cpu.a[1].set_long(SPAWN_RECORDS_05D116)
+    m.cpu.a[2].set_long(SPAWN_RECORDS_2_05D116)
+    m.flags_move(0xC480u16)
+    m.charge(84 + 28 + 84 + 84 + 84 + 112 + 112)
+    m.sync(0x05D1DC)?
+    let place_30 = at_a6.wrapping_add(0x30)
+    write_byte(mut m, place_30, 0x12)
+    let place_31 = at_a6.wrapping_add(0x31)
+    write_byte(mut m, place_31, 0x0E)
+    let place_32 = at_a6.wrapping_add(0x32)
+    write_word(mut m, place_32, 0xA121)
+    let place_40 = at_a6.wrapping_add(0x40)
+    write_word(mut m, place_40, 0x8E)
+    let at_a1 = SPAWN_RECORDS_05D116
+    let entry = at_a1.wrapping_add(sign_extended(level_scene_offset_source_object.to_u16()))
+    let listed = read_long(mut m, entry)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_long(mut m, place_20, listed)
+    let at_a2 = SPAWN_RECORDS_2_05D116
+    let entry = at_a2.wrapping_add(sign_extended(level_scene_offset_source_object.to_u16()))
+    let listed = read_long(mut m, entry)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_long(mut m, place_24, listed)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_move(listed)
+    m.charge(112 + 112 + 112 + 112 + 210 + 210 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x05D20A)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x4C)
+    let level_scene_offset_source_object = read_byte(mut m, LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address)
+    let place_2C = at_a6.wrapping_add(0x2C)
+    write_word(mut m, place_2C, 0x2800)
+    let place_2E = at_a6.wrapping_add(0x2E)
+    write_word(mut m, place_2E, 0xE480)
+    let place_30 = at_a6.wrapping_add(0x30)
+    write_byte(mut m, place_30, 0x12)
+    let place_31 = at_a6.wrapping_add(0x31)
+    write_byte(mut m, place_31, 0x0E)
+    m.cpu.d[3].set_long(level_scene_offset_source_object.to_u32())
+    m.cpu.a[1].set_long(LISTED_BY_LEVEL_SCENE_OFFSET_SOURCE_OBJECT)
+    m.cpu.a[2].set_long(LISTED_BY_LEVEL_SCENE_OFFSET_SOURCE_OBJECT_2)
+    m.flags_move(0x0Eu8)
+    m.charge(84 + 28 + 84 + 84 + 84 + 112 + 112 + 112 + 112)
+    m.sync(0x05D238)?
+    let place_32 = at_a6.wrapping_add(0x32)
+    write_word(mut m, place_32, 0x81AF)
+    let place_40 = at_a6.wrapping_add(0x40)
+    write_word(mut m, place_40, 0xEA)
+    let at_a1 = LISTED_BY_LEVEL_SCENE_OFFSET_SOURCE_OBJECT
+    let entry = at_a1.wrapping_add(sign_extended(level_scene_offset_source_object.to_u16()))
+    let listed = read_long(mut m, entry)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_long(mut m, place_20, listed)
+    let at_a2 = LISTED_BY_LEVEL_SCENE_OFFSET_SOURCE_OBJECT_2
+    let entry = at_a2.wrapping_add(sign_extended(level_scene_offset_source_object.to_u16()))
+    let listed = read_long(mut m, entry)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_long(mut m, place_24, listed)
+    m.flags_move(listed)
+    m.charge(112 + 112 + 210 + 210)
+    m.sync(0x05D250)?
+    let level_scene_offset_source_object = read_byte(mut m, LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address)
+    let multiply_clocks = 7 * mulu_extra_cycles(0x18)
+    let product = level_scene_offset_source_object.to_u16().to_u32() * 0x18
+    let at_a1 = LISTED_BY_PRODUCT
+    let at_a1_2 = at_a1.wrapping_add(sign_extended(product.to_u16()))
+    let state = object_slot.STATE.read(mut m, at_a1_2)
+    m.cpu.d[0].set_long(product)
+    m.cpu.d[0].set_word(state)
+    m.cpu.d[7].set_long(0x25)
+    m.cpu.a[1].set_long(at_a1_2)
+    m.cpu.a[2].set_long(short_address(PALETTE_SAVED_COPY).wrapping_add(0x14))
+    m.flags_move(0x25u32)
+    m.charge(84 + 28 + 84 + 294 + multiply_clocks + 84 + 84 + 56 + 28)
+    while true {
+        m.sync(0x05D26E)?
+        let state = m.cpu.d[0].word()
+        let at_a2 = m.cpu.a[2].long()
+        let place_before = at_a2.wrapping_sub(0x80)
+        write_word(mut m, place_before, state)
+        let state = m.cpu.d[0].word()
+        write_word(mut m, at_a2, state)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(state)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(84 + 56)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[7].set_long(9)
+    m.cpu.a[2].set_long(short_address(PALETTE_SAVED_COPY))
+    m.flags_move(9u32)
+    m.charge(56 + 28)
+    while true {
+        m.sync(0x05D27E)?
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_word(mut m, at_a1)
+        let at_a2 = m.cpu.a[2].long()
+        write_word(mut m, at_a2, item)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let object = m.cpu.a[0].long()
+    object_slot.POSITION_X.write(mut m, object, PALETTE_BUFFER)
+    object_slot.POSITION_Y.write(mut m, object, PALETTE_SAVED_COPY)
+    object_slot.TIMER_LIMIT.write(mut m, object, 1)
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    m.flags_move(0u16)
+    m.charge(168 + 168 + 112 + 112 + 112)
+    m.rts()
+}

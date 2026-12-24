@@ -1,0 +1,46 @@
+namespace game
+
+pub fn scene_middle_part_spawn_routine_264_now_and_then(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x010A80)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x1F
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x010A94)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0264)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x02F0)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x0A18)
+    let random_value = read_byte(mut m, RANDOM_VALUE.address)
+    m.cpu.d[0].set_byte(random_value)
+    let new_random_value = m.cpu.d[0].word() & 0xFC
+    let place_20 = at_a6.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    write_word(mut m, place_20, word_20.wrapping_add(new_random_value))
+    let high_word_low_byte = random_value_layout.HIGH_WORD_LOW_BYTE.read(mut m, RANDOM_VALUE.address)
+    m.cpu.d[0].set_word(new_random_value)
+    m.cpu.d[0].set_byte(high_word_low_byte)
+    let new_high_word_low_byte = m.cpu.d[0].word() & 3
+    let low_byte_of_high_word_low_byte = new_high_word_low_byte.to_u8()
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, low_byte_of_high_word_low_byte)
+    m.cpu.d[0].set_word(new_high_word_low_byte)
+    m.flags_add(word_20, new_random_value)
+    m.flags_move(low_byte_of_high_word_low_byte)
+    m.charge(56 + 84 + 112 + 112 + 84 + 56 + 112 + 84 + 56 + 84 + 112)
+    m.rts()
+}

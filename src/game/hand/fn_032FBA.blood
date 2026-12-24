@@ -1,0 +1,27 @@
+namespace game
+
+pub fn routine_560_spawn_at_0150(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x032FBA)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x032FC4)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(code.OBJECT_INIT_AS_ROUTINE_560_VISIBLE, 0x032FCA)?
+    let at_a6 = m.cpu.a[6].long()
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_word(mut m, place_16, 0x0400)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x0150)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x0182)
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_long(mut m, place_1C, 0)
+    m.flags_move(0u32)
+    m.charge(112 + 112 + 112 + 168 + 112)
+    m.rts()
+}

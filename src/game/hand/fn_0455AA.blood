@@ -1,0 +1,55 @@
+namespace game
+
+pub fn routine_3fc_state_14_swing_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0455AA)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if flags & 1 != 0 {
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        let at_a2 = sign_extended(sprite_record)
+        let place_40 = at_a2.wrapping_add(0x40)
+        let word_40 = read_word(mut m, place_40)
+        write_word(mut m, place_40, word_40.wrapping_sub(1))
+        m.cpu.a[2].set_long(at_a2)
+        m.flags_sub(word_40, 1)
+        m.charge(70 + 84 + 112 + 84)
+        return m.jump(code.OBJECT_FREE, 0x045896)
+    }
+    m.cpu.z.set(flags & 1 == 0)
+    m.charge(84 + 126)
+    m.call(code.ROUTINE_3FC_ANIMATE_AT_HEIGHT, 0x04585E)?
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
+    object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(countdown_reload))
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 0x0F
+    m.flags_add(velocity_y, countdown_reload)
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.cpu.d[2].set_word(countdown)
+    m.charge(84 + 112 + 84 + 84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(56 + 56 + 126)
+    m.call(code.ROUTINE_3FC_SPAWN_CHILD, 0x04587C)?
+    let at_a6 = m.cpu.a[6].long()
+    let place_1E = at_a6.wrapping_add(0x1E)
+    write_word(mut m, place_1E, 0)
+    let place_18 = at_a6.wrapping_add(0x18)
+    let word_18 = read_word(mut m, place_18)
+    let shifted_word = (word_18.to_i16() >> 2).to_u16()
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, shifted_word)
+    m.cpu.d[2].set_word(shifted_word)
+    m.cpu.x.set(word_18 >> 1 & 1 != 0)
+    m.flags_move(shifted_word)
+    m.charge(112 + 84 + 42 + 28 + 84 + 112)
+    m.rts()
+}

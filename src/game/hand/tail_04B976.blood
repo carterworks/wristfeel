@@ -1,0 +1,71 @@
+namespace game
+
+priv const LISTED_BY_FRAME_COUNTER_04B976: u32 = 0x04B9EE
+priv const LISTED_BY_RANDOM_VALUE_04B976: u32 = 0x04B9DE
+
+pub fn routine_12c_defeated(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(140 + 84 + 56)
+    if blink_mask.to_i16() > 0x20 {
+        let spawn_state_slot = object_slot.SPAWN_STATE_SLOT.read(mut m, object)
+        let at_a3 = sign_extended(spawn_state_slot)
+        write_word(mut m, at_a3, 0xFFFE)
+        m.cpu.a[3].set_long(at_a3)
+        m.flags_move(0xFFFEu16)
+        m.charge(56 + 84 + 84 + 84)
+        return m.jump(code.OBJECT_FREE, 0x04B98E)
+    }
+    let new_blink_mask = blink_mask & 3
+    m.flags_move(new_blink_mask)
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.charge(70 + 56)
+    if new_blink_mask != 0 {
+        m.charge(70)
+        m.sync(0x04B9D8)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04B9D8)
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x04B9A4)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70)
+        m.sync(0x04B9D8)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04B9D8)
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0134)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let random_value = read_byte(mut m, RANDOM_VALUE.address)
+    m.cpu.d[1].set_byte(random_value)
+    let new_frame_counter = frame_counter.wrapping_sub(m.cpu.d[1].word()) & 7
+    let new_random_value = m.cpu.d[1].word() & 7
+    let scaled_frame_counter = new_frame_counter << 1
+    let scaled_random_value = new_random_value << 1
+    let entry = LISTED_BY_FRAME_COUNTER_04B976.wrapping_add(sign_extended(scaled_frame_counter))
+    let listed = read_word(mut m, entry)
+    let entry = LISTED_BY_RANDOM_VALUE_04B976.wrapping_add(sign_extended(scaled_random_value))
+    let listed_2 = read_word(mut m, entry)
+    let x = level_object.X.read(mut m, object)
+    let new_listed = listed.wrapping_add(x)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, new_listed)
+    let y = level_object.Y.read(mut m, object)
+    let new_listed_2 = listed_2.wrapping_add(y)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_listed_2)
+    m.cpu.d[0].set_word(new_listed)
+    m.cpu.d[1].set_word(new_listed_2)
+    m.flags_add(listed_2, y)
+    m.flags_move(new_listed_2)
+    m.charge(56 + 84 + 84 + 84 + 28 + 56 + 56 + 28 + 28 + 98 + 98 + 84 + 84 + 84 + 84)
+    m.sync(0x04B9D8)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04B9D8)
+}

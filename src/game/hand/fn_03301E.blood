@@ -1,0 +1,53 @@
+namespace game
+
+pub fn routine_560_launch_at_random(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03301E)?
+
+    let at_a2 = m.cpu.a[2].long()
+    let item = read_word(mut m, at_a2)
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, item)
+    let at_a2_2 = at_a2.wrapping_add(2)
+    let item = read_word(mut m, at_a2_2)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, item)
+    m.cpu.a[2].set_long(at_a2_2.wrapping_add(2))
+    m.flags_move(item)
+    m.charge(112 + 112 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x03302C)?
+    let left_in_d0 = m.cpu.d[0].long()
+    let left_in_d0_2 = m.cpu.d[0].long()
+    let new_left_in_d0 = left_in_d0_2.to_u16() & 0x0F
+    m.cpu.d[4].set_long(left_in_d0_2)
+    let new_left_in_d0_2 = new_left_in_d0.wrapping_add(1)
+    let place_2C = m.cpu.a[6].long().wrapping_add(0x2C)
+    write_word(mut m, place_2C, new_left_in_d0_2)
+    let new_left_in_d0 = m.cpu.d[0].word() & 0x3F
+    let new_left_in_d0_4 = new_left_in_d0.wrapping_sub(0x1F)
+    let at_a2 = m.cpu.a[2].long()
+    let item = read_word(mut m, at_a2)
+    let new_left_in_d0 = left_in_d0 & 0x7FFF
+    m.cpu.d[0].set_word(new_left_in_d0_4.wrapping_add(item))
+    m.cpu.d[3].set_long(new_left_in_d0.wrapping_add(0xE000))
+    m.cpu.d[4].set_word(new_left_in_d0_2)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+    m.flags_add(new_left_in_d0, 0xE000)
+    m.charge(28 + 28 + 56 + 28 + 84 + 56 + 56 + 56 + 112 + 112 + 140)
+    m.call(code.VELOCITY_FROM_ANGLE, 0x033056)?
+    let shifted_left_in_d0 = m.cpu.d[0].long() >> 8
+    let left_in_d1 = m.cpu.d[1].long()
+    let shifted_left_in_d1 = left_in_d1 >> 8
+    let at_a6 = m.cpu.a[6].long()
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_word(mut m, place_1C, shifted_left_in_d0.to_u16())
+    let wide_left_in_d1 = shifted_left_in_d1.to_u16()
+    let place_1E = at_a6.wrapping_add(0x1E)
+    write_word(mut m, place_1E, wide_left_in_d1)
+    m.cpu.d[0].set_long(shifted_left_in_d0)
+    m.cpu.d[1].set_long(shifted_left_in_d1)
+    m.cpu.x.set(left_in_d1 >> 7 & 1 != 0)
+    m.flags_move(wide_left_in_d1)
+    m.charge(56 + 112 + 56 + 112 + 84 + 84 + 112)
+    m.rts()
+}

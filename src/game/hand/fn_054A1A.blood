@@ -1,0 +1,167 @@
+namespace game
+
+priv const LEVEL_DATA_INDEX_BY_SCENE_ID_054A1A: u32 = 0x054CCE
+
+pub fn level_scene_frame_slot_00_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054A1A)?
+
+    VINT_FRAME_CALLBACK.write(mut m, 0x44AE)
+    LEVEL_SCRIPT_STEP.write(mut m, m.cpu.d[0].byte())
+    m.cpu.d[0].set_long(0)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(0u32)
+    m.charge(70 + 168 + 84 + 84 + 28 + 140)
+    m.call(code.VDP_FILL_PLANE, 0x054BB4)?
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0x0F)
+    m.cpu.a[1].set_long(short_address(LEVEL_SCENE_SLOT_BITS.address))
+    m.flags_move(0x0Fu16)
+    m.charge(56 + 28 + 56)
+    while true {
+        m.sync(0x054BBE)?
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.flags_move(value)
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    SCENE_FLAGS.write(mut m, 7)
+    let scene_id = SCENE_ID.read(mut m)
+    let wide_scene_id = scene_id.to_u16()
+    let scaled_scene_id = wide_scene_id << 1
+    let at_a0 = LEVEL_DATA_INDEX_BY_SCENE_ID_054A1A
+    let entry = at_a0.wrapping_add(sign_extended(scaled_scene_id))
+    let listed = read_word(mut m, entry)
+    LEVEL_DATA_INDEX.write(mut m, listed)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.cpu.a[0].set_long(at_a0)
+    m.flags_add(wide_scene_id, wide_scene_id)
+    m.flags_move(listed)
+    m.charge(112 + 28 + 84 + 28 + 84 + 98 + 84 + 140)
+    m.call(code.LEVEL_STATE_CLEAR, 0x054BE6)?
+    m.sync(0x054BE6)?
+    VDP_CONTROL.write_word(mut m, 0x8C81)
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    m.flags_move(level_data_index)
+    m.charge(140 + 84)
+    if level_data_index.to_i8() >= 0 {
+        m.charge(56 + 140)
+        m.call(code.LEVEL_DECOMPRESS_GRAPHICS, 0x054BFA)?
+        PLANE_A_BLOCK_TILES.write(mut m, LEVEL_BLOCK_TILES)
+        PLANE_TILE_FLAGS.write(mut m, SPRITE_MAPPING_BUFFER)
+        PLANE_A_BLOCK_MAP.write(mut m, LEVEL_BLOCK_MAP_BUFFER.address)
+        PLANE_A_VRAM_ADDRESS.write(mut m, 0xC000)
+        m.cpu.a[1].set_long(short_address(PLANE_B_MAX_X.address))
+        m.flags_move(0xC000u16)
+        m.charge(56 + 168 + 168 + 168 + 112 + 56)
+        m.sync(0x054C20)?
+        PLANE_B_TILE_INDICES.write(mut m, PLANE_B_TILE_INDEX_DATA)
+        PLANE_B_BLOCK_TILES.write(mut m, LEVEL_SPRITE_MAPPING_BUFFER)
+        PLANE_B_BLOCK_MAP.write(mut m, LEVEL_BLOCK_MAP.address)
+        PLANE_B_VRAM_ADDRESS.write(mut m, 0xE000)
+        m.flags_move(0xE000u16)
+        m.charge(168 + 168 + 168 + 112 + 70)
+    } else {
+        m.charge(70 + 140)
+        m.call(code.PLANE_A_CLEAR, 0x054C48)?
+        m.charge(140)
+        m.call(code.PLANE_B_CLEAR, 0x054C4E)?
+    }
+    m.charge(140)
+    m.call(code.LEVEL_OBJECT_POOL_INIT, 0x054C54)?
+    m.charge(126)
+    m.call(code.LEVEL_SCENE_UPLOAD_SCRIPT_RUN, 0x054C58)?
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0xFF)
+    m.cpu.a[1].set_long(short_address(OBJECT_DRAW_BUCKETS))
+    m.flags_move(0xFFu16)
+    m.charge(56 + 28 + 56)
+    while true {
+        m.sync(0x054C62)?
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0x7F)
+    m.cpu.a[1].set_long(short_address(LEVEL_UPLOAD_RECORDS))
+    m.flags_move(0x7Fu16)
+    m.charge(56 + 28 + 56)
+    while true {
+        m.sync(0x054C72)?
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.sync(0x054C78)?
+    VDP_CONTROL.write_word(mut m, 0x8C81)
+    FRAME_COUNTER.write(mut m, 0)
+    LEVEL_SCRIPT_LIMIT.write(mut m, 0)
+    SLOW_TICK_DIVIDER.write(mut m, 4)
+    m.flags_move(4u16)
+    m.charge(140 + 112 + 112 + 112 + 140)
+    m.call(code.LEVEL_SCENE_FONT_DISPATCH, 0x054C94)?
+    m.charge(140)
+    m.call(code.PLANE_REFRESH, 0x054C9A)?
+    let scene_phase = SCENE_PHASE.read(mut m)
+    SCENE_PHASE.write(mut m, scene_phase.wrapping_add(1))
+    object_pair_position_layout.FLAG.write(mut m, OBJECT_PAIR_POSITION.address, 0)
+    LEVEL_SCROLL_FLAG.write(mut m, 0)
+    let scene_id = SCENE_ID.read(mut m)
+    m.flags_add(scene_phase, 1)
+    m.flags_cmp(scene_id, 7)
+    m.charge(112 + 112 + 112 + 112)
+    if scene_id == 7 {
+        m.charge(84 + 140)
+        m.call(code.LEVEL_OBJECTS_UPDATE_TWICE, 0x054CB6)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.SCENE_INSTALL_INTERRUPT_HANDLERS, 0x054CBC)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() | 0x40
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(84 + 84 + 56)
+    m.sync(0x054CCA)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56 + 112)
+    m.rts()
+}

@@ -1,0 +1,227 @@
+namespace game
+
+priv const CONTINUES_REMAINING_BY_DIFFICULTY_LEVEL: u32 = 0x783A
+priv const LISTED_0076C6: u32 = 0x7A88
+priv const STARTING_LIVES_BY_DIFFICULTY_LEVEL: u32 = 0x783E
+
+pub fn scene_prepare(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0076C6)?
+
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() & 0xBF
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(84 + 84 + 56)
+    m.sync(0x0076D4)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56 + 126)
+    m.call(code.SCENE_ADVANCE, 0x0076DA)?
+    m.cpu.d[0].set_long(0)
+    m.flags_move(0u32)
+    m.charge(28 + 126)
+    m.call(code.VDP_FILL_PLANE, 0x0076E0)?
+    m.sync(0x0076E0)?
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x0076E4)?
+    m.sync(0x0076E4)?
+    m.charge(140)
+    m.call(code.VDP_SCRIPT_RUN_STATIC, 0x0076EA)?
+    m.charge(140)
+    m.call(code.HUD_FLAGS_SET, 0x0076F0)?
+    m.sync(0x0076F0)?
+    m.charge(140)
+    m.set_status(m.status() & 0xF8FF, 0x0076F4)?
+    m.sync(0x0076F4)?
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    let at_a2 = CONTINUES_REMAINING_BY_DIFFICULTY_LEVEL
+    let entry = at_a2.wrapping_add(sign_extended(difficulty_level.to_u16()))
+    let listed = read_byte(mut m, entry)
+    CONTINUES_REMAINING.write(mut m, listed)
+    SCENE_ACT.write(mut m, 0)
+    let password_flags = PASSWORD_FLAGS.read(mut m)
+    m.flags_move(0u8)
+    m.cpu.z.set(password_flags & 0x40 == 0)
+    m.cpu.d[0].set_long(difficulty_level.to_u32())
+    m.cpu.a[2].set_long(SCENE_ID_TABLE)
+    m.charge(28 + 84 + 56 + 154 + 112 + 84 + 112)
+    if password_flags & 0x40 != 0 {
+        SCENE_ACT.write(mut m, 1)
+        CONTINUES_REMAINING.write(mut m, 0)
+        m.cpu.a[2].set_long(LISTED_0076C6)
+        m.flags_move(0u8)
+        m.charge(56 + 84 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x00772A)?
+    let at_a2 = m.cpu.a[2].long()
+    let first_byte = read_byte(mut m, at_a2)
+    SCENE_ID.write(mut m, first_byte)
+    SCENE_TEXT_INDEX.write(mut m, 0)
+    LEVEL_PROGRESS_INDEX.write(mut m, 0)
+    let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+    let at_a2 = STARTING_LIVES_BY_DIFFICULTY_LEVEL
+    let entry = at_a2.wrapping_add(sign_extended(difficulty_level.to_u16()))
+    let listed = read_byte(mut m, entry)
+    STARTING_LIVES.write(mut m, listed)
+    let password_flags = PASSWORD_FLAGS.read(mut m)
+    m.flags_move(listed)
+    m.cpu.z.set(password_flags & 4 == 0)
+    m.cpu.d[0].set_long(difficulty_level.to_u32())
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(56 + 84 + 112 + 112 + 28 + 84 + 56 + 154 + 112)
+    if password_flags & 4 != 0 {
+        m.charge(56)
+        m.sync(0x007754)?
+        let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+        SCENE_ID.write(mut m, scene_loaded_id)
+        LEVEL_PROGRESS_INDEX.write(mut m, scene_loaded_id.to_u16())
+        let wide_scene_loaded_id = scene_loaded_id.to_u16()
+        SCENE_TEXT_INDEX.write(mut m, wide_scene_loaded_id)
+        m.cpu.d[0].set_long(scene_loaded_id.to_u32())
+        m.flags_move(wide_scene_loaded_id)
+        m.charge(28 + 84 + 84 + 84 + 84)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x007766)?
+    SCENE_PHASE.write(mut m, 1)
+    let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+    m.charge(112 + 112)
+    if game_option_flags & 1 != 0 {
+        SCENE_PHASE.write(mut m, 0x0E)
+        let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+        SCENE_ID.write(mut m, scene_loaded_id)
+        LEVEL_PROGRESS_INDEX.write(mut m, scene_loaded_id.to_u16())
+        SCENE_TEXT_INDEX.write(mut m, scene_loaded_id.to_u16())
+        m.cpu.d[0].set_long(scene_loaded_id.to_u32())
+        m.charge(56 + 112 + 28 + 84 + 84 + 84 + 84)
+    } else {
+        m.charge(70)
+    }
+    LEVEL_INIT_VARIANT.write(mut m, 0)
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_long(0x14)
+    m.cpu.a[2].set_long(short_address(SCENE_PROGRESS_FLAGS))
+    m.flags_move(0x14u32)
+    m.charge(112 + 56 + 28 + 28)
+    while true {
+        m.sync(0x00779A)?
+        let value = m.cpu.d[0].byte()
+        let at_a2 = m.cpu.a[2].long()
+        write_byte(mut m, at_a2, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(1))
+        m.charge(56)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_long(2)
+    m.cpu.a[2].set_long(short_address(TREASURE_FLAGS))
+    m.flags_move(2u32)
+    m.charge(56 + 28 + 28)
+    while true {
+        m.sync(0x0077A8)?
+        let value = m.cpu.d[0].long()
+        let at_a2 = m.cpu.a[2].long()
+        write_long(mut m, at_a2, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(4))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let scene_id = SCENE_ID.read(mut m)
+    m.cpu.d[0].set_byte(scene_id)
+    let entry = short_address(SCENE_PROGRESS_FLAGS).wrapping_add(sign_extended(m.cpu.d[0].word()))
+    write_byte(mut m, entry, 0x0E)
+    BONUS_ITEM_COUNT.write(mut m, 0)
+    SCENE_UNHURT_FLAG.write(mut m, 1)
+    SCORE.write(mut m, 0)
+    SCORE_NEXT_LIFE.write(mut m, 0x7530)
+    let starting_lives = STARTING_LIVES.read(mut m)
+    m.cpu.d[0].set_byte(starting_lives)
+    m.cpu.a[2].set_long(short_address(SCENE_PROGRESS_FLAGS))
+    m.flags_move(starting_lives)
+    m.charge(84 + 56 + 126 + 112 + 112 + 168 + 168 + 84)
+    m.sync(0x0077DC)?
+    let scaled_starting_lives = starting_lives << 1
+    LIVES_REMAINING.write(mut m, scaled_starting_lives)
+    START_REQUESTED.write(mut m, 0)
+    SCENE_START_WORD.write(mut m, 0x2A30)
+    HEALTH_BEFORE_BONUS_ACT.write(mut m, 0)
+    TIME_ATTACK_TIME.write(mut m, 0)
+    PLAYER_AREA_INDEX.write(mut m, 0)
+    PLAYER_AREA_PREVIOUS.write(mut m, 0x0E)
+    let game_mode = GAME_MODE.read(mut m)
+    m.flags_add(starting_lives, starting_lives)
+    m.flags_cmp(game_mode, 0x4C)
+    m.cpu.d[0].set_byte(scaled_starting_lives)
+    m.charge(28 + 84 + 112 + 140 + 112 + 168 + 112 + 112 + 112)
+    if game_mode != 0x4C {
+        m.charge(56)
+        m.sync(0x007812)?
+        RANDOM_ENABLED.write(mut m, 1)
+        DEMO_INPUT_OFFSET.write(mut m, 0)
+        DEMO_INPUT_TIMER.write(mut m, 0)
+        let password_flags = PASSWORD_FLAGS.read(mut m)
+        m.flags_move(0u8)
+        m.cpu.z.set(password_flags & 0x40 == 0)
+        m.charge(112 + 112 + 112 + 112)
+        if password_flags & 0x40 == 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(84 + 126)
+        m.call(code.SCENE_ADVANCE_MODE, 0x007832)?
+        SCENE_ID.write(mut m, 0x10)
+        m.flags_move(0x10u8)
+        m.charge(112 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x007842)?
+    RANDOM_ENABLED.write(mut m, 0)
+    DEMO_INPUT_OFFSET.write(mut m, 0)
+    let is_pal = IS_PAL.read(mut m)
+    m.cpu.a[1].set_long(DEMO_INPUT_SCRIPT_TABLE)
+    m.charge(112 + 112 + 56 + 84)
+    if is_pal != 0 {
+        m.cpu.a[1].set_long(PAL_DEMO_INPUT_SCRIPT_TABLE)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let scene_select_index = SCENE_SELECT_INDEX.read(mut m)
+    let wide_scene_select_index = scene_select_index.to_u16()
+    let scaled_scene_select_index = wide_scene_select_index << 2
+    let entry = m.cpu.a[1].long().wrapping_add(sign_extended(scaled_scene_select_index))
+    let listed = read_long(mut m, entry)
+    let place_01 = listed.wrapping_add(1)
+    let byte_01 = read_byte(mut m, place_01)
+    DEMO_INPUT_TIMER.write(mut m, byte_01)
+    m.cpu.d[0].set_long(scaled_scene_select_index.to_u32())
+    m.cpu.a[1].set_long(listed)
+    m.cpu.x.set(wide_scene_select_index >> 14 & 1 != 0)
+    m.flags_move(byte_01)
+    m.charge(28 + 84 + 42 + 28 + 126 + 140 + 112)
+    m.rts()
+}

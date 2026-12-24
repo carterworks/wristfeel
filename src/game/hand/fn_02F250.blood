@@ -1,0 +1,9 @@
+namespace game
+
+pub fn routine_94_spawn_splash_now(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F250)?
+
+    m.cpu.d[7].set_long(0)
+    m.charge(28)
+    routine_94_spawn_splash(mut m)?
+}

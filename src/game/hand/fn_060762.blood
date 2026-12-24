@@ -1,0 +1,103 @@
+namespace game
+
+priv const LISTED_BY_TIMER_LIMIT_060762: u32 = 0x060972
+
+pub fn level_object_slot_41_state_04_wait_then_show_progress(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x060762)?
+
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 112)
+    if new_blink_mask.to_i16() >= 0 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.charge(70)
+    m.sync(0x0608CE)?
+    let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
+    let at_a3 = LISTED_BY_TIMER_LIMIT_060762
+    let entry = at_a3.wrapping_add(sign_extended(timer_limit))
+    let listed = read_byte(mut m, entry)
+    let entry = short_address(SCENE_PROGRESS_FLAGS).wrapping_add(sign_extended(listed.to_u16()))
+    let listed_scene_progress_flags = read_byte(mut m, entry)
+    m.cpu.d[1].set_long(listed.to_u32())
+    m.cpu.d[2].set_word(timer_limit)
+    m.cpu.a[2].set_long(short_address(SCENE_PROGRESS_FLAGS))
+    m.cpu.a[3].set_long(at_a3)
+    m.charge(56 + 84 + 56 + 28 + 98 + 126)
+    if listed_scene_progress_flags & 1 != 0 {
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+        m.flags_move(listed)
+        m.cpu.z.set(listed_scene_progress_flags & 1 == 0)
+        m.charge(56 + 56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x0608F2)?
+        let object_2 = m.cpu.a[0].long()
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0xAC)
+        let left_in_d2 = m.cpu.d[2].word()
+        let place_40 = at_a6.wrapping_add(0x40)
+        write_word(mut m, place_40, left_in_d2)
+        object_slot.BLINK_MASK.write(mut m, object_2, 0x3C)
+        m.charge(84 + 84 + 112)
+    } else {
+        m.charge(70)
+    }
+    let left_in_d2 = m.cpu.d[2].word()
+    let new_left_in_d2 = left_in_d2.wrapping_add(1)
+    m.cpu.d[2].set_word(new_left_in_d2)
+    m.charge(28 + 56)
+    if new_left_in_d2.to_i16() < 0x0C {
+        object_slot.TIMER_LIMIT.write(mut m, m.cpu.a[0].long(), new_left_in_d2)
+        m.flags_add(left_in_d2, 1)
+        m.flags_move(new_left_in_d2)
+        m.charge(56 + 84 + 112)
+        return m.rts()
+    }
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.flags_add(state, 4)
+    m.charge(70 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x06091C)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0xA0)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x0114)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0xFC)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 5)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 0x80)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x0C59E2)
+    m.flags_move(0x0C59E2u32)
+    m.charge(84 + 112 + 112 + 140 + 112 + 140 + 168)
+    m.sync(0x060946)?
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x4780)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 8)
+    let place_0D = at_a6.wrapping_add(0x0D)
+    write_byte(mut m, place_0D, 0)
+    let place_0C = at_a6.wrapping_add(0x0C)
+    write_byte(mut m, place_0C, 0)
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, 2)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xFB)
+    object_slot.BLINK_MASK.write(mut m, object, 0x96)
+    m.flags_move(0x96u16)
+    m.charge(112 + 112 + 112 + 112 + 112 + 140 + 112 + 112)
+    m.rts()
+}

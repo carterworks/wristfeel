@@ -1,0 +1,22 @@
+namespace game
+
+pub fn player_swing_drop_to_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFB)
+    m.cpu.z.set(motion_flags & 4 == 0)
+    m.charge(140 + 140)
+    m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x018E54)?
+    let player = m.cpu.a[0].long()
+    write_long(mut m, object_slot.VELOCITY_X.of(player), 0)
+    player_object_layout.STATE.write(mut m, player, 0)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags | 2)
+    let place_34 = m.cpu.a[2].long().wrapping_add(0x34)
+    let byte_34 = read_byte(mut m, place_34)
+    write_byte(mut m, place_34, byte_34 & 0xFE)
+    m.flags_move(0u8)
+    m.cpu.z.set(byte_34 & 1 == 0)
+    m.charge(168 + 112 + 140 + 140 + 112)
+    m.rts()
+}

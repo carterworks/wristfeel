@@ -1,0 +1,62 @@
+namespace game
+
+pub fn sound_mute_operators(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C968E)?
+
+    m.charge(126)
+    m.call(code.Z80_BUS_WAIT, 0x0C9692)?
+    m.cpu.d[1].set_long(0x7F)
+    m.cpu.d[3].set_long(0x40)
+    m.cpu.d[4].set_long(3)
+    m.flags_move(0x7Fu32)
+    m.charge(28 + 28 + 28)
+    while true {
+        m.sync(0x0C9698)?
+        let value = m.cpu.d[3].byte()
+        m.cpu.d[0].set_byte(value)
+        m.flags_move(value)
+        m.charge(28 + 126)
+        m.call(code.SOUND_WRITE_CHANNEL_REG, 0x0C969E)?
+        let left_in_d3 = m.cpu.d[3].byte()
+        let remaining = m.cpu.d[4].word().wrapping_sub(1)
+        m.flags_add(left_in_d3, 4)
+        m.cpu.d[3].set_byte(left_in_d3.wrapping_add(4))
+        m.cpu.d[4].set_word(remaining)
+        m.charge(28)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[1].set_long(0x0F)
+    m.cpu.d[3].set_byte(0x80)
+    m.cpu.d[4].set_long(3)
+    m.flags_move(0x0Fu32)
+    m.charge(28 + 56 + 28)
+    while true {
+        m.sync(0x0C96AC)?
+        let value = m.cpu.d[3].byte()
+        m.cpu.d[0].set_byte(value)
+        m.flags_move(value)
+        m.charge(28 + 126)
+        m.call(code.SOUND_WRITE_CHANNEL_REG, 0x0C96B2)?
+        let left_in_d3 = m.cpu.d[3].byte()
+        let remaining = m.cpu.d[4].word().wrapping_sub(1)
+        m.flags_add(left_in_d3, 4)
+        m.cpu.d[3].set_byte(left_in_d3.wrapping_add(4))
+        m.cpu.d[4].set_word(remaining)
+        m.charge(28)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.sync(0x0C96B8)?
+    Z80_BUS_CONTROL.write_word(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(140 + 112)
+    m.rts()
+}

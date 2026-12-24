@@ -1,0 +1,23 @@
+namespace game
+
+pub fn level_vint_handler(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00D1C0)?
+
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() & 0xBF
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(84 + 84 + 56)
+    m.sync(0x00D1CE)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56 + 140)
+    m.call(code.HUD_REDRAW, 0x00D1D6)?
+    m.charge(140)
+    m.call(code.VINT_UPLOAD_SPRITES_AND_PALETTE, 0x00D1DC)?
+    vint_upload_requests_and_sprites(mut m)?
+}

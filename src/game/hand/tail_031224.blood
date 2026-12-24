@@ -1,0 +1,26 @@
+namespace game
+
+priv const ANIMATIONS_031224: u32 = 0x03131A
+
+pub fn routine_448_animate_while_touched(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.charge(140)
+    m.call(code.ROUTINE_448_CLEAR_CONTACT_ON_11C_OVERLAP, 0x03122A)?
+    let object = m.cpu.a[0].long()
+    let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
+    m.charge(84)
+    if contact_countdown != 0 {
+        INTERACTION_FLAGS.write(mut m, 0x010001)
+        m.cpu.a[1].set_long(ANIMATIONS_031224)
+        m.flags_move(0x010001u32)
+        m.charge(70 + 196 + 70 + 84 + 140)
+        m.call(code.OBJECT_ANIM_UPDATE, 0x0312B4)?
+        return m.jump(code.ROUTINE_448_TOUCH_AND_DRAW_GROUP_FRAME, 0x0312AE)
+    }
+    level_object.STATE.write(mut m, object, 0x0C)
+    INTERACTION_FLAGS.write(mut m, 1)
+    m.cpu.a[1].set_long(ANIMATIONS_031224)
+    m.flags_move(1u32)
+    m.charge(56 + 112 + 196 + 70 + 84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x0312B4)?
+    m.jump(code.ROUTINE_448_TOUCH_AND_DRAW_GROUP_FRAME, 0x0312AE)
+}

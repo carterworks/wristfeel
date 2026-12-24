@@ -1,0 +1,35 @@
+namespace game
+
+priv const SPAWN_RECORDS_061516: u32 = 0x06155C
+
+pub fn text_spawn_slot_23_at_241b(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x061516)?
+
+    m.cpu.d[5].set_word(0x241B)
+    m.cpu.d[6].set_word(5)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.cpu.a[2].set_long(SPAWN_RECORDS_061516)
+    m.cpu.a[3].set_long(short_address(HINT_PALETTE_BUFFER))
+    m.flags_move(5u16)
+    m.charge(56 + 56 + 56 + 56 + 56 + 140)
+    m.call(code.TEXT_OBJECT_SPAWN, 0x061530)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x5C)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, at_a6.wrapping_add(0x18).to_u16())
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0)
+    let place_42 = at_a6.wrapping_add(0x42)
+    write_word(mut m, place_42, 0)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0xA0)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0xC4)
+    m.cpu.a[1].set_long(at_a6.wrapping_add(0x18))
+    m.flags_move(0xC4u16)
+    m.charge(84 + 140 + 56 + 84 + 112 + 112 + 112 + 112 + 112)
+    m.rts()
+}

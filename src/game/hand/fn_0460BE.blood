@@ -1,0 +1,13 @@
+namespace game
+
+pub fn routine_28c_spawn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0460BE)?
+
+    m.charge(140)
+    m.call(code.OBJECT_ALLOC, 0x0460C4)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x028C)
+    m.flags_move(0x028Cu16)
+    m.charge(84 + 112)
+    m.rts()
+}

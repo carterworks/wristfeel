@@ -1,0 +1,26 @@
+namespace game
+
+pub fn splash_spawn_often(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x048A48)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & m.cpu.d[1].word()
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 28)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x048A5A)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0108)
+    m.charge(56 + 84 + 70)
+    splash_place_at_random(mut m)?
+}

@@ -1,0 +1,57 @@
+namespace game
+
+pub fn scene_load_spawn_routine_1d0_pair(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0094AA)?
+
+    m.cpu.d[3].set_long(0)
+    m.cpu.d[5].set_long(1)
+    m.flags_move(1u32)
+    m.charge(28 + 28)
+    while true {
+        m.sync(0x0094AE)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x0094B8)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x01D0)
+        let place_08 = at_a6.wrapping_add(8)
+        write_long(mut m, place_08, 0x1FB87C)
+        let place_05 = at_a6.wrapping_add(5)
+        write_byte(mut m, place_05, 1)
+        let place_02 = at_a6.wrapping_add(2)
+        let byte_02 = read_byte(mut m, place_02)
+        write_byte(mut m, place_02, byte_02 & 0xFB)
+        let place_0E = at_a6.wrapping_add(0x0E)
+        write_word(mut m, place_0E, 0x66F4)
+        let left_in_d3 = m.cpu.d[3].word()
+        let place_2C = at_a6.wrapping_add(0x2C)
+        write_word(mut m, place_2C, left_in_d3)
+        let place_06 = at_a6.wrapping_add(6)
+        write_word(mut m, place_06, 0)
+        let left_in_d3 = m.cpu.d[3].word()
+        m.flags_move(left_in_d3)
+        m.charge(84 + 168 + 112 + 140 + 112 + 84 + 112 + 28)
+        if left_in_d3 != 0 {
+            let place_06 = at_a6.wrapping_add(6)
+            write_word(mut m, place_06, 2)
+            m.flags_move(2u16)
+            m.charge(56 + 112)
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x0094EA)?
+        let left_in_d3 = m.cpu.d[3].long()
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.flags_add(left_in_d3, 1)
+        m.cpu.d[3].set_long(left_in_d3.wrapping_add(1))
+        m.cpu.d[5].set_word(remaining)
+        m.charge(56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

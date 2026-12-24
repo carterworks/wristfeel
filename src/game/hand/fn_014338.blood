@@ -1,0 +1,38 @@
+namespace game
+
+pub fn nametable_draw_blocks(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x014338)?
+
+    let at_a6 = VDP_CONTROL.address
+    m.cpu.a[5].set_long(at_a6.wrapping_sub(4))
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.charge(84 + 56 + 140)
+    m.call(code.VDP_ADDRESS_COMMAND, 0x014348)?
+    let new_left_in_d4 = m.cpu.d[4].word() & 0x01FF
+    let scaled_left_in_d4 = new_left_in_d4 << 3
+    let at_a2 = m.cpu.a[2].long()
+    let scene_parameters_place = SCENE_PARAMETERS + 0x0A
+    let scene_parameters_0A = read_word(mut m, scene_parameters_place)
+    let wide_scene_parameters_0a = scene_parameters_0A.to_u32()
+    let swapped = wide_scene_parameters_0a << 16 | wide_scene_parameters_0a >> 16
+    let new_left_in_d4 = m.cpu.d[4].long() & 0x8C00
+    let rotated = new_left_in_d4 << 1 | new_left_in_d4 >> 31
+    let wide_rotated = rotated.to_u16()
+    m.cpu.d[4].set_long(rotated)
+    m.cpu.d[4].set_word(wide_rotated << 3 | wide_rotated >> 13)
+    let rotated = m.cpu.d[4].long()
+    let rotated_4 = rotated >> 4 | rotated << 28
+    let wide_rotated = rotated_4.to_u16()
+    let rotated = wide_rotated << 6 | wide_rotated >> 10
+    m.cpu.d[4].set_long(rotated_4)
+    let scaled_rotated = rotated << 1
+    let scaled_rotated_2 = scaled_rotated << 1
+    let target = code.NAMETABLE_DRAW_BLOCKS_SLOT_00_STORE_FIRST.wrapping_add(sign_extended(scaled_rotated_2))
+    m.cpu.d[1].set_word(scaled_left_in_d4)
+    m.cpu.d[4].set_word(scaled_rotated_2)
+    m.cpu.d[7].set_long(swapped)
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(scaled_left_in_d4)))
+    m.flags_add(scaled_rotated, scaled_rotated)
+    m.charge(28 + 56 + 42 + 42 + 56 + 28 + 84 + 28 + 112 + 56 + 14 + 42 + 42 + 56 + 56 + 42 + 84 + 28 + 28 + 98)
+    m.jump(target, 0x01436C)
+}

@@ -1,0 +1,21 @@
+namespace game
+
+priv const EFFECT_DELAY_BY_ROUTINE_11C_OBJECT_POINTERS: u32 = 0x04F0E6
+
+pub fn routine_300_effect_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    SCENE_3_EFFECT_STEP.write(mut m, 0)
+    let routine_11c_object_pointers = read_byte(mut m, ROUTINE_11C_OBJECT_POINTERS)
+    let wide_routine_11c_object_pointers = routine_11c_object_pointers.to_u16()
+    let shifted_routine_11c_object_pointers = wide_routine_11c_object_pointers >> 1
+    let entry = EFFECT_DELAY_BY_ROUTINE_11C_OBJECT_POINTERS.wrapping_add(sign_extended(shifted_routine_11c_object_pointers))
+    let listed = read_word(mut m, entry)
+    EFFECT_DELAY.write(mut m, listed)
+    m.cpu.d[0].set_long(shifted_routine_11c_object_pointers.to_u32())
+    m.cpu.x.set(wide_routine_11c_object_pointers & 1 != 0)
+    m.flags_move(listed)
+    m.charge(112 + 112 + 28 + 84 + 42 + 14 + 154 + 70)
+    routine_300_effect_step(mut m)?
+}

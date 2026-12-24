@@ -1,0 +1,9 @@
+namespace game
+
+pub fn routine_288_state_08_spawn_routine_28c(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0460BA)?
+
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(56)
+    routine_28c_spawn(mut m)?
+}

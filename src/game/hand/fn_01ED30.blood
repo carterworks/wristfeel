@@ -1,0 +1,49 @@
+namespace game
+
+pub fn routine_24_slot_80_shooting_star(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01ED30)?
+
+    let player = m.cpu.a[0].long()
+    let state = player_object_layout.STATE.read(mut m, player)
+    player_object_layout.STATE.write(mut m, player, state | 0x80)
+    m.cpu.z.set(state & 0x80 == 0)
+    m.charge(70 + 140)
+    if state & 0x80 == 0 {
+        m.cpu.d[0].set_byte(0x2D)
+        m.flags_move(0x2Du8)
+        m.charge(56 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x01B150)?
+        let player = m.cpu.a[0].long()
+        write_word(mut m, player_object_layout.STATE_FRAMES.of(player), 0)
+        player_object_layout.TERRAIN.write(mut m, player, 4)
+        let place_58 = player.wrapping_add(0x58)
+        let byte_58 = read_byte(mut m, place_58)
+        write_byte(mut m, place_58, byte_58 | 2)
+        let place_59 = player.wrapping_add(0x59)
+        let byte_59 = read_byte(mut m, place_59)
+        write_byte(mut m, place_59, byte_59 & 0xFD)
+        let player_death_latch = PLAYER_DEATH_LATCH.read(mut m)
+        PLAYER_DEATH_LATCH.write(mut m, player_death_latch | 1)
+        player_object_layout.GROUND_SPEED.write(mut m, player, 0x0F00)
+        player_object_layout.LEVEL_FLAG.write(mut m, player, 0)
+        m.flags_move(0u8)
+        m.charge(112 + 112 + 140 + 140 + 168 + 112 + 112 + 126)
+        m.call(code.ROTATING_OBJECT_SET_SIDE_ANGLE, 0x01B17E)?
+    } else {
+        m.charge(70)
+    }
+    m.charge(140)
+    m.call(code.PLAYER_VELOCITY_FROM_GROUND_SPEED, 0x01B184)?
+    m.charge(140)
+    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x01B18A)?
+    m.charge(126)
+    m.call(code.PATH_WALK_STEP, 0x01B18E)?
+    m.charge(126)
+    m.call(code.PLAYER_SHOOTING_STAR_LIMIT, 0x01B192)?
+    m.charge(126)
+    m.call(code.PLAYER_ANIMATE_SHOOTING_STAR, 0x01B196)?
+    m.charge(126)
+    m.call(code.PLAYER_STATE_SHOOTING_STAR, 0x01B19A)?
+    m.charge(112)
+    m.rts()
+}

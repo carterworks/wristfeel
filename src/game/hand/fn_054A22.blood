@@ -1,0 +1,139 @@
+namespace game
+
+priv const LISTED_BY_SCENE_ID_054A22: u32 = 0x054AB0
+
+pub fn level_scene_frame_slot_08_update_by_listed_phase(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x054A22)?
+
+    let scene_id = SCENE_ID.read(mut m)
+    let entry = LISTED_BY_SCENE_ID_054A22.wrapping_add(sign_extended(scene_id.to_u16()))
+    let listed = read_byte(mut m, entry)
+    m.flags_move(listed)
+    m.cpu.d[0].set_long(listed.to_u32())
+    m.charge(70 + 28 + 84 + 98)
+    if listed.to_i8() < 0 {
+        m.charge(84)
+        m.sync(0x054A76)?
+        m.charge(56)
+        if listed != 0xFE {
+            m.charge(84 + 56)
+            if listed != 0xFD {
+                let level_scene_particle_count = LEVEL_SCENE_PARTICLE_COUNT.read(mut m)
+                m.charge(84 + 84)
+                if level_scene_particle_count != 0 {
+                    LEVEL_SCENE_PARTICLE_COUNT.write(mut m, 0)
+                    SCENE_ID.write(mut m, 0x0C)
+                    SCENE_PHASE.write(mut m, 0)
+                    m.cpu.d[0].set_long(0x0C)
+                    m.flags_move(0u16)
+                    m.charge(56 + 112 + 28 + 70 + 84 + 112 + 112)
+                    return m.rts()
+                }
+                m.cpu.d[0].set_long(0xC3)
+                m.flags_move(0xC3u8)
+                m.charge(70 + 56 + 140)
+                m.call(code.SOUND_COMMAND_PUSH, 0x054AA2)?
+                m.charge(140)
+                m.call(code.SOUND_COMMAND_PUMP, 0x054AA8)?
+                m.charge(140)
+                m.call(code.SCREEN_FADE_OUT, 0x054AAE)?
+                m.cpu.d[0].set_byte(0xC3)
+                m.flags_move(0xC3u8)
+                m.charge(70 + 56 + 140)
+                m.call(code.SOUND_COMMAND_PUSH, 0x054A3E)?
+                return m.jump(code.LEVEL_SCENE_INSTALL_VDP_DMA_CALLBACK, 0x054A38)
+            }
+            m.cpu.d[0].set_long(0xC3)
+            m.flags_move(0xC3u8)
+            m.charge(70 + 56 + 140)
+            m.call(code.SOUND_COMMAND_PUSH, 0x054ACC)?
+            let level_scene_dismiss_flag = LEVEL_SCENE_DISMISS_FLAG.read(mut m)
+            m.charge(84)
+            if level_scene_dismiss_flag.to_i8() < 0 {
+                SCENE_ID.write(mut m, 0x0E)
+                SCENE_PHASE.write(mut m, 0)
+                m.cpu.d[0].set_byte(0x0E)
+                m.flags_move(0u16)
+                m.charge(56 + 56 + 70 + 84 + 112 + 112)
+                return m.rts()
+            }
+            SCORE_NEXT_LIFE.write(mut m, 0x7530)
+            SCENE_ACT.write(mut m, 0)
+            VRAM_UPLOAD_LIMIT.write(mut m, 0)
+            SCORE.write(mut m, 0)
+            let starting_lives = STARTING_LIVES.read(mut m)
+            let scaled_starting_lives = starting_lives << 1
+            LIVES_REMAINING.write(mut m, scaled_starting_lives)
+            LEVEL_INIT_VARIANT.write(mut m, 0)
+            m.cpu.d[0].set_byte(scaled_starting_lives)
+            m.flags_add(starting_lives, starting_lives)
+            m.flags_move(0u8)
+            m.charge(70 + 168 + 112 + 112 + 168 + 84 + 28 + 84 + 112 + 70)
+        } else {
+            let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+            let entry = short_address(SCENE_PROGRESS_FLAGS).wrapping_add(sign_extended(scene_loaded_id.to_u16()))
+            write_byte(mut m, entry, 0x0E)
+            m.cpu.d[0].set_long(scene_loaded_id.to_u32())
+            m.cpu.a[2].set_long(short_address(SCENE_PROGRESS_FLAGS))
+            m.flags_move(0x0Eu8)
+            m.charge(70 + 28 + 84 + 56 + 126)
+        }
+        m.sync(0x054B1A)?
+        m.cpu.d[0].set_byte(0xC3)
+        m.flags_move(0xC3u8)
+        m.charge(56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x054B24)?
+        VINT_FRAME_CALLBACK.write(mut m, 0x43EA)
+        m.flags_move(0x43EAu32)
+        m.charge(168 + 140)
+        m.call(code.SOUND_COMMAND_PUMP, 0x054B32)?
+        GAME_MODE.write(mut m, 8)
+        let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+        let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+        let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() & 0xBF
+        m.cpu.d[0].set_word(vdp_register_shadow_02)
+        m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+        m.cpu.a[6].set_long(VDP_CONTROL.address)
+        m.flags_move(new_low_byte_of_vdp_register_shadow)
+        m.charge(112 + 84 + 84 + 56)
+        m.sync(0x054B46)?
+        let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+        VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+        m.flags_move(low_byte_of_vdp_register_shadow)
+        m.charge(56 + 140)
+        m.call(code.SCENE_ADVANCE, 0x054B4E)?
+        m.sync(0x054B4E)?
+        m.charge(140)
+        m.set_status(m.status() | 0x0700, 0x054B52)?
+        m.sync(0x054B52)?
+        m.charge(140)
+        m.call(code.VDP_SCRIPT_RUN_STATIC, 0x054B58)?
+        m.charge(140)
+        m.call(code.HUD_FLAGS_SET, 0x054B5E)?
+        m.sync(0x054B5E)?
+        m.charge(140)
+        m.set_status(m.status() & 0xF8FF, 0x054B62)?
+        m.sync(0x054B62)?
+        let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+        SCENE_ID.write(mut m, scene_loaded_id)
+        let password_flags = PASSWORD_FLAGS.read(mut m)
+        m.charge(140 + 112)
+        if password_flags & 0x40 != 0 {
+            SCENE_PHASE.write(mut m, 3)
+            m.flags_move(3u16)
+            m.charge(70 + 112 + 112)
+            return m.rts()
+        }
+        BONUS_ITEM_COUNT.write(mut m, 0)
+        SCENE_UNHURT_FLAG.write(mut m, 1)
+        SCENE_PHASE.write(mut m, 1)
+        m.flags_move(1u16)
+        m.charge(84 + 112 + 112 + 112 + 112)
+        return m.rts()
+    }
+    SCENE_ID.write(mut m, listed)
+    SCENE_PHASE.write(mut m, 0)
+    m.flags_move(0u16)
+    m.charge(70 + 84 + 112 + 112)
+    m.rts()
+}

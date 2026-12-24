@@ -1,0 +1,40 @@
+namespace game
+
+priv const SCRIPT_05BBC8: u32 = 0x05BF8E
+priv const LISTED_BY_SCENE_LOADED_ID: u32 = 0x05BFB6
+
+pub fn level_object_slot_35_spawn_text(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05BBC8)?
+
+    let object = m.cpu.a[0].long()
+    let level_scene_event_flag = LEVEL_SCENE_EVENT_FLAG.read(mut m)
+    m.charge(84)
+    if level_scene_event_flag != 0 {
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.flags_move(level_scene_event_flag)
+        m.charge(56 + 56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x05BBD8)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x8C)
+        m.flags_move(0x8Cu16)
+        m.charge(84 + 70 + 112)
+        return m.rts()
+    }
+    let level_scene_offset_source_object_place = LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address + 1
+    write_byte(mut m, level_scene_offset_source_object_place, 0)
+    let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+    write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object), scene_loaded_id)
+    let wide_scene_loaded_id = scene_loaded_id.to_u16()
+    let scaled_scene_loaded_id = wide_scene_loaded_id << 1
+    let at_a2 = LISTED_BY_SCENE_LOADED_ID
+    let entry = at_a2.wrapping_add(sign_extended(scaled_scene_loaded_id))
+    let listed = read_word(mut m, entry)
+    m.cpu.d[0].set_long(scaled_scene_loaded_id.to_u32())
+    m.cpu.a[2].set_long(at_a2.wrapping_add(sign_extended(listed)))
+    m.cpu.a[4].set_long(SCRIPT_05BBC8)
+    m.flags_add(wide_scene_loaded_id, wide_scene_loaded_id)
+    m.charge(70 + 112 + 28 + 84 + 84 + 28 + 56 + 56 + 126 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR, 0x05BC00)?
+    m.charge(112)
+    m.rts()
+}

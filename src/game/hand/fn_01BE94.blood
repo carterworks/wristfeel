@@ -1,0 +1,47 @@
+namespace game
+
+pub fn player_first_time_third_star(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01BE94)?
+
+    let level_data_index = read_byte(mut m, LEVEL_DATA_INDEX.address)
+    m.flags_cmp(level_data_index, 0x0F)
+    m.charge(112)
+    if level_data_index == 0x0F {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(level_data_index, 0x2C)
+    m.charge(56 + 112)
+    if level_data_index == 0x2C {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.flags_cmp(level_data_index, 0x2D)
+    m.charge(56 + 112)
+    if level_data_index == 0x2D {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x01BEB6)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0600)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 2)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 5)
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, 4)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x04FA)
+    m.cpu.d[0].set_word(0x04FA)
+    m.flags_move(0x04FAu16)
+    m.charge(56 + 84 + 140 + 112 + 112 + 56 + 84 + 112)
+    m.rts()
+}

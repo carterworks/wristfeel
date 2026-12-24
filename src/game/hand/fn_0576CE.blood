@@ -1,0 +1,22 @@
+namespace game
+
+pub fn level_object_slot_4_slot_00_start_straight(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0576CE)?
+
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x0F
+    let new_random_value_2 = new_random_value.wrapping_sub(8)
+    let place_20 = m.cpu.a[2].long().wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    let place_32 = m.cpu.a[6].long().wrapping_add(0x32)
+    write_word(mut m, place_32, 0x20)
+    let passed_d5 = m.cpu.d[5].word()
+    m.cpu.d[1].set_long(0)
+    m.cpu.d[2].set_word(random_value & 0xFF)
+    m.cpu.d[3].set_word(new_random_value_2.wrapping_add(word_20))
+    m.cpu.d[4].set_long(0xFFFF_FFF8)
+    m.cpu.d[5].set_word(passed_d5.wrapping_add(0x40))
+    m.flags_add(passed_d5, 0x40)
+    m.charge(84 + 56 + 28 + 84 + 28 + 28 + 84 + 56 + 112 + 56 + 70)
+    m.jump(code.TIMED_CHILD_INIT, 0x0576F2)
+}

@@ -1,0 +1,95 @@
+namespace game
+
+priv const LIST_FOR_DECOMPRESSOR_RUN_0098F8: u32 = 0x178032
+priv const SIZE_PAIRS_0098F8: u32 = 0x188C74
+priv const LIST_FOR_DECOMPRESSOR_TILE_SPANS_0098F8: u32 = 0x1ED42E
+
+pub fn level_object_spawn_scripts_slot_18_place_scene_star_fly(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0098F8)?
+
+    let scene_skip_flag = SCENE_SKIP_FLAG.read(mut m)
+    m.flags_move(scene_skip_flag)
+    m.charge(84)
+    if scene_skip_flag != 0 {
+        m.cpu.a[0].set_long(LIST_FOR_DECOMPRESSOR_RUN_0098F8)
+        m.cpu.a[1].set_long(LEVEL_BLOCK_TILES)
+        m.charge(84 + 84 + 84 + 140)
+        m.call(code.DECOMPRESSOR_RUN, 0x009912)?
+        m.cpu.a[1].set_long(SIZE_PAIRS_0098F8)
+        m.cpu.a[2].set_long(short_address(SPRITE_MAPPING_BUFFER))
+        m.charge(84 + 56 + 140)
+        m.call(code.SPRITE_MAPPING_EXPAND, 0x009922)?
+        write_word(mut m, CAMERA_X.address, 0)
+        write_word(mut m, CAMERA_Y.address, 0)
+        m.cpu.d[7].set_long(0x64)
+        m.cpu.a[1].set_long(short_address(LEVEL_RAMCODE.address))
+        m.flags_move(0x64u32)
+        m.charge(112 + 112 + 56 + 28)
+        while true {
+            m.sync(0x009934)?
+            let value = short_address(IS_PAL.address)
+            let at_a1 = m.cpu.a[1].long()
+            write_long(mut m, at_a1, value)
+            let remaining = m.cpu.d[7].word().wrapping_sub(1)
+            m.flags_move(value)
+            m.cpu.d[7].set_word(remaining)
+            m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+            m.charge(140)
+            if remaining != 0xFFFF {
+                m.charge(70)
+                continue
+            }
+            m.charge(98)
+            break
+        }
+        m.cpu.d[0].set_word(0x044F)
+        m.cpu.a[6].set_long(VDP_CONTROL.address)
+        m.flags_move(0x044Fu16)
+        m.charge(84 + 56 + 140)
+        m.call(code.VDP_SET_VRAM_ADDRESS_TILES, 0x00994E)?
+        m.cpu.a[0].set_long(LIST_FOR_DECOMPRESSOR_TILE_SPANS_0098F8)
+        m.charge(84 + 140)
+        m.call(code.DECOMPRESSOR_TILE_SPANS, 0x00995A)?
+        player_object_layout.STATE.write(mut m, PLAYER_OBJECT, 0x22)
+        STAR_FLY_STEP.write(mut m, 0)
+        m.charge(112 + 140)
+    } else {
+        m.charge(70)
+    }
+    RELEASE_WAIT_FLAG.write(mut m, 0)
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0x7F)
+    m.cpu.a[1].set_long(short_address(HINT_PALETTE_BUFFER))
+    m.flags_move(0x7Fu16)
+    m.charge(112 + 56 + 28 + 56)
+    while true {
+        m.sync(0x009978)?
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.charge(140)
+    m.call(code.SPRITE_RECORDS_CLEAR, 0x009984)?
+    let scene_skip_flag = SCENE_SKIP_FLAG.read(mut m)
+    m.flags_move(scene_skip_flag)
+    m.charge(84)
+    if scene_skip_flag != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84 + 140)
+    m.call(code.ROUTINE_240_SPAWN_EIGHT, 0x009992)?
+    m.charge(112)
+    m.rts()
+}

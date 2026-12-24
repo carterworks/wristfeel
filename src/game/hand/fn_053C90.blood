@@ -1,0 +1,35 @@
+namespace game
+
+pub fn routine_104_start_with_hidden_partner(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x053C90)?
+
+    let object = m.cpu.a[0].long()
+    level_object.SUBSTATE.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 4)
+    object_slot.SCRIPT.write(mut m, object, ROUTINE_104_SPRITE_SCRIPT)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x4000))
+    object_slot.SIZE_A.write(mut m, object, 0x1010)
+    object_slot.LAYER.write(mut m, object, 6)
+    let scene_id = SCENE_ID.read(mut m)
+    m.flags_add(tile_base, 0x4000)
+    m.flags_cmp(scene_id, 0x21)
+    m.charge(112 + 112 + 168 + 140 + 112 + 112 + 112)
+    if scene_id != 0x21 {
+        m.charge(70)
+        return routine_104_partner_init(mut m)?
+    }
+    m.charge(84)
+    m.sync(0x053CC0)?
+    let object_screen_offset_enabled = OBJECT_SCREEN_OFFSET_ENABLED.read(mut m)
+    m.flags_move(object_screen_offset_enabled)
+    m.charge(112)
+    if object_screen_offset_enabled == 0 {
+        m.charge(70)
+        return routine_104_partner_init(mut m)?
+    }
+    object_slot.LAYER.write(mut m, object, 1)
+    m.flags_move(1u8)
+    m.charge(84 + 112)
+    routine_104_partner_init(mut m)?
+}

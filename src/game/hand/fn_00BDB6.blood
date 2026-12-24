@@ -1,0 +1,46 @@
+namespace game
+
+pub fn vint_handler_level_with_line_scroll(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00BDB6)?
+
+    m.charge(140)
+    m.call(code.LEVEL_VINT_HANDLER, 0x00BDBC)?
+    let level_script_trigger = read_word(mut m, LEVEL_SCRIPT_TRIGGER.address)
+    let shifted_level_script_trigger = (level_script_trigger.to_i16() >> 1).to_u16()
+    let new_level_script_trigger = shifted_level_script_trigger.wrapping_add(0x8A00)
+    m.cpu.d[0].set_word(new_level_script_trigger)
+    m.flags_add(shifted_level_script_trigger, 0x8A00)
+    m.charge(84 + 42 + 14 + 56)
+    m.sync(0x00BDC6)?
+    VDP_CONTROL.write_word(mut m, new_level_script_trigger)
+    m.flags_move(new_level_script_trigger)
+    m.charge(112)
+    m.sync(0x00BDCC)?
+    VDP_CONTROL.write_word(mut m, 0x8014)
+    m.flags_move(0x8014u16)
+    m.charge(140)
+    m.sync(0x00BDD4)?
+    let at_a6 = m.cpu.a[6].long()
+    write_port_word(mut m, at_a6, 0x8B03)
+    m.flags_move(0x8B03u16)
+    m.charge(84)
+    m.sync(0x00BDD8)?
+    write_port_long(mut m, at_a6, 0x4000_0010)
+    m.flags_move(0x4000_0010u32)
+    m.charge(140)
+    m.sync(0x00BDDE)?
+    let level_scene_dismiss_flag = read_word(mut m, LEVEL_SCENE_DISMISS_FLAG.address)
+    let port = at_a6.wrapping_add(0xFFFF_FFFC)
+    write_port_word(mut m, port, level_scene_dismiss_flag)
+    m.flags_move(level_scene_dismiss_flag)
+    m.charge(140)
+    m.sync(0x00BDE4)?
+    let hud_text_scene_state_b = read_word(mut m, HUD_TEXT_SCENE_STATE_B.address)
+    let port = at_a6.wrapping_add(0xFFFF_FFFC)
+    write_port_word(mut m, port, hud_text_scene_state_b)
+    SCROLL_EFFECT_CURRENT.write(mut m, 0)
+    hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, 0xBDFA)
+    m.flags_move(0xBDFAu32)
+    m.charge(140 + 112 + 168 + 112)
+    m.rts()
+}

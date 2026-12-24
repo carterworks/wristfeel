@@ -1,0 +1,31 @@
+namespace game
+
+pub fn scene_select_start_level(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00BFB0)?
+    let scene_pending_id = SCENE_PENDING_ID.read(mut m)
+    DIFFICULTY_LEVEL.write(mut m, scene_pending_id)
+    m.cpu.d[0].set_byte(0xC3)
+    m.flags_move(0xC3u8)
+    m.charge(140 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x00BFC0)?
+    GAME_MODE.write(mut m, 0x50)
+    SCENE_PHASE.write(mut m, 0)
+    LEVEL_RESTART_REQUEST.write(mut m, 0xFF)
+    m.flags_move(0xFFu8)
+    m.charge(112 + 112 + 112 + 140)
+    m.call(code.PALETTE_FADE_IN, 0x00BFD8)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() & 0xBF
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(84 + 84 + 56)
+    m.sync(0x00BFE6)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56 + 112)
+    m.rts()
+}

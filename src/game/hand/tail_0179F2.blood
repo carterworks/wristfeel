@@ -1,0 +1,15 @@
+namespace game
+
+pub fn player_reach_cancel_and_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let player = m.cpu.a[0].long()
+    OBJECT_PENDING_ACTION.write(mut m, 0)
+    GRAB_SEARCH_ACTIVE.write(mut m, 0)
+    let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
+    player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFB)
+    player_object_layout.INTERACTION_MODE.write(mut m, player, 0)
+    m.flags_move(0u8)
+    m.charge(140 + 140 + 140 + 112 + 140)
+    m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x017A10)?
+    m.charge(84)
+    m.jump(code.PALETTE_FADE_UPDATE, 0x017A10)
+}

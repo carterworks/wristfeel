@@ -1,0 +1,84 @@
+namespace game
+
+pub fn sound_psg_channel_tick(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9A9C)?
+
+    let at_a5 = m.cpu.a[5].long()
+    let duration = sound_channel.DURATION.read(mut m, at_a5)
+    let new_duration = duration.wrapping_sub(1)
+    sound_channel.DURATION.write(mut m, at_a5, new_duration)
+    m.flags_sub(duration, 1)
+    m.charge(112)
+    if new_duration == 0 {
+        let flags = sound_channel.FLAGS.read(mut m, at_a5)
+        sound_channel.FLAGS.write(mut m, at_a5, flags & 0xEF)
+        m.cpu.z.set(flags & 0x10 == 0)
+        m.charge(56 + 112 + 126)
+        m.call(code.SOUND_PSG_READ_SEQUENCE, 0x0C9AAA)?
+        m.charge(126)
+        m.call(code.SOUND_PSG_WRITE_FREQUENCY, 0x0C9AAE)?
+        m.charge(70)
+        return sound_psg_envelope_step(mut m)?
+    }
+    m.charge(70 + 126)
+    m.call(code.SOUND_GATE_TICK, 0x0C9AB6)?
+    m.charge(126)
+    m.call(code.SOUND_PSG_ENVELOPE_TICK, 0x0C9ABA)?
+    m.charge(126)
+    m.call(code.SOUND_VIBRATO_TICK, 0x0C9ABE)?
+    let at_a5 = m.cpu.a[5].long()
+    let modulation_control = sound_channel.MODULATION_CONTROL.read(mut m, at_a5)
+    m.flags_move(modulation_control)
+    m.charge(70 + 84)
+    if modulation_control == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.cpu.z.set(flags & 2 == 0)
+    m.charge(56 + 84)
+    if flags & 2 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(56 + 84)
+    if flags & 4 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(code.SOUND_FM_COMPUTE_PITCH, 0x0C9B48)?
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, m.cpu.a[5].long())
+    m.cpu.d[0].set_byte(channel_register)
+    m.charge(84 + 56)
+    if channel_register == 0xE0 {
+        m.cpu.d[0].set_byte(0xC0)
+        m.charge(56 + 56)
+    } else {
+        m.charge(70)
+    }
+    let left_in_d6 = m.cpu.d[6].word()
+    let new_low_byte_of_left_in_d6 = left_in_d6.to_u8() & 0x0F
+    m.cpu.d[1].set_word(left_in_d6)
+    let new_value = m.cpu.d[0].byte() | new_low_byte_of_left_in_d6
+    let left_in_d6 = m.cpu.d[6].word()
+    let shifted_left_in_d6 = left_in_d6 >> 4
+    let new_low_byte_of_left_in_d6_2 = shifted_left_in_d6.to_u8() & 0x3F
+    m.cpu.d[6].set_word(shifted_left_in_d6)
+    m.cpu.d[0].set_byte(new_value)
+    m.cpu.d[1].set_byte(new_low_byte_of_left_in_d6)
+    m.cpu.d[6].set_byte(new_low_byte_of_left_in_d6_2)
+    m.cpu.x.set(left_in_d6 >> 3 & 1 != 0)
+    m.flags_move(new_low_byte_of_left_in_d6_2)
+    m.charge(28 + 56 + 28 + 42 + 56 + 56)
+    m.sync(0x0C9B64)?
+    PSG.write_byte(mut m, new_value)
+    m.flags_move(new_value)
+    m.charge(112)
+    m.sync(0x0C9B6A)?
+    PSG.write_byte(mut m, new_low_byte_of_left_in_d6_2)
+    m.flags_move(new_low_byte_of_left_in_d6_2)
+    m.charge(112 + 112)
+    m.rts()
+}

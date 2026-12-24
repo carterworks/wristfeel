@@ -1,0 +1,8 @@
+namespace game
+
+pub fn hud_object_reset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D954)?
+
+    m.charge(70)
+    hud_object_reset_and_spawn(mut m)?
+}

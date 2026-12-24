@@ -1,0 +1,16 @@
+namespace game
+
+pub fn routine_460_pattern_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0303BA)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+    level_object.SUBPHASE.write(mut m, object, 0)
+    ROUTINE_460_CUE_PATTERN.write(mut m, 0x0101_0100)
+    m.cpu.a[1].set_long(short_address(ROUTINE_460_CUE_PATTERN.address))
+    m.flags_add(substate, 4)
+    m.charge(112 + 112 + 112 + 56 + 140)
+    routine_460_pattern_step(mut m)?
+}

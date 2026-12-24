@@ -1,0 +1,30 @@
+namespace game
+
+pub fn path_walk_choose_vertical(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01B600)?
+    let path_walk_y = PATH_WALK_Y.read(mut m)
+    let new_path_walk_y = path_walk_y & 0xFFF0
+    let path_walk_target_y = PATH_WALK_TARGET_Y.read(mut m)
+    let new_path_walk_target_y = path_walk_target_y & 0xFFF0
+    m.cpu.d[1].set_word(new_path_walk_y)
+    m.cpu.d[2].set_word(new_path_walk_target_y)
+    m.charge(112 + 56 + 112 + 56 + 28)
+    if new_path_walk_target_y == new_path_walk_y {
+        m.flags_cmp(new_path_walk_target_y, new_path_walk_y)
+        m.charge(70)
+        return path_walk_choose_horizontal(mut m)?
+    }
+    m.charge(56)
+    if new_path_walk_target_y > new_path_walk_y {
+        let passed_d5 = m.cpu.d[5].word()
+        m.cpu.d[5].set_word(passed_d5.wrapping_add(3))
+        m.flags_add(passed_d5, 3)
+        m.charge(70 + 28)
+        return path_walk_choose_horizontal(mut m)?
+    }
+    let passed_d5 = m.cpu.d[5].word()
+    m.cpu.d[5].set_word(passed_d5.wrapping_add(6))
+    m.flags_add(passed_d5, 6)
+    m.charge(56 + 28 + 70)
+    path_walk_choose_horizontal(mut m)?
+}

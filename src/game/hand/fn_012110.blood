@@ -1,0 +1,121 @@
+namespace game
+
+priv const LISTED_012110: u32 = 0x01215C
+
+pub fn scene_3_state_set(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x012110)?
+
+    let passed_d1 = m.cpu.d[1].word()
+    let release_wait_flag = read_word(mut m, RELEASE_WAIT_FLAG.address)
+    let new_passed_d1 = passed_d1.wrapping_sub(release_wait_flag)
+    SCENE_3_STATE.write(mut m, new_passed_d1)
+    write_word(mut m, RELEASE_WAIT_FLAG.address, m.cpu.d[1].word())
+    let level_flags = read_byte(mut m, LEVEL_FLAGS.address)
+    m.flags_sub(passed_d1, release_wait_flag)
+    m.flags_move(level_flags)
+    m.cpu.d[0].set_word(new_passed_d1)
+    m.charge(84 + 28 + 84 + 84 + 84 + 84)
+    if level_flags != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    m.cpu.d[3].set_word(x)
+    m.cpu.d[4].set_word(y)
+    m.cpu.a[2].set_long(LISTED_012110)
+    m.flags_move(y)
+    m.charge(56 + 84 + 84 + 56)
+    while true {
+        m.sync(0x012134)?
+        let at_a2 = m.cpu.a[2].long()
+        let first_word = read_word(mut m, at_a2)
+        m.flags_move(first_word)
+        m.charge(84)
+        if first_word.to_i16() < 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        let x = m.cpu.d[3].word()
+        m.flags_cmp(x, first_word)
+        m.charge(56 + 84)
+        if x.to_i16() < first_word.to_i16() {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        m.charge(56)
+        m.sync(0x012140)?
+        let place_02 = at_a2.wrapping_add(2)
+        let word_02 = read_word(mut m, place_02)
+        let x = m.cpu.d[3].word()
+        m.flags_cmp(x, word_02)
+        m.charge(84)
+        if x.to_i16() <= word_02.to_i16() {
+            let place_04 = at_a2.wrapping_add(4)
+            let word_04 = read_word(mut m, place_04)
+            let y = m.cpu.d[4].word()
+            m.flags_cmp(y, word_04)
+            m.charge(56 + 84)
+            if y.to_i16() < word_04.to_i16() {
+                m.cpu.a[2].set_long(at_a2.wrapping_add(0x0E))
+                m.charge(70 + 56 + 70)
+                continue
+            }
+            let place_06 = at_a2.wrapping_add(6)
+            let word_06 = read_word(mut m, place_06)
+            let y = m.cpu.d[4].word()
+            m.charge(56 + 84)
+            if y.to_i16() > word_06.to_i16() {
+                m.cpu.a[2].set_long(at_a2.wrapping_add(0x0E))
+                m.flags_cmp(y, word_06)
+                m.charge(84 + 56 + 70)
+                continue
+            }
+            m.charge(70)
+            break
+        }
+        m.cpu.a[2].set_long(at_a2.wrapping_add(0x0E))
+        m.charge(70 + 56 + 70)
+    }
+    let scene_13_push_zones = SCENE_13_PUSH_ZONES.read(mut m)
+    SCENE_13_PUSH_ZONES.write(mut m, scene_13_push_zones.wrapping_add(1))
+    let scene_13_push_zones_2 = SCENE_13_PUSH_ZONES.read(mut m)
+    let place_08 = m.cpu.a[2].long().wrapping_add(8)
+    let word_08 = read_word(mut m, place_08)
+    m.flags_add(scene_13_push_zones, 1)
+    m.flags_cmp(scene_13_push_zones_2, word_08)
+    m.cpu.d[0].set_word(scene_13_push_zones_2)
+    m.charge(112 + 84 + 84)
+    if scene_13_push_zones_2.to_i16() < word_08.to_i16() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x0121E6)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0184)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0)
+    write_byte(mut m, LEVEL_FLAGS.address, 1)
+    SCENE_13_PUSH_ZONES.write(mut m, 0)
+    let at_a2 = m.cpu.a[2].long()
+    let place_0A = at_a2.wrapping_add(0x0A)
+    let byte_0A = read_byte(mut m, place_0A)
+    let level_flags_place = LEVEL_FLAGS.address + 1
+    write_byte(mut m, level_flags_place, byte_0A)
+    let place_0B = at_a2.wrapping_add(0x0B)
+    let byte_0B = read_byte(mut m, place_0B)
+    write_byte(mut m, GAMEPLAY_SHARED_COUNTER_0.address, byte_0B)
+    let place_0C = at_a2.wrapping_add(0x0C)
+    let byte_0C = read_byte(mut m, place_0C)
+    let place_2C = at_a6.wrapping_add(0x2C)
+    write_byte(mut m, place_2C, byte_0C)
+    m.flags_move(byte_0C)
+    m.charge(56 + 84 + 112 + 112 + 112 + 140 + 140 + 140 + 112)
+    m.rts()
+}

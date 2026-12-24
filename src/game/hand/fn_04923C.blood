@@ -1,0 +1,22 @@
+namespace game
+
+pub fn routine_230_rise_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04923C)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.VELOCITY_X.write(mut m, object, 0x80)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x1F
+    m.cpu.d[0].set_word(new_random_value)
+    m.flags_add(state, 4)
+    m.flags_move(new_random_value)
+    m.charge(112 + 112 + 84 + 56)
+    m.sync(0x04924E)?
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    object_slot.VELOCITY_X.write(mut m, object, velocity_x.wrapping_add(new_random_value))
+    m.flags_add(velocity_x, new_random_value)
+    m.charge(112)
+    routine_230_rise(mut m)?
+}

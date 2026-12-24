@@ -1,0 +1,21 @@
+namespace game
+
+pub fn routine_670_state_10_wait_then_burst(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0519BE)?
+
+    let object = m.cpu.a[0].long()
+    let position_x = object_slot.POSITION_X.read(mut m, object)
+    object_slot.POSITION_X.write(mut m, object, position_x.wrapping_add(0x8000))
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    let new_blink_mask = blink_mask.wrapping_sub(1)
+    object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
+    m.flags_sub(blink_mask, 1)
+    m.charge(70 + 224 + 112)
+    m.sync(0x051AA8)?
+    if new_blink_mask.to_i16() >= 0 {
+        m.charge(56 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x051AAA)
+    }
+    m.charge(70)
+    routine_670_burst(mut m)?
+}

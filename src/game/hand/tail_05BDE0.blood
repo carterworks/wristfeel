@@ -1,0 +1,32 @@
+namespace game
+
+pub fn level_object_slot_35_wrap_after_20(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let passed_d0 = m.cpu.d[0].byte()
+    let new_passed_d0 = passed_d0.wrapping_add(1)
+    m.flags_add(passed_d0, 1)
+    m.flags_cmp(new_passed_d0, 0x14)
+    m.cpu.d[0].set_byte(new_passed_d0)
+    m.charge(28 + 56)
+    if new_passed_d0.to_i8() > 0x14 {
+        m.cpu.d[0].set_long(0)
+        m.flags_move(0u32)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+    m.charge(112)
+    if size_b & 1 != 0 {
+        m.charge(56)
+        return level_object_slot_35_wrap_before_0(mut m)?
+    }
+    m.charge(70 + 112)
+    if size_b & 2 != 0 {
+        m.charge(56)
+        return level_object_slot_35_wrap_column(mut m)?
+    }
+    m.cpu.z.set(size_b & 2 == 0)
+    m.charge(70)
+    level_object_slot_35_select(mut m)?
+}

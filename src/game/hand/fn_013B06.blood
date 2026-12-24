@@ -1,0 +1,78 @@
+namespace game
+
+pub fn scene_27_effects_slot_10_spawn_routine_3e0(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x013B06)?
+
+    let level_effect_counter = LEVEL_EFFECT_COUNTER.read(mut m)
+    m.flags_cmp(level_effect_counter, 0x18)
+    m.cpu.d[0].set_word(level_effect_counter)
+    m.charge(70 + 84 + 56)
+    if level_effect_counter.to_i16() < 0x18 {
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x013BF4)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x03E0)
+        let level_effect_counter = LEVEL_EFFECT_COUNTER.read(mut m)
+        LEVEL_EFFECT_COUNTER.write(mut m, level_effect_counter.wrapping_add(1))
+        m.flags_add(level_effect_counter, 1)
+        m.charge(84 + 112)
+    } else {
+        m.charge(70)
+    }
+    let tile_anim_timer = TILE_ANIM_TIMER.read(mut m)
+    m.cpu.d[0].set_word(tile_anim_timer)
+    m.charge(84)
+    if tile_anim_timer != 0 {
+        let new_tile_anim_timer = tile_anim_timer.wrapping_sub(1)
+        TILE_ANIM_TIMER.write(mut m, new_tile_anim_timer)
+        m.cpu.d[0].set_word(new_tile_anim_timer)
+        m.flags_sub(tile_anim_timer, 1)
+        m.flags_move(new_tile_anim_timer)
+        m.charge(56 + 28 + 84 + 112)
+        return m.rts()
+    }
+    m.flags_move(tile_anim_timer)
+    m.charge(70)
+    m.sync(0x013C0A)?
+    let scene_18_line1_colour15_step = SCENE_18_LINE1_COLOUR15_STEP.read(mut m)
+    TILE_ANIM_TIMER.write(mut m, scene_18_line1_colour15_step)
+    let new_scene_18_line1_colour15_step = scene_18_line1_colour15_step.wrapping_sub(1)
+    m.cpu.d[0].set_word(new_scene_18_line1_colour15_step)
+    m.charge(84 + 84 + 28 + 56)
+    if new_scene_18_line1_colour15_step.to_i16() >= 4 {
+        SCENE_18_LINE1_COLOUR15_STEP.write(mut m, new_scene_18_line1_colour15_step)
+        m.flags_sub(scene_18_line1_colour15_step, 1)
+        m.flags_move(new_scene_18_line1_colour15_step)
+        m.charge(70 + 84 + 126)
+        m.call(code.PALETTE_CYCLE_LINE0_COLOURS_11_12, 0x013C62)?
+        m.charge(112)
+        return m.rts()
+    }
+    let vscroll_offset_step = VSCROLL_OFFSET_STEP.read(mut m)
+    VSCROLL_OFFSET_STEP.write(mut m, vscroll_offset_step.wrapping_add(1))
+    LEVEL_EFFECT_COUNTER.write(mut m, 0x2000)
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.flags_add(vscroll_offset_step, 1)
+    m.flags_move(0x2000u16)
+    m.charge(56 + 112 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x013C2E)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x03E8)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x0328)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1FC0D2)
+    m.flags_move(0x1FC0D2u32)
+    m.charge(84 + 112 + 168 + 140)
+    m.call(code.OBJECT_ALLOC, 0x013C46)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x03EC)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x0398)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1FC0D8)
+    m.flags_move(0x1FC0D8u32)
+    m.charge(84 + 112 + 168 + 112)
+    m.rts()
+}

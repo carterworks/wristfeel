@@ -1,0 +1,73 @@
+namespace game
+
+priv const ANIMATIONS_045936: u32 = 0x045A02
+
+pub fn routine_3fc_animate_at_height(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x045936)?
+
+    m.cpu.a[1].set_long(ANIMATIONS_045936)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x045942)?
+    let object = m.cpu.a[0].long()
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    level_object.Y.write(mut m, object, countdown)
+    m.flags_cmp(countdown, 0x76)
+    m.cpu.d[2].set_word(countdown)
+    m.charge(84 + 84 + 56)
+    if countdown.to_i16() < 0x76 {
+        let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+        write_byte(mut m, object_slot.SIZE_B.of(object), size_b & 0xFE)
+        m.cpu.z.set(size_b & 1 == 0)
+        m.charge(70 + 140)
+        return routine_3fc_move_and_draw(mut m)?
+    }
+    let size_b = read_byte(mut m, object_slot.SIZE_B.of(object))
+    write_byte(mut m, object_slot.SIZE_B.of(object), size_b | 1)
+    m.cpu.z.set(size_b & 1 == 0)
+    m.charge(56 + 140)
+    if size_b & 1 != 0 {
+        m.charge(70)
+        return routine_3fc_move_and_draw(mut m)?
+    }
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x045962)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x03FC)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0x18)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x161ECA)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x23EC)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 0x10)
+    m.flags_move(0x23ECu16)
+    m.cpu.z.set(byte_02 & 0x10 == 0)
+    m.charge(84 + 112 + 168 + 112 + 140)
+    m.sync(0x045980)?
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFE)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 7)
+    let place_03 = at_a6.wrapping_add(3)
+    write_byte(mut m, place_03, 0)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, object.to_u16())
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x80)
+    let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_word(mut m, place_1C, velocity_x)
+    m.flags_move(velocity_x)
+    m.charge(140 + 140 + 112 + 112 + 84 + 140 + 112 + 140 + 70)
+    routine_3fc_move_and_draw(mut m)?
+}

@@ -1,0 +1,41 @@
+namespace game
+
+pub fn level_object_slot_4_slot_02_start_at_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057738)?
+
+    let passed_d5 = m.cpu.d[5].word()
+    m.cpu.d[0].set_word(passed_d5)
+    m.flags_move(passed_d5)
+    m.charge(28 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x057740)?
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 3
+    let new_random_value_2 = new_random_value.wrapping_add(2)
+    let left_in_d1 = m.cpu.d[1].word()
+    let multiply_clocks = 7 * muls_extra_cycles(new_random_value_2)
+    let product = (left_in_d1.to_i16().to_i32() * new_random_value_2.to_i16().to_i32()).to_u32()
+    m.cpu.d[0].set_word(new_random_value_2)
+    m.cpu.d[1].set_long(product)
+    m.flags_add(new_random_value, 2)
+    m.flags_move(product)
+    m.charge(84 + 56 + 28 + 266 + multiply_clocks)
+    m.sync(0x05774C)?
+    let left_in_d2 = m.cpu.d[2].word()
+    let multiply_clocks = 7 * muls_extra_cycles(new_random_value_2)
+    let product = (left_in_d2.to_i16().to_i32() * new_random_value_2.to_i16().to_i32()).to_u32()
+    let place_32 = m.cpu.a[6].long().wrapping_add(0x32)
+    write_word(mut m, place_32, 0)
+    let at_a2 = m.cpu.a[2].long()
+    let place_20 = at_a2.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    let left_in_d5 = m.cpu.d[5].word()
+    m.cpu.d[2].set_long(product)
+    m.cpu.d[3].set_word(word_20)
+    m.cpu.d[4].set_word(word_24)
+    m.cpu.d[5].set_word(left_in_d5.wrapping_add(0x40))
+    m.flags_add(left_in_d5, 0x40)
+    m.charge(266 + multiply_clocks + 112 + 84 + 84 + 56 + 70)
+    m.jump(code.TIMED_CHILD_INIT, 0x057760)
+}

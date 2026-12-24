@@ -1,0 +1,76 @@
+namespace game
+
+pub fn routine_3fc_state_18_swing_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0455AE)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if flags & 1 == 0 {
+        let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+        let at_a2 = sign_extended(sprite_record)
+        let place_12 = at_a2.wrapping_add(0x12)
+        let byte_12 = read_byte(mut m, place_12)
+        m.cpu.a[2].set_long(at_a2)
+        m.charge(84 + 84 + 112)
+        if byte_12 & 1 == 0 {
+            let at_a2_2 = sign_extended(sprite_record)
+            let place_40 = at_a2_2.wrapping_add(0x40)
+            let word_40 = read_word(mut m, place_40)
+            write_word(mut m, place_40, word_40.wrapping_sub(1))
+            m.cpu.a[2].set_long(at_a2_2)
+            m.flags_sub(word_40, 1)
+            m.charge(70 + 84 + 112 + 84)
+            return m.jump(code.OBJECT_FREE, 0x0458FA)
+        }
+        let frame_counter = FRAME_COUNTER.read(mut m)
+        let new_frame_counter = frame_counter & 7
+        m.flags_move(new_frame_counter)
+        m.cpu.d[0].set_word(new_frame_counter)
+        m.charge(56 + 84 + 56)
+        if new_frame_counter == 0 {
+            m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+            m.charge(56 + 56 + 126)
+            m.call(code.ROUTINE_3FC_SPAWN_CHILD, 0x0458C4)?
+            let at_a6 = m.cpu.a[6].long()
+            let place_1E = at_a6.wrapping_add(0x1E)
+            let word_1E = read_word(mut m, place_1E)
+            let place_1E = at_a6.wrapping_add(0x1E)
+            write_word(mut m, place_1E, (word_1E.to_i16() >> 2).to_u16())
+            let place_18 = at_a6.wrapping_add(0x18)
+            let word_18 = read_word(mut m, place_18)
+            let shifted_word = (word_18.to_i16() >> 2).to_u16()
+            let place_18 = at_a6.wrapping_add(0x18)
+            write_word(mut m, place_18, shifted_word)
+            m.cpu.d[2].set_word(shifted_word)
+            m.cpu.x.set(word_18 >> 1 & 1 != 0)
+            m.flags_move(shifted_word)
+            m.charge(84 + 42 + 28 + 84 + 84 + 42 + 28 + 84)
+        } else {
+            m.charge(70)
+        }
+        m.sync(0x0458D8)?
+        let object_3 = m.cpu.a[0].long()
+        let place_20 = m.cpu.a[2].long().wrapping_add(0x20)
+        let word_20 = read_word(mut m, place_20)
+        level_object.X.write(mut m, object_3, word_20)
+        let plane_b_y = read_word(mut m, PLANE_B_Y.address)
+        let negative_plane_b_y = negated(plane_b_y)
+        let new_plane_b_y = negative_plane_b_y.wrapping_add(0x82)
+        level_object.Y.write(mut m, object_3, new_plane_b_y)
+        m.cpu.d[4].set_word(new_plane_b_y)
+        m.flags_add(negative_plane_b_y, 0x82)
+        m.flags_move(new_plane_b_y)
+        m.charge(140 + 84 + 28 + 56 + 84 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0458EC)
+    }
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_40 = at_a2.wrapping_add(0x40)
+    let word_40 = read_word(mut m, place_40)
+    write_word(mut m, place_40, word_40.wrapping_sub(1))
+    m.cpu.a[2].set_long(at_a2)
+    m.flags_sub(word_40, 1)
+    m.charge(70 + 84 + 112 + 84)
+    m.jump(code.OBJECT_FREE, 0x0458FA)
+}

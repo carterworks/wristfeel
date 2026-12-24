@@ -1,0 +1,14 @@
+namespace game
+
+pub fn level_object_spawn_slot_24(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057D42)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x057D4C)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x60)
+    m.flags_move(0x60u16)
+    m.charge(84 + 112)
+    m.rts()
+}

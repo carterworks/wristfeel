@@ -1,0 +1,15 @@
+namespace game
+
+pub fn sound_fm_modulation_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C8CF2)?
+    let passed_d6 = m.cpu.d[6].byte()
+    let pitch_multiplier = sound_channel.PITCH_MULTIPLIER.read(mut m, m.cpu.a[5].long())
+    let extended_pitch_multiplier = pitch_multiplier.to_i8().to_u16()
+    let multiply_clocks = 7 * mulu_extra_cycles(extended_pitch_multiplier)
+    let product = passed_d6.to_i8().to_u16().to_u32() * extended_pitch_multiplier.to_u32()
+    m.cpu.d[0].set_word(extended_pitch_multiplier)
+    m.cpu.d[6].set_long(product)
+    m.flags_move(product)
+    m.charge(28 + 84 + 28 + 266 + multiply_clocks)
+    sound_fm_modulation_step(mut m)?
+}

@@ -1,0 +1,75 @@
+namespace game
+
+priv const SPAWN_RECORDS_057F6A: u32 = 0x05A358
+
+pub fn level_object_slot_24_state_10_wait_then_dismiss(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057F6A)?
+
+    let object = m.cpu.a[0].long()
+    let timer = level_scene_object.TIMER.read(mut m, object)
+    let new_timer = timer.wrapping_sub(1)
+    level_scene_object.TIMER.write(mut m, object, new_timer)
+    m.flags_sub(timer, 1)
+    m.charge(70 + 112)
+    if new_timer.to_i16() < 0 {
+        level_object.STATE.write(mut m, object, 4)
+        LEVEL_SCENE_DISMISS_FLAG.write(mut m, 0xFF)
+        m.cpu.d[7].set_long(0x2F)
+        m.cpu.a[1].set_long(SPAWN_RECORDS_057F6A)
+        m.cpu.a[2].set_long(short_address(PALETTE_BUFFER))
+        m.flags_move(0x2Fu32)
+        m.charge(70 + 112 + 112 + 84 + 56 + 28)
+        while true {
+            m.sync(0x0581A0)?
+            let at_a1 = m.cpu.a[1].long()
+            let item = read_word(mut m, at_a1)
+            let at_a2 = m.cpu.a[2].long()
+            write_word(mut m, at_a2, item)
+            let remaining = m.cpu.d[7].word().wrapping_sub(1)
+            m.flags_move(item)
+            m.cpu.d[7].set_word(remaining)
+            m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+            m.cpu.a[2].set_long(at_a2.wrapping_add(2))
+            m.charge(84)
+            if remaining == 0xFFFF {
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+        }
+        m.charge(70)
+        return level_object_slot_24_spawn_text(mut m)?
+    }
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    m.charge(56 + 84)
+    if pad1_state_01 != 0 {
+        level_scene_object.TIMER.write(mut m, object, 0x04B0)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
+    let at_a2 = sign_extended(sprite_record)
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    m.cpu.a[2].set_long(at_a2)
+    m.charge(84 + 84)
+    if word_24 == 0 {
+        m.flags_move(word_24)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let place_24 = at_a2.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    let new_word_24 = word_24.wrapping_sub(1)
+    let scaled_word = new_word_24 << 2
+    let target = code.LEVEL_OBJECT_SLOT_24_SLOT_00_MARK_PAIR_MOVED.wrapping_add(sign_extended(scaled_word))
+    m.cpu.d[0].set_word(scaled_word)
+    m.flags_move(scaled_word)
+    m.cpu.c.set(new_word_24 >> 14 & 1 != 0)
+    m.cpu.v.set(scaled_word.to_i16() >> 2 != new_word_24.to_i16())
+    m.cpu.x.set(new_word_24 >> 14 & 1 != 0)
+    m.charge(56 + 84 + 28 + 42 + 28 + 98)
+    m.jump(target, 0x058182)
+}

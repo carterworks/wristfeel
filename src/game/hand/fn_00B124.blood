@@ -1,0 +1,21 @@
+namespace game
+
+pub fn scene_14_script_slot_0c_wait_for_y_24(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B124)?
+
+    let y = player_object_layout.Y.read(mut m, PLAYER_OBJECT)
+    m.charge(70 + 112)
+    if y.to_i16() > 0x24 {
+        m.flags_cmp(y, 0x24)
+        m.charge(70 + 70)
+        return scene_14_script_follow_player(mut m)?
+    }
+    OBJECT_LIMIT_Y_MIN.write(mut m, 0xFE00)
+    let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+    LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+    OBJECT_STATE_TIMER.write(mut m, 0x0A)
+    m.flags_add(level_script_step, 1)
+    m.flags_move(0x0Au16)
+    m.charge(56 + 112 + 112 + 112 + 70)
+    scene_14_script_follow_player(mut m)?
+}

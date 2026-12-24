@@ -1,0 +1,10 @@
+namespace game
+
+pub fn level_graphics_spans_decompress(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05502A)?
+
+    VDP_CONTROL.write_long(mut m, 0x6400_0000)
+    m.flags_move(0x6400_0000u32)
+    m.charge(196 + 84)
+    m.jump(code.DECOMPRESSOR_TILE_SPANS, 0x055034)
+}

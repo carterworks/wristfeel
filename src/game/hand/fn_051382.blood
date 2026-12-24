@@ -1,0 +1,45 @@
+namespace game
+
+pub fn routine_3e8_state_08_walk_to_right_edge(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x051382)?
+
+    let object = m.cpu.a[0].long()
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let x = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_add(2)
+    level_object.X.write(mut m, object, new_x)
+    let new_x_2 = new_x.wrapping_sub(0x0328)
+    m.cpu.d[1].set_word(new_x_2)
+    m.charge(70 + 140 + 84 + 28 + 84 + 56 + 56)
+    if new_x_2.to_i16() >= 0x28 {
+        level_object.STATE.write(mut m, object, 0x0C)
+        object_slot.BLINK_MASK.write(mut m, object, 0x77)
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.flags_sub(new_x, 0x0328)
+        m.flags_move(0x77u16)
+        m.charge(56 + 112 + 112 + 56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x051462)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x0150)
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, 0x0360)
+        let place_24 = at_a6.wrapping_add(0x24)
+        write_word(mut m, place_24, 0x60)
+        OBJECT_EVENT_UNREAD_FLAG.write(mut m, 0)
+        write_word(mut m, OBJECT_ANGLE_RAMP_TIMER.address, 0x08C0)
+        m.cpu.d[1].set_word(0x28)
+        m.charge(84 + 112 + 112 + 112 + 140 + 56)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[1].word()
+    let shifted = value >> 4
+    let value_2 = shifted.to_u8()
+    object_slot.FRAME.write(mut m, m.cpu.a[0].long(), value_2)
+    m.cpu.d[1].set_word(shifted)
+    m.cpu.x.set(value >> 3 & 1 != 0)
+    m.flags_move(value_2)
+    m.charge(42 + 56 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x051488)
+}

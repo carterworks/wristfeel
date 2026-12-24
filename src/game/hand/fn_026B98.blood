@@ -1,0 +1,34 @@
+namespace game
+
+pub fn routine_298_wait_for_step_signal(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026B98)?
+
+    let object = m.cpu.a[0].long()
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let at_a1 = short_address(EFFECT_STEP_BYTES.address).wrapping_add(sign_extended(substate.to_u16()))
+    let first_byte = read_byte(mut m, at_a1)
+    m.flags_move(first_byte)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.a[1].set_long(at_a1)
+    m.charge(28 + 56 + 84 + 56 + 56)
+    if first_byte == 0 {
+        m.charge(56)
+        m.sync(0x026BA8)?
+        object_slot.BLINK_MASK.write(mut m, object, 0)
+        object_slot.ANIMATION.write(mut m, object, 2)
+        object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+        level_object.STATE.write(mut m, object, 8)
+        m.charge(70 + 112 + 112 + 112 + 112)
+        return routine_298_surface_animate(mut m)?
+    }
+    write_byte(mut m, at_a1, 0)
+    m.flags_move(0u8)
+    m.charge(70 + 84 + 70)
+    m.sync(0x026BEA)?
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
+    level_object.STATE.write(mut m, object, 0x0C)
+    m.charge(112 + 112 + 112 + 112)
+    routine_298_bob_after_step(mut m)?
+}

@@ -1,0 +1,68 @@
+namespace game
+
+priv const FRAME_BY_SLIDE_OFFSET_050E3E: u32 = 0x050EB8
+
+pub fn routine_3d8_choose_block(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    routine_3d8_object.SLIDE_OFFSET.write(mut m, m.cpu.a[0].long(), 0x40)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.flags_move(0x40u16)
+    m.charge(112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x050E4E)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x03D8)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0x10)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 3)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x04F9)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1FC0B8)
+    m.flags_move(0x1FC0B8u32)
+    m.charge(84 + 112 + 112 + 112 + 168)
+    m.sync(0x050E6C)?
+    let place_03 = at_a6.wrapping_add(3)
+    write_byte(mut m, place_03, 0)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0x5A)
+    let x = level_object.X.read(mut m, object)
+    let new_x = x.wrapping_add(0x0A)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, new_x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_word(mut m, place_1C, 0x10)
+    let place_1E = at_a6.wrapping_add(0x1E)
+    write_word(mut m, place_1E, 0xFFD0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.cpu.d[1].set_word(new_x)
+    m.flags_add(state, 4)
+    m.charge(112 + 112 + 84 + 56 + 84 + 140 + 112 + 112 + 112 + 126)
+    m.call(code.ROUTINE_3D8_RESET_PART_AND_RUN, 0x050E9E)?
+    m.sync(0x050E9E)?
+    let object = m.cpu.a[0].long()
+    let slide_offset = routine_3d8_object.SLIDE_OFFSET.read(mut m, object)
+    let shifted_slide_offset = (slide_offset.to_i16() >> 4).to_u16()
+    let entry = FRAME_BY_SLIDE_OFFSET_050E3E.wrapping_add(sign_extended(shifted_slide_offset))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[0].set_word(shifted_slide_offset)
+    let frame = object_slot.FRAME.read(mut m, object)
+    m.cpu.x.set(slide_offset >> 3 & 1 != 0)
+    m.flags_cmp(listed, frame)
+    m.cpu.d[0].set_byte(listed)
+    m.charge(84 + 42 + 56 + 98 + 84)
+    if listed == frame {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.FRAME.write(mut m, object, listed)
+    m.flags_move(listed)
+    m.charge(56 + 84 + 126)
+    m.call(code.ROUTINE_3D8_DRAW_BLOCK_4X4, 0x050EB6)?
+    m.charge(112)
+    m.rts()
+}

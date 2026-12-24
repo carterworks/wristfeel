@@ -1,0 +1,49 @@
+namespace game
+
+pub fn routine_240_spawn_when_flag_clear(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let substate = level_object.SUBSTATE.read(mut m, m.cpu.a[0].long())
+    let bit = substate & 7
+    let mask = 1u8 << bit
+    let level_script_flags = LEVEL_SCRIPT_FLAGS.read(mut m)
+    m.flags_move(substate)
+    m.cpu.z.set(level_script_flags & mask == 0)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.charge(28 + 84 + 84)
+    if level_script_flags & mask != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C7C4)
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x04C79E)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C7C4)
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0250)
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
+    let place_32 = at_a6.wrapping_add(0x32)
+    write_word(mut m, place_32, state_scratch_b)
+    let place_24 = at_a6.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_sub(8))
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let bit = substate & 7
+    let mask = 1u8 << bit
+    let level_script_flags = LEVEL_SCRIPT_FLAGS.read(mut m)
+    LEVEL_SCRIPT_FLAGS.write(mut m, level_script_flags | mask)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.flags_sub(word_24, 8)
+    m.flags_move(substate)
+    m.cpu.z.set(level_script_flags & mask == 0)
+    m.charge(56 + 84 + 140 + 140 + 140 + 112 + 28 + 84 + 112 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04C7C4)
+}

@@ -1,0 +1,15 @@
+namespace game
+
+pub fn scene_14_script_wait_for_player_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B12C)?
+
+    let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
+    m.flags_cmp(x, 0x0248)
+    m.charge(112)
+    if x.to_i16() >= 0x0248 {
+        m.charge(56)
+        return m.jump(code.SCENE_14_SCRIPT_ADVANCE, 0x00B132)
+    }
+    m.charge(70)
+    scene_14_script_follow_after_sound(mut m)?
+}

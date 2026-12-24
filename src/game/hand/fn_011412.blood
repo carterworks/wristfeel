@@ -1,0 +1,12 @@
+namespace game
+
+pub fn scene_5_effects_slot_10_set_vdp_mode(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011412)?
+
+    m.charge(70)
+    m.sync(0x01155C)?
+    VDP_CONTROL.write_word(mut m, 0x8C81)
+    m.flags_move(0x8C81u16)
+    m.charge(140 + 112)
+    m.rts()
+}

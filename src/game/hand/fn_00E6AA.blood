@@ -1,0 +1,125 @@
+namespace game
+
+pub fn level_scene_script_a(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00E6AA)?
+
+    let scene_id = SCENE_ID.read(mut m)
+    m.flags_cmp(scene_id, 0x12)
+    m.charge(112)
+    if scene_id == 0x12 {
+        m.charge(56 + 112)
+        return m.rts()
+    }
+    m.cpu.d[7].set_word(7)
+    m.cpu.a[0].set_long(short_address(HUD_TILE_COORD.address))
+    m.flags_move(7u16)
+    m.charge(70 + 56 + 56)
+    while true {
+        m.sync(0x00E6BC)?
+        let at_a0 = m.cpu.a[0].long()
+        write_long(mut m, at_a0, 0)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(0u32)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[0].set_long(at_a0.wrapping_add(4))
+        m.charge(140)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[7].set_word(0xFF)
+    m.cpu.a[1].set_long(short_address(OBJECT_DRAW_BUCKETS))
+    m.flags_move(0xFFu16)
+    m.charge(56 + 28 + 56)
+    while true {
+        m.sync(0x00E6D0)?
+        let value = m.cpu.d[0].long()
+        let at_a1 = m.cpu.a[1].long()
+        write_long(mut m, at_a1, value)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(4))
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    m.cpu.d[0].set_byte(0xC3)
+    m.flags_move(0xC3u8)
+    m.charge(56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x00E6E0)?
+    m.charge(140)
+    m.call(code.SOUND_COMMAND_PUMP, 0x00E6E6)?
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() & 0xBF
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(84 + 84 + 56)
+    m.sync(0x00E6F4)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56 + 140)
+    m.call(code.VRAM_CLEAR_PLANES, 0x00E6FC)?
+    FRAME_COUNTER.write(mut m, 0)
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() | 0x40
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(112 + 84 + 84 + 56)
+    m.sync(0x00E710)?
+    let low_byte_of_vdp_register_shadow = m.cpu.d[0].word()
+    VDP_CONTROL.write_word(mut m, low_byte_of_vdp_register_shadow)
+    m.flags_move(low_byte_of_vdp_register_shadow)
+    m.charge(56 + 126)
+    m.call(code.LEVEL_SCENE_SCRIPT_B, 0x00E716)?
+    while true {
+        m.sync(0x00E716)?
+        let frame_counter = FRAME_COUNTER.read(mut m)
+        FRAME_COUNTER.write(mut m, frame_counter.wrapping_add(1))
+        m.flags_add(frame_counter, 1)
+        m.charge(112 + 140)
+        m.call(code.LEVEL_SCENE_SCRIPT_C, 0x00E720)?
+        m.charge(140)
+        m.call(code.SOUND_COMMAND_PUMP, 0x00E726)?
+        let pad1_state_place = PAD1_STATE.address + 1
+        let pad1_state_01 = read_byte(mut m, pad1_state_place)
+        m.cpu.z.set(pad1_state_01 & 0x80 == 0)
+        m.charge(112)
+        if pad1_state_01 & 0x80 == 0 {
+            let frame_counter = FRAME_COUNTER.read(mut m)
+            m.flags_cmp(frame_counter, 0xF0)
+            m.charge(56 + 112)
+            if frame_counter.to_i16() >= 0xF0 {
+                m.charge(56)
+                break
+            }
+            m.charge(70)
+            continue
+        }
+        m.charge(70)
+        break
+    }
+    m.charge(140)
+    m.call(code.LEVEL_OBJECT_POOL_INIT, 0x00E73C)?
+    SCENE_SKIP_DONE.write(mut m, 0xFF)
+    SCENE_PHASE.write(mut m, 3)
+    SCENE_SKIP_FLAG.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(112 + 112 + 112 + 84)
+    m.jump(code.SCREEN_FADE_OUT, 0x00E74E)
+}

@@ -1,0 +1,62 @@
+namespace game
+
+pub fn score_add(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006A1A)?
+
+    let passed_d0 = m.cpu.d[0].word()
+    let multiply_clocks = 7 * mulu_extra_cycles(0x64)
+    let product = passed_d0.to_u32() * 0x64
+    let score = SCORE.read(mut m)
+    SCORE.write(mut m, score.wrapping_add(product))
+    HUD_REFRESH_REQUEST.write(mut m, 1)
+    let score_2 = SCORE.read(mut m)
+    m.flags_add(score, product)
+    m.flags_cmp(0x98961Cu32, score_2)
+    m.cpu.d[0].set_long(product)
+    m.cpu.d[1].set_long(0x98961C)
+    m.cpu.a[3].set_long(short_address(SCORE.address))
+    m.charge(294 + multiply_clocks + 56 + 140 + 112 + 84 + 98)
+    if 0x98961C <= score_2 {
+        m.charge(56)
+        m.sync(0x006A34)?
+        SCORE.write(mut m, 0x98961C)
+        m.flags_move(0x98961Cu32)
+        m.charge(84)
+    } else {
+        m.charge(70)
+    }
+    while true {
+        m.sync(0x006A36)?
+        let difficulty_level = DIFFICULTY_LEVEL.read(mut m)
+        m.flags_cmp(difficulty_level, 2)
+        m.charge(112)
+        if difficulty_level == 2 {
+            m.charge(70)
+            break
+        }
+        let password_flags = PASSWORD_FLAGS.read(mut m)
+        m.cpu.z.set(password_flags & 0x40 == 0)
+        m.charge(56 + 112)
+        if password_flags & 0x40 != 0 {
+            m.charge(70)
+            break
+        }
+        let at_a3 = m.cpu.a[3].long()
+        let first_long = read_long(mut m, at_a3)
+        let score_next_life = SCORE_NEXT_LIFE.read(mut m)
+        m.cpu.d[0].set_long(first_long)
+        m.charge(84 + 84 + 126)
+        if first_long < score_next_life {
+            m.flags_cmp(first_long, score_next_life)
+            m.charge(70)
+            break
+        }
+        SCORE_NEXT_LIFE.write(mut m, score_next_life.wrapping_add(0x7530))
+        m.flags_add(score_next_life, 0x7530)
+        m.charge(56 + 224 + 126)
+        m.call(code.LIVES_INCREMENT, 0x006A5C)?
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

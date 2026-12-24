@@ -1,0 +1,47 @@
+namespace game
+
+pub fn routine_6a0_spawn_routine_6c0_now_and_then(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036406)?
+
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 3
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x03641A)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x06C0)
+    let left_in_d6 = m.cpu.d[6].word()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, left_in_d6)
+    let left_in_d7 = m.cpu.d[7].word()
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, left_in_d7)
+    m.flags_move(left_in_d7)
+    m.charge(56 + 84 + 84 + 84 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x03642E)?
+    let new_left_in_d0 = m.cpu.d[0].word() & 0x3F
+    let new_left_in_d0_2 = new_left_in_d0.wrapping_sub(0x1F)
+    let at_a6 = m.cpu.a[6].long()
+    let place_20 = at_a6.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    write_word(mut m, place_20, word_20.wrapping_add(new_left_in_d0_2))
+    let scaled_left_in_d0 = new_left_in_d0_2 << 3
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_word(mut m, place_1C, scaled_left_in_d0)
+    m.cpu.d[0].set_word(scaled_left_in_d0)
+    m.cpu.x.set(new_left_in_d0_2 >> 13 & 1 != 0)
+    m.flags_move(scaled_left_in_d0)
+    m.charge(56 + 56 + 112 + 42 + 42 + 84 + 112)
+    m.rts()
+}

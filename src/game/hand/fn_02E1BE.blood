@@ -1,0 +1,18 @@
+namespace game
+
+pub fn routine_90_spawn_routine_218(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02E1BE)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x02E1C8)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0218)
+    m.flags_move(0x0218u16)
+    m.charge(56 + 84 + 112)
+    m.rts()
+}

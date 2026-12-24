@@ -1,0 +1,183 @@
+namespace game
+
+pub fn vint_handler(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004284)?
+
+    let decompressor_save_flag = DECOMPRESSOR_SAVE_FLAG.read(mut m)
+    m.flags_move(decompressor_save_flag)
+    m.charge(84)
+    if decompressor_save_flag.to_i8() < 0 {
+        m.charge(70)
+        m.sync(0x0042EA)?
+        let at_a7 = m.cpu.a[7].long()
+        let a0_value = read_word(mut m, decompressor_context.A0.of(at_a7))
+        let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x16
+        write_word(mut m, decompressor_saved_context_place, a0_value)
+        m.flags_move(a0_value)
+        m.charge(140)
+        m.sync(0x0042F0)?
+        let place_02 = at_a7.wrapping_add(2)
+        let long_02 = read_long(mut m, place_02)
+        let decompressor_saved_context_place = DECOMPRESSOR_SAVED_CONTEXT + 0x18
+        write_long(mut m, decompressor_saved_context_place, long_02)
+        write_word(mut m, FORMATION_HOLD.address, m.cpu.d[0].word())
+        let next = short_address(FORMATION_HOLD.address).wrapping_add(2)
+        write_word(mut m, next, m.cpu.d[1].word())
+        let next_2 = next.wrapping_add(2)
+        write_word(mut m, next_2, m.cpu.d[2].word())
+        let next = next_2.wrapping_add(2)
+        write_word(mut m, next, m.cpu.d[3].word())
+        let next_4 = next.wrapping_add(2)
+        write_word(mut m, next_4, m.cpu.d[6].word())
+        m.refresh_skip(196 + 140 + 84 + 168)
+        write_long(mut m, DECOMPRESSOR_SAVED_CONTEXT, m.cpu.a[0].long())
+        let next = short_address(DECOMPRESSOR_SAVED_CONTEXT).wrapping_add(4)
+        write_long(mut m, next, m.cpu.a[1].long())
+        let next_6 = next.wrapping_add(4)
+        write_long(mut m, next_6, m.cpu.a[2].long())
+        let place_02 = at_a7.wrapping_add(2)
+        write_long(mut m, place_02, 0x6C6C)
+        DECOMPRESSOR_SAVE_FLAG.write(mut m, 1)
+        m.flags_move(1u8)
+        m.charge(196 + 140 + 84 + 168 + 84 + 168 + 112 + 70)
+    } else {
+        m.charge(56)
+    }
+    m.sync(0x00428A)?
+    let vint_counter = read_byte(mut m, VINT_COUNTER.address)
+    write_byte(mut m, VINT_COUNTER.address, vint_counter.wrapping_add(1))
+    m.flags_add(vint_counter, 1)
+    m.charge(140)
+    m.sync(0x004290)?
+    m.charge(112)
+    m.set_status(0x2700, 0x004294)?
+    m.sync(0x004294)?
+    m.refresh_skip(840)
+    m.push(m.cpu.a[6].long())
+    m.push(m.cpu.a[5].long())
+    m.push(m.cpu.a[4].long())
+    m.push(m.cpu.a[3].long())
+    m.push(m.cpu.a[2].long())
+    m.push(m.cpu.a[1].long())
+    m.push(m.cpu.a[0].long())
+    m.push(m.cpu.d[7].long())
+    m.push(m.cpu.d[6].long())
+    m.push(m.cpu.d[5].long())
+    m.push(m.cpu.d[4].long())
+    m.push(m.cpu.d[3].long())
+    m.push(m.cpu.d[2].long())
+    m.push(m.cpu.d[1].long())
+    m.push(m.cpu.d[0].long())
+    let vint_countdown = VINT_COUNTDOWN.read(mut m)
+    m.flags_move(vint_countdown)
+    m.charge(840 + 56 + 84)
+    if vint_countdown != 0 {
+        m.charge(84)
+        m.sync(0x0042A0)?
+        let vint_countdown = VINT_COUNTDOWN.read(mut m)
+        VINT_COUNTDOWN.write(mut m, vint_countdown.wrapping_sub(1))
+        m.flags_sub(vint_countdown, 1)
+        m.charge(112)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0042A4)?
+    let is_pal = IS_PAL.read(mut m)
+    m.flags_move(is_pal)
+    m.charge(84)
+    if is_pal != 0 {
+        m.cpu.d[7].set_long(0xB3)
+        m.flags_move(0xB3u32)
+        m.charge(84 + 84)
+        while true {
+            m.sync(0x0042B2)?
+            let remaining = m.cpu.d[7].word().wrapping_sub(1)
+            m.cpu.d[7].set_word(remaining)
+            if remaining != 0xFFFF {
+                m.charge(70)
+                continue
+            }
+            m.charge(98)
+            break
+        }
+    } else {
+        m.charge(70)
+    }
+    m.charge(126)
+    m.call(code.RANDOM_NEXT_A, 0x0042BA)?
+    m.charge(126)
+    m.call(code.RANDOM_NEXT_B, 0x0042BE)?
+    SOUND_DRIVER_HOLD.write(mut m, 0)
+    let vint_frame_callback = VINT_FRAME_CALLBACK.read(mut m)
+    m.cpu.a[1].set_long(vint_frame_callback)
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(0u8)
+    m.charge(112 + 84 + 112 + 112)
+    m.call(vint_frame_callback, 0x0042D0)?
+    let sound_driver_hold = SOUND_DRIVER_HOLD.read(mut m)
+    m.flags_move(sound_driver_hold)
+    m.charge(84)
+    if sound_driver_hold == 0 {
+        m.charge(56 + 140)
+        m.call(code.SOUND_DRIVER_TICK, 0x0042DC)?
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x0042DC)?
+    DECOMPRESSOR_BUDGET.write(mut m, 0)
+    m.refresh_skip(112 + 840)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let next = at_a7.wrapping_add(4)
+    let saved_2 = read_long(mut m, next)
+    let next_8 = next.wrapping_add(4)
+    let saved_3 = read_long(mut m, next_8)
+    let next = next_8.wrapping_add(4)
+    let saved_4 = read_long(mut m, next)
+    let next_10 = next.wrapping_add(4)
+    let saved_5 = read_long(mut m, next_10)
+    let next = next_10.wrapping_add(4)
+    let saved_6 = read_long(mut m, next)
+    let next_12 = next.wrapping_add(4)
+    let saved_7 = read_long(mut m, next_12)
+    let next = next_12.wrapping_add(4)
+    let saved_8 = read_long(mut m, next)
+    let next_14 = next.wrapping_add(4)
+    let saved_9 = read_long(mut m, next_14)
+    let next = next_14.wrapping_add(4)
+    let saved_10 = read_long(mut m, next)
+    let next_16 = next.wrapping_add(4)
+    let saved_11 = read_long(mut m, next_16)
+    let next = next_16.wrapping_add(4)
+    let saved_12 = read_long(mut m, next)
+    let next_18 = next.wrapping_add(4)
+    let saved_13 = read_long(mut m, next_18)
+    let next = next_18.wrapping_add(4)
+    let saved_14 = read_long(mut m, next)
+    let next_20 = next.wrapping_add(4)
+    let saved_15 = read_long(mut m, next_20)
+    m.cpu.d[0].set_long(saved)
+    m.cpu.d[1].set_long(saved_2)
+    m.cpu.d[2].set_long(saved_3)
+    m.cpu.d[3].set_long(saved_4)
+    m.cpu.d[4].set_long(saved_5)
+    m.cpu.d[5].set_long(saved_6)
+    m.cpu.d[6].set_long(saved_7)
+    m.cpu.d[7].set_long(saved_8)
+    m.cpu.a[0].set_long(saved_9)
+    m.cpu.a[1].set_long(saved_10)
+    m.cpu.a[2].set_long(saved_11)
+    m.cpu.a[3].set_long(saved_12)
+    m.cpu.a[4].set_long(saved_13)
+    m.cpu.a[5].set_long(saved_14)
+    m.cpu.a[6].set_long(saved_15)
+    m.cpu.a[7].set_long(next_20.wrapping_add(4))
+    m.flags_move(0u16)
+    m.charge(112 + 840 + 84)
+    m.sync(0x0042E4)?
+    m.charge(112)
+    m.set_status(0x2500, 0x0042E8)?
+    m.sync(0x0042E8)?
+    m.charge(140)
+    m.rte()?
+}

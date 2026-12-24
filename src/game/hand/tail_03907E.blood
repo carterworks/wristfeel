@@ -1,0 +1,17 @@
+namespace game
+
+pub fn routine_4b4_fire_high_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03907E)?
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.flags_cmp(blink_mask, 8)
+    m.charge(112)
+    if blink_mask.to_i16() < 8 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    level_object.STATE.write(mut m, object, 4)
+    m.flags_move(4u8)
+    m.charge(56 + 112 + 112)
+    m.rts()
+}

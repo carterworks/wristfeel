@@ -1,0 +1,43 @@
+namespace game
+
+pub fn scene_hook_start_scene_3_when_flagged(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05F1CE)?
+
+    VDP_CONTROL.write_word(mut m, 0x8C89)
+    let flag = object_pair_position_layout.FLAG.read(mut m, OBJECT_PAIR_POSITION.address)
+    m.cpu.d[0].set_byte(flag)
+    m.charge(140 + 84)
+    if flag != 0 {
+        SCENE_ID.write(mut m, 3)
+        LEVEL_RESTART_REQUEST.write(mut m, 0xFF)
+        SCENE_PHASE.write(mut m, 0)
+        m.cpu.d[0].set_byte(0xC3)
+        m.flags_move(0xC3u8)
+        m.charge(56 + 112 + 112 + 112 + 56 + 140)
+        m.call(code.SOUND_COMMAND_PUSH, 0x05F1F8)?
+        m.charge(140)
+        m.call(code.SOUND_COMMAND_PUMP, 0x05F1FE)?
+        m.charge(84)
+        return m.jump(code.SCREEN_FADE_OUT, 0x05F1FE)
+    }
+    let level_scene_offset_source_object_place = LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address + 1
+    let level_scene_offset_source_object_01 = read_byte(mut m, level_scene_offset_source_object_place)
+    m.flags_move(level_scene_offset_source_object_01)
+    m.charge(70 + 84)
+    if level_scene_offset_source_object_01 == 0 {
+        m.charge(70 + 140)
+        m.call(code.SPAWN_LISTED_OBJECT_AT_RANDOM, 0x05F222)?
+        m.charge(112)
+        return m.rts()
+    }
+    m.charge(56 + 140)
+    m.call(code.SCENE_11_TILES_ANIMATE, 0x05F210)?
+    m.charge(140)
+    m.call(code.BUILD_SPRITE_LIST_A, 0x05F216)?
+    m.charge(140)
+    m.call(code.BUILD_SPRITE_LIST_B, 0x05F21C)?
+    m.charge(140)
+    m.call(code.SPAWN_LISTED_OBJECT_AT_RANDOM, 0x05F222)?
+    m.charge(112)
+    m.rts()
+}

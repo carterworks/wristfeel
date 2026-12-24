@@ -1,0 +1,25 @@
+namespace game
+
+pub fn routine_240_state_0c_second_wait_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04C650)?
+
+    let object = m.cpu.a[0].long()
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let bit = substate & 7
+    let mask = 1u8 << bit
+    let level_script_flags = LEVEL_SCRIPT_FLAGS.read(mut m)
+    LEVEL_SCRIPT_FLAGS.write(mut m, level_script_flags & ~mask)
+    m.cpu.d[0].set_long(substate.to_u32())
+    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
+    m.flags_move(substate)
+    m.cpu.z.set(level_script_flags & mask == 0)
+    m.charge(70 + 112 + 28 + 84 + 112 + 84 + 140)
+    m.call(code.OBJECT_SPRITE_MAP_SET, 0x04C748)?
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    m.flags_add(state, 4)
+    m.charge(112)
+    routine_240_spawn_in_turn_again(mut m)?
+}

@@ -1,0 +1,48 @@
+namespace game
+
+pub fn timed_child_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0577C6)?
+
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x14)
+    timed_child_object.OWNER.write(mut m, at_a6, m.cpu.a[0].word())
+    timed_child_object.ACCELERATION_X.write(mut m, at_a6, 0)
+    let passed_d1 = m.cpu.d[1].word()
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_word(mut m, place_1C, passed_d1)
+    let passed_d2 = m.cpu.d[2].word()
+    let place_1E = at_a6.wrapping_add(0x1E)
+    write_word(mut m, place_1E, passed_d2)
+    let passed_d3 = m.cpu.d[3].word()
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, passed_d3)
+    let passed_d4 = m.cpu.d[4].word()
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, passed_d4)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x08CDEA)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 5)
+    m.flags_move(5u8)
+    m.charge(84 + 84 + 112 + 84 + 84 + 84 + 84 + 168 + 112)
+    m.sync(0x0577F2)?
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, 0)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x46D7)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xEF)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x1F
+    let new_random_value_2 = new_random_value.wrapping_add(0x20)
+    timed_child_object.LIFETIME.write(mut m, at_a6, new_random_value_2)
+    m.cpu.d[0].set_word(new_random_value_2)
+    m.flags_add(new_random_value, 0x20)
+    m.flags_move(new_random_value_2)
+    m.charge(112 + 112 + 140 + 140 + 84 + 56 + 56 + 84 + 112)
+    m.rts()
+}

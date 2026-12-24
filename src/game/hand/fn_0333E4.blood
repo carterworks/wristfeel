@@ -1,0 +1,103 @@
+namespace game
+
+priv const LISTED_BY_INDEX_0333E4: u32 = 0x033480
+
+pub fn routine_55c_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0333E4)?
+
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x055C)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x6365)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1FB2EC)
+    m.flags_move(0x1FB2ECu32)
+    m.charge(84 + 112 + 168)
+    m.sync(0x0333F6)?
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 4)
+    let place_38 = at_a6.wrapping_add(0x38)
+    write_word(mut m, place_38, 1)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xFD)
+    let place_36 = at_a6.wrapping_add(0x36)
+    write_word(mut m, place_36, 0x0101)
+    let place_0D = at_a6.wrapping_add(0x0D)
+    write_byte(mut m, place_0D, 0)
+    let place_1E = at_a6.wrapping_add(0x1E)
+    write_word(mut m, place_1E, 0x0200)
+    let passed_d4 = m.cpu.d[4].word()
+    let place_2C = at_a6.wrapping_add(0x2C)
+    write_word(mut m, place_2C, passed_d4)
+    let passed_d4 = m.cpu.d[4].word()
+    m.cpu.d[4].set_word(passed_d4.wrapping_add(0x10))
+    m.flags_add(passed_d4, 0x10)
+    m.charge(112 + 112 + 140 + 112 + 112 + 112 + 84 + 56 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x033428)?
+    let object = m.cpu.a[0].long()
+    let left_in_d0 = m.cpu.d[0].word()
+    let left_in_d0_2 = m.cpu.d[0].word()
+    let new_left_in_d0 = m.cpu.d[0].word() & 0xFF
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.cpu.d[1].set_word(left_in_d0)
+    m.cpu.d[2].set_word(left_in_d0_2)
+    m.charge(28 + 28 + 56 + 112)
+    if flags & 0x80 == 0 {
+        m.cpu.d[0].set_word(negated(new_left_in_d0))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let left_in_d0_4 = m.cpu.d[0].word()
+    let at_a6 = m.cpu.a[6].long()
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_word(mut m, place_1C, left_in_d0_4)
+    let new_left_in_d0 = left_in_d0 & 0x1F
+    let new_left_in_d0_3 = new_left_in_d0.wrapping_add(0x10)
+    let left_in_d0 = m.cpu.d[2].long()
+    m.cpu.d[1].set_word(new_left_in_d0_3)
+    m.charge(84 + 56 + 56 + 70)
+    if left_in_d0 & 1 != 0 {
+        m.cpu.d[1].set_word(negated(new_left_in_d0_3))
+        m.flags_sub(0u16, new_left_in_d0_3)
+        m.charge(56 + 28)
+    } else {
+        m.flags_add(new_left_in_d0, 0x10)
+        m.cpu.z.set(left_in_d0 & 1 == 0)
+        m.charge(70)
+    }
+    m.sync(0x03344E)?
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let left_in_d0 = m.cpu.d[1].word()
+    let place_20 = at_a6.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    write_word(mut m, place_20, word_20.wrapping_add(left_in_d0))
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let new_left_in_d0 = m.cpu.d[1].word() & 7
+    let new_left_in_d0_5 = new_left_in_d0.wrapping_add(8)
+    let place_24 = at_a6.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_add(new_left_in_d0_5))
+    let new_left_in_d0 = left_in_d0_2 & 1
+    let entry = LISTED_BY_INDEX_0333E4.wrapping_add(sign_extended(new_left_in_d0))
+    let listed = read_byte(mut m, entry)
+    m.cpu.d[2].set_word(new_left_in_d0)
+    m.cpu.d[2].set_byte(listed)
+    let new_listed = m.cpu.d[2].word() & 0xFF
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, new_listed)
+    let place_0D = at_a6.wrapping_add(0x0D)
+    write_byte(mut m, place_0D, 0)
+    m.cpu.d[1].set_word(new_left_in_d0_5)
+    m.cpu.d[2].set_word(new_listed)
+    m.flags_add(word_24, new_left_in_d0_5)
+    m.flags_move(0u8)
+    m.charge(140 + 112 + 140 + 56 + 28 + 112 + 56 + 98 + 56 + 84 + 112 + 112)
+    m.rts()
+}

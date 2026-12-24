@@ -1,0 +1,17 @@
+namespace game
+
+pub fn hud_redraw_if_asked(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let hud_redraw_flag = HUD_REDRAW_FLAG.read(mut m)
+    m.flags_move(hud_redraw_flag)
+    m.charge(84)
+    if hud_redraw_flag == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    HUD_REDRAW_FLAG.write(mut m, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 112 + 126)
+    m.call(code.HUD_LIVES_TO_DIGITS, 0x006AD2)?
+    m.charge(112)
+    m.rts()
+}

@@ -1,0 +1,28 @@
+namespace game
+
+pub fn scene_14_script_slot_08_wait_for_landing(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x00B120)?
+
+    let low_byte = level_effect_timer_layout.LOW_BYTE.read(mut m, LEVEL_EFFECT_TIMER.address)
+    m.charge(70 + 84)
+    if low_byte != 0 {
+        let level_script_step = LEVEL_SCRIPT_STEP.read(mut m)
+        LEVEL_SCRIPT_STEP.write(mut m, level_script_step.wrapping_add(1))
+        OBJECT_LIMIT_Y_MIN.write(mut m, 0)
+        m.flags_add(level_script_step, 1)
+        m.charge(56 + 112 + 112)
+    } else {
+        m.charge(70)
+    }
+    let frame_step_controller_countdown = read_byte(mut m, FRAME_STEP_CONTROLLER_COUNTDOWN.address)
+    m.flags_move(frame_step_controller_countdown)
+    m.charge(84)
+    if frame_step_controller_countdown != 0 {
+        m.charge(70 + 70)
+        return scene_14_script_follow_player(mut m)?
+    }
+    PAD_OVERRIDE_FLAG.write(mut m, 1)
+    m.flags_move(1u8)
+    m.charge(56 + 112 + 70)
+    scene_14_script_follow_player(mut m)?
+}

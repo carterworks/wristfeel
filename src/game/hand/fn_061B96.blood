@@ -1,0 +1,59 @@
+namespace game
+
+pub fn hint_scanline_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x061B96)?
+
+    m.refresh_skip(112)
+    m.push(m.cpu.d[1].long())
+    m.push(m.cpu.d[0].long())
+    let hint_scan_counter = HINT_SCAN_COUNTER.read(mut m)
+    HINT_SCAN_COUNTER.write(mut m, hint_scan_counter.wrapping_add(1))
+    let hint_scan_counter_2 = HINT_SCAN_COUNTER.read(mut m)
+    let hint_scan_target = HINT_SCAN_TARGET.read(mut m)
+    m.flags_add(hint_scan_counter, 1)
+    m.flags_cmp(hint_scan_counter_2, hint_scan_target)
+    m.cpu.d[0].set_word(hint_scan_counter_2)
+    m.cpu.d[1].set_word(hint_scan_target)
+    m.charge(112 + 56 + 112 + 84 + 84 + 28)
+    if hint_scan_counter_2.to_i16() >= hint_scan_target.to_i16() {
+        hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, 0x061BD0)
+        m.refresh_skip(112 + 56 + 112 + 84 + 84 + 28 + 56 + 168 + 112)
+        let at_a7 = m.cpu.a[7].long()
+        let saved = read_long(mut m, at_a7)
+        let next = at_a7.wrapping_add(4)
+        let saved_2 = read_long(mut m, next)
+        m.cpu.d[0].set_long(saved)
+        m.cpu.d[1].set_long(saved_2)
+        m.cpu.a[7].set_long(next.wrapping_add(4))
+        m.flags_move(0x061BD0u32)
+        m.charge(56 + 168 + 112 + 84)
+        m.sync(0x061BB6)?
+        m.charge(140)
+        return m.rte()?
+    }
+    m.charge(70)
+    m.sync(0x061BB8)?
+    let negative_hint_scan_counter = negated(hint_scan_counter_2)
+    m.cpu.d[0].set_word(negative_hint_scan_counter)
+    m.flags_sub(0u16, hint_scan_counter_2)
+    m.charge(28)
+    m.sync(0x061BBA)?
+    VDP_CONTROL.write_long(mut m, 0x4000_0010)
+    m.flags_move(0x4000_0010u32)
+    m.charge(196)
+    m.sync(0x061BC4)?
+    VDP_DATA.write_word(mut m, negative_hint_scan_counter)
+    m.refresh_skip(112 + 112)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_long(mut m, at_a7)
+    let next = at_a7.wrapping_add(4)
+    let saved_4 = read_long(mut m, next)
+    m.cpu.d[0].set_long(saved)
+    m.cpu.d[1].set_long(saved_4)
+    m.cpu.a[7].set_long(next.wrapping_add(4))
+    m.flags_move(negative_hint_scan_counter)
+    m.charge(112 + 112 + 84)
+    m.sync(0x061BCE)?
+    m.charge(140)
+    m.rte()?
+}

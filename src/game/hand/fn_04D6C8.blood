@@ -1,0 +1,64 @@
+namespace game
+
+pub fn routine_320_slot_04_fire_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04D6C8)?
+
+    let object = m.cpu.a[0].long()
+    level_object.STATE.write(mut m, object, 0x0C)
+    object_slot.ANIMATION.write(mut m, object, 0)
+    object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
+    m.flags_move(0u16)
+    m.charge(70 + 112 + 112 + 112 + 112)
+    m.sync(0x04D6EC)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.charge(140 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56 + 70)
+        return routine_320_held_start(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if flags & 4 != 0 {
+        level_object.STATE.write(mut m, object, 4)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let frame_timer = read_word(mut m, object_slot.FRAME_TIMER.of(object))
+    m.flags_cmp(frame_timer, 0x0104)
+    m.charge(112)
+    if frame_timer != 0x0104 {
+        m.charge(70)
+        return routine_320_animate_and_touch(mut m)?
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x04D71E)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70)
+        return routine_320_animate_and_touch(mut m)?
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0324)
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let substate = level_object.SUBSTATE.read(mut m, object)
+    let place_17 = at_a6.wrapping_add(0x17)
+    write_byte(mut m, place_17, substate)
+    let place_36 = at_a6.wrapping_add(0x36)
+    write_word(mut m, place_36, 0x0101)
+    let y = level_object.Y.read(mut m, object)
+    let place_1A = at_a6.wrapping_add(0x1A)
+    write_word(mut m, place_1A, y)
+    m.flags_move(y)
+    m.charge(56 + 84 + 140 + 140 + 140 + 112 + 140)
+    routine_320_animate_and_touch(mut m)?
+}

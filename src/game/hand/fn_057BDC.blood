@@ -1,0 +1,121 @@
+namespace game
+
+pub fn level_object_slot_8_choose_frame(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x057BDC)?
+
+    let object = m.cpu.a[0].long()
+    let place_41 = object.wrapping_add(0x41)
+    let byte_41 = read_byte(mut m, place_41)
+    let new_byte = byte_41.wrapping_sub(2)
+    m.flags_sub(byte_41, 2)
+    m.cpu.d[0].set_byte(new_byte)
+    m.cpu.d[1].set_long(0)
+    m.charge(28 + 84 + 28)
+    if new_byte.to_i8() < 0 {
+        m.cpu.d[1].set_long(5)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    object_slot.LAYER.write(mut m, object, m.cpu.d[1].byte())
+    let place_41 = object.wrapping_add(0x41)
+    write_byte(mut m, place_41, new_byte)
+    m.flags_move(new_byte)
+    m.charge(84 + 84 + 140)
+    m.call(code.SINE_COSINE_PAIR, 0x057BF6)?
+    let object = m.cpu.a[0].long()
+    let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 1
+    m.cpu.d[0].set_word(countdown_reload)
+    m.cpu.d[3].set_word(new_frame_counter)
+    m.charge(84 + 84 + 56)
+    if new_frame_counter == 0 {
+        let new_countdown_reload = countdown_reload.wrapping_sub(1)
+        m.flags_sub(countdown_reload, 1)
+        m.cpu.d[0].set_word(new_countdown_reload)
+        m.charge(56 + 28)
+        if new_countdown_reload.to_i16() < 0 {
+            m.charge(70 + 112)
+            return m.rts()
+        }
+        object_slot.COUNTDOWN_RELOAD.write(mut m, object, new_countdown_reload)
+        m.flags_move(new_countdown_reload)
+        m.charge(84 + 84)
+    } else {
+        m.flags_move(new_frame_counter)
+        m.charge(70)
+    }
+    m.sync(0x057C0E)?
+    let factor = m.cpu.d[0].word()
+    let left_in_d1 = m.cpu.d[1].word()
+    let multiply_clocks = 7 * muls_extra_cycles(factor)
+    let product = (left_in_d1.to_i16().to_i32() * factor.to_i16().to_i32()).to_u32()
+    let factor = m.cpu.d[0].word()
+    let left_in_d2 = m.cpu.d[2].word()
+    let multiply_clocks_2 = 7 * muls_extra_cycles(factor)
+    let product_2 = (left_in_d2.to_i16().to_i32() * factor.to_i16().to_i32()).to_u32()
+    m.cpu.d[1].set_long(product)
+    m.cpu.d[2].set_long(product_2)
+    m.flags_move(product_2)
+    m.charge(266 + multiply_clocks + 266 + multiply_clocks_2)
+    m.sync(0x057C12)?
+    let shifted_product = (product.to_i32() >> 8).to_u32()
+    let shifted_product_2 = (product_2.to_i32() >> 8).to_u32()
+    let new_product = shifted_product.to_u16().wrapping_add(0xA0)
+    let shifted_product_3 = (shifted_product_2.to_u16().to_i16() >> 2).to_u16()
+    m.cpu.d[2].set_long(shifted_product_2)
+    let new_product_2 = shifted_product_3.wrapping_add(0x64)
+    level_object.X.write(mut m, object, new_product)
+    level_object.Y.write(mut m, object, new_product_2)
+    m.cpu.d[1].set_long(shifted_product)
+    let scaled_product = shifted_product_3 << 2
+    m.cpu.d[1].set_word(shifted_product.to_u16() << 2)
+    m.cpu.d[2].set_word(scaled_product)
+    m.cpu.d[3].set_word(new_product)
+    m.cpu.d[4].set_word(new_product_2)
+    m.flags_move(scaled_product)
+    m.cpu.c.set(shifted_product_3 >> 14 & 1 != 0)
+    m.cpu.v.set(scaled_product.to_i16() >> 2 != shifted_product_3.to_i16())
+    m.cpu.x.set(shifted_product_3 >> 14 & 1 != 0)
+    m.charge(56 + 112 + 56 + 112 + 28 + 56 + 42 + 28 + 28 + 56 + 84 + 84 + 42 + 28 + 42 + 28 + 70)
+    m.sync(0x057C3C)?
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS).wrapping_add(2))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x057C46)?
+    let object = m.cpu.a[0].long()
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0x1F
+    let new_random_value_2 = new_random_value.wrapping_sub(0x10)
+    let random_value_place = RANDOM_VALUE.address + 2
+    let random_value_02 = read_word(mut m, random_value_place)
+    let new_random_value = random_value_02 & 0x1F
+    let new_random_value_4 = new_random_value.wrapping_sub(0x10)
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    let place_32 = m.cpu.a[6].long().wrapping_add(0x32)
+    write_word(mut m, place_32, 0x20)
+    m.cpu.d[3].set_word(new_random_value_2.wrapping_add(x))
+    m.cpu.d[4].set_word(new_random_value_4.wrapping_add(y))
+    m.flags_add(new_random_value_4, y)
+    m.flags_move(0x20u16)
+    m.charge(84 + 56 + 56 + 84 + 56 + 56 + 84 + 84 + 112 + 126)
+    m.call(code.TIMED_CHILD_INIT, 0x057C70)?
+    let layer = object_slot.LAYER.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_byte(layer)
+    let new_layer = m.cpu.d[0].word().wrapping_add(1)
+    let at_a6 = m.cpu.a[6].long()
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, new_layer.to_u8())
+    let random_value_place = RANDOM_VALUE.address + 2
+    let random_value_02 = read_word(mut m, random_value_place)
+    let new_random_value_02 = random_value_02 & 7
+    let new_random_value = new_random_value_02.wrapping_add(0x10)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, new_random_value)
+    m.cpu.d[0].set_word(new_random_value)
+    m.flags_add(new_random_value_02, 0x10)
+    m.flags_move(new_random_value)
+    m.charge(84 + 28 + 84 + 84 + 56 + 56 + 84 + 112)
+    m.rts()
+}

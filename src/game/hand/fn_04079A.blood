@@ -1,0 +1,45 @@
+namespace game
+
+pub fn routine_58c_spawn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04079A)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x0407A4)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x058C)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1FC740)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x63DC)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 1)
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, 0)
+    let place_0D = at_a6.wrapping_add(0x0D)
+    write_byte(mut m, place_0D, 0)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xFD)
+    m.flags_move(0u8)
+    m.cpu.z.set(byte_02 & 2 == 0)
+    m.charge(84 + 168 + 112 + 112 + 112 + 112 + 140)
+    m.sync(0x0407CE)?
+    let place_30 = at_a6.wrapping_add(0x30)
+    write_word(mut m, place_30, 0x18)
+    let routine_5b8_countdown = ROUTINE_5B8_COUNTDOWN.read(mut m)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, routine_5b8_countdown)
+    let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, object_screen_y)
+    let place_20 = at_a6.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    write_word(mut m, place_20, word_20.wrapping_sub(0x24))
+    let place_24 = at_a6.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_sub(0x20))
+    m.flags_sub(word_24, 0x20)
+    m.charge(112 + 140 + 140 + 140 + 140 + 112)
+    m.rts()
+}

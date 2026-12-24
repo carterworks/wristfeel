@@ -1,0 +1,46 @@
+namespace game
+
+pub fn level_object_spawn_slot_16(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05E86C)?
+
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x05E876)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x40)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, object.to_u16())
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 0x10)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x08CD5C)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x6588)
+    let place_03 = at_a6.wrapping_add(3)
+    write_byte(mut m, place_03, 0)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 7)
+    write_word(mut m, offset_source_object.OFFSET_X.of(at_a6), 0)
+    m.flags_move(0u16)
+    m.charge(84 + 84 + 140 + 140 + 168 + 112 + 112 + 112 + 112)
+    m.sync(0x05E8AA)?
+    let place_30 = at_a6.wrapping_add(0x30)
+    write_word(mut m, place_30, 0)
+    let place_34 = at_a6.wrapping_add(0x34)
+    write_word(mut m, place_34, 0x0200)
+    offset_source_object.PAD_TUNED_X.write(mut m, object, 0xFFE6)
+    offset_source_object.PAD_TUNED_Y.write(mut m, object, 0xFFDC)
+    offset_source_object.PAD_TUNED_Z.write(mut m, object, 0x01CB)
+    offset_source_object.OFFSET_X.write(mut m, object, 0x39)
+    offset_source_object.OFFSET_Y.write(mut m, object, 0x4C)
+    let wide_object = object.to_u16()
+    LEVEL_SCENE_OFFSET_SOURCE_OBJECT.write(mut m, wide_object)
+    m.flags_move(wide_object)
+    m.charge(112 + 112 + 112 + 112 + 112 + 112 + 112 + 84 + 112)
+    m.rts()
+}

@@ -1,0 +1,64 @@
+namespace game
+
+priv const BASE_X_BY_INDEX: u32 = 0x04C820
+
+pub fn routine_240_spawn_eight(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x04C7CA)?
+
+    m.cpu.d[7].set_long(7)
+    m.cpu.a[4].set_long(short_address(SCENE_3_MOVING_Y_FIXED.address))
+    m.flags_move(7u32)
+    m.charge(56 + 28)
+    while true {
+        m.sync(0x04C7D0)?
+        m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x04C7DA)?
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x0210)
+        let place_0E = at_a6.wrapping_add(0x0E)
+        write_word(mut m, place_0E, 0x26E0)
+        let place_08 = at_a6.wrapping_add(8)
+        write_long(mut m, place_08, 0x1FB8D6)
+        let place_05 = at_a6.wrapping_add(5)
+        write_byte(mut m, place_05, 7)
+        let place_02 = at_a6.wrapping_add(2)
+        let byte_02 = read_byte(mut m, place_02)
+        write_byte(mut m, place_02, byte_02 | 0x10)
+        let place_03 = at_a6.wrapping_add(3)
+        write_byte(mut m, place_03, 0)
+        m.flags_move(0u8)
+        m.charge(56 + 84 + 112 + 168 + 112 + 140 + 112)
+        m.sync(0x04C800)?
+        let left_in_d7 = m.cpu.d[7].byte()
+        let place_17 = at_a6.wrapping_add(0x17)
+        write_byte(mut m, place_17, left_in_d7)
+        routine_210_object.BASE_Y.write(mut m, at_a6, 0x7A)
+        let new_left_in_d7 = 7u16.wrapping_sub(m.cpu.d[7].word())
+        let scaled_left_in_d7 = new_left_in_d7 << 1
+        let entry = BASE_X_BY_INDEX.wrapping_add(sign_extended(scaled_left_in_d7))
+        let listed = read_word(mut m, entry)
+        routine_210_object.BASE_X.write(mut m, at_a6, listed)
+        let wide_at_a6 = at_a6.to_u16()
+        let at_a4 = m.cpu.a[4].long()
+        write_word(mut m, at_a4, wide_at_a6)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_add(new_left_in_d7, new_left_in_d7)
+        m.flags_move(wide_at_a6)
+        m.cpu.d[0].set_word(scaled_left_in_d7)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[4].set_long(at_a4.wrapping_add(2))
+        m.charge(84 + 112 + 56 + 28 + 28 + 154 + 56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

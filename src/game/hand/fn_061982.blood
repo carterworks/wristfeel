@@ -1,0 +1,62 @@
+namespace game
+
+pub fn hint_scanline_delay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x061982)?
+
+    let hint_scroll_delay = HINT_SCROLL_DELAY.read(mut m)
+    let new_hint_scroll_delay = hint_scroll_delay.wrapping_sub(4)
+    HINT_SCROLL_DELAY.write(mut m, new_hint_scroll_delay)
+    m.flags_sub(hint_scroll_delay, 4)
+    m.charge(112)
+    if new_hint_scroll_delay.to_i16() >= 0 {
+        m.charge(56)
+        m.sync(0x061988)?
+        m.charge(140)
+        return m.rte()?
+    }
+    m.charge(70)
+    m.sync(0x06198A)?
+    m.charge(140)
+    m.set_status(m.status() | 0x0700, 0x06198E)?
+    m.sync(0x06198E)?
+    let passed_d0 = m.cpu.d[0].word()
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, passed_d0)
+    m.cpu.d[0].set_long(0x20)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(0x20u32)
+    m.charge(56 + 28)
+    while true {
+        m.sync(0x061992)?
+        let remaining = m.cpu.d[0].word().wrapping_sub(1)
+        m.cpu.d[0].set_word(remaining)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let vdp_register_shadow_place = VDP_REGISTER_SHADOW + 2
+    let vdp_register_shadow_02 = read_word(mut m, vdp_register_shadow_place)
+    let new_low_byte_of_vdp_register_shadow = vdp_register_shadow_02.to_u8() & 0xBF
+    m.cpu.d[0].set_word(vdp_register_shadow_02)
+    m.cpu.d[0].set_byte(new_low_byte_of_vdp_register_shadow)
+    m.flags_move(new_low_byte_of_vdp_register_shadow)
+    m.charge(84 + 56)
+    m.sync(0x06199E)?
+    VDP_CONTROL.write_word(mut m, m.cpu.d[0].word())
+    hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, 0x44B0)
+    let at_a7 = m.cpu.a[7].long()
+    let saved = read_word(mut m, at_a7)
+    m.cpu.d[0].set_word(saved)
+    m.cpu.a[7].set_long(at_a7.wrapping_add(2))
+    m.flags_move(saved)
+    m.charge(112 + 168 + 56)
+    m.sync(0x0619AE)?
+    m.charge(140)
+    m.set_status(m.status() & 0xF8FF, 0x0619B2)?
+    m.sync(0x0619B2)?
+    m.charge(140)
+    m.rte()?
+}

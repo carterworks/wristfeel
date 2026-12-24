@@ -1,0 +1,37 @@
+namespace game
+
+pub fn routine_458_state_10_flipped_animation(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x031750)?
+
+    let object = m.cpu.a[0].long()
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    m.cpu.z.set(touch_flags & 1 == 0)
+    m.charge(70 + 112)
+    if touch_flags & 1 != 0 {
+        m.charge(56)
+        m.sync(0x031852)?
+        m.charge(70)
+        return routine_458_held_start(mut m)?
+    }
+    m.charge(70)
+    m.sync(0x031856)?
+    let countdown_reload = read_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    m.charge(84)
+    if countdown_reload != 0 {
+        m.charge(56 + 70)
+        return routine_458_choose_next_move(mut m)?
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    m.charge(70 + 112)
+    if flags & 4 == 0 {
+        INTERACTION_FLAGS.write(mut m, 0x020001)
+        m.flags_move(0x020001u32)
+        m.charge(70 + 196 + 70)
+        return m.jump(code.ROUTINE_458_ANIMATE_AND_DRAW, 0x031878)
+    }
+    level_object.STATE.write(mut m, object, 4)
+    INTERACTION_FLAGS.write(mut m, 0x020001)
+    m.flags_move(0x020001u32)
+    m.charge(56 + 112 + 196 + 70)
+    m.jump(code.ROUTINE_458_ANIMATE_AND_DRAW, 0x031878)
+}

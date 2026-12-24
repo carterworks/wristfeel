@@ -1,0 +1,32 @@
+namespace game
+
+pub fn hint_scroll_vram(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x06173E)?
+
+    let passed_d0 = m.cpu.d[0].word()
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, passed_d0)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_move(passed_d0)
+    m.charge(56)
+    m.sync(0x061740)?
+    VDP_CONTROL.write_long(mut m, 0x4000_0010)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    m.cpu.d[0].set_word(camera_y)
+    m.flags_move(camera_y)
+    m.charge(196 + 84)
+    m.sync(0x06174E)?
+    VDP_DATA.write_word(mut m, camera_y)
+    m.flags_move(camera_y)
+    m.charge(112)
+    m.sync(0x061754)?
+    VDP_CONTROL.write_word(mut m, 0x8AFF)
+    let saved = read_word(mut m, place_before)
+    m.cpu.d[0].set_word(saved)
+    m.cpu.a[7].set_long(place_before.wrapping_add(2))
+    m.flags_move(saved)
+    m.charge(140 + 56)
+    m.sync(0x06175E)?
+    m.charge(140)
+    m.rte()?
+}

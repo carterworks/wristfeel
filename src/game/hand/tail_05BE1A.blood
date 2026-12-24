@@ -1,0 +1,95 @@
+namespace game
+
+priv const LISTED_BY_INDEX_05BE1A: u32 = 0x05BE34
+priv const LISTED_BY_INDEX_2_05BE1A: u32 = 0x05BE5E
+priv const LISTED_05BE1A: u32 = 0x05BF8E
+priv const LIST_FOR_LEVEL_OBJECT_SLOT_35_SHOW_TEXT: u32 = 0x05BFB6
+priv const LIST_FOR_LEVEL_OBJECT_SLOT_35_SHOW_TEXT_2: u32 = 0x05C154
+
+pub fn level_object_slot_35_select(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05BE1A)?
+    let object = m.cpu.a[0].long()
+    let pad1_state_place = PAD1_STATE.address + 1
+    let pad1_state_01 = read_byte(mut m, pad1_state_place)
+    let new_pad1_state = pad1_state_01 & 0xF0
+    m.cpu.d[1].set_byte(new_pad1_state)
+    m.charge(84 + 56)
+    if new_pad1_state != 0 {
+        object_pair_position_layout.FLAG.write(mut m, OBJECT_PAIR_POSITION.address, 1)
+        let level_progress_index_place = LEVEL_PROGRESS_INDEX.address + 1
+        let level_progress_index_01 = read_byte(mut m, level_progress_index_place)
+        SCENE_LOADED_ID.write(mut m, level_progress_index_01)
+        m.flags_move(level_progress_index_01)
+        m.charge(56 + 112 + 140 + 70 + 112)
+        return m.rts()
+    }
+    let countdown_reload = read_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object))
+    let passed_d0 = m.cpu.d[0].byte()
+    m.flags_cmp(passed_d0, countdown_reload)
+    m.charge(70 + 84)
+    if passed_d0 == countdown_reload {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x05BE7E)?
+    object_slot.BLINK_MASK.write(mut m, object, 0x2D)
+    SCENE_LOADED_ID.write(mut m, m.cpu.d[0].byte())
+    let scaled_passed_d0 = m.cpu.d[0].byte().to_u16() << 1
+    let entry = LISTED_BY_INDEX_05BE1A.wrapping_add(sign_extended(scaled_passed_d0))
+    let listed = read_word(mut m, entry)
+    let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+    m.cpu.d[0].set_word(listed)
+    m.cpu.d[1].set_long(scaled_passed_d0.to_u32())
+    m.charge(112 + 84 + 28 + 28 + 28 + 98 + 112)
+    if game_option_flags & 1 != 0 {
+        let entry = LISTED_BY_INDEX_2_05BE1A.wrapping_add(sign_extended(scaled_passed_d0))
+        let listed = read_word(mut m, entry)
+        m.cpu.d[0].set_word(listed)
+        m.charge(56 + 98)
+    } else {
+        m.charge(70)
+    }
+    LEVEL_PROGRESS_INDEX.write(mut m, m.cpu.d[0].word())
+    let countdown = object_slot.COUNTDOWN.read(mut m, object)
+    let at_a2 = short_address(LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address).wrapping_add(1)
+    let at_a2_2 = at_a2.wrapping_add(sign_extended(countdown))
+    write_byte(mut m, at_a2_2, 1)
+    let new_countdown = countdown.wrapping_add(1) & 1
+    m.cpu.d[0].set_word(new_countdown)
+    m.cpu.a[2].set_long(at_a2_2)
+    m.flags_add(countdown, 1)
+    m.flags_move(new_countdown)
+    m.charge(84 + 56 + 84 + 56 + 84 + 28 + 56)
+    m.sync(0x05BEB6)?
+    object_slot.COUNTDOWN.write(mut m, object, new_countdown)
+    let at_a2 = short_address(LEVEL_SCENE_OFFSET_SOURCE_OBJECT.address).wrapping_add(1)
+    let at_a2_3 = at_a2.wrapping_add(sign_extended(new_countdown))
+    write_byte(mut m, at_a2_3, 0)
+    let multiply_clocks = 7 * mulu_extra_cycles(0x14)
+    let product = new_countdown.to_u32() * 0x14
+    m.cpu.d[0].set_long(product)
+    m.cpu.a[2].set_long(at_a2_3)
+    m.flags_move(product)
+    m.charge(84 + 56 + 56 + 84 + 294 + multiply_clocks)
+    m.sync(0x05BEC8)?
+    let at_a4 = LISTED_05BE1A
+    let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+    write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object), scene_loaded_id)
+    let level_progress_index = LEVEL_PROGRESS_INDEX.read(mut m)
+    let scaled_level_progress_index = level_progress_index << 1
+    let level_scene_event_flag = LEVEL_SCENE_EVENT_FLAG.read(mut m)
+    m.flags_add(level_progress_index, level_progress_index)
+    m.flags_move(level_scene_event_flag)
+    m.cpu.d[0].set_long(scaled_level_progress_index.to_u32())
+    m.cpu.a[2].set_long(LIST_FOR_LEVEL_OBJECT_SLOT_35_SHOW_TEXT)
+    m.cpu.a[4].set_long(at_a4.wrapping_add(sign_extended(product.to_u16())))
+    m.charge(56 + 84 + 28 + 84 + 84 + 84 + 28 + 56 + 84)
+    if level_scene_event_flag == 0 {
+        m.charge(70)
+        return m.jump(code.LEVEL_OBJECT_SLOT_35_SHOW_TEXT, 0x05BEE8)
+    }
+    m.cpu.a[2].set_long(LIST_FOR_LEVEL_OBJECT_SLOT_35_SHOW_TEXT_2)
+    m.charge(56 + 56)
+    m.jump(code.LEVEL_OBJECT_SLOT_35_SHOW_TEXT, 0x05BEEA)
+}

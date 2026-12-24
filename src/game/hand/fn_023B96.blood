@@ -1,0 +1,22 @@
+namespace game
+
+pub fn level_probe_object_init_spawn_routine_428(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x023B96)?
+
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x023BA0)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0428)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x0100)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0x90)
+    m.flags_move(0x90u16)
+    m.charge(56 + 84 + 112 + 112 + 112)
+    m.rts()
+}

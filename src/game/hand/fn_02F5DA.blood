@@ -1,0 +1,26 @@
+namespace game
+
+pub fn side_attached_object_follow_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02F5DA)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, m.cpu.a[5].long())
+    level_object.X.write(mut m, object, x)
+    let left_side = side_attached_object_layout.LEFT_SIDE.read(mut m, object)
+    m.cpu.d[0].set_word(0x10)
+    m.charge(140 + 56 + 84)
+    if left_side == 0 {
+        let x = level_object.X.read(mut m, object)
+        level_object.X.write(mut m, object, x.wrapping_add(0x10))
+        m.flags_add(x, 0x10)
+        m.charge(70 + 112 + 112)
+        return m.rts()
+    }
+    let negative = negated(m.cpu.d[0].word())
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, object, x.wrapping_add(negative))
+    m.cpu.d[0].set_word(negative)
+    m.flags_add(x, negative)
+    m.charge(56 + 28 + 112 + 112)
+    m.rts()
+}

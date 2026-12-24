@@ -1,0 +1,85 @@
+namespace game
+
+priv const SCRIPT_05BC52: u32 = 0x05BCDA
+priv const SCRIPT_2_05BC52: u32 = 0x05BCFE
+priv const SCRIPT_3_05BC52: u32 = 0x05BD24
+priv const SCRIPT_4_05BC52: u32 = 0x05BD54
+
+pub fn level_object_slot_35_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x05BC52)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+    m.flags_add(state, 4)
+    m.charge(112 + 112)
+    if game_option_flags & 1 == 0 {
+        m.charge(70)
+        return level_object_slot_35_spawn_choices(mut m)?
+    }
+    let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+    m.cpu.d[0].set_byte(scene_loaded_id)
+    m.charge(56 + 84)
+    if scene_loaded_id.to_i8() < 0 {
+        m.charge(70)
+        return level_object_slot_35_spawn_choices(mut m)?
+    }
+    m.flags_cmp(scene_loaded_id, 0x0B)
+    m.charge(84 + 56)
+    if scene_loaded_id.to_i8() > 0x0B {
+        m.charge(70)
+        return level_object_slot_35_spawn_choices(mut m)?
+    }
+    m.charge(56 + 70)
+    m.sync(0x05BC76)?
+    object_slot.BLINK_MASK.write(mut m, object, 0)
+    object_slot.COUNTDOWN.write(mut m, object, 0)
+    write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(object), 0xFF)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_move(0xFFu8)
+    m.charge(112 + 112 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x05BC92)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x7C)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0x0C)
+    let place_12 = at_a6.wrapping_add(0x12)
+    write_byte(mut m, place_12, 0)
+    let place_18 = at_a6.wrapping_add(0x18)
+    write_word(mut m, place_18, 0)
+    let left_in_a0 = m.cpu.a[0].word()
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, left_in_a0)
+    let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+    m.flags_move(left_in_a0)
+    m.cpu.z.set(game_option_flags & 1 == 0)
+    m.cpu.a[4].set_long(SCRIPT_05BC52)
+    m.charge(84 + 112 + 112 + 112 + 84 + 56 + 112)
+    if game_option_flags & 1 == 0 {
+        m.charge(70 + 126)
+        m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x05BCD8)?
+        m.charge(112)
+        return m.rts()
+    }
+    m.cpu.a[4].set_long(SCRIPT_2_05BC52)
+    m.charge(56 + 56 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x05BCC0)?
+    let is_pal = IS_PAL.read(mut m)
+    m.flags_move(is_pal)
+    m.cpu.a[4].set_long(SCRIPT_3_05BC52)
+    m.charge(56 + 84)
+    if is_pal != 0 {
+        m.charge(70 + 126)
+        m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x05BCD8)?
+        m.charge(112)
+        return m.rts()
+    }
+    m.charge(84 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x05BCD0)?
+    m.cpu.a[4].set_long(SCRIPT_4_05BC52)
+    m.charge(56 + 126)
+    m.call(code.TEXT_OBJECT_FROM_DESCRIPTOR_AFTER_STRING, 0x05BCD8)?
+    m.charge(112)
+    m.rts()
+}

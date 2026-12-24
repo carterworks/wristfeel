@@ -1,0 +1,46 @@
+namespace game
+
+pub fn random_item_place(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_camera_y = camera_y.wrapping_sub(0)
+    let at_a6 = m.cpu.a[6].long()
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_camera_y)
+    m.cpu.d[2].set_word(new_camera_y)
+    m.flags_sub(camera_y, 0)
+    m.flags_move(new_camera_y)
+    m.charge(84 + 56 + 84)
+    m.sync(0x05006E)?
+    let place_4E = at_a6.wrapping_add(0x4E)
+    write_word(mut m, place_4E, at_a6.wrapping_add(0x40).to_u16())
+    let place_40 = at_a6.wrapping_add(0x40)
+    write_word(mut m, place_40, 0)
+    let place_30 = at_a6.wrapping_add(0x30)
+    write_word(mut m, place_30, 0)
+    let place_32 = at_a6.wrapping_add(0x32)
+    write_word(mut m, place_32, 0x04F0)
+    let new_passed_d1 = m.cpu.d[1].word().wrapping_sub(0x40)
+    let place_2C = at_a6.wrapping_add(0x2C)
+    write_word(mut m, place_2C, new_passed_d1)
+    let new_passed_d1_2 = new_passed_d1.wrapping_add(0x80)
+    let place_2E = at_a6.wrapping_add(0x2E)
+    write_word(mut m, place_2E, new_passed_d1_2)
+    let first_word = read_word(mut m, at_a6)
+    m.flags_add(new_passed_d1, 0x80)
+    m.flags_cmp(first_word, 0x010C)
+    m.cpu.d[1].set_word(new_passed_d1_2)
+    m.cpu.a[1].set_long(at_a6.wrapping_add(0x40))
+    m.charge(56 + 84 + 112 + 112 + 112 + 56 + 84 + 56 + 84 + 84)
+    if first_word != 0x010C {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x05009E)?
+    let place_2F = at_a6.wrapping_add(0x2F)
+    write_byte(mut m, place_2F, 5)
+    m.cpu.d[0].set_long(5)
+    m.flags_move(5u8)
+    m.charge(28 + 84 + 112)
+    m.rts()
+}

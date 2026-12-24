@@ -1,0 +1,41 @@
+namespace game
+
+pub fn routine_5a0_spawn_two_bursts(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03D5BA)?
+
+    m.cpu.d[7].set_word(1)
+    m.flags_move(1u16)
+    m.charge(56)
+    while true {
+        m.sync(0x03D5BE)?
+        let object = m.cpu.a[0].long()
+        let x = level_object.X.read(mut m, object)
+        let y = level_object.Y.read(mut m, object)
+        m.cpu.d[2].set_word(0x1F)
+        m.cpu.d[3].set_word(0x3F)
+        m.cpu.d[4].set_word(x)
+        m.cpu.d[5].set_word(y.wrapping_add(0x30))
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.flags_add(y, 0x30)
+        m.charge(56 + 56 + 84 + 84 + 56 + 56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x03D5DC)?
+        if m.cpu.z.is_set() {
+            m.charge(70)
+            break
+        }
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x0134)
+        m.flags_move(0x0134u16)
+        m.charge(56 + 84 + 140)
+        m.call(code.BURST_PLACE_AT_RANDOM, 0x03D5E8)?
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.cpu.d[7].set_word(remaining)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

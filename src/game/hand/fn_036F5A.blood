@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_6bc_spawn(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x036F5A)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x036F64)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.STATE_SCRATCH.write(mut m, object, m.cpu.a[6].word())
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x06BC)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1FB8B6)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x4444)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 4)
+    let place_03 = at_a6.wrapping_add(3)
+    write_byte(mut m, place_03, 0)
+    let place_38 = at_a6.wrapping_add(0x38)
+    write_word(mut m, place_38, 1)
+    let place_36 = at_a6.wrapping_add(0x36)
+    write_word(mut m, place_36, 0x0101)
+    m.flags_move(0x0101u16)
+    m.charge(84 + 84 + 84 + 168 + 112 + 112 + 112 + 112 + 112 + 112)
+    m.rts()
+}

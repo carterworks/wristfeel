@@ -1,0 +1,46 @@
+namespace game
+
+pub fn player_spawn_routine_b0_pair(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01E586)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x01E590)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0xB0)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 2)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 3)
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, 0)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x404E)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_move(0x404Eu16)
+    m.charge(56 + 84 + 140 + 112 + 112 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x01E5B8)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0xB0)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 2)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 4)
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, 8)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x47B4)
+    m.flags_move(0x47B4u16)
+    m.charge(56 + 84 + 140 + 112 + 112 + 112 + 112)
+    m.rts()
+}

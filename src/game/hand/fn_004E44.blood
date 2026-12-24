@@ -1,0 +1,30 @@
+namespace game
+
+pub fn vdp_write_register_shadow(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x004E44)?
+
+    m.cpu.d[7].set_long(0x12)
+    m.cpu.a[1].set_long(short_address(VDP_REGISTER_SHADOW))
+    m.cpu.a[6].set_long(VDP_CONTROL.address)
+    m.flags_move(0x12u32)
+    m.charge(56 + 84 + 28)
+    while true {
+        m.sync(0x004E50)?
+        let at_a1 = m.cpu.a[1].long()
+        let item = read_word(mut m, at_a1)
+        let at_a6 = m.cpu.a[6].long()
+        write_port_word(mut m, at_a6, item)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_move(item)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[1].set_long(at_a1.wrapping_add(2))
+        m.charge(84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

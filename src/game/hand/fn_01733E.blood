@@ -1,9 +1,10 @@
 namespace game
 
 pub fn player_update_in_air(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x01733E)?
+
     while true {
         let player = m.cpu.a[0].long()
-        m.sync(0x01733E)?
         player_object_layout.CONTACT_TILE_ATTRIBUTES.write(mut m, player, 0)
         let stun_flags = player_object_layout.STUN_FLAGS.read(mut m, player)
         m.flags_move(0u16)
@@ -12,25 +13,25 @@ pub fn player_update_in_air(mut m: Machine) -> Exit needs { Game } fails { Dropp
         if stun_flags & 1 != 0 {
             let launch_phase_saved = LAUNCH_PHASE_SAVED.read(mut m)
             LAUNCH_PHASE_SAVED.write(mut m, launch_phase_saved | 0x80)
+            m.cpu.z.set(launch_phase_saved & 0x80 == 0)
             m.charge(70 + 168)
             if launch_phase_saved & 0x80 != 0 {
-                m.cpu.z.set(launch_phase_saved & 0x80 == 0)
                 m.charge(70)
                 return player_update_stunned(mut m)?
             }
-            level_object.END_COUNTDOWN.write(mut m, player, 0)
+            write_word(mut m, player_object_layout.STATE_FRAMES.of(player), 0)
             m.flags_move(0u16)
             m.charge(56 + 112 + 126)
-            m.call(0x01D788, 0x01D766)?
-            let player = m.cpu.a[0].long()
-            let stun_flags_now = player_object_layout.STUN_FLAGS.read(mut m, player)
-            m.flags_move(stun_flags_now)
+            m.call(code.PLAYER_STUN_START_ANIMATION, 0x01D766)?
+            let stun_flags = player_object_layout.STUN_FLAGS.read(mut m, m.cpu.a[0].long())
+            m.flags_move(stun_flags)
             m.charge(84)
-            if stun_flags_now != 0 {
+            if stun_flags != 0 {
                 m.charge(84)
                 return player_update_stunned(mut m)?
             }
             m.charge(70)
+            m.sync(0x01733E)?
             continue
         }
         m.charge(84)
@@ -39,7 +40,7 @@ pub fn player_update_in_air(mut m: Machine) -> Exit needs { Game } fails { Dropp
     m.charge(126)
     m.call(code.PLAYER_CHECK_B_PRESS, 0x017350)?
     m.charge(126)
-    m.call(0x01737A, 0x017354)?
+    m.call(code.PLAYER_AIR_INPUT, 0x017354)?
     m.charge(126)
     m.call(code.FALL_WITH_SPEED_CAP, 0x017358)?
     m.charge(126)
@@ -47,11 +48,11 @@ pub fn player_update_in_air(mut m: Machine) -> Exit needs { Game } fails { Dropp
     m.charge(126)
     m.call(code.PLAYER_SET_STATE_904_AT_PAN_TARGET, 0x017360)?
     m.charge(126)
-    m.call(0x017538, 0x017364)?
+    m.call(code.PLAYER_TOUCH_FLOOR_OR_CEILING, 0x017364)?
     m.charge(126)
-    m.call(0x017498, 0x017368)?
+    m.call(code.PLAYER_PUSH_OUT_OF_WALLS_IN_AIR, 0x017368)?
     m.charge(126)
-    m.call(0x0175A0, 0x01736C)?
+    m.call(code.PLAYER_ANIMATE_IN_AIR, 0x01736C)?
     m.charge(112)
     m.rts()
 }

@@ -1,0 +1,24 @@
+namespace game
+
+pub fn level_object_spawn_scripts_slot_1e_place_scene_5(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x009A5C)?
+
+    let scene_act = SCENE_ACT.read(mut m)
+    m.flags_cmp(scene_act, 2)
+    m.charge(112)
+    if scene_act.to_i8() >= 2 {
+        m.charge(70)
+        return level_spawn_scene_5_reset(mut m)?
+    }
+    let level_init_variant = LEVEL_INIT_VARIANT.read(mut m)
+    m.flags_cmp(level_init_variant, 0xFE)
+    m.charge(84 + 112)
+    if level_init_variant == 0xFE {
+        m.charge(70)
+        return level_spawn_scene_5_reset(mut m)?
+    }
+    OBJECT_LIMIT_X_MIN.write(mut m, 0x07E0)
+    m.flags_move(0x07E0u16)
+    m.charge(56 + 112)
+    level_spawn_scene_5_reset(mut m)?
+}

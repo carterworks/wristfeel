@@ -1,0 +1,15 @@
+namespace game
+
+priv const ANIMATIONS_04D742: u32 = 0x04D936
+
+pub fn routine_320_animate_and_touch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.cpu.a[1].set_long(ANIMATIONS_04D742)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x04D74E)?
+    m.charge(126)
+    m.call(code.OBJECT_FRAME_ADVANCE_BY_SUBSTATE, 0x04D752)?
+    INTERACTION_FLAGS.write(mut m, 0x010001)
+    m.flags_move(0x010001u32)
+    m.charge(70 + 196 + 70)
+    m.jump(code.OBJECT_MAP_INTERACT_AND_DRAW_BLOCK, 0x04D7D6)
+}

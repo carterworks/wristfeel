@@ -1,0 +1,50 @@
+namespace game
+
+pub fn sound_stop_channel_if_active(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let at_a5 = m.cpu.a[6].long().wrapping_add(0x03BE)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.flags_move(flags)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(56 + 56)
+    if flags.to_i8() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    sound_channel.FLAGS.write(mut m, at_a5, flags & 0x7F)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.cpu.z.set(flags & 4 == 0)
+    m.charge(56 + 112 + 84)
+    if flags & 4 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(code.SOUND_PSG_MUTE_CHANNEL, 0x0C93F0)?
+    let at_a5 = m.cpu.a[6].long().wrapping_add(0x021E)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    sound_channel.FLAGS.write(mut m, at_a5, flags & 0xFB)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    sound_channel.FLAGS.write(mut m, at_a5, flags | 2)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.flags_move(flags)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(56 + 112 + 112 + 56)
+    if flags.to_i8() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let channel_register = sound_channel.CHANNEL_REGISTER.read(mut m, at_a5)
+    m.flags_cmp(channel_register, 0xE0)
+    m.charge(56 + 112)
+    if channel_register != 0xE0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x0C9408)?
+    let noise_control = sound_channel.NOISE_CONTROL.read(mut m, at_a5)
+    PSG.write_byte(mut m, noise_control)
+    m.flags_move(noise_control)
+    m.charge(168 + 112)
+    m.rts()
+}

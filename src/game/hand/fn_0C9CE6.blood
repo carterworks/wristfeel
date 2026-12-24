@@ -1,0 +1,10 @@
+namespace game
+
+pub fn channel_command_slot_0c_stop_track(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9CE6)?
+
+    m.charge(70 + 126)
+    m.call(code.SOUND_MUTE_OPERATORS, 0x0C9DB8)?
+    m.charge(70)
+    sound_channel_end(mut m)?
+}

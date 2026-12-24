@@ -1,0 +1,29 @@
+namespace game
+
+pub fn channel_command_slot_4c_set_noise(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0C9D26)?
+
+    let at_a5 = m.cpu.a[5].long()
+    sound_channel.CHANNEL_REGISTER.write(mut m, at_a5, 0xE0)
+    let at_a4 = m.cpu.a[4].long()
+    let item = read_byte(mut m, at_a4)
+    sound_channel.NOISE_CONTROL.write(mut m, at_a5, item)
+    let flags = sound_channel.FLAGS.read(mut m, at_a5)
+    m.flags_move(item)
+    m.cpu.z.set(flags & 4 == 0)
+    m.cpu.a[4].set_long(at_a4.wrapping_add(1))
+    m.charge(70 + 112 + 112 + 84)
+    if flags & 4 != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56)
+    m.sync(0x0CA0BA)?
+    let at_a4_2 = at_a4.wrapping_add(1)
+    let place_before = at_a4_2.wrapping_sub(1)
+    let byte_before = read_byte(mut m, place_before)
+    PSG.write_byte(mut m, byte_before)
+    m.flags_move(byte_before)
+    m.charge(168 + 112)
+    m.rts()
+}

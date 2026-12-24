@@ -1,0 +1,36 @@
+namespace game
+
+pub fn level_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x007B44)?
+
+    VINT_FRAME_CALLBACK.write(mut m, 0x44AE)
+    let scene_id = SCENE_ID.read(mut m)
+    m.flags_cmp(scene_id, 0x15)
+    m.cpu.d[0].set_byte(scene_id)
+    m.charge(168 + 84 + 56)
+    if scene_id.to_i8() < 0x15 {
+        m.charge(70)
+        return level_init_clear_palettes(mut m)?
+    }
+    m.charge(56)
+    m.sync(0x007B56)?
+    SCENE_ID.write(mut m, 0x10)
+    m.charge(112 + 56)
+    if scene_id.to_i8() < 0x28 {
+        m.charge(70)
+        return level_init_clear_palettes(mut m)?
+    }
+    let scene_loaded_id = SCENE_LOADED_ID.read(mut m)
+    m.cpu.d[0].set_byte(scene_loaded_id)
+    m.charge(56 + 84 + 56)
+    if scene_loaded_id.to_i8() > 0x15 {
+        m.cpu.d[0].set_long(0x10)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    SCENE_ID.write(mut m, m.cpu.d[0].byte())
+    LEVEL_INIT_VARIANT.write(mut m, 0xFE)
+    m.charge(84 + 112)
+    level_init_clear_palettes(mut m)?
+}

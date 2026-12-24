@@ -1,0 +1,52 @@
+namespace game
+
+pub fn scene_3_slot_04_start_and_spawn_routine_54c(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x011616)?
+
+    write_word(mut m, GAMEPLAY_SHARED_VALUE.address, 0x02FF)
+    VIEW_HEIGHT.write(mut m, 0xF0)
+    hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, 0xE250)
+    VINT_FRAME_CALLBACK.write(mut m, 0xD56E)
+    SCENE_3_MOVING_Y_FIXED.write(mut m, 0x02C0_0000)
+    SCENE_3_MOVING_STATE.write(mut m, 8)
+    m.cpu.d[0].set_byte(0x45)
+    m.flags_move(0x45u8)
+    m.charge(70 + 112 + 112 + 168 + 168 + 168 + 112 + 56 + 140)
+    m.call(code.SOUND_COMMAND_PUSH, 0x01166E)?
+    SCENE_3_MOVED_ONCE.write(mut m, 0)
+    m.cpu.d[3].set_long(0)
+    m.cpu.d[5].set_long(1)
+    m.flags_move(1u32)
+    m.charge(112 + 28 + 28)
+    while true {
+        m.sync(0x011678)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x011682)?
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x054C)
+        let place_08 = at_a6.wrapping_add(8)
+        write_long(mut m, place_08, 0x1FA9BA)
+        let place_02 = at_a6.wrapping_add(2)
+        let byte_02 = read_byte(mut m, place_02)
+        write_byte(mut m, place_02, byte_02 & 0xFB)
+        let place_0E = at_a6.wrapping_add(0x0E)
+        write_word(mut m, place_0E, 0x64EE)
+        let left_in_d3 = m.cpu.d[3].word()
+        let place_2C = at_a6.wrapping_add(0x2C)
+        write_word(mut m, place_2C, left_in_d3)
+        let left_in_d3 = m.cpu.d[3].long()
+        let remaining = m.cpu.d[5].word().wrapping_sub(1)
+        m.flags_add(left_in_d3, 1)
+        m.cpu.d[3].set_long(left_in_d3.wrapping_add(1))
+        m.cpu.d[5].set_word(remaining)
+        m.charge(84 + 168 + 140 + 112 + 84 + 56)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

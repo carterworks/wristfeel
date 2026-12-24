@@ -1,0 +1,57 @@
+namespace game
+
+pub fn routine_524_spawn_above(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x026376)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x026380)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0524)
+    let level_effect_timer = LEVEL_EFFECT_TIMER.read(mut m)
+    let at_a5 = sign_extended(level_effect_timer)
+    let position_x = object_slot.POSITION_X.read(mut m, at_a5)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_long(mut m, place_20, position_x)
+    let position_y = object_slot.POSITION_Y.read(mut m, at_a5)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_long(mut m, place_24, position_y)
+    let place_36 = at_a6.wrapping_add(0x36)
+    write_byte(mut m, place_36, 0)
+    let place_24 = at_a6.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_sub(8))
+    let flags = object_slot.FLAGS.read(mut m, at_a5)
+    m.cpu.d[0].set_word(0xFFE8)
+    m.cpu.a[5].set_long(at_a5)
+    m.charge(56 + 84 + 84 + 196 + 196 + 112 + 112 + 56 + 112)
+    if flags & 0x80 == 0 {
+        m.flags_sub(word_24, 8)
+        m.flags_move(0xFFE8u16)
+        m.cpu.z.set(flags & 0x80 == 0)
+        m.charge(70)
+        m.sync(0x0263AE)?
+        let place_20 = at_a6.wrapping_add(0x20)
+        let word_20 = read_word(mut m, place_20)
+        write_word(mut m, place_20, word_20.wrapping_add(0xFFE8))
+        m.flags_add(word_20, 0xFFE8)
+        m.charge(112 + 112)
+        return m.rts()
+    }
+    let value = m.cpu.d[0].word()
+    let negative = negated(value)
+    m.cpu.d[0].set_word(negative)
+    m.flags_sub(0u16, value)
+    m.charge(56 + 28)
+    m.sync(0x0263AE)?
+    let place_20 = at_a6.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    write_word(mut m, place_20, word_20.wrapping_add(negative))
+    m.flags_add(word_20, negative)
+    m.charge(112 + 112)
+    m.rts()
+}

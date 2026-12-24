@@ -1,0 +1,52 @@
+namespace game
+
+priv const ANIMATIONS_043CF6: u32 = 0x043C7E
+
+pub fn routine_658_state_18_fire(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x043CF6)?
+
+    let object = m.cpu.a[0].long()
+    let frame = object_slot.FRAME.read(mut m, object)
+    m.charge(70 + 112)
+    if frame == 2 {
+        let state = level_object.STATE.read(mut m, object)
+        level_object.STATE.write(mut m, object, state.wrapping_add(4))
+        object_slot.BLINK_MASK.write(mut m, object, 0x20)
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.flags_add(state, 4)
+        m.flags_move(0x20u16)
+        m.charge(56 + 112 + 112 + 56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x043EF6)?
+        let object = m.cpu.a[0].long()
+        let scene_id = SCENE_ID.read(mut m)
+        m.flags_cmp(scene_id, 0x2A)
+        m.charge(112)
+        if scene_id != 0x2A {
+            m.charge(56 + 126)
+            m.call(code.OBJECT_SPAWN_ROUTINE_10C_BELOW, 0x043F02)?
+            m.cpu.a[1].set_long(ANIMATIONS_043CF6)
+            m.charge(84 + 140)
+            m.call(code.OBJECT_ANIM_UPDATE, 0x043F0E)?
+            m.charge(84)
+            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x043F0E)
+        }
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x067C)
+        let x = level_object.X.read(mut m, object)
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, x)
+        let y = level_object.Y.read(mut m, object)
+        let place_24 = at_a6.wrapping_add(0x24)
+        write_word(mut m, place_24, y)
+        m.flags_move(y)
+        m.charge(70 + 84 + 140 + 140 + 70)
+    } else {
+        m.flags_cmp(frame, 2)
+        m.charge(70)
+    }
+    m.cpu.a[1].set_long(ANIMATIONS_043CF6)
+    m.charge(84 + 140)
+    m.call(code.OBJECT_ANIM_UPDATE, 0x043F0E)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x043F0E)
+}

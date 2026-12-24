@@ -1,0 +1,101 @@
+namespace game
+
+pub fn routine_64c_wait_until_on_screen(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0540E4)?
+
+    let object = m.cpu.a[0].long()
+    let x = level_object.X.read(mut m, object)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_x = x.wrapping_sub(camera_x)
+    m.flags_sub(x, camera_x)
+    m.cpu.d[1].set_word(new_x)
+    m.charge(84 + 84)
+    if new_x.to_i16() < 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84 + 56)
+    if new_x.to_i16() >= 0x0140 {
+        m.flags_cmp(new_x, 0x0140)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let y = level_object.Y.read(mut m, object)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_y = y.wrapping_sub(camera_y)
+    m.flags_sub(y, camera_y)
+    m.cpu.d[1].set_word(new_y)
+    m.charge(84 + 84 + 84)
+    if new_y.to_i16() < 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(84)
+    m.sync(0x054104)?
+    m.flags_cmp(new_y, 0xE4)
+    m.charge(56)
+    if new_y.to_i16() >= 0xE4 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let level_init_variant = LEVEL_INIT_VARIANT.read(mut m)
+    m.charge(84 + 84)
+    if level_init_variant != 0 {
+        m.flags_move(level_init_variant)
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_FREE, 0x0541A4)
+    }
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    object_slot.SCRIPT.write(mut m, object, ROUTINE_104_SPRITE_SCRIPT)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x4000))
+    object_slot.LAYER.write(mut m, object, 6)
+    object_slot.FRAME.write(mut m, object, 0)
+    write_byte(mut m, object_slot.SIZE_A.of(object), 0x10)
+    m.flags_add(tile_base, 0x4000)
+    m.flags_move(0x10u8)
+    m.charge(84 + 112 + 168 + 140 + 112 + 112 + 112)
+    m.sync(0x054138)?
+    let place_11 = object.wrapping_add(0x11)
+    write_byte(mut m, place_11, 0x10)
+    let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
+    level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFE)
+    object_slot.BLINK_MASK.write(mut m, object, 0x80)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags & 0xFB)
+    object_slot.ANIMATION.write(mut m, object, 2)
+    write_word(mut m, object_slot.FRAME_TIMER.of(object), 1)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_move(1u16)
+    m.charge(112 + 140 + 112 + 140 + 140 + 112 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x05416C)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let value = sign_extended(m.cpu.a[6].word())
+    object_slot.SPRITE_RECORD.write(mut m, object, m.cpu.a[6].word())
+    level_object.SUBSTATE.write(mut m, object, 0)
+    m.cpu.a[1].set_long(value)
+    m.flags_move(0u8)
+    m.charge(56 + 28 + 84 + 112)
+    m.sync(0x05417A)?
+    write_word(mut m, value, 0x01FC)
+    let script = object_slot.SCRIPT.read(mut m, object)
+    object_slot.SCRIPT.write(mut m, value, script)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    object_slot.TILE_BASE.write(mut m, value, tile_base)
+    object_slot.FRAME.write(mut m, value, 6)
+    object_slot.LAYER.write(mut m, value, 4)
+    let x = level_object.X.read(mut m, object)
+    level_object.X.write(mut m, value, x)
+    let y = level_object.Y.read(mut m, object)
+    level_object.Y.write(mut m, value, y)
+    m.flags_move(y)
+    m.charge(84 + 196 + 140 + 112 + 112 + 140 + 140 + 112)
+    m.rts()
+}

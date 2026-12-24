@@ -1,0 +1,316 @@
+namespace game
+
+pub fn hud_bonus_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006B60)?
+
+    VDP_CONTROL.write_long(mut m, 0x4760_0000)
+    m.cpu.d[0].set_long(0)
+    m.cpu.d[1].set_word(0x6F)
+    m.flags_move(0x6Fu16)
+    m.charge(196 + 28 + 56)
+    while true {
+        m.sync(0x006B70)?
+        let value = m.cpu.d[0].long()
+        let at_a4 = m.cpu.a[4].long()
+        write_port_long(mut m, at_a4, value)
+        let remaining = m.cpu.d[1].word().wrapping_sub(1)
+        m.flags_move(value)
+        m.cpu.d[1].set_word(remaining)
+        m.charge(84)
+        if remaining != 0xFFFF {
+            m.charge(70)
+            continue
+        }
+        m.charge(98)
+        break
+    }
+    let hud_bonus_number = HUD_BONUS_NUMBER.read(mut m)
+    let multiply_clocks = 7 * muls_extra_cycles(0x64)
+    m.cpu.d[0].set_long(0x4760_0000)
+    m.cpu.d[1].set_long((hud_bonus_number.to_u16().to_i16().to_i32() * 0x64).to_u32())
+    m.cpu.d[4].set_long(0)
+    m.cpu.d[6].set_long(6)
+    m.cpu.a[1].set_long(LIVES_DIGIT_TILES)
+    m.cpu.a[2].set_long(DECIMAL_PLACE_VALUE_TABLE)
+    m.flags_move(0u32)
+    m.charge(84 + 28 + 84 + 294 + multiply_clocks + 84 + 28 + 28 + 84)
+    while true {
+        m.sync(0x006B96)?
+        let at_a2 = m.cpu.a[2].long()
+        let item = read_long(mut m, at_a2)
+        m.cpu.d[2].set_long(0)
+        m.cpu.d[3].set_long(item)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(4))
+        m.flags_move(item)
+        m.charge(28 + 84)
+        while true {
+            m.sync(0x006B9A)?
+            let item = m.cpu.d[3].long()
+            let product = m.cpu.d[1].long()
+            m.cpu.d[1].set_long(product.wrapping_sub(item))
+            m.charge(56)
+            if product >= item {
+                let value = m.cpu.d[2].word()
+                m.cpu.d[2].set_word(value.wrapping_add(1))
+                m.flags_add(value, 1)
+                m.charge(56 + 28 + 70)
+                continue
+            }
+            m.charge(70)
+            break
+        }
+        let item = m.cpu.d[3].long()
+        let product = m.cpu.d[1].long()
+        let value = m.cpu.d[2].word()
+        m.cpu.d[1].set_long(product.wrapping_add(item))
+        m.charge(56 + 28)
+        if value != 0 {
+            m.cpu.d[4].set_word(1)
+            m.charge(56 + 56)
+        } else {
+            m.charge(70)
+        }
+        let value = m.cpu.d[6].word()
+        m.charge(28)
+        if value != 0 {
+            let value = m.cpu.d[4].word()
+            m.charge(56 + 28)
+            if value != 0 {
+                let value = m.cpu.d[2].word()
+                let scaled = value << 5
+                m.cpu.d[2].set_word(scaled)
+                m.flags_move(scaled)
+                m.cpu.c.set(value >> 11 & 1 != 0)
+                m.cpu.x.set(value >> 11 & 1 != 0)
+                m.charge(56 + 42 + 70)
+                m.sync(0x006BB6)?
+                let value = m.cpu.d[0].long()
+                let at_a4 = m.cpu.a[4].long()
+                let port = at_a4.wrapping_add(4)
+                write_port_long(mut m, port, value)
+                let at_a1 = m.cpu.a[1].long()
+                m.cpu.d[2].set_long(0)
+                m.cpu.a[3].set_long(at_a1.wrapping_add(sign_extended(scaled)))
+                m.flags_move(0u32)
+                m.charge(112 + 84 + 28)
+                m.sync(0x006BC0)?
+                write_port_long(mut m, at_a4, 0)
+                m.flags_move(0u32)
+                m.charge(84)
+                m.sync(0x006BC2)?
+                write_port_long(mut m, at_a4, 0)
+                m.flags_move(0u32)
+                m.charge(84)
+                m.sync(0x006BC4)?
+                write_port_long(mut m, at_a4, 0)
+                m.flags_move(0u32)
+                m.charge(84)
+                m.sync(0x006BC6)?
+                write_port_long(mut m, at_a4, 0)
+                m.flags_move(0u32)
+                m.charge(84)
+                m.sync(0x006BC8)?
+                write_port_long(mut m, at_a4, 0)
+                m.flags_move(0u32)
+                m.charge(84)
+                m.sync(0x006BCA)?
+                write_port_long(mut m, at_a4, 0)
+                m.flags_move(0u32)
+                m.charge(84)
+                m.sync(0x006BCC)?
+                write_port_long(mut m, at_a4, 0)
+                m.flags_move(0u32)
+                m.charge(84)
+                m.sync(0x006BCE)?
+                write_port_long(mut m, at_a4, 0)
+                m.flags_move(0u32)
+                m.charge(84)
+                m.sync(0x006BD0)?
+                let at_a3 = at_a1.wrapping_add(sign_extended(scaled))
+                let item = read_long(mut m, at_a3)
+                write_port_long(mut m, at_a4, item)
+                m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+                m.flags_move(item)
+                m.charge(140)
+                m.sync(0x006BD2)?
+                let at_a3_2 = at_a3.wrapping_add(4)
+                let item = read_long(mut m, at_a3_2)
+                write_port_long(mut m, at_a4, item)
+                m.cpu.a[3].set_long(at_a3_2.wrapping_add(4))
+                m.flags_move(item)
+                m.charge(140)
+                m.sync(0x006BD4)?
+                let at_a3 = at_a3_2.wrapping_add(4)
+                let item = read_long(mut m, at_a3)
+                write_port_long(mut m, at_a4, item)
+                m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+                m.flags_move(item)
+                m.charge(140)
+                m.sync(0x006BD6)?
+                let at_a3_3 = at_a3.wrapping_add(4)
+                let item = read_long(mut m, at_a3_3)
+                write_port_long(mut m, at_a4, item)
+                m.cpu.a[3].set_long(at_a3_3.wrapping_add(4))
+                m.flags_move(item)
+                m.charge(140)
+                m.sync(0x006BD8)?
+                let at_a3 = at_a3_3.wrapping_add(4)
+                let item = read_long(mut m, at_a3)
+                write_port_long(mut m, at_a4, item)
+                m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+                m.flags_move(item)
+                m.charge(140)
+                m.sync(0x006BDA)?
+                let at_a3_4 = at_a3.wrapping_add(4)
+                let item = read_long(mut m, at_a3_4)
+                write_port_long(mut m, at_a4, item)
+                m.cpu.a[3].set_long(at_a3_4.wrapping_add(4))
+                m.flags_move(item)
+                m.charge(140)
+                m.sync(0x006BDC)?
+                let at_a3 = at_a3_4.wrapping_add(4)
+                let item = read_long(mut m, at_a3)
+                write_port_long(mut m, at_a4, item)
+                m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+                m.flags_move(item)
+                m.charge(140)
+                m.sync(0x006BDE)?
+                let at_a3_5 = at_a3.wrapping_add(4)
+                let item = read_long(mut m, at_a3_5)
+                write_port_long(mut m, at_a4, item)
+                m.cpu.a[3].set_long(at_a3_5.wrapping_add(4))
+                m.charge(140)
+            } else {
+                m.charge(70)
+            }
+            let value = m.cpu.d[0].long()
+            let remaining = m.cpu.d[6].word().wrapping_sub(1)
+            m.flags_add(value, 0x400000)
+            m.cpu.d[0].set_long(value.wrapping_add(0x400000))
+            m.cpu.d[6].set_word(remaining)
+            m.charge(112)
+            if remaining == 0xFFFF {
+                m.charge(98)
+                break
+            }
+            m.charge(70)
+            continue
+        }
+        let value = m.cpu.d[2].word()
+        let scaled = value << 5
+        m.cpu.d[2].set_word(scaled)
+        m.flags_move(scaled)
+        m.cpu.c.set(value >> 11 & 1 != 0)
+        m.cpu.x.set(value >> 11 & 1 != 0)
+        m.charge(70 + 42 + 70)
+        m.sync(0x006BB6)?
+        let value = m.cpu.d[0].long()
+        let at_a4 = m.cpu.a[4].long()
+        let port = at_a4.wrapping_add(4)
+        write_port_long(mut m, port, value)
+        let at_a1 = m.cpu.a[1].long()
+        m.cpu.d[2].set_long(0)
+        m.cpu.a[3].set_long(at_a1.wrapping_add(sign_extended(scaled)))
+        m.flags_move(0u32)
+        m.charge(112 + 84 + 28)
+        m.sync(0x006BC0)?
+        write_port_long(mut m, at_a4, 0)
+        m.flags_move(0u32)
+        m.charge(84)
+        m.sync(0x006BC2)?
+        write_port_long(mut m, at_a4, 0)
+        m.flags_move(0u32)
+        m.charge(84)
+        m.sync(0x006BC4)?
+        write_port_long(mut m, at_a4, 0)
+        m.flags_move(0u32)
+        m.charge(84)
+        m.sync(0x006BC6)?
+        write_port_long(mut m, at_a4, 0)
+        m.flags_move(0u32)
+        m.charge(84)
+        m.sync(0x006BC8)?
+        write_port_long(mut m, at_a4, 0)
+        m.flags_move(0u32)
+        m.charge(84)
+        m.sync(0x006BCA)?
+        write_port_long(mut m, at_a4, 0)
+        m.flags_move(0u32)
+        m.charge(84)
+        m.sync(0x006BCC)?
+        write_port_long(mut m, at_a4, 0)
+        m.flags_move(0u32)
+        m.charge(84)
+        m.sync(0x006BCE)?
+        write_port_long(mut m, at_a4, 0)
+        m.flags_move(0u32)
+        m.charge(84)
+        m.sync(0x006BD0)?
+        let at_a3 = at_a1.wrapping_add(sign_extended(scaled))
+        let item = read_long(mut m, at_a3)
+        write_port_long(mut m, at_a4, item)
+        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+        m.flags_move(item)
+        m.charge(140)
+        m.sync(0x006BD2)?
+        let at_a3_6 = at_a3.wrapping_add(4)
+        let item = read_long(mut m, at_a3_6)
+        write_port_long(mut m, at_a4, item)
+        m.cpu.a[3].set_long(at_a3_6.wrapping_add(4))
+        m.flags_move(item)
+        m.charge(140)
+        m.sync(0x006BD4)?
+        let at_a3 = at_a3_6.wrapping_add(4)
+        let item = read_long(mut m, at_a3)
+        write_port_long(mut m, at_a4, item)
+        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+        m.flags_move(item)
+        m.charge(140)
+        m.sync(0x006BD6)?
+        let at_a3_7 = at_a3.wrapping_add(4)
+        let item = read_long(mut m, at_a3_7)
+        write_port_long(mut m, at_a4, item)
+        m.cpu.a[3].set_long(at_a3_7.wrapping_add(4))
+        m.flags_move(item)
+        m.charge(140)
+        m.sync(0x006BD8)?
+        let at_a3 = at_a3_7.wrapping_add(4)
+        let item = read_long(mut m, at_a3)
+        write_port_long(mut m, at_a4, item)
+        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+        m.flags_move(item)
+        m.charge(140)
+        m.sync(0x006BDA)?
+        let at_a3_8 = at_a3.wrapping_add(4)
+        let item = read_long(mut m, at_a3_8)
+        write_port_long(mut m, at_a4, item)
+        m.cpu.a[3].set_long(at_a3_8.wrapping_add(4))
+        m.flags_move(item)
+        m.charge(140)
+        m.sync(0x006BDC)?
+        let at_a3 = at_a3_8.wrapping_add(4)
+        let item = read_long(mut m, at_a3)
+        write_port_long(mut m, at_a4, item)
+        m.cpu.a[3].set_long(at_a3.wrapping_add(4))
+        m.flags_move(item)
+        m.charge(140)
+        m.sync(0x006BDE)?
+        let at_a3_9 = at_a3.wrapping_add(4)
+        let item = read_long(mut m, at_a3_9)
+        write_port_long(mut m, at_a4, item)
+        let value = m.cpu.d[0].long()
+        let remaining = m.cpu.d[6].word().wrapping_sub(1)
+        m.flags_add(value, 0x400000)
+        m.cpu.d[0].set_long(value.wrapping_add(0x400000))
+        m.cpu.d[6].set_word(remaining)
+        m.cpu.a[3].set_long(at_a3_9.wrapping_add(4))
+        m.charge(140 + 112)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    m.charge(112)
+    m.rts()
+}

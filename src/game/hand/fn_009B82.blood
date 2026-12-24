@@ -1,0 +1,73 @@
+namespace game
+
+priv const LIST_FOR_TILES_DECOMPRESS_009B82: u32 = 0x1F2E84
+
+pub fn level_sprite_state_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x009B82)?
+
+    let hud_vram_offset = HUD_VRAM_OFFSET.read(mut m)
+    HUD_VRAM_OFFSET.write(mut m, hud_vram_offset.wrapping_add(0x80))
+    write_byte(mut m, OBJECT_POINTER_PAIR.address, 0)
+    let level_spawn_preset_longs_place = LEVEL_SPAWN_PRESET_LONGS + 0x24
+    write_byte(mut m, level_spawn_preset_longs_place, 0)
+    write_byte(mut m, SPRITE_ENTRY_FLAGS.address, 0)
+    let level_spawn_preset_longs_place = LEVEL_SPAWN_PRESET_LONGS + 0x25
+    write_byte(mut m, level_spawn_preset_longs_place, 0)
+    let level_spawn_preset_longs_place = LEVEL_SPAWN_PRESET_LONGS + 0x23
+    write_byte(mut m, level_spawn_preset_longs_place, 0)
+    m.cpu.d[0].set_long(0)
+    m.flags_add(hud_vram_offset, 0x80)
+    m.flags_move(0u8)
+    m.charge(140 + 28 + 84 + 84 + 84 + 84 + 84 + 126)
+    m.call(code.PLANE_B_TILE_INDICES_DECOMPRESS, 0x009BA2)?
+    write_long(mut m, SPRITE_ENTRY_COUNT.address, 0)
+    TILE_ANIM_STEP_X_DELTA.write(mut m, 8)
+    LEVEL_EFFECT_COUNTER.write(mut m, 0)
+    write_word(mut m, LEVEL_SCRIPT_TRIGGER.address, 0)
+    m.cpu.a[0].set_long(LIST_FOR_TILES_DECOMPRESS_009B82)
+    m.cpu.a[4].set_long(SCENE_TILE_BUFFER.address)
+    m.flags_move(0u16)
+    m.charge(168 + 112 + 112 + 112 + 84 + 84 + 140)
+    m.call(code.TILES_DECOMPRESS, 0x009BCE)?
+    OBJECT_LIMIT_Y_MIN.write(mut m, 0x20)
+    let is_pal = IS_PAL.read(mut m)
+    m.charge(112 + 84)
+    if is_pal != 0 {
+        OBJECT_LIMIT_Y_MIN.write(mut m, 0x10)
+        m.charge(56 + 112)
+    } else {
+        m.charge(70)
+    }
+    let scene_act = SCENE_ACT.read(mut m)
+    m.flags_move(scene_act)
+    m.charge(84)
+    if scene_act == 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    LEVEL_SCRIPT_STEP.write(mut m, 2)
+    VSCROLL_OFFSET_STEP.write(mut m, 1)
+    m.flags_move(1u16)
+    m.charge(56 + 112 + 112 + 140)
+    m.call(code.PALETTE_LINE3_LOAD_INITIAL, 0x009BF8)?
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x009C02)?
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0384)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x02C0)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, 0xFF20)
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_word(mut m, place_1C, 0)
+    let place_1E = at_a6.wrapping_add(0x1E)
+    write_word(mut m, place_1E, 0)
+    OBJECT_LIMIT_X_MAX.write(mut m, 0x02D0)
+    OBJECT_LIMIT_X_MIN.write(mut m, 0x03F0)
+    write_word(mut m, CAMERA_MIN_X.address, 0x02C0)
+    write_word(mut m, CAMERA_MAX_X.address, 0x02C0)
+    m.flags_move(0x02C0u16)
+    m.charge(84 + 112 + 112 + 112 + 112 + 112 + 112 + 112 + 112 + 112)
+    m.rts()
+}

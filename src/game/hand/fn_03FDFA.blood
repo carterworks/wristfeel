@@ -1,0 +1,37 @@
+namespace game
+
+pub fn object_spawn_routine_588_copy(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x03FDFA)?
+
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0588)
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 6)
+    let script = object_slot.SCRIPT.read(mut m, object)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, script)
+    m.flags_move(script)
+    m.charge(84 + 140 + 140 + 112 + 196)
+    m.sync(0x03FE16)?
+    let flags = object_slot.FLAGS.read(mut m, object)
+    let place_02 = at_a6.wrapping_add(2)
+    write_byte(mut m, place_02, flags)
+    let tile_base = object_slot.TILE_BASE.read(mut m, object)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, tile_base)
+    let frame = object_slot.FRAME.read(mut m, object)
+    let place_03 = at_a6.wrapping_add(3)
+    write_byte(mut m, place_03, frame)
+    let place_2E = at_a6.wrapping_add(0x2E)
+    write_word(mut m, place_2E, 0x0A)
+    m.flags_move(0x0Au16)
+    m.charge(140 + 140 + 140 + 112 + 112)
+    m.rts()
+}

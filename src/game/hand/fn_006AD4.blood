@@ -1,0 +1,27 @@
+namespace game
+
+pub fn hud_score_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x006AD4)?
+
+    let score = SCORE.read(mut m)
+    let game_mode = GAME_MODE.read(mut m)
+    m.cpu.d[0].set_long(0x4760_0000)
+    m.cpu.d[1].set_long(score)
+    m.charge(84 + 112 + 112)
+    if game_mode != 0x4C {
+        m.charge(70)
+        return hud_score_draw_digits(mut m)?
+    }
+    let game_option_flags = GAME_OPTION_FLAGS.read(mut m)
+    m.charge(56 + 112)
+    if game_option_flags & 2 == 0 {
+        let best_score = BEST_SCORE.read(mut m)
+        m.cpu.d[1].set_long(best_score)
+        m.charge(70 + 112)
+        return hud_score_draw_digits(mut m)?
+    }
+    let best_score_alternate = BEST_SCORE_ALTERNATE.read(mut m)
+    m.cpu.d[1].set_long(best_score_alternate)
+    m.charge(84 + 112 + 70)
+    hud_score_draw_digits(mut m)?
+}

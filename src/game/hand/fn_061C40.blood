@@ -1,0 +1,32 @@
+namespace game
+
+pub fn hint_scanline_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x061C40)?
+
+    let passed_d0 = m.cpu.d[0].word()
+    let place_before = m.cpu.a[7].long().wrapping_sub(2)
+    write_word(mut m, place_before, passed_d0)
+    let hint_scan_counter = HINT_SCAN_COUNTER.read(mut m)
+    HINT_SCAN_COUNTER.write(mut m, hint_scan_counter.wrapping_add(1))
+    let hint_scan_counter = HINT_SCAN_COUNTER.read(mut m)
+    let negative_hint_scan_counter = negated(hint_scan_counter)
+    let new_hint_scan_counter = negative_hint_scan_counter.wrapping_add(0xE0)
+    m.cpu.d[0].set_word(new_hint_scan_counter)
+    m.cpu.a[7].set_long(place_before)
+    m.flags_add(negative_hint_scan_counter, 0xE0)
+    m.charge(56 + 112 + 84 + 28 + 56)
+    m.sync(0x061C50)?
+    VDP_CONTROL.write_long(mut m, 0x4000_0010)
+    m.flags_move(0x4000_0010u32)
+    m.charge(196)
+    m.sync(0x061C5A)?
+    VDP_DATA.write_word(mut m, new_hint_scan_counter)
+    let saved = read_word(mut m, place_before)
+    m.cpu.d[0].set_word(saved)
+    m.cpu.a[7].set_long(place_before.wrapping_add(2))
+    m.flags_move(saved)
+    m.charge(112 + 56)
+    m.sync(0x061C62)?
+    m.charge(140)
+    m.rte()?
+}

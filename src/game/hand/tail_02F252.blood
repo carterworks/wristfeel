@@ -1,0 +1,32 @@
+namespace game
+
+pub fn routine_94_spawn_splash(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let velocity_y = object_slot.VELOCITY_Y.read(mut m, m.cpu.a[0].long())
+    m.flags_move(velocity_y)
+    m.charge(84)
+    if velocity_y.to_i16() >= 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    m.cpu.d[0].set_word(frame_counter)
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_move(frame_counter)
+    m.charge(56 + 84 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x02F266)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0508)
+    let left_in_a0 = m.cpu.a[0].word()
+    let place_40 = at_a6.wrapping_add(0x40)
+    write_word(mut m, place_40, left_in_a0)
+    let left_in_d7 = m.cpu.d[7].byte()
+    let place_2C = at_a6.wrapping_add(0x2C)
+    write_byte(mut m, place_2C, left_in_d7)
+    m.flags_move(left_in_d7)
+    m.charge(56 + 84 + 84 + 84 + 112)
+    m.rts()
+}

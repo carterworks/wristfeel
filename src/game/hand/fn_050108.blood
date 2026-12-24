@@ -1,0 +1,84 @@
+namespace game
+
+pub fn routine_3dc_state_14_blink_then_release(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x050108)?
+
+    let object = m.cpu.a[0].long()
+    let pad_override_flag = PAD_OVERRIDE_FLAG.read(mut m)
+    PAD_OVERRIDE_FLAG.write(mut m, pad_override_flag | 1)
+    let blink_countdown = release_wait_object.BLINK_COUNTDOWN.read(mut m, object)
+    let new_blink_countdown = blink_countdown.wrapping_sub(1)
+    release_wait_object.BLINK_COUNTDOWN.write(mut m, object, new_blink_countdown)
+    m.flags_sub(blink_countdown, 1)
+    m.charge(70 + 140 + 112)
+    if new_blink_countdown == 0 {
+        let player_object_place = PLAYER_OBJECT + 2
+        let player_object_02 = read_byte(mut m, player_object_place)
+        write_byte(mut m, player_object_place, player_object_02 | 2)
+        PART_OBJECT_0.write(mut m, 3)
+        FRAME_COUNTER.write(mut m, 0)
+        m.flags_move(0u16)
+        m.charge(70 + 140 + 112 + 112 + 112)
+        return m.rts()
+    }
+    let flags = object_slot.FLAGS.read(mut m, object)
+    object_slot.FLAGS.write(mut m, object, flags ^ 2)
+    let frame_counter = FRAME_COUNTER.read(mut m)
+    let new_frame_counter = frame_counter & 1
+    m.flags_move(new_frame_counter)
+    m.cpu.d[0].set_word(new_frame_counter)
+    m.charge(56 + 140 + 84 + 56)
+    if new_frame_counter != 0 {
+        m.charge(70 + 84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x050260)
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x05020C)?
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x03DC)
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, 0x18)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1FC0A8)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x0534)
+    release_wait_object.BLINK_COUNTDOWN.write(mut m, at_a6, 0x14)
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, 0)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    m.flags_move(random_value)
+    m.cpu.d[0].set_word(random_value)
+    m.cpu.d[1].set_long(7)
+    m.charge(84 + 112 + 168 + 112 + 112 + 112 + 28 + 84)
+    if random_value.to_i16() >= 0 {
+        m.cpu.d[1].set_long(0)
+        m.flags_move(0u32)
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    m.sync(0x05023A)?
+    let value = m.cpu.d[1].byte()
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, value)
+    let new_random_value = random_value & 0x3F
+    let new_random_value_2 = new_random_value.wrapping_sub(0x20)
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, new_random_value_2.wrapping_add(x))
+    let random_value_place = RANDOM_VALUE.address + 2
+    let random_value_02 = read_word(mut m, random_value_place)
+    let new_random_value = random_value_02 & 0x3F
+    let negative_random_value = negated(new_random_value)
+    let y = level_object.Y.read(mut m, object)
+    let new_random_value = negative_random_value.wrapping_add(y)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_random_value)
+    m.cpu.d[0].set_word(new_random_value)
+    m.flags_add(negative_random_value, y)
+    m.flags_move(new_random_value)
+    m.charge(84 + 56 + 56 + 84 + 84 + 84 + 56 + 28 + 84 + 84 + 84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x050260)
+}

@@ -1,0 +1,42 @@
+namespace game
+
+pub fn object_init_as_routine_564_at_parent(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0331BA)?
+
+    let object = m.cpu.a[0].long()
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0564)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x635A)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1FB2D6)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 1)
+    let place_38 = at_a6.wrapping_add(0x38)
+    write_word(mut m, place_38, 1)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xFD)
+    let place_36 = at_a6.wrapping_add(0x36)
+    write_word(mut m, place_36, 0x0101)
+    m.flags_move(0x0101u16)
+    m.charge(84 + 112 + 168 + 112 + 112 + 140 + 112)
+    m.sync(0x0331E4)?
+    let place_0D = at_a6.wrapping_add(0x0D)
+    write_byte(mut m, place_0D, 0)
+    let place_03 = at_a6.wrapping_add(3)
+    write_byte(mut m, place_03, 1)
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_long(mut m, place_1C, 0x8000_0000)
+    let place_30 = at_a6.wrapping_add(0x30)
+    write_word(mut m, place_30, 0)
+    m.flags_move(0u16)
+    m.charge(112 + 112 + 140 + 140 + 168 + 112 + 112)
+    m.rts()
+}

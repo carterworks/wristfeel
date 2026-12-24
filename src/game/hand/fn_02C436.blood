@@ -1,0 +1,62 @@
+namespace game
+
+pub fn routine_5b8_spawn_routine_5c8(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02C436)?
+
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x02C440)?
+    let object = m.cpu.a[0].long()
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x05C8)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x6680)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1F6256)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 4)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xFD)
+    let place_06 = at_a6.wrapping_add(6)
+    write_word(mut m, place_06, 0)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 & 0xFB)
+    let place_0D = at_a6.wrapping_add(0x0D)
+    write_byte(mut m, place_0D, 0)
+    m.flags_move(0u8)
+    m.charge(56 + 84 + 112 + 168 + 112 + 140 + 112 + 140 + 112)
+    m.sync(0x02C470)?
+    let place_0C = at_a6.wrapping_add(0x0C)
+    write_byte(mut m, place_0C, 0)
+    let x = level_object.X.read(mut m, object)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, x)
+    let y = level_object.Y.read(mut m, object)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, y)
+    let routine_5b8_side_choice = ROUTINE_5B8_SIDE_CHOICE.read(mut m)
+    m.cpu.d[0].set_word(0x14)
+    m.charge(112 + 140 + 140 + 56 + 84)
+    if routine_5b8_side_choice == 0 {
+        m.cpu.d[0].set_word(negated(m.cpu.d[0].word()))
+        m.charge(56 + 28)
+    } else {
+        m.charge(70)
+    }
+    let negative = m.cpu.d[0].word()
+    let place_20 = at_a6.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    write_word(mut m, place_20, word_20.wrapping_add(negative))
+    let place_24 = at_a6.wrapping_add(0x24)
+    let word_24 = read_word(mut m, place_24)
+    write_word(mut m, place_24, word_24.wrapping_sub(0x10))
+    m.flags_sub(word_24, 0x10)
+    m.charge(112 + 140 + 112)
+    m.rts()
+}

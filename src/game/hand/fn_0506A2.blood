@@ -1,0 +1,73 @@
+namespace game
+
+pub fn routine_3d0_start_with_letters(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0506A2)?
+
+    let object = m.cpu.a[0].long()
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state.wrapping_add(4))
+    let facing = read_word(mut m, object_slot.FACING.of(object))
+    let x = level_object.X.read(mut m, object)
+    let y = level_object.Y.read(mut m, object)
+    m.cpu.d[1].set_long(0)
+    m.cpu.d[3].set_word(x)
+    m.cpu.d[4].set_word(y)
+    m.cpu.d[6].set_long(0)
+    m.cpu.d[7].set_word(facing)
+    m.cpu.a[2].set_long(object.wrapping_add(0x30))
+    m.flags_add(state, 4)
+    m.flags_move(y)
+    m.charge(112 + 84 + 28 + 28 + 84 + 84 + 56)
+    while true {
+        m.sync(0x0506BA)?
+        m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+        m.charge(56 + 140)
+        m.call(code.OBJECT_ALLOC, 0x0506C4)?
+        let object = m.cpu.a[0].long()
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x03D0)
+        let place_16 = at_a6.wrapping_add(0x16)
+        write_byte(mut m, place_16, 8)
+        let left_in_d3 = m.cpu.d[3].word()
+        let place_20 = at_a6.wrapping_add(0x20)
+        write_word(mut m, place_20, left_in_d3)
+        let left_in_d4 = m.cpu.d[4].word()
+        let place_24 = at_a6.wrapping_add(0x24)
+        write_word(mut m, place_24, left_in_d4)
+        let new_left_in_d4 = m.cpu.d[4].word().wrapping_add(0x10)
+        let left_in_d6 = m.cpu.d[6].word()
+        let place_0E = at_a6.wrapping_add(0x0E)
+        write_word(mut m, place_0E, left_in_d6)
+        let new_left_in_d6 = m.cpu.d[6].word() ^ 8
+        let left_in_d1 = m.cpu.d[1].byte()
+        let at_a2 = m.cpu.a[2].long()
+        write_byte(mut m, at_a2, left_in_d1)
+        let left_in_d1 = m.cpu.d[1].byte()
+        let place_40 = at_a6.wrapping_add(0x40)
+        write_byte(mut m, place_40, left_in_d1)
+        let left_in_d1 = m.cpu.d[1].word()
+        let new_left_in_d1 = left_in_d1.wrapping_add(1)
+        let wide_object = object.to_u16()
+        let place_3A = at_a6.wrapping_add(0x3A)
+        write_word(mut m, place_3A, wide_object)
+        let remaining = m.cpu.d[7].word().wrapping_sub(1)
+        m.flags_add(left_in_d1, 1)
+        m.flags_move(wide_object)
+        m.cpu.d[1].set_word(new_left_in_d1)
+        m.cpu.d[4].set_word(new_left_in_d4)
+        m.cpu.d[6].set_word(new_left_in_d6)
+        m.cpu.d[7].set_word(remaining)
+        m.cpu.a[2].set_long(at_a2.wrapping_add(1))
+        m.charge(84 + 112 + 84 + 84 + 56 + 84 + 56 + 56 + 84 + 28 + 84)
+        if remaining == 0xFFFF {
+            m.charge(98)
+            break
+        }
+        m.charge(70)
+    }
+    let left_in_a6 = m.cpu.a[6].word()
+    object_slot.COUNTDOWN.write(mut m, m.cpu.a[0].long(), left_in_a6)
+    m.flags_move(left_in_a6)
+    m.charge(84 + 112)
+    m.rts()
+}

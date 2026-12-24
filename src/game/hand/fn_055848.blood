@@ -1,0 +1,28 @@
+namespace game
+
+pub fn script_object_update_by_kind_slot_0c_move_animate_and_upload(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x055848)?
+
+    m.charge(70 + 126)
+    m.call(code.SCRIPT_OBJECT_MODE_STEP, 0x05586C)?
+    m.charge(126)
+    m.call(code.LEVEL_UPLOAD_FRAME_START_PENDING, 0x055870)?
+    let object = m.cpu.a[0].long()
+    let slot_column = read_long(mut m, level_object.SLOT_COLUMN.of(object))
+    m.flags_move(slot_column)
+    m.cpu.d[1].set_long(slot_column)
+    m.charge(112)
+    if slot_column == 0 {
+        m.charge(70 + 140)
+        m.call(code.LEVEL_UPLOAD_FRAME_SWAP, 0x055884)?
+        m.charge(84)
+        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x055884)
+    }
+    m.cpu.a[1].set_long(slot_column)
+    m.charge(56 + 28 + 140)
+    m.call(code.OBJECT_ANIM_STEP_LOOPING, 0x05587E)?
+    m.charge(140)
+    m.call(code.LEVEL_UPLOAD_FRAME_SWAP, 0x055884)?
+    m.charge(84)
+    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x055884)
+}

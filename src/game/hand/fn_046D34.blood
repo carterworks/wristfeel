@@ -1,0 +1,31 @@
+namespace game
+
+pub fn routine_2c0_spawn_by_scene(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x046D34)?
+
+    m.cpu.a[1].set_long(short_address(object_list_heads_layout.OBJECT_LIST.of(OBJECT_LIST_HEADS)))
+    m.charge(56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x046D3E)?
+    let scene_id = SCENE_ID.read(mut m)
+    m.charge(112)
+    if scene_id.to_i8() <= 0x0C {
+        let at_a6 = m.cpu.a[6].long()
+        write_word(mut m, at_a6, 0x02C0)
+        let place_0E = at_a6.wrapping_add(0x0E)
+        write_word(mut m, place_0E, 0xE2)
+        let place_3A = at_a6.wrapping_add(0x3A)
+        write_word(mut m, place_3A, 0xE800)
+        m.flags_move(0xE800u16)
+        m.charge(56 + 84 + 112 + 112 + 112)
+        return m.rts()
+    }
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x0318)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x0524)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, 0xE820)
+    m.flags_move(0xE820u16)
+    m.charge(70 + 84 + 112 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,74 @@
+namespace game
+
+priv const BYTE_BY_INDEX: u32 = 0x0261E2
+
+pub fn routine_52c_init_at_random(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x02615C)?
+
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, 0x052C)
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x1F9BA0)
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x2398)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 0x10)
+    m.flags_move(0x2398u16)
+    m.cpu.z.set(byte_02 & 0x10 == 0)
+    m.charge(84 + 168 + 112 + 140 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x02617A)?
+    let new_left_in_d0 = m.cpu.d[0].word() & 1
+    let scaled_left_in_d0 = new_left_in_d0 << 2
+    let at_a2 = BYTE_BY_INDEX.wrapping_add(sign_extended(scaled_left_in_d0))
+    let first_byte = read_byte(mut m, at_a2)
+    let at_a6 = m.cpu.a[6].long()
+    let place_03 = at_a6.wrapping_add(3)
+    write_byte(mut m, place_03, first_byte)
+    let place_01 = at_a2.wrapping_add(1)
+    let byte_01 = read_byte(mut m, place_01)
+    let new_byte = byte_01.to_u16().wrapping_add(m.cpu.d[7].word())
+    let place_2C = at_a6.wrapping_add(0x2C)
+    write_word(mut m, place_2C, new_byte)
+    let left_in_d7 = m.cpu.d[7].word()
+    let new_left_in_d7 = left_in_d7.wrapping_add(3)
+    let place_02 = at_a2.wrapping_add(2)
+    let word_02 = read_word(mut m, place_02)
+    let place_1E = at_a6.wrapping_add(0x1E)
+    write_word(mut m, place_1E, word_02)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 6)
+    let place_0D = at_a6.wrapping_add(0x0D)
+    write_byte(mut m, place_0D, 0)
+    m.cpu.d[1].set_word(scaled_left_in_d0)
+    m.cpu.d[2].set_long(new_byte.to_u32())
+    m.cpu.d[7].set_word(new_left_in_d7)
+    m.cpu.a[2].set_long(at_a2)
+    m.flags_add(left_in_d7, 3)
+    m.flags_move(0u8)
+    m.charge(28 + 56 + 28 + 28 + 84 + 140 + 28 + 84 + 28 + 84 + 28 + 140 + 112 + 112)
+    m.sync(0x0261AE)?
+    let new_left_in_d0 = m.cpu.d[0].word() & 0x7F
+    let new_left_in_d0_3 = new_left_in_d0.wrapping_add(0x60)
+    let camera_x = read_word(mut m, CAMERA_X.address)
+    let new_left_in_d0 = new_left_in_d0_3.wrapping_add(camera_x)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, new_left_in_d0)
+    let camera_y = read_word(mut m, CAMERA_Y.address)
+    let new_camera_y = camera_y.wrapping_add(0xA0)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_camera_y)
+    let new_left_in_d0_5 = new_left_in_d0 & 0x7F
+    let new_left_in_d0 = new_left_in_d0_5.wrapping_sub(0x3F)
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_word(mut m, place_1C, new_left_in_d0)
+    let place_28 = at_a6.wrapping_add(0x28)
+    write_long(mut m, place_28, 0)
+    m.cpu.d[0].set_word(new_left_in_d0)
+    m.cpu.d[1].set_word(new_camera_y)
+    m.cpu.d[3].set_word(camera_x)
+    m.flags_sub(new_left_in_d0_5, 0x3F)
+    m.flags_move(0u32)
+    m.charge(56 + 56 + 84 + 28 + 84 + 84 + 56 + 84 + 56 + 56 + 84 + 168 + 112)
+    m.rts()
+}

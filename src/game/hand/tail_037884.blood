@@ -1,0 +1,59 @@
+namespace game
+
+pub fn routine_2f0_second_cycle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    let object = m.cpu.a[0].long()
+    let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
+    m.cpu.d[0].set_word(blink_mask)
+    m.charge(84 + 56)
+    if blink_mask.to_i16() >= 0xC0 {
+        let substate = level_object.SUBSTATE.read(mut m, object)
+        level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
+        m.flags_add(substate, 4)
+        m.charge(56 + 112)
+    } else {
+        m.flags_cmp(blink_mask, 0xC0)
+        m.charge(70)
+    }
+    m.sync(0x037892)?
+    let new_blink_mask = blink_mask & 0x1F
+    m.flags_move(new_blink_mask)
+    m.cpu.d[0].set_word(new_blink_mask)
+    m.charge(56)
+    if new_blink_mask != 0 {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.charge(56 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x0378A2)?
+    if m.cpu.z.is_set() {
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    m.charge(56 + 126)
+    m.call(code.SPAWN_CYCLER_OBJECT_INIT_CHILD, 0x0378A8)?
+    let flags = object_slot.FLAGS.read(mut m, m.cpu.a[0].long())
+    m.cpu.d[0].set_word(0x18)
+    m.cpu.d[1].set_word(6)
+    m.charge(56 + 56 + 112)
+    if flags & 0x80 != 0 {
+        let value = m.cpu.d[0].word()
+        let value_2 = m.cpu.d[1].word()
+        m.cpu.d[0].set_word(negated(value))
+        m.cpu.d[1].set_word(value_2.wrapping_add(1))
+        m.charge(56 + 28 + 28)
+    } else {
+        m.charge(70)
+    }
+    let value = m.cpu.d[1].word()
+    let at_a6 = m.cpu.a[6].long()
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, value)
+    let negative = m.cpu.d[0].word()
+    let place_20 = at_a6.wrapping_add(0x20)
+    let word_20 = read_word(mut m, place_20)
+    write_word(mut m, place_20, word_20.wrapping_add(negative))
+    m.flags_add(word_20, negative)
+    m.charge(84 + 112 + 112)
+    m.rts()
+}

@@ -1,0 +1,72 @@
+namespace game
+
+pub fn routine_668_spawn_ten_numbers(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+    m.sync(0x0106F8)?
+
+    let object = m.cpu.a[0].long()
+    let status = object_slot.STATUS.read(mut m, object)
+    m.charge(112)
+    if status.to_i16() >= 0x10 {
+        m.flags_cmp(status, 0x10)
+        m.charge(70 + 112)
+        return m.rts()
+    }
+    object_slot.STATUS.write(mut m, object, status.wrapping_add(1))
+    m.cpu.a[1].set_long(short_address(OBJECT_LIST_HEADS))
+    m.flags_add(status, 1)
+    m.charge(56 + 112 + 56 + 140)
+    m.call(code.OBJECT_ALLOC, 0x01070E)?
+    let object = m.cpu.a[0].long()
+    let routine = object_slot.ROUTINE.read(mut m, object)
+    let at_a6 = m.cpu.a[6].long()
+    write_word(mut m, at_a6, routine)
+    let place_3A = at_a6.wrapping_add(0x3A)
+    write_word(mut m, place_3A, object.to_u16())
+    let place_08 = at_a6.wrapping_add(8)
+    write_long(mut m, place_08, 0x161D7E)
+    m.flags_move(0x161D7Eu32)
+    m.charge(84 + 84 + 168)
+    m.sync(0x01071C)?
+    let place_0E = at_a6.wrapping_add(0x0E)
+    write_word(mut m, place_0E, 0x634A)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 8)
+    let place_02 = at_a6.wrapping_add(2)
+    let byte_02 = read_byte(mut m, place_02)
+    write_byte(mut m, place_02, byte_02 | 0x10)
+    let place_20 = at_a6.wrapping_add(0x20)
+    write_word(mut m, place_20, 0x016A)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 0xFF
+    let new_random_value_2 = new_random_value.wrapping_sub(8)
+    let place_24 = at_a6.wrapping_add(0x24)
+    write_word(mut m, place_24, new_random_value_2)
+    m.cpu.d[0].set_word(new_random_value_2)
+    m.flags_sub(new_random_value, 8)
+    m.flags_move(new_random_value_2)
+    m.charge(112 + 140 + 140 + 112 + 84 + 56 + 28 + 84 + 140)
+    m.call(code.RANDOM_NEXT_A, 0x010748)?
+    let new_left_in_d0 = m.cpu.d[0].word() & 0xFF
+    let scaled_left_in_d0 = new_left_in_d0 << 1
+    let new_left_in_d0 = scaled_left_in_d0.wrapping_add(0x80)
+    let at_a6 = m.cpu.a[6].long()
+    let place_1C = at_a6.wrapping_add(0x1C)
+    write_word(mut m, place_1C, negated(new_left_in_d0))
+    let place_1E = at_a6.wrapping_add(0x1E)
+    write_word(mut m, place_1E, 0)
+    let place_05 = at_a6.wrapping_add(5)
+    write_byte(mut m, place_05, 7)
+    let random_value = read_word(mut m, RANDOM_VALUE.address)
+    let new_random_value = random_value & 3
+    let scaled_random_value = new_random_value << 3
+    let new_random_value = scaled_random_value.wrapping_add(4)
+    let low_byte_of_random_value = new_random_value.to_u8()
+    let place_16 = at_a6.wrapping_add(0x16)
+    write_byte(mut m, place_16, low_byte_of_random_value)
+    m.cpu.d[0].set_word(new_random_value)
+    m.flags_add(scaled_random_value, 4)
+    m.flags_move(low_byte_of_random_value)
+    m.charge(56 + 28 + 56 + 28 + 84 + 112 + 112 + 84 + 56 + 42 + 42 + 28 + 84 + 112)
+    m.rts()
+}
