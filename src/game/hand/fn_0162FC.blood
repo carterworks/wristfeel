@@ -1,12 +1,9 @@
 namespace game
 
-pub fn routine_24_enter_state_4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_24_enter_state_4(mut m: Machine, player: u32) needs { Game } fails { Dropped } {
     m.sync(0x0162FC)?
 
-    let player = m.cpu.a[0].long()
     OBJECT_PENDING_ACTION.write(mut m, 0)
     player_object_layout.STATE.write(mut m, player, 4)
-    m.flags_move(4u8)
     m.charge(140 + 112 + 112)
-    m.rts()
 }

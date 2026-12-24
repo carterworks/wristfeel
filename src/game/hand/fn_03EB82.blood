@@ -1,23 +1,22 @@
 namespace game
 
-pub fn routine_5fc_state_08_rest(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_5fc_state_08_rest(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x03EB82)?
 
-    let object = m.cpu.a[0].long()
     let state_scratch = object_slot.STATE_SCRATCH.read(mut m, object)
     let new_state_scratch = state_scratch.wrapping_sub(1)
     object_slot.STATE_SCRATCH.write(mut m, object, new_state_scratch)
-    m.flags_sub(state_scratch, 1)
     m.charge(70 + 112)
     if new_state_scratch != 0 {
         m.charge(70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03EC0A)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return entry_offset
     }
     level_object.STATE.write(mut m, object, 0x0C)
     object_slot.ANIMATION.write(mut m, object, 0)
     object_slot.FRAME_INDEX.write(mut m, object, 0)
     object_slot.STATE_SCRATCH.write(mut m, object, 0x1E)
-    m.flags_move(0x1Eu16)
     m.charge(56 + 112 + 112 + 112 + 112 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03EC0A)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

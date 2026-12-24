@@ -1,8 +1,9 @@
 namespace game
 
-pub fn routine_66c_state_0c_pressed(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_66c_state_0c_pressed(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x048178)?
 
     m.charge(70 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0482B0)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

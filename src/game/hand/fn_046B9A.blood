@@ -2,17 +2,14 @@ namespace game
 
 priv const SCRIPT_046B9A: u32 = 0x1FA95E
 
-pub fn routine_2ac_init_ahead_of_parent(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_2ac_init_ahead_of_parent(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x046B9A)?
 
-    let object = m.cpu.a[0].long()
     object_slot.SCRIPT.write(mut m, object, SCRIPT_046B9A)
     object_slot.TILE_BASE.write(mut m, object, 0x6463)
     object_slot.LAYER.write(mut m, object, 2)
-    m.flags_move(2u8)
     m.charge(168 + 112 + 112 + 140)
-    m.call(code.OBJECT_STOP_MOTION, 0x046BB4)?
-    let object = m.cpu.a[0].long()
+    call.object_stop_motion(mut m, object)?
     level_object.STATE.write(mut m, object, 4)
     object_slot.STEP_OFFSET.write(mut m, object, 1)
     let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
@@ -21,8 +18,6 @@ pub fn routine_2ac_init_ahead_of_parent(mut m: Machine) -> Exit needs { Game } f
     object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
     object_slot.ANIMATION.write(mut m, object, 0)
     let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
-    m.cpu.a[1].set_long(sign_extended(sprite_record))
-    m.flags_move(0u16)
     m.charge(112 + 112 + 140 + 112 + 112 + 112 + 84)
     m.sync(0x046BDC)?
     let at_a1 = sign_extended(sprite_record)
@@ -31,20 +26,15 @@ pub fn routine_2ac_init_ahead_of_parent(mut m: Machine) -> Exit needs { Game } f
     let y = level_object.Y.read(mut m, at_a1)
     level_object.Y.write(mut m, object, y)
     let flags = object_slot.FLAGS.read(mut m, at_a1)
-    m.cpu.d[0].set_word(0x18)
     m.charge(140 + 140 + 56 + 112)
     if flags & 0x80 == 0 {
         let x = level_object.X.read(mut m, object)
         level_object.X.write(mut m, object, x.wrapping_add(0x18))
-        m.flags_add(x, 0x18)
         m.charge(70 + 112 + 112)
-        return m.rts()
+        return
     }
-    let negative = negated(m.cpu.d[0].word())
+    let negative = negated(0x18u16)
     let x = level_object.X.read(mut m, object)
     level_object.X.write(mut m, object, x.wrapping_add(negative))
-    m.cpu.d[0].set_word(negative)
-    m.flags_add(x, negative)
     m.charge(56 + 28 + 112 + 112)
-    m.rts()
 }

@@ -1,20 +1,17 @@
 namespace game
 
-pub fn routine_4b4_state_00_init_and_register(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_4b4_state_00_init_and_register(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x038DFC)?
 
-    let object = m.cpu.a[0].long()
     PALETTE_CYCLE_MODE.write(mut m, 1)
     let frame = object_slot.FRAME.read(mut m, object)
     launcher_object.RECORD_INDEX.write(mut m, object, frame)
-    m.flags_move(frame)
     m.charge(70 + 112 + 140 + 126)
-    m.call(code.LAUNCHER_RECORD_ADDRESS, 0x039142)?
-    let left_in_a0 = m.cpu.a[0].word()
-    let at_a1 = m.cpu.a[1].long()
-    launched_object_record.OBJECT.write(mut m, at_a1, left_in_a0)
-    write_byte(mut m, at_a1, 1)
-    m.flags_move(1u8)
+    let (left_d0, left_a1) = call.launcher_record_address(mut m, object)?
+    let left_in_a0 = object.to_u16()
+    launched_object_record.OBJECT.write(mut m, left_a1, left_in_a0)
+    write_byte(mut m, left_a1, 1)
     m.charge(84 + 84)
-    m.jump(code.ROUTINE_4B4_INIT_BODY, 0x039146)
+    call.routine_4b4_init_body(mut m, object)?
+    left_d0
 }

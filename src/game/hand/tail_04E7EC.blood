@@ -1,20 +1,16 @@
 namespace game
 
-pub fn routine_304_wait_above(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    let object = m.cpu.a[0].long()
+pub fn routine_304_wait_above(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     let subphase = level_object.SUBPHASE.read(mut m, object)
     let entry = short_address(SAVED_CAMERA_Y.address).wrapping_add(sign_extended(subphase.to_u16()))
     let listed_saved_camera_y = read_byte(mut m, entry)
-    m.flags_move(listed_saved_camera_y)
-    m.cpu.d[0].set_long(listed_saved_camera_y.to_u32())
-    m.cpu.a[1].set_long(short_address(SAVED_CAMERA_Y.address))
+    let value = listed_saved_camera_y.to_u32()
     m.charge(28 + 56 + 84 + 98)
     if listed_saved_camera_y == 0 {
         m.charge(70 + 112)
-        return m.rts()
+        return value
     }
     level_object.SUBSTATE.write(mut m, object, 0x10)
-    m.flags_move(0x10u8)
     m.charge(56 + 112 + 112)
-    m.rts()
+    value
 }

@@ -1,14 +1,11 @@
 namespace game
 
-pub fn routine_658_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_658_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x043CFE)?
 
-    level_object.STATE.write(mut m, m.cpu.a[0].long(), 0x14)
-    m.flags_move(0x14u8)
+    level_object.STATE.write(mut m, object, 0x14)
     m.charge(112 + 126)
-    m.call(code.OBJECT_LOAD_SIGNALLED_SCRIPT, 0x043D08)?
-    object_slot.TILE_BASE.write(mut m, m.cpu.a[0].long(), 0x4680)
-    m.flags_move(0x4680u16)
+    call.object_load_signalled_script(mut m, object)?
+    object_slot.TILE_BASE.write(mut m, object, 0x4680)
     m.charge(112 + 112)
-    m.rts()
 }

@@ -1,36 +1,32 @@
 namespace game
 
-pub fn routine_24_state_20_scripted_rise_to_next_scene(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_24_state_20_scripted_rise_to_next_scene(mut m: Machine, player: u32, given_a2: u32)
+    -> (u32, u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x01C558)?
 
-    let player = m.cpu.a[0].long()
     let substate = player_object_layout.SUBSTATE.read(mut m, player)
     player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
-    m.cpu.z.set(substate & 0x80 == 0)
     m.charge(70 + 140)
     if substate & 0x80 == 0 {
         player_object_layout.ANIMATION_ID.write(mut m, player, 0x26)
         object_slot.VELOCITY_Y.write(mut m, player, 0xFE00)
-        m.flags_move(0xFE00u16)
         m.charge(56 + 112 + 112)
     } else {
         m.charge(70)
     }
     m.charge(140)
-    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x01C922)?
-    let player = m.cpu.a[0].long()
+    let (velocity_x, velocity_y) = call.object_integrate_velocity(mut m, player)?
     let y = player_object_layout.Y.read(mut m, player)
-    m.flags_move(y)
     m.charge(84)
     if y.to_i16() >= 0 {
         m.charge(70 + 84)
-        return m.jump(code.PALETTE_FADE_UPDATE, 0x01C934)
+        let (_, left_d1, left_a2) = call.palette_fade_update(mut m, velocity_x, player, given_a2)?
+        return (left_d1, velocity_y, left_a2)
     }
     SCENE_PHASE.write(mut m, 6)
     let flags = object_slot.FLAGS.read(mut m, player)
     object_slot.FLAGS.write(mut m, player, flags | 2)
-    m.flags_move(6u16)
-    m.cpu.z.set(flags & 2 == 0)
     m.charge(56 + 112 + 140 + 84)
-    m.jump(code.PALETTE_FADE_UPDATE, 0x01C934)
+    let (_, left_d1, left_a2) = call.palette_fade_update(mut m, velocity_x, player, given_a2)?
+    (left_d1, velocity_y, left_a2)
 }

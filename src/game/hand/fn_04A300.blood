@@ -1,8 +1,8 @@
 namespace game
 
-pub fn routine_140_state_8_wait_to_leave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_140_state_8_wait_to_leave(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x04A300)?
 
     m.charge(70)
-    object_wait_to_leave(mut m)?
+    object_wait_to_leave(mut m, object)?
 }

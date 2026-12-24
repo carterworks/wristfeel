@@ -1,9 +1,8 @@
 namespace game
 
-pub fn routine_684_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_684_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x021958)?
 
-    let object = m.cpu.a[0].long()
     let frame = object_slot.FRAME.read(mut m, object)
     level_object.SUBSTATE.write(mut m, object, frame)
     object_slot.SCRIPT.write(mut m, object, ROUTINE_40_PATROL_SPRITE_SCRIPT)
@@ -12,8 +11,6 @@ pub fn routine_684_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     level_object.STATE.write(mut m, object, 4)
     object_slot.LAYER.write(mut m, object, 2)
     object_slot.TERRAIN_OFFSET.write(mut m, object, 0)
-    m.flags_add(tile_base, 0x6000)
-    m.flags_move(0u8)
     m.charge(140 + 168 + 140 + 112 + 112 + 112)
     m.sync(0x02197E)?
     let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
@@ -22,7 +19,5 @@ pub fn routine_684_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
     object_slot.TIMER.write(mut m, object, 0x18)
     object_slot.BLINK_MASK.write(mut m, object, 0)
-    m.flags_move(0u16)
     m.charge(140 + 112 + 112 + 112 + 112 + 112)
-    m.rts()
 }

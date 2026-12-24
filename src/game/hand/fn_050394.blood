@@ -2,10 +2,9 @@ namespace game
 
 priv const SCRIPT_050394: u32 = 0x1FC0CA
 
-pub fn routine_3ac_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_3ac_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x050394)?
 
-    let object = m.cpu.a[0].long()
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state.wrapping_add(4))
     object_slot.TERRAIN_OFFSET.write(mut m, object, 0x0A)
@@ -13,21 +12,16 @@ pub fn routine_3ac_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     let facing = read_word(mut m, object_slot.FACING.of(object))
     object_slot.TIMER_LIMIT.write(mut m, object, facing)
     let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
-    m.flags_add(state, 4)
-    m.cpu.d[0].set_word(delay_frames)
     m.charge(112 + 112 + 168 + 140 + 84)
     if delay_frames.to_i16() < 0 {
         level_object.STATE.write(mut m, object, 8)
-        m.flags_move(8u8)
         m.charge(70 + 112 + 112)
-        return m.rts()
+        return
     }
     object_slot.COUNTDOWN_RELOAD.write(mut m, object, delay_frames)
     let wide_object = object.to_u16()
     let entry = short_address(LEVEL_EVENT_LATCH.address).wrapping_add(sign_extended(delay_frames))
     write_word(mut m, entry, wide_object)
-    m.cpu.a[1].set_long(short_address(LEVEL_EVENT_LATCH.address))
-    m.flags_move(wide_object)
     m.charge(56 + 84 + 56 + 98)
     m.sync(0x0503BE)?
     object_slot.FRAME.write(mut m, object, 0)
@@ -39,7 +33,5 @@ pub fn routine_3ac_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     object_slot.TIMER.write(mut m, object, 0)
     write_long(mut m, object_slot.SIZE_A.of(object), 0x200B_1E0F)
     object_slot.TERRAIN_OFFSET.write(mut m, object, 0x0A)
-    m.flags_move(0x0Au8)
     m.charge(112 + 112 + 140 + 140 + 112 + 168 + 112 + 112)
-    m.rts()
 }

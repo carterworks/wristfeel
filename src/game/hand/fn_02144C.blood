@@ -1,8 +1,8 @@
 namespace game
 
-pub fn routine_178_state_00_init_with_signal(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_178_state_00_init_with_signal(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x02144C)?
 
     m.charge(70)
-    m.jump(code.ROUTINE_44_INIT_WITH_SIGNAL, 0x02144C)
+    call.routine_44_init_with_signal(mut m, object)?
 }

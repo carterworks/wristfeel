@@ -3,10 +3,9 @@ namespace game
 priv const FRAME_BY_BLINK_MASK_02252A: u32 = 0x022570
 priv const Y_BY_BLINK_MASK_02252A: u32 = 0x022550
 
-pub fn routine_6d4_step_walk_cycle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_6d4_step_walk_cycle(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x02252A)?
 
-    let object = m.cpu.a[0].long()
     let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
     let entry = FRAME_BY_BLINK_MASK_02252A.wrapping_add(sign_extended(blink_mask))
     let listed = read_byte(mut m, entry)
@@ -19,8 +18,7 @@ pub fn routine_6d4_step_walk_cycle(mut m: Machine) -> Exit needs { Game } fails 
     level_object.Y.write(mut m, object, y.wrapping_sub(listed))
     let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
     object_slot.BLINK_MASK.write(mut m, object, blink_mask.wrapping_add(1))
-    m.cpu.d[0].set_long(listed.to_u32())
-    m.flags_add(blink_mask, 1)
     m.charge(28 + 84 + 154 + 112 + 28 + 98 + 112 + 112 + 84)
-    m.jump(code.OBJECT_INTEGRATE_VELOCITY, 0x02254A)
+    let (velocity_x, _) = call.object_integrate_velocity(mut m, object)?
+    velocity_x
 }

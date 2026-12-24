@@ -1,8 +1,8 @@
 namespace game
 
-pub fn routine_338_state_00_wait_for_shake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_338_state_00_wait_for_shake(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x038502)?
 
     m.charge(70)
-    routine_338_wait_for_shake(mut m)?
+    routine_338_wait_for_shake(mut m, object)?
 }

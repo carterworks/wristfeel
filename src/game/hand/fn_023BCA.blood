@@ -1,36 +1,32 @@
 namespace game
 
-pub fn routine_428_state_04_wait_for_quake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_428_state_04_wait_for_quake(mut m: Machine, given_d0: u16, object: u32)
+    -> u32 needs { Game } fails { Dropped } {
     m.sync(0x023BCA)?
 
-    let object = m.cpu.a[0].long()
     let first_word = read_word(mut m, CAMERA_X.address)
-    m.cpu.a[1].set_long(short_address(CAMERA_X.address))
     m.charge(70 + 56 + 84)
     if first_word.to_i16() <= 0x1000 {
         level_object.STATE.write(mut m, object, 0x20)
-        m.flags_move(0x20u8)
         m.charge(56 + 112 + 70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x023D34)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return entry_offset
     }
     let quake_active = QUAKE_ACTIVE.read(mut m)
-    m.cpu.a[1].set_long(short_address(LEVEL_EFFECT_RECORDS))
     m.charge(70 + 56 + 56)
     if quake_active != 0 {
         QUAKE_ACTIVE.write(mut m, 0)
         level_object.STATE.write(mut m, object, 0x10)
-        m.flags_move(0x10u8)
         m.charge(56 + 84 + 112 + 70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x023D34)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return entry_offset
     }
     let timer = object_slot.TIMER.read(mut m, object)
     let new_timer = timer.wrapping_add(1) & 0x0F
     object_slot.TIMER.write(mut m, object, new_timer)
-    m.cpu.d[0].set_byte(new_timer)
-    m.flags_add(timer, 1)
-    m.flags_move(new_timer)
     m.charge(70 + 84 + 28 + 56 + 84 + 126)
-    m.call(code.OBJECT_STATE_BY_CAMERA_ZONE, 0x023D34)?
+    call.object_state_by_camera_zone(mut m, given_d0 & 0xFF00 | new_timer.to_u16(), object)?
     m.charge(84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x023D34)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

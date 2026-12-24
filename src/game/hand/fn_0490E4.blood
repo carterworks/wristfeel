@@ -1,59 +1,40 @@
 namespace game
 
-pub fn level_block_upload_pending(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_block_upload_pending(mut m: Machine) -> (u16, u16, u32) needs { Game } fails { Dropped } {
     m.sync(0x0490E4)?
 
     let level_block_upload_command = LEVEL_BLOCK_UPLOAD_COMMAND.read(mut m)
-    m.flags_move(level_block_upload_command)
-    m.cpu.d[1].set_word(level_block_upload_command)
-    m.cpu.d[3].set_word(0x80)
-    m.cpu.d[4].set_long(3)
-    m.cpu.a[4].set_long(short_address(LEVEL_BLOCK_UPLOAD_COMMAND.address))
-    m.cpu.a[5].set_long(VDP_DATA.address)
-    m.cpu.a[6].set_long(VDP_CONTROL.address)
     m.charge(84 + 84 + 56 + 28 + 56 + 56)
     if level_block_upload_command == 0 {
         m.charge(70 + 112)
-        return m.rts()
+        return (level_block_upload_command, 0x80, 3)
     }
     let at_a4 = short_address(LEVEL_BLOCK_UPLOAD_COMMAND.address)
     write_word(mut m, at_a4, 0)
     let new_level_block_upload_command = level_block_upload_command & 0x7FFF
-    m.cpu.d[1].set_word(new_level_block_upload_command)
-    m.cpu.a[4].set_long(at_a4.wrapping_add(2))
-    m.flags_move(new_level_block_upload_command)
     m.charge(56 + 84 + 56)
     m.sync(0x049104)?
     VDP_CONTROL.write_word(mut m, new_level_block_upload_command)
-    m.flags_move(new_level_block_upload_command)
     m.charge(56)
     m.sync(0x049106)?
     VDP_CONTROL.write_word(mut m, 3)
-    m.flags_move(3u16)
     m.charge(56)
     m.sync(0x049108)?
     let at_a4_2 = at_a4.wrapping_add(2)
     let item = read_long(mut m, at_a4_2)
     VDP_DATA.write_long(mut m, item)
     let new_level_block_upload_command_2 = new_level_block_upload_command.wrapping_add(0x80)
-    m.cpu.d[1].set_word(new_level_block_upload_command_2)
-    m.cpu.a[4].set_long(at_a4_2.wrapping_add(4))
-    m.flags_add(new_level_block_upload_command, 0x80)
     m.charge(140 + 28)
     m.sync(0x04910C)?
     VDP_CONTROL.write_word(mut m, new_level_block_upload_command_2)
-    m.flags_move(new_level_block_upload_command_2)
     m.charge(56)
     m.sync(0x04910E)?
     VDP_CONTROL.write_word(mut m, 3)
-    m.flags_move(3u16)
     m.charge(56)
     m.sync(0x049110)?
     let at_a4 = at_a4_2.wrapping_add(4)
     let item = read_long(mut m, at_a4)
     VDP_DATA.write_long(mut m, item)
-    m.cpu.a[4].set_long(at_a4.wrapping_add(4))
-    m.flags_move(item)
     m.charge(140 + 112)
-    m.rts()
+    (new_level_block_upload_command_2, 0x80, 3)
 }

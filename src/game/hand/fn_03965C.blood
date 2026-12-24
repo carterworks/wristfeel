@@ -1,31 +1,22 @@
 namespace game
 
-pub fn routine_4c8_state_18_burst_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_4c8_state_18_burst_start(mut m: Machine, object: u32) -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x03965C)?
 
-    let object = m.cpu.a[0].long()
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state.wrapping_add(4))
-    m.flags_add(state, 4)
     m.charge(70 + 112 + 140)
-    m.call(code.RANDOM_NEXT_B, 0x039B58)?
-    let object = m.cpu.a[0].long()
-    let new_left_in_d0 = m.cpu.d[0].word() & 0x1F
+    let (random, _, _) = call.random_next_b(mut m)?
+    let new_left_in_d0 = random.to_u16() & 0x1F
     let new_left_in_d0_2 = new_left_in_d0.wrapping_add(0x3C)
     object_slot.BLINK_MASK.write(mut m, object, new_left_in_d0_2)
     object_slot.VELOCITY_Y.write(mut m, object, 0)
-    m.cpu.d[0].set_word(new_left_in_d0_2)
-    m.flags_add(new_left_in_d0, 0x3C)
-    m.flags_move(0u16)
     m.charge(56 + 56 + 84 + 112 + 140)
-    m.call(code.RANDOM_NEXT_B, 0x039B70)?
-    let object = m.cpu.a[0].long()
-    let new_left_in_d0 = m.cpu.d[0].word() & 0x01FF
+    let (random, next_seed, _) = call.random_next_b(mut m)?
+    let new_left_in_d0 = random.to_u16() & 0x01FF
     let new_left_in_d0_4 = new_left_in_d0.wrapping_sub(0x0100)
     object_slot.VELOCITY_X.write(mut m, object, new_left_in_d0_4)
-    m.cpu.d[0].set_word(new_left_in_d0_4)
-    m.flags_sub(new_left_in_d0, 0x0100)
-    m.flags_move(new_left_in_d0_4)
     m.charge(56 + 56 + 84 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x039B7C)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, next_seed)
 }

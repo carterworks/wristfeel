@@ -1,22 +1,19 @@
 namespace game
 
-pub fn routine_470_wait_until_water_rises(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_470_wait_until_water_rises(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x028E80)?
 
-    let object = m.cpu.a[0].long()
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags | 2)
     let part_object_2 = PART_OBJECT_2.read(mut m)
     m.charge(140 + 112)
     if part_object_2.to_i16() < 3 {
-        m.flags_cmp(part_object_2, 3)
         m.charge(56 + 112)
-        return m.rts()
+        return
     }
     let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
     let new_gameplay_shared_value = gameplay_shared_value.wrapping_add(0x30)
     let y = level_object.Y.read(mut m, object)
-    m.cpu.d[0].set_word(new_gameplay_shared_value)
     m.charge(70 + 84 + 56 + 84)
     if new_gameplay_shared_value.to_i16() > y.to_i16() {
         level_object.Y.write(mut m, object, new_gameplay_shared_value)
@@ -28,7 +25,5 @@ pub fn routine_470_wait_until_water_rises(mut m: Machine) -> Exit needs { Game }
     object_slot.FLAGS.write(mut m, object, flags & 0xFD)
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state.wrapping_add(4))
-    m.flags_add(state, 4)
     m.charge(140 + 112 + 112)
-    m.rts()
 }

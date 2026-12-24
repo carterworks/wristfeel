@@ -1,8 +1,8 @@
 namespace game
 
-pub fn routine_2e4_slot_10_turn_last_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_2e4_slot_10_turn_last_start(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x03767E)?
 
     m.charge(70)
-    guard_object_turn_last_start(mut m)?
+    guard_object_turn_last_start(mut m, object)?
 }

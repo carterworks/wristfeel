@@ -2,10 +2,9 @@ namespace game
 
 priv const SCRIPT_03716C: u32 = 0x1F67EA
 
-pub fn routine_6c8_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_6c8_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x03716C)?
 
-    let object = m.cpu.a[0].long()
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state | 0x80)
     m.charge(140)
@@ -16,7 +15,6 @@ pub fn routine_6c8_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
         let flags = object_slot.FLAGS.read(mut m, object)
         object_slot.FLAGS.write(mut m, object, flags | 8)
         object_slot.TILE_BASE.write(mut m, object, 0x2344)
-        m.flags_move(0x2344u16)
         m.charge(84 + 168 + 140 + 140 + 112)
         m.sync(0x037190)?
         object_slot.LAYER.write(mut m, object, 6)
@@ -26,23 +24,19 @@ pub fn routine_6c8_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
         m.charge(112 + 140 + 84)
         if scene_act != 0 {
             level_object.STATE.write(mut m, object, 0x10)
-            m.flags_move(0x10u8)
             m.charge(56 + 112 + 112)
-            return m.rts()
+            return
         }
         m.charge(70)
     } else {
         m.charge(70)
     }
     let player_control_mode = PLAYER_CONTROL_MODE.read(mut m)
-    m.flags_cmp(player_control_mode, 1)
     m.charge(112)
     if player_control_mode != 1 {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     level_object.STATE.write(mut m, object, 4)
-    m.flags_move(4u8)
     m.charge(56 + 112 + 112)
-    m.rts()
 }

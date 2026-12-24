@@ -1,9 +1,9 @@
 namespace game
 
-pub fn routine_39c_state_04_follow_arm(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_39c_state_04_follow_arm(mut m: Machine, object: u32)
+    -> (u32, u16, u16) needs { Game } fails { Dropped } {
     m.sync(0x044EDE)?
 
-    let object = m.cpu.a[0].long()
     let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
     let at_a1 = sign_extended(sprite_record)
     let x = level_object.X.read(mut m, at_a1)
@@ -14,11 +14,7 @@ pub fn routine_39c_state_04_follow_arm(mut m: Machine) -> Exit needs { Game } fa
     let new_y = y.wrapping_add(swing_arm_tip_y)
     level_object.X.write(mut m, object, new_x)
     level_object.Y.write(mut m, object, new_y)
-    m.cpu.d[1].set_word(new_x)
-    m.cpu.d[2].set_word(new_y)
-    m.cpu.a[1].set_long(at_a1)
-    m.flags_add(y, swing_arm_tip_y)
-    m.flags_move(new_y)
     m.charge(70 + 84 + 84 + 84 + 84 + 84 + 84 + 84 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x044F24)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, new_x, new_y)
 }

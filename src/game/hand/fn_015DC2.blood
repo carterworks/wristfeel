@@ -1,10 +1,9 @@
 namespace game
 
-pub fn player_health_and_level_parameters_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_health_and_level_parameters_init(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x015DC2)?
 
     player_object_layout.HEALTH.write(mut m, PLAYER_OBJECT, 4)
-    m.flags_move(4u8)
     m.charge(112)
-    m.jump(code.LEVEL_PARAMETERS_INIT, 0x015DC2)
+    call.level_parameters_init(mut m)?
 }

@@ -2,59 +2,45 @@ namespace game
 
 priv const UPLOAD_A_BLOCKS: u32 = 0x094000
 
-pub fn dma_upload_a_request(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn dma_upload_a_request(mut m: Machine, given_d1: u32, player: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x016C40)?
 
-    let player = m.cpu.a[0].long()
     let aim_angle = player_object_layout.AIM_ANGLE.read(mut m, player)
-    m.flags_move(aim_angle)
     m.charge(84)
     if aim_angle != 0 {
         m.charge(56 + 112)
-        return m.rts()
+        return given_d1
     }
     DMA_UPLOAD_A_PENDING.write(mut m, 0)
     let frame = object_slot.FRAME.read(mut m, player)
     let dma_upload_a_index = DMA_UPLOAD_A_INDEX.read(mut m)
-    m.flags_cmp(frame, dma_upload_a_index)
-    m.cpu.d[0].set_long(frame.to_u32())
     m.charge(70 + 140 + 28 + 84 + 112)
     if frame == dma_upload_a_index {
         m.charge(70 + 112)
-        return m.rts()
+        return given_d1
     }
     m.charge(56)
     m.sync(0x016C5C)?
     DMA_UPLOAD_A_PENDING.write(mut m, 1)
     DMA_UPLOAD_A_INDEX.write(mut m, frame)
     let scaled_frame = frame.to_u16() << 2
-    let at_a1 = UPLOAD_A_BLOCKS
-    let entry = at_a1.wrapping_add(sign_extended(scaled_frame))
+    let entry = UPLOAD_A_BLOCKS.wrapping_add(sign_extended(scaled_frame))
     let listed = read_word(mut m, entry)
-    let entry = at_a1.wrapping_add(sign_extended(scaled_frame)).wrapping_add(2)
+    let entry = UPLOAD_A_BLOCKS.wrapping_add(sign_extended(scaled_frame)).wrapping_add(2)
     let listed_2 = read_word(mut m, entry)
     let scaled_listed = listed_2 << 4
     let new_listed = scaled_listed.to_u32() & 0xFFFF
     let scaled_listed = new_listed << 8
-    m.cpu.d[0].set_long(scaled_listed)
-    m.cpu.d[1].set_long(listed.to_u32())
-    m.cpu.a[1].set_long(at_a1)
-    m.flags_move(scaled_listed)
-    m.cpu.c.set(new_listed >> 24 & 1 != 0)
-    m.cpu.x.set(new_listed >> 24 & 1 != 0)
     m.charge(140 + 112 + 84 + 28 + 28 + 28 + 98 + 98 + 42 + 56 + 112 + 56 + 112)
     m.sync(0x016C88)?
-    m.cpu.d[0].set_word(scaled_listed.to_u16() >> 8)
-    let listed_3 = m.cpu.d[0].long()
+    let value = scaled_listed.to_u16() >> 8
+    let listed_3 = scaled_listed & 0xFFFF_0000 | value.to_u32()
     let swapped = listed_3 << 16 | listed_3 >> 16
     DMA_UPLOAD_A_TARGET.write(mut m, swapped | 0x9300_9400)
     let scaled_listed = listed.to_u32() << 5
-    m.cpu.d[0].set_long(scaled_listed.wrapping_add(0x09404C))
-    m.cpu.d[1].set_long(scaled_listed)
-    m.cpu.a[1].set_long(DMA_UPLOAD_A_BLOCK)
-    m.flags_add(0x09404Cu32, scaled_listed)
+    let value = scaled_listed.wrapping_add(0x09404C)
     m.charge(42 + 112 + 28 + 112 + 140 + 84 + 56 + 70 + 56 + 84 + 140)
-    m.call(code.DMA_SOURCE_REGISTERS, 0x016CAE)?
+    let (_, left_d1, _) = call.dma_source_registers(mut m, value, DMA_UPLOAD_A_BLOCK)?
     m.charge(112)
-    m.rts()
+    left_d1
 }

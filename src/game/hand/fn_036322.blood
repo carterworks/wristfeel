@@ -1,21 +1,19 @@
 namespace game
 
-pub fn routine_6a0_substate_0c_swallow_lower(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_6a0_substate_0c_swallow_lower(mut m: Machine, object: u32, given_a3: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x036322)?
 
-    let object = m.cpu.a[0].long()
     let y = level_object.Y.read(mut m, object)
     level_object.Y.write(mut m, object, y.wrapping_add(8))
     let object_screen_y = OBJECT_SCREEN_Y.read(mut m)
     let new_object_screen_y = object_screen_y.wrapping_sub(0x28)
     let y = level_object.Y.read(mut m, object)
-    m.flags_sub(object_screen_y, 0x28)
-    m.flags_cmp(new_object_screen_y, y)
-    m.cpu.d[0].set_word(new_object_screen_y)
     m.charge(70 + 112 + 84 + 56 + 84)
     if new_object_screen_y.to_i16() > y.to_i16() {
         m.charge(70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0363FA)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return (entry_offset, given_a3)
     }
     level_object.Y.write(mut m, object, new_object_screen_y)
     level_object.SUBSTATE.write(mut m, object, 0x10)
@@ -23,8 +21,7 @@ pub fn routine_6a0_substate_0c_swallow_lower(mut m: Machine) -> Exit needs { Gam
     let at_a3 = sign_extended(scene_13_zone_push_disabled)
     let place_16 = at_a3.wrapping_add(0x16)
     write_byte(mut m, place_16, 0x0C)
-    m.cpu.a[3].set_long(at_a3)
-    m.flags_move(0x0Cu8)
     m.charge(56 + 84 + 112 + 84 + 112 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0363FA)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, at_a3)
 }

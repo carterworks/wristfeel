@@ -4,11 +4,10 @@ priv const OFFSET_X_025D1E: i8 = -8
 priv const HEIGHT_ABOVE_PARENT_025D1E: u16 = 0x1E
 priv const MIRROR_BIT_025D1E: u8 = 0x80
 
-pub fn object_place_above_parent_by_parent_mirror(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_place_above_parent_by_parent_mirror(mut m: Machine, object: u32, parent: u32)
+    needs { Game } fails { Dropped } {
     m.sync(0x025D1E)?
 
-    let object = m.cpu.a[0].long()
-    let parent = m.cpu.a[5].long()
     let offset_x = OFFSET_X_025D1E.to_u16()
     m.charge(56 + 112 + 84 + 84 + 84 + 56 + 84 + 112)
     if object_slot.FLAGS.read(mut m, parent) & MIRROR_BIT_025D1E != 0 {
@@ -21,13 +20,9 @@ pub fn object_place_above_parent_by_parent_mirror(mut m: Machine) -> Exit needs 
     write_word(
         mut m,
         object_slot.POSITION_X.of(object),
-        read_word(mut m, object_slot.POSITION_X.of(parent)).wrapping_add(offset_x)
+        read_word(mut m, object_slot.POSITION_X.of(parent)).wrapping_add(offset_x),
     )
     let parent_y = read_word(mut m, object_slot.POSITION_Y.of(parent))
     let y = parent_y.wrapping_sub(HEIGHT_ABOVE_PARENT_025D1E)
-    m.cpu.d[0].set_word(y)
-    m.flags_sub(parent_y, HEIGHT_ABOVE_PARENT_025D1E)
     write_word(mut m, object_slot.POSITION_Y.of(object), y)
-    m.flags_move(y)
-    m.rts()
 }

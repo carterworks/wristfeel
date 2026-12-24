@@ -2,12 +2,13 @@ namespace game
 
 priv const ANIMATIONS_03C8F0: u32 = 0x03C90C
 
-pub fn routine_5b0_state_00_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_5b0_state_00_animate(mut m: Machine, given_d0: u32, object: u32)
+    -> u32 needs { Game } fails { Dropped } {
     m.sync(0x03C8F0)?
 
-    m.cpu.a[1].set_long(ANIMATIONS_03C8F0)
     m.charge(70 + 84 + 140)
-    m.call(code.OBJECT_ANIM_UPDATE, 0x03C906)?
+    let _ = call.object_anim_update(mut m, given_d0, object, ANIMATIONS_03C8F0)?
     m.charge(84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03C906)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

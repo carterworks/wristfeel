@@ -4,48 +4,40 @@ priv const SPEED_FLOOR: u16 = 0x200
 priv const EXCESS_BAND_SHIFT: u8 = 7
 priv const LAST_BAND: u16 = 5
 
-pub fn ground_speed_slow_to_floor(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn ground_speed_slow_to_floor(mut m: Machine, given_d0: u32, player: u32)
+    -> u32 needs { Game } fails { Dropped } {
     m.sync(0x019D08)?
 
-    let speed = player_object_layout.GROUND_SPEED.read(mut m, m.cpu.a[0].long())
-    m.flags_cmp(speed, SPEED_FLOOR)
+    let speed = player_object_layout.GROUND_SPEED.read(mut m, player)
     if speed <= SPEED_FLOOR {
         m.charge(112 + 70 + 112)
-        return m.rts()
+        return given_d0
     }
 
     let excess = speed.wrapping_sub(SPEED_FLOOR)
     let band = excess >> EXCESS_BAND_SHIFT.to_u16()
-    m.cpu.x.set(excess >> (EXCESS_BAND_SHIFT - 1).to_u16() & 1 != 0)
     m.charge(112 + 56 + 28 + 84 + 56 + 42 + 98 + 56)
     if band <= LAST_BAND {
-        m.flags_cmp(band, LAST_BAND)
         m.charge(70)
     } else {
         band = LAST_BAND
-        m.flags_move(band.to_u32())
         m.charge(56 + 28)
     }
-    m.cpu.d[0].set_long(band.to_u32())
     m.sync(0x019D24)?
 
     let table_offset = band + band
-    m.cpu.a[1].set_long(GROUND_SPEED_SLOWDOWN_TABLE)
     let step = read_word(mut m, GROUND_SPEED_SLOWDOWN_TABLE + table_offset.to_u32())
-    m.cpu.d[0].set_long(step.to_u32())
-    let old_speed = player_object_layout.GROUND_SPEED.read(mut m, m.cpu.a[0].long())
+    let value = step.to_u32()
+    let old_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
     let slowed = old_speed.wrapping_sub(step)
-    player_object_layout.GROUND_SPEED.write(mut m, m.cpu.a[0].long(), slowed)
-    m.flags_sub(old_speed, step)
-    m.flags_cmp(slowed, SPEED_FLOOR)
+    player_object_layout.GROUND_SPEED.write(mut m, player, slowed)
     m.charge(28 + 84 + 98 + 112 + 112)
     if slowed >= SPEED_FLOOR {
         m.charge(70 + 112)
-        return m.rts()
+        return value
     }
 
-    player_object_layout.GROUND_SPEED.write(mut m, m.cpu.a[0].long(), SPEED_FLOOR)
-    m.flags_move(SPEED_FLOOR)
+    player_object_layout.GROUND_SPEED.write(mut m, player, SPEED_FLOOR)
     m.charge(56 + 112 + 112)
-    m.rts()
+    value
 }

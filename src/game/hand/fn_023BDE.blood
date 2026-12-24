@@ -1,15 +1,14 @@
 namespace game
 
-pub fn routine_428_state_18_play_animation_4_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_428_state_18_play_animation_4_start(mut m: Machine, given_d0: u32, object: u32)
+    -> u32 needs { Game } fails { Dropped } {
     m.sync(0x023BDE)?
 
-    let object = m.cpu.a[0].long()
     object_slot.BLINK_MASK.write(mut m, object, 0)
     write_word(mut m, object_slot.FRAME_TIMER.of(object), 0)
     object_slot.ANIMATION.write(mut m, object, 4)
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state.wrapping_add(4))
-    m.flags_add(state, 4)
     m.charge(70 + 112 + 112 + 112 + 112)
-    routine_428_play_animation_4(mut m)?
+    routine_428_play_animation_4(mut m, given_d0, object)?
 }

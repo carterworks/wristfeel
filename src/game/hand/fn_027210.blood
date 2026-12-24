@@ -1,13 +1,13 @@
 namespace game
 
-pub fn surface_object_moving_y_update(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn surface_object_moving_y_update(mut m: Machine, object: u32) -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x027210)?
 
-    m.cpu.a[1].set_long(OBJECT_SIZE_PAIR_TABLE_2)
     m.charge(84 + 140)
-    m.call(code.OBJECT_SPRITE_MAP_SET, 0x02721C)?
+    let _ = call.object_sprite_map_set(mut m, object, OBJECT_SIZE_PAIR_TABLE_2)?
     m.charge(126)
-    m.call(code.SURFACE_OBJECT_STAND_ON_MOVING_Y, 0x027220)?
+    let result = call.surface_object_stand_on_moving_y(mut m, object)?
     m.charge(84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x027220)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, result)
 }

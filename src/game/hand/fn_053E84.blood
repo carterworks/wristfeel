@@ -1,11 +1,11 @@
 namespace game
 
-pub fn routine_150_state_10_hold_pads(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_150_state_10_hold_pads(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x053E84)?
 
     let pad_override_flag = PAD_OVERRIDE_FLAG.read(mut m)
     PAD_OVERRIDE_FLAG.write(mut m, pad_override_flag | 1)
-    m.cpu.z.set(pad_override_flag & 1 == 0)
     m.charge(70 + 140 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x053FEE)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

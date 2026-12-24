@@ -3,26 +3,23 @@ namespace game
 priv const FIRST_ANIMATION_ID_018310: u16 = 0x15
 priv const LOOKUP_ENABLE_BIT_018310: u8 = 0x01
 
-pub fn player_anim_lookup_byte_from_ids_15(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_anim_lookup_byte_from_ids_15(mut m: Machine, given_d0: u16, player: u32)
+    -> u16 needs { Game } fails { Dropped } {
     m.sync(0x018310)?
 
-    let player = m.cpu.a[0].long()
     player_object_layout.ANIM_LOOKUP_BYTE.write(mut m, player, 0)
     let level_flag = player_object_layout.LEVEL_FLAG.read(mut m, player)
     if level_flag & LOOKUP_ENABLE_BIT_018310 == 0 {
-        m.flags_move(0u8)
         m.charge(112 + 112 + 70 + 112)
-        return m.rts()
+        return given_d0
     }
 
     let animation_id = player_object_layout.ANIMATION_ID.read(mut m, player)
     let entry = animation_id.wrapping_sub(FIRST_ANIMATION_ID_018310)
-    m.flags_sub(animation_id, FIRST_ANIMATION_ID_018310)
     let lookup = read_byte(mut m, PLAYER_ANIM_FROM_15_BYTE_TABLE.wrapping_add(sign_extended(entry)))
-    m.cpu.d[0].set_word(entry & 0xFF00 | lookup.to_u16())
+    let value = entry & 0xFF00 | lookup.to_u16()
     player_object_layout.ANIM_LOOKUP_BYTE.write(mut m, player, lookup)
-    m.flags_move(lookup)
 
     m.charge(112 + 112 + 56 + 84 + 56 + 98 + 84 + 112)
-    m.rts()
+    value
 }

@@ -1,8 +1,9 @@
 namespace game
 
-pub fn routine_5f8_state_0c_free(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_5f8_state_0c_free(mut m: Machine, object: u32, given_a6: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x03EA4E)?
 
     m.charge(84)
-    m.jump(code.OBJECT_FREE, 0x03EA4E)
+    call.object_free(mut m, object, given_a6)?
 }

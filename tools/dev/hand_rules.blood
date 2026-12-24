@@ -14,7 +14,7 @@ priv fn Rule.message(rule: Rule) -> str {
         .Sync => "a sync point is m.sync(0xADDRESS)? on its own, in the public function",
         .Call => "a call is m.call(FUNCTION, 0xADDRESS)? on its own, with the address it returns to",
         .Flag => "a flag is read only for the answer that a call left in it; compare the values otherwise",
-        .Tail => "code that functions share is where one ends: return NAME(mut m)?",
+        .Tail => "code that functions share is where one ends: return NAME(mut m)?, or with values if both have them, and then only results",
         .Helper => "only the public function has sync points, calls and ends",
         .Charge => "charge adds and multiplies literals and names, nothing else",
         .Address => "use an address or a field of db/names",
@@ -42,8 +42,8 @@ priv struct Hand {
     names: view Map<str, str>
     constants: Set<str>
     functions: Set<str>
-    /// The public functions of all files.
-    shared: view Set<str>
+    /// The public functions of all files, and which take and give values.
+    shared: view Map<str, bool>
     is_of_values: bool
     locals: Set<str>
     problems: Vec<Problem>
@@ -165,20 +165,58 @@ priv fn Hand.check_word(mut hand: Hand, at: u64) {
     }
     if word == "Machine" && !hand.reads(std.num.max(at, 3) - 3, "mut m : Machine") { hand.refuse(at, .Register) }
     if (has(TYPES, word) || word == "bool") && (before == ":" || before == "->") || has(KEYWORDS, word) { return }
-    if has(TYPES, word) && before is "(" | "," && next is ")" | "," { return }
+    if (has(TYPES, word) || word == "bool") && before is "(" | "," && next is ")" | "," { return }
     if (word == "needs" || word == "fails") && next == "{" { return }
     if SIGNATURE.contains("|$before $word|") || before == "fn" || before == "const" || before == "namespace" { return }
     if word is "namespace" | "priv" | "pub" | "fn" | "const" { return }
     if hand.shared.contains(word) && next == "(" {
-        let is_last = before == "return" || hand.reads(at + 6, "}") || hand.reads(at + 6, "; }")
-        if !hand.reads(at + 1, "( mut m ) ?") || !is_last { hand.refuse(at, .Tail) }
-        if hand.is_of_values { hand.refuse(at, .Values) }
+        let end = dev.verify.closing(hand.tokens, at + 1) ?? hand.tokens.len()
+        let is_whole = hand.reads(at + 1, "( mut m") && hand.reads(end, ") ?") && (hand.is_of_values || end == at + 4)
+        let starts = before is ";" | "{" | "}" && (hand.ends_at(end + 2) || hand.is_of_values && hand.only_gives(end + 2))
+        let is_named = before == "=" && hand.is_of_values && hand.only_gives(end + 2)
+        let returns = before == "return" && hand.text(end + 2) is ";" | "}"
+        let is_same_kind = hand.shared.lookup(word) == .Some(hand.is_of_values)
+        if !is_whole || !(starts || is_named || returns) || !is_same_kind { hand.refuse(at, .Tail) }
         return
     }
     let is_own = hand.locals.contains(word) || hand.constants.contains(word) || hand.functions.contains(word)
     let is_name = hand.names.contains(word) || next == "." && hand.names.contains("$word.${hand.text(at + 2)}")
     let is_function = has(FUNCTIONS, word) || hand.reads(at, "std . num . min") || hand.reads(at, "std . num . max")
     if !is_own && !is_name && !is_function { hand.refuse(at, .Path) }
+}
+
+/// Whether the function ends at `start`, which is after a statement.
+priv fn Hand.ends_at(hand: Hand, start: u64) -> bool {
+    let at = start
+    while hand.text(at) is ";" | "}" | "else" {
+        if hand.text(at) == "}" && hand.is_loop(at) { return false }
+        if hand.text(at) == "else" {
+            while at < hand.tokens.len() && hand.text(at) != "{" { at += 1 }
+            at = dev.verify.closing(hand.tokens, at) ?? return false
+        }
+        at += 1
+    }
+    at >= hand.tokens.len() || hand.text(at) is "pub" | "priv"
+}
+
+/// Whether the block that ends at `close` can run again.
+priv fn Hand.is_loop(hand: Hand, close: u64) -> bool {
+    let at = close
+    while at > 0 && (hand.text(at) != "{" || dev.verify.closing(hand.tokens, at) != .Some(close)) { at -= 1 }
+    while at > 0 && !(hand.before(at) is ";" | "{" | "}") { at -= 1 }
+    hand.text(at) is "while" | "for" | "loop"
+}
+
+/// Whether after the statement that ends at `start` the function only gives its results.
+priv fn Hand.only_gives(hand: Hand, start: u64) -> bool {
+    if hand.text(start) != ";" { return false }
+    let at = start + 1
+    let returns = hand.text(at) == "return"
+    while at < hand.tokens.len() && !(hand.text(at) is ";" | "}") {
+        if hand.text(at) is "m" | "call" | "?" | "{" | "let" | "=" { return false }
+        at += 1
+    }
+    returns || hand.ends_at(at)
 }
 
 priv fn Hand.check_call_with_values(mut hand: Hand, at: u64) {
@@ -243,7 +281,7 @@ priv fn Hand.check_call(mut hand: Hand, name: u64) {
     }
 }
 
-priv fn problems(text: str, names: Map<str, str>, shared: Set<str>) -> Vec<Problem> {
+priv fn problems(text: str, names: Map<str, str>, shared: Map<str, bool>) -> Vec<Problem> {
     let tokens = dev.verify.blood_tokens(text)
     let hand = Hand { tokens, names, constants: [], functions: [], shared, is_of_values: dev.signatures.is_of_values(text), locals: [], problems: [] }
     hand.check_items()
@@ -266,7 +304,8 @@ priv fn problems(text: str, names: Map<str, str>, shared: Set<str>) -> Vec<Probl
 pub fn check() needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
     let names = dev.verify.numbers_by_name(dev.names.text()?)
     let files = dev.verify.HandFiles.read()?
-    let shared = files.names()
+    let shared: Map<str, bool> = []
+    for file in files.all { shared.insert(file.name.clone(), dev.signatures.is_of_values(file.text)) }
     let declared = dev.verify.impossible_edges()?
     let found = ["$stem: no function ends in it" for stem in files.unused()]
     for file in files.all {
@@ -296,7 +335,9 @@ test "each rule refuses what it is for, and nothing else" {
     let names: Map<str, str> = []
     names.insert("KNOWN", "0xFF1234")
     names.insert("object_slot.STATE", "0x10")
-    let shared: Set<str> = ["last_step"]
+    let shared: Map<str, bool> = []
+    shared.insert("last_step", false)
+    shared.insert("last_values", true)
     let valid = [
         with_item("priv const DYING: u8 = 0x14"),
         with_item("priv fn helper(mut m: Machine, low: u8) -> u32 needs { Game } { low.to_u32() }"),
@@ -310,6 +351,12 @@ test "each rule refuses what it is for, and nothing else" {
         with_body("let clocks = 2\n    m.charge(70 + 2 * (clocks + 14))"),
         with_body("write_word(mut m, m.cpu.a[0].long(), 0x1234)\n    let known = read_byte(mut m, KNOWN)"),
         of_values("m.sync(0x006594)?\n    call.g(mut m)?\n    let (low, high) = call.g(mut m, object, (2 + 1))?"),
+        of_values("if object == 0 { return last_values(mut m, object, (2 + 1))? }"),
+        of_values("m.sync(0x006594)?").replace("(u16, u32)", "(u16, bool)"),
+        of_values("m.sync(0x006594)?").replace("(1, object)", "last_values(mut m)?"),
+        of_values("if object == 0 {\n        let (low, _) = last_values(mut m, object)?\n        return (low, object)\n    }"),
+        of_values("last_values(mut m, object)?"),
+        of_values("if object == 0 { last_values(mut m)? } else { last_values(mut m)? }").replace("    (1, object)\n", ""),
     ]
     for text in valid { assert problems(text, names, shared).is_empty() }
     let invalid: Vec<(Rule, str)> = [
@@ -351,6 +398,19 @@ test "each rule refuses what it is for, and nothing else" {
         (.Tail, with_body("let done = last_step(mut m)?")),
         (.Tail, with_body("last_step(mut m)?")),
         (.Tail, with_body("return last_step(mut m)")),
+        (.Tail, with_body("return last_step(mut m, 1)?")),
+        (.Tail, with_body("return last_values(mut m)?")),
+        (.Tail, of_values("if object == 0 { return last_step(mut m)? }")),
+        (.Tail, of_values("last_values(mut m, object)?\n    m.charge(4)")),
+        (.Tail, of_values("let low = last_values(mut m)?\n    m.charge(4)")),
+        (.Tail, of_values("let low = last_values(mut m)?\n    let high = call.g(mut m)?")),
+        (.Tail, of_values("if object == 0 { return last_values(mut m) ?? (1, object) }")),
+        (.Tail, of_values("if object == 0 { return last_values(mut m)? + 1 }")),
+        (.Tail, of_values("if object == 0 { last_values(mut m)? }\n    m.charge(4)")),
+        (.Tail, of_values("while object == 0 { last_values(mut m)? }").replace("    (1, object)\n", "")),
+        (.Tail, of_values("let low = if object == 0 { last_values(mut m)? } else { 1 }\n    m.charge(4)")),
+        (.Tail, of_values("if object == 0 {\n        let low = last_values(mut m)?\n        low\n    }\n    m.charge(4)")),
+        (.Tail, with_body("if low == 0 { last_step(mut m)? }\n    m.charge(4)")),
         (.Helper, with_item("priv fn helper(mut m: Machine) -> bool needs { Game } { last_step(mut m)? }")),
         (.Helper, with_item("priv fn helper(mut m: Machine) -> Exit needs { Game } { m.rts() }")),
         (.Helper, with_item("priv fn helper(mut m: Machine) needs { Game } fails { Dropped } {\n    m.sync(0x006594)?\n}")),
@@ -368,7 +428,6 @@ test "each rule refuses what it is for, and nothing else" {
         of_values("let low = m.cpu.d[0].word()"),
         of_values("m.flags_move(object)"),
         of_values("m.call(KNOWN, 0x006594)?"),
-        of_values("if object == 0 { return last_step(mut m)? }"),
         of_values("let twice = 2 * call.g(mut m)?"),
         of_values("call.g(mut m) ?? return (1, object)"),
         of_values("let next = call.g(object)?"),

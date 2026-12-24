@@ -1,13 +1,10 @@
 namespace game
 
-pub fn player_reach_tile_dispatch_bounce_off(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_reach_tile_dispatch_bounce_off(mut m: Machine, player: u32) needs { Game } fails { Dropped } {
     m.sync(0x016738)?
 
-    player_object_layout.SUBSTATE.write(mut m, m.cpu.a[0].long(), 9)
-    m.cpu.d[0].set_byte(0x2A)
-    m.flags_move(0x2Au8)
+    player_object_layout.SUBSTATE.write(mut m, player, 9)
     m.charge(112 + 56 + 140)
-    m.call(code.SOUND_COMMAND_PUSH, 0x016748)?
+    call.sound_command_push(mut m, 0x2A)?
     m.charge(112)
-    m.rts()
 }

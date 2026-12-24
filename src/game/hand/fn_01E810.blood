@@ -2,37 +2,35 @@ namespace game
 
 priv const SCRIPT_01E810: u32 = 0x1F9C0C
 
-pub fn routine_b8_show_when_start_requested(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_b8_show_when_start_requested(mut m: Machine, given_d0: u32, object: u32)
+    -> u32 needs { Game } fails { Dropped } {
     m.sync(0x01E810)?
 
-    let player = m.cpu.a[0].long()
     let start_requested = START_REQUESTED.read(mut m)
-    m.flags_move(start_requested)
     m.charge(84)
     if start_requested == 0 {
         m.charge(56 + 112)
-        return m.rts()
+        return given_d0
     }
-    let state = player_object_layout.STATE.read(mut m, player)
-    player_object_layout.STATE.write(mut m, player, state | 0x80)
-    m.cpu.z.set(state & 0x80 == 0)
+    let state = level_object.STATE.read(mut m, object)
+    level_object.STATE.write(mut m, object, state | 0x80)
     m.charge(70 + 140)
     if state & 0x80 == 0 {
         m.charge(56)
         m.sync(0x01E820)?
-        object_slot.SCRIPT.write(mut m, player, SCRIPT_01E810)
-        let flags = object_slot.FLAGS.read(mut m, player)
-        object_slot.FLAGS.write(mut m, player, flags & 0xFD)
-        object_slot.LAYER.write(mut m, player, 0)
-        object_slot.TILE_BASE.write(mut m, player, 0x40D4)
-        object_slot.FRAME.write(mut m, player, 0)
+        object_slot.SCRIPT.write(mut m, object, SCRIPT_01E810)
+        let flags = object_slot.FLAGS.read(mut m, object)
+        object_slot.FLAGS.write(mut m, object, flags & 0xFD)
+        object_slot.LAYER.write(mut m, object, 0)
+        object_slot.TILE_BASE.write(mut m, object, 0x40D4)
+        object_slot.FRAME.write(mut m, object, 0)
         m.charge(168 + 140 + 112 + 112 + 112)
     } else {
         m.charge(70)
     }
-    player_object_layout.SCREEN_X.write(mut m, player, 0x0120)
-    player_object_layout.SCREEN_Y.write(mut m, player, 0xF0)
-    m.flags_move(0xF0u16)
+    player_object_layout.SCREEN_X.write(mut m, object, 0x0120)
+    player_object_layout.SCREEN_Y.write(mut m, object, 0xF0)
     m.charge(112 + 112 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01E84C)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

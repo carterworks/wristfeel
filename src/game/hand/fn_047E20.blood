@@ -3,10 +3,9 @@ namespace game
 priv const SCRIPT_047E20: u32 = 0x1F9BD2
 priv const TILE_BASE_BY_SUBSTATE: u32 = 0x047E8A
 
-pub fn routine_350_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_350_state_00_init(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x047E20)?
 
-    let object = m.cpu.a[0].long()
     object_slot.SCRIPT.write(mut m, object, SCRIPT_047E20)
     object_slot.LAYER.write(mut m, object, 3)
     level_object.STATE.write(mut m, object, 4)
@@ -17,9 +16,8 @@ pub fn routine_350_state_00_init(mut m: Machine) -> Exit needs { Game } fails { 
     let entry = TILE_BASE_BY_SUBSTATE.wrapping_add(sign_extended(scaled_substate))
     let listed = read_word(mut m, entry)
     object_slot.TILE_BASE.write(mut m, object, listed)
-    m.cpu.d[0].set_long(scaled_substate.to_u32())
-    m.flags_add(new_substate, new_substate)
-    m.flags_move(listed)
+    let value = scaled_substate.to_u32()
     m.charge(70 + 168 + 112 + 112 + 112 + 28 + 84 + 28 + 28 + 154 + 84)
-    m.jump(code.OBJECT_STOP_MOTION, 0x047E84)
+    call.object_stop_motion(mut m, object)?
+    value
 }

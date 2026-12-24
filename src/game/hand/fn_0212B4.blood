@@ -1,16 +1,13 @@
 namespace game
 
-pub fn routine_450_slot_08_dash_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_450_slot_08_dash_start(mut m: Machine, object: u32) -> (u32, u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x0212B4)?
 
-    let object = m.cpu.a[0].long()
     object_slot.VELOCITY_X.write(mut m, object, 0xFB80)
     object_slot.VELOCITY_Y.write(mut m, object, 0)
     let subphase = level_object.SUBPHASE.read(mut m, object)
     level_object.SUBPHASE.write(mut m, object, subphase.wrapping_add(4))
     object_slot.FRAME.write(mut m, object, 1)
-    m.flags_add(subphase, 4)
-    m.flags_move(1u8)
     m.charge(70 + 112 + 112 + 112 + 112)
-    routine_450_dash_to_limit(mut m)?
+    routine_450_dash_to_limit(mut m, object)?
 }

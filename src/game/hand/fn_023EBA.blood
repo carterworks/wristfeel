@@ -2,30 +2,25 @@ namespace game
 
 priv const ANIMATIONS_023EBA: u32 = 0x024E54
 
-pub fn routine_424_state_08_sink_to_bottom(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_424_state_08_sink_to_bottom(mut m: Machine, given_d0: u32, object: u32)
+    needs { Game } fails { Dropped } {
     m.sync(0x023EBA)?
 
-    let object = m.cpu.a[0].long()
     let y = level_object.Y.read(mut m, object)
     let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
-    m.flags_cmp(y, state_scratch_b)
-    m.cpu.d[0].set_word(y)
     m.charge(70 + 84 + 84)
     if y.to_i16() >= state_scratch_b.to_i16() {
         m.charge(56 + 70 + 112)
-        return m.rts()
+        return
     }
     let frame_timer = object_slot.FRAME_TIMER.read(mut m, object)
-    m.flags_move(frame_timer)
     m.charge(70 + 84)
     if frame_timer != 0 {
-        m.cpu.a[1].set_long(ANIMATIONS_023EBA)
         m.charge(70 + 84 + 84)
-        return m.jump(code.OBJECT_ANIM_UPDATE, 0x023F0A)
+        let _ = call.object_anim_update(mut m, given_d0 & 0xFFFF_0000 | y.to_u32(), object, ANIMATIONS_023EBA)?
+        return
     }
     object_slot.VELOCITY_Y.write(mut m, object, 0x0200)
-    m.cpu.a[1].set_long(ANIMATIONS_023EBA)
-    m.flags_move(0x0200u16)
     m.charge(56 + 112 + 84 + 84)
-    m.jump(code.OBJECT_ANIM_UPDATE, 0x023F0A)
+    let _ = call.object_anim_update(mut m, given_d0 & 0xFFFF_0000 | y.to_u32(), object, ANIMATIONS_023EBA)?
 }

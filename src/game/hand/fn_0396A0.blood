@@ -1,40 +1,36 @@
 namespace game
 
-pub fn routine_4c8_state_5c_eye_wait(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_4c8_state_5c_eye_wait(mut m: Machine, given_d1: u8, object: u32)
+    -> (u32, u8) needs { Game } fails { Dropped } {
     m.sync(0x0396A0)?
 
-    let object = m.cpu.a[0].long()
     let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
     let at_a1 = sign_extended(sprite_record)
     let velocity_x = read_byte(mut m, object_slot.VELOCITY_X.of(at_a1))
-    m.flags_move(velocity_x)
-    m.cpu.d[0].set_long(velocity_x.to_u32())
-    m.cpu.a[1].set_long(at_a1)
     m.charge(70 + 84 + 28 + 84)
     if velocity_x == 0 {
         m.charge(70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A39C)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return (entry_offset, given_d1)
     }
     let substate = level_object.SUBSTATE.read(mut m, object)
     let new_substate = substate & 1
     let new_velocity_x = velocity_x & 1
-    m.flags_cmp(new_substate, new_velocity_x)
-    m.cpu.d[0].set_long(new_velocity_x.to_u32())
-    m.cpu.d[1].set_byte(new_substate)
     m.charge(84 + 84 + 56 + 56 + 28)
     if new_substate != new_velocity_x {
         m.charge(70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A39C)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return (entry_offset, new_substate)
     }
     m.charge(84 + 112)
     if velocity_x & 0x40 == 0 {
-        m.cpu.z.set(velocity_x & 0x40 == 0)
         m.charge(56 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A39C)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return (entry_offset, new_substate)
     }
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state.wrapping_add(4))
-    m.flags_add(state, 4)
     m.charge(70 + 112 + 70 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03A39C)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, new_substate)
 }

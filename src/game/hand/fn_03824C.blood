@@ -2,26 +2,22 @@ namespace game
 
 priv const ANIMATIONS_03824C: u32 = 0x0384DA
 
-pub fn routine_4ac_slot_0c_brake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_4ac_slot_0c_brake(mut m: Machine, given_d0: u32, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x03824C)?
 
-    let object = m.cpu.a[0].long()
     let flags = object_slot.FLAGS.read(mut m, object)
     m.charge(70 + 112)
     if flags & 4 == 0 {
-        m.cpu.z.set(flags & 4 == 0)
         m.charge(70)
         m.sync(0x038300)?
-        m.cpu.a[1].set_long(ANIMATIONS_03824C)
         m.charge(84 + 84)
-        return m.jump(code.OBJECT_ANIM_UPDATE, 0x038306)
+        let _ = call.object_anim_update(mut m, given_d0, object, ANIMATIONS_03824C)?
+        return
     }
     let substate = level_object.SUBSTATE.read(mut m, object)
     level_object.SUBSTATE.write(mut m, object, substate.wrapping_add(4))
-    m.flags_add(substate, 4)
     m.charge(56 + 112)
     m.sync(0x038300)?
-    m.cpu.a[1].set_long(ANIMATIONS_03824C)
     m.charge(84 + 84)
-    m.jump(code.OBJECT_ANIM_UPDATE, 0x038306)
+    let _ = call.object_anim_update(mut m, given_d0, object, ANIMATIONS_03824C)?
 }

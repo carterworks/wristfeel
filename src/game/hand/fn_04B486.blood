@@ -2,10 +2,9 @@ namespace game
 
 priv const SCRIPT_04B486: u32 = 0x1FB2C8
 
-pub fn routine_238_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_238_state_00_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x04B486)?
 
-    let object = m.cpu.a[0].long()
     m.charge(70)
     m.sync(0x04B4F0)?
     level_object.STATE.write(mut m, object, 4)
@@ -19,8 +18,6 @@ pub fn routine_238_state_00_init(mut m: Machine) -> Exit needs { Game } fails { 
     object_slot.FLAGS.write(mut m, object, flags | 0x10)
     object_slot.STEP_OFFSET.write(mut m, object, 1)
     object_slot.SIZE_B.write(mut m, object, 0x0810)
-    m.flags_add(tile_base, 0)
-    m.flags_move(0x0810u16)
     m.charge(112 + 140 + 168 + 140 + 112 + 140 + 112 + 112 + 84)
-    m.jump(code.OBJECT_STOP_MOTION, 0x04B522)
+    call.object_stop_motion(mut m, object)?
 }

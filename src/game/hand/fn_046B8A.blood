@@ -1,8 +1,8 @@
 namespace game
 
-pub fn routine_2ac_state_00_init_ahead_of_parent(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_2ac_state_00_init_ahead_of_parent(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x046B8A)?
 
     m.charge(70)
-    routine_2ac_init_ahead_of_parent(mut m)?
+    routine_2ac_init_ahead_of_parent(mut m, object)?
 }

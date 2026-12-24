@@ -2,17 +2,15 @@ namespace game
 
 priv const SIZE_PAIRS_0534B2: u32 = 0x3830
 
-pub fn routine_d0_state_04_restore_routine(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_d0_state_04_restore_routine(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x0534B2)?
 
-    let object = m.cpu.a[0].long()
     let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
     object_slot.ROUTINE.write(mut m, object, sprite_record)
     level_object.STATE.write(mut m, object, 0)
-    m.cpu.a[1].set_long(SIZE_PAIRS_0534B2)
-    m.flags_move(0u8)
     m.charge(70 + 112 + 112 + 84 + 140)
-    m.call(code.OBJECT_SPRITE_MAP_SET, 0x05353A)?
+    let _ = call.object_sprite_map_set(mut m, object, SIZE_PAIRS_0534B2)?
     m.charge(84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05353A)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

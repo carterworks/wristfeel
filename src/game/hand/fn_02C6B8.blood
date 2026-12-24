@@ -2,10 +2,9 @@ namespace game
 
 priv const SCRIPT_02C6B8: u32 = 0x1F6500
 
-pub fn routine_64_state_00_init_with_child(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_64_state_00_init_with_child(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x02C6B8)?
 
-    let object = m.cpu.a[0].long()
     let frame = object_slot.FRAME.read(mut m, object)
     level_object.SUBSTATE.write(mut m, object, frame)
     object_slot.SCRIPT.write(mut m, object, SCRIPT_02C6B8)
@@ -13,8 +12,6 @@ pub fn routine_64_state_00_init_with_child(mut m: Machine) -> Exit needs { Game 
     object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
     object_slot.LAYER.write(mut m, object, 4)
     level_object.STATE.write(mut m, object, 4)
-    m.flags_add(tile_base, 0x6000)
-    m.flags_move(4u8)
     m.charge(70 + 140 + 168 + 140 + 112 + 112)
     m.sync(0x02C872)?
     object_slot.STEP_OFFSET.write(mut m, object, 6)
@@ -25,9 +22,6 @@ pub fn routine_64_state_00_init_with_child(mut m: Machine) -> Exit needs { Game 
     object_slot.ROUTINE_SCRATCH.write(mut m, object, 0)
     let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
     level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
-    m.cpu.a[1].set_long(at_a1)
-    m.flags_move(0u8)
-    m.cpu.z.set(touch_flags & 0x40 == 0)
     m.charge(112 + 112 + 84 + 84 + 112 + 140 + 84)
-    m.jump(code.OBJECT_STOP_MOTION, 0x02C892)
+    call.object_stop_motion(mut m, object)?
 }

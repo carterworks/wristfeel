@@ -2,17 +2,14 @@ namespace game
 
 priv const SCRIPT_0381B6: u32 = 0x1F6A66
 
-pub fn routine_4ac_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_4ac_state_00_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x0381B6)?
 
-    let object = m.cpu.a[0].long()
     object_slot.SCRIPT.write(mut m, object, SCRIPT_0381B6)
     let tile_base = object_slot.TILE_BASE.read(mut m, object)
     object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
     object_slot.LAYER.write(mut m, object, 4)
     level_object.STATE.write(mut m, object, 4)
-    m.flags_add(tile_base, 0x6000)
-    m.flags_move(4u8)
     m.charge(70 + 168 + 140 + 112 + 112)
     m.sync(0x038432)?
     object_slot.STEP_OFFSET.write(mut m, object, 0x27)
@@ -22,7 +19,6 @@ pub fn routine_4ac_state_00_init(mut m: Machine) -> Exit needs { Game } fails { 
     object_slot.TIMER_LIMIT.write(mut m, object, x)
     let y = level_object.Y.read(mut m, object)
     object_slot.COUNTDOWN_RELOAD.write(mut m, object, y)
-    m.flags_move(y)
     m.charge(112 + 112 + 112 + 140 + 140 + 84)
-    m.jump(code.OBJECT_STOP_MOTION, 0x038450)
+    call.object_stop_motion(mut m, object)?
 }

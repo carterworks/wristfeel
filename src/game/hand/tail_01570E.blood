@@ -1,28 +1,24 @@
 namespace game
 
-pub fn player_terrain_hold_frames_count(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_terrain_hold_frames_count(mut m: Machine, player: u32) needs { Game } fails { Dropped } {
     m.sync(0x01570E)?
-    let player = m.cpu.a[0].long()
     let terrain = player_object_layout.TERRAIN.read(mut m, player)
     m.charge(84)
     if terrain == 0 {
         m.charge(70)
-        return player_terrain_hold_airborne(mut m)?
+        return player_terrain_hold_airborne(mut m, player)?
     }
     m.charge(56 + 112)
     if terrain == 5 {
         m.charge(56)
-        return player_terrain_hold_airborne(mut m)?
+        return player_terrain_hold_airborne(mut m, player)?
     }
     let terrain_hold_frames = player_object_layout.TERRAIN_HOLD_FRAMES.read(mut m, player)
     m.charge(70 + 84)
     if terrain_hold_frames == 0 {
-        m.flags_move(terrain_hold_frames)
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     player_object_layout.TERRAIN_HOLD_FRAMES.write(mut m, player, terrain_hold_frames.wrapping_sub(1))
-    m.flags_sub(terrain_hold_frames, 1)
     m.charge(56 + 112 + 112)
-    m.rts()
 }

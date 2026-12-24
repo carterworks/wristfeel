@@ -1,23 +1,21 @@
 namespace game
 
-pub fn level_object_slot_46_state_38_stand_with_animation_1c(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_object_slot_46_state_38_stand_with_animation_1c(mut m: Machine, given_d1: u32, object: u32)
+    -> (u32, u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x05DAA8)?
 
-    let object = m.cpu.a[0].long()
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state | 0x80)
-    m.cpu.z.set(state & 0x80 == 0)
     m.charge(70 + 140)
     if state & 0x80 != 0 {
         m.charge(70 + 70)
-        return m.jump(code.LEVEL_OBJECT_SLOT_46_ANIMATE_AND_DRAW, 0x05E136)
+        let (left_d0, left_d1, left_a2) = call.level_object_slot_46_animate_and_draw(mut m, given_d1, object)?
+        return (left_d0, left_d1, left_a2)
     }
     object_slot.ANIMATION.write(mut m, object, 0x1C)
     LEVEL_SCRIPT_TRIGGER.write(mut m, 1)
     let child_mode_bits = level_object_slot_46_object.CHILD_MODE_BITS.read(mut m, object)
     level_object_slot_46_object.CHILD_MODE_BITS.write(mut m, object, child_mode_bits & 0xFD)
-    m.flags_move(1u8)
-    m.cpu.z.set(child_mode_bits & 2 == 0)
     m.charge(84 + 112 + 112 + 140 + 70)
-    m.jump(code.LEVEL_OBJECT_SLOT_46_ANIMATE_AND_DRAW, 0x05E136)
+    call.level_object_slot_46_animate_and_draw(mut m, given_d1, object)?
 }

@@ -1,8 +1,8 @@
 namespace game
 
-pub fn routine_94_state_04_no_op(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_94_state_04_no_op(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x02F538)?
 
     m.charge(70)
-    m.jump(code.GAMEPLAY_D_OBJECT_STATE_32_NO_OP, 0x02F538)
+    call.gameplay_d_object_state_32_no_op(mut m)?
 }

@@ -2,10 +2,10 @@ namespace game
 
 priv const ANIMATIONS_04D980: u32 = 0x04DEC2
 
-pub fn routine_678_state_2c_follow_leader(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_678_state_2c_follow_leader(mut m: Machine, given_d0: u32, object: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x04D980)?
 
-    let object = m.cpu.a[0].long()
     let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
     let at_a2 = sign_extended(sprite_record)
     let place_20 = at_a2.wrapping_add(0x20)
@@ -14,11 +14,9 @@ pub fn routine_678_state_2c_follow_leader(mut m: Machine) -> Exit needs { Game }
     let place_24 = at_a2.wrapping_add(0x24)
     let word_24 = read_word(mut m, place_24)
     level_object.Y.write(mut m, object, word_24)
-    m.cpu.a[1].set_long(ANIMATIONS_04D980)
-    m.cpu.a[2].set_long(at_a2)
-    m.flags_move(word_24)
     m.charge(70 + 84 + 140 + 140 + 84 + 140)
-    m.call(code.OBJECT_ANIM_UPDATE, 0x04DEBC)?
+    let _ = call.object_anim_update(mut m, given_d0, object, ANIMATIONS_04D980)?
     m.charge(84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04DEBC)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, at_a2)
 }

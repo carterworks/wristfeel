@@ -1,30 +1,27 @@
 namespace game
 
-pub fn kill_line_update_gameplay_b_phase_04_rise(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn kill_line_update_gameplay_b_phase_04_rise(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x012242)?
 
     let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
     let new_low_byte = low_byte & 1
-    m.cpu.d[0].set_byte(new_low_byte)
     m.charge(70 + 84 + 56)
     if new_low_byte != 0 {
-        m.flags_move(new_low_byte)
         m.charge(70)
-        return m.jump(code.PLAYER_KILL_BELOW_KILL_LINE, 0x01229E)
+        call.player_kill_below_kill_line(mut m)?
+        return
     }
     let kill_line_y = KILL_LINE_Y.read(mut m)
     KILL_LINE_Y.write(mut m, kill_line_y.wrapping_sub(1))
     let kill_line_y_2 = KILL_LINE_Y.read(mut m)
-    m.flags_sub(kill_line_y, 1)
-    m.flags_cmp(kill_line_y_2, 0x02F0)
     m.charge(84 + 112 + 112)
     if kill_line_y_2.to_i16() > 0x02F0 {
         m.charge(70)
-        return m.jump(code.PLAYER_KILL_BELOW_KILL_LINE, 0x0122AC)
+        call.player_kill_below_kill_line(mut m)?
+        return
     }
     GAMEPLAY_B_PHASE.write(mut m, 3)
     OBJECT_STATE_TIMER.write(mut m, 0x3C)
-    m.flags_move(0x3Cu16)
     m.charge(84 + 112 + 112 + 70)
-    m.jump(code.PLAYER_KILL_BELOW_KILL_LINE, 0x0122BC)
+    call.player_kill_below_kill_line(mut m)?
 }

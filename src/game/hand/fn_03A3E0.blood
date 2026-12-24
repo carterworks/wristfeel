@@ -1,19 +1,16 @@
 namespace game
 
-pub fn routine_4c8_eye_place_on_orbit(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_4c8_eye_place_on_orbit(mut m: Machine, object: u32) -> (u32, u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x03A3E0)?
 
-    let object = m.cpu.a[0].long()
     let countdown_reload = object_slot.COUNTDOWN_RELOAD.read(mut m, object)
     let at_a2 = sign_extended(countdown_reload)
     let place_42 = at_a2.wrapping_add(0x42)
     let word_42 = read_word(mut m, place_42)
     let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
     let state = level_object.STATE.read(mut m, object)
-    m.cpu.d[0].set_byte(countdown)
-    m.cpu.a[1].set_long(sign_extended(word_42))
-    m.cpu.a[2].set_long(at_a2)
     m.charge(84 + 84 + 84 + 112)
+    let value = countdown
     if state.to_i8() < 0x58 {
         let place_40 = at_a2.wrapping_add(0x40)
         let byte_40 = read_byte(mut m, place_40)
@@ -21,52 +18,36 @@ pub fn routine_4c8_eye_place_on_orbit(mut m: Machine) -> Exit needs { Game } fai
         let timer_limit = read_byte(mut m, object_slot.TIMER_LIMIT.of(at_a1))
         let new_byte = byte_40.wrapping_add(timer_limit)
         write_byte(mut m, object_slot.COUNTDOWN.of(object), new_byte)
-        m.cpu.d[0].set_byte(new_byte)
-        m.flags_add(byte_40, timer_limit)
-        m.flags_move(new_byte)
         m.charge(56 + 84 + 84 + 84 + 70)
+        value = new_byte
     } else {
-        m.flags_cmp(state, 0x58)
         m.charge(70)
     }
     m.charge(140)
-    m.call(code.SINE_COSINE_PAIR, 0x03A40A)?
-    let object = m.cpu.a[0].long()
+    let (cosine, sine) = call.sine_cosine_pair(mut m, value)?
     let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
-    let left_in_d1 = m.cpu.d[1].word()
     let multiply_clocks = 7 * muls_extra_cycles(timer_limit)
-    let product = (left_in_d1.to_i16().to_i32() * timer_limit.to_i16().to_i32()).to_u32()
-    m.cpu.d[1].set_long(product)
-    m.flags_move(product)
+    let product = (cosine.to_i16().to_i32() * timer_limit.to_i16().to_i32()).to_u32()
     m.charge(322 + multiply_clocks)
     m.sync(0x03A40E)?
     let timer_limit = object_slot.TIMER_LIMIT.read(mut m, object)
-    let left_in_d2 = m.cpu.d[2].word()
     let multiply_clocks = 7 * muls_extra_cycles(timer_limit)
-    let product_2 = (left_in_d2.to_i16().to_i32() * timer_limit.to_i16().to_i32()).to_u32()
+    let product_2 = (sine.to_i16().to_i32() * timer_limit.to_i16().to_i32()).to_u32()
     let swapped = product << 16 | product >> 16
     let swapped_2 = product_2 << 16 | product_2 >> 16
     let scaled_swapped = swapped.to_u16() << 1
-    m.cpu.d[1].set_long(swapped)
     let wide_swapped = swapped_2.to_u16()
     let scaled_swapped_2 = wide_swapped << 1
-    m.cpu.d[2].set_long(swapped_2)
     let state = level_object.STATE.read(mut m, object)
-    m.flags_add(wide_swapped, wide_swapped)
-    m.flags_cmp(state, 0x58)
-    m.cpu.d[1].set_word(scaled_swapped)
-    m.cpu.d[2].set_word(scaled_swapped_2)
     m.charge(322 + multiply_clocks + 28 + 28 + 28 + 28 + 112)
     if state.to_i8() < 0x58 {
         object_slot.VELOCITY_X.write(mut m, object, scaled_swapped)
         object_slot.VELOCITY_Y.write(mut m, object, scaled_swapped_2)
-        m.flags_move(scaled_swapped_2)
         m.charge(56 + 84 + 84)
     } else {
         m.charge(70)
     }
     m.sync(0x03A42A)?
-    let at_a2 = m.cpu.a[2].long()
     let place_20 = at_a2.wrapping_add(0x20)
     let word_20 = read_word(mut m, place_20)
     let new_swapped = scaled_swapped.wrapping_add(word_20)
@@ -76,19 +57,13 @@ pub fn routine_4c8_eye_place_on_orbit(mut m: Machine) -> Exit needs { Game } fai
     level_object.X.write(mut m, object, new_swapped)
     level_object.Y.write(mut m, object, new_swapped_2)
     let substate = level_object.SUBSTATE.read(mut m, object)
-    m.flags_add(scaled_swapped_2, word_24)
-    m.flags_move(substate)
-    m.cpu.d[1].set_word(new_swapped)
-    m.cpu.d[2].set_word(new_swapped_2)
     m.charge(84 + 84 + 84 + 84 + 84)
     if substate == 0 {
         m.charge(70 + 112)
-        return m.rts()
+        return (swapped & 0xFFFF_0000 | new_swapped.to_u32(), swapped_2 & 0xFFFF_0000 | new_swapped_2.to_u32(), at_a2)
     }
     let countdown = read_byte(mut m, object_slot.COUNTDOWN.of(object))
     sound_state_layout.BEND_VALUE.write(mut m, SOUND_STATE, countdown)
-    m.cpu.d[0].set_byte(countdown)
-    m.flags_move(countdown)
     m.charge(84 + 84 + 112 + 112)
-    m.rts()
+    (swapped & 0xFFFF_0000 | new_swapped.to_u32(), swapped_2 & 0xFFFF_0000 | new_swapped_2.to_u32(), at_a2)
 }

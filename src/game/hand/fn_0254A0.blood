@@ -2,25 +2,22 @@ namespace game
 
 priv const SCRIPT_0254A0: u32 = 0x1F5E5E
 
-pub fn routine_510_substate_08_defeat_launch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_510_substate_08_defeat_launch(mut m: Machine, object: u32)
+    -> (u32, u16) needs { Game } fails { Dropped } {
     m.sync(0x0254A0)?
 
-    m.cpu.d[0].set_byte(0x62)
-    m.flags_move(0x62u8)
     m.charge(70 + 56 + 140)
-    m.call(code.SOUND_COMMAND_PUSH, 0x025530)?
-    level_object.SUBSTATE.write(mut m, m.cpu.a[0].long(), 0x0C)
-    m.flags_move(0x0Cu8)
+    call.sound_command_push(mut m, 0x62)?
+    level_object.SUBSTATE.write(mut m, object, 0x0C)
     m.charge(112 + 140)
-    m.call(code.OBJECT_LAUNCH_AWAY_FROM_PLAYER, 0x02553C)?
-    let object = m.cpu.a[0].long()
+    let result = call.object_launch_away_from_player(mut m, object)?
     object_slot.SCRIPT.write(mut m, object, SCRIPT_0254A0)
     object_slot.TILE_BASE.write(mut m, object, 0x45ED)
     object_slot.ANIMATION.write(mut m, object, 0)
     object_slot.FRAME_INDEX.write(mut m, object, 0)
     object_slot.FRAME.write(mut m, object, 1)
     object_slot.DELAY_FRAMES.write(mut m, object, 0xB4)
-    m.flags_move(0xB4u16)
     m.charge(168 + 112 + 112 + 112 + 112 + 112 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025562)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, result)
 }

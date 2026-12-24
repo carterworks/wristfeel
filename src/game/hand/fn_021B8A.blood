@@ -2,13 +2,12 @@ namespace game
 
 priv const ANIMATIONS_021B8A: u32 = 0x021EBE
 
-pub fn routine_40c_state_08_play_animation_0(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_40c_state_08_play_animation_0(mut m: Machine, given_d0: u32, object: u32)
+    needs { Game } fails { Dropped } {
     m.sync(0x021B8A)?
 
-    let object = m.cpu.a[0].long()
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state | 0x80)
-    m.cpu.z.set(state & 0x80 == 0)
     m.charge(70 + 140)
     if state & 0x80 == 0 {
         let flags = object_slot.FLAGS.read(mut m, object)
@@ -17,23 +16,19 @@ pub fn routine_40c_state_08_play_animation_0(mut m: Machine) -> Exit needs { Gam
         object_slot.FLAGS.write(mut m, object, flags & 0xFB)
         object_slot.ANIMATION.write(mut m, object, 0)
         write_word(mut m, object_slot.FRAME_TIMER.of(object), 1)
-        m.flags_move(1u16)
         m.charge(56 + 140 + 140 + 112 + 112)
     } else {
         m.charge(70)
     }
     m.sync(0x021CE2)?
     let flags = object_slot.FLAGS.read(mut m, object)
-    m.cpu.z.set(flags & 4 == 0)
     m.charge(112)
     if flags & 4 == 0 {
-        m.cpu.a[1].set_long(ANIMATIONS_021B8A)
         m.charge(70 + 84 + 84)
-        return m.jump(code.OBJECT_ANIM_UPDATE, 0x021CF6)
+        let _ = call.object_anim_update(mut m, given_d0, object, ANIMATIONS_021B8A)?
+        return
     }
     level_object.STATE.write(mut m, object, 5)
-    m.cpu.a[1].set_long(ANIMATIONS_021B8A)
-    m.flags_move(5u8)
     m.charge(56 + 112 + 84 + 84)
-    m.jump(code.OBJECT_ANIM_UPDATE, 0x021CF6)
+    let _ = call.object_anim_update(mut m, given_d0, object, ANIMATIONS_021B8A)?
 }

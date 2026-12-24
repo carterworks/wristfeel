@@ -1,8 +1,8 @@
 namespace game
 
-pub fn sprite_dispatch_slot_0_no_op(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn sprite_dispatch_slot_0_no_op(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x012062)?
 
     m.charge(70)
-    m.jump(code.SPRITE_DISPATCH_SLOT_9_NO_OP, 0x012062)
+    call.sprite_dispatch_slot_9_no_op(mut m)?
 }

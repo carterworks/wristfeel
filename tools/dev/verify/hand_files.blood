@@ -1,6 +1,7 @@
 /// The hand-written files of the game. Where two functions reach the same address, all that follows is the same, so
 /// code they share always runs to their end. It is written once: as another function of the game, or in a file
-/// `tail_ADDRESS.blood` of its own, and those that share it end with `return NAME(mut m)?`.
+/// `tail_ADDRESS.blood` of its own, and those that share it end with `return NAME(mut m)?`, with the values that it takes
+/// when they take and give values.
 namespace dev.verify
 
 const HAND_WRITTEN: str = "src/game/hand"
@@ -50,7 +51,8 @@ priv fn tails_in(text: str, places: Map<str, u64>) -> Vec<u64> {
     let found: Vec<u64> = []
     let tokens = blood_tokens(text)
     for at in 1..tokens.len() {
-        if !reads(tokens, at + 1, "( mut m ) ?") || tokens[at - 1].text is "." | "fn" { continue }
+        if !reads(tokens, at + 1, "( mut m") || tokens[at - 1].text is "." | "fn" { continue }
+        if !reads(tokens, closing(tokens, at + 1) ?? at, ") ?") { continue }
         if places.lookup(tokens[at].text) is .Some(tail) { found.push(tail) }
     }
     found.sort_unstable()
@@ -71,12 +73,6 @@ pub fn HandFiles.read() -> HandFiles needs { std.sys.Fs } fails { dev.Failure } 
         all.push(HandFile { address, is_function, text, name })
     }
     HandFiles.new(move all)
-}
-
-pub fn HandFiles.names(files: HandFiles) -> Set<str> {
-    let names: Set<str> = []
-    for file in files.all { names.insert(file.name.clone()) }
-    names
 }
 
 /// The files that make up the function at `entry`: its own first, then those of the code it shares.
@@ -137,10 +133,10 @@ pub fn HandFiles.unused(files: HandFiles) -> Vec<str> {
 test "a function is made of its own file and the shared code it ends in" {
     let written: [(i64, bool, str, str); 6] = [
         (0x10, true, "first", "return shared(mut m)?"),
-        (0x20, true, "second", "if low == 0 { return last(mut m)? }\n    shared(mut m)?"),
+        (0x20, true, "second", "if low == 0 { return last(mut m, (low))? }\n    shared(mut m)?"),
         (0x30, false, "shared", "last(mut m)?"),
         (0x40, true, "last", "m.rts()"),
-        (0x50, false, "unused", "helper(mut m)\n    m.rts()"),
+        (0x50, false, "unused", "helper(mut m)?\n    m.last(mut m)\n    m.rts()"),
         (0x60, true, "circle", "circle(mut m)?"),
     ]
     let all: Vec<HandFile> = []

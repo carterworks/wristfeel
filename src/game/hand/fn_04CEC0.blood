@@ -2,18 +2,15 @@ namespace game
 
 priv const SCRIPT_04CEC0: u32 = 0x1FB908
 
-pub fn routine_1c8_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_1c8_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x04CEC0)?
 
-    let object = m.cpu.a[0].long()
     level_object.STATE.write(mut m, object, 4)
     object_slot.SCRIPT.write(mut m, object, SCRIPT_04CEC0)
     object_slot.TERRAIN_OFFSET.write(mut m, object, 1)
     object_slot.FRAME.write(mut m, object, 0)
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags & 0xFD)
-    m.flags_move(0u8)
-    m.cpu.z.set(flags & 2 == 0)
     m.charge(112 + 168 + 112 + 112 + 140)
     m.sync(0x04CEE0)?
     let tile_base = object_slot.TILE_BASE.read(mut m, object)
@@ -23,8 +20,5 @@ pub fn routine_1c8_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     object_slot.LAYER.write(mut m, object, 4)
     let y = level_object.Y.read(mut m, object)
     object_slot.DELAY_FRAMES.write(mut m, object, y)
-    m.flags_add(tile_base, 0)
-    m.flags_move(y)
     m.charge(140 + 140 + 112 + 140 + 112)
-    m.rts()
 }

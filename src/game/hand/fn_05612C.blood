@@ -1,26 +1,19 @@
 namespace game
 
-pub fn scene_install_interrupt_handlers(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_install_interrupt_handlers(mut m: Machine) -> (u32, u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x05612C)?
 
     let choice_offset = (SCENE_ID.read(mut m).to_u16() * 2).to_u32()
-    m.cpu.d[0].set_long(choice_offset)
     let choice = SCENE_INTERRUPT_CHOICE_TABLE + choice_offset
-    m.cpu.a[2].set_long(choice)
 
     let hint_offset = scene_interrupt_choice.HINT_OFFSET.read(mut m, choice)
     let long = read_long(mut m, SCENE_HINT_HANDLER_TABLE + hint_offset.to_u32())
     hint_trampoline_layout.TARGET.write(mut m, HINT_TRAMPOLINE, long)
 
     let vint_offset = scene_interrupt_choice.VINT_OFFSET.read(mut m, choice).to_u32()
-    m.cpu.d[1].set_long(vint_offset)
     let callback = read_long(mut m, SCENE_VINT_CALLBACK_TABLE + vint_offset)
     VINT_FRAME_CALLBACK.write(mut m, callback)
 
-    m.flags_move(callback)
-    // X comes from add.w d0,d0 on a byte, which never carries.
-    m.cpu.x.set(false)
-
     m.charge(28 + 84 + 28 + 84 + 28 + 84 + 210 + 84 + 210 + 112)
-    m.rts()
+    (choice_offset, vint_offset, choice)
 }

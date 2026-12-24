@@ -1,26 +1,23 @@
 namespace game
 
-pub fn routine_580_state_08_drop(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_580_state_08_drop(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x03EEE8)?
 
-    let object = m.cpu.a[0].long()
     PAD_OVERRIDE_FLAG.write(mut m, 1)
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags ^ 2)
     let y = level_object.Y.read(mut m, object)
     level_object.Y.write(mut m, object, y.wrapping_add(8))
     let y_2 = level_object.Y.read(mut m, object)
-    m.flags_add(y, 8)
-    m.flags_cmp(y_2, 0x98)
     m.charge(70 + 112 + 140 + 112 + 112)
     if y_2.to_i16() < 0x98 {
         m.charge(70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03EF52)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return entry_offset
     }
     level_object.STATE.write(mut m, object, 0x0C)
     write_word(mut m, player_object_layout.STATE.of(PLAYER_OBJECT), 0x0908)
-    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
-    m.flags_move(0x0908u16)
     m.charge(56 + 112 + 56 + 112 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03EF52)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

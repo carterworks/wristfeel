@@ -1,10 +1,12 @@
 namespace game
 
-pub fn player_swim_reach_pose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_swim_reach_pose(mut m: Machine, player: u32, given_a2: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x01A802)?
 
     m.charge(126)
-    m.call(code.PLAYER_POSE_FROM_MOVE_ANGLE, 0x01A806)?
+    let (_, left_d1) = call.player_pose_from_move_angle(mut m, player)?
     m.charge(84)
-    m.jump(code.PALETTE_FADE_UPDATE, 0x01A806)
+    let (_, left_d1, left_a2) = call.palette_fade_update(mut m, left_d1, player, given_a2)?
+    (left_d1, left_a2)
 }

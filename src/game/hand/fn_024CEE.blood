@@ -1,8 +1,8 @@
 namespace game
 
-pub fn routine_4c_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_4c_state_00_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x024CEE)?
 
     m.charge(70)
-    m.jump(code.ROUTINE_4C_INIT, 0x024CEE)
+    call.routine_4c_init(mut m, object)?
 }

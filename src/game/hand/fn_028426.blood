@@ -2,10 +2,10 @@ namespace game
 
 priv const ANIMATIONS_028426: u32 = 0x02928E
 
-pub fn routine_478_subphase_0c_shoot_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_478_subphase_0c_shoot_start(mut m: Machine, given_d0: u32, object: u32)
+    needs { Game } fails { Dropped } {
     m.sync(0x028426)?
 
-    let object = m.cpu.a[0].long()
     object_slot.BLINK_MASK.write(mut m, object, 0)
     let subphase = level_object.SUBPHASE.read(mut m, object)
     level_object.SUBPHASE.write(mut m, object, subphase.wrapping_add(4))
@@ -16,21 +16,16 @@ pub fn routine_478_subphase_0c_shoot_start(mut m: Machine) -> Exit needs { Game 
     let flags = object_slot.FLAGS.read(mut m, object)
     m.charge(70 + 112 + 112 + 112 + 140 + 168 + 112)
     if flags & 4 == 0 {
-        m.flags_add(subphase, 4)
-        m.flags_move(0u32)
-        m.cpu.z.set(flags & 4 == 0)
         m.charge(70)
         m.sync(0x0284FE)?
-        m.cpu.a[1].set_long(ANIMATIONS_028426)
         m.charge(84 + 84)
-        return m.jump(code.OBJECT_ANIM_UPDATE, 0x028504)
+        let _ = call.object_anim_update(mut m, given_d0, object, ANIMATIONS_028426)?
+        return
     }
     let subphase = level_object.SUBPHASE.read(mut m, object)
     level_object.SUBPHASE.write(mut m, object, subphase.wrapping_add(4))
-    m.flags_add(subphase, 4)
     m.charge(56 + 112)
     m.sync(0x0284FE)?
-    m.cpu.a[1].set_long(ANIMATIONS_028426)
     m.charge(84 + 84)
-    m.jump(code.OBJECT_ANIM_UPDATE, 0x028504)
+    let _ = call.object_anim_update(mut m, given_d0, object, ANIMATIONS_028426)?
 }
