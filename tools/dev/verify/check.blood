@@ -106,7 +106,7 @@ priv fn Checker.prepare(checker: Checker, entry: i64) -> Subject needs { std.sys
         checker.request.seed,
     )?
     dev.system.write_text(checker.case_file(entry), std.json.encode(case))?
-    Subject { entry, name, files, translated: rules.translated }
+    Subject { entry, name, files, translated: rules.translated, impossible: impossible_in(case) }
 }
 
 priv fn Checker.case_file(checker: Checker, entry: i64) -> str {
@@ -197,9 +197,12 @@ priv fn Checker.compare_all(
         try checker.compare(subjects[subject].entry, group, BUILDS[index % BUILDS.len()])
     }
     compared.reverse()
-    for Subject { entry, .. } in subjects {
+    for Subject { entry, impossible, .. } in subjects {
         let .Some(first) = compared.try_pop() else { break }
         let .Some(second) = compared.try_pop() else { break }
-        done.insert(entry, if second is .Err(_) && first is .Ok(_) { second } else { first })
+        done.insert(entry, match if second is .Err(_) && first is .Ok(_) { second } else { first } {
+            .Ok(compared) => .Ok(Compared { impossible: impossible.clone(), ..compared }),
+            .Err(failure) => .Err(failure),
+        })
     }
 }

@@ -10,6 +10,25 @@ pub struct Compared {
     details: str
     /// The instructions where something that a run can do was not done, or too rarely.
     gaps: Set<i64>
+    /// Those where some way on is proven or declared impossible for this function. It says nothing of that way.
+    impossible: Set<i64>
+}
+
+priv fn Compared.covers(compared: Compared, address: i64) -> bool {
+    !compared.gaps.contains(address) && !compared.impossible.contains(address)
+}
+
+/// The instructions where a run of this function cannot do all that the code allows.
+pub fn impossible_in(case: compare.Case) -> Set<i64> {
+    let found: Set<i64> = []
+    for insn in case.insns { if insn.is_dead { found.insert(insn.address.to_i64()) } }
+    for edge in case.edges { if edge.is_dead { found.insert(edge.from.to_i64()) } }
+    for jump in case.jump_targets { if jump.is_dead { found.insert(jump.site.to_i64()) } }
+    for divide in case.divides { if divide.never_by_zero { found.insert(divide.site.to_i64()) } }
+    for one in case.loops {
+        if !one.impossible.is_empty() || found.contains(one.back.to_i64()) { found.insert(one.head.to_i64()) }
+    }
+    found
 }
 
 /// The files of the function at `entry` that have the instruction at `address`.
@@ -51,7 +70,7 @@ priv fn covering(
 ) -> Option<i64> {
     for other in sharers_of(checker, entry, address) {
         let .Some(.Ok(compared)) = done.get_view(other) else { continue }
-        if !compared.gaps.contains(address) { return .Some(other) }
+        if compared.covers(address) { return .Some(other) }
     }
     .None
 }
@@ -99,4 +118,32 @@ pub fn Checker.judged(
             .Ok("shared code covered by $names")
         }
     }
+}
+
+test "a function covers no instruction where some way on is impossible for it" {
+    let case = compare.Case {
+        entry: 0x10,
+        insns: [],
+        edges: [
+            compare.Edge { from: 0x10, to: 0x50, is_dead: false, is_declared: false },
+            compare.Edge { from: 0x20, to: 0x50, is_dead: true, is_declared: false },
+        ],
+        loops: [compare.Loop { head: 0x30, back: 0x38, impossible: [.Zero] }],
+        exits: [],
+        jump_targets: [compare.JumpTarget { site: 0x40, target: 0x50, is_dead: true }],
+        passed_tables: [],
+        passed_ports: [],
+        sets_status: false,
+        divides: [compare.Divide { site: 0x44, register: .None, never_by_zero: true }],
+        counters: [],
+        pool: [],
+        by_hand: compare.ByHand {},
+        counted: [],
+        paired: [],
+        variants: 1,
+    }
+    let gaps: Set<i64> = [0x48]
+    let compared = Compared { covered: "", details: "", gaps, impossible: impossible_in(case) }
+    assert compared.covers(0x10)
+    for address in [0x20i64, 0x30, 0x40, 0x44, 0x48] { assert !compared.covers(address) }
 }

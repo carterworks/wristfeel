@@ -88,6 +88,8 @@ pub struct Subject {
     files: Vec<HandFile>
     /// The original in C.
     translated: str
+    /// Where a run cannot do all that the code allows.
+    impossible: Set<i64>
 }
 
 /// Functions that one program compares, from one place in the list up to another; or why there is no program.
@@ -265,7 +267,7 @@ priv fn judge(output: std.sys.Output) -> Compared fails { dev.Failure } {
         for gap in field(result, "gaps").split(",") {
             gaps.insert(translator.parse_hex(gap) catch { error => fail failed(move error) })
         }
-        return Compared { covered: "", details, gaps }
+        return Compared { covered: "", details, gaps, impossible: [] }
     }
     if !(output.status is .Code(0)) || field(result, "status") != "PASS" {
         fail dev.Failure { message: "${field(result, "reason")}\n$details" }
@@ -275,7 +277,7 @@ priv fn judge(output: std.sys.Output) -> Compared fails { dev.Failure } {
     let covered = "coverage=$insns edges=$edges rarest_edge=${field(result, "rarest_edge")}"
     let declared = field(result, "declared")
     let covered = "$covered${if declared == "0" { "" } else { " declared_impossible=$declared" }}"
-    Compared { covered: "states=${field(result, "valid")} $covered", details, gaps: [] }
+    Compared { covered: "states=${field(result, "valid")} $covered", details, gaps: [], impossible: [] }
 }
 
 priv fn field(line: str, name: str) -> str {

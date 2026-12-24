@@ -33,12 +33,13 @@ pub fn long_wait(original: Run) -> Option<Difference> {
     for index in 1..count {
         // The callee's own sync points are between these two.
         if original.syncs[index].kind == IS_RETURN { continue }
-        // Their time is that of the instruction's start; an access may then take long.
-        if original.syncs[index].kind == IS_INTERRUPT || original.syncs[index - 1].kind is IS_PORT | IS_STATUS | IS_INTERRUPT {
-            continue
-        }
+        // Its time is that of the start of the instruction that lets it in, which is the moment before.
+        if original.syncs[index].kind == IS_INTERRUPT { continue }
         let clocks = original.syncs[index].cpu.cycles - original.syncs[index - 1].cpu.cycles
-        let found = wait(original.syncs[index - 1].pc, original.syncs[index].pc, clocks)
+        let is_slow = original.syncs[index - 1].kind == IS_PORT && clocks >= CLOCKS_FOR_ACCESS
+        let found = wait(
+            original.syncs[index - 1].pc, original.syncs[index].pc, if is_slow { clocks - CLOCKS_FOR_ACCESS } else { clocks },
+        )
         if found is .Some(_) { return found }
     }
     // Nothing follows a divide by zero, where the game ends.

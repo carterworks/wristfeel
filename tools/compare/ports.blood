@@ -10,7 +10,7 @@ priv const RESULTS_AT: u32 = 0x1_0000 | RAM_SIZE.to_u32() - 2 * PORT_RESULTS
 /// Drawn at once, because RAM is made in lines of so many words.
 priv const DRAWN: u32 = 32
 /// What the sound board takes for an access.
-priv const CLOCKS_FOR_ACCESS: i64 = 7
+pub const CLOCKS_FOR_ACCESS: i64 = 7
 
 @inline
 pub fn is_port(address: u32) -> bool { address & 0xFF_FFFF >= FIRST_PORT && address & 0xFF_FFFF <= LAST_PORT }
