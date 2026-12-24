@@ -2,23 +2,17 @@ namespace game
 
 priv const ANIMATIONS_04A692: u32 = 0x04ABD4
 
-pub fn routine_244_close(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    object_slot.ANIMATION.write(mut m, m.cpu.a[0].long(), 2)
-    m.cpu.a[1].set_long(ANIMATIONS_04A692)
-    m.flags_move(2u16)
+pub fn routine_244_close(mut m: Machine, given_d0: u32, object: u32) needs { Game } fails { Dropped } {
+    object_slot.ANIMATION.write(mut m, object, 2)
     m.charge(112 + 84 + 140)
-    m.call(code.OBJECT_ANIM_UPDATE, 0x04A6A4)?
-    let object = m.cpu.a[0].long()
+    let _ = call.object_anim_update(mut m, given_d0, object, ANIMATIONS_04A692)?
     let flags = object_slot.FLAGS.read(mut m, object)
-    m.cpu.z.set(flags & 4 == 0)
     m.charge(112)
     if flags & 4 == 0 {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     object_slot.FRAME.write(mut m, object, 0)
     level_object.STATE.write(mut m, object, 0x18)
-    m.flags_move(0x18u8)
     m.charge(56 + 112 + 112 + 112)
-    m.rts()
 }

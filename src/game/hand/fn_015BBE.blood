@@ -1,8 +1,9 @@
 namespace game
 
-pub fn player_floor_push_tile_dispatch_slot_0c_clear_launch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_floor_push_tile_dispatch_slot_0c_clear_launch(mut m: Machine, player: u32)
+    needs { Game } fails { Dropped } {
     m.sync(0x015BBE)?
 
     m.charge(70)
-    player_floor_push_tile_dispatch_clear_launch(mut m)?
+    player_floor_push_tile_dispatch_clear_launch(mut m, player)?
 }

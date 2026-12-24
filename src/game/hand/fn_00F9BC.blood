@@ -1,9 +1,8 @@
 namespace game
 
-pub fn routine_650_state_04_blink_until_told(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_650_state_04_blink_until_told(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x00F9BC)?
 
-    let object = m.cpu.a[0].long()
     let level_flags = read_byte(mut m, LEVEL_FLAGS.address)
     m.charge(70 + 112)
     if level_flags & 2 != 0 {
@@ -11,22 +10,21 @@ pub fn routine_650_state_04_blink_until_told(mut m: Machine) -> Exit needs { Gam
         object_slot.FLAGS.write(mut m, object, flags & 0xFD)
         let state = level_object.STATE.read(mut m, object)
         level_object.STATE.write(mut m, object, state.wrapping_add(4))
-        m.flags_add(state, 4)
         m.charge(70 + 140 + 112 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x00FAAC)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return entry_offset
     }
     let frame_counter = FRAME_COUNTER.read(mut m)
     let new_frame_counter = frame_counter & 0x0F
-    m.flags_move(new_frame_counter)
-    m.cpu.d[0].set_word(new_frame_counter)
     m.charge(56 + 84 + 56)
     if new_frame_counter != 0 {
         m.charge(70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x00FA9C)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return entry_offset
     }
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags ^ 2)
-    m.cpu.z.set(flags & 2 == 0)
     m.charge(56 + 140 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x00FA9C)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

@@ -1,8 +1,8 @@
 namespace game
 
-pub fn routine_3ac_state_00_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_3ac_state_00_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x050388)?
 
     m.charge(70)
-    routine_3ac_init(mut m)?
+    routine_3ac_init(mut m, object)?
 }

@@ -1,26 +1,22 @@
 namespace game
 
-pub fn ground_speed_decay(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn ground_speed_decay(mut m: Machine, given_d1: u32, player: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x01B596)?
 
-    let player = m.cpu.a[0].long()
     let ground_speed_decay_blocked = GROUND_SPEED_DECAY_BLOCKED.read(mut m)
-    m.flags_move(ground_speed_decay_blocked)
     m.charge(112)
     if ground_speed_decay_blocked != 0 {
         m.charge(56 + 112)
-        return m.rts()
+        return given_d1
     }
     let level_frozen = LEVEL_FROZEN.read(mut m)
-    m.flags_move(level_frozen)
     m.charge(70 + 112)
     if level_frozen != 0 {
         let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
-        m.flags_cmp(ground_speed, 0x0800)
         m.charge(56 + 112)
         if ground_speed <= 0x0800 {
             m.charge(56 + 112)
-            return m.rts()
+            return given_d1
         }
         m.charge(70)
     } else {
@@ -42,8 +38,7 @@ pub fn ground_speed_decay(mut m: Machine) -> Exit needs { Game } fails { Dropped
     let listed_ground_speed_decay = read_word(mut m, entry)
     let ground_speed = player_object_layout.GROUND_SPEED.read(mut m, player)
     player_object_layout.GROUND_SPEED.write(mut m, player, ground_speed.wrapping_sub(listed_ground_speed_decay))
-    m.cpu.d[1].set_long(listed_ground_speed_decay.to_u32())
-    m.flags_sub(ground_speed, listed_ground_speed_decay)
+    let value = listed_ground_speed_decay.to_u32()
     m.charge(28 + 84 + 42 + 42 + 28 + 98 + 112 + 112)
-    m.rts()
+    value
 }

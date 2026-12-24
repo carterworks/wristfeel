@@ -2,10 +2,9 @@ namespace game
 
 priv const SCRIPT_031398: u32 = 0x1F6778
 
-pub fn routine_45c_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_45c_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x031398)?
 
-    let object = m.cpu.a[0].long()
     object_slot.SCRIPT.write(mut m, object, SCRIPT_031398)
     object_slot.TILE_BASE.write(mut m, object, 0x64B4)
     object_slot.LAYER.write(mut m, object, 4)
@@ -13,17 +12,13 @@ pub fn routine_45c_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     object_slot.FLAGS.write(mut m, object, flags | 0x40)
     object_slot.FRAME.write(mut m, object, 1)
     level_object.STATE.write(mut m, object, 4)
-    m.flags_move(4u8)
     m.charge(168 + 112 + 112 + 140 + 112 + 112 + 140)
-    m.call(code.OBJECT_STOP_MOTION, 0x0313C4)?
-    let object = m.cpu.a[0].long()
+    call.object_stop_motion(mut m, object)?
     object_slot.VELOCITY_Y.write(mut m, object, 0xFF00)
     let x = level_object.X.read(mut m, object)
     level_object.X.write(mut m, object, x.wrapping_sub(0x30))
     let camera_y = read_word(mut m, CAMERA_Y.address)
     level_object.Y.write(mut m, object, camera_y)
-    m.flags_sub(x, 0x30)
-    m.flags_move(camera_y)
     m.charge(112 + 140 + 140)
     m.sync(0x0313D6)?
     object_slot.STEP_OFFSET.write(mut m, object, 0x11)
@@ -35,8 +30,5 @@ pub fn routine_45c_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     write_byte(mut m, object_slot.COUNTDOWN_RELOAD.of(at_a1), 0)
     let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
     object_slot.STATE_SCRATCH_B.write(mut m, object, state_scratch_b.wrapping_add(8))
-    m.cpu.a[1].set_long(at_a1)
-    m.flags_add(state_scratch_b, 8)
     m.charge(112 + 112 + 112 + 112 + 84 + 112 + 112 + 112)
-    m.rts()
 }

@@ -1,27 +1,23 @@
 namespace game
 
-pub fn routine_4cc_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_4cc_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x039582)?
 
-    let object = m.cpu.a[0].long()
     object_slot.ANIMATION.write(mut m, object, 2)
     object_slot.TILE_BASE.write(mut m, object, 0x03F8)
     write_word(mut m, object_slot.FRAME_TIMER.of(object), 1)
     let flags = object_slot.FLAGS.read(mut m, object)
-    m.cpu.d[0].set_word(0x18)
     m.charge(112 + 112 + 112 + 56 + 112)
     if flags & 0x80 == 0 {
         let x = level_object.X.read(mut m, object)
         level_object.X.write(mut m, object, x.wrapping_add(0x18))
-        m.flags_add(x, 0x18)
         m.charge(70 + 112 + 70)
-        return m.jump(code.ROUTINE_4B4_INIT_BODY, 0x0395A6)
+        call.routine_4b4_init_body(mut m, object)?
+        return
     }
-    let negative = negated(m.cpu.d[0].word())
+    let negative = negated(0x18u16)
     let x = level_object.X.read(mut m, object)
     level_object.X.write(mut m, object, x.wrapping_add(negative))
-    m.cpu.d[0].set_word(negative)
-    m.flags_add(x, negative)
     m.charge(56 + 28 + 112 + 70)
-    m.jump(code.ROUTINE_4B4_INIT_BODY, 0x0395A6)
+    call.routine_4b4_init_body(mut m, object)?
 }

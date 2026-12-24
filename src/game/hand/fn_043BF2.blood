@@ -7,10 +7,9 @@ priv const STATUS_SIGNALLED_BIT: u8 = 0x40
 priv const BOTH_SIGNALS_043BF2: u16 = 0x0101
 priv const SIGNALLED_SCORE_INDEX: u16 = 1
 
-pub fn object_load_signalled_script(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_load_signalled_script(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x043BF2)?
 
-    let object = m.cpu.a[0].long()
     object_slot.SCRIPT.write(mut m, object, SIGNALLED_OBJECT_SPRITE_SCRIPT)
     let tile_base = object_slot.TILE_BASE.read(mut m, object)
     let moved_tile_base = tile_base.wrapping_add(TILE_BASE_STEP_043BF2)
@@ -20,9 +19,6 @@ pub fn object_load_signalled_script(mut m: Machine) -> Exit needs { Game } fails
     object_slot.LAYER.write(mut m, object, SIGNALLED_LAYER)
     let frame = object_slot.FRAME.read(mut m, object)
     level_object.SUBSTATE.write(mut m, object, frame)
-    // X stays from the addi.w on the tile base; each move sets the rest.
-    m.flags_add(tile_base, TILE_BASE_STEP_043BF2)
-    m.flags_move(frame)
     m.charge(168 + 140 + 140 + 112 + 140)
 
     m.sync(0x043C12)?
@@ -32,7 +28,6 @@ pub fn object_load_signalled_script(mut m: Machine) -> Exit needs { Game } fails
     write_byte(mut m, object_slot.STATUS.of(object), status | STATUS_SIGNALLED_BIT)
     object_slot.SIGNAL_FLAGS.write(mut m, object, BOTH_SIGNALS_043BF2)
     state_timer_object.SCORE_INDEX.write(mut m, object, SIGNALLED_SCORE_INDEX)
-    m.flags_move(SIGNALLED_SCORE_INDEX)
     m.charge(112 + 112 + 140 + 112 + 112 + 84)
-    m.jump(code.OBJECT_STOP_MOTION, 0x043C30)
+    call.object_stop_motion(mut m, object)?
 }

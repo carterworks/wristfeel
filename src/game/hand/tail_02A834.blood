@@ -1,9 +1,8 @@
 namespace game
 
-pub fn routine_498_init_with_substate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    let object = m.cpu.a[0].long()
+pub fn routine_498_init_with_substate(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     let frame = object_slot.FRAME.read(mut m, object)
     level_object.SUBSTATE.write(mut m, object, frame)
     m.charge(140)
-    routine_498_init(mut m)?
+    routine_498_init(mut m, object)?
 }

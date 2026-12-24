@@ -1,8 +1,8 @@
 namespace game
 
-pub fn object_step_4_wait_for_animation(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_step_4_wait_for_animation(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x03768A)?
 
     m.charge(70)
-    object_next_step_after_animation(mut m)?
+    object_next_step_after_animation(mut m, object)?
 }

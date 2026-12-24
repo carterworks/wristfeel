@@ -1,8 +1,8 @@
 namespace game
 
-pub fn drift_velocity_x_80_or_200_slot_2(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn drift_velocity_x_80_or_200_slot_2(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x0462B4)?
 
     m.charge(70)
-    drift_velocity_x_80_or_200(mut m)?
+    drift_velocity_x_80_or_200(mut m, object)?
 }

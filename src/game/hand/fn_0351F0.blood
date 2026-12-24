@@ -1,17 +1,14 @@
 namespace game
 
-pub fn routine_4d8_pace_between_bounds(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_4d8_pace_between_bounds(mut m: Machine, object: u32) -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x0351F0)?
 
-    let object = m.cpu.a[0].long()
     object_slot.VELOCITY_Y.write(mut m, object, 0)
     object_slot.VELOCITY_X.write(mut m, object, 0xFE80)
     let is_pal = IS_PAL.read(mut m)
-    m.flags_move(is_pal)
     m.charge(112 + 112 + 84)
     if is_pal != 0 {
         object_slot.VELOCITY_X.write(mut m, object, 0xFE00)
-        m.flags_move(0xFE00u16)
         m.charge(56 + 112)
     } else {
         m.charge(70)
@@ -21,41 +18,36 @@ pub fn routine_4d8_pace_between_bounds(mut m: Machine) -> Exit needs { Game } fa
     if flags & 0x80 != 0 {
         let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
         object_slot.VELOCITY_X.write(mut m, object, negated(velocity_x))
-        m.flags_sub(0u16, velocity_x)
         m.charge(56 + 112)
     } else {
-        m.cpu.z.set(flags & 0x80 == 0)
         m.charge(70)
     }
     m.sync(0x035214)?
     let x = level_object.X.read(mut m, object)
     let velocity_x = object_slot.VELOCITY_X.read(mut m, object)
-    m.cpu.d[0].set_word(x)
     m.charge(84 + 84)
     if velocity_x.to_i16() >= 0 {
         let x_turn_above = routine_4e4_object.X_TURN_ABOVE.read(mut m, object)
-        m.flags_cmp(x, x_turn_above)
         m.charge(56 + 84)
         if x.to_i16() < x_turn_above.to_i16() {
             m.charge(70 + 84)
-            return m.jump(code.OBJECT_INTEGRATE_VELOCITY, 0x03523A)
+            let (velocity_x, velocity_y) = call.object_integrate_velocity(mut m, object)?
+            return (velocity_x, velocity_y)
         }
         m.charge(56 + 70)
     } else {
         let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
-        m.flags_cmp(x, delay_frames)
         m.charge(70 + 84)
         if x.to_i16() > delay_frames.to_i16() {
             m.charge(70 + 84)
-            return m.jump(code.OBJECT_INTEGRATE_VELOCITY, 0x03523A)
+            let (velocity_x, velocity_y) = call.object_integrate_velocity(mut m, object)?
+            return (velocity_x, velocity_y)
         }
         m.charge(56)
     }
     object_slot.VELOCITY_X.write(mut m, object, 0)
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags ^ 0x80)
-    m.flags_move(0u16)
-    m.cpu.z.set(flags & 0x80 == 0)
     m.charge(112 + 140 + 84)
-    m.jump(code.OBJECT_INTEGRATE_VELOCITY, 0x03523A)
+    call.object_integrate_velocity(mut m, object)?
 }

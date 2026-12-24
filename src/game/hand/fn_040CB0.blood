@@ -1,25 +1,24 @@
 namespace game
 
-pub fn routine_56c_state_24_blink(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_56c_state_24_blink(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x040CB0)?
 
-    let object = m.cpu.a[0].long()
     let frame = object_slot.FRAME.read(mut m, object)
     object_slot.FRAME.write(mut m, object, frame ^ 1)
     let delay_frames = object_slot.DELAY_FRAMES.read(mut m, object)
     let new_delay_frames = delay_frames.wrapping_sub(1)
     object_slot.DELAY_FRAMES.write(mut m, object, new_delay_frames)
-    m.flags_sub(delay_frames, 1)
     m.charge(70 + 140 + 112)
     if new_delay_frames != 0 {
         m.charge(70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x040FC0)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return entry_offset
     }
     level_object.STATE.write(mut m, object, 0x28)
     object_slot.FRAME.write(mut m, object, 0x15)
     object_slot.ANIMATION.write(mut m, object, 0)
     object_slot.FRAME_INDEX.write(mut m, object, 0)
-    m.flags_move(0u8)
     m.charge(56 + 112 + 112 + 112 + 112 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x040FC0)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

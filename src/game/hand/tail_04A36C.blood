@@ -1,13 +1,11 @@
 namespace game
 
-pub fn object_wait_to_leave(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    let object = m.cpu.a[0].long()
+pub fn object_wait_to_leave(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     let contact_countdown = level_object.CONTACT_COUNTDOWN.read(mut m, object)
     m.charge(84)
     if contact_countdown == 0 {
         let state = level_object.STATE.read(mut m, object)
         level_object.STATE.write(mut m, object, state.wrapping_add(4))
-        m.flags_add(state, 4)
         m.charge(56 + 112)
     } else {
         m.charge(70)
@@ -15,8 +13,7 @@ pub fn object_wait_to_leave(mut m: Machine) -> Exit needs { Game } fails { Dropp
     object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
     let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
     level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFE)
-    m.flags_move(0x0101u16)
-    m.cpu.z.set(touch_flags & 1 == 0)
     m.charge(112 + 140 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04A382)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

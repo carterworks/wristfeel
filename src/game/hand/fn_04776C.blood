@@ -2,17 +2,13 @@ namespace game
 
 priv const SCRIPT_04776C: u32 = 0x1FA9F0
 
-pub fn routine_3bc_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_3bc_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x04776C)?
 
-    let object = m.cpu.a[0].long()
     level_object.STATE.write(mut m, object, 4)
     object_slot.SCRIPT.write(mut m, object, SCRIPT_04776C)
     object_slot.TILE_BASE.write(mut m, object, 0x0318)
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags | 0x10)
-    m.flags_move(0x0318u16)
-    m.cpu.z.set(flags & 0x10 == 0)
     m.charge(112 + 168 + 112 + 140 + 112)
-    m.rts()
 }

@@ -1,24 +1,19 @@
 namespace game
 
-pub fn level_object_slot_32_wait_start(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_object_slot_32_wait_start(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x05B71E)?
 
-    let object = m.cpu.a[0].long()
     let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
     let new_blink_mask = blink_mask.wrapping_sub(1)
     object_slot.BLINK_MASK.write(mut m, object, new_blink_mask)
     m.charge(112)
     if new_blink_mask.to_i16() >= 0 {
-        m.flags_sub(blink_mask, 1)
         m.charge(56 + 112)
-        return m.rts()
+        return
     }
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state.wrapping_add(4))
     object_slot.TIMER_LIMIT.write(mut m, object, 0)
     object_slot.BLINK_MASK.write(mut m, object, 0)
-    m.flags_add(state, 4)
-    m.flags_move(0u16)
     m.charge(70 + 112 + 112 + 112 + 112)
-    m.rts()
 }

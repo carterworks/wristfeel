@@ -3,32 +3,28 @@ namespace game
 priv const EVERY_8_FRAMES_MASK_027B7C: u16 = 7
 priv const TRAIL_PAIRS: u8 = 4
 
-pub fn scene_3_player_trail_record(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_3_player_trail_record(mut m: Machine, given_a2: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x027B7C)?
 
     let phase = FRAME_COUNTER.read(mut m) & EVERY_8_FRAMES_MASK_027B7C
-    m.cpu.d[0].set_word(phase)
-    m.flags_move(phase)
     if phase != 0 {
         m.charge(84 + 56 + 70 + 112)
-        return m.rts()
+        return given_a2
     }
     m.charge(84 + 56 + 56)
 
     m.sync(0x027B86)?
     // movea.w and lea of absolute short addresses sign-extend them into the high byte.
-    m.cpu.a[1].set_long(short_address(SCENE_3_PLAYER_TRAIL))
-    m.cpu.a[2].set_long(short_address(PLAYER_OBJECT))
-    let pair = m.cpu.a[1].long()
+    let pair = short_address(SCENE_3_PLAYER_TRAIL)
+    let player = short_address(PLAYER_OBJECT)
     for _ in 1..TRAIL_PAIRS {
         write_long(mut m, pair, read_long(mut m, pair.wrapping_add(POSITION_PAIR_SIZE)))
         pair = pair.wrapping_add(POSITION_PAIR_SIZE)
     }
-    let x = player_object_layout.X.read(mut m, m.cpu.a[2].long())
+    let x = player_object_layout.X.read(mut m, player)
     position_pair.X.write(mut m, pair, x)
-    let player_y = player_object_layout.Y.read(mut m, m.cpu.a[2].long())
+    let player_y = player_object_layout.Y.read(mut m, player)
     position_pair.Y.write(mut m, pair, player_y)
-    m.flags_move(player_y)
     m.charge(56 + 56 + 168 + 196 + 196 + 140 + 140 + 112)
-    m.rts()
+    player
 }

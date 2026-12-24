@@ -2,22 +2,19 @@ namespace game
 
 priv const LIST_FOR_TILES_COPY_32_BYTES_011C02: u32 = 0x011C34
 
-pub fn player_area_6_load_tiles(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_area_6_load_tiles(mut m: Machine, given_a2: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x011C02)?
 
     let player_area_index = PLAYER_AREA_INDEX.read(mut m)
-    m.flags_cmp(player_area_index, 6)
     m.charge(112)
     if player_area_index != 6 {
         m.charge(70 + 112)
-        return m.rts()
+        return given_a2
     }
-    m.cpu.a[1].set_long(LIST_FOR_TILES_COPY_32_BYTES_011C02)
-    m.cpu.a[2].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x60))
+    let place = short_address(PALETTE_BUFFER).wrapping_add(0x60)
     m.charge(56 + 84 + 56 + 126)
-    m.call(code.TILES_COPY_32_BYTES, 0x011C18)?
-    m.cpu.a[1].set_long(LIST_FOR_TILES_COPY_32_BYTES_011C02)
-    m.cpu.a[2].set_long(short_address(PALETTE_SAVED_COPY).wrapping_add(0x60))
+    let _ = call.tiles_copy_32_bytes(mut m, LIST_FOR_TILES_COPY_32_BYTES_011C02, place)?
+    let place = short_address(PALETTE_SAVED_COPY).wrapping_add(0x60)
     m.charge(84 + 56)
-    m.jump(code.TILES_COPY_32_BYTES, 0x011C1E)
+    call.tiles_copy_32_bytes(mut m, LIST_FOR_TILES_COPY_32_BYTES_011C02, place)?
 }

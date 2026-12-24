@@ -1,12 +1,14 @@
 namespace game
 
-pub fn routine_518_slot_10_follow_parent_phase_4(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_518_slot_10_follow_parent_phase_4(mut m: Machine, object: u32, parent: u32)
+    -> (u32, u8) needs { Game } fails { Dropped } {
     m.sync(0x025CAC)?
 
     m.charge(70 + 126)
-    m.call(code.OBJECT_SLOT_COPY_MIRROR_FLAG, 0x025D0E)?
+    let result = call.object_slot_copy_mirror_flag(mut m, object, parent)?
     m.charge(126)
-    m.call(code.OBJECT_PLACE_ABOVE_PARENT_BY_PARENT_MIRROR, 0x025D12)?
+    call.object_place_above_parent_by_parent_mirror(mut m, object, parent)?
     m.charge(84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x025D12)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, result)
 }

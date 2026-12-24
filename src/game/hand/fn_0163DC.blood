@@ -1,10 +1,8 @@
 namespace game
 
-pub fn routine_24_enter_substate_7(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_24_enter_substate_7(mut m: Machine, player: u32) needs { Game } fails { Dropped } {
     m.sync(0x0163DC)?
 
-    player_object_layout.SUBSTATE.write(mut m, m.cpu.a[0].long(), 7)
-    m.flags_move(7u8)
+    player_object_layout.SUBSTATE.write(mut m, player, 7)
     m.charge(112 + 112)
-    m.rts()
 }

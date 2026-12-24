@@ -1,16 +1,15 @@
 namespace game
 
-pub fn player_tile_attribute_dispatch_slot_0c_slide_along_wall(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_tile_attribute_dispatch_slot_0c_slide_along_wall(mut m: Machine, player: u32)
+    -> (u32, u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x016424)?
 
-    let player = m.cpu.a[0].long()
     let move_angle = player_object_layout.MOVE_ANGLE.read(mut m, player)
     let status = player_object_layout.STATUS.read(mut m, player)
     player_object_layout.STATUS.write(mut m, player, status & 0xBF)
     let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
     player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xDF)
-    m.flags_move(move_angle)
-    m.cpu.d[1].set_long(move_angle.to_u32())
+    let value = move_angle.to_u32()
     m.charge(70 + 28 + 84 + 140 + 140 + 28)
     if move_angle.to_i8() >= 0 {
         let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
@@ -21,14 +20,11 @@ pub fn player_tile_attribute_dispatch_slot_0c_slide_along_wall(mut m: Machine) -
     }
     let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
     player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags & 0xFB)
-    m.cpu.z.set(motion_flags & 4 == 0)
     m.charge(140 + 126)
-    m.call(code.LEVEL_OBJECT_SLOTS_CLEAR_HANDLERS, 0x01655A)?
-    player_object_layout.STATE.write(mut m, m.cpu.a[0].long(), 0x11)
-    m.cpu.d[0].set_byte(0x23)
-    m.flags_move(0x23u8)
+    let (left_d0, left_d7) = call.level_object_slots_clear_handlers(mut m)?
+    player_object_layout.STATE.write(mut m, player, 0x11)
     m.charge(112 + 56 + 140)
-    m.call(code.SOUND_COMMAND_PUSH, 0x01656A)?
+    call.sound_command_push(mut m, 0x23)?
     m.charge(112)
-    m.rts()
+    (left_d0 & 0xFFFF_FF00 | 0x23, value, left_d7)
 }

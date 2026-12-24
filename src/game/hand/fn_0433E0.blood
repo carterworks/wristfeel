@@ -1,20 +1,17 @@
 namespace game
 
-pub fn routine_120_substate_08_move_up(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_120_substate_08_move_up(mut m: Machine, object: u32) -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x0433E0)?
 
     m.charge(70 + 126)
-    m.call(code.ROUTINE_120_RISE_TO_TOP, 0x04352A)?
-    let object = m.cpu.a[0].long()
+    let (left_d1, left_d2) = call.routine_120_rise_to_top(mut m, object)?
     let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
-    m.cpu.z.set(touch_flags & 2 == 0)
     m.charge(112)
     if touch_flags & 2 == 0 {
         m.charge(70 + 112)
-        return m.rts()
+        return (left_d1, left_d2)
     }
     level_object.STATE.write(mut m, object, 0x10)
-    m.flags_move(0x10u8)
     m.charge(56 + 112 + 112)
-    m.rts()
+    (left_d1, left_d2)
 }

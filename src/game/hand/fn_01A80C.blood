@@ -8,21 +8,16 @@ priv const FLIPPED_BIT: u8 = 0x80
 priv const UPSIDE_DOWN_BIT_01A80C: u8 = 0x40
 priv const FACING_LEFT_BIT: u8 = 0x01
 
-pub fn player_pose_from_move_angle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_pose_from_move_angle(mut m: Machine, player: u32) -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x01A80C)?
 
-    let player = m.cpu.a[0].long()
-    m.cpu.a[1].set_long(PLAYER_MOVE_ANGLE_POSE_TABLE)
     let angle = player_object_layout.MOVE_ANGLE.read(mut m, player).wrapping_add(HALF_DIRECTION_01A80C)
     let row_offset = (angle >> DIRECTION_SHIFT_01A80C).to_u32() * ROW_BYTES_01A80C
-    m.cpu.d[0].set_long(row_offset)
-    m.cpu.x.set(false)
-    let row = m.cpu.a[1].long().wrapping_add(row_offset)
+    let row = PLAYER_MOVE_ANGLE_POSE_TABLE.wrapping_add(row_offset)
     let animation_id = move_angle_pose_row.ANIMATION_ID.read(mut m, row)
     player_object_layout.ANIMATION_ID.write(mut m, player, animation_id.to_u16())
     let facing = move_angle_pose_row.FACING.read(mut m, row)
-    m.cpu.d[1].set_long(facing.to_u32())
-    m.flags_cmp(facing, KEEP_FACING)
+    let value = facing.to_u32()
     m.charge(84 + 28 + 84 + 56 + 112 + 28 + 28 + 28 + 98 + 84 + 98 + 56)
     if facing == KEEP_FACING {
         m.charge(70)
@@ -34,7 +29,6 @@ pub fn player_pose_from_move_angle(mut m: Machine) -> Exit needs { Game } fails 
         object_slot.FLAGS.write(mut m, player, new_flags)
         let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player) & ~FACING_LEFT_BIT
         player_object_layout.MOTION_FLAGS.write(mut m, player, motion_flags)
-        m.flags_move(facing)
         m.charge(140 + 140 + 28)
         if facing == 0 {
             m.charge(70)
@@ -43,7 +37,6 @@ pub fn player_pose_from_move_angle(mut m: Machine) -> Exit needs { Game } fails 
             object_slot.FLAGS.write(mut m, player, new_flags_2)
             let new_motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player) | FACING_LEFT_BIT
             player_object_layout.MOTION_FLAGS.write(mut m, player, new_motion_flags)
-            m.cpu.z.set(true)
             m.charge(56 + 140 + 140)
         }
     }
@@ -51,16 +44,13 @@ pub fn player_pose_from_move_angle(mut m: Machine) -> Exit needs { Game } fails 
     m.sync(0x01A852)?
     let flags = object_slot.FLAGS.read(mut m, player)
     object_slot.FLAGS.write(mut m, player, flags & ~UPSIDE_DOWN_BIT_01A80C)
-    let upside_down = move_angle_pose_row.UPSIDE_DOWN.read(mut m, m.cpu.a[1].long().wrapping_add(m.cpu.d[0].long()))
-    m.cpu.d[1].set_byte(upside_down)
-    m.flags_move(upside_down)
+    let upside_down = move_angle_pose_row.UPSIDE_DOWN.read(mut m, PLAYER_MOVE_ANGLE_POSE_TABLE.wrapping_add(row_offset))
     if upside_down == 0 {
         m.charge(140 + 98 + 70 + 112)
-        return m.rts()
+        return (row_offset, value & 0xFFFF_FF00 | upside_down.to_u32())
     }
     let new_flags_3 = object_slot.FLAGS.read(mut m, player) | UPSIDE_DOWN_BIT_01A80C
     object_slot.FLAGS.write(mut m, player, new_flags_3)
-    m.cpu.z.set(true)
     m.charge(140 + 98 + 56 + 140 + 112)
-    m.rts()
+    (row_offset, value & 0xFFFF_FF00 | upside_down.to_u32())
 }

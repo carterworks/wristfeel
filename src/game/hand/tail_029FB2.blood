@@ -1,21 +1,19 @@
 namespace game
 
-pub fn counted_group_object_flicker_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    let object = m.cpu.a[0].long()
+pub fn counted_group_object_flicker_in(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags ^ 2)
     let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
-    m.flags_cmp(blink_mask, 0x18)
     m.charge(140 + 112)
     if blink_mask.to_i16() < 0x18 {
         m.charge(70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x029FCC)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return entry_offset
     }
     level_object.STATE.write(mut m, object, 0x0C)
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags & 0xFD)
-    m.flags_move(0x0Cu8)
-    m.cpu.z.set(flags & 2 == 0)
     m.charge(56 + 112 + 140 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x029FCC)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

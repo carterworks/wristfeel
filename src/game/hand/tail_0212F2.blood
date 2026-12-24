@@ -1,7 +1,6 @@
 namespace game
 
-pub fn routine_450_swing_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    let object = m.cpu.a[0].long()
+pub fn routine_450_swing_down(mut m: Machine, object: u32) -> (u32, u32, u32) needs { Game } fails { Dropped } {
     let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
     m.charge(112)
     if blink_mask.to_i16() >= 0x10 {
@@ -14,11 +13,11 @@ pub fn routine_450_swing_down(mut m: Machine) -> Exit needs { Game } fails { Dro
             level_object.SUBPHASE.write(mut m, object, subphase.wrapping_add(4))
             let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
             object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x40))
-            m.flags_add(velocity_y, 0x40)
             m.charge(56 + 112 + 70 + 140 + 140)
-            m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x021328)?
+            let (velocity_x, velocity_y) = call.object_integrate_velocity(mut m, object)?
             m.charge(84)
-            return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x021328)
+            let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+            return (entry_offset, velocity_x, velocity_y)
         }
         m.charge(70)
     } else {
@@ -27,9 +26,9 @@ pub fn routine_450_swing_down(mut m: Machine) -> Exit needs { Game } fails { Dro
     }
     let velocity_y = object_slot.VELOCITY_Y.read(mut m, object)
     object_slot.VELOCITY_Y.write(mut m, object, velocity_y.wrapping_add(0x40))
-    m.flags_add(velocity_y, 0x40)
     m.charge(140 + 140)
-    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x021328)?
+    let (velocity_x, velocity_y) = call.object_integrate_velocity(mut m, object)?
     m.charge(84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x021328)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, velocity_x, velocity_y)
 }

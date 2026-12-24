@@ -4,10 +4,9 @@ priv const VELOCITY_X_BY_FRAME_COUNTER: u32 = 0x054088
 priv const VELOCITY_Y_BY_FRAME_COUNTER_054046: u32 = 0x054098
 priv const SCRIPT_054046: u32 = 0x1F9BD2
 
-pub fn routine_124_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_124_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x054046)?
 
-    let object = m.cpu.a[0].long()
     let frame_counter = FRAME_COUNTER.read(mut m)
     let new_frame_counter = frame_counter & 0x0E
     let entry = VELOCITY_X_BY_FRAME_COUNTER.wrapping_add(sign_extended(new_frame_counter))
@@ -18,8 +17,6 @@ pub fn routine_124_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     object_slot.VELOCITY_Y.write(mut m, object, listed)
     level_object.STATE.write(mut m, object, 4)
     object_slot.SCRIPT.write(mut m, object, SCRIPT_054046)
-    m.cpu.d[0].set_word(new_frame_counter)
-    m.flags_move(SCRIPT_054046)
     m.charge(84 + 56 + 154 + 154 + 112 + 168)
     m.sync(0x054068)?
     object_slot.FRAME.write(mut m, object, 0)
@@ -27,7 +24,5 @@ pub fn routine_124_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     object_slot.SIZE_A.write(mut m, object, 0x1010)
     object_slot.LAYER.write(mut m, object, 6)
     object_slot.BLINK_MASK.write(mut m, object, 0)
-    m.flags_move(0u16)
     m.charge(112 + 112 + 112 + 112 + 112 + 112)
-    m.rts()
 }

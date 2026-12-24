@@ -1,36 +1,29 @@
 namespace game
 
-pub fn player_terrain_hold_step(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    let player = m.cpu.a[0].long()
+pub fn player_terrain_hold_step(mut m: Machine, player: u32) needs { Game } fails { Dropped } {
     let terrain_hold_frames = player_object_layout.TERRAIN_HOLD_FRAMES.read(mut m, player)
     let new_terrain_hold_frames = terrain_hold_frames.wrapping_sub(1)
     player_object_layout.TERRAIN_HOLD_FRAMES.write(mut m, player, new_terrain_hold_frames)
-    m.flags_sub(terrain_hold_frames, 1)
     m.charge(112)
     if new_terrain_hold_frames != 0 {
         let terrain = player_object_layout.TERRAIN.read(mut m, player)
-        m.flags_move(terrain)
         m.charge(56 + 84)
         if terrain != 0 {
             m.charge(70 + 112)
-            return m.rts()
+            return
         }
         player_object_layout.TERRAIN.write(mut m, player, 5)
-        m.flags_move(5u8)
         m.charge(56 + 112 + 112)
-        return m.rts()
+        return
     }
     let status_bits = rotating_object.STATUS_BITS.read(mut m, player)
     rotating_object.STATUS_BITS.write(mut m, player, status_bits & 0xFE)
     let terrain = player_object_layout.TERRAIN.read(mut m, player)
-    m.flags_cmp(terrain, 5)
     m.charge(70 + 140 + 112)
     if terrain != 5 {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     player_object_layout.TERRAIN.write(mut m, player, 0)
-    m.flags_move(0u8)
     m.charge(56 + 112 + 112)
-    m.rts()
 }

@@ -1,8 +1,8 @@
 namespace game
 
-pub fn routine_6bc_state_00_draw(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_6bc_state_00_draw(mut m: Machine, given_a0: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x036FC2)?
 
     m.charge(70)
-    m.jump(code.ROUTINE_6BC_STATE_0C_DRAW, 0x036FC2)
+    call.routine_6bc_state_0c_draw(mut m, given_a0)?
 }

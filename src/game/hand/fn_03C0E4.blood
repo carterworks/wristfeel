@@ -1,8 +1,10 @@
 namespace game
 
-pub fn routine_5a4_substate_08_draw_list_add_jump_03c56a(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_5a4_substate_08_draw_list_add_jump_03c56a(mut m: Machine, given_a0: u32)
+    -> u32 needs { Game } fails { Dropped } {
     m.sync(0x03C0E4)?
 
     m.charge(70)
-    m.jump(code.OBJECT_DRAW_LIST_ADD_JUMP_03C56A, 0x03C0E4)
+    let (left_d0, _) = call.object_draw_list_add_jump_03c56a(mut m, given_a0)?
+    left_d0
 }

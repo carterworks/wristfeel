@@ -2,10 +2,9 @@ namespace game
 
 priv const SCRIPT_0430D0: u32 = 0x1F9BB0
 
-pub fn routine_260_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_260_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x0430D0)?
 
-    let object = m.cpu.a[0].long()
     object_slot.SCRIPT.write(mut m, object, SCRIPT_0430D0)
     object_slot.TILE_BASE.write(mut m, object, 0x044F)
     object_slot.LAYER.write(mut m, object, 4)
@@ -15,8 +14,6 @@ pub fn routine_260_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 4)
     let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
     level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
-    m.flags_move(4u8)
-    m.cpu.z.set(touch_flags & 0x40 == 0)
     m.charge(168 + 112 + 112 + 112 + 112 + 140 + 140 + 84)
-    m.jump(code.OBJECT_STOP_MOTION, 0x0430FC)
+    call.object_stop_motion(mut m, object)?
 }

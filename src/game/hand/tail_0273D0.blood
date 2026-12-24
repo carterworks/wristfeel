@@ -1,21 +1,16 @@
 namespace game
 
-pub fn routine_490_wait_hidden(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    let object = m.cpu.a[0].long()
+pub fn routine_490_wait_hidden(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
     let at_a1 = sign_extended(sprite_record)
     let timer_limit = object_slot.TIMER_LIMIT.read(mut m, at_a1)
-    m.flags_cmp(timer_limit, 1)
-    m.cpu.a[1].set_long(at_a1)
     m.charge(84 + 112)
     if timer_limit != 1 {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags & 0xFD)
     level_object.STATE.write(mut m, object, 4)
-    m.flags_move(4u8)
     m.charge(56 + 140 + 112 + 112)
-    m.rts()
 }

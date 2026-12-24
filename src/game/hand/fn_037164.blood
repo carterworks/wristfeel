@@ -1,21 +1,20 @@
 namespace game
 
-pub fn routine_6c8_state_14_drop_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_6c8_state_14_drop_in(mut m: Machine, object: u32) -> (u32, u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x037164)?
 
     m.charge(70 + 140)
-    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x0372A6)?
-    let object = m.cpu.a[0].long()
+    let (velocity_x, velocity_y) = call.object_integrate_velocity(mut m, object)?
     let y = level_object.Y.read(mut m, object)
-    m.flags_cmp(y, 0x2C)
     m.charge(112)
     if y.to_i16() < 0x2C {
         m.charge(70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0372BA)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return (entry_offset, velocity_x, velocity_y)
     }
     level_object.Y.write(mut m, object, 0x2C)
     level_object.STATE.write(mut m, object, 0x18)
-    m.flags_move(0x18u8)
     m.charge(56 + 112 + 112 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0372BA)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, velocity_x, velocity_y)
 }

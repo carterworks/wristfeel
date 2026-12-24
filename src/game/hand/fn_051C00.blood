@@ -1,31 +1,27 @@
 namespace game
 
-pub fn routine_674_state_14_flicker_until_released(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_674_state_14_flicker_until_released(mut m: Machine, object: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x051C00)?
 
-    let object = m.cpu.a[0].long()
     let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
     let at_a2 = sign_extended(sprite_record)
     let place_42 = at_a2.wrapping_add(0x42)
     let word_42 = read_word(mut m, place_42)
-    m.cpu.a[2].set_long(at_a2)
     m.charge(70 + 84 + 84)
     if word_42 == 0 {
         let flags = object_slot.FLAGS.read(mut m, object)
         object_slot.FLAGS.write(mut m, object, flags ^ 2)
-        m.flags_move(word_42)
-        m.cpu.z.set(flags & 2 == 0)
         m.charge(70 + 140 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052056)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return (entry_offset, at_a2)
     }
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state.wrapping_add(4))
     object_slot.BLINK_MASK.write(mut m, object, 0x1D)
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags ^ 2)
-    m.flags_add(state, 4)
-    m.flags_move(0x1Du16)
-    m.cpu.z.set(flags & 2 == 0)
     m.charge(56 + 112 + 112 + 140 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x052056)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, at_a2)
 }

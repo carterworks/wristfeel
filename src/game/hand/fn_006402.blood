@@ -1,19 +1,17 @@
 namespace game
 
-pub fn z80_reset(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn z80_reset(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x006402)?
 
     Z80_RESET_CONTROL.write_word(mut m, 0)
-    m.flags_move(0u16)
     m.charge(140 + 126)
-    m.call(code.Z80_RESET_DELAY, 0x00640C)?
+    call.z80_reset_delay(mut m)?
     m.charge(126)
-    m.call(code.Z80_RESET_DELAY, 0x00640E)?
+    call.z80_reset_delay(mut m)?
     m.charge(126)
-    m.call(code.Z80_RESET_DELAY, 0x006410)?
+    call.z80_reset_delay(mut m)?
     m.sync(0x006410)?
     Z80_RESET_CONTROL.write_word(mut m, 0x0100)
-    m.flags_move(0x0100u16)
     m.charge(140)
-    m.jump(code.Z80_RESET_DELAY, 0x006410)
+    call.z80_reset_delay(mut m)?
 }

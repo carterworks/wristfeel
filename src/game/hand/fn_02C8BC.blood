@@ -1,45 +1,39 @@
 namespace game
 
-pub fn routine_64_end_when_group_bit_set(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_64_end_when_group_bit_set(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x02C8BC)?
 
     m.charge(140)
-    m.call(code.OBJECT_ON_SCREEN_TEST, 0x02C8C2)?
-    let object = m.cpu.a[0].long()
-    if !m.cpu.z.is_set() {
+    let (left_d0, is_on_screen) = call.object_on_screen_test(mut m, object)?
+    if !is_on_screen {
         m.charge(56 + 112)
-        return m.rts()
+        return left_d0
     }
     let substate = level_object.SUBSTATE.read(mut m, object)
-    m.flags_cmp(substate, 1)
     m.charge(70 + 112)
     if substate.to_i8() > 1 {
         m.charge(56 + 112)
-        return m.rts()
+        return left_d0
     }
     m.charge(70)
     if substate != 1 {
         let sprite_entry_count = SPRITE_ENTRY_COUNT.read(mut m)
-        m.cpu.z.set(sprite_entry_count & 1 == 0)
         m.charge(70 + 112)
         if sprite_entry_count & 1 == 0 {
             m.charge(70 + 112)
-            return m.rts()
+            return left_d0
         }
         level_object.STATE.write(mut m, object, 0x14)
-        m.flags_move(0x14u8)
         m.charge(56 + 112 + 112)
-        return m.rts()
+        return left_d0
     }
     let sprite_entry_count = SPRITE_ENTRY_COUNT.read(mut m)
-    m.cpu.z.set(sprite_entry_count & 8 == 0)
     m.charge(56 + 112)
     if sprite_entry_count & 8 == 0 {
         m.charge(70 + 112)
-        return m.rts()
+        return left_d0
     }
     level_object.STATE.write(mut m, object, 0x14)
-    m.flags_move(0x14u8)
     m.charge(56 + 112 + 112)
-    m.rts()
+    left_d0
 }

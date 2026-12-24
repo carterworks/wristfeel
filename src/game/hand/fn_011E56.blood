@@ -1,8 +1,8 @@
 namespace game
 
-pub fn gameplay_b_effect_x_dispatch_player_area_index_28_no_op(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn gameplay_b_effect_x_dispatch_player_area_index_28_no_op(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x011E56)?
 
     m.charge(70)
-    m.jump(code.GAMEPLAY_B_EFFECT_X_DISPATCH_NO_OP, 0x011E56)
+    call.gameplay_b_effect_x_dispatch_no_op(mut m)?
 }

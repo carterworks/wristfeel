@@ -2,13 +2,14 @@ namespace game
 
 priv const ENTRY_BYTES: u32 = 10
 
-pub fn object_palette_line3_colours_3_7_from_signal(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_palette_line3_colours_3_7_from_signal(mut m: Machine, object: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x02DAD8)?
 
-    let choice = read_byte(mut m, PALETTE_LINE3_COLOUR_3_7_CHOICE_TABLE + read_byte(mut m, object_slot.SIGNAL_FLAGS.of(m.cpu.a[0].long())).to_u32()).to_u32()
+    let choice = read_byte(
+        mut m, PALETTE_LINE3_COLOUR_3_7_CHOICE_TABLE + read_byte(mut m, object_slot.SIGNAL_FLAGS.of(object)).to_u32()
+    ).to_u32()
     let entry_offset = choice * ENTRY_BYTES
-    m.cpu.d[0].set_long(entry_offset)
-    m.flags_move(entry_offset)
     // muls.w #10 takes 4 cycles beyond its base: 10 with a 0 appended has four 0/1 transitions.
     m.charge(28 + 84 + 98 + 294 + 56)
 
@@ -26,10 +27,8 @@ pub fn object_palette_line3_colours_3_7_from_signal(mut m: Machine) -> Exit need
     colours = colours.wrapping_add(4)
     let colour7 = read_word(mut m, entry)
     write_word(mut m, colours, colour7)
-    m.cpu.a[2].set_long(entry.wrapping_add(2))
-    m.cpu.a[3].set_long(colours.wrapping_add(2))
-    m.flags_move(colour7)
+    let place = colours.wrapping_add(2)
 
     m.charge(84 + 56 + 140 + 140 + 84 + 112)
-    m.rts()
+    (entry_offset, place)
 }

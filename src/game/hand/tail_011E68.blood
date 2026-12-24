@@ -1,9 +1,7 @@
 namespace game
 
-pub fn gameplay_b_effect_x_dispatch_set_effect_x_118(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn gameplay_b_effect_x_dispatch_set_effect_x_118(mut m: Machine) needs { Game } fails { Dropped } {
     write_word(mut m, GAMEPLAY_SHARED_VALUE.address, 0x0118)
     write_long(mut m, EFFECT_X_FIXED.address, 0x0118_0000)
-    m.flags_move(0x0118_0000u32)
     m.charge(112 + 168 + 112)
-    m.rts()
 }

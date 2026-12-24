@@ -1,22 +1,17 @@
 namespace game
 
-pub fn scene_3_state_18_raise_shared_value(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_3_state_18_raise_shared_value(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x011886)?
 
     let scene_3_moving_y_fixed = SCENE_3_MOVING_Y_FIXED.read(mut m)
     SCENE_3_MOVING_Y_FIXED.write(mut m, scene_3_moving_y_fixed.wrapping_sub(0x018000))
     let scene_5_stage = SCENE_5_STAGE.read(mut m)
-    m.flags_sub(scene_3_moving_y_fixed, 0x018000)
-    m.cpu.d[0].set_word(scene_5_stage)
     m.charge(70 + 224 + 84 + 56)
     if scene_5_stage.to_i16() <= 0x0100 {
-        m.cpu.d[0].set_word(0x0100)
-        m.flags_move(0x0100u16)
         m.charge(56 + 56)
-        return m.jump(code.SCENE_3_STATE_SET_SHARED_VALUE, 0x0119CE)
+        call.scene_3_state_set_shared_value(mut m, 0x0100)?
+        return
     }
     write_word(mut m, GAMEPLAY_SHARED_VALUE.address, scene_5_stage)
-    m.flags_move(scene_5_stage)
     m.charge(70 + 84 + 112)
-    m.rts()
 }

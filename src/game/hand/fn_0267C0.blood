@@ -1,8 +1,9 @@
 namespace game
 
-pub fn routine_294_state_08_jump_out(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_294_state_08_jump_out(mut m: Machine, object: u32)
+    -> (u32, u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x0267C0)?
 
     m.charge(70)
-    routine_294_jump_out(mut m)?
+    routine_294_jump_out(mut m, object)?
 }

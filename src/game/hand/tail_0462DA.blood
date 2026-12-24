@@ -1,18 +1,14 @@
 namespace game
 
-pub fn routine_268_swim_wavy(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    let object = m.cpu.a[0].long()
+pub fn routine_268_swim_wavy(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     object_slot.VELOCITY_X.write(mut m, object, 0x0100)
     let low_byte = frame_counter_layout.LOW_BYTE.read(mut m, FRAME_COUNTER.address)
     m.charge(112 + 112)
     if low_byte & 0x20 != 0 {
         object_slot.VELOCITY_Y.write(mut m, object, 0x40)
-        m.flags_move(0x40u16)
         m.charge(56 + 112 + 112)
-        return m.rts()
+        return
     }
     object_slot.VELOCITY_Y.write(mut m, object, 0xFFC0)
-    m.flags_move(0xFFC0u16)
     m.charge(70 + 112 + 112)
-    m.rts()
 }

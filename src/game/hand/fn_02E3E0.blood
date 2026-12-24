@@ -1,14 +1,13 @@
 namespace game
 
-pub fn routine_90_place_above_at_random_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_90_place_above_at_random_x(mut m: Machine, given_d1: u32, object: u32)
+    -> (u32, u16) needs { Game } fails { Dropped } {
     m.sync(0x02E3E0)?
 
-    object_slot.VELOCITY_Y.write(mut m, m.cpu.a[0].long(), 0x0600)
-    m.flags_move(0x0600u16)
+    object_slot.VELOCITY_Y.write(mut m, object, 0x0600)
     m.charge(112 + 140)
-    m.call(code.RANDOM_NEXT_A, 0x02E3EC)?
-    let object = m.cpu.a[0].long()
-    let new_left_in_d0 = m.cpu.d[0].word() & 0x0F
+    let (random, next_seed) = call.random_next_a(mut m, given_d1)?
+    let new_left_in_d0 = random.to_u16() & 0x0F
     let scaled_left_in_d0 = new_left_in_d0.wrapping_add(8) << 3
     let camera_x = read_word(mut m, CAMERA_X.address)
     let camera_y = read_word(mut m, CAMERA_Y.address)
@@ -17,11 +16,6 @@ pub fn routine_90_place_above_at_random_x(mut m: Machine) -> Exit needs { Game }
     let new_camera_y = camera_y.wrapping_sub(0x40)
     level_object.Y.write(mut m, object, new_camera_y)
     object_slot.VELOCITY_X.write(mut m, object, 0)
-    m.cpu.d[0].set_word(new_left_in_d0)
-    m.cpu.d[1].set_word(new_camera_y)
-    m.cpu.d[3].set_word(camera_x)
-    m.flags_sub(camera_y, 0x40)
-    m.flags_move(0u16)
     m.charge(56 + 28 + 42 + 42 + 84 + 84 + 28 + 84 + 56 + 84 + 112 + 112)
-    m.rts()
+    (next_seed & 0xFFFF_0000 | new_camera_y.to_u32(), camera_x)
 }

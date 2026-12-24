@@ -2,10 +2,9 @@ namespace game
 
 priv const SCRIPT_0289E4: u32 = 0x1F628E
 
-pub fn routine_480_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_480_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x0289E4)?
 
-    let object = m.cpu.a[0].long()
     object_slot.SCRIPT.write(mut m, object, SCRIPT_0289E4)
     let tile_base = object_slot.TILE_BASE.read(mut m, object)
     object_slot.TILE_BASE.write(mut m, object, tile_base.wrapping_add(0x6000))
@@ -13,8 +12,6 @@ pub fn routine_480_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     object_slot.FRAME.write(mut m, object, 0)
     level_object.STATE.write(mut m, object, 0x18)
     object_slot.STEP_OFFSET.write(mut m, object, 0x20)
-    m.flags_add(tile_base, 0x6000)
-    m.flags_move(0x20u16)
     m.charge(168 + 140 + 112 + 112 + 112 + 112)
     m.sync(0x028A0A)?
     object_slot.TIMER.write(mut m, object, 0x10)
@@ -24,7 +21,6 @@ pub fn routine_480_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     routine_470_object.WALK_SPEED.write(mut m, object, 8)
     let x = level_object.X.read(mut m, object)
     level_object.X.write(mut m, object, x.wrapping_add(0x10))
-    m.flags_add(x, 0x10)
     m.charge(112 + 112 + 112 + 112 + 112 + 140 + 84)
-    m.jump(code.OBJECT_STOP_MOTION, 0x028A2E)
+    call.object_stop_motion(mut m, object)?
 }

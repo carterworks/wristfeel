@@ -1,8 +1,9 @@
 namespace game
 
-pub fn routine_2a0_state_08_surface_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_2a0_state_08_surface_animate(mut m: Machine, given_d0: u32, object: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x027048)?
 
     m.charge(70)
-    routine_2a0_surface_animate(mut m)?
+    routine_2a0_surface_animate(mut m, given_d0, object)?
 }

@@ -1,18 +1,14 @@
 namespace game
 
-pub fn routine_174_rest(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_174_rest(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x047B2C)?
 
-    let object = m.cpu.a[0].long()
     let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
-    m.flags_cmp(blink_mask, 0xB4)
     m.charge(112)
     if blink_mask.to_i16() < 0xB4 {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     level_object.SUBSTATE.write(mut m, object, 0)
-    m.flags_move(0u8)
     m.charge(56 + 112 + 112)
-    m.rts()
 }

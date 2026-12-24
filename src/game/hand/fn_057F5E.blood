@@ -1,25 +1,22 @@
 namespace game
 
-pub fn level_object_slot_24_state_04_fly_until_timeout(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_object_slot_24_state_04_fly_until_timeout(mut m: Machine, object: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x057F5E)?
 
     m.charge(70 + 140)
-    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x05805E)?
-    let object = m.cpu.a[0].long()
+    let (velocity_x, velocity_y) = call.object_integrate_velocity(mut m, object)?
     let timer = level_scene_object.TIMER.read(mut m, object)
     let new_timer = timer.wrapping_sub(1)
     level_scene_object.TIMER.write(mut m, object, new_timer)
     m.charge(112)
     if new_timer.to_i16() >= 0 {
-        m.flags_sub(timer, 1)
         m.charge(56 + 112)
-        return m.rts()
+        return (velocity_x, velocity_y)
     }
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state.wrapping_add(4))
     level_scene_object.TIMER.write(mut m, object, 0x03BF)
-    m.flags_add(state, 4)
-    m.flags_move(0x03BFu16)
     m.charge(70 + 112 + 112 + 112)
-    m.rts()
+    (velocity_x, velocity_y)
 }

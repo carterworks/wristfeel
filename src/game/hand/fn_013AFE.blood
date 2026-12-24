@@ -1,42 +1,34 @@
 namespace game
 
-pub fn scene_palette_update_scene_27_vscroll_offset_step_08_rotate_slower_and_slower(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_palette_update_scene_27_vscroll_offset_step_08_rotate_slower_and_slower(mut m: Machine, given_d6: u16)
+    -> u16 needs { Game } fails { Dropped } {
     m.sync(0x013AFE)?
 
     let tile_anim_timer = TILE_ANIM_TIMER.read(mut m)
-    m.cpu.d[0].set_word(tile_anim_timer)
     m.charge(70 + 84)
     if tile_anim_timer.to_i16() >= 0 {
         let new_tile_anim_timer = tile_anim_timer.wrapping_sub(1)
         TILE_ANIM_TIMER.write(mut m, new_tile_anim_timer)
-        m.cpu.d[0].set_word(new_tile_anim_timer)
-        m.flags_sub(tile_anim_timer, 1)
-        m.flags_move(new_tile_anim_timer)
         m.charge(56 + 28 + 84 + 112)
-        return m.rts()
+        return given_d6
     }
     let scene_18_line1_colour15_step = SCENE_18_LINE1_COLOUR15_STEP.read(mut m)
     TILE_ANIM_TIMER.write(mut m, scene_18_line1_colour15_step)
     let new_scene_18_line1_colour15_step = scene_18_line1_colour15_step.wrapping_add(1)
-    m.cpu.d[0].set_word(new_scene_18_line1_colour15_step)
     m.charge(70 + 84 + 84 + 28 + 56)
     if new_scene_18_line1_colour15_step.to_i16() >= 0x14 {
         let vscroll_offset_step = VSCROLL_OFFSET_STEP.read(mut m)
         VSCROLL_OFFSET_STEP.write(mut m, vscroll_offset_step.wrapping_add(1))
         SCENE_18_LINE0_COLOUR13_STEP.write(mut m, 0x0F)
         TILE_ANIM_TIMER.write(mut m, 0x10)
-        m.flags_add(vscroll_offset_step, 1)
-        m.flags_move(0x10u16)
         m.charge(56 + 112 + 112 + 112 + 112)
-        return m.rts()
+        return given_d6
     }
     SCENE_18_LINE1_COLOUR15_STEP.write(mut m, new_scene_18_line1_colour15_step)
-    m.flags_add(scene_18_line1_colour15_step, 1)
-    m.flags_move(new_scene_18_line1_colour15_step)
     m.charge(70 + 84 + 126)
-    m.call(code.PALETTE_LINE1_ROTATE_COLOURS_9_15, 0x013B98)?
+    let result = call.palette_line1_rotate_colours_9_15(mut m)?
     m.charge(126)
-    m.call(code.PALETTE_CYCLE_LINE0_COLOURS_11_12, 0x013B9C)?
+    call.palette_cycle_line0_colours_11_12(mut m)?
     m.charge(112)
-    m.rts()
+    result
 }

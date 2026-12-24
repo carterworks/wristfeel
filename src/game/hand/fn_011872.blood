@@ -1,17 +1,17 @@
 namespace game
 
-pub fn scene_3_state_04_shake_then_open(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_3_state_04_shake_then_open(mut m: Machine) needs { Game } fails { Dropped } {
     m.sync(0x011872)?
 
     PAD_OVERRIDE_FLAG.write(mut m, 1)
     let gameplay_shared_counter_0 = GAMEPLAY_SHARED_COUNTER_0.read(mut m)
     let new_gameplay_shared_counter = gameplay_shared_counter_0.wrapping_sub(1)
     GAMEPLAY_SHARED_COUNTER_0.write(mut m, new_gameplay_shared_counter)
-    m.flags_sub(gameplay_shared_counter_0, 1)
     m.charge(70 + 112 + 112)
     if new_gameplay_shared_counter != 0 {
         m.charge(70)
-        return m.jump(code.GAMEPLAY_B_NO_OP, 0x0118F6)
+        call.gameplay_b_no_op(mut m)?
+        return
     }
     SCENE_3_STATE.write(mut m, 8)
     let scene_flags = SCENE_FLAGS.read(mut m)
@@ -20,7 +20,5 @@ pub fn scene_3_state_04_shake_then_open(mut m: Machine) -> Exit needs { Game } f
     let scene_flags = SCENE_FLAGS.read(mut m)
     SCENE_FLAGS.write(mut m, scene_flags | 8)
     CAMERA_Y_EFFECT_WORD.write(mut m, 0x4200)
-    m.flags_move(0x4200u16)
     m.charge(56 + 112 + 140 + 112 + 140 + 112 + 112)
-    m.rts()
 }

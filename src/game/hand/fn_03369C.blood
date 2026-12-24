@@ -1,8 +1,9 @@
 namespace game
 
-pub fn object_hurt_player_free_after_return(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_hurt_player_free_after_return(mut m: Machine, object: u32, given_a6: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x03369C)?
 
     m.charge(84)
-    m.jump(code.OBJECT_FREE, 0x03369C)
+    call.object_free(mut m, object, given_a6)?
 }

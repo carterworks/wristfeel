@@ -2,10 +2,9 @@ namespace game
 
 priv const Y_BY_FACING: u32 = 0x04AC28
 
-pub fn routine_1e4_place_in_view(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_1e4_place_in_view(mut m: Machine, object: u32) -> (u32, u16) needs { Game } fails { Dropped } {
     m.sync(0x04ABFC)?
 
-    let object = m.cpu.a[0].long()
     let facing = read_word(mut m, object_slot.FACING.of(object))
     let shifted_facing = facing >> 1
     let scaled_facing = shifted_facing << 1
@@ -18,10 +17,7 @@ pub fn routine_1e4_place_in_view(mut m: Machine) -> Exit needs { Game } fails { 
     let new_facing = facing & 1
     let new_camera_x_2 = new_camera_x.wrapping_add(new_facing)
     level_object.X.write(mut m, object, new_camera_x_2)
-    m.cpu.d[0].set_word(new_camera_x_2)
-    m.cpu.d[1].set_word(new_facing)
-    m.flags_add(new_camera_x, new_facing)
-    m.flags_move(new_camera_x_2)
     m.charge(84 + 42 + 14 + 28 + 98 + 84 + 84 + 56 + 84 + 56 + 28 + 84 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04AC22)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, new_facing)
 }

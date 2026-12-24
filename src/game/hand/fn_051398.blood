@@ -1,8 +1,8 @@
 namespace game
 
-pub fn routine_3ec_state_04_drop_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_3ec_state_04_drop_in(mut m: Machine, object: u32) -> (u32, u16, u16) needs { Game } fails { Dropped } {
     m.sync(0x051398)?
 
     m.charge(70)
-    routine_3e8_drop_in(mut m)?
+    routine_3e8_drop_in(mut m, object)?
 }

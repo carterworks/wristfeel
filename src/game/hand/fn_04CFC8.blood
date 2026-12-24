@@ -2,12 +2,13 @@ namespace game
 
 priv const ANIMATIONS_04CFC8: u32 = 0x04D008
 
-pub fn routine_644_state_04_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_644_state_04_animate(mut m: Machine, given_d0: u32, object: u32)
+    -> u32 needs { Game } fails { Dropped } {
     m.sync(0x04CFC8)?
 
-    m.cpu.a[1].set_long(ANIMATIONS_04CFC8)
     m.charge(70 + 84 + 140)
-    m.call(code.OBJECT_ANIM_UPDATE, 0x04D002)?
+    let _ = call.object_anim_update(mut m, given_d0, object, ANIMATIONS_04CFC8)?
     m.charge(84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x04D002)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

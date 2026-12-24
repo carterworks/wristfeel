@@ -1,9 +1,8 @@
 namespace game
 
-pub fn routine_30c_state_00_init_from_parent(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_30c_state_00_init_from_parent(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x049332)?
 
-    let object = m.cpu.a[0].long()
     let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
     level_object.TOUCH_FLAGS.write(mut m, object, touch_flags | 0x40)
     let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
@@ -16,9 +15,6 @@ pub fn routine_30c_state_00_init_from_parent(mut m: Machine) -> Exit needs { Gam
     level_object.Y.write(mut m, object, y.wrapping_sub(0x18))
     let script = object_slot.SCRIPT.read(mut m, at_a1)
     object_slot.SCRIPT.write(mut m, object, script)
-    m.cpu.a[1].set_long(at_a1)
-    m.flags_sub(y, 0x18)
-    m.flags_move(script)
     m.charge(70 + 140 + 84 + 140 + 140 + 140 + 196)
     m.sync(0x04938C)?
     let tile_base = object_slot.TILE_BASE.read(mut m, at_a1)
@@ -28,7 +24,7 @@ pub fn routine_30c_state_00_init_from_parent(mut m: Machine) -> Exit needs { Gam
     level_object.STATE.write(mut m, object, 4)
     write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
     object_slot.STEP_OFFSET.write(mut m, object, 1)
-    m.flags_move(1u16)
     m.charge(140 + 112 + 112 + 112 + 168 + 112 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x0493B2)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

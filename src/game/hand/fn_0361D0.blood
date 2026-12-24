@@ -2,17 +2,14 @@ namespace game
 
 priv const OBJECT_SCREEN_Y_BY_STATE_SCRATCH_0361D0: u32 = 0x036194
 
-pub fn routine_6a0_substate_04_rock(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_6a0_substate_04_rock(mut m: Machine, object: u32) -> (u32, u16) needs { Game } fails { Dropped } {
     m.sync(0x0361D0)?
 
-    let object = m.cpu.a[0].long()
     let substate = level_object.SUBSTATE.read(mut m, object)
     level_object.SUBSTATE.write(mut m, object, substate | 0x80)
-    m.cpu.z.set(substate & 0x80 == 0)
     m.charge(70 + 140)
     if substate & 0x80 == 0 {
         object_slot.STATE_SCRATCH.write(mut m, object, 0)
-        m.flags_move(0u16)
         m.charge(84 + 112)
     } else {
         m.charge(70)
@@ -32,10 +29,7 @@ pub fn routine_6a0_substate_04_rock(mut m: Machine) -> Exit needs { Game } fails
     let listed = read_word(mut m, entry)
     let new_object_screen_y = object_screen_y.wrapping_add(listed)
     level_object.Y.write(mut m, object, new_object_screen_y)
-    m.cpu.d[0].set_word(new_object_screen_y)
-    m.cpu.d[1].set_word(listed)
-    m.flags_add(object_screen_y, listed)
-    m.flags_move(new_object_screen_y)
     m.charge(84 + 28 + 84 + 84 + 112 + 140 + 84 + 42 + 28 + 28 + 98 + 28 + 84 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03618E)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, listed)
 }

@@ -9,17 +9,15 @@ priv const WIDE_MODE: u16 = 0x4C
 priv const WIDE_SCREEN_X: u16 = 0x120
 priv const WIDE_SCREEN_Y: u16 = 0x148
 
-pub fn screen_overlay_object_setup(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn screen_overlay_object_setup(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x01E852)?
 
-    let object = m.cpu.a[0].long()
     let state = read_byte(mut m, object_slot.STATE.of(object))
     write_byte(mut m, object_slot.STATE.of(object), state | STARTED_BIT_01E852)
-    // bset leaves N, V and C alone and sets Z from the old bit.
-    m.cpu.z.set(state & STARTED_BIT_01E852 == 0)
     if state & STARTED_BIT_01E852 != 0 {
         m.charge(140 + 70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01E89E)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return entry_offset
     }
 
     object_slot.SCRIPT.write(mut m, object, SCREEN_OVERLAY_SPRITE_SCRIPT)
@@ -27,8 +25,6 @@ pub fn screen_overlay_object_setup(mut m: Machine) -> Exit needs { Game } fails 
     object_slot.FLAGS.write(mut m, object, flags & ~DRAW_SKIP_BIT_01E852)
     object_slot.LAYER.write(mut m, object, 0)
     object_slot.TILE_BASE.write(mut m, object, OVERLAY_TILE_BASE)
-    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
-    m.flags_move(OVERLAY_TILE_BASE)
     m.charge(140 + 56 + 168 + 140 + 112 + 112 + 56)
 
     m.sync(0x01E878)?
@@ -36,14 +32,14 @@ pub fn screen_overlay_object_setup(mut m: Machine) -> Exit needs { Game } fails 
     object_slot.SCREEN_X.write(mut m, object, OVERLAY_SCREEN_X)
     object_slot.SCREEN_Y.write(mut m, object, OVERLAY_SCREEN_Y)
     let mode = GAME_MODE.read(mut m)
-    m.flags_cmp(mode, WIDE_MODE)
     if mode != WIDE_MODE {
         m.charge(112 + 112 + 112 + 112 + 70 + 84)
-        return m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01E89E)
+        let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+        return entry_offset
     }
     object_slot.SCREEN_X.write(mut m, object, WIDE_SCREEN_X)
     object_slot.SCREEN_Y.write(mut m, object, WIDE_SCREEN_Y)
-    m.flags_move(WIDE_SCREEN_Y)
     m.charge(112 + 112 + 112 + 112 + 56 + 112 + 112 + 84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x01E89E)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    entry_offset
 }

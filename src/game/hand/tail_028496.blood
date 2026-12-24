@@ -2,23 +2,17 @@ namespace game
 
 priv const VELOCITY_Y_BY_BLINK_MASK_028496: u32 = 0x0284C4
 
-pub fn routine_478_hop_2(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    let object = m.cpu.a[0].long()
+pub fn routine_478_hop_2(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
-    m.cpu.d[0].set_word(blink_mask)
     m.charge(84 + 56)
     if blink_mask.to_i16() < 8 {
         let scaled_blink_mask = blink_mask << 1
         let entry = VELOCITY_Y_BY_BLINK_MASK_028496.wrapping_add(sign_extended(scaled_blink_mask))
         let listed = read_word(mut m, entry)
         object_slot.VELOCITY_Y.write(mut m, object, listed)
-        m.cpu.d[0].set_word(scaled_blink_mask)
-        m.flags_add(blink_mask, blink_mask)
-        m.flags_move(listed)
         m.charge(70 + 28 + 154 + 112)
-        return m.rts()
+        return
     }
-    m.flags_cmp(blink_mask, 8)
     m.charge(56)
     m.sync(0x0284A0)?
     let subphase = level_object.SUBPHASE.read(mut m, object)
@@ -27,8 +21,5 @@ pub fn routine_478_hop_2(mut m: Machine) -> Exit needs { Game } fails { Dropped 
     level_object.Y.write(mut m, object, timer_limit)
     write_long(mut m, object_slot.VELOCITY_X.of(object), 0)
     object_slot.FRAME.write(mut m, object, 3)
-    m.flags_add(subphase, 4)
-    m.flags_move(3u8)
     m.charge(112 + 140 + 168 + 112 + 112)
-    m.rts()
 }

@@ -1,11 +1,10 @@
 namespace game
 
-pub fn formation_order_c_and_free(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn formation_order_c_and_free(mut m: Machine, object: u32, given_a6: u32) needs { Game } fails { Dropped } {
     m.sync(0x03E93A)?
 
     FORMATION_ORDER.write(mut m, 0x0C)
     OBJECT_NEXT_ACTION.write(mut m, 6)
-    m.flags_move(6u8)
     m.charge(112 + 140 + 84)
-    m.jump(code.OBJECT_FREE, 0x03E948)
+    let _ = call.object_free(mut m, object, given_a6)?
 }

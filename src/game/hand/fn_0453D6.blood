@@ -1,14 +1,10 @@
 namespace game
 
-pub fn routine_3f4_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_3f4_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x0453D6)?
 
-    let object = m.cpu.a[0].long()
     let state = level_object.STATE.read(mut m, object)
     level_object.STATE.write(mut m, object, state.wrapping_add(4))
     object_slot.TIMER_LIMIT.write(mut m, object, 0)
-    m.flags_add(state, 4)
-    m.flags_move(0u16)
     m.charge(112 + 112 + 112)
-    m.rts()
 }

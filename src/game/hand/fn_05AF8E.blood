@@ -2,15 +2,14 @@ namespace game
 
 priv const ANIMATIONS_05AF8E: u32 = 0x05AFF0
 
-pub fn level_object_slot_47_follow_and_shake(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn level_object_slot_47_follow_and_shake(mut m: Machine, given_d0: u32, object: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x05AF8E)?
 
-    let object = m.cpu.a[0].long()
     let sprite_record = object_slot.SPRITE_RECORD.read(mut m, object)
     let at_a2 = sign_extended(sprite_record)
     let place_03 = at_a2.wrapping_add(3)
     let byte_03 = read_byte(mut m, place_03)
-    m.cpu.a[2].set_long(at_a2)
     m.charge(84 + 84)
     if byte_03 != 0 {
         object_slot.ANIMATION.write(mut m, object, 2)
@@ -18,8 +17,6 @@ pub fn level_object_slot_47_follow_and_shake(mut m: Machine) -> Exit needs { Gam
         object_slot.FLAGS.write(mut m, object, flags & 0xEF)
         let flags = object_slot.FLAGS.read(mut m, object)
         object_slot.FLAGS.write(mut m, object, flags ^ 2)
-        m.flags_move(2u16)
-        m.cpu.z.set(flags & 2 == 0)
         m.charge(56 + 112 + 140 + 140 + 70)
     } else {
         object_slot.ANIMATION.write(mut m, object, 0)
@@ -27,8 +24,6 @@ pub fn level_object_slot_47_follow_and_shake(mut m: Machine) -> Exit needs { Gam
         object_slot.FLAGS.write(mut m, object, flags | 0x10)
         let flags = object_slot.FLAGS.read(mut m, object)
         object_slot.FLAGS.write(mut m, object, flags ^ 2)
-        m.flags_move(0u16)
-        m.cpu.z.set(flags & 2 == 0)
         m.charge(70 + 112 + 140 + 140)
     }
     m.sync(0x05AFC0)?
@@ -43,17 +38,15 @@ pub fn level_object_slot_47_follow_and_shake(mut m: Machine) -> Exit needs { Gam
     if low_byte & 2 != 0 {
         let y = level_object.Y.read(mut m, object)
         level_object.Y.write(mut m, object, y.wrapping_sub(1))
-        m.flags_sub(y, 1)
         m.charge(56 + 112 + 70)
     } else {
         let y = level_object.Y.read(mut m, object)
         level_object.Y.write(mut m, object, y.wrapping_add(1))
-        m.flags_add(y, 1)
         m.charge(70 + 112)
     }
-    m.cpu.a[1].set_long(ANIMATIONS_05AF8E)
     m.charge(56 + 140)
-    m.call(code.OBJECT_ANIM_UPDATE, 0x05AFEA)?
+    let _ = call.object_anim_update(mut m, given_d0, object, ANIMATIONS_05AF8E)?
     m.charge(84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x05AFEA)
+    let (entry_offset, _, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, at_a2)
 }

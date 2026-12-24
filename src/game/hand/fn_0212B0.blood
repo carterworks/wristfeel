@@ -1,8 +1,9 @@
 namespace game
 
-pub fn routine_450_slot_04_swing_down(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_450_slot_04_swing_down(mut m: Machine, object: u32)
+    -> (u32, u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x0212B0)?
 
     m.charge(70)
-    routine_450_swing_down(mut m)?
+    routine_450_swing_down(mut m, object)?
 }

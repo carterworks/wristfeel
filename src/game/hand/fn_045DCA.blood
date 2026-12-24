@@ -2,10 +2,9 @@ namespace game
 
 priv const SCRIPT_045DCA: u32 = 0x1FA9D6
 
-pub fn routine_220_init(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_220_init(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x045DCA)?
 
-    let object = m.cpu.a[0].long()
     let frame = object_slot.FRAME.read(mut m, object)
     level_object.SUBSTATE.write(mut m, object, frame)
     m.charge(140)
@@ -21,7 +20,6 @@ pub fn routine_220_init(mut m: Machine) -> Exit needs { Game } fails { Dropped }
     level_object.STATE.write(mut m, object, 4)
     object_slot.STEP_OFFSET.write(mut m, object, 1)
     object_slot.FRAME.write(mut m, object, 8)
-    m.flags_move(8u8)
     m.charge(168 + 112 + 112 + 112 + 112 + 112 + 84)
-    m.jump(code.OBJECT_STOP_MOTION, 0x045DFC)
+    call.object_stop_motion(mut m, object)?
 }

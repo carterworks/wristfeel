@@ -1,9 +1,9 @@
 namespace game
 
-pub fn routine_120_substate_10_move_down_choose(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_120_substate_10_move_down_choose(mut m: Machine, object: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x0433E8)?
 
-    let object = m.cpu.a[0].long()
     let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
     m.charge(70 + 112)
     if touch_flags & 2 != 0 {
@@ -15,15 +15,12 @@ pub fn routine_120_substate_10_move_down_choose(mut m: Machine) -> Exit needs { 
         write_word(mut m, level_object.SUBPHASE.of(object), state_scratch_b)
         let state_scratch_b = object_slot.STATE_SCRATCH_B.read(mut m, object)
         object_slot.STATE_SCRATCH_B.write(mut m, object, state_scratch_b.wrapping_add(4))
-        m.flags_add(state_scratch_b, 4)
         m.charge(70 + 112 + 112 + 112 + 112 + 140 + 112 + 126)
-        m.call(code.ROUTINE_120_SINK_TO_BOTTOM, 0x0435FE)?
-        let object_2 = m.cpu.a[0].long()
-        let subphase = read_word(mut m, level_object.SUBPHASE.of(object_2))
-        object_slot.STATE_SCRATCH_B.write(mut m, object_2, subphase)
-        m.flags_move(subphase)
+        let (left_d1, left_d2) = call.routine_120_sink_to_bottom(mut m, object)?
+        let subphase = read_word(mut m, level_object.SUBPHASE.of(object))
+        object_slot.STATE_SCRATCH_B.write(mut m, object, subphase)
         m.charge(140 + 112)
-        return m.rts()
+        return (left_d1, left_d2)
     }
     object_slot.VELOCITY_Y.write(mut m, object, 0x10)
     let substate = level_object.SUBSTATE.read(mut m, object)
@@ -35,20 +32,19 @@ pub fn routine_120_substate_10_move_down_choose(mut m: Machine) -> Exit needs { 
             object_slot.BLINK_MASK.write(mut m, object, 0)
             level_object.STATE.write(mut m, object, 0x20)
             object_slot.ANIMATION.write(mut m, object, 2)
-            m.flags_move(2u16)
             m.charge(56 + 112 + 112 + 112 + 70)
-            return m.jump(code.ROUTINE_120_SINK_TO_BOTTOM, 0x0435BE)
+            let (left_d1, left_d2) = call.routine_120_sink_to_bottom(mut m, object)?
+            return (left_d1, left_d2)
         }
         level_object.SUBSTATE.write(mut m, object, 0)
         object_slot.ANIMATION.write(mut m, object, 0)
         level_object.STATE.write(mut m, object, 0x14)
-        m.flags_move(0x14u8)
         m.charge(70 + 112 + 112 + 112 + 70)
-        return m.jump(code.ROUTINE_120_SINK_TO_BOTTOM, 0x0435D4)
+        let (left_d1, left_d2) = call.routine_120_sink_to_bottom(mut m, object)?
+        return (left_d1, left_d2)
     }
     level_object.STATE.write(mut m, object, 0x20)
     object_slot.ANIMATION.write(mut m, object, 2)
-    m.flags_move(2u16)
     m.charge(70 + 112 + 112 + 70)
-    m.jump(code.ROUTINE_120_SINK_TO_BOTTOM, 0x0435BE)
+    call.routine_120_sink_to_bottom(mut m, object)?
 }

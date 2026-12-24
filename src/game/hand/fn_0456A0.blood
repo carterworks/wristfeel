@@ -1,8 +1,8 @@
 namespace game
 
-pub fn routine_3fc_slot_00_restart(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_3fc_slot_00_restart(mut m: Machine, given_a6: u32) needs { Game } fails { Dropped } {
     m.sync(0x0456A0)?
 
     m.charge(70)
-    follower_frame_count_restart(mut m)?
+    follower_frame_count_restart(mut m, given_a6)?
 }

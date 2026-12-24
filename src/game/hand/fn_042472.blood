@@ -2,18 +2,14 @@ namespace game
 
 priv const DEFEAT_EFFECTS: u32 = 0x0200A6
 
-pub fn object_defeat(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_defeat(mut m: Machine, object: u32) -> (u32, u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x042472)?
 
-    let score_index = routine_420_object.SCORE_INDEX.read(mut m, m.cpu.a[0].long())
+    let score_index = routine_420_object.SCORE_INDEX.read(mut m, object)
     let scaled_score_index = score_index << 3
-    let at_a3 = DEFEAT_EFFECTS
-    let at_a3_2 = at_a3.wrapping_add(sign_extended(scaled_score_index))
+    let at_a3_2 = DEFEAT_EFFECTS.wrapping_add(sign_extended(scaled_score_index))
     let first_byte = read_byte(mut m, at_a3_2)
-    m.cpu.d[0].set_long(first_byte.to_u32())
-    m.cpu.a[3].set_long(at_a3_2)
-    m.cpu.x.set(score_index >> 13 & 1 != 0)
-    m.flags_move(first_byte)
+    let value = first_byte.to_u32()
     m.charge(84 + 84 + 42 + 42 + 56 + 28 + 84 + 84)
-    m.jump(code.SCORE_ADD, 0x042486)
+    call.score_add(mut m, value.to_u16())?
 }

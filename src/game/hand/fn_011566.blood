@@ -2,13 +2,11 @@ namespace game
 
 priv const LIST_FOR_COPY_WORDS: u32 = 0x011578
 
-pub fn scene_2_palette_copy_line(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_2_palette_copy_line(mut m: Machine) -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x011566)?
 
-    m.cpu.d[7].set_long(0x0F)
-    m.cpu.a[1].set_long(LIST_FOR_COPY_WORDS)
-    m.cpu.a[2].set_long(short_address(PALETTE_BUFFER).wrapping_add(0x60))
-    m.flags_move(0x0Fu32)
+    let place = short_address(PALETTE_BUFFER).wrapping_add(0x60)
     m.charge(84 + 56 + 28 + 84)
-    m.jump(code.COPY_WORDS, 0x011572)
+    let (left_d7, left_a2) = call.copy_words(mut m, 0x0F, LIST_FOR_COPY_WORDS, place)?
+    (left_d7.to_u32(), left_a2)
 }

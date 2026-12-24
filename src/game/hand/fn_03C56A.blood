@@ -1,8 +1,9 @@
 namespace game
 
-pub fn object_draw_list_add_jump_03c56a(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn object_draw_list_add_jump_03c56a(mut m: Machine, object: u32) -> (u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x03C56A)?
 
     m.charge(84)
-    m.jump(code.OBJECT_DRAW_LIST_ADD, 0x03C56A)
+    let (entry_offset, entry, _) = call.object_draw_list_add(mut m, object)?
+    (entry_offset, entry)
 }

@@ -1,10 +1,8 @@
 namespace game
 
-pub fn follower_frame_count_restart(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn follower_frame_count_restart(mut m: Machine, object: u32) needs { Game } fails { Dropped } {
     m.sync(0x0456A8)?
 
-    object_slot.BLINK_MASK.write(mut m, m.cpu.a[6].long(), 0xFFFF)
-    m.flags_move(0xFFFFu16)
+    object_slot.BLINK_MASK.write(mut m, object, 0xFFFF)
     m.charge(112 + 112)
-    m.rts()
 }

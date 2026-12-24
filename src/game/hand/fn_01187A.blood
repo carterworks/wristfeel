@@ -1,24 +1,22 @@
 namespace game
 
-pub fn scene_3_state_0c_wait_for_player_in_middle(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn scene_3_state_0c_wait_for_player_in_middle(mut m: Machine) -> u16 needs { Game } fails { Dropped } {
     m.sync(0x01187A)?
 
     let x = player_object_layout.X.read(mut m, PLAYER_OBJECT)
-    m.flags_cmp(x, 0x0904)
-    m.cpu.d[5].set_word(x)
     m.charge(70 + 84 + 56)
     if x.to_i16() < 0x0904 {
         m.charge(70)
-        return m.jump(code.GAMEPLAY_B_NO_OP, 0x011960)
+        call.gameplay_b_no_op(mut m)?
+        return x
     }
-    m.flags_cmp(x, 0x0A04)
     m.charge(84 + 56)
     if x.to_i16() > 0x0A04 {
         m.charge(70)
-        return m.jump(code.GAMEPLAY_B_NO_OP, 0x011968)
+        call.gameplay_b_no_op(mut m)?
+        return x
     }
     SCENE_3_STATE.write(mut m, 0x10)
-    m.flags_move(0x10u16)
     m.charge(84 + 112 + 112)
-    m.rts()
+    x
 }

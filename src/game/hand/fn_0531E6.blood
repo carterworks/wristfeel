@@ -1,13 +1,11 @@
 namespace game
 
-pub fn routine_f8_state_0_become_carried(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_f8_state_0_become_carried(mut m: Machine, given_d0: u32, object: u32)
+    -> u32 needs { Game } fails { Dropped } {
     m.sync(0x0531E6)?
 
-    let object = m.cpu.a[0].long()
     let player_state = player_object_layout.STATE.read(mut m, PLAYER_OBJECT)
     let new_state = player_state & 0x7F
-    m.cpu.d[0].set_byte(new_state)
-    m.cpu.a[1].set_long(short_address(PLAYER_OBJECT))
     m.charge(56 + 84 + 56 + 56)
     if new_state == 0x14 {
         let routine = object_slot.ROUTINE.read(mut m, object)
@@ -15,16 +13,15 @@ pub fn routine_f8_state_0_become_carried(mut m: Machine) -> Exit needs { Game } 
         object_slot.ROUTINE.write(mut m, object, 0xD0)
         player_object_layout.GRAB_KIND.write(mut m, PLAYER_OBJECT, 0)
         level_object.STATE.write(mut m, object, 0)
-        m.flags_move(0u8)
         m.charge(56 + 112 + 84 + 112 + 112)
     } else {
-        m.flags_cmp(new_state, 0x14)
         m.charge(70)
     }
     let touch_flags = level_object.TOUCH_FLAGS.read(mut m, object)
     level_object.TOUCH_FLAGS.write(mut m, object, touch_flags & 0xFE)
-    m.cpu.a[1].set_long(ROUTINE_F8_ANIMATIONS)
-    m.cpu.z.set(touch_flags & 1 == 0)
     m.charge(140 + 84 + 84)
-    m.jump(code.OBJECT_ANIM_UPDATE, 0x053218)
+    let (left_d0, _, _) = call.object_anim_update(
+        mut m, given_d0 & 0xFFFF_FF00 | new_state.to_u32(), object, ROUTINE_F8_ANIMATIONS
+    )?
+    left_d0
 }

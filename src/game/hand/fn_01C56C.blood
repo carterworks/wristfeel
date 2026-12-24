@@ -1,12 +1,11 @@
 namespace game
 
-pub fn routine_24_state_34_scripted_drop_in(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn routine_24_state_34_scripted_drop_in(mut m: Machine, player: u32, given_a2: u32)
+    -> (u32, u32, u32) needs { Game } fails { Dropped } {
     m.sync(0x01C56C)?
 
-    let player = m.cpu.a[0].long()
     let substate = player_object_layout.SUBSTATE.read(mut m, player)
     player_object_layout.SUBSTATE.write(mut m, player, substate | 0x80)
-    m.cpu.z.set(substate & 0x80 == 0)
     m.charge(70 + 140)
     if substate & 0x80 == 0 {
         player_object_layout.ANIMATION_ID.write(mut m, player, 0x26)
@@ -16,7 +15,6 @@ pub fn routine_24_state_34_scripted_drop_in(mut m: Machine) -> Exit needs { Game
         let byte_58 = read_byte(mut m, place_58)
         write_byte(mut m, place_58, byte_58 | 1)
         CAMERA_DEAD_ZONE_TOP.write(mut m, 0)
-        m.flags_move(0u16)
         m.charge(56 + 112 + 112 + 112 + 140 + 112)
         m.sync(0x01CBC0)?
         let motion_flags = player_object_layout.MOTION_FLAGS.read(mut m, player)
@@ -28,29 +26,24 @@ pub fn routine_24_state_34_scripted_drop_in(mut m: Machine) -> Exit needs { Game
         let camera_y = read_word(mut m, CAMERA_Y.address)
         let new_camera_y = camera_y.wrapping_add(0)
         player_object_layout.Y.write(mut m, player, new_camera_y)
-        m.cpu.d[1].set_long(new_camera_x.to_u32())
-        m.cpu.d[2].set_long(new_camera_y.to_u32())
-        m.flags_add(0u16, camera_y)
-        m.flags_move(new_camera_y)
         m.charge(140 + 168 + 28 + 84 + 84 + 28 + 84 + 84)
     } else {
         m.charge(70)
     }
     m.charge(140)
-    m.call(code.FALL_WITH_SPEED_CAP, 0x01CBE8)?
+    call.fall_with_speed_cap(mut m, player)?
     m.charge(140)
-    m.call(code.OBJECT_INTEGRATE_VELOCITY, 0x01CBEE)?
-    let player = m.cpu.a[0].long()
+    let (velocity_x, velocity_y) = call.object_integrate_velocity(mut m, player)?
     let screen_y = player_object_layout.SCREEN_Y.read(mut m, player)
-    m.flags_cmp(screen_y, 0xE0)
     m.charge(112)
     if screen_y.to_i16() < 0xE0 {
         m.charge(56 + 84)
-        return m.jump(code.PALETTE_FADE_UPDATE, 0x01CBF6)
+        let (_, left_d1, left_a2) = call.palette_fade_update(mut m, velocity_x, player, given_a2)?
+        return (left_d1, velocity_y, left_a2)
     }
     CAMERA_DEAD_ZONE_TOP.write(mut m, 0x60)
     player_object_layout.STATE.write(mut m, player, 0)
-    m.flags_move(0u8)
     m.charge(70 + 112 + 112 + 84)
-    m.jump(code.PALETTE_FADE_UPDATE, 0x01CC08)
+    let (_, left_d1, left_a2) = call.palette_fade_update(mut m, velocity_x, player, given_a2)?
+    (left_d1, velocity_y, left_a2)
 }

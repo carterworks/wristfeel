@@ -1,20 +1,17 @@
 namespace game
 
-pub fn routine_2a0_surface_animate(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    let object = m.cpu.a[0].long()
+pub fn routine_2a0_surface_animate(mut m: Machine, given_d0: u32, object: u32)
+    -> (u32, u32) needs { Game } fails { Dropped } {
     let blink_mask = object_slot.BLINK_MASK.read(mut m, object)
-    m.flags_cmp(blink_mask, 0x0F)
     m.charge(112)
     if blink_mask.to_i16() >= 0x0F {
         level_object.STATE.write(mut m, object, 4)
-        m.flags_move(4u8)
         m.charge(56 + 112)
     } else {
         m.charge(70)
     }
-    m.cpu.a[1].set_long(ROUTINE_480_ANIMATIONS)
     m.charge(84 + 140)
-    m.call(code.OBJECT_ANIM_UPDATE, 0x0270C6)?
+    let _ = call.object_anim_update(mut m, given_d0, object, ROUTINE_480_ANIMATIONS)?
     m.charge(70)
-    m.jump(code.SURFACE_OBJECT_MOVING_Y_UPDATE, 0x0270C6)
+    call.surface_object_moving_y_update(mut m, object)?
 }

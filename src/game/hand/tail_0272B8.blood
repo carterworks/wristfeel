@@ -2,10 +2,9 @@ namespace game
 
 priv const SCRIPT_BY_SCENE_3_REPEAT_COUNT: u32 = 0x027320
 
-pub fn surface_object_init_at_random_x(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn surface_object_init_at_random_x(mut m: Machine, object: u32) -> u32 needs { Game } fails { Dropped } {
     m.charge(140)
-    m.call(code.OBJECT_PLACE_X_BY_SUBSTATE_WITH_JITTER, 0x0272BE)?
-    let object = m.cpu.a[0].long()
+    call.object_place_x_by_substate_with_jitter(mut m, object)?
     object_slot.LAYER.write(mut m, object, 7)
     let flags = object_slot.FLAGS.read(mut m, object)
     object_slot.FLAGS.write(mut m, object, flags | 0x10)
@@ -16,18 +15,15 @@ pub fn surface_object_init_at_random_x(mut m: Machine) -> Exit needs { Game } fa
     object_slot.SIGNAL_FLAGS.write(mut m, object, 0x0101)
     object_slot.STATE_SCRATCH.write(mut m, object, 0x0180)
     object_slot.STATE_SCRATCH_B.write(mut m, object, 0x0270)
-    m.flags_move(0x0270u16)
     m.charge(112 + 140 + 168 + 112 + 112 + 112 + 112 + 112 + 112)
     m.sync(0x0272F6)?
     level_object.SUBPHASE.write(mut m, object, 0)
     let scene_3_repeat_count = SCENE_3_REPEAT_COUNT.read(mut m)
-    m.cpu.d[0].set_long(scene_3_repeat_count.to_u32())
-    m.cpu.a[1].set_long(short_address(ROUTINE_514_BASE_Y.address))
+    let value = scene_3_repeat_count.to_u32()
     m.charge(112 + 28 + 56 + 56)
     if scene_3_repeat_count == 0 {
-        m.flags_move(scene_3_repeat_count)
         m.charge(70 + 112)
-        return m.rts()
+        return value
     }
     let new_scene_3_repeat_count = scene_3_repeat_count.to_u16().wrapping_sub(1)
     let scaled_scene_3_repeat_count = new_scene_3_repeat_count << 3
@@ -41,10 +37,7 @@ pub fn surface_object_init_at_random_x(mut m: Machine) -> Exit needs { Game } fa
     let at_a1_3 = at_a1.wrapping_add(2)
     let first_word = read_word(mut m, at_a1_3)
     object_slot.STEP_OFFSET.write(mut m, object, first_word)
-    m.cpu.d[0].set_long(scaled_scene_3_repeat_count.to_u32())
-    m.cpu.a[1].set_long(at_a1_3)
-    m.cpu.x.set(new_scene_3_repeat_count >> 13 & 1 != 0)
-    m.flags_move(first_word)
+    let value = scaled_scene_3_repeat_count.to_u32()
     m.charge(56 + 28 + 42 + 42 + 84 + 56 + 168 + 112 + 112 + 112)
-    m.rts()
+    value
 }
