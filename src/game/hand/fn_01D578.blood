@@ -6,36 +6,29 @@ priv const SLOW_DOWN_STEP: u16 = 3
 
 priv fn negate_01d578(mut m: Machine, value: u16) -> u16 {
     let negated_value = negated(value)
-    m.flags_sub(0u16, value)
     negated_value
 }
 
-pub fn player_ground_speed_settle_to_cruise(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_ground_speed_settle_to_cruise(mut m: Machine, player: u32) -> u32 needs { Game } fails { Dropped } {
     m.sync(0x01D578)?
-
-    let player = m.cpu.a[0].long()
-    m.cpu.d[5].set_long(0)
+    let is_leftward: u32 = 0
     let speed = player_object_layout.GROUND_SPEED.read(mut m, player)
-    m.cpu.d[1].set_long(speed.to_u32())
-    m.flags_move(speed)
     if speed == 0 {
         m.charge(28 + 28 + 84 + 70 + 112)
-        return m.rts()
+        return is_leftward
     }
     m.charge(28 + 28 + 84 + 84)
     let magnitude = speed
     if speed.to_i16() < 0 {
-        m.cpu.d[5].set_long(1)
+        is_leftward = 1
         magnitude = negate_01d578(mut m, speed)
-        m.cpu.d[1].set_long(magnitude.to_u32())
         m.charge(84 + 28 + 28)
     } else {
         m.charge(70)
     }
-    m.flags_cmp(magnitude, CRUISE_SPEED)
     if magnitude == CRUISE_SPEED {
         m.charge(56 + 70 + 112)
-        return m.rts()
+        return is_leftward
     }
     m.charge(56 + 56)
 
@@ -43,7 +36,6 @@ pub fn player_ground_speed_settle_to_cruise(mut m: Machine) -> Exit needs { Game
     let settled: u16 = 0
     if magnitude.to_i16() > CRUISE_SPEED.to_i16() {
         settled = magnitude.wrapping_sub(SLOW_DOWN_STEP)
-        m.flags_sub(magnitude, SLOW_DOWN_STEP)
         m.charge(70 + 28 + 56)
         if settled.to_i16() > CRUISE_SPEED.to_i16() {
             m.charge(70)
@@ -53,7 +45,6 @@ pub fn player_ground_speed_settle_to_cruise(mut m: Machine) -> Exit needs { Game
         }
     } else {
         settled = magnitude.wrapping_add(SPEED_UP_STEP)
-        m.flags_add(magnitude, SPEED_UP_STEP)
         m.charge(56 + 28 + 56)
         if settled.to_i16() <= CRUISE_SPEED.to_i16() {
             m.charge(70)
@@ -63,15 +54,13 @@ pub fn player_ground_speed_settle_to_cruise(mut m: Machine) -> Exit needs { Game
         }
     }
     m.charge(28)
-    if m.cpu.d[5].long() != 0 {
+    if is_leftward != 0 {
         settled = negate_01d578(mut m, settled)
         m.charge(56 + 28)
     } else {
         m.charge(70)
     }
-    m.cpu.d[1].set_long(settled.to_u32())
     player_object_layout.GROUND_SPEED.write(mut m, player, settled)
-    m.flags_move(settled)
     m.charge(84 + 112)
-    m.rts()
+    is_leftward
 }

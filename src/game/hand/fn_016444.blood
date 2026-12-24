@@ -1,14 +1,12 @@
 namespace game
 
-pub fn player_tile_attribute_dispatch_slot_2c_hit_bell(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    m.sync(0x016444)?
+priv const BELL_SOUND: u8 = 0x5E
+priv const STATE_BOUNCED_016444: u8 = 0x0B
 
-    m.cpu.d[0].set_byte(0x5E)
-    m.flags_move(0x5Eu8)
+pub fn player_tile_attribute_dispatch_slot_2c_hit_bell(mut m: Machine, player: u32) needs { Game } fails { Dropped } {
+    m.sync(0x016444)?
     m.charge(70 + 56 + 140)
-    m.call(code.SOUND_COMMAND_PUSH, 0x01670A)?
-    player_object_layout.STATE.write(mut m, m.cpu.a[0].long(), 0x0B)
-    m.flags_move(0x0Bu8)
+    call.sound_command_push(mut m, BELL_SOUND)?
+    player_object_layout.STATE.write(mut m, player, STATE_BOUNCED_016444)
     m.charge(70 + 112 + 112)
-    m.rts()
 }

@@ -1,22 +1,17 @@
 namespace game
 
-pub fn player_swim_cancel_reach_at_surface(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_swim_cancel_reach_at_surface(mut m: Machine, player: u32) needs { Game } fails { Dropped } {
     m.sync(0x01A7B4)?
 
-    let player = m.cpu.a[0].long()
     let y = player_object_layout.Y.read(mut m, player)
     let gameplay_shared_value = read_word(mut m, GAMEPLAY_SHARED_VALUE.address)
-    m.flags_cmp(y, gameplay_shared_value)
-    m.cpu.d[0].set_word(y)
     m.charge(84 + 84)
     if y >= gameplay_shared_value {
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     player_object_layout.GROUND_SPEED.write(mut m, player, 0)
     object_slot.VELOCITY_Y.write(mut m, player, 0)
     player_object_layout.SUBSTATE.write(mut m, player, 7)
-    m.flags_move(7u8)
     m.charge(56 + 112 + 112 + 112 + 112)
-    m.rts()
 }

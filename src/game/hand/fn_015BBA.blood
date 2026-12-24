@@ -1,16 +1,14 @@
 namespace game
 
-pub fn player_floor_push_tile_dispatch_slot_08_hurt(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_floor_push_tile_dispatch_slot_08_hurt(mut m: Machine, player: u32) needs { Game } fails { Dropped } {
     m.sync(0x015BBA)?
 
-    let player = m.cpu.a[0].long()
     let player_death_latch = PLAYER_DEATH_LATCH.read(mut m)
     PLAYER_DEATH_LATCH.write(mut m, player_death_latch | 1)
     m.charge(70 + 168)
     if player_death_latch & 1 != 0 {
-        m.cpu.z.set(player_death_latch & 1 == 0)
         m.charge(70 + 112)
-        return m.rts()
+        return
     }
     let health = player_object_layout.HEALTH.read(mut m, player)
     player_object_layout.HEALTH.write(mut m, player, health.wrapping_sub(1))
@@ -18,9 +16,5 @@ pub fn player_floor_push_tile_dispatch_slot_08_hurt(mut m: Machine) -> Exit need
     player_object_layout.TERRAIN.write(mut m, player, 3)
     let terrain_response_bits = player_object_layout.TERRAIN_RESPONSE_BITS.read(mut m, player)
     player_object_layout.TERRAIN_RESPONSE_BITS.write(mut m, player, terrain_response_bits | 4)
-    m.flags_sub(health, 1)
-    m.flags_move(3u8)
-    m.cpu.z.set(terrain_response_bits & 4 == 0)
     m.charge(56 + 112 + 112 + 112 + 140 + 112)
-    m.rts()
 }

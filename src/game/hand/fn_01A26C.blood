@@ -4,30 +4,21 @@ priv const DIRECTION_BITS_01A26C: u8 = 0x0F
 priv const EIGHTH_TURN_BITS: u8 = 0xE0
 priv const AIMING_SUBSTATE: u8 = 2
 
-pub fn player_aim_from_pad_direction(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
+pub fn player_aim_from_pad_direction(mut m: Machine, player: u32) needs { Game } fails { Dropped } {
     m.sync(0x01A26C)?
-
-    let player = m.cpu.a[0].long()
     let direction = (pad_state_bytes.HELD.read(mut m, PAD1_STATE.address) & DIRECTION_BITS_01A26C).to_u32()
-    m.cpu.d[0].set_long(direction)
     m.charge(28 + 84)
-
-    let angle: u8 = 0
     if direction == 0 {
-        angle = player_object_layout.AIM_ANGLE.read(mut m, player) & EIGHTH_TURN_BITS
-        player_object_layout.AIM_ANGLE.write(mut m, player, angle)
-        OBJECT_ANGLE_TARGET.write(mut m, angle)
+        let nearest = player_object_layout.AIM_ANGLE.read(mut m, player) & EIGHTH_TURN_BITS
+        player_object_layout.AIM_ANGLE.write(mut m, player, nearest)
+        OBJECT_ANGLE_TARGET.write(mut m, nearest)
         m.charge(70 + 140 + 168)
     } else {
-        m.cpu.a[1].set_long(PAD_DIRECTION_ANGLE_TABLE)
-        angle = read_byte(mut m, PAD_DIRECTION_ANGLE_TABLE + direction)
-        m.cpu.d[2].set_byte(angle)
+        let angle = read_byte(mut m, PAD_DIRECTION_ANGLE_TABLE + direction)
         OBJECT_ANGLE_TARGET.write(mut m, angle)
         player_object_layout.AIM_ANGLE.write(mut m, player, angle)
         m.charge(84 + 84 + 98 + 112 + 84)
     }
     player_object_layout.SUBSTATE.write(mut m, player, AIMING_SUBSTATE)
-    m.flags_move(AIMING_SUBSTATE)
     m.charge(112 + 112)
-    m.rts()
 }

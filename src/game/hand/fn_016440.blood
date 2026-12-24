@@ -1,25 +1,22 @@
 namespace game
 
-pub fn player_tile_attribute_dispatch_slot_28_mark_switch(mut m: Machine) -> Exit needs { Game } fails { Dropped } {
-    m.sync(0x016440)?
+priv const SWITCH_SOUND: u8 = 0x5C
+priv const STATE_BOUNCED_016440: u8 = 0x0B
 
-    m.cpu.d[0].set_byte(0x5C)
-    m.flags_move(0x5Cu8)
+pub fn player_tile_attribute_dispatch_slot_28_mark_switch(mut m: Machine, player: u32)
+    needs { Game } fails { Dropped } {
+    m.sync(0x016440)?
     m.charge(70 + 56 + 140)
-    m.call(code.SOUND_COMMAND_PUSH, 0x0166EC)?
-    let player = m.cpu.a[0].long()
+    call.sound_command_push(mut m, SWITCH_SOUND)?
     let size_a = object_slot.SIZE_A.read(mut m, player)
     m.charge(84)
     if size_a != 0 {
-        let at_a1 = sign_extended(size_a)
-        write_byte(mut m, object_slot.SIZE_A.of(at_a1), 1)
-        m.cpu.a[1].set_long(at_a1)
+        let touched = sign_extended(size_a)
+        write_byte(mut m, object_slot.SIZE_A.of(touched), 1)
         m.charge(56 + 84 + 112)
     } else {
         m.charge(70)
     }
-    player_object_layout.STATE.write(mut m, player, 0x0B)
-    m.flags_move(0x0Bu8)
+    player_object_layout.STATE.write(mut m, player, STATE_BOUNCED_016440)
     m.charge(70 + 112 + 112)
-    m.rts()
 }
