@@ -41,7 +41,8 @@ $(ROM):
 	$(error copy your own dump of Ristar (USA, Europe) to $(ROM))
 
 src/game/generated/names.blood: $(DEV) $(wildcard db/names/*.txt)
-src/game/generated/functions.blood: $(DEV) src/game/replacements.txt db/names/functions.txt
+src/game/generated/functions.blood: $(DEV) src/game/replacements.txt src/game/signatures.txt db/names/functions.txt \
+    $(wildcard src/game/hand/*.blood)
 # An unchanged file keeps its age, so that the games are not built again. The checks run several makes at once,
 # so each writes a file of its own first.
 src/game/generated/%.blood:

@@ -1,36 +1,37 @@
-/// Prints src/game/generated/functions.blood: the hand-written functions of the game as the translated C calls them.
+/// Prints src/game/generated/functions.blood: the hand-written functions of the game as the translated C calls them,
+/// and how those of values call others.
 namespace dev.functions
 
-priv struct Entry { address: str, name: str }
+priv struct Entry { address: str, name: str, is_of_values: bool }
 
-priv fn entries() -> Vec<Entry> needs { std.sys.Fs } fails { dev.Failure } {
-    let names: Map<str, str> = Map.new()
-    for line in dev.system.read_text("db/names/functions.txt")?.lines() {
-        let fields = dev.system.words(line)
-        if fields.len() > 1 { names.insert(fields[0].clone(), fields[1].clone()) }
-    }
+priv fn entries(names: Map<i64, str>) -> Vec<Entry> needs { std.sys.Fs } fails { dev.Failure } {
     let entries: Vec<Entry> = []
     for line in dev.system.read_text("src/game/replacements.txt")?.lines() {
         let fields = dev.system.words(line)
         if fields.is_empty() || fields[0].starts_with("#") { continue }
         let address = fields[0].clone()
-        let .Some(name) = names.get_cloned(address) else {
+        let .Some(name) = names.get_cloned(dev.verify.address_of(address)?) else {
             fail dev.Failure { message: "$address has no name in db/names/functions.txt" }
         }
-        entries.push(Entry { address, name })
+        let is_of_values = dev.signatures.is_of_values(dev.system.read_text("src/game/hand/fn_$address.blood")?)
+        entries.push(Entry { address, name, is_of_values })
     }
     entries
 }
 
 pub fn write() needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
-    let entries = entries()?
+    let names = dev.verify.function_names()?
+    let entries = entries(names)?
+    let of_values: Set<i64> = []
     let text = "namespace game\n"
-    for Entry { address, name } in entries {
+    for Entry { address, name, is_of_values } in entries {
+        if is_of_values { of_values.insert(dev.verify.address_of(address)?) }
+        let called = if is_of_values { "call.enter_$name" } else { name.clone() }
         text.push("""
 
             @c_fn("hand_$address")
             pub fn hand_$address(mut m: Machine) -> bool needs { Game } {
-                let exit = $name(mut m) catch { Dropped {} => { return false } }
+                let exit = $called(mut m) catch { Dropped {} => { return false } }
                 exit.goes_on()
             }
 
@@ -43,5 +44,7 @@ pub fn write() needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
     text.push("}\n\n/// As `platform.offer_to_game`.\npub fn offer_to_translated_code() needs { HandWritten } {\n    let _ = [\n")
     for Entry { address, .. } in entries { text.push("        HandWritten.hand_$address(),\n") }
     text.push("    ]\n}\n")
+    text.push("\n")
+    text.push(dev.signatures.text(dev.signatures.read(names)?, .Game, of_values))
     dev.system.print(text)?
 }

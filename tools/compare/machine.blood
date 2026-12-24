@@ -58,6 +58,8 @@ pub enum StopKind {
     Exit
     /// It reached the sync point whose RAM is wanted.
     Reached
+    /// A pointer led the rewrite to where the original keeps its own things.
+    Aliased
 }
 
 /// Why the running function was stopped.
@@ -266,6 +268,7 @@ pub fn Machine.read(mut m: Machine, mut cpu: Cpu, address: u32, size: u8) -> u32
         m.trace.read(address, size, m.at)
         m.log_read(address, size, value)
     } else {
+        if m.is_own_stack(address) { fail Stop { kind: .Aliased } }
         m.check_read(address, size)
     }
     value
@@ -330,6 +333,14 @@ pub fn Machine.write(mut m: Machine, mut cpu: Cpu, address: u32, size: u8, value
         fail m.fault(if address & 0xFF_FFFF < ROM_END { .WritesRom } else { .Outside }, address)
     }
     if m.side == ORIGINAL { m.trace.write(address, size, m.at) }
+    if m.is_own_stack(address) {
+        if m.side == REWRITE { fail Stop { kind: .Aliased } }
+        for byte in 0u32..size.to_u32() {
+            let part = (value >> (8 * (size.to_u32() - 1 - byte))).to_u8()
+            m.runs[ORIGINAL].ram.change_byte(mut m.start.ram, address.wrapping_add(byte), part)
+        }
+        return
+    }
     m.settle_bytes(address, size)
     if size == 4 && address & 0xFF_FFFF == 0xFF_FFFE {
         // The second half would go to ROM address 0.
@@ -404,7 +415,8 @@ pub fn Machine.sync(mut m: Machine, cpu: Cpu, pc: u32) fails { Stop } {
 }
 
 pub fn Machine.record(mut m: Machine, cpu: Cpu, pc: u32, kind: u32) fails { Stop } {
-    m.keep_record(pc, kind, cpu.settled())?
+    let counted = m.counted(cpu.settled(), pc, kind)
+    m.keep_record(pc, kind, counted)?
 }
 
 pub fn Machine.keep_record(mut m: Machine, pc: u32, kind: u32, cpu: Cpu) fails { Stop } {
@@ -443,7 +455,17 @@ pub fn Machine.leave_original(mut m: Machine, mut cpu: Cpu, target: u32) fails {
         m.call(mut cpu)?
         return
     }
+    if m.tables.values.are_used() {
+        cpu.pc = target
+        fail m.call_last(mut cpu)?
+    }
     fail m.exit_of_original(cpu, target)
+}
+
+/// For a rewrite that gives values, where the original goes on in another function that is a call, and then its end.
+priv fn Machine.call_last(mut m: Machine, mut cpu: Cpu) -> Stop fails { Stop } {
+    m.call(mut cpu)?
+    Stop { kind: .Exit }
 }
 
 priv fn Machine.exit_of_original(mut m: Machine, cpu: Cpu, target: u32) -> Stop {
@@ -460,6 +482,7 @@ pub fn Machine.jump(mut m: Machine, mut cpu: Cpu) fails { Stop } {
         m.call(mut cpu)?
         return
     }
+    if m.tables.values.are_used() { fail m.call_last(mut cpu)? }
     fail m.exit_by_jump(cpu)
 }
 

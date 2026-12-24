@@ -2,9 +2,9 @@
 namespace dev.verify
 
 /// The decoder job: the vertical interrupt saves and restores its registers behind its back.
-const DECODER_JOB: i64 = 0x00_4BBE
-const DECODER_JOB_START: i64 = 0x00_49CC
-const DECODER_JOB_END: i64 = 0x00_4CA6
+pub const DECODER_JOB: i64 = 0x00_4BBE
+pub const DECODER_JOB_START: i64 = 0x00_49CC
+pub const DECODER_JOB_END: i64 = 0x00_4CA6
 
 pub struct Function {
     pub ram: bool
@@ -16,6 +16,18 @@ pub struct Function {
     pub exits: Vec<translator.Exit>
     /// Whether it leaves with the stack as it found it, to the return address it was given.
     pub returns_plainly: bool
+    pub stack_use: StackUse
+}
+
+@derive(Copy, Eq)
+pub enum StackUse {
+    Plain
+    /// It takes return addresses off, and so returns to a caller of its caller.
+    Drops
+    /// The same, but at some places it depends on the way there how much it has taken off.
+    DropsSometimes
+    /// Something else, like a return to an address that it pushes itself.
+    Strange
 }
 
 /// An instruction that calls or jumps to a function, or falls into it.
@@ -28,6 +40,8 @@ pub struct Code {
     pub functions: Vec<Function>
     /// Where the calls and jumps through a table go.
     pub targets: std.BTreeMap<i64, Vec<i64>>
+    /// Only what the tables hold, without what a mask on the index leaves in reach beside it.
+    listed: std.BTreeMap<i64, Vec<i64>>
     /// The calls and jumps through a pointer, which may go anywhere, and where they were seen to go.
     open: std.BTreeMap<i64, Vec<i64>>
     callers: Map<i64, Vec<Caller>>
@@ -136,15 +150,16 @@ pub fn Code.new(program: translator.Program, database: translator.Database) -> C
             for place in insn.addr..insn.next_addr() { instruction_bytes[translator.mask(place).to_u64()] = 1 }
         }
         let ram = program.runs_from_ram(body.entry)
-        let returns_plainly = !ram && keeps_its_stack(body, successors, graph.exits)
+        let stack_use = stack_use(body, successors, graph.exits)
+        let returns_plainly = !ram && stack_use == .Plain
         let calls = graph.calls.clone()
-        functions.push(Function { ram, body, successors, calls, exits: graph.exits.clone(), returns_plainly })
+        functions.push(Function { ram, body, successors, calls, exits: graph.exits.clone(), returns_plainly, stack_use })
     }
     let targets = read_targets(database.tables, 0, 2)?
     let open = read_targets(database.indirect, 1, 2)?
     let callers = find_callers(functions, targets, open)
-    let targets = widened(functions, program, targets)
-    Code { program, functions, targets, open, callers, instruction_bytes }
+    let widened = widened(functions, program, targets)
+    Code { program, functions, targets: widened, listed: targets, open, callers, instruction_bytes }
 }
 
 pub fn Code.index_of(code: Code, entry: i64) -> Option<u64> {
@@ -167,7 +182,7 @@ pub fn Code.is_instruction_byte(code: Code, place: i64) -> bool {
 pub fn Code.entered_from_anywhere(code: Code) -> Set<i64> {
     let open: Set<i64> = []
     code.open.for_each { _, targets => for target in targets { open.insert(target) } }
-    code.add_addresses_taken(mut open)
+    code.add_addresses_taken([], mut open)
     code.add_reachable(DECODER_JOB, mut open)
     let found: Set<i64> = []
     for function in code.functions {
@@ -181,8 +196,8 @@ pub fn Code.entered_from_anywhere(code: Code) -> Set<i64> {
     found
 }
 
-/// Adds the functions whose address stands in data, or in an operand that is not a call or jump.
-priv fn Code.add_addresses_taken(code: Code, mut taken: Set<i64>) {
+/// Adds the functions whose address stands in data outside the places `tables`, or in an operand that is not a call or jump.
+pub fn Code.add_addresses_taken(code: Code, tables: Set<i64>, mut taken: Set<i64>) {
     let instruction_bytes = Vec.zeroed_u8(translator.ADDRESS_SPACE.to_u64() + 2)
     for function in code.functions {
         if function.ram { continue }
@@ -201,7 +216,8 @@ priv fn Code.add_addresses_taken(code: Code, mut taken: Set<i64>) {
         let start = segment.base.to_u64()
         let at: u64 = 0
         while at + 4 <= segment.data.len() {
-            if instruction_bytes[start + at] == 0 && instruction_bytes[start + at + 2] == 0 {
+            let is_known = tables.contains((start + at).to_i64())
+            if !is_known && instruction_bytes[start + at] == 0 && instruction_bytes[start + at + 2] == 0 {
                 let value: i64 = 0
                 for index in at..at + 4 { value = value << 8 | segment.data[index].to_i64() }
                 taken.insert(value)
@@ -211,7 +227,7 @@ priv fn Code.add_addresses_taken(code: Code, mut taken: Set<i64>) {
     }
 }
 
-priv fn Code.add_reachable(code: Code, root: i64, mut found: Set<i64>) {
+pub fn Code.add_reachable(code: Code, root: i64, mut found: Set<i64>) {
     let seen: Set<i64> = []
     let work: Vec<i64> = [root]
     while work.try_pop() is .Some(entry) {
@@ -246,42 +262,67 @@ pub fn Code.returns_plainly(code: Code, entry: i64) -> bool {
     if code.function(entry) is .Some(function) { function.returns_plainly } else { false }
 }
 
-priv fn keeps_its_stack(
+priv fn stack_use(
     body: translator.Function,
     successors: Vec<Vec<i64>>,
     exits: Vec<translator.Exit>,
-) -> bool {
+) -> StackUse {
     let depths: Map<i64, i64> = []
+    let found: StackUse = .Plain
+    let is_mixed = false
     depths.insert(body.entry, 0)
     let work: Vec<i64> = [body.entry]
     while work.try_pop() is .Some(address) {
-        let .Some(depth) = depths.lookup(address) else { return false }
-        let .Some(index) = body.index_of(address) else { return false }
-        let .Some(change) = stack_change(body.insns[index], depth) else { return false }
+        let .Some(depth) = depths.lookup(address) else { return .Strange }
+        let .Some(index) = body.index_of(address) else { return .Strange }
+        let insn: view translator.Insn = body.insns[index]
+        if returns_to(body, index).is_some() { found = .Drops }
+        let change = stack_change(insn, depth) ?? 0
+        if stack_change(insn, depth).is_none() && !(replaces_return_address(insn) && depth == 0) { return .Strange }
         let after = depth + change
         for exit in exits {
             if exit.site != address { continue }
-            let is_unbalanced = match exit.kind {
-                .Return(op) => op == .Rts && depth != 0,
-                .Tail | .Jump => after != 0,
-                .Trap | .Stop => false,
+            let left_at = match exit.kind {
+                .Return(op) => if op == .Rts { depth } else { 0 },
+                .Tail | .Jump => after,
+                .Trap | .Stop => 0,
             }
-            if is_unbalanced { return false }
+            if left_at < 0 && !(left_at == -4 && returns_to(body, index).is_some()) { return .Strange }
+            if left_at > 0 { found = .Drops }
         }
         for target in successors[index] {
             if depths.lookup(target) is .Some(known) {
-                if known != after { return false }
+                if known != after && std.num.min(known, after) < 0 { return .Strange }
+                if known != after { is_mixed = true }
             } else {
                 depths.insert(target, after)
                 work.push(target)
             }
         }
     }
-    true
+    if is_mixed { .DropsSometimes } else { found }
+}
+
+priv fn replaces_return_address(insn: translator.Insn) -> bool {
+    insn.op == .Move && insn.size == 4 && has_mode(insn.src, .Imm) && insn.dst is .Some(to) && to.reg == 7
+        && to.mode == .Ind
+}
+
+/// Where the function goes on when the instruction at `index` returns to, or says that it will return to, an address
+/// of its own choice instead of its caller's.
+pub fn returns_to(body: translator.Function, index: u64) -> Option<i64> {
+    let insn: view translator.Insn = body.insns[index]
+    if replaces_return_address(insn) { return .Some(translator.mask((insn.src?).value.to_i64())) }
+    if insn.op != .Rts || index == 0 { return .None }
+    let before: view translator.Insn = body.insns[index - 1]
+    let pushed = before.src?
+    let is_known = pushed.mode is .Absw | .Absl | .Pcdisp
+    let is_jump = before.op == .Pea && is_known && before.next_addr() == insn.addr
+    if is_jump { .Some(translator.mask(pushed.value.to_i64())) } else { .None }
 }
 
 /// How far `insn` moves the stack pointer, or none when it does something else with the caller's stack.
-priv fn stack_change(insn: translator.Insn, depth: i64) -> Option<i64> {
+pub fn stack_change(insn: translator.Insn, depth: i64) -> Option<i64> {
     let size: i64 = if insn.size == 0 { 2 } else { insn.size.to_i64() }
     if insn.op == .Movem { return movem_stack_change(insn, size) }
     let change: i64 = 0

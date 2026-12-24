@@ -1,0 +1,158 @@
+/// Functions that take their parameters and give their results as values. `src/game/signatures.txt` says in which
+/// registers the original has them; from that comes the code between such a function and all that still uses registers.
+namespace dev.signatures
+
+const LIST: str = "src/game/signatures.txt"
+const EFFECTS: str = "needs { game.Game } fails { game.Dropped }"
+const FLAGS: str = "x n z v c"
+
+/// A parameter or a result: a register, and how many of its bytes, or a flag.
+priv struct Slot { name: str, size: str }
+
+pub struct Signature {
+    pub entry: i64
+    pub name: str
+    /// As in the list.
+    pub text: str
+    takes: Vec<Slot>
+    gives: Vec<Slot>
+}
+
+/// Where a wrapper goes.
+@derive(Copy, Eq)
+pub enum Side { Game, Harness }
+
+priv fn slots(text: str) -> Vec<Slot> {
+    let found: Vec<Slot> = []
+    for word in dev.system.words(text) {
+        let parts = word.split(".")
+        found.push(Slot { name: parts[0].clone(), size: if parts.len() > 1 { parts[1].clone() } else { "" } })
+    }
+    found
+}
+
+pub fn read(names: Map<i64, str>) -> Vec<Signature> needs { std.sys.Fs } fails { dev.Failure } {
+    let found: Vec<Signature> = []
+    let text = dev.system.read_text(LIST)?
+    for line in translator.content_lines(text) {
+        let fields = dev.system.words(line.text)
+        let whole = std.text.join(fields[1..].to_vec(), " ")
+        let halves = "$whole ".split("->")
+        let entry = translator.parse_hex(fields[0]) catch { error => fail dev.Failure { message: error.message } }
+        let .Some(name) = names.get_cloned(entry) else {
+            fail dev.Failure { message: "$LIST: ${fields[0]} has no name in db/names/functions.txt" }
+        }
+        if halves.len() != 2 { fail dev.Failure { message: "$LIST: expected ADDRESS PARAMETERS -> RESULTS: ${line.text}" } }
+        found.push(Signature { entry, name, text: whole, takes: slots(halves[0]), gives: slots(halves[1]) })
+    }
+    found
+}
+
+/// Whether the public function in the text of a hand-written file takes and gives values.
+pub fn is_of_values(text: str) -> bool {
+    let tokens = dev.verify.blood_tokens(text)
+    for at in 0..tokens.len() {
+        if !dev.verify.reads(tokens, at, "pub fn") { continue }
+        return !dev.verify.reads(tokens, at + 3, "( mut m : Machine ) -> Exit")
+    }
+    false
+}
+
+priv fn Slot.is_flag(slot: Slot) -> bool { FLAGS.contains(slot.name) }
+
+priv fn Slot.kind(slot: Slot) -> str {
+    match slot.size { "b" => "u8", "w" => "u16", "l" => "u32", _ => "bool" }
+}
+
+priv fn Slot.place(slot: Slot) -> str {
+    if slot.is_flag() { slot.name.clone() } else { "${slot.name[..1]}[${slot.name[1..]}]" }
+}
+
+priv fn Slot.read(slot: Slot) -> str {
+    let method = match slot.size { "b" => "byte", "w" => "word", "l" => "long", _ => "is_set" }
+    "m.cpu.${slot.place()}.$method()"
+}
+
+priv fn Slot.write(slot: Slot) -> str {
+    let method = match slot.size { "b" => "set_byte", "w" => "set_word", "l" => "set_long", _ => "set" }
+    "m.cpu.${slot.place()}.$method(${slot.name})"
+}
+
+/// Several values as one: nothing for none, and no brackets around a single one.
+priv fn together(parts: Vec<str>) -> str {
+    let list = std.text.join(parts, ", ")
+    if parts.len() > 1 { "($list)" } else { list }
+}
+
+priv fn Signature.results(signature: Signature) -> str {
+    if signature.gives.is_empty() { return "" }
+    "-> ${together([slot.kind() for slot in signature.gives])} "
+}
+
+priv fn Signature.parameters(signature: Signature) -> str {
+    let list = "mut m: game.Machine"
+    for slot in signature.takes { list.push(", ${slot.name}: ${slot.kind()}") }
+    list
+}
+
+/// How code of values calls the function, whatever that is written as.
+pub fn Signature.wrapper(signature: Signature, side: Side, is_of_values: bool) -> str {
+    let text = "\npub fn ${signature.name}(${signature.parameters()}) ${signature.results()}$EFFECTS {\n"
+    if side == .Game && is_of_values {
+        let arguments = "mut m"
+        for slot in signature.takes { arguments.push(", ${slot.name}") }
+        text.push("    game.${signature.name}($arguments)?\n}\n")
+        return text
+    }
+    for slot in signature.takes { text.push("    ${slot.write()}\n") }
+    let target = "0x${translator.hex06(signature.entry)}"
+    if side == .Game {
+        // No function starts there, so no other return can be taken for this one.
+        text.push("    m.call($target, 0)?\n")
+    } else {
+        text.push("    let _ = m.jump($target, 0)\n")
+        text.push("    if game.Game.call(mut m, 0) != 0 { fail game.Dropped {} }\n")
+    }
+    if !signature.gives.is_empty() { text.push("    ${together([slot.read() for slot in signature.gives])}\n") }
+    text.push("}\n")
+    text
+}
+
+/// How everything else enters a function of values: every register but the results is as before.
+pub fn Signature.entrance(signature: Signature) -> str {
+    let saved = "d a $FLAGS".split(" ")
+    let text = "\npub fn enter_${signature.name}(mut m: game.Machine) -> game.Exit $EFFECTS {\n"
+    for place in saved { text.push("    let kept_$place = m.cpu.$place\n") }
+    let arguments = "mut m"
+    for slot in signature.takes { arguments.push(", ${slot.read()}") }
+    let results = together([slot.name.clone() for slot in signature.gives])
+    let binding = if results.is_empty() { "" } else { "let $results = " }
+    text.push("    ${binding}game.${signature.name}($arguments)?\n")
+    for place in saved { text.push("    m.cpu.$place = kept_$place\n") }
+    for slot in signature.gives { text.push("    ${slot.write()}\n") }
+    text.push("    m.rts()\n}\n")
+    text
+}
+
+/// The namespace `call`, for the functions of values in `of_values`.
+pub fn text(signatures: Vec<Signature>, side: Side, of_values: Set<i64>) -> str {
+    let text = "namespace game.call\n"
+    for signature in signatures {
+        let is_of_values = of_values.contains(signature.entry)
+        text.push(signature.wrapper(side, is_of_values))
+        if is_of_values { text.push(signature.entrance()) }
+    }
+    text
+}
+
+test "values pass through the registers that the list gives" {
+    let signature = Signature { entry: 0x661E, name: "turn", text: "", takes: slots("d0.b a0.l"), gives: slots("d1.w z") }
+    let called = signature.wrapper(.Game, false)
+    assert called.contains("fn turn(mut m: game.Machine, d0: u8, a0: u32) -> (u16, bool) ")
+    assert called.contains("m.cpu.d[0].set_byte(d0)\n    m.cpu.a[0].set_long(a0)\n    m.call(0x00661E, 0)?")
+    assert called.contains("(m.cpu.d[1].word(), m.cpu.z.is_set())")
+    assert signature.wrapper(.Game, true).contains("game.turn(mut m, d0, a0)?")
+    let entered = signature.entrance()
+    assert entered.contains("let (d1, z) = game.turn(mut m, m.cpu.d[0].byte(), m.cpu.a[0].long())?")
+    assert entered.contains("m.cpu.c = kept_c\n    m.cpu.d[1].set_word(d1)\n    m.cpu.z.set(z)\n    m.rts()")
+}

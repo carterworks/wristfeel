@@ -59,6 +59,7 @@ pub struct Tables {
     pub registers: [u8; 0x400]
     pub pool_count: u64
     pub pool: [u32; 0x1000]
+    pub values: Values
 }
 
 pub fn Tables.fill(mut tables: Tables, case: Case) fails { Failure } {
@@ -66,6 +67,7 @@ pub fn Tables.fill(mut tables: Tables, case: Case) fails { Failure } {
         if count > MOST_PLACES { fail Failure { message: "the function is too large for the harness" } }
     }
     if case.pool.len() > MOST_NUMBERS { fail Failure { message: "too many numbers for the harness" } }
+    if case.values is .Some(own) { tables.values.fill(own, case.callees)? }
     tables.insn_count = case.insns.len()
     for place in 0..case.insns.len() {
         tables.insns[place] = case.insns[place].address

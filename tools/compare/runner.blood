@@ -10,6 +10,8 @@ pub enum Invalid {
     Left
     WhilePerturbed
     Endless
+    /// A pointer into what the original keeps on its stack.
+    Aliased
 }
 
 pub enum Outcome {
@@ -72,6 +74,7 @@ priv fn Runner.run_both(mut r: Runner, mut m: Machine, token: Token) -> Outcome 
     m.keep_result(r.cpu)
     if long_wait(m.runs[ORIGINAL]) is .Some(found) { return .Different(found) }
     let rewrite = try r.run(mut m, REWRITE)
+    if rewrite is .Err(Stop { kind: .Aliased, .. }) { return .Invalid(.Aliased) }
     if rewrite is .Err(stop) { return .Different(.RewriteStopped(stop)) }
     m.keep_result(r.cpu)
     if difference(m.runs[ORIGINAL], m.runs[REWRITE], m.start.ram) is .Some(found) { .Different(found) } else { .Same }
@@ -79,7 +82,8 @@ priv fn Runner.run_both(mut r: Runner, mut m: Machine, token: Token) -> Outcome 
 
 priv fn Machine.keep_result(mut m: Machine, cpu: Cpu) {
     m.settle_all()
-    m.runs[m.side].cpu = cpu
+    m.forget_own_stack()
+    m.runs[m.side].cpu = m.counted_at_end(cpu)
 }
 
 priv fn invalid(stop: Stop) -> Invalid {
@@ -88,6 +92,7 @@ priv fn invalid(stop: Stop) -> Invalid {
         .Trap => .Trap,
         .Endless => .Endless,
         .TooManyInsns | .TooManySyncs | .TooManyBlocks => .TooLong(stop.kind),
+        .Aliased => .Aliased,
         .None | .Left | .Exit | .Reached => .Left,
     }
 }

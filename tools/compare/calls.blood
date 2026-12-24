@@ -62,7 +62,8 @@ priv fn Machine.result(mut m: Machine, offset: u32, size: u8) -> u32 {
 /// The function at the program counter was called, its return address pushed.
 pub fn Machine.call(mut m: Machine, mut cpu: Cpu) fails { Stop } {
     cpu = Cpu { insn_pc: cpu.insn_pc, jump_from: 0, jump_kind: 0, ..cpu.settled() }
-    m.record(Cpu { pc: 0, ..cpu }, cpu.pc & 0xFF_FFFF, IS_CALL)?
+    let callee = cpu.pc & 0xFF_FFFF
+    m.record(Cpu { pc: 0, ..cpu }, callee, IS_CALL)?
     let offset = 0x1_0000 | m.next_result()
     m.runs[m.side].calls = m.runs[m.side].calls.wrapping_add(1)
     if !m.start.ram.has(offset) { m.draw_result(offset) }
@@ -70,16 +71,21 @@ pub fn Machine.call(mut m: Machine, mut cpu: Cpu) fails { Stop } {
     for index in 0u32..15 { left[index] = m.result(offset + 4 * index, 4) }
     let changed = m.result(offset + CHOICE_AT, 2)
     let rest = m.result(offset + FLAGS_AT, 2)
+    let after = Cpu { ..cpu }
     for index in 0u32..15 {
         if changed >> index & 1 == 0 { continue }
-        if index < 8 { cpu.d[index] = left[index] } else { cpu.a[index - 8] = left[index] }
+        if index < 8 { after.d[index] = left[index] } else { after.a[index - 8] = left[index] }
     }
-    cpu.set_ccr(rest >> 8)
+    after.set_ccr(rest >> 8)
+    cpu.take(after, m.changed_by(callee))
     let time = (rest & 0xFF).to_i64()
     cpu.cycles += time * CLOCKS_FOR_EACH
     cpu.refresh_deadline = cpu.cycles + time * REFRESH_FOR_EACH
-    cpu.pc = m.peek(cpu.a[7], 4)?
-    cpu.a[7] = cpu.a[7].wrapping_add(4)
+    // A call of values pushes no address.
+    if m.side == ORIGINAL || !m.tables.values.are_used() {
+        cpu.pc = m.peek(cpu.a[7], 4)?
+        cpu.a[7] = cpu.a[7].wrapping_add(4)
+    }
     if m.interrupts.is_on { m.interrupt(cpu.a[7]) }
-    m.record(cpu, cpu.pc & 0xFF_FFFF, IS_RETURN)?
+    m.record(cpu, if m.tables.values.are_used() { callee } else { cpu.pc & 0xFF_FFFF }, IS_RETURN)?
 }

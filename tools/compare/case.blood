@@ -2,6 +2,7 @@
 namespace compare
 
 /// Where an instruction gets or puts something: register bytes, flags, and which of its memory accesses.
+@repr(C)
 @derive(Copy, std.Json)
 pub struct Locations {
     /// Four bits for each of D0-D7, then of A0-A7: one for each byte.
@@ -168,6 +169,9 @@ pub struct Case {
     pub paired: Vec<Vec<Constraint>>
     /// How many states to try for each directed one.
     pub variants: u64
+    /// What passes in and out when the rewrite takes and gives values, and the same of all it calls.
+    pub values: Option<Passed>
+    pub callees: Vec<Passed>
 }
 
 @derive(Copy, Eq)

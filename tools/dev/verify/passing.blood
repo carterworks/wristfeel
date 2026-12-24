@@ -1,0 +1,568 @@
+/// What each function takes from its callers in registers, and what it gives back that they read: its parameters and
+/// results. Found from the whole program, so every place that something may be called from or return to is known.
+namespace dev.verify
+
+const EVERY_REGISTER: u64 = std.u64.MAX >> 4
+/// A stack deeper than this is not followed.
+const STACK_BYTES: i64 = 256
+
+/// Registers by byte, flags, and bytes of the stack below the return address, the highest first.
+@derive(Copy, Eq)
+pub struct Held { pub registers: u64 = 0, pub flags: u8 = 0, priv stack: [u64; 4] = [0u64; 4] }
+
+const ALL_HELD: Held = Held { registers: EVERY_REGISTER, flags: ALL_FLAGS, stack: [std.u64.MAX; 4] }
+
+priv fn Held.with(one: Held, other: Held) -> Held {
+    let stack = one.stack
+    for index in 0u64..4 { stack[index] |= other.stack[index] }
+    Held { registers: one.registers | other.registers, flags: one.flags | other.flags, stack }
+}
+
+priv fn Held.common(one: Held, other: Held) -> Held {
+    let stack = one.stack
+    for index in 0u64..4 { stack[index] &= other.stack[index] }
+    Held { registers: one.registers & other.registers, flags: one.flags & other.flags, stack }
+}
+
+priv fn Held.without(one: Held, other: Held) -> Held {
+    let stack = one.stack
+    for index in 0u64..4 { stack[index] &= ~other.stack[index] }
+    Held { registers: one.registers & ~other.registers, flags: one.flags & ~other.flags, stack }
+}
+
+/// Only what other functions can see.
+priv fn Held.outside(held: Held) -> Held { Held { registers: held.registers & EVERY_REGISTER, flags: held.flags } }
+
+priv fn Held.seen(held: Held) -> compare.Locations {
+    compare.Locations { registers: held.registers, flags: held.flags }
+}
+
+priv fn held(locations: compare.Locations) -> Held {
+    Held { registers: locations.registers, flags: locations.flags }
+}
+
+/// The byte this far below the return address.
+priv fn Held.has_byte(held: Held, place: i64) -> bool {
+    place >= 0 && place < STACK_BYTES && held.stack[(place / 64).to_u64()] >> (place % 64).to_u64() & 1 != 0
+}
+
+priv fn stack_byte(place: i64) -> Held {
+    let held = Held {}
+    if place >= 0 && place < STACK_BYTES { held.stack[(place / 64).to_u64()] = 1u64 << (place % 64).to_u64() }
+    held
+}
+
+/// One byte that is pushed or popped: of a register, or the flags, and where on the stack.
+@derive(Copy)
+priv struct Moved { of: Held, place: i64 }
+
+/// An instruction as this sees it.
+priv struct Step {
+    effects: compare.Effects
+    /// How far the stack goes down before it.
+    depth: i64
+    pushed: Vec<Moved>
+    popped: Vec<Moved>
+    sets_flags: bool
+    /// It reads the stack in another way: what it pops, or what may be anywhere on it.
+    pops: Vec<i64>
+    reads_stack: bool
+    after: Vec<u64>
+    calls: Option<Vec<u64>>
+    exits_to: Vec<u64>
+    calls_anything: bool
+    leaves: bool
+    leaves_for_anything: bool
+}
+
+pub struct Passing {
+    code: view Code
+    steps: Vec<Vec<Step>>
+    /// Which functions something other than a call or a jump that names them may enter.
+    anywhere: Vec<u64>
+    /// By the places of functions in the code.
+    pub changes: Vec<Held>
+    sets: Vec<Held>
+    pub takes: Vec<Held>
+    /// What callers read after it.
+    pub wanted: Vec<Held>
+    /// Whether it, or something it calls, may return to somewhere else than its caller.
+    pub drops: Vec<bool>
+}
+
+/// The bytes of the registers that `insn` pushes or pops, when that is all it does.
+priv fn moved(insn: translator.Insn, depth: i64) -> (Vec<Moved>, Vec<Moved>) {
+    let size: i64 = if insn.size == 0 { 2 } else { insn.size.to_i64() }
+    let is_push = insn.dst is .Some(to) && to.mode == .Predec && to.reg == 7
+    let is_pop = insn.src is .Some(from) && from.mode == .Postinc && from.reg == 7
+    // The flags are the low byte of the status.
+    if is_push && insn.op == .MoveFromSr { return ([Moved { of: Held { flags: ALL_FLAGS }, place: depth }], []) }
+    if is_pop && insn.op == .MoveToSr { return ([], [Moved { of: Held { flags: ALL_FLAGS }, place: depth - 2 }]) }
+    let registers: Vec<u8> = []
+    if insn.op == .Movem {
+        registers = listed_registers(insn)
+        registers.sort_unstable()
+    } else if insn.op is .Move | .Movea {
+        let other = if is_push { insn.src } else { insn.dst }
+        if other is .Some(operand) && operand.mode == .Dreg { registers = [operand.reg] }
+        if other is .Some(operand) && operand.mode == .Areg { registers = [8 + operand.reg] }
+    }
+    if is_push == is_pop || registers.is_empty() || size == 1 { return ([], []) }
+    let bytes: Vec<Moved> = []
+    // The lowest register is at the lowest address, and the highest byte of each.
+    let top = if is_push { depth + registers.len().to_i64() * size } else { depth }
+    for index in 0..registers.len() {
+        for byte in 0i64..size {
+            let bit = 4 * registers[index].to_u64() + (size - 1 - byte).to_u64()
+            bytes.push(Moved { of: Held { registers: 1u64 << bit }, place: top - 1 - index.to_i64() * size - byte })
+        }
+    }
+    if is_push { (bytes, []) } else { ([], bytes) }
+}
+
+/// How far down the stack is before each instruction, where that is known.
+priv fn depths(function: Function) -> Vec<Option<i64>> {
+    let found: Vec<Option<i64>> = [.None for _ in function.body.insns]
+    let work: Vec<(i64, i64)> = [(function.entry(), 0)]
+    while work.try_pop() is .Some((address, depth)) {
+        let .Some(index) = function.body.index_of(address) else { continue }
+        if found[index].is_some() { continue }
+        found[index] = .Some(-depth)
+        let change = stack_change(function.body.insns[index], depth) ?? 0
+        for next in function.successors[index] { work.push((next, depth + change)) }
+    }
+    found
+}
+
+/// What `insn` computes from what, with more known than the harness needs.
+priv fn passing_effects(insn: translator.Insn) -> compare.Effects {
+    let all_flags = compare.Locations { flags: ALL_FLAGS }
+    match insn.op {
+        // An interrupt that these let in gives every register back.
+        .OriSr | .AndiSr | .EoriSr => {
+            return compare.Effects { steps: [compare.Step { sets: all_flags, uses: all_flags }] }
+        }
+        .MoveToSr => return effects_of(translator.Insn { op: .MoveToCcr, ..insn.clone() }),
+        // The game ends there, or the handler does.
+        .Illegal | .Trap | .Trapv | .Stop | .Rte => return compare.Effects {},
+        _ => {}
+    }
+    let effects = effects_of(insn)
+    if insn.op is .Asl | .Asr | .Lsl | .Lsr {
+        // A shift by nothing keeps X, but what it shifts never comes from there.
+        let parted: Vec<compare.Step> = []
+        for step in effects.steps {
+            let shifted = step.uses
+            shifted.flags = 0
+            parted.push(compare.Step { sets: compare.Locations { flags: step.sets.flags }, uses: step.uses })
+            parted.push(compare.Step { sets: compare.Locations { flags: 0, ..step.sets }, uses: shifted })
+        }
+        return compare.Effects { steps: parted, ..effects }
+    }
+    let .Some(mask) = insn.src else { return effects }
+    let .Some(target) = insn.dst else { return effects }
+    if !(insn.op is .And | .Andi) || mask.mode != .Imm || target.mode != .Dreg { return effects }
+    for byte in 0u64..4 {
+        if mask.value >> (8 * byte.to_u32()) & 0xFF != 0 { continue }
+        for step in mut effects.steps { step.uses.registers &= ~(1u64 << (4 * target.reg.to_u64() + byte)) }
+    }
+    effects
+}
+
+priv fn reads_stack(insn: translator.Insn) -> bool {
+    for operand in operands(insn) {
+        if operand.reg == 7 && operand.mode is .Areg | .Ind | .Disp | .Index { return true }
+        if operand.mode == .Index && operand.xareg && operand.xreg == 7 { return true }
+    }
+    insn.op is .Link | .Unlk
+}
+
+/// The bytes of the stack that `insn` pops to somewhere else than registers.
+priv fn popped_away(insn: translator.Insn, depth: i64) -> Vec<i64> {
+    let found: Vec<i64> = []
+    for operand in operands(insn) {
+        if operand.reg != 7 || operand.mode != .Postinc { continue }
+        for byte in 1i64..std.num.max(insn.size.to_i64(), 2) + 1 { found.push(depth - byte) }
+    }
+    found
+}
+
+priv fn Code.places(code: Code, entries: Vec<i64>) -> Vec<u64> {
+    let found: Vec<u64> = []
+    for entry in entries { if code.index_of(entry) is .Some(place) { found.push(place) } }
+    found
+}
+
+/// Where a call or jump through a table goes; nothing when it goes through any other pointer.
+priv fn Code.listed_targets(code: Code, insn: translator.Insn) -> Vec<i64> {
+    let in_table = code.listed.get_cloned(insn.addr) ?? []
+    in_table.append_copy(code.open.get_cloned(insn.addr) ?? [])
+    in_table
+}
+
+priv fn Code.steps(code: Code, function: Function) -> Vec<Step> {
+    let depths = depths(function)
+    let steps: Vec<Step> = []
+    for index in 0..function.body.insns.len() {
+        let insn: view translator.Insn = function.body.insns[index]
+        let depth = depths[index] ?? 0
+        let (pushed, popped) = moved(insn, depth)
+        let after = [function.body.index_of(next) ?? 0 for next in function.successors[index]]
+        let calls: Option<Vec<u64>> = .None
+        let calls_anything = false
+        for call in function.calls {
+            if call.site != insn.addr { continue }
+            let known = code.listed_targets(insn)
+            calls = .Some(code.places(if known.is_empty() { code.callees(call) } else { known.clone() }))
+            calls_anything = known.is_empty() && code.may_go_anywhere(call)
+        }
+        let exits_to: Vec<u64> = []
+        let leaves = false
+        let leaves_for_anything = false
+        for exit in function.exits {
+            if exit.site != insn.addr { continue }
+            leaves = true
+            let known = if exit.target.is_none() { code.listed_targets(insn) } else { [] }
+            let to = code.places(if known.is_empty() { code.left_to(exit) } else { known })
+            leaves_for_anything = leaves_for_anything || exit.kind is .Tail | .Jump && to.is_empty()
+            exits_to.append_copy(to)
+        }
+        if returns_to(function.body, index) is .Some(target) {
+            let to = code.places([target])
+            leaves = true
+            leaves_for_anything = leaves_for_anything || to.is_empty()
+            exits_to.append_copy(to)
+        }
+        let is_followed = pushed.is_empty() && popped.is_empty()
+        steps.push(Step {
+            effects: passing_effects(insn),
+            depth,
+            pops: if is_followed { popped_away(insn, depth) } else { [] },
+            reads_stack: is_followed && reads_stack(insn),
+            pushed,
+            popped,
+            sets_flags: insn.op == .Move,
+            after,
+            calls,
+            exits_to,
+            calls_anything,
+            leaves,
+            leaves_for_anything,
+        })
+    }
+    steps
+}
+
+/// Everything that one of `places` has; with `anything`, also what any function has that may be entered from anywhere.
+priv fn Passing.of_any(passing: Passing, sets: Vec<Held>, places: Vec<u64>, anything: bool) -> Held {
+    let found = Held {}
+    for place in places { found = found.with(sets[place]) }
+    if anything { for place in passing.anywhere { found = found.with(sets[place]) } }
+    found
+}
+
+/// What is needed before `step`, given what is after it. `wanted` is what is needed after the function returns.
+priv fn Passing.before(passing: Passing, step: Step, after: Held, wanted: Held, is_followed: bool) -> Held {
+    let live = after
+    if step.leaves {
+        // A function that it goes on in gives back to the same caller.
+        if step.exits_to.is_empty() { live = live.with(wanted) }
+        for place in step.exits_to { live = live.with(wanted.without(passing.sets[place])).with(passing.takes[place]) }
+        if step.leaves_for_anything { live = live.with(passing.of_any(passing.takes, [], true)) }
+    }
+    if step.calls is .Some(callees) {
+        let set = ALL_HELD.outside()
+        for place in callees { set = set.common(passing.sets[place]) }
+        if step.calls_anything { set = Held {} }
+        let drops = step.calls_anything || callees.view_of().any({ place => passing.drops[place] })
+        live = live.without(set).with(passing.of_any(passing.takes, callees, step.calls_anything))
+        if drops { live = live.with(wanted) }
+        return live.with(Held { registers: step.effects.address_registers })
+    }
+    if !is_followed || step.pushed.is_empty() && step.popped.is_empty() {
+        for compare.Step { sets, .. } in step.effects.steps { live = live.without(held(sets)) }
+        for compare.Step { sets, uses } in step.effects.steps {
+            let is_wanted = after.common(held(sets)) != Held {} || sets.memory != 0
+            if is_wanted { live = live.with(held(uses)) }
+        }
+        if step.reads_stack { live.stack = [std.u64.MAX; 4] }
+        for place in step.pops { live = live.with(stack_byte(place)) }
+    } else if step.sets_flags {
+        live.flags &= ~NZVC
+    }
+    for Moved { of, place } in step.pushed {
+        if is_followed && live.has_byte(place) { live = live.without(stack_byte(place)).with(of) }
+    }
+    if is_followed {
+        for Moved { of, place } in step.popped {
+            let is_wanted = live.common(of) != Held {}
+            live = live.without(of)
+            if is_wanted { live = live.with(stack_byte(place)) }
+        }
+    }
+    live.with(held(step.effects.decides)).with(Held { registers: step.effects.address_registers })
+}
+
+/// What is needed before each instruction of a function.
+priv fn Passing.needed(passing: Passing, function: u64, wanted: Held) -> Vec<Held> {
+    let steps: view Vec<Step> = passing.steps[function]
+    let is_followed = passing.code.functions[function].stack_use is .Plain | .Drops
+    let found: Vec<Held> = [Held {} for _ in 0..steps.len()]
+    let is_changed = true
+    while is_changed {
+        is_changed = false
+        for from_end in 0..steps.len() {
+            let index = steps.len() - 1 - from_end
+            let after = Held {}
+            for next in steps[index].after { after = after.with(found[next]) }
+            let before = passing.before(steps[index], after, wanted, is_followed)
+            if before != found[index] {
+                found[index] = before
+                is_changed = true
+            }
+        }
+    }
+    found
+}
+
+/// What a function may leave other than it found it.
+priv fn Passing.changed_by(passing: Passing, function: u64) -> Held {
+    let steps: view Vec<Step> = passing.steps[function]
+    let is_followed = passing.code.functions[function].stack_use is .Plain | .Drops
+    // The bytes that hold what they held at the entry; a byte of the stack, what its register did.
+    let intact: Vec<Option<Held>> = [.None for _ in 0..steps.len()]
+    let saved_in: Map<i64, Held> = []
+    for step in steps.view_of() { for Moved { of, place } in step.pushed { saved_in.insert(place, of) } }
+    let start = passing.code.functions[function].body.index_of(passing.code.functions[function].entry()) ?? 0
+    let work: Vec<(u64, Held)> = [(start, ALL_HELD.outside())]
+    let changed = Held {}
+    while work.try_pop() is .Some((index, arriving)) {
+        let now = if intact[index] is .Some(known) { known.common(arriving) } else { arriving }
+        if intact[index] == .Some(now) { continue }
+        intact[index] = .Some(now)
+        let step: view Step = steps[index]
+        let after = now
+        if step.calls is .Some(callees) {
+            after = after.without(passing.of_any(passing.changes, callees, step.calls_anything))
+        } else {
+            for compare.Step { sets, .. } in step.effects.steps { after = after.without(held(sets)) }
+        }
+        if is_followed {
+            for Moved { of, place } in step.pushed {
+                after = after.without(stack_byte(place))
+                let is_saved = now.common(of) == of && saved_in.lookup(place) == .Some(of)
+                if is_saved { after = after.with(stack_byte(place)) }
+            }
+            for Moved { of, place } in step.popped {
+                let is_restored = now.has_byte(place) && saved_in.lookup(place) == .Some(of)
+                if is_restored { after = after.with(of) }
+            }
+            if step.pushed.is_empty() && step.effects.writes > 0 && step.reads_stack { after.stack = [0u64; 4] }
+        }
+        if step.leaves {
+            changed = changed.with(ALL_HELD.outside().without(after))
+            changed = changed.with(passing.of_any(passing.changes, step.exits_to, step.leaves_for_anything))
+        }
+        for next in step.after { work.push((next, after)) }
+    }
+    changed.outside()
+}
+
+/// What a function sets on every way through it.
+priv fn Passing.set_by(passing: Passing, function: u64) -> Held {
+    let steps: view Vec<Step> = passing.steps[function]
+    let known: Vec<Option<Held>> = [.None for _ in 0..steps.len()]
+    let start = passing.code.functions[function].body.index_of(passing.code.functions[function].entry()) ?? 0
+    let work: Vec<(u64, Held)> = [(start, Held {})]
+    let found = ALL_HELD.outside()
+    while work.try_pop() is .Some((index, arriving)) {
+        let now = if known[index] is .Some(known) { known.common(arriving) } else { arriving }
+        if known[index] == .Some(now) { continue }
+        known[index] = .Some(now)
+        let step: view Step = steps[index]
+        let after = now
+        if step.calls is .Some(callees) {
+            let set = ALL_HELD.outside()
+            for place in callees { set = set.common(passing.sets[place]) }
+            if !step.calls_anything { after = after.with(set) }
+        } else {
+            for compare.Step { sets, .. } in step.effects.steps { after = after.with(held(sets)) }
+        }
+        if step.leaves {
+            if step.exits_to.is_empty() { found = found.common(if step.leaves_for_anything { Held {} } else { after }) }
+            for place in step.exits_to { found = found.common(after.with(passing.sets[place])) }
+        }
+        for next in step.after { work.push((next, after)) }
+    }
+    found.outside().common(passing.changes[function])
+}
+
+/// Where the proven tables have their addresses.
+priv fn table_places(code: Code, database: translator.Database) -> Set<i64> fails { dev.Failure } {
+    let found: Set<i64> = []
+    try {
+        for line in translator.content_lines(database.tables) {
+            let fields = line.text.words_views()
+            let targets = [translator.parse_hex(fields[index])? for index in 2..fields.len()]
+            for base in fields[1].to_owned().split(",") {
+                let place = translator.parse_hex(base)?
+                while code.program.image().read_long(place) is .Some(address) {
+                    if !targets.contains(address.to_i64()) { break }
+                    found.insert(place)
+                    place += 4
+                }
+            }
+        }
+    } catch { error => fail failed(move error) }
+    found
+}
+
+pub fn Passing.new(code: Code, database: translator.Database) -> Passing fails { dev.Failure } {
+    let count = code.functions.len()
+    let anywhere: Set<i64> = []
+    code.open.for_each { _, targets => for target in targets { anywhere.insert(target) } }
+    code.add_addresses_taken(table_places(code, database)?, mut anywhere)
+    let by_themselves: Set<i64> = []
+    code.add_reachable(DECODER_JOB, mut by_themselves)
+    let passing = Passing {
+        code,
+        steps: [code.steps(function) for function in code.functions],
+        anywhere: [place for place in 0..count if anywhere.contains(code.functions[place].entry())],
+        changes: [Held {} for _ in 0..count],
+        sets: [ALL_HELD.outside() for _ in 0..count],
+        takes: [Held {} for _ in 0..count],
+        wanted: [Held {} for _ in 0..count],
+        drops: [!function.returns_plainly for function in code.functions],
+    }
+    for place in 0..count {
+        let function: view Function = code.functions[place]
+        let is_alone = function.ram || by_themselves.contains(function.entry())
+        if is_alone { passing.wanted[place] = ALL_HELD.outside() }
+        // What an interrupt handler returns with, but for the flags, which are on the stack.
+        if function.exits.view_of().any({ exit => exit.kind == .Return(.Rte) }) {
+            passing.wanted[place] = Held { registers: EVERY_REGISTER }
+        }
+    }
+    passing.find_changes()
+    passing.find_uses()
+    passing
+}
+
+priv fn Passing.find_changes(mut passing: Passing) {
+    let count = passing.steps.len()
+    let is_changed = true
+    while is_changed {
+        is_changed = false
+        for place in 0..count {
+            let changes = passing.changed_by(place)
+            let drops = passing.drops[place]
+            for step in passing.steps[place] {
+                if step.calls is .Some(callees) { for callee in callees { drops = drops || passing.drops[callee] } }
+                for next in step.exits_to { drops = drops || passing.drops[next] }
+            }
+            if changes != passing.changes[place] || drops != passing.drops[place] { is_changed = true }
+            passing.changes[place] = changes
+            passing.drops[place] = drops
+        }
+    }
+    is_changed = true
+    while is_changed {
+        is_changed = false
+        for place in 0..count {
+            let sets = passing.set_by(place)
+            if sets != passing.sets[place] { is_changed = true }
+            passing.sets[place] = sets
+        }
+    }
+}
+
+priv fn Passing.want(mut passing: Passing, place: u64, wanted: Held, mut is_changed: bool) {
+    let joined = passing.wanted[place].with(wanted.outside())
+    if joined == passing.wanted[place] { return }
+    passing.wanted[place] = joined
+    is_changed = true
+}
+
+priv fn Passing.find_uses(mut passing: Passing) {
+    let is_changed = true
+    while is_changed {
+        is_changed = false
+        let by_anything = Held {}
+        for place in 0..passing.steps.len() {
+            let wanted = passing.wanted[place]
+            let all = passing.needed(place, wanted)
+            let own = passing.needed(place, wanted.common(passing.changes[place]))
+            let start = passing.code.functions[place].body.index_of(passing.code.functions[place].entry()) ?? 0
+            let takes = own[start].outside()
+            let entry = passing.code.functions[place].entry()
+            // These rotate 64 bits 64 times through X, so what X held at first never comes out.
+            let gives_x_back = entry == 0x00_6230 || entry == 0x00_6254 || entry == 0x00_6258
+            // It saves the flags for a decoder that sets them before it reads them.
+            let saves_flags: i64 = 0x00_4C24
+            if entry == saves_flags || gives_x_back { takes.flags = 0 }
+            if takes != passing.takes[place] { is_changed = true }
+            passing.takes[place] = takes
+            let wishes: Vec<(u64, Held)> = []
+            for step in passing.steps[place] {
+                let after = Held {}
+                for next in step.after { after = after.with(all[next]) }
+                if step.calls is .Some(callees) {
+                    for callee in callees {
+                        // One that drops its return address goes on where this one, or a caller of it, was called.
+                        wishes.push((callee, if passing.drops[callee] { after.with(wanted) } else { after }))
+                    }
+                }
+                for next in step.exits_to { wishes.push((next, wanted)) }
+                if step.calls_anything { by_anything = by_anything.with(after) }
+                if step.leaves_for_anything { by_anything = by_anything.with(wanted) }
+            }
+            for (callee, after) in wishes { passing.want(callee, after, mut is_changed) }
+        }
+        for place in passing.anywhere.clone() { passing.want(place, by_anything, mut is_changed) }
+    }
+}
+
+priv fn words(locations: compare.Locations) -> str {
+    let found: Vec<str> = []
+    for register in 0u64..15 {
+        let bytes = locations.registers >> (4 * register) & 0xF
+        if bytes == 0 { continue }
+        let size = if bytes > 3 || register > 7 { "l" } else if bytes > 1 { "w" } else { "b" }
+        found.push("${register_name(register.to_u8())}.$size")
+    }
+    for flag in 0u64..5 { if locations.flags >> flag.to_u8() & 1 != 0 { found.push("xnzvc"[flag..flag + 1].clone()) } }
+    std.text.join(found, " ")
+}
+
+/// What passes between a function and its callers.
+pub struct Passage { pub passed: compare.Passed, pub signature: str }
+
+pub fn passages(code: Code, database: translator.Database) -> Map<i64, Passage> fails { dev.Failure } {
+    let passing = Passing.new(code, database)?
+    let found: Map<i64, Passage> = []
+    for place in 0..code.functions.len() {
+        // One that may not return to its caller cannot be called for a value.
+        if passing.drops[place] { continue }
+        let entry = code.functions[place].entry()
+        let takes = passing.takes[place].seen()
+        let changes = passing.changes[place].seen()
+        let gives = passing.wanted[place].seen()
+        let results = words(passing.wanted[place].common(passing.changes[place]).seen())
+        let signature = std.text.join(dev.system.words("${words(takes)} -> $results"), " ")
+        found.insert(entry, Passage { passed: compare.Passed { entry: entry.to_u32(), takes, changes, gives }, signature })
+    }
+    found
+}
+
+/// Prints the lines that the functions with `part` in their name have in src/game/signatures.txt.
+pub fn print_signatures(part: str) needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+    let original = Original.read()?
+    let code = original.code()?
+    let passages = passages(code, original.database)?
+    for function in code.functions {
+        let name = original.names.get_cloned(function.entry()) ?? continue
+        let passage = passages.get_view(function.entry()) ?? continue
+        if !name.contains(part) { continue }
+        dev.system.print("${translator.hex06(function.entry())} ${passage.signature}\t$name\n")?
+    }
+}
