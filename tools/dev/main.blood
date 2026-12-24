@@ -20,6 +20,7 @@ priv fn run(arguments: Vec<str>) needs { std.sys.Host, std.sys.ProcSys, std.task
         ("next", 1) => verify.print_next(options[0])?
         ("draft", _) if !options.is_empty() => draft.run(options)?
         ("sync-points", 1) => verify.print_sync_points(options[0])?
+        ("signatures", 0) => verify.check_list()?
         ("signatures", 1) => verify.print_signatures(options[0])?
         ("hand-rules", 0) => hand_rules.check()?
         ("limits", 0) => limits.check()?

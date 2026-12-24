@@ -1,5 +1,6 @@
 /// What each function takes from its callers in registers, and what it gives back that they read: its parameters and
-/// results. Found from the whole program, so every place that something may be called from or return to is known.
+/// results. Found from the whole program. A call through a pointer goes only where db/tables.txt or db/indirect.txt says,
+/// so what a target missing there reads is not known.
 namespace dev.verify
 
 const EVERY_REGISTER: u64 = std.u64.MAX >> 4
@@ -54,7 +55,12 @@ priv fn stack_byte(place: i64) -> Held {
 
 /// One byte that is pushed or popped: of a register, or the flags, and where on the stack.
 @derive(Copy)
-priv struct Moved { of: Held, place: i64 }
+priv struct Moved {
+    of: Held
+    place: i64
+    /// The bytes that a popped word fills with its sign, which is in this one.
+    fills: Held = Held {}
+}
 
 /// An instruction as this sees it.
 priv struct Step {
@@ -114,7 +120,9 @@ priv fn moved(insn: translator.Insn, depth: i64) -> (Vec<Moved>, Vec<Moved>) {
     for index in 0..registers.len() {
         for byte in 0i64..size {
             let bit = 4 * registers[index].to_u64() + (size - 1 - byte).to_u64()
-            bytes.push(Moved { of: Held { registers: 1u64 << bit }, place: top - 1 - index.to_i64() * size - byte })
+            let is_sign = is_pop && size == 2 && byte == 0 && (insn.op == .Movem || registers[index] >= 8)
+            let fills = if is_sign { Held { registers: 0b110u64 << bit } } else { Held {} }
+            bytes.push(Moved { of: Held { registers: 1u64 << bit }, place: top - 1 - index.to_i64() * size - byte, fills })
         }
     }
     if is_push { (bytes, []) } else { ([], bytes) }
@@ -288,15 +296,20 @@ priv fn Passing.before(passing: Passing, step: Step, after: Held, wanted: Held, 
         if step.reads_stack { live.stack = [std.u64.MAX; 4] }
         for place in step.pops { live = live.with(stack_byte(place)) }
     } else if step.sets_flags {
+        let are_wanted = live.flags & NZVC != 0
         live.flags &= ~NZVC
+        if are_wanted {
+            for Moved { of, .. } in step.pushed { live = live.with(of) }
+            for Moved { place, .. } in step.popped { live = live.with(stack_byte(place)) }
+        }
     }
-    for Moved { of, place } in step.pushed {
+    for Moved { of, place, .. } in step.pushed {
         if is_followed && live.has_byte(place) { live = live.without(stack_byte(place)).with(of) }
     }
     if is_followed {
-        for Moved { of, place } in step.popped {
-            let is_wanted = live.common(of) != Held {}
-            live = live.without(of)
+        for Moved { of, place, fills } in step.popped {
+            let is_wanted = live.common(of.with(fills)) != Held {}
+            live = live.without(of.with(fills))
             if is_wanted { live = live.with(stack_byte(place)) }
         }
     }
@@ -332,7 +345,7 @@ priv fn Passing.changed_by(passing: Passing, function: u64) -> Held {
     // The bytes that hold what they held at the entry; a byte of the stack, what its register did.
     let intact: Vec<Option<Held>> = [.None for _ in 0..steps.len()]
     let saved_in: Map<i64, Held> = []
-    for step in steps.view_of() { for Moved { of, place } in step.pushed { saved_in.insert(place, of) } }
+    for step in steps.view_of() { for Moved { of, place, .. } in step.pushed { saved_in.insert(place, of) } }
     let start = passing.code.functions[function].body.index_of(passing.code.functions[function].entry()) ?? 0
     let work: Vec<(u64, Held)> = [(start, ALL_HELD.outside())]
     let changed = Held {}
@@ -348,16 +361,17 @@ priv fn Passing.changed_by(passing: Passing, function: u64) -> Held {
             for compare.Step { sets, .. } in step.effects.steps { after = after.without(held(sets)) }
         }
         if is_followed {
-            for Moved { of, place } in step.pushed {
+            for Moved { of, place, .. } in step.pushed {
                 after = after.without(stack_byte(place))
                 let is_saved = now.common(of) == of && saved_in.lookup(place) == .Some(of)
                 if is_saved { after = after.with(stack_byte(place)) }
             }
-            for Moved { of, place } in step.popped {
+            for Moved { of, place, .. } in step.popped {
                 let is_restored = now.has_byte(place) && saved_in.lookup(place) == .Some(of)
                 if is_restored { after = after.with(of) }
             }
-            if step.pushed.is_empty() && step.effects.writes > 0 && step.reads_stack { after.stack = [0u64; 4] }
+            let writes = step.effects.writes > 0 || step.effects.steps.view_of().any({ part => part.sets.memory != 0 })
+            if step.pushed.is_empty() && writes && step.reads_stack { after.stack = [0u64; 4] }
         }
         if step.leaves {
             changed = changed.with(ALL_HELD.outside().without(after))
@@ -554,6 +568,14 @@ pub fn passages(code: Code, database: translator.Database) -> Map<i64, Passage> 
     found
 }
 
+/// Checks src/game/signatures.txt against what the original does.
+pub fn check_list() needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
+    let original = Original.read()?
+    let signatures = dev.signatures.read(original.names)?
+    check_signatures(signatures, passages(original.code()?, original.database)?)?
+    dev.system.print("PASS: signatures, ${signatures.len()} functions\n")?
+}
+
 /// Prints the lines that the functions with `part` in their name have in src/game/signatures.txt.
 pub fn print_signatures(part: str) needs { std.sys.Fs, std.sys.Stdio } fails { dev.Failure } {
     let original = Original.read()?
@@ -565,4 +587,40 @@ pub fn print_signatures(part: str) needs { std.sys.Fs, std.sys.Stdio } fails { d
         if !name.contains(part) { continue }
         dev.system.print("${translator.hex06(function.entry())} ${passage.signature}\t$name\n")?
     }
+}
+
+/// The signature of the function at 0x140 of a program that is its words, and those of its caller at 0x100.
+priv fn signature_in(caller: [u16], function: [u16]) -> str fails { dev.Failure } {
+    let rom = Vec.zeroed_u8(0x200)
+    for (start, words) in [(0x100u64, caller), (0x140u64, function)] {
+        for index in 0..words.len() {
+            rom[start + 2 * index] = (words[index] >> 8).to_u8()
+            rom[start + 2 * index + 1] = (words[index] & 0xFF).to_u8()
+        }
+    }
+    try {
+        let database = translator.Database.from_texts(["", "", "", "", "", "", "", "", ""])
+        let analysis = translator.analyze(translator.Image.from_rom(rom)?, database, [0x100i64])?
+        let code = Code.new(translator.Program.new(analysis, [], [], []), database)?
+        let found = passages(code, database) catch { error => return error.message }
+        let .Some(passage) = found.get_view(0x140) else { return "none" }
+        passage.signature.clone()
+    } catch { error => fail failed(move error) }
+}
+
+test "a function takes what it reads and gives what it changes and its caller reads" {
+    // jsr 0x140; move.l d0,(0x8000).w; move.l d3,(0x8000).w; rts
+    let reads_both: Vec<u16> = [0x4EB8, 0x0140, 0x21C0, 0x8000, 0x21C3, 0x8000, 0x4E75]
+    // jsr 0x140; swap d0; move.w d0,(0x8000).w; rts
+    let reads_high: Vec<u16> = [0x4EB8, 0x0140, 0x4840, 0x31C0, 0x8000, 0x4E75]
+    // jsr 0x140; beq over a nop; rts
+    let reads_zero: Vec<u16> = [0x4EB8, 0x0140, 0x6702, 0x4E71, 0x4E75]
+    // d3 is saved, used for the result and restored.
+    assert signature_in(reads_both, [0x48E7, 0x1000, 0x7601, 0x2003, 0x4CDF, 0x0008, 0x4E75])? == "-> d0.l"
+    // The high half of d0 is the sign of the word that is popped.
+    assert signature_in(reads_high, [0x48A7, 0x8000, 0x4C9F, 0x0001, 0x4E75])? == "d0.w -> d0.l"
+    // What is saved of d0 is written over before it is restored.
+    assert signature_in(reads_both, [0x48E7, 0x8000, 0x2E81, 0x4CDF, 0x0001, 0x4E75])? == "d0.l d1.l -> d0.l"
+    // The push sets the flags, and what it pushed is not read.
+    assert signature_in(reads_zero, [0x3F00, 0x325F, 0x4E75])? == "d0.w -> z"
 }
